@@ -399,8 +399,23 @@ touched only with their OK.
   Portainer's build API from a context tar; `sheeets-smoke` in it runs all 847
   tests (none skip). A smoke script that says "passed" has to have run them:
   the first version printed it after pytest failed to install.
-- `lin-fridge-01`'s GPU is an **RTX 2070** (Turing, 8 GB), not the GTX 1080
-  first assumed. No GPU worker yet.
+- **A GPU worker runs on `lin-fridge-01`** (RTX 2070; Portainer stack
+  `sheeets-gpu`, id 61, image `sheeets:gpu`, since 2026-11-30;
+  `docker/compose.gpu.yaml`, built with `docker/remote.py`). Read `NOTES.md`,
+  "Copisteria on a GPU", before touching it. Only Copisteria uses the card,
+  and a two-engine job is mostly Audiveris: the worker is 2.4 times faster
+  than pancake's because of its processor. `COPISTERIA_DEVICE=cuda` is held
+  to float32 by `copisteria-safe.py`; Copisteria's own bfloat16 changed 96
+  notes of 6,938, float32 on a GPU still changes 3 or 4. Fridge cannot reach
+  Ubuntu's package servers (`APT_MIRROR`).
+- **Locally, `SHEEETS_COPISTERIA=copisteria-gpu` reads on the RTX 3080**
+  (venv `copisteria-gpu` beside the others); plain `copisteria` stays on the
+  CPU, which is what every cached benchmark reading was made with. Do not mix
+  the two inside one benchmark run.
+- **The image must hold both of Copisteria's detectors.** Until 2026-11-30 it
+  lacked `copista-2m`'s, so every second reading failed on the server and no
+  test could see it. Pancake's `sheeets:latest` still lacks it until rebuilt.
+  After a deploy, read one real piece and look for "was not read again".
 - Look at the review screen beside the scan, as with the PDF: doing so found
   engine-difference doubts with no bar number and a reading drawn off the
   bottom of its page, neither visible in any figure.

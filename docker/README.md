@@ -23,7 +23,8 @@ What is fetched, and how it is pinned:
 | tesseract legacy `eng.traineddata` | `tesseract-ocr/tessdata` commit `ced7875` | sha256, identical to the file used on the development PC |
 | Copisteria | `kobimusic/copisteria` commit `c685f28` | git commit |
 | Copisteria weights | Hugging Face `kobimusic/copista-28m` revision `44464d1` (model card: Apache-2.0) | sha256 of each `.pt`, identical to the development PC |
-| PyTorch | CPU wheels (`TORCH_INDEX=cpu`) | pip |
+| Copisteria's small detector | Hugging Face `kobimusic/copista-2m` revision `c37d89e` (the second reading, `--detector 2m`) | sha256, identical to the development PC |
+| PyTorch | CPU wheels (`TORCH_INDEX=cpu`); the GPU image pins `torch==2.15.0` from `cu132` | pip |
 | LilyPond | Ubuntu 24.04's package (2.24.3; the development PC has 2.24.4; only the preview PDF uses it) | apt |
 
 Copisteria's checkpoints are opened with `torch.load(weights_only=True)`
@@ -60,6 +61,36 @@ request NPM forwards to the published port arrives from the gateway
 The proxy should allow request bodies of at least 200 MB (the upload limit,
 `SHEEETS_MAX_UPLOAD_MB`) and must not buffer `text/event-stream` responses
 (the server sends `X-Accel-Buffering: no`).
+
+## A GPU worker
+
+A second worker on `lin-fridge-01` (RTX 2070), from the same Dockerfile built
+with CUDA wheels. It has no API: it claims jobs from the server over HTTPS.
+There is no Docker on the development PC, so `docker/remote.py` builds through
+Portainer (environment 6 is fridge, 2 is pancake; the token is read from
+`~/.secrets/homelab.env`):
+
+```console
+export MSYS_NO_PATHCONV=1      # Git Bash only: keeps /opt/... a Linux path
+python docker/remote.py build 6 sheeets:gpu TORCH_INDEX=cu132 \
+    "TORCH_PACKAGES=torch==2.15.0 torchvision==0.29.2" \
+    APT_MIRROR=http://mirrors.edge.kernel.org/ubuntu
+python docker/remote.py run 6 sheeets:gpu --gpu -- sheeets-smoke
+```
+
+`APT_MIRROR` is there because fridge cannot reach Canonical's package servers.
+The stack is `docker/compose.gpu.yaml` (Portainer stack `sheeets-gpu`), with
+its own token from `sheeets add-worker --label fridge-gpu` on the server.
+
+Where Copisteria runs is set by `COPISTERIA_DEVICE` (`cpu`, the default, or
+`cuda`), read by `copisteria-safe.py`. On a GPU it is held to float32
+(`COPISTERIA_PRECISION`); its own bfloat16 is no faster and reads about one
+note in seventy differently. Even in float32 a GPU reading differs from a CPU
+reading by a bar in a few hundred. Figures: `NOTES.md`, "Copisteria on a GPU".
+
+On the development PC the same switch is `SHEEETS_COPISTERIA=copisteria-gpu`
+(a second environment with CUDA wheels, RTX 3080); plain `copisteria` stays
+on the CPU so that the benchmarks' cached readings stay comparable.
 
 ## Data
 
