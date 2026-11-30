@@ -16,6 +16,13 @@ Three things, and one rule each:
   bar it was drawn on; shown on another version it goes where
   `notes.pair_bars` puts that bar, and where the bar has no partner it is
   listed as unplaced, never dropped.  A marking on a scan page names the page.
+- **History** (`annotation_actions`).  Everything a player did to the
+  markings, one row a thing done, kept with the piece: which markings it put
+  on and which it took off.  Undoing a row takes off what it put on and
+  *restores* what it took off, under the same ids; a row is done, undone, or
+  dropped (undone, and then something new was done).  The rows are kept for
+  good and so is every marking, so undo works after a reload and on another
+  device.
 - **Set lists.**  An ordered list of pieces with a note on each.  The last
   writer wins, whole list at a time.
 - **How the viewer behaves** (`viewer_settings`).  Three levels: common to
@@ -59,6 +66,10 @@ SURFACES = ("scan", "score")
 KINDS = ("ink", "stamp", "span", "text")
 MAX_BODY = 400_000          # one marking, as JSON
 MAX_OPS = 2000              # one push
+HISTORY_PAGE = 200          # rows of history a device is given at a time
+STATES = ("done", "undone", "dropped")
+ACTION_KINDS = ("pen", "highlight", "stamp", "line", "text", "erase", "clear", "move", "size",
+                "colour", "layer", "edit", "remove")
 _ID = re.compile(r"^[A-Za-z0-9_-]{6,40}$")
 _SVG = "{http://www.w3.org/2000/svg}"
 _LINE = re.compile(r"M\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*L\s*(-?[\d.]+)[ ,]+(-?[\d.]+)")
@@ -414,11 +425,37 @@ def clean_settings(body) -> dict:
     return out
 
 
+def checked_action(body) -> dict:
+    """A row of the history as a device sent it, or ValueError."""
+    if not isinstance(body, dict):
+        raise ValueError("A row of the history is an object.")
+    if not isinstance(body.get("id"), str) or not _ID.match(body["id"]):
+        raise ValueError("A row of the history needs an id of 6 to 40 letters, digits, - or _.")
+    if body.get("kind") not in ACTION_KINDS:
+        raise ValueError("A row of the history says what kind of thing was done.")
+    label = body.get("label")
+    if not isinstance(label, str) or not 0 < len(label) <= 200:
+        raise ValueError("A row of the history says what was done, in a few words.")
+    if body.get("surface") not in SURFACES:
+        raise ValueError("A row of the history is on a scan or on the engraving.")
+    page = body.get("page")
+    if page is not None and (not isinstance(page, int) or isinstance(page, bool) or page < 1):
+        raise ValueError("A row of the history names its page, or none.")
+    for side in ("added", "removed"):
+        ids = body.get(side)
+        if (not isinstance(ids, list) or len(ids) > MAX_OPS
+                or any(not isinstance(i, str) or not _ID.match(i) for i in ids)):
+            raise ValueError("A row of the history lists the markings it put on and took off.")
+    return {"id": body["id"], "kind": body["kind"], "label": label, "surface": body["surface"],
+            "page": page, "added": list(body["added"]), "removed": list(body["removed"])}
+
+
 def forget_piece(db, piece_id: str) -> None:
     """A piece's markings go when the piece does, and it leaves every set list."""
     db.execute("DELETE FROM annotations WHERE piece_id = ?", (piece_id,))
     db.execute("DELETE FROM viewer_settings WHERE scope = 'piece' AND target = ?", (piece_id,))
     db.execute("DELETE FROM annotation_ops WHERE piece_id = ?", (piece_id,))
+    db.execute("DELETE FROM annotation_actions WHERE piece_id = ?", (piece_id,))
     for row in db.execute("SELECT id, items_json FROM setlists WHERE items_json LIKE ?",
                           (f'%"{piece_id}"%',)).fetchall():
         items = json.loads(row["items_json"])
@@ -432,6 +469,7 @@ class Push(BaseModel):
     ops: list[dict] = []
     after: int = 0
     version: str | None = None
+    history: int | None = None     # the history cursor; None: a device that keeps no history
 
 
 class SetlistBody(BaseModel):
@@ -572,7 +610,50 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             return bar_map(a, b) if a is not None and b is not None else []
         return maps.get((old, new), make)
 
-    def state(piece_id: str, after: int, version: str | None) -> dict:
+    def described(row, device: auth.Device) -> dict:
+        return {"id": row["id"], "seq": row["seq"], "kind": row["kind"], "label": row["label"],
+                "surface": row["surface"], "page": row["page"], "at": row["at"],
+                "added": json.loads(row["added_json"]), "removed": json.loads(row["removed_json"]),
+                "state": row["state"], "mine": row["device_id"] == device.id}
+
+    def held(db, piece_id: str, rows) -> dict:
+        """The markings these rows name that are off the page now: what a
+        device needs to show one again when a row is undone or redone while
+        the server cannot be reached."""
+        named = sorted({i for row in rows if row["state"] != "dropped"
+                        for i in json.loads(row["added_json"]) + json.loads(row["removed_json"])})
+        out = {}
+        for start in range(0, len(named), 500):
+            lot = named[start:start + 500]
+            for found in db.execute(
+                    f"SELECT id, body_json FROM annotations WHERE piece_id = ? AND removed = 1 "
+                    f"AND id IN ({','.join('?' * len(lot))})", (piece_id, *lot)):
+                out[found["id"]] = json.loads(found["body_json"])
+        return out
+
+    def history_of(db, piece_id: str, device: auth.Device, since: int) -> dict:
+        """The rows of the history a device lacks: with `since` 0 the newest
+        `HISTORY_PAGE` that were not dropped; otherwise every row that was
+        added or changed its state after that cursor."""
+        cursor = db.execute("SELECT COALESCE(MAX(rev), 0) FROM annotation_actions WHERE "
+                            "piece_id = ?", (piece_id,)).fetchone()[0]
+        if since <= 0:
+            rows = db.execute("SELECT * FROM annotation_actions WHERE piece_id = ? AND "
+                              "state != 'dropped' ORDER BY seq DESC LIMIT ?",
+                              (piece_id, HISTORY_PAGE + 1)).fetchall()
+            more, rows = len(rows) > HISTORY_PAGE, list(reversed(rows[:HISTORY_PAGE]))
+        else:
+            rows = db.execute("SELECT * FROM annotation_actions WHERE piece_id = ? AND rev > ? "
+                              "ORDER BY seq", (piece_id, since)).fetchall()
+            more = None
+        out = {"cursor": cursor, "actions": [described(r, device) for r in rows],
+               "held": held(db, piece_id, rows)}
+        if more is not None:
+            out["more"] = more
+        return out
+
+    def state(piece_id: str, after: int, version: str | None, device: auth.Device | None = None,
+              history: int | None = None) -> dict:
         """What a device that has seen everything up to `after` lacks."""
         with store.db(write=False) as db:
             cursor = db.execute("SELECT COALESCE(MAX(seq), 0) FROM annotation_ops WHERE "
@@ -582,17 +663,22 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                                   "removed = 0 ORDER BY created", (piece_id,)).fetchall()
                 removed = []
             else:
-                rows = db.execute(
-                    "SELECT a.body_json FROM annotation_ops o JOIN annotations a ON "
-                    "a.id = o.annotation_id WHERE o.piece_id = ? AND o.seq > ? AND "
-                    "o.op = 'add' AND a.removed = 0 ORDER BY o.seq", (piece_id, after)).fetchall()
-                removed = [r[0] for r in db.execute(
-                    "SELECT annotation_id FROM annotation_ops WHERE piece_id = ? AND seq > ? "
-                    "AND op = 'remove' ORDER BY seq", (piece_id, after))]
+                # Every marking something happened to since, as it is now: a
+                # marking taken off and put back since is on the page.
+                touched = db.execute(
+                    "SELECT a.id, a.body_json, a.removed FROM annotations a WHERE a.piece_id = ? "
+                    "AND a.id IN (SELECT annotation_id FROM annotation_ops WHERE piece_id = ? "
+                    "AND seq > ?) ORDER BY a.created", (piece_id, piece_id, after)).fetchall()
+                rows = [(r["body_json"],) for r in touched if not r["removed"]]
+                removed = [r["id"] for r in touched if r["removed"]]
             others = [r[0] for r in db.execute(
                 "SELECT DISTINCT version_id FROM annotations WHERE piece_id = ? AND removed = 0 "
                 "AND surface = 'score' AND version_id IS NOT NULL", (piece_id,))]
+            past = (history_of(db, piece_id, device, history)
+                    if history is not None and device is not None else None)
         out = {"cursor": cursor, "added": [json.loads(r[0]) for r in rows], "removed": removed}
+        if past is not None:
+            out["history"] = past
         if version:
             # Where the bars of every version that carries a marking are in
             # the version being shown.
@@ -601,14 +687,28 @@ def install(app: FastAPI, store: Store, require_device) -> None:
 
     @app.get("/api/pieces/{piece_id}/annotations")
     def annotations(piece_id: str, after: int = 0, version: str | None = None,
-                    device: auth.Device = Depends(require_device)):
+                    history: int | None = None, device: auth.Device = Depends(require_device)):
         """The markings on a piece: everything (`after` 0) or what has
         happened since a cursor.  With `version`, also where the bars of the
-        other versions that carry markings are in that one."""
+        other versions that carry markings are in that one.  With `history`,
+        also the rows of the history since that cursor (0: the newest)."""
         piece_row(device, piece_id)
         if version and version_row(device, version)["piece_id"] != piece_id:
             raise HTTPException(404, "This piece has no such version.")
-        return state(piece_id, after, version)
+        return state(piece_id, after, version, device, history)
+
+    @app.get("/api/pieces/{piece_id}/history")
+    def older_history(piece_id: str, before: int, device: auth.Device = Depends(require_device)):
+        """The rows of the history before one a device already has, newest
+        `HISTORY_PAGE` of them, oldest first."""
+        piece_row(device, piece_id)
+        with store.db(write=False) as db:
+            rows = db.execute("SELECT * FROM annotation_actions WHERE piece_id = ? AND seq < ? "
+                              "AND state != 'dropped' ORDER BY seq DESC LIMIT ?",
+                              (piece_id, before, HISTORY_PAGE + 1)).fetchall()
+            more, rows = len(rows) > HISTORY_PAGE, list(reversed(rows[:HISTORY_PAGE]))
+            return {"actions": [described(r, device) for r in rows], "more": more,
+                    "held": held(db, piece_id, rows)}
 
     @app.post("/api/pieces/{piece_id}/annotations")
     def push(piece_id: str, body: Push, device: auth.Device = Depends(require_device)):
@@ -625,13 +725,19 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             raise HTTPException(404, "This piece has no such version.")
         adds = []
         for op in body.ops:
-            if op.get("op") == "add":
-                try:
+            what = op.get("op")
+            try:
+                if what == "add":
                     adds.append(checked(op.get("annotation")))
-                except ValueError as exc:
-                    raise HTTPException(422, str(exc)) from None
-            elif op.get("op") != "remove" or not isinstance(op.get("id"), str):
-                raise HTTPException(422, "A marking is added or removed.")
+                elif what == "action":
+                    op["action"] = checked_action(op.get("action"))
+                elif what == "state":
+                    if not isinstance(op.get("id"), str) or op.get("state") not in STATES:
+                        raise ValueError("A row of the history is done, undone or dropped.")
+                elif what not in ("remove", "restore") or not isinstance(op.get("id"), str):
+                    raise ValueError("A marking is added, removed or put back.")
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from None
         now = time.time()
         with store.db() as db:
             mine = {r[0] for r in db.execute("SELECT id FROM versions WHERE piece_id = ?",
@@ -640,8 +746,37 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                 anchor = marking["anchor"]
                 if anchor["surface"] == "score" and anchor["version"] not in mine:
                     raise HTTPException(422, "A marking names a version this piece does not have.")
+            def next_rev() -> int:
+                return db.execute("SELECT COALESCE(MAX(rev), 0) + 1 FROM annotation_actions "
+                                  "WHERE piece_id = ?", (piece_id,)).fetchone()[0]
+
             for op in body.ops:
-                if op["op"] == "add":
+                if op["op"] == "action":
+                    action = op["action"]
+                    db.execute(
+                        "INSERT OR IGNORE INTO annotation_actions (id, piece_id, account_id, "
+                        "device_id, kind, label, surface, page, added_json, removed_json, at, "
+                        "state, rev) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (action["id"], piece_id, device.account_id, device.id, action["kind"],
+                         action["label"], action["surface"], action["page"],
+                         json.dumps(action["added"]), json.dumps(action["removed"]), now, "done",
+                         next_rev()))
+                elif op["op"] == "state":
+                    # A dropped row stays dropped: something was done after it.
+                    db.execute("UPDATE annotation_actions SET state = ?, rev = ? WHERE id = ? "
+                               "AND piece_id = ? AND state != ? AND state != 'dropped'",
+                               (op["state"], next_rev(), op["id"], piece_id, op["state"]))
+                elif op["op"] == "restore":
+                    # Put back under its own id: only ever by undoing or
+                    # redoing a row of the history.  The marking itself is as
+                    # it was drawn; nothing about it can be changed this way.
+                    done = db.execute("UPDATE annotations SET removed = 0, removed_at = NULL, "
+                                      "removed_by = NULL WHERE id = ? AND piece_id = ? AND "
+                                      "removed = 1", (op["id"], piece_id))
+                    if done.rowcount:
+                        db.execute("INSERT INTO annotation_ops (piece_id, annotation_id, op, at) "
+                                   "VALUES (?,?,?,?)", (piece_id, op["id"], "restore", now))
+                elif op["op"] == "add":
                     marking = op["annotation"]
                     anchor = marking["anchor"]
                     done = db.execute(
@@ -662,7 +797,7 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                     if done.rowcount:
                         db.execute("INSERT INTO annotation_ops (piece_id, annotation_id, op, at) "
                                    "VALUES (?,?,?,?)", (piece_id, op["id"], "remove", now))
-        return state(piece_id, body.after, body.version)
+        return state(piece_id, body.after, body.version, device, body.history)
 
     # ---------------------------------------------------------- set lists
 

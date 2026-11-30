@@ -7,14 +7,15 @@
   // over a page with a pen, a mouse or (until a pen has been seen) a finger;
   // any other touch turns the page.
   import {
-    ArrowLeft, ChevronLeft, ChevronRight, Eraser, Eye, EyeOff, Hand, Highlighter, Layers, ListMusic, Maximize, Minus,
-    PenLine, Pencil, Plus, Redo2, Settings2, Stamp as StampIcon, Trash2, TriangleAlert, Type, Undo2, Hash, X,
+    ArrowLeft, ChevronLeft, ChevronRight, Eraser, Eye, EyeOff, Hand, Highlighter, History, Layers, ListMusic, Maximize, Minus,
+    Palette, PenLine, Pencil, Plus, Redo2, Scaling, Settings2, Spline, Stamp as StampIcon, Trash2, TriangleAlert, Type, Undo2, Hash, X,
   } from "@lucide/svelte";
   import { tick, untrack } from "svelte";
   import { api, go } from "../lib/client.svelte";
+  import { describe, ordered, position, type Action, type ActionKind, type Hint } from "../lib/history";
   import { flat, simplify, strokePath, type Pt } from "../lib/ink";
   import {
-    anchorAt, barNumbered, barRect, bounds, clampSize, firstBarOn, foldAt, laidOut, movedTo, newId, pageOfBar, scaledBy,
+    anchorAt, barNumbered, barRect, bounds, clampSize, firstBarOn, foldAt, laidOut, movedTo, newId, pageOfBar, place, scaledBy,
     spanBetween, topAt, unitOf, type Marking, type PageIndex, type Placed, type Rect, type Text, type View,
   } from "../lib/marks";
   import { Markings, markingsFor, type Op, type Pulled } from "../lib/markstore";
@@ -45,7 +46,7 @@
     surface: "score" | "scan"; marks: Markings; rev: number; problem: string; hidden: string[];
   };
   type Tool = "none" | "select" | "pen" | "highlighter" | "eraser" | "text" | "stamp";
-  type Panel = null | "view" | "goto" | "list" | "layers" | "stamps" | "unplaced";
+  type Panel = null | "view" | "goto" | "list" | "layers" | "stamps" | "unplaced" | "history";
 
   let entries = $state.raw<Entry[]>([]);
   let setlist = $state.raw<Setlist | null>(null);
@@ -191,11 +192,11 @@
   function indexOfEntry(key: string): number { return entries.findIndex((e) => e.key === key); }
 
   function sender(e: { pieceId: string; versionId: string | null }) {
-    return (ops: Op[], after: number): Promise<Pulled> => {
+    return (ops: Op[], after: number, history: number): Promise<Pulled> => {
       const version = e.versionId ?? undefined;
       return ops.length
-        ? api.post<Pulled>(`/api/pieces/${e.pieceId}/annotations`, { ops, after, version })
-        : api.get<Pulled>(`/api/pieces/${e.pieceId}/annotations?after=${after}${version ? `&version=${version}` : ""}`);
+        ? api.post<Pulled>(`/api/pieces/${e.pieceId}/annotations`, { ops, after, version, history })
+        : api.get<Pulled>(`/api/pieces/${e.pieceId}/annotations?after=${after}&history=${history}${version ? `&version=${version}` : ""}`);
     };
   }
 
@@ -607,14 +608,67 @@
   }
   function cancelWork() { live = null; ghost = []; hide = null; workLeaf = -1; drag = null; }
 
-  function act(entryIndex: number, added: Marking[], removed: Marking[]) {
+  /** Do one thing to a piece's markings.  It is a row of the piece's
+   *  history, named from what it put on and took off (`hint` says why, where
+   *  that cannot be told), and can be undone here or on another device. */
+  function act(entryIndex: number, added: Marking[], removed: Marking[], hint?: Hint, page: number | null = leaf?.kind === "page" ? leaf.page : null) {
     const e = entries[entryIndex];
     if (!e) return;
-    e.marks.act({ added, removed });
+    told = "";
+    e.marks.act({ added, removed }, { ...describe(added, removed, hint, page), surface: e.surface, page: hint === "unplaced" ? null : page });
     syncSoon(e.key);
   }
-  function undo() { if (entry) { selected = null; entry.marks.undo(); syncSoon(entry.key); } }
-  function redo() { if (entry) { selected = null; entry.marks.redo(); syncSoon(entry.key); } }
+
+  // The history: undo, redo, and going straight to a row.
+  let told = $state("");                    // what the last undo or redo did, said in a line
+  let onlyThisPage = $state(false);
+  let historyList: HTMLElement | undefined = $state();
+  const rows = $derived.by(() => { void entry?.rev; return entry ? ordered(entry.marks.actions) : []; });
+  const standing = $derived.by(() => { void entry?.rev; return entry ? position(entry.marks.actions) : -1; });
+  /** The pages a row's markings are on as the piece is printed now; the
+   *  page it was made on where none of them can be placed any more. */
+  function pagesOfRow(a: Action): number[] {
+    const view = entry ? viewOf(entry) : null;
+    const found = new Set<number>();
+    if (entry && view) {
+      for (const id of [...a.added, ...a.removed]) {
+        const m = entry.marks.live.get(id) ?? entry.marks.gone.get(id);
+        const p = m ? place(m, view) : null;
+        if (p) found.add(p.page);
+      }
+    }
+    if (!found.size && a.page !== null && a.surface === entry?.surface) found.add(a.page);
+    return [...found].sort((x, y) => x - y);
+  }
+  const pagesShown = $derived(shown.map((i) => all[i]).filter((l) => l.kind === "page").map((l) => (l as { page: number }).page));
+  const listed = $derived(rows.map((a, i) => ({ a, i, pages: pagesOfRow(a) }))
+    .filter((r) => r.a.surface === entry?.surface && (!onlyThisPage || r.pages.some((p) => pagesShown.includes(p)))));
+  function say(done: { action: Action; missed: number } | null, verb: string) {
+    if (!done) return;
+    const pages = pagesOfRow(done.action);
+    told = `${verb}: ${done.action.label}${pages.length && !pages.some((p) => pagesShown.includes(p)) ? ` (page ${pages[0]})` : ""}`
+      + (done.missed ? ". Part of it had already been changed by something done later." : "");
+  }
+  function undo() { if (entry) { selected = null; say(entry.marks.undo(), "Undone"); syncSoon(entry.key); } }
+  function redo() { if (entry) { selected = null; say(entry.marks.redo(), "Done again"); syncSoon(entry.key); } }
+  function jumpTo(index: number) {
+    if (!entry) return;
+    selected = null;
+    const took = entry.marks.jump(index);
+    told = took ? `${took} row${took === 1 ? "" : "s"} of the history ${took === 1 ? "was" : "were"} gone through.` : "";
+    syncSoon(entry.key);
+  }
+  function olderHistory() {
+    const e = entry;
+    if (!e) return;
+    e.marks.older((before) => api.get(`/api/pieces/${e.pieceId}/history?before=${before}`)).catch((err) => { notice = (err as Error).message; });
+  }
+  // The newest row is at the bottom, and that is where the list opens.
+  $effect(() => { if (panel === "history" && historyList) { void rows.length; historyList.scrollTop = historyList.scrollHeight; } });
+  const ICONS: Record<ActionKind, typeof PenLine> = {
+    pen: PenLine, highlight: Highlighter, stamp: StampIcon, line: Spline, text: Type, erase: Eraser, clear: Trash2, move: Hand,
+    size: Scaling, colour: Palette, layer: Layers, edit: Pencil, remove: Trash2,
+  };
 
   function clearPage() {
     const targets = shown.map((i) => all[i]).filter((l) => l.kind === "page");
@@ -622,7 +676,7 @@
     if (!gone.length || !leaf) return;
     if (!confirm(`Remove the ${gone.length} marking${gone.length === 1 ? "" : "s"} shown on ${targets.length > 1 ? "these pages" : "this page"}? Undo brings them back.`)) return;
     selected = null;
-    act(leaf.entry, [], gone);
+    act(leaf.entry, [], gone, "clear");
   }
 
   type Loc = { leaf: number; entry: number; page: number; rect: DOMRect; view: View };
@@ -881,7 +935,7 @@
         }], []);
       }
     } else if (done.kind === "erase") {
-      if (done.gone.size) act(loc.entry, [], [...done.gone.values()]);
+      if (done.gone.size) act(loc.entry, [], [...done.gone.values()], "erase", loc.page);
     } else if (done.kind === "stamp") {
       const anchor = anchorAt(loc.view, loc.page, x, y);
       if (anchor) {
@@ -910,13 +964,13 @@
           const anchor = anchorAt(loc.view, loc.page, p.x + dx, p.y + dy);
           made = anchor ? movedTo(p.m, anchor) : null;
         }
-        if (made) { act(loc.entry, [made], [p.m]); selected = made.id; }
+        if (made) { act(loc.entry, [made], [p.m], "move", loc.page); selected = made.id; }
       } else selected = done.p.m.id;
     } else if (done.kind === "size") {
       const factor = Math.hypot(x - done.p.x2, y - done.p.y2) / done.d0;
       if (Math.abs(factor - 1) > 0.03) {
         const made = scaledBy(done.p.m, factor);
-        act(loc.entry, [made], [done.p.m]);
+        act(loc.entry, [made], [done.p.m], "size", loc.page);
         selected = made.id;
       }
     } else if (done.kind === "end") {
@@ -924,7 +978,7 @@
       if (p.m.kind === "span") {
         const made = done.which === "start" ? spanBetween(loc.view, loc.page, x, y, p.x2, p.y2, p.m)
                                             : spanBetween(loc.view, loc.page, p.x, p.y, x, y, p.m);
-        if (made) { act(loc.entry, [made], [p.m]); selected = made.id; }
+        if (made) { act(loc.entry, [made], [p.m], "end", loc.page); selected = made.id; }
       }
     } else if (done.kind === "text") {
       if (Math.hypot(x - done.x0, y - done.y0) * loc.rect.width < 12) {
@@ -955,13 +1009,13 @@
     const e = entries[w.entry], view = e ? viewOf(e) : null;
     if (!view) return;
     const old = w.replaces as Text | null;
-    if (!text) { if (old) act(w.entry, [], [old]); return; }
+    if (!text) { if (old) act(w.entry, [], [old], "remove", w.page); return; }
     if (old && old.text === text) return;
     const anchor = old ? old.anchor : anchorAt(view, w.page, w.x, w.y);
     if (!anchor) return;
     const made: Text = { id: newId(), kind: "text", layer: old?.layer ?? settings.layer, colour: old?.colour ?? settings.colour,
       anchor, text: text.slice(0, 500), size: old?.size ?? clampSize(TEXT_SIZE * settings.stampSize) };
-    act(w.entry, [made], old ? [old] : []);
+    act(w.entry, [made], old ? [old] : [], old ? "edit" : undefined, w.page);
     selected = made.id;
   }
   function editSelectedText() {
@@ -986,14 +1040,14 @@
   function removeSelected() {
     const found = selectedPlaced();
     if (!found) return;
-    act(all[found.leaf].entry, [], [found.p.m]);
+    act(all[found.leaf].entry, [], [found.p.m], "remove", found.p.page);
     selected = null;
   }
   function resizeSelected(factor: number) {
     const found = selectedPlaced();
     if (!found) return;
     const made = scaledBy(found.p.m, factor);
-    act(all[found.leaf].entry, [made], [found.p.m]);
+    act(all[found.leaf].entry, [made], [found.p.m], "size", found.p.page);
     selected = made.id;
   }
   function recolourSelected(colour: string) {
@@ -1001,8 +1055,16 @@
     if (!found || found.p.m.kind === "ink" && found.p.m.tool === "highlighter") return;
     if (found.p.m.colour === colour) return;
     const made = { ...found.p.m, id: newId(), colour } as Marking;
-    act(all[found.leaf].entry, [made], [found.p.m]);
+    act(all[found.leaf].entry, [made], [found.p.m], "colour", found.p.page);
     selected = made.id;
+  }
+  /** Put the marking picked on another layer: off this one, on that one. */
+  function relayerSelected(layer: string) {
+    const found = selectedPlaced();
+    if (!found || found.p.m.layer === layer) return;
+    const made = { ...found.p.m, id: newId(), layer } as Marking;
+    act(all[found.leaf].entry, [made], [found.p.m], "layer", found.p.page);
+    selected = entry?.hidden.includes(layer) ? null : made.id;
   }
 
   function pickStamp(id: string) {
@@ -1017,7 +1079,7 @@
   function dropUnplaced(which: Marking[]) {
     if (!leaf || !which.length) return;
     if (!confirm(`Remove ${which.length === 1 ? "this marking" : `these ${which.length} markings`}? ${which.length === 1 ? "It belongs" : "They belong"} to a bar this version no longer has.`)) return;
-    act(leaf.entry, [], which);
+    act(leaf.entry, [], which, "unplaced");
   }
 
   const openDoubts = $derived(entry?.doubts.length ?? 0);
@@ -1121,7 +1183,7 @@
   {#if panel && panel !== "stamps"}
     <aside class="sheet" class:low={tool !== "none"}>
       <div class="sheethead">
-        <h3>{panel === "view" ? "Viewer settings" : panel === "goto" ? "Go to" : panel === "list" ? setlist?.name : panel === "layers" ? "Layers" : "Markings with no bar"}</h3>
+        <h3>{panel === "view" ? "Viewer settings" : panel === "goto" ? "Go to" : panel === "list" ? setlist?.name : panel === "layers" ? "Layers" : panel === "history" ? "History" : "Markings with no bar"}</h3>
         <button class="vbtn small" onclick={() => (panel = null)} aria-label="Close this panel"><X size={20} strokeWidth={1.75} /></button>
       </div>
       {#if panel === "view"}
@@ -1167,12 +1229,36 @@
               title={entry?.hidden.includes(layer.id) ? "Show this layer" : "Hide this layer"} aria-label={`${entry?.hidden.includes(layer.id) ? "Show" : "Hide"} ${layer.label}`}>
               {#if entry?.hidden.includes(layer.id)}<EyeOff size={20} strokeWidth={1.75} />{:else}<Eye size={20} strokeWidth={1.75} />{/if}</button>
             <label class="check grow"><input type="radio" name="layer" value={layer.id} bind:group={settings.layer} /><span>{layer.label}<small>{settings.layer === layer.id ? "New markings go here" : ""}</small></span></label>
+            {#if picked && picked.p.m.layer !== layer.id}
+              <button class="vbtn text small" onclick={() => relayerSelected(layer.id)} title="Put the marking that is picked on this layer">Move it here</button>
+            {/if}
           </div>
         {/each}
         <button class="vbtn text danger" onclick={clearPage}><Trash2 size={18} strokeWidth={1.75} />Clear {shown.length > 1 ? "these pages" : "this page"}</button>
         {#if unplaced.length}
           <button class="vbtn text" onclick={() => (panel = "unplaced")}>{unplaced.length} marking{unplaced.length === 1 ? "" : "s"} with no bar in this version</button>
         {/if}
+      {:else if panel === "history"}
+        <div class="seg big levels" role="group" aria-label="Which rows">
+          <button class:on={!onlyThisPage} aria-pressed={!onlyThisPage} onclick={() => (onlyThisPage = false)}>The whole piece</button>
+          <button class:on={onlyThisPage} aria-pressed={onlyThisPage} onclick={() => (onlyThisPage = true)}>{pagesShown.length > 1 ? "These pages" : "This page"}</button>
+        </div>
+        <p class="hint">Everything done to this piece's markings, on any device, the newest last. Tap a row to go back to the page as it was just after it. The rows below it turn grey and can be done again, until something new is done.</p>
+        <ol class="past" bind:this={historyList}>
+          {#if entry?.marks.more}
+            <li><button class="vbtn text" onclick={olderHistory}>Show older rows</button></li>
+          {/if}
+          <li><button class="was" class:now={standing === -1} data-row="-1" onclick={() => jumpTo(-1)}>
+            <span class="ic"></span><span class="t">{entry?.marks.more ? "Before these rows" : "Before any markings"}</span></button></li>
+          {#each listed as { a, i, pages } (a.id)}
+            {@const Icon = ICONS[a.kind] ?? PenLine}
+            <li><button class="was" class:grey={a.state === "undone"} class:now={i === standing} data-row={i} data-state={a.state} onclick={() => jumpTo(i)}>
+              <span class="ic"><Icon size={18} strokeWidth={1.75} /></span>
+              <span class="t">{a.label}{#if !a.mine}<small>on another device</small>{/if}</span>
+              <span class="p">{pages.length ? `p. ${pages[0]}` : ""}</span></button></li>
+          {/each}
+        </ol>
+        {#if !rows.length}<p class="hint">Nothing has been done to this piece's markings yet.</p>{/if}
       {:else if panel === "unplaced"}
         <p class="hint">These were drawn on a bar that this version of the piece no longer has. They are kept, and are shown again on the version they were drawn on (Library, Make current).</p>
         <ul class="lost">
@@ -1190,7 +1276,7 @@
   {#if tool === "none" && !loading && !fatal && unplaced.length && chrome}
     <button class="pill" onclick={() => (panel = "unplaced")}>{unplaced.length} marking{unplaced.length === 1 ? "" : "s"} could not be placed on this version</button>
   {/if}
-  {#if trouble && (chrome || tool !== "none")}<p class="pill quiet" role="status">{trouble}</p>{/if}
+  {#if (trouble || (told && tool !== "none")) && (chrome || tool !== "none")}<p class="pill quiet" role="status">{trouble || told}</p>{/if}
 
   {#if tool !== "none"}
     <div class="tray">
@@ -1251,6 +1337,7 @@
         <span class="sep"></span>
         <button class="vbtn" onclick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 size={22} strokeWidth={1.75} /></button>
         <button class="vbtn" onclick={redo} disabled={!canRedo} title="Redo (Ctrl+Y)" aria-label="Redo"><Redo2 size={22} strokeWidth={1.75} /></button>
+        <button class="vbtn" class:on={panel === "history"} onclick={() => (panel = panel === "history" ? null : "history")} title="History: everything done, and back to any of it" aria-label="History"><History size={22} strokeWidth={1.75} /></button>
         <button class="vbtn" class:on={panel === "layers"} onclick={() => (panel = panel === "layers" ? null : "layers")} title="Layers, and clear the page" aria-label="Layers"><Layers size={22} strokeWidth={1.75} /></button>
         <span class="grow"></span>
         {#if waiting}<span class="lbl figure" title="Changes not yet on the server">{waiting} to send</span>{/if}
@@ -1333,6 +1420,17 @@
   .jump small { display: block; color: var(--text-dim); font-size: var(--text-small); }
   .jump .p { color: var(--text-dim); font-size: var(--text-small); flex: none; }
   .layer { display: flex; align-items: center; gap: var(--s2); }
+  .past { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; max-height: 46vh; }
+  .was { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 1px solid transparent;
+    border-radius: var(--r-tool); background: transparent; color: var(--text); font: var(--text-body) var(--font-ui); text-align: left; cursor: pointer; }
+  .was:hover { background: var(--control-hover); }
+  .was.now { background: var(--control-active); border-color: var(--accent-dim); color: var(--text-strong); }
+  .was.grey { color: var(--text-dim); }
+  .was.grey .t { text-decoration: line-through; text-decoration-color: var(--line); }
+  .was .ic { width: 22px; flex: none; display: grid; place-items: center; }
+  .was .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .was small { display: block; color: var(--text-dim); font-size: var(--text-small); }
+  .was .p { color: var(--text-dim); font-size: var(--text-small); flex: none; font-variant-numeric: tabular-nums; }
   .lost { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
   .lost li { display: flex; align-items: center; gap: var(--s2); border-top: 1px solid var(--line-soft); min-height: 48px; }
   .lost span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

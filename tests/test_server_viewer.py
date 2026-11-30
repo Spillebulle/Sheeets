@@ -10,7 +10,7 @@ import pytest
 from xml.etree import ElementTree as ET
 
 from sheeets import edits
-from sheeets.server import viewer
+from sheeets.server import auth, viewer
 from sheeets.server.config import Settings
 from sheeets.server.store import Store
 from tests.test_edits import FOUR, note, score
@@ -261,6 +261,173 @@ def test_markings_and_set_lists_need_a_token(client, read):
     assert signed.get(f"/api/pieces/{piece}/annotations").status_code == 401
     assert signed.post(f"/api/pieces/{piece}/annotations", json={"ops": []}).status_code == 401
     assert signed.get("/api/setlists").status_code == 401
+
+
+# ------------------------------------------------------------------ history
+
+
+def did(ident, added=(), removed=(), label="Pen stroke", kind="pen", page=1):
+    return {"op": "action", "action": {"id": ident, "kind": kind, "label": label, "surface": "score",
+                                       "page": page, "added": list(added), "removed": list(removed)}}
+
+
+def restore(ident):
+    return {"op": "restore", "id": ident}
+
+
+def now(ident, state):
+    return {"op": "state", "id": ident, "state": state}
+
+
+def tablet(client):
+    """A second device of the same account, as headers."""
+    store = client.app.state.store
+    with store.db() as db:
+        account = db.execute("SELECT id FROM accounts").fetchone()[0]
+    return {"Authorization": f"Bearer {auth.new_token(store, account, 'tablet')}"}
+
+
+def rows(answer):
+    return [f"{a['label']}:{a['state']}" for a in answer["history"]["actions"]]
+
+
+def on_page(client, piece):
+    return sorted(m["id"] for m in client.get(f"/api/pieces/{piece}/annotations").json()["added"])
+
+
+def test_what_was_done_is_kept_with_the_piece_and_given_to_any_device(read):
+    client, piece, version = read
+    push(client, piece, add(ink("stroke-01", version, 1)), did("action-01", ["stroke-01"]))
+    push(client, piece, add(ink("stroke-02", version, 2)),
+         did("action-02", ["stroke-02"], label="Stamp: accent", kind="stamp"))
+    mine = client.get(f"/api/pieces/{piece}/annotations?history=0").json()
+    assert rows(mine) == ["Pen stroke:done", "Stamp: accent:done"]
+    first = mine["history"]["actions"][0]
+    assert first["added"] == ["stroke-01"] and first["removed"] == [] and first["mine"] is True
+    assert first["page"] == 1 and first["surface"] == "score" and first["seq"] < mine["history"]["actions"][1]["seq"]
+    other = client.get(f"/api/pieces/{piece}/annotations?history=0", headers=tablet(client)).json()
+    assert rows(other) == rows(mine) and [a["mine"] for a in other["history"]["actions"]] == [False, False]
+    # a device that does not ask for the history is not sent it
+    assert "history" not in client.get(f"/api/pieces/{piece}/annotations").json()
+
+
+def test_undoing_a_row_takes_its_marking_off_and_redoing_puts_the_same_one_back(read, settings):
+    client, piece, version = read
+    push(client, piece, add(ink("stroke-01", version, 1)), did("action-01", ["stroke-01"]))
+    at = client.get(f"/api/pieces/{piece}/annotations?history=0").json()
+    undone = push(client, piece, remove("stroke-01"), now("action-01", "undone"),
+                  after=at["cursor"], history=at["history"]["cursor"]).json()
+    assert undone["removed"] == ["stroke-01"] and rows(undone) == ["Pen stroke:undone"]
+    # what a row names that is off the page comes with the row, so it can be shown again offline
+    assert list(undone["history"]["held"]) == ["stroke-01"]
+    again = push(client, piece, restore("stroke-01"), now("action-01", "done"),
+                 after=undone["cursor"], history=undone["history"]["cursor"]).json()
+    assert [m["id"] for m in again["added"]] == ["stroke-01"] and again["removed"] == []
+    assert rows(again) == ["Pen stroke:done"] and again["history"]["held"] == {}
+    assert on_page(client, piece) == ["stroke-01"]
+    with sqlite3.connect(Store(settings).path) as db:
+        assert db.execute("SELECT COUNT(*) FROM annotations").fetchone()[0] == 1
+        assert [r[0] for r in db.execute("SELECT op FROM annotation_ops ORDER BY seq")] == [
+            "add", "remove", "restore"]
+
+
+def test_a_device_that_was_away_is_told_how_each_marking_stands_now_not_every_step(read):
+    client, piece, version = read
+    push(client, piece, add(ink("stroke-01", version, 1)), add(ink("stroke-02", version, 2)))
+    seen = client.get(f"/api/pieces/{piece}/annotations").json()["cursor"]
+    push(client, piece, remove("stroke-01"), restore("stroke-01"), remove("stroke-02"))
+    since = client.get(f"/api/pieces/{piece}/annotations?after={seen}").json()
+    assert [m["id"] for m in since["added"]] == ["stroke-01"] and since["removed"] == ["stroke-02"]
+
+
+def test_putting_back_and_sending_twice_change_nothing_more(read):
+    client, piece, version = read
+    push(client, piece, add(ink("stroke-01", version, 1)), did("action-01", ["stroke-01"]))
+    assert push(client, piece, restore("stroke-01")).status_code == 200      # it is on the page: nothing to put back
+    assert push(client, piece, restore("no-such-marking")).status_code == 200
+    for _ in range(2):
+        push(client, piece, remove("stroke-01"), now("action-01", "undone"))
+        push(client, piece, did("action-01", ["other-id"], label="Not this"))    # a row is made once
+    answer = client.get(f"/api/pieces/{piece}/annotations?history=0").json()
+    assert rows(answer) == ["Pen stroke:undone"] and answer["history"]["actions"][0]["added"] == ["stroke-01"]
+
+
+def test_a_new_action_drops_the_undone_rows_and_they_stay_dropped(read):
+    client, piece, version = read
+    for n in (1, 2, 3):
+        push(client, piece, add(ink(f"stroke-0{n}", version, n)), did(f"action-0{n}", [f"stroke-0{n}"],
+                                                                         label=f"Row {n}"))
+    at = client.get(f"/api/pieces/{piece}/annotations?history=0").json()["history"]["cursor"]
+    changed = push(client, piece, remove("stroke-03"), now("action-03", "undone"),
+                   remove("stroke-02"), now("action-02", "undone"), history=at).json()
+    assert rows(changed) == ["Row 2:undone", "Row 3:undone"]      # only the rows that changed
+    push(client, piece, now("action-02", "dropped"), now("action-03", "dropped"),
+         add(ink("stroke-04", version, 4)), did("action-04", ["stroke-04"], label="Row 4"))
+    push(client, piece, now("action-03", "done"))                  # too late: it was dropped
+    fresh = client.get(f"/api/pieces/{piece}/annotations?history=0").json()
+    assert rows(fresh) == ["Row 1:done", "Row 4:done"]
+    assert on_page(client, piece) == ["stroke-01", "stroke-04"]
+    # a device that held the dropped rows is told they were dropped
+    told = client.get(f"/api/pieces/{piece}/annotations?history={changed['history']['cursor']}").json()
+    assert rows(told) == ["Row 2:dropped", "Row 3:dropped", "Row 4:done"]
+    assert told["history"]["held"] == {}
+
+
+def test_two_devices_write_one_history_and_either_undoes_the_others_row(read):
+    client, piece, version = read
+    pad = tablet(client)
+    send = lambda headers, *ops, **more: client.post(  # noqa: E731
+        f"/api/pieces/{piece}/annotations", json={"ops": list(ops), **more}, headers=headers).json()
+    send(None, add(ink("laptop-01", version, 1)), did("action-l1", ["laptop-01"], label="On the laptop"))
+    send(pad, add(ink("tablet-01", version, 2)), did("action-t1", ["tablet-01"], label="On the tablet"))
+    send(None, add(ink("laptop-02", version, 3)), remove("tablet-01"),
+         did("action-l2", ["laptop-02"], ["tablet-01"], label="Moved on the laptop", kind="move"))
+    seen = send(pad, history=0)
+    assert rows(seen) == ["On the laptop:done", "On the tablet:done", "Moved on the laptop:done"]
+    assert [a["mine"] for a in seen["history"]["actions"]] == [False, True, False]
+    assert list(seen["history"]["held"]) == ["tablet-01"]
+    # the tablet takes back the laptop's move: what the move took off is put back as it was
+    send(pad, remove("laptop-02"), restore("tablet-01"), now("action-l2", "undone"))
+    assert on_page(client, piece) == ["laptop-01", "tablet-01"]
+    back = send(None, history=seen["history"]["cursor"])
+    assert rows(back) == ["Moved on the laptop:undone"]
+    assert back["history"]["actions"][0]["mine"] is True
+
+
+def test_a_long_history_comes_a_page_at_a_time(read, monkeypatch):
+    client, piece, version = read
+    monkeypatch.setattr(viewer, "HISTORY_PAGE", 3)
+    for n in range(1, 8):
+        push(client, piece, add(ink(f"stroke-0{n}", version, 1)), did(f"action-0{n}", [f"stroke-0{n}"],
+                                                                         label=f"Row {n}"))
+    newest = client.get(f"/api/pieces/{piece}/annotations?history=0").json()["history"]
+    assert [a["label"] for a in newest["actions"]] == ["Row 5", "Row 6", "Row 7"] and newest["more"] is True
+    older = client.get(f"/api/pieces/{piece}/history?before={newest['actions'][0]['seq']}").json()
+    assert [a["label"] for a in older["actions"]] == ["Row 2", "Row 3", "Row 4"] and older["more"] is True
+    oldest = client.get(f"/api/pieces/{piece}/history?before={older['actions'][0]['seq']}").json()
+    assert [a["label"] for a in oldest["actions"]] == ["Row 1"] and oldest["more"] is False
+
+
+def test_a_row_that_is_not_one_is_refused_with_everything_sent_with_it(read):
+    client, piece, version = read
+    good = did("action-01", ["stroke-01"])
+    for bad in [did("x"), {**good, "action": {**good["action"], "kind": "magic"}},
+                {**good, "action": {**good["action"], "label": ""}},
+                {**good, "action": {**good["action"], "page": 0}},
+                {**good, "action": {**good["action"], "added": "stroke-01"}},
+                now("action-01", "forgotten"), {"op": "restore"}]:
+        assert push(client, piece, add(ink("stroke-01", version, 1)), bad).status_code == 422, bad
+    assert on_page(client, piece) == []
+    assert client.get(f"/api/pieces/{piece}/history?before=5", headers={"Authorization": "Bearer x"}
+                      ).status_code == 401
+
+
+def test_the_history_goes_with_its_piece(read):
+    client, piece, version = read
+    push(client, piece, add(ink("stroke-01", version, 1)), did("action-01", ["stroke-01"]))
+    client.delete(f"/api/pieces/{piece}")
+    with sqlite3.connect(client.app.state.store.path) as db:
+        assert db.execute("SELECT COUNT(*) FROM annotation_actions").fetchone()[0] == 0
 
 
 # ---------------------------------------------------------------- set lists
@@ -564,4 +731,5 @@ def test_the_new_tables_are_added_to_a_data_folder_that_was_there_before(tmp_pat
     with store.db(write=False) as db:
         assert db.execute("SELECT title FROM pieces").fetchone()[0] == "Radetzky"
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert {"annotations", "annotation_ops", "setlists", "viewer_settings"} <= tables
+    assert {"annotations", "annotation_ops", "annotation_actions", "setlists",
+            "viewer_settings"} <= tables
