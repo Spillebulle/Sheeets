@@ -1,0 +1,44 @@
+# Sheeets on lin-pancake-01, deployed as a Portainer stack.
+#
+# Published like the owner's other apps: a high port on the host
+# (192.168.0.4:38431), which HomeLab Manager points sheeets.blarrowtv.com at
+# through Nginx Proxy Manager (host network) with a Let's Encrypt certificate.
+# The network has a fixed subnet so the proxy's address as the container sees
+# it is known: SHEEETS_TRUSTED_PROXIES names that gateway and the host, and
+# nobody else may say who the client is.
+name: sheeets
+
+services:
+  api:
+    image: sheeets:latest
+    command: ["sheeets", "serve", "--data", "/data", "--port", "8080"]
+    restart: unless-stopped
+    environment:
+      SHEEETS_TRUSTED_PROXIES: "172.30.0.1,192.168.0.4"
+    ports:
+      - "38431:8080"
+    volumes:
+      - sheeets-data:/data
+
+  worker:
+    image: sheeets:latest
+    command: ["sheeets", "worker", "--server", "http://api:8080", "--workdir", "/work", "--jobs", "6"]
+    restart: unless-stopped
+    environment:
+      SHEEETS_WORKER_TOKEN: ${SHEEETS_WORKER_TOKEN:-}
+    volumes:
+      - sheeets-work:/work
+    depends_on: [api]
+    healthcheck:
+      disable: true
+
+volumes:
+  sheeets-data:
+  sheeets-work:
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1

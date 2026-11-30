@@ -1,0 +1,26 @@
+"""What a running server is told by its environment."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+
+@dataclass
+class Settings:
+    data: Path
+    max_upload_bytes: int = 200 * 2**20
+    max_pages: int = 300
+    lease_seconds: int = 600
+    busy_seconds: float = 30
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        env = os.environ
+        return cls(
+            data=Path(env.get("SHEEETS_DATA", "sheeets-data")),
+            max_upload_bytes=int(env.get("SHEEETS_MAX_UPLOAD_MB", "200")) * 2**20,
+            max_pages=int(env.get("SHEEETS_MAX_PAGES", "300")),
+            lease_seconds=int(env.get("SHEEETS_LEASE_SECONDS", "600")),
+        )

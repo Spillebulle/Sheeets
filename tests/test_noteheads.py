@@ -1,0 +1,403 @@
+"""Noteheads read off the page: the shape of each head the first engine boxed.
+
+No engine and no scan here: the page is drawn in each test (a white array,
+staff lines, a head of a known shape in a known box) and the MusicXML and the
+`.reading.json` tokens are built as Copisteria writes them.  Every count in a
+docstring is from `NOTES.md`, "Noteheads read off the page (2026-11-14)".
+"""
+
+import copy
+from xml.etree import ElementTree as ET
+
+import numpy as np
+
+from sheeets import noteheads, notes
+from sheeets.transcribe import PageRead
+
+W, H = 28, 24          # a head's box, as the detector draws one on a 300 dpi page
+GAP = 25               # between staff lines
+
+
+def _page(width=600, height=200, lines=(50, 75, 100, 125, 150)):
+    page = np.full((height, width), 255, np.uint8)
+    for y in lines:
+        page[y - 1:y + 2, :] = 0
+    return page
+
+
+def _box(x, y):
+    return [x - W / 2, y - H / 2, x + W / 2, y + H / 2]
+
+
+def _cross(page, x, y, thick=3.5):
+    """Two strokes corner to corner, as an engraved x-notehead."""
+    x1, y1, x2, y2 = _box(x, y)
+    yy, xx = np.mgrid[0:page.shape[0], 0:page.shape[1]]
+    inside = (xx >= x1 + 1) & (xx <= x2 - 1) & (yy >= y1 + 1) & (yy <= y2 - 1)
+    u = (xx - x) / (W / 2 - 2)
+    v = (yy - y) / (H / 2 - 2)
+    scale = (W / 2 - 2)
+    page[inside & ((abs(u - v) * scale < thick) | (abs(u + v) * scale < thick))] = 0
+
+
+def _round(page, x, y, hollow=False):
+    """A filled (or hollow) ellipse tilted up to the right, as an ordinary head."""
+    yy, xx = np.mgrid[0:page.shape[0], 0:page.shape[1]]
+    dx, dy = xx - x, yy - y
+    c, s = np.cos(0.45), np.sin(0.45)
+    a, b = dx * c - dy * s, dx * s + dy * c
+    outer = (a / (W / 2 + 1)) ** 2 + (b / (H / 2.4)) ** 2 <= 1
+    if hollow:
+        inner = (a / (W / 2 - 3)) ** 2 + (b / (H / 2.4 - 4)) ** 2 <= 1
+        page[outer & ~inner] = 0
+    else:
+        page[outer] = 0
+
+
+def _triangle(page, x, y):
+    """Filled, pointing right: a stroke down the left side, a point at the right."""
+    x1, y1, x2, y2 = _box(x, y)
+    yy, xx = np.mgrid[0:page.shape[0], 0:page.shape[1]]
+    t = (xx - x1) / (x2 - x1)
+    page[(t >= 0) & (t <= 1) & (abs(yy - y) <= (1 - t) * H / 2)] = 0
+
+
+# ------------------------------------------------------------ the reader
+
+
+def test_a_cross_is_told_from_a_round_head_by_the_white_between_its_arms():
+    """An x has ink in its four corners and none above and below its middle;
+    an ordinary head the other way about.  On the 43 engraved percussion
+    pieces, of the black heads paired with a key's note: 1,419 of 1,430
+    crosses read as crosses clean and 1,419 photocopied, and none of 14,606 /
+    14,647 ordinary heads (pitched pieces among them) read as a cross."""
+    page = _page()
+    _cross(page, 100, 75)
+    _round(page, 200, 75)
+    _cross(page, 300, 87)          # in a space
+    _round(page, 400, 87)
+    assert noteheads.shape(page, _box(100, 75), "eighth") == noteheads.CROSS
+    assert noteheads.shape(page, _box(200, 75), "eighth") == noteheads.ROUND
+    assert noteheads.shape(page, _box(300, 87), "quarter") == noteheads.CROSS
+    assert noteheads.shape(page, _box(400, 87), "16th") == noteheads.ROUND
+
+
+def test_a_hollow_head_is_not_judged():
+    """A half or whole note on a line has the line through its hole, and four
+    whole notes of the marimba pieces read as crosses that way; the reader
+    judges black heads only (quarter and shorter)."""
+    page = _page()
+    _round(page, 100, 75, hollow=True)
+    _cross(page, 200, 75)
+    assert noteheads.shape(page, _box(100, 75), "half") is None
+    assert noteheads.shape(page, _box(200, 75), "whole") is None
+
+
+def test_a_black_head_that_is_neither_round_nor_a_cross_is_another_shape():
+    """The triangles and diamonds of two kit pieces (20 and 30 heads) are
+    black, with white in two or three of the corners and ink above and below
+    the middle; none of them is read as a cross."""
+    page = _page()
+    _triangle(page, 100, 87)
+    assert noteheads.shape(page, _box(100, 87), "eighth") == noteheads.OTHER
+
+
+def _down(page, x, y, right_angle=False):
+    """Filled, point down: ink widest at the top.  `right_angle`: flat top,
+    upright right side, the left side running down to a point at the bottom
+    right, as the tambourine head of the fleet's drum-kit part is printed."""
+    x1, y1, x2, y2 = _box(x, y)
+    yy, xx = np.mgrid[0:page.shape[0], 0:page.shape[1]]
+    t = (yy - y1) / (y2 - y1)
+    if right_angle:
+        page[(t >= 0) & (t <= 1) & (xx >= x1 - 2 + t * (x2 - x1 + 2)) & (xx <= x2)] = 0
+    else:
+        page[(t >= 0) & (t <= 1) & (abs(xx - x) <= (1 - t) * (x2 - x1) / 2)] = 0
+
+
+def test_a_thin_cross_is_a_cross():
+    """A publisher's crosses are thin strokes: on the fleet's born-digital
+    drum-kit part their corners measure 0.29 to 0.55 and the top right under
+    0.45, so 434 of its 443 crosses (looked at by eye) came out "another
+    shape".  Thin, the strokes still leave the middle above and below white
+    and reach all four corners about evenly, which nothing else black does:
+    with that as a second way to be a cross, 434 of 443 read as crosses (the
+    other 9 are hollow squares), none of its 557 triangles or 555 ordinary
+    heads, and on the 43 tuning pieces 1,419 / 1,420 of 1,422 crosses clean
+    / photocopied, no ordinary head, triangle or diamond."""
+    page = _page()
+    _cross(page, 100, 75, thick=1.8)
+    _cross(page, 300, 87, thick=1.8)
+    assert noteheads.shape(page, _box(100, 75), "16th") == noteheads.CROSS
+    assert noteheads.shape(page, _box(300, 87), "eighth") == noteheads.CROSS
+
+
+def test_a_triangle_pointing_down_is_told_by_its_ink_widest_at_the_top():
+    """Ink across the top and little at the bottom, and both top corners
+    inked (a tilted ellipse leaves its top left white): on the drum-kit
+    part 538 of 561 heads on the tambourine line, all triangles by eye
+    but 3 round heads and 5 boxes over two heads, none of the 555 ordinary
+    heads or 443 crosses; on the 43 tuning pieces nothing of 30,000 ordinary
+    heads and crosses, nor their 20 triangles (which point sideways) or 30
+    diamonds; 2 grey heads of the photographed part matched until both top
+    corners were asked for."""
+    page = _page()
+    _down(page, 100, 75)
+    _down(page, 200, 87)
+    _down(page, 300, 75, right_angle=True)
+    _down(page, 400, 87, right_angle=True)
+    for x, y in ((100, 75), (200, 87), (300, 75), (400, 87)):
+        assert noteheads.shape(page, _box(x, y), "16th") == noteheads.TRIANGLE, (x, y)
+    _triangle(page, 500, 87)          # pointing sideways: another shape still
+    assert noteheads.shape(page, _box(500, 87), "16th") == noteheads.OTHER
+
+
+def test_a_head_whose_box_runs_off_the_page_is_not_judged():
+    page = _page()
+    assert noteheads.shape(page, [-5, 10, 20, 34], "eighth") is None
+    assert noteheads.shape(page, [590, 10, 615, 34], "eighth") is None
+
+
+# ------------------------------------------------------------ the rule
+
+
+def _drum(step, octave, head=None, duration=2, value="eighth"):
+    return (f"<note><unpitched><display-step>{step}</display-step><display-octave>{octave}"
+            f"</display-octave></unpitched><duration>{duration}</duration><voice>1</voice>"
+            f"<type>{value}</type>" + (f"<notehead>{head}</notehead>" if head else "") + "</note>")
+
+
+def _score(*measures, clef="<clef><sign>percussion</sign></clef>"):
+    inner = []
+    for i, content in enumerate(measures):
+        head = (f"<attributes><divisions>4</divisions>{clef}"
+                "<time><beats>4</beats><beat-type>4</beat-type></time></attributes>"
+                if i == 0 else "")
+        inner.append(f'<measure number="{i + 1}">{head}{content}</measure>')
+    return ET.ElementTree(ET.fromstring(
+        '<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>P1'
+        '</part-name></score-part></part-list><part id="P1">' + "".join(inner)
+        + "</part></score-partwise>"))
+
+
+def _token(x, pos, value="eighth"):
+    """A head the first engine read: `pos` steps above the bottom line."""
+    y = 150 - pos * GAP / 2
+    return {"real": {"det": 1.0, "p": 1.0},
+            "cls": {"v": f"note_{value}", "p": 1.0, "det": f"note_{value}"},
+            "dots": {"v": 0}, "pos": {"v": pos}, "voice": {"v": 1}, "grace": {"v": "none"},
+            "box": _box(x, y)}
+
+
+def _reading(*bars):
+    tokens, i = {}, 0
+    for b, bar in enumerate(bars):
+        tokens[str(i)] = {"cls": {"v": "measure", "det": "measure"},
+                          "clef": {"v": "perc" if b == 0 else None}}
+        i += 1
+        for token in bar:
+            tokens[str(i)] = token
+            i += 1
+    return {"tokens": tokens, "staves": 1, "systems": 1}
+
+
+def _spans(count):
+    return [PageRead(page=1, first_measure=0, measures=count, parts=1)]
+
+
+def _heads(tree):
+    return [(n.findtext("notehead") or "normal") for n in tree.iter("note")
+            if n.find("rest") is None]
+
+
+# A bar of four eighths and a half rest: G5 (pos 9) crossed, C5 (pos 5) round, twice.
+_BAR = [(60, 9, "x"), (110, 5, "o"), (160, 9, "x"), (210, 5, "o")]
+
+
+def _drawn(bars, shapes=None):
+    page = _page(width=120 + 260 * len(bars), height=200)
+    for b, bar in enumerate(bars):
+        for x, pos, what in bar:
+            draw = shapes or (_cross if what == "x" else _round)
+            draw(page, x + 260 * b, 150 - pos * GAP / 2)
+    return page
+
+
+def _tokens(bars):
+    return [[_token(x + 260 * b, pos) for x, pos, _what in bar] for b, bar in enumerate(bars)]
+
+
+def _plain_bar(heads=("", "", "", "")):
+    steps = [("G", 5), ("C", 5), ("G", 5), ("C", 5)]
+    return "".join(_drum(s, o, h or None) for (s, o), h in zip(steps, heads)) \
+        + "<note><rest/><duration>8</duration><voice>1</voice></note>"
+
+
+def test_a_cross_the_page_prints_is_written_where_the_second_engine_read_crosses_on_that_line():
+    """The page's crosses on a line Audiveris also read crosses on, anywhere
+    in the piece: written, and listed as resolved with what the file held.
+    On the 43 tuning pieces 18 such heads clean and 16 photocopied, every
+    one a cross in the key."""
+    tree = _score(_plain_bar())
+    other = _score(_plain_bar(("x", "", "", "")))
+    found = noteheads.as_printed(tree, _spans(1), {1: _reading(*_tokens([_BAR]))},
+                                 {1: _drawn([_BAR])}, other)
+    assert _heads(tree) == ["x", "normal", "x", "normal"]
+    (doubt,) = found
+    assert doubt["kind"] == noteheads.WRITTEN and doubt["resolved"]
+    assert doubt["measure"] == 0 and doubt["part"] == "P1"
+    assert "G5@0" in doubt["detail"] and "G5@1" in doubt["detail"]
+
+
+def test_a_cross_is_written_where_other_notes_on_that_line_of_a_percussion_staff_are_crosses():
+    """No second engine, or one that read nothing on that line: the file's own
+    crosses on that line of a percussion staff (copied before from the second
+    engine) are the witness.  37 and 32 heads, all crosses in the key."""
+    tree = _score(_plain_bar(("x", "", "", "")), _plain_bar())
+    bars = [_BAR, _BAR]
+    found = noteheads.as_printed(tree, _spans(2), {1: _reading(*_tokens(bars))},
+                                 {1: _drawn(bars)}, None)
+    assert _heads(tree) == ["x", "normal", "x", "normal"] * 2
+    assert [d["measure"] for d in found] == [0, 1]
+    assert all(d["kind"] == noteheads.WRITTEN for d in found)
+
+
+def test_a_cross_no_second_witness_confirms_is_a_doubt_and_the_file_keeps_its_head():
+    """A snare part's cross-sticks on the snare line, where every other note
+    is round and Audiveris read them round: 62 heads clean and 64
+    photocopied, every one a cross in the key, and still not written:
+    the reader alone is one witness."""
+    tree = _score(_plain_bar())
+    found = noteheads.as_printed(tree, _spans(1), {1: _reading(*_tokens([_BAR]))},
+                                 {1: _drawn([_BAR])}, _score(_plain_bar()))
+    assert _heads(tree) == ["normal"] * 4
+    (doubt,) = found
+    assert doubt["kind"] == noteheads.UNSURE and not doubt["resolved"]
+    assert doubt["suggestions"] and "x" in doubt["suggestions"][0]
+
+
+def test_a_round_head_the_file_has_as_a_cross_is_a_doubt():
+    """A cross copied from the second engine where the page prints a round
+    head: 1 clean and 4 photocopied, each round in the key.  Said, not
+    undone: the second engine is a witness too."""
+    tree = _score(_plain_bar(("x", "x", "x", "")))
+    found = noteheads.as_printed(tree, _spans(1), {1: _reading(*_tokens([_BAR]))},
+                                 {1: _drawn([_BAR])}, None)
+    assert _heads(tree) == ["x", "x", "x", "normal"]
+    (doubt,) = found
+    assert doubt["kind"] == noteheads.UNSURE and "C5@0.5" in doubt["detail"]
+
+
+def test_nothing_but_the_head_changes():
+    """Never the pitch, the line or the rhythm."""
+    tree = _score(_plain_bar(("x", "", "", "")))
+    before = [(e.onset, e.duration, e.pitch) for s in notes.staves(tree)
+              for b in s.bars for e in b.events]
+    noteheads.as_printed(tree, _spans(1), {1: _reading(*_tokens([_BAR]))},
+                         {1: _drawn([_BAR])}, None)
+    assert [(e.onset, e.duration, e.pitch) for s in notes.staves(tree)
+            for b in s.bars for e in b.events] == before
+    note = [n for n in tree.iter("note") if n.findtext("notehead") == "x"][1]
+    assert [c.tag for c in note] == ["unpitched", "duration", "voice", "type", "notehead"]
+
+
+def test_a_bar_whose_heads_do_not_pair_off_with_its_notes_is_left_alone():
+    """A head read that the file has no note for (or the other way about)
+    would put every later head on the wrong note of its line: the bar's
+    heads must stand on exactly the lines of its notes, as many on each."""
+    tree = _score(_plain_bar(("x", "", "", "")))
+    extra = [*_BAR, (240, 9, "x")]
+    found = noteheads.as_printed(tree, _spans(1), {1: _reading(*_tokens([extra]))},
+                                 {1: _drawn([extra])}, None)
+    assert _heads(tree) == ["x", "normal", "normal", "normal"] and found == []
+
+
+def test_a_staff_that_is_not_a_percussion_staff_is_never_given_a_cross_by_its_own_notes():
+    """Pitched music must not gain a cross: on a staff under a treble clef
+    the file's own crosses are no witness, and what the page shows is a
+    doubt.  (None of 14,606 / 14,647 ordinary heads of the tuning pieces
+    read as a cross; this is for the paper that is not engraved.)"""
+    clef = "<clef><sign>G</sign><line>2</line></clef>"
+    tree = _score(_plain_bar(("x", "", "", "")), _plain_bar(), clef=clef)
+    bars = [_BAR, _BAR]
+    found = noteheads.as_printed(tree, _spans(2), {1: _reading(*_tokens(bars))},
+                                 {1: _drawn(bars)}, None)
+    assert _heads(tree) == ["x", "normal", "normal", "normal"] + ["normal"] * 4
+    assert found and {d["kind"] for d in found} == {noteheads.UNSURE}
+
+
+def test_a_black_head_of_another_shape_on_a_percussion_staff_is_a_doubt():
+    """Triangles and diamonds: 38 of the 44 heads clean the reader called
+    neither round nor a cross and the file had round were one or the other
+    in the key.  On a pitched staff it says nothing (5 such heads clean and
+    7 photocopied on pitched pieces were round)."""
+    page = _drawn([_BAR], shapes=_triangle)
+    reading = {1: _reading(*_tokens([_BAR]))}
+    tree = _score(_plain_bar())
+    (doubt,) = noteheads.as_printed(tree, _spans(1), reading, {1: page}, None)
+    assert doubt["kind"] == noteheads.UNSURE and _heads(tree) == ["normal"] * 4
+    pitched = _score(_plain_bar(), clef="<clef><sign>G</sign><line>2</line></clef>")
+    assert noteheads.as_printed(pitched, _spans(1), reading, {1: page}, None) == []
+
+
+def test_a_head_the_file_has_as_a_cross_is_not_said_to_be_another_shape():
+    """A publisher's thin crosses measure about 0.35 in the corners, under
+    the reader's 0.45, so they come out neither round nor a cross.  On the
+    born-digital drum-kit part of the fleet that listed 131 heads the file
+    already had as crosses (copied from the second engine) as "another
+    shape": false alarms.  The file's cross has a witness; the reader's
+    "another shape" cannot tell a thin cross from a triangle, so it says
+    nothing there.  Round heads it calls another shape are still listed."""
+    page = _drawn([_BAR], shapes=_triangle)
+    reading = {1: _reading(*_tokens([_BAR]))}
+    crossed = _score(_plain_bar(("x", "", "x", "")))
+    (doubt,) = noteheads.as_printed(crossed, _spans(1), reading, {1: page}, None)
+    assert "G5" not in doubt["detail"] and "C5@0.5" in doubt["detail"]
+    allx = _score(_plain_bar(("x", "x", "x", "x")))
+    assert noteheads.as_printed(allx, _spans(1), reading, {1: page}, None) == []
+
+
+# The tambourine line: B4 (pos 4), four triangles, and a C5 round.
+_TAMBOURINE = [(60, 4, "t"), (110, 5, "o"), (160, 4, "t"), (210, 5, "o")]
+
+
+def _tambourine_bar(heads=("", "", "", "")):
+    steps = [("B", 4), ("C", 5), ("B", 4), ("C", 5)]
+    return "".join(_drum(s, o, h or None) for (s, o), h in zip(steps, heads)) \
+        + "<note><rest/><duration>8</duration><voice>1</voice></note>"
+
+
+def _tambourine_page(bars):
+    page = _page(width=120 + 260 * len(bars), height=200)
+    for b, bar in enumerate(bars):
+        for x, pos, what in bar:
+            (_down if what == "t" else _round)(page, x + 260 * b, 150 - pos * GAP / 2)
+    return page
+
+
+def test_a_triangle_is_written_where_the_second_engine_read_triangles_on_that_line():
+    """The same second witness as for a cross: Audiveris writes `inverted
+    triangle` (on the held-out engraved pieces 79 and 459 of them)."""
+    tree = _score(_tambourine_bar())
+    other = _score(_tambourine_bar(("inverted triangle", "", "", "")))
+    bars = [_TAMBOURINE]
+    found = noteheads.as_printed(tree, _spans(1), {1: _reading(*_tokens(bars))},
+                                 {1: _tambourine_page(bars)}, other)
+    assert _heads(tree) == ["inverted triangle", "normal", "inverted triangle", "normal"]
+    (doubt,) = found
+    assert doubt["kind"] == noteheads.WRITTEN and "triangle" in doubt["detail"]
+
+
+def test_a_triangle_nothing_else_confirms_is_a_doubt_that_names_it():
+    """The drum-kit part's 557 tambourine heads, written round, with no
+    triangle from the second engine: a doubt as before, but now it says what
+    the page prints and offers it, instead of "neither ordinary nor a
+    cross"."""
+    tree = _score(_tambourine_bar())
+    bars = [_TAMBOURINE]
+    (doubt,) = noteheads.as_printed(tree, _spans(1), {1: _reading(*_tokens(bars))},
+                                    {1: _tambourine_page(bars)}, _score(_tambourine_bar()))
+    assert _heads(tree) == ["normal"] * 4
+    assert doubt["kind"] == noteheads.UNSURE and "triangle" in doubt["detail"]
+    assert "neither" not in doubt["detail"]
+    assert doubt["suggestions"] == ["inverted triangle at B4@0, B4@1"]

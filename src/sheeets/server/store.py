@@ -1,0 +1,139 @@
+"""Where the server keeps things: one SQLite file and a folder of blobs.
+
+A blob is named by the sha256 of its bytes, so the same scan uploaded twice is
+stored once and a version's files can be fetched by any device that knows the
+hash.  Row ids are random strings, not counters: later, records made on
+different devices must not collide.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import secrets
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+from .config import Settings
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS accounts (
+    id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
+    created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS devices (
+    id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id),
+    label TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, kind TEXT NOT NULL,
+    created REAL NOT NULL, last_seen REAL, revoked INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS pieces (
+    id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id),
+    title TEXT NOT NULL, created REAL NOT NULL, current_version_id TEXT);
+CREATE TABLE IF NOT EXISTS uploads (
+    piece_id TEXT NOT NULL REFERENCES pieces(id), position INTEGER NOT NULL,
+    sha TEXT NOT NULL, filename TEXT NOT NULL, media_type TEXT NOT NULL,
+    PRIMARY KEY (piece_id, position));
+CREATE TABLE IF NOT EXISTS versions (
+    id TEXT PRIMARY KEY, piece_id TEXT NOT NULL REFERENCES pieces(id),
+    parent_id TEXT, created REAL NOT NULL, provenance_json TEXT NOT NULL,
+    musicxml_sha TEXT NOT NULL, doubts_sha TEXT NOT NULL, preview_sha TEXT);
+CREATE TABLE IF NOT EXISTS jobs (
+    id TEXT PRIMARY KEY, piece_id TEXT NOT NULL REFERENCES pieces(id),
+    state TEXT NOT NULL, worker_id TEXT, lease_until REAL,
+    stage TEXT NOT NULL DEFAULT '', done INTEGER, total INTEGER,
+    last_line TEXT NOT NULL DEFAULT '', error TEXT NOT NULL DEFAULT '',
+    version_id TEXT, created REAL NOT NULL, finished REAL,
+    attempts INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS doubt_reviews (
+    version_id TEXT NOT NULL REFERENCES versions(id), doubt_index INTEGER NOT NULL,
+    state TEXT NOT NULL, device_id TEXT, at REAL NOT NULL,
+    PRIMARY KEY (version_id, doubt_index));
+CREATE TABLE IF NOT EXISTS version_files (
+    version_id TEXT NOT NULL REFERENCES versions(id), name TEXT NOT NULL,
+    sha TEXT NOT NULL, PRIMARY KEY (version_id, name));
+CREATE TABLE IF NOT EXISTS renders (
+    version_id TEXT NOT NULL, kind TEXT NOT NULL, page INTEGER NOT NULL,
+    width INTEGER NOT NULL, sha TEXT NOT NULL,
+    PRIMARY KEY (version_id, kind, page, width));
+"""
+
+# Columns added after a data folder may already exist: (table, column, definition).
+MIGRATIONS = [
+    ("jobs", "attempts", "INTEGER NOT NULL DEFAULT 0"),
+]
+
+
+class Store:
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+        self.root = Path(settings.data)
+        (self.root / "blobs").mkdir(parents=True, exist_ok=True)
+        self.path = self.root / "sheeets.db"
+        # Outside `db()`: executescript commits as it goes, and the journal
+        # mode cannot change inside a transaction.
+        connection = sqlite3.connect(self.path, timeout=settings.busy_seconds)
+        try:
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.executescript(SCHEMA)
+            for table, column, definition in MIGRATIONS:
+                have = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
+                if column not in have:
+                    connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+            connection.commit()
+        finally:
+            connection.close()
+
+    @contextmanager
+    def db(self, write: bool = True) -> Iterator[sqlite3.Connection]:
+        """A connection that commits on success and rolls back on an error.
+
+        A write takes the write lock at once (BEGIN IMMEDIATE), so two writers
+        queue instead of failing half way.  A read does not: under WAL it sees
+        the last commit and never waits for a writer, which is what keeps a
+        progress stream answering while a finished reading is being stored.
+        """
+        connection = sqlite3.connect(self.path, timeout=self.settings.busy_seconds,
+                                     isolation_level=None)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys=ON")
+        try:
+            connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            yield connection
+            connection.execute("COMMIT")
+        except BaseException:
+            connection.execute("ROLLBACK")
+            raise
+        finally:
+            connection.close()
+
+    @staticmethod
+    def new_id() -> str:
+        return secrets.token_urlsafe(9)
+
+    def blob_path(self, sha: str) -> Path:
+        if len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha):
+            raise ValueError(f"not a blob name: {sha!r}")
+        return self.root / "blobs" / sha[:2] / sha[2:]
+
+    def forget_unused(self, db: sqlite3.Connection, shas) -> int:
+        """Remove each of these blobs that no row names any more."""
+        removed = 0
+        for sha in shas:
+            used = db.execute(
+                "SELECT 1 FROM uploads WHERE sha = ?1 UNION ALL SELECT 1 FROM versions "
+                "WHERE ?1 IN (musicxml_sha, doubts_sha, preview_sha) UNION ALL "
+                "SELECT 1 FROM version_files WHERE sha = ?1 UNION ALL "
+                "SELECT 1 FROM renders WHERE sha = ?1 LIMIT 1", (sha,)).fetchone()
+            if used is None:
+                self.blob_path(sha).unlink(missing_ok=True)
+                removed += 1
+        return removed
+
+    def put_blob(self, data: bytes) -> str:
+        sha = hashlib.sha256(data).hexdigest()
+        path = self.blob_path(sha)
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            partial = path.with_suffix(".partial")
+            partial.write_bytes(data)
+            partial.replace(path)
+        return sha

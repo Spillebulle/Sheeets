@@ -1,0 +1,129 @@
+"""A roll's stroke on a stem, told from a beam, from the picture.
+
+Copisteria has no class for a tremolo stroke, and Audiveris returns none: of
+159 rolls in the engraved percussion keys no file carried a mark, and where
+the stroke sits on a beamed note the detector counts it as one more beam --
+an eighth read as a sixteenth (`NOTES.md`, "Snare parts, tuplet numbers and
+rolls (2026-11-14)").  The pages here are drawn: a head, its stem, beams,
+staff lines and strokes as LilyPond prints them, at a staff space of 22 px.
+"""
+
+import numpy as np
+
+from sheeets import strokes
+
+SPACE = 22
+HEAD = (28, 22)          # a head's box, wide by tall
+
+
+def _page(width=400, height=300):
+    return np.zeros((height, width), dtype=bool)
+
+
+def _head(ink, x, y):
+    """A head with its middle at (x, y); returns its box."""
+    w, h = HEAD
+    yy, xx = np.ogrid[:ink.shape[0], :ink.shape[1]]
+    ink[((xx - x) / (w / 2)) ** 2 + ((yy - y) / (h / 2)) ** 2 <= 1] = True
+    return [x - w / 2, y - h / 2, x + w / 2, y + h / 2]
+
+
+def _stem_up(ink, box, top):
+    """A stem up from the head's right side to row `top`; returns its x."""
+    x = int(box[2]) - 2
+    ink[top:int((box[1] + box[3]) / 2), x:x + 3] = True
+    return x
+
+
+def _bar(ink, x0, x1, y, thick, slope=0.0):
+    for x in range(int(x0), int(x1)):
+        yy = int(round(y + slope * (x - x0)))
+        ink[yy:yy + thick, x] = True
+
+
+def _lines(ink, top, count=5):
+    for k in range(count):
+        ink[top + k * SPACE:top + k * SPACE + 2, :] = True
+
+
+def test_a_short_bar_across_one_stem_is_a_roll_stroke():
+    """Measured on the 43 engraved percussion pieces: the stroke crosses the
+    stem on both sides by about a third of a head each, is about 0.4 of a
+    space thick, and stands clear of the beam."""
+    ink = _page()
+    box = _head(ink, 100, 200)
+    x = _stem_up(ink, box, 100)
+    _bar(ink, x - 25, x + 3, 100, 9)              # the beam, to the stem on the left
+    _bar(ink, x - 9, x + 12, 140, 9, slope=-0.15)  # the stroke
+    assert strokes.across(ink, box, "up") == (1, 1)
+
+
+def test_a_beam_running_on_to_the_next_stem_is_not_a_roll_stroke():
+    ink = _page()
+    box = _head(ink, 100, 200)
+    x = _stem_up(ink, box, 100)
+    _bar(ink, x - 40, x + 60, 100, 9)
+    _bar(ink, x - 40, x + 60, 115, 9)             # a second beam: a sixteenth
+    assert strokes.across(ink, box, "up") == (0, 2)
+
+
+def test_a_beam_stub_on_one_side_of_the_stem_is_not_a_roll_stroke():
+    """A broken beam is drawn to one side only; a stroke crosses the stem."""
+    ink = _page()
+    box = _head(ink, 100, 200)
+    x = _stem_up(ink, box, 100)
+    _bar(ink, x - 40, x + 3, 100, 9)
+    _bar(ink, x - 16, x + 3, 130, 9)              # stub, well clear of the beam
+    assert strokes.across(ink, box, "up")[0] == 0
+
+
+def test_a_staff_line_through_the_stem_is_not_a_roll_stroke():
+    ink = _page()
+    _lines(ink, 110)
+    box = _head(ink, 100, 110 + 4 * SPACE - SPACE // 2)
+    _stem_up(ink, box, 60)
+    assert strokes.across(ink, box, "up")[0] == 0
+
+
+def test_a_stroke_lying_over_a_staff_line_is_still_found():
+    """Three of the misses of the first version: a stroke over the top line
+    reads as the line's full width on the rows they share."""
+    ink = _page()
+    _lines(ink, 110)
+    box = _head(ink, 100, 110 + 3 * SPACE)
+    x = _stem_up(ink, box, 60)
+    _bar(ink, x - 9, x + 12, 106, 9)              # over the line at 110
+    assert strokes.across(ink, box, "up")[0] == 1
+
+
+def test_three_strokes_on_a_quarter_are_counted_three():
+    ink = _page()
+    box = _head(ink, 100, 220)
+    x = _stem_up(ink, box, 120)
+    for y in (128, 150, 172):
+        _bar(ink, x - 9, x + 12, y, 9, slope=-0.15)
+    assert strokes.across(ink, box, "up") == (3, 0)
+
+
+def test_a_steep_beam_is_not_a_roll_stroke():
+    """marimba-02: a beam across two staves at a steep slope cuts the stem in
+    short slices on both sides, like a stroke; its ink runs on far past a
+    head's width.  18 notes were called rolls before this was looked at."""
+    ink = _page()
+    box = _head(ink, 150, 250)
+    x = _stem_up(ink, box, 60)
+    _bar(ink, x - 120, x + 120, 160, 9, slope=-0.45)
+    assert strokes.across(ink, box, "up")[0] == 0
+
+
+def test_a_stem_with_nothing_on_it_has_no_stroke_and_no_beam():
+    ink = _page()
+    box = _head(ink, 100, 200)
+    _stem_up(ink, box, 120)
+    assert strokes.across(ink, box, "up") == (0, 0)
+
+
+def test_a_head_with_no_stem_gives_nothing():
+    ink = _page()
+    box = _head(ink, 100, 200)
+    assert strokes.across(ink, box, "up") is None

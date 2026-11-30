@@ -1,0 +1,883 @@
+# CLAUDE.md
+
+Guidance for Claude Code working in this repository.
+
+## What this is
+
+Sheeets takes a scanned score and writes out one part as its own sheet music.
+`README.md` says how to use it; `NOTES.md` is the engineering log — every
+threshold in the code has a measurement behind it there, and most of them exist
+because something plausible was wrong. Read `NOTES.md` before changing a number
+in `detect/`, `crop.py` or `reflow.py`.
+
+## Where this is going — decided 2026-11-10, read this first
+
+The owner restated the goal on 2026-11-10, and it is **not** the one the
+paragraph above describes. Everything below this section was written for the
+old goal (one part out of a score) and is still true of the code it describes;
+this section says what the code is now *for*.
+
+1. **Ingest any image or PDF of sheet music and reproduce it, whole, in a
+   common notation format.** One format first — **MusicXML** — and others
+   later as exporters that read it (MIDI, MEI, LilyPond, PDF). MusicXML was
+   chosen because the retype half already produces and checks it, and because
+   MuseScore, Sibelius, Dorico and Finale all open it.
+2. **Accuracy above everything, and doubt is surfaced, not resolved.** Where
+   the reading is uncertain the user is to be *asked* (eventually in an app
+   built around this). Until the app exists, every doubt goes into a
+   machine-readable sidecar next to the MusicXML, with the bar, the reason,
+   and the candidate fixes where there are any.
+3. **Ingest as is.** No automatic musical edits. Padding a system with rests,
+   changing a rest's length to fit the bar numbers, trimming an over-long bar
+   — under this goal those are *suggestions* in the sidecar, not changes to
+   the file. Structural repairs that only stop an engraver crashing are still
+   allowed, still reported.
+4. **Pulling one part out of a score is no longer an ingest feature.** It
+   becomes an operation in the later app's editor, on the output file.
+   `extract`, `--part` and `retype` stay and stay working, but they are not
+   where new work goes.
+
+What this changes in practice:
+
+- The product is the MusicXML for the whole page. The engraved PDF is a
+  *preview* to put beside the scan.
+- The new entry point is `sheeets transcribe` (`transcribe.py`), which keeps
+  every part the engine read instead of selecting one.
+- Accuracy has to be measured at the level of **notes**, which nothing here
+  did before: bar counts and bars-that-add-up cannot see a wrong pitch.
+  `tools/roundtrip.py` engraves music whose every note is known, puts it
+  through the pipeline, and scores what comes back. See `NOTES.md`, "Scoring
+  notes, not bars", for what it measures and — as important — what it cannot.
+- The fleet is ten percussion and timpani cases. It remains the regression
+  net for real paper and says nothing about pitched music, chords or piano.
+
+### The transcribe half, as built on 2026-11-10
+
+Four modules, all new, and one tool:
+
+| module | what it is |
+|---|---|
+| `notes.py` | MusicXML as notes (onset, length, spelled pitch per staff per bar) and `compare`, which lines two scores up bar by bar and counts. Pure functions. Used two ways that must not be confused: against a known answer it is *accuracy*; between two readings of one page it is only *agreement*. |
+| `render.py` | Preparing a page for the engine: `levels` (lighting divided out, greys stretched), `fitNN` (resize until staff lines are NN px apart), registered by name like detectors. Photography, knows nothing about music. |
+| `transcribe.py` | The wiring, and the doubts: join pages part by part, read each page several ways, vote, check, write MusicXML + `.doubts.json` + a preview PDF. |
+| `tools/roundtrip.py` | The benchmark: sixteen generated cases, four kinds of input. |
+| `two_engines.py` | Two engines on one score: the first writes, the second's disagreements become doubts, its notehead shapes are copied where both read the note. |
+| `tools/percussion.py` | Percussion from PDMX (`tools/percussion_pick.py` chooses it), engraved and read back. A ceiling, on music people wrote. |
+
+How a page is read, in order, and why each step is there — every one of
+these has a section in `NOTES.md` with the measurement:
+
+1. **A PDF is rendered at the resolution that puts 30 px between staff
+   lines**, capped by pixels, instead of rendering at 300 dpi and enlarging.
+   Enlarging a raster made a small-print score read *worse* than leaving it.
+2. **Each page is read three ways** — `levels-fit25`, `levels-fit30`,
+   `levels-fit20` — because different preparations make different mistakes:
+   on the simulated scan the best single reading has 8 bars wrong of 510 and
+   only 2 are wrong in all three.
+3. **The main reading is chosen per page**: the first that the engine
+   returned anything for. Audiveris can crash on one preparation of a page.
+4. **A part's multi-bar rest counts are set to what the page prints**
+   (`barnum`, `reconcile`) — every reading, before they are compared. Called
+   with `pad=False`: a count read off the page is a reading, but bars nobody
+   read are *not* put in as rests here the way `retype` does. The shortfall
+   is a doubt and the file stays short.
+5. **A time signature its bars disagree with is corrected**
+   (`metre_doubts`), but only to a length that is a metre.
+6. **`combine` votes bar by bar**: only a reading whose bar adds up may vote,
+   the most common version wins, the main reading wins a tie.
+7. **Two checks on the key**, neither of which changes anything: a key that
+   lasts one system and changes back (`signature_doubts`), and a key first
+   seen at the head of a system with no change read on the line before
+   (`late_key_doubts`) — the engine misses a mid-line change of key and picks
+   it up a line late, with every bar adding up.
+8. **Rehearsal letters are read off the page and put in**, for a single-staff
+   part only, by `marks.py` and `retype._place_marks` exactly as `retype`
+   uses them. A refusal names the letters in its doubt.
+9. **Text is listed, not checked** (`text_doubts`): titles and names once, a
+   lyric or a non-word beside the staff at its bar. Nothing is removed.
+10. **On a score the printed bar numbers are a check only** (`_score_numbers`).
+11. **A page where every staff has a percussion clef is read again for drum
+   notation** (`drum_reader`). The setting finds x-noteheads and invents
+   them on pitched music, so it is never left on.
+12. **One staff to a system read as several parts is joined**
+   (`join_one_instrument`) when the labels can be one instrument, and
+   listed when they cannot.
+13. Everything doubtful is written to the sidecar; a bar settled by a vote is
+   still listed, and a doubt that names no bar (missing bars, a failed page)
+   is counted separately in the summary.
+
+Rules for working on it, each learned by getting it wrong the same day:
+
+- **Run `tools/roundtrip.py` before and after, on at least clean and
+  photocopy.** It is to this half what the fleet is to the other, and it has
+  already reversed two "obvious" improvements: blurring the grain off a page
+  (two points *worse* on clean input) and sharpening a soft one (nothing).
+- **A roundtrip figure is a ceiling.** Generated music, one engraver, simulated
+  damage. Never quote one as what real paper will give. The README says this
+  where it quotes them; keep it there.
+- **Do not blur.** The engine wants edges. `clean` and `soft` are registered
+  only as the record of that.
+- **A size is a staff size, not a multiplier**, and there is a pixel limit
+  (`AudiverisRecognizer.max_pixels`, raised to forty million by a constant
+  that is not in Audiveris's documentation). Past the limit the engine writes
+  nothing and exits 0.
+- **Two readings that both add up and differ are not a majority.** The main
+  one stays and the bar is a doubt. Do not make `combine` braver without the
+  benchmark saying so: plain two-of-three voting was *worse* than the best
+  reading alone.
+- **MusicXML writes a multi-bar rest as N measures.** Do not expand it again.
+- **Nothing from `transcribe` has been compared note for note with a real
+  page.** The fleet has no answer key. Until some real pages are transcribed
+  by hand and checked in beside the fleet (outside the repository), every
+  real-paper claim about this half is a count of doubts, not an accuracy.
+- **Set a thing to what the page prints; never put a thing in because a
+  count wants it.** A rest's printed length and a metre the bars themselves
+  spell out are readings and are applied, listed. Padding rests, a "probable"
+  key, a trimmed bar are edits and are suggestions. If a new correction does
+  not fall clearly on the first side, it is a suggestion.
+
+### Two engines, from the evening of 2026-11-10
+
+`two_engines.py` is now what `sheeets transcribe` runs when both engines are
+installed: **Copisteria writes the file, Audiveris checks it.** Copisteria is
+an external program (`copisteria` on PATH, a `.cmd` in `C:\Users\spill\tools\bin`
+that runs it from its own venv with checkpoints forced to weights-only loading;
+`CopisteriaRecognizer` in `recognize/engines.py`). Measured against real answer
+keys (`NOTES.md`, "A second engine"): 96 real piano systems 0.868 against
+Audiveris's 0.576; and every bar Copisteria got wrong was a bar the engines
+read differently, while all 90 bars they agreed on were right. So:
+
+- **Read the held-out figures before believing any of the rules below**
+  (`NOTES.md`, "Held-out piano systems (2026-11-13)"). Every rule here was
+  measured on the same 100 real piano systems (OLiMPiC dev), where the chain
+  adds 196 notes to Copisteria's 4,911 of 5,691. On 100 systems from the test
+  split that no rule had seen it adds **22** to 4,880 of 5,453: 15 bars
+  changed, 10 better, 3 the same, 2 worse. The rhythm rebuild and the partial
+  line-up, +209 on the first hundred, changed nothing there. No rule is net
+  harmful; none is worth what the first hundred said. And bars the engines
+  agree on are *not* all right: 10 of 285 wrong held-out (2 of 256 before).
+  What did hold: the review order (AUC 0.748 against 0.754). Of 44
+  held-out wrong bars with no doubt, 35 sat in systems never compared; the
+  stave matching below leaves 9 unsaid and 8 in lines said unchecked. That test
+  sample is now spent; a new rule needs systems neither hundred has.
+- **Almost nothing is swapped.** Taking Audiveris's bar where only it adds up
+  scored 0.867 against 0.868, and eleven other selection rules lost on at
+  least one set (`NOTES.md`, "Where the wrong notes come from"). The second
+  engine produces doubts (`engines-differ`, with its version as the
+  suggestion), with the listed exceptions below:
+- **A fuller bar is taken** (`take_fuller_bars`, 2026-11-12): where
+  Audiveris's bar holds every note Copisteria wrote *and more*, adds up, its
+  readings agree, and clef, key and time are the same. 157 of 158 such bars
+  were better against the keys; the unguarded version made 13 of 33 piano
+  bars worse. The doubt stays, marked resolved, with Copisteria's version.
+  Do not loosen the guards without all five sets.
+- **Copisteria reads a page twice when the engines differ** (`read_again`,
+  `--detector 2m`, about 20 s a page). Its second reading is never the file
+  and never votes (a vote was worse on a bar in every percussion set). It
+  does two things: a differing bar where the two Copisteria readings also
+  differ goes first in the review order (`reread_differs`; AUC 0.73-0.83
+  against 0.38-0.63 for confidence alone), and where the second reading's bar
+  is exactly Audiveris's and holds no fewer notes, it is taken and listed
+  (`take_second_readings`; 54 bars on the benchmarks, 53 better, none worse
+  against a key that has the bar). Resizing the page is *not* a second
+  reading: 0 of 632 bars differed.
+- **Noteheads.** Copisteria has no x-notehead class;
+  where both engines put a note at the same time on the same line, Audiveris's
+  head shape is copied, and that is listed.
+- **A file whose parts come apart is Audiveris's** (`uneven_grouping`): when
+  Copisteria's pages hold different numbers of parts and Audiveris read the
+  same number on every page, Audiveris's file is written, with one
+  `second-engine-wrote` doubt.
+- **The frame is set to what the page prints** (`frame.py`, `set_frame`,
+  2026-11-12), first of all, from Copisteria's own detections: a printed time
+  signature the file's bars were stretched to avoid (72 bars the page's, 0 the
+  file's), a clef change the file lacks (18 of 18), a tuplet with no number
+  or bracket anywhere in its bar written plain (13 of 13). Each is a resolved
+  `written-as-printed` doubt. Bars the two Copisteria readings wrote under
+  different times are kept out of `take_second_readings` (`timed_apart`);
+  two other guards lost notes. `deskew-levels` as the main reading lost on
+  photocopies and is not used.
+- **A bar's rhythm is rebuilt from Copisteria's own heads and beams**
+  (`rhythm.py`, `rhythm.as_read`, run in `set_frame`, 2026-11-13). Two things
+  are written in, each a resolved `written-as-printed` doubt holding the bar
+  the file had: triplets, for a voice that is all one value beamed in threes
+  (13 bars, 13 better), and the printed values, only where the file's bar
+  does not add up and the reader called nothing a tuplet (91 bars, 90 better,
+  1 same). No note is made or moved on the staff. On the 100 real piano
+  systems: 4,930 → 5,075 of 5,691 (5,107 with `lineup.py`). Everything else it can rebuild is a
+  `rhythm-as-printed` offer (35 of 56 better, 18 worse — which is why).
+  Quintuplets and septuplets were invented, not found. Do not loosen without
+  the piano systems.
+- **A page's reading is lined up with the file's bars in part where it
+  cannot be whole** (`lineup.py`, behind `witness.tokens_by_bar`): the frame,
+  the rhythm and the witness all need it, and it used to refuse the whole
+  page (13 of 100 real piano systems, half the fleet's pages). Only where
+  the counts leave exactly one arrangement and its heads match the file's
+  notes in two of every three bars; a bar left out is *unknown*, not a rest.
+  On 643 pages that lined up before, 0 of 18,079 staff-bars differ. Do not
+  loosen it without both of those checks: a wrong line-up rewrites a bar from
+  another bar's heads.
+- **A dropped bar is put in** (`dropped_bars.put_in`, 2026-11-13): where
+  Copisteria's own barlines show a bar its file lacks, they count exactly
+  Audiveris's bars on that line, the place is certain, and Audiveris's bar is
+  settled, adds up and has the same clef, key and time. One part, one staff.
+  56 bars, 56 the key's; unguarded, bars with notes were 0 right of 5. A
+  resolved `bar-put-in` doubt; later bars are renumbered. Where a guard
+  fails, the `missing-bars` doubt carries Audiveris's bar as the suggestion.
+- **A rhythm two readers doubt is Audiveris's** (`take_agreed_rhythms`): same
+  pitches in the same number, only the rhythm differs, Audiveris settled and
+  adding up, and either Copisteria's bar does not add up or its own second
+  reading differs. 41 bars, 41 better — on engraved percussion only. It has
+  never fired on real paper; it is the first rule to remove if a real key
+  disagrees. Without the second-reading witness it was 24 better, 5 worse.
+- **Audiveris's other readings are held against each differing bar**
+  (`checker_marks`, `Doubt.checker_agrees`): where one of them is exactly
+  Copisteria's bar, the doubt says so and goes last in the review order,
+  unless Copisteria reread the bar differently. 118 of 121 such bars were
+  Copisteria's right (32 of 34 on real piano) — not clean enough to resolve,
+  so it is order and wording only. Audiveris being unanimous, adding up, or
+  agreeing with itself across a page predicted nothing and is not used.
+- **Staves the engines count differently are matched by their notes, and
+  what cannot be matched is said** (`match_staves`, `as_one_staff`,
+  `not_checked_doubts`, 2026-11-13). Two staves are one staff when they share
+  at least 5 notes, at least a fifth of the smaller staff's, and 3 times what
+  either shares with any other; all matches run top to bottom or none is
+  used. Matched staves are compared bar by bar; a line of an unmatched staff
+  is one `not-checked` doubt, a bar there that Copisteria reread differently
+  is `second-reading-differs`, and `readings.bars_unchecked` counts them.
+  Doubts only: no file changed on any set. Wrong bars with nothing said:
+  46 → 3 on the first hundred piano systems, 44 → 9 held-out (run once);
+  about half the added per-bar doubts are on right bars. Looser numbers
+  mis-matched staves (2 and 7 wrong matches); do not loosen them without the
+  identity check in `NOTES.md`, "Systems nothing was compared on". The taking
+  rules, `repeat_signs.forgive` and `fill` pair staves by position and must
+  not run across differing stave counts.
+- **The key signature is set to what the page prints** (`frame.keys_as_printed`,
+  `two_engines.set_keys`, 2026-11-13; after the second engine is read, before
+  the comparison): only where every staff of the line opens with the same
+  signature in Copisteria's detections, no other signature box is on the
+  line, Audiveris has that key on every staff of that line, and the file
+  states no change later in the line. Notes with no accidental of their own
+  are respelled; a resolved `written-as-printed` doubt per part per line.
+  Tuned on the fresh hundred (`work/olimpic-fresh`): 4,993 → 5,137 of 5,965,
+  28 bars better, 4 same, 0 worse. On 100 unread test systems
+  (`work/olimpic-test2`, now spent) it fired once: 4 bars, 4 better, +15.
+  Nothing changed on the first hundred, held-out, engraved sets or fleet. Do
+  not drop the Audiveris guard: without it a line in 4 flats becomes 5 sharps.
+  Two wrong bars lost their only doubt by it (they were listed only because
+  the whole line differed by key).
+- **A system is not handed to Audiveris** when the staves differ: 166 → 162
+  fresh, 332 → 311 first hundred, 413 → 366 held-out. `offer_other_staves`
+  puts Audiveris's reading on the existing staves doubt as a suggestion only.
+- **One review order over every doubt** (`review.py`, a pure leaf; the sidecar
+  carries `review_order`, the API a `rank` per doubt computed at request
+  time): bars or a page the file lacks, bars Copisteria read two ways, other
+  open doubts on a bar by confidence, open doubts naming no bar,
+  checker-agrees bars (last even if reread differently), then records of
+  changes and text. First doubt on a wrong bar: 5 → 63 files of the fresh
+  hundred, 2 → 57 of the first. Promoting a doubt by its kind's precision
+  lost on both hundreds; do not.
+- **The tuning set is `work/olimpic-fresh`** (100 dev systems, same songs as
+  the first hundred). Both test-split hundreds are spent. On the second one
+  the rules before the key rule added 14 notes to 4,775 of 5,928, 11 bars
+  better and 5 worse, and `clefs_as_printed` made 2 bars worse (-16): its
+  "18 of 18" is an engraved-and-tuned figure.
+- **The older rules on unseen systems, and two guards** (`NOTES.md`, "The
+  older rules, held to a second witness (2026-11-13)"). A third unread
+  hundred (`work/olimpic-test3`, spent): Copisteria 5,243, chain 5,265 of
+  5,933; 15 bars better, 4 same, 4 worse. The chain adds about twenty notes
+  in six thousand on unseen systems (+22, +29, +22). `take_second_readings`
+  lost notes there for the first time (5 better, 3 worse, -14); over three
+  unseen hundreds it is 18 better, 4 worse, all four an octave line both
+  witnesses missed. It is the first rule to re-measure, on a fourth sample.
+  Two guards, each tuned on one test2 system and firing on nothing else:
+  printed values are offered (`rhythm-as-printed`), not written, where
+  Audiveris holds the file's bar note for note (`agreed_bars`); a clef not
+  level with the staff's notes is not set and is a `detections-differ` doubt.
+  The second engine is now read before `set_frame`. Time as printed, agreed
+  rhythms and dropped bars have never changed a bar on 500 real piano systems.
+- **Percussion, measured out on 2026-11-14** (`NOTES.md`, "Percussion: where
+  the wrong notes are, and what was done"). Of 1,126 notes lost on the
+  engraved set, only about a seventh sit in bars where Audiveris or the
+  second reading holds the key's bar; the rest is in no reading. Eight
+  pieces carry 80% of it. A tuplet whose extent the page marks
+  (`rhythm.marked`, 5:4 and 7:4 too) was 29 bars of 29 better on the tuning
+  pieces and 2 better, 2 worse on unseen ones, so it is a `rhythm-as-printed`
+  offer only: `rhythm.rebuild` runs without marks first and what that writes
+  stands. Voices are split by stem in `rhythm.layout`. `notes.exact_tuplets`
+  stops the key's 7:4 rounding being counted as wrong. kit-02 (33 notes) and
+  vibraphone-06 (197) are faults in the key, not the reading. Both held-out
+  percussion sets (`work/percussion-heldout`, `-heldout2`) are spent. What
+  is left needs the first engine: a one-line staff, x-notehead and tremolo
+  classes, an ottava and a 15ma clef class, the number on a tuplet figure.
+- **Bar-repeat signs** (`repeat_signs.py`, benchmark `tools/repeats.py`): a
+  bar Copisteria wrote out from a sign it saw is un-listed where Audiveris
+  left it empty, and named once per page (`repeat-signs`); an empty bar is
+  filled with the bar before only where Audiveris read a one-bar sign (40 of
+  40), otherwise it is a `repeat-sign-unread` doubt. Two-bar and beat repeats
+  are listed, never expanded. No bar is inserted.
+- **Copisteria writes no system breaks.** `mark_systems` counts barlines level
+  with each clef in its detections and writes them in only when the count
+  equals the measures written. Without that the page's bar numbers, rest
+  counts and rehearsal letters cannot be used.
+- **Percussion noteheads, rolls and one-line staves** (2026-11-14; `NOTES.md`,
+  "Noteheads", "Thin crosses", "One-line staves, read as five").
+  `noteheads.as_printed` reads each head off Copisteria's own box: a cross
+  (thick or a publisher's thin strokes) or a triangle point down is written
+  only where Audiveris has that head on that line of that staff, or the
+  percussion staff's other notes on that line do; otherwise a
+  `notehead-differs` doubt offering it. Held-out crosses 973 -> 1,079; the
+  fleet's drum-kit part 128 -> 420 of 443 thin crosses. `copy_noteheads` no
+  longer copies Audiveris's `inverted triangle` (79 and 459 invented on the
+  held-out caches, 0 printed). A roll's value is set from its strokes
+  (`strokes.py`, `rhythm.mark_rolls`; held out 14 bars better, 0 worse); the
+  printed tuplet number is a suggestion only (held out 0 better, 1 worse).
+  A page whose staves print one line (`detect.single`) is read by Copisteria
+  with four lines drawn round each (`render` `oneline`) and written back as
+  `<staff-lines>1</staff-lines>` (`one_line.py`, resolved `one-line-staff`);
+  Audiveris is not given the drawn page (it read almost nothing and added
+  false doubts). Held-out 3's five one-line pieces: 1 -> 849 of 1,333 notes
+  clean, 1 -> 858 photocopied; the other 15 pieces byte-identical; no false
+  page among 584. Engraved only: no real one-line staff has been read.
+- `--engine audiveris` (or any engine) still runs one engine as before.
+
+Where it stands at the end of 2026-11-10 (figures in `NOTES.md`, per-file
+detail in `tests.md`): on the sixteen generated cases three readings get
+0.992 of notes right from a clean PDF, 0.975 from a simulated scan, 0.978
+from a simulated photocopy. On real paper, eight fleet cases run: three come
+back correctable from the list of doubts (the timpani part, the crooked scan,
+four pages of the bound score) and five are not read. What to do next, in
+order of what it would buy:
+
+1. **An answer key for real pages.** Transcribe by hand, or correct in
+   MuseScore, the four score pages and the timpani part; keep the MusicXML in
+   `fleet/` and point `notes.compare` at it. Nothing else turns the
+   real-paper figures into accuracy, and it needs the owner or a musician.
+2. **Small print in a damaged image** — the one benchmark case far below the
+   rest (0.86–0.89), and unreadable from the simulated phone. No page size
+   fixes it (measured at five sizes); `--readings 5` buys two points.
+3. **Bar numbers on a score** are checked but not applied, and the check has
+   run on one system of real paper. Rehearsal letters on a score are not
+   read at all.
+4. What the engine never returns: trills. Text it returns wrongly, and
+   nothing here can correct it — it is only listed.
+5. The preview for the stacked-parts case (the converter writes a `.ly` that
+   uses an undefined voice).
+
+## The server and the apps, from the night of 2026-11-10
+
+Design: `docs/superpowers/specs/2026-11-10-apps-design.md`. Plan and progress:
+`docs/superpowers/plans/2026-11-10-milestone-1-server-and-ingest.md`, ledger in
+`.superpowers/sdd/…/progress.md` (every ruling made while building is there).
+Milestone 1 is **deployed** at `https://sheeets.blarrowtv.com` (2026-11-10, with
+the owner's OK): Portainer stack `sheeets` (id 60) on `lin-pancake-01`, host
+port 38431, HomeLab Manager service 46 (DNS, NPM proxy host 136, Let's
+Encrypt) and Kuvasz monitor 48 on `/api/health`. The owner's servers are still
+touched only with their OK.
+
+- `src/sheeets/server/` is wiring like `cli.py`: `store.py` (SQLite + blobs by
+  sha256), `auth.py` (argon2id, one token per device, sha256 stored, sign-in
+  limit per address and overall), `jobs.py` (queue, leases, attempt cap),
+  `progress.py` (reads transcribe's progress lines; its tests pin the exact
+  strings), `render.py` (scan PNGs, Verovio SVG with `data-n` per measure),
+  `app.py` (the API — the one contract every client uses), `worker.py`.
+  The `take` route applies what a doubt offers (the `take` field: the second
+  engine's bar, the rhythm as printed, a bar put in or taken out, the bar
+  before repeated); the worker sends `page_readings` for the rhythm offer.
+- `sheeets serve` prints a **setup code** until the account exists;
+  `sheeets add-worker` makes a worker token; `sheeets worker` reads pieces.
+- `SHEEETS_TRUSTED_PROXIES` names the proxy; `*` is refused, because trusting
+  every address let a client choose its own and dodge the sign-in limit.
+- `app/` is the Svelte 5 interface, house style, accent hue 330, built into
+  `src/sheeets/server/web/` by `npm run build`. `npx vitest run` for its tests,
+  `node tools/shots.mjs <url> <token-file> <out> <hash…>` for screenshots in
+  both themes at three widths.
+- `docker/` holds the image (everything pinned and hash-checked; no score can
+  enter it) and the compose file. **Build the web UI on this PC first and never
+  inside the image**: pancake's Xeon E5-2450 has no AVX2 and the bundler dies
+  there with "Illegal instruction". The image is built on pancake through
+  Portainer's build API from a context tar; `sheeets-smoke` in it runs all 847
+  tests (none skip). A smoke script that says "passed" has to have run them:
+  the first version printed it after pytest failed to install.
+- `lin-fridge-01`'s GPU is an **RTX 2070** (Turing, 8 GB), not the GTX 1080
+  first assumed. No GPU worker yet.
+- Look at the review screen beside the scan, as with the PDF: doing so found
+  engine-difference doubts with no bar number and a reading drawn off the
+  bottom of its page, neither visible in any figure.
+
+## Where this is up to
+
+**Both halves run end to end on ten real scans, and the honest summary is that
+`extract` works and `retype` varies enormously with the paper.**
+
+`extract` — cut a staff out of a scan and lay it out as a part — is the settled
+half. It is verified against a bound nineteen-stave score, a photograph, a
+photocopy of a photocopy, and a book of thirty-two pages holding twenty parts.
+
+`retype` — recognise the music and set it again — produces a PDF on all ten,
+and that is the *only* thing true of all ten. On the two Ruslan parts it is
+close to usable: 402 measures against the 403 the pages number themselves,
+LilyPond's bar check clean, rehearsal letters in, page fits the paper. On the
+worst photocopy it reads 93 bars of about 104, and 46 of them do not add up.
+The spread is the fact, and `FLEET.md` keeps the table.
+
+What a fresh part now carries beyond the notes: multi-measure rests drawn as
+one numbered bar, dynamics, `solo`, rehearsal letters where their bar is known,
+and instrument changes where a closed vocabulary can vouch for the reading.
+What it does not carry: **trills** (Audiveris returns no `<trill-mark>` and no
+`<wavy-line>` at all — nothing downstream can restore what was never read), and
+anything else printed beside the staff that the vocabulary cannot name, which
+is reported as a list of bars to check rather than dropped silently.
+
+The current open faults are the last section of `NOTES.md`. The two that matter
+most: the timpani part's system 6, where the page's rests of 4/16/24/14/34/3
+come out as one 73-bar lump because six different single corrections fit the
+arithmetic equally well; and the trills.
+
+## The rule this project turns on
+
+**Measure, then write it down.** This is image processing on real paper: every
+"obviously correct" threshold here has already been wrong once, and the failures
+are quiet — a wrong number of staves, not an exception. So:
+
+- Print what a page actually contains before believing a change helped.
+- When you learn something (a dpi, a skew, a threshold that separates two
+  things), put the number in `NOTES.md`, not in a commit message.
+- Never state that something works against a real score unless a real score has
+  been through it. The README's "verified / not verified" split is load-bearing;
+  keep it honest.
+
+## Two halves, and the difference between them
+
+`extract` is geometry: it cuts the right staff out of the scan. It can be
+checked by looking, and it is verified against a real score.
+
+`retype` is recognition: an OMR engine reads the music and LilyPond sets it
+again. It **guesses**, and it guesses plausibly. Everything in that half is
+built around not trusting it: every measure is added up against its time
+signature, the bars in the scan are counted before recognition happens so a
+missing bar can be seen at all, and the result carries a `trustworthy` flag and
+a page-by-page report rather than prose.
+
+Never soften that. If a change makes the retype path look more confident than
+its numbers justify, it is the wrong change.
+
+## A part carries evidence a score does not
+
+A page prints its own answer key: a bar number over every system after the
+first, and a count over every multi-measure rest. `barnum.py` reads both and
+`reconcile.py` makes the recognition agree with them. This is the only outside
+check the retype half has, and it caught a failure nothing internal could: a
+401-bar timpani part recognised as 255 measures, every measure of it well
+formed.
+
+Rules that keep it honest, and that must survive a refactor:
+
+- **A bar number belongs to the system; a rest count belongs to a staff.**
+  That distinction is the whole reason this works on a score and not only on a
+  part. The number printed above the top staff counts the same bars for the
+  percussion at the bottom as for the cornets at the top, so it is read there
+  and used for any staff. The multi-measure rests are read on the staff being
+  extracted (`reconcile.staves_by_page`) — read them off the top of a score and
+  they are the first instrument's.
+- **Nothing is used unless it is a *run*.** `numbers_are_worth_using` wants
+  most systems to carry a number; `choose` takes the longest ascending
+  selection; `drop_what_the_page_denies` throws out any number that makes
+  nonsense of the systems either side of it. A misread number is a plausible
+  number in the wrong place and it spoils *two* spans, not one.
+- **Arithmetic before OCR.** Once the printed bars are counted, the total of a
+  system's rests is forced by the bar numbers. One unreadable count is solved
+  for; one wrong count is corrected only if a single change fixes the sum *and*
+  the new value looks like a misreading of what was read. Anything less certain
+  is refused and reported.
+- **A restored rest is not a guess** — a multi-measure rest has no content
+  beyond its length — but changing a rest's length silently would be. Every
+  change is reported and lands in the report's warnings.
+- **Padding is for the numbering, not for the music.** Where bars cannot be
+  recovered they go in as rests so that bar 300 is still bar 300, and they are
+  named for proofreading. Never quietly.
+- **The page's systems and the recognition's are not always the same count.**
+  Audiveris splits a printed system in two; a crooked page loses one to the
+  detector. Throwing the page's numbers away when the counts differ discards
+  the only outside evidence there is — and on one part it also discarded ten
+  rehearsal letters that had been read correctly. `reconcile.align_spans`
+  lines the two up by how many bars each holds, allowing a page system to take
+  several recognised spans and a few recognised spans to be left out, and
+  refuses unless the answer is clearly better than pairing them off.
+- **A letter may only be placed where its bar is known.** A player trusts a
+  letter, so a letter in the wrong bar is worse than none. Nothing is placed
+  in a system whose bars the reconciliation could not line up (its total is
+  right and its insides are not), and a page's letters are all refused if any
+  two would share a bar or come out of order — rehearsal letters ascend, which
+  makes the mapping checkable.
+- **The barlines may only put a *floor* under a bar number.** They are the
+  independent witness that catches a number read as something else entirely,
+  and the first version of `_page_agrees` used them wrongly: it added up the
+  multi-measure rest counts read off the system and refused any bar number
+  that disagreed with the total. Those counts are the unreliable half — the
+  dropped tens digit is the whole reason this machinery exists — so it was
+  asking the suspect to vouch for the witness, and it silently cost a timpani
+  part seventy-three bars. What the paper can honestly say is that a system
+  cannot hold *fewer* bars than it has barlines, and cannot hold more unless
+  there is a multi-measure rest to hide them in.
+
+## Shape
+
+Roughly 8,900 lines of Python under `src/sheeets/`, 2,900 of tests, no score
+in the repository. Stages are independent and registered, and that is worth
+protecting:
+
+- The transcribe half is `render.py` (prepare the page) → `recognize/` →
+  `barnum.py`/`reconcile.py` → `score_xml.py` → `notes.py` (compare the
+  readings), wired only in `transcribe.py`. `notes.py` and `render.py` import
+  nothing later than `detect/`; keep `notes.py` pure.
+
+- `sources.py` → `detect/` → `layout.py` → `select.py` → `crop.py` →
+  `reflow.py` → `export/`, wired only in `pipeline.py`.
+- The retype half is `barnum.py` (read the page's own numbers) →
+  `recognize/` → `reconcile.py` (make the two agree) → `score_xml.py` →
+  `engrave.py`, wired only in `retype.py`.  `reconcile.py` is pure functions
+  over a tree and a list of facts; keep it that way, it is the part most
+  likely to need arguing with.
+- A stage may not import a later one. `detect/` must not know what an exporter
+  is; `export/` must not know how staves were found.
+- New detector, exporter or recogniser: implement the protocol and `register()`.
+  No `if` in the pipeline.
+- `recognize/` is a seam, not a feature. No OMR engine ships here; two are
+  driven as external programs (`recognize/engines.py`) and found by environment
+  variable. Writing half an engine would be worse than none.
+- `score_xml.sanitize` may only make *structural* repairs — things that stop an
+  engraver dead. It must never change which notes are played, and every repair
+  it makes is reported.
+
+## Look at the PDF
+
+The retype half checks itself with numbers, and the numbers are worth what they
+say — but the first time the retyped timpani part was *looked at* rather than
+counted it was correct and unusable: multi-measure rests drawn as two dozen
+empty bars, the instrument's name half off the paper, the publisher's imprint
+sung across bar 211 as a lyric, and a line with thirty bars on it. None of that
+appears in any figure the run prints, and none of it would have been found by
+adding another check.
+
+So: open the PDF. Render a page and read it before believing a change to the
+engraving helped. `NOTES.md` has the four faults and what each one turned out
+to be.
+
+**Then put it beside the scan.** Looking at the fresh part alone is already
+worth more than every number the run prints, and it is still not enough: the
+faults it cannot show are the ones where something on the page is simply
+*absent* from the output, because a page with nothing wrong on it looks fine.
+Setting the retyped timpani part next to page 2 of its scan, at the point
+where every count agreed and LilyPond had no complaint, showed two whole
+classes of loss at once — fifteen boxed rehearsal letters and every one of the
+part's trill signs. Neither is in any figure, and neither would ever have been
+found by looking at the output on its own.
+
+**And check what the engraver said.** `LilyPondEngraver.engrave` keeps the log
+and `Engraved.complaints()` reads it. A failed bar check means the barline grid
+is wrong from that point to the end of the part, and no count of measures can
+see it: the run that put a timpani part 915 pt wide on a 595 pt page printed
+402 measures, 402 bars, six flagged, and one line in a log nobody read.
+
+## How testing works here — read this before running anything
+
+Three layers, and they test different things. The first needs nothing but the
+checkout; the other two need the fleet, which is real copyright music and is
+**not in this repository**.
+
+| layer | what it proves | what it needs | how long |
+|---|---|---|---|
+| **1. unit tests** | nothing was broken structurally | the checkout only | ~15 s |
+| **2. fleet, geometry** | staves are still found on real paper | the fleet PDFs | ~4 min |
+| **3. fleet, `--retype`** | the music still comes out | fleet + Audiveris + LilyPond + tesseract | 25–40 min cold |
+
+```console
+PY=C:/Users/spill/.venvs/sheeets/Scripts/python.exe        # not the global python
+
+$PY -m pytest                                             # layer 1, 847 tests
+$PY tools/fleet.py --manifest fleet/fleet.json
+$PY tools/fleet.py --manifest fleet/fleet.json --only castell --retype
+$PY -m sheeets.cli retype fleet/scores/ruslan-timpani-part.pdf \
+    --part all -o out.pdf --workdir work/ --reuse
+```
+
+**Where the fleet is on this machine.** `fleet/` in the checkout
+(`C:/Users/spill/Code/Sheeets/fleet/`) — `scores/` (nine PDFs, ten cases),
+`fleet.json`, `rule-parts.json` (the book's twenty parts),
+`fleet.results.json` (the baseline the change column diffs against), `work/`
+(cached recognition for castell, prismatic, timpani and ruslan-perc) and
+`out/`. **The whole folder is gitignored and must stay that way**: it is in
+the tree for convenience, not in the repository. It was kept outside until
+2026-11-10 because the checkout then sat in a synced OneDrive tree, where an
+ignore rule stops a commit but not a sync; the checkout has since moved out
+of OneDrive, so that reason is gone. If the checkout ever moves back under a
+synced folder, move `fleet/` out again first. The paths inside both
+manifests are absolute and were retargeted on the move — retarget them again
+(recipe in `fleet/README.txt`) if the checkout moves.
+
+**`tests.md` in the repo root is the private index of that fleet** — which
+file is which case, what each one historically broke, the measured geometry
+per case, and the baseline table. It is gitignored, along with `fleet/`,
+`*.pdf`, the manifests and `work/`, `out/`, `scores/`. `FLEET.md` stays the public
+description and names no real file; anything that names one goes in
+`tests.md`. **Keep it that way**, and add to `tests.md` whenever a case
+teaches something about *that page*.
+
+**The toolchain on this machine, installed 2026-08-27.** All three layers
+run. Check with `sheeets engines` rather than assuming, and if a layer cannot
+run, **say which one and why** rather than reporting the layers that did as
+though they were the whole net.
+
+| | where | how it is found |
+|---|---|---|
+| Python + `sheeets` | `C:\Users\spill\.venvs\sheeets` | **use this venv, not the global Python** |
+| Audiveris 5.6.2 | `C:\Users\spill\tools\audiveris\Audiveris.exe` | `SHEEETS_AUDIVERIS` (user env var) |
+| LilyPond 2.24.4 | winget package dir, `bin` on PATH | `lilypond` on PATH |
+| `musicxml2ly` | `C:\Users\spill\tools\bin\musicxml2ly.cmd` | that dir is on PATH |
+| tesseract 5.4.0 | `C:\Program Files\Tesseract-OCR` | on PATH |
+| legacy `eng.traineddata` | `C:\Users\spill\tools\tessdata` | `TESSDATA_PREFIX` (user env var) |
+
+Both env vars are set for the user, so any program can pick them up, not
+only this session. The venv is outside the OneDrive tree on purpose.
+
+**The global Python cannot run the suite.** Something in the user's global
+site-packages installs a top-level `tests` package, and `from tests.conftest
+import SPACE, STAVES` binds to *that* one — two collection errors and no way
+to run. This repo's `tests/` has no `__init__.py`, so it loses to a regular
+package whatever the path order; a `PYTHONPATH` fix does not help and adding
+an `__init__.py` here to win a fight with an unrelated package would be the
+wrong repair. Use the venv.
+
+**Audiveris 5.6.2, not the newest.** 5.11.0 exists. 5.6.2 is the nearest
+*release* to the 5.6.3 tag the fleet's numbers were measured against, and
+recognition output is what the whole baseline compares to, so the version is
+pinned deliberately. Upgrading is allowed — but it is a fleet-wide change and
+belongs in a run where the change column is read, not a quiet bump. The
+Windows MSI carries its own Java 21, so the Java note above applies only to
+building from source.
+
+**`work/` was not in the archive**, so the first `--retype` run here is a cold
+one: 25–40 minutes over all ten. Keep the directory afterwards — with it a
+fleet run is about four minutes.
+
+## The test suite
+
+**847 tests, no score and no OMR engine needed, about 15 seconds** — all 847
+pass on this machine; four skip where tesseract or LilyPond is missing. They are
+the fast half of the safety net; the fleet (next section) is the slow half, and
+neither substitutes for the other. Every test here is named as a sentence about
+the behaviour, and where a test exists because something was measured and found
+wrong, its docstring carries the measurement — those docstrings are the reason
+to read a test rather than skim it.
+
+```console
+pip install -e .[dev]
+python -m pytest                    # all 847
+python -m pytest tests/test_marks.py
+python -m pytest tests/test_reflow.py::test_a_one_staff_system_still_has_barlines
+python -m pytest -k "barline or rehearsal"
+```
+
+**Where the pages come from.** No real music is committed — it is somebody's
+copyright and it is megabytes. `tools/make_fixture.py` *draws* a page instead:
+evenly spaced staves, barlines, note-shaped ink, optionally tilted by a known
+angle so the deskew can be checked against a number rather than an impression.
+`tests/conftest.py` puts that on the path and exposes it as fixtures
+(`score_pdf`, `page_image`, `expected_tops`). Tests that need MusicXML build
+the tree with `ElementTree` in the test itself, shaped the way Audiveris
+actually writes one.
+
+| file | tests | what it holds down |
+|---|---|---|
+| `test_detect.py` | 8 | Staff finding: long horizontal runs, Otsu, deskew against a known angle, a line broken into fragments, and a staff recovered where the grid says one belongs — plus that nothing is *invented* where the grid is already even. |
+| `test_layout.py` | 9 | Grouping staves into systems. The three signals — a barline joining two staves, equal group sizes, the gap between them — each get a case that the other two get wrong. |
+| `test_crop.py` | 5 | The band around a staff: keep the markings, leave the page furniture. |
+| `test_select.py` | 9 | `--part`: `bottom`, `top`, an index, a range, `all`, `name:`. Includes the OCR'd-name matching and the sticky staff memory that stops nineteen labels being read on all 27 pages. |
+| `test_reflow.py` | 12 | Cutting a system into page-width pieces. Barlines vs stems, never cutting mid-bar, a faint barline, a one-staff system, and not slicing through something printed over the barline. |
+| `test_pipeline.py` | 8 | The extract path end to end on a drawn page, plus the manifest round-trip and that a missing part is a warning and not a crash. |
+| `test_cli.py` | 4 | `inspect` and `extract` from the command line, including the overlay. |
+| `test_book.py` | 8 | Splitting a book of parts by its page headers, using headers as OCR really returned them. |
+| `test_recognize.py` | 28 | The recognition *seam*. No engine ships here, so what is tested is the registry, the protocol and the wiring — plus rejoining the movement files Audiveris writes when it thinks a system is indented, which is where the photograph case lost two thirds of its music. |
+| `test_barnum.py` | 9 | Reading the page's own bar numbers and multi-measure rest counts, and `bars_wanted` arithmetic over them, including boxed numbers printed high and two unnumbered systems split only when the sum is exact. |
+| `test_reconcile.py` | 13 | Which witness is believed where — the printed numbers or the barline count — and the two placement guards. Getting this backwards silently drops bars out of the middle of a part, which is exactly what it did once. |
+| `test_marks.py` | 25 | Rehearsal boxes and the words beside the staff: finding a box by its four strokes, keeping one whose letter cannot be read, the sequence logic, and the vocabulary matcher with the junk readings that broke it. |
+| `test_score_xml.py` | 48 | The biggest file, and the part of retyping that needs no engine at all: joining pages, checking every bar against its time signature, multi-measure rests, spanners, voices, over-long bars, note naming, and LilyPond's own complaints. |
+| `test_retype.py` | 11 | The retype wiring: a page counted, joined, checked and reported, and the result telling the truth about how much of it to trust. |
+| `test_notes.py` | 19 | MusicXML as notes and the comparison: a wrong pitch, a wrong length, a missing bar and a multi-bar rest each counted as what it is, and a missing bar not shifting every bar after it into an error. |
+| `test_render.py` | 15 | Page preparations: the registry and chained names (`levels-fit25`), a fitted page landing on the staff size asked for, and uneven lighting divided out without the ink going with it. |
+| `test_transcribe.py` | 59 | The transcribe wiring with a canned recogniser: every part kept, pages joined part by part, the vote and its refusal to vote, the metre correction, the per-page fallback when a reading fails, and every doubt reaching the sidecar. |
+| `test_two_engines.py` | 139 | One engine writes, the other checks: agreed bars unlisted, differing bars listed with both versions, nothing swapped, either engine failing, noteheads crossing over, Copisteria's system breaks (from its own `.reading.json` first, barlines otherwise; a mid-line clef and a `:||:` are not breaks; stale breaks cleared), where its multi-bar rests sit, a page the second engine could not read said once, time and key signatures held against what the page prints, each differing bar's confidence for the review order, and rests taken together when the two readings count them differently. |
+| `test_witness.py` | 13 | Copisteria's reading held against its own file: a tuplet bracket set aside, a tuplet with no sign seen, note values that differ, and a page whose reading does not line up left unchecked. |
+| `test_decisions.py` | 6 | Taking the second engine's bar on a person's choice: notes replaced, number and line break kept, durations restated in common divisions, refused under a stated different clef, key or time, and unknown is not different. |
+| `test_dropped_bars.py` | 20 | A bar the page shows and Audiveris read, put into Copisteria's file: only where the barlines count Audiveris's bars, the place is certain and the frame is the same; later bars renumbered, doubts following their bar; otherwise a suggestion. |
+| `test_rhythm.py` | 63 | A bar laid out again from its heads, beams and tuplet figures: chords by position, voices by stem, a triplet group on its own grid, each voice filling the bar in one way only, heads paired one for one with the file's notes, and nothing done when any of that fails. |
+| `test_lineup.py` | 18 | Lining up part of a page: one staff dealt out in order, the one choice of clef marks that fits, a short system left out and never placed, a page with fewer parts, and refusal where a rival arrangement fits the notes too. |
+| `test_chosen_bars.py` | 13 | A bar put in, taken out or written as the bar before on a person's choice, every doubt following its bar, and each refused where the file is no longer as the doubt found it. |
+| `test_server_actions.py` | 16 | The five offers taken through the API (`take`): a new version each, reviews carried, a second press refused, a settled difference offering nothing. |
+| `test_extra_bars.py` | 12 | Bars the page does not print: one printed bar cut in pieces (each piece's music starting where the last stopped) and a line cut by the image's edge — listed, never merged. |
+| `test_missing_bars.py` | 21 | Bars the page shows and the file lacks: Copisteria's file held against its own barlines, per clef line and line by line, so a one-line staff written as one bar is said, and a bar dropped from the empty edge of a line named where it fell, with a faintly seen repeat sign said. |
+| `test_frame.py` | 44 | The frame set to what the page prints, from Copisteria's own detections: a time signature the file stretched bars to avoid, a clef change the file lacks (notes kept on their staff positions), a tuplet with no number or bracket on the page written plain, and an octave-figure clef listed. |
+| `test_review.py` | 15 | One review order over every doubt: bars the file lacks, bars read two ways, other open bars by confidence, bar-less doubts, checker-agrees bars, then records and text; nothing dropped; the sidecar and `two_engines.review_order` saying the same order. |
+| `test_repeat_signs.py` | 38 | Bar-repeat signs: a bar written out from a seen sign un-listed and named once per page, an empty bar filled only where Audiveris read a one-bar sign, any other empty bar on such a page a doubt, two-bar and beat repeats listed, and `<measure-repeat>` opened and closed. |
+| `test_noteheads.py` | 17 | Noteheads read off the page from the first engine's own boxes: a cross (thick or thin strokes) or a triangle point down written only with a second witness on that line, anything else listed and offered, a head the file has as a cross never called another shape. |
+| `test_strokes.py` | 9 | Tremolo strokes on a stem counted from the image, for a roll's value. |
+| `test_tupletnum.py` | 4 | The number printed over a tuplet figure, read for a suggestion only. |
+| `test_single_lines.py` | 10 | One-line staves found on a page (`detect.single`): staff-wide thin lines in no five-line staff, with heads on them, and no partner line; piano scans' thick lines not taken for one. |
+| `test_one_line.py` | 8 | A staff read with four lines drawn round it written back as one line: unpitched on E4, a percussion clef, `<staff-lines>1</staff-lines>`, five lines back after it. |
+
+**Two conventions worth keeping.** A test name is a claim in English —
+`test_a_trill_sign_is_not_a_triangle`,
+`test_a_missed_box_does_not_overwrite_the_letter_beside_it`,
+`test_a_slur_that_changes_voice_is_not_a_slur` — so a failure reads as a
+sentence about what broke. And when a guess turns out wrong, the test that
+pins the correction records **what was measured**, not just the expected value:
+`test_a_naming_carried_by_one_reading_alone_is_dropped` says which of
+thirty-three namings was wrong and why it was the only single-vote one. Those
+notes are what stop the next session re-making the same mistake, and several
+already have.
+
+**What the suite cannot tell you.** It draws its own pages, so they are upright,
+evenly printed and complete, which is exactly what real paper is not. It has no
+OMR engine and no LilyPond in the loop, so nothing here proves the output is
+*musically* right. Every fault in the "Look at the PDF" section above passed the
+whole suite. Green tests mean nothing was broken; they never mean the part is
+good.
+
+## The fleet
+
+`FLEET.md` describes a set of real scans the pipeline is run over — a bound
+score, a clean part, a photocopy, a crooked scan, a photograph, a
+born-digital part, stacked parts, manuscript, a book of parts. **The music is
+copyright and is never committed**; the manifest and the PDFs are kept out of
+the repository and `tools/fleet.py` is pointed at them. On this machine they
+are in the gitignored `fleet/` folder, and `tests.md` says which file is which
+case — see "How testing works here" above.
+
+Run it before and after any change to `detect/`, `layout.py`, `crop.py` or
+`reflow.py` — and, since the retype half started making claims about the music,
+before and after anything in `reconcile.py`, `marks.py`, `words.py` or
+`score_xml.py` too. A change that improves one case and quietly ruins another
+is the normal failure mode here, and the fleet's change column is the only
+thing that catches it.
+
+It has earned that twice over recently. A vocabulary for the words beside the
+staff was tuned on the percussion part, where it named four markings correctly
+and invented none; run over the *timpani* part it put seven drums onto a part
+that has none of them. And the voice-aware bar repair looked finished at 113
+over-long voices fixed until the fleet showed that 34 of them were bars whose
+*time signature* was the real fault. One case says ship it; two cases say what
+the setting should be.
+
+`--retype` over all ten is 25–40 minutes with Audiveris. `--only <name>` is the
+loop to work in; the geometry-only run (no `--retype`) is about four minutes and
+is enough for anything in `detect/`, `layout.py`, `crop.py` or `reflow.py`.
+
+## Things that will look like shortcuts and are not
+
+- Rendering below 300 dpi because it is faster. At 150 dpi this score loses a
+  third of its staves and says nothing about it.
+- Assuming the deskew direction instead of re-measuring it.
+- Filtering staff-line candidates by bounding-box height. Use thickness
+  (`area / width`); a tilted line has a tall box.
+- Cutting a system anywhere but at a barline.
+- Committing a score. They are copyrighted and they are megabytes; the tests
+  draw their own pages with `tools/make_fixture.py` and the fleet keeps its
+  music in the gitignored `fleet/` folder (`FLEET.md`). `.gitignore` covers
+  `fleet/`, `*.pdf`, the manifests and `tests.md` — do not loosen it, never
+  `git add -f` anything under `fleet/`, and do not put a score anywhere else
+  in the tree.
+- Judging a detector change on the synthetic fixtures alone. They are upright,
+  evenly printed and complete, which is exactly what real paper is not.
+- Stopping at the first binarisation that "looks reasonable". Eleven evenly
+  spaced staves look perfectly healthy on a page that has thirteen.
+- Taking the longest run of rehearsal letters as the right one. Loosening the
+  box detector doubles what is found and the longest run gets *longer* — A to U
+  on a piece with A to O. A run says what was read is real; it says nothing
+  about what else was invented. A run that does not begin at A is not placed,
+  and neither is one that is mostly *correction*: the chain reaches outwards
+  and declares each unused candidate the next letter without looking at it,
+  which is right for one misread box in a good run and catastrophic otherwise.
+  Measured with a generous detector on a publisher's part: twenty-six
+  candidates, four letters actually read, and a confident A to Z came back.
+- Looking for a rehearsal box as **one connected component**. On a publisher's
+  part the frames are printed grey — no pixel darker than 100, most of the
+  frame lighter than 160 — so at a threshold tight enough to separate a box
+  from the music the frame arrives in pieces, and at one generous enough to
+  catch the whole frame the box joins the ties and the bar number beside it.
+  Eight boxes of fifteen, three of them read. A rectangle is **two tall
+  vertical strokes of the same height, closed top and bottom, with white
+  between them**, and that description survives the generous threshold: the
+  longest vertical run in each column picks the sides out exactly (seventeen
+  columns of 2480 on one band, and they are the six box sides and nothing
+  else). Fifteen of fifteen, nothing spurious.
+- Dropping a box whose letter could not be read. That was right while the
+  shape test was the generous half; it is the other way round now, and
+  dropping the box throws away the *position*, which is what lets the run
+  close over the hole. Keep the box with an empty reading and let the sequence
+  supply the letter.
+- Reading a word off the page by asking what it says. Ask which of a known
+  list it is. Two- and three-letter abbreviations at this size are past
+  tesseract on their own — the first attempt got three answers out of
+  ninety-eight and two were rubbish — and the same crops read correctly once
+  the question is "S. Dr., B. Dr., Tri., … or none of them?", because the
+  closeness of the answer is then its own filter. Two things had to be right
+  as well: `--psm 7` alone (the earlier version voted three page-segmentation
+  modes against each other and the noisy one outvoted the right one), and one
+  vocabulary entry per instrument. "S. Dr." and "Bass Dr." are four characters
+  apart, and a misread `ff` in front of `S.Dr.` scores 0.91 against the wrong
+  drum.
+- Handing tesseract a tighter, cleaner, bigger crop. It does its own
+  thresholding and layout work on what it is given. Isolating a rehearsal
+  letter from its frame and enlarging it — both plausible, both measured, both
+  broke a run that the plain crop reads correctly. The same enlargement is
+  what *fixed* the rest counts. Measure per case; do not generalise.
+- Believing a barline count, or checking the printed numbers against one. On a
+  part there is no second staff to vote, so a stem crossing the staff counts as
+  a barline: the estimate is within a fifth on five of the ten fleet cases and
+  **518 against 68** on a tightly written drum-kit part. Two ways of filtering
+  those stems out were measured and both are recorded as rejected in
+  `reflow.system_barlines` — each fixes the dense cases and destroys the
+  photocopies, where nothing has clear paper beside it. Where a page numbers
+  its systems, those numbers win outright; the barline count is a fallback and
+  is labelled an estimate when reported.
+
+## Commands
+
+```console
+pip install -e .[dev]
+python -m pytest                                     # 847 tests, no score needed
+
+sheeets engines                                      # what is installed here
+sheeets inspect score.pdf --pages 3 --overlay out/   # which staff is which
+sheeets extract score.pdf --part bottom -o part.pdf
+sheeets retype  score.pdf --part bottom -o fresh.pdf --workdir work/ --reuse
+sheeets parts   book.pdf -o parts/                   # split a book by part
+```
+
+`--part` takes `bottom`, `top`, an index (`-1`, `17`), a range (`17..18`),
+`all`, or `name:Timpani`. The entry point is `sheeets` (`pyproject.toml`
+`[project.scripts]`); `python -m sheeets.cli` is the same thing and is what to
+use from a checkout that is not installed.
+
+**What has to be on PATH.** `lilypond` and `musicxml2ly` for the engraving, and
+an OMR engine found by environment variable — `SHEEETS_AUDIVERIS`,
+`SHEEETS_OEMER`, or a template in `SHEEETS_OMR_COMMAND`. Audiveris is much the
+better of the two and takes a build: it needs Java 21 where master needs Java
+25, so build the 5.6.3 tag, and it wants `TESSDATA_PREFIX` pointing at a
+tessdata directory with the **legacy** `eng.traineddata` (Ubuntu ships
+LSTM-only). `tesseract` itself is called directly — not through `pytesseract` —
+for the instrument labels, the rehearsal letters and the bar numbers, so
+without it those three go quiet rather than failing.
+
+Always pass `--workdir` and `--reuse` while working on the joining, checking or
+engraving stages: recognition is the slow part (Audiveris is minutes a page)
+and re-doing it wastes an hour. In score mode the cache is per *page*, so a
+second part from the same score costs nothing.
+
+For the fleet, `--only` is the fast loop:
+
+```console
+python tools/fleet.py --manifest fleet/fleet.json    # geometry, ~4 min
+python tools/fleet.py --manifest fleet/fleet.json --only castell --retype
+```

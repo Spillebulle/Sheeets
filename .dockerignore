@@ -1,0 +1,19 @@
+# Scores are copyright and never go into an image (CLAUDE.md).
+fleet/
+work/
+out/
+scores/
+*.pdf
+*.mxl
+*.musicxml
+tests.md
+# Not needed in the image.
+.superpowers/
+app/node_modules/
+app/
+**/__pycache__/
+*.egg-info/
+.venv/
+sheeets-data/
+.snapshots/
+.pytest_cache/

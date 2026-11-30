@@ -1,0 +1,79 @@
+/* Sheeets base styles: house components from STYLE-GUIDE.md §7, read from
+   tokens only.  <html class="web"> is set once in index.html (§6.5). */
+@font-face {
+  font-family: "Archivo";
+  src: url("../fonts/Archivo.ttf") format("truetype");
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--window);
+  color: var(--text);
+  font: var(--text-body) / var(--lh) var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+}
+#app { height: 100%; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
+.figure { font-family: var(--font-figure); font-variant-numeric: tabular-nums; font-size: var(--text-tiny); }
+
+h1 { font-size: var(--text-page); font-weight: 600; color: var(--text-strong); margin: 0; }
+.lede { color: var(--text-muted); margin: 4px 0 0; }
+.eyebrow { font-size: 10px; letter-spacing: 2px; text-transform: uppercase; color: var(--placeholder); }
+.muted { color: var(--text-muted); }
+.dim { color: var(--text-dim); }
+
+.btn {
+  height: var(--h-button); padding: 0 12px; border-radius: var(--r-ctl);
+  border: 1px solid transparent; background: var(--control); color: var(--text);
+  font: var(--text-control) var(--font-ui); display: inline-flex; align-items: center;
+  gap: 8px; cursor: pointer; white-space: nowrap; text-decoration: none;
+  transition: background var(--t-hover) var(--ease);
+}
+.btn:hover { background: var(--control-hover); text-decoration: none; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.06); }
+.btn.outline { background: transparent; border-color: var(--line); }
+.btn.ghost { background: transparent; color: var(--text-muted); }
+.btn.ghost:hover { color: var(--text-strong); }
+.btn.danger { background: var(--critical-bg); color: var(--critical); }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+
+.field {
+  height: var(--h-field); padding: 0 10px; width: 100%;
+  background: var(--field); border: 1px solid var(--line); border-radius: var(--r-ctl);
+  font: var(--text-control) var(--font-ui); color: var(--text-strong);
+}
+.field::placeholder { color: var(--placeholder); }
+.field:focus { outline: none; box-shadow: 0 0 0 2px var(--accent-ring); }
+label.stack { display: flex; flex-direction: column; gap: 6px; font-size: var(--text-control); color: var(--text-muted); }
+
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 2px; gap: 2px; }
+.seg button {
+  border: 0; background: transparent; padding: 3px 10px; border-radius: 4px;
+  font: var(--text-small) var(--font-ui); color: var(--text-muted); cursor: pointer;
+}
+.seg button.on { background: var(--control); color: var(--text-strong); }
+
+.badge { display: inline-block; font-size: var(--text-tiny); padding: 1px 6px; border-radius: var(--r-tight); background: var(--control); color: var(--text-muted); }
+.badge.caution { background: var(--caution-bg); color: var(--caution); }
+.badge.good { background: var(--good-bg); color: var(--good); }
+.badge.critical { background: var(--critical-bg); color: var(--critical); }
+.dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; flex: none; background: var(--text-dim); }
+.dot.caution { background: var(--caution); }
+.dot.good { background: var(--good); }
+.dot.critical { background: var(--critical); }
+
+.card { background: var(--chrome); border: 1px solid var(--line); border-radius: var(--r-card); }
+.error { color: var(--critical); font-size: var(--text-control); margin: 0; }
+
+/* Progress (§7.18): a track and a fill; an unknown amount is an empty track. */
+.track { height: 4px; border-radius: 2px; background: var(--control); overflow: hidden; }
+.track > span { display: block; height: 100%; background: var(--accent); }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

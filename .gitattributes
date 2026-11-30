@@ -1,0 +1,4 @@
+# LF everywhere: a CRLF "#!/bin/sh" broke the image once (NOTES.md, "The server, deployed").
+* text=auto eol=lf
+*.ttf binary
+*.png binary

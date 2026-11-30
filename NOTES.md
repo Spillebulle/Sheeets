@@ -1,0 +1,8188 @@
+# Notes
+
+What was measured, and what it cost to find out. Everything here was run against
+a real scan (Obrasso brass band score of Glinka's *Ruslan and Ludmila* overture,
+29 pages, A4 landscape, 300 dpi, spiral bound) or against the synthetic pages in
+`tools/make_fixture.py`. Keep it that way: if a number appears here it should be
+one somebody printed, not one somebody expected.
+
+## Resolution decides whether any of this works
+
+The staves on a nineteen-stave score are tiny. Measured on this scan:
+
+| render dpi | staff space | staves found on p3 (of 19) |
+|---|---|---|
+| 150 | 5.5 px | 11, and 0 on two pages |
+| 300 | 10.9 px | 19 on all 27 music pages |
+
+At 5 px a staff line, a beam and a slur are the same object to any threshold, so
+detection does not fail loudly — it returns a plausible, wrong number of staves.
+`PdfSource.native_dpi()` reads the resolution the scan actually holds (here the
+embedded images are 2480×3508 on an A4 page, so exactly 300) and `--dpi auto`
+never goes below 300.
+
+## Skew is real, and its direction is not obvious
+
+Every page of this scan is out of true, alternating in sign because the book was
+turned over between pages: measured skews ran from -0.41 to +0.59 degrees. At
++0.59 degrees a staff line drifts 36 px across the page — three staff spaces,
+enough that a full-width projection smears five lines into one grey band.
+
+The first fix rotated the wrong way, which is easy to do: "slope in image
+coordinates, y down" and "PIL's `rotate` is counter-clockwise" cancel out to a
+sign that has to be tried rather than reasoned about. With the sign backwards
+the skew *doubles*, and the page still half-works, which is worse than failing:
+
+| page | measured slope | rotate −θ, residual | rotate +θ, residual |
+|---|---|---|---|
+| p3 | +0.00422 | +0.00829 | **−0.00016** |
+| p16 | +0.00987 | +0.01715 | **+0.00009** |
+| p21 | −0.00719 | −0.01383 | **−0.00026** |
+
+So the detector rotates, re-measures, and keeps the direction that flattened the
+page. It costs one extra detection on a tilted page and it cannot be got wrong.
+
+## Thin means thin, not short
+
+The first component filter kept "wide and less than 22 px tall" (bounding box).
+On the two most tilted pages — p16 and p26, both at 0.57 degrees — that threw
+away *every* staff line, because a 2 px line that drifts 36 px has a 38 px box.
+Both pages came back with zero staves.
+
+Thickness is `area / width`. A staff line is 2–3 px thick however tilted it is.
+That one change took the two dead pages to 19 staves each.
+
+## Five in a row is not how staves are found
+
+Grouping "five consecutive detected lines that are evenly spaced" fails whenever
+anything else long and thin lands between two staves — a hairpin, a long slur,
+the trill line over the timpani. One intruder breaks the run and the whole staff
+is lost, and on this score that cost 5 to 9 staves a page.
+
+Searching for the *pattern* instead — for each unused line, look for four more
+at multiples of the estimated spacing, within 35 % — is immune to intruders,
+because an extra line simply never gets picked up. Same pages, 19 staves.
+
+Staff spacing itself comes from the gaps between detected lines: inside a staff
+there are four small gaps and between staves one big one, so the median of the
+smaller 60 % is the spacing even when lines are missing.
+
+## The binding shadow, and the barline it ate
+
+A spiral-bound scan has a black band down one edge — holes and shadow — and it
+swaps sides page to page (this scan: left on odd pages, right on even; measured
+as 15–20 % ink in the outer 60 px). Cropping the label column pulls it in.
+
+Finding it as "the last full-height dark column within the outer 12 %" was
+wrong: the *opening double barline* of a staff is full-height ink about 180 px
+in, so the trim jumped to it and swallowed the instrument label sitting between
+the two. The shadow has to be **contiguous with the page edge**: walk in from
+the edge and stop at the first clear run of 20 px. The label came back.
+
+## Cut the systems evenly, not greedily
+
+A system here is 3 300 px wide at 300 dpi (279 mm). Enlarged to a playable
+1.75 mm staff it becomes 525 mm, so it has to be cut into pieces — and the cuts
+must be barlines, or bars get sliced in half.
+
+Filling each piece to the brim and letting the last take the remainder left a
+two-bar stub at the end of all 27 systems. Deciding how many pieces are needed
+first (`ceil(width / max)`), aiming for equal widths and snapping each aim to
+the nearest barline within 35 % gives lines that look deliberate. Same score, 87
+pieces greedy vs 81 even.
+
+## Barlines: both ends, and don't be fussy about the middle
+
+A barline is a column of ink spanning the staff. So is a note stem — measured on
+this percussion part, stems reach about 85 % of the staff height, and at that
+threshold a bar of quavers offered a "barline" every couple of centimetres. What
+separates them is **ink at both ends**: a stem hangs off a notehead and reaches
+one outer line, not both. On p4's percussion staff that took 23 candidates down
+to 9.
+
+Being strict about the ends was then wrong in the other direction. Measured on
+p3, the real barlines cover 93–95 % of the staff and their top pixel lands one
+or two rows *under* the fitted staff line — the fit is a least-squares line
+through a scan, not a ruler. Testing the outermost row exactly, at 95 %,
+rejected three consecutive barlines and left a 970 px stretch of music with no
+legal cut point in it, so the layout put a cut through the middle of bar 4. The
+fix: measure coverage over the staff inset by 8 %, and look for the ends within
+a small zone rather than on one exact row. Same page, 6 barlines → 12.
+
+Belt and braces on top of that: if the aimed-for cut has no barline within the
+snap window, take the furthest barline that still fits rather than cutting where
+the aim landed. A short line is a cosmetic problem; a sliced bar is a musical
+one.
+
+**And then: one staff is not enough to find a barline at all.** All of the above
+reads a single staff, which is fine on a percussion part with a note every other
+bar and wrong everywhere else. Counted staff by staff across one system of this
+score — a system with 13 bars in it:
+
+| staff | "barlines" found |
+|---|---|
+| Soprano Cornet | 25 |
+| Solo Cornet | 34 |
+| 1st Trombone | 16 |
+| Timpani | 15 |
+| Optional Percussion | 11 |
+| Solo Horn (semiquavers throughout) | **43** |
+
+A stem that runs from a ledger line above the staff to the bottom line passes
+every test a barline passes, and dense music is full of them. So the cornet part
+was being cut at stems.
+
+What a barline has and a stem has not is that **it crosses the other staves at
+the same place**. Summing the per-staff hits across the system and keeping the
+columns with support from 30 % of the staves collapses the cornet's 43 to the
+same 13 the percussion gives, and agrees with Audiveris exactly on three of the
+first four pages (17 against 13 on the other, which is the page with the title
+block on it). The layout cuts at those columns now, so any part of the score is
+cut at the score's own bars.
+
+## What belongs to a staff, and what belongs to the page
+
+A part is unplayable without the words around the staff — "S.Dr.", "+ B.Dr.",
+the dynamic under the bar. A fixed pad cannot capture them: 3.5 spaces clipped
+"mf + B.Dr." in half, and 6 spaces pulled in the copyright line.
+
+Measured below the percussion staff, distance in staff spaces:
+
+| page | what is there | where |
+|---|---|---|
+| p4 | `mf + B.Dr.` | 3.1 – 4.9 |
+| p3 | `ff`, `S.Dr.` | 0.1 – 2.9 |
+| p3 | footnote and `© Copyright 2005 by OBRASSO-VERLAG AG…` | 4.0 – 7.2 |
+
+There is **no clear row** between the last two on p3 — the ink is continuous
+from the staff to the copyright — so "grow until a blank gap" cannot separate
+them, and neither can distance. What does separate them is how the ink is *set*:
+a line of text is one long unbroken stretch, 144–186 px per row for the
+copyright, where `mf + B.Dr.` measures 105 px end to end. So the band grows to
+the midpoint of the neighbouring staff (or 6 spaces at the edge of the page) and
+then gives back any *block* of rows that reads as text.
+
+Block, not row: the top rows of a text line, where only the tall letters reach,
+are as sparse as any marking. Judged row by row they pass, and the part comes
+out with the tops of "© Copyright 2005 b" sliced along its bottom edge — which
+is exactly what the first version did.
+
+## Sizes, for reference
+
+| | staff space |
+|---|---|
+| this score | 0.90–0.93 mm |
+| an engraved part (rastral 4) | ~1.75 mm |
+| enlargement needed | 1.88× |
+
+Which is the whole reason the reflow exists: the part is unreadable at score
+size, and readable size does not fit the page.
+
+## The cross-check that matters
+
+The one end-to-end check available: the same publisher also sells the Timpani
+part, and it was to hand. Extracting `--part -2` from the score and putting it
+beside the publisher's own part gives the same clef, the same opening bars, the
+same music. That is the strongest evidence so far that the selector picks the
+staff a person means, and it is one piece of music — not a guarantee about any
+other score.
+
+## Retyping, and what an OMR engine actually does with this
+
+Cropping a scan is geometry and can be checked by looking. Retyping means a
+machine reads the music, and it gets things wrong in ways that look right, so
+everything here is a measurement rather than an impression.
+
+**The engine matters more than anything else in the chain.** Both were given
+the same page — one page of the extracted percussion part, 400 dpi:
+
+| | oemer 0.1.8 | Audiveris 5.6.3 |
+|---|---|---|
+| staff | a piano grand staff, invented | one staff, correct |
+| clef | treble, invented | **percussion**, correct |
+| multi-bar rests | lost | kept |
+| measures found on the page | 27 | 36 |
+| measures that add up | 1 of 27 | 16 of 36 |
+
+oemer is an end-to-end neural model trained on piano scores and it returns a
+piano score whatever it is shown. It is a pip install and it will run anywhere,
+which is its whole appeal. For a part that is not a piano part it is not usable.
+
+**What to feed it matters nearly as much.** Two ways of using the same engine on
+the same music, over all 27 pages:
+
+| | reading the extracted part | reading the score pages |
+|---|---|---|
+| what the engine sees | lines that are *pieces* of systems, most starting mid-phrase with no clef | complete systems, nineteen staves, every clef in place |
+| measures found | 192 | **388** |
+| per page | wildly uneven: 1, 7, 9, 30, 34, 42, 4, 5, 2 … | steady: 12-19, matching the scan |
+
+Audiveris reported "19 parts along 1 system" on a raw score page — exactly the
+19 staves the detector finds — and the wanted part is then chosen out of its
+answer *by staff position*. Choosing by part index would be wrong the moment a
+piano or a harp takes two staves, which is why `score_xml.staff_spans` counts
+staves and not parts.
+
+**Three ways machine-written MusicXML kills an engraver.** All three were hit on
+the first real run, all three are repaired by `score_xml.sanitize`, and each one
+is reported so nobody thinks the output is untouched:
+
+1. `<divisions>0</divisions>`. Meaningless, and fatal twice: the validator
+   divides by it, and so does musicxml2ly, which dies with a ZeroDivisionError
+   inside LilyPond's own `musicxml.py`. Replaced with whatever the rest of the
+   document uses.
+2. A tuplet that stops without starting. musicxml2ly's `group_tuplets` compares
+   an index against `None` and raises a TypeError. The unmatched notation is
+   dropped.
+3. A note with neither `<type>` nor a positive `<duration>`. LilyPond's error
+   path for exactly this case references an undefined variable and raises a
+   NameError, so the message it was trying to print never appears. The note is
+   dropped, and which bar lost it is reported.
+
+**Checking the result without a human.** Two arithmetic tests catch most of what
+OMR gets wrong:
+
+- **Every measure against its own time signature.** A measure whose notes do not
+  add up is wrong whatever it looks like. A whole-bar or multi-bar rest
+  (`<rest measure="yes"/>`) counts as exactly one bar however its duration is
+  written, or every multi-rest reads as an error.
+- **Bars in the scan against measures read.** The barline positions were already
+  found in order to cut the systems, so the number of written bars in the source
+  is known *before* recognition. Nothing inside the MusicXML can reveal a bar
+  the engine never saw; this can, and did: 192 measures against 400 bars.
+
+Both are reported per score page, so a suspect measure comes with the page it
+came from. That is the difference between "measure 147 is wrong" and a fix that
+takes ten seconds.
+
+## What real paper does that drawn pages do not
+
+Everything above was learned from one score. The test fleet (see `FLEET.md`)
+added nine more sources — a clean published part, a photocopy with pencil on
+it, a crooked scan, a photograph of an old part on a table, a born-digital
+drum-kit part, three players stacked on a page, hand-copied manuscript, and a
+32-page book holding every part in turn — and each one broke something.
+
+**A staff line is often not found in one piece.** Where print has faded, one
+line comes back as five or six fragments of a tenth of the page each. The
+width test was applied to fragments, so the line vanished; it is now applied
+to the line *after* its pieces are put back together. That recovered two
+systems at the top of the crooked part and a whole page of the clean one.
+
+**Staff spacing cannot be measured from the gaps between detected lines.** On
+the photograph the print has spread and every line is found twice, four pixels
+apart, so half the gaps are 4 px and the estimate halves — the comb then hunts
+for five lines 8 px apart and finds *no staff at all on the page*. Measured
+from the ink instead: the commonest vertical run of ink is the line thickness,
+the commonest run of white is the gap between lines, and the distance from one
+line to the next is the two added together. That page went from 0 to 7 systems.
+
+| | thickness | white gap | space |
+|---|---|---|---|
+| bound score | 2 | 9 | 11 |
+| clean part | 2 | 16 | 18 |
+| photocopy | 4 | 10 | 14 |
+| crooked scan | 3 | 14 | 17 |
+| photograph | 6 | 15 | 21 |
+
+**Lines wobble and go missing.** One staff of the clean part had its lines
+detected 18, 15, 21, 17 apart where the spacing is 18. Four lines now claim a
+staff and the fifth is computed from a least-squares fit, with the fit itself
+as the check that the four belong together.
+
+**Music is on a grid, so a hole in the grid is evidence.** A gap of exactly two
+staves' spacing in an otherwise even column is a staff that was not found, and
+knowing *where* to look makes it safe to look with weaker evidence — three
+lines instead of four. That recovers the glockenspiel staff on the
+three-player page, whose middle lines are buried under beamed semiquavers.
+
+**One threshold does not fit one page, let alone all of them.** The crooked
+part's first three systems are printed in lighter ink than the rest (ink
+minimum 97 against 0 further down); a level that keeps them drowns the dense
+systems below. Four ways of deciding what is ink are tried and the one finding
+the most staves wins — but only after a fast path that asks whether the staves
+already found *account for the ink on the page*, because eleven evenly spaced
+staves look perfectly healthy on a page that has thirteen.
+
+**What makes staves a system is a barline through them.** Four versions of this
+test were wrong, each in a way only one case exposed:
+
+| test | broken by |
+|---|---|
+| the gap between staves is much bigger than usual | a part, where every gap is the same size: eight systems read as one |
+| ink joining them at the left edge | a staff line detected short: a 19-stave system split in two |
+| ink joining them anywhere in the gap | manuscript, where a stray stroke joins two systems |
+| ink running the full height through both staves | the scan's dark left border, 65 columns of it, running the height of the page and joining everything |
+
+The last one plus "inside the music, not in the page's margin" is correct on
+all ten cases.
+
+**A part's first page carries the title.** That is how a book of twenty parts
+is cut into twenty files. The page margin is no help — across the book the
+first staff sits between 9 % and 26 % down the page whether or not the part
+changes. The title is found as the longest run of letters recurring across the
+headers, compared letters-only so that "RULE BRITANNIA." and "RULE B RITANNIA”"
+are the same thirteen characters.
+
+## What a part prints about itself
+
+A score is a machine's problem; a *part* is easier, and the reason is that it
+carries its own answer key. Two things are printed on it that say, exactly,
+how many bars it has and where they are.
+
+**The bar number over each system.** Every system after the first is numbered:
+9, 27, 41, 51. The difference between two of them is precisely how many bars
+lie between, so a part with twenty-two systems comes with twenty-one exact
+statements about its own length. Nothing inside the MusicXML can be checked
+against anything until this is read; afterwards, every system can be.
+
+**The count over each multi-measure rest.** A rest of 34 bars is one bar of
+paper, so the two numbers are needed together.
+
+This mattered because of a failure nothing else could have caught. A
+publisher's timpani part of *Ruslan and Ludmila* — 401 bars, printed plainly
+above the last system as 398 with four bars after it — was recognised as
+**255 measures**, and every measure Audiveris produced was well formed. It had
+simply dropped the tens digit off every two-digit rest count:
+
+| the page prints | Audiveris read |
+|---|---|
+| 16 | 6 |
+| 24 | 4 (and once, not a rest at all) |
+| 14 | 4 |
+| 34 | 4 |
+| 27 | 7 |
+
+Reading the page's own numbers and making the recognition agree with them
+brings that to **402 measures**, with the first page exact — and it is not a
+guess anywhere: a multi-measure rest has no content beyond its length, so a
+rest the engine missed can be *restored* rather than approximated.
+
+### How each is found
+
+Both follow the rule the rehearsal marks already follow: find the shape, then
+read only the shape's label.
+
+- **The rest** is a thick bar centred on the middle staff line, about seven
+  tenths of a space deep, with clear white above and below it. The white has to
+  be looked for *between* the staff lines — a window that reaches across a line
+  finds ink every time and the test never fires. Measured on the timpani part
+  that finds every rest and no barline, stem or beam.
+- **The number** is a cluster of digit-sized ink above the staff. Digits of one
+  number share a baseline, which is the condition that stops "323" swallowing
+  the "(tr)" printed beside it and being thrown out as too tall.
+
+### The sequence is the check, twice over
+
+Neither number is trusted on its own reading.
+
+The bar numbers are chosen *as a set*: each system offers several digit
+clusters, and the one that is the bar number is the one that lets the whole
+part ascend. That is the same longest-chain treatment the rehearsal letters
+get, with two extra conditions that come free from what a system is — the
+number cannot climb slower than one per system, and a jump of hundreds in one
+system is a misread rather than a very long rest.
+
+The rest counts are then checked by arithmetic, and this is the part that makes
+the whole thing safe. Once the printed bars of a system are counted, the total
+of its rests is *forced*:
+
+    sum of rests = (bars the numbers demand) − (written bars) + (number of rests)
+
+So one unreadable count is solved for, not guessed — the 24 that no OCR setting
+would read came out of this. One *wrong* count can also be solved for, but only
+when a single position can be changed to fix the sum **and** the new value looks
+like a misreading of what was read there: 4 for 44, 27 for 2. Anything less
+certain is refused and reported. A part with a rest of the wrong length is
+worse than a part that says it does not know, because a player counting 16 bars
+of rest cannot tell they were meant to count 24 until it is too late.
+
+### When it still cannot be worked out
+
+Then the missing bars go in as rests anyway, and are reported. This looks like
+the app inventing music and is the opposite: bar numbers are what a part is
+*for* at a rehearsal, and three bars missing from system one puts every later
+number one system out of step with the conductor's score. Better to hand over
+three bars marked "proofread these" than four hundred that cannot be counted
+from.
+
+### Two OCR settings, and why there are two
+
+Measured against numbers read off by eye first, on the same page:
+
+| | psm 7 | psm 8 / 13 |
+|---|---|---|
+| bar numbers (small light italic) | 14–17 of 19 | **18 of 19** |
+| rest counts (large bold italic) | **16 of 16** | 11–14 of 16 |
+
+And 8 and 13 agree with *each other* on the wrong answer for the rest counts,
+so a majority vote across all three is worse than psm 7 alone. Scale matters as
+much as the mode: at about 70 px tall the bold italic 7 of this engraving came
+back as 4, 2 and 5 on different pages; at 150 px the same crops read 7 every
+time.
+
+## Rehearsal marks on a part, and three ideas that made them worse
+
+Reading marks off a *part* is harder than off a score, and the difference is
+not the letters — it is that a part has a dozen systems to a page. Two things
+followed from that:
+
+- Search **every** system, not the first. On a score there is one system to a
+  page and it made no difference; on the timpani part, looking at the first
+  alone found three letters of fifteen and put them in the wrong bars.
+- Stop at the staff above. Twelve staff spaces of "empty margin" above a
+  system on a part is the *previous system*, and its noteheads and rest counts
+  became rehearsal boxes.
+
+The marks are then kept as (system, bar in that system) rather than as a
+measure number, because a multi-measure rest is one bar on the page and several
+measures in the recognition; the two only line up once the recognised systems
+are in hand.
+
+Three further ideas were tried against the score's twenty-two boxes, where the
+right answer — A to O — is known. All three are worth recording as **rejected**:
+
+1. **Isolating the letter from its frame** by connected components before
+   reading it. Plausible, and it broke the run: C read as K, D as G. Tesseract
+   does its own thresholding and layout work on what it is handed, and a tight
+   crop takes that away.
+2. **Enlarging the letter** to about 150 px, which is exactly what fixed the
+   rest counts. It broke the run here too.
+3. **Searching over box thresholds** — try 0.30, 0.20, 0.12 and keep whichever
+   yields the longest run of consecutive letters. This is the detector's own
+   ink-strategy pattern and it looked like the right shape of answer. At 0.20
+   the score's page yields fifty boxes and the longest run is **A to U**, on a
+   piece that has A to O. A run is good evidence that what was read is real; it
+   is not evidence that nothing else was invented.
+
+What *did* help is a rule about the answer rather than about the reading: a run
+of rehearsal letters begins at **A**. A run that starts anywhere else is a run
+of misreadings that happens to ascend, and it is discarded rather than placed.
+On the timpani part that means no marks at all, and that is the honest outcome
+— the run in the best reading available there is F to P over marks that are in
+fact A to O, and placing it would put the wrong letter over fifteen bars.
+
+## The page the player actually reads
+
+Everything above is about getting the notes right. The first time the retyped
+timpani part was *looked at* rather than counted, it was correct and unusable,
+and none of what was wrong with it appears in any number the run prints. This
+is the argument for opening the PDF.
+
+**A multi-measure rest printed as that many empty bars.** Twenty-four bar lines
+with nothing between them, which is not something a player counts from. Two
+causes stacked on each other:
+
+1. Audiveris marks every measure of a multi-measure rest `print-object="no"` —
+   on the page they are not drawn, the thick bar stands for all of them — and
+   musicxml2ly takes that literally and writes a **spacer**. Nothing at all is
+   drawn. Making whole-bar rests visible again gets `R1*16` out of
+   musicxml2ly, which is a real multi-measure rest, drawn and numbered, and
+   which is also what MuseScore and Sibelius expect to find.
+2. The measures *this app adds* when it lengthens a rest were copied from one
+   of the rest's own bars — and an empty `<measure-style/>` left behind in the
+   copy is enough to end the rest as far as musicxml2ly is concerned. Nothing
+   but the rest survives the copy now.
+
+**Then LilyPond gave a sixteen-bar rest barely more width than a crotchet**,
+with its number pressed onto the staff between two barlines a few millimetres
+apart. `MultiMeasureRest.minimum-length`, `space-increment` and a little
+padding under the number fix it, and they are injected into whatever `\Score`
+context musicxml2ly wrote rather than into a second `\layout` block.
+
+**And LilyPond will not break a line for you.** It fills one and then breaks
+it, and a multi-measure rest costs it almost nothing, so the part came out with
+nine lines of five to eight bars and then one of about thirty — rests squeezed
+under their own minimum width, notes touching. There is no LilyPond setting
+for "bars per line". There is one for how many systems the whole part gets, and
+LilyPond distributes them, which is the same thing said from the other end.
+
+How many bars a line should hold is not a constant, and the interesting part is
+that it does not depend on the bars: it depends on **how much is in** one. So
+the target is a number of written events to a line, twenty, and the bars follow
+from it. The timpani part averages 2.25 events to a bar and lands on nine bars
+a line, which is close to what its own publisher does; a part of running
+semiquavers lands on four. Between four and twelve either way.
+
+Two things were tried here and are worth not trying again:
+
+- **`SpacingSpanner.base-shortest-duration` and `spacing-increment`.** Widening
+  the spacing unit changes where the *early* lines break and leaves the
+  over-full one exactly as it was. The line was not over-full because notes
+  were too narrow.
+- **Putting the breaks in explicitly** — `<print new-system="yes">` every N
+  bars, which musicxml2ly turns into a `\break`. This is worse, and the reason
+  is a detail of how musicxml2ly handles a second voice: it pads the silent
+  voice with one long skip per run of empty bars, and those runs do not line up
+  with the other voice's multi-measure rests. A break inside one leaves an
+  empty staff line behind and prints the rest twice. LilyPond has to be allowed
+  to choose *where*; all it needs is how many.
+
+**Two crashes, both in musicxml2ly, both from OCR.** The fleet was run with
+`--retype` for the first time over all ten cases and two produced no PDF at
+all:
+
+- A rest can arrive with a duration and no `<type>`: Audiveris knows how long
+  the gap is without deciding what rest to draw in it. musicxml2ly dies with
+  `'NoneType' object has no attribute 'print_ly'` — LilyPond's own error path,
+  naming nothing — and the `.ly` it leaves behind stops in the middle of a bar,
+  so the *next* error is a syntax error hundreds of lines later. Every note is
+  given a value worked out from its length now. A few lengths no single note
+  can be (20 against 12 divisions is five sixths of a bar) are cut to the
+  longest that fits, reported, and then padded by the bar filler.
+- A smudged tempo marking came back from OCR as `A"egro m0 to al ways`.
+  musicxml2ly writes text straight into a LilyPond string, the stray quote
+  closed it, and LilyPond died with "EOF found inside string" at the end of the
+  file. Quotes and backslashes are taken out of every piece of text.
+
+**And three things at the top of the page.** The instrument name is drawn to
+the left of the first system and LilyPond does not grow the indent to fit it,
+so "Optional Percussion" printed as "l Percussion" with the rest off the paper;
+the indent is worked out from the name. The title printed twice, one line under
+the other, because musicxml2ly prints the movement title as a subtitle and
+Audiveris fills that in with whatever it read largest on the page — which on a
+score page is the title. And the publisher's imprint along the bottom of the
+page had been read as **lyrics**, so the part carried "VERLAG AG, 4537
+Wicdlisbach," across bar 211 with a stanza mark "1." beside bar 1. What
+separates that from a song is not what the words say but how many notes have
+one: below one note in ten they are furniture.
+
+## Still open
+
+- ~~Multi-system pages~~ — **eight of the ten fleet cases are one.** A
+  publisher's part is nine to thirteen systems to a page, the three-player
+  page is four or five, the book of parts five to eleven. What the grouping
+  needed in the end was not more unit tests but three signals instead of one:
+  a barline joining two staves, equal group sizes, and the gap between them —
+  each of which alone gets one of these cases wrong. See "What real paper does
+  that drawn pages do not".
+- Curled pages. Deskew is a single angle per page, and a scan with a curve near
+  the binding will not straighten. The detector tolerates it (the line fits are
+  per-component) but the crop band will be looser than it needs to be.
+- ~~OCR labels~~ — **run, and it works.** `name:` no longer needs
+  `pytesseract`: tesseract is called directly, as the rehearsal marks and the
+  bar numbers already do, which is why the feature had never once been
+  exercised on this machine. Two things had to change besides. The label
+  window reached twelve staff spaces left of the staff where the column is
+  twenty-odd, so every name arrived with its first letters missing —
+  "impani", "lugel", "shonium". And the match has to be tolerant: read off
+  this score all nineteen names come back right but carrying the staff's own
+  bracket and a stray tick, `". Timpani ["`, `"_y Eb Bass -~"`, `"= Euphonium
+  l"`. Compared on letters alone, with a close match accepted, `name:Timpani`,
+  `name:Percussion` and `name:Euphonium` each pick the right staff.
+
+  The staff is then remembered, which matters twice: many scores print the
+  names on the first page only, and reading nineteen labels on each of 27
+  pages is five hundred OCR calls where nineteen will do.
+
+  Still a convenience, not the thing correctness rests on — `inspect --labels`
+  writes the column out as an image and always works.
+- **How good a retype can get — measured three ways on one piece.**
+
+  | | Optional Percussion, from the score | Timpani, from the score | Timpani, the publisher's part |
+  |---|---|---|---|
+  | source | bottom staff of 27 bound pages | second from the bottom, same pages | 2 clean engraved pages |
+  | bars the source says it has | **403**, from the printed bar numbers | 403, the same | **403**, from its own printed numbers |
+  | measures read | 402 | 402 | 402 |
+  | that do not add up | 41 (10 %) | 8 (2 %) | 6 (1.5 %) |
+  | rehearsal marks recovered | A–O, all fifteen | A–O | none readable |
+
+  The piece is **401 bars** — the publisher's part prints 398 above its last
+  system and has four bars after it, and the retyped percussion ends on a
+  fermata at bar 401.
+
+  Two of those columns are the *same instrument* read two ways: the score's
+  timpani staff, and the publisher's own printing of that part. They agree at
+  402 measures, and both are one over the truth. That is a controlled
+  comparison and it is the strongest evidence the retype has produced. The
+  third column is the harder job on the same page — percussion is two voices
+  of unpitched noteheads with nothing to check a pitch against — and it comes
+  out at five times the error rate. Worth stating plainly rather than averaging
+  the three into a claim about "OMR".
+
+  Counting barlines made 414 of a 401-bar piece; the printed numbers made 403
+  — and 403 from the score's own numbering and 403 from the publisher's part,
+  two printings that share nothing but the music. Where a page carries bar
+  numbers, they are the count to believe.
+
+  An earlier version of this table had a Timpani column taken from a file
+  produced from the *score* and renamed, and then a Percussion column that was
+  in fact the score's timpani staff — `--part -2` on this score is Timpani and
+  `bottom` is Optional Percussion. Both times the giveaway was two columns
+  agreeing too well. If two readings of different music match to the measure,
+  suspect the labels before believing the result.
+
+- **Whether feeding the engine a bigger staff helps.** The draft is rendered at
+  `--omr-staff-mm 2.2` and `--omr-dpi 400`; neither number has been varied.
+- ~~Retyping anything but the two parts from the bound score~~ — **run over
+  all ten.** What it found is in FLEET.md; the short version is that the two
+  faults were both crashes in musicxml2ly rather than anything in the
+  recognition, and that the spread between cases is much wider than any single
+  figure suggests.
+- **The last page of the book of parts.** Its header reads "cm RULE BRITANNIA”
+  — nearmmans", with no legible player, so it is called "part 20". It may be a
+  second percussion page rather than a part of its own.
+- **Bars that line up in total but not in place.** System 6 of the timpani part
+  holds 98 bars and the fresh part gives it 98, but not in the same places: the
+  page prints rests of 4, 16, 24, 14, 34 and 3 separated by rehearsal letters,
+  and the retype puts a single 73-bar rest at the end of the system. The total
+  is forced by the bar numbers and is right; the *distribution* is refused,
+  correctly, and `_pad` has nowhere better to put what it must invent.
+
+  It is refused because the arithmetic is genuinely ambiguous. The counts read
+  off the page are 44, 16, ?, 14, 34, 3 against a target of 95, so one of them
+  is wrong as well as one unreadable — and there are **six** single
+  corrections that make the sum work, of which "44 was really 4, so the
+  unreadable one is 24" is only one. Audiveris's own reading of the same rests
+  ([4, ·, ·, 6, ·, 4, 4, 3, ·]) looks like a tie-break and is not: it drops the
+  tens digit off every two-digit count, so its "4" is equally consistent with
+  the right answer and with the wrong one. Two witnesses that fail the same way
+  are one witness. Something outside the arithmetic is needed — the rehearsal
+  letters printed over those rests would do it, which is another reason to want
+  them off a part.
+
+  What this costs, and what it does not: the bar *numbering* stays right from
+  the next system on, because the total is right; inside the system the numbers
+  drift. A player told "from bar 100" is in the wrong place; a player told
+  "from letter D" would not be. It is reported as "73 bar(s) the page has and
+  the recognition does not — proofread them", and the 73-bar rest is at least
+  conspicuous rather than plausible.
+- **Trills.** Audiveris returns no `<trill-mark>` and no `<wavy-line>` at all
+  from either Ruslan page, and the timpani part has dozens. Nothing downstream
+  can put back what was never read, and `words.py` will not help: `tr` with a
+  wavy line is not text. Finding them would be a shape hunt of the same kind as
+  `marks.find_boxes` — a short horizontal squiggle above a note — and the
+  measurement to make first is how often Audiveris misses one.
+
+## Four faults that only the scan could show
+
+The retype had reached the point where every number it printed was healthy:
+402 measures against 403 bars on both Ruslan parts, LilyPond silent, the page
+fitting the paper. Put page 2 of the fresh timpani part beside page 2 of its
+scan and four things are wrong with it, none of which any figure could report.
+
+### An over-long bar poisons every bar after it, and two voices hid most of them
+
+The bar filler shortened a bar that ran past its barline, and refused to look
+at any bar holding a `<backup>` — which is every bar with two voices in it, 61
+of them on the percussion part. So on the part where it was needed most it
+repaired nothing, and from bar 36 the barline grid was off to the end.
+
+Working inside the voices found 113 over-long voices across the fleet where
+the old test found a handful. The order things are given back in is the whole
+design, least damaging first: the `<forward>` gaps written before a voice
+comes in (whitespace — shortening one moves a note), then the voice's trailing
+rests, then any other rest in it, and only then the notes at its end.
+
+That last step is capped at half a bar, and the cap is not caution for its own
+sake. Every voice in the fleet that overruns by more than half a bar is on a
+page where Audiveris printed no `<time>` of its own and the previous page's
+carried over; one of them is a bar of five quarters declared 3/8, another is
+138 divisions in a bar of 48. Deleting most of a bar to fit a meter that is
+itself misread is the worse of two bad answers. With the cap, 113 becomes 34,
+and the 34 are all reported as "the time signature is the more likely fault".
+
+Two smaller faults came out of the same measurement. A `<backup>` can step the
+cursor back past the start of the bar — Audiveris sizes one for the longest
+voice and writes it after every voice — which hides a shorter voice *behind*
+the barline where nothing can see it; only an overshoot is corrected, because
+a voice that genuinely comes in on beat three is written exactly that way. And
+a `<backup>` can be missing altogether: bar 182 of one part is two whole-bar
+rests, one per voice, written one after the other, so the second reads as
+starting on beat five.
+
+A thing not to repeat: a voice that is too **short** needs nothing done to it.
+musicxml2ly pads one with a skip of its own accord — `e4 e4 e4` in a 4/4 bar
+comes out `e4 e4 e4 s4` and the bar check passes. Nineteen bars of the
+percussion part have a short second voice and every one of them is fine.
+
+### The engraver knew, and nobody asked it
+
+`barcheck failed at: 1/16` had been in LilyPond's log for as long as the fault
+had existed. `Engraved.complaints()` reads the log now and the lines that mean
+the *music* is wrong — failed bar checks, an unterminated spanner, a
+programming error — go into the report's warnings. LilyPond is talkative about
+typography; none of that belongs there.
+
+### The barlines were vouching for the wrong witness
+
+The reconciliation lost the timpani part seventy-three bars, and the bisect
+put it on the commit that added the barline cross-check. `_page_agrees`
+computed how many bars a system ought to hold by **adding up the
+multi-measure rest counts read off it** and comparing that with the barlines.
+Those counts are the unreliable half — Audiveris drops the tens digit off
+them, which is the entire reason `reconcile.py` exists — so the check was
+asking the suspect to vouch for the witness. System 6 of that part reads its
+rests as 44, 16, ?, 14, 34 and 3, at least a hundred and eleven bars; the
+printed numbers say ninety-eight; and the span was thrown out for disagreeing
+with counts that were about to be corrected against it.
+
+The barlines can only put a **floor** under a bar number, and the test has to
+be one-sided: a system cannot hold fewer bars than it has printed barlines,
+and it can only hold more if there is a multi-measure rest to hide them in.
+
+### Words beside the staff: ask which, not what
+
+A percussion part that says which rhythms to play and not which drum is half a
+part, and `words.py` had measured that reading them was impossible: three
+answers out of ninety-eight runs of text, two of them rubbish. Both halves of
+that measurement were wrong in the same way — the question was open.
+
+Two changes make the same crops readable. Only `--psm 7`, tesseract's
+single-line mode, suits a two-word label; the earlier attempt voted three
+page-segmentation modes against each other and `--psm 13`, which returns noise
+at this size, outvoted the mode that was right. And the question becomes "is
+this one of two dozen things a part can be told to play, and which?", where
+the closeness of the answer is its own filter.
+
+Three settings each cost a real mistake before they were right:
+
+- **One entry per instrument.** "S. Dr." and "Bass Dr." are four characters
+  apart. A misread `ff` in front of `S.Dr.` gave `as S.Dr.,`, which scores
+  0.91 against *Bass Dr.* Matching word by word rather than whole-line fixes
+  that one; folding the spellings of one instrument into a single entry stops
+  the rest.
+- **Three characters, not two.** Two was chosen to rescue a "Tri." that read
+  as "Ti." — 0.80, and no junk in the sample reached it. The sample was one
+  part. On the *timpani* part the same setting put "T. Dr.", "B. Dr.", "Cym.",
+  "S. Dr.", "Tri.", "Vib." and "Xyl." onto a part that has none of them, every
+  one at exactly 0.80 off a two-letter read of something that is not a word:
+  `(tr)` — the trill sign — is four fifths of "Tri.". **A vocabulary tuned on
+  one part is not tuned.**
+- **A stop-list.** A closed vocabulary only works if it is closed on both
+  sides, so the nearest neighbour to a reading is allowed to be *nothing*:
+  `tr`, `cresc.`, `poco`, the tempo words.
+
+After all three: every correct naming in the measurement comes in at 1.00 and
+every wrong one at 0.80 or below, so the line sits above 0.80 rather than
+between. What the vocabulary cannot vouch for keeps the honest answer it
+always had — a position, mapped to a bar, in the list of markings the fresh
+part could not carry.
+
+Then every naming the fleet made was rendered as a contact sheet and looked
+at, which is the only verification worth anything here. Thirty-three
+markings, thirty-two right — "tamb. on h/h", "Sus.cym. (G#", "Xylophone",
+"Tubular bells", "Bass drum", "Tutti, tempo di Marcia." all named correctly
+across five parts and three hands — and one wrong: a notehead with a slur
+after it, named **Gong**. It is the only one of the thirty-three that a
+single enlargement carried on its own; tesseract read "Gon" once and nothing
+the other two times. So a fourth rule, and the cheapest of the four: **two of
+the three enlargements must point at the same word.** It costs nothing,
+because the vocabulary pulls even a poor reading to the right entry — "Gyms.",
+"Gyms." and "Cyms." score 0.57, 0.57 and 0.86 and all three name *Cym.*
+
+### What is still missing from the fresh part
+
+Measured against the timpani scan, and worth knowing before the next attempt:
+
+- **Trills.** Audiveris returned zero `<trill-mark>` and zero `<wavy-line>`
+  from either page; the part has dozens. Nothing downstream can put back what
+  was never read.
+- **Rehearsal letters, on a part.** ~~They work on the score and not on a
+  part.~~ **Fixed — see "Finding a rehearsal box by its four strokes" below.**
+  Both Ruslan parts and the crooked scan carry their letters now.
+
+
+## Finding a rehearsal box by its four strokes
+
+A band part without rehearsal letters is close to useless at a rehearsal, and
+for a long time the app could only get them off a *score*. On a publisher's
+part it found 8 of 15 boxes and read 3 of those; the letters were refused, so
+the part carried none. Four things were wrong, and only the first is about
+image processing.
+
+**The frames are grey.** Measured on a timpani part: no pixel of a rehearsal
+box is darker than 100, and most of the frame is lighter than 160. That single
+fact defeats a connected-component finder from both sides. Threshold at 160
+and the frame arrives in pieces — the "J" box comes out as a 25x40 fragment
+scoring 0.13 where 0.30 is wanted. Threshold at 215 and the whole frame is
+there, but so is everything else, and the box joins the ties and the bar
+number beside it into one component the width of the system.
+
+**So do not look for a blob.** A rectangle is *two tall vertical strokes of the
+same height, closed top and bottom, with white between them*, and that
+description survives the generous threshold intact. Take the longest vertical
+run in each column of the band: on the band holding J, K and L, seventeen
+columns of 2480 carry a run of three staff spaces, and they are the six box
+sides and nothing else. Then test the **pair** — same height, a plausible gap,
+ink along all four edges, not solid in the middle. Fifteen boxes of fifteen,
+nothing spurious, and OCR then reads fourteen of them correctly.
+
+Two numbers in that test were wrong first and are worth writing down. The
+interior limit was 0.22 and had to be 0.55: a capital letter fills a third to a
+half of the space inside its frame, and the four edges are what makes the test
+specific — the middle only has to not be solid. And the edge test averaged over
+`h/20` rows, which asks a 43-pixel box on a score page to have a frame twice as
+thick as it has; it cost ten of the score's twenty-two boxes. Take the *best*
+line near each edge instead, which is scale-free.
+
+**Then three faults in what happens to the letters afterwards**, each of which
+alone still produced nothing:
+
+- **A box whose letter cannot be read must be kept.** It used to be dropped,
+  which was right while the shape test was the generous half. Now the shape
+  test is the reliable one, and dropping the box throws away the *position* —
+  the one thing that lets a run close over a hole. Fourteen letters read of
+  fifteen boxes; kept, the run closes and B goes in where the page has it.
+- **The chain must not overwrite a good reading.** It reaches outwards from
+  the letters it matched and declares each unused item the next letter without
+  looking at it. On the part the chain ran C to O, the item before it read a
+  clean "A", the sequence wanted "B" — so it corrected the A, the run then
+  began at B, and all fifteen were refused. A clean letter *below* the
+  expectation means a box was **missed**, not misread; one *above* it cannot
+  belong further back and is a misreading.
+- **"A run must begin at A" was too strong.** It was written against a pile of
+  misreadings that happened to ascend, and that is worth keeping — but a run
+  every letter of which was *read* cannot be shifted along the alphabet, so
+  where it begins says only that the boxes before it were missed. One page
+  reads a clean B to K, ten letters, nothing corrected, and refusing it placed
+  nothing. The rule is now: not starting at A is allowed if the run is at
+  least six long and needed no corrections.
+
+## Where a letter may be put, and where it may not
+
+A player trusts a letter, so a letter in the wrong bar is worse than no letter.
+Two guards, both of which fired on real parts the first time they were run.
+
+**Not in a system whose bars could not be lined up.** Its total is right and
+its insides are not. System 6 of the timpani part holds 98 bars and gets 98,
+but as one 73-bar rest at the end instead of the page's 4, 16, 24, 14, 34 and
+3 — so C, D, E and F landed on bars 65, 71, 72 and 76 where the page has 81,
+105, 119 and 153. `reconcile` now says which systems it could not line up and
+those letters are withheld: the part carries A, G, H, I, J, K, L, M, N, O and
+says why the other five are missing.
+
+**Not two in one bar, and never out of order.** Rehearsal letters ascend
+through a piece; that is checkable, and it catches a mapping that has failed
+however plausible each letter looked on its own. On the worst photocopy in the
+fleet, where the recognition is ten bars short of the page, G and H both
+clamped to the last bar of their system and were engraved on top of each
+other. The whole page's letters are refused when that happens.
+
+## Lining up systems the two halves disagree about
+
+"The scan shows 13 system(s) and the recognition 14; the printed bar numbers
+were not used" threw away the only outside evidence a page offers, and on the
+crooked scan it also threw away ten rehearsal letters that had been read
+correctly. Audiveris splits a printed system in two, or the detector loses one
+off a crooked page, and neither is rare.
+
+The two sequences can be lined up by what they are made of: each system the
+page shows holds a known number of printed bars, counted from its barlines, and
+so does each recognised span. Both run in the same order, so this is an
+alignment, not a matching — a page system may take up to three recognised spans
+(the engine split it) and up to two recognised spans may be left out (the page's
+own system was never detected). Measured on the crooked scan, whose thirteen
+detected systems hold 10, 7, 6, 5, 5, 7, 7, 7, 9, 8, 7, 6 and 7 bars against
+the recognition's fourteen at 9, 10, 7, 5, 5, 5, 6, 7, 7, 8, 8, 7, 6, 6:
+leaving out the recognition's *first* span lines the rest up with a
+disagreement of four bars in ninety, where pairing them off one for one
+disagrees by thirteen. Nothing is accepted unless it is at least twice as good
+as pairing off, and the page's letters then land within a bar of where the scan
+prints them — checked against the scan for B, D and E, one out for C.
+
+Which also says something about that page: the recognition was right and the
+*detector* lost a system, the first one, which is where its ink is lightest.
+That is the fault CLAUDE.md records for this case, seen from the other side.
+
+## What Windows broke, and what it says about the seams
+
+The app was written and measured on Linux.  Run unchanged on Windows it got
+all the way through recognition and then died three separate times, and each
+fault was in the *seam* rather than in any of the music code.  Worth writing
+down because none of the three is a Windows quirk exactly: each is an
+assumption that was invisible while there was only one machine.
+
+- **Every captured subprocess decoded with the locale codec.**  Nine call
+  sites shelled out with `text=True`, which decodes with whatever the platform
+  says is local.  On this machine that is cp1252, and tesseract emits UTF-8:
+  one byte `0x9d` in a marking crop ended the run with a `UnicodeDecodeError`
+  three frames below `words.read`.  The expensive half had already succeeded
+  when it happened.  All nine now pass `encoding="utf-8", errors="replace"` —
+  tesseract, LilyPond, musicxml2ly and both OMR engines all speak UTF-8 on
+  every platform, so the locale codec was never the right reader anywhere.
+
+- **`musicxml2ly` is not an executable.**  LilyPond 2.24.4 for Windows ships
+  its `bin/` with `musicxml2ly.py`, a bundled `python.exe`, and no launcher of
+  any kind: the name the documentation uses cannot be spawned.  Putting a
+  `.cmd` wrapper on PATH satisfies `shutil.which` — and then fails anyway,
+  because `CreateProcess` cannot start a batch file.  The error is
+  `FileNotFoundError: [WinError 2] The system cannot find the file specified`,
+  naming a file that is plainly there, which is as misleading as it sounds.
+  `engrave._spawn` resolves the name once and runs a `.py` under the
+  interpreter *beside it* (LilyPond's own Python, which is what can read
+  LilyPond's own modules) and a `.cmd` through `cmd /c`.
+
+- **The legacy tesseract data, again, on a different OS.**  This file already
+  records that Ubuntu ships LSTM-only `eng.traineddata` and that Audiveris
+  needs the legacy engine.  The standard Windows build has the same gap:
+  UB-Mannheim 5.4.0 installs a 3.9 MB `eng.traineddata` and `--oem 0` refuses
+  it outright — *"Tesseract (legacy) engine requested, but components are not
+  present"*.  The combined legacy+LSTM `eng` from the `tessdata` repository is
+  22.4 MB, and `TESSDATA_PREFIX` has to name the directory holding it.  Two
+  operating systems, the same fault: assume the legacy data is missing until
+  `tesseract --oem 0` has been run and has printed a word.
+
+**And one number that does not agree across machines — now explained.**  The
+crooked scan retyped here read 116 measures where the archived run read 104,
+and the bars counted in the scan came out at 105 where `fleet.results.json`
+says 93.  Neither figure is a platform difference.  The bar count moves
+because the survey that reads the page's printed numbers is violently
+sensitive to render resolution: measured over dpi 200-600 on this one page it
+returns anywhere from **8 to 14 systems and 53 to 105 "bars in scan"**.  And
+the measure count is not the engine at all — Audiveris returned exactly the
+104 measures the page prints, in 14 systems, every boundary on the right bar;
+the extra twelve are two edits of our own to multi-measure rests.  See "What
+a survey of one page can be made to say" below.
+
+## A bar the page prints empty, and two ways the engine fills it
+
+Bar 4 of the publisher's timpani part is empty: one whole-bar rest, nothing
+else.  The fresh part plays a half note and a quarter there, and every number
+the run printed was healthy — 402 measures, 403 bars, six to proofread, and
+this was not one of the six.  It was found by a reader looking at the two
+pages side by side, which is the third time that has been the only thing that
+could have found a fault.
+
+What the engine returned for that measure, before anything here touched it:
+
+    measure 4   A3:half  A3:quarter  rest:quarter  REST[measure]
+
+The page's system 1 holds 8 written bars and the recognition returned 5, and
+that much *was* caught and reported — "3 bar(s) the page has and the
+recognition does not; put in as rests" — but the report says nothing about the
+bars it did return being wrong, because nothing checked them.
+
+Two shapes come out of this, and only one is detectable by arithmetic.
+
+- **A bar's rest and written notes in the same voice.**  Definitionally a
+  contradiction: `measure="yes"` means the bar is empty.  It was passing
+  because the check asked whether a bar's rest was present *anywhere* in the
+  measure and, finding one, set the bar's length to exactly what the time
+  signature wanted — eight beats in a 4/4 bar, called correct.  The test is
+  now per voice, so the shortcut needs every voice to be a lone bar's rest.
+
+- **The bar's rest in a second voice, the invented notes in the first.**  This
+  is what bar 4 actually is, and it is well-formed MusicXML that adds up to
+  exactly 4/4.  No arithmetic can refuse it.  What can be said about it is
+  that the shape is *rare*: over the first six pages of the bound score —
+  1,634 bars across all nineteen staves, 24 of them written in two voices or
+  more — a voice resting a whole bar while another plays appears **once**;
+  across the timpani, crooked-scan and photograph parts it appears once, and
+  that once is this fault.  Real two-voice writing does not do it nearly as
+  often as the engine does it by accident.  So the bar is *named* in the
+  report and not refused: `4 bar(s) rest one voice right through while another
+  plays — check the scan is not simply empty there`.
+
+Neither is repaired.  Deleting the rest keeps notes the page does not have;
+deleting the notes throws away music that might be real; and which is which is
+not in the file.  What the file can carry is the doubt, which is the whole
+posture of this half of the app.
+
+The first attempt at this fixed only the same-voice case and was reported as
+if it had fixed bar 4.  It had not: re-running the part produced the same
+`0 do not add up`, because the rest was in voice 2 all along.  Check the bar
+the reader complained about, not the class it looks like it belongs to.
+
+## A page the engine cut into three, and the 28 bars that were not the ink
+
+The photograph case (`score001` of castell-coch-percussion) stood at **28
+measures of 104** for long enough that `FLEET.md` had drawn a conclusion from
+it: that ink quality decides everything and nothing downstream can recover from
+a bad enough photocopy. That conclusion was wrong, and the number never had
+anything to do with the paper.
+
+Audiveris calls a system it thinks is indented a new **movement**, and when it
+finds one it exports one `.mxl` per movement and **no combined file at all**.
+`_unpack` opened `packed[0]` and returned it. Measured on the three files it
+wrote for that page:
+
+| movement | measures | notes | `divisions` | `<time>` | `<clef>` | first measure |
+|---|---|---|---|---|---|---|
+| mvt1 | 28 | 37 | 6 | 2/4 | yes (two, G) | numbered 0 — a pickup |
+| mvt2 | 38 | 135 | 12 | — | yes (G) | numbered 1 |
+| mvt3 | 27 | 59 | 4 | — | — | numbered 1 |
+
+28 of 93 measures and 37 of 231 notes were kept, silently. Joined, the page
+reads **93 measures of 104** with 46 flagged, against 28 of 104 with 19 flagged.
+
+**The split is deterministic, and it happens on an indented system.** All three
+first measures already carry a `<print>` with a `<system-layout>` whose
+`<left-margin>` is 159, 125 and 143 against the page's normal margin — the
+indentation Audiveris fired on. That is why the join may mark each appended
+movement's first measure `new-system="yes"` without inferring anything: a
+movement boundary *is* a system start. The arithmetic agrees. The joined page
+offers `systems_of` seven spans — new systems at 13, 28, 43, 56, 66 and 79 —
+and the scan has exactly seven systems. Before the fix it offered two.
+
+**Joining is not concatenation.** The three declare `divisions` 6, 12 and 4,
+and a `<duration>` means nothing without the value in force: appended under
+movement 1's declaration every quarter note of movement 2 becomes a half.
+Everything is restated at the lowest common multiple, **12**, so the
+multipliers are 2, 1 and 3 — whole numbers, so nothing is ever rounded. The
+check that this is exact is not a set of duration strings but the played length
+of every bar: all 93 measure the same joined as they do apart (317/2 quarters
+over the page, unchanged).
+
+`<backup>`, `<forward>` and `<offset>` are counted in divisions exactly as
+`<duration>` is, and they are the half of this most likely to be got wrong,
+because getting it wrong is invisible: every note keeps its written length and
+the second voice moves off the beat. The real page has **11 backups and 3
+forwards** — 3 backups in mvt1 at factor 2, 5 backups and 2 forwards in mvt2 at
+factor 1, 3 backups and 1 forward in mvt3 at factor 3 — so 7 of the 14 sit at a
+factor other than 1. A fixture of one voice of quarter notes cannot see any of
+it: mutated to rescale `note/duration` alone, ten tests written for this change
+all passed. The fixture now writes two voices and the test measures the bar.
+
+**What movements 2 and 3 inherit, and why that is right but must be said.**
+Only mvt1 prints a `<time>`; mvt3 prints no `<clef>` either. That is correct
+MusicXML for the page — the metre and the clef are printed once and stay in
+force — and each movement being its own document is what hid it. The inherited
+2/4 is corroborated by arithmetic and not only by the eye: 24 of movement 2's
+38 bars measure exactly two quarters, and the modal bar over the joined page is
+two quarters (42 of 93). The numerals on the scan at 500 dpi are smudged and
+are not worth certifying by eye.
+
+But two thirds of this part is now measured against a `<time>` printed in a
+document those bars were never in, and the over-long-bar repair deletes notes on
+the strength of it — the recognition holds 190 sounding notes and the engraved
+part holds 187. So the join is **reported**: `movements.describe` gives the run
+one line naming how many movements the page was, the divisions restated and as
+what, which bars came from movements after the first, and which of them inherit
+the metre and the clef. It lands in the progress output and in the report's
+warnings, because no figure the run prints can otherwise tell a reassembled
+page from a page the engine wrote whole.
+
+**Two ways a movement is refused rather than joined**, both measured, both
+silent before:
+
+- **No usable `<divisions>`.** `_rescale` can only restate durations whose
+  scale it knows. A movement declaring none was appended unrescaled and then
+  read at the joined scale — its quarter note came out an eighth. A movement
+  declaring `<divisions>0</divisions>` (which Audiveris does emit, see
+  `score_xml.sanitize`) was worse: the zero reached `sanitize`, which
+  back-filled it from a **different movement's** value and halved that
+  movement's notes, reporting only that a divisions had been fixed. Either
+  way the movement is left out now and the loss is stated in measures and
+  notes.
+- **A movement holding a different number of parts.** There is no honest join
+  across that seam. The first version raised, which reads as strict and is not:
+  `retype` catches per page, warns and carries on, so a page that raises is a
+  page *dropped* — zero measures on a one-page part where the old truncation at
+  least gave a partial one, and permanent across `--reuse` because
+  `cached_page` routes through `_unpack` too. The agreeing prefix is joined and
+  the shortfall reported instead.
+
+The general lesson is the one `FLEET.md`'s conclusion got wrong: **a fleet
+figure is about the whole pipeline, never about the paper alone.** Nine of the
+ten cases never split, so nine of them looked fine while one line of unpacking
+was throwing two thirds of the tenth away.
+
+## Scoring notes, not bars
+
+Written 2026-11-10, when the goal changed from "one part out of a score" to
+"the whole page, as accurately as possible, as MusicXML" (CLAUDE.md, "Where
+this is going").  Everything above this line measures a reading by its *bars*:
+how many there are, whether each adds up.  None of it can see a wrong pitch,
+and a claim about accuracy that cannot see a wrong pitch is not one.
+
+`notes.py` turns a MusicXML tree into notes — per staff, per bar, an onset, a
+length and a spelled pitch, with everything that is encoding rather than music
+(voice numbers, `<backup>`, `divisions`) thrown away — and `compare` lines two
+such scores up bar by bar and counts.  A note is right when its onset, pitch
+and length are all right.
+
+`tools/roundtrip.py` supplies the thing to compare against.  It generates
+music from a seed, engraves it with LilyPond, optionally degrades the page,
+runs `transcribe`, and scores the result.  Eight cases, 1,998 notes, 456 bars:
+five single staves (treble and bass, 4/4, 3/4, 6/8, up to three flats or two
+sharps, one of them ninety-six bars over two pages), a piano grand staff with
+chords in both hands, a four-part score in three clefs, and a duet.
+
+**What it is not.**  It is clean computer engraving of simple generated
+music: no slurs, no dynamics, no tuplets, no grace notes, no second voice on a
+staff, no lyrics, one engraver's fonts.  The "degraded" inputs are rotation,
+blur, grain and a squeezed grey range applied to a perfect page — no
+show-through, no binding shadow, no curl, no pencil.  **A figure from this
+tool is an upper bound on what real paper gives, never an estimate of it.**
+What it is good for is comparing two versions of the pipeline on identical
+input, and finding the classes of error a bar count cannot see.
+
+### The first numbers, one reading of each page, nothing done to it
+
+| input | notes exact | F1 | bars exact | wrong bars | flagged | of which wrong |
+|---|---|---|---|---|---|---|
+| clean PDF, 300 dpi | 1967 / 1998 | 0.985 | 447 / 456 | 9 | 9 | 9 |
+| "scan" (0.6 deg, blur 0.6, grain 6) | 1949 / 1998 | 0.976 | 437 / 456 | 19 | 15 | 15 |
+| "photocopy" (-1.1 deg, blur 1.0, grain 14, grey 55-215) | 1671 / 1998 | 0.866 | 361 / 456 | 98 | 89 | 88 |
+
+Three things in that table were not known before it existed.
+
+- **On clean engraving every error is a rhythm error, and arithmetic catches
+  all of them.**  Nine wrong bars, nine flagged, the same nine.  Not one wrong
+  pitch in 1,998 notes.  The typical fault is a lone sixteenth note read as a
+  quarter — its two flags missed — which makes the bar three sixteenths too
+  long and moves every later note in it.
+- **As the page gets worse, errors appear that add up.**  On the "scan" four
+  of nineteen wrong bars were not flagged by anything: a note missing from a
+  chord, a length wrong in a way another wrong length cancelled.  This is the
+  class the old half of the project was structurally blind to.
+- **One case fell off a cliff rather than degrading.**  The bass-clef study
+  read 157 of 157 notes from the clean page and **26 of 157** from the
+  "photocopy" — while the treble studies beside it, same degradation, lost a
+  few percent.  A fleet figure is about the whole pipeline (see the section
+  above); so is this one, and the average of 0.866 is mostly that one case.
+## Cleaning the page before it is read, and the version of it that made things worse
+
+The engine binarises the page itself, and how well depends on the page's
+greys.  The bass-clef case above is what it looks like when that fails:
+Audiveris's log for the page reads `stem(1 max:1)` and `HeadSeeds{}` — it
+measured stems one pixel thick and found no note heads to seed from, because
+soft ink on grey paper thresholds *thin*, and a stem is the thinnest thing on
+the page.  Everything after that step was built on nothing.
+
+`render.py` prepares the page first.  The first version (`clean`) did three
+things: divided out uneven lighting, **blurred by 0.7 px to take the grain
+off**, and stretched the greys so paper is white and ink is black.  Measured
+alone, one reading per page, F1 over the 1,998 notes:
+
+| preparation | clean PDF | "scan" | "photocopy" |
+|---|---|---|---|
+| none (`plain`) | 0.985 | 0.976 | 0.866 |
+| lighting + blur + stretch (`clean`) | **0.963** | **0.960** | 0.964 |
+| lighting + stretch, no blur (`levels`) | 0.985 | 0.986 | **0.982** |
+| the same with a 1.2 px blur (`soft`) | — | — | 0.856 |
+
+The blur was the obviously sensible part and it is the part that does harm:
+on a perfect page it costs two points and on a noisy one more blur is worse
+than no preparation at all.  The engine wants edges.  The stretch alone does
+all the good — the "photocopy" goes from 0.866 to 0.982, and the bass-clef
+case from 26 notes of 157 back to nearly all of them — and costs nothing on a
+page that did not need it.  `clean` and `soft` are still registered, as the
+record of what was tried; nothing uses them.
+
+## How big the page is when the engine reads it
+
+Never varied before this (see "Still open": "neither number has been
+varied").  Same measurement, by size, with the staff lines 20 px apart at
+x1.0:
+
+| size (px between staff lines) | clean PDF | "scan" | "photocopy" |
+|---|---|---|---|
+| x0.8 (16) | 0.985 | 0.979 | 0.966 |
+| x1.0 (20) | 0.985 | 0.976 | 0.866 |
+| x1.25 (25) | 0.994 | 0.988 | 0.931 |
+| x1.5 (30) | 0.995 | 0.997 | — |
+| x1.75, x2 | **nothing** | **nothing** | **nothing** |
+| `levels` then x0.8 | 0.985 | 0.975 | 0.977 |
+| `levels` then x1.0 | 0.985 | 0.986 | 0.982 |
+| `levels` then x1.25 | 0.994 | 0.994 | 0.980 |
+| `levels` then x1.5 | 0.995 | 0.989 | 0.982 |
+
+- **Bigger reads better, up to a wall.**  25-30 px between staff lines is
+  worth about a point over 20, on every input.  Differences of 0.005 in this
+  table are ten notes, two or three bars, and are noise; the step from x1.0 to
+  x1.25 is not.
+- **The wall is twenty million pixels.**  Audiveris refuses a larger image —
+  `Too large image: 34,813,392 pixels (vs 20,000,000 max)` in a log, a clean
+  exit, no output.  An A4 page at 300 dpi is 8.7 million; x1.5 is 19.6, just
+  under; x1.75 is 26.6.  So the enlargement that reads best on a small page
+  reads nothing at all on a slightly larger one, and nothing in the engine's
+  exit status says so.  `AudiverisRecognizer.max_pixels` records the limit and
+  `transcribe._rendered` brings any page back under it.
+- **A multiplier is the wrong unit.**  The real nineteen-stave score has its
+  staff lines 11 px apart at 300 dpi and the publisher's part 17; "x1.25"
+  means a different reading of each.  The renderings are therefore asked for
+  as a staff size — `fit25` resizes the page until the lines are 25 px apart —
+  and the cap above then decides how much of that a big page can have.  On the
+  dense score it is not much: the cap stops it at about 17 px.
+
+## Reading a page more than once
+
+The readings above are different programs' worth of opinion from one engine:
+the same page at another size goes down different branches of every threshold
+it has.  The question that decides whether that is useful is whether the
+readings make the *same* mistakes.  Measured per bar, on the cached readings,
+no new recognition:
+
+| input | readings | best one alone | all right | **at least one right** |
+|---|---|---|---|---|
+| "scan" | x1.25, x1.0, x0.8 | 448 / 456 | 422 | **454** |
+| "photocopy" | x0.8, clean, x1.25, plain, clean x1.25 | 425 / 456 | 325 | **442** |
+
+They do not.  On the "scan" the best single reading has eight bars wrong and
+only **two** bars are wrong in all three.  That gap is the whole opportunity,
+and a plain majority vote wastes it: two-of-three is right on 444 bars, fewer
+than the best reading alone, because the two weaker readings outvote the
+strong one.
+
+What works is to let arithmetic choose who may vote (`transcribe.combine`):
+a reading of a bar that does not add up is certainly wrong and gets no vote;
+among those that do add up the most common version wins, and the main reading
+wins a tie.  With `levels` x1.25 as the main reading:
+
+| readings | clean PDF | "scan" | "photocopy" | bars flagged (of 456) | wrong bars not flagged |
+|---|---|---|---|---|---|
+| 1: `levels` x1.25 | 0.994 | 0.994 | 0.980 | 4 / 5 / 17 | 0 / 1 / 2 |
+| 2: + `levels` x1.5 | 0.994 | 0.996 | 0.991 | 4 / 10 / 24 | 0 / 0 / 1 |
+| 3: + `levels` x1.0 | 0.994 | 0.998 | 0.995 | 9 / 21 / 33 | 0 / 0 / 1 |
+| 5: + x1.5, `levels` x0.8 | 0.995 | 0.998 | 0.999 | 18 / 32 / 67 | 0 / 0 / 0 |
+
+From the first table in this section to this one, on the "photocopy":
+**1,671 notes right of 1,998, to 1,987** with three readings.  The cost is
+time, linearly, and a longer list of bars to check — every bar two readings
+disagree about is listed whether or not the vote settled it, because a settled
+bar is still a bar somebody got wrong.
+
+Two things this does not do.  It does not help where every reading makes the
+same mistake: the clean PDF keeps the same four wrong bars at every setting
+(a lone sixteenth read as a quarter — the engine misses the flags at any
+size).  All four are flagged by arithmetic.  And **a bar every reading agrees
+on and gets wrong, that also adds up, is invisible** — nothing here can see
+it, and the benchmark shows it exists: one bar on the "photocopy" at three
+readings.
+## What the first real pages did to `transcribe`
+
+Everything in the three sections above was measured on generated pages.  The
+first real scans through `transcribe` found five things the benchmark could
+not have, and none of them is about recognition quality.
+
+- **A reading can simply crash, and a run with two other readings in hand
+  reported the page unreadable.**  On the photograph in the fleet Audiveris
+  dies at 25 px a staff space — `NullPointerException: Cannot invoke
+  "java.util.Set.size()" because "stems" is null`, in its own stem step — and
+  reads the same page at 20 px and at 30.  The main reading was a fixed choice,
+  so the page was lost.  Which reading is the main one is now decided **per
+  page**: the first of the wanted renderings the engine returned anything for,
+  and the substitution is a warning.
+- **A multi-measure rest is already written out.**  MusicXML writes a rest of
+  N bars as N measures, the first marked `<multiple-rest>N</multiple-rest>`,
+  and Audiveris follows that.  `notes.staves` added N-1 bars for the mark and
+  so counted every rest twice: the timpani part, 257 measures in the file, was
+  reported as 346 bars, and the repeated run of rest lengths (7, 5, 7, 2, 4,
+  6 …, which is the recapitulation) looked exactly like a page joined twice.
+  It was not.  The generated cases have no multi-measure rests, so no figure
+  above was affected.
+- **One misread time signature makes every bar "not add up".**  The
+  photograph came back as 92 bars measured against 4/4 with 83 of them
+  flagged.  The engine had read *no* time signature — 4/4 is only
+  `score_xml.check`'s default — and 38 of the bars last exactly two quarters
+  against 8 that last four.  `metre_doubts` asks the bars: where under 30 % of
+  the bars with notes in them agree with the signature and over half agree on
+  one other length **that is a metre**, the signature is corrected and
+  reported, and 83 flags became 49.  The "that is a metre" clause was earned
+  by the drum-kit part in the same run: 53 of its 68 bars last five
+  sixteenths, which is not a time signature to correct to but a reading that
+  has failed throughout, and it is reported as that and left alone.
+- **A bigger page is how the rest counts get read.**  At 300 dpi with nothing
+  done to it the timpani part's second page came back as 99 measures; at 25 px
+  a staff space the same page is 145, because the digits over the multi-bar
+  rests became legible to the engine.  Not all of them: 16, 24, 14 and 34
+  still lose their tens digit, exactly as recorded in "What a part prints
+  about itself".
+- **So the printed bar numbers are wired into `transcribe` too** —
+  `barnum.survey` and `reconcile.reconcile`, unchanged, applied to every
+  reading of a page before the readings are compared.  Only where every page
+  is a single one-staff part; a score's nineteen parts must stay lined up bar
+  for bar and applying the numbers to all of them at once is not written.
+  On the timpani part: **402 measures, one bar that does not add up, 25 of 402
+  to check**, against 211 measures and 16 that do not add up from one plain
+  reading.
+
+  And the open fault at the top of "Still open" — system 6, rests of 4, 16, 24,
+  14, 34 and 3 coming out as one 73-bar lump — **did not occur in this run**:
+  the counts were read as 4, 16, ?, 14, 34, 3 and the one unreadable count was
+  solved for.  That is not a fix and must not be recorded as one.  The survey
+  here renders at 300 dpi where `retype` uses the scan's native resolution,
+  and "What a survey of one page can be made to say" already measured that
+  reading as swinging between 8 and 14 systems across resolutions.  It came
+  out right at this one.  The ambiguity it had at the other is still there.
+
+## Three things about the engine's limits
+
+- **The twenty-million-pixel limit is a constant, and it can be raised.**
+  `org.audiveris.omr.step.LoadStep.maxPixelCount`, found by searching the jar
+  for the log message; it is not in the documentation and the name that looks
+  right (`SheetStub`, where the message is logged) is silently ignored.
+  `AudiverisRecognizer` passes it on every run, at forty million.  The price
+  is time: a 35-million-pixel page took 167 s against about 15 s at 9 million
+  (with other work running; the ratio is the point).
+- **Enlarging a raster is not the same as rendering larger.**  Four parts on
+  13 px staves, clean PDF: 0.894 of notes right as rendered at 300 dpi, and
+  **0.819** after "enlarging" that raster towards 25 px — worse than leaving
+  it alone, because interpolation gives soft edges and the engine wants hard
+  ones (the same lesson as the blur).  A PDF is therefore rendered again at
+  the resolution that gives the wanted staff size, and only an image, which
+  has no other resolution to offer, is resized.  See `transcribe._rasterise`.
+- **Sharpening does nothing.**  An unsharp mask on the "phone" input (200 dpi,
+  1.7 degrees, blur 1.2): 0.900 without, 0.904 with it before resizing, 0.850
+  with it after, 0.804 with it before the level stretch.  Registered as
+  `sharp` for the record; nothing uses it.  The "phone" input stays the weak
+  one, at 0.94 with three readings: there are 13 px between its staff lines
+  and they are soft, and no arithmetic on the pixels puts back what the lens
+  did not resolve.
+## Sixteen cases, and what rendering the PDF again was worth
+
+The tables above are from the first eight generated cases (1,998 notes).  The
+benchmark was then doubled to sixteen (4,831 notes, 1,136 bars) with the
+things the first eight did not have: slurs, staccato and dynamics, triplets, a
+change of key and metre mid-piece, five flats, an alto clef, a piano with
+markings, four parts printed small and a nine-part band score.  Clean PDF,
+notes exactly right (F1):
+
+| | all sixteen | four parts, small print | nine-part score | key and metre change |
+|---|---|---|---|---|
+| as rendered at 300 dpi, nothing done | 0.964 | 0.894 | 0.946 | 0.956 |
+| one reading, raster enlarged to 25 px | 0.963 | 0.819 | 0.985 | 0.921 |
+| one reading, **PDF rendered again** at the size wanted | 0.979 | 0.928 | 0.981 | 0.951 |
+| three readings, raster enlarged | 0.969 | 0.834 | 0.985 | 0.956 |
+| three readings, PDF rendered again | **0.992** | **0.975** | 0.991 | 0.956 |
+
+- Rendering again instead of enlarging is worth a point and a half over the
+  set and **eleven to fourteen points on the small print**, which is where
+  the raster had least to give.  With three readings, 4,792 notes right of
+  4,831; twelve bars wrong of 1,136 and **all twelve are in the list of bars
+  to check** (70 bars listed).
+- One reading is not uniformly better for it: single cases move by a bar
+  either way between any two renderings (`bass-f` and `triplets-c` each lost a
+  bar here that the enlarged raster read).  That is the independence the vote
+  lives on, not a regression, and the three-reading row takes it back.
+- What is left on the small print is the engine's own: a lone sixteenth read
+  as a quarter, and a rest dropped so that the bar's later notes arrive early.
+  Both leave a bar that does not add up, which is why they are caught.
+
+### The key that arrives a line late
+
+The `changes` case does not move from 0.956 at any setting, and it is one
+fault.  The page changes from two sharps to two flats at bar 17, in the middle
+of a line, beside a change of metre.  Every reading has the metre at bar 17
+and the key at bar **19** — the head of the next system, where it is printed
+again.  Bars 17 and 18 are read in the old key: nine notes a semitone out,
+both bars adding up, all three readings agreeing.  It is exactly the bar the
+last paragraph of "Reading a page more than once" calls invisible.
+
+It is visible from the outside, though: a key that changes at a system's
+first bar with no change read on the line before.  `late_key_doubts` lists
+the bars from the last change of metre or double bar on that line (a key
+seldom changes anywhere else), or the whole line where there is neither, with
+the new key as the suggestion.  Nothing is altered — a piece can change key at
+a line break, and then the doubt costs one look.  On `changes` it lists
+exactly bars 17 and 18.  Not yet seen on real paper.
+
+## The fleet through `transcribe`, three readings, and what "as is" cost
+
+Eight of the fleet's cases, default settings, the code as it stands at the end
+of 2026-11-10.  **None of these is an accuracy**: there is no answer key for
+any of these pages.  What is counted is how much of its own output the run
+doubts.
+
+| case | measures | bars listed to check | two readings agree on |
+|---|---|---|---|
+| publisher's timpani part, 2 pages | 393 (the page numbers 402) | 9, and 9 bars it says are missing | 783 of 786 |
+| crooked scan, 1 page | 104 (the page numbers 117) | 4, and 13 bars missing | 207 of 208 |
+| bound score, 4 pages of 19 parts | 54 x 19 | 75 of 1,026 | 1,711 of 1,805 |
+| born-digital drum-kit part | 68 | 59 | 88 of 136 |
+| photograph | 88 | 75 | 82 of 176 |
+| photocopy of a photocopy | 84 | 79 | 20 of 168 |
+| hand-copied manuscript, 4 pages | 103 | 92 | 69 of 195 |
+| three parts stacked, 7 pages | 322 x 3 | 657 of 966 | 1,258 of 1,981 |
+
+- **The spread is the same spread as `retype`'s.**  Three cases come back as
+  something a person could correct from the list; five come back as a list
+  that is most of the piece.  Where two readings of a page agree on a fifth
+  of its bars the page has not been read, and the run says so in that figure
+  before anybody opens the file.
+- **The bound score is the surprise**: 75 bars of 1,026 in doubt on four
+  pages of nineteen staves 11 px apart, against 168 from one plain reading at
+  300 dpi.  That is the rendering size (633 dpi on those pages, held under the
+  pixel cap) and the vote.  It is still a count of doubts.  Pitched brass
+  parts, transposed, on real paper — exactly the music the fleet's ten cases
+  otherwise say nothing about — and the first candidate for a hand-made
+  answer key.
+- **An engine failure is ordinary.**  Two of the 21 + 12 readings in the last
+  two rows of the run wrote nothing (one page of the manuscript and one of
+  the score, both at 30 px).  The other readings of those pages carried on.
+
+### Bars nobody read are no longer put in
+
+The first version of this wiring called `reconcile` exactly as `retype` does,
+and so the timpani part came back as **402 measures** — nine of them rests
+that `_pad` had invented to keep the numbering right.  For a player's part
+that is the right trade ("Padding is for the numbering, not for the music").
+For a transcription it is the edit the owner ruled out: the file is the
+reading, and a repair is a suggestion.  `reconcile(..., pad=False)` now
+reports the shortfall and leaves it: 393 measures, and three doubts that say
+which systems are 3, 5 and 1 bars short and that every later bar is numbered
+that much too low.
+
+What is still applied is a multi-bar rest's **count**: 6 to 16, 4 to 14, an
+unreadable one solved to 24.  That is not an invention — the number is
+printed on the page, it was read a second time by another reader, and the bar
+numbers either side force the sum.  It is listed in the sidecar every time.
+The line between the two is: *set a thing to what the page prints* is a
+reading; *put in a thing because the count wants it* is an edit.
+
+Set beside the scan, the timpani part's first system shows why the count
+alone would mislead: eight bars on the page, five read, and the summary line
+would have said "9 of 393 bars to check" with no word of them.  A doubt that
+names no bar is now counted in the summary and in the sidecar
+(`wider_doubts`).
+
+### Two more things real paper did to the new doubts
+
+- **A part that prints no key starts in no key.**  The timpani part has no
+  signature; the engine stated none on system 1, read a flat off system 2 and
+  nothing again on system 3.  With no starting value that was not a key
+  lasting one line, and `late_key_doubts` reported it as a late change —
+  eighteen times, once a bar.  An unstated key is now `0`, and a late key
+  with no change of metre or double bar to point at is one doubt for the
+  line, not one per bar.  Three flickers on that part, all real misreadings
+  of a flat as a signature.
+- **The converter dies on an unclosed tuplet bracket.**  `musicxml2ly`:
+  `TypeError: '>' not supported between instances of 'int' and 'NoneType'`,
+  on the manuscript.  The preview retries without the brackets (they are
+  drawing; the triplets are in `<time-modification>`) and says it did.  The
+  stacked-parts case still has no preview: the converter writes a `.ly` that
+  uses a voice it never defined.  Open.
+## Sixteen cases on damaged pages
+
+The same sixteen, as images (so nothing can be rendered again — a damaged
+page has only the pixels it has).  One reading at 300 dpi with nothing done,
+against the default three:
+
+| input | one plain reading | three readings | bars wrong / of those listed |
+|---|---|---|---|
+| clean PDF | 0.964 | 0.992 | 12 / 12 |
+| "scan" | 0.945 | 0.975 | 48 / 45 |
+| "photocopy" | 0.847 | 0.978 | 38 / 37 |
+| "phone", the fourteen cases a plain reading returned anything for | 0.821 | 0.929 | — |
+
+- **Small print in a damaged image is where it stops.**  Four parts on 13 px
+  staves: 0.975 from the PDF, 0.863 from the "scan", 0.887 from the
+  "photocopy", and from the "phone" nothing at all — the engine returns no
+  page at any of the three sizes.  The nine-part score from the "phone" comes
+  back at 0.479.  Take the four-part case out and the three-reading figures
+  for scan and photocopy are 0.995 and 0.993 of notes right (4,086 and 4,079 of 4,106), which is the
+  eight-case result again: nearly everything lost is lost on the small
+  staves.
+- **Enlarging helps a damaged raster and hurt a clean one.**  The clean 13 px
+  page read worse enlarged (0.894 to 0.819); the damaged one reads better
+  (0.817 to 0.863 on the "scan", with the vote).  Both are measured; the
+  rule "render again where there is something to render from, enlarge where
+  there is not" is what `_rasterise` does, and it is the right way round for
+  both.
+- **Not every wrong bar is listed.**  3 of 48 on the "scan" and 1 of 38 on
+  the "photocopy" are wrong, add up, and were read the same way three times.
+  All four are on the small-print case.  (The first run of the "photocopy"
+  gave 0.967 and 51 / 43, all of the difference on the small-print case, with
+  two other jobs loading the machine; the rerun from the same work folder
+  gave the figures above and the "scan" rerun changed nothing.  The likely
+  cause is a reading that did not come back the first time — not confirmed,
+  the first run's log was not kept.  Rerun before believing a drop.)  This is the number to watch if `combine`
+  is ever changed: accuracy can go up while this gets worse.
+- A scanned PDF from a real scanner is a raster in a wrapper, so "rendering
+  it again" at a higher resolution is enlargement by another name.  The fleet
+  is all such PDFs.  Whether that matters has not been measured — there is no
+  answer key to measure it with.
+## What was added once the first results were in
+
+All on 2026-11-10, after the tables above.
+
+**Five readings instead of three.**  On the small-print case every
+preparation alone lands in the same place — 0.80 to 0.85 of notes on the
+"scan" at 16, 20, 25, 30 and 35 px, 0.81 to 0.87 on the "photocopy" — so no
+size is the answer and the only lever is more opinions.  `--readings 5` adds
+`levels-fit35` and `levels-fit16`:
+
+| | three readings | five |
+|---|---|---|
+| clean PDF, all sixteen | 0.992, 12 bars wrong, 70 listed | 0.994, 11 wrong, 102 listed |
+| "scan", all sixteen | 0.975, 48 wrong, 108 listed | 0.980, 37 wrong, 146 listed |
+| "scan", the small-print case | 0.863 | 0.887 |
+| "photocopy", the small-print case | 0.887 | 0.896 |
+
+Half a point, a third more bars to look at, and about two thirds more time.
+The default stays at three.  (This also settled the "photocopy" figure that
+moved between two runs: `levels-fit20` alone on that case is 0.814 with 33
+bars listed, exactly the first run's row — the two readings ranked above it
+had not come back, and the third was scored as if it were the three.)
+
+**Rehearsal letters, for a part.**  The engine returns none.  `marks.py` and
+`retype._place_marks` already find and place them, and are used as they
+stand, after the rest counts are set and with the same refusals.  On the
+publisher's timpani part all fifteen, A to O, go in; A, C, D, E and F were
+checked against the page (bars 45, 81, 105, 119 and 153, less the eight bars
+the file is short by that point).  On the crooked scan ten of eleven, the
+eleventh being over the system that is thirteen bars short.  A letter is
+printed on the page, so this is a reading; where it is refused the doubt
+names the letters so that the question can be asked.  `combine` carries a
+letter over when it takes a bar's notes from another reading.  Not done for
+a score, where the letters sit over the top staff and belong to every part.
+
+**Text is said, not checked.**  The same part came back with its composer as
+"Mikhail Gum", `5] (tr)` set over a bar and the publisher's imprint as three
+syllables of lyric.  `text_doubts` lists every title, name and part name once
+for reading through, and points at the bar for a lyric (in an instrumental
+part, page furniture every time so far) and for words that are not plain
+words.  Nothing is removed: `retype` deletes the lyric, and here that is the
+person's decision.  The test for "plain words" is letters and a little
+punctuation; "e romo asawa S", read off the crooked scan, passes it.
+
+**Bar numbers on a score, as a check only.**  `_score_numbers`: where two
+printed numbers bracket a system, the reading's bar count for it is compared
+and a difference is a doubt with both counts.  Nothing is changed.  On four
+pages of the bound score one system could be checked (one number of the four
+was not read and the first was read as 11 on a page that begins at bar 1) and
+it agreed, at 14 bars.  One system is not evidence that the check is quiet
+when it should be; it is evidence that it runs.
+
+**A doubt that is settled is not an open one.**  The summary's count of
+doubts about a whole system or page was including every structural repair
+(applied) and every discarded bar number (not used): 35 on the score pages,
+none of them a question.  Those now carry `resolved`.
+The fleet table further up predates the text doubts: with them the bars
+listed are 13 (timpani part), 6 (crooked scan), 76 (score pages), 76
+(photograph) and 661 (stacked parts); the other three are unchanged.
+## The first note-for-note figure on real paper: 0.57 (2026-11-10)
+
+There is a public answer key after all. **OLiMPiC scanned** (Mayer et al.
+2024, CC BY-SA, github.com/ufal/olimpic-icdar24 releases, 225 MB) is 2,931
+piano systems cut out of real IMSLP scans of 200 songs, each with MusicXML
+from the hand-transcribed OpenScore Lieder corpus. It is in
+`fleet/datasets/olimpic-scanned/` (gitignored, like the rest of `fleet/`).
+
+One system from each of the 100 dev songs — the first system for half, a
+middle one for the rest — through `transcribe`, three readings, scored with
+`notes.compare_trees` against the dataset's MusicXML:
+
+| | |
+|---|---|
+| notes exactly right | 3,044 of 5,691; 5,074 read; **F1 0.566** (pitch+onset 0.616) |
+| bars exactly right | 337 of 788; 40 missing, 6 extra |
+| systems the engine returned nothing for | 3 of 100 |
+| per-system F1 | median 0.60, quartiles 0.29 / 0.60 / 0.86 |
+| systems at 0.95 or better | 13; below 0.25: 18 |
+| first systems / later systems | 0.55 / 0.59 — the missing time signature is not the cause |
+| doubts raised | 1,146 over 770 bars read |
+
+Against 0.975 on the simulated scan. Three of the worst were read by hand and
+the errors are the engine's: a key signature read differently on each staff
+(and wrong on both), triplets read as plain quavers, bars not found. So the
+roundtrip figures are not merely a ceiling, they are a different regime.
+
+What this is not: whole pages (a system is cropped, the voice staff cut off
+above it and its lyrics left in), nor parts, nor percussion. Widths run from
+593 to 5,690 px, median 3,200. The script is a scratch trial, not yet a tool;
+results are in `fleet/work/olimpic/trial-100.txt`. The test split (1,493
+systems) is untouched and should stay so until something is being tuned on dev.
+
+A whole-page key exists too — OpenScore String Quartets, 252 IMSLP pages with
+MusicXML, on Hugging Face under `guangyangmusic` — but it needs a login.
+
+### Whole pages of string quartet, at 1,024 px: 0.26
+
+OpenScore String Quartets, OMR evaluation set (Hugging Face, `guangyangmusic`,
+CC BY 4.0, gated; the token is in the owner's secrets folder). 252 whole pages
+from 7 quartets, IMSLP scan plus MusicXML, in
+`fleet/datasets/openscore-quartets/pages/`. **Every image is 1,024 px wide —
+about 7 px between staff lines**, against the 20–30 the engine wants.
+
+One middle page per quartet, three readings: 771 of 3,161 notes exactly right,
+2,684 read, **F1 0.264** (pitch+onset 0.383); bars 149 of 844 exact (counted
+per staff), 120 missing. Per page 0.00 to 0.56; one page returned nothing, one
+came back with five staves for four. About two minutes a page.
+
+This measures the image size as much as the reader, and is not comparable
+with the 0.57 on full-resolution piano systems. The filenames carry IMSLP
+numbers, so the same pages can be fetched at full resolution; until that is
+done this set says only that a 120 dpi page is not readable.
+
+### Where percussion with an answer key can come from (2026-11-10)
+
+No public set pairs real percussion scans with a note-level key. What exists:
+
+- **PDMX** (254,077 public-domain MuseScore scores as MusicXML, CC BY,
+  Zenodo record 15571083; `fleet/datasets/pdmx/`, 1.9 GB). Scanned every
+  `.mxl`: 7,901 scores have a percussion part of some kind, 6,718 of them
+  with no licence conflict; 6,540 have unpitched notes. 767 are made of
+  percussion parts only (671 clean, 360 a single part, 265 with tremolo
+  marks). By name, clean scores: drum kit 2,848, snare 1,437, bass drum
+  1,285, timpani 1,176, cymbals 1,151, glockenspiel 873, marimba 722,
+  vibraphone 649, xylophone 486, tubular bells 376. The list is
+  `fleet/datasets/pdmx/percussion.jsonl`. These are files, not scans: we
+  engrave them, so any figure from them is a ceiling like the roundtrip's —
+  but the music is what people actually write for these instruments.
+- **Hauptstimme** (about 96 hand-transcribed orchestral movements, CC0):
+  timpani staves in full scores, each naming its IMSLP edition. A real-scan
+  key for a timpani staff in a bound score, if the owner downloads the
+  editions — IMSLP's disclaimer is theirs to accept, not a script's.
+
+
+## Percussion, measured for the first time (2026-11-10)
+
+`tools/percussion_pick.py` takes single-part pieces of 16-120 bars with no
+licence conflict out of PDMX; `tools/percussion.py` engraves each with LilyPond
+and reads it back. 45 pieces in eleven families: there are no single-part
+cymbal pieces in that range. Three fail, and fail the same on every run: one
+kit part the converter cannot take, one snare and one triangle part the engine
+returns nothing for.
+
+For an unpitched piece the figure quoted is `place`: right rhythm on the right
+line or space, however it was encoded. It does not score the notehead's shape.
+
+Three readings, F1, before and after reading a percussion-only page for drum
+notation. Pitched families are untouched by that, by construction.
+
+| family | pieces | clean, before | clean, after | photocopy, before | photocopy, after |
+|---|---|---|---|---|---|
+| tubular bells | 1 | 1.000 | | 1.000 | |
+| marimba | 6 | 0.913 | | 0.885 | |
+| timpani | 6 | 0.901 | | 0.913 | |
+| vibraphone | 6 | 0.838 | | 0.830 | |
+| xylophone | 5 | 0.811 | | 0.758 | |
+| glockenspiel | 4 | 0.792 | | 0.777 | |
+| drum kit | 5 of 6 | 0.489 | **0.897** | 0.493 | **0.899** |
+| snare | 5 of 6 | 0.792 | 0.759 | 0.658 | 0.666 |
+| bass drum | 3 | 0.155 | 0.159 | 0.516 | 0.509 |
+| tambourine | 1 | 0.486 | 0.379 | 0.514 | 0.493 |
+| all pitched | 28 | 0.873 | | 0.856 | |
+| all unpitched | 14 | 0.493 | 0.677 | 0.548 | 0.739 |
+
+A ceiling, like every roundtrip figure: one engraver, simulated damage. What is
+different from the roundtrip is that people wrote the music.
+
+### Two engines on the same 45 pieces, clean (evening of 2026-11-10)
+
+`tools/percussion.py --two`: Copisteria writes, Audiveris checks, three
+readings. `place` F1 against the clean "after" column above (one engine, drum
+reading on). That column was measured before `join_one_instrument`, so the
+bass drum gain is partly that join, not only the second engine.
+
+| family | one engine | two engines |
+|---|---|---|
+| bass drum | 0.159 | **0.932** |
+| tambourine | 0.379 | **0.975** |
+| snare | 0.759 | 0.897 |
+| drum kit | 0.897 | 0.966 |
+| xylophone | 0.811 | 0.945 |
+| timpani | 0.901 | 0.925 |
+| glockenspiel | 0.792 | 0.817 |
+| marimba | 0.913 | 0.909 |
+| vibraphone | 0.838 | 0.834 |
+| tubular bells | 1.000 | 0.992 |
+| all pitched | 0.873 | 0.899 |
+| all unpitched | 0.677 | **0.940** |
+| all | 0.783 | **0.918** |
+
+- **The doubts find most of what is wrong**: 432 bars come back wrong, and 374
+  of them (87 %) are listed. 732 bars are listed in all, so about half of
+  what a reader is asked to check is actually wrong.
+- **Noteheads**: 1,482 x-noteheads printed on the unpitched pieces; the copy
+  from Audiveris puts in 1,318. One engine alone put in 1,780, which is more
+  than are printed: some of them are invented.
+- Marimba, vibraphone and tubular bells are flat or a fraction lower. Nothing
+  here is a reason to keep one engine for them.
+- Twice the time: 5,230 s against 2,786 s for the 45 pieces on this PC.
+- **Simulated photocopy**, same set: all 0.802 → **0.903**, unpitched 0.739 →
+  0.934, pitched 0.856 → 0.877. 503 bars wrong, 448 of them listed (89 %), 855
+  listed in all. Timpani drops 0.925 → 0.873 and xylophone 0.945 → 0.872 from
+  clean, the largest losses; the unpitched families barely move. One snare
+  piece that read clean returns nothing here.
+  Per family: `work/percussion/run-two-photocopy.txt`.
+
+### Audiveris does not read x-noteheads unless told to
+
+0 of 1,330 on five kit parts, and the notes beside them went too. The jar has
+`ProcessingSwitches` constants that are off by default, set with
+`-constant org.audiveris.omr.sheet.ProcessingSwitches.<name>=true`. One reading
+each, sixteen unpitched pieces:
+
+| switch | kit | bass drum | snare | tambourine | all |
+|---|---|---|---|---|---|
+| none | 0.484 | 0.595 | 0.654 | 0.562 | 0.565 |
+| `drumNotation` | 0.895 | 0.590 | 0.631 | 0.478 | 0.741 |
+| `crossHeads` | 0.898 | 0.497 | 0.640 | 0.589 | 0.725 |
+| both | same as `drumNotation` to three places | | | | 0.741 |
+
+Neither may be left on. On a marimba part (one reading, base 0.788) `crossHeads`
+gave 0.730 with 27 invented x-noteheads and `drumNotation` 0.667 with 71; a
+timpani part went from 1.000 to 0.983 and 0.967. `tremolos` changed nothing on
+the four pieces tried, none of which depends on it, so it says nothing yet.
+
+So `transcribe` reads a page again with `drumNotation` only when **every staff
+the page opens with has a percussion clef**. A score with a drum staff among
+pitched ones does not qualify, and its drums stay unread. It also costs
+something: the switch invents noteheads on parts with none (a tambourine part,
+0 printed and 77 read), and `place` cannot see that.
+
+### Real paper
+
+Two fleet parts qualify. On the drum-kit part the file went from 336 notes and
+no x-noteheads to 828 notes and 365 x-noteheads, but put beside the scan the
+rhythm is still wrong in most bars: dense sixteenths come out as quarters and
+half notes, and 63 of 68 bars are listed where 59 were. Better, not usable.
+On the crooked scan 16 x-noteheads appear, and by eye they fall on the printed
+cross-sticks; one diamond and one triangle at bar 1 and a diamond at bar 95 look
+invented. Bars listed went from 6 to 12. Counts and looking, not accuracy.
+
+The trigger cannot fire where the engine misses the clef: on five real parts
+it reported G and F clefs on staves that print a percussion clef.
+
+### One instrument read as two parts
+
+The engine sorts systems into parts by their label, so "Timpani" then "Timp."
+makes two parts, each resting through the other's systems. Bars it made up have
+no `width`. `join_one_instrument` joins them when every bar was read in exactly
+one part and the labels can name one instrument. A timpani piece went from
+0.862 to 1.000 at one reading. Labels misread ("ED." for "B.D.") are refused
+and listed, which is why bass drum stays low: its pieces come back in up to
+four parts. None of the fleet pages has this shape.
+
+### Other things the run showed
+
+- A clef marked two octaves up is not read: every note on the right line, F1
+  0.000 for the piece.
+- Grace notes on a snare part (98 flams in 18 bars) are read as ordinary notes.
+
+## A second engine, and what two engines agreeing is worth (2026-11-10)
+
+Copisteria (kobimusic, Apache 2.0, CPU, about 15 s a page) installed outside the
+project in its own environment. Its checkpoints passed `weights_only=True` and
+it is run with that forced on, because its own source asks for False.
+
+Against the answer keys, Copisteria one reading, Audiveris three:
+
+| | Copisteria | Audiveris |
+|---|---|---|
+| 7 whole quartet pages at 1,024 px | 0.971 | 0.287 (6 pages; hobbled by the image size) |
+| 96 real piano systems | **0.868** | 0.576 |
+| median piano system | 0.95 | 0.61 |
+
+The 0.868 discards a third staff Copisteria reads on 12 systems: the dataset
+crops a vocal staff off the top and leaves a fragment, which the key does not
+have. Counted as read, those 12 score 0.08 and the total is 0.761. On a whole
+page the staff would be real, so the fairer figure is the first one. The
+training set is renders of PDMX, so a benchmark drawn from PDMX (the percussion
+set) may flatter it.
+
+Rules for choosing between the engines, scored on the piano systems with the
+key used only for scoring: Copisteria alone 0.868; swap in Audiveris bar by bar
+where only it adds up 0.867; take the whole page from Audiveris if under half of
+Copisteria adds up 0.865; whichever adds up more 0.862. **Swapping does not help.**
+
+Agreement does. 377 bars, all staves together:
+
+| | engines agree | engines differ |
+|---|---|---|
+| Copisteria right | 90 | 126 |
+| Copisteria wrong | **0** | 161 |
+
+Every wrong bar is one the engines differ on. A list of differing bars catches
+161 of 161 and also holds 126 of the 216 right bars. "Does not add up" alone
+catches 18 of 161. Ninety agreed bars with none wrong puts the true error
+rate among agreed bars below about 3 %, on piano music only.
+
+Real percussion, by eye: the crooked scan reads very like the page, 96 bars
+where the page has 104; the drum-kit part is poor, 5 of 34 bars add up, and no
+x-noteheads are written on either.
+
+Ideas measured and dropped the same day: suggesting a lost dot (49 short bars
+would fit one, it was the right fix for 10); shortening the doubts by number
+(94 % of wrong bars carry an open doubt and 77 % of bars with one are wrong).
+
+## The server, deployed (night of 2026-11-10)
+
+`https://sheeets.blarrowtv.com`, two containers from one image on
+`lin-pancake-01`. What it took, each found by running it:
+
+- **The web UI cannot be built on pancake.** Its Xeon E5-2450 has AVX but not
+  AVX2, and the bundler's native code exits with code 132, "Illegal
+  instruction". The UI is built on the development PC and copied in.
+- **Audiveris's `.deb` will not install on a bare image.** Its post-install
+  runs `xdg-desktop-menu install` and `xdg-mime install`, and each exits 3
+  ("No writable system menu / mimetype directory found"). Making the four
+  directories first is enough. The script does nothing else.
+- **`ubuntu:24.04` already has uid 1000** (user `ubuntu`).
+- **The first smoke script lied.** `set -e` does not stop inside `a && b`, so
+  a pytest that failed to install still ended in "all checks passed". With
+  that fixed: 347 passed in the image, none skipped, in 89 s.
+- **Through the proxy**: the server logs the caller's public address, so the
+  trusted-proxy setting (`172.30.0.1`, the compose network's fixed gateway)
+  is right and the sign-in limit counts real clients. A 60 MB body reaches
+  the app (401 from Sheeets, not 413 from nginx), so NPM's body limit is not
+  the 1 MB nginx default. Its stock value is 2000 MB, and the 200 MB upload
+  limit has not been sent end to end.
+- `lin-fridge-01`'s GPU, read with `nvidia-smi` in a container: RTX 2070,
+  compute 7.5, 8 GB, driver 590.48, CUDA 13.1; CPU i5-9400F with AVX2. Not the
+  GTX 1080 the design assumed, so the Pascal worry is gone.
+
+- **The first deployed image served "has not been built".** A non-editable
+  install copies only `.py` files, and `web/` was not declared as package
+  data; the development PC uses an editable install, so it never showed. The
+  build-time check looked at `/src`, not at the installed package. Fixed in
+  `pyproject.toml`, and both the Dockerfile and `sheeets-smoke` now assert
+  `WEB/index.html` in the installed package.
+- **Windows line endings broke the scripts** on the next build: the checkout
+  had turned CRLF overnight, and `#!/bin/sh` followed by CR gives "exec ...:
+  no such file or directory", exit 255. The Dockerfile strips CR from the
+  scripts it copies.
+
+Not verified yet: a piece read by the deployed worker (it needs the account,
+which needs the owner), and the progress stream through the proxy.
+
+## The first real piece through the server (2026-11-11)
+
+A born-digital percussion part, two pages, read on pancake in 8 minutes; the
+MusicXML is identical to the one this PC writes from the same PDF (dates
+aside). The owner looked at it beside the scan and page 1 was wrong
+throughout. Four separate faults, each found by looking, not by any figure:
+
+1. **The preview drew page 1 as one line.** Copisteria writes no system
+   breaks, `mark_systems` could not count them back on page 1, and Verovio
+   with `breaks: "line"` takes encoded breaks only, so page 2's breaks were
+   honoured and page 1's 31 bars went on one line. Now `breaks: "smart"`
+   with `breaksSmartSb: 0`: every encoded break kept, an overflowing line
+   broken as well. Test pins both halves.
+2. **`mark_systems` refused page 1**: barlines counted per clef came to
+   [5, 7, 5, 6, 5, 5] = 33 against 31 measures written. The second system
+   opens with a start-repeat barline, and the first/second-ending system has
+   an end-repeat in the middle. With no systems, the page's numbers could not
+   be used, so **eight multi-bar rests (26 bars) stayed one bar each**: 31
+   measures for about 49 printed bars.
+3. **Audiveris 5.6.2 crashes on page 1 at all three sizes**, in TEXTS:
+   `NullPointerException ... "ctx.charCount" is null` at
+   `MetronomeInter.buildWords`, which is the tempo mark "Andante (c. ♩. = 62)". No
+   constant turns metronome parsing off. So page 1 was checked by nothing;
+   its 21 `engines-differ` doubts ("the reading at audiveris has no bar here
+   at all") are that crash, not 21 disagreements, and the review screen does
+   not say so.
+4. **Copisteria read 12/8 as 6/4** at bars 24 and 32 (in its raw output).
+   Same length, so `metre_doubts` cannot see it, and the engine that would
+   have disagreed had crashed.
+
+Also: the bar numbers on this part are printed **in boxes**, and were taken
+for 14 rehearsal-letter boxes and refused as a run.
+
+### Multi-bar rests on that part, put right (2026-11-11)
+
+From 31 + 19 measures with every multi-bar rest one bar long, to 73 bars with
+all twelve rests at their printed length and every system beginning at the
+number the page prints (6, 17, 25, 32, 39, 50, 57, 61, 65, 70). It took five
+fixes, each measured on that page, and each one found because the one before
+it worked:
+
+1. **Copisteria's systems**: a barline closes a bar only if something has been
+   printed since the last one, or it stands more than 30 px from the last
+   (a start-repeat opening a line, one barline seen twice). Two-staff parts
+   count each system once and only if both staves agree. On 175 engraved
+   percussion pages the systems could be marked on 73 pages before and 113
+   after. On the 62 marked pages where Audiveris read the same number of
+   bars, its system breaks agree with ours on 61 (one vibraphone page split
+   4+6 where it has 5+5). Two pages counted a mid-system clef as a system of
+   0 bars, and `mark_systems` refuses those.
+   Rejected: counting only notes and rests as "something printed", in a band
+   as narrow as the barlines' (58 of 175, because notes above and below the
+   staff were missed), and every band from one to three clef heights
+   without the 30 px rule (62-71).
+2. **Boxed bar numbers sit higher**: digit tops 5.3-5.5 staff spaces above
+   the staff, where the band read stopped at 5.0, so every one came cut off.
+   Now 6.0. The box (about 3 by 3.3 spaces) is still too big to pass as a
+   digit.
+3. **The box's side read as a leading 1** (25 → 125): it stood 8 px from the
+   digits, inside the 7 px margin. Ink that touches the edge of a digit crop
+   is now blanked before OCR: it belongs to something that continues outside.
+4. **Nothing above a piece's first system is its bar number** unless it is 1:
+   the "(" of "Andante (c. ♩. = 62)" read 11, tied with the true run, and
+   pushed the 6 over the second system out.
+5. **Copisteria's detections replace the page's barline estimate** of
+   written bars and rest positions (13 "written bars" for a 5-bar system,
+   because stems count). They are used only on a page where they find as many
+   systems as the page, and only in a system where they find as many rests as
+   the page read counts for. The page's printed numbers and counts are not
+   touched.
+6. **Two systems between consecutive numbers** (25 and 39, the ending system
+   unnumbered) are split only where each system's written bars plus what its
+   rests hide add up exactly to the difference, every count read.
+
+The rest counts themselves were read right throughout (4, 4 / 3, 2 / 2 / 3 /
+4, 4 / 3, 2 / 2 / 2). Every rest is listed in the sidecar as "put back".
+Still not checked: this page against Audiveris, which crashes on its tempo
+mark (above).
+
+Fleet, `--retype` over all ten, today's code against the same code with only
+the bar-number changes reverted (both from cache): the bound score's printed
+numbers now account for **403** bars where they accounted for 393 (the piece
+has 403), and the crooked scan comes back with **104** measures against the
+105 its numbers say, where it had 116. Nothing else moved. `retype` looked
+1.5-4 times slower in the "after" run, but `barnum.survey` alone times the
+same with both (24.4 s and 24.9 s on the timpani part): the PC was busy
+during that run.
+
+Percussion benchmark, two engines, cached readings, before and after all of
+the above: identical to the last count on clean (0.9175, 1,857 of 2,475
+bars) and photocopy (0.9026, 1,859 of 2,443). Those engravings give this
+code nothing to work with, so it shows no harm and no gain. Deployed to the
+server the same day (image `918e749798cd`, `sheeets-smoke` 358 passed).
+
+## Right, wrong, and the other engine's bar (2026-11-11)
+
+The review screen let a doubt be marked "checked" and nothing else, and the
+owner said so: there was nothing they could *do* about a doubt. Now:
+
+- **Right / Wrong** on every doubt (`PUT …/doubts/{i}`, states `open`,
+  `right`, `wrong`; the old `checked` is read as `right`). Wrong means the
+  reading is not what the page prints and it is still to fix; the badge at
+  the top counts it ("N marked wrong, to fix") and never says "all checked"
+  while one is open.
+- **Use the other engine's bar** on an `engines-differ` doubt with a bar and
+  a suggestion. The worker now uploads the second engine's whole reading
+  (`second.musicxml`, kept in `version_files`); the server moves that bar
+  across with `decisions.take_bar` and makes a **new version**, so the old
+  one stays exactly as it was read. Reviews carry over to the new version,
+  and the doubt's state becomes `taken`. This is a person's choice made
+  beside the scan, so it is not an automatic edit under "ingest as is".
+- `take_bar` keeps the bar's number, line break, attributes and rehearsal
+  marks, restates durations in common `divisions` (Copisteria and Audiveris
+  count differently), and refuses where the two readings *state* different
+  clef, key or time. The first version refused where either stated nothing:
+  on Holy Night Audiveris crashed on page 1, its reading of page 2 has no
+  key or time in force, and all four bars offered were refused. Unknown is
+  now not different.
+- Trial on Holy Night: bar 53 taken. It now holds Audiveris's
+  B4+C5+F5 chord at beat 3 in place of Copisteria's single F5, still 73
+  bars, and the page renders. The chord Audiveris read is 2 beats where
+  Copisteria's was 3, so the bar is a beat short. Taking it was the
+  person's call, and the next check of the file will list it.
+- A page the second engine could not read is now **one** doubt ("could not
+  read page N, so none of its M bars has been checked against a second
+  engine"), not a per-bar engines-differ doubt for every bar on it.
+
+## Copisteria's systems, from its own reading (2026-11-11)
+
+Counting barlines counts the *page*; a break has to fall in the right bar of
+*Copisteria's file*, and the two differ wherever it drops an empty bar or
+takes a multi-bar rest's stroke for a barline. Copisteria writes
+`<page>.reading.json` beside its MusicXML (its own `pipeline.py`, so the
+server image has it too): measure tokens in writing order (system, staff,
+bar), one per bar per staff on 170 of 177 cached pages, its clef head on
+the first bar of every line. `systems_from_reading` splits at those heads
+and is used only when the lines agree with the reading's own count of
+staves and systems, and the totals equal the measures written. Where the
+reading exists but fails those checks, nothing falls back to barlines (the
+two pages a fallback would add had a different number of lines from the
+barline count).
+
+On 177 pages (175 percussion, 2 of a born-digital part) it marks **163**,
+where the barline count marked 110 that morning; 115 of the 117 Audiveris
+could check agree, and the other two were looked at bar by bar and are
+right for the *file* (Audiveris is right for the page, which is not what a
+break is for). That check also showed that **agreeing with Audiveris can
+hide wrong breaks**: dropping barlines under 0.6 of the median height
+(multi-bar-rest strokes) made the count truer to the page and lost 6
+correctly marked pages, and the one page it gained was one bar out in two
+places. Rejected.
+
+Two barline rules kept, for pages with no reading and for
+`bars_and_rests_from_detections` (which counts the page):
+
+- A clef with a barline and music before it on its line is a change of
+  clef, not a system. All 26 such clefs were mid-line or courtesy clefs;
+  line-opening clefs had at most one mark before them, and 300 of them had
+  a barline to their left (the grand-staff joining line), so neither test
+  works alone. 110 → 114 marked, all four new ones agreeing.
+- An end-repeat touching a start-repeat (0–3 px apart, 10 pairs) is one
+  barline. → 119; the page it un-marked had been marked wrongly.
+
+`mark_systems` now also removes breaks an earlier run wrote: a cached page
+is marked again on every run and the old breaks stayed beside the new ones.
+
+## What Copisteria saw printed, held against what it wrote (2026-11-11)
+
+Copisteria wrote 6/4 at two bars of the percussion part where the page
+prints 12/8, both as `<time print-object="no">`; its own detections had seen
+every 12/8 and 6/8 on the page and nothing at either bar.
+`two_engines.printed_signature_doubts` compares the *order* of time and key
+signatures in the file with the order the detections give (lines are rows
+of clefs; courtesy signatures dropped; time voted across level staves; a
+line with no key read is C unless the lines either side agree), aligned
+over the whole piece with `difflib.SequenceMatcher`, not placed bar by bar.
+A signature the page does not print, one printed on another page, one the
+page prints that the file lacks, or a hidden one unlike the last printed,
+becomes a `printed-signature` doubt with the page's value as suggestion.
+Nothing in the file changes. If the check itself fails it is a warning, not
+a lost reading.
+
+On the real part it lists exactly the two 6/4 bars. On 44 engraved
+percussion pieces against their answer keys:
+
+| | doubts | wrong | wrong stretches found |
+|---|---|---|---|
+| time, clean | 4 | 0 | 3 of 5 (missed: a hidden 1/4 pickup, one bar the key aligns badly) |
+| time, photocopy | 13 | 0 (4 on bars the key lacks, all real faults) | 7 of 7 |
+| key, clean / photocopy | 1 / 4 | 0 | all |
+
+Rejected: no courtesy filter (time 3 right / 3 wrong clean, 6 / 7
+photocopy); carrying the file's own signature across pages (a correct
+hidden 3/4 became a false alarm); a percussion staff's missing key not read
+as C (keys 1 / 19, 5 / 14); **clefs** (4 right / 9 wrong clean even on the
+opening clef only — octave clefs have no class, F3 is read for F4,
+mid-line changes cannot be placed), so clefs are not checked. Keys read
+from detections on six real quartet pages match their answer keys. Not yet
+measured: a real page where this fires and someone has checked it.
+
+## Which doubt first (2026-11-11)
+
+Of the bars the engines read differently, Copisteria is wrong on 212 of 471
+(per staff) on 93 real piano systems (OLiMPiC), and on 371 of 539 / 444 of
+652 on engraved percussion, clean / simulated photocopy, against the keys.
+To put the wrong ones first: within-file AUC (how often a wrong bar ranks
+above a right bar of the same score), data split in half by score, reported
+on the half not used to choose.
+
+**Nothing computed from the two readings works on both kinds of music.**
+23 features tried — adding up, notes differing, pitch-only or rhythm-only
+differences, different note counts, runs of differing bars, page agreement.
+The best on piano (different note count, 0.62 / 0.58) is 0.57 / 0.42 on
+clean percussion; all of them fitted together 0.59 held out on piano and
+0.37–0.56 on percussion.
+
+**Copisteria's own confidence does**: the least sure decision (class,
+position, onset, dots) about any note or rest in the bar, from its
+`.reading.json`. 0.785 on piano (case bootstrap 0.71–0.85), 0.635 clean
+percussion (0.60–0.72), 0.633 photocopy (0.56–0.77); above 0.5 in every
+half, weakest 0.55 on one photocopy half; never worse than bar order.
+Held out, the first quarter of each file's doubts was 0.61–0.67 wrong on
+piano against a base of 0.36–0.49, and 0.76–0.84 on percussion against
+0.63–0.73; finding half the wrong bars took 64 and 61 bars instead of 77 and
+74 on piano, 115–134 instead of 128–168 on percussion.
+
+Each engines-differ doubt on a bar now carries `confidence`
+(`two_engines.bar_confidences`, wired in `read_with_two_engines`), and the
+review screen shows those doubts least sure first (`reviewOrder` in
+`app/src/lib/doubts.ts`; the server's `review_order` does the same), bars
+without a number last in bar order, every other doubt where it was. About 1
+in 8 gets no number (a page whose reading holds a different number of bars
+from the file is not lined up). An order, not a filter, and not a
+probability: the base rate is 45 % wrong on piano and 68 % on percussion,
+so it must never be shown as "x % likely wrong". Percussion benchmark notes
+unchanged by everything today: clean 1,857 of 2,475 bars, photocopy 1,859
+of 2,443.
+
+## Copisteria's reading, held against its own file (2026-11-11)
+
+Where Audiveris cannot read a page nothing checked its bars. Copisteria's
+`.reading.json` is a second witness: every (merged) detector box with the
+detector's class and confidence and the reading's verdict on whether it is
+there, in the order bars are written, so each falls in a bar of the file. A
+page is used only when its lines hold exactly the bars the page prints in
+the file (a multi-bar rest written as N measures is one printed bar; without
+that, Holy Night page 1 was 49 against 31 and went unchecked).
+`witness.reading_doubts` lists three disagreements as `detections-differ`,
+measured against keys on 44 engraved percussion pieces (clean, simulated
+photocopy), 100 real piano systems and six quartet pages, halves by piece:
+
+| check | perc clean | perc photocopy | piano | quartet |
+|---|---|---|---|---|
+| tuplet bracket seen (≥ 0.5), set aside by the reading | 23/23 | 19/19 | 1/1 | — |
+| tuplet written, no tuplet sign detected | 26/31 | 24/29 | 12/16 | 12/18 |
+| note values and dots kept ≠ the file's | 7/7 | 11/11 | 6/7 | 14/14 |
+
+(really wrong / fired on; a bar holding any tuplet is wrong 0.56–0.65 of
+the time anyway.) Together they find 0.13 / 0.095 of the wrong percussion
+bars, 0.05 of piano, 0.24 of quartet: wrong pitch, shifted onsets and notes
+the reading also missed are invisible to them. "No tuplet sign seen" is the
+likeliest to over-fire on real paper, which drops tuplet numbers after the
+first bars.
+
+Rejected (a held-out half not mostly wrong): a note value the reading
+changed from the detector's (one half 8/16); accidentals seen and not
+written (3/6); dots counted (7/18); rest counts (0.23–0.41 off piano); rest
+types (0/38); a bar rest seen where bars are written (0.01–0.48); empty
+bars (0.05–0.22); notes the reading discarded (1/12); low confidence of any
+kind (0.08–0.50 off piano). Raw `dets_*.json` boxes cut by barlines were not
+used: measure boxes match the file's bars on 44 of 175 pages. On Holy Night
+it fires once, bar 31, where the file writes a stray quarter into a printed
+whole-bar rest (also a `rest-and-notes` doubt). Not yet measured: a real
+page where it fires and someone has checked it.
+
+Deployed with the owner's OK the same day: image `6d4c135f0d88`,
+`sheeets-smoke` 399 passed, stack 60 redeployed with its Env kept, health
+OK, the served bundle the one built here.
+
+## Extra bars, and where they come from (2026-11-11)
+
+Bars Copisteria writes that the answer key has not — 13 on clean engraved
+percussion, 89 on simulated photocopy, 36 on 100 real piano systems,
+counted as columns through the system (24 / 108 / 95 per staff) — have two
+causes:
+
+- **One printed bar cut in pieces** (53 photocopy bars outright, about 25
+  more of the same shape). Its measure detector put two or three boxes over
+  one bar with **no barline between them**: none of 20 placeable boundaries
+  had a barline token, so it is not a stem or slur read as a barline. Its
+  writer keeps onsets within the printed bar, so the first piece ends in a
+  hidden rest and each later piece opens with a `<forward>` to where its
+  music really is; an empty piece is a bar of `<forward>` alone.
+- **A line cut by the image edge** (35 of 36 piano bars): an OLiMPiC crop
+  catches part of the next system; its measure boxes are half height and
+  run off the image.
+
+No extra bar came from a multi-bar rest; none from a bar read twice across
+a system break; one from a clef.
+
+`extra_bars.split_bars` lists a run of bars whose printed music follows on
+(each starts no earlier than the last ended, no whole-bar rest, one page) as
+a `split-bar` doubt, suggestion "merge bars a to b". Photocopy: 31 runs, 29
+right (17/17 and 12/14 by halves), finds 53 of 89. It fired on none of
+1,904 clean percussion bars, 423 piano bars or 211 quartet bars.
+`cut_lines` makes a first or last line under 0.7 of the tallest line's
+height, touching the image edge, a page-level `cut-off-line` doubt: 14 of
+100 piano images, all 14 really cut (7/7 per half, 29 of 36 extra bars);
+none of 175 percussion pages. Without the edge condition it fired falsely
+on a clean page.
+
+Rejected, fires / right (clean, photocopy, piano): a bar opening with
+`<forward>` 8/3, 60/43, 32/10; a beam carried in 2/0, 24/17, 9/3; no
+barline token at the boundary 16/1, 38/24, 1/1; a measure token Copisteria
+added itself (`real.det` 0.5) 296/1, 126/15; a bar with nothing printed
+29/0, 105/30; Audiveris having no bar there 11/0, 102/69, 14/8 (though it
+agrees on 29 of the 31 split runs — `compare_engines` already lists those as
+"no bar here at all", without a suggestion). The printed bar numbers
+(`bar-count`) are right on 8 of 9 systems with too many bars but cover only
+16 extra bars. Nothing in the file changes; a failing check is a warning.
+Not yet measured: a real page where `split-bar` fires and someone checked it.
+
+## Audiveris's tempo-mark crash, read round (2026-11-11)
+
+The crash on Holy Night page 1 is Audiveris 5.6.2's metronome parser, not
+the note figure. OCR gives "Andante (c. J. = 62)"; any line matching the
+metronome pattern is a Metronome (no constant stops it); the parser takes
+"c. J." as the note, finds it in neither the "=" word nor the one before,
+and gives up before setting `charCount`, which `buildWords` then unboxes.
+**The "c." is the trigger** — and "c." before a metronome figure is common.
+
+`TesseractOCR.useOCR=false` (in the jar, not the docs) turns OCR off and
+the page reads: 43 bars, notes identical to a run that only keeps the
+metronome role off that line (`TextRole.maxTinyLength=200`, rejected: it
+misses marks between staves). OCR off cost nothing measurable: page 2
+identical; 12 real OLiMPiC systems 399/770 notes right against their keys
+both ways. So `AudiverisRecognizer` reads a page again without OCR **only**
+when it exported nothing and its log shows a crash in `TextsStep`, and
+leaves `<stem>.without-text.txt`, which `movements.describe` turns into a
+warning (also on `--reuse`). Normal pages run the same command as before
+(pinned by a test), so the fleet, whose caches hold no text-step crash,
+cannot move. The caches held five kinds of text-step crash (49 logs); one
+page of each through the retry: four read, one (roundtrip band score,
+phone) gets past TEXTS and dies in CURVES. Gap: only the main reading's
+folder is described, so a retry in another reading is not said.
+
+On Holy Night page 1 now has 12 engines-differ doubts in place of one
+"could not read" doubt. Checked against the scan: Copisteria right on 11,
+Audiveris right on bar 31 (the stray quarter in a printed rest bar, already
+flagged twice); Audiveris wrong in bars 1–2 (tremolo slashes as noteheads),
+empty or part-missed in 20, 24, 28, 37, 38; and four of its "differences"
+(9, 13, 33, 46) fall inside printed multi-bar rests. The percussion,
+roundtrip and OLiMPiC benchmarks will move on their next run, because
+pages that failed there are now read — a measured change, not noise.
+
+**Confidence on pages with multi-bar rests.** `_rate` lined Copisteria's
+reading up with the file only when they held the same number of bars, and
+the file writes a rest of N bars as N measures where the reading has one.
+So every page with a multi-bar rest — most real parts — got no confidence
+and its doubts fell back to bar order: Holy Night page 1, 31 printed bars
+and 49 measures, gave all 12 none. Now lined up through
+`witness.printed_bars`. On Holy Night 13 of the 17 differing bars get a
+number, and the one bar where Audiveris is right (bar 31, the stray
+quarter) comes first, at 0.83 against 0.99+ for the rest; the four that fall
+inside printed rests get none and go last.
+
+## Two engines on a tilted page, and why small print fell off (2026-11-11)
+
+`tools/roundtrip.py --two` (new; `--engine copisteria` for one engine) runs
+the sixteen cases the way `sheeets transcribe` does with both engines
+installed. Clean it was 0.995 of notes right against Audiveris's 0.992, with
+every wrong bar listed (33 of 33). On the simulated photocopy it was
+**0.803** against 0.978: the small-print quartet 0.023 (0 of 160 bars),
+`quartet-bb` 0.439, the scan's small print 0.791, the phone's 0.567.
+
+Copisteria's detector saw the same symbols on every input (1,525–1,537
+confident detections, 183–188 barlines). What failed was its geometry: its
+staff-line finder thresholds at 254, so paper that is never pure white is
+all ink and no staff is found; the measure-box fallback then grouped the
+photocopy's 28 staves into **one** system, and bars decided "where most
+staves show one" across 28 tilted staves left each line as one bar.
+Rotation alone, on clean engraving: 0.3° 0.999, 0.6° 0.788, 1.1° 0.023.
+Grain, blur and grey range without rotation: 0.999. **Copisteria does not
+deskew**, and small print breaks first because thin lines leave their row
+sooner. Interline is not it: Copisteria scales every page to 10.6 px
+between lines itself, and `fitNN` never reached it (its reading was `plain`).
+
+Turning the page flat first (`detect.projection`'s slope: 0.00° clean,
+−0.60° scan, +1.10° photocopy, −1.32° phone) gave the small-print case
+0.999 on every input including the phone, and all sixteen 0.995 clean
+(the same notes) and 0.994 photocopy (36 wrong bars, 36 listed) — measured
+by the agent with a wrapper. `levels` instead fixed the scan only. It did
+nothing for Audiveris (0.835 → 0.852 on one photocopy reading), which
+deskews itself.
+
+So: `render.deskewed` is registered as `deskew` and is what Copisteria
+reads in `read_with_two_engines` (was `plain`). Its files are then named
+`page001-deskew.*`, and so are a small-print PDF page's (`page001-d529.*`),
+which four of six lookups (confidence, witness, extra bars, transcribe's
+detected bars) never found: they asked only for `page001.*`. All six now go
+through `recognize.engines.page_file`, newest first where a reused folder
+holds two. Caveats: the damage here is one fixed tilt and real paper also
+bows; on the phone the two wrong bars that remain are unlisted, because
+Audiveris reads nothing there to check against.
+
+Measured through the real path afterwards (`roundtrip.py --two`, our own run,
+not the wrapper): clean **0.995** (4,796 of 4,831, 33 wrong bars, 33 listed —
+the same as before deskew), photocopy **0.994** (4,792, 36 wrong, 36 listed;
+was 0.803). Percussion `--two`: clean unchanged to the bar (1,857/2,475,
+place F1 0.918; engraved pages are flat, so `deskewed` returns them as they
+are). Photocopy 1,859/2,443 → 1,852/2,475, place F1 0.903 → 0.919. Two
+things moved it and they are separable per piece:
+
+* *Deskew.* Pieces read on both runs go up where the photocopy had cost
+  them (snare-02 0.704 → 1.000, timpani-06 0.750 → 0.859, xylophone-01
+  0.751 → 0.946, xylophone-03 0.871 → 0.984). The few that went down now
+  read exactly as their clean copy does: kit-02's bars 61/80 → 31/80 is its
+  clean figure (31/80, F1 0.920), so the photocopy's 61 was the tilt
+  happening to help, not a loss.
+* *A piece that failed now has a file.* snare-03 was "audiveris could not
+  read any page"; it now comes back, with 3 notes of 113 (0/32 bars) — its
+  clean copy is the same (7 of 113). That is Copisteria on a one-line staff:
+  16 barlines detected, 3 measure boxes, one bar written. The 32 bars it
+  adds to the denominator are all wrong, which is why bars exact barely
+  moves while notes improve. Nothing in the sidecar said the file held one
+  bar of a page with sixteen barlines — see the next section.
+
+## Missing bars: the file holds fewer bars than the page shows (2026-11-11)
+
+snare-03 (above) was a silent loss: Copisteria's file held one bar of a page
+with sixteen barlines, Audiveris read nothing, and the sidecar had a `text`
+and a `printed-signature` doubt and nothing else. `missing_bars.py` now
+lists a `missing-bars` doubt per page whose file holds clearly fewer bars
+than Copisteria's own detections show there. The file is not changed.
+
+Copisteria's detections were counted two ways against the bars its file
+holds per page (`witness.printed_bars`; Copisteria writes no
+`<multiple-rest>`, so here that is the measures) on every cached two-engine
+page: 44 percussion pieces × clean and photocopy (176 pages; triangle-01 has
+no cached first-engine run) and the 16 roundtrip cases × clean and
+photocopy (40 pages), 216 in all.
+
+* **Level with each clef** (`engines.systems_from_detections`, the count
+  that marks the systems). Compared system by system with the truth's
+  systems on the pieces that fired, wherever the truth's breaks are the
+  engraving's, it matched on every system but three: bass-drum-03 line 6
+  one under, glockenspiel-01 line 2 and xylophone-03 line 1 one over
+  (both lines with a multi-bar rest). It was **never above the file on a
+  page whose file was right**. But it counts only lines whose clef was
+  seen, and the clef is what goes missing on the pages that lose bars:
+  snare-03 has no clef detected on any of its four lines (count 0), kit-02
+  page 1 a clef on one line of three (count 3, the file's 3, the truth 10).
+* **Every barline, line by line** (`missing_bars.line_count`): barline boxes
+  of confidence ≥ 0.5 at least twice as tall as wide, grouped into lines by
+  overlapping height, two within 30 px one; on several staves the opening
+  barline of each staff (a box per staff, measured: marimba 5 per staff for
+  4 bars) taken off. It sees the lines without clefs (snare-03: 11 on the
+  photocopy, 10 clean, the truth 14) but counts a repeat or double bar: on
+  pages whose file is right it was 1–2 above the file on 8 of 216
+  (kit-01 p2, snare-04 p1/p2, xylophone-02 p2, xylophone-05 p2 clean and
+  photocopy, timpani-05 p6, timpani-06 p2) and never 3.
+
+**The rule**: a doubt when the clef count is ≥ 1 above the file's bars, or
+the line count is ≥ 3 above. Truth per page is the truth MusicXML's bars on
+that page (its `new-page` breaks) with runs of whole-bar rests taken as one,
+as `skipBars` prints them; that estimate was checked by hand against the
+truth's systems on the pages that fired.
+
+| | pages | fired | bars really missing | right |
+|---|---|---|---|---|
+| percussion, clean | 88 | 13 | 12 | 1 (see below) |
+| percussion, photocopy | 88 | 14 | 14 | 0 |
+| roundtrip, clean + photocopy | 40 | 0 | 0 | 40 |
+| **all** | **216** | **27** | **26** | |
+
+Fired, file / clef count / line count / truth: snare-03 2/0/10/14 and
+1/0/11/14 (by the line count; nothing else lists these), kit-02 p1 3/3/10/10
+twice (by the line count), kit-02 p2 19/40/42/43 twice, tambourine-01
+28/31/31/30 twice, xylophone-03 p1 21 and 22/24/24/23, marimba-04
+28/30/30/29 twice, and fourteen more one or two bars short (bass-drum-02,
+bass-drum-03 ×2, glockenspiel-01 photocopy, glockenspiel-04, kit-05 p1 ×2,
+kit-06, timpani-01, xylophone-02 ×2, xylophone-03 p2, xylophone-05 ×2), each
+by the clef count, each below the truth's count for its page, and the short
+line found by eye wherever the truth's systems are the engraving's.
+
+The one fire whose page total is right: glockenspiel-01 clean, file 47,
+clef count 48, truth 47. Its last line prints three bars and the file has
+two (a bar really is missing there); line 2 prints nine and both the file
+and the detections have ten, so the page total hides it. The doubt is
+right about the line and wrong about the total.
+
+**Missed**: kit-05 pages 2 and 3 (file 35 and 32, truth estimate 36 and 34)
+— the detections agree with the file there, so nothing here can see it,
+and the truth estimate may itself be off. The two-bar losses that only the
+line count could see are below its threshold by construction.
+
+Of the 27 fires, 4 (snare-03 ×2, kit-02 p1 ×2) are pages that lost 7–13 bars
+and had no clef count to say so; the other 23 a clef count already
+computed by `transcribe._detected_bars` but never held against the file.
+
+## Deskew on real paper: three fleet scans (2026-11-11)
+
+Two-engine `transcribe`, Audiveris's readings reused, against the runs of
+2026-11-10 (Copisteria on the plain page):
+
+| scan | bars written | agreed with Audiveris | bar-count doubts | rehearsal letters placed |
+|---|---|---|---|---|
+| crooked scan (1.22°) | 98 → 95 | 67/98 → 56/95 | 4 → 2 | 10 → 0 |
+| born-digital drum kit | 65 → 68 | 2/65 → 5/68 | 11 → 1 | – |
+| photograph | – → 99 | 34/99 | – (no earlier two-engine run) | – |
+
+The crooked scan went backwards, and not because the page was turned
+wrongly: straightened, it is level, Copisteria finds the same 14 clefs and
+more measure boxes (80 against 67), and its detections give the same 14
+lines and 96 bars as before. Its *file*, though, holds 95: it dropped one bar
+on line 4 and wrote no clef at that line's head, so its reading has 13 lines
+(`systems_from_reading` refuses), and the barline count (96) is not the 95
+written (`systems_from_detections`'s fallback refuses). With no system breaks,
+the printed bar numbers and all ten rehearsal letters went unused. It was
+not silent — "the scan shows 14 systems and the recognition 1", and the new
+`missing-bars` doubt names the lost bar — but one dropped bar costs a whole
+page's structure. The reading's lines ([9,10,11,5,…]) are the detection
+lines ([9,10,7,5,5,…]) with two merged and one bar short, so they could be
+lined up to put in the 13 breaks both agree on; that is the next thing to
+try. One page, so it is not a verdict on deskew: the drum kit improved and
+the benchmarks above moved 0.803 → 0.994.
+
+## A missed clef head, lined up with the barlines (2026-11-11)
+
+The crooked scan, straightened, lost all its system breaks to one dropped
+bar (section above). Copisteria's reading has 13 lines, [9, 10, 11, 5, 5, 6,
+7, 7, 8, 8, 7, 6, 6] = 95, the 95 bars it wrote, though the same reading
+says 14 systems; the barlines level with each clef give 14 lines, [9, 10, 7,
+5, 5, 5, 6, 7, 7, 8, 8, 7, 6, 6] = 96. Each alone refused.
+
+`engines.systems_by_alignment` now lines the two up when the reading
+refuses: the file's lines are the page's with some run together, at most a
+bar off on any line, and the one way of running them together that differs
+from the page least is taken (`line_up`; a tie is refused). Every break of
+the reading then falls on a break of the page, and goes in. Inside a line
+that holds two of the page's, a break needs a witness: the counts adding up
+exactly (then at the page's count), or **Copisteria's own clef symbol**. Its
+tokens come measure first, then what is printed in that bar, and a clef
+whose head it did not read is still there as a `clef_perc` token after the
+first measure of its line. On the crooked scan it stands after the eighth
+measure of the merged line: [7, 4] against the page's [7, 5]. Where neither
+witness speaks, or they disagree, the line stays whole, and only on a page
+whose file is short of the page, so that the `missing-bars` doubt fires and
+names it. Guards: one part of one staff; fewer lines in the reading than its
+own layout counts, and that count equal to the page's clef lines.
+
+The clef symbols are not a rule on their own: a change of clef mid-line is
+a clef symbol too, and splitting at every one split 44 of 679 pages whose
+lines were right (xylophone and marimba parts, and olimpic crops).
+
+**An answer key for Copisteria's lines.** The `.html` it writes beside each
+page carries `SYMS`, a box for each symbol, and the reading's token keys
+are its `i` (all 1043 boxed tokens of the crooked scan have the same class
+in both; 5 tokens Copisteria added itself have no box). A measure box
+starting left of the one before is a new line, so the boxes give the lines
+the file actually has. Used here only to check, not to mark: it is a
+viewer's file, not a format.
+
+Over every cached reading (792: work/percussion, percussion-cop, roundtrip,
+holynight, fleet/work two-*, cop, olimpic, quartets; many are one page read
+twice, plain and straightened):
+
+| | readings |
+|---|---|
+| marked by the reading alone, as before | 679 |
+| reading refuses | 113 |
+| — of those, the barlines alone would add up (still not used) | 4 |
+| — several parts in the file | 66 |
+| — two staves to a system | 27 |
+| — no clef lines in the detections | 7 |
+| — empty file | 3 |
+| — as many lines in the reading as on the page | 3 |
+| — no line-up within a bar a line (kit-02 p2: file 19, page 40) | 3 |
+| — reading does not count the file | 2 |
+| — layout disagrees with the clef lines | 1 |
+| — **lined up, all breaks placed** | **1** (crooked scan) |
+| — lined up, a line left whole | 0 |
+
+The one page lined up comes out [9, 10, 7, 4, 5, 5, 6, 7, 7, 8, 8, 7, 6, 6],
+exactly the lines Copisteria's measure boxes give (its fourth line's first
+box starts at x=653, after where the clef stands). `mark_systems` was run on
+a copy of all 792 with and without the lining up: 791 identical, the
+crooked scan the one difference.
+
+No truth file can check this: the percussion truths carry PDMX's breaks,
+which LilyPond did not follow (`truth.ly` has no `\break`), and the
+roundtrip truths have none.
+
+`missing-bars` now names the line where the file's lines line up with the
+page's: "line 4 (bars 27-30) holds 4 and the page shows 5 there", placed at
+the line's first bar; a line left whole is named as "lines i-j … are one
+system in the file … no break could be placed between them".
+
+Two-engine `transcribe` of the crooked scan, readings reused: 97 measures
+(95 + a 3-bar rest set to what the page prints), bar-count doubts 2 → 6,
+rehearsal-marks 1 → 2, **letters placed 0 → 9 of 11**. C (system 3) and D
+(system 4, the short line) are left out as in a system whose bars could not
+be lined up; the other nine sit on the same bars as in the plain-page run
+of 2026-11-10, one measure number lower from E on because of the bar
+dropped in line 4. Of the four new bar-count doubts, two are that line (5
+on the page, 4 read; every later bar numbered one low) and two are system
+3, where the page's bar numbers want 31 bars and 7 are read — Audiveris's
+reading of the same page says the same, so it is the page's numbers or a
+misread rest count, not the breaks.
+
+Not handled, and the larger part of what refuses: a file of **several
+parts** (`mark_systems` takes staves from a single part, so a band score or
+a quartet never gets breaks — 14 of the 40 roundtrip readings, and the box
+lines agree with the reading's heads on all of them), and a **two-staff**
+part with a missed head (marimba-02 p5 photocopy, xylophone-04 p1
+photocopy: the clef symbols give the box lines exactly there).
+
+## Systems on a score of several parts (2026-11-11)
+
+`mark_systems` took its staves per system from the file only when it had
+one part, so on a duet, a quartet or a band score Copisteria's reading was
+grouped one line to a system, never matched its own count of systems, and
+the page got no breaks — 66 of the 113 refusals over the 792 cached
+readings, 14 of them the roundtrip's generated scores. Without breaks the
+score's printed bar numbers (`_score_numbers`) could not be checked, and the
+signature check could not place what it found.
+
+The rule now: **staves per system = the staves of every part added up**
+(each part's most `<staves>`, the count `witness._staves`,
+`bar_confidences` and `printed_signature_doubts` already used), every part
+must hold the same measures, and the reading's lines must group into that
+many staves a system with equal bars and agree with its own count of staves
+and systems. The break goes into every part at the same bar (it already
+did). The barlines alone (no reading) are still used for one part only:
+without a reading there is no count of staves to say a staff was left out.
+
+A part's staff left out of a system where it rests is the risk on a real
+score: the reading's lines carry no staff number, so grouped N at a time
+they would pair staves of two systems. The reading's own count refuses it —
+one staff dropped makes its staves no multiple of the file's; one dropped in
+each of two systems makes a system too few. Both are tests.
+
+`mark_systems` on copies of all 792 cached readings, before and after:
+
+| | readings |
+|---|---|
+| marked before | 680 |
+| marked now | 732 |
+| a page marked before that changed | **0** |
+| several parts, refused before | 66 |
+| — now marked | 52 (roundtrip 14 of 14, quartets 7 of 7, cop 18 of 24, olimpic 11 of 17, percussion 2 of 4) |
+| — of those, on the lines Copisteria's measure boxes give | 48 |
+| — one system, no break written, box key unsure (2 tokens unboxed) | 4 |
+| — still refused | 14 |
+
+The 14 still refused are right to be: 12 olimpic crops (6 pages read twice)
+where the file has three staves (voice and piano) and Copisteria's reading
+counts two a system, and one xylophone page read twice with 11 lines. Every
+newly marked file has the same breaks in every part. The two-staff part
+alone (marimba) is unchanged: counting a part's staves as its most
+`<staves>` rather than its first measure's changed no page.
+
+**Roundtrip, two engines, clean** (`--two --tag multipart`, readings
+reused, about 2 minutes): ALL 4831 notes, 4796 exact, 0.995, 1103/1136 bars,
+33 wrong, 46 flagged, 33 caught — identical to before, case by case. Doubts
+83 → 81: the quartet and the duet each lose a false "the scan shows 5 (7)
+systems and the reading 1; its bar count could not be checked" — with the
+breaks in, the systems match.
+
+The first run of that said 47 flagged: the band score gained a
+`printed-signature` doubt, "the page prints no sharps or flats on page 2,
+line 3", on the third part, where every line prints three flats. The keySig
+was missed on that line (the dets have none), and `_printed_keys`' guard —
+a line with no key read is not C when the lines either side agree — looked
+only at its own page, and that line is the page's last. Before the breaks,
+`place` gave no measure and the doubt was silently dropped. The guard is now
+applied over the staff's lines of the whole piece (`_unimplied`). Over the
+235 cached two-engine runs (every percussion, roundtrip and fleet two-*
+reading) it changes one printed key: that one.
+
+Left alone: the band score's three "bar number 7 / 21 / 35 … the pages
+either side of it do not hold 6 and 7 bars; dropped" doubts were there
+before this change and come from the page's facts (`drop_what_the_page_denies`),
+not from the breaks; on that page the breaks give [6, 7, 7] and [7, 7, 7], so
+the numbers 7, 21 and 35 are right and the page check is what refuses them.
+Not looked into.
+
+## Reading a piece again, and deleting one (2026-11-11)
+
+The owner asked for both. `POST /api/pieces/{id}/rescan` queues the piece
+again (409 while it is already queued or being read); the reading that comes
+back becomes current, and the one it replaces stays as its parent version, so
+decisions made on it are not lost, only no longer shown first. Before this a
+worker's result became current only for a piece's first reading, which was
+right while there was no way to ask for a second. `DELETE /api/pieces/{id}`
+removes the piece, its uploads, versions, decisions, kept second readings,
+cached drawings and jobs. A worker still reading it gets 409 at its next
+report and stops, as for a lost lease. Files are kept once by their hash,
+so a file goes only when no row names it any more; that check runs under the
+same write lock as every insert that names a blob, so an upload of the same
+scan arriving at that moment cannot lose its file. In the interface, both are
+on the Upload list (a piece whose reading failed has no Review page) and on
+Review; deleting asks first and says how many readings go with the piece.
+Checked by clicking through on a local server: the badge shows the new reading's
+progress, the button is disabled while it runs, and after a delete the piece
+is gone from both lists.
+
+## Why Copisteria writes fewer bars than the page: the line's empty edge (2026-11-11)
+
+The 27 `missing-bars` fires of the percussion benchmark (section above)
+were taken apart with Copisteria's own front end (`front.build` on the
+cached detections, `_segment` instrumented): its bars per line, at each of
+its steps. On every one of the 27 its single pass gives exactly the bars the
+file holds, so the loss is in the front end, before the model, and it has
+three causes:
+
+* **The empty edge of a line (25 of 27 pages, 69 bars named below).** A
+  first or last stretch of a line with no note or rest at 0.4 is "no bar" to
+  `front._segment` -- meant for staff lines running into a margin or a
+  courtesy clef after the last barline -- and it drops such stretches one
+  after another until one holds music. What was in the bars it dropped,
+  looked at: a whole-bar rest its detector did not see at any confidence
+  (xylophone-02 and -05 line 1, timpani-01's last bar), a multi-bar rest seen
+  as `rest_breve` 0.35-0.39 (kit-05, glockenspiel-04), a rest under a
+  fermata, or a bar the engraving prints empty. kit-02's 24 + 7 lost bars
+  are all of the last kind: the PDMX source has measures holding only a
+  `<forward>`, LilyPond prints them as `s1`, and nothing is in them -- an
+  artefact of the benchmark, not of paper. Against the truth, of the 206
+  truth bars missing from the two-engine files over both inputs, 180 hold no
+  note; the 26 that do are snare-03's and one of kit-02's.
+* **A one-line staff (snare-03, both inputs).** Copisteria's staff finder
+  wants five lines, and its detector draws no measure box on a one-line
+  staff (one, 4 px tall, at 0.16), so there is no staff to put bars on.
+  Audiveris reads nothing there either. Resized, Copisteria read more by
+  luck (x0.8: 12 bars, fit30: 13, rhythm F1 at most 0.44; the plain page
+  0.08) -- no preparation reads it, and nothing was changed for it.
+* **Two staves (marimba-04, both inputs)**: the last system's two barlines
+  not believed as strokes (`ink` false on both staves) and the four-bar
+  rest's stretch dropped at the edge. Not predicted here (one staff only).
+
+Nothing on the real fleet loses a page: the four fleet pages that fire are
+one or two bars short. Two are the same edge: the timpani part's line 6
+opens with a four-bar rest seen as `multiRest` 0.26, and the festival part's
+line 3 ends in a bar-repeat sign (`%`) Copisteria did not see.
+
+**What was tried as a fix, and why none is applied.** On seven of the pages
+(glockenspiel-01, kit-02 p1, marimba-04, snare-03, tambourine-01,
+timpani-01, xylophone-03 p1, all clean):
+
+| Copisteria read | bars written (file 47/3/28/2/28/35/21; page 48/10/30/32/31/36/24) | complete |
+|---|---|---|
+| `deskew` (as now) | 47 3 28 2 28 35 21 | 0 of 7 |
+| `--detector 2m` (its smaller detector, the one knob it has) | 47 3 28 3 28 36 20 | 1 |
+| `small` (x0.8) | 47 3 28 12 28 36 21 | 1 |
+| `large` (x1.25) | 47 3 28 1 28 36 21 | 1 |
+| `fit15` / `fit30` | 47 3 28 4 28 36 22 / 47 3 28 13 28 36 21 | 1 / 1 |
+| `sharp` / `x0.6` | 47 3 28 1 28 35 21 / 47 3 28 1 29 36 21 | 0 / 1 |
+
+Copisteria rescales every page to 10.6 px between lines itself, so a
+preparation changes only resampling noise: timpani-01's last whole rest
+appears at five other sizes and under the small detector, nothing else is recovered, and a re-read on
+the missing-bars check would buy one bar on one page in seven for a second
+run and a whole page's notes read differently. Not done. Taking Audiveris's
+page instead was not tried for want of a case: where Copisteria lost a page
+(snare-03, kit-02) Audiveris is short too (nothing; 7 of 10 and 40 of 43).
+Writing the bar back in is padding -- what is in it is not known (a rest, a
+multi-bar rest, a repeat sign, nothing) -- so under "ingest as is" it is a
+suggestion.
+
+**What is done: the dropped bars are found and named.** `missing_bars.
+edge_drops` applies the front end's rule to the detections: per line (the
+clef count's lines and bars, `engines.bar_spans_from_detections`), the
+bars at either edge with no note, rest, multi-bar rest or bar repeat at 0.4
+within a staff's height of the staff (the staff taken from the measure boxes
+level with the clef; two clef heights reached the next line's notes on
+xylophone-02). It gave Copisteria's lines exactly on **21 of the 27** pages;
+the other six are snare-03 (no clef), kit-02 page 1 (lines printed empty,
+which the clef count counts as no bars) and marimba-04 (two staves), each
+twice. Where the file's lines are the page's less the dropped bars, one for
+one -- or the file is one unbroken line and they add up to it (kit-02 page
+2, whose breaks Copisteria's reading refused) -- the `missing-bars` doubt
+now says "1 bar after bar 35 (the end of line 9), where copisteria saw no
+note or rest", adds what the detector saw there faintly ("multiRest 0.26"),
+is placed at that bar, and carries a candidate fix: "put back the 1 bar the
+page prints after bar 35: a whole-bar rest, a multi-bar rest (with the
+count the page prints), a bar-repeat sign or an empty bar". Elsewhere the
+line naming of the section before speaks as it did. Which pages fire is
+unchanged; nothing is put in the file.
+
+| | fired | dropped bars named | pages named |
+|---|---|---|---|
+| percussion, clean | 13 | 34 | 10 |
+| percussion, photocopy | 14 | 35 | 11 |
+| fleet (two-engine, deskewed) | 4 | 2 (timpani line 6, festival line 3) | 2 |
+
+Every named place checked against the page where looked at (timpani-01,
+xylophone-02, kit-05, kit-02 p2, both fleet pages): the bar is there and
+holds what the suggestion lists. kit-02 page 2's last line opens with three
+empty bars that neither the file nor the clef count holds; they stay
+unnamed. Castell (line 3 one bar short at its start, line 6 short by a
+barline Copisteria did not believe) and prismatic (the dropped clef head of
+the section above) keep the line naming.
+
+## Lining the two engines' bars up around rests (2026-11-11)
+
+The worry: `compare_engines` lines Copisteria's file up with Audiveris's
+reading bar by bar, and around a multi-bar rest the two may drift a bar
+apart, after which every bar would be listed against its neighbour.
+**Measured first, that is not what happens.** The comparison was already a
+global alignment (`notes.align`, every staff voting), and over every cached
+two-engine run with an answer key — 43 percussion pieces clean and
+photocopy, 16 roundtrip cases clean and photocopy — no engines-differ doubt
+was an alignment artefact: of the bars listed where Copisteria is right, the
+three (clean) and two (photocopy) whose Audiveris bar is also right are all
+kit-05, where one engine writes `<unpitched>` and the other `<pitch>` on the
+same line, not a drift. Of 82 readings of equal length, where `align` takes
+the straight line whenever most notes match along it, none would pair
+differently under the full alignment. Before, per benchmark (doubts on a
+bar; Copisteria wrong and listed; Audiveris wrong and listed; doubts at no
+bar): percussion clean 539 / 368 / 171 / 17, photocopy 620 / 385 / 235 / 13;
+roundtrip 45 / 33 / 12 / 0 and 73 / 36 / 37 / 0.
+
+What the measuring found instead is the other half of the problem: where the
+two readings do not hold the same bars, the old comparison was **silent or
+placeless**.
+
+* A rest the engines count differently (file 4 bars, Audiveris 3): the
+  spare measure, being empty, was "no difference" — nothing listed at all.
+* Bars Audiveris has and the file lacks: one doubt per score, "found N more
+  bar(s) on this page", at no bar (`page` was 0), 30 of them in the
+  benchmark sidecars, 7 on the crooked scan, 96 on the timpani part.
+* Bars the file has and Audiveris lacks, if empty: nothing.
+
+`two_engines.engine_disagreements` now does the comparison (it replaces the
+call to `transcribe.disagreements`, which `combine` still uses):
+
+1. Bars are paired by `notes.pair_bars`: `align` with two changes. A bar of
+   rest on every staff scores 0.5 against another such bar and 0.25 against
+   a bar of notes, so a rest's spare bars stay among the rests; and the
+   straight line is taken only where both readings have notes in the same
+   bars. Grouping a whole multi-bar rest as one unit (the first version)
+   was worse on Holy Night — Audiveris writes some printed rests there as
+   a bar of junk notes and three empty bars, and units of different shape
+   on the two sides scattered into 21 doubts; measure by measure it is 19.
+2. Consecutive pairs with no note on either side are taken together; equal
+   totals agree, different totals are **one** doubt at the first bar of the
+   group naming both counts ("this file has 4 bars of rest here where the
+   reading at audiveris has 3 bars of rest" / "... has no bar at all").
+   Whether a rest is written as `<multiple-rest>` or as plain empty
+   measures does not matter. A group stops where a page starts
+   (`Bar.new_page`, from `<print new-page>`): with Audiveris unable to read
+   Holy Night page 1, the file's rests at its end were taken with page 2's
+   opening rest, the doubt landed on the unread page and was dropped, and
+   page 2 agreed on 17 of 24 bars instead of 20.
+3. Bars with notes only Audiveris has are one doubt at the file's bar they
+   come before (or after, at the end), naming what they hold; if that bar
+   is a doubt already the text goes into it.
+4. Neither 2 nor 3 has a suggestion, so the server will not offer "use the
+   other engine's bar" on them (a count of bars is not one bar to take).
+   `decisions.other_bar` pairs with `pair_bars` too, so the bar offered for
+   taking is the one the doubt was about.
+5. `compared` / `agreed` now count every bar of the file outside pages the
+   second engine could not read; before, an unread page's empty bars were
+   counted as compared and agreed.
+
+Checked against the answer keys by running the same comparison between
+Copisteria's file and the key: every rest-count doubt (6 clean, 6
+photocopy) is a place where the file's rests really differ from the key —
+all twelve silent before; the doubts for bars only Audiveris has are at a
+real shortfall of the file 11 of 15 clean and 11 of 13 photocopy (the
+others are Audiveris's own extra bars, which before were in the placeless
+count). One the key-check called right (marimba-02 bar 94) was looked at:
+the file has two empty bars there the key has not.
+
+Offline, the same cached readings, before → after:
+
+| | doubts on a bar | at no bar | Copisteria-wrong bars listed | of wrong bars |
+|---|---|---|---|---|
+| percussion clean | 539 → 554 | 17 → 5 | 368 → 369 | 430 |
+| percussion photocopy | 620 → 633 | 13 → 3 | 385 → 386 | 433 |
+| roundtrip clean | 45 → 45 | 0 | 33 → 33 | 33 |
+| roundtrip photocopy | 73 → 73 | 0 | 36 → 36 | 36 |
+
+No doubt on a bar Copisteria got wrong was lost in any case (the old and
+new lists were diffed case by case: nothing on a bar went, only came; and
+the comparison changes no note). The roundtrip cases have no multi-bar
+rests and come out identical.
+
+Through the tools, readings reused, in copies of the workdirs
+(`work/roundtrip-align`, `work/percussion-align`), the old comparison
+patched in for "before":
+
+
+Run after the change, readings reused: percussion `--two` clean ALL 45 2
+18319 16693 0.918 1857/2475, photocopy 45 2 18319 16714 0.919 1852/2475,
+roundtrip `--two` clean 4831 4796 0.995 1103/1136, 33 wrong, 46 flagged, 33
+caught -- all the same as before, as they should be: no note moved, and
+a `missing-bars` doubt names no part, so it flags no bar for the scorer.
+The same 13 doubts fire on the clean percussion; ten of them now name their
+bars. The refactor of `engines._bars_per_staff` (it now also gives where each
+bar starts and ends) changes no count: 470 tests pass.
+| | notes right | bars exact | wrong bars | flagged | caught | doubts |
+|---|---|---|---|---|---|---|
+| percussion clean | 16,693 = | 1857/2475 = | 432 | 750 → 766 | 384 → 385 | 908 → 911 |
+| percussion photocopy | 16,714 = | 1852/2475 = | 434 | 834 → 846 | 393 → 394 | 1005 → 1008 |
+| roundtrip clean | 4,796 = | 1103/1136 = | 33 | 46 = | 33 = | 81 = |
+| roundtrip photocopy | 4,792 = | 1100/1136 = | 36 | 73 = | 36 = | 112 = |
+
+(Percussion: 43 pieces scored, `place` for notes; the gain in caught is
+kit-02, whose file lacks 25 bars and now has the doubts at the places.)
+Doubts barely move in number because a placeless count became several placed
+doubts and two folded into doubts on the same bar.
+
+Real paper, no answer key, so counts only. Holy Night, with page 1 now read
+by Audiveris (the text-step retry): 17 → 19 doubts. Same per-bar doubts
+(bars 9, 13, 33, 46, the ones inside printed rests, are Audiveris reading a
+bar of junk notes where the page prints a rest, and stay), plus two new
+rest-count doubts (file 3 bars of rest where Audiveris has 2; 6 where it has
+3). Audiveris's reading is 67 bars to the file's 73; the file's count is the
+page's, so both new doubts are Audiveris's mistakes — but before they were
+not said anywhere. Crooked scan 40 → 41 (the placeless "7 more bars"
+became two doubts at the file's bars 4 and 19: one empty bar where
+Audiveris has a 4-bar and a 2-bar rest — real, the page prints those rests).
+Timpani part 19 → 23 (a placeless "96 more" became five placed doubts,
+including "5 bars of rest where audiveris has 91"). Drum kit 64 → 64. The
+**castell** timpani part, which has no multi-bar rests, is the one case
+whose doubts *moved*: four bars no longer listed (48, 77, 81, 88), five
+newly listed, the same count — the rest-to-rest preference re-pairs a
+sparse part's empty bars. Without a key it cannot be said which pairing
+is right there; it is the thing to look at first if a real key arrives.
+
+Left: `copy_noteheads` still pairs by `notes.align` (it changes no note
+and no doubt). kit-05's pitched-against-unpitched difference on the same
+line is still a doubt (2–3 bars). A bar the file has with notes and
+Audiveris has not at all is still one doubt per bar, as before.
+
+## The real-paper fleet through both engines, today's code (2026-11-11)
+
+Eight fleet cases through `sheeets transcribe` with Copisteria writing and
+Audiveris checking, from a frozen copy of the code as it stood before the
+edge-drop and rest-alignment changes above (so their doubt counts are not in
+it). Output in `fleet/out/transcribe/two-today/`. No answer key: every figure
+is a count, and "agree" is agreement between engines, not accuracy. Set
+beside yesterday's Audiveris-only run (section "The fleet through
+`transcribe`…", where "agree" was between three Audiveris readings — not the
+same measure, so compare the measures column, not the agreement).
+
+| case | page numbers | Audiveris alone | Copisteria writes | bars to check | engines agree |
+|---|---|---|---|---|---|
+| timpani part, 2 pp | 402 | 393 | 306 | 18 + 4 page doubts | 288 of 306 |
+| crooked scan | 117 | 104 | 97 | 39 | 58 of 97 |
+| born-digital drum kit | — | 68 | 68 | 63 | 5 of 68 |
+| photograph | — | 88 | 99 | 65 | 34 of 99 |
+| photocopy of a photocopy | — | 84 | 85 | 79 | 6 of 85 |
+| manuscript, 4 pp | — | 103 x 1 | 154 x **2** | 77 of 308 | not compared |
+| bound score, 4 pp of 19 parts | 54 | 54 x 19 | 310 x **5** | 715 of 1,550 | not compared |
+| stacked parts, 7 pp | — | 322 x 3 | 320 x 3 | 464 of 960 | 499 of 960 |
+
+What this says:
+
+- **On the two cases with many staves, Copisteria's file has the wrong
+  shape.** The bound score comes back as 5 parts of 310 bars where the page
+  is 19 parts of 54 — systems of 19 staves read as runs of a few staves — and
+  the manuscript as 2 parts where it has one. The comparison then refuses
+  ("the two engines found 5 and 19 staves, so no bar could be compared") and
+  says so in one doubt, but the file itself is not usable, and Audiveris's
+  reading of the same pages was. This is the largest fault found today and
+  nothing in the doubts list makes it obvious beyond that one line.
+- **The timpani part is 96 bars short of the page** (306 of 402). The
+  rest-alignment section above found Audiveris holding 96 bars the file
+  lacks; with today's later code those become doubts at bars, not one
+  placeless count.
+- **Drum kit and photocopy: the engines agree on under a tenth of the bars**,
+  so almost the whole file is "to check" — accurate as a doubt list, useless as
+  a shortcut.
+- The crooked scan and the stacked parts are where both engines see the same
+  shape and the list of doubts is a real proofreading list.
+
+Per case: `fleet/out/transcribe/two-today/<name>.log`; which name is which
+scan is in `tests.md`.
+
+## When copisteria's parts come apart, audiveris writes the file (2026-11-12)
+
+The run above found the bound score written as 5 parts of 310 bars and the
+manuscript as 2 parts. Copisteria's own `reading.json` says why: it found
+every staff (19 on each score page) and then grouped them into systems of 2
+to 6 staves, so its pages held 5, 13, 6, 6 parts (manuscript 2, 1, 1, 1).
+Its engine, so nothing here can regroup them.
+
+`two_engines.uneven_grouping`: when the first engine's pages hold different
+numbers of parts, the second read the same number on every page, and the
+two files end with different numbers of parts, the second engine's file is
+the one written, with one `second-engine-wrote` doubt at the top saying
+why, and nothing is compared. A page count that differs on its own is not
+enough (a score may drop its empty staves); the steady second reading is the
+witness.
+
+Rerun of the eight from cache with all of today's code
+(`fleet/out/transcribe/two-now/`): it fires on the bound score (now 19 parts
+x 54 bars, the page's own numbering; 76 of 1,026 bars to check) and the
+manuscript (1 part, 103 bars, as Audiveris alone) and on none of the other
+six. Doubt counts elsewhere moved by the rest-alignment change only: timpani
+19 -> 23 engines-differ, crooked scan 40 -> 41, festival 80 -> 78, stacked
+parts 462 -> 470.
+
+Left: the stacked parts, where two pages were grouped into 4 and 5 parts and
+the file kept 3 — the extra staves are empty on those pages and the
+`parts-changed` doubt says so. Taking Audiveris's page there would mix
+engines inside one file, and its own readings agree on under two thirds of
+those bars.
+
+## What the engines differ on: read differently, or only written differently (2026-11-12)
+
+The worry: on real percussion the engines agree on almost nothing (drum kit 5
+of 68 bars, photocopy 9 of 85, photograph 33 of 99, crooked scan 56 of 97 in
+`two-now`), and kit-05 was known to hold bars listed only because one engine
+writes `<pitch>` and the other `<unpitched>`. If most of the list were that
+kind of difference the comparison could be made blind to it.
+
+**Measured, it is not.** Every bar of the file was paired with Audiveris's
+(`notes.pair_bars`) and put in one class, the first that fits. Bars of the
+file per class:
+
+| class | drum kit | photocopy | photograph | crooked scan |
+|---|---|---|---|---|
+| same notes | 5 | 9 | 35 | 59 |
+| *written differently only:* pitched against unpitched, same lines | 0 | 0 | 0 | 0 |
+| tie against one long note | 0 | 0 | 0 | 0 |
+| same line under two different clefs | 0 | 0 | 0 | 0 |
+| accidental only | 0 | 1 | 0 | 0 |
+| same notes at the same times, lengths differ | 0 | 0 | 0 | 1 |
+| same notes in order, at other times (rests one side lacks) | 0 | 0 | 3 | 4 |
+| same onsets, other lines or more heads on a stem | 4 | 4 | 11 | 1 |
+| Audiveris has every note of the file and more | 0 | 0 | 10 | 26 |
+| Audiveris lacks notes the file has | 1 | 3 | 1 | 1 |
+| Audiveris's bar is empty / the file's is | 1 / 0 | 1 / 1 | 11 / 3 | 1 / 0 |
+| rhythm differs outright | 48 | 47 | 15 | 4 |
+| no bar of Audiveris's lines up | 9 | 19 | 10 | 0 |
+| bars of the file | 68 | 85 | 99 | 97 |
+
+("Same notes" is by this classifier, a pair at a time; the tool's "agree"
+is a few lower where a run of rests is counted differently.) Voice, stem
+direction, notehead, grace notes, tremolo marks and how a rest or a gap is
+written cannot be differences at all: `notes.staves` drops every one of them
+before anything is compared. Neither engine writes a `<tremolo>` on any of
+the four.
+
+What the scans show, a band of each looked at beside the two readings:
+
+* **Drum kit.** The page prints ghost notes (small triangular heads) on the
+  middle line on every off sixteenth. Copisteria reads them (561 notes on
+  that line), Audiveris 42, and with the notes gone its bars do not add up
+  (42 of the 54 paired differing bars; Copisteria's 12). A real difference,
+  and Audiveris's fault on the three lines looked at.
+* **Crooked scan.** The 26 "Audiveris has more" bars are four sixteenths
+  after a half and a quarter rest, or two sixteenths in a run of eighths,
+  where the file has one sixteenth too few. Looked at in the first four
+  lines of the page (bars 2, 7, 9, and the run from 30): the page prints
+  what Audiveris has. These doubts are Copisteria's mistakes, found.
+* **Photograph.** Rolls are half notes with slashes through the stem;
+  Audiveris reads the slashes as further heads (C5 with D4 and E4 below it),
+  which is most of "same onsets, other lines" and "has more". And the page
+  prints bar-repeat signs: Copisteria detected eight (`mRpt`) and wrote the
+  bar before out again; Audiveris writes an empty bar. Six of the eleven
+  "Audiveris's bar is empty" are those (file bars 10, 17, 18, 25, 26, 40).
+  **This is the one difference of writing found on real paper**, and it is
+  left listed: no benchmark piece has a bar-repeat sign, so nothing measures
+  whether forgiving it would hide a wrong bar. Seen in the same two lines:
+  at least four bar-repeat signs that *both* engines wrote as empty bars,
+  which agree and are wrong.
+* **Photocopy.** Two voices on one staff with rolls; Audiveris's bars run
+  over (46 of 57 paired differing bars do not add up, none of Copisteria's).
+  Not checked bar by bar against the scan.
+
+Each class on the benchmarks with answer keys, cached readings
+(`work/percussion-align`, `work/roundtrip-align`): bars listed in that class,
+then of those the bars Copisteria has wrong against the key (in brackets:
+wrong with no other doubt on the bar, so un-listing would lose it).
+
+| class | percussion clean | percussion photocopy | roundtrip clean | roundtrip photocopy |
+|---|---|---|---|---|
+| pitched against unpitched, same lines | 3, 0 wrong | 2, 0 wrong | 0 | 0 |
+| tie against one long note | 0 | 0 | 0 | 0 |
+| accidental only | 33, 28 (26) | 29, 24 (22) | 10, 8 (8) | 13, 10 (10) |
+| same line under two clefs | 2, 2 (1) | 2, 2 (1) | 0 | 0 |
+| lengths differ only | 15, 6 (5) | 23, 7 (6) | 0 | 4, 0 |
+| same notes at other times | 74, 54 (50) | 46, 25 (23) | 4, 1 (1) | 17, 0 |
+| same onsets, other lines | 103, 51 (51) | 124, 51 (47) | 0 | 0 |
+| Audiveris adds heads on the file's stems | 10, 7 (7) | 11, 9 (5) | 0 | 0 |
+| Audiveris has more notes | 61, 61 (45) | 63, 62 (46) | 23, 23 (22) | 23, 23 (22) |
+| Audiveris lacks notes | 29, 8 (7) | 43, 23 (22) | 2, 0 | 2, 0 |
+| Audiveris's bar empty | 17, 9 (5) | 16, 6 (2) | 0 | 0 |
+| rhythm differs | 186, 139 (92) | 253, 171 (119) | 6, 1 (0) | 14, 3 (2) |
+
+Also counted and rejected: dropping a doubt because Audiveris's own bar does
+not add up. Of the "rhythm differs" bars where it does not, Copisteria is
+wrong on 75 of 116 (clean) and 94 of 156 (photocopy).
+
+So one class may go, and it is small: **pitched against unpitched on the
+same lines**, all of it kit-05 (and one bar of kit-02 once the pairing sees
+it). It is not quite a matter of writing either. In every such bar
+Copisteria had read the line's percussion clef as a treble clef and written
+pitches; the notes are on the right lines and the clef is wrong, which the
+`place` score forgives.
+
+What changed (`two_engines.engine_disagreements`):
+
+1. `_same_lines`: a pair agrees if its notes are the same once an unpitched
+   note is named by its `display-step` and a pitch under a G2 or percussion
+   clef by itself. A pitch under any other clef is not comparable (display
+   steps are written as under a treble clef), and an accidental still
+   differs.
+2. Such bars are not listed one by one. Per staff and page, one
+   `engines-write-differently` doubt at the first of them says how many, how
+   each engine wrote them and under which clef, and to check the clef. No
+   suggestion, so no "take the other bar".
+3. Bars are paired with unpitched notes named as pitches
+   (`notes.unpitched_as_pitches`, pairing only; `decisions.other_bar` pairs
+   the same way). kit-02's one bar written as pitches shared no note with
+   any unpitched bar and had been paired six bars off.
+
+`notes.compare`, and so every score against a key, is untouched.
+
+Through the tools, cached readings, in copies of the workdirs
+(`work/percussion-drums`, `work/roundtrip-drums`). Another change landed in
+`two_engines.py` the same afternoon (`take_fuller_bars`) and moves notes, so
+"before" is the same code with this change switched off, except clean
+percussion, which ran before that change arrived and matched the handover
+baseline note for note:
+
+| | wrong bars | flagged | caught | doubts |
+|---|---|---|---|---|
+| percussion clean | 432 = | 766 → 765 | 385 → 386 | 911 → 910 |
+| percussion photocopy | 376 = | 835 = | 334 → 335 | 976 = |
+| roundtrip clean | 12 = | 46 = | 12 = | |
+| roundtrip photocopy | 17 = | 73 = | 17 = | |
+
+(kit-05 loses 2 flagged bars clean and 1 photocopy; kit-02 gains one, a bar
+now paired with its own and differing from it, which the file has wrong.
+The roundtrip music has no unpitched note and comes out identical.)
+
+The four real cases from cache, with and without the change, today's code
+(`fleet/out/transcribe/two-drums/`): **no bar moves on any of them.**
+
+| | engines-differ doubts | engines agree |
+|---|---|---|
+| drum kit | 64 = | 5 of 68 = |
+| photocopy | 78 = | 9 of 85 = |
+| photograph | 66 = | 33 of 99 = |
+| crooked scan | 41 = | 56 of 97 = |
+
+The lists on real percussion are long because the readings differ, not
+because of how they are written. What would shorten them is not in the
+comparison: Audiveris reading tremolo slashes as heads and missing the
+small noteheads, and, the one thing here that could be done, the
+bar-repeat sign, which needs benchmark pieces that print one first.
+
+## Where the wrong notes come from, and the one bar that is taken (2026-11-12)
+
+An experiment against the answer keys, on the cached two-engine readings:
+43 engraved percussion pieces clean and photocopied (`work/percussion-align`),
+the 16 generated cases clean and photocopied (`work/roundtrip-align`), and the
+100 real piano systems (`fleet/work/olimpic`, 97 of them read by Audiveris;
+the fragment of a third staff dropped as in "A second engine"). Nothing was
+read again. The totals are the tools' own: 16,693 and 16,714 of 18,319;
+4,796 and 4,792 of 4,831; piano 4,911 of 5,691 (0.870; 4,811 of 5,587 and
+0.868 on the 97).
+
+### Anatomy of the percussion loss
+
+Every note of the key that is not in the file, put to one cause. Inside a
+bar a note of the key is paired with a note of the file in this order: same
+time and length (the pitch is wrong), same time and pitch (the length), same
+pitch and length (the time), same pitch, same time; what is left over was
+not read. `place` scoring for unpitched pieces, as the tool does.
+
+| cause | clean | photocopy |
+|---|---|---|
+| the time only: right note, right length, wrong place in the bar | 307 | 302 |
+| time and length both, right pitch | 286 | 286 |
+| not read: no note of the file left to pair it with | 281 | 281 |
+| the length only | 189 | 184 |
+| pitch, in a bar under a clef the file has wrong | 176 | 176 |
+| the bar is not in the file | 131 | 131 |
+| pitch, an octave or more out (same note name) | 103 | 99 |
+| pitch, more than a third out | 75 | 69 |
+| pitch, the accidental only | 49 | 49 |
+| pitch, a step or a third out | 24 | 24 |
+| pitch and length | 5 | 4 |
+| **all** | **1,626** | **1,605** |
+
+What that says:
+
+- **Rhythm is half of it** (782 of 1,626 in the three rows that are a time
+  or a length), and
+  most of the misplaced notes are a knock-on: 289 of the 307 notes at the
+  wrong time, on both inputs, sit in a bar whose first wrong note has a
+  wrong *length*. One wrong duration early in a bar costs every note after
+  it. 101 bars begin wrong with a length, 106 with a note not read, 98 with a
+  pitch, 92 with a note at the wrong time.
+- **Tuplets** are the worst single thing written in a bar: 412 of the 1,687
+  notes in bars the key writes with a tuplet are lost (24 %, against 9 %
+  overall). Bars with a tremolo 113 of 640 (18 %), with a dot 600 of 4,977,
+  with a tie 279 of 2,670, with two voices 681 of 8,496 (8 %), with a chord
+  462 of 8,875 (5 %), with a grace note 46 of 1,030 (4 %). These overlap.
+- **Whole bars missing cost 131 notes, and 113 of them are one piece**
+  (snare-03, the one-line staff neither engine finds); the other 18 are two
+  bars of vibraphone-06. The 203 bars missing in all are otherwise the empty
+  edge bars of "Why Copisteria writes fewer bars than the page": they hold
+  no note. No page and no
+  system of notes is lost anywhere else.
+- **Clef and time, per piece**: glockenspiel-02 loses all 116 of its notes
+  to a clef printed two octaves up and written one octave up; xylophone-02
+  and -05 lose 28 each in four bars after a change of clef that was not
+  read; marimba-03 has 38 bars of 7/8 written as 4/4 (107 notes at the wrong
+  time); marimba-02 has a staff written one to three octaves up in 101
+  notes. 268 lost notes are in bars whose time signature differs from the
+  key's, 185 in bars whose clef does.
+- **Notes read that are not in the key**: 162 clean, 105 of them in bars the
+  key does not have (vibraphone-06 comes back with 16 such bars, marimba-02
+  with 6); 144 photocopied.
+- **Six pieces hold half the loss** on both inputs: vibraphone-06 (200),
+  marimba-02 (170), marimba-03 (147), snare-05 (147, tuplets), timpani-06
+  (144), bass-drum-02 (133); with glockenspiel-02 and snare-03, seven tenths.
+
+By family, lost of written, clean (photocopy within a point of it):
+glockenspiel 131 of 705 (19 %, the clef), vibraphone 301 of 1,778 (17 %),
+snare 296 of 2,209 (13 %), marimba 327 of 3,540 (9 %), timpani 184 of 2,314
+(8 %), bass drum 147 of 2,078 (7 %), xylophone 85 of 1,529 (6 %), tambourine
+7 of 180, kit 147 of 3,924 (4 %), tubular bells 1 of 62. Two pieces of the 45
+are outside all of this: kit-04 (it cannot be engraved) and triangle-01
+(Audiveris returns nothing for it).
+
+### The most a choice between the engines could buy
+
+For every bar of the file, Audiveris's bar (the voted reading, paired as the
+comparison pairs them) and the key's. An oracle that takes whichever of the
+two is closer to the key:
+
+| | Copisteria alone | oracle | bars taken | F1 |
+|---|---|---|---|---|
+| percussion, clean | 16,693 | 17,171 (+478) | 219 | 0.918 → 0.943 |
+| percussion, photocopy | 16,714 | 17,160 (+446) | 208 | 0.919 → 0.945 |
+| generated, clean | 4,796 | 4,831 (+35), every note | 33 | 0.995 → 1.000 |
+| generated, photocopy | 4,792 | 4,830 (+38) | 35 | 0.994 → 1.000 |
+| real piano systems | 4,911 | 5,081 (+170) | 72 | 0.870 → 0.898 |
+
+Letting the oracle also choose among Audiveris's other readings (taken from
+its own doubts, so approximate) adds 55, 57, 0, 0 and 26 more. So a perfect
+selection is worth about a third of the percussion loss and a fifth of the
+piano loss; the rest is wrong in both engines or not in the file at all.
+
+Bar by bar, where the file's bar has a bar of the key and of Audiveris:
+
+| | both right | only Copisteria right | only Audiveris right | both wrong | engines agree, and wrong |
+|---|---|---|---|---|---|
+| percussion, clean (2,067 bars) | 1,516 | 166 | **185** | 200 | 33 of 1,549 |
+| percussion, photocopy (2,148) | 1,515 | 232 | **167** | 234 | 32 of 1,547 |
+| generated, clean (1,136) | 1,091 | 12 | **33** | 0 | 0 of 1,091 |
+| generated, photocopy (1,136) | 1,063 | 37 | **35** | 1 | 0 of 1,063 |
+| real piano (744) | 291 | 253 | **45** | 155 | 3 of 294 |
+
+On piano Audiveris is exactly right in 45 of the 200 bars Copisteria has
+wrong and wrong in 253 of the 544 it has right: any rule has to find the 45
+among the 253. Where both are wrong Copisteria is the closer three times in
+four. Which of Copisteria's wrong bars Audiveris has exactly right, by the
+bar's first wrong note (percussion clean): a note not read 68 of 106, a note
+at the wrong time 53 of 92, a pitch 33 of 98, a length 23 of 101.
+
+### Rules that use no key
+
+Each cell: notes right gained, then bars taken / better / worse. "Agreed"
+is that none of Audiveris's own readings differed on the bar; "adds up" is
+`score_xml.check`; "same frame" is no stated difference of clef, key or
+time. Decided per staff except the last two rows.
+
+| rule: take Audiveris's bar where… | perc. clean | perc. photocopy | gen. clean | gen. photocopy | piano |
+|---|---|---|---|---|---|
+| Copisteria's does not add up and its does (the rule of 2026-11-10) | +34, 14/10/4 | +79, 14/12/2 | +3, 1/1/0 | +3, 1/1/0 | **−4**, 6/1/5 |
+| … and agreed | +63, 10/9/1 | **−3**, 6/4/2 | +3, 1/1/0 | 0 | 0, none |
+| … agreed, same frame | +74, 9/9/0 | **−3**, 6/4/2 | +3 | 0 | 0, none |
+| both add up, agreed, same frame (every such differing bar) | +35, 150/103/43 | +9, 165/112/49 | +30, 30/30/0 | +29, 31/30/1 | **−20**, 19/10/8 |
+| … and only the pitches differ (Copisteria's rhythm, Audiveris's pitches) | **−50**, 42/16/24 | **−19**, 41/19/20 | +8, 8/8/0 | +10, 10/10/0 | **−6**, 4/2/2 |
+| … and only the rhythm differs (same pitches, same count) | +58, 28/27/0 | +50, 31/25/5 | +1 | +2 | 0, none |
+| Copisteria's confidence under 0.5, Audiveris adds up, agreed | **−69**, 41/23/17 | +10, 13/8/4 | 0 | 0 | **−5**, 5/3/1 |
+| … confidence under 0.5 or 0.8, same frame | +63 / +49 | +45 / +51 | 0 / +5 | 0 / +4 | **−6** / **−6** |
+| Audiveris holds every note of Copisteria's bar and more, nothing else asked | +91, 72/66/6 | +83, 81/66/15 | +23, 23/23/0 | +23, 23/23/0 | +49, 33/20/13 |
+| … adds up, agreed, same frame, bar not empty (**the rule put in**) | **+81**, 57/56/1 | **+70**, 58/58/0 | **+21**, 21/21/0 | **+19**, 19/19/0 | **+4**, 3/3/0 |
+| the reverse, as a control: Audiveris holds fewer notes, all Copisteria's | −25, 8/0/8 | −70, 12/1/11 | 0 | 0 | −6, 9/5/4 |
+| Copisteria's does not add up, Audiveris's does, same frame, only the rhythm differs | +56, 7/7/0 | +75, 9/9/0 | +3, 1/1/0 | +3, 1/1/0 | +2, 1/1/0 |
+| … and agreed | +56, 7/7/0 | +31, 3/3/0 | +3, 1/1/0 | 0, none | 0, none |
+
+- The rule of 2026-11-10 loses on piano again (one bar better, five worse),
+  as it did then; agreement among Audiveris's readings removes every piano
+  case and still loses on the photocopy.
+- **Copisteria's confidence does not choose.** It ranks doubts ("Which
+  doubt first") and is no ground for a swap on any set.
+- **Pitches are not Audiveris's to give.** Where only the pitches differ it
+  is the worse engine on percussion and piano.
+- **One shape of bar wins on every set**: Audiveris has every note
+  Copisteria wrote, at the same time with the same length and spelling, and
+  more. Copisteria left a note out — a rest written where a note is printed,
+  usually — and Audiveris's three readings saw it alike. Taken alone the
+  shape gains the most notes of anything tried, piano included (+49), and
+  is wrong too often to be done unasked: 13 of 33 piano bars made worse,
+  15 of 81 on the photocopy. With the bar adding up and the readings
+  agreeing it is 3 of 3 on piano and 157 of 158 over all five sets, 156 of
+  them exactly the key's bar. That is the trade made: fewer notes gained,
+  for a change that is nearly never wrong. The one worse (timpani-06,
+  bar 85) is a note Audiveris made up over a bar that was right. Allowing a
+  bar Copisteria left empty added one bar and it was wrong (marimba-01 bar
+  22, a note made up in a rest), so an empty staff takes nothing.
+
+### What was put in
+
+`two_engines.take_fuller_bars`, called by `read_with_two_engines` after the
+comparison. A measure is replaced by Audiveris's when, on every staff of
+the part, Audiveris holds every note of the file's bar and more on at least
+one staff that was not empty; both state the same time, and the same clef
+on any staff with notes; Audiveris's measure adds up; and none of its
+readings differed on it, at least two having come back for the page
+(`settled_bars`). The engines' bars are paired as the comparison pairs
+them, and the notes are compared as written, so an unpitched bar is not
+filled from a pitched one. Applied to the cached files it takes 57, 58, 21,
+19 and 2 measures (+81, +70, +21, +19 and +2 notes): the third piano bar
+of the table is in a system where Copisteria wrote a third staff, and
+nothing is compared there.
+
+- **It is listed.** The bar's `engines-differ` doubt stays, `resolved`
+  "used the bar audiveris read", saying which notes were added and what
+  Copisteria read. It has no suggestion, so the server does not offer "use
+  the other engine's bar" on a bar that already is the other engine's. A
+  `bar-length` doubt on the bar is marked resolved too.
+- **Only the notes cross.** The first bar looked at (timpani-01 bar 2)
+  came across with the piece's title as a direction and a lyric under a
+  drum note — Audiveris's text. So `_dress` strips the taken measure of
+  Audiveris's lyrics, directions and harmonies, and puts back what
+  Copisteria wrote beside its notes: directions and harmonies at the time
+  they stood at (`<offset>`), barlines, and lyrics, ties, slurs and other
+  notations on the notes they were on — every one of its notes is in the
+  taken bar, that being the rule. A note only Audiveris read keeps its
+  articulations and loses any tie or slur, which would end nowhere.
+- `decisions.take_bar` is split so the moving itself (`move_bar`) can be
+  called with the bars already paired; a person's choice behaves as before,
+  and still brings Audiveris's text with it.
+- This is the first note `transcribe` changes on one engine's word against
+  the other's, and it sits on the reading side of "set a thing to what the
+  page prints": the notes are ones an engine read on the page, three times
+  alike, and nothing is put in for a count.
+
+Through the tools, readings reused, in copies (`work/percussion-anatomy`,
+`work/roundtrip-anatomy`), the rule switched off for "before":
+
+| | notes right | bars exact | wrong bars | flagged | wrong and flagged | wrong, not flagged |
+|---|---|---|---|---|---|---|
+| percussion clean | 16,693 → 16,774 (0.9175 → 0.9199) | 1857 → 1912 of 2475 | 432 → 377 | 765 = | 386 → 331 | 46 = |
+| percussion photocopy | 16,714 → 16,784 (0.9191 → 0.9212) | 1852 → 1910 | 434 → 376 | 835 = | 393 → 335 | 41 → 41 |
+| generated clean | 4,796 → 4,817 (0.995 → 0.997) | 1103 → 1124 of 1136 | 33 → 12 | 46 = | 33 → 12 | 0 = |
+| generated photocopy | 4,792 → 4,811 (0.994 → 0.996) | 1100 → 1119 | 36 → 17 | 73 = | 36 → 17 | 0 = |
+| real piano (the function on the cached files, not a run) | 4,911 → 4,913 | 571 → 573 of 788 | | | | |
+
+Every taken bar was a listed bar already and stays one, so the list is as
+long as it was (910 and 976 doubts on percussion, unchanged) and holds fewer
+wrong bars: on the generated music two thirds and a half of what was wrong
+is now right in the file. No piece lost a note. The one right bar made
+wrong (timpani-06 bar 85, clean) is on the list like the rest.
+
+The preview of timpani-01 with its ten taken bars was engraved and put
+beside the engraving it was read from: the ten bars are the page's.
+
+### Found and left alone
+
+- **The rhythm rule** (last two rows of the table): Copisteria's bar does
+  not add up, Audiveris's does under the same frame, and the two hold the
+  same pitches in the same number. 19 measures over the five sets and all
+  19 better, and it is worth as many notes on percussion as the rule put in.
+  Not put in: ten of the sixteen percussion measures are one piece
+  (timpani-06), the real paper has one, and it is the losing rule of
+  2026-11-10 narrowed after looking at the same keys. It wants a set it was
+  not found on — the OLiMPiC test split is untouched.
+- **Rhythm-only differences where both add up** (+58, +50 on percussion,
+  five bars worse on the photocopy, no case on piano): the same, weaker.
+- A page whose readings found different bars is not held back as a whole;
+  doing so cost one or two right bars and saved none.
+- Bars Audiveris has and the file lacks are still not put in: the keys say
+  nothing about them here (the file's missing bars hold no notes, snare-03
+  apart, and Audiveris has no reading of snare-03).
+- The remaining ceiling, about 400 notes on percussion and 165 on piano,
+  is in bars where Audiveris changes something Copisteria wrote. No signal
+  tried separates those: of bars both engines add up on with agreed
+  readings, Audiveris is the better in two of three on percussion and one
+  of two on piano.
+- What no choice between these engines reaches: tuplets, a wrong length
+  early in a bar, the two clef cases, the one-line staff. Those are
+  Copisteria's to read, or a third reading's.
+- `CLAUDE.md` still says "Nothing is swapped" and "Noteheads are the one
+  exception"; it was not edited in this run.
+
+## The fuller-bar rule on the real fleet (2026-11-12)
+
+Eight cases from cache with `take_fuller_bars` in (`fleet/out/transcribe/two-fuller/`):
+25 bars taken on the crooked scan, 1 on the photograph, none on the other
+six. The crooked scan's are the bars the drum-notation section found
+Copisteria dropping one sixteenth in (confirmed on the scan for bars 2, 7, 9
+and the run from 30), so the rule lands where the page says it should — by
+looking at a sample, not by a key. Each stays listed, marked resolved.
+
+## Reading a page twice with Copisteria (2026-11-12)
+
+The question: Copisteria writes the file from one reading of each page
+(`deskew`). Does reading the page with it more than once help, the way three
+Audiveris readings do? Measured against the keys, in copies of the cached
+workdirs (`work/roundtrip-multi`, `work/percussion-multi`), every extra
+reading its own whole-score file, one Copisteria run at a time. "Percussion"
+below is 28 of the 45 pieces (kit, snare, timpani, vibraphone, xylophone;
+kit-04 does not engrave), 11,754 notes; the other 17 were not read again.
+Everything "offline" is a simulation on `notes.staves` (bars of the first
+reading replaced by another reading's paired bar, scored by `notes.compare`);
+everything "as shipped" is the tools run on the code, readings reused.
+
+**How different the readings are.** Bars (per staff) whose notes differ from
+the `deskew` reading, and each reading alone against the key:
+
+| reading | generated, clean (6 cases, 632 bars) | generated, photocopy (6, 632) | percussion, clean (12 pieces, 487) | percussion, photocopy (12, 488) |
+|---|---|---|---|---|
+| `deskew-levels` | 0 of 496 (3 cases) | 12 (1.9 %) | — | 36 (7.4 %) |
+| `deskew-x0.85` | 5 (0.8 %) | **0** | — | — |
+| `deskew-fit30` | 10 (1.6 %) | **0** | — | — |
+| `deskew-small` (x0.8) | 11 (1.7 %) | 7 (1.1 %) | 36 (7.4 %) | — |
+| PDF rendered at 250 dpi | 18 (2.8 %) | (an image) | 33 (6.8 %) | — |
+| `deskew-fit20` | 28 of 496 (5.6 %) | — | — | — |
+| `--detector 2m` | 21 (3.3 %) | 24 (3.8 %) | 89 (18.3 %) | 86 (17.6 %) |
+| any of them | 36 (5.7 %, without fit20/levels/x0.85) | 35 (5.5 %) | 117 (24 %) | 96 (20 %) |
+
+Over all sixteen generated cases the small detector differs on 37 and 43 of
+1,136 bars (3.3 %, 3.8 %); over the 28 percussion pieces on 336 of 1,357
+(24.8 %) on both inputs. So there is something to vote on, but not from
+resizing: Copisteria rescales every page itself, and on the photocopy a page
+at x0.85 or at 30 px a staff reads as the page at its own size does (0 bars of
+632; on the one page looked at, the same file byte for byte). What changes
+its reading is a different rasterisation of the PDF, the grey levels of a
+damaged page, a big enough reduction, and above all its other detector.
+Alone, no reading is better than `deskew` by more than five notes on the six
+generated cases (2,552 right; the others 2,546 to 2,557; `fit20` 1,836 of
+1,901 against 1,887), and the small detector alone is worse on percussion
+(10,591 and 10,491 right against 10,741 and 10,740). It is a second opinion,
+never the reading to keep.
+
+**The oracle**: per bar, the best of the readings by the key, against the one
+reading used now.
+
+| set | readings | notes right | wrong bars |
+|---|---|---|---|
+| generated clean, 6 cases | + fit30, x0.8, 250 dpi, 2m | 2,552 → 2,567 of 2,573 | 21 → 6 |
+| generated photocopy, 6 | + levels, fit30, x0.8, x0.85, 2m | 2,553 → 2,568 | 20 → 5 |
+| generated clean, 16 | + 2m | 4,796 → 4,820 of 4,831 | 33 → 11 |
+| generated photocopy, 16 | + 2m | 4,792 → 4,817 | 36 → 14 |
+| percussion clean, 12 | + 2m, 250 dpi, x0.8 | 4,469 → 4,519 of 4,628 (2m alone 4,513) | 70 → 39 |
+| percussion photocopy, 12 | + 2m, levels | 4,445 → 4,517 | 78 → 39 |
+| percussion clean, 28 | + 2m | 10,741 → 10,928 of 11,754 | 282 → 198 |
+| percussion photocopy, 28 | + 2m | 10,740 → 10,910 | 284 → 195 |
+
+The small detector carries most of it, so the rules below were measured with
+that one extra reading on every set.
+
+**Rules that use no key** (offline; bars changed, better / worse than the
+first reading's bar):
+
+| rule | generated clean, 16 | generated photocopy, 16 | percussion clean, 28 | percussion photocopy, 28 |
+|---|---|---|---|---|
+| (a) `combine`-style vote of the two readings (a bar that adds up may vote; main wins a tie) | +3 notes, 1 / 0 | +3, 1 / 0 | +17, 8 / 1 | +18, 7 / 2 |
+| (a) with more readings, where read | 6 cases, four extra: +7, 7 / 0; two extra, six pairings: 3 / 0 to 7 / 1, one 5 / 2 | 6 cases, five extra: +0, nothing changed | 12 pieces, three extra: +2, 4 / 1 | 12 pieces, 2m + levels: +20, 10 / 1 |
+| (c) take the second reading's bar where Audiveris's bar is exactly that | +24, 22 / 0 | +24, 21 / 0 | +84, 51 / 1 | +70, 49 / 2 |
+| (c) with Audiveris's bar also the same in all its readings and adding up | +22, 20 / 0 | +17, 16 / 0 | +70, 40 / 1 | +58, 39 / 1 |
+| today's other rule alone (`take_fuller_bars`) | +21 | +19 | +71 | +60 |
+| that rule, then (c) where the second reading has no fewer notes | +31, wrong bars 33 → 4 | +32, 36 → 7 | +104, 282 → 218 | +88, 284 → 221 |
+
+(a) is not taken up: with one extra reading it can only replace a first
+reading that does not add up, it buys an eighth to a quarter of what (c)
+does, and it got a bar worse on every percussion set — the same answer plain voting among
+Audiveris readings gave. (c) is: of the bars it changed, 43 of 43 better on
+generated music, 100 of 103 on percussion. The three worse are one kit bar on
+both inputs (three whole notes; the small detector and Audiveris both missed
+the cymbal), hence "not fewer notes", chosen after seeing it on the first
+twelve pieces and then worse on none of the other sixteen clean; and on the
+photocopy a vibraphone bar the key does not have at all. Asking more of
+Audiveris's bar (settled, adds up) removed good bars and neither bad one.
+
+**As a doubt** (b). Against the sidecars as handed over (before
+`take_fuller_bars`), Copisteria's bar wrong = the truth:
+
+| signal | generated clean (33 wrong) | generated photocopy (36) | percussion clean (282) | percussion photocopy (284) |
+|---|---|---|---|---|
+| engines-differ: caught / flagged | 33 / 45 | 36 / 73 | 248 / 390 | 249 / 414 |
+| the two Copisteria readings differ | 23 / 37 | 23 / 43 | 197 / 336 | 194 / 336 |
+| both | 23 / 26 (0.88) | 23 / 25 (0.92) | 190 / 226 (0.84) | 186 / 226 (0.82) |
+| either | 33 / 56 | 36 / 91 | 255 / 500 | 257 / 524 |
+| readings differ, no doubt of any kind on the bar | 0 / 11 | 0 / 18 | 5 / 104 | 5 / 103 |
+
+Listing the bars only the second reading points at would send a person to
+236 more bars to find 10 wrong ones: not listed. Dropping engines-differ bars
+the second reading agrees on would lose 10, 13, 58 and 63 wrong bars: not
+dropped. But among the bars the engines differ on it is the best order
+measured so far (within-file AUC, a wrong bar above a right one; ties half):
+differing bars first and confidence after, 0.83 / 0.77 on generated music
+(50 and 115 pairs) against 0.57 / 0.38 for confidence alone, 0.73 / 0.78 on
+percussion (2,065 and 2,313 pairs) against 0.63 / 0.61.
+
+**What is done.** `CopisteriaRecognizer.second_opinion()` is the same engine
+with `--detector 2m`. `two_engines.read_again` reads the pages with it when
+the engines differ on at least one bar (own folder, `again/`), and then:
+
+1. `second_reading_marks` puts `reread_differs` (true / false) on every
+   engines-differ doubt on a bar, and a sentence in its detail where true.
+   `review_order` (and `reviewOrder` in the app) show the differing ones
+   first, then by confidence as before; a bar already taken is not moved up.
+   No doubt is added or removed.
+2. `take_second_readings`, after `take_fuller_bars`: a measure is replaced
+   by the second reading's where, on every staff of the part, the two
+   readings agree or the second is note for note Audiveris's bar (or the same
+   lines written as drums by one and pitches by the other), has no fewer
+   notes than the first, and stands under the same clef, key and time. The
+   engines-differ doubt stays, resolved ("used copisteria's second reading"),
+   saying what the first reading held and what was listed before.
+
+As shipped (tools, readings reused; "before" is today's code without the
+second reading):
+
+| | notes right | bars exact | wrong bars | flagged | bars taken from the second reading |
+|---|---|---|---|---|---|
+| generated clean, 16 cases | 4,817 → 4,827 of 4,831 | 1,124 → 1,132 of 1,136 | 12 → 4 | 46 = | 8, all then exactly right |
+| generated photocopy, 16 | 4,811 → 4,824 | 1,119 → 1,129 | 17 → 7 | 73 = | 10, all exactly right |
+| percussion clean, 28 pieces | 10,812 → 10,845 of 11,754 | 1,119 → 1,137 | 236 → 218 | 409 = | 19, all better, 18 then exactly right |
+| percussion photocopy, 28 | 10,800 → 10,828 | 1,119 → 1,134 | 236 → 221 | 431 = | 17: 16 better, 1 worse (the bar the key lacks) |
+
+No case or piece lost a note, an exact bar or F1 on any of the four. The
+order, on the files as written, among the engines-differ bars still open
+(the taken ones are right and out of it): generated clean 0.25 → 0.25
+(6 pairs: 16 open, 4 wrong, the 3 differing ones all right), generated
+photocopy 0.56 → 0.69 (36 pairs), percussion clean 0.62 → 0.70 (1,712 pairs),
+percussion photocopy 0.60 → 0.75 (1,871 pairs; of 346 open bars the second
+reading differs on 165 and 128 of those are wrong, against 56 of the 181 it
+agrees on).
+
+**Real paper.** The 100 real piano systems with a key (`fleet/work/olimpic`,
+read only; the second reading in `work/olimpic-multi`), each read once more
+with the small detector and the shipped functions run offline on the cached
+readings — the first reading there is the page as it came, not `deskew`. The
+second reading differs on 236 of 840 bars (28 %) and alone is worse (4,592
+notes right against 4,811 on the 97 systems Audiveris read). Notes right:
+4,911 of 5,691 as read, 4,913 with `take_fuller_bars`, **4,919** with
+`take_second_readings` after it: 6 bars taken on 6 systems, each one note
+better, wrong bars 225 → 220, no system worse. The order among the 398
+engines-differ bars still open: 0.70 by confidence alone, 0.78 with the
+differing bars first (435 pairs); the second reading differs on 157 of them
+and 114 of those are wrong, against 46 of the 229 it agrees on (12 are
+unmarked; on six systems the second reading found other staves than the
+first). So the order holds on real paper
+and is the larger part of what the second reading buys there; the bars taken
+are few and none was a loss.
+
+**Cost**, on this machine's GPU with two other benchmark runs going: the
+small detector 10 s a page (median of 135; 7 to 22), the usual one 20 s
+(median of 115; 15 to 47), and about 10 s a page more for the rest of a
+separate `transcribe` run (render, turn level, page numbers). So about 20 s a
+page for the second reading (Audiveris, read three ways, is minutes a page by
+this project's earlier measurements; not timed again here), and nothing where
+the engines agree on every bar. One real piano
+system: 7 s for the whole second run (median of 100; 6 to 12).
+
+Not done, and why: more than one extra reading (under rule (c) the others
+together added 1 to 5 notes to what the small detector gave on the sets where
+they were read, for 30 s a page each); `levels` before Copisteria on a grey
+page (alone 2,555 against 2,553 on six photocopied cases and 4,452 against
+4,445 on twelve percussion pieces, wrong bars 17 against 20 and 78 against 78
+— worth a run of its own, it changes the main reading); the 17 percussion pieces not read again; the
+fleet, which has no key. The generated and engraved figures are a ceiling;
+the piano systems are one kind of real paper, read from cached crops.
+
+Deployed 2026-11-12 with the owner's OK: image `a5e1eac7b711`, `sheeets-smoke`
+510 passed, stack 60 redeployed with its Env kept, health OK, served bundle
+`index-D8jpAgNp.js` (the one built here). In it: the hand-over when
+Copisteria's parts come apart, rests compared as blocks, dropped edge bars
+named, the clef note, the fuller-bar rule, Copisteria's second reading.
+
+**All 45 percussion pieces with the second reading (2026-11-12, after the
+deploy).** Notes right, of 18,319: clean 16,693 at the start of the day →
+16,774 with the fuller bar → 16,798 with the second reading (0.921, bars
+1938/2475); photocopy 16,714 → 16,784 → 16,836 (0.924, 1939/2475). (Per-instrument figures not compared with the earlier run.)
+On the fleet (`two-twice`, no key, so counts only): the
+second reading's bar was taken once (on one percussion part), the
+fuller-bar rule still gives its 25 bars on the crooked scan, and second-reading
+marks appear on three cases (8 on the timpani part, 3 on the crooked scan, 2
+on that percussion part); the other five are unchanged.
+
+## The frame: time, clefs, tuplets and the main reading (2026-11-12)
+
+The wrong notes left on the percussion benchmark were sorted by cause, and
+the large causes are not notes: a clef, a time signature, a tuplet. Each was
+looked for in what Copisteria leaves beside its file (`.reading.json`: the
+tokens of every bar with the detector's class and confidence), counted
+against the answer keys, and only what was right every time is applied
+(`frame.py`, called from `two_engines.set_frame` before the engines are
+compared). Everything below was measured on 43 engraved percussion pieces
+(18,319 notes; clean and simulated photocopy), the 16 generated cases
+(4,831), and 100 real piano systems read from cached crops (5,691), unless
+it says otherwise. The engraved and generated figures are a ceiling.
+
+**How it was measured.** Two ways, and they are kept apart below. *Offline*:
+the shipped functions in the shipped order on the cached readings of all
+three engines' passes, minutes for every set. *The tools*: `percussion.py
+--two` and `roundtrip.py --two` on my own copies of the work folders
+(`work/percussion-frame`, `work/roundtrip-frame`), before and after, from a
+snapshot of the code taken while another change (bar-repeat signs) was being
+made in the same files, so that the two columns differ by this change only.
+The before column is that snapshot with `set_frame` switched off.
+
+### Time: the writer chooses a metre, the reader saw one
+
+Copisteria's writer settles the metre a page opens in by how well the bars
+fit, then fits each bar to it with `<forward>` gaps or by making a tuplet. A
+piece printed in 7/8, the signature seen by the detector on both staves at
+0.9 and more, came back as 4/4 with a gap in 18 of 19 bars; `metre_doubts`
+did run on the file and saw nothing, because every bar had been stretched to
+add up.
+
+The signal is the detector's own time-signature token (`meterSig_N_D`) at
+the head of a bar, on every staff of the system. Survey of bars where the
+page's token and the file's time in force differ: the page was the key's in
+72 bars clean and 66 photocopied, the file's in 0. On the generated set all
+608 tokens agree with the file. What is applied:
+
+- the file is set to the page's time from that bar until the page prints
+  another; where the two are of different lengths, more than half of the
+  bars with notes must add up to the printed metre once the gaps are out,
+  and those bars are closed up, each voice separately;
+- a token in an empty bar followed by the same token at the next bar is the
+  announcement at the end of a line, not a change;
+- a page whose reading does not line up with the file changes nothing.
+
+Time signatures changed: 5 clean, 4 photocopied (one piece 4/4 to 7/8, one
+2/2 to 4/4, one 6/8 to 3/4 where the page prints 3/4 and the lengths are the
+same). Bars with gaps taken out, against the key: 34 better, 2 the same, 0
+worse.
+
+### A tuplet nothing prints
+
+The same fitting makes triplets of plain notes. Where the file has a tuplet,
+no tuplet number or bracket was detected in the bar at any confidence, and
+the notes at their printed values with no gap fill the bar exactly, they are
+written plain: 13 bars (7 clean, 5 photocopied, 1 piano), 13 better.
+
+The rest of the tuplet loss is not a frame and was left. Tuplet bars that
+are wrong on the clean set, by cause: 31 bars (118 notes) where fewer notes
+were read than printed; 18 (128) with the right count and another ratio; 7
+(61) with more notes; 4 (59) and 4 (12) of other kinds. Whether a tuplet
+number was seen does not say whether the file's tuplet is right: where the
+key has a tuplet, the file has one and a number was seen, 64 bars are right
+and 61 wrong. One rule was right every time and is too small to ship: equal
+notes under k seen numerals, written as k equal groups (4 bars clean, 2
+photocopied, 6 of 6 right, two pieces).
+
+### Clefs
+
+*A change of clef in the line that the file does not have* (two xylophone
+pieces, 28 notes each). The detector saw it. A clef token at 0.5 or more
+before a bar's first note (the last such, where there are two) or after its
+last note (then it is for the next bar) that is not the clef the file has
+the staff under: 15 sightings on percussion, 2 on piano, 1 on the quartet
+pages, and every one is the key's clef. The clef is set and the notes of the
+staff are moved to the same places on the staff under it, to the next clef
+seen; a note takes the key signature of its new line and keeps a printed
+accidental. Not touched: percussion clefs, a clef between the notes of a
+bar, a sighting in an empty bar, a bar where the file itself changes clef.
+Bars moved: 10 clean, 10 photocopied, 4 piano, all better, none worse.
+
+*A clef with a 15 read as one with an 8* (one glockenspiel piece, 116 notes
+an octave low). The detector calls the printed 15 `clef_G2_8a` at 0.93 to
+0.98, clean and photocopied: nothing the reader saw contradicts the file, so
+nothing is changed. Every staff under a clef with an octave figure is listed
+once (`octave-clef`, unresolved). Counting the digit blobs over the clef in
+the image was tried on that one piece and not validated on anything else.
+
+*Notes octaves out under an octave line* (one marimba piece, 101 notes).
+Left. The `octave_8a`/`octave_8b` tokens are there at 0.14 to 0.61 and the
+direction is not reliable; bars with such a token are wrong 13 times and
+right 6 clean, 12 and 9 photocopied, and it is one piece.
+
+### What setting the frame did to the second reading, and two rules rejected
+
+Setting both Copisteria readings to the printed 3/4 on the marimba piece let
+`take_second_readings` into bars it had never taken. As written, the first
+reading had 48 bars under an unprinted 6/8 and the second 26 (photocopy);
+the 22 between stood under different stated times. With both at 3/4 twelve
+of them were taken: bars under the octave line, which the first reading had
+applied and the small detector and Audiveris had not. 891 notes right to
+858.
+
+- *Refuse a second reading that is the first's notes in other octaves.*
+  Rejected. Alone: clean 16,798 to 16,819, photocopy 16,833 to 16,822; with
+  the frame one photocopied piece 267 to 252, where the first reading's
+  octave line was the mistake. Bars of that kind where the second reading is
+  Audiveris's: the first reading right in 6 clean and 10 photocopied, the
+  second in 1 and 3, and in every one the first has an octave line and the
+  second none, so the line does not tell them apart.
+- *Leave every bar whose time signature the frame changed.* Rejected: the
+  same piece 857 to 870 clean but bars exactly right 155 to 151, and 891 to
+  884 photocopied; second readings taken 47 to 21. Most of those bars were
+  being taken rightly before.
+- *Leave the bars the two readings wrote under different times*
+  (`timed_apart`, from the two files as written). Shipped. It keeps out
+  exactly the bars that were kept out before, and no piece of any set holds
+  a note fewer than before.
+
+### The figures
+
+Offline, the whole chain (frame, compare, fuller bars, second readings),
+before and after:
+
+| set | notes right | bars exactly right | wrong bars | engines differ | pieces worse |
+|---|---|---|---|---|---|
+| percussion, clean (18,319) | 16,798 → 17,071 | 1,938 → 1,989 | 351 → 300 | 553 → 529 | 0 |
+| percussion, photocopy | 16,833 → 17,086 | 1,937 → 1,983 | 349 → 303 | 607 → 604 | 0 |
+| generated, clean (4,831) | 4,827 → 4,827 | 1,132 → 1,132 | 4 → 4 | 45 → 45 | 0 |
+| generated, photocopy | 4,824 → 4,824 | 1,129 → 1,129 | 7 → 7 | 73 → 73 | 0 |
+| 100 piano systems (5,691) | 4,919 → 4,930 | 578 → 582 | 220 → 216 | 409 → 408 | 0 |
+
+Pieces changed, notes right (clean; photocopy): bass-drum-02 980 → 1,045;
+1,000 → 1,059 (gaps); marimba-03 870 → 1,015; 874 → 1,008 (7/8);
+marimba-04 79 → 82 (clean only); timpani-05 86 → 90; 87 → 91; xylophone-02
+363 → 391 both; xylophone-05 332 → 360; 330 → 358 (clefs). One piano system
+21 → 32 (a clef).
+
+Through the tools (`percussion.py --two`, `roundtrip.py --two`, cached
+readings, the snapshot with `set_frame` off and on). They agree with the
+offline figures to the note on three sets and within three notes on the
+fourth (16,836 against 16,833 before):
+
+| set | notes right | bars exactly right | wrong bars | of them flagged | doubts |
+|---|---|---|---|---|---|
+| percussion, clean | 16,798 → 17,071 (0.921 → 0.936) | 1,938 → 1,989 of 2,475 | 351 → 300 | 305 → 258 | 910 → 915 |
+| percussion, photocopy | 16,836 → 17,089 (0.924 → 0.938) | 1,939 → 1,985 | 347 → 301 | 310 → 267 | 990 → 1,017 |
+| generated, clean | 4,827 → 4,827 | 1,132 → 1,132 of 1,136 | 4 → 4 | 4 → 4 | 46 → 46 flagged |
+| generated, photocopy | 4,824 → 4,824 | 1,129 → 1,129 | 7 → 7 | 7 → 7 | 73 → 73 flagged |
+
+No piece of either percussion run has a note or an exact bar fewer. By
+family, notes right, clean then photocopy: bass drum 1,931 → 1,996 and 1,954
+→ 2,013; marimba 3,210 → 3,358 and 3,249 → 3,383; timpani 2,146 → 2,150 and
+2,143 → 2,147; xylophone 1,448 → 1,504 and 1,442 → 1,498; the other families
+unchanged. Two of the 45 pieces fail in the tool before and after (one in
+the engraving of its key, one Audiveris reads no page of). The piano systems
+have no tool; their figures are the offline ones.
+
+On the real fleet nothing changes: a dry run of the frame over the cached
+Copisteria readings of eight cases found 11 of 22 pages whose reading lines
+up with the file and no sighting that contradicts it. That is a count of
+changes, not an accuracy; the fleet has no key.
+
+Looked at beside the page: the previews of the 7/8 piece and of one
+xylophone piece. The clef changes are where the page has them. Two things
+seen there that are older than this change: once a time signature is hidden
+(`\omit Staff.TimeSignature`) later printed ones are not drawn either, and
+the 7/8 piece's preview has LilyPond bar-check failures before and after (10
+both; its internal errors went from 3 to 6).
+
+### The main reading: `deskew-levels` against `deskew`
+
+Copisteria alone, one reading of each piece prepared each way, against the
+keys (`levels` divides the lighting out and stretches the greys; the earlier
+note measured it on 6 and 12 pieces):
+
+| set | `deskew` | `deskew-levels` | pieces better | worse |
+|---|---|---|---|---|
+| generated, clean (16) | 4,796 | 4,796 | 0 | 0 |
+| generated, photocopy (16) | 4,792 | 4,795 | 3 | 3 |
+| percussion, clean (43) | 16,693 | 16,693 | 0 | 0 |
+| percussion, photocopy (42) | 16,714 | 16,686 | 14 | 14 |
+
+Not adopted. On clean pages every piece comes back with the same count; on
+the photocopies it moves as many pieces down as up, by 1 to 17 notes each
+(the largest loss 1,000 to 983, the largest gain 192 to 200), bars exactly
+right 1,100 to 1,101 generated and 1,852 to 1,844 percussion. The rule was
+to take it only if it lost nowhere, and it loses on 17 pieces. One
+photocopied snare piece is read by neither (no page with `levels`, 3 notes
+of 113 and none right without) and is left out of the percussion row. What
+the table does say is what `Reading a page twice` found for the small
+detector: two preparations make different mistakes, so the levelled reading
+could be measured as a third witness for the review order. That was not
+done here.
+
+### Left
+
+- The glockenspiel's 15 and the marimba's octave line, above.
+- 24% of the notes in tuplet bars are still lost; the causes are in the
+  table of wrong tuplet bars above and the largest is notes not read.
+- An octave guard on second readings would give 21 notes on clean pages of
+  one piece and costs 15 on another: there is no sign in either reading that
+  says which octave is the page's.
+- Stale `pageNNN.reading.json` files from before the deskew step tie on
+  modification time with `pageNNN-deskew.reading.json` in caches copied from
+  older runs, and `page_file` can pick the wrong one. 558 were removed from
+  my copies only; the shared caches were not touched.
+
+## Bar-repeat signs (2026-11-12)
+
+The sign that means "the bar before again" (`%`), its two-bar form and the
+slashes that repeat a beat are everywhere in real percussion and drum-kit
+parts, and no benchmark piece printed one.  `tools/repeats.py` now does.
+
+**The cases.**  Nine, generated from seeds and written straight to LilyPond
+(`\repeat percent`; `musicxml2ly` does not read MusicXML's `<measure-repeat>`),
+40 bars and one page each: three staves (a five-line percussion staff with one
+voice, a drum-kit staff with two, a treble staff) times three layouts --
+`-percent` (one-bar signs inside a line), `-edges` (one-bar signs as the last
+and first bar of a line) and `-other` (five lines of two-bar signs, five of
+beat repeats in five shapes).  Per input: 63 one-bar signs (36 inside a line,
+15 ending one, 12 opening one), 21 two-bar signs and 30 bars with a beat
+repeat.  **The key holds the notes the signs stand for, written out**, because
+`notes.compare` scores notes; which bars print a sign is kept beside it
+(`signs.json`, and `<measure-repeat>` in the key) and scored separately, per
+sign.  Unpitched cases are scored by place, as `tools/percussion.py` does.
+They are a set of their own (`work/repeats`), in no total of the sixteen or
+of the percussion pieces.  A ceiling like the others: one engraver, one shape
+of sign, simulated damage -- and the real photograph below reads differently.
+(The first run scored against a key with two drums on the wrong lines --
+LilyPond puts `hh` in the top space and `tomh` on the top line -- and its
+figures were thrown away; every figure here is from the corrected key.)
+
+**What each engine does**, its own file, before anything here changed.
+"kept" is Copisteria's reading keeping a sign its detector reported (`mRpt`,
+`multiRpt`); the bar is then the last bar it wrote anything in, again.
+
+| kind (per input) | Copisteria, clean | Copisteria, photocopy | Audiveris, clean | Audiveris, photocopy |
+|---|---|---|---|---|
+| one-bar, opening a line (12) | 12 kept (detector 0.99-1.0) | 12 kept | 12 marked `<measure-repeat>` and written out | 11 marked, 12 written out |
+| one-bar, inside a line (36) | 15 kept (0.51-0.69), 1 seen at 0.51 and set aside, 18 not seen at any confidence -> an empty bar, 2 not in the file | 14 kept (0.50-0.70), 21 not seen -> empty, 1 not in the file | 36 marked | 36 marked |
+| one-bar, ending a line (15) | 5 kept (0.53-0.86); 10 not seen, **and the bar is not in the file** | 4 kept; 11 not in the file | 15 marked | 13 marked, 1 bar missing |
+| two-bar (21) | 14 kept as `multiRpt` (0.80-0.96): **one bar written where the page has two, holding the one bar before**; where not seen, two empty bars or bars lost | 15 kept (0.72-0.94), the same | 21 marked (`slashes="2"`), both bars written out, 41 of 42 bars right | the same, 41 of 42 |
+| beat repeat (30 bars) | no class for it: 30 of 30 bars wrong (the printed beat only); a slash is reported as `mRpt` and kept in 16 bars | 30 wrong, 15 kept | 30 of 30 wrong, none marked | the same |
+
+- Copisteria's detector is weak on this engraver's sign inside a line (15 of
+  36 kept, clean) and nearly certain of the same sign after a clef.  It
+  reported **no repeat sign at any confidence on the 314 pages of the two
+  existing sets**, which print none: a box is evidence even when faint.
+- Its front end counts a sign as music only at 0.4 or above
+  (`front._segment`), so a line that ends in a sign it did not see loses the
+  bar: 10 and 11 of 15.  That is the edge drop of "Why Copisteria writes fewer
+  bars than the page", with a sign in it.
+- Its bars written out from a kept one-bar sign (`repeat_signs.written_out`):
+  33 clean and 31 photocopy.  **62 of the 64 are bars the page prints as a
+  one-bar sign**; the other two are one beat-repeat bar on both inputs
+  (LilyPond's sign for a beat of mixed rhythm is a small `%`).  55 of the 62
+  are note for note the key's bar; the 7 that are not repeat a bar that was
+  itself read wrong.  The sign is right; the bar is as right as the bar
+  before.
+- **Audiveris reads the sign on a clean engraving** -- it marks the bar and
+  writes the bar before out, two-bar signs included -- which nobody knew,
+  because **on the eight real fleet scans it marks none** (0 `measure-repeat`
+  in every file) and writes a sign as an empty bar.  So on engraved pages the
+  engines *agree* on a bar Copisteria wrote out, and "the engines differ" on
+  a written-out bar is a real-paper matter only.
+- Empty bars in Copisteria's file (a measure holding only `<forward>`) where
+  Audiveris marked a one-bar sign: 19 clean, 21 photocopy, **all 40 printed
+  as a one-bar sign**; Copisteria's own bar before is the key's bar in 38 (the
+  2 repeat a bar read wrong).
+- A beat repeat is wrong in both engines and they often agree on it: 17
+  (clean) and 18 (photocopy) of the 30 bars had no doubt at all.
+
+**What was put in** (`repeat_signs.py`, wired in `read_with_two_engines`;
+`witness.py`, `missing_bars.py`):
+
+a. *The comparison.*  A bar Copisteria wrote out from a kept one-bar sign,
+   where Audiveris has an empty bar or none, is not listed as one the engines
+   differ on (`forgive`); one `repeat-signs` doubt per page and staff, at the
+   first of them, names them all and says a sign is right only if the bar it
+   repeats is.  Un-listed rather than kept, on the 62 of 64 above.  Where
+   Audiveris read notes in the bar the doubt stays and says a sign was seen.
+   **The benchmark cannot measure the un-listing itself**: Audiveris never
+   leaves a sign empty there, so no doubt was dropped on any of the eighteen
+   runs; it is measured on the photograph below.  `witness` no longer lists
+   such a bar as "written and not read" either (47 and 45 `detections-differ`
+   doubts on the nine cases, every one of them on a bar holding a kept
+   sign and no note read; 8 on the photograph).
+b. *The silent case.*  (i) An empty bar where Audiveris read a one-bar sign
+   is **filled with Copisteria's own bar before** and listed
+   (`repeat-sign-unread`, resolved): the 40 of 40 above, and all 40 are the
+   key's bar in the finished file.  Not Audiveris's notes, and not under its
+   two-bar sign.  (ii) An empty bar with no such
+   witness is a doubt at the bar with "repeat the previous bar (bar N): ..."
+   as the candidate and a whole-bar rest as the other -- where Copisteria's
+   detector saw a sign and its reading set it aside, or the page has a sign
+   somewhere and the bar follows music.  Not applied: the engraved cases
+   leave 19 such doubts open over both inputs, 18 of them under a two-bar
+   sign Audiveris read (the doubt says so: the bar before is the wrong bar
+   for it) and one on a bar the key does not have, so nothing there measures
+   the candidate; the photograph does, below.  And the 28 empty bars of the
+   percussion pieces, clean, are all rests the detector missed, none wrong,
+   on pages with no sign -- so a page with no sign seen says nothing.
+c. *The edge drop.*  `missing_bars` now says of a dropped bar "a bar-repeat
+   sign, which copisteria's detector saw faintly (mRpt 0.31): bar N again"
+   where a sign under 0.4 is in it, and on a page where signs were seen names
+   the sign first of the four possibilities and says how many were seen.
+   The bar is not put in.  On the engraved cases the dropped signs have no
+   box at any confidence, so it is the second wording that speaks there.
+d. *The file.*  Bars written out from a sign (and the filled ones) carry
+   `<measure-style><measure-repeat type="start">1</measure-repeat>`, the run
+   closed with a `stop` on the bar after it, notes left in place
+   (`repeat_signs.mark`; one-staff parts only).  Verovio draws the sign in
+   those bars and keeps a `data-n` per measure (8 marked, 8 drawn, 99
+   measures on the photograph; counted in the SVG, the picture not looked
+   at); **a start with no stop made it draw every bar to the end of the
+   piece as a sign** (78 for 10).  `musicxml2ly` ignores the mark and the
+   preview engraves the notes, with the same complaints as without it.
+   A marked bar is not marked if it was itself replaced by a later rule, and
+   one whose bar before was replaced afterwards is a doubt, not rewritten
+   (that never happened in eighteen runs, so nothing measures it).
+
+Two more doubts the measurements asked for: `two-bar-repeat` at a bar where
+a two-bar sign was kept ("the file is a bar short and this bar holds only
+the second of them", candidate "replace this bar with bars X and Y again"),
+and `repeat-sign-in-notes` where a one-bar sign was kept in a bar holding
+other notes -- which on these cases is a beat repeat.  Against the key: 29
+of the 30 `two-bar-repeat` doubts are on a two-bar sign (one on a beat
+repeat), and 28 of the 29 `repeat-sign-in-notes` on a beat-repeat bar (one on
+a bar the key does not have), every one a wrong bar.
+
+**The nine cases through the tool**, readings reused, "before" the code as it
+stood when the day's work began (a copy of `src/sheeets`):
+
+| | notes right of 2,713 | bars exact of 360 | wrong bars | flagged | wrong and flagged | wrong, not flagged | doubts |
+|---|---|---|---|---|---|---|---|
+| clean | 2,120 -> 2,240 | 276 -> 290 | 55 -> 41 | 115 -> 105 | 38 -> 38 | 17 -> 3 | 191 -> 194 |
+| photocopy | 2,086 -> 2,256 | 273 -> 292 | 56 -> 37 | 122 -> 116 | 38 -> 32 | 18 -> 5 | 205 -> 206 |
+
+"Wrong and flagged" falls on the photocopy because 19 wrong bars became
+right; no case has more unflagged wrong bars than before and none lost a
+note.  The three `-percent` cases read every note on both inputs (the kit
+442 of 442 from 364 and 340).  What is left: bars missing at a line's end (4
+or 5 a case in `-edges`), the two-bar sign (a bar short for each) and the
+beat repeat (30 of 30 wrong, now 27 and 25 of them listed).  One beat-repeat
+bar on each input is marked as a bar-repeat sign in the file, wrongly; it is
+in the page's list.
+
+**The existing sets**, in copies (`work/roundtrip-rpt`, `work/percussion-rpt`):
+identical before and after, piece by piece and case by case, in notes right,
+bars exact, wrong bars, flagged, wrong-and-flagged and doubts.  No page of
+either set has a repeat-sign box or token, so the new code does not run on
+them; the runs say that nothing else moved.
+
+| | notes right | bars exact | wrong bars | flagged | wrong and flagged | doubts |
+|---|---|---|---|---|---|---|
+| generated clean, 16 | 4,827 of 4,831 | 1,132 of 1,136 | 4 | 46 | 4 | 81 |
+| generated photocopy, 16 | 4,824 | 1,129 | 7 | 73 | 7 | 112 |
+| percussion clean, 43 of 45 read | 17,071 of 18,319 | 1,989 of 2,475 | 300 | 774 | 258 | 915 |
+| percussion photocopy, 43 of 45 | 17,057 | 1,979 | 307 | 840 | 271 | 1,010 |
+
+(The generated "before" ran on the code as it stood at the start; the
+percussion "before" and the generated photocopy one ran an hour in, with
+the first of these changes already in the tree, and the other work going
+on in `two_engines.py` the same evening is in both columns.  The percussion
+copy was three second readings short on the photocopy, which the "before"
+run read; "after" reused them.)
+
+**The photograph** (`fleet/out/transcribe/two-repeats/`, from a scratch copy
+of the cache; "before" the same copy of the code).  The page prints 15
+one-bar signs, counted on the scan.  Copisteria kept 8 and wrote them out;
+it has no box at all for the other 7, which both engines wrote as empty bars.
+
+| | before | after |
+|---|---|---|
+| engines-differ | 66 | 59: the 7 written-out bars Audiveris left empty are gone; the eighth (bar 48, where Audiveris read a note) stays and says a sign was seen |
+| detections-differ | 8, all on the 8 written-out bars | 0 |
+| repeat-signs | | 1, naming bars 10, 17, 18, 25, 26, 40, 48, 50, all marked in the file |
+| repeat-sign-unread | | 10: bars 11, 12, 19, 27, 42, 44, 49 are the seven signs nothing saw; 13, 28 and 75 are two-bar rests written as one empty bar |
+| doubts / bars to check | 77 / 66 of 99 | 73 / 69 of 99 |
+
+Every one of the fifteen signs is now either marked or listed with the bar
+to repeat, and the three other bars listed are wrong in the file too.
+Checked on the scan line by line (lines 1-4 and 6).  No note of the file
+changed: Audiveris marks no sign on this page, so nothing was filled.  Two
+other fleet cases were run for their detections (`multiRpt` on both): one is
+written by Audiveris, where none of this applies, and the other came out
+doubt for doubt as before.
+
+**Found and left alone.**
+- A bar dropped at a line's end where Audiveris has the bar, marked as a
+  sign (it has all 15 line-ending signs clean and 14 of 15 photocopied, 28
+  of the 29 marked): putting it in is putting a bar in, and it moves every
+  number after it.  Listed twice now (missing-bars, and "audiveris has 1 bar just after
+  this one"), not done.
+- The two-bar sign: Audiveris reads both bars right (41 of 42) where
+  Copisteria has one bar or two empty ones.  Taking two bars for one is not
+  a bar swap; it is a suggestion.
+- Beat repeats: neither engine writes them and Copisteria's detector has no
+  class.  `<slash>` in the file was not attempted.
+- On real paper the detector misses about half the signs (7 of 15 on the
+  one page looked at).  The empty-bar doubt finds them only beside a sign
+  it did see; a page of signs with none seen says nothing.
+- The engraved one-bar sign inside a line is seen far less (0.5-0.7) than
+  the same glyph after a clef (0.99): the figures above are this engraver's.
+- "engines agree" still counts a forgiven bar as differing.
+- A person who replaces the bar before a marked bar in the editor leaves
+  the old notes under the mark.
+
+**The combined code on the live tree, and a second deploy (2026-11-12, late).**
+With the frame and the repeat signs both in: suite 580, vitest 28. Through the
+tools on `work/roundtrip-multi` and `work/percussion-multi`: generated clean
+4,827 of 4,831 and photocopy 4,824 (both unchanged), percussion clean 17,071
+of 18,319 (1989/2475 bars). Percussion photocopy came out 17,057, not the
+17,089 measured on the frame's own copy: on two pieces (a timpani and a
+xylophone piece) the frame made no change, because the cache held an
+un-deskewed `pageNNN.reading.json` from an older run beside the `-deskew` one
+and `page_file` took it — on one piece on a tied timestamp (now the prepared
+page wins a tie; test in `test_recognize.py`), on the other the stale file was
+simply newer. A cache artefact of copied folders, not a reading difference; the
+stale files were removed from the two `-multi` copies and the run repeated
+(558 files removed by the same rule on the frame's copy; after it: 17,089, 1985/2475, as measured there). Deployed: image `096ec74ee64e`, `sheeets-smoke`
+580 passed, stack 60 healthy, bundle `index-Doe-VPVD.js`.
+
+**The fleet on the deployed code** (`fleet/out/transcribe/two-frame`,
+2026-11-13, no key, counts only). Seven of the eight cases come out doubt for
+doubt as in `two-twice`: the frame made no change on real paper, as its dry
+run said. The photograph is the one that moves, through the repeat signs:
+77 doubts → 73, `engines-differ` 66 → 59, `detections-differ` 8 → 0, one
+`repeat-signs` note and 10 `repeat-sign-unread`. What is left is the same as
+before: 470 differing bars on the stacked parts, 78 on the photocopy of a photocopy and 64 on the drum kit
+— reading differences, and nothing here can say which engine is right.
+
+## Wrong bars by cause, dropped bars put in, and a rhythm two readers doubt (2026-11-13)
+
+Three things, in the order they were done: every wrong bar of the finished
+file put to one cause; the bars Copisteria drops from a line, put in from
+Audiveris where the page's own barlines show them; and one more bar taken
+from Audiveris, for its rhythm.  Sets as before: 43 engraved percussion
+pieces (18,319 notes; clean and simulated photocopy), the 16 generated cases
+(4,831), the nine repeat-sign cases (2,713) and 100 real piano systems read
+from cached crops (5,691).  The engraved and generated figures are a ceiling;
+the piano systems are one kind of real paper; the fleet has no key.
+
+**How it was measured.**  Two ways, kept apart below.  *The tools*
+(`percussion.py --two`, `roundtrip.py --two`, `repeats.py`) on my own copies
+of the caches (`work/percussion-next`, `work/roundtrip-next`,
+`work/repeats-next`), before and after.  The "before" runs gave the figures
+the last section ends on, to the note: 17,071 and 17,089, 4,827 and 4,824,
+2,240 and 2,256 (the photocopied percussion lists 1,014 doubts, where the
+frame's own table says 1,017).  *From cache*: the live `read_with_two_engines`
+with `transcribe` replaced by a loader of the readings each run left
+(`first/`, `second/`, `again/`), so the whole shipped chain runs in seconds a
+piece and no engine starts; outputs go to a scratch folder.  It gives the
+tools' "before" figures to the note on all six runs and the 4,930 of the
+piano systems, which have no tool (their readings were copied out of
+`fleet/work/olimpic` and `work/olimpic-multi` to a scratch folder, no image
+and no key with them).  Everything "offline" below is that; rules were
+measured on the shared `-multi` caches, read only.
+
+### Every wrong bar, by cause
+
+A wrong bar is one staff's bar where file and key differ (`notes.compare`).
+Each is put to the first cause it fits, in the order of the table; "notes
+lost" are the key's notes not in the file and add up to the set's whole loss.
+"Flagged" is any doubt on the bar, "open" one not marked resolved.  Audiveris
+(its voted file) and Copisteria's second reading (framed as the chain frames
+it) are each aligned with the key on their own, so "exact" is that reading
+holding the key's bar note for note.  The files are the ones the code of
+2026-11-12 writes.
+
+Percussion, clean: 17,071 of 18,319 right, 1,248 lost; 1,989 of 2,475 bars
+exact; 189 bars of the key that hold no note are not in the file.
+
+| cause | bars | notes lost | extra notes | flagged | open | Audiveris exact | second reading exact | either |
+|---|---|---|---|---|---|---|---|---|
+| bar not in the file | 14 | 131 | 0 | 0 | 0 | 0 | 0 | 0 |
+| bar the key does not have | 17 | 0 | 105 | 16 | 16 | | | |
+| bar in the file with no note in it | 3 | 15 | 0 | 0 | 0 | 0 | 0 | 0 |
+| notes in a bar the key has empty | 2 | 0 | 7 | 0 | 0 | 0 | 0 | 0 |
+| notes missing, the rest right | 33 | 55 | 0 | 20 | 19 | 4 | 7 | 11 |
+| extra notes, the rest right | 2 | 0 | 2 | 2 | 1 | 0 | 1 | 1 |
+| pitch: the whole bar an octave or more out | 47 | 239 | 239 | 44 | 30 | 0 | 3 | 3 |
+| pitch: accidentals only | 31 | 38 | 38 | 31 | 31 | 22 | 9 | 27 |
+| pitch only, rhythm right | 1 | 3 | 3 | 0 | 0 | 0 | 0 | 0 |
+| tuplet in the bar, rhythm wrong | 63 | 475 | 463 | 60 | 60 | 9 | 6 | 15 |
+| rhythm only, the same pitches | 81 | 166 | 166 | 67 | 67 | 32 | 12 | 44 |
+| fewer notes read, and others wrong | 16 | 96 | 34 | 14 | 14 | 1 | 4 | 5 |
+| more notes read, and others wrong | 2 | 12 | 14 | 2 | 2 | 0 | 0 | 0 |
+| the same count, pitch and rhythm both wrong | 2 | 18 | 18 | 2 | 2 | 0 | 0 | 0 |
+| **all** | 314 | 1,248 | 1,089 | 258 | 242 | 68 | 42 | 106 |
+
+Percussion, photocopy: 17,089 right, 1,230 lost; 1,985 bars exact; 191 empty
+bars of the key not in the file.
+
+| cause | bars | notes lost | extra notes | flagged | open | Audiveris exact | second reading exact | either |
+|---|---|---|---|---|---|---|---|---|
+| bar not in the file | 14 | 131 | 0 | 0 | 0 | 0 | 0 | 0 |
+| bar the key does not have | 16 | 0 | 85 | 13 | 11 | | | |
+| bar in the file with no note in it | 3 | 15 | 0 | 0 | 0 | 0 | 0 | 0 |
+| notes in a bar the key has empty | 1 | 0 | 3 | 1 | 1 | 0 | 1 | 1 |
+| notes missing, the rest right | 42 | 75 | 0 | 34 | 33 | 6 | 15 | 21 |
+| pitch: the whole bar an octave or more out | 37 | 192 | 192 | 34 | 31 | 1 | 4 | 4 |
+| pitch: accidentals only | 33 | 39 | 39 | 32 | 32 | 19 | 11 | 27 |
+| pitch only, rhythm right | 1 | 5 | 5 | 1 | 1 | 0 | 0 | 0 |
+| tuplet in the bar, rhythm wrong | 63 | 477 | 460 | 63 | 63 | 14 | 4 | 18 |
+| rhythm only, the same pitches | 77 | 161 | 161 | 63 | 63 | 32 | 16 | 48 |
+| fewer notes read, and others wrong | 20 | 84 | 37 | 18 | 18 | 6 | 6 | 10 |
+| more notes read, and others wrong | 5 | 36 | 42 | 5 | 5 | 0 | 0 | 0 |
+| the same count, pitch and rhythm both wrong | 3 | 15 | 15 | 3 | 3 | 0 | 0 | 0 |
+| **all** | 315 | 1,230 | 1,039 | 267 | 261 | 78 | 57 | 129 |
+
+The 100 real piano systems: 4,930 of 5,691 right, 761 lost; 582 of 788 bars
+exact.
+
+| cause | bars | notes lost | extra notes | flagged | open | Audiveris exact | second reading exact | either |
+|---|---|---|---|---|---|---|---|---|
+| bar not in the file | 2 | 11 | 0 | 0 | 0 | 1 | 0 | 1 |
+| bar the key does not have | 12 | 0 | 30 | 9 | 9 | | | |
+| bar in the file with no note in it | 3 | 14 | 0 | 1 | 1 | 1 | 0 | 1 |
+| notes in a bar the key has empty | 1 | 0 | 1 | 1 | 1 | 0 | 1 | 1 |
+| notes missing, the rest right | 39 | 98 | 0 | 25 | 25 | 11 | 8 | 18 |
+| extra notes, the rest right | 30 | 0 | 45 | 25 | 25 | 10 | 1 | 10 |
+| pitch: the whole bar moved (a clef) | 3 | 16 | 16 | 2 | 2 | 0 | 0 | 0 |
+| pitch, under a clef that is not the key's | 11 | 28 | 28 | 10 | 10 | 0 | 0 | 0 |
+| pitch: accidentals only | 15 | 23 | 23 | 12 | 12 | 5 | 1 | 6 |
+| pitch only, rhythm right | 11 | 25 | 25 | 9 | 9 | 3 | 3 | 6 |
+| under a time signature that is not the key's | 4 | 7 | 7 | 0 | 0 | 0 | 3 | 3 |
+| tuplet in the bar, rhythm wrong | 34 | 380 | 365 | 29 | 29 | 2 | 7 | 8 |
+| rhythm only, the same pitches | 21 | 33 | 33 | 18 | 17 | 1 | 7 | 8 |
+| fewer notes read, and others wrong | 15 | 80 | 35 | 9 | 9 | 3 | 1 | 4 |
+| more notes read, and others wrong | 9 | 21 | 43 | 9 | 9 | 2 | 0 | 2 |
+| the same count, pitch and rhythm both wrong | 8 | 25 | 25 | 7 | 7 | 0 | 1 | 1 |
+| **all** | 218 | 761 | 676 | 166 | 165 | 39 | 33 | 69 |
+
+What the tables say:
+
+- **A tuplet in the bar is the largest cause on both kinds of music**: 475
+  and 477 of the percussion's 1,248 and 1,230, and 380 of the piano's 761 --
+  half of everything lost on real paper, in 34 bars of 14 systems.  Neither
+  other reading helps (exact in 15, 18 and 8 of the bars).  Percussion: 14
+  pieces, most in snare-05 (104), timpani-06 (103) and bass-drum-02 (64).
+  On the piano bars looked at, the page prints triplets with no figure after
+  the first bar or two; Copisteria's writer then fits six or twelve eighths
+  to the bar as plain notes by stacking them or leaving some out, where the
+  key has them three to a beat.  The tokens are in its `.reading.json`.  Not
+  attempted: it is a bar rebuilt from the reading, on the evidence of
+  beaming and the bar's sum, and wants a run of its own.
+- **Whole bars an octave out** are two pieces (marimba-02 and
+  glockenspiel-02), as on 2026-11-12; nothing new.
+- **Rhythm only, the same pitches**: 166 and 161 notes on percussion, 33 on
+  piano; Audiveris has the key's bar in 32 of 81 and 32 of 77.  The rule
+  below comes from here.
+- **Accidentals only** is small (38, 39, 23 notes) and Audiveris is exact in
+  two bars of three on percussion, one of three on piano.
+- **Bars not in the file**: 131 of the percussion notes are snare-03 (the
+  one-line staff, 113) and vibraphone-06 (18), and Audiveris has neither.
+  The other missing bars hold no note: 189 and 191 of them.
+- **Wrong and under no doubt**: 42 bars and 121 notes clean, 34 and 84
+  photocopied, 50 and 200 on piano.  Clean, by cause: rhythm only 14, notes
+  missing 13, an empty bar 3, an octave 3, tuplet 3, others 6.  On piano:
+  notes missing 14, fewer notes 6, extra notes 5, tuplet 5, the time
+  signature 4, others 16.
+- A grace note is in the key's or the file's bar in 12, 11 and 9 of the wrong
+  bars (44, 41, 12 notes lost): `compare` does not count grace notes or
+  ties, so they cost only where one was read as a note.
+
+### Dropped bars: what putting in Audiveris's bar would do
+
+Every run of bars of Audiveris's file that pairs with no bar of the finished
+file (`notes.pair_bars`), put into a copy at the place the pairing gives it
+and scored against the key, one run at a time.  "Exact": every bar of the run
+is then a bar of the key's, note for note, none extra.
+
+| | percussion clean | percussion photocopy | repeats clean | repeats photocopy | piano | generated |
+|---|---|---|---|---|---|---|
+| runs (bars) | 18 (40) | 16 (37) | 23 (30) | 24 (30) | 1 (2) | 0 |
+| exact / better / worse | 13 / 0 / 5 | 11 / 0 / 5 | 22 / 1 / 0 | 21 / 3 / 0 | 0 / 0 / 1 | |
+| runs with notes: exact / worse | 0 / 2 | 0 / 3 (46 notes lost) | 22 (+1 better) | 21 (+3 better) | 0 / 1 | |
+| notes gained if all were put in | 0 | -46 | +242 | +251 | 0 | |
+
+So on the repeat-sign cases it is nearly always right and worth a tenth of
+the notes; on the percussion pieces the bars with notes in them are all
+wrong (a bar of 36 notes that was two bars, bars the key does not have), and
+the right ones are bars of rest.  Guards, runs chosen and how they came out,
+over the four sets where there is anything (exact / worse):
+
+| guard | perc. clean | perc. photocopy | repeats clean | repeats photocopy |
+|---|---|---|---|---|
+| Audiveris's readings agree, the bar adds up, same clef, key and time | 4 / 1 | 6 / 0 | 20 / 0 | 20 / 0 |
+| ... and both neighbours hold the same notes in both engines | 0 / 1 | none | 19 / 0 | 19 / 0 |
+| the page's barlines count Audiveris's bars in the line and the file's line is short by these, alone | 5 / 0 | 6 / 1 (-40 notes) | 22 (+1 better) | 20 (+3 better) |
+| all of both | 4 / 0 | 6 / 0 | 20 / 0 | 19 / 0 |
+| ... and the place certain: neighbours the same or none, or Copisteria's own edge drop names it | 4 / 0 | 6 / 0 | 19 / 0 | 18 / 0 |
+
+The one bar that passes every guard but the count is the reason for the
+count: a timpani line where Audiveris has two more bars of rest than
+Copisteria, neighbours identical on both sides, and the page's barlines
+count the two bars the file holds.  The last row is what was put in: **47
+runs, 56 bars, every one exactly the key's bar.**
+
+### What was put in (`dropped_bars.py`)
+
+`dropped_bars.put_in`, called from `read_with_two_engines` after the
+noteheads and before the repeat signs are marked.  A bar of Audiveris's is
+put into the file where:
+
+1. the page shows it: Copisteria's barlines, counted level with the line's
+   clef (`missing_bars._edges`), give the line exactly as many bars as
+   Audiveris has in it; every bar of the file's line pairs with a bar of
+   Audiveris's line; the file's line is short by exactly the bars left over;
+   and the page has the same number of lines in the file, in Audiveris's
+   file and in the detections;
+2. Audiveris read it the same in each reading (`settled_bars`) and it adds
+   up, and it is no part of a multi-bar rest;
+3. it stands under the clef, key and time of the file's bar before it;
+4. its place is certain: the file's bars either side hold the same notes in
+   both engines (or there is none on that side), or Copisteria's detections
+   predict exactly these bars dropped from that edge (`edge_drops`).
+
+One staff, one part only.  Only the notes cross: no words, clefs, barlines,
+ties or slurs of Audiveris's.  A bar that opens its line takes the line's
+break.  The bars after it are renumbered (a gap already in the numbers is
+used first), the pages' spans and the measure count grow, every doubt keeps
+its bar by index and by number, and what other doubts say of bars by number
+("repeat bar 6", "bars 4 and 5 again") is rewritten to the new numbers --
+the first run left "replace this bar with bars 4 and 5 again" on bars that
+had become 5 and 6.  Listed: one `bar-put-in` doubt a bar, resolved ("put in
+the bar audiveris read"), with "take this bar out again" as its candidate
+(`decisions.remove_bar` does that; **the server has no action for it yet**)
+and, on a bar of rest, "repeat the bar before, if the page prints a
+bar-repeat sign here", because Audiveris writes a sign it cannot read as an
+empty bar on real paper.  The page's `missing-bars` doubt says how many were
+put in and is resolved when that is all of them; the "audiveris has N bars
+just before this one" doubt is resolved; a `two-bar-repeat` doubt on the bar
+after one put in is resolved (the bar put in is the first of the two).
+
+**Where the page and Audiveris show a bar and another guard fails, nothing
+is put in and the bar is the candidate**: a `missing-bars` doubt on the bar
+it would come before, saying which guard, with "put in the bar audiveris
+read before bar N: ..." as its suggestion.  Not an engines-differ doubt: the
+server offers "take the other engine's bar" on any of those with a
+suggestion, and that replaces a bar.
+
+As run, from cache (the tools' figures are in the table at the end):
+
+| | bars put in | exactly the key's | notes | bars exact | candidates listed instead |
+|---|---|---|---|---|---|
+| percussion clean | 4 (4 pieces, all rests) | 4 | 0 | 1,989 -> 1,993 | 1 |
+| percussion photocopy | 6 (5 pieces, all rests) | 6 | 0 | 1,985 -> 1,991 | 1 |
+| repeats clean | 23 (6 cases) | 23 | 2,240 -> 2,431 | 290 -> 313 | 4 |
+| repeats photocopy | 23 (6 cases) | 23 | 2,256 -> 2,435 | 292 -> 315 | 5 |
+| generated, piano | 0 | | unchanged | unchanged | 0 |
+
+No case or piece has a note, an exact bar or an unflagged wrong bar the
+worse.  The repeat-sign cases gain because the bar Copisteria drops there is
+a sign at a line's end, which Audiveris reads and writes out on a clean
+engraving; several are the first bar of a two-bar sign.  Of the 189 empty
+bars the percussion files lack, Audiveris has 38 as bars of its own and 4
+pass; most of the rest are in kit-02, whose file has no line breaks, or are
+in neither engine.
+
+The preview of one repeat-sign case with two bars put in was engraved and
+set beside the page it was read from: the bars are the page's, the numbers
+run on, LilyPond has no complaint before or after.
+
+**Real paper.**  The eight fleet cases from their cached readings (read
+only, outputs in a scratch folder): no bar is put in on any of them.  Two
+candidates are listed.  One was looked at on the scan: a percussion part's
+fourth line prints five bars alike, the file holds four, and Audiveris's
+bar (nine notes, the same in three readings) is what the page prints; it is
+not put in because the engines read the bars beside it differently.  The
+other is a bar of rest that does not add up as Audiveris wrote it.  A third
+line (the timpani part) is short by a bar inside a run of multi-bar rests
+and its lines do not pair.  That is a count and one bar looked at, not an
+accuracy.
+
+### One more rule: a rhythm two readers doubt
+
+Every measure of the finished file beside Audiveris's paired bar,
+Copisteria's second reading and the key (offline, after the dropped bars).
+Notes gained, then bars taken / better / worse; "base" is Audiveris's
+readings agreeing, its bar adding up, and the same clef, key and time.
+
+| take Audiveris's bar where... | perc. clean | perc. photocopy | gen. clean | gen. photocopy | piano |
+|---|---|---|---|---|---|
+| only accidentals differ | +19, 31/22/4 | +16, 27/19/4 | -5, 6/4/2 | -5, 8/5/3 | **-10**, 8/2/6 |
+| ... base | +16, 14/13/0 | +18, 16/15/0 | +4, 4/4/0 | +5, 5/5/0 | none |
+| only pitches differ, not only accidentals; base | **-65**, 23/1/21 | **-66**, 25/1/20 | none | none | none |
+| same pitches, another rhythm; Copisteria's bar does not add up; same frame | +55, 6/6/0 | +74, 8/8/0 | none | none | none |
+| ... base | +55, 6/6/0 | +31, 3/3/0 | none | none | none |
+| same pitches, another rhythm; both add up; base | +46, 25/25/0 | +43, 29/24/5 | none | none | none |
+| ... and Copisteria's second reading differs from its first | +36, 18/18/0 | +42, 16/16/0 | none | none | none |
+| Copisteria's does not add up; base (any difference) | +64, 7/7/0 | -12, 5/3/2 | none | none | none |
+| a tuplet in Copisteria's bar and none in Audiveris's; base | +36, 9/6/3 | -10, 11/6/4 | none | none | none |
+| Audiveris has more notes and is not a superset; base | -2, 6/2/4 | +9, 7/5/1 | none | none | none |
+| Audiveris has fewer notes; base | -38, 12/1/11 | **-154**, 22/0/21 | none | none | -1, 2/1/1 |
+| every differing bar; base | +11, 91/49/39 | **-123**, 107/49/50 | +4, 4/4/0 | +5, 5/5/0 | -1, 2/1/1 |
+
+(The repeat-sign cases add only to "more notes": 8/8/0 and 7/7/0, bars of a
+beat repeat Audiveris read further into.)  Taking Copisteria's second
+reading on its own word loses under every selector tried (any difference
+-1,045 notes over the sets; only accidentals -43; only rhythm -517; a
+superset of the first reading +38 with 36 better and 35 worse).
+
+**Put in: `two_engines.take_agreed_rhythms`**, after `take_second_readings`.
+A measure is Audiveris's where, on every staff, the engines hold the same
+pitches in the same number as written and differ in times or lengths; the
+same time, and the same clef and key on a staff with notes; Audiveris's bar
+adds up and its readings agree; and Copisteria's own reading of the rhythm is
+in doubt: its bar does not add up, or its second reading read the bar
+differently under the same clef, key and time.  The engines-differ doubt
+stays, resolved "used the bar audiveris read", saying why and what
+Copisteria read.
+
+- The witness matters.  Rhythm-only bars where Copisteria's bar adds up and
+  its second reading agrees with its first: 6 better clean, 8 better and 5
+  worse photocopied.  Where the second reading differs: 34 of 34 better.
+- As run, from cache: 23 measures taken clean and 18 photocopied, **all 41
+  better, 39 then exactly right**, +87 and +64 notes, in eight pieces
+  (kit-05 9 and 7, timpani-06 7 and 5, marimba-02 3 and 2, kit-01 2 and 1,
+  vibraphone-06 1 and 1, vibraphone-03, marimba-04, snare-05).  One wrong
+  length early in a bar moves every note after it, which is why 41 bars are
+  151 notes.
+- **It did not arise once on the generated cases, the repeat-sign cases, the
+  100 piano systems or the eight fleet cases.**  So it is 41 of 41 on one
+  body of music in two renderings and has no reading of real paper behind
+  it, for or against; the rule of 2026-11-12 it descends from was left for
+  that reason, and what is new is the second reading as the witness and the
+  41 bars.  If a key for real percussion paper ever says otherwise, this is
+  the first rule to take out.
+
+**Rejected: accidentals from Audiveris.**  With the base guards 39 bars, 37
+better, 2 the same, none worse, on four sets -- and none of it real paper.
+On the piano systems the unguarded rule is 2 better and 6 worse and no bar
+passes the guards (Audiveris's readings do not agree on any of the eight).
+On percussion 14 of the 16 pieces' bars are two pieces (glockenspiel-03,
+where Copisteria misses naturals under a key of flats, and vibraphone-03).
+What makes the guarded rule clean is the same frame: every unguarded loser
+on the engraved sets but two is a bar the engines read under different key
+signatures.  Left: one rule was asked for, the rhythm is the larger class
+(+151 notes against +43), and the only real-paper figure there is points the
+other way.  It is the next thing to measure when there is a key for real
+pitched paper.
+
+### The figures
+
+Through the tools on my copies, readings reused, before and after both
+changes:
+
+| set | notes right | bars exact | wrong bars | wrong, no doubt | doubts |
+|---|---|---|---|---|---|
+| percussion clean (18,319 notes, 2,475 bars) | 17,071 -> 17,158 | 1,989 -> 2,015 | 300 -> 278 | 42 -> 42 | 915 -> 920 |
+| percussion photocopy | 17,089 -> 17,153 | 1,985 -> 2,008 | 301 -> 284 | 34 -> 34 | 1,014 -> 1,021 |
+| generated clean (4,831, 1,136) | 4,827 -> 4,827 | 1,132 -> 1,132 | 4 -> 4 | 0 -> 0 | 81 -> 81 |
+| generated photocopy | 4,824 -> 4,824 | 1,129 -> 1,129 | 7 -> 7 | 0 -> 0 | 112 -> 112 |
+| repeats clean (2,713, 360) | 2,240 -> 2,431 | 290 -> 313 | 41 -> 41 | 3 -> 3 | 194 -> 221 |
+| repeats photocopy | 2,256 -> 2,435 | 292 -> 315 | 37 -> 37 | 5 -> 5 | 206 -> 234 |
+
+The same figures as the run from cache, to the note.  No piece or case has
+fewer notes right, fewer bars exact, more wrong bars or more wrong bars
+under no doubt than before; the generated cases did not change at all.  Two
+percussion pieces fail in the tool before and after alike (one will not
+engrave, one Audiveris cannot read) and are in neither count.
+
+The 100 piano systems, the shipped chain from cache: 4,930 of 5,691 before
+and after, 582 of 788 bars exact, 216 wrong bars, 50 of them under no doubt,
+603 doubts; no system changed.  Suite 614 (580 before), vitest 29 (28 before).
+
+### Found and left alone
+
+- **Implied triplets** (above): half the piano loss.  The largest thing
+  left that the page itself could settle.
+- **Taking a bar out again** has a function (`decisions.remove_bar`) and no
+  server action or button; nor has "put in the bar audiveris read".  The
+  server would also have to move its doubts' bar indexes.
+- A bar put in is not marked as a bar-repeat sign in the file even where
+  Audiveris marked one; its notes are written out and the doubt says so.
+- Bars only Audiveris has on a file with no line breaks (kit-02: 25 bars of
+  rest, all the key's) or in a part of several staves: not put in, since
+  the barlines are only counted line by line for one staff.
+- Unsettled rhythm-only bars where Copisteria's bar does not add up (5 on
+  the photocopy, all better, +43 notes): left with the other unsettled bars.
+- The `missing-bars` doubt of a page with bars put in keeps its old
+  line-by-line wording and adds how many were put in and their numbers.
+- 42, 34 and 50 wrong bars under no doubt at all; a third of them on
+  percussion are rhythm-only bars the engines agree on.
+- `CLAUDE.md` still lists two exceptions to "almost nothing is swapped";
+  there are now four, and its test counts are behind.  Not edited here.
+
+## The checker's side of a difference (2026-11-13)
+
+The question: on real paper Audiveris, the checker, is often the weak one.
+On one seven-page part its three readings agree on 1,258 of 1,981 bars and
+the file gets 470 `engines-differ` doubts for 960 bars. `review_order` put
+those in order by Copisteria's side only (`reread_differs`, then its
+confidence). Does anything on the checker's side improve the order, and can
+some differences be said to be weak?
+
+Measured against the keys, from caches only, in copies (`work/percussion-order`,
+`work/roundtrip-order`, `work/repeats-order`; the 100 real piano systems
+offline as in "Reading a page twice with Copisteria", `fleet/work/olimpic`
+read only). Among the engines-differ doubts on a bar **still open** in the
+files as written; "wrong" is Copisteria's bar against the key. AUC is within
+a file (a wrong bar above a right one, ties half), top-k is the first k % of
+each file's list, pooled. Everything on the checker's side comes from what
+`read_with_two_engines` has at hand: Audiveris's file and its own sidecar,
+where a `readings-disagree` doubt holds another reading's bar in full.
+
+**Each signal alone** (AUC; first the two there were, then the order there
+was). The generated and repeat sets are small (6, 36, 10 and 29 pairs), and
+on the repeat sets the facts could be joined to 10 and 15 of the bars only.
+
+| signal (larger = looked at sooner) | piano (398 open, 166 wrong) | perc clean (418, 229) | perc photocopy (513, 233) | generated clean (16, 4) | generated photocopy (44, 7) | repeats clean (33, 23) | repeats photocopy (38, 16) |
+|---|---|---|---|---|---|---|---|
+| Copisteria's confidence alone | 0.70 | 0.61 | 0.57 | 0.25 | 0.56 | 0.20 | 0.84 |
+| `reread_differs` alone | 0.70 | 0.72 | 0.70 | 0.50 | 0.83 | 0.75 | 0.67 |
+| **the order before: reread, then confidence** | 0.78 | 0.72 | 0.72 | 0.25 | 0.69 | 0.50 | 0.86 |
+| a. Audiveris's readings unanimous on its bar | 0.51 | 0.47 | 0.52 | 0.50 | 0.75 | 0.60 | 0.50 |
+| a. fewer of its readings differ from its main one | 0.53 | 0.47 | 0.54 | 0.50 | 0.75 | 0.50 | 0.40 |
+| a. none of its other readings is the file's bar | 0.56 | 0.52 | 0.56 | 0.50 | 0.60 | 0.50 | 0.50 |
+| b. its bar adds up | 0.54 | 0.48 | 0.52 | 1.00 | 0.54 | 0.40 | 0.50 |
+| c. its bar was not put in by its own vote | 0.48 | 0.49 | 0.51 | 0.50 | 0.50 | 0.50 | 0.45 |
+| d. it has more notes than the file | 0.56 | 0.57 | 0.56 | 0.50 | 0.83 | 0.50 | 0.55 |
+| d. the note count differs | 0.56 | 0.55 | 0.52 | 0.50 | 0.79 | 0.65 | 0.60 |
+| d. not a pitch-only difference | 0.53 | 0.68 | 0.60 | 0.00 | 0.33 | 0.50 | 0.50 |
+| d. not a rhythm-only difference | 0.55 | 0.39 | 0.45 | 1.00 | 0.96 | 0.45 | 0.45 |
+| e. the page: its readings agree more | 0.52 | 0.44 | 0.52 | 0.33 | 0.49 | 0.30 | 0.34 |
+
+Top 25 % of each list, wrong / shown, on the three sets large enough to
+read: bar order 54/127, 61/118, 63/139; the order before 79/127, 79/118,
+87/139; unanimous alone 54, 60, 62; adds up alone 60, 56, 65; more notes
+alone 58, 68, 71. Nothing on the checker's side alone is far from bar order.
+
+**Rejected**, each because it is below or at 0.5 on at least one of the
+large sets, or changes sign between kinds of music:
+
+- *Unanimity.* Wrong among open bars where Audiveris's three readings agree
+  on its bar / where they do not: piano 33 of 85 / 121 of 294 (0.39 / 0.41);
+  percussion clean 134 of 241 / 89 of 147; photocopy 130 of 232 / 94 of 247;
+  generated photocopy 7 of 26 / 0 of 18. A checker of one mind is no more
+  often right against Copisteria on piano or clean percussion. Put after
+  `reread_differs` in the order it lowers piano (0.78 to 0.76).
+- *Adds up.* Piano 58 of 129 wrong where Audiveris's bar adds up, 96 of 250
+  where it does not; percussion clean 133 of 232 / 90 of 156.
+- *Swapped in by its own vote* (`combine`): 13 of 30, 8 of 19, 14 of 52
+  wrong; no different from the rest.
+- *Kind of difference.* Pitch-only: 7 of 42 wrong on piano, 47 of 88 and
+  50 of 102 on percussion, 10 of 15 on generated music. Rhythm-only: 14 of
+  65 on piano, 86 of 138 and 73 of 142 on percussion, 0 of 39 generated.
+  The same finding as "Which doubt first": what the two readings differ in
+  says different things on different music.
+- *Page agreement.* Below 0.5 on clean percussion and both repeat sets.
+- Combined orders with unanimity or adding up after `reread_differs`
+  (ten tried): each loses on piano or percussion clean to the order below.
+
+**The one that holds: one of Audiveris's other readings is exactly the
+file's bar.** Its settled reading differs from Copisteria's, a reading it
+did not settle on is Copisteria's bar note for note (where its own vote
+replaced its main reading, that one is rebuilt from the sidecar and counted).
+As implemented, open bars, file's bar right / such bars:
+
+| | such bars | right | and Copisteria's second reading agreed with its first | and it differed |
+|---|---|---|---|---|
+| real piano systems | 34 | 32 | 30 of 31 | 2 of 3 |
+| percussion clean | 20 | 20 | 19 of 19 | 1 of 1 |
+| percussion photocopy | 47 | 47 | 42 of 42 | 5 of 5 |
+| generated clean / photocopy | 2 / 7 | 2 / 7 | 2 of 2 / 7 of 7 | none |
+| repeats clean / photocopy | 1 / 10 | 0 / 10 | none / 9 of 9 | 0 of 1 / 1 of 1 |
+| all | 121 | 118 | 109 of 110 | 9 of 11 |
+
+Against base rates of 42 % wrong on piano and 45 to 55 % on percussion. Not
+the 90 of 90 of agreed bars: 2 of 34 on real paper were wrong (both with one
+agreeing reading of three and an Audiveris bar that does not add up). The
+first version also counted a bar the file holds **empty** and one Audiveris
+reading holds empty too: 3 such bars on the repeat cases, 2 of them a
+two-bar repeat sign neither read, so nothing read twice is not counted (one
+right piano bar goes with it, 35 to 34). The one wrong bar on the repeat
+cases is a beat-repeat bar Copisteria reread differently, which is why
+`reread_differs` stays in front.
+
+**What is done.** `two_engines.checker_marks`, called on the doubts
+`compare_engines` returns: each engines-differ doubt on a bar and staff gets
+`checker_agrees` (how many of Audiveris's other readings hold exactly the
+file's bar; `None` where not held: no staff, no paired bar, an empty bar),
+and where it is not 0 its detail gains "N of audiveris's other readings of
+the page is/are exactly this file's bar". `review_order` (and `reviewOrder`
+in the app, type and test mirrored): bars Copisteria reread differently
+first as before; among the rest, those bars last; confidence inside each
+group as before. Not resolved, not dropped, not relabelled as right: listed
+last with the fact said. The order, as implemented (no ties: bar order
+breaks them), before to after:
+
+| set | AUC | top 10 % wrong / shown | top 25 % | top 50 % |
+|---|---|---|---|---|
+| real piano systems (435 pairs) | 0.752 to 0.763 | 52 = 52 of 85 | 79 = 79 of 127 | 113 = 113 of 212 |
+| percussion clean (1,644) | 0.726 to 0.731 | 33 = 33 of 55 | 72 = 72 of 112 | 132 = 132 of 207 |
+| percussion photocopy (2,496) | 0.721 to 0.737 | 46 to 47 of 71 | 87 = 87 of 139 | 150 to 152 of 263 |
+| generated clean (6) | 0.167 = 0.167 | 1 of 5 | 1 of 7 | 2 of 9 |
+| generated photocopy (36) | 0.694 to 0.861 | 3 of 10 | 3 of 15 | 3 to 5 of 24 |
+| repeats clean (10) | 0.500 = 0.500 | 4 of 9 | 7 of 12 | 12 of 20 |
+| repeats photocopy (29) | 0.897 = 0.897 | 4 of 9 | 6 of 13 | 10 of 22 |
+
+Never worse, better on four of seven, and small: it moves a tail, so the top
+of the list is as it was. Putting those bars last of all, in front of
+`reread_differs`, was tried first: 0.761 on piano, 0.739 on photocopied
+percussion, and 0.500 to 0.400 on repeats clean (the beat-repeat bar), so
+not kept. The percussion sets here are today's code (395 and 513 open bars),
+not the 418 the signal table was drawn from an hour earlier, another change
+having landed in between.
+
+**No note changes.** Every file of the six sets (136) was written twice in
+one process, with `checker_marks` and with it turned off: MusicXML byte for
+byte the same on all 136, and the doubts the same list but for the new field
+and sentence. Totals as before: generated 4,827 and 4,824 of 4,831,
+percussion 17,158 and 17,153 of 18,319, repeats 2,431 and 2,435 of 2,713.
+
+**Real paper, counts only** (the fleet's `two-frame` outputs, no key; the
+marks computed offline from the cached readings, nothing written to
+`fleet/`). Open engines-differ doubts on a bar, and where they fall:
+
+| case | open | first (Copisteria reread it differently) | middle | last (a checker's reading is the file's bar) |
+|---|---|---|---|---|
+| the seven-page part (470 listed) | 470 | 104 | 338 | 28 (4 more are reread differently and stay first) |
+| crooked scan (59 listed) | 57 | 13 | 37 | 7 (3 more stay first) |
+| festival part (78) | 78 | 35 | 41 | 2 (2 more stay first) |
+| war part (64) | 64 | 60 | 4 | 0 |
+| prismatic part (41) | 15 | 5 | 7 | 3 |
+| timpani part (23) | 19 | 2 | 17 | 0 |
+
+So on the part that prompted this, 28 of 470 go to the tail and 338 stay in
+the middle in confidence order: the flood is not much smaller. On that part
+Audiveris's readings are split on 307 of the 405 bars that could be held
+against them and its bar does not add up on 289, and neither fact says
+anything about Copisteria's bar on the sets with a key, so neither is used.
+These are counts, not accuracy: whether the 28 are right is not known.
+
+Not done: the checker's incoherence as a reason to say less (a page where
+it is split on most bars could be listed once, as an unread page is; that
+is a change to what is listed, not to the order, and nothing here measures
+it); the levelled Copisteria reading as a third witness; the web bundle in
+`src/sheeets/server/web/` was not rebuilt, so the deployed order is the old
+one until it is. The benchmark figures are a ceiling; the piano systems are
+one kind of real paper, read from cached crops.
+
+**Third deploy, 2026-11-13.** Dropped bars put in, the rhythm two readers
+doubt, and the checker's-own-reading order, verified on the live tree first:
+suite 615, vitest 29; percussion clean 17,158 of 18,319 (2015/2475) and
+photocopy 17,153 (2008); generated 4,827 and 4,824 of 4,831; repeats 2,431
+and 2,435 of 2,713 — each the figure its agent measured. Image
+`dbb9ca0a6b57`, `sheeets-smoke` 615 passed, stack 60 healthy, bundle
+`index-C0lko8QT.js`.
+
+## A bar's rhythm, rebuilt from its heads and beams (2026-11-13)
+
+The largest cause of wrong notes left was the tuplet bar: 58 bars and 421
+notes on percussion clean, 58 and 443 on the photocopy, 34 bars and 380 of
+the 761 notes lost on the real piano systems ("Wrong bars by cause", above;
+re-measured here before anything was changed, from the same caches, and the
+totals came out to the note: 17,158 / 17,153 of 18,319, 4,827 / 4,824 of
+4,831, 2,431 / 2,435 of 2,713, piano 4,930 of 5,691).
+
+**What goes wrong.** On the piano systems the damage is the *implied*
+triplet: the figure 3 is printed over the first bar or two and then stops.
+Copisteria's reader then calls some of the later notes triplets and some
+not, and its writer fits whatever it was told to the bar. Twelve eighths in
+4/4 come out as eight in a row and four stacked on the last four, or with
+some at half a beat and some at a third. Every head is in the file, on the
+right line, with the right value; only the times are wrong. One system
+(twelve triplet eighths a bar in both hands) had 17 of 95 notes right.
+
+**What is still on the page.** A token of `.reading.json` has no box, but its
+key is its index into the page's `dets_*.json`, so every notehead, rest,
+beam, tuplet figure and bracket has a place. That is enough to lay a bar out
+without the reader's onsets (`rhythm.py`): heads at one x are a chord (a
+second is printed beside the stem: 0.55 to 1.25 head widths away and one
+staff step apart, it joins); a voice's events run left to right; a beam
+belongs to the voice of most of the stems it covers; a group may be a
+triplet where its printed length times two thirds is a power of two of
+quarters and it starts on a multiple of that; a group nothing is printed
+over must be equal values of an eighth or shorter; every figure or bracket
+seen (real >= 0.5, or a bracket detected >= 0.5) must stand over a group;
+and each voice must fill the bar exactly **in one way only**. The heads are
+then paired with the file's notes by place on the staff, value and dots; if
+they do not pair off one for one nothing is done. No note is made and none
+moved on the staff: a file note takes its head's time.
+
+A rebuilt bar that differs from the file is one of four kinds, and they were
+measured apart (the framed first reading against the key, bar by bar; the
+second Copisteria reading, `--detector 2m`, as a second sample of the same
+pages, never as extra bars):
+
+| kind | set | bars | better | same | worse | exact after | notes |
+|---|---|---|---|---|---|---|---|
+| **triplets written in** (a voice all of one value, all triplets, no beam running from one group of three into the next) | piano | 7 | 7 | 0 | 0 | 6 | +138 |
+| | percussion clean | 1 | 1 | 0 | 0 | 1 | +14 |
+| | percussion photocopy | 0 | | | | | |
+| | piano, second reading | 5 | 5 | 0 | 0 | 5 | +122 |
+| **printed values written in** (no triplet; the file's bar does not add up; the reader called no note of it a tuplet) | piano | 3 | 3 | 0 | 0 | 3 | +7 |
+| | percussion clean | 20 | 20 | 0 | 0 | 18 | +89 |
+| | percussion photocopy | 21 | 21 | 0 | 0 | 19 | +115 |
+| | piano, second reading | 5 | 5 | 0 | 0 | 5 | +16 |
+| | percussion clean, second reading | 20 | 20 | 0 | 0 | 20 | +135 |
+| | percussion photocopy, second reading | 22 | 21 | 1 | 0 | 20 | +132 |
+| *offer:* triplets under the figures seen | percussion clean | 5 | 4 | 0 | 1 | 3 | +57 |
+| | percussion photocopy | 8 | 3 | 0 | 5 | 3 | +43 |
+| | clean / photocopy, second reading | 3 / 9 | 2 / 7 | 1 / 1 | 0 / 1 | 2 / 7 | +13 / +73 |
+| *offer:* triplets nothing prints, among other notes | percussion clean | 1 | 0 | 0 | 1 | 0 | -4 |
+| | percussion photocopy | 3 | 1 | 1 | 1 | 1 | +10 |
+| | piano, second reading | 1 | 1 | 0 | 0 | 1 | +9 |
+| | clean / photocopy, second reading | 8 / 6 | 3 / 3 | 0 / 0 | 5 / 3 | 3 / 3 | -4 / +4 |
+| *offer:* printed values, where the file's bar adds up or the reader said tuplet | percussion clean | 2 | 2 | 0 | 0 | 2 | +5 |
+| | percussion photocopy | 2 | 2 | 0 | 0 | 2 | +3 |
+| | piano, second reading | 1 | 0 | 0 | 1 | 0 | -5 |
+| | clean / photocopy, second reading | 4 / 3 | 4 / 3 | 0 / 0 | 0 / 0 | 4 / 2 | +18 / +13 |
+
+The generated set and the repeats set: no bar of either kind, either
+condition (their tuplet bars are already right, or the heads do not fill the
+bar one way). So the two written rules are 13 bars and 91 bars, 103 better,
+1 the same, **none worse**, and 20 of them are real paper (the second
+reading's piano bars are the same systems read again, so 10 distinct
+first-reading bars is the honest count of real evidence). The offers,
+over both readings, are better in 35 bars of 56 and worse in 18, so they stay
+offers: a `rhythm-as-printed` doubt, nothing changed, the rebuilt bar as its
+suggestion (`rhythm.take` writes it on a person's choice; the server has no
+action for it yet).
+
+**What was tried and thrown out, each on the keys:**
+
+- *The reader's `chord` flag for which heads sound together.* Unreliable in
+  order and in value; x position and the displaced second replaced it.
+- *Ratios other than three in the time of two* (five in four, seven in
+  four). Where a triplet's head was missed the bar "fills exactly" as a
+  quintuplet: invented on three percussion pieces (a snare, a tambourine and
+  a timpani part), right nowhere. Not offered either.
+- *Cutting triplets by the beams alone.* A beam of six is two triplets or a
+  sextuplet or six plain notes; the bar arithmetic has to choose.
+- *Implied triplets with long values or mixed values written in.* One
+  timpani bar 5 notes right to 1, a xylophone bar, and one piano system 17
+  to 0. This is why an unfigured group must be equal values of an eighth or
+  less, and why even then a bar that mixes triplets with other notes is only
+  offered.
+- *Printed values written in wherever they fill the bar*, including where
+  the file's bar already adds up: 29 bars on the prototype, one real piano
+  bar worse. Hence "only where the file's bar does not add up".
+- *Printed values written in where the reader called a note of the bar a
+  tuplet*: 4 bars, 3 better, 1 worse (a piano bar in the second reading,
+  5 right to 0: a triplet bar two quarters long under a guessed 3/4, whose
+  heads at face value happen to fill three). The reader's say-so is the
+  guard; such a bar is offered.
+- *Bar arithmetic with the other staff* (idea 3): not built. The piano bars
+  that remain are not ones the other staff would settle (below), and a rule
+  that times one hand from the other puts a thing in because a count wants
+  it.
+
+**Before and after, the whole chain** (offline from the caches, the live
+`read_with_two_engines`; the tools' own figures follow):
+
+| set | notes right | bars exact | wrong bars | wrong and unlisted | doubts |
+|---|---|---|---|---|---|
+| percussion clean | 17,158 → 17,193 of 18,319 | 2015 → 2022 of 2475 | 278 → 271 | 42 → 41 | 920 → 926 |
+| percussion photocopy | 17,153 → 17,228 | 2008 → 2022 | 284 → 270 | 34 → 34 | 1021 → 1025 |
+| generated clean | 4,827 → 4,827 of 4,831 | 1132 → 1132 of 1136 | 4 → 4 | 0 → 0 | 81 → 81 |
+| generated photocopy | 4,824 → 4,824 | 1129 → 1129 | 7 → 7 | 0 → 0 | 112 → 112 |
+| repeats clean | 2,431 → 2,431 of 2,713 | 313 → 313 of 360 | 41 → 41 | 3 → 3 | 221 → 221 |
+| repeats photocopy | 2,435 → 2,435 | 315 → 315 | 37 → 37 | 5 → 5 | 234 → 234 |
+| **piano (real paper)** | **4,930 → 5,075 of 5,691** | 582 → 591 of 788 | 216 → 207 | 50 → 49 | 603 → 608 |
+
+No piece is worse on any of the four measures on any set. Pieces that moved:
+percussion clean six (a timpani part 865 → 885, a kit part 1277 → 1284, a
+marimba 860 → 864, and three by one or two notes); photocopy six (the same
+timpani part 862 → 911, a marimba 893 → 906, a kit 1283 → 1291); piano six
+systems (17 → 95, 49 → 82, 4 → 28, 74 → 79, 57 → 60, 67 → 69). The gain on
+percussion end to end (+35, +75) is smaller than the bar-by-bar table says
+(+103, +115) because most of those bars were already being put right later
+in the chain, by the fuller bar or Copisteria's second reading; they are
+now right before the engines are compared, and listed as such.
+
+**The tools, on the live tree** (`tools/percussion.py --two`,
+`tools/roundtrip.py --two`, `tools/repeats.py`, clean and photocopy, from the
+`-tup` copies of the caches, nothing read fresh): percussion 17,193 and
+17,228 of 18,319 (2022 and 2022 of 2475 bars); generated 4,827 and 4,824 of
+4,831 (1132 and 1129 of 1136); repeats 2,431 and 2,435 of 2,713 (313 and 315
+of 360, 221 and 234 doubts) -- each the offline figure above, to the note.
+The tools were not run on the tree as it was before: they put the checkout's
+own `src` first on the path, so the copy of the source made for that was
+never imported, and the six result files in the `-tup` folders tagged
+`before-*` are in fact the *after*. The "before" column is the offline chain
+with the step turned off, which gives the figures the last sections quote.
+
+**Tuplet bars still wrong, by why nothing was done** (the same anatomy as
+before, after the change; percussion clean 57 bars / 411 notes, photocopy
+53 / 394, piano 27 / 241 — from 58 / 421, 58 / 443 and 34 / 380):
+
+| why | clean | photocopy | piano |
+|---|---|---|---|
+| the heads fill the bar in no way or in more than one, with as many heads as the key has notes (a value, a dot or a rest misread; a ratio that is not a triplet's; two ways) | 29 / 168 | 22 / 156 | 10 / 69 |
+| the same, with fewer heads than the key has notes (a head missed) | 13 / 108 | 13 / 96 | 1 / 2 |
+| the same, with more heads than the key (a head invented, or one read twice) | 7 / 44 | 7 / 42 | 5 / 54 |
+| offered and not written: triplets under the figures seen | 5 / 60 | 7 / 57 | 0 |
+| offered and not written: the other two kinds | 1 / 1 | 2 / 15 | 0 |
+| the page's reading does not line up with its bars (`witness.tokens_by_bar` refuses) | 2 / 30 | 2 / 28 | 10 / 111 |
+| rebuilt as the file has it, and both wrong | 0 | 0 | 1 / 5 |
+
+On the piano systems the largest thing left, 10 bars and 111 notes on three
+crops, is not a rhythm question at all: a stray fragment of the staff above
+is in the crop, the reading holds a different number of staves than the
+file, and nothing in the reading can be placed. 13 of the 100 crops do not
+line up. Four bars of one system have more heads than the key has
+notes. On percussion the rest is misread values
+and missed heads; no arithmetic restores a head that was not seen.
+
+**Where it sits.** `two_engines.set_frame`, after the frame's time, clef and
+tuplet checks and before the engines are compared, on the main reading and
+on Copisteria's second reading alike (so the two are compared as the page
+spells them). A bar written in is a `written-as-printed` doubt, resolved,
+whose detail ends with what the file held. The witness's "the file writes a
+tuplet and no figure was seen" is not said again on a bar the rhythm step
+has spoken for (`said_by_the_rhythm`). If the step raises, the file is as it
+was and a warning says the rhythm was not read again.
+
+**The real fleet, counts only** (cached Copisteria readings, read-only, with
+the step and without; no key, so none of this is accuracy):
+
+| case | bars whose notes changed | offered | doubts |
+|---|---|---|---|
+| timpani part | 0 | 0 | 59 → 59 |
+| prismatic part | 0 | 0 | 55 → 55 |
+| war part (a drum kit) | 2 | 0 | 80 → 81 |
+| castell part | 0 | 1 (implied) | 73 → 74 |
+| festival part | 0 | 1 (implied) | 83 → 84 |
+| the seven-page part | 0 | 1 (figures) | 495 → 496 |
+| the two whose file is Audiveris's | 0 | 0 | unchanged |
+
+The two changed bars were looked at beside the page. They are the same
+figure eight bars apart: sixteen sixteenths on a kit staff with ghost notes,
+and on the second beat a ghost head printed against the full head beside it, a
+second apart. The file had that ghost a sixteenth early in one bar (two heads
+on the fourth sixteenth, none on the fifth) and the full head a sixteenth
+late in the other; rebuilt, both stand on the beat under the cymbal, as printed.
+Every other note of the two bars is where it was. Two bars looked at is two
+bars looked at.
+
+**What this is not.** The generated, percussion and repeats figures are
+ceilings: engraved music, one engraver, simulated damage. The piano systems
+are the only real paper with a key, they are one kind of paper (scanned
+piano-vocal crops), and the rule that earned most there — whole bars of
+running triplets — is a piano habit. Not done: a server action for
+`rhythm.take`; the web bundle was not rebuilt; readings that do not line up;
+ratios other than a triplet's; a missed or invented head.
+
+## The offers, taken on a person's choice (2026-11-13)
+
+Four offers the ingest lists and does not apply are now actions in the server
+and the review screen, beside the one there was (the second engine's bar). A
+person looks at the bar beside the scan and presses; nothing here runs
+otherwise, so none of it is an automatic edit.
+
+**What was wired.** One route does all five, `POST
+/api/versions/{id}/doubts/{index}/take`, as before: no body, the device's
+token, `{"version", "said"}` back, a new version whose parent is the old one,
+the reviews carried over, the doubt marked `resolved: "you chose …; <said>"`
+and its review state `taken`. `GET /api/versions/{id}` gives each doubt
+`take`, the name of what it offers that can be taken here, or null
+(`can_take` is the same as a yes or no, kept for the first interface):
+
+| `take` | the doubt | what is called | needs, kept with the version |
+|---|---|---|---|
+| `second-engine-bar` | `engines-differ` | `decisions.take_bar` (unchanged) | `second.musicxml` |
+| `rhythm-as-printed` | `rhythm-as-printed` | `rhythm.take` | `page-readings.json` |
+| `put-bar-in` | `missing-bars` with "put in the bar audiveris read …" | `dropped_bars.put_in_chosen` (new) | `second.musicxml` |
+| `take-bar-out` | `bar-put-in`, still "put in the bar audiveris read" | `dropped_bars.take_out` (new, over `decisions.remove_bar`) | nothing |
+| `repeat-previous-bar` | `repeat-sign-unread` with "repeat the previous bar (bar N)" | `repeat_signs.repeat_previous` (new) | nothing |
+
+`page-readings.json` is new: the worker sends what the first engine saw on
+each page (`rhythm.load`: the reading with the boxes of its detections,
+`{"<page>": reading}`) as an optional `page_readings` part of its result,
+because `rhythm.take` reads the bar from the page again and the worker's
+folder is gone by then. Measured on two engraved pieces: 276 kB for a page of
+kit, 1.28 MB for two pages of dense bass drum. A version read before this has
+none, and its rhythm offers show no button (409 if asked).
+
+**What each refuses** (409 with the sentence, no version made):
+
+- every one but the first: the bar at the doubt's index no longer carries the
+  number the doubt was listed with (`decisions.bar_of`);
+- rhythm: whatever `rhythm.take` refuses — the page spells no other rhythm
+  than the file has (so also a second press), a grace note, a clef in the bar;
+- put a bar in: the second engine's reading has no bars beside the bar named
+  that pair with nothing in the file *and* hold exactly the notes the doubt
+  says (so a bar already in is not put in twice); a stated difference of
+  clef, key or time; a bar of a multi-bar rest; more than one part or staff;
+- take a bar out: the doubt is not still "put in"; the bar does not hold
+  exactly the notes the doubt says were put in (a later decision changed it);
+  more than one part or staff;
+- repeat the bar before: the bar is no longer empty; the nearest earlier bar
+  with anything in it is not the bar the doubt named, or has no notes; a part
+  of several staves.
+
+**The sidecar follows the file.** Where a bar goes in or comes out, every
+doubt's `measure` and `number` move with its bar and "bar N" in details and
+suggestions is retold, by the rule `put_in` already kept (`_follow`,
+`_retell`); `measures` and the page's span in `pages` are restated. The doubt
+taken comes to name the first bar put in; each bar put in gets a `bar-put-in`
+doubt of its own with taking it out as the candidate, appended, so no doubt's
+index changes (the reviews are kept by index). A doubt of a bar taken out
+names no bar afterwards, and a page's `missing-bars` doubt that the putting in
+had settled is open again and says so.
+
+**Verified.** Unit: 25 new tests (13 pure, 11 through the API, 1 worker), 4
+for the interface. By hand, through HTTP against `sheeets serve` on this PC
+with a fresh data folder, the account made with the printed setup code and a
+worker token from `add-worker`: two engraved benchmark pieces (generated
+music from `work/`: a kit study of repeat signs, clean; a bass-drum piece,
+clean), handed in as a worker does with the worker's own `page_readings`
+over the benchmark's folders. Each action once, the stored MusicXML and
+sidecar read back after each:
+
+| action | bar | file after | doubts off their bar | the same again |
+|---|---|---|---|---|
+| repeat the bar before | 9 | holds bar 8's seven notes | none of 40 | 409 |
+| put bars in | 16 and 17 (two bars offered together) | 38 → 40 bars, numbered 1 to 40 | none of 42 | 409 |
+| take a bar out | 3 (one the ingest put in) | 40 → 39 bars, numbered 1 to 39 | none of 42 | 409 |
+| the rhythm as printed | 5 | its notes moved from thirds of a beat to halves, as offered | none of 17 | 409 |
+
+"Off their bar" is: the measure at the doubt's index carries the doubt's
+number. All ten `put-bar-in` offers in the benchmark caches (eight runs) were
+also applied by the function alone: none refused, each put in exactly the
+notes its doubt offered. That is the mechanism working, not accuracy: these
+are the bars a guard failed on, and whether a given one is right is what the
+person is asked.
+
+Looked at in the review screen, both themes, before and after putting the two
+bars in: line 4 of the reading went from two bars to the four the scan's line
+has, the outline moved to the first bar put in, the count went from 40 to 42
+doubts with 41 unchecked, the row says "Bar put in", and the rows of the bars the ingest
+put in further down read 20 to 23 where they read 18 to 21.
+
+**Found and left alone.**
+
+- Taking the second engine's bar pairs the bars afresh each time
+  (`decisions.other_bar`). After another decision changed the bar (seen: an
+  empty bar written out as the bar before, then "use the other engine's
+  bar" on the same bar), the bar that pairs with it is no longer the one the
+  doubt's suggestion shows, and the action says it took the second engine's
+  reading while leaving the same notes. It can also be pressed twice through
+  the API. Unchanged here; it wants the same check the new actions have
+  (the bar found must be the bar the doubt offered).
+- A rhythm offer on a page where a bar was put in (by the ingest or by hand)
+  is refused as "the page spells no other rhythm": the reading no longer
+  holds exactly the file's bars, and `rhythm.take` cannot tell that from a
+  bar that agrees. Not met in the two pieces run.
+- A bar put in is not added up again: no `bar-length` doubt is made for it
+  (one of those put in above was refused by the ingest because it did not
+  add up as Audiveris read it; the `missing-bars` doubt still says so).
+- `repeat-previous-bar` writes the notes of the bar before as it now stands,
+  which may no longer be the notes the suggestion lists if that bar was
+  changed since; and it writes no `<measure-repeat>`.
+- The `bar-put-in` doubt's second candidate ("repeat the bar before, if the
+  page prints a bar-repeat sign here") and the stale-sign doubt ("repeat bar N
+  as it now stands") have no action.
+- There is no undo beyond the earlier version being kept; nothing in the API
+  makes an earlier version current again. Taking a bar out is the undoing of
+  putting it in, and only while the bar is as it was put in.
+
+**Fourth deploy, 2026-11-13: the rhythm rebuilt from heads and beams.** From a
+snapshot of the tree packed when the suite stood at 644 (before the review
+actions and the line-up work went in). On the live tree first: percussion
+clean 17,193 of 18,319 (2022/2475), generated 4,827 and 4,824 of 4,831 — the
+agent's figures. Image `b46bede9a841`, `sheeets-smoke` 644 passed, stack 60
+healthy, bundle `index-CR6eIrmn.js` (the snapshot's; the tree has moved on).
+
+**The second engine's bar, once only (2026-11-13).** Found while the other
+offers were wired: `take` on an `engines-differ` doubt answered 200 a second
+time and made a version that changed nothing, was still offered on a
+difference the ingest had settled itself (a fuller bar taken), and did not
+check that the bar still carried its number. Now a resolved doubt offers no
+bar, and the route holds the bar against the number the doubt was listed with
+before taking, as the four newer actions do. Three tests in
+`test_server_actions.py`, seen failing. Left: after another decision has
+changed the same bar, `take_bar` pairs the bars afresh and may take a bar
+other than the one the suggestion shows.
+
+## Lining up the part of a page that is certain (2026-11-13)
+
+The frame, the rhythm rebuild, the witness checks and the repeat signs all
+read Copisteria's own tokens bar by bar, and all of them get those bars from
+`witness.tokens_by_bar`, which refused a whole page unless the reading's lines
+were exactly the file's staves, system after system. This section counts why
+pages were refused, lines up what can be lined up without guessing, and says
+what that changed. The engraved and generated figures are ceilings; the 100
+piano systems are the only real paper with a key; fleet figures are counts.
+
+### Census: which pages line up, and why the others do not
+
+Every cached page of every set, Copisteria's first reading and its second
+(`--detector 2m`, where one was made). "Pages" on the piano set are single
+systems cut from a page.
+
+| | perc. clean | perc. photocopy | generated (both) | repeats (both) | **piano (real)** | **fleet (real)** |
+|---|---|---|---|---|---|---|
+| pages, first / second reading | 88 / 83 | 88 / 86 | 40 / 40 | 18 / 18 | 100 / 100 | 22 / 14 |
+| lined up whole before | 85 / 79 | 86 / 82 | 40 / 40 | 18 / 17 | 87 / 87 | 11 / 11 |
+| **refused, by cause:** | | | | | | |
+| a system with fewer staves than the file: a fragment of the line above or below caught at the edge of the picture, or a staff the page hides | 1 / 0 | | | | 6 / 6 | 1 / 0 |
+| the same, and a clef mark wrong as well | | | | | 2 / 2 | |
+| a clef marked in mid-line (a change of clef), every system whole | | | | | 3 / 3 | |
+| a clef head not read on one staff of a system | | 0 / 1 | | | 1 / 2 | |
+| one staff to a system, as many bars read as written, and the lines not the number the layout counted (a clef head not read) | 1 / 3 | 1 / 2 | | 0 / 1 | | 1 / 1 |
+| the page has fewer parts than the file (pages joined from the top) | | | | | | 3 / 0 |
+| a system whose staves hold different numbers of bars | | | | | 1 / 0 | |
+| a sliver of a bar before each clef, so both marks are a bar late | 1 / 0 | 1 / 0 | | | | |
+| one staff: fewer bars read than written | 0 / 1 | 0 / 1 | | | | |
+| a score whose staves are not the file's parts (19 to 21 staves read for 5 parts; 16 to 18 for 3) | | | | | | 6 / 2 |
+| **now lined up, whole or in part** | 2 / 3 | 1 / 3 | | 0 / 1 | **12 / 13** | **5 / 1** |
+| staff-bars lined up before | 2242 / 2045 | 2265 / 2147 | 2272 / 2272 | 661 / 587 | 718 / 701 | 1092 / 1077 |
+| staff-bars newly lined up | 39 / 84 | 19 / 61 | 0 | 0 / 31 | 125 / 130 | 205 / 92 |
+
+Three causes the question was asked with turned out not to be causes at all:
+no page is refused for a multi-bar rest (`printed_bars` already counts one as
+the one bar the page prints), none for a repeat barline, and none for a
+change of key. The clef is the cause that was not expected: the reader marks
+the bar that opens a line by the clef it read there, `systems_from_reading`
+splits lines on that mark, and the reader marks a change of clef in mid-line
+the same way (and leaves a line unmarked when it misses the head).
+
+How Copisteria's writer treats a system with fewer staves was read in its
+source (`write._plan_parts`, `_align_systems`): the parts are planned on the
+fullest system; a shorter system is written as bars of its own, its staves
+placed among the fullest system's by clef, label and brace. So a fragment is
+*bars in the file*, on a staff the writer chose, and the reading does not say
+which.
+
+### What is done now (`lineup.py`, called from `witness.tokens_by_bar`)
+
+Only when the old test refuses, and only when the caller hands over the
+file's staves (`written`; all four callers do, through `witness.staves_on`):
+
+1. **One staff to a system and as many bars read as written:** the tokens are
+   dealt out in order. Where a line ends does not come into it.
+2. **Marks more or fewer than the layout's staves:** the lines are the one
+   choice among the marks (or the one place for the missing ones) that gives
+   every system staves of equal length and the page the file's bars.
+3. **A system with fewer staves than the file:** the systems that show every
+   staff are lined up; the short system's bars are *left out of the answer*.
+   Which staff the writer put them on is not looked for.
+4. **A page with fewer parts than the file** is lined up with the parts it has.
+
+A line-up from 2 to 4 is every arrangement the counts allow, and then a
+check: the heads in its bars must be the file's notes (same places on the
+staff counted from the bar's lowest, same values, same dots) in at least two
+of every three bars that hold any; there must be exactly one such line-up;
+and every other line-up the counts allow must be under one third. Bars with
+no notes say nothing, and a page of them is refused.
+
+A bar left out is not a bar of rests. `frame.as_printed` forgets the printed
+metre at such a bar and `frame._page_clefs` the printed clef, as both already
+did past a page that was refused; the other callers only walk what they are
+given.
+
+### The two safety checks
+
+**(a) Pages that lined up before: 0 bars differ.** All 643 cached readings of
+a page that lined up whole (332 percussion, 80 generated, 35 repeats, 174
+piano, 22 fleet; 18,079 staff-bars) go down the old path untouched, and the
+live call with the file's staves handed over returns the same tokens for the
+same bars on every one. Asked independently, the new search finds exactly one
+arrangement for each of the 643 and it is the old one: 0 bars differ.
+
+**(b) Newly lined-up bars against the file's notes and against the boxes.**
+The heads of each bar paired with the file's notes (the rhythm step's own
+pairing: place, value, dots), and the detections' boxes (a line-up's bars
+must run left to right along a line, a new line must start back at the left,
+a lower staff must lie below the upper):
+
+| | pages | staff-bars | bars with notes | heads are the file's notes | bars out of order / line starts not at the left / staves not below (multi-staff pages) |
+|---|---|---|---|---|---|
+| percussion, first reading | 3 | 58 | 48 | 48 | 0 of 14 / 0 of 5 / 0 of 3 |
+| percussion, second reading | 6 | 145 | 139 | 139 | 0 of 14 / 1 of 5 / 0 of 3 |
+| repeats, second reading | 1 | 31 | 31 | 29 | one staff |
+| **piano, first reading** | 12 | 125 | 107 | 102 | 0 of 95 / 0 of 17 / 0 of 17 |
+| **piano, second reading** | 13 | 130 | 110 | 103 | 0 of 95 / 0 of 18 / 0 of 18 |
+| **fleet, first reading** | 5 | 205 | 166 | 164 | 0 of 6 / 0 of 1 / 0 of 1 |
+| **fleet, second reading** | 1 | 92 | 84 | 84 | one staff |
+
+669 of 686 bars pair cleanly; the 17 that do not are bars whose heads and
+notes differ in number or value, which is what the witness lists. (The one line start
+"not at the left" is a xylophone line whose first bar holds nothing boxed;
+the same test fails 10 times in 1,499 on pages that lined up before.) On
+five piano readings the counts allowed two line-ups, the fragment above the
+system or below it; the right one scored 11 of 11, 5 of 6, 5 of 5, 4 of 4
+and 5 of 6, the other 0 of 12, 0 of 7, 1 of 4, 0 of 2 and 0 of 5.
+
+What the check on the notes is worth, measured on the 643 pages whose
+line-up is known: the right line-up scores under two thirds on 4 (pages of
+four bars or fewer); the same line-up moved one bar late reaches two thirds
+on 19 (12 percussion, 7 piano: bars that repeat); with the staves changed
+over, on 0 of 309. With note values alone and no places it was worse: a
+wrong line-up tied or beat the right one on 29 pages against 14. So the
+check refuses, and the counts have to leave one answer; neither alone lines
+anything up.
+
+### What it changed downstream
+
+Offline, the live `read_with_two_engines` over the cached readings, the new
+module switched off and on; then the tools.
+
+| set | notes right | bars exact | wrong bars | wrong and unlisted | doubts |
+|---|---|---|---|---|---|
+| percussion clean | 17,193 → 17,193 of 18,319 | 2022 → 2022 of 2475 | 271 → 271 | 41 → 41 | 926 → 927 |
+| percussion photocopy | 17,228 → 17,228 | 2022 → 2022 | 270 → 270 | 34 → 34 | 1025 → 1025 |
+| generated clean | 4,827 → 4,827 of 4,831 | 1132 → 1132 of 1136 | 4 → 4 | 0 → 0 | 81 → 81 |
+| generated photocopy | 4,824 → 4,824 | 1129 → 1129 | 7 → 7 | 0 → 0 | 112 → 112 |
+| repeats clean | 2,431 → 2,431 of 2,713 | 313 → 313 of 360 | 41 → 41 | 3 → 3 | 221 → 221 |
+| repeats photocopy | 2,435 → 2,435 | 315 → 315 | 37 → 37 | 5 → 5 | 234 → 234 |
+| **piano (real paper)** | **5,075 → 5,107 of 5,691** | 591 → 595 of 788 | 207 → 203 | 49 → 46 | 608 → 617 |
+
+No piece is worse on any of the four measures on any set. Two piano systems
+moved: 68 → 83 of 123 notes and 34 → 51 of 77. Each change that newly fired,
+against the key:
+
+| what fired | where | against the key |
+|---|---|---|
+| rhythm: triplets written in | piano, 4 bars on 2 systems | 4 better, 0 same, 0 worse; all 4 exact after (9 → 18 of 18, 12 → 18, 6 → 11 of 11, 0 → 12 of 12): +32 notes |
+| witness: different notes read from written | piano, 2 bars | both wrong bars, wrong before too |
+| witness: a tuplet written and no figure seen | piano, 3 bars | 2 on bars that are right (implied triplets the file already had right), 1 on a system whose parts do not match the key's |
+| witness: a tuplet bracket seen and set aside | percussion clean, 1 bar | a wrong bar |
+| engines-differ on the 2 rewritten bars of one system | piano | reworded (the main reading now has the triplets); the bars are now right |
+| frame (time, clef, plain tuplet), repeat signs | none | nothing fired on any newly lined-up bar of any set |
+
+So the whole gain is the rhythm rebuild reaching four bars it could not see,
+and the cost is two doubts on right bars.
+
+It is much less than the 10 bars and 111 notes "A bar's rhythm" put on the
+line-up, and the reason is in the bars: the systems now line up, the rebuild
+runs on every bar of them, and it does there what it does elsewhere. Four of
+the thirteen systems hold tuplets. In the first (111 tuplet notes in the
+key) two bars were rewritten, two more were already right, one bar's 21
+heads fill the bar in no single way, and one holds 18 heads against 12 notes
+in the file and does not pair. In the second (63) two bars were rewritten and
+the heads of the other two fill the bar in no single way. In the third (10)
+the two figured bars rebuild as the file has them. The fourth scores 0 of 40
+against its key before and after, which is not a rhythm fault and was not
+looked into. Those bars now belong to that section's rows about heads that do not fill
+the bar or do not pair, not to "does not line up".
+
+**The tools** (`percussion.py --two`, `roundtrip.py --two`, `repeats.py`, on
+the `-line` copies of the caches, nothing read fresh; this time run on the
+tree *before* any production file was touched, and again after):
+
+| tool | before | after |
+|---|---|---|
+| percussion clean | 17,193 of 18,319; 2022 of 2475 bars | the same |
+| percussion photocopy | 17,228; 2022 | the same |
+| generated clean | 4,827 of 4,831; 1132 of 1136 | the same |
+| generated photocopy | 4,824; 1129 | the same |
+| repeats clean | 2,431 of 2,713; 313 of 360; 221 doubts | the same |
+| repeats photocopy | 2,435; 315; 234 doubts | the same |
+
+Each is the offline figure to the note, and the baseline the last section
+left. The only line of the six outputs that differs is one marimba part's
+doubts, 116 to 117 (the bracket set aside, above). The piano systems have no
+tool; their figures are the offline chain, run from a patched copy of the
+source while the tools' "before" was still running and again from the live
+tree afterwards, with the same totals.
+
+### The real fleet, counts only
+
+Cached readings, read-only, the live chain with the new module off and on.
+
+| case | pages usable, first reading | staff-bars | bars whose notes changed | doubts |
+|---|---|---|---|---|
+| timpani, war, castell, festival | all, as before | | 0 | unchanged |
+| prismatic (the crooked scan) | 0 → 1 of 1 | 0 → 95 | 0 | 55 → 56 |
+| the part whose file is Audiveris's (one staff read as two parts) | 0 → 4 of 4 | 0 → 110 | 0 | 227 → 227 |
+| the bound score (file is Audiveris's) | 0 → 0 of 4 | | 0 | 168 → 168 |
+| the seven-page score | 5 → 5 of 7 | 672 | 0 | 496 → 496 |
+| **all eight** | **11 → 16 of 22** | 1092 → 1297 | **0** | +1 |
+
+No bar of any fleet file changed. The one new doubt is on the crooked scan,
+bar 59, "the file writes a tuplet in this bar and copisteria saw no tuplet
+number or bracket printed in it", and it was looked at beside the page: a
+cymbal and drum struck together, a quarter rest, eight sixteenths, no figure
+anywhere; the file has the first three as a triplet. The doubt is right and
+the tokens are that bar's (two quarter heads at one x, a quarter rest, eight
+sixteenths under two beams). On the four pages of the part whose file is
+Audiveris's the line-up is used by nothing that reaches the file.
+
+### Tried or considered, and not done
+
+- **Note values alone as the check** (the witness's own comparison): a
+  line-up one bar late tied the right one on 29 of 643 pages. Places from the
+  bar's lowest note were added; 14.
+- **Lines from the boxes instead of the marks.** A measure token has no box,
+  so a line cannot be read off the geometry directly; what stands in the bar
+  has, and that is check (b), not the rule.
+- **Dealing one system's bars out evenly whatever the marks say.** It would
+  add one page (a marimba's last, clean and photocopy, 4 bars on 2 staves:
+  a sliver of a bar before each clef, both marks a bar late), and there it
+  would be right. One engraved page is no ground; refused.
+- **Placing a fragment's bars.** The writer chose the staff by clef, label
+  and brace; the notes could say which, and with one note to a bar "same
+  place from the lowest" is no test at all. Left out: 9 to 12 staff-bars a
+  system on the piano crops, none of them music the key has.
+- **A system whose staves hold different numbers of bars** (one piano
+  system: 3, 3 and 1), **one staff with fewer bars read than written** (two
+  second readings), and **the two scores whose staves are not the file's
+  parts** (6 fleet pages; for one of them the file is Audiveris's anyway):
+  no arrangement the counts allow, or dozens (15, 28 and 90 on three pages
+  of the bound score, several of them agreeing with the notes) -- refused.
+- `two_engines.bar_confidences`, which orders the review list, still uses
+  the old test and gives a refused page no confidences. Not touched: it
+  changes no file, and the order was measured with it as it is.
+
+**What this is not.** The piano gain is four bars on two systems. The 12
+piano systems newly lined up are one kind of paper and one kind of fault
+(single systems cut from a page, so a fragment at the edge is common there
+and will be rarer on whole pages; a change of clef in mid-line will not be).
+The fleet has no key: five more pages usable and no bar changed is a count.
+
+**Fifth deploy, 2026-11-13: the offers taken on a choice, the partial
+line-up, the second engine's bar once only.** Live tree first: suite 690,
+vitest 33; percussion clean 17,193 of 18,319 and generated clean 4,827 of
+4,831, unchanged as the line-up's own runs said (its gain is on the real piano
+systems, 5,075 → 5,107, measured offline by its agent and not rerun here).
+`sheeets-smoke` 690 passed, stack 60 redeployed, bundle `index-DTArH64A.js`.
+Rhythm offers on pieces read before this deploy have no button until the
+piece is read again: the page's reading was not kept before.
+
+## Held-out piano systems (2026-11-13)
+
+Every rule added to the two-engine chain since 2026-11-12 was measured on the
+same 100 real piano systems, and the figure quoted for them rose from 4,911 to
+5,107 of 5,691 notes while it was being measured. That is tuning on the test
+set. This section reads 100 systems no rule has seen and scores the same chain
+on them. Measurement only: no production code and no test was changed.
+
+**The short of it.** On unseen systems the chain is worth **22 notes in
+5,453, not 196 in 5,691**: Copisteria alone 0.895, the finished file 0.899.
+The rhythm rebuild and the partial line-up, which are 177 and 32 of the 196
+notes on the first hundred, change the score of no bar here. No rule is net
+harmful. What holds up unchanged is the *listing*: wrong bars with no doubt on
+them, and the review order. What does not hold is "every bar the engines agree
+on is right": 10 of 285 are wrong here.
+
+### The set, fixed before anything was read
+
+- **Dataset**: OLiMPiC scanned, as before (`fleet/datasets/olimpic-scanned/`,
+  read only): piano systems cut from IMSLP scans of printed songs, the key
+  from OpenScore Lieder.
+- **Rule** — the first hundred's own, moved to the other split, so the two
+  sets are drawn the same way: `samples.test.txt`; one system from each of
+  its 100 songs; songs sorted by id; a song at an even place (from 0) gives
+  its first system in sorted order, a song at an odd place its middle one
+  (`items[len // 2]`). Nothing is random, so there is no seed. The list was
+  written to a file before the first engine started.
+- **Splits**: the first hundred are from **dev** (the same rule over
+  `samples.dev.txt` gives exactly the 100 folders of `fleet/work/olimpic` and
+  of `work/olimpic-multi` — checked), the held-out hundred from **test**, which
+  nothing here had read.
+- **Disjoint, checked by id**: 0 of 100 system ids shared; 0 songs shared; 0
+  of the held-out songs occur anywhere in the dev list (the dataset splits by
+  song: 100 and 100, none in both).
+- 81 of the 100 are a page's first system (77 of the first hundred).
+- This set is now spent as far as any rule is tuned on it. The test split
+  has 1,393 more systems, but all from these same 100 songs.
+
+### How they were read
+
+As the first hundred: Copisteria on the crop as it came (`plain`, not
+`deskew`), Audiveris three ways (`levels-fit25`, `-fit30`, `-fit20`),
+Copisteria's small detector (`--detector 2m`, `plain`) for every system. Into
+`work/olimpic-heldout/<id>/first`, `second`, `again`; nothing written under
+`fleet/`. Audiveris 5.6.2 as pinned.
+
+- **Failures, kept in the set**: Audiveris read nothing on 3 systems
+  (5656522_p1-s1, 5837811_p3-s1, 5840228_p1-s1; also 3 on the first hundred);
+  Copisteria read all 100 both times. On 10 more systems the engines found
+  different numbers of staves (9 times 3 against 2, once 2 against 1), so no
+  bar was compared: 13 systems unchecked, 16 on the first hundred. Copisteria
+  read a third staff on 13 (the fragment of the vocal line; dropped before
+  scoring, as always: 14 on the first hundred).
+- **Time**, two systems at once with other work on the GPU: 53 minutes by
+  the clock, 6,191 engine-seconds. Copisteria 10.9 s a system (median; 8.5
+  to 20.9), Audiveris's three readings 39.7 s (14 to 70), the small detector
+  8.3 s (6.1 to 18).
+
+Scored offline as "Wrong bars by cause" describes: the live
+`read_with_two_engines` with `transcribe` replaced by a loader of the cached
+readings, `notes.compare` against the dataset's MusicXML. The harness gives
+the first hundred's published figures to the note (4,911; 5,107 of 5,691;
+595 of 788; 203 wrong; 46 unlisted). A rule is switched off by replacing its
+function for one run (`take_fuller_bars`, `take_second_readings`,
+`frame.as_printed`, `rhythm.as_read`, `take_agreed_rhythms`,
+`dropped_bars.find`, `repeat_signs.written_out` and `fill`,
+`lineup.partly`). With all of them off the notes are Copisteria's own on both
+sets, so the list is complete.
+
+### The two sets side by side
+
+"Unlisted" is a wrong bar with no doubt of any kind on it.
+
+| | first 100 (dev; tuned on) | | | | held-out 100 (test) | | | |
+|---|---|---|---|---|---|---|---|---|
+| | notes right | bars exact | wrong bars | unlisted | notes right | bars exact | wrong bars | unlisted |
+| Copisteria alone, as written | 4,911 / 5,691 (0.863) | 571 / 788 | 227 | 219 | 4,880 / 5,453 (0.895) | 596 / 816 | 224 | 222 |
+| Audiveris alone, three readings | 3,045 (0.535) | 337 | 417 | | 3,173 (0.582) | 352 | 443 | |
+| **the chain as shipped** | **5,107 (0.897)** | **595** | **203** | **46** | **4,902 (0.899)** | **604** | **216** | **44** |
+| what the chain adds | +196 | +24 | −24 | | **+22** | **+8** | **−8** | |
+| *the chain with one rule off:* | | | | | | | | |
+| no fuller bar | 5,105 | 593 | 205 | 46 | 4,900 | 603 | 217 | 44 |
+| no second reading taken | 5,102 | 591 | 207 | 46 | 4,889 | 598 | 222 | 44 |
+| no frame (time, clefs, plain tuplets) | 5,096 | 591 | 207 | 46 | 4,895 | 603 | 217 | 44 |
+| — clefs alone off | 5,096 | 591 | 207 | 46 | 4,901 | 604 | 216 | 44 |
+| no rhythm rebuild | 4,930 | 582 | 216 | 47 | 4,902 | 604 | 216 | 44 |
+| — triplets not written in | 4,937 | 585 | 213 | 46 | 4,902 | 604 | 216 | 44 |
+| — printed values not written in | 5,100 | 592 | 206 | 46 | 4,902 | 604 | 216 | 44 |
+| no agreed rhythms | 5,107 | 595 | 203 | 46 | 4,902 | 604 | 216 | 44 |
+| no dropped bars put in | 5,107 | 595 | 203 | 46 | 4,902 | 604 | 216 | 44 |
+| no repeat signs written out | 5,107 | 595 | 203 | 46 | 4,902 | 604 | 216 | 44 |
+| no partial line-up | 5,075 | 591 | 207 | 49 | 4,902 | 604 | 216 | 45 |
+| all of them off | 4,911 | 571 | 227 | 50 | 4,880 | 596 | 224 | 45 |
+
+Copisteria by itself is three points better on the held-out set than on the
+first (0.895 against 0.863), so the two finished figures being alike (0.899,
+0.897) is a coincidence of two different sets and not the chain holding up:
+the gain is 0.4 of a point here against 3.4 there.
+
+### Each rule, bar by bar
+
+The bars (one staff's bar of the key) whose notes differ between the chain
+and the chain without the rule. Better is more of the key's notes; with the
+same number, fewer notes the key lacks. One rule off at a time, so a rule
+that feeds another is charged with both: without the frame the second
+reading is not framed either, and 6 of the frame's 7 held-out notes are a bar
+`take_second_readings` then no longer takes.
+
+| rule | first 100: bars changed | better / same / worse | notes | held-out: bars changed | better / same / worse | notes |
+|---|---|---|---|---|---|---|
+| fuller bar | 2 | 2 / 0 / 0 | +2 | 3 | 2 / 0 / **1** | +2 |
+| second reading taken | 5 | 5 / 0 / 0 | +5 | 7 | 6 / 0 / **1** | +13 |
+| frame | 4 | 4 / 0 / 0 | +11 | 3 | 2 / 1 / 0 | +7 |
+| — clefs alone | 4 | 4 / 0 / 0 | +11 | 2 | 1 / 1 / 0 | +1 |
+| rhythm rebuild | 14 | 14 / 0 / 0 | +177 | 2 | 0 / 2 / 0 | 0 |
+| — triplets written in | 11 | 11 / 0 / 0 | +170 | 0 | | 0 |
+| — printed values written in | 3 | 3 / 0 / 0 | +7 | 2 | 0 / 2 / 0 | 0 |
+| agreed rhythms | 0 | | 0 | 0 | | 0 |
+| dropped bars | 0 | | 0 | 0 | | 0 |
+| repeat signs | 0 | | 0 | 0 | | 0 |
+| partial line-up | 4 | 4 / 0 / 0 | +32 | 0 | | 0 |
+| all together | 26 | 26 / 0 / 0 | +196 | 15 | 10 / 3 / 2 | +22 |
+
+- **No rule is net harmful on the held-out set.** Two bars are worse, both
+  by one note the key does not have, and neither rule's count of right notes
+  falls:
+  - *fuller bar*, 6686592_p1-s1, lower staff, bar 2: Copisteria had all ten
+    notes and no other; Audiveris's bar, taken, has the ten and an A2 quaver
+    on the second beat besides. An exact bar made inexact. The rule's record
+    on real paper is now 4 better and 1 worse (it was 2 of 2).
+  - *second reading taken*, 6570192_p2-s1, lower staff, bar 17: the first
+    reading lacked the fourth quaver; the second reading, which Audiveris
+    agrees with, has it as B flat where the key has B double flat. Five of
+    six right before and after, one wrong note where there was a gap. Its
+    record on real paper is 11 better and 1 worse.
+- **The rhythm rebuild does nothing here.** No bar of triplets is written in
+  (11 on the first hundred, 170 notes); two bars are written at their
+  printed values and are as wrong after as before (3 of 7 and 2 of 4 right);
+  five more are offered and left. The held-out key has 34 staff-bars with a
+  tuplet in them (52 in the first hundred): 8 are exact as Copisteria wrote
+  them and 8 in the finished file (17 and 27 there). Of the 26 wrong, 10 have
+  the key's pitches at other times, which is what the rule is for, and it
+  took none of them. The +177 was 14 bars on eight systems of the first
+  hundred (78 of the notes on one), and nothing of the kind is written in
+  on the next hundred.
+- **The partial line-up** changes no note here and lists one more wrong bar
+  (unlisted 45 without it, 44 with); on the first hundred it was 32 notes.
+- **Agreed rhythms, dropped bars and repeat signs** change no bar on either
+  set of piano systems; their measurements are all on engraved percussion.
+- The frame's own held-out change is one clef on one system (6716614_p1-s3,
+  two bars, one note better).
+- Eight systems are better for the chain and none is worse in notes right
+  (15 and none on the first hundred); 35 systems have every note right, 33
+  as Copisteria wrote them (34 and 29).
+
+### Bars the two engines agree on
+
+A staff's bar the engines were compared on (`engine_disagreements`, after the
+frame), judged in the finished file. "A second engine" counted whole bars of
+both staves on the unframed reading and found 90 agreed, none wrong.
+
+| | first 100 | held-out |
+|---|---|---|
+| agree, right | 254 | 275 |
+| agree, **wrong** | 2 | **10** |
+| differ, right | 263 | 294 |
+| differ, wrong | 153 | 169 |
+| systems with no bar compared | 16 | 13 |
+
+So 3.5 % of agreed bars are wrong on unseen systems (10 of 285), against
+0.8 % on the first hundred, and "below about 3 %" was optimistic. What both
+engines get wrong the same way, read off the ten: a note missing from both
+(four bars: a low whole note three bars running on one system, one quaver),
+an octave (two: a whole right-hand bar an octave low, one low C an octave
+high), an accidental (A natural read as A flat three times in a bar), a
+length (a crotchet read dotted), two notes half a beat early, and triplets
+no figure prints read as plain quavers by both. Five of the ten sit in a
+measure with no doubt of any kind. Of the 44 unlisted wrong bars 35 are in
+the 13 systems nothing was compared on and 9 in systems that were compared;
+on the first hundred 44 and 2.
+
+### The review order
+
+`review_order` over the open `engines-differ` bars, "the file's bar is
+wrong" as the thing ranked, pairs within a system:
+
+| | first 100 | held-out |
+|---|---|---|
+| open bars, of them wrong | 398, 152 | 424, 167 |
+| AUC, confidence alone | 0.607 | 0.639 |
+| **AUC, the order as shipped** | 0.754 (435 pairs) | **0.748** (468 pairs) |
+| second reading differs: wrong | 108 of 150 | 116 of 165 |
+| second reading agrees: wrong | 38 of 236 | 49 of 251 |
+
+The order holds: it was fitted on the first hundred and is as good on the
+second.
+
+### What this does and does not say
+
+- It is **one dataset of one kind of real paper**: scans of printed piano
+  music (song accompaniments from IMSLP), cut into single systems, the
+  vocal staff cropped off above and often leaving a fragment. Not whole
+  pages, not parts, not percussion, not manuscript; the fleet still has no
+  key.
+- The first reading is the crop as it came, where `sheeets transcribe` now
+  reads `deskew`; the same on both sets, so the comparison is fair and
+  neither is exactly what ships.
+- A hundred systems is small for rules that fire on a handful of bars: "0
+  better, 0 worse" for the rhythm rebuild says it did not recur, not that
+  it never will, and one worse bar in three is not a rate.
+- The engraved sets (percussion, generated, repeat signs) were not read
+  again; they have no held-out half, and every rule that shows nothing here
+  was measured mainly on them.
+- **Left exactly as found.** Nothing was tuned on these systems. Things a
+  later session might look at, with a *third* set to check them on: the two
+  worse bars above; why 10 bars of the key's pitches at other times in
+  tuplet bars draw no rebuild; an octave both engines misread.
+
+The readings are in `work/olimpic-heldout` (gitignored); the selection list,
+the harness and the per-bar results were scratch files of the session and are
+not in the tree.
+
+## Systems nothing was compared on (2026-11-13)
+
+"Held-out piano systems" ended on a count: of the 44 wrong bars with no doubt
+of any kind on them, 35 sat in 13 systems the engines were never compared on
+(first hundred: 44 of 46 in 16).  `compare_engines` gave up when the two files
+held different numbers of staves, and said one thing about the whole file; a
+second engine that read nothing left a warning and no doubt at all.  This
+section is what was done about that.  **Doubts only: no note of any file
+changes**, checked byte for byte on every set below.
+
+**The short of it.** Staves are now matched by the notes they share and the
+matched ones compared bar by bar; a staff with no match, and a file the second
+engine did not read, is said to be unchecked a line at a time and counted; and
+where nothing checked a bar, Copisteria's own second reading lists the bars it
+reads differently.  Wrong bars with nothing said about them: **46 to 3** on
+the first hundred, **44 to 9** on the held-out hundred (run once, after the
+design was fixed).  The price is doubts on right bars: about half of the
+newly listed bars on a staff of the key are right, on both hundreds (38 of 78
+and 26 of 55).
+
+### Census: what "not compared" was
+
+First hundred (`fleet/work/olimpic`, second readings `work/olimpic-multi`),
+16 systems, 249 staff-bars written, 48 wrong bars against the key, 44 of them
+with no doubt:
+
+| what differs | systems | wrong bars | unlisted | what the sidecar said |
+|---|---|---|---|---|
+| Audiveris read nothing | 3 | 4 | 3 | a warning; **no doubt** |
+| 3 staves against 2: Copisteria wrote the fragment of the vocal line above as a part of its own (one staff) and the piano as a part of two; Audiveris wrote the piano only | 9 | 23 | 21 | one `engines-differ` with no bar |
+| 3 against 2: Copisteria wrote three one-staff parts (the piano's staves not joined, one of them read twice or split) | 3 | 17 | 16 | the same |
+| 2 against 1: Audiveris read one staff of the piano's two | 1 | 4 | 4 | the same |
+
+The other doubts those 16 systems carried were about other things: 21
+`bar-length` (empty bars at the end of a line, mostly), 14 `cut-off-line`, 8
+`printed-signature`, 6 `detections-differ`, 16 `text`.  The held-out hundred
+(looked at only after the run below): 3 read nothing, 8 + 1 three against
+two, 1 two against one; 37 wrong, 35 unlisted.
+
+Engraved sets (caches read only; `work/percussion-multi`, `roundtrip-multi`,
+`repeats-next`):
+
+- **Percussion**: 8 of 86 files not compared (5 clean, 3 photocopied), 295
+  staff-bars, all the same thing: one staff to a line, which Audiveris wrote
+  as 2, 3 or 4 **parts**, one for each label it read beside a line ("B.D." /
+  "Bass Drums"), each part resting where another plays.  `join_one_instrument`
+  had refused to join them because the labels are not one instrument's.  In
+  every bar at most one of the parts holds notes.  Two more files (one piece,
+  clean and photocopied): Audiveris read nothing; 2 bars and 1.
+- **Generated (sixteen cases) and repeat signs (nine)**: none, clean or
+  photocopied.
+- No page of any set was unread by Audiveris inside a file it otherwise read.
+
+Fleet (`fleet/out/transcribe/two-frame`, caches `fleet/work/two-*`, counts
+only): of the eight cases six are compared on **every** staff-bar they hold
+(99, 960, 85, 97, 306, 68) and two are Audiveris's file because Copisteria's
+parts came apart (`uneven_grouping`; 103 and 1,026 staff-bars, one
+`second-engine-wrote` doubt each).  No stave mismatch, no unread page, no
+second engine silent.  So this hole was the piano systems' and the percussion
+benchmark's, and nothing on the fleet moves (below).
+
+### The matching rule, and its check
+
+`match_staves(mine, theirs)`: a staff of the file and a staff of the second
+engine are the same staff when the notes they share (same time, length and
+spelling; bars paired by `pair_bars`) are
+
+- at least **5**,
+- at least **a fifth** of the notes of whichever staff holds fewer, and
+- at least **3 times** what either shares with any other staff;
+
+and all matches found must run top to bottom in both files, or none is used.
+Notes only: a pitch is spelled under its clef, so shared notes are the same
+clef.  A staff that fails is left out, so of two close pairings neither is
+taken.  `as_one_staff` is the other case: where the file has one staff and
+the second engine's staves never hold notes in the same bar, they are one
+staff written as several parts, and are compared as one.
+
+**The check**: every file the engines read with the *same* number of staves,
+where the right answer is each staff with itself.  Three ways: all staves
+together; one of the second engine's staves alone against all of the file's
+(the 2-against-1 case); one of the file's alone against all of the second
+engine's.
+
+| set | files | staves | matched (each way) | matched with another staff |
+|---|---|---|---|---|
+| first hundred piano systems | 84 | 168 | 123 | **0** |
+| engraved percussion, two staves | 18 | 36 | 36 | **0** |
+| generated, two to six staves | 12 | 40 | 40 | **0** |
+| fleet (the one case of three staves) | 1 | 3 | 1 | **0** |
+
+What the three numbers are there for: among those files the best-scoring
+staff for one of Audiveris's was *not* the staff itself 5 times, always where
+its reading of the right staff shared nothing with it, and the wrong staff
+then shared 1 to 3 notes.  With "2 notes, 1.5 times any rival" as the whole
+rule a staff alone was matched wrongly twice; with 3 notes and no share
+asked, once; with the factor of 3 alone, 7 times over the three ways.  Either
+of "5 notes" and "a fifth" alone removes all of them; both are kept.  The
+largest count shared by two *different* staves was 11 on piano, 22 on a
+generated band score and 72 on the fleet's three-staff case, which is what
+the factor of 3 is for.
+
+On the 13 first-hundred systems with staves that differ, the rule compares
+all 13 on at least one staff: in the nine with a vocal fragment both piano
+staves matched (8) or one (1), and the fragment is left; of the three with
+three one-staff parts, two parts matched in two and one in the third; the
+2-against-1 matched its one.  Held against the key afterwards (which staff
+of the key each matched staff shares most with): 22 of the 23 matched pairs
+are the same staff of the key; the 23rd is an upper staff Audiveris read in
+plain eighths where the key has triplets, so that it shares one note with
+the key at all, and 23 with the file's upper staff, which is the staff it
+is.  Held-out, looked at after the run: 13 of 13.
+
+### What the sidecar says now
+
+- **Matched staves**: `engines-differ` bar by bar, exactly as when the counts
+  agree, with Audiveris's bar as the suggestion, the confidence, and the
+  second reading's mark where it has the same staves.  One `engines-differ`
+  on the whole file says how the staves were matched and which were not.
+- **A line of a staff nothing checked**: one `not-checked` doubt at its first
+  bar, naming its bars ("bars 1 to 6 of this line (6 bars, staff 1) have
+  not been checked against a second engine: ...").  One a line, not one a
+  bar: nothing is known about any one of them.  A page Audiveris could not
+  read keeps the one doubt it had.
+- **The count**: `readings.bars_unchecked` in the sidecar beside
+  `bars_compared`, in the same unit (a staff's bar); the summary line says "N
+  bar(s) not checked by a second engine", and the review screen "checked by
+  audiveris on 40 bars; 12 bars not checked by it".  Before, a file compared
+  on one staff of three would have said "checked on 40 bars" and stopped.
+- **`second-reading-differs`**: on a bar nothing checked, where Copisteria's
+  second reading (`--detector 2m`) holds other notes than its first, with
+  that reading as the suggestion.  `read_again` now also runs when bars went
+  unchecked, not only when the engines differ on a bar; about 20 s a page,
+  and only on files that have such bars.  Nothing is taken from it.
+- The second engine reading nothing is now `not-checked` doubts for every
+  line as well as the warning.
+
+### First hundred (dev; the set this was designed on)
+
+Offline, as "Held-out piano systems" describes: the live chain over the
+cached readings (copies; `fleet/work/olimpic` untouched), scored with
+`notes.compare` against the dataset's keys.
+
+| | before | after |
+|---|---|---|
+| wrong bars | 203 | 203 |
+| wrong, some doubt on the bar | 157 | 195 |
+| wrong, no doubt on the bar, in a line said to be unchecked | — | 5 |
+| **wrong, nothing said** | **46** | **3** |
+| doubts | 633 | 750 |
+| staff-bars compared | 672 | 802 |
+| staff-bars counted unchecked | — | 119 (47 on a staff of the key) |
+| MusicXML files changed | | **0 of 100** (sha256) |
+
+The 117 added doubts, and where the per-bar ones sit ("a staff of the key":
+the vocal fragment Copisteria wrote is in no key, so a doubt on it cannot be
+scored; it is a doubt on notes that should not be in the file at all):
+
+| added | doubts | on a wrong bar | on a right bar | on the fragment staff |
+|---|---|---|---|---|
+| `engines-differ` on a bar | 70 | 34 | 33 | 3 |
+| — second reading differs too | 22 | 19 | 3 | |
+| — second reading agrees | 39 | 14 | 22 | 3 |
+| — second reading has other staves, unmarked | 9 | 1 | 8 | |
+| `second-reading-differs` | 27 | 6 | 5 | 16 |
+| `not-checked` (a line each) | 20 | | | |
+
+So the newly listed bars are right about half the time (34 of 67), which is
+what `engines-differ` is on the systems that were always compared (153 wrong
+of 416), and the review order puts the likely ones first as before (19 of 22
+where the second reading differs too).  The 3 left with nothing said: two
+were always in compared systems (bars the engines agree on and both got
+wrong) and one is a bar of a newly compared staff that the engines agree on.
+
+### Held-out hundred, once
+
+Run once, with the code as it is now, after the rule and its numbers were
+fixed on the first hundred (`work/olimpic-heldout`, a copy).  Nothing was
+changed afterwards.
+
+| | before | after |
+|---|---|---|
+| wrong bars | 216 | 216 |
+| wrong, some doubt on the bar | 172 | 199 |
+| wrong, no doubt on the bar, in a line said to be unchecked | — | 8 |
+| **wrong, nothing said** | **44** | **9** |
+| — of them in the 13 systems | 35 | **0** |
+| doubts | 628 | 716 |
+| staff-bars compared | 753 | 803 |
+| staff-bars counted unchecked | — | 137 (80 on a staff of the key) |
+| MusicXML files changed | | **0 of 100** |
+
+| added | doubts | on a wrong bar | on a right bar | on the fragment staff |
+|---|---|---|---|---|
+| `engines-differ` on a bar | 23 | 5 | 15 | 3 |
+| `second-reading-differs` | 45 | 24 | 11 | 10 |
+| `not-checked` (a line each) | 20 | | | |
+
+It disappoints in one way and not in another, and both are reported as they
+came.  **Fewer systems match**: 8 of the 13 are compared on some staff (13 of
+16 before).  Three are Audiveris reading nothing; in the other two it read
+4 bars where the file has 9, and 18 notes (one staff under a G clef on the
+first line) where the file has 58, and no staff shares enough.  And **the matched staves list fewer wrong bars**: 5 of 20
+newly listed bars are wrong where it was 34 of 67.  What carries the held-out
+result is the second reading on the unchecked bars: of 80 unchecked bars on a
+staff of the key it differs on 35 and 24 of those are wrong, against 8 wrong
+of the 45 it reads the same (first hundred: 6 of 11 against 5 of 36).  That
+signal was already known to hold on held-out data ("The review order"), and
+here it is the only witness there is.
+
+### Engraved sets
+
+Through the tools, on copies of the caches (`work/percussion-staves`,
+`roundtrip-staves`, `repeats-staves`), before and after the change; never
+`--fresh`.  A wrong bar is "flagged" by the tools if any doubt names its bar,
+so a `not-checked` doubt flags the first bar of its line and no other.
+
+| set | input | wrong bars | bars some doubt names | wrong and not named | notes right | files changed |
+|---|---|---|---|---|---|---|
+| percussion (43 pieces read) | clean | 271 | 779 → 862 | **41 → 27** | 17,193 → 17,193 | 0 of 43 |
+| | photocopy | 270 | 845 → 923 | **34 → 28** | 17,228 → 17,228 | 0 of 43 |
+| generated (16) | clean | 4 | 46 → 46 | 0 → 0 | 4,827 → 4,827 | 0 of 16 |
+| | photocopy | 7 | 73 → 73 | 0 → 0 | 4,824 → 4,824 | 0 of 16 |
+| repeat signs (9) | clean | 41 | 128 → 128 | 3 → 3 | | 0 of 9 |
+| | photocopy | 37 | 139 → 139 | 5 → 5 | | 0 of 9 |
+
+All 136 MusicXML files the tools wrote are byte for byte what they were.  The
+generated and repeat-sign cases have no file of the kind and nothing in them
+moves.  On percussion it is ten files:
+
+- **The eight written as parts** (`as_one_staff`): 295 bars now compared, 118
+  agreed.  159 bars newly listed, **18 of them wrong, and those are all 18
+  wrong bars of these files that no doubt had named** (12 clean, 6
+  photocopied).  The other 141 are right bars.  One file accounts for the
+  shape of it: on a one-line bass-drum part Audiveris writes nearly every
+  head a step higher than Copisteria (`x:A5` where the file has `x:G5`), so 42
+  of 44 bars differ and 5 are wrong.  Two files are the other way (51 bars,
+  49 agreed, the 2 listed both wrong; 34 bars, all agreed).  This is what
+  `engines-differ` costs on engraved percussion in general, more so: 11 % of
+  these listings are wrong bars against 29 % of all bars named on the set.
+- **The two Audiveris read nothing on** (one snare piece, 2 bars and 1): a
+  `not-checked` doubt each; the second reading, now made for them, lists 2
+  bars clean, both wrong and neither named before, and 1 photocopied that
+  another doubt named already.
+
+### The fleet, counts only
+
+The live chain over copies of the eight cases' cached readings
+(`fleet/work/two-*`), before and after: **no bar moves.**  Every one of the
+eight files is byte-identical and carries the same doubts, kind for kind
+(74, 496, 84, 227, 55, 168, 59, 81).  `bars_unchecked` is 0 on the six
+Copisteria wrote, where every staff-bar was compared before as now.  The two
+files Audiveris wrote (`uneven_grouping`) are a whole file one engine read
+alone, said by their one `second-engine-wrote` doubt; they are not counted as
+unchecked and nothing here touches that path.  So on real paper this has been
+shown on piano systems only.
+
+### Rejected, or considered and not done
+
+- **Matching by clef as well as by notes.**  Not used.  Audiveris named a G
+  clef on the first line and one on the third on a system whose two staves
+  share 13 and 8 notes with the file's two; a clef test would have refused
+  it, and shared notes already mean the same clef where it matters.
+- **Smaller thresholds.**  Measured above: 2 or 3 shared notes with no share
+  asked match a staff with the wrong one; the factor of 3 by itself does not
+  stop it.
+- **Matches that cross.**  Refused outright, all of them: none occurred on
+  the 23 piano systems of the two hundreds whose staves differ in number.
+- **One `not-checked` doubt a bar.**  119 and 137 doubts on the two hundreds
+  for bars about which nothing is known, against 20 lines each; the count is
+  in `bars_unchecked` instead.
+- **Putting a page Audiveris could not read under the same doubts.**  Left
+  with its one page doubt (tests pin it and it points at the page); its bars
+  are in `bars_unchecked` and the second reading lists the ones it differs
+  on.  No set here has such a page.
+- **Forgiving a constant offset of one line between the engines** on a
+  percussion staff, which is most of the 141 right bars listed above.  Not
+  done: every forgiveness so far was measured against keys first ("What the
+  engines differ on") and this one has not been.
+- **Taking anything on the strength of a matched staff.**  `take_fuller_bars`,
+  `take_second_readings`, `take_agreed_rhythms` and `dropped_bars` still do
+  nothing when the staves differ in number, which is why no note changes.
+  They could use the matching; that is a change to notes and wants its own
+  measurement, on systems neither hundred has.
+- `repeat_signs.forgive` took a doubt off by the second engine's bar *in the
+  same row*; with other staves that is another staff, and it now takes
+  nothing off there.  Before today no such file had a doubt to take off.
+
+### Found and left alone
+
+- `second_reading_marks` and `checker_marks` mark nothing where the reading
+  has other staves than the file: 9 of the 70 bars newly listed on the first
+  hundred have no second-reading mark, so they sort by confidence alone.
+- `repeat_signs.fill` and `second_saw` pair the two files' staves by their
+  place even when the counts differ.  As before; not looked into.
+- The review app offers "Use the other engine's bar" on a newly listed bar
+  as on any `engines-differ` with a suggestion, and `decisions.other_bar`
+  refuses it (the files hold different numbers of staves), so the press comes
+  back with the sentence saying so.  Not changed.
+- The fragment of the vocal staff that Copisteria writes as a part of its own
+  is in the file, on most of these systems.  Its lines are `not-checked`
+  and 16 + 10 of the `second-reading-differs` doubts are on it; nothing
+  removes it or says "this staff is not the piano's" (the `cut-off-line`
+  doubt says a line is cut by the image's edge).
+- The mirror of `as_one_staff` (the *file* holding several parts that never
+  play together, the second engine one staff) did not occur and is not done.
+- The review screen was not put beside a scan for this change; the summary
+  line and the two new sentences are covered by vitest only.
+
+The first hundred's and the held-out hundred's readings were copied to a
+scratch folder and read there; `fleet/` and `work/olimpic-heldout` were not
+written to.  The engraved copies are `work/percussion-staves`,
+`work/roundtrip-staves` and `work/repeats-staves` (gitignored; about 6 GB,
+safe to delete).  The harness and the per-bar results were scratch files of
+the session and are not in the tree.
+
+### The sixth deploy (2026-11-13)
+
+Image `e3703df60f5a`, 704 tests in the smoke run, bundle `index-C_bIE4lU.js`,
+health OK. Checked on the live tree from cache before it went: generated clean
+4,827 of 4,831 and percussion clean 17,193 of 18,319 (2,022 of 2,475 bars),
+both as before. The work copies of every earlier experiment were deleted
+(73 GB); `work/*-multi`, `repeats-next` and the two `olimpic-*` folders stay.
+Not looked at: the review screen with a `not-checked` doubt beside a scan.
+
+## A fresh hundred, and where the wrong notes are (2026-11-13)
+
+Both hundreds of piano systems are spent: the first was tuned on, the second
+was read once to see whether the tuning held.  This section reads a third
+hundred, says what the chain is worth on it, takes every wrong bar of the
+finished files apart by cause, and counts what the list of doubts costs a
+person.  **Measurement only: nothing under `src/` or `app/` was changed, no
+rule was touched on the strength of anything here.**
+
+**The short of it.**  Copisteria alone 4,841 of 5,965 notes (0.812), the
+finished file 4,993 (0.837): the chain adds 152, in 27 bars, 26 better, one the
+same, none worse.  But 90 of the 152 are triplets written in on two systems of
+songs where the same rule had already fired in the first hundred; in songs
+where no rule had fired before it adds 60.  The largest thing found is not a
+rule that exists: **six systems are written under a key signature that is not
+the page's, 267 notes are lost in their bars, and on five of the six
+Copisteria's own detections print the right signature and the sidecar already
+says so** (`printed-signature`).  Under the printed signature those five files
+would hold 144 more of the key's notes.  Of 762 doubts, 536 are
+`engines-differ`, and 292 of those sit on a right bar.
+
+### The set, and why it is not from a train split
+
+- **OLiMPiC scanned has no train split.**  The archive (`fleet/datasets/
+  olimpic-scanned/`, from github.com/ufal/olimpic-icdar24, as before) holds
+  `samples.dev.txt` (1,438 systems of 100 songs) and `samples.test.txt` (1,493
+  of 100 songs) and nothing else; the dataset's train set is the *synthetic*
+  one, which is engraved, not scanned, and is not on this machine.  Nothing
+  was downloaded.
+- **So the fresh hundred is the rest of the dev split**: for each of the 100
+  dev songs, sorted by id, the systems of that song that are not in the first
+  hundred, sorted, and one taken with `random.Random(20261113)`, one
+  `rng.choice` a song in that order.  Written to a file before the first
+  engine started.
+- **Disjoint by system, not by song.**  0 of the 100 ids are in
+  `fleet/work/olimpic`, `work/olimpic-multi` or `work/olimpic-heldout`.  All
+  100 songs are songs of the first hundred (another system of each); none is
+  a song of the test split.
+- **Why dev and not test.**  The test split's other 1,393 systems are from
+  songs no rule has been tuned on.  Drawing the tuning set from dev leaves
+  them as the only place a later rule can be checked on songs it has not
+  seen.  The price is that today's "what the chain adds" is on songs the
+  rules were tuned on, and it shows (below).
+- **A different mix of systems**: 16 of the 100 are a page's first system (77
+  and 81 of the first two hundreds, whose rule took a first system from every
+  other song).  Page-first 700 of 871 notes right (0.804), the other 84
+  systems 4,293 of 5,094 (0.843).
+- **This is now the tuning set.**  A rule may be designed and measured on
+  `work/olimpic-fresh`.  It is not evidence that a rule holds; that needs
+  systems of the test split that are not in the held-out hundred, read once.
+
+### How they were read
+
+As the held-out hundred, with its harness (`run_engines.py`, the folder
+changed; `hlab.py` and `score.py` imported as they are): Copisteria on the
+crop as it came, Audiveris 5.6.2 three ways, Copisteria's small detector for
+every system, into `work/olimpic-fresh/<id>/first`, `second`, `again`; scored
+offline by the live `read_with_two_engines` over the cached readings against
+the dataset's MusicXML.  Nothing written under `fleet/`.
+
+- Audiveris read nothing on 2 systems (5079391_p3-s4, 6505088_p4-s4); the
+  small detector read nothing on 2 (6001354_p1-s3, 6641170_p3-s3); Copisteria
+  read all 100.  No bar was compared on 4 systems.  Copisteria wrote a
+  fragment of the vocal staff on 8.
+- 52 minutes by the clock with two systems at once, 6,193 engine-seconds:
+  Copisteria 10.8 s a system (median), Audiveris's three readings 39.7 s, the
+  small detector 8.4 s.
+
+### The three hundreds side by side
+
+| | first 100 (dev; tuned on) | held-out 100 (test) | **fresh 100 (dev songs, other systems)** |
+|---|---|---|---|
+| Copisteria alone | 4,911 / 5,691 (0.863) | 4,880 / 5,453 (0.895) | **4,841 / 5,965 (0.812)** |
+| — bars exact, wrong bars | 571 / 788, 227 | 596 / 816, 224 | 525 / 808, 269 |
+| Audiveris alone, three readings | 3,045 (0.535) | 3,173 (0.582) | 2,965 (0.497) |
+| **the chain as shipped** | 5,107 (0.897) | 4,902 (0.899) | **4,993 (0.837)** |
+| — bars exact, wrong bars | 595, 203 | 604, 216 | 548, 246 |
+| what the chain adds: notes, bars exact | +196, +24 | +22, +8 | **+152, +23** |
+| bars the chain changes: better / same / worse | 26 / 0 / 0 | 10 / 3 / 2 | **26 / 1 / 0** |
+| doubts (open) | 750 | 716 | 762 (635) |
+| wrong bars some doubt names | 195 | 199 | 238 |
+| wrong, only in a line said to be unchecked | 5 | 8 | 4 |
+| **wrong, nothing said** | 3 | 9 | **4** |
+| staff-bars compared, agreed | 802 | 803 | 771, 230 |
+| bars the engines agree on: wrong of all | 2 of 256 | 10 of 285 | 1 of 227 |
+| review order, AUC (confidence alone) | 0.754 (0.607) | 0.748 (0.639) | 0.760 (0.687), 479 pairs |
+| second reading differs: wrong | 108 of 150 | 116 of 165 | 151 of 202 |
+| second reading agrees: wrong | 38 of 236 | 49 of 251 | 75 of 295 |
+
+(The first two columns' doubt and unlisted figures are the ones "Systems
+nothing was compared on" gives after its change; the agreed-bar and order
+figures are from "Held-out piano systems", before it.)
+
+This set is the hardest of the three as Copisteria reads it (0.812), and the
+finished figure is six points under the other two.  The listing holds: 4
+wrong bars of 246 with nothing said, one agreed bar wrong, the same order.
+
+Each rule, one switched off at a time, bars judged by the key's notes held:
+
+| rule | bars changed | better / same / worse | notes |
+|---|---|---|---|
+| fuller bar | 1 | 1 / 0 / 0 | +1 |
+| second reading taken | 10 | 10 / 0 / 0 | +11 |
+| frame (time, clefs, plain tuplets) | 0 | | 0 |
+| rhythm rebuild | 17 | 16 / 1 / 0 | +142 |
+| — triplets written in | 4 | 4 / 0 / 0 | +90 |
+| — printed values written in | 13 | 12 / 1 / 0 | +52 |
+| agreed rhythms, dropped bars, repeat signs | 0 | | 0 |
+| partial line-up | 1 | 1 / 0 / 0 | +2 |
+| all together | 27 | 26 / 1 / 0 | +152 |
+
+- **The triplets are the same songs.**  The four bars of triplets written in
+  are two systems (6389103_p1-s2, 80 notes; 4985990_p5-s3, 10), and both are
+  songs where the rule wrote triplets in on the first hundred.  A song that
+  prints unfigured triplets prints them on every system, so this is the rule
+  finding the same music again, not finding new music.  It fired on no other
+  song of the hundred (it fired on six songs of the first hundred, on none of
+  the held-out).
+- **The printed values are new songs**: 13 bars on 9 systems of 9 songs, none
+  a song where it had fired before (it was 3 bars and 7 notes on the first
+  hundred, 2 bars and nothing held-out): 12 better, 1 the same, 52 notes; 22
+  of them on one system (5098678_p2-s2).
+- **Second reading taken**: 10 bars on 8 systems, all better, all exact
+  afterwards; 8 songs, none where it had fired on the first hundred.  With
+  the held-out record that is 16 better and 1 worse on real paper outside
+  the set it was designed on.
+- Over the songs where no rule had changed a bar of the first hundred the
+  chain adds 60 notes; the other 92 are three songs.
+- The frame changes nothing here, though the frame is where this set is
+  worst (below): what it sets is the time signature, a missing clef change
+  and a figureless tuplet.  It does not set the key signature.
+
+### Every wrong bar, by cause
+
+As "Wrong bars by cause" (its `classify`, each bar to the first cause it
+fits, in the table's order), with the pitch causes split finer and the key
+signature added.  972 notes lost in 266 differences on 83 systems: 246 are a
+bar of the file (3 of them on a staff the file lacks), 20 a bar of the key
+the file has no bar for.  "Exact" is the other reading holding the key's bar
+note for note, aligned with the key on its own; "would add" is the key's
+notes that reading holds beyond the file's, summed over the bars where it
+holds more, so it is an oracle: it assumes the better bar is known.  The
+second reading is framed as the chain frames it.
+
+| cause | bars | notes lost | extra notes | some doubt names the bar | Audiveris exact | second reading exact | either | Audiveris's bar would add | the second reading's would add | the better of the two | systems |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| bar not in the file | 23 | 174 | 0 | 0 | 7 | 1 | 8 | 98 | 37 | 123 | 9 |
+| bar the key does not have | 8 | 0 | 36 | 8 | | | | | | | 4 |
+| notes missing, the rest right | 23 | 47 | 0 | 21 | 7 | 2 | 9 | 14 | 7 | 20 | 19 |
+| extra notes, the rest right | 47 | 0 | 134 | 46 | 14 | 1 | 14 | 0 | 0 | 0 | 28 |
+| pitch: accidentals only | 16 | 30 | 30 | 16 | 5 | 3 | 8 | 9 | 7 | 15 | 11 |
+| pitch: a step out | 7 | 7 | 7 | 7 | 2 | 1 | 3 | 2 | 1 | 3 | 5 |
+| pitch: some notes an octave out | 1 | 1 | 1 | 1 | 0 | 1 | 1 | 0 | 1 | 1 | 1 |
+| pitch: a third out at most | 2 | 2 | 2 | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 2 |
+| pitch: further out, or mixed | 8 | 26 | 26 | 8 | 1 | 1 | 2 | 4 | 12 | 13 | 7 |
+| pitch: the whole bar moved (a clef) | 4 | 22 | 22 | 4 | 2 | 3 | 3 | 15 | 18 | 18 | 2 |
+| pitch, under a clef that is not the key's | 20 | 72 | 72 | 19 | 2 | 3 | 3 | 6 | 22 | 23 | 11 |
+| accidentals only, under a key signature that is not the key's | 18 | 133 | 133 | 18 | 7 | 0 | 7 | 48 | 51 | 99 | 5 |
+| under a time signature that is not the key's | 1 | 6 | 10 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 |
+| tuplet in the bar, rhythm wrong | 20 | 219 | 225 | 20 | 4 | 2 | 5 | 38 | 46 | 70 | 13 |
+| rhythm only, the same pitches | 19 | 60 | 60 | 19 | 3 | 7 | 9 | 10 | 17 | 24 | 15 |
+| fewer notes read, and others wrong | 24 | 119 | 68 | 24 | 9 | 2 | 10 | 72 | 26 | 81 | 13 |
+| more notes read, and others wrong | 17 | 25 | 89 | 17 | 5 | 1 | 6 | 7 | 7 | 11 | 16 |
+| the same count, pitch and rhythm both wrong | 8 | 29 | 29 | 8 | 2 | 2 | 4 | 11 | 10 | 20 | 7 |
+| **all** | 266 | 972 | 944 | 238 | 70 | 30 | 92 | 334 | 262 | 521 | 83 |
+
+No bar was "notes written on the other staff" (the test is that every lost
+note of the bar is a spare note of the other staff's bar), and no lost note
+taken singly is either.  Voice cannot be judged: `notes.py` leaves it out on
+purpose.
+
+The same, grouped the way the question was asked, by notes lost:
+
+| cause | bars | notes lost | either reading exact | the better of the two would add |
+|---|---|---|---|---|
+| tuplets | 20 | 219 | 5 | 70 |
+| a bar of the key not in the file | 23 | 174 | 8 | 123 |
+| several things at once (other) | 49 | 173 | 20 | 112 |
+| frame: key signature | 18 | 133 | 7 | 99 |
+| frame: clef | 24 | 94 | 6 | 41 |
+| rhythm only | 19 | 60 | 9 | 24 |
+| missing notes | 23 | 47 | 9 | 20 |
+| pitch: accidental | 16 | 30 | 8 | 15 |
+| pitch: further, a third, mixed | 10 | 28 | 2 | 13 |
+| pitch: step | 7 | 7 | 3 | 3 |
+| frame: time signature | 1 | 6 | 0 | 0 |
+| pitch: octave | 1 | 1 | 1 | 1 |
+| extra notes (134 of them) | 47 | 0 | 14 | 0 |
+| a bar the key does not have (36 extra notes) | 8 | 0 | | |
+
+The oracle over everything: taking Audiveris's bar wherever it holds more of
+the key's notes is +334, the second reading's +262, the better of the two
++521 of the 972.  Nothing here says how to know which bar is the better one;
+every selection rule tried so far has lost ("Where the wrong notes come
+from").  The finished file never holds fewer of the key's notes in a wrong
+bar than Copisteria's own file did (0 bars).
+
+Each lost note on its own, put with the nearest spare note of the file's bar:
+
+| what became of the key's note | notes |
+|---|---|
+| the file has it with another accidental | 237 |
+| it is in a bar the file lacks | 174 |
+| no note of the file answers it | 169 |
+| the file has a note at that time and length, further off than a third | 113 |
+| the same pitch at another time and another length | 89 |
+| the same pitch and length at another time | 82 |
+| the same pitch and time, another length | 53 |
+| an octave or octaves out | 19 |
+| a third out | 14 |
+| a step out | 12 |
+| another pitch and length at that time | 10 |
+| **all** | 972 |
+
+315 spare notes of the file answer no lost note.
+
+What the tables say:
+
+- **The frame is the largest cause, counted by what is in force rather than
+  by first fit.**  Wrong bars whose key signature is not the key's: 40, on 6
+  systems, 267 notes lost in them (197 of the 237 "another accidental"
+  notes).  Whose clef is not the key's: 27 bars on 13 systems, 109 lost
+  (17 a G clef where the key has F, 10 the other way).  Whose time is not the
+  key's: 7 bars on 2 systems, 62 lost (6 of them 4/4 for 2/2, where the notes
+  lost are the key signature's, the same system).  The first-fit table hides
+  this because a bar under the wrong key that also has a tuplet or a missing
+  note is counted there.
+- **The key signature, system by system.**  The file has no signature where
+  the key has 3 sharps, 5 sharps, 4 flats, 4 sharps (four systems); none on
+  the upper staff and 2 flats on the lower where the key has 4 flats (one);
+  3 sharps where the key has 4 flats before a change to 5 sharps (one,
+  5989993_p2-s3).  Audiveris's file has the key's signature on 34 of the 40
+  bars (five systems of six), Copisteria's second reading on 16 (two).
+  **Copisteria's own detections print the key's signature on five of the six**,
+  and the sidecar says so in a `printed-signature` doubt on each ("the file
+  has no sharps or flats in the key signature here; the page prints 4
+  flats"); on the sixth the two staves' printed signatures differ (none, 6
+  flats) and neither is the key's.  Three other key doubts of that kind are
+  on files whose signature is right: two on the vocal fragment, one printing
+  4 sharps on a lower staff whose key (and file) has 5.
+- **What the printed signature would be worth**, simulated in a scratch copy
+  and written nowhere: on the five systems, the signature set to the one
+  printed and every note with no accidental of its own (and none earlier on
+  its line in the bar) given the signature's alteration: **126 → 270 of 337
+  notes right, 4 → 19 of 38 bars exact**; by system +9, +33, +44, +5, +53.
+  That is 144 of the 972 lost notes, from five systems, with the evidence
+  already read and listed.  A rule that asked for both staves to print the
+  same signature and Audiveris to have read it too would have taken these
+  five and none of the other four (one hundred; a count, not a rate).  On
+  the first hundred "accidentals only" was 23 notes; this set has more
+  systems from the middle of a page.
+- **Tuplets** are 219 notes in 20 bars on 13 systems after the rebuild has
+  taken its 142.  In 12 the key has a tuplet (three bars of one system lose
+  57: nineteen notes each, none right in any reading); in 8 the tuplet is the
+  file's and the key has none, and Audiveris has the key's bar exactly in 4
+  of those 8.  Either reading is exact in 5 of the 20.
+- **Bars not in the file** are 174 notes on 9 systems, and it is not a bar
+  dropped from a line: in 5 of the 9 Copisteria's file has three staves (the vocal fragment, or the
+  piano's staves not joined) and in 2 one staff, each with fewer bars than
+  the page, and in 2 it has two staves and is one or two bars short (the
+  file's staves hold 1 to 4 bars where the key has 2 to 6).  **Audiveris wrote two staves with the key's number
+  of bars on all nine** and holds 98 of the 174 notes.  No doubt names such a
+  bar (there is no bar to name), but 8 of the 9 files carry a `missing-bars`
+  or `not-checked` doubt; `dropped_bars.put_in` took none (it wants one part,
+  one staff, and the place certain).
+- **Several things at once** (173 notes, 49 bars) is where Audiveris's bar is
+  most often the better one: exact in 16, +90 notes; 9 of the 24 "fewer notes
+  read" bars are exact in Audiveris.
+- **Extra notes, the rest right**: 47 bars, 134 notes the key does not have,
+  no note lost; Audiveris exact in 14.  All but one named by a doubt.
+- **Clef**: Audiveris's bar is under the key's clef in 15 of the 27, the
+  second reading's in 5; but its bar is exact in only 4 of the 24 first-fit
+  clef bars.  `frame.clefs_as_printed` changed nothing on this set.
+- **Half of the 972 are in 11 systems**; the worst ten lose 68, 57, 57, 56,
+  43, 41, 40, 35, 35, 32.  27 systems have every note right, 17 differ from
+  the key in nothing.  A grace note is in 9 of the wrong bars (8 notes).
+- **Wrong and named by no doubt**: 28 differences: the 20 bars with no bar
+  in the file, 3 on a staff the file lacks, and 5 others (2 notes missing, 1
+  extra note, 1 time signature, 1 clef).
+
+### What the list of doubts costs
+
+762 doubts on 100 files (7.6 a file, median 7, most 24), 635 of them open.
+The files hold 813 staff-bars of a staff of the key; 246 are wrong.  Some
+doubt names 560 of them: 238 wrong, **322 right**, so 56 % of the right bars
+(322 of 570) carry a doubt and 58 % of the bars a person is sent to are right.
+
+| doubt kind | doubts | resolved (the file was changed, or it is a list) | names no bar | on the fragment staff | on a wrong bar | on a right bar | wrong, of those on a scored bar |
+|---|---|---|---|---|---|---|---|
+| `engines-differ` | 536 | 10 | 8 | 0 | 236 | 292 | 45 % |
+| — second reading differs too | 211 | 9 | | | 152 | 59 | 72 % |
+| — second reading agrees | 296 | 1 | | | 75 | 221 | 25 % |
+| — — and one of Audiveris's other readings is the file's bar | 33 | 0 | | | 0 | 33 | 0 % |
+| — second reading unmarked | 21 | 0 | | | 9 | 12 | 43 % |
+| — one of Audiveris's other readings is the file's bar (all) | 39 | 0 | | | 0 | 39 | 0 % |
+| — no confidence given | 97 | 2 | | | 46 | 51 | 47 % |
+| `text` | 100 | 100 | 100 | | | | |
+| `detections-differ` | 40 | 0 | 0 | 2 | 29 | 9 | 76 % |
+| `written-as-printed` | 17 | 17 | 0 | 1 | 4 | 12 | 25 % |
+| `printed-signature` | 17 | 0 | 2 | 2 | 12 | 1 | 92 % |
+| `not-checked` (a line each) | 15 | 0 | | | | | 6 wrong of 74 bars in those lines; 5 lines hold one |
+| `bar-length` | 13 | 0 | 0 | 0 | 4 | 9 | 31 % |
+| `cut-off-line` | 8 | 0 | 8 | | | | |
+| `second-reading-differs` | 6 | 0 | 0 | 3 | 2 | 1 | 67 % |
+| `missing-bars` | 5 | 0 | 5 | | | | |
+| `rhythm-as-printed` | 2 | 0 | 0 | 0 | 2 | 0 | |
+| `split-bar`, `voice-rests-alone`, `rest-and-notes` | 3 | 0 | 1 | 0 | 1 | 1 | |
+
+(A `written-as-printed` doubt is the record of a change, so "on a right bar"
+is the change having worked: 12 of 16; the 4 are bars still wrong after it.)
+
+Open `engines-differ` doubts on a bar of the key, by the first engine's
+confidence in the bar: under 0.9, 134 wrong of 191; 0.9 to 0.99, 23 of 70;
+0.99 to 0.999, 25 of 116; 0.999 and over, 7 of 46; none given, 46 of 95.
+"Audiveris has no bar here at all": 10 wrong of 22.
+
+The kinds with the worst record, by doubts on right bars:
+
+1. **`engines-differ` where Copisteria's second reading agrees with its
+   first**: 221 doubts on right bars, three quarters of that group and 68 %
+   of every doubt on a right bar (221 of 325).  Inside it the bars one of Audiveris's own
+   other readings holds as the file does are right 33 times of 33 (39 of 39
+   counting those the second reading differs on); on the first two hundreds
+   that mark was 32 of 34 and was left as order and wording.  With today's
+   that is 71 of 73 on real piano.
+2. **`engines-differ` at high confidence**: 0.999 and over, 39 right of 46;
+   0.99 and over, 130 right of 162.
+3. **`bar-length`**: 9 right of 13 (19 bar-doubts on right bars counting both
+   staves of a measure).
+4. **`text`**: one a file, 100 doubts that name no bar and are first in every
+   sidecar.  Not a precision, a fixed cost: 13 % of all doubts.
+
+The best: `printed-signature` (12 of 13 on a wrong bar, and it is the key
+signature above), `detections-differ` (29 of 38), `engines-differ` with the
+second reading differing (152 of 211).
+
+**How far the first doubts reach.**  Within each file, its doubts in the
+given order; a cell is the wrong bars a named doubt has reached (of the 246)
+and how many doubts were read to get there, summed over the 100 files.
+`not-checked` names a line, not a bar, and reaches nothing here.
+
+| order within each file | first 10 % of its doubts | 25 % | 50 % | 100 % |
+|---|---|---|---|---|
+| as the review screen shows them (the sidecar's order, `engines-differ` bars re-ordered among their own places) | 15 (6 %) in 119 | 74 (30 %) in 226 | 141 (57 %) in 410 | 238 (97 %) in 762 |
+| as the sidecar lists them | 15 (6 %) in 119 | 55 (22 %) in 226 | 112 (46 %) in 410 | 238 (97 %) in 762 |
+| at random (mean of 200 shuffles) | 43 (18 %) in 119 | 82 (33 %) in 226 | 141 (57 %) in 410 | 238 (97 %) in 762 |
+| the `engines-differ` bars first, in review order, then the rest | 78 (32 %) in 119 | 136 (55 %) in 226 | 197 (80 %) in 410 | 238 (97 %) in 762 |
+| `engines-differ` bars alone, in review order | 67 (27 %) in 94 | 110 (45 %) in 164 | 155 (63 %) in 283 | 236 (96 %) in 528 |
+| the best any order could do | 96 (39 %) in 119 | 157 (64 %) in 226 | 222 (90 %) in 410 | 238 (97 %) in 762 |
+
+| | the first doubt of each file | 2 | 3 | 5 | 10 |
+|---|---|---|---|---|---|
+| as the review screen shows them | 8 (3 %) in 100 | 58 (24 %) in 197 | 104 (42 %) in 293 | 153 (62 %) in 470 | 225 (91 %) in 713 |
+| at random | 35 (14 %) in 100 | 69 (28 %) in 197 | 101 (41 %) in 293 | 158 (64 %) in 470 | 230 (94 %) in 713 |
+| the `engines-differ` bars first | 66 (27 %) in 100 | 121 (49 %) in 197 | 150 (61 %) in 293 | 197 (80 %) in 470 | 237 (96 %) in 713 |
+| the best any order could do | 83 (34 %) in 100 | 139 (57 %) in 197 | 176 (72 %) in 293 | 218 (89 %) in 470 | 238 (97 %) in 713 |
+
+- **The order of the review screen as a whole is no better than chance**
+  until half the list has been read, and worse at the top: the doubts that
+  name no bar (`text` always, `cut-off-line`, the notes on the file) come
+  first in the sidecar and the review order only moves the differing bars
+  among their own places.  The first doubt of a file reaches a wrong bar 8
+  times in 100.
+- **The review order itself is good**: with the differing bars put first it
+  reaches 32 % of the wrong bars in the first tenth of the doubts and 80 % in
+  half, against 39 % and 90 % for an order that knew the answers, and 66 of
+  100 first doubts are on a wrong bar.  AUC 0.760 within files, as on the
+  other two hundreds.
+- 8 wrong bars are reached by no doubt at any length (4 in a line said to be
+  unchecked, 4 with nothing said); the 20 bars the file has no bar for are
+  not among the 246.
+
+### What this does and does not say
+
+- One dataset, one kind of paper, single systems cut from a page, as before;
+  a hundred systems; the first reading is `plain`, where the product reads
+  `deskew`.
+- The songs are the first hundred's.  The +152 is not an unseen-song figure
+  and the triplets show why; the held-out +22 stays the only one of those.
+- The anatomy is of this set.  The key signature was 23 notes on the first
+  hundred and is 267 here in six systems: causes sit in a few systems, and
+  the next hundred will have its own.
+- The oracle columns are upper bounds with the answer known, not what a rule
+  would get.
+- **Nothing was changed.**  What a later session might try on this set, in
+  the order of what the tables say it could buy, each to be checked once on
+  unread systems of the test split:
+  1. The key signature set to what the page prints (`frame.py` already sets
+     time and clef; the detections and the doubt exist): 144 notes on five
+     systems here, guarded by the two staves printing the same and the second
+     engine agreeing.  It is a reading, not an edit, by this project's rule.
+  2. A system Copisteria wrote with the wrong staves (three parts, or one
+     staff) while Audiveris wrote two staves and more bars: 7 systems, 135
+     notes in bars the file lacks, Audiveris holding 70 of them.  The `uneven_grouping` idea, for a single page.
+  3. The doubts on right bars: the checker's mark (71 of 73 right on real
+     piano over three hundreds) and where the bar-less doubts stand in the
+     list.  Order and wording, no note.
+  4. Tuplets the file invents (8 bars, Audiveris exact in 4).  Small, and the
+     rule that touches tuplets is the one that transferred worst.
+
+The readings are in `work/olimpic-fresh` (gitignored, 100 folders).  The
+selection list (seed 20261113), the harness and the per-bar results were
+scratch files of the session and are not in the tree.
+
+## One review order over every doubt (2026-11-13)
+
+"What the list of doubts costs" found the review screen's order no better
+than chance: the sidecar's order stood, with `text` and the notes on the file
+first, and only the `engines-differ` bars moved, among their own places.
+This makes it one order over every kind, decided in one place.  **Order only:
+no doubt is dropped, hidden or settled, no note changes, the sidecar's list
+and its indices are as they were.**
+
+### The order (`review.py`, `review.order`)
+
+Seven groups; within a group the first engine's confidence, lowest first,
+those with none after, in bar order, then as the sidecar lists them.
+
+| | group | what is in it |
+|---|---|---|
+| 0 | bars or a page the file lacks | open `missing-bars`, `bar-count`, `page-failed` |
+| 1 | a bar the first engine read two ways | open, on a bar, `reread_differs`, or the kind `second-reading-differs` |
+| 2 | any other open doubt on a bar | every kind, the kind deciding nothing |
+| 3 | any other open doubt | names no bar (`cut-off-line`, staves the engines could not match, …), or a line (`not-checked`) |
+| 4 | a differing bar the checker half agrees with | open, `checker_agrees` |
+| 5 | a record, on a bar | resolved (`written-as-printed`, a bar taken or put in), and `text` on a bar |
+| 6 | a record, no bar | `text`, and anything else resolved that names no bar |
+
+Where it is decided and who follows:
+
+- `review.py` is a leaf (it imports nothing of the readers; a test holds its
+  four kind names against theirs) and works on a `Doubt` or on the
+  dictionary a sidecar holds.  `two_engines.review_order` is now that
+  function and returns every index, where it returned the differing bars.
+- The sidecar gains `"review_order"`: the indices in the order to read them.
+  Its `"doubts"` list does not move, because a review and an offer are kept
+  by a doubt's place in it.  The `take` route writes the new version's order.
+- The server gives every doubt a `rank` when a version is asked for, worked
+  out then from the doubts and not read from the sidecar, **so a version read
+  before today is shown in the new order too**.
+- The app sorts by `rank` (`reviewOrder` in `app/src/lib/doubts.ts`); a list
+  that comes with none is shown as before.
+
+### What it reaches
+
+As "How far the first doubts reach": within each file, the wrong bars a named
+doubt has reached once the first 10 / 25 / 50 / 100 % of its doubts are read,
+and with the first doubt alone, summed over the files.  Designed on the fresh
+hundred with that section's harness (`study.pkl`, the doubts of the chain as
+it was this morning); the first hundred was run once afterwards, through the
+same `study.py` over its cached readings and the code as it stood at the
+time (another change to the frame was in progress in the tree).
+
+| fresh hundred, 246 wrong bars, 762 doubts | 10 % | 25 % | 50 % | 100 % | first doubt |
+|---|---|---|---|---|---|
+| as shown before | 15 | 74 | 141 | 238 | 8 |
+| at random (200 shuffles) | 43 | 81 | 141 | 238 | 35 |
+| `engines-differ` bars first, the rest as written (that section's row) | 78 | 136 | 197 | 238 | 66 |
+| **one order** | **75** | **134** | **199** | 238 | **63** |
+| the best any order could do | 96 | 157 | 222 | 238 | 83 |
+
+| first hundred, 203 wrong bars, 750 doubts | 10 % | 25 % | 50 % | 100 % | first doubt |
+|---|---|---|---|---|---|
+| as shown before | 8 | 49 | 107 | 195 | 2 |
+| at random | 34 | 65 | 110 | 195 | 27 |
+| `engines-differ` bars first, the rest as written | 73 | 121 | 164 | 195 | 56 |
+| **one order** | **72** | **122** | **168** | 195 | **57** |
+| the best any order could do | 91 | 148 | 187 | 195 | 71 |
+
+The first doubt of a file is on a wrong bar in 63 files of the fresh hundred
+(5 before, whose 8 bars were both staves of a measure) and 57 of the first (2
+before).  By group, doubts on a scored bar that is wrong: fresh 153 of 200 (two
+ways), 132 of 350 (other open bars), 0 of 39 (checker agrees), 5 of 26
+(records); first hundred 132 of 180, 87 of 329, 2 of 35, 2 of 26.
+
+- **It is the old review order, given the whole list.**  The row "bars
+  first, the rest as written" was already within three of this; nothing found
+  today beats what the second reading, the checker's mark and the confidence
+  already gave.  The gain is entirely in where everything else stands.
+- **The three short of that row in the first tenth are `missing-bars` put
+  first**, on purpose (below).  Without it: 78 / 137 / 199 and 67.
+- **The curve cannot see a bar the file lacks**: the 20 bars of the key with
+  no bar in the file are not among the 246.  Credited (an open doubt naming
+  no bar reaches its file's lacking bars, a `not-checked` line its wrong
+  bars): fresh 83 / 142 / 218 of 266 against 15 / 84 / 161 before; first
+  hundred 72 / 122 / 168 of 205 against 8 / 49 / 110.
+
+### Where the doubts that name no bar belong, measured
+
+- **`missing-bars`: first.**  5 doubts on the fresh hundred; 4 are on a file
+  that is short of the key (three lack 8 bars between them, one lacks a
+  staff), and those files have 148 of 235 notes right.  First of all it
+  costs 3 wrong bars at 10 % and 25 %, none at 50 %, and reaches 8 bars
+  nothing else can.  Five doubts: a judgement that a bar not in the file
+  outranks a wrong note, not a rate.  None on the first hundred.
+  `bar-count` and `page-failed` say the same from other witnesses and are
+  put with it **unmeasured** (neither occurs on piano systems; 321 open
+  `bar-count` doubts in the sidecars of the other sets).
+- **Every open doubt with no bar first: rejected, and only the second set
+  showed why.**  On the fresh hundred the 12 files that carry one
+  (`cut-off-line`, `missing-bars`, staves not matched) have 417 of 644 notes
+  right against 0.837 overall and are all 8 of the files that lack a bar;
+  first, credited, 88 / 144 / 218 of 266 against 78 / 139 / 214.  On the first hundred 18 files
+  carry one and none lacks a bar (16 `cut-off-line` doubts, 13 of staves):
+  59 / 110 / 159 against 74 / 121 / 166.  Uncredited it loses on both (68 /
+  122 / 192 and 56 / 103 / 156).  They are how single systems cut from a
+  page look, and say little.
+- So they stand after every open bar and **before** the checker-agrees bars,
+  which costs nothing on either set (those bars are right 39 of 39 and 33 of
+  35).  `not-checked` lines with them: 5 of 15 lines hold a wrong bar (7 of
+  20), 4 of the 6 wrong bars in them named by nothing else.
+- After the two-ways bars and before the rest: 74 / 128 / 193 and 70 / 113 /
+  158.  Worse.
+
+### Rejected, against the same order without `missing-bars` first (78 / 137 / 199 fresh, 74 / 121 / 166 first)
+
+| variant | fresh | first hundred |
+|---|---|---|
+| the kinds with the best record in the top group (`printed-signature` 92 %, `detections-differ` 76 %, `rhythm-as-printed`) | 76 / 133 / 192 | 70 / 119 / 160 |
+| `printed-signature` alone at the top | 77 / 135 / 195 | 73 / 120 / 162 |
+| a tier for every kind, by its precision | 76 / 134 / 184 | |
+| every doubt of a bar together, the bar standing where its best doubt does | 73 / 121 / 177 | |
+| the same by measure (both staves together) | 68 / 109 / 170 | |
+| confidence alone, no second reading | 75 / 128 / 193 | 56 / 102 / 158 |
+| the checker's mark not used | 76 / 135 / 199 | 74 / 120 / 166 |
+| a bar with no confidence counted as 0.99 | 79 / 139 / 198 | 74 / 122 / 165 |
+| a bar with no confidence first in its group | 76 / 134 / 191 | 70 / 117 / 162 |
+| `bar-length` after the other open bars | 78 / 137 / 199 | 74 / 124 / 168 |
+| open bars as the sidecar has them, no marks at all | 55 / 98 / 157 | |
+
+- **The precise kinds do not belong first, and that was the surprise.**  All
+  but four `detections-differ` doubts and every `printed-signature` doubt on
+  a scored bar sit on a bar an `engines-differ` doubt already names; a place
+  at the top is spent on a bar already reached.  Where no `engines-differ`
+  doubt is on the bar, `detections-differ` was wrong 0 times of 4 and
+  `bar-length` 0 of 8.  The precision of those kinds is the precision of the
+  differing bars they stand on (a differing bar with another open doubt on
+  it: 29 of 32 wrong where the second reading differs, 11 of 15 where it
+  agrees — a count, not used).
+- **Grouping a bar's doubts together** costs places by this measure and gains
+  nothing counted by stops (a run of doubts on one bar as one stop: 83 / 136
+  / 193 against 87 / 140 / 203).  Not done; the app could still show them
+  together without the order changing.
+- **0.99 for a missing confidence** is a point or two on one set and a fitted
+  constant.  `bar-length` last is three bars on the set it was not chosen on
+  and a rule about one kind.  Neither taken.
+- **No fitted model was tried.**  The fixed order is 21 / 23 / 23 bars short
+  of an order that knows the answers.
+- One thing changed inside the differing bars: a checker-agrees bar the
+  first engine also read two ways used to stay in the first group.  5 right
+  of 5 here, 14 of 16 over every set, among bars that are 77 % wrong; it is
+  last with the others now.  Nothing in the curve either way.
+
+### What was checked
+
+- `pytest`: the suite passes (15 tests in `tests/test_review.py`, 2 in
+  `test_server_actions.py`, three in `test_two_engines.py` restated: they
+  held the old order's exact output).  `npx vitest run`: 36.  The web
+  interface builds.
+- The generated benchmark from cache on a copy of `work/roundtrip-multi`
+  (`tools/roundtrip.py --two`, clean): 4,827 of 4,831, every case `=`, and
+  all 620 MusicXML files under the copy byte for byte what they were (174
+  rewritten by the run).  The copy is deleted.
+- Not looked at on the review screen beside a scan; no deploy.
+
+### What this does and does not say
+
+- Designed on one hundred piano systems, checked on the hundred the rules
+  were tuned on, both single systems, both through the same two engines.
+  The held-out hundred was not used.  Nothing here was measured on a part, a
+  score or percussion: there the open doubts on a bar are mostly
+  `bar-length`, `readings-disagree` and `voice-rests-alone` with no second
+  reading and no confidence, and this order leaves them in bar order.
+- Group 0 is a judgement on five doubts.  It is the first thing to revisit
+  with a real page that has `bar-count` doubts on every system.
+- A wrong bar reached is a doubt read, not a bar put right.
+
+## The key signature as printed, and a system handed over (2026-11-13)
+
+"A fresh hundred" ended with two things a rule might buy: a key signature
+Copisteria's detector saw and its writer did not write (267 notes lost in 40
+bars of 6 systems), and a system whose staves Copisteria got wrong where
+Audiveris wrote two staves and more bars (7 systems, 135 notes in bars the
+file lacks).  The first is now a rule.  The second was measured, lost, and is
+a suggestion on a doubt.  Tuned on `work/olimpic-fresh` only; checked once on
+100 unread systems of the test split (`work/olimpic-test2`).
+
+**The short of it.**  Fresh hundred 4,993 to **5,137** of 5,965 notes (+144),
+32 staff-bars changed, 28 better, 4 the same, none worse, on five systems.
+First hundred, held-out hundred, all six engraved figures and the eight fleet
+files: no note changed.  Unread test systems, once: Copisteria alone 4,775 of
+5,928, the chain before 4,789, the chain after **4,804**: one system, 4 bars,
+4 better, +15.  Handing a system to Audiveris: -4 notes on the 7 fresh
+systems (5 better, 2 worse), -21 on 7 of the first hundred, so not done.
+
+### A. The key signature (`frame.keys_as_printed`, `two_engines.key_lines`, `set_keys`)
+
+What goes wrong: the writer settles a line's key itself.  On the fresh
+hundred it wrote no signature under 3 sharps, 5 sharps, 4 flats and 4 sharps
+seen on both staves at 0.99 or over, and none and 2 flats (the staves as two
+parts) under 4 flats.  Every note the signature alters is a semitone out;
+every bar adds up.
+
+The rule, per line of a page:
+
+- every staff of the system opens with one key signature in Copisteria's
+  detections (`pageNNN.dets_*.json`; after the clef, before any barline;
+  0.5 or over; one value), the same on all staves;
+- no other key signature box on the line at any confidence, a courtesy
+  signature at the line's end apart;
+- Audiveris's file has that key on every one of its staves at the first bar
+  of the same line of the same page (its lines counted by its own system
+  breaks; the page must have the same number of lines in both files);
+- the file states no key after the line's first bar;
+- the page's clefs are a whole number of the file's systems and the file has
+  as many lines on the page (otherwise which bars a line holds is not known).
+
+Then the line's key is set, and each pitched note that has no `<accidental>`
+of its own, follows none on its line of its staff earlier in the bar, and is
+spelled as the file's old signature spells its step, is spelled as the
+printed one does.  A note with an accidental, its line after it, and a note
+whose alteration is not the old signature's (tied in) are not touched.  The
+file's own key is stated again on the next line that is not set.  One
+resolved `written-as-printed` doubt for each part of each line, saying what
+the file had (its suggestion is the old signature).  It runs after the second
+engine is read and before the engines are compared, so the bars are compared
+under the printed key; the `printed-signature` doubts are made again from the
+file as set.  Copisteria's second reading is set the same way from its own
+detections, so that the two readings are compared under one key.
+
+**Fresh hundred** (the tuning set), the live chain over the cached readings:
+
+| | notes right | bars exact | wrong bars | doubts (open) |
+|---|---|---|---|---|
+| before | 4,993 / 5,965 | 548 / 808 | 246 | 762 (635) |
+| after | **5,137** | 563 | 231 | 751 (614) |
+
+| system | signature | file had | notes right, of | bars: better / same / worse |
+|---|---|---|---|---|
+| 5023603_p4-s3 | 3 sharps | none | 14 → 23 of 49 | 4 / 4 / 0 |
+| 5079442_p1-s1 | 5 sharps | none | 13 → 46 of 48 | 4 / 0 / 0 |
+| 5935864_p6-s3 | 4 flats | none | 34 → 78 of 102 | 8 / 0 / 0 |
+| 6581327_p8-s4 | 4 sharps | none | 15 → 20 of 32 | 4 / 0 / 0 |
+| 6805149_p3-s3 | 4 flats | none, 2 flats | 50 → 103 of 106 | 8 / 0 / 0 |
+| all five | | | 126 → 270 of 337 | 28 / 4 / 0 |
+
+- **No bar is worse.**  The four that are the same are the upper staff of
+  5023603, no note right before or after (it is under a wrong clef as well).
+- 270 is the scratch simulation's figure to the note.
+- Open doubts on the five files 50 → 29; the ten `printed-signature` doubts
+  became ten resolved `written-as-printed` ones.
+- **Two wrong bars lost their only doubt.**  Wrong bars with no doubt naming
+  them 5 → 7, and bars the engines agree on that are wrong 1 of 227 → 3 of
+  238: 5935864 upper staff bar 84 (three notes of another length in both
+  engines) and 6805149 upper staff bar 41 (an E flat neither engine read).
+  Both were listed before only because every bar of the line differed by its
+  key.  They are the price of comparing under the right key and are not
+  hidden by anything: the engines now agree on them.
+- **The guard, line by line.**  88 of the 100 systems give a line (12 do not:
+  the file's staves are not the page's clefs); 164 of their 181 staves open
+  with one signature; 79 lines print one signature on every staff; Audiveris
+  has one key on 61 lines and the printed one on 59.  On 7 lines every staff
+  prints one signature and the file is in another: 5 set, all the key's; 2
+  not set: 5989993_p2-s3 (detector 5 sharps at the opening, the key is 4
+  flats until a change in the line; two faint boxes later in the line, and
+  the file changes key in the line) and 6474359_p5-s1 (3 flats printed and
+  right, the file goes to no signature mid-line; Audiveris has no key on one
+  staff).  The sixth system of "A fresh hundred" is the first of those two.
+  5098728 (a wrong key on the vocal fragment of a three-staff file) gives no
+  line.
+- Setting Copisteria's second reading or not changes no note on this set;
+  it changes which bars are marked as read differently a second time on
+  three of the five systems (a bar that differed only by the key is no
+  longer "read differently").
+
+**The other piano hundreds** (both spent; regression only):
+
+| set | before | after | bars changed |
+|---|---|---|---|
+| first hundred | 5,107 / 5,691 | 5,107 | 0 |
+| held-out hundred | 4,902 / 5,453 | 4,902 | 0 |
+
+Each has one line the guard refused where the printed signature was the
+key's: 6001354_p3-s3 (4 sharps printed, file none, Audiveris 2 sharps) and
+6570255_p1-s1 (3 sharps, the file changes key in the line).  And one refused
+rightly (6687153_p4-s1, a change of key in the line, both keys the key's).
+
+**Engraved sets**, on copies of the caches (deleted afterwards), no `--fresh`:
+
+| set | to hold | after |
+|---|---|---|
+| generated, clean | 4,827 / 4,831 | 4,827 |
+| generated, photocopy | 4,824 | 4,824 |
+| percussion, clean | 17,193 / 18,319 | 17,193 |
+| percussion, photocopy | 17,228 | 17,228 |
+| repeats, clean | 2,431 / 2,713 | 2,431 |
+| repeats, photocopy | 2,435 | 2,435 |
+
+135 of the 136 MusicXML files are byte for byte the morning's.  No key was
+set in any first reading.  The one file that differs is marimba-02 clean,
+the 97th measure: Copisteria's *second* reading had another key on that line, is now
+set to the printed one, and so counts as "the same frame, another rhythm"
+for `take_agreed_rhythms`, which took Audiveris's bar.  The key has no bar
+there (it is one of the file's six extra bars), so it cannot be judged; the
+piece's figures are the same (864 of 1,037 exact, 159 bars).
+
+**Unread test systems, once.**  `samples.test.txt`, the ids of
+`work/olimpic-heldout` taken out, one system from each of the 100 songs with
+`random.Random(20261114)` (songs sorted, the song's remaining systems sorted,
+one `rng.choice` each); the list written before the first engine started and
+before any code was written; 0 ids and 0 songs shared with dev, 0 ids with
+any set read before; 20 are a page's first system.  Read as the held-out
+hundred was (Copisteria `plain`, Audiveris three ways, the small detector)
+into `work/olimpic-test2`: 46 minutes by the clock with two at once, 5,482
+engine-seconds (medians 9.9, 35.9, 7.6 s).  Audiveris read nothing on one
+system (5837811_p1-s4).  Scored once, after the code was frozen:
+
+| | notes right | bars exact | wrong bars |
+|---|---|---|---|
+| Copisteria alone | 4,775 / 5,928 (0.806) | 547 / 844 | 286 |
+| Audiveris alone | 3,334 (0.562) | 332 | 507 |
+| the chain before (the key rule off) | 4,789 (0.808) | 554 | 279 |
+| **the chain after** | **4,804 (0.810)** | **557** | **276** |
+
+- The key rule: one system (5659823_p3-s2: 2 sharps on both staves, the file
+  none, Audiveris 2 sharps), 59 → 74 of 74, 4 staff-bars changed, 4 better,
+  none worse.  On this set only one line prints a signature on every staff
+  that the file lacks, and it was set.
+- So five systems in the tuning hundred and one in an unseen hundred: the
+  rule holds where it fires, and how often it fires belongs to the set (the
+  first and held-out hundreds: no system).
+- **What the same run says of the rest of the chain** (measured, nothing
+  changed): the other rules together add 14 notes to Copisteria's 4,775 here,
+  16 bars changed, 11 better, 5 worse.  Second reading taken: 8 bars, 7
+  better, 1 worse (6570192_p2-s4, 2 → 0 of 2), +13.  Rhythm rebuild: triplets
+  3 bars, 3 better, +16; printed values 3 bars, 1 better, 2 worse
+  (5000459_p2-s1 9 → 8 of 9, 6993176_p1-s4 6 → 4 of 6), +2.  **The clef set
+  as printed: 2 bars, both worse, -16** (6621051_p7-s1, lower staff, 8 → 0
+  of 8 twice).  Fuller bar, agreed rhythms, dropped bars, repeat signs,
+  partial line-up: no bar.  Bars the engines agree on: 8 wrong of 265.
+- This set is now spent too.
+
+**The fleet.**  `sheeets transcribe` on the eight cases with `--reuse` into
+`fleet/out/transcribe/two-keysig`: every MusicXML is byte for byte what the
+chain wrote before the change (held against a run of the morning's code over
+the same cached readings), no key set, no page offered, doubt kinds the same.
+Against `two-frame` (the last run kept there, before the rhythm rebuild) only
+war differs, by that rebuild's two bars.
+
+### B. A system handed over: measured, not done
+
+The proposal: where Copisteria's reading of a system is structurally wrong
+(three staves or one for a piano system, bars missing) and Audiveris wrote two
+staves with more bars, write Audiveris's system, as `uneven_grouping` does for
+a whole file.  Measured as the whole system's notes right, the chain's file
+against Audiveris's:
+
+| systems where the engines count the staves differently and … | fresh | first hundred | held-out | test2 (after the decision) |
+|---|---|---|---|---|
+| Audiveris wrote no fewer bars | 7: 166 → 162, 5 better, 2 worse (-20, -14) | 7: 332 → 311, 1 better, 1 same, 5 worse | 9: 413 → 366, 3 better, 6 worse | 7: 246 → 330, 3 better (+9, +38, +100), 4 worse |
+| Audiveris wrote more bars | 6: 147 → 138, 4 better, 2 worse | none | not counted | 4: 180 → 135, 1 better, 3 worse |
+
+Narrower, on the fresh hundred: "and no staff could be matched" 2 systems,
++8; "one staff in the file, two in Audiveris's" 2 systems, +9; "the same
+staves, more bars, and a `missing-bars` doubt" 2 systems, +18 and 0.  Each is
+two systems, and none of them fires on the first hundred at all.  The eighth
+system whose staves differ, where Audiveris wrote *fewer* bars, is 55 notes
+worse in its file.  Audiveris alone is 0.50 on this set and it shows: where
+its staves are right its notes often are not.
+
+So nothing is handed over.  The narrower form (keep Copisteria's staves that
+match, compare those, list the rest) is what "Systems nothing was compared
+on" already does and stays.  Added: where the staves are counted differently
+and Audiveris wrote no fewer bars on a page, the doubt that says the staves
+differ now carries Audiveris's reading of that page as a suggestion
+(`two_engines.offer_other_staves`: "audiveris's reading of page 1: 2 staves,
+3 bars, where this file has 3 staves, 2 bars").  It fires on exactly the 7
+fresh systems and on 7 of test2; not on the fleet or any engraved file; not
+where Audiveris wrote one staff as several parts.  No new doubt kind, no
+note.  An app could offer "take this page from the second engine" from it.
+
+### Rejected, or considered and not done
+
+- **Setting a key the second engine did not read.**  Would have set three
+  more right lines over three hundreds (above) and the 5989993 line wrongly:
+  5 sharps where the key is 4 flats.  The second engine's agreement is what
+  keeps that out as well as the faint boxes do.
+- **Setting a line on which the file changes key.**  Two refused lines were
+  right and one was wrong; the bar of the change is not known from the
+  detections.
+- **A line that opens with no signature** (the page in C, the file in
+  another key): not set.  No signature seen is also what a missed detection
+  looks like; it did not occur on the fresh hundred.
+- **Taking the note's own `alter: key` from the reading** in place of "no
+  `<accidental>`": the reading has it, but it needs the page lined up with
+  the file's bars; the simpler test gave the simulation's figure exactly.
+- **A file whose staves are not the page's** (the vocal fragment written as
+  a third staff): gives no line.  One wrong key of the fresh hundred is
+  there, on the fragment itself.
+- **The handing over**, in every form above.
+
+### Found and left alone
+
+- The clef rule's two worse bars and the printed values' two on test2
+  (above).  `clefs_as_printed` was 18 of 18 on the sets it was measured on
+  and is now 18 right and 2 wrong with one unseen system; it needs a set
+  neither it nor this has seen.
+- Two right lines the key guard refuses (6001354_p3-s3, 6570255_p1-s1), both
+  on spent sets.
+- `score.py`'s "order" figures count every open doubt since `review_order`
+  became one order over every kind this morning, so the AUC it prints
+  (0.716 on the fresh hundred, 0.704 on test2) is not the 0.760 of "A fresh
+  hundred" measured again.
+
+The readings are in `work/olimpic-test2` (gitignored, 100 folders); the
+selection list (seed 20261114), harness and per-bar results were scratch
+files of the session.  Tests: 9 in `test_frame.py`, 9 in
+`test_two_engines.py`.
+
+### The seventh deploy (2026-11-13)
+
+Image `b4188aaca78c`, 739 tests in the smoke run, bundle `index-CToHPTbl.js`,
+health OK: the key signature as printed, the staves suggestion, and one review
+order over every doubt. Checked on the live tree from cache before it went:
+generated clean 4,827 of 4,831, photocopy 4,824, both as before. Not looked
+at: the review screen in its new order beside a scan.
+
+## The older rules, held to a second witness (2026-11-13)
+
+The two test hundreds read so far said the older note-changing rules are
+weaker than their tuning figures: 10 bars better, 3 the same and 2 worse on
+the held-out hundred, 14 better and 5 worse on test2.
+The key-signature rule, the newest, is guarded by a second witness (Audiveris
+read the same key on that line) and was 32 of 32 not worse.  This section
+puts every bar every rule changed on the four real-piano hundreds in one
+table, looks for a guard of that kind for each rule that made a bar worse,
+and keeps two.  Checked once on a third unread hundred of the test split
+(`work/olimpic-test3`).
+
+**The short of it.**  Five bars of 119 were made worse, all on test2, by
+three rules.  Two guards went in and take three of the five back; neither
+costs a bar on the two tuning hundreds, a note on the six engraved figures
+or a byte of the eight fleet files.  (1) Printed values are not written into
+a bar that Audiveris read note for note as the file has it; the bar is
+offered (`rhythm-as-printed`, one press in the app).  (2) A clef that does
+not stand level with the staff's notes is not that staff's clef and is not
+set; where it is another clef than the file's it is an open
+`detections-differ` doubt.  **Both were chosen after looking at the worse
+bars of test2, so both are tuned on test2**, each on one system: the +17
+notes they show there (4,804 to 4,821) is a fit, not a result.  The second
+is not a second witness at all: every guard that asks a witness for the
+clef refuses all four of the tuning set's good bars (below).  Everything
+else was left alone; of the two worse bars that remain on test2, no witness
+speaks to one and both witnesses are wrong about the other.  On the third
+hundred, read once: Copisteria alone 5,243 of 5,933, the
+chain before the guards 5,265, after 5,265.  **Neither guard changed a bar
+there, so that hundred says nothing for or against them.**  What it does say
+is about a rule left alone: the second reading taken was 5 better and 3
+worse, 14 notes *lost*, all three an octave line both witnesses missed.
+
+### Every bar every rule changed, on 400 real piano systems
+
+The live chain over the cached readings (`read_with_two_engines`, the
+recognisers replaced by loaders), each rule switched off alone and the bars
+of the finished file that differ judged by the key's notes held: changed:
+better / same / worse, notes.  As the code stood this morning, before
+anything below.  The first hundred (`work/olimpic-multi`, its first and
+second readings in `fleet/work/olimpic`) and the fresh hundred are the tuning
+sets; the held-out hundred and test2 are test-split systems **already read
+and scored, shown here as description only**.
+
+| rule | first hundred | fresh | held-out (seen) | test2 (seen) | all |
+|---|---|---|---|---|---|
+| clef as printed | 4: 4 / 0 / 0, +11 | none | 2: 1 / 1 / 0, +1 | 2: 0 / 0 / 2, -16 | 8: 5 / 1 / 2, -4 |
+| time as printed | none | none | none | none | none |
+| plain tuplets | none | none | 1: 1 / 0 / 0, +6 | none | 1: 1 / 0 / 0, +6 |
+| triplets written in | 11: 11 / 0 / 0, +170 | 4: 4 / 0 / 0, +90 | none | 3: 3 / 0 / 0, +16 | 18: 18 / 0 / 0, +276 |
+| printed values written in | 3: 3 / 0 / 0, +7 | 13: 12 / 1 / 0, +52 | 2: 0 / 2 / 0, 0 | 3: 1 / 0 / 2, +2 | 21: 16 / 3 / 2, +61 |
+| fuller bar | 2: 2 / 0 / 0, +2 | 1: 1 / 0 / 0, +1 | 3: 2 / 1 / 0, +2 | none | 6: 5 / 1 / 0, +5 |
+| second reading taken | 5: 5 / 0 / 0, +5 | 10: 10 / 0 / 0, +11 | 7: 6 / 1 / 0, +13 | 8: 7 / 0 / 1, +13 | 30: 28 / 1 / 1, +42 |
+| agreed rhythms | none | none | none | none | none |
+| dropped bar put in | none | none | none | none | none |
+| key signature as printed | none | 32: 28 / 4 / 0, +144 | none | 4: 4 / 0 / 0, +15 | 36: 32 / 4 / 0, +159 |
+| **all together** | 26: 26 / 0 / 0, +196 | 59: 54 / 5 / 0, +296 | 15: 10 / 5 / 0, +22 | 19: 14 / 0 / 5, +29 | 119: 104 / 10 / 5, +543 |
+
+- Copisteria alone 4,911, 4,841, 4,880, 4,775; the chain 5,107, 5,137,
+  4,902, 4,804 (of 5,691, 5,965, 5,453, 5,928).
+- Time as printed, agreed rhythms and dropped bars have never changed a bar
+  of real piano: 400 systems, no bar.  Their figures are engraved figures
+  only.  Plain tuplets: one bar.
+- The held-out hundred's two worse bars ("Held-out piano systems":
+  6686592_p1-s1 for the fuller bar, 6570192_p2-s1 for the second reading)
+  are "the same" in this table.  Each gained a note the key does not have
+  and lost none; the table counts the key's notes held, as the per-rule
+  tables of "A fresh hundred" and the key rule do, and does not see an extra
+  note.  By that count the hundred is 10 / 5 / 0.
+- No rule made a bar worse on either tuning hundred, so nothing below could
+  be designed on them alone: the tuning sets can only say what a guard
+  *costs*.
+
+The five worse bars, each looked at:
+
+| system, staff, bar | rule | notes right | what happened |
+|---|---|---|---|
+| 6621051_p7-s1, lower, bars 1 and 2 of the system | clef as printed | 8 → 0 of 8, twice | The picture holds the top of the next system.  The detector saw the lower staff's bass clef (0.98, 382 to 442 px down) and the next system's treble clef (0.99, 562 to 648); the reading put both at the head of the lower staff's first bar, and "the last clef before the first note" moved two right bars to the treble clef.  Audiveris found one staff where the file has two and the lower one could not be matched; Copisteria's small detector saw the same two clefs (0.53, 0.84). |
+| 5000459_p2-s1, upper, bar 5 | printed values | 9 → 8 of 9 | The file's bar was right and did not add up: two half notes that start on the third beat, over running eighths.  The rebuild put one of them at the start of the bar.  Audiveris's bar and Copisteria's second reading were both note for note the file's. |
+| 6993176_p1-s4, upper, bar 4 | printed values | 6 → 4 of 6 | The same shape: a half-note pair on the first beat and two quarter-note pairs on the second and third, right in the file, not adding up; the rebuild put one pair on the first beat and split the other over the second and third.  Audiveris holds 1 of the 6 notes either way. |
+| 6570192_p2-s4, upper, bar 6 | second reading taken | 2 → 0 of 2 | An octave line.  The first reading had the two notes an octave up, rightly; the small detector and Audiveris both missed the line and agree with each other.  The fault "The frame" already records, where refusing a second reading that differs by octaves was measured and lost. |
+
+### What a witness would keep and refuse, rule by rule
+
+For each bar a rule changed, what the other witnesses hold: Audiveris's bar
+and Copisteria's second reading as written, each paired with the key's bar
+on its own (so this is an oracle's pairing and only a first look; what was
+implemented was measured through the chain).  "Kept" is the bars the guard
+would still change: better / same / worse (notes).  Tuning is the first and
+fresh hundreds, seen is the other two.
+
+*Printed values written in* (tuning 15 / 1 / 0, +59; seen 1 / 2 / 2, +2):
+
+| the bar is written only if … | tuning kept | tuning refused | seen kept | seen refused |
+|---|---|---|---|---|
+| **Audiveris's bar is not the file's bar as it was** | 15 / 1 / 0 (+59) | none | 1 / 2 / 1 (+3) | 0 / 0 / 1 (-1) |
+| Audiveris's bar is the new bar | 3 / 0 / 0 (+11) | 12 / 1 / 0 (+48) | none | 1 / 2 / 2 (+2) |
+| the new bar shares no fewer notes with Audiveris's than the old | 13 / 1 / 0 (+48) | 2 / 0 / 0 (+11) | 1 / 2 / 1 (+3) | 0 / 0 / 1 (-1) |
+| the new bar shares more notes with Audiveris's than the old | 7 / 0 / 0 (+32) | 8 / 1 / 0 (+27) | 1 / 1 / 0 (+5) | 0 / 1 / 2 (-3) |
+| the second reading is not the file's bar as it was | 11 / 1 / 0 (+54) | 4 / 0 / 0 (+5) | 1 / 1 / 1 (+3) | 0 / 1 / 1 (-1) |
+| the second reading is the new bar | 3 / 0 / 0 (+8) | 12 / 1 / 0 (+51) | none | 1 / 2 / 2 (+2) |
+| the new bar shares no fewer notes with the second reading than the old | 7 / 0 / 0 (+35) | 8 / 1 / 0 (+24) | 1 / 1 / 0 (+5) | 0 / 1 / 2 (-3) |
+| Audiveris or the second reading is the new bar | 5 / 0 / 0 (+17) | 10 / 1 / 0 (+42) | none | 1 / 2 / 2 (+2) |
+
+Only the first costs nothing.  Asking for agreement *with the change* (the
+key rule's form) refuses eleven to thirteen of the sixteen tuning bars:
+Audiveris is 0.50 to 0.58 on these sets and rarely holds a bar of running
+eighths exactly, so its silence says nothing; its agreement with the bar
+*as it was* does.  The two forms that also catch the second worse bar cost
+27 and 24 notes of the tuning sets' 59.
+
+*Clef as printed* (tuning 4 / 0 / 0, +11; seen 1 / 1 / 2, -15):
+
+| the clef is set only if … | tuning kept | tuning refused | seen kept | seen refused |
+|---|---|---|---|---|
+| Audiveris has the bar under the new clef | none | 4 / 0 / 0 (+11) | 1 / 0 / 0 (+1) | 0 / 1 / 2 (-16) |
+| the second reading was written under the new clef | none | 4 / 0 / 0 (+11) | 1 / 0 / 0 (+1) | 0 / 1 / 2 (-16) |
+| Audiveris's bar or the second reading is the new bar | none | 4 / 0 / 0 (+11) | 1 / 0 / 0 (+1) | 0 / 1 / 2 (-16) |
+| the new bar shares no fewer notes with Audiveris's than the old | 3 / 0 / 0 (+9) | 1 / 0 / 0 (+2) | 1 / 1 / 0 (+1) | 0 / 0 / 2 (-16) |
+
+The first three take the wrong bars out and all four tuning bars with them;
+the last keeps three of the four, and refuses the two wrong bars only
+because Audiveris has no staff there at all.  Both other readers write a
+line's clef the way Copisteria's writer does and miss the change the rule
+exists to put in: on 6636042_p1-s1, four bars better, Audiveris and the
+second reading both have the bass clef throughout.  So no witness guard was
+taken for the clef.
+What separates the wrong system is where the clef *is*.  Over the four
+hundreds, of the clefs the detector saw at 0.5 or more after the first clef
+of a staff's line, 119 overlap that first clef by three quarters of the
+smaller box's height or more and 24 by nothing; none between.  On the
+engraved sets all 27 overlap fully.  21 of the 24 are on the file's top
+staff: the clef of the vocal staff above, cut by the top of the picture,
+read beside the piano staff's own.  22 are the same clef as the file has the
+bar under, so the rule never moved a note for them; the other two are the
+wrong system here and a three-staff file of the fresh hundred, where the
+rule had changed nothing.
+
+*Second reading taken* (28 / 1 / 1): the rule is already "Audiveris read
+exactly that", and the one worse bar has both witnesses for it.  Nothing a
+witness can say.  *Triplets written in* (18 / 0 / 0), *fuller bar* (5 / 1 /
+0), *plain tuplets* (1 / 0 / 0): no worse bar, nothing to guard; every
+witness guard tried on the triplets would refuse 6 to 14 of the 15 tuning
+bars (Audiveris holds the triplet bar exactly once in 18).
+
+### What went in
+
+**1. Printed values, and the bar the engines agree on** (`rhythm.as_read`,
+its new `agreed`; `two_engines.agreed_bars`; `set_frame`'s new `other`).
+A bar that does not add up, whose heads at their printed values do, is still
+rewritten, unless the second engine's file holds the bar note for note as
+the file has it under the frame as set (staves matched and bars paired as
+`compare_staves` does; a bar with no note is no witness).  Then nothing is
+written and the bar is a `rhythm-as-printed` offer, saying why, with the
+rebuilt bar as its suggestion: the app's "Use the rhythm as printed".
+Triplets are written in as before: no triplet bar on any set was one the
+engines agreed on, so there was nothing to measure a guard on.  For this the
+second engine is now read *before* `set_frame` (it used to be read after);
+what is done with its reading or its failure is where it was.  The first
+engine's second reading is framed with the same witness.
+
+**2. A clef that is not on the staff** (`frame._not_this_staffs`, `_level`;
+`set_frame` now gives the frame the readings with their boxes,
+`rhythm.load`).  A staff's bars are taken a line at a time (a bar starting
+further left than the one before starts a line); the line's clefs seen at
+0.5 or more are grouped by standing level (overlapping by a quarter of the
+smaller height: the measured values are 0, and 0.75 and up); where there is
+more
+than one group, the staff's is the one nearest the median of the line's note
+heads, and with no head to say so, none is.  The other clefs are not used.
+Where one of them is another clef than the file has the bar under, it is an
+open `detections-differ` doubt on the bar with the change as a suggestion in
+words (there is no button for moving a bar under a clef).  Readings without
+boxes are treated as before.  **This is a check on the evidence, not a
+second witness**, and it is here because the fault is visible in the
+picture, not because a table said so.
+
+No new kind of doubt.  The app is unchanged.
+
+### Before and after
+
+The same harness, the guards in (the per-rule columns again for test2; the
+other three sets' files are byte for byte the same with and without the
+guards, so their columns above stand):
+
+| set | Copisteria alone | chain before | chain after | bars the guards change |
+|---|---|---|---|---|
+| first hundred (tuning) | 4,911 / 5,691 | 5,107 | 5,107 | none |
+| fresh hundred (tuning) | 4,841 / 5,965 | 5,137 | 5,137 | none; one doubt more (below) |
+| held-out (seen) | 4,880 / 5,453 | 4,902 | 4,902 | none |
+| test2 (seen, **and tuned on**) | 4,775 / 5,928 | 4,804 | 4,821 | 3, all better: +1 (the rhythm), +16 (the clef) |
+
+| rule, on test2 with the guards in | bars: better / same / worse, notes |
+|---|---|
+| clef as printed | none (was 2: 0 / 0 / 2, -16) |
+| printed values written in | 2: 1 / 0 / 1, +3 (was 3: 1 / 0 / 2, +2) |
+| second reading taken | 8: 7 / 0 / 1, +13 |
+| triplets written in | 3: 3 / 0 / 0, +16 |
+| key signature as printed | 4: 4 / 0 / 0, +15 |
+| all together | 16: 14 / 0 / 2, +46 (was 19: 14 / 0 / 5, +29) |
+
+- Bars exact 557 to 558, wrong bars 276 to 275 on test2; doubts 801 to 799
+  (open 682 to 683).  On 5000459 the bar left alone is one the engines agree
+  on, so its `engines-differ` doubt is gone and its only doubt is the offer:
+  an open doubt on a right bar.
+- One doubt more on the fresh hundred, no note: 6641170_p3-s3, a file of
+  three staves, where a treble clef seen among the lowest staff's signs is
+  not level with it (`detections-differ`, open).  The rule had not set it.
+- The review order is untouched (`review.py`); its AUC over all open doubts,
+  as `score.py` counts it now, 0.733, 0.718, 0.719, 0.703 on the four sets.
+
+### The engraved sets
+
+On copies of the caches (`work/roundtrip-multi`, `work/percussion-multi`,
+`work/repeats-next`; deleted afterwards), no `--fresh`, the tools as they
+are: `roundtrip.py --two`, `percussion.py --two`, `repeats.py`, clean and
+`--degrade photocopy`.
+
+| set | to hold | after |
+|---|---|---|
+| generated, clean | 4,827 / 4,831 | 4,827 |
+| generated, photocopy | 4,824 | 4,824 |
+| percussion, clean | 17,193 / 18,319 | 17,193 |
+| percussion, photocopy | 17,228 | 17,228 |
+| repeats, clean | 2,431 / 2,713 | 2,431 |
+| repeats, photocopy | 2,435 | 2,435 |
+
+All 136 MusicXML files are byte for byte the morning's (the run kept from
+"The key signature as printed"), and all 136 sidecars are the same but for
+the folder's name.  No bar that printed values or triplets were written into
+on these sets is one the engines agreed on (none refused; the 56 and 54
+`written-as-printed` changes on percussion, clean and photocopied, stand as
+they were, and the other four sets have none), and every clef seen after a
+line's first stands level with it (27 of 27).  So there was no trade to
+weigh: the guards cost no engraved note.
+
+### One reading of a third unread hundred (`work/olimpic-test3`)
+
+`samples.test.txt`, the ids of `work/olimpic-heldout` and
+`work/olimpic-test2` taken out, one system from each of the 100 songs with
+`random.Random(20261115)` (songs sorted, the song's remaining systems
+sorted, one `rng.choice` each); the seed and the list written before the
+first engine started and before any guard was looked for; 0 ids shared with
+any set read before, 0 songs with dev; 15 are a page's first system.  Read
+as test2 was (Copisteria `plain`, Audiveris 5.6.2 three ways, the small
+detector) into `work/olimpic-test3`: 82 minutes by the clock with two at
+once, 9,799 engine-seconds (medians 14.3, 57.7, 11.2 s; slower than test2's
+9.9, 35.9, 7.6 because the measuring above ran on the same machine
+meanwhile).  Audiveris read nothing on one system (6209608_p5-s4).  Scored
+once, after the code was frozen; nothing was changed afterwards.
+
+| | notes right | bars exact | wrong bars |
+|---|---|---|---|
+| Copisteria alone | 5,243 / 5,933 (0.884) | 621 / 848 | 216 |
+| Audiveris alone | 3,499 (0.590) | 373 | 464 |
+| the chain before (both guards off) | 5,265 (0.887) | 629 | 208 |
+| **the chain after** | **5,265 (0.887)** | **629** | **208** |
+
+| rule | bars changed: better / same / worse, notes |
+|---|---|
+| clef as printed | none |
+| time as printed | none |
+| plain tuplets | 1: 1 / 0 / 0, +2 |
+| triplets written in | 4: 3 / 1 / 0, +16 |
+| printed values written in | 5: 2 / 2 / 1, +6 |
+| fuller bar | none |
+| second reading taken | 8: 5 / 0 / 3, **-14** |
+| agreed rhythms | none |
+| dropped bar put in | none |
+| key signature as printed | 6: 5 / 1 / 0, +13 |
+| the two guards | none |
+| all together | 23: 15 / 4 / 4, +22 |
+
+- **The guards did nothing here.**  No bar that printed values were written
+  into was one the engines agreed on (5 written, with the guard and
+  without), and the clef rule changed no bar at all.  The clef check set
+  one clef aside, on a bar the rule had not changed (6726319_p1-s2: a treble
+  clef among the upper staff's signs, not level with it, the file in the
+  bass clef; one `detections-differ` doubt more, 714 to 715).  The files of
+  all 100 systems are byte for byte the same with the guards and without.
+  So each guard's record is still one system, on the hundred it was chosen
+  on, and no cost anywhere: 500 real systems, the six engraved figures, the
+  fleet.
+- **The second reading taken lost notes for the first time**: 5 bars
+  better (+7), 3 worse (-21).  All three are an octave: 6570192_p2-s3, two
+  bars under an 8va line (8 of 8 and 12 of 12 right, to none), another system
+  of the song whose bar it made worse on test2; and 6753259_p3-s4 (a C1
+  written C2).  In each the first reading had the octave right and the small
+  detector and Audiveris both missed the line, as on test2.  Over the three
+  unseen hundreds the rule is 18 better, 1 the same, 4 worse (+12 notes), and
+  the four worse are all this.  The guard that would catch it ("the second
+  reading is the first's notes in other octaves") was measured on engraved
+  percussion in "The frame" and lost there (a photocopied piece 267 to 252,
+  where the first reading's octave line was the mistake).  Not measured on
+  real paper before today, and not to be tuned on this hundred now.
+- Printed values: 2 better, 2 the same, 1 worse (6592539_p1-s4, 2 of 4 right
+  to 0; Audiveris holds none of its notes either way, so no witness).  Over
+  the three unseen hundreds 3 better, 4 the same, 2 worse (+9) with the
+  guard (3 worse and +8 without it), against 15 better of 16 and +59 on the
+  tuning sets.
+- Triplets 3 better, 1 the same, on three systems; the key rule 5 better,
+  1 the same, on one (6568021_p1-s3); a plain tuplet, 1 better.  No clef, no
+  fuller bar.
+- The chain as a whole: +22 notes on Copisteria's 5,243, 23 bars, 15 better,
+  4 the same, 4 worse.  Held-out +22, test2 +29 (+46 with the guards tuned
+  on it), test3 +22: about twenty notes in six thousand on systems no rule
+  has seen, a third of a point.
+- The listing holds: 7 wrong bars of 208 with no doubt naming them, 5 bars
+  the engines agree on wrong of 312; the review order's AUC 0.777 over 748
+  pairs (confidence alone 0.690).
+- This hundred is spent.  The test split has 1,193 systems left, all from
+  songs read three times now.
+
+### The fleet
+
+`sheeets transcribe` on the eight cases with `--reuse` into
+`fleet/out/transcribe/two-guards`: every MusicXML is byte for byte
+`two-keysig`'s, and every sidecar is the same but for the folder's name in
+its paths.  No clef set aside, no rhythm refused.
+
+### Rejected, or considered and not done
+
+- **A witness for the clef**, in each form in the table above: the three
+  that ask a witness for the clef itself refuse all four good bars of the
+  tuning sets.
+- **A witness that agrees with the change**, for printed values and for
+  triplets: refuses most of what is right (tables above).  Audiveris's
+  agreement with the bar as it was is worth something; its not holding the
+  new bar is not.
+- **Copisteria's second reading as the witness against a rewrite** ("the
+  second reading is the file's bar as it was"): 4 good tuning bars refused
+  for 1 wrong bar of the seen sets.  The small detector repeats the first
+  one's bar far more often than Audiveris does, right or wrong.
+- **The same guard on the triplets.**  Not measured to do anything: 0 of 18
+  piano bars and no engraved bar had the engines agreeing.  Left out rather
+  than shipped untested.
+- **Refusing every printed-value rewrite of a bar with a second voice**
+  (both worse bars are a held note or chord in one voice and moving notes in
+  another): not tried.  It would be designed on two bars of a spent set and
+  nothing else, with no witness in it; 6993176 stays wrong.
+- **Anything for the second reading taken.**  One wrong bar in 30, an octave
+  line both witnesses missed; "The frame" has the measurement of the only
+  guard that would see it (it lost).
+- **"The staff has no match in Audiveris's file"** as the clef guard: it
+  separates the same bars on these four sets (the wrong system's lower staff
+  is unmatched) and is a coincidence; the clef is on another staff whether
+  or not Audiveris counted the staves.
+
+### Found and left alone
+
+- 6993176_p1-s4 and 6570192_p2-s4 (above): two bars the chain still makes
+  worse on test2.
+- Time as printed, agreed rhythms and dropped bars have no real-piano record
+  at all, good or bad.  `take_agreed_rhythms` is still "the first rule to
+  remove if a real key disagrees"; no key has had the chance.
+- The clef census found 23 clefs of the staff above read into the top
+  staff's first bar.  They change nothing today.  They would if the two
+  staves were under different clefs.
+- A rhythm offer on a right bar (5000459) is a doubt a person has to read
+  that the old code had resolved wrongly; one such on 400 systems.
+
+Tests: 5 in `test_frame.py`, 3 in `test_rhythm.py`, 2 in
+`test_two_engines.py` (749 in all).  The harness, the selection list of the
+third hundred (seed 20261115) and the per-bar results were scratch files of
+the session; the readings are in `work/olimpic-test3` (gitignored).
+
+### The eighth deploy (2026-11-13)
+
+Image `fe0fbb5f4615`, 749 tests in the smoke run, bundle unchanged
+(`index-CToHPTbl.js`), health OK: the two guards on printed values and on a
+clef that is not the staff's. Engraved sets and fleet byte-identical before
+it went (the agent's runs on the final code; not re-run by hand).
+
+## Percussion: where the wrong notes are, and what was done (2026-11-14)
+
+The owner's priority as of today: the ingest as close to every note right as
+it can be got, percussion first.  This section is the anatomy of what the
+engraved percussion benchmark still loses, what of that is the count's fault
+and not the reading's, two sets of pieces no rule had seen, what was built,
+what those sets did to it, and what is left.  **The short of it: 144 notes
+gained on the pieces the fix was made on, and on pieces it had not seen as
+many bars made worse as better.  It is in the code as an offer, the file changes
+in four bars of the 43 pieces, and the percussion figure is where it
+was.**  Every figure from the engraved sets is a ceiling: one engraver,
+simulated damage.  None of it says what real paper gives.
+
+**How it was measured.**  As on 2026-11-13: the live `read_with_two_engines`
+with `transcribe` replaced by a loader of the readings each tool run left
+(`first/`, `second/`, `again/`), over `work/percussion-multi` read only
+(43 of the 45 pieces; kit-04 cannot be engraved and Audiveris returns
+nothing for triangle-01).  Before anything was changed it gave the tools'
+figures to the note: 17,193 and 17,228 of 18,319 (2,022 and 2,022 of 2,475
+bars).  The tools themselves were run at the end, on copies.  "Before" is
+always the source as it stood this morning, kept as a copy and put first on
+the path.
+
+### Every wrong bar, by cause
+
+A wrong bar is one staff's bar where file and key differ (`notes.compare`;
+`place` scoring for an unpitched piece, as the tool does).  Each is put to
+the first cause it fits, in the order of the table.  "Audiveris exact" and
+"second reading exact" are that reading, aligned with the key on its own,
+holding the key's bar note for note.  "Heads seen" is Copisteria's own
+`.reading.json` holding, in that bar, as many noteheads on each line as the
+key has notes (grace notes apart); "and values" the same with each head's
+note value and dots.  The existing rebuild (`rhythm.rebuild`) gives the
+key's bar in none of them: where it could, the chain had already written it.
+
+Percussion, clean: 17,193 right, 1,126 lost in 285 bars.
+
+| cause | bars | notes lost | extra notes | flagged | open | Audiveris exact | second reading exact | either | heads seen | and values |
+|---|---|---|---|---|---|---|---|---|---|---|
+| bar not in the file | 14 | 131 | 0 | 0 | 0 | 0 | 0 | 0 | | |
+| bar the key does not have | 17 | 0 | 105 | | | | | | | |
+| bar in the file with no note in it | 3 | 15 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| notes in a bar the key has empty | 2 | 0 | 7 | 2 | 2 | 0 | 0 | 0 | 0 | 0 |
+| frame: the clef is not the key's | 24 | 116 | 116 | 24 | 24 | 0 | 0 | 0 | 0 | 0 |
+| line or pitch only, the rhythm right | 55 | 164 | 164 | 52 | 38 | 22 | 12 | 30 | 32 | 32 |
+| a tuplet in the bar (the key's or the file's) | 64 | 420 | 399 | 64 | 64 | 4 | 11 | 15 | 37 | 23 |
+| grace notes in the bar | 8 | 20 | 19 | 8 | 8 | 3 | 1 | 4 | 5 | 1 |
+| notes missing, the rest right | 25 | 45 | 0 | 21 | 19 | 4 | 9 | 12 | 0 | 0 |
+| extra notes, the rest right | 1 | 0 | 1 | 1 | 0 | 0 | 1 | 1 | 1 | 1 |
+| rhythm only, two voices on the staff | 30 | 55 | 55 | 16 | 16 | 6 | 1 | 7 | 30 | 8 |
+| rhythm only, one voice | 23 | 36 | 36 | 23 | 23 | 5 | 10 | 15 | 20 | 7 |
+| fewer notes read, and others wrong | 15 | 94 | 33 | 13 | 13 | 1 | 4 | 5 | 0 | 0 |
+| more notes read, and others wrong | 2 | 12 | 14 | 2 | 2 | 0 | 0 | 0 | 0 | 0 |
+| the same count, line and rhythm both wrong | 2 | 18 | 18 | 2 | 2 | 0 | 0 | 0 | 0 | 0 |
+| **all** | 285 | 1,126 | 967 | 228 | 211 | 45 | 49 | 89 | 125 | 72 |
+
+Percussion, photocopy: 17,228 right, 1,091 lost in 284 bars.
+
+| cause | bars | notes lost | extra notes | flagged | open | Audiveris exact | second reading exact | either | heads seen | and values |
+|---|---|---|---|---|---|---|---|---|---|---|
+| bar not in the file | 14 | 131 | 0 | 0 | 0 | 0 | 0 | 0 | | |
+| bar the key does not have | 16 | 0 | 85 | | | | | | | |
+| bar in the file with no note in it | 3 | 15 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| notes in a bar the key has empty | 1 | 0 | 3 | 1 | 1 | 0 | 1 | 1 | 0 | 0 |
+| frame: the clef is not the key's | 24 | 116 | 116 | 24 | 24 | 0 | 0 | 0 | 0 | 0 |
+| line or pitch only, the rhythm right | 47 | 120 | 120 | 43 | 40 | 20 | 15 | 31 | 34 | 34 |
+| a tuplet in the bar (the key's or the file's) | 69 | 419 | 377 | 69 | 69 | 10 | 9 | 19 | 32 | 19 |
+| grace notes in the bar | 6 | 16 | 15 | 6 | 6 | 2 | 1 | 3 | 4 | 1 |
+| notes missing, the rest right | 26 | 50 | 0 | 22 | 20 | 2 | 8 | 10 | 1 | 1 |
+| rhythm only, two voices on the staff | 27 | 49 | 49 | 13 | 13 | 5 | 2 | 7 | 27 | 5 |
+| rhythm only, one voice | 27 | 47 | 47 | 27 | 27 | 10 | 10 | 20 | 22 | 7 |
+| fewer notes read, and others wrong | 17 | 78 | 34 | 17 | 17 | 4 | 6 | 8 | 0 | 0 |
+| more notes read, and others wrong | 5 | 36 | 42 | 5 | 5 | 0 | 0 | 0 | 0 | 0 |
+| the same count, line and rhythm both wrong | 2 | 14 | 14 | 2 | 2 | 0 | 0 | 0 | 0 | 0 |
+| **all** | 284 | 1,091 | 902 | 229 | 224 | 53 | 52 | 99 | 120 | 67 |
+
+The notes lost in bars where another reading holds the key's bar are the
+most any choice between readings could buy: Audiveris 68 clean and 114
+photocopied, Copisteria's second reading 99 and 99, either 162 and 199 --
+a seventh of the loss.  The other six sevenths are in no reading.
+
+**Half the loss is five pieces, and eight tenths is eight** (clean; the
+photocopy has the same eight):
+
+| piece | notes lost | what it is |
+|---|---|---|
+| vibraphone-06 | 197 | the page is not the key (below): LilyPond's own bar checks fail in bars 2, 3, 7 and 17 and the first line runs off the paper |
+| marimba-02 | 173 | 124 under an octave sign: an 8 with a dashed line *under* the upper staff (ottava bassa); Copisteria's detector calls it `octave_8a` or `octave_8b` about evenly (the engraved sign is a bare 8 either way) and its writer raised the notes; Audiveris reads no octave sign at all, and the chain takes Copisteria's second reading where it is Audiveris's, so the file is an octave out both ways.  36 more in bars the reader called tuplets that are not |
+| snare-05 | 118 | 105 in quintuplet bars (ten eighths in 4/4, a 5 over each beam of five) written as a mix of plain notes and triplets; 13 with grace notes |
+| glockenspiel-02 | 116 | every note: the clef prints a 15 over it (two octaves up) and the detector has only `clef_G2_8a` |
+| snare-03 | 113 | twelve bars of a one-line staff.  Copisteria's detector sees the heads, beams and barlines (198 boxes) and no clef, its reading keeps ten tokens of them and its file has two bars; Audiveris returns nothing |
+| timpani-06 | 73 | 57 in tuplet bars: quintuplets, and bracketed sixteenth triplets with a value misread |
+| bass-drum-02 | 68 | 67 in triplet bars of up to 55 notes, a head missed or the triplets placed wrong |
+| vibraphone-04 | 65 | 64 in eight bars of seven in the time of four (three quarters and an eighth under a bracket), written as triplets |
+
+By family, lost of written, clean: vibraphone 277 of 1,778, snare 256 of
+2,209, marimba 175 of 3,540, glockenspiel 128 of 705, timpani 96 of 2,314,
+bass drum 82 of 2,078, kit 82 of 3,924, xylophone 23 of 1,529, tambourine 7
+of 180.  The unpitched pieces together: 7,964 of 8,391 right (0.949) clean,
+7,957 photocopied; the pitched ones 9,229 and 9,271 of 9,928.
+
+**The tuplet row by what the key writes** (notes lost, clean / photocopy):
+triplets 134 / 150; five in the time of four 120 / 120; no tuplet in the key
+and one in the file 95 / 60; seven in the time of four 64 / 64; six in the
+time of four 7 / 19; a triplet and a sextuplet 0 / 6.  Copisteria's detector
+has a class for a tuplet's number (`tupletNum`, 299 seen on the clean set)
+that does not say which number, and bracket classes `tuplet_3` (106),
+`tuplet_6` (32) and `tuplet_5` (1); a 5 was boxed as `tuplet_6` more than
+once.  So the figure says *that* there is a tuplet and where; how many notes
+it holds has to come from the beam or the bracket.
+
+**The bars the chain itself made worse** (Copisteria's file as written holds
+the key's bar and the finished file does not): 7 bars and 30 notes clean,
+none photocopied.  Six are the marimba's octave bars, where the frame put the
+first reading right by chance of the detector's class and the second reading,
+equal to Audiveris's, was then taken; one is an extra note.
+
+### What the count gets wrong
+
+Looked for by taking every wrong bar where the file, Audiveris and
+Copisteria's second reading all hold the same notes (42 bars and 160 notes
+clean, 31 and 102 photocopied) and putting the page beside the key.
+
+| what | notes | which way |
+|---|---|---|
+| **kit-02: a snare quarter printed as an eighth.**  The key has the snare's quarter notes in the lower voice with their stems up; LilyPond prints each on the stem of the hi-hat's beamed eighth above it, so the page shows one chord of two heads on one beamed stem.  All three readings write an eighth, which is what is printed | 33 clean, 33 photocopied (17 bars) | counted wrong, read as printed |
+| **vibraphone-06: the page is not the key.**  `musicxml2ly` writes bars LilyPond's bar checks reject (bars 2, 3, 7, 17: "barcheck failed at 7/16", "Bar number is 9; expected 10"), bar 4 is printed with two of its ten notes before a double bar, and the first line runs off the right edge of the paper.  287 notes in the key, 90 right clean and 89 photocopied, and 105 / 85 of the notes "in bars the key does not have" are this piece.  Nothing can be said of the reading from this key | 197 / 198 lost, of which 30 in bars all three readings agree on | unknown; the piece should not be scored |
+| **a septuplet the key rounds.**  The keys are MuseScore exports at 480 divisions to the quarter, which cannot hold seven in the time of four: a septuplet quarter is written 274 ticks (it is 274 and two sevenths), the group ends a tick short and everything after it starts a tick early.  A reading that writes the tuplet exactly could never be counted right | 64 (vibraphone-04, 8 bars) | could not be counted right however read; wrong today as well, so no note of the 17,193 changes |
+| marimba-02, bar 93: a time signature inside the bar, LilyPond's bar check off by 1/960 | 22 | not looked at further |
+
+So the figure to quote for what was read rightly of what the page prints,
+before today's changes, is 17,136 of 18,032 (0.950) clean and 17,172
+(0.952) photocopied -- vibraphone-06 left out and kit-02's 33 counted --
+against the tool's 17,193 and 17,228 of 18,319 (0.939, 0.940).  **This is
+bookkeeping, not accuracy gained.**
+
+What was done about it: `notes.exact_tuplets` (a copy of a tree with a
+tuplet note whose written length is its printed value's, rounded to the
+file's divisions, set to that value exactly; a `<backup>` goes back to where
+it went before) and `tools/percussion.py` scores both trees through it.  On
+the files as they were this changes no figure on any set (percussion 17,193
+and 17,228 with it and without).  kit-02 and vibraphone-06 are left in the
+tool as they are, so that its figures stay comparable with every earlier
+section; they are named here.
+
+### What the count does not see
+
+`notes.compare` counts a note by its time, its length and its line.  On the
+14 unpitched pieces, of the notes that are right by that count (clean /
+photocopy):
+
+- **Notehead shapes.**  x written x 1,316 / 1,313; **x written as an
+  ordinary head 126 / 123**; a slashed head as ordinary 98 / 96 (kit-05); a
+  diamond as ordinary 31 / 20 (kit-01); a triangle as ordinary or x 20 / 20;
+  an ordinary head written x 1 / 4.  So about 276 notes of 8,032 that count
+  as right have the wrong head.  Copisteria has no notehead class at all;
+  every shape in the file is Audiveris's, copied where both engines put a
+  note at the same time on the same line.  Of the 126 x-heads missing,
+  Audiveris has no note at that time in 44, plain heads on other lines in
+  44, a plain head on the same line in 17, an x on another line in 4, and an
+  x on the same line that was not copied in 17 (the bar's notes pair off
+  differently).  At most 21 more could be copied by anything in this code.
+- **Grace notes.**  269 in the keys, 248 / 264 in the files.  In bars that
+  are otherwise right, 20 / 3 of the key's grace notes are not in the file.
+  The 98 flams read as ordinary notes on 2026-11-10 are now read as grace
+  notes.
+- **Rests.**  Of 1,824 / 1,823 bars right in every note, 26 / 34 have rests
+  that differ from the key's.
+- **Rolls.**  159 notes of the keys carry a tremolo stroke.  No file has a
+  tremolo mark: Copisteria has no class for one and Audiveris returns none.
+  88 / 95 of those notes are at least right as notes; 35 / 30 are written
+  *shorter* -- LilyPond draws the stroke on a beamed note as a short bar
+  across the stem, and the reader takes it for a second beam (an eighth
+  read as a sixteenth) -- and 36 / 34 have no note at their time and place.
+
+### A second set, picked before any fix
+
+`tools/percussion_pick.py`'s source is on this machine (`fleet/datasets/pdmx`:
+the index, `percussion.jsonl` and the archive), so the held-out set is new
+pieces, not a split of the 45.  Written down before anything was read: seed
+20261114; the tool's rules unchanged (no licence conflict, one part, 16 to
+120 bars, the family by the part's name); the 45 left out; quota in the
+tool's family order snare 6, kit 6, timpani 3, marimba 4, vibraphone 1 --
+the only families with anything left (38, 68, 3, 24 and 1 pieces; every
+bass drum, cymbal, triangle, tambourine, glockenspiel, xylophone and
+tubular-bells piece that qualifies is already in the 45).  20 pieces,
+`work/percussion-heldout` (`picked/` holds the files and `picked.json`),
+engraved and read by the tool as the 45 were, clean and photocopy, with this
+morning's source.  Its results were not opened until the code was frozen.
+h-snare-01 cannot be engraved (LilyPond fails on the converter's file), so
+19 pieces, 7,769 notes, 834 bars.
+
+That set was spent on finding two faults (below), so a second was picked the
+same way before they were mended: seed 20261115, the 45 and the first twenty
+left out, snare 7, kit 8, marimba 5 (timpani and vibraphone have nothing
+left), `work/percussion-heldout2`, names `g-`.  All 20 engrave: 9,376 notes,
+1,023 bars.  Its results were opened once, after the mended code was frozen.
+
+### What was built
+
+**1. A tuplet the page marks whole** (`rhythm.marked`, `rhythm.MARKED`).  The
+rebuild of 2026-11-13 allows only triplets, because with other ratios and
+nothing but the bar's sum to go on, a triplet with a head missed "fills
+exactly" as a quintuplet (invented on three pieces, right nowhere).  What
+that left out is the evidence the page prints: **where the group begins and
+ends.**  A group is marked whole when one figure stands over its middle and
+
+- the notes one run of beams ties are exactly the group -- all of them and
+  no other, evenly spaced (no gap more than one and a half times the
+  smallest), the beam ending at the first and last stems; or
+- the group is the events from one end of a bracket to the other
+  (`spanEnd_bl` / `spanEnd_br`, or the top pair).
+
+Its printed length must be three halves, or five or seven fourths, of a
+power of two of quarters, and it takes that power of two; three events are
+only ever a triplet.  Such a group is that and nothing else: no triplet may
+run into it and its notes are not plain.  The rest is as before -- every
+figure over a group, each voice filling the bar exactly, one way only, heads
+paired one for one with the file's notes, no note made or moved on the staff.
+
+Each guard is a failure that was measured first, on the 43 pieces:
+
+| without it | what happened |
+|---|---|
+| the figure required | (2026-11-13) quintuplets invented on three pieces |
+| the beam ending where the heads do | snare-06, bar 16: six sixteenths under a 6 with the *first* head not read are five evenly spaced under one beam and one figure; written five in four, 4 notes right to 1.  The beam starts most of a head's width before the first head that was read |
+| the figure seen once | timpani-06: the number is boxed as `tupletNum` and, at the same place, the tuplet as `tuplet_6`; two figures over one group refused it |
+| a stray bracket end | vibraphone-04: a second left end, faintly seen, between a bracket's two ends hid the bracket.  Every left end since the last right end is tried; groups that overlap are both dropped |
+| three under a bracket are a triplet | timpani-06, five bars: a bracketed triplet of sixteenths with the middle one read as a thirty-second is five thirty-seconds long, "five in the time of four"; written so, 7 notes right to 5 |
+
+**2. A stem says which voice a note is in** (`rhythm.layout`).  On a kit staff
+the reader puts some of the bass drum's notes (stems down) in the voice of
+the cymbals (stems up), and then neither voice fills the bar and the bar is
+not rebuilt.  Where the reader has exactly two voices, one mostly stems up
+and the other mostly stems down, each note with a stem goes to the voice of
+its stem.  Nothing else changes: such a bar is then rebuilt and written or
+offered by the rules of 2026-11-13 (printed values written only where the
+file's bar does not add up and the reader called nothing a tuplet).
+
+**3. The scoring**, above: `notes.exact_tuplets`, in `tools/percussion.py`.
+
+No new kind of doubt, so nothing in `app/`.
+
+### The 43 pieces it was made on: marked bars written in
+
+As first frozen, a bar all of whose tuplets are marked whole was **written
+in**.  From cache, this morning's source against that, each key bar whose
+count of right notes changed, by what the file says was done to it:
+
+| | clean | photocopy |
+|---|---|---|
+| notes right, before | 17,193 | 17,228 |
+| notes right, marked bars written, scored as before | 17,281 | 17,326 |
+| the same, tuplets scored at their exact lengths | 17,337 | 17,382 |
+| tuplets marked whole: bars changed / better / worse | 15 / 15 / 0 (+134 notes) | 14 / 14 / 0 (+149) |
+| ... of them five in four | 5 (snare-05 3, timpani-06 2; +50) | 4 (+40) |
+| ... seven in four | 7 (vibraphone-04; +56, countable only with the exact scoring) | 7 (+56) |
+| ... triplets | 3 (bass-drum-02 2, kit-01 1; +28) | 3 (+53) |
+| voices by stem, then printed values written | 3 / 3 / 0 (kit-05; +6) | 1 / 1 / 0 (+2) |
+| a second reading taken that was not before | 2 / 2 / 0 (+4) | 1 / 1 / 0 (+3) |
+
+Every changed bar was then the key's bar note for note.  `tools/percussion.py`
+on a copy of the cache gave the same 17,337 and 17,382; `tools/roundtrip.py`
+and `tools/repeats.py` on copies gave 4,827, 4,824, 2,431 and 2,435 as
+before; of 500 real piano systems two bars changed (one to the key's, one
+rewritten and no better); the eight fleet cases were byte-identical, files
+and doubts.  **That is the figure this section does not claim**, for what
+follows.
+
+### The first held-out set: two faults
+
+Once, on the 19 pieces of `work/percussion-heldout`:
+
+| | clean | photocopy |
+|---|---|---|
+| Copisteria alone | 6,689 of 7,769 | 6,703 |
+| Audiveris alone | 6,722 | 6,017 |
+| the chain, this morning's source | 6,782 (626 of 834 bars) | 6,797 (628) |
+| the chain, as first frozen | 6,758 | 6,785 |
+| bars changed / better / same / worse | 4 / 0 / 1 / 3 | 2 / 0 / 1 / 1 |
+
+Not one bar better, and both faults were the marked rule's:
+
+- **It took bars away from the rule of the day before.**  h-kit-03, two bars
+  clean and one photocopied: sixteenth triplets beamed in threes, written in
+  as `TRIPLETS` this morning and right (40, 39 and 40 notes).  A 3 stands
+  over some of the groups and not the others; the voice was then "some
+  marked, some not", which was classed with the figure offers, and the bars
+  were no longer written: 29, 28 and 28 notes right.  The 43 pieces have no
+  such bar.
+- **Three notes under a beam are a triplet too.**  h-snare-04, one bar: a
+  beamed triplet of eighths with the middle one read as a sixteenth is five
+  sixteenths long and was written five in four, 9 notes right to 7.  The
+  guard existed for brackets and not for beams.
+
+(h-snare-03, one bar, clean and photocopied: written by the marked rule in
+place of `take_agreed_rhythms`, to the same notes.)  The stem rule changed no
+bar.  It was first blamed for the kit bars, taken out, the set run again to
+the same figures, and put back: a diagnosis is a measurement too.
+
+Both were mended, each from a failing test: a group of three is a triplet
+whatever marks it, and a voice of one value beamed in threes is `TRIPLETS`
+as before whether or not a figure marks some of its groups.  The 43 pieces
+kept their 17,337 and 17,382, this set went back to exactly 6,782 and 6,797,
+and that is tuning on a held-out set, which is why there is a second.
+
+### The second held-out set, once
+
+The 20 pieces of `work/percussion-heldout2`, the mended code frozen:
+
+| | clean | photocopy |
+|---|---|---|
+| Copisteria alone | 8,143 of 9,376 | 8,166 |
+| Audiveris alone (it returns nothing for two pieces) | 7,430 | 7,222 |
+| the chain, this morning's source | 8,229 (655 of 1,023 bars) | 8,247 (656) |
+| the chain, mended | 8,227 | 8,267 |
+| tuplets marked whole: bars changed / better / worse | 1 / 0 / 1 (-2 notes) | 3 / 2 / 1 (+20) |
+| voices by stem | 0 | 0 |
+
+Four bars written, two better and two worse.  The two better are a bar of
+sixteenth quintuplets (g-snare-01, 0 of 20 notes right to 20) and one of
+g-snare-04 (10 of 12 to 12), both photocopied.  The two worse are one bar of
+g-snare-04, clean and photocopied: beat three is a sextuplet -- two eighths
+and two sixteenths under a 6 -- and the second eighth was read as a
+sixteenth.  An eighth and three sixteenths are five sixteenths, evenly
+spaced, under one beam ending where they do, with one figure over the
+middle: every guard passes, and it was written five in four, 12 notes right
+to 10.
+
+So what the 43 pieces could not show is the weak point of the whole idea:
+**the count of a marked group comes from the values read, and one value
+misread inside a triplet or sextuplet makes a five.**  The page's 5 would
+settle it, and the first engine's `tupletNum` does not say which number it
+saw.  29 better and none worse where it was made; 2 and 2 where it was not.
+
+### What is in the code
+
+By the project's rule -- a reading that is not clearly what the page prints
+is a suggestion -- **the marked rebuild is an offer**: a `rhythm-as-printed`
+doubt ("with a tuplet under each figure whose beam or bracket marks its group
+whole"), the rebuilt bar as its suggestion, taken bar by bar like the other
+rhythm offers.  And so that a mark can never again touch what the rule of
+2026-11-13 writes, `rhythm.rebuild` runs twice: first without marks, and what
+that finds to write (`TRIPLETS`, `PLAIN`) stands as it is; only then with
+them, where the bar can come out `MARKED` or `FIGURES`, both offers.  (Before
+the two were kept apart a mark had also narrowed the search enough to make a
+`TRIPLETS` bar of one the unmarked search did not rebuild: one bar of the
+fresh piano hundred, to the key's as it happened.  It is an offer now.)
+
+The stem rule stays: it changes nothing of how a bar is judged, only which
+voice the heads are dealt to, and it made no bar worse anywhere.
+
+With that, from cache, this morning's source against the final one:
+
+| set | before | after | files changed |
+|---|---|---|---|
+| percussion, clean | 17,193 / 18,319 | **17,200** | 1 of 43 (kit-05: 3 bars by the stem rule, +6; one second reading taken, +1) |
+| percussion, photocopy | 17,228 | **17,230** | 1 (kit-05: 1 bar, +2) |
+| first held-out, clean / photocopy | 6,782 / 6,797 of 7,769 | the same | 0 of 19, 0 of 19 |
+| second held-out, clean / photocopy | 8,229 / 8,247 of 9,376 | the same | 0 of 20, 0 of 20 |
+| generated, clean / photocopy | 4,827 / 4,824 of 4,831 | the same | 0 of 16, 0 of 16 |
+| repeats, clean / photocopy | 2,431 / 2,435 of 2,713 | the same | 0 of 9, 0 of 9 |
+| piano, first hundred | 5,107 / 5,691 | 5,107 | 0 |
+| piano, fresh hundred | 5,137 / 5,965 | 5,137 | 0 |
+| piano, held-out hundred of 2026-11-13 | 4,902 / 5,453 | 4,902 | 1 |
+| piano, `test2` / `test3` | 4,821 / 5,928, 5,265 / 5,933 | the same | 0, 0 |
+
+No bar worse on any set.  The held-out piano hundred's one bar is the stem
+rule: the left hand of a bar the key writes with unprinted triplets, 3 of
+its 7 notes right before and 3 after, with a different note misplaced -- a
+bar rewritten and no better, the kind the 2026-11-13 rule for printed values
+already risked.  The exact scoring changes no figure on any set with the
+final code (the septuplets it was needed for are offers).  These last
+figures are from the cache harness, which has matched the tools to the note
+each time both were run; the tools themselves were not run again on the
+final code.
+
+The offers the marked rebuild now makes, and what taking each would do:
+on the 43 pieces 15 clean and 14 photocopied, every one the key's bar; on
+the first held-out set 1 and 1 (the same notes the file has by another
+rule); on the second 1 and 3 -- two better, two worse.
+
+With vibraphone-06 left out and kit-02's 33 counted, as above: 17,143 of
+18,032 (0.951) clean and 17,174 (0.952) photocopied.
+
+### The fleet
+
+The eight cases, `--reuse`, into `fleet/out/transcribe/two-perc`, against
+`two-guards`: **every MusicXML byte-identical and every list of doubts the
+same doubt for doubt** (timpani 59, prismatic 56, war 81, castell 74,
+festival 84, fourminute 227, ruslan 168, essence 496), with the marked bars
+written in, and again with the final code.  So there is no changed bar to put
+beside its scan, and neither rule has yet fired on real paper -- not even as
+an offer.
+
+### Rejected, or measured and not done
+
+- **Counting beams to tell a roll from a sixteenth.**  The detector gives one
+  `beam` box for a group however many beams it has: of 4,300 sixteenths in
+  bars that are right, 4,173 have one box over them and 45 two.  The stroke
+  itself is boxed as nothing.  Not possible from these detections.
+- **A rhythm offer written where the second engine has that rhythm.**  Of the
+  figure and printed-value offers (clean 10, photocopy 13), Audiveris's
+  paired bar holds the rebuilt rhythm in one.  It reads the same tuplet bars
+  badly; it is no witness for them.
+- **"Triplets under the figures seen" offers written.**  8 bars clean, 4
+  better and 4 worse; 9 photocopied, 3 and 6.  They stay offers.
+- **Marked bars written in**, above: 29 of 29 where made, 2 of 4 elsewhere.
+- **Guarding the marked rule again after the second set** (say, a group of
+  five must be notes of one value).  It would be the third round of mending
+  on the evidence that was meant to judge it, with no pieces left to judge
+  the mend.
+- **A fuller bar from Copisteria's own second reading** (every note of the
+  file's bar and more).  Where Audiveris has every added note: 9 bars clean,
+  6 better and 3 worse; 13 photocopied, 9 and 4; repeats 7 of 7.  Where it
+  has a note at each added time but not that note: 16 bars, 15 worse.  Not
+  clean enough to write, and the doubt on such a bar already carries
+  Audiveris's version.
+- **The octave sign by which side of the staff it is on** (marimba-02, 124
+  notes).  Measured: of 19 octave boxes on that piece 15 are below the staff
+  they were read with and 4 above, and the detector's class (`8a` / `8b`) is
+  right about as often as a coin.  Not done: on a two-staff part a sign
+  between the staves is under one staff and over the other, the rule would
+  turn on which staff the reader gave it to, the only evidence is one
+  engraved piece (LilyPond prints a bare 8 for both; a publisher prints 8va
+  and 8vb), and it would need a guard in `take_second_readings` as
+  `timed_apart` is one.  It wants real piano pages with octave signs first.
+- **Rebuilding snare-03's twelve bars from the raw boxes.**  The heads, beams
+  and barlines are in `dets_*.json`; the reading that orders them into bars
+  and voices is not.  That is writing the half of an engine this project
+  decided not to write.
+- **Scoring kit-02's quarters as eighths, or dropping vibraphone-06, in the
+  tool.**  Left as they are so that the tool's figure stays comparable; the
+  corrected figure is given above.
+
+### What is left, and what each would need
+
+The anatomy above stands but for kit-05's seven and two notes (clean 1,119
+lost, photocopy 1,089):
+
+| what | notes lost, clean / photocopy | what it would take |
+|---|---|---|
+| the page is not the key (vibraphone-06) and kit-02's shared stems | 230 / 231 | nothing to read: a better engraving of the key, or leaving the piece out |
+| a tuplet in the bar | 420 / 419 | 134 / 149 of these are in the marked offers, right when taken on these pieces and a coin on others.  What would make them writable is **the number**: the first engine saying whether the figure is a 3, a 5, a 6 or a 7, which is a change to its classes or a small reader of the figure's crop -- and then a set no rule has seen.  The rest: a head missed (snare-05's other quintuplet bars hold nine heads of ten), a value misread (a roll's stroke read as a beam), tuplets the reader invented where the key has none (marimba-02, timpani-03) |
+| line or pitch only | 164 / 120 | 124 / 83 are marimba-02's octave sign (above); the rest accidentals and a step, where Audiveris is exact in 22 of 55 bars and 20 of 47 and nothing says which |
+| bars not in the file | 131 / 131 | 113 are snare-03: the first engine has to find a one-line staff with no clef it knows.  18 are vibraphone-06 |
+| the clef two octaves up (glockenspiel-02) | 116 / 116 | a detector class for a clef with a 15; today it is an `octave-clef` doubt and the notes are an octave out |
+| fewer notes read, and others wrong | 94 / 78 | 66 / 41 are vibraphone-06 |
+| rhythm only | 85 / 94 | 33 are kit-02's artefact.  The rest are one or two notes a bar; the second reading is exact in 11 and 12 bars and nothing says when |
+| notes missing, the rest right | 45 / 50 | a head not seen by the first engine; its second reading has it in 9 and 8 bars of 25 and 26 |
+| grace notes | 20 / 16 | |
+
+And outside the count: 276 right notes with the wrong head, because the
+first engine has no notehead class and the second finds the note in about
+half the cases; 159 rolls with no tremolo mark in any file.
+
+The two new sets say more than the 43 about where the loss is.  Snare parts
+are the worst family by far on pieces nobody chose: 857 of 1,756 notes by
+Copisteria alone on the second set, two pieces at nothing (g-snare-02,
+g-snare-06) and four more below 0.85.  Those were not taken apart today;
+they are the next anatomy, and it should be done before another rule.
+
+**What this does and does not say.**  Engraved music, one engraver, simulated
+damage; the keys are files people wrote and the pages are LilyPond's.  Both
+held-out percussion sets are now spent.  Nothing here has been compared note
+for note with a real percussion page: the fleet has no key.
+
+Tests: 18 new in `test_rhythm.py`, 2 in `test_notes.py` (769 in all).  The
+harness and the per-bar results were scratch files of the session; the
+readings are in `work/percussion-heldout` and `work/percussion-heldout2`
+(gitignored), each with its `picked/picked.json`.
+
+### The ninth deploy (2026-11-14)
+
+Image `323b5bcc1f79`, 769 tests in the smoke run, bundle unchanged, health OK:
+the marked-tuplet offer, voices by stem, `notes.exact_tuplets`. Percussion
+clean re-run on the live tree from cache before it went: 17,200 of 18,319
+(2,026 of 2,475 bars).
+
+## Noteheads read off the page (2026-11-14)
+
+The count of notes right has never looked at a notehead: on the 14 unpitched
+pieces of the engraved percussion set about 276 notes it counted right had the
+wrong head.  Copisteria, which writes the file, has no class for a cross, and
+the only crosses in the file were Audiveris's, copied where both engines put a
+note at the same time on the same line (`copy_noteheads`).  This section is a
+way to count heads, a reader of the head's shape off the page, a rule for
+writing what it reads, and what three sets of pieces and the fleet did with
+it.  **Every engraved figure is a ceiling: one engraver (LilyPond), simulated
+damage.  The fleet section shows how much of it real paper keeps: on real
+paper the reader is much worse, and the rule wrote 6 heads on one part.**
+
+How it was measured: the cache harness of the last two days (the live
+`read_with_two_engines` over the readings each tool run left), the source
+as it stood this morning kept as "before" and the same source with only
+`noteheads.py`, `two_engines.py` and `notes.py` changed as "after".  The
+harness gave the tools' figures before and after (percussion 17,200 /
+17,230, held-out 6,782 / 6,797 and 8,229 / 8,247, generated 4,827 / 4,824,
+repeats 2,431 / 2,435) and then the tools themselves were run once on copies
+of the caches (below).
+
+### Counting heads
+
+`notes.head_tally(truth, read, comparison=None)`: over the notes `compare`
+counts right (time, length, line), each paired with a key's note of the same
+time, length and line, a head of the same shape first: (key's shape, file's
+shape) -> how many.  `Event` carries `head` ("normal" where no `<notehead>`),
+left out of equality, so no figure anywhere changes; it is asked for or not.
+`tools/percussion.py` now prints it after its tables and keeps it per piece
+(`heads`) in its results.
+
+**The key is not always the page.**  kit-05's 112 "back slashed" heads are
+printed by LilyPond as ordinary heads (`musicxml2ly` drops the shape): looked
+at, every one is round on the page.  They are kept in the tables as the key
+says and counted wrong, as before; with them taken as round the chain's
+wrong heads below are 98 / 96 fewer.
+
+The 14 unpitched pieces of the 43, notes right by place, by key shape
+(file's head right / key's notes):
+
+| key's head | Copisteria alone | chain before | chain after | Audiveris alone |
+|---|---|---|---|---|
+| clean: x | 0 / 1,432 | 1,315 / 1,439 | **1,370** / 1,439 | 1,334 / 1,343 |
+| ordinary | 6,216 / 6,216 | 6,382 / 6,383 (1 x) | the same | 4,295 / 4,296 |
+| diamond | 0 / 30 | 0 / 31 | 0 / 31 | 0 / 31 |
+| triangle | 0 / 20 | 0 / 20 (5 x) | the same | 0 / 19 (19 x) |
+| "back slashed" (printed round) | 0 / 96 | 0 / 98 | 0 / 98 | 0 / 92 |
+| photocopy: x | 0 / 1,432 | 1,312 / 1,439 (6 diamond) | **1,368** / 1,439 | 1,323 / 1,341 |
+| ordinary | 6,239 / 6,239 | 6,369 / 6,373 (4 x) | the same | 4,663 / 4,667 |
+| diamond | 0 / 31 | 11 / 31 | 11 / 31 | 11 / 31 |
+| triangle | 0 / 20 | 0 / 20 (3 x) | the same | 0 / 16 |
+| "back slashed" | 0 / 95 | 0 / 96 | 0 / 96 | 0 / 91 |
+
+Wrong heads among notes right, chain: 274 -> 219 clean, 267 -> 211
+photocopied.  The x-heads still missing after: snare-06's 49 cross-sticks on
+the snare line, bass-drum-01 12 / 14, kit-01 5, bass-drum-02 2, kit-05 1.
+
+### The reader
+
+`noteheads.shape(page, box, value)`.  Copisteria's detector boxes each head
+(head-sized: 26 x 24 px at 300 dpi), and its reading pairs boxes with its
+file's notes.  The head is cropped from the page the detector saw
+(`pageNNN-deskew.png`), rows with ink on both sides of the box taken out as
+staff line, and the ink measured in regions of the box: the whole (`fill`),
+the middle, above-and-below-the-middle (`notch`), the four corners.  An
+ordinary black head is an ellipse tilted up to the right: notch inked, two
+corners white.  A cross: four corners inked, notch white.  Rules: cross if
+notch < 0.5, centre >= 0.6, every corner >= 0.3 and top right >= 0.45;
+ordinary if notch >= 0.6 and fill >= 0.85; otherwise another shape.  Only
+black heads (quarter and shorter) are judged.  No model was trained: the
+simple features separate the classes with room to spare on engraved pages.
+
+Distributions it was set from (43 pieces, clean; photocopy within 0.05):
+notch, 1st-99th percentile, crosses 0.00-0.38, ordinary heads 0.70-1.00;
+fill, ordinary 0.90-0.96 at the 5th-99th, diamonds 0.73-0.78, triangles
+0.73-0.81; triangle top-right corner 0.01-0.43 against crosses' 0.52-0.90.
+
+Accuracy against the key, every head paired with a key's note:
+
+| key's head | tuning clean | tuning photocopy | held-out 1 clean / photocopy | held-out 2 clean / photocopy |
+|---|---|---|---|---|
+| x, read as cross | 1,419 of 1,430 (8 hollow, not judged; 3 other) | 1,419 of 1,430 | 1,061 of 1,063 / 1,069 of 1,070 | 2,649 of 2,660 / 2,664 of 2,675 (11 not judged) |
+| ordinary, read as cross | **0** of 15,138 (532 hollow not judged, 5 other) | **0** of 15,178 (8 other) | 0 of 5,432 / 0 of 5,429 (1 / 7 other) | 0 of 5,371 / 0 of 5,394 (3 / 3 other) |
+| diamond, read as another shape | 30 of 30 | 31 of 31 | 43 of 44 / 44 of 45 | 94 of 94 / 94 of 94 |
+| triangle, read as another shape | 20 of 20 | 20 of 20 | | |
+| circle-x | | | read as a cross 34 of 38 / 38 of 38 | |
+| inverted triangle | | | **read as ordinary 83 of 83 / 82 of 82** | |
+
+Hollow heads are not judged because a half or whole note on a line has the
+line through its hole: four whole notes of the marimba pieces read as crosses
+before values were limited.  The held-out inverted triangles are a miss the
+tuning set could not show (it has none); the reader has no class for a
+circle-x either and calls it a cross.
+
+### The rule
+
+`noteheads.as_printed`, run in `two_engines` right after `copy_noteheads`
+(both when Audiveris read the piece and when it did not), as
+`heads_as_printed`.  A head pairs with a note only where the bar's heads
+stand on exactly the lines of its notes, as many on each (from the lowest of
+each side), and then in order on each line.  A cross the reader sees, on a
+note the file does not have as a cross, is **written** where a second witness
+says that line takes crosses:
+
+- Audiveris read a cross on that line of that staff somewhere in the piece, or
+- the staff is under a percussion clef and another note on that line already
+  has a cross in the file (as it stood before this step).
+
+One resolved `noteheads-as-printed` doubt per bar, holding what the file had.
+What fails the guard is an open `notehead-differs` doubt with the cross as its
+suggestion; so is an ordinary head the page shows where the file has a cross
+(not undone: the second engine is a witness too), and, on a percussion staff
+only, a black head of another shape where the file has an ordinary head or a
+cross.  Nothing but `<notehead>` is ever touched.
+
+The guard, measured on the 43 finished files (heads the reader calls a cross
+on notes the file has otherwise; key where it has the note):
+
+| witness | clean | photocopy |
+|---|---|---|
+| Audiveris's crosses on the line | 18 (all x) | 16 (all x) |
+| both | 37 x, 3 not in the key | 32 x + 6 x over Audiveris's diamond, 4 not in the key |
+| the file's own crosses on the line only | 0 | 0 |
+| none: listed | 62 (all x) | 64 (all x) |
+
+Every cross the reader saw on these pieces was a cross, guarded or not; the
+guard costs 62 / 64 right heads on two pieces (snare-06's cross-sticks share
+the snare line with round heads; bass-drum-01's lines A4 and F4).  Kept
+anyway: these are engraved pages, and the reader alone is one witness.
+Writing on a percussion clef alone would have written all of them here; it
+is not shipped (below).
+
+Other things the reader shows, 43 pieces clean / photocopy: ordinary head
+where the file has Audiveris's cross 1 / 4 (all ordinary in the key);
+another shape over an ordinary head 50 / 50 (38 / 37 a diamond or triangle in
+the key, 5 / 7 ordinary, the rest not in the key); another shape over a cross
+7 / 5 (5 / 3 triangles Audiveris called crosses).
+
+### What it did, tuning set (from cache)
+
+| set | notes right before / after | heads changed | written in bars | open head doubts |
+|---|---|---|---|---|
+| percussion clean | 17,200 / 17,200 | 58 ordinary -> x (55 right by the key, 3 notes the key lacks) | 20 | 41 |
+| percussion photocopy | 17,230 / 17,230 | 60 (56 right incl. 6 diamond -> x) | 24 | 43 |
+| repeats clean / photocopy | 2,431 / 2,435, the same | 4 / 4, every one right (x heads 658 -> 662 of 662, 651 -> 655 of 655) | 4 / 4 | 10 / 9 |
+| generated clean / photocopy | 4,827 / 4,824, the same | **0** | 0 | 0 |
+| piano, first hundred / fresh hundred | 5,107 / 5,137, the same | **0**, all 200 files byte-identical, no doubt added | 0 | 0 |
+
+The repeats' open doubts are all beat-repeat slashes Copisteria read as
+quarter notes: the page prints a slash, the key writes the notes out.  No
+head was made worse on any set.
+
+### Held out, once, after the code was frozen
+
+`work/percussion-heldout` and `work/percussion-heldout2`.  Their rhythm
+results were looked at yesterday; their noteheads never were, and no head
+figure on them was opened before the code above was frozen, so for this rule
+they are unseen.  Nothing was changed afterwards.
+
+| | chain before | chain after |
+|---|---|---|
+| held-out 1 clean: x right | 973 / 1,082 | **1,079** / 1,082 |
+| photocopy | 827 / 1,088 | **1,085** / 1,088 |
+| held-out 2 clean | 2,396 / 2,687 | **2,623** / 2,687 |
+| photocopy | 2,238 / 2,695 (9 as diamond) | **2,647** / 2,695 |
+| ordinary heads made crosses | | **0** on all four |
+| notes right | 6,782 / 6,797; 8,229 / 8,247 | the same |
+
++106, +258, +227 and +409 crosses.  The 38 circle-x of h-kit-03 are written
+x where before 34 / 18 were (copied) and the rest round: wrong either way.
+Its 83 inverted triangles stay round (the reader calls them ordinary).
+Open doubts that a cross is unconfirmed: held-out 1, 0 / 1 (an x); held-out
+2, 80 / 66, every one whose note the key has an x (55 / 41; g-kit-03's 24 are
+notes the key does not have, g-snare-05's 40 cross-sticks the bulk).  Not
+flagged and wrong: 9 / 4 ordinary heads Audiveris wrote as diamonds (the rule
+flags only an ordinary head under a cross).
+
+### The tools, on copies of the caches
+
+(`work/*-heads`, deleted afterwards.)  roundtrip --two 4,827 / 4,824;
+repeats 2,431 / 2,435; percussion --two 17,200 / 17,230 (2,026 / 2,023 bars),
+all as before.  The percussion tool's new line: "noteheads of the notes
+counted right: 16,981 as in the key, 219 not" clean and 17,019 / 211
+photocopied, the harness's figures to the note.
+
+A trap worth writing down: `tools/roundtrip.py` and `tools/repeats.py` put
+the checkout's `src` first on `sys.path` themselves, so `PYTHONPATH` does
+not pin the source a tool runs.  The first percussion run here picked up
+another session's unfinished `rhythm.py` (tremolo marks) and gave 17,208 /
+17,392; it was run again from a copy of `tools/` beside a copy of the frozen
+source.  The roundtrip and repeats figures above came from the live tree
+and match the pinned harness exactly.
+
+### The fleet, looked at
+
+Eight cases, `--reuse`, into `fleet/out/transcribe/two-heads`, against
+`two-perc`: seven MusicXML files byte-identical; the drum-kit part (war)
+gains 6 crosses in 5 bars (5 resolved doubts).  Put beside the scan,
+all six are thin crosses on the G5 line where the page prints crosses: right.
+But the doubts are the finding: **70 open `notehead-differs` doubts, 62 on
+the drum-kit part and 8 on the crooked scan (prismatic), almost all wrong
+in kind.**  The reader was set on LilyPond's thick crosses; a publisher's
+crosses are thin strokes, and their corners measure 0.33-0.36, under the
+0.45 the triangle guard wants, so they come out "another shape".  Of the
+drum-kit part's 1,561 heads, 993 are "another shape": its thin crosses (131
+of them already crosses in the file, 9 read as crosses) and a filled
+triangular head on the snare line that the page does print (those doubts are
+right).  On the photographed part (essence) 584 ordinary heads are "another
+shape" -- grey, soft heads that never reach 0.85 filled -- and only the
+absence of a percussion clef at those bars keeps them off the list.  No
+ordinary head on any fleet page was read as a cross.  So on real paper the
+reader is safe in one direction and noisy in the other, and the "another
+shape" doubt is not fit for real paper as it stands.
+
+### Rejected, or measured and not done
+
+- **A trained classifier.**  Not needed on engraved pages (above); the fleet
+  says what it would need is real heads, which have no key.
+- **Writing on a percussion clef alone** (no second witness).  +62 / +64 on
+  the 43, all right, and on held-out 2 +55 / +41; not done: on real paper
+  the reader's cross is not yet a witness on its own.
+- **Audiveris's crosses anywhere on the staff as the witness.**  Would have
+  written snare-06's cross-sticks; not a witness for a line that holds both
+  shapes, which is exactly snare-06's line.
+- **Undoing a copied cross the page shows round** (1 / 4, all right to undo):
+  listed instead; too few to set a rule on.
+- **Classes for diamond and triangle.**  30 and 20 heads, one piece each, one
+  engraver: the held-out inverted triangles show what that would have been.
+
+### What is left
+
+- Thin crosses (publisher's, scanned): the corner thresholds come from thick
+  engraved strokes.  Needs real pages with crosses and a key -- the fleet's
+  drum-kit part, transcribed by hand, would do.
+- "Another shape" on real paper: restrict the doubt to heads also unlike the
+  staff's other heads, or drop it, once a real key can say which.
+- Inverted triangles and circle-x have no class.
+- Ordinary heads Audiveris wrote as diamonds (held-out 9 / 4) are not flagged.
+
+Tests: 12 in `test_noteheads.py`, 3 in `test_notes.py`, 2 in
+`test_two_engines.py`.  Scratch: the harness and per-head tables were
+session files.
+
+## Snare parts, tuplet numbers and rolls (2026-11-14)
+
+The evening's work, in the order the morning's section left it: why snare
+parts are the worst family, a reader for the number printed on a tuplet
+figure, and a reader for a roll's stroke.  **The short of it: half of all
+snare loss is the one-line staff, which neither engine reads at all, and four
+lines drawn round it on the page bring back about nine notes in ten -- that
+is measured, not built; in a third held-out set drawn at random, five of its
+ten snare pieces were one-line.  The tuplet number is read right in 267 of
+270 figures clean (none wrong) and 256 of 271 photocopied (2 wrong), but
+writing the marked rebuild where the number counts the group did not hold
+out (14 bars better and 1 worse on the 45; 0 better and 1 worse held out;
+worse on the one real bar), so it marks the offer and writes nothing.  Rolls
+are told from beams on the picture with no false roll in 7,773 engraved
+heads; their value is written in (held out: 14 bars better, none worse) and
+each gets a tremolo -- and on real paper one in five of those was a false
+stroke.**  Every engraved figure is a ceiling: one engraver,
+simulated damage.
+
+**How it was measured.**  As in the morning's section: the live
+`read_with_two_engines` over cached readings, `transcribe` replaced by a
+loader, on read-only sets; "before" is the source as it stood at 17:17,
+frozen as a copy and imported first; "after" the same copy with today's four
+files (`rhythm.py`, `strokes.py`, `tupletnum.py`, `notes.py`) laid over it,
+so that the other agent's notehead work in progress was in neither.
+
+### Snare parts: where the notes go
+
+Eighteen snare pieces over the three spent sets (the 45's six, five of the
+first held-out set -- h-snare-01 cannot be engraved -- and seven of the
+second): 5,327 notes.  Copisteria alone 4,004 clean and 4,019 photocopied,
+the chain 4,073 and 4,077 (0.765); lost 1,254 and 1,250.
+
+Per piece, clean (photocopy within a few notes of it, but snare-01's
+Audiveris at 157):
+
+| piece | notes | Copisteria | its second reading | Audiveris | chain |
+|---|---|---|---|---|---|
+| snare-01 | 445 | 445 | 445 | 409 | 445 |
+| snare-02 | 226 | 226 | 210 | 226 | 226 |
+| **snare-03** | 113 | 0 | 0 | nothing | 0 |
+| snare-04 | 465 | 458 | 461 | 465 | 465 |
+| snare-05 | 534 | 387 | 413 | 409 | 416 |
+| snare-06 | 426 | 397 | 408 | 315 | 401 |
+| h-snare-02 | 158 | 142 | 143 | 158 | 145 |
+| h-snare-03 | 114 | 85 | 85 | 93 | 92 |
+| h-snare-04 | 487 | 416 | 420 | 436 | 428 |
+| h-snare-05 | 270 | 269 | 270 | 224 | 269 |
+| h-snare-06 | 333 | 322 | 324 | 333 | 324 |
+| g-snare-01 | 261 | 194 | 183 | 209 | 198 |
+| **g-snare-02** | 315 | 0 | 0 | nothing | 0 |
+| g-snare-03 | 325 | 181 | 213 | 238 | 181 |
+| g-snare-04 | 201 | 130 | 112 | 114 | 130 |
+| g-snare-05 | 356 | 295 | 294 | 24 | 295 |
+| **g-snare-06** | 236 | 1 | 1 | nothing | 1 |
+| g-snare-07 | 62 | 56 | 58 | 57 | 57 |
+
+Every wrong bar of them, put to the first cause it fits (the anatomy script
+of the morning, `anat.py`, on all three sets; "another reading exact" is
+the notes lost in bars where Audiveris or Copisteria's second reading holds
+the key's bar note for note):
+
+| cause | bars clean | notes lost clean | another reading exact | notes lost photocopy |
+|---|---|---|---|---|
+| **a one-line staff** (snare-03, g-snare-02, g-snare-06) | 111 | 663 | 0 | 664 |
+| a tuplet in the bar (the key's or the file's) | 60 | 339 | 80 | 362 |
+| a roll in the bar, the rhythm wrong | 52 | 162 | 99 | 179 |
+| a roll in the bar, other | 10 | 32 | 24 | 29 |
+| bar not in the file | 3 | 36 | 12 | 0 |
+| time signature differs | 4 | 10 | 10 | 2 |
+| missing notes, rhythm only, other | 10 | 12 | 6 | 14 |
+| **all** | 250 | 1,254 | 231 | 1,250 |
+
+What it is *not*: grace notes (flams) are read -- in 37 snare bars with grace
+notes the file's count of them differs from the key's in one; accents are not
+read as notes and the sticking under the staff (R and L, written as lyrics in
+14 of the 18 keys) is not read as anything -- outside the one-line pieces the
+notes extra to the key (511 clean) are as many as the notes lost, which is
+rhythm displaced, not ink invented.
+
+**The one-line staff is half the snare loss and no reading has it.**  The
+three pieces print the snare on a single line (the keys say
+`<staff-lines>1</staff-lines>` and put every note on E4, the line's place in
+MusicXML, where lines count up from the bottom of a five-line staff).
+Copisteria's detector sees the heads, beams and barlines, its reader cannot
+order them into bars on a staff it does not know: snare-03 comes back as two
+bars of 32, g-snare-02 as 20 of 38 with a guessed 4/4, g-snare-06 as 42 of 59
+in 4/4 for 6/8, every note on B4.  Audiveris returns nothing for all three.
+Even moved to the one line, the readings as they are give 5, 97 and 85 notes
+of 113, 315 and 236.
+
+*Measured, not built:* four lines drawn on the page round each single line,
+a head's height apart (the line found as a row more than 45 % dark and no
+more than four pixels thick; the spacing the median height of the detector's
+noteheads), and the page given to Copisteria once more:
+
+| piece | notes | before | page with four lines drawn, notes on the middle line moved to the one line |
+|---|---|---|---|
+| snare-03 | 113 | 0 | 112 |
+| g-snare-02 | 315 | 0 | 279 |
+| g-snare-06 | 236 | 1 | 227 (59 of 59 bars, 6/8 read) |
+
+618 of 664 notes, from a preparation of the page and a mapping of one line
+-- the largest single thing found for percussion today.  It is not in the
+code: it needs a page preparation that finds one-line staves and draws the
+lines (`render.py`'s registry is where it would go), the file written with
+`<staff-lines>1</staff-lines>` and its notes moved by the clef Copisteria
+read (it called g-snare-06's clef a bass clef, D3 on the middle line), a
+resolved doubt saying so, and pieces it has not seen.  The third held-out
+set below turned out to hold five such pieces; the preparation was not run
+on them, so they are still unspent for it.
+
+The tuplets are the rest of the snare story (339 notes, and 80 of them in
+bars another reading has right) and rolls (194, 123 of them so); both are
+below.
+
+### The number on a tuplet figure (`tupletnum.py`)
+
+Ground truth: every figure token Copisteria's first reading kept
+(`tupletNum` at real >= 0.5, or a `tuplet_N` bracket seen at >= 0.5) in a bar
+that lines up with the key, labelled with the key's number where it can be
+told -- every printed tuplet of the bar one number, or as many figures as
+tuplets, paired left to right.  On the 45: 270 `tupletNum` boxes labelled
+clean (3: 195, 5: 24, 6: 35, 7: 16) and 271 photocopied.  The `tuplet_N`
+boxes are a group's notes and bracket, not a number, and are not read.
+
+| how it was asked | clean right / wrong / none of 270 |
+|---|---|
+| psm 10, whitelist 3567, enlarged to 80 px | 262 / 1 / 7 |
+| psm 8 or 13, 3567, the box's own size (27 px) | 263 / 5 / 2; 262 / 6 / 2 |
+| psm 8 or 13, 3567, 150 px | 260 / 10 / 0 |
+| psm 8 or 13, all ten digits, 27 px | 138 / 131 / 1 |
+| psm 10 at 80 px agreeing with psm 8 (photocopy) | 241 / 2 / 28 of 271 |
+| **as shipped: edge ink and staff lines out, black and white, psm 10, 3567, 80 px, one character** | **267 / 0 / 3**; photocopied **256 / 2 / 13** of 271 |
+
+The two misreadings left are a 3 read as 5 under the photocopy's grain
+(xylophone-03, bar 8) and a 6 read as 5 (timpani-06, bar 75).  What made the
+difference: the staff line through a 3 printed on the top line (xylophone-03,
+read 5 until the line was taken out of the crop), black and white at 160
+(photocopied wrong answers 6 to 2), and refusing a box taller than 1.4 heads
+(timpani-06: a `tupletNum` box twice a figure's height on a roll's strokes and
+an arpeggio, read 5).  Despeckling before reading changed nothing.
+
+**The number as the second witness** (`rhythm._counted`, `Rebuilt.counted`):
+as built and frozen, a `MARKED` or `FIGURES` bar was written in -- a resolved
+`written-as-printed` doubt holding what the file had -- where every tuplet group of the rebuilt bar
+has exactly one number read over it, that number is the count of the group's
+notes and rests in its shortest value (six sixteenths' worth under a 6), the
+ratio the rebuild gave it divides it (a 6 is two threes), and every number
+read in the bar stands over a group.  g-snare-04's sextuplet with an eighth
+read as a sixteenth (an eighth and three sixteenths, five sixteenths under one
+beam and one figure) is refused by its 6.  Anything else stayed the offer it
+was.  **After the held-out set and the fleet (below) it writes nothing**: a
+counted bar stays a `rhythm-as-printed` offer, whose detail now adds that the
+number printed on each figure counts the notes under it.  The page is read in `rhythm.load`, which now opens the picture the
+detections were made on (`pageNNN-deskew.png` beside `pageNNN-deskew.dets_*`)
+and gives each figure token its `number`.
+
+### Rolls (`strokes.py`)
+
+The detector boxes a beamed group as one `beam` however many beams it has,
+and the stroke as nothing (the morning's section).  On the picture, row by
+row along the stem from the head, how far the ink runs out on each side says
+what crosses it: a line or a beam passing through runs out far on both
+sides; a beam ending at the stem, a broken beam, a flag or a second's head on
+one side; a stroke a little on both, with bare stem above and below.  Its ink,
+stem and staff lines taken away, must be no wider than 1.7 heads and no
+taller than a space.  The beams are the stroke-free blocks at least 0.3 of a
+space thick stacked at the stem's far end.
+
+Ground truth: heads paired one for one with the key's notes, in bars that line
+up, one voice, no chords (7,977 heads clean, 7,855 photocopied on the 45).
+Of 92 key rolls, Copisteria's value was one step short in 55 (an eighth read
+as a sixteenth, a sixteenth as a thirty-second) and right in 37; 14 non-rolled
+heads had wrong values.
+
+| version | rolls found clean / photocopy (of 91 / 92) | non-rolls called rolls (of 7,773 / 7,651) |
+|---|---|---|
+| first, stem width measured at 60 % of its length | 14 / -- | 0 |
+| stem width the narrowest of six places | 52 / -- | 0 |
+| a stroke's slanted ends allowed one-sided | 88 / 59 | 18 (marimba-02's steep cross-staff beams) |
+| its ink no wider than 1.7 heads, no taller than a space | 88 / 59 | 0 |
+| **staff lines taken out of that ink, broken or not** (shipped) | **86 / 86** | **0** |
+
+(1.25 heads gave the same; 1.1 lost 8 and 12.)  Where a roll was found on a
+beamed note, the beams counted gave the key's value in 73 of 73 clean and 69
+of 70 photocopied; on unbeamed notes the detector's value was kept, right in
+12 of 13 and 13 of 16.
+
+What is done with it:
+
+- **The value** (`rhythm.printed_value`): a head with a stroke whose value
+  read is exactly one step shorter than its beams give is laid out at the
+  beams' value -- only that confusion was ever measured.  A bar holding such a
+  head that then fills in one way as plain notes or triplets is written in
+  even where the file's bar adds up (Copisteria pads it with a rest), and the
+  notes take the printed type.
+- **The tremolo** (`rhythm.mark_rolls`): each note whose head has a stroke gets
+  `<tremolo type="single">` with the strokes seen, where the bar's heads and
+  notes pair off in order, chord for chord, at the same places; one resolved
+  `written-as-printed` doubt a bar (`rhythm.ROLLS`).  `notes.roll_tally`
+  (opt-in, as `head_tally` is; no figure changes) counts (key's strokes,
+  file's) over the notes right.
+
+### The 45: what each did
+
+From cache, before (17:17 source) against after; bars of the key whose count
+of right notes changed, by the doubt the file carries at the bar:
+
+| | clean | photocopy |
+|---|---|---|
+| notes right, before | 17,200 | 17,230 |
+| rolls only (value and tremolo) | 17,208 | 17,244 |
+| both (the number rule writing, as frozen) | 17,318 | 17,336 |
+| **as shipped (the number rule an offer)** | **17,208** | **17,244** |
+| roll value: bars better / worse (notes) | 13 / 0 (+16) | 16 / 0 (+21) |
+| tuplet number: bars better / worse (notes) | 8 / 0 (+103) | 6 / 1 (+82) |
+| moved by the chain after: better / worse | 1 / 1 | 1 / 0 |
+| rolls in the key on notes right: written as rolls (count right) | 60 of 74 (56) | 62 of 79 (51) |
+| notes without a roll given one | 0 | 0 |
+
+The one bar worse by a rule is marimba-02 bar 86, photocopied: a triplet's
+head not read, the rebuild put the triplet on the last note under one beam
+and the two under the next, and the 3 printed over the second counts three --
+7 notes right to 1.  A guard (a number counts only a group under one beam)
+was drafted and not kept: it would have been made on the bar it mends.  The
+kit-05 bar worse "by the chain" is bar 44: a roll read right on the page, and
+the bar no longer written by the printed-values rule because the roll's value
+no longer fits it; the key writes that bar's roll as two notes.
+
+### The third held-out set, once
+
+Picked before rule 2 or 3 was designed (`pick_heldout3.py`, seed
+20261116, written first): one-part PDMX percussion of 16-120 bars, licence
+clear, none of the 45 or either earlier held-out set; snare 10, kit 6,
+marimba 4 (all that was left were about 25, 54 and 15).  Engraved, read by
+both engines clean and photocopied, and the frozen source run once on it.
+Nothing was tuned after.
+
+| | clean | photocopy |
+|---|---|---|
+| notes in the keys | 8,538 | 8,538 |
+| Copisteria alone | 6,260 | 6,251 |
+| Audiveris alone (5 pieces nothing) | 6,006 | 5,799 |
+| chain, before | 6,315 | 6,349 |
+| chain, frozen (both rules writing) | 6,343 | 6,376 |
+| **chain, as shipped** | **6,350** | **6,376** |
+| roll value: bars better / worse (notes) | 8 / 0 (+35) | 6 / 0 (+27) |
+| tuplet number: bars better / worse (notes) | 0 / 1 (-7) | did not fire |
+| rolls in the key on notes right: written as rolls (count right) | 69 of 72 (67) | 65 of 71 (49) |
+| notes without a roll given one | 0 | 0 |
+
+The number's one bar is t-kit-06 bar 8: its first figure printed faint, the
+detector's `tupletNum` at 0.22, under the 0.5 a figure needs; the number read
+over the second group was the count, and the bar was written with the first
+group plain -- 14 notes right to 7.  That is the failure the 45 could not
+show: the rule asked every *group* for a number, but a figure the detector
+dropped leaves a group the rebuild never made.  **So the rule is an offer.**
+
+Family by family, before: kit 3,163 of 3,520 (0.901), marimba 2,117 of
+2,484, snare 1,069 of 2,534 (0.49).  **Five of the ten snare pieces print a
+one-line staff** (t-snare-02, 03, 05, 06, 09; 1,333 notes, of which the
+chain has about 120), which is 88 % of the snare notes lost here -- the
+measurement above, on a set nobody chose.  (t-snare-06 is 113 notes read as
+7, as snare-03 is; it may be the same piece under another PDMX id.)
+
+### The other sets, on copies of the caches
+
+With the frozen source (the number rule writing), on copies of the caches
+(`work/*-snare`, deleted afterwards):
+
+| set | before | frozen | note |
+|---|---|---|---|
+| generated, roundtrip `--two`, clean / photocopy | 4,827 / 4,824 of 4,831 | 4,827 / 4,824 | nothing fired |
+| repeats, clean / photocopy | 2,431 / 2,435 of 2,713 | 2,431 / 2,435 | nothing fired |
+| percussion `--two` (the 45), clean / photocopy | 17,200 / 17,230 of 18,319 | 17,374 / 17,392 | see below |
+| real piano, first hundred | 5,107 | 5,107 | nothing fired |
+| real piano, the "fresh" hundred (spent) | 5,137 | 5,145 frozen; 5,137 as shipped | the number rule, one system (5653497_p2-s2), 1 bar better |
+
+The percussion tool counts 56 notes more than the lab on the 45: all of
+them vibraphone-04, bars 82-94, seven bars the number rule wrote as
+septuplets.  Its key prints those bars with notes 137/240 of a beat long --
+the PDMX source's own irregular tuplet -- which the tool's scorer counts
+right and the lab's exact comparison does not.  With the number rule an
+offer they are as before.  `kit-04` fails in both, as in every run since
+2026-11-12 (`engrave: TypeError`), and `triangle-01` is not read.  The
+tool was not run again with the shipped source; the lab's 17,208 / 17,244
+is the shipped figure.
+
+### The fleet
+
+Eight cases, `--reuse`, before and frozen, into
+`fleet/out/transcribe/two-snare-*`.  timpani, war, fourminute and ruslan:
+identical files.  Every changed bar looked at beside the scan:
+
+| case | bar | rule | on the scan |
+|---|---|---|---|
+| prismatic | 96 | tremolo | a roll, right; a neighbouring roll in the same line not found |
+| castell | 2, 22 | tremolo | rolls, right; printed with 2 strokes, written with 1 |
+| festival | 52 | tremolo | a roll, right; printed 3 strokes, written 1; a neighbouring roll missed |
+| essence | 65 | tremolo | **false**: a plain sixteenth in a group of four whose two beams the copy has fused into one block; one "stroke", no beam |
+| essence | 159 | tuplet number | **worse**: the page prints a quarter rest and three triplets, the bracketed first with a rest in it and only the other two figures read; the file had the first triplet right and the other two each a head short; written, the first and third came out as eighths and only the middle triplet right |
+
+So on real paper the tremolo is right on 4 notes of 5 and its stroke count
+on 1 of 4, and the number rule's one bar is worse.  Nothing of the roll
+*value* rule fired on the fleet.  With the number rule an offer, essence bar
+159 is as before; the false tremolo on bar 65 stays and is listed as a
+resolved doubt.
+
+### Rejected, or measured and not done
+
+- **Building the one-line staff** -- measured above (618 of 664), not built:
+  it is a new page preparation, a mapping of the file and a new doubt, and
+  wants pieces nobody chose.
+- **Asking tesseract for all ten digits**, or at the box's own size: 131 of
+  270 wrong.  **Psm 8 or 13**: more wrong answers than psm 10.  **Two modes
+  agreeing**: fewer answers, the same wrong ones.  **Despeckling** the
+  photocopy: no change.
+- **Reading `tuplet_N` boxes**: they hold the notes and bracket, not the
+  number.
+- **A guard against a number counting a group across two beams** (marimba-02,
+  bar 86): one bar, the one it was drawn from.
+- **Writing the counted marked rebuild** (the task as set): 14 better, 1
+  worse on the 45; 0 better, 1 worse held out; 1 better on real piano; worse
+  on the one fleet bar.  Kept as an offer that says the number agrees.  What
+  it would need: a check that every group the *page* prints has a figure the
+  detector kept, not only every group the rebuild made (t-kit-06's faint
+  figure, essence's bracketed 3).
+- **Taking the second reading or Audiveris for roll bars** (99 of the 162
+  notes lost in rhythm-wrong roll bars are in bars one of them has right):
+  nothing says when, as the morning found for the second reading generally.
+
+### What is left, and what each would need
+
+| what | snare notes lost clean (of 1,254) | what it would take |
+|---|---|---|
+| the one-line staff | 663 | the preparation above, built and held out |
+| tuplets | 339 (the numbers write nothing) | heads missed and values misread inside tuplets that no number can mend; the count works only where the heads are all there |
+| rolls | 194 less what the values took | unbeamed rolls whose value the detector misread (3 of 16 photocopied), bars that do not rebuild, and on real paper the stroke count (1 of 4) and fused beams read as a stroke |
+
+Tests: `test_strokes.py` (9), `test_tupletnum.py` (7, five need tesseract),
+12 in `test_rhythm.py` (one of them pins that a counted bar is only offered),
+2 in `test_notes.py`.  Scratch: the anatomy, pairing
+and evaluation scripts and the one-line experiment were session scratch files;
+the third set's readings are in `work/percussion-heldout3` (gitignored) with
+`picked/picked.json`.
+
+## Thin crosses and triangles (2026-11-14)
+
+The fleet's born-digital drum-kit part (war), looked at beside its scan
+after the section above, prints two head shapes the reader got wrong in
+kind: thin crosses on the G5 line (301 written round, 128 crosses copied
+from Audiveris) and filled triangles, point down, on the B4 line (the
+tambourine; 557 written round).  The reader called both "another shape":
+the crosses because thin strokes give corners of 0.29-0.55 and a top right
+under the 0.45 the guard against sideways triangles wants; the triangles
+because nothing named them.  This section is what was done about each, and
+it changes nothing on any engraved set.  **The real-paper figures are one
+part, labelled by eye, not against a key.**
+
+How it was measured: the harness of the section above (the live chain over
+the cached readings), the source as it stood (`src-base`: the morning's
+frozen source with the caller's `as_printed` change that says "another
+shape" only over a round head) against the same with only `noteheads.py`
+changed.  Features were added in a scratch reader and tried on every keyed
+black head of the 43 tuning pieces (17,419 clean, 17,440 photocopied) and
+on every head of three fleet parts paired with a note (war 1,561,
+prismatic 324, essence 1,035).
+
+**Labels on war, by eye.**  No key: I looked at crops and labelled by line
+-- 40 of the G5 heads written round (39 thin crosses, 1 hollow square), 40
+of the B4 heads (all triangles; two boxes take in a neighbouring head too),
+48 of the rest (46 round F4/C5/E4 heads, 2 crosses on the A5 ledger line).
+The tables below take G5 and A5 as crosses, B4 as triangles and the other
+lines as round; every head where the reader and that labelling disagree
+was looked at and is named.
+
+### Alternative A, rejected: write a cross where the reader says "another shape" and the witness holds
+
+On the finished tuning files (proto tables of the section above): heads the
+reader calls another shape, the file not a cross, with Audiveris's crosses
+on the line or the file's own on a percussion staff: 15 clean, every one a
+**triangle** in the key; 18 photocopied, 17 triangles and 1 cross.  So the
+witness says "this line takes crosses", not "this head is one" -- it would
+have written 15 / 17 crosses over triangles.  Not done.
+
+### Thin crosses: a second way to be a cross
+
+Distributions (tuning clean; photocopy within 0.02), against war:
+
+| | thick (engraved) cross | war thin cross | ordinary | sideways triangle | war triangle |
+|---|---|---|---|---|---|
+| fill | 0.50-0.71 | 0.34-0.55 | 0.90+ (1st pct) | 0.73-0.82 | 0.46-0.72 |
+| notch (above/below middle) | 0.00-0.40 | 0.00-0.04 | 0.79+ | 0.39-0.61 | 0.40-0.52 |
+| corners, min | 0.27+ | 0.25-0.47 | -- | tr 0.00-0.39 | bl 0.00-0.29 |
+| top band - bottom band | small | 0.00-0.04 | small | bottom fuller | top fuller by 0.3-0.6 |
+
+Rule added to `shape` after the first cross rule: notch < 0.3, centre >=
+0.5, every corner >= 0.2 and >= half the fullest corner, and top and bottom
+bands within 0.2 of each other.  The corner ratio is the stroke-normalised
+measure: thin strokes reach all four corners about evenly, a triangle or an
+ellipse leaves one or two white.  A fill limit (< 0.5) was tried first and
+dropped: it lost the ledger-line crosses on A5 (fill 0.51-0.55).
+
+| | before | after |
+|---|---|---|
+| tuning clean: x read as x | 1,419 / 1,422 | 1,419 / 1,422 |
+| tuning photocopy: x read as x | 1,419 / 1,422 | 1,420 / 1,422 |
+| tuning: ordinary / diamond / triangle read as x | 0 / 0 / 0 | 0 / 0 / 0 |
+| war: crosses (G5, A5 and one on C6) read as x | 9 / 443 | **434** / 443 (+1 on C6) |
+| war: the 9 left | | hollow squares on G5: another shape, rightly |
+| war: triangles or round heads read as x | 0 | 0 (a version without the top/bottom test made 2 triangles crosses) |
+| prismatic: F5 crosses read as x | 7 / 15 | 14 / 15 |
+| essence (photographed): heads read as x | 0 | 0 |
+
+### Triangles pointing down: a class
+
+`TRIANGLE = "inverted triangle"` (MusicXML: "the inverted triangle shape
+has the tip of the triangle pointing down"; war's is a right triangle,
+flat top and upright right side, and that is the nearest value).  Read
+where neither cross nor round: top band >= 0.6 inked, bottom <= 0.4 and
+0.3 under the top, and both top corners >= 0.45.  The corner test came in
+after the first version read 2 of essence's grey ordinary heads as
+triangles (a tilted ellipse leaves its top left white); it cost 15 of war's
+triangles (553 -> 538).  No class for a triangle pointing up: no page here
+prints one, and the tuning set's 20 "triangle" heads point sideways
+(LilyPond's glyph, apex left), so it could not be checked.
+
+| | triangle read |
+|---|---|
+| war B4: 561 heads | **538**; 19 another shape (boxes over a triangle and its neighbour, triangles crossed by a stem), 4 round (3 printed round, 1 a box over two heads) |
+| war: other heads | 0 |
+| tuning clean / photocopy: 30,000-odd ordinary heads and crosses, 50 / 51 diamonds and sideways triangles | 0 |
+| essence | 0 |
+
+**The held-out "inverted triangles" are printed round.**  Looked at after
+freezing (16 of held-out 1's 83 crops): every one an ordinary head.
+`musicxml2ly` maps `inverted triangle` to nothing (`musicxml.py`:
+`'inverted triangle': None,  # TODO`), as it does "back slashed".  So the
+section above's "inverted triangle read as ordinary 83 of 83 / 82 of 82" is
+the reader being right and the key not being the page; no engraved set has
+a printed triangle point down.  And Audiveris writes `inverted triangle`
+where nothing like one is printed: 79 and 459 times in the held-out caches'
+second readings, against 0 printed.  `copy_noteheads` copies those already;
+nothing here does.
+
+### The rule for triangles
+
+As for crosses: a triangle the reader sees is written where the second
+engine read `inverted triangle` on that line of that staff, or the staff is
+a percussion staff and another note on that line already has one.
+Otherwise, on a percussion staff, a `notehead-differs` doubt that now says
+"the page prints a triangle notehead, point down, that nothing else here
+confirms at B4@0, ..." and offers `inverted triangle at ...`.  On a pitched
+staff nothing is said, as for "another shape".  The written doubt keeps its
+wording for crosses alone; it names triangles where it writes them.
+
+### What it did
+
+| set | notes right | files changed | doubts changed |
+|---|---|---|---|
+| tuning (43) clean / photocopy | 17,200 / 17,230, the same | **0** of 43 / 43 | 0 |
+| repeats clean / photocopy | 2,431 / 2,435 | 0 | 0 |
+| generated clean / photocopy | 4,827 / 4,824 | 0 | 0 |
+| held-out 1 clean / photocopy | 6,782 / 6,797 | 0 | 0 |
+| held-out 2 clean / photocopy | 8,229 / 8,247 | 0 | 0 |
+| piano, first hundred / fresh hundred | 5,107 / 5,137 | **0** of 200 | 1 added (below) |
+
+The held-out sets' notehead results were looked at once before, by the
+section above, for crosses; for thin crosses and triangles this is a
+second look, after freezing.  The reader on held-out heads: one cross more
+read as a cross (held-out 1 clean, 1,061 -> 1,062 of 1,063), nothing else
+changed.
+
+The piano doubt: system 5987937_p1-s2 of the fresh hundred, a double sharp
+beside a chord that Copisteria read as an eighth note and paired with an F4.
+Its box is all thin cross by these measures; the rule listed it ("a cross
+notehead that nothing else here confirms"), wrote nothing.  The note it
+stands for is Copisteria's mistake, so the doubt is not useless, but its
+wording is wrong.
+
+**The fleet, `--reuse`, into `fleet/out/transcribe/two-heads3`,** against
+the same three run from `src-base`:
+
+| part | heads by line before | after | doubts before | after |
+|---|---|---|---|---|
+| war | G5 301 round / 128 x; A5 2 / 12; C6 1 round; B4 561 round | G5 **9** round / **420** x; A5 0 / 14; C6 1 x; B4 561 round | 62 notehead-differs (862 heads "neither ordinary nor a cross"), 5 written | 62 notehead-differs (**538 triangles named and offered**, 29 heads another shape), **55** written |
+| prismatic | F5 16 x, 1 diamond | the same, byte for byte | 0 | 0 |
+| essence | all round | the same | 0 | 0 |
+
+295 heads made crosses on war, on lines where Audiveris read crosses or
+the file already had them (the C6 one by Audiveris alone).  Looked at beside the output: a sample of 64 of them (all 3 off G5
+and 61 of the 292 on it), every one a thin cross on the page.  The 9 round
+heads left on G5 are hollow squares (an open hi-hat sign?) -- another shape,
+listed, rightly.  The 29 heads still "another shape": those 9, 19 boxes on B4
+over a triangle and its neighbour or with a stem through it, and 1 cut-off
+cross on B5.  The triangles stay round in the file: Audiveris read none on
+B4, so nothing confirms them; the doubt now says what they are.
+
+### The tools, on copies of the caches
+
+Run from a copy of `tools/` beside a frozen copy of the source (another
+session was editing `rhythm.py`; the tools put the checkout's `src` first
+on `sys.path` themselves), caches copied to `work/*-heads3` and deleted
+afterwards: roundtrip --two 4,827 / 4,824; repeats 2,431 / 2,435;
+percussion --two 17,200 / 17,230 (2,026 / 2,023 bars), and its notehead
+line 16,981 / 219 and 17,019 / 211, all as before.
+
+### What is left
+
+- A double sharp read as a note looks like a thin cross (1 in 200 piano
+  systems).  A box much larger than the staff's heads would tell it; not
+  done on one case.
+- Triangles pointing up, circle-x, hollow squares: no class.  War's hollow
+  squares (9) are listed as another shape.
+- Audiveris's invented `inverted triangle`s (79 / 459 on the held-out
+  caches) are copied by `copy_noteheads` where both engines read the note;
+  an ordinary head the page shows under one is not flagged (the "ordinary
+  where the file has a cross" doubt is for crosses only).  Measure on the
+  tuning set's 4 before widening it.
+- A real key for war would turn the by-eye labels into accuracy.
+
+Tests: 4 more in `test_noteheads.py` (thin cross, triangle read, triangle
+written with a witness, triangle doubt named and offered).
+
+## One-line staves, read as five (2026-11-14)
+
+The measurement in "Snare parts, tuplet numbers and rolls" is now built.
+When a page prints its staves on one line, Copisteria reads it with four
+lines drawn round each one, and the file is written back on that one line.
+**In short: on the third held-out set, which nobody chose, the chain went
+from 1 to 849 of the 1,333 notes in its five one-line pieces clean (858
+photocopied), and the set went from 6,350 to 7,198 of 8,538 (6,376 to 7,233
+photocopied).  Four of the five pieces were drawn round.  The fifth was not
+found, because its heads hang under the line.  On one piece the page cannot
+be scored by place: 0 of 157 by place, 145 by rhythm.  Every page that is not
+a one-line page reads byte for byte as before, on every set and the fleet.**
+Every engraved figure is a ceiling: one engraver, simulated damage.  No real
+one-line staff has been through this.  The fleet has none.
+
+### What was built
+
+- **`detect/single.py`** (`find`).  It finds a one-line staff with the staff
+  finder's own pieces: `line_candidates`, the same straight-line fit, and
+  `comb_staves`.  `projection.py` is not changed, so the fleet's geometry
+  layer was not run.  A line counts as a one-line staff only when all of
+  these hold:
+  - it is a staff's width (a fifth of the page or more) and as thin as a
+    staff line;
+  - it is in no five-line staff, and no other wide line comes within three
+    heads of it;
+  - something crosses it;
+  - it has no partner: no long thin ink (up to 12 px thick) runs within one
+    and a half heads of it along a quarter of its length or more.
+
+  A page counts as a one-line page only when the comb finds no five-line
+  staff on it, one of its lines carries four heads (that line gives the head
+  height), and its lines carry eight heads each on average.  The head height
+  is the median height of the head-shaped marks on the line.  Small holes are
+  filled first, so that a half note is measured whole.
+- **`render.py`, `oneline`** (`staff_round_single_lines`).  Four lines are
+  drawn a head apart, with the single line as the middle one of five.  They
+  follow its slope, run as far as it runs, and are as thick and as grey as it
+  is.  Any other page comes back as the same array.
+- **`two_engines.one_line_pages`**.  Before the first engine reads, each page
+  is rasterised and turned level by `transcribe`'s own `_rasterise` and
+  `_rendered`, into the folder `transcribe` uses anyway, and `find` is run on
+  it.  If any page of the piece is a one-line page, Copisteria reads every
+  page as `deskew-oneline`.  Both of its readings do: `read_again` takes the
+  same preparation.  Otherwise every page is read as `deskew`, as before.
+  Asking costs about half a second a page.  A page with no one-line staff in
+  such a piece is not drawn on, only saved under the other name.
+- **`one_line.write`** runs last of all in `read_with_two_engines`, because
+  every check before it was made on the staff as drawn.  In the bars of the
+  one-line pages:
+  - each note is made unpitched and moved from the drawn middle line to E4,
+    under whichever clef was read (B4 under a treble clef, D3 under the bass
+    clef Copisteria gave g-snare-06);
+  - accidentals are taken out, and so are clefs read inside the one-line
+    stretch;
+  - `<clef>` percussion/2 and `<staff-lines>1</staff-lines>` go at its first
+    bar, and five lines and the clef come back after it if the part goes on.
+
+  That is how all eight engraved answer keys spell a one-line staff.  Each
+  page gets one resolved `one-line-staff` doubt, and the app has a sentence
+  for it.
+- **Audiveris is not given the drawn page** (see below).
+
+### Tuning: the four spent one-line pieces
+
+These are snare-03 and triangle-01 from the 45, and g-snare-02 and g-snare-06
+from the second held-out set.  The first held-out set has none.  Scores are
+by place, as `tools/percussion.py` scores them.  "As printed" is the cached
+reading of the page as printed.  The chain columns are the tool's output on
+copies of the caches.
+
+| piece | input | notes | Copisteria as printed | Copisteria, lines drawn (written on one line) | chain before | chain after |
+|---|---|---|---|---|---|---|
+| snare-03 | clean | 113 | 0 | 110 | 0 | 110 |
+| snare-03 | photocopy | 113 | 0 | 111 | 0 | 111 |
+| triangle-01 | clean | 38 | nothing | 38 | failed | 38 |
+| triangle-01 | photocopy | 38 | nothing | 38 | failed | 38 |
+| g-snare-02 | clean | 315 | 0 | 280 | 0 | 296 |
+| g-snare-02 | photocopy | 315 | 0 | 283 | 0 | 280 |
+| g-snare-06 | clean | 236 | 1 | 232 | 1 | 232 |
+| g-snare-06 | photocopy | 236 | 0 | 227 | 0 | 227 |
+| **all** | clean | 702 | 1 | 660 | 1 | 676 |
+| **all** | photocopy | 702 | 0 | 659 | 0 | 656 |
+
+triangle-01 was a failed piece before: neither engine read anything, and the
+piece raised an error.  It now reads 38 of 38.
+
+**Whether Audiveris also gets the drawn page.**  Measured on the same four
+pieces by giving its three readings `-oneline`, with Copisteria's readings
+reused:
+
+| | snare-03 | triangle-01 | g-snare-02 | g-snare-06 |
+|---|---|---|---|---|
+| Audiveris on the drawn page, clean / photocopy (written on one line) | 29 / 8 of 113 | nothing / nothing | 94 / nothing of 315 | 11 / 0 of 236 |
+| chain notes right, both inputs | same as without | same | same | same |
+| doubts, g-snare-06 clean | | | | 23 without, 66 with (`engines-differ` on its wrong bars) |
+
+So it reads badly, often nothing, changes no note, and adds doubts about its
+own misreadings, at the cost of three Audiveris readings a page.  It is not
+given the drawn page.  On a one-line page the second engine reads nothing as
+before, so every bar is `not-checked` and Copisteria's second reading orders
+them.
+
+**The detector held against every spent page.**  The pages were the 45, both
+spent held-out sets, the roundtrip and repeats caches, the fleet's 22 read
+pages, and the 200 real piano systems (first hundred and fresh hundred): 584
+in all.
+
+| version | one-line pages found | of them wrong |
+|---|---|---|
+| first: no five-line staff on the page, a line isolated by three heads | 19 | **11**, all real piano systems |
+| **shipped: also no partner line, and 8 heads a line** | **8** | 0 (exactly the eight pages of the four pieces) |
+
+The eleven piano systems were scans whose staff lines came out 6.0-6.8 px
+thick.  That is past the comb's 6, so it found no staff, and a thinner line
+came out alone.  Seven had partners 0.8-0.9 of a head away.  All eleven had 0
+to 6 heads on their lone lines between them, against 16 to 31 a line on the
+engraved one-line pages.
+
+### Validation, once: the five one-line pieces of the third held-out set
+
+The source was frozen first, and then the set was run once.  "Before" is the
+same frozen copy with the preparation turned off (one line changed).  Both
+were run with `tools/percussion.py --two` on a copy of
+`work/percussion-heldout3`.
+
+| piece | input | notes | Copisteria as printed | Copisteria, lines drawn (written on one line) | chain before | chain after | pages drawn |
+|---|---|---|---|---|---|---|---|
+| t-snare-02 | clean | 535 | 0 | 295 | 0 | 295 | 1, 2 |
+| t-snare-02 | photocopy | 535 | 0 | 316 | 0 | 316 | 1, 2 |
+| t-snare-03 | clean | 157 | 0 | 0 (145 by rhythm) | 0 | 0 (145 by rhythm) | 1, 2 |
+| t-snare-03 | photocopy | 157 | 0 | 0 (145 by rhythm) | 0 | 0 (145 by rhythm) | 1, 2 |
+| t-snare-05 | clean | 471 | 0 | 443 | 0 | 443 | 1, 2 |
+| t-snare-05 | photocopy | 471 | 0 | 430 | 0 | 430 | 1, 2 |
+| t-snare-06 | clean | 113 | 0 | 110 | 0 | 110 | 1 |
+| t-snare-06 | photocopy | 113 | 0 | 111 | 0 | 111 | 1 |
+| t-snare-09 | clean | 57 | 1 | 1 (not drawn) | 1 | 1 | none |
+| t-snare-09 | photocopy | 57 | 1 | 1 (not drawn) | 1 | 1 | none |
+| **all** | clean | 1,333 | 1 | 849 | 1 | **849** | |
+| **all** | photocopy | 1,333 | 1 | 858 | 1 | **858** | |
+
+| the whole third set (tool) | clean | photocopy |
+|---|---|---|
+| before | 6,350 of 8,538 | 6,376 |
+| **after** | **7,198** | **7,233** |
+| the 15 pieces that are not one-line pages | byte-identical (file and sidecar) | byte-identical |
+
+What the validation showed:
+
+- **t-snare-03: the page is not the key.**  It is engraved as a LilyPond
+  `RhythmicStaff`, which prints every note on the line, while its key puts
+  the notes on D4 and F4, below and above the line (133 and 79 of them).
+  The file writes every note on the line, as printed, and so scores 0 by
+  place.  With the key's notes moved to the line as well, it is 145 of 157 in
+  both inputs.  Two sounds that one line does not separate cannot be read off
+  this page.
+- **t-snare-09 was not found.**  It is a two-staff system of one-line staves
+  under a percussion clef, with every head hanging *under* its line.  The run
+  of ink through the line is then half a head (12.5 px measured), and the
+  lines carry 0 to 6 head-shaped marks.  The head test refuses the page.
+  This was not changed, since that would be tuning on the validation set.  A
+  head hung off the line, and a staff of two one-line staves, are what it
+  would need.
+- **t-snare-02 (295 of 535)** loses its notes in bars of 6, 9 and 5 tuplets
+  and in bars the reader split.  That is the tuplet story of the morning's
+  section, not the line.
+- The set's snare family, which lost 88 % of its notes to the one-line
+  pieces before, goes from 1,069 to 1,903 of 2,534 clean (the tool's family
+  line).
+
+### The other sets, on copies of the caches
+
+The frozen source and frozen `tools/` copies were in the scratchpad, because
+another agent was editing `noteheads.py`.  The copy was checked identical to
+the checkout before the runs.
+
+| set | before | after | |
+|---|---|---|---|
+| percussion `--two` (the 45), tool, clean | 17,208 of 18,319 (kit-04, triangle-01 failed) | **17,356 of 18,357** (kit-04 failed; triangle-01 read, its 38 notes now counted) | snare-03 +110, triangle-01 +38; the other 42 pieces byte-identical, file and sidecar |
+| the same, photocopy | 17,244 | **17,393** | snare-03 +111, triangle-01 +38; the other 42 byte-identical |
+| roundtrip `--two`, clean / photocopy | 4,827 / 4,824 of 4,831 | 4,827 / 4,824 | no page found |
+| repeats, clean / photocopy | 2,431 / 2,435 of 2,713 | 2,431 / 2,435 | no page found |
+| real piano, first hundred / fresh hundred (lab, `full`) | 5,107 / 5,137 | 5,107 / 5,137 | first hundred byte-identical to the previous agent's last shipped run; of the fresh hundred one file differs from that older run, totals equal (not investigated; the lab never asks the question, below) |
+
+The piano lab replaces `transcribe` with a loader, so the question is never
+asked there.  The 200 systems' images were put to `find` directly (the
+detector table above): none is a one-line page.
+
+### The fleet
+
+The eight cases were run with `--reuse` into `fleet/out/transcribe/two-oneline`,
+and again with the preparation off.  All sixteen files, MusicXML and sidecar,
+are identical apart from the output path written in the sidecar.  No fleet
+page is a one-line page, so there was nothing to put beside a scan.  The
+real-paper behaviour of this preparation is therefore unmeasured.
+
+### Rejected, or measured and not done
+
+- **Audiveris on the drawn page.**  Table above: it reads badly, adds doubts
+  about its own misreadings, and costs time.
+- **The first detector**, which had no partner rule and no heads-per-line
+  rule.  It found 11 real piano systems to be one-line pages.
+- **Measuring the head through the line without filling holes.**  A half
+  note is measured by its outline: 10 px on triangle-01, where the real head
+  is 21.
+- **Drawing on a page that also has five-line staves.**  Every lone line on
+  such a page among the 584 was something else (20 lines on 15 pages), and
+  no page mixing the two has been seen.  It is not touched.
+- **The spacing taken from other staves on the page.**  Since a mixed page is
+  not touched, there are no other staves.  The heads give the spacing.
+
+### Known limits
+
+- The `take` route for the second engine's bar would put Audiveris's
+  five-line bar into a one-line staff.  On every one-line page measured,
+  Audiveris read nothing, so no such offer was made.
+- A one-line staff whose heads sit off the line (t-snare-09), or two sounds
+  above and below the line, are not handled.
+- Real paper: none.
+
+Tests: `test_single_lines.py` (10), `test_one_line.py` (8), 3 in
+`test_render.py`, 3 in `test_two_engines.py` (one of them was already
+passing: a five-line page reads as before).  `tools/make_fixture.py` draws a
+one-line staff (`lines=1`) and hollow heads (`hollow=True`).  `Canned` in
+`test_transcribe.py` takes `-oneline` as the page.  The suite has 846 tests.
+
+### The tenth deploy (2026-11-14)
+
+Noteheads read off the page (crosses thick and thin, triangles point down),
+rolls valued from their strokes, the tuplet-number suggestion, one-line
+staves read with four lines drawn, and `copy_noteheads` no longer copying
+Audiveris's `inverted triangle`.  That last change, held-out 1 run with and
+without it: notes identical (6,807 clean, 6,834 photocopy of 7,769); the 12
+and 2 heads that took an invented triangle are now plain (the key has a
+diamond there, so they are still wrong, but no longer a shape the page does
+not print).  No fleet output had a copied triangle.  847 tests in the image,
+smoke passed, `/api/health` ok.

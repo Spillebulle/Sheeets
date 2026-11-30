@@ -1,0 +1,32 @@
+# The test fleet is copyright music and must never be committed or pushed.
+# It lives in fleet/ inside the checkout (see tests.md, which is itself
+# local-only). `fleet/` is the rule that keeps it out; the rest are a second
+# line of defence against a stray copy anywhere else in the tree.
+tests.md
+*.pdf
+fleet.json
+fleet*.results.json
+fleet.results.json
+rule-parts.json
+sheeets-fleet/
+fleet/
+scores/
+work/
+out/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.venv/
+venv/
+
+# Local snapshots taken before unattended work
+.snapshots/
+
+# Node, and the web UI built from app/ (npm run build writes it)
+node_modules/
+src/sheeets/server/web/

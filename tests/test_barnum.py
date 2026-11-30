@@ -1,0 +1,200 @@
+"""Bar numbers and multi-measure rests: the two things a part prints about
+itself, and the only outside check on how many bars were recognised."""
+
+import numpy as np
+import pytest
+from PIL import Image, ImageDraw, ImageFont
+
+from sheeets.barnum import (
+    BarNumber, Candidate, SystemFacts, bars_wanted, choose, multi_rests,
+    with_first_bar,
+)
+
+SPACE = 18.0
+
+
+def _italic(size):
+    for name in ("/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+                 "/usr/share/fonts/truetype/freefont/FreeSerif.ttf",
+                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                 # Windows has none of the above, and the fallback below used to
+                 # be Pillow's fixed ten-pixel bitmap font whatever size was
+                 # asked for: the count was drawn a quarter of the size the
+                 # reader looks for and the test failed on every Windows run.
+                 "C:/Windows/Fonts/timesbd.ttf", "C:/Windows/Fonts/times.ttf",
+                 "C:/Windows/Fonts/arial.ttf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    try:
+        return ImageFont.load_default(size)
+    except TypeError:  # Pillow before 10.1 takes no size
+        return ImageFont.load_default()
+
+
+class _Staff:
+    def __init__(self, top, space=SPACE, x0=150):
+        self.lines = [top + k * space for k in range(5)]
+        self.space = space
+        self.x0 = x0
+        self.x1 = 2200
+
+    @property
+    def top(self):
+        return self.lines[0]
+
+    @property
+    def bottom(self):
+        return self.lines[-1]
+
+
+def page_with_rests(counts=(4, 16), width=2400, height=400, top=200):
+    """A staff with multi-measure rests drawn the way an engraving draws them:
+    a thick bar centred on the middle line, with the count in bold above."""
+    image = Image.new("L", (width, height), 255)
+    draw = ImageDraw.Draw(image)
+    staff = _Staff(top)
+    for y in staff.lines:
+        draw.line([(staff.x0, y), (staff.x1, y)], fill=0, width=2)
+    middle = staff.lines[2]
+    font = _italic(int(SPACE * 1.9))
+    for n, count in enumerate(counts):
+        x = 400 + n * 700
+        draw.rectangle([x, middle - 0.3 * SPACE, x + 200, middle + 0.3 * SPACE], fill=0)
+        draw.line([(x, middle - 1.4 * SPACE), (x, middle + 1.4 * SPACE)], fill=0, width=4)
+        draw.line([(x + 200, middle - 1.4 * SPACE), (x + 200, middle + 1.4 * SPACE)],
+                  fill=0, width=4)
+        label = str(count)
+        box = draw.textbbox((0, 0), label, font=font)
+        draw.text((x + 100 - (box[2] - box[0]) // 2, top - 3.4 * SPACE),
+                  label, fill=0, font=font)
+    return np.asarray(image), staff
+
+
+def test_the_thick_bar_is_found_and_a_barline_is_not():
+    image, staff = page_with_rests((4, 16))
+    found = multi_rests(image, staff)
+    assert len(found) == 2, [(r.x0, r.x1) for r in found]
+    assert abs(found[0].x0 - 400) <= 6 and abs(found[1].x0 - 1100) <= 6
+
+
+@pytest.mark.skipif(
+    not __import__("shutil").which("tesseract"), reason="tesseract not installed"
+)
+def test_the_count_over_the_bar_is_read():
+    image, staff = page_with_rests((4, 16))
+    assert [r.count for r in multi_rests(image, staff)] == [4, 16]
+
+
+def test_the_numbers_are_chosen_so_the_run_ascends():
+    """Each system offers several digit clusters; only one of them can be the
+    bar number, and which one is settled by the sequence, not by the reading."""
+    per_system = [
+        (0, 0, [Candidate(9, 170, 10), Candidate(3, 900, 10)]),
+        (0, 1, [Candidate(88, 400, 10), Candidate(27, 168, 10)]),
+        (0, 2, [Candidate(41, 166, 10)]),
+        (0, 3, []),
+        (0, 4, [Candidate(2, 500, 10)]),
+        (0, 5, [Candidate(59, 170, 10)]),
+    ]
+    chosen, notes = choose(per_system)
+    assert [c.value for c in chosen] == [9, 27, 41, 59]
+    assert any("500" not in n for n in notes)
+
+
+def test_the_first_system_is_bar_one():
+    chosen = [BarNumber(0, 1, 9), BarNumber(0, 2, 27)]
+    assert [b.value for b in with_first_bar(chosen, 0, 0)] == [1, 9, 27]
+
+
+def test_nothing_read_above_the_first_system_of_a_piece_is_its_bar_number():
+    """The first system is bar 1 and engravers do not number it.  On a part
+    whose tempo mark reads "Andante (c. = 62)" the bracket was read as 11, and
+    11, 17, 25 ... tied with 6, 17, 25 ... as the longest run, so the true 6
+    over the second system was thrown out (2026-11-11)."""
+    per_system = [(0, 0, [Candidate(11, 374, 10)]), (0, 1, [Candidate(6, 270, 10)]),
+                  (0, 2, [Candidate(17, 270, 10)]), (0, 3, [Candidate(25, 270, 10)])]
+    chosen, _ = choose(per_system, starts_the_piece=True)
+    assert [(c.system_index, c.value) for c in chosen] == [(1, 6), (2, 17), (3, 25)]
+    chosen, _ = choose([(0, 0, [Candidate(1, 300, 10)])] + per_system[1:],
+                       starts_the_piece=True)
+    assert [c.value for c in chosen] == [1, 6, 17, 25]
+
+
+def test_a_span_needs_two_numbers_in_a_row():
+    facts = [
+        SystemFacts(0, 0, number=1),
+        SystemFacts(0, 1, number=9),
+        SystemFacts(0, 2, number=None),
+        SystemFacts(0, 3, number=41),
+    ]
+    wanted = bars_wanted(facts)
+    assert wanted == {(0, 0): 8}       # 1 -> 9 only; the gap is not attributed
+
+
+def _boxed_number(label="25"):
+    """A bar number in a box, with the proportions of a born-digital part that
+    prints them that way: digit tops 5.45 staff spaces above the staff and
+    1.75 tall, the box from 2.95 to 6.1 and 3.3 wide, its side 0.47 from the
+    first digit."""
+    image = Image.new("L", (900, 360), 255)
+    draw = ImageDraw.Draw(image)
+    staff = _Staff(260, x0=150)
+    for y in staff.lines:
+        draw.line([(staff.x0, y), (staff.x1, y)], fill=0, width=2)
+    left = staff.x0 + 2.6 * SPACE
+    draw.rectangle([left, staff.top - 6.1 * SPACE, left + 3.3 * SPACE, staff.top - 2.95 * SPACE],
+                   outline=0, width=3)
+    font = _italic(int(SPACE * 2.4))
+    box = draw.textbbox((0, 0), label, font=font)
+    font = _italic(int(SPACE * 2.4 * (1.75 * SPACE) / (box[3] - box[1])))
+    box = draw.textbbox((0, 0), label, font=font)
+    draw.text((left + 0.47 * SPACE - box[0], staff.top - 5.45 * SPACE - box[1]), label,
+              fill=0, font=font)
+    return np.asarray(image), staff, box[3] - box[1]
+
+
+def test_a_bar_number_printed_high_above_the_staff_is_seen_whole():
+    """Boxed bar numbers on a born-digital part stand higher than plain ones:
+    digit tops 5.3-5.5 staff spaces above the staff where the band read
+    stopped at 5.0, so every one came cut off at the top.  With the box's
+    side caught in the margin, 25, 39, 50 and 65 read 125, 139, 150 and 165
+    and no system of the part could be lined up (2026-11-11)."""
+    from sheeets.barnum import _clusters
+
+    image, staff, tall = _boxed_number()
+    found = _clusters(image, int(staff.x0 - 7 * SPACE), int(staff.x0 + 12 * SPACE),
+                      int(staff.top), SPACE, 160)
+    assert len(found) == 1 and found[0][3] >= tall - 2, (found, tall)
+
+
+def test_ink_running_off_the_edge_of_a_digit_crop_is_not_read():
+    """What is read is the digits and a margin.  Anything that leaves the
+    margin is not one of them: a box side, a staff line, a stem."""
+    from sheeets.barnum import _only_what_is_inside
+
+    crop = np.full((40, 60), 255, dtype=np.uint8)
+    crop[:, 2:5] = 0              # a box side, top to bottom
+    crop[10:30, 20:28] = 0        # a digit, clear of the edges
+    cleaned = _only_what_is_inside(crop, 160)
+    assert (cleaned[:, 2:5] == 255).all()
+    assert (cleaned[10:30, 20:28] == 0).all()
+
+
+def test_two_unnumbered_systems_between_numbers_are_split_only_when_the_sum_is_exact():
+    """A born-digital part numbers the system at 25 and the one at 39 but not
+    the first/second-ending system between them, so neither system got a
+    count of bars and the 2-bar and 3-bar rests on them were left as one bar
+    each: page 1 three bars short (2026-11-11).  Each system's bars are its
+    written bars plus what its rests hide; that is used only where every count
+    was read and the systems add up exactly to what the numbers say."""
+    facts = [SystemFacts(0, 3, number=25, rests=[2], written=6),
+             SystemFacts(0, 4, number=None, rests=[3], written=5),
+             SystemFacts(0, 5, number=39, rests=[4, 4], written=5),
+             SystemFacts(1, 0, number=50, rests=[], written=4)]
+    assert bars_wanted(facts) == {(0, 3): 7, (0, 4): 7, (0, 5): 11}
+    facts[1].written = 4                       # one bar short: the sum is 13, not 14
+    assert bars_wanted(facts) == {(0, 5): 11}
+    facts[1].written, facts[1].rests = 5, [None]   # a count unread: nothing to vouch
+    assert bars_wanted(facts) == {(0, 5): 11}

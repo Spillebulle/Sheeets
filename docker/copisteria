@@ -1,0 +1,6 @@
+#!/bin/sh
+# The Linux twin of the Windows copisteria.cmd: Copisteria from its own
+# environment, every checkpoint held to weights-only loading.
+export PYTHONUTF8=1
+cd /opt/copisteria || exit 1
+exec /opt/copisteria/.venv/bin/python /opt/copisteria-safe.py "$@"

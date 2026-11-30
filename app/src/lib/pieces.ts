@@ -1,0 +1,24 @@
+// Reading a piece again and deleting it: the two things done to a piece as a
+// whole, from the Upload list and from Review alike.
+import type { Api } from "./api";
+import type { Job } from "./progress";
+import type { Piece } from "./types";
+
+/** A piece already waiting or being read is not queued twice (the server says 409). */
+export function canRescan(piece: Piece): boolean {
+  return piece.job?.state !== "queued" && piece.job?.state !== "running";
+}
+
+export function deleteQuestion(piece: Piece): string {
+  const n = piece.versions.length;
+  const what = n ? `, its scan and its ${n} reading${n === 1 ? "" : "s"}` : " and its scan";
+  return `Delete “${piece.title}”${what}? This cannot be undone.`;
+}
+
+export async function rescan(api: Api, pieceId: string): Promise<Job> {
+  return (await api.post<{ job: Job }>(`/api/pieces/${pieceId}/rescan`)).job;
+}
+
+export async function removePiece(api: Api, pieceId: string): Promise<void> {
+  await api.del(`/api/pieces/${pieceId}`);
+}

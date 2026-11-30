@@ -1,0 +1,108 @@
+# Sheeets: one image, two commands.
+#   sheeets serve  --data /data                              (the API and web UI)
+#   sheeets worker --server http://api:8080 --workdir /work  (reads pieces)
+#
+# Built from the repository root, after `cd app && npm run build`:
+#   docker build -f docker/Dockerfile -t sheeets .
+# No score is ever copied in: .dockerignore keeps fleet/, work/ and every PDF out.
+# Everything fetched is pinned and checked by hash; see docker/README.md.
+
+# The web UI is built before the image (`npm run build` in app/, which writes
+# src/sheeets/server/web/) and copied in with the Python package.  It is not
+# built in here: lin-pancake-01's Xeon E5-2450 has AVX but not AVX2, and the
+# bundler's native code dies on it with "Illegal instruction" (measured).
+
+# --------------------------------------------------------------- runtime
+FROM ubuntu:24.04
+
+ARG AUDIVERIS_VERSION=5.6.2
+ARG AUDIVERIS_SHA256=9fad0c1ec181990aaa9bfe7dd0145ef38efc05a6ed9b03248dc6ecb38fefc682
+ARG TESSDATA_COMMIT=ced78752cc61322fb554c280d13360b35b8684e4
+ARG TESSDATA_SHA256=daa0c97d651c19fba3b25e81317cd697e9908c8208090c94c3905381c23fc047
+ARG COPISTERIA_COMMIT=c685f280914d91a694494588d9f6a376d7917eba
+ARG COPISTA_REVISION=44464d11234a22ba23634ec8eb1e31e3b012021a
+# cpu, or a CUDA wheel index name such as cu126 for the GPU worker (Task 13).
+ARG TORCH_INDEX=cpu
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    PYTHONUTF8=1 \
+    SHEEETS_AUDIVERIS=/opt/audiveris/bin/Audiveris \
+    TESSDATA_PREFIX=/opt/tessdata \
+    SHEEETS_DATA=/data
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        python3 python3-venv python3-pip ca-certificates curl git \
+        tesseract-ocr lilypond fontconfig fonts-dejavu-core \
+        libgl1 libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Audiveris, the pinned release (CLAUDE.md: the baseline was measured on it).
+# Its post-install script does two things only, `xdg-desktop-menu install` and
+# `xdg-mime install`, and on a bare image each fails with exit 3 ("No writable
+# system menu/mimetype directory found"), so the directories they look for
+# are made first.
+RUN mkdir -p /etc/xdg/menus/applications-merged /usr/share/applications \
+        /usr/share/desktop-directories /usr/share/mime/packages \
+    && curl -fsSL -o /tmp/audiveris.deb \
+        "https://github.com/Audiveris/audiveris/releases/download/${AUDIVERIS_VERSION}/Audiveris-${AUDIVERIS_VERSION}-ubuntu24.04-x86_64.deb" \
+    && echo "${AUDIVERIS_SHA256}  /tmp/audiveris.deb" | sha256sum -c - \
+    && apt-get update && apt-get install -y --no-install-recommends /tmp/audiveris.deb \
+    && rm -rf /tmp/audiveris.deb /var/lib/apt/lists/* \
+    && test -x "${SHEEETS_AUDIVERIS}"
+
+# The legacy English model Audiveris needs (Ubuntu ships the LSTM-only one).
+RUN mkdir -p /opt/tessdata \
+    && curl -fsSL -o /opt/tessdata/eng.traineddata \
+        "https://raw.githubusercontent.com/tesseract-ocr/tessdata/${TESSDATA_COMMIT}/eng.traineddata" \
+    && echo "${TESSDATA_SHA256}  /opt/tessdata/eng.traineddata" | sha256sum -c -
+
+# Copisteria in its own environment, at the commit that was measured, with
+# its weights from the published model at a fixed revision, checked by hash.
+RUN git clone https://github.com/kobimusic/copisteria /opt/copisteria \
+    && git -C /opt/copisteria checkout "${COPISTERIA_COMMIT}" \
+    && python3 -m venv /opt/copisteria/.venv \
+    && /opt/copisteria/.venv/bin/pip install --no-cache-dir \
+        --index-url "https://download.pytorch.org/whl/${TORCH_INDEX}" torch torchvision \
+    && /opt/copisteria/.venv/bin/pip install --no-cache-dir -e /opt/copisteria \
+    && /opt/copisteria/.venv/bin/pip install --no-cache-dir "huggingface_hub>=0.24" \
+    && /opt/copisteria/.venv/bin/hf download kobimusic/copista-28m \
+        --revision "${COPISTA_REVISION}" --include "*.pt" --local-dir /opt/copisteria/models \
+    && cd /opt/copisteria/models \
+    && printf '%s  %s\n' \
+        7a3eb0362b44016e941680c5df1e133239576592ab134057c3dbac8e9f3b8838 evidence-2m.pt \
+        9f1db282271fb1064461387da4a2e15de14b099c49b619c21429cdc45be85cfe small/v7_obj-recall-30m_best.pt \
+       | sha256sum -c - \
+    && rm -rf /opt/copisteria/models/.cache
+COPY docker/copisteria-safe.py /opt/copisteria-safe.py
+COPY docker/copisteria /usr/local/bin/copisteria
+# The checkout may have Windows line endings, and a "#!/bin/sh" line ending
+# in CR fails with "no such file or directory" (measured 2026-11-11), so
+# scripts are normalised to LF here.
+RUN sed -i 's/\r$//' /usr/local/bin/copisteria /opt/copisteria-safe.py \
+    && chmod +x /usr/local/bin/copisteria
+
+# Sheeets itself, with the web UI built above.
+COPY pyproject.toml README.md LICENSE /src/
+COPY src/ /src/src/
+RUN test -f /src/src/sheeets/server/web/index.html     || { echo "build the web UI first: cd app && npm run build"; exit 1; }
+RUN python3 -m venv /opt/sheeets \
+    && /opt/sheeets/bin/pip install --no-cache-dir "/src[server]" \
+    && ln -s /opt/sheeets/bin/sheeets /usr/local/bin/sheeets \
+    && /opt/sheeets/bin/python -c "from sheeets.server.app import WEB; assert (WEB / 'index.html').is_file(), WEB"
+COPY tests/ /src/tests/
+COPY tools/make_fixture.py /src/tools/make_fixture.py
+COPY docker/smoke.sh /usr/local/bin/sheeets-smoke
+RUN sed -i 's/\r$//' /usr/local/bin/sheeets-smoke && chmod +x /usr/local/bin/sheeets-smoke
+
+# ubuntu:24.04 ships a user "ubuntu" with uid 1000; it goes first.
+RUN userdel --remove ubuntu \
+    && useradd --create-home --uid 1000 sheeets && mkdir -p /data /work \
+    && chown sheeets:sheeets /data /work
+USER sheeets
+WORKDIR /home/sheeets
+VOLUME ["/data", "/work"]
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
+    CMD curl -fsS http://localhost:8080/api/health || exit 1
+CMD ["sheeets", "serve", "--data", "/data", "--port", "8080"]
