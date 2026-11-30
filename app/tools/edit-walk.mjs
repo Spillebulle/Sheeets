@@ -61,7 +61,7 @@ if (!touch) {
 }
 
 // write mode: put a note into the empty first bar by tapping its staff
-await tap(tool("Write"));
+await tap(tool("Write:"));
 await tap(tool("Eighth note"));
 const staff = page.locator("#m-0-0 g.staff").first();
 const box = await staff.boundingBox();
@@ -72,7 +72,7 @@ const again = await page.locator("#m-0-0 g.staff").first().boundingBox();
 if (touch) await page.touchscreen.tap(again.x + again.width * 0.8, again.y + again.height * 0.9);
 else await page.mouse.click(again.x + again.width * 0.8, again.y + again.height * 0.9);
 await shot("second-note-written");
-await tap(tool("Select"));
+await tap(tool("Select:"));
 
 // the bar panel: a bar after, a time signature
 await tap(page.locator(".pane.side .seg button", { hasText: "Bar" }));

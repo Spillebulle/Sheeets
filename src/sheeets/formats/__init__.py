@@ -108,7 +108,7 @@ def listing() -> dict:
     }
 
 
-from . import builtin  # noqa: E402,F401  (they register)
+from . import builtin, converters  # noqa: E402,F401  (they register)
 
 __all__ = ["Importer", "Exporter", "Unreadable", "register_importer", "register_exporter",
            "importers", "exporters", "exporter", "importer_for", "listing"]

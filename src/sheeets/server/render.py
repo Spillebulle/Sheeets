@@ -127,11 +127,13 @@ def score_pages_svg(musicxml: Path, page_width_px: int = 2100,
 
 
 def draw_pages(musicxml: str, page_width_px: int = 2100,
-               page_height_px: int = 2970) -> list[str]:
+               page_height_px: int = 2970, options: dict | None = None) -> list[str]:
     """MusicXML text as SVG pages.  An `id` on a measure or a note in the
     file is kept on what is drawn, which is how the editor knows which note
     was touched."""
     made = toolkit(page_width_px, page_height_px)
+    if options:
+        made.setOptions(options)
     if not made.loadData(musicxml):
         raise ValueError("The reading could not be drawn.")
     return [made.renderToSVG(n) for n in range(1, made.getPageCount() + 1)]

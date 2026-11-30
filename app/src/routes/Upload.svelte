@@ -103,7 +103,8 @@
   <input bind:this={picker} type="file" hidden multiple
     accept="application/pdf,image/png,image/jpeg,image/tiff"
     onchange={(e) => send((e.currentTarget as HTMLInputElement).files ?? [])} />
-  <p class="hint">One upload is one piece. A book of several parts is not split yet.</p>
+  <p class="hint">One upload is one piece. A book of several parts is not split yet.
+    A MusicXML or other notation file is not a scan: <a href="#/library">import it from the Library</a>.</p>
 </div>
 {#if error}<p class="error">{error}</p>{/if}
 

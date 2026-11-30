@@ -83,8 +83,12 @@ class CompressedMusicXML:
             try:
                 container = ET.fromstring(archive.read("META-INF/container.xml"))
                 for node in container.iter():
-                    if node.tag.endswith("rootfile") and node.get("full-path") in names:
-                        return node.get("full-path")
+                    path = node.get("full-path") or ""
+                    # A MuseScore file is a zip with a container too; its
+                    # root is a .mscx, which is not MusicXML.
+                    if node.tag.endswith("rootfile") and path in names \
+                            and path.lower().endswith((".musicxml", ".xml")):
+                        return path
             except ET.ParseError:
                 pass
         return next((n for n in names if not n.startswith("META-INF/")

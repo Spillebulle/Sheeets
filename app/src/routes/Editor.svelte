@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { ArrowDown, ArrowLeft, ArrowUp, Copy, MousePointer2, Pencil, Plus, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "@lucide/svelte";
   import { api, go } from "../lib/client.svelte";
   import { ApiError } from "../lib/api";
@@ -133,7 +133,8 @@
   // The scan follows the bar being worked on.
   $effect(() => {
     const page = barAt && preview ? preview.scan_pages[barAt.measure] : null;
-    if (page && page !== scanPage) showScan(page);
+    // Only when the bar changes: turning the scan's pages by hand must stick.
+    if (page && page !== untrack(() => scanPage)) showScan(page);
   });
 
   // ------------------------------------------------------------ the page

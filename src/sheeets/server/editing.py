@@ -221,7 +221,10 @@ def install(app: FastAPI, store: Store, settings, require_device) -> None:
         if "pages" not in state:
             text = ET.tostring(edits.with_ids(state["tree"]).getroot(), encoding="unicode")
             try:
-                state["pages"] = render.draw_pages(text)
+                # A bar being written into holds one note at first, and Verovio
+                # draws it as narrow as that note: too narrow to tap the next
+                # one in beside it.  The widest minimum Verovio allows.
+                state["pages"] = render.draw_pages(text, options={"measureMinWidth": 30})
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from None
         return state["pages"]

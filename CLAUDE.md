@@ -420,6 +420,43 @@ touched only with their OK.
   engine-difference doubts with no bar number and a reading drawn off the
   bottom of its page, neither visible in any figure.
 
+### The Library, the editor and the formats, from 2026-11-30
+
+Design and every decision made on the owner's behalf:
+`docs/superpowers/specs/2026-11-30-editor-design.md`. What each format keeps
+of a drum-kit part: `docs/formats.md`. Local only; not deployed.
+
+- **An edit is a list of operations replayed on the server** (`edits.py`,
+  pure functions like `decisions.py`; `server/editing.py` is the wiring,
+  installed by one line in `create_app`). `edit/preview` replays the list and
+  draws a page; `edits` stores a new version whose parent is the one edited,
+  with `edits.json` beside it (the operations, and each touched bar before
+  and after). Undo is the list one step shorter. 130 ms for a 61-bar part.
+- **A bar an edit leaves not adding up is kept and flagged, never repaired**:
+  marked on the page, said in the bar panel, and a `bar-length` doubt
+  (`"from": "edit"`) on the saved version. Do not add padding or trimming.
+- The server draws a copy of the file with ids (`m-<part>-<bar>`,
+  `n-<part>-<bar>-<note>`); Verovio keeps them, and a tap is resolved to
+  them. Verovio draws all parts' bars as one measure under the first part's
+  id. A one-line staff's line is E4 (measured).
+- What an edit does that was not literally asked for, all said in the design:
+  beams of a voice whose rhythm changed are redrawn by the beat, divisions
+  are restated exactly, bar numbers move, a whole-bar rest follows a new time
+  signature. Nothing else.
+- `formats/` is a registry (importer returns MusicXML, exporter reads it,
+  each says what it loses). Only MusicXML and `.mxl` carry a percussion part
+  whole. **MuPDF does not apply a nested `<svg>`'s viewBox or the page's
+  style block**: the first PDF export was two noteheads filling the sheet,
+  then had no stems. Look at an export before believing it.
+- music21 is optional (`sheeets[formats]`) and not installed here or in the
+  image; MuseScore's importer has never run.
+- `app/tools/edit-walk.mjs` carries out an edit in a real browser with a
+  picture at each step (it saves a version: local servers only);
+  `tap-staff.mjs` prints what a tap at a staff height became.
+- Not tried on the tablet. Selecting a run of notes by touch does not exist
+  yet. A bar being written into is drawn narrow, which makes the second tap
+  fiddly; zoom or the letter keys get round it.
+
 ## Where this is up to
 
 **Both halves run end to end on ten real scans, and the honest summary is that

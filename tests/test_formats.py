@@ -1,0 +1,149 @@
+"""Notation files in and out (`sheeets.formats`): the registry, and the
+formats that need nothing but what the server already has.
+
+What each format keeps of a real drum-kit part was measured by hand and is in
+`docs/formats.md`; these tests hold down the wiring and the lossless pair.
+"""
+
+import io
+import zipfile
+from xml.etree import ElementTree as ET
+
+import pytest
+
+from sheeets import edits, formats
+from sheeets.formats import builtin, converters
+from tests.test_edits import FOUR, note, score
+
+KIT = ET.tostring(edits.finish(score(
+    note("x:G5", "eighth", 2, head="x") * 8,
+    note("x:C5", "half", 8, extra="<notations><ornaments><tremolo type=\"single\">3</tremolo>"
+                                  "</ornaments></notations>") * 2,
+    clef="percussion")).getroot(), encoding="UTF-8", xml_declaration=True)
+
+
+def test_a_format_is_added_by_registering_it_and_the_listing_asks_no_format_by_name():
+    class Braille:
+        name, label, extension, media_type = "braille", "Braille", ".brf", "text/plain"
+        lossy, note = True, "Dots."
+
+        def available(self):
+            return False
+
+        def write(self, musicxml):
+            return b""
+
+    formats.register_exporter(Braille())
+    try:
+        assert formats.exporter("braille").label == "Braille"
+        listed = {f["name"]: f for f in formats.listing()["export"]}
+        assert listed["braille"] == {"name": "braille", "label": "Braille", "extension": ".brf",
+                                     "media_type": "text/plain", "lossy": True, "note": "Dots.",
+                                     "available": False}
+    finally:
+        formats._EXPORTERS.pop("braille")
+
+
+def test_every_registered_format_follows_its_protocol_and_says_what_it_loses():
+    assert all(isinstance(i, formats.Importer) for i in formats.importers())
+    assert all(isinstance(e, formats.Exporter) for e in formats.exporters())
+    for one in formats.importers() + formats.exporters():
+        assert one.note and (one.lossy or one.name in ("musicxml", "mxl")), one.name
+
+
+def test_musicxml_goes_out_and_comes_back_byte_for_byte_plain_and_compressed():
+    for name in ("musicxml", "mxl"):
+        written = formats.exporter(name).write(KIT)
+        reader = formats.importer_for(f"kit{formats.exporter(name).extension}", written)
+        assert reader.name == name and reader.read(written) == KIT
+
+
+def test_a_file_is_known_by_what_is_in_it_before_what_it_is_called():
+    packed = formats.exporter("mxl").write(KIT)
+    assert formats.importer_for("kit.musicxml", packed).name == "mxl"
+    assert formats.importer_for("kit.mxl", KIT).name == "musicxml"
+    assert formats.importer_for("kit.mid", b"MThd\x00\x00\x00\x06").name == "midi"
+    assert formats.importer_for("tune.txt", b"X:1\nT:Tune\nK:D\nD2E2|\n").name == "abc"
+    assert formats.importer_for("a.krn", b"**kern\n4c\n*-\n").name == "humdrum"
+    assert formats.importer_for("scan.pdf", b"%PDF-1.7") is None
+    assert formats.importer_for("notes.xml", b"<html/>") is None
+
+
+def test_a_musescore_file_is_not_taken_for_compressed_musicxml():
+    """Both are zips with a container that names a root file; MuseScore's
+    root is a .mscx."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr("META-INF/container.xml", '<container><rootfiles><rootfile '
+                         'full-path="score.mscx"/></rootfiles></container>')
+        archive.writestr("score.mscx", '<museScore version="4.20"/>')
+    assert formats.importer_for("score.zip", out.getvalue()).name == "musescore"
+
+
+def test_musicxml_that_cannot_be_a_version_is_refused_with_the_reason():
+    reader = formats.importer_for("x.musicxml", KIT)
+    for data, why in ((b"<score-partwise><part>", "well-formed"),
+                      (b"<score-timewise/>", "score-partwise"),
+                      (b"<score-partwise><part-list/></score-partwise>", "no bars")):
+        with pytest.raises(formats.Unreadable, match=why):
+            reader.read(data)
+
+
+def test_a_compressed_file_without_music_or_damaged_is_refused():
+    empty = io.BytesIO()
+    with zipfile.ZipFile(empty, "w") as archive:
+        archive.writestr("readme.txt", "nothing")
+    mxl = builtin.CompressedMusicXML()
+    assert not mxl.sniff(empty.getvalue()) and not mxl.sniff(b"PK\x03\x04 not a zip")
+    with pytest.raises(formats.Unreadable, match="no MusicXML"):
+        mxl.read(empty.getvalue())
+    with pytest.raises(formats.Unreadable, match="damaged"):
+        mxl.read(b"PK\x03\x04 not a zip")
+
+
+def test_mei_keeps_the_crosses_and_the_roll_of_a_percussion_bar():
+    mei = formats.exporter("mei").write(KIT).decode()
+    assert mei.count("<note ") == 10 and mei.count('head.shape="x"') == 8
+    assert "<bTrem" in mei or "stem.mod" in mei or "trem" in mei.lower()
+
+
+def test_midi_and_pdf_and_page_pictures_are_written():
+    assert formats.exporter("midi").write(KIT)[:4] == b"MThd"
+    assert formats.exporter("pdf").write(KIT)[:4] == b"%PDF"
+    for name, magic in (("svg", b"<svg"), ("png", b"\x89PNG")):
+        with zipfile.ZipFile(io.BytesIO(formats.exporter(name).write(KIT))) as archive:
+            assert archive.read(archive.namelist()[0])[:4] == magic
+
+
+def test_the_pdf_page_is_a_sheet_of_paper_with_the_music_at_its_own_size():
+    """MuPDF does not apply the viewBox of the drawing nested in Verovio's
+    page: the first PDF was two noteheads filling the sheet.  The music has
+    to sit on an A4 page at a size that leaves it inside the sheet."""
+    import fitz
+
+    doc = fitz.open("pdf", formats.exporter("pdf").write(KIT))
+    page = doc[0]
+    assert (round(page.rect.width), round(page.rect.height)) == (595, 842)
+    drawn = [d["rect"] for d in page.get_drawings()]
+    left, right = min(r.x0 for r in drawn), max(r.x1 for r in drawn)
+    assert 0 <= left < 100 and 150 < right <= 595
+    assert max(r.y1 for r in drawn) < 842 / 2          # two bars: the top of the page only
+
+
+def test_a_converter_that_is_not_installed_is_listed_as_missing_not_hidden(monkeypatch):
+    monkeypatch.setattr(converters.importlib.util, "find_spec", lambda name: None)
+    monkeypatch.setattr(converters, "_musescore", lambda: None)
+    listed = {f["name"]: f for f in formats.listing()["import"]}
+    assert {"musicxml", "mxl", "musescore", "mei", "midi", "abc", "humdrum"} <= set(listed)
+    assert listed["musicxml"]["available"] and not listed["midi"]["available"]
+    assert not listed["musescore"]["available"]
+    with pytest.raises(formats.Unreadable, match="not installed"):
+        converters.MuseScore().read(b"<museScore/>")
+
+
+def test_plain_notes_survive_every_lossless_format_as_the_same_notes():
+    plain = ET.tostring(edits.finish(score(FOUR, FOUR)).getroot())
+    for name in ("musicxml", "mxl"):
+        back = formats.importer_for("x", formats.exporter(name).write(plain)).read(
+            formats.exporter(name).write(plain))
+        assert back == plain

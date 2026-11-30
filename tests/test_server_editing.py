@@ -139,6 +139,19 @@ def test_a_preview_follows_the_bar_asked_for_onto_its_page(read):
                        json={"ops": [], "page": 9}).json()["page"] == 1
 
 
+def test_a_score_of_two_parts_sends_the_bars_of_both_for_the_page(signed_in, worker):
+    """Verovio draws the parts' bars as one measure under the first part's
+    id; the editor needs the second part's bar to know what was tapped."""
+    upload(signed_in)
+    version = finish(signed_in, worker, plain(FOUR, FOUR, parts=2), [])
+    edit = {"op": "move", "part": "P2", "measure": 1, "notes": [0], "steps": 2}
+    told = signed_in.post(f"/api/versions/{version}/edit/preview", json={"ops": [edit]}).json()
+    assert [(b["part"], b["measure"]) for b in told["bars"]] == [
+        ("P1", 0), ("P1", 1), ("P2", 0), ("P2", 1)]
+    assert told["select"] == ["n-1-1-0"] and 'id="n-1-1-0"' in told["svg"]
+    assert told["bars"][3]["events"][0]["spelled"] == "E4" and told["origins"] == [0, 1]
+
+
 def test_saving_makes_a_new_version_from_the_one_edited_and_leaves_that_one_alone(read):
     client, piece, first = read
     client.put(f"/api/versions/{first}/doubts/1", json={"state": "wrong"})
