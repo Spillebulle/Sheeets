@@ -91,9 +91,8 @@ def scan_page_png(path: Path, media_type: str, page: int, width: int = 1600) -> 
     return out.getvalue()
 
 
-def score_pages_svg(musicxml: Path, page_width_px: int = 2100,
-                    page_height_px: int = 2970) -> list[str]:
-    """The reading as SVG pages, measures tagged with their printed number."""
+def toolkit(page_width_px: int = 2100, page_height_px: int = 2970):
+    """A Verovio toolkit set up the way every reading is drawn."""
     import os
 
     import verovio
@@ -101,9 +100,9 @@ def score_pages_svg(musicxml: Path, page_width_px: int = 2100,
     # Off the main thread (every FastAPI request) the toolkit cannot find its
     # fonts by itself and draws nothing ("font resources are not available"),
     # so it is created without them and pointed at the package's data.
-    toolkit = verovio.toolkit(False)
-    toolkit.setResourcePath(os.path.join(os.path.dirname(verovio.__file__), "data"))
-    toolkit.setOptions({
+    made = verovio.toolkit(False)
+    made.setResourcePath(os.path.join(os.path.dirname(verovio.__file__), "data"))
+    made.setOptions({
         "pageWidth": page_width_px,
         "pageHeight": page_height_px,
         "adjustPageHeight": False,
@@ -118,6 +117,21 @@ def score_pages_svg(musicxml: Path, page_width_px: int = 2100,
         "svgAdditionalAttribute": ["measure@n"],
         "footer": "none",
     })
-    if not toolkit.loadData(Path(musicxml).read_text(encoding="utf-8")):
+    return made
+
+
+def score_pages_svg(musicxml: Path, page_width_px: int = 2100,
+                    page_height_px: int = 2970) -> list[str]:
+    """The reading as SVG pages, measures tagged with their printed number."""
+    return draw_pages(Path(musicxml).read_text(encoding="utf-8"), page_width_px, page_height_px)
+
+
+def draw_pages(musicxml: str, page_width_px: int = 2100,
+               page_height_px: int = 2970) -> list[str]:
+    """MusicXML text as SVG pages.  An `id` on a measure or a note in the
+    file is kept on what is drawn, which is how the editor knows which note
+    was touched."""
+    made = toolkit(page_width_px, page_height_px)
+    if not made.loadData(musicxml):
         raise ValueError("The reading could not be drawn.")
-    return [toolkit.renderToSVG(n) for n in range(1, toolkit.getPageCount() + 1)]
+    return [made.renderToSVG(n) for n in range(1, made.getPageCount() + 1)]

@@ -27,7 +27,7 @@ from pydantic import BaseModel
 
 from .. import __version__, decisions, dropped_bars, repeat_signs
 from ..review import order as reading_order
-from . import auth, jobs, render
+from . import auth, editing, jobs, render
 from .config import Settings
 from .progress import ProgressEvent
 from .store import Store
@@ -631,7 +631,7 @@ def create_app(settings: Settings) -> FastAPI:
                 fresh, row["piece_id"], version_id, time.time(), json.dumps(made),
                 store.put_blob(music), store.put_blob(json.dumps(report).encode()), None))
             db.execute("INSERT INTO version_files SELECT ?, name, sha FROM version_files "
-                       "WHERE version_id = ?", (fresh, version_id))
+                       "WHERE version_id = ? AND name != ?", (fresh, version_id, editing.EDITS))
             db.execute("INSERT INTO doubt_reviews SELECT ?, doubt_index, state, device_id, at "
                        "FROM doubt_reviews WHERE version_id = ?", (fresh, version_id))
             db.execute("INSERT OR REPLACE INTO doubt_reviews VALUES (?,?,?,?,?)",
@@ -734,6 +734,8 @@ def create_app(settings: Settings) -> FastAPI:
                        (version, job.piece_id))
         held(lambda: jobs.finish(store, job_id, worker.id, version))
         return {"id": version}
+
+    editing.install(app, store, settings, require_device)
 
     # --------------------------------------------------------- web UI
 
