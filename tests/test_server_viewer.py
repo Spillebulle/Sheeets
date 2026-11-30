@@ -1,0 +1,334 @@
+"""The viewer through the API: pages with their bars' boxes, markings that are
+only ever added or removed and follow their bar into a new version, and set
+lists.  No engine: a worker's result is posted by hand."""
+
+import sqlite3
+
+import pytest
+
+from sheeets import edits
+from sheeets.server import viewer
+from sheeets.server.config import Settings
+from sheeets.server.store import Store
+from tests.test_edits import FOUR, note, score
+from tests.test_server_actions import finish
+from tests.test_server_api import (client, settings, signed_in, upload,  # noqa: F401
+                                   worker)
+
+A = note("C4") + note("C4") + note("C4") + note("C4")
+B = note("D4", "half", 8) + note("E4", "half", 8)
+C = note("G4") + note("A4") + note("B4") + note("C5")
+D = note("F4", "eighth", 2) * 8
+E = note("E5", "half", 8) + note("C5", "half", 8)
+
+
+def plain(*bars, **how):
+    return edits.finish(score(*bars, **how))
+
+
+@pytest.fixture
+def read(signed_in, worker):
+    """A piece read as five bars, each different from its neighbours."""
+    piece = upload(signed_in).json()["piece"]["id"]
+    version = finish(signed_in, worker, plain(A, B, C, D, E), [])
+    return signed_in, piece, version
+
+
+def ink(ident, version, measure, layer="mine", **more):
+    return {"id": ident, "kind": "ink", "layer": layer,
+            "anchor": {"surface": "score", "version": version, "measure": measure, "staff": 0,
+                       "fx": 0.5, "sy": -0.4},
+            "tool": "pen", "colour": "red", "width": 0.06, "points": [0, 0, 0.5, 0.2, 0.1, 0.5],
+            **more}
+
+
+def on_scan(ident, page=1):
+    return {"id": ident, "kind": "stamp", "layer": "mine", "stamp": "breath",
+            "anchor": {"surface": "scan", "page": page, "x": 0.4, "y": 0.7}, "size": 0.03}
+
+
+def push(client, piece, *ops, **more):
+    return client.post(f"/api/pieces/{piece}/annotations", json={"ops": list(ops), **more})
+
+
+def add(marking):
+    return {"op": "add", "annotation": marking}
+
+
+def remove(ident):
+    return {"op": "remove", "id": ident}
+
+
+# -------------------------------------------------------------------- pages
+
+
+def test_a_version_is_drawn_with_an_index_of_where_every_bar_is(read):
+    client, _, version = read
+    index = client.get(f"/api/versions/{version}/view/page").json()
+    assert index["pages"] == 1 and index["numbers"] == ["1", "2", "3", "4", "5"]
+    assert index["width"] == 21000 and index["height"] == 29700
+    bars = [b[1] for b in index["boxes"]]
+    assert bars == [0, 1, 2, 3, 4]
+    for page, _, staff, left, right, top, bottom in index["boxes"]:
+        assert page == 1 and staff == 0
+        assert 0 < left < right < 1
+        # a five-line staff: the unit every marking is sized in
+        assert bottom - top == pytest.approx(index["unit"], abs=1e-4)
+    lefts = [b[3] for b in index["boxes"]]
+    assert lefts == sorted(lefts)
+    page = client.get(f"/api/versions/{version}/view/page/1.svg")
+    assert page.status_code == 200 and 'id="m-0-3"' in page.text
+    assert "immutable" in page.headers["cache-control"]
+    assert client.get(f"/api/versions/{version}/view/page/2.svg").status_code == 404
+    assert client.get(f"/api/versions/{version}/view/page/0.svg").status_code == 404
+
+
+def test_a_page_size_is_a_profile_and_an_unknown_one_is_refused(read):
+    client, _, version = read
+    wide = client.get(f"/api/versions/{version}/view/wide").json()
+    assert wide["height"] / wide["width"] == pytest.approx(1312 / 2100)
+    large = client.get(f"/api/versions/{version}/view/large").json()
+    upright = client.get(f"/api/versions/{version}/view/page").json()
+    # the staff is the same size on a smaller page: larger print
+    assert large["unit"] > upright["unit"] * 1.3
+    assert client.get(f"/api/versions/{version}/view/poster").status_code == 404
+    assert client.get("/api/versions/nope/view/page").status_code == 404
+
+
+def test_the_stored_file_never_carries_the_ids_the_pages_are_drawn_with(read):
+    client, _, version = read
+    client.get(f"/api/versions/{version}/view/page")
+    stored = client.get(f"/api/versions/{version}/files/score.musicxml").text
+    assert "m-0-" not in stored
+
+
+def test_a_staff_of_two_parts_is_boxed_per_staff():
+    from sheeets.server import render
+    from xml.etree import ElementTree as ET
+
+    tree = viewer.with_bar_ids(plain(A, B, parts=2))
+    pages = render.draw_pages(ET.tostring(tree.getroot(), encoding="unicode"))
+    index = viewer.index_of(pages, tree)
+    assert sorted((b[1], b[2]) for b in index["boxes"]) == [(0, 0), (0, 1), (1, 0), (1, 1)]
+    upper = next(b for b in index["boxes"] if (b[1], b[2]) == (0, 0))
+    lower = next(b for b in index["boxes"] if (b[1], b[2]) == (0, 1))
+    assert lower[5] > upper[6]
+
+
+# ----------------------------------------------------------------- markings
+
+
+def test_a_marking_is_kept_and_comes_back_to_any_device(read):
+    client, piece, version = read
+    done = push(client, piece, add(ink("stroke-01", version, 2)), add(on_scan("stamp-01")))
+    assert done.status_code == 200, done.text
+    assert done.json()["cursor"] == 2
+    held = client.get(f"/api/pieces/{piece}/annotations").json()
+    assert [m["id"] for m in held["added"]] == ["stroke-01", "stamp-01"]
+    assert held["added"][0]["points"] == [0, 0, 0.5, 0.2, 0.1, 0.5]     # kept as sent
+    assert held["removed"] == []
+
+
+def test_sending_the_same_marking_twice_keeps_one(read):
+    client, piece, version = read
+    push(client, piece, add(ink("stroke-01", version, 2)))
+    again = push(client, piece, add(ink("stroke-01", version, 2)), remove("never-was"))
+    assert again.status_code == 200 and again.json()["cursor"] == 1
+    assert len(client.get(f"/api/pieces/{piece}/annotations").json()["added"]) == 1
+
+
+def test_a_removed_marking_is_a_tombstone_and_the_row_is_kept(read, settings):
+    client, piece, version = read
+    push(client, piece, add(ink("stroke-01", version, 2)), add(ink("stroke-02", version, 3)))
+    push(client, piece, remove("stroke-01"))
+    push(client, piece, remove("stroke-01"))            # said twice: once
+    held = client.get(f"/api/pieces/{piece}/annotations").json()
+    assert [m["id"] for m in held["added"]] == ["stroke-02"] and held["cursor"] == 3
+    with sqlite3.connect(settings.data / "sheeets.db") as db:
+        rows = db.execute("SELECT id, removed FROM annotations ORDER BY id").fetchall()
+    assert rows == [("stroke-01", 1), ("stroke-02", 0)]
+    # a removed id is never used again: adding it does not bring it back
+    push(client, piece, add(ink("stroke-01", version, 2)))
+    assert len(client.get(f"/api/pieces/{piece}/annotations").json()["added"]) == 1
+
+
+def test_a_device_pulls_only_what_happened_since_its_cursor(read):
+    client, piece, version = read
+    first = push(client, piece, add(ink("stroke-01", version, 0))).json()["cursor"]
+    push(client, piece, add(ink("stroke-02", version, 1)), remove("stroke-01"))
+    since = client.get(f"/api/pieces/{piece}/annotations", params={"after": first}).json()
+    assert [m["id"] for m in since["added"]] == ["stroke-02"]
+    assert since["removed"] == ["stroke-01"]
+    nothing = client.get(f"/api/pieces/{piece}/annotations",
+                         params={"after": since["cursor"]}).json()
+    assert nothing["added"] == [] and nothing["removed"] == []
+    # a push answers with what the pusher lacks, so one round trip is a sync
+    back = push(client, piece, add(ink("stroke-03", version, 1)), after=first).json()
+    assert [m["id"] for m in back["added"]] == ["stroke-02", "stroke-03"]
+
+
+def test_a_marking_that_is_not_one_is_refused_and_nothing_of_the_push_is_kept(read):
+    client, piece, version = read
+    cases = [
+        {**ink("stroke-01", version, 0), "kind": "scribble"},
+        {**ink("stroke-01", version, 0), "id": "x"},
+        {**ink("stroke-01", version, 0), "anchor": {"surface": "score", "measure": 0}},
+        {**ink("stroke-01", version, 0), "anchor": {"surface": "scan"}},
+        {**ink("stroke-01", version, 0), "layer": ""},
+        ink("stroke-01", "another-version", 0),
+        {**ink("stroke-01", version, 0),
+         "to": {"surface": "scan", "page": 1, "x": 0, "y": 0}},
+    ]
+    for bad in cases:
+        refused = push(client, piece, add(ink("stroke-00", version, 0)), add(bad))
+        assert refused.status_code == 422, bad
+    assert push(client, piece, {"op": "change", "id": "stroke-00"}).status_code == 422
+    assert client.get(f"/api/pieces/{piece}/annotations").json()["added"] == []
+    assert push(client, "nope", add(ink("stroke-01", version, 0))).status_code == 404
+
+
+def test_a_marking_follows_its_bar_into_an_edited_version(read):
+    """A bar is put in before bar 3: the marking on bar 3 is on bar 4 of the
+    new version, by lining the two versions up and not by counting."""
+    client, piece, version = read
+    push(client, piece, add(ink("stroke-01", version, 2)), add(ink("stroke-02", version, 0)),
+         add(on_scan("stamp-01")))
+    saved = client.post(f"/api/versions/{version}/edits", json={"ops": [
+        {"op": "insert-bar", "measure": 1},
+        {"op": "move", "part": "P1", "measure": 0, "notes": [0], "steps": 1}]})
+    assert saved.status_code == 200, saved.text
+    fresh = saved.json()["version"]
+    held = client.get(f"/api/pieces/{piece}/annotations", params={"version": fresh}).json()
+    # nothing was lost by the edit, and nothing was rewritten
+    assert sorted(m["id"] for m in held["added"]) == ["stamp-01", "stroke-01", "stroke-02"]
+    assert all(m["anchor"].get("version", version) == version for m in held["added"])
+    where = held["maps"][version]
+    assert where[2] == 3 and where[3] == 4 and where[4] == 5
+    assert where[0] == 0          # an edited bar is still its bar
+    # shown on the version they were drawn on, no map is needed
+    assert client.get(f"/api/pieces/{piece}/annotations",
+                      params={"version": version}).json()["maps"] == {}
+
+
+def test_a_marking_whose_bar_is_gone_is_kept_and_has_no_place(read):
+    client, piece, version = read
+    push(client, piece, add(ink("stroke-01", version, 3)), add(ink("stroke-02", version, 4)))
+    fresh = client.post(f"/api/versions/{version}/edits", json={"ops": [
+        {"op": "delete-bar", "measure": 3}]}).json()["version"]
+    held = client.get(f"/api/pieces/{piece}/annotations", params={"version": fresh}).json()
+    assert len(held["added"]) == 2
+    assert held["maps"][version][3] is None and held["maps"][version][4] == 3
+    # and back on the version it was drawn on it is where it was
+    back = client.get(f"/api/pieces/{piece}/annotations", params={"version": version}).json()
+    assert back["maps"] == {} and len(back["added"]) == 2
+
+
+def test_markings_survive_a_piece_being_read_again(read, worker):
+    client, piece, version = read
+    push(client, piece, add(ink("stroke-01", version, 2)), add(on_scan("stamp-01")))
+    assert client.post(f"/api/pieces/{piece}/rescan").status_code == 200
+    # the engines read one bar fewer this time: the second is missing
+    again = finish(client, worker, plain(A, C, D, E), [])
+    held = client.get(f"/api/pieces/{piece}/annotations", params={"version": again}).json()
+    assert sorted(m["id"] for m in held["added"]) == ["stamp-01", "stroke-01"]
+    assert held["maps"][version] == [0, None, 1, 2, 3]
+
+
+def test_the_bars_of_two_files_are_lined_up_by_their_music():
+    old, new = plain(A, B, C, D, E), plain(A, B, FOUR, C, D, E)
+    assert viewer.bar_map(old, new) == [0, 1, 3, 4, 5]
+    assert viewer.bar_map(new, old) == [0, 1, None, 2, 3, 4]
+    assert viewer.bar_map(old, old) == [0, 1, 2, 3, 4]
+
+
+def test_markings_go_with_their_piece_and_only_then(read):
+    client, piece, version = read
+    other = upload(client, title="Other").json()["piece"]["id"]
+    push(client, piece, add(ink("stroke-01", version, 2)))
+    push(client, other, add(on_scan("stamp-01")))
+    assert client.delete(f"/api/pieces/{piece}").status_code == 204
+    assert len(client.get(f"/api/pieces/{other}/annotations").json()["added"]) == 1
+    with sqlite3.connect(client.app.state.store.path) as db:
+        assert db.execute("SELECT COUNT(*) FROM annotations").fetchone()[0] == 1
+
+
+def test_markings_and_set_lists_need_a_token(client, read):
+    signed, piece, _ = read
+    del signed.headers["Authorization"]
+    assert signed.get(f"/api/pieces/{piece}/annotations").status_code == 401
+    assert signed.post(f"/api/pieces/{piece}/annotations", json={"ops": []}).status_code == 401
+    assert signed.get("/api/setlists").status_code == 401
+
+
+# ---------------------------------------------------------------- set lists
+
+
+def test_a_set_list_is_made_ordered_noted_renamed_copied_and_deleted(read):
+    client, piece, _ = read
+    other = upload(client, title="Encore").json()["piece"]["id"]
+    made = client.post("/api/setlists", json={"name": "  Spring concert "}).json()
+    assert made["name"] == "Spring concert" and made["items"] == []
+    full = client.put(f"/api/setlists/{made['id']}", json={"items": [
+        {"piece_id": piece, "note": "sticks"}, {"piece_id": other}, {"piece_id": piece}]}).json()
+    assert [i["title"] for i in full["items"]] == ["Prismatic", "Encore", "Prismatic"]
+    assert full["items"][0]["note"] == "sticks" and full["revision"] == 2
+    assert len({i["id"] for i in full["items"]}) == 3          # a piece twice is two entries
+    turned = client.put(f"/api/setlists/{made['id']}", json={
+        "name": "Summer", "items": list(reversed(full["items"]))}).json()
+    assert turned["name"] == "Summer"
+    assert [i["id"] for i in turned["items"]] == [i["id"] for i in reversed(full["items"])]
+    copy = client.post(f"/api/setlists/{made['id']}/duplicate").json()
+    assert copy["name"] == "Summer (copy)" and copy["id"] != made["id"]
+    assert [i["piece_id"] for i in copy["items"]] == [i["piece_id"] for i in turned["items"]]
+    assert {i["id"] for i in copy["items"]}.isdisjoint(i["id"] for i in turned["items"])
+    assert len(client.get("/api/setlists").json()) == 2
+    assert client.delete(f"/api/setlists/{made['id']}").status_code == 204
+    assert client.get(f"/api/setlists/{made['id']}").status_code == 404
+    assert [s["id"] for s in client.get("/api/setlists").json()] == [copy["id"]]
+
+
+def test_a_set_list_refuses_no_name_and_a_piece_that_is_not_there(read):
+    client, piece, _ = read
+    assert client.post("/api/setlists", json={"name": " "}).status_code == 422
+    made = client.post("/api/setlists", json={"name": "Gig"}).json()
+    assert client.put(f"/api/setlists/{made['id']}",
+                      json={"items": [{"piece_id": "nope"}]}).status_code == 422
+    assert client.put(f"/api/setlists/{made['id']}",
+                      json={"items": [{"note": "x"}]}).status_code == 422
+    assert client.put(f"/api/setlists/{made['id']}", json={"name": ""}).status_code == 422
+    assert client.put("/api/setlists/nope", json={"name": "x"}).status_code == 404
+
+
+def test_a_deleted_piece_leaves_every_set_list(read):
+    client, piece, _ = read
+    other = upload(client, title="Encore").json()["piece"]["id"]
+    made = client.post("/api/setlists", json={"name": "Gig", "items": [
+        {"piece_id": piece}, {"piece_id": other}, {"piece_id": piece}]}).json()
+    client.delete(f"/api/pieces/{piece}")
+    left = client.get(f"/api/setlists/{made['id']}").json()
+    assert [i["title"] for i in left["items"]] == ["Encore"]
+
+
+# ----------------------------------------------------------- the data folder
+
+
+def test_the_new_tables_are_added_to_a_data_folder_that_was_there_before(tmp_path):
+    """The deployed database holds real pieces: the viewer's tables are made
+    beside them and nothing that was there is touched."""
+    old = sqlite3.connect(tmp_path / "sheeets.db")
+    old.executescript("""
+        CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+            password_hash TEXT NOT NULL, created REAL NOT NULL);
+        CREATE TABLE pieces (id TEXT PRIMARY KEY, account_id TEXT NOT NULL,
+            title TEXT NOT NULL, created REAL NOT NULL, current_version_id TEXT);
+        INSERT INTO accounts VALUES ('a', 'me', 'hash', 1);
+        INSERT INTO pieces VALUES ('p', 'a', 'Radetzky', 2, NULL);
+    """)
+    old.commit()
+    old.close()
+    store = Store(Settings(data=tmp_path))
+    Store(Settings(data=tmp_path))                      # and a second start changes nothing
+    with store.db(write=False) as db:
+        assert db.execute("SELECT title FROM pieces").fetchone()[0] == "Radetzky"
+        tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert {"annotations", "annotation_ops", "setlists"} <= tables

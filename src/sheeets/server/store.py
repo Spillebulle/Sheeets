@@ -54,6 +54,20 @@ CREATE TABLE IF NOT EXISTS renders (
     version_id TEXT NOT NULL, kind TEXT NOT NULL, page INTEGER NOT NULL,
     width INTEGER NOT NULL, sha TEXT NOT NULL,
     PRIMARY KEY (version_id, kind, page, width));
+CREATE TABLE IF NOT EXISTS annotations (
+    id TEXT PRIMARY KEY, piece_id TEXT NOT NULL, account_id TEXT NOT NULL,
+    surface TEXT NOT NULL, version_id TEXT, layer TEXT NOT NULL,
+    body_json TEXT NOT NULL, device_id TEXT, created REAL NOT NULL,
+    removed INTEGER NOT NULL DEFAULT 0, removed_at REAL, removed_by TEXT);
+CREATE TABLE IF NOT EXISTS annotation_ops (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, piece_id TEXT NOT NULL,
+    annotation_id TEXT NOT NULL, op TEXT NOT NULL, at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS annotation_ops_piece ON annotation_ops (piece_id, seq);
+CREATE INDEX IF NOT EXISTS annotations_piece ON annotations (piece_id);
+CREATE TABLE IF NOT EXISTS setlists (
+    id TEXT PRIMARY KEY, account_id TEXT NOT NULL, name TEXT NOT NULL,
+    items_json TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1);
 """
 
 # Columns added after a data folder may already exist: (table, column, definition).

@@ -29,6 +29,7 @@ from .. import __version__, decisions, dropped_bars, repeat_signs
 from ..review import order as reading_order
 from . import auth, editing, jobs, render
 from . import feedback as feedback_routes
+from . import viewer as viewer_routes
 from .config import Settings
 from .progress import ProgressEvent
 from .store import Store
@@ -402,6 +403,7 @@ def create_app(settings: Settings) -> FastAPI:
                 for table in ("doubt_reviews", "version_files", "renders"):
                     db.execute(f"DELETE FROM {table} WHERE version_id IN ({marks})", versions)
             feedback_routes.forget_piece(db, piece_id, versions)
+            viewer_routes.forget_piece(db, piece_id)
             db.execute("UPDATE pieces SET current_version_id = NULL WHERE id = ?", (piece_id,))
             for table in ("versions", "uploads", "jobs"):
                 db.execute(f"DELETE FROM {table} WHERE piece_id = ?", (piece_id,))
@@ -741,6 +743,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     editing.install(app, store, settings, require_device)
     feedback_routes.install(app, store, require_device)
+    viewer_routes.install(app, store, require_device)
 
     # --------------------------------------------------------- web UI
 
