@@ -451,10 +451,36 @@ real pedal**; say so wherever it is described.
   (`annotations`, `annotation_ops`); set lists (`setlists`). New tables only:
   the deployed database holds the owner's pieces, and a migration there may
   add and never alter.
-- **A marking is added or removed, never changed, and never written into the
-  MusicXML.** A move is a removal and an addition. A removed row stays in the
-  table and its id is never used again. Do not add an "update" route: two
-  devices editing one stroke is the conflict this shape exists to rule out.
+- **A marking is added, removed or put back as it was; never changed, and
+  never written into the MusicXML.** A move is a removal and an addition. A
+  removed row stays in the table; undo puts it back under its own id (the
+  `restore` op). Do not add an "update" route: two devices editing one stroke
+  is the conflict this shape exists to rule out.
+- **One history per piece, shared by every device** (`annotation_actions`,
+  `app/src/lib/history.ts`, `markstore.ts`): a row names what it added and
+  removed and is done, undone or dropped. Undo takes the newest done row
+  whoever made it and reverses only that row's own markings; a new action
+  drops the undone rows; nothing clears the list. Every command that changes
+  a marking must go through `Markings.act` with a name, or it cannot be
+  undone. The editor has no such panel.
+- **The viewer's settings are three levels, piece over set list over
+  common** (`app/src/lib/prefs.ts`, table `viewer_settings`). A level holds
+  only what was set on it. A new setting is one line in `CHOICES` and one in
+  `viewer.SETTINGS`; a test reads both files and compares them. What is
+  about the hand and the screen (finger drawing, pen, stamp in hand) stays
+  on the device.
+- **How the engraving is printed is a parameter of the drawing, never a
+  change to the file**: headings hidden (`hide=`), movements on new pages or
+  run on (`movements=`), headings placed (`head=`). Where a movement starts
+  is `viewer.movement_starts` and nothing else: the front-matter contract
+  goes there. Verovio reads only `justify` and `valign` of a credit, so a
+  placed head is written into the first page's picture over place-holders
+  (`viewer.with_head`, `set_head`); look at it with `app/tools/head-look.mjs`
+  after touching it.
+- **A turn's animation moves two pages that are already drawn and never
+  holds the turn back** (`Viewer.svelte`, `settle`): what is on the stand
+  changes at the key, a second turn stops the first's animation. Measure
+  with `turn-latency.mjs … animations`.
 - **A marking on the engraving is anchored to a bar of the version it was
   drawn on**, and shown on another version through `viewer.bar_map`
   (`notes.pair_bars`), never by counting bars and never by rewriting the
@@ -475,7 +501,8 @@ real pedal**; say so wherever it is described.
   Bravura's, generated into `glyphs.ts` by `app/tools/glyphs.py` from the
   verovio package (SIL OFL 1.1; keep the notice at the top of that file).
 - `node app/tools/view-walk.mjs <url> <token-file> <out> <piece>
-  <piece-with-scan> <setlist>` walks the whole viewer in Edge with a picture
+  <piece-with-scan> <setlist> [<worker-token-file> <scan.pdf>
+  <reading.musicxml>]` walks the whole viewer in Edge with a picture
   per step. It writes markings and saves edits: a local server with made-up
   pieces only. Read the pictures; the first run of it found a page header
   drawn as "â€“ 2 â€“" and a half-page turn cut through a line of music, and
@@ -874,12 +901,14 @@ actually writes one.
 | `test_one_line.py` | 8 | A staff read with four lines drawn round it written back as one line: unpitched on E4, a percussion clef, `<staff-lines>1</staff-lines>`, five lines back after it. |
 | `test_feedback.py` | 22 | What a person said held against the reading: the diff of two versions lined up bar by bar, which bars are truth (marked, changed, taken, answered) and which never are (untouched, called wrong, unclear), and a score that counts accuracy only over bars a person went through. |
 | `test_server_feedback.py` | 29 | Feedback through the API and back to the repository: the two new answers on a doubt, remarks on a bar or a point on the scan, proofread marks that follow their bars into a corrected version, nothing sent until a piece is sent, a feedback token that reads nothing else, and `sheeets feedback pull` and `score`, including its refusal of a folder git would track. |
-| `test_server_viewer.py` | 19 | The viewer through the API: a version drawn per profile with every bar's box, markings kept as sent, sent twice kept once, removed as a tombstone, pulled from a cursor; a marking following its bar through an edit and a re-read, and kept with no place where its bar is gone; set lists made, ordered, copied, deleted; the new tables made beside a database that was there before. |
+| `test_server_viewer.py` | 47 | The viewer through the API: a version drawn per profile with every bar's box, markings kept as sent, sent twice kept once, removed as a tombstone, pulled from a cursor; a marking following its bar through an edit and a re-read, and kept with no place where its bar is gone; the history kept with the piece, undone and redone under the same ids, on two devices, a page at a time; set lists; the settings' three levels kept whole and held to the app's list; headings hidden and placed and movements on new pages with every bar still found and the stored file untouched; the new tables made beside a database that was there before. |
 
 The interface's own logic is tested with vitest in `app/` (`npx vitest run`,
-156 tests): for the viewer, `marks.test.ts` (anchors, placing, touching, the
-cut of a half-page turn), `ink.test.ts`, `stamps.test.ts`,
-`markstore.test.ts` (the queue, two devices, undo through a move),
+205 tests): for the viewer, `marks.test.ts` (anchors, placing, touching, the
+cut of a part turn), `ink.test.ts`, `stamps.test.ts`, `markstore.test.ts`
+(the queue, the history against a server that behaves like the real one),
+`history.test.ts` (rows named, undo, redo, going to a row), `prefs.test.ts`
+(the three levels, how a print is asked for, the head's layout),
 `viewer.test.ts` (turns, keys, zones, who draws) and `setlists.test.ts`.
 
 **Two conventions worth keeping.** A test name is a claim in English —

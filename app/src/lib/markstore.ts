@@ -1,16 +1,29 @@
 // The markings of one piece on this device: what is there, what has not
-// reached the server yet, and undo.
+// reached the server yet, and the history of what was done.
 //
-// A marking is added or removed, never changed, so nothing here can conflict
-// with another device.  Every change goes into a queue first and the queue
-// is kept in the browser's storage, so a marking drawn with no network (or a
-// tab closed before it was sent) is sent the next time the piece is open.
+// A marking is added, taken off, or put back as it was; it is never changed.
+// Every change goes into a queue first and the queue is kept in the
+// browser's storage, so a marking drawn with no network (or a tab closed
+// before it was sent) is sent the next time the piece is open.  The history
+// (`history.ts`) goes through the same queue and is kept by the server with
+// the piece: undo works after a reload, and on another device.
+import {
+  jumpPlan, ordered, redoTarget, replay, reversal, taken, undoTarget,
+  type Action, type ActionKind, type ActionRecord, type ActionState,
+} from "./history";
 import { newId, type Marking } from "./marks";
 
-export type Op = { op: "add"; annotation: Marking } | { op: "remove"; id: string };
+export type Op =
+  | { op: "add"; annotation: Marking } | { op: "remove"; id: string } | { op: "restore"; id: string }
+  | { op: "action"; action: ActionRecord } | { op: "state"; id: string; state: ActionState };
 /** One thing the player did: what it put on the page and what it took off. */
 export type Step = { added: Marking[]; removed: Marking[] };
-export type Pulled = { cursor: number; added: Marking[]; removed: string[]; maps?: Record<string, (number | null)[]> };
+/** What the history says of a step. */
+export type Said = { kind: ActionKind; label: string; surface: "score" | "scan"; page: number | null };
+export type PulledHistory = { cursor: number; actions: Action[]; held: Record<string, Marking>; more?: boolean };
+export type Pulled = {
+  cursor: number; added: Marking[]; removed: string[]; maps?: Record<string, (number | null)[]>; history?: PulledHistory;
+};
 
 export type Kept = { pending: Op[]; refused: Op[] };
 
@@ -39,16 +52,23 @@ export const browserKeeper: Keeper = {
   },
 };
 
-export type Sender = (ops: Op[], after: number) => Promise<Pulled>;
+/** Send these, and say what has happened since the two cursors (the
+ *  markings' and the history's). */
+export type Sender = (ops: Op[], after: number, history: number) => Promise<Pulled>;
 
 export class Markings {
   live = new Map<string, Marking>();
+  /** Markings that are off the page and that a row of the history can put back. */
+  gone = new Map<string, Marking>();
+  /** The history held here, oldest first, without the dropped rows. */
+  actions: Action[] = [];
+  /** Whether the server holds rows older than the oldest one here. */
+  more = false;
   cursor = 0;
+  past = 0;
   maps: Record<string, (number | null)[]> = {};
   pending: Op[];
   refused: Op[];
-  undone: Step[] = [];
-  done: Step[] = [];
   /** Why the last send did not go through, or "". */
   trouble = "";
   private sending: Promise<void> | null = null;
@@ -62,8 +82,21 @@ export class Markings {
   }
 
   private fold(op: Op): void {
-    if (op.op === "add") this.live.set(op.annotation.id, op.annotation);
-    else this.live.delete(op.id);
+    if (op.op === "add") { this.live.set(op.annotation.id, op.annotation); this.gone.delete(op.annotation.id); }
+    else if (op.op === "remove") {
+      const body = this.live.get(op.id);
+      if (body) { this.gone.set(op.id, body); this.live.delete(op.id); }
+    } else if (op.op === "restore") {
+      // A marking put back that this device never saw is on the page once the server has said what it is.
+      const body = this.gone.get(op.id);
+      if (body) { this.live.set(op.id, body); this.gone.delete(op.id); }
+    } else if (op.op === "action") {
+      if (!this.actions.some((a) => a.id === op.action.id)) {
+        this.actions.push({ ...op.action, seq: null, at: op.action.at ?? Date.now() / 1000, state: "done", mine: true });
+      }
+    } else {
+      this.actions = ordered(this.actions.map((a) => (a.id === op.id ? { ...a, state: op.state } : a)));
+    }
   }
 
   private queue(ops: Op[]): void {
@@ -72,65 +105,95 @@ export class Markings {
     this.onChange();
   }
 
-  /** Do one thing: it can be undone. */
-  act(step: Step): void {
+  /** Do one thing.  It becomes the newest row of the history, and the rows
+   *  that were undone and could have been redone are dropped. */
+  act(step: Step, said: Said): Action | null {
     const removed = step.removed.filter((m) => this.live.has(m.id));
-    if (!step.added.length && !removed.length) return;
-    this.queue([...removed.map((m): Op => ({ op: "remove", id: m.id })),
-                ...step.added.map((m): Op => ({ op: "add", annotation: m }))]);
-    this.done.push({ added: step.added, removed });
-    this.undone = [];
+    if (!step.added.length && !removed.length) return null;
+    const record: ActionRecord = { id: newId(), ...said, added: step.added.map((m) => m.id), removed: removed.map((m) => m.id), at: Date.now() / 1000 };
+    this.queue([
+      ...this.actions.filter((a) => a.state === "undone").map((a): Op => ({ op: "state", id: a.id, state: "dropped" })),
+      ...removed.map((m): Op => ({ op: "remove", id: m.id })),
+      ...step.added.map((m): Op => ({ op: "add", annotation: m })),
+      { op: "action", action: record },
+    ]);
+    return this.actions.find((a) => a.id === record.id) ?? null;
   }
 
-  /** What a marking that was taken off and put back is called now. */
-  private renamed = new Map<string, string>();
-  private now(id: string): string {
-    for (let next = this.renamed.get(id); next !== undefined; next = this.renamed.get(id)) id = next;
-    return id;
+  get canUndo(): boolean { return undoTarget(this.actions) !== null; }
+  get canRedo(): boolean { return redoTarget(this.actions) !== null; }
+
+  private has = (id: string) => this.live.has(id);
+
+  /** Take back the last row that is done.  `missed`: how many of its
+   *  markings something later had already changed. */
+  undo(): { action: Action; missed: number } | null {
+    const action = undoTarget(this.actions);
+    if (!action) return null;
+    const { ops, missed } = reversal(action, this.has);
+    this.queue(ops);
+    return { action, missed };
   }
 
-  /** The step that takes `step` back.  What it removed comes back as new
-   *  markings (a removed id is never used again); the new name is kept, so
-   *  that an older step that drew the marking can still find it to undo. */
-  private reverse(step: Step): Step {
-    const gone = step.added.map((m) => this.live.get(this.now(m.id))).filter((m): m is Marking => !!m);
-    const back = step.removed.map((m) => {
-      const fresh = { ...m, id: newId() } as Marking;
-      this.renamed.set(this.now(m.id), fresh.id);
-      return fresh;
-    });
-    this.queue([...gone.map((m): Op => ({ op: "remove", id: m.id })),
-                ...back.map((m): Op => ({ op: "add", annotation: m }))]);
-    return { added: back, removed: gone };
+  /** Do again the first row that is undone. */
+  redo(): { action: Action; missed: number } | null {
+    const action = redoTarget(this.actions);
+    if (!action) return null;
+    const { ops, missed } = replay(action, this.has);
+    this.queue(ops);
+    return { action, missed };
   }
 
-  get canUndo(): boolean { return this.done.length > 0; }
-  get canRedo(): boolean { return this.undone.length > 0; }
-
-  undo(): Step | null {
-    const step = this.done.pop();
-    if (!step) return null;
-    const reversed = this.reverse(step);
-    this.undone.push(reversed);
-    return reversed;
-  }
-
-  redo(): Step | null {
-    const step = this.undone.pop();
-    if (!step) return null;
-    const reversed = this.reverse(step);
-    this.done.push(reversed);
-    return reversed;
+  /** Go to the piece as it was just after the row at `index` of the history
+   *  held here (-1: before the oldest row held).  Returns how many rows it
+   *  took. */
+  jump(index: number): number {
+    const plan = jumpPlan(this.actions, index);
+    const ops: Op[] = [];
+    // each step is worked out on the page as the steps before it leave it
+    const here = new Set(this.live.keys());
+    const live = (id: string) => here.has(id);
+    for (const { action, to } of plan) {
+      const made = to === "undone" ? reversal(action, live) : replay(action, live);
+      for (const op of made.ops) {
+        if (op.op === "remove") here.delete(op.id);
+        else if (op.op === "restore") here.add(op.id);
+        ops.push(op);
+      }
+    }
+    if (ops.length) this.queue(ops);
+    return plan.length;
   }
 
   /** Take in what the server says has happened.  What is still waiting to
    *  be sent from here stays as this device has it. */
   merge(pulled: Pulled): void {
-    for (const m of pulled.added) this.live.set(m.id, m);
-    for (const id of pulled.removed) this.live.delete(id);
+    for (const m of pulled.added) { this.live.set(m.id, m); this.gone.delete(m.id); }
+    for (const id of pulled.removed) {
+      const body = this.live.get(id);
+      if (body) { this.gone.set(id, body); this.live.delete(id); }
+    }
+    if (pulled.history) {
+      this.actions = taken(this.actions.filter((a) => a.seq !== null || this.pending.some((op) => op.op === "action" && op.action.id === a.id)),
+                           pulled.history.actions);
+      for (const [id, body] of Object.entries(pulled.history.held)) if (!this.live.has(id)) this.gone.set(id, body);
+      this.past = Math.max(this.past, pulled.history.cursor);
+      if (pulled.history.more !== undefined) this.more = pulled.history.more;
+    }
     for (const op of this.pending) this.fold(op);
     this.cursor = Math.max(this.cursor, pulled.cursor);
     if (pulled.maps) this.maps = pulled.maps;
+    this.onChange();
+  }
+
+  /** Rows older than the oldest held here, fetched and put before it. */
+  async older(fetch: (before: number) => Promise<{ actions: Action[]; held: Record<string, Marking>; more: boolean }>): Promise<void> {
+    const first = this.actions.find((a) => a.seq !== null)?.seq;
+    if (first === undefined || first === null) return;
+    const found = await fetch(first);
+    this.actions = taken(this.actions, found.actions);
+    for (const [id, body] of Object.entries(found.held)) if (!this.live.has(id)) this.gone.set(id, body);
+    this.more = found.more;
     this.onChange();
   }
 
@@ -144,7 +207,7 @@ export class Markings {
   sync(send: Sender): Promise<void> {
     if (this.sending) return this.sending.then(() => (this.pending.length ? this.sync(send) : undefined));
     const lot = this.pending.slice(0, 500);
-    this.sending = send(lot, this.cursor).then((pulled) => {
+    this.sending = send(lot, this.cursor, this.past).then((pulled) => {
       this.pending = this.pending.slice(lot.length);
       this.trouble = "";
       this.keeper.save(this.piece, { pending: this.pending, refused: this.refused });
@@ -155,7 +218,7 @@ export class Markings {
         this.refused.push(...lot);
         this.pending = this.pending.slice(lot.length);
         this.keeper.save(this.piece, { pending: this.pending, refused: this.refused });
-        this.trouble = `${lot.length} marking${lot.length === 1 ? " was" : "s were"} refused by the server and kept on this device: ${error?.message ?? ""}`;
+        this.trouble = `${lot.length} change${lot.length === 1 ? " was" : "s were"} refused by the server and kept on this device: ${error?.message ?? ""}`;
       } else {
         this.trouble = this.pending.length
           ? `${this.pending.length} change${this.pending.length === 1 ? "" : "s"} waiting to be sent. ${error?.message ?? ""}`.trim()
@@ -170,7 +233,7 @@ export class Markings {
 const opened = new Map<string, Markings>();
 
 /** The markings of a piece for as long as the tab lives: opened again (with
- *  or without a network) they are what they were, undo included. */
+ *  or without a network) they are what they were, history included. */
 export function markingsFor(piece: string, onChange: () => void): Markings {
   let found = opened.get(piece);
   if (!found) { found = new Markings(piece); opened.set(piece, found); }

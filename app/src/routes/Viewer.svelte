@@ -7,45 +7,56 @@
   // over a page with a pen, a mouse or (until a pen has been seen) a finger;
   // any other touch turns the page.
   import {
-    ArrowLeft, ChevronLeft, ChevronRight, Eraser, Eye, EyeOff, Hand, Highlighter, Layers, ListMusic, Maximize, Minus,
-    PenLine, Pencil, Plus, Redo2, Settings2, Stamp as StampIcon, Trash2, TriangleAlert, Type, Undo2, Hash, X,
+    ArrowLeft, ChevronLeft, ChevronRight, Eraser, Eye, EyeOff, Hand, Highlighter, History, Layers, ListMusic, Maximize, Minus,
+    Palette, PenLine, Pencil, Plus, Redo2, Scaling, Settings2, Spline, Stamp as StampIcon, Trash2, TriangleAlert, Type, Undo2, Hash, X,
   } from "@lucide/svelte";
   import { tick, untrack } from "svelte";
   import { api, go } from "../lib/client.svelte";
+  import { describe, ordered, position, type Action, type ActionKind, type Hint } from "../lib/history";
   import { flat, simplify, strokePath, type Pt } from "../lib/ink";
   import {
-    anchorAt, barNumbered, barRect, bounds, clampSize, firstBarOn, foldAt, laidOut, movedTo, newId, pageOfBar, scaledBy,
+    anchorAt, barNumbered, barRect, bounds, clampSize, firstBarOn, foldAt, laidOut, movedTo, newId, pageOfBar, place, scaledBy,
     spanBetween, topAt, unitOf, type Marking, type PageIndex, type Placed, type Rect, type Text, type View,
   } from "../lib/marks";
   import { Markings, markingsFor, type Op, type Pulled } from "../lib/markstore";
-  import { picture, pictureNow, remembered, scanPath, scanWidth, scorePath, type Live, type Picked } from "../lib/pages";
+  import { indexPath, picture, pictureNow, remembered, scanPath, scanWidth, scorePath, type Live, type Picked } from "../lib/pages";
+  import {
+    ANIMATION_MS, BUILT_IN, inForce, levelOf, MARGINS, NOTHING, printOf, surroundOf, withLevel, withValues,
+    type AllPrefs, type Key, type Overrides, type Prefs, type Scope,
+  } from "../lib/prefs";
+  import { loadPrefs, savePrefs } from "../lib/prefstore";
   import type { Setlist } from "../lib/setlists";
   import { isSpan, spanDef, stampDef } from "../lib/stamps";
   import type { Piece, Version } from "../lib/types";
   import {
-    draws, gesture, HIGHLIGHT_WIDTH, HIGHLIGHTS, inkColour, INKS, keyAction, LAYERS, leafOf, leaves, loadBookmark,
+    draws, dragTurns, gesture, HIGHLIGHT_WIDTH, HIGHLIGHTS, inkColour, INKS, keyAction, LAYERS, leafOf, leaves, loadBookmark,
     loadSettings, pageSize, saveBookmark, saveSettings, screenOf, screens, turn, used, WIDTH_UNIT, WIDTHS, zoneAt,
-    type Leaf, type Profile,
+    type Leaf,
   } from "../lib/viewer";
   import PageLayer from "../components/viewer/PageLayer.svelte";
   import StampArt from "../components/viewer/StampArt.svelte";
   import StampPicker from "../components/viewer/StampPicker.svelte";
+  import ViewerPrefs from "../components/viewer/ViewerPrefs.svelte";
 
   let { pieceId = "", setlistId = "", start = 0 }: { pieceId?: string; setlistId?: string; start?: number } = $props();
 
   type Entry = {
-    key: string; pieceId: string; title: string; note: string; piece: Piece | null; versionId: string | null;
-    doubts: number[]; scanPages: number; indexes: Partial<Record<Profile, PageIndex>>;
+    key: string; n: number; pieceId: string; title: string; note: string; piece: Piece | null; versionId: string | null;
+    doubts: number[]; scanPages: number; indexes: Record<string, PageIndex>;   // by print (`prefs.printOf`)
     surface: "score" | "scan"; marks: Markings; rev: number; problem: string; hidden: string[];
   };
   type Tool = "none" | "select" | "pen" | "highlighter" | "eraser" | "text" | "stamp";
-  type Panel = null | "view" | "goto" | "list" | "layers" | "stamps" | "unplaced";
+  type Panel = null | "view" | "goto" | "list" | "layers" | "stamps" | "unplaced" | "history";
 
   let entries = $state.raw<Entry[]>([]);
   let setlist = $state.raw<Setlist | null>(null);
   let loading = $state(true);
   let fatal = $state("");
   let settings = $state(loadSettings());
+  // How the viewer behaves: common, this set list's, each piece's (`prefs.ts`).
+  let prefsAll = $state.raw<AllPrefs>(NOTHING);
+  let level = $state<"common" | "setlist" | "piece">("common");
+  let trying = $state<number | null>(null);   // a part-turn amount being dragged, not yet set
   let at = $state(0);                       // the first leaf of the screen shown
   let half = $state(false);
   let chrome = $state(true);
@@ -71,42 +82,51 @@
 
   // ------------------------------------------------------------ what is shown
 
-  const profile = $derived(settings.profile);
+  // What is in force for each piece being played, and for the one on the stand.
+  const effs = $derived(entries.map((e) => inForce(prefsAll, setlistId || null, e.pieceId).values));
+  // How a piece's engraving is printed: its page size and what is left off it.
+  const prof = (e: Entry): string => printOf(effs[e.n] ?? BUILT_IN);
   const landscape = $derived(stageW > stageH);
-  const two = $derived(settings.two && landscape && settings.fit === "page");
 
   function pagesOf(entry: Entry): number {
-    return entry.surface === "score" ? entry.indexes[profile]?.pages ?? 0 : entry.scanPages;
+    return entry.surface === "score" ? entry.indexes[prof(entry)]?.pages ?? 0 : entry.scanPages;
   }
-  const all = $derived(leaves(entries.map(pagesOf)));
-  const list = $derived(screens(all, two));
+  const all = $derived(leaves(entries.map(pagesOf), effs.map((v) => v.card)));
+  const cur = $derived<Prefs>(effs[all[Math.min(at, Math.max(all.length - 1, 0))]?.entry ?? 0] ?? inForce(prefsAll, setlistId || null, null).values);
+  const two = $derived(cur.two && landscape && cur.fit === "page");
+  const list = $derived(screens(all, two, cur.step === "one"));
   const screen = $derived(screenOf(list, Math.min(at, Math.max(all.length - 1, 0))));
   const shown = $derived(list[screen] ?? []);
   const leaf = $derived<Leaf | null>(all[shown[0]] ?? null);
   const entry = $derived(leaf ? entries[leaf.entry] ?? null : null);
-  const halves = $derived(settings.halves && !two && settings.fit === "page" && tool === "none");
+  const halves = $derived(cur.step === "part" && !two && cur.fit === "page" && tool === "none");
   const mounted = $derived([screen - 1, screen, screen + 1].filter((s) => s >= 0 && s < list.length));
-  const night = $derived(settings.paper === "night");
-  // Where a half-page turn cuts: how far down the page, and how far down the screen.
+  const night = $derived(cur.paper === "night");
+  const profile = $derived(entry ? prof(entry) : printOf(cur));
+  // Where a part turn cuts: how far down the page, and how far down the screen.
   const fold = $derived.by(() => {
+    const target = (trying ?? cur.part) / 100;
     const next = all[list[screen + 1]?.[0] ?? -1];
-    if (!leaf || leaf.kind !== "page" || !next || next.kind !== "page") return { f: 0.5, px: stageH / 2 };
+    if (!leaf || leaf.kind !== "page") return { f: target, px: stageH * target };
     const e = entries[leaf.entry];
-    const index = e?.surface === "score" && next.entry === leaf.entry ? e.indexes[profile] ?? null : null;
-    const f = foldAt(index, leaf.page, next.page);
-    const size = sizeOf(next, 1);
+    const after = next?.kind === "page" ? next : null;
+    const index = e?.surface === "score" && after && after.entry === leaf.entry ? e.indexes[prof(e)] ?? null : null;
+    const f = after ? foldAt(index, leaf.page, after.page, target, cur.snap) : target;
+    const size = sizeOf(after ?? leaf, 1);
     return { f, px: (stageH - size.height) / 2 + f * size.height };
   });
+  // The cut is shown while it is being set, not only while a page is half turned.
+  const foldShown = $derived(half || (panel === "view" && halves && leaf?.kind === "page"));
 
   function viewOf(e: Entry): View | null {
     if (e.surface === "scan") return { surface: "scan" };
-    const index = e.indexes[profile];
+    const index = e.indexes[prof(e)];
     return index && e.versionId ? { surface: "score", version: e.versionId, index, maps: e.marks.maps } : null;
   }
 
   const layouts = new Map<string, { key: string; pages: Map<number, Placed[]>; unplaced: Marking[] }>();
   function layoutOf(e: Entry) {
-    const key = `${e.rev}/${e.surface}/${profile}/${e.hidden.join()}`;
+    const key = `${e.rev}/${e.surface}/${prof(e)}/${e.hidden.join()}`;
     let found = layouts.get(e.key);
     if (!found || found.key !== key) {
       const view = viewOf(e);
@@ -128,7 +148,7 @@
     const e = entries[l.entry];
     if (!e) return null;
     if (e.surface === "scan") return scanPath(e.pieceId, l.page, scanWidth(Math.max(screen_.width, screen_.height), devicePixelRatio));
-    return e.versionId ? scorePath(e.versionId, profile, l.page) : null;
+    return e.versionId ? scorePath(e.versionId, prof(e), l.page) : null;
   }
   const screen_ = window.screen;
 
@@ -138,16 +158,17 @@
     const have = path ? pictureNow(path) : null;
     if (have) return have.aspect;
     const e = l.kind === "page" ? entries[l.entry] : null;
-    const index = e?.surface === "score" ? e.indexes[profile] : null;
+    const index = e?.surface === "score" ? e.indexes[prof(e)] : null;
     return index && index.width ? index.height / index.width : 1.414;
   }
   function sizeOf(l: Leaf, count: number) {
-    const slot = count > 1 ? (stageW - 8) / 2 : stageW;
-    return pageSize(aspectOf(l), slot, stageH, two ? "page" : settings.fit);
+    const margin = MARGINS[cur.margin];
+    const slot = count > 1 ? (stageW - 8) / 2 + margin : stageW;
+    return pageSize(aspectOf(l), slot, stageH, two ? "page" : cur.fit, margin);
   }
   function doubtsOf(l: Leaf): Rect[] {
-    if (!settings.doubts || l.kind !== "page") return [];
-    const e = entries[l.entry], index = e?.surface === "score" ? e.indexes[profile] : null;
+    if (l.kind !== "page" || !effs[l.entry]?.doubts) return [];
+    const e = entries[l.entry], index = e?.surface === "score" ? e.indexes[prof(e)] : null;
     if (!e || !index) return [];
     const out: Rect[] = [];
     for (const measure of e.doubts) {
@@ -159,7 +180,7 @@
   function keyOf(leafIndexes: number[]): string {
     return leafIndexes.map((i) => {
       const l = all[i], e = entries[l.entry];
-      return l.kind === "card" ? `card/${e?.key}` : `${e?.key}/${e?.surface}/${profile}/${l.page}`;
+      return l.kind === "card" ? `card/${e?.key}` : `${e?.key}/${e?.surface}/${e ? prof(e) : ""}/${l.page}`;
     }).join("+");
   }
 
@@ -171,11 +192,11 @@
   function indexOfEntry(key: string): number { return entries.findIndex((e) => e.key === key); }
 
   function sender(e: { pieceId: string; versionId: string | null }) {
-    return (ops: Op[], after: number): Promise<Pulled> => {
+    return (ops: Op[], after: number, history: number): Promise<Pulled> => {
       const version = e.versionId ?? undefined;
       return ops.length
-        ? api.post<Pulled>(`/api/pieces/${e.pieceId}/annotations`, { ops, after, version })
-        : api.get<Pulled>(`/api/pieces/${e.pieceId}/annotations?after=${after}${version ? `&version=${version}` : ""}`);
+        ? api.post<Pulled>(`/api/pieces/${e.pieceId}/annotations`, { ops, after, version, history })
+        : api.get<Pulled>(`/api/pieces/${e.pieceId}/annotations?after=${after}&history=${history}${version ? `&version=${version}` : ""}`);
     };
   }
 
@@ -193,9 +214,9 @@
     for (const e of entries) if (e.piece) e.marks.sync(sender(e));
   }
 
-  async function loadIndex(e: Entry, wanted: Profile): Promise<PageIndex | null> {
+  async function loadIndex(e: Entry, wanted: string): Promise<PageIndex | null> {
     if (!e.versionId) return null;
-    return remembered<PageIndex>(api, `/api/versions/${e.versionId}/view/${wanted}`);
+    return remembered<PageIndex>(api, indexPath(e.versionId, wanted));
   }
 
   async function loadEntry(i: number) {
@@ -207,14 +228,15 @@
       let index: PageIndex | null = null, doubts: number[] = [], problem = "";
       if (versionId) {
         try {
-          index = await loadIndex({ ...blank, versionId }, profile);
+          index = await loadIndex({ ...blank, versionId }, prof(blank));
           const version = await remembered<Version>(api, `/api/versions/${versionId}`);
           doubts = version.doubts.filter((d) => d.state === "open" && !d.resolved && typeof d.measure === "number")
             .map((d) => d.measure as number);
         } catch (e) { problem = (e as Error).message; }
       }
       const scanPages = piece.scan_pages ?? 0;
-      let surface: "score" | "scan" = bookmark?.surface ?? (index ? "score" : "scan");
+      const opens = effs[blank.n]?.surface ?? "last";
+      let surface: "score" | "scan" = opens === "last" ? bookmark?.surface ?? (index ? "score" : "scan") : opens;
       if (surface === "score" && !index) surface = "scan";
       if (surface === "scan" && !scanPages && index) surface = "score";
       // A piece that is in a set list twice is one set of markings.
@@ -223,7 +245,7 @@
       });
       patch(i, {
         piece, versionId, title: blank.title || piece.title, scanPages, doubts, surface, marks,
-        indexes: index ? { [profile]: index } : {}, hidden: bookmark?.hidden ?? [],
+        indexes: index ? { [prof(blank)]: index } : {}, hidden: bookmark?.hidden ?? [],
         problem: !index && !scanPages ? (problem || "This piece has not been read yet and has no scan to show.") : "",
       });
       marks.sync(sender({ pieceId: piece.id, versionId }));
@@ -236,13 +258,16 @@
     loading = true; fatal = "";
     try {
       let wanted: { pieceId: string; title: string; note: string }[];
+      // The settings first: what a piece opens on and how it is printed are among them.
+      try { prefsAll = await loadPrefs(api); }
+      catch (e) { notice = `The viewer's settings could not be fetched (${(e as Error).message}); the built-in ones are in use.`; }
       if (setlistId) {
         setlist = await remembered<Setlist>(api, `/api/setlists/${setlistId}`);
         wanted = setlist.items.map((item) => ({ pieceId: item.piece_id, title: item.title ?? "", note: item.note }));
         if (!wanted.length) { fatal = "This set list is empty."; return; }
       } else wanted = [{ pieceId, title: "", note: "" }];
       entries = wanted.map((w, i) => ({
-        key: `${i}:${w.pieceId}`, ...w, piece: null, versionId: null, doubts: [], scanPages: 0, indexes: {},
+        key: `${i}:${w.pieceId}`, n: i, ...w, piece: null, versionId: null, doubts: [], scanPages: 0, indexes: {},
         surface: "score", marks: new Markings(`unopened-${i}`, { load: () => ({ pending: [], refused: [] }), save: () => {} }),
         rev: 0, problem: "", hidden: [],
       }));
@@ -252,7 +277,7 @@
       let page = 1;
       if (!setlistId && e?.piece) {
         const bookmark = loadBookmark(e.piece.id);
-        const index = e.indexes[profile];
+        const index = e.indexes[prof(e)];
         if (bookmark) {
           page = bookmark.surface === e.surface ? bookmark.page : 1;
           if (e.surface === "score" && index && bookmark.bar !== null) page = pageOfBar(index, bookmark.bar) ?? page;
@@ -305,7 +330,7 @@
   // Where the player is, kept on this device.
   $effect(() => {
     if (loading || !leaf || leaf.kind !== "page" || !entry?.piece) return;
-    const index = entry.surface === "score" ? entry.indexes[profile] : null;
+    const index = entry.surface === "score" ? entry.indexes[prof(entry)] : null;
     saveBookmark(entry.piece.id, { surface: entry.surface, page: leaf.page,
       bar: index ? firstBarOn(index, leaf.page) : null, hidden: entry.hidden });
   });
@@ -316,22 +341,64 @@
     return stage?.querySelector<HTMLElement>(`.screen[data-screen="${s}"]`) ?? null;
   }
 
-  async function step(direction: 1 | -1) {
+  // A turn that is shown moving.  The page turned to is already drawn, and
+  // what is on the stand changes at once: the animation only moves two
+  // pictures that exist, on the compositor, and a second turn does not wait
+  // for it.
+  const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let running: { stop(): void } | null = null;
+  const shift = (x: number) => `translateX(${x}px)`;
+  function unstyle(...els: (HTMLElement | null)[]) {
+    for (const el of els) if (el) { el.style.visibility = ""; el.style.transform = ""; el.style.zIndex = ""; }
+  }
+  /** Move the screen `from` out and the screen `to` in; `startX` is how far a
+   *  finger has already dragged them.  `to` null: back to where it was. */
+  function settle(from: number, to: number | null, direction: 1 | -1, startX = 0, kind: Prefs["animation"] = cur.animation) {
+    running?.stop();
+    const a = scroller(from), b = to === null ? scroller(from + direction) : scroller(to);
+    const wide = stageW + 16;
+    if (calm || !a || !stageW || (kind === "none" && !startX) || (to !== null && !b)) { unstyle(a, b); return; }
+    const timing = { duration: Math.max(60, ANIMATION_MS[kind === "none" ? "slide" : kind] * (1 - Math.min(Math.abs(startX) / wide, 0.7))),
+                     easing: "cubic-bezier(.2, .7, .2, 1)" };
+    const moves: Animation[] = [];
+    a.style.visibility = "visible";
+    if (b) b.style.visibility = "visible";
+    if (kind === "fade" && to !== null && b) {
+      b.style.zIndex = "1";
+      moves.push(b.animate([{ opacity: 0 }, { opacity: 1 }], timing));
+    } else {
+      const end = to === null ? 0 : -direction * wide;
+      moves.push(a.animate([{ transform: shift(startX) }, { transform: shift(end) }], timing));
+      if (b) moves.push(b.animate([{ transform: shift(startX + direction * wide) }, { transform: shift(end + direction * wide) }], timing));
+    }
+    a.style.transform = ""; if (b) b.style.transform = "";
+    const mine = { stop() { for (const m of moves) m.cancel(); unstyle(a, b); if (running === mine) running = null; } };
+    running = mine;
+    Promise.all(moves.map((m) => m.finished)).then(() => {
+      if (running !== mine) return;
+      mine.stop();
+      performance.mark("sheeets-turn-settled");
+    }, () => {});
+  }
+
+  async function step(direction: 1 | -1, startX = 0) {
     if (writing) commitText();
     const box = scroller();
-    if (settings.fit === "width" && !two && box && box.scrollHeight > box.clientHeight + 2) {
+    if (cur.fit === "width" && !two && box && box.scrollHeight > box.clientHeight + 2) {
       // A page as wide as the screen is read a screenful at a time.
       const room = direction === 1 ? box.scrollHeight - box.clientHeight - box.scrollTop : box.scrollTop;
       if (room > 2) { box.scrollTop += direction * box.clientHeight * 0.88; return; }
     }
     const next = turn({ screen, half }, direction, list, all, halves);
-    if (next.screen === screen && next.half === half) return;
+    if (next.screen === screen && next.half === half) { if (startX) settle(screen, null, direction, startX); return; }
     chrome = false; panel = panel === "list" ? panel : null;
     selected = null;
     const moved = next.screen !== screen;
+    if (moved && !half && !next.half) settle(screen, next.screen, direction, startX);
+    else running?.stop();
     at = list[next.screen][0];
     half = next.half;
-    if (moved && settings.fit === "width") {
+    if (moved && cur.fit === "width") {
       await tick();
       const fresh = scroller(next.screen);
       if (fresh) fresh.scrollTop = direction === 1 ? 0 : fresh.scrollHeight;
@@ -339,6 +406,7 @@
   }
 
   function jump(leafIndex: number) {
+    running?.stop();
     at = Math.max(0, Math.min(leafIndex, all.length - 1));
     half = false; selected = null;
   }
@@ -359,7 +427,7 @@
     }
     if (e.altKey) return;
     if ((e.key === "Delete" || e.key === "Backspace") && selected) { e.preventDefault(); removeSelected(); return; }
-    const action = keyAction(e.key, e.shiftKey);
+    const action = keyAction(e.key, e.shiftKey, cur.keys, cur.keysSwap);
     if (!action) return;
     // A button that has the focus is not pressed by the pedal: the page turns.
     e.preventDefault();
@@ -387,7 +455,9 @@
   $effect(() => {
     let lock: { release(): Promise<void> } | null = null, over = false;
     const wake = (navigator as Navigator & { wakeLock?: { request(kind: string): Promise<{ release(): Promise<void> }> } }).wakeLock;
+    const wanted = cur.awake;
     const hold = async () => {
+      if (!wanted) { awake = "off"; return; }
       if (!wake) { awake = "unsupported"; return; }
       try { lock = await wake.request("screen"); awake = "on"; if (over) lock.release(); }
       catch { awake = "off"; }
@@ -396,15 +466,17 @@
       if (document.visibilityState !== "visible") return;
       hold();
       syncAll();
+      refreshUnread();
     };
+    const online = () => { syncAll(); refreshUnread(); };
     hold();
     document.addEventListener("visibilitychange", back);
-    addEventListener("online", syncAll);
+    addEventListener("online", online);
     return () => {
       over = true;
       lock?.release().catch(() => {});
       document.removeEventListener("visibilitychange", back);
-      removeEventListener("online", syncAll);
+      removeEventListener("online", online);
     };
   });
 
@@ -418,7 +490,7 @@
   async function remap(change: () => void | Promise<void>) {
     // Keep the player on the same music while what is turned through changes.
     const l = leaf, e = entry;
-    const index = e?.surface === "score" ? e.indexes[profile] : null;
+    const index = e?.surface === "score" ? e.indexes[prof(e)] : null;
     const bar = l?.kind === "page" && index ? firstBarOn(index, l.page) : null;
     const was = e?.surface;
     await change();
@@ -426,7 +498,7 @@
     if (!l || !e) return;
     const now = entries[l.entry];
     let page = l.kind === "page" ? l.page : 1;
-    const fresh = now?.surface === "score" ? now.indexes[profile] : null;
+    const fresh = now?.surface === "score" ? now.indexes[prof(now)] : null;
     if (now && now.surface !== was) page = 1;
     if (now?.surface === "score" && was === "score" && fresh && bar !== null) page = pageOfBar(fresh, bar) ?? 1;
     at = l.kind === "card" ? all.findIndex((x) => x.kind === "card" && x.entry === l.entry) : leafOf(all, l.entry, page);
@@ -441,15 +513,64 @@
     remap(() => patch(i, { surface }));
   }
 
-  function setProfile(wanted: Profile) {
-    if (wanted === profile) return;
+  // The level the settings panel is setting: common, this set list, this piece.
+  const scopeNow = $derived<Scope | null>(level === "common" ? { level: "common" }
+    : level === "setlist" ? (setlistId ? { level: "setlist", id: setlistId } : null)
+    : entry ? { level: "piece", id: entry.pieceId } : null);
+
+  /** Set one setting at the level chosen (or, with `undefined`, inherit it
+   *  again).  It is in force at once and sent behind; the player stays on
+   *  the same music while what is turned through changes. */
+  const setPref = (key: Key, value: Prefs[Key] | undefined) => setPrefs({ [key]: value } as Overrides);
+  function setPrefs(values: Overrides) {
+    const scope = scopeNow;
+    if (!scope) return;
+    const before = prefsAll;
+    const set = withValues(levelOf(before, scope), values);
+    const next = withLevel(before, scope, set);
+    running?.stop();
     remap(async () => {
-      const loaded = await Promise.all(entries.map((e) =>
-        e.indexes[wanted] ? e.indexes[wanted]! : loadIndex(e, wanted).catch(() => null)));
-      entries = entries.map((e, i) => (loaded[i] ? { ...e, indexes: { ...e.indexes, [wanted]: loaded[i]! } } : e));
-      settings.profile = wanted;
+      // A print not fetched yet is fetched before it is asked for, so that
+      // no piece is without pages for a moment.
+      const loaded = await Promise.all(entries.map((e) => {
+        const wanted = printOf(inForce(next, setlistId || null, e.pieceId).values);
+        return e.indexes[wanted] || !e.versionId ? null : loadIndex(e, wanted).then((index) => [wanted, index] as const, () => null);
+      }));
+      entries = entries.map((e, i) => (loaded[i]?.[1] ? { ...e, indexes: { ...e.indexes, [loaded[i]![0]]: loaded[i]![1]! } } : e));
+      prefsAll = next;
     }).catch((e) => { notice = (e as Error).message; });
+    savePrefs(api, before, scope, set).then((done) => {
+      notice = done.sent ? "" : "Kept on this device. It is sent when the server can be reached.";
+    }, (e) => { prefsAll = before; notice = (e as Error).message; });
   }
+
+  // A piece opened before it was read has only its scan.  Whether it has
+  // been read since is asked when the bar is shown, when the tab is seen
+  // again and when the network comes back: never on a timer while a page is
+  // being read.  What is on the stand does not change; the engraving
+  // becomes something that can be chosen.
+  let asking = false;
+  async function refreshUnread() {
+    if (asking || loading) return;
+    asking = true;
+    try {
+      for (const blank of entries) {
+        if (!blank.piece || blank.versionId) continue;
+        try {
+          const piece = await api.get<Piece>(`/api/pieces/${blank.pieceId}`);
+          const versionId = piece.current_version_id;
+          if (!versionId) continue;
+          const index = await loadIndex({ ...blank, versionId }, prof(blank));
+          const version = await api.get<Version>(`/api/versions/${versionId}`);
+          const doubts = version.doubts.filter((d) => d.state === "open" && !d.resolved && typeof d.measure === "number")
+            .map((d) => d.measure as number);
+          const i = indexOfEntry(blank.key);
+          if (i >= 0 && index) patch(i, { piece, versionId, doubts, indexes: { ...entries[i].indexes, [prof(blank)]: index }, problem: "" });
+        } catch { /* asked again the next time */ }
+      }
+    } finally { asking = false; }
+  }
+  $effect(() => { if (chrome && !loading) untrack(() => { refreshUnread(); }); });
 
   function toggleLayer(id: string) {
     if (!leaf || !entry) return;
@@ -461,7 +582,7 @@
 
   function goTo() {
     if (!leaf || !entry) return;
-    const index = entry.surface === "score" ? entry.indexes[profile] : null;
+    const index = entry.surface === "score" ? entry.indexes[prof(entry)] : null;
     if (gotoBar.trim() && index) {
       const from = leaf.kind === "page" ? firstBarOn(index, leaf.page) ?? 0 : 0;
       const bar = barNumbered(index, gotoBar, from);
@@ -488,14 +609,67 @@
   }
   function cancelWork() { live = null; ghost = []; hide = null; workLeaf = -1; drag = null; }
 
-  function act(entryIndex: number, added: Marking[], removed: Marking[]) {
+  /** Do one thing to a piece's markings.  It is a row of the piece's
+   *  history, named from what it put on and took off (`hint` says why, where
+   *  that cannot be told), and can be undone here or on another device. */
+  function act(entryIndex: number, added: Marking[], removed: Marking[], hint?: Hint, page: number | null = leaf?.kind === "page" ? leaf.page : null) {
     const e = entries[entryIndex];
     if (!e) return;
-    e.marks.act({ added, removed });
+    told = "";
+    e.marks.act({ added, removed }, { ...describe(added, removed, hint, page), surface: e.surface, page: hint === "unplaced" ? null : page });
     syncSoon(e.key);
   }
-  function undo() { if (entry) { selected = null; entry.marks.undo(); syncSoon(entry.key); } }
-  function redo() { if (entry) { selected = null; entry.marks.redo(); syncSoon(entry.key); } }
+
+  // The history: undo, redo, and going straight to a row.
+  let told = $state("");                    // what the last undo or redo did, said in a line
+  let onlyThisPage = $state(false);
+  let historyList: HTMLElement | undefined = $state();
+  const rows = $derived.by(() => { void entry?.rev; return entry ? ordered(entry.marks.actions) : []; });
+  const standing = $derived.by(() => { void entry?.rev; return entry ? position(entry.marks.actions) : -1; });
+  /** The pages a row's markings are on as the piece is printed now; the
+   *  page it was made on where none of them can be placed any more. */
+  function pagesOfRow(a: Action): number[] {
+    const view = entry ? viewOf(entry) : null;
+    const found = new Set<number>();
+    if (entry && view) {
+      for (const id of [...a.added, ...a.removed]) {
+        const m = entry.marks.live.get(id) ?? entry.marks.gone.get(id);
+        const p = m ? place(m, view) : null;
+        if (p) found.add(p.page);
+      }
+    }
+    if (!found.size && a.page !== null && a.surface === entry?.surface) found.add(a.page);
+    return [...found].sort((x, y) => x - y);
+  }
+  const pagesShown = $derived(shown.map((i) => all[i]).filter((l) => l.kind === "page").map((l) => (l as { page: number }).page));
+  const listed = $derived(rows.map((a, i) => ({ a, i, pages: pagesOfRow(a) }))
+    .filter((r) => r.a.surface === entry?.surface && (!onlyThisPage || r.pages.some((p) => pagesShown.includes(p)))));
+  function say(done: { action: Action; missed: number } | null, verb: string) {
+    if (!done) return;
+    const pages = pagesOfRow(done.action);
+    told = `${verb}: ${done.action.label}${pages.length && !pages.some((p) => pagesShown.includes(p)) ? ` (page ${pages[0]})` : ""}`
+      + (done.missed ? ". Part of it had already been changed by something done later." : "");
+  }
+  function undo() { if (entry) { selected = null; say(entry.marks.undo(), "Undone"); syncSoon(entry.key); } }
+  function redo() { if (entry) { selected = null; say(entry.marks.redo(), "Done again"); syncSoon(entry.key); } }
+  function jumpTo(index: number) {
+    if (!entry) return;
+    selected = null;
+    const took = entry.marks.jump(index);
+    told = took ? `${took} row${took === 1 ? "" : "s"} of the history ${took === 1 ? "was" : "were"} gone through.` : "";
+    syncSoon(entry.key);
+  }
+  function olderHistory() {
+    const e = entry;
+    if (!e) return;
+    e.marks.older((before) => api.get(`/api/pieces/${e.pieceId}/history?before=${before}`)).catch((err) => { notice = (err as Error).message; });
+  }
+  // The newest row is at the bottom, and that is where the list opens.
+  $effect(() => { if (panel === "history" && historyList) { void rows.length; historyList.scrollTop = historyList.scrollHeight; } });
+  const ICONS: Record<ActionKind, typeof PenLine> = {
+    pen: PenLine, highlight: Highlighter, stamp: StampIcon, line: Spline, text: Type, erase: Eraser, clear: Trash2, move: Hand,
+    size: Scaling, colour: Palette, layer: Layers, edit: Pencil, remove: Trash2,
+  };
 
   function clearPage() {
     const targets = shown.map((i) => all[i]).filter((l) => l.kind === "page");
@@ -503,7 +677,7 @@
     if (!gone.length || !leaf) return;
     if (!confirm(`Remove the ${gone.length} marking${gone.length === 1 ? "" : "s"} shown on ${targets.length > 1 ? "these pages" : "this page"}? Undo brings them back.`)) return;
     selected = null;
-    act(leaf.entry, [], gone);
+    act(leaf.entry, [], gone, "clear");
   }
 
   type Loc = { leaf: number; entry: number; page: number; rect: DOMRect; view: View };
@@ -542,7 +716,7 @@
   }
 
   type Drag =
-    | { kind: "gesture"; id: number; x0: number; y0: number; t0: number; scroll0: number; scrolled: boolean }
+    | { kind: "gesture"; id: number; x0: number; y0: number; t0: number; scroll0: number; scrolled: boolean; follows: -1 | 0 | 1 }
     | { kind: "ink"; id: number; loc: Loc; points: Pt[]; highlighter: boolean }
     | { kind: "erase"; id: number; loc: Loc; gone: Map<string, Marking> }
     | { kind: "stamp"; id: number; loc: Loc }
@@ -553,6 +727,10 @@
     | { kind: "text"; id: number; loc: Loc; x0: number; y0: number };
   let drag: Drag | null = null;
   let penDown = false;
+  /** Whether a drag across moves the page with it: only where a turn slides,
+   *  and a turn is a whole screen. */
+  const follows = () => cur.turnBy !== "tap" && cur.animation === "slide" && !calm && !halves && !half
+    && !(cur.fit === "width" && !two) && !writing;
 
   const inkWidth = () => settings.width * WIDTH_UNIT;
 
@@ -599,7 +777,7 @@
     if (!drawing || !loc) {
       // Anything that does not draw turns the page, as it does while reading.
       drag = { kind: "gesture", id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: e.timeStamp,
-               scroll0: scroller()?.scrollTop ?? 0, scrolled: false };
+               scroll0: scroller()?.scrollTop ?? 0, scrolled: false, follows: 0 };
       return;
     }
     if (e.pointerType === "pen") penDown = true;
@@ -622,7 +800,7 @@
         const hit = topAt(itemsOf(all[loc.leaf]), x, y, 14 / loc.rect.width);
         selected = hit?.m.id ?? null;
         if (hit) drag = { kind: "move", id: e.pointerId, loc, p: hit, x0: x, y0: y, far: false };
-        else drag = { kind: "gesture", id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: e.timeStamp, scroll0: scroller()?.scrollTop ?? 0, scrolled: true };
+        else drag = { kind: "gesture", id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: e.timeStamp, scroll0: scroller()?.scrollTop ?? 0, scrolled: true, follows: 0 };
       } else if (tool === "text") {
         drag = { kind: "text", id: e.pointerId, loc, x0: x, y0: y };
       } else if (isSpan(settings.stamp)) {
@@ -662,10 +840,23 @@
   function onpointermove(e: PointerEvent) {
     if (!drag || e.pointerId !== drag.id) return;
     if (drag.kind === "gesture") {
-      const dy = e.clientY - drag.y0;
-      if (e.pointerType === "touch" && settings.fit === "width" && Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(e.clientX - drag.x0)) {
+      const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+      if (e.pointerType === "touch" && cur.fit === "width" && Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) {
         const box = scroller();
         if (box) { box.scrollTop = drag.scroll0 - dy; drag.scrolled = true; }
+      }
+      // Sliding: the page follows the finger that drags it, with the page it
+      // is being turned to beside it.
+      if (follows() && !drag.scrolled && (drag.follows || (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2))) {
+        const way = dx < 0 ? 1 : -1;
+        if (!drag.follows) running?.stop();
+        if (drag.follows && drag.follows !== way) unstyle(scroller(screen + drag.follows));
+        drag.follows = way;
+        const to = turn({ screen, half: false }, way, list, all, false).screen;
+        const a = scroller(), b = to === screen ? null : scroller(to);
+        // at either end there is nothing to turn to: the page gives a little and no more
+        if (a) a.style.transform = shift(b ? dx : dx * 0.25);
+        if (b) { b.style.visibility = "visible"; b.style.transform = shift(dx + way * (stageW + 16)); }
       }
       return;
     }
@@ -704,13 +895,21 @@
     drag = null;
     if (e.pointerType === "pen") penDown = false;
     if (done.kind === "gesture") {
+      if (done.follows) {
+        // Let go: far enough and it turns, from where the finger left it; otherwise it goes back.
+        const dx = e.clientX - done.x0;
+        const turns = e.type === "pointercancel" ? 0 : dragTurns(dx, stageW, e.timeStamp - done.t0);
+        const atEnd = turn({ screen, half: false }, done.follows, list, all, false).screen === screen;
+        if (turns === done.follows && !atEnd) step(turns, dx);
+        else settle(screen, null, done.follows, atEnd ? dx * 0.25 : dx, "slide");
+        return;
+      }
       if (done.scrolled || e.type === "pointercancel") return;
       const what = gesture(e.clientX - done.x0, e.clientY - done.y0, e.timeStamp - done.t0);
-      if (what === "next") step(1);
-      else if (what === "previous") step(-1);
+      if (what === "next" || what === "previous") { if (cur.turnBy !== "tap") step(what === "next" ? 1 : -1); }
       else if (what === "tap" && stage) {
         const box = stage.getBoundingClientRect();
-        const zone = zoneAt(e.clientX - box.left, box.width);
+        const zone = cur.turnBy === "drag" ? "middle" : zoneAt(e.clientX - box.left, e.clientY - box.top, box.width, box.height, cur.zones);
         if (zone === "next") step(1);
         else if (zone === "previous") step(-1);
         else if (tool === "none") { chrome = !chrome; if (!chrome) panel = null; }
@@ -737,7 +936,7 @@
         }], []);
       }
     } else if (done.kind === "erase") {
-      if (done.gone.size) act(loc.entry, [], [...done.gone.values()]);
+      if (done.gone.size) act(loc.entry, [], [...done.gone.values()], "erase", loc.page);
     } else if (done.kind === "stamp") {
       const anchor = anchorAt(loc.view, loc.page, x, y);
       if (anchor) {
@@ -766,13 +965,13 @@
           const anchor = anchorAt(loc.view, loc.page, p.x + dx, p.y + dy);
           made = anchor ? movedTo(p.m, anchor) : null;
         }
-        if (made) { act(loc.entry, [made], [p.m]); selected = made.id; }
+        if (made) { act(loc.entry, [made], [p.m], "move", loc.page); selected = made.id; }
       } else selected = done.p.m.id;
     } else if (done.kind === "size") {
       const factor = Math.hypot(x - done.p.x2, y - done.p.y2) / done.d0;
       if (Math.abs(factor - 1) > 0.03) {
         const made = scaledBy(done.p.m, factor);
-        act(loc.entry, [made], [done.p.m]);
+        act(loc.entry, [made], [done.p.m], "size", loc.page);
         selected = made.id;
       }
     } else if (done.kind === "end") {
@@ -780,7 +979,7 @@
       if (p.m.kind === "span") {
         const made = done.which === "start" ? spanBetween(loc.view, loc.page, x, y, p.x2, p.y2, p.m)
                                             : spanBetween(loc.view, loc.page, p.x, p.y, x, y, p.m);
-        if (made) { act(loc.entry, [made], [p.m]); selected = made.id; }
+        if (made) { act(loc.entry, [made], [p.m], "end", loc.page); selected = made.id; }
       }
     } else if (done.kind === "text") {
       if (Math.hypot(x - done.x0, y - done.y0) * loc.rect.width < 12) {
@@ -811,13 +1010,13 @@
     const e = entries[w.entry], view = e ? viewOf(e) : null;
     if (!view) return;
     const old = w.replaces as Text | null;
-    if (!text) { if (old) act(w.entry, [], [old]); return; }
+    if (!text) { if (old) act(w.entry, [], [old], "remove", w.page); return; }
     if (old && old.text === text) return;
     const anchor = old ? old.anchor : anchorAt(view, w.page, w.x, w.y);
     if (!anchor) return;
     const made: Text = { id: newId(), kind: "text", layer: old?.layer ?? settings.layer, colour: old?.colour ?? settings.colour,
       anchor, text: text.slice(0, 500), size: old?.size ?? clampSize(TEXT_SIZE * settings.stampSize) };
-    act(w.entry, [made], old ? [old] : []);
+    act(w.entry, [made], old ? [old] : [], old ? "edit" : undefined, w.page);
     selected = made.id;
   }
   function editSelectedText() {
@@ -842,14 +1041,14 @@
   function removeSelected() {
     const found = selectedPlaced();
     if (!found) return;
-    act(all[found.leaf].entry, [], [found.p.m]);
+    act(all[found.leaf].entry, [], [found.p.m], "remove", found.p.page);
     selected = null;
   }
   function resizeSelected(factor: number) {
     const found = selectedPlaced();
     if (!found) return;
     const made = scaledBy(found.p.m, factor);
-    act(all[found.leaf].entry, [made], [found.p.m]);
+    act(all[found.leaf].entry, [made], [found.p.m], "size", found.p.page);
     selected = made.id;
   }
   function recolourSelected(colour: string) {
@@ -857,8 +1056,16 @@
     if (!found || found.p.m.kind === "ink" && found.p.m.tool === "highlighter") return;
     if (found.p.m.colour === colour) return;
     const made = { ...found.p.m, id: newId(), colour } as Marking;
-    act(all[found.leaf].entry, [made], [found.p.m]);
+    act(all[found.leaf].entry, [made], [found.p.m], "colour", found.p.page);
     selected = made.id;
+  }
+  /** Put the marking picked on another layer: off this one, on that one. */
+  function relayerSelected(layer: string) {
+    const found = selectedPlaced();
+    if (!found || found.p.m.layer === layer) return;
+    const made = { ...found.p.m, id: newId(), layer } as Marking;
+    act(all[found.leaf].entry, [made], [found.p.m], "layer", found.p.page);
+    selected = entry?.hidden.includes(layer) ? null : made.id;
   }
 
   function pickStamp(id: string) {
@@ -873,7 +1080,7 @@
   function dropUnplaced(which: Marking[]) {
     if (!leaf || !which.length) return;
     if (!confirm(`Remove ${which.length === 1 ? "this marking" : `these ${which.length} markings`}? ${which.length === 1 ? "It belongs" : "They belong"} to a bar this version no longer has.`)) return;
-    act(leaf.entry, [], which);
+    act(leaf.entry, [], which, "unplaced");
   }
 
   const openDoubts = $derived(entry?.doubts.length ?? 0);
@@ -891,6 +1098,8 @@
   });
   const canScan = $derived((entry?.scanPages ?? 0) > 0);
   const canScore = $derived(!!entry?.indexes[profile]);
+  const surround = $derived(surroundOf(cur));
+  const paperOf = (l: Leaf) => effs[l.entry]?.paper ?? cur.paper;
   const colours = $derived(tool === "highlighter" ? HIGHLIGHTS : INKS);
   const colourNow = $derived(tool === "highlighter" ? settings.highlight : settings.colour);
 </script>
@@ -898,7 +1107,8 @@
 <svelte:window {onkeydown} />
 
 <div class="viewer" class:annotating={tool !== "none"} data-leaf={at} data-half={half} data-where={where} data-title={entry?.title ?? ""}
-  data-waiting={waiting} data-tool={tool}>
+  data-waiting={waiting} data-tool={tool} data-paper={cur.paper} data-animation={cur.animation} data-step={cur.step} data-surround={cur.surround}
+  data-fold={Math.round(fold.f * 1000) / 1000} style:background={surround}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="stage" bind:this={stage} class:drawing={tool !== "none"} {onpointerdown} {onpointermove} onpointerup={onpointerup}
     onpointercancel={onpointerup} oncontextmenu={(e) => e.preventDefault()}>
@@ -909,7 +1119,7 @@
     {:else}
       {#each mounted as s (keyOf(list[s]))}
         {@const leafIndexes = list[s]}
-        <div class="screen" class:shown={s === screen} class:over={half && s === screen + 1} style:--fold={half && s === screen + 1 ? `${stageH - fold.px}px` : null} class:scrolls={settings.fit === "width" && !two}
+        <div class="screen" class:shown={s === screen} class:over={half && s === screen + 1} style:--fold={half && s === screen + 1 ? `${stageH - fold.px}px` : null} class:scrolls={cur.fit === "width" && !two}
           data-screen={s} aria-hidden={s !== screen}>
           {#each leafIndexes as i (i)}
             {@const l = all[i]}
@@ -926,7 +1136,7 @@
             {:else}
               {@const size = sizeOf(l, leafIndexes.length)}
               <PageLayer leaf={i} picture={pictureOf(l)} problem={problemOf(l)}
-                width={size.width} height={size.height} paper={settings.paper} items={itemsOf(l)}
+                width={size.width} height={size.height} paper={paperOf(l)} items={itemsOf(l)}
                 hide={workLeaf === i ? hide : null} ghost={workLeaf === i ? ghost : []} live={workLeaf === i ? live : null}
                 picked={s === screen ? pickedOn(i) : null} doubts={doubtsOf(l)}
                 wait={s === screen || (half && s === screen + 1) ? 0 : s > screen ? 1 : 40} />
@@ -934,7 +1144,7 @@
           {/each}
         </div>
       {/each}
-      {#if half}<div class="fold" aria-hidden="true" style:top={`${fold.px}px`}></div>{/if}
+      {#if foldShown}<div class="fold" class:trying={!half} aria-hidden="true" style:top={`${fold.px}px`}></div>{/if}
     {/if}
 
     {#if writing}
@@ -974,28 +1184,25 @@
   {#if panel && panel !== "stamps"}
     <aside class="sheet" class:low={tool !== "none"}>
       <div class="sheethead">
-        <h3>{panel === "view" ? "View" : panel === "goto" ? "Go to" : panel === "list" ? setlist?.name : panel === "layers" ? "Layers" : "Markings with no bar"}</h3>
+        <h3>{panel === "view" ? "Viewer settings" : panel === "goto" ? "Go to" : panel === "list" ? setlist?.name : panel === "layers" ? "Layers" : panel === "history" ? "History" : "Markings with no bar"}</h3>
         <button class="vbtn small" onclick={() => (panel = null)} aria-label="Close this panel"><X size={20} strokeWidth={1.75} /></button>
       </div>
       {#if panel === "view"}
-        <div class="field-row"><span>Pages</span>
-          <div class="seg big"><button class:on={!settings.two} onclick={() => remap(() => { settings.two = false; })}>One</button>
-            <button class:on={settings.two} onclick={() => remap(() => { settings.two = true; })}>Two side by side</button></div></div>
-        <p class="hint">Two pages are shown when the screen is wider than it is tall.</p>
-        <div class="field-row"><span>Fit</span>
-          <div class="seg big"><button class:on={settings.fit === "page"} onclick={() => remap(() => { settings.fit = "page"; })}>Whole page</button>
-            <button class:on={settings.fit === "width"} onclick={() => remap(() => { settings.fit = "width"; })}>Page width</button></div></div>
-        <label class="check"><input type="checkbox" bind:checked={settings.halves} /><span>Half-page turns<small>A turn first shows the top of the next page over this one. One whole page at a time only.</small></span></label>
-        <div class="field-row"><span>Paper</span>
-          <div class="seg big">{#each [["white", "White"], ["warm", "Warm"], ["night", "Night"]] as [id, name]}
-            <button class:on={settings.paper === id} onclick={() => (settings.paper = id as typeof settings.paper)}>{name}</button>{/each}</div></div>
-        <div class="field-row"><span>Print</span>
-          <div class="seg big">{#each [["page", "Normal"], ["large", "Large"], ["wide", "Wide"]] as [id, name]}
-            <button class:on={profile === id} disabled={!canScore} onclick={() => setProfile(id as Profile)}>{name}</button>{/each}</div></div>
-        <p class="hint">The engraving only. Large is the same sheet with bigger notes; Wide is laid out a screenful at a time for a screen lying down. Markings follow their bars.</p>
-        <label class="check"><input type="checkbox" bind:checked={settings.doubts} /><span>Mark doubtful bars<small>Bars with a doubt still open, on the engraving.</small></span></label>
+        <div class="seg big levels" role="group" aria-label="Which settings">
+          <button class:on={level === "common"} aria-pressed={level === "common"} onclick={() => (level = "common")}>Common</button>
+          {#if setlistId}<button class:on={level === "setlist"} aria-pressed={level === "setlist"} onclick={() => (level = "setlist")}>This set list</button>{/if}
+          <button class:on={level === "piece"} aria-pressed={level === "piece"} disabled={!entry} onclick={() => (level = "piece")}>This piece</button>
+        </div>
+        <p class="hint">{level === "common" ? "For every piece, on every device, unless a set list or a piece has its own."
+          : level === "setlist" ? `Only while ${setlist?.name ?? "this set list"} is played. A piece's own settings still win.`
+          : `Only for ${entry?.title || "this piece"}, wherever it is played.`}</p>
+        {#if scopeNow}
+          <ViewerPrefs all={prefsAll} scope={scopeNow} context={{ setlist: setlistId || null, piece: entry?.pieceId ?? null }}
+            onset={setPref} onsetmany={setPrefs} onpreview={(key, value) => { if (key === "part") trying = value as number | null; }} compact />
+        {/if}
+        <div class="eyebrow">This device only</div>
         <label class="check"><input type="checkbox" bind:checked={settings.finger} /><span>A finger may draw<small>Until a pen touches the screen. After that, only the pen draws and a finger turns the page.</small></span></label>
-        <p class="hint">{awake === "on" ? "The screen is kept awake while this is open." : awake === "unsupported" ? "This browser cannot keep the screen awake: set the device's screen timeout yourself." : "The screen is not being kept awake just now."}</p>
+        <p class="hint">{!cur.awake ? "The screen is not kept on (see Keep the screen on)." : awake === "on" ? "The screen is kept awake while this is open." : awake === "unsupported" ? "This browser cannot keep the screen awake: set the device's screen timeout yourself." : "The screen is not being kept awake just now."}</p>
       {:else if panel === "goto"}
         <form class="goto" onsubmit={(e) => { e.preventDefault(); goTo(); }}>
           <label class="stack">Page (1 to {entry ? pagesOf(entry) : 0})<input class="field tall" inputmode="numeric" bind:value={gotoPage} /></label>
@@ -1023,12 +1230,36 @@
               title={entry?.hidden.includes(layer.id) ? "Show this layer" : "Hide this layer"} aria-label={`${entry?.hidden.includes(layer.id) ? "Show" : "Hide"} ${layer.label}`}>
               {#if entry?.hidden.includes(layer.id)}<EyeOff size={20} strokeWidth={1.75} />{:else}<Eye size={20} strokeWidth={1.75} />{/if}</button>
             <label class="check grow"><input type="radio" name="layer" value={layer.id} bind:group={settings.layer} /><span>{layer.label}<small>{settings.layer === layer.id ? "New markings go here" : ""}</small></span></label>
+            {#if picked && picked.p.m.layer !== layer.id}
+              <button class="vbtn text small" onclick={() => relayerSelected(layer.id)} title="Put the marking that is picked on this layer">Move it here</button>
+            {/if}
           </div>
         {/each}
         <button class="vbtn text danger" onclick={clearPage}><Trash2 size={18} strokeWidth={1.75} />Clear {shown.length > 1 ? "these pages" : "this page"}</button>
         {#if unplaced.length}
           <button class="vbtn text" onclick={() => (panel = "unplaced")}>{unplaced.length} marking{unplaced.length === 1 ? "" : "s"} with no bar in this version</button>
         {/if}
+      {:else if panel === "history"}
+        <div class="seg big levels" role="group" aria-label="Which rows">
+          <button class:on={!onlyThisPage} aria-pressed={!onlyThisPage} onclick={() => (onlyThisPage = false)}>The whole piece</button>
+          <button class:on={onlyThisPage} aria-pressed={onlyThisPage} onclick={() => (onlyThisPage = true)}>{pagesShown.length > 1 ? "These pages" : "This page"}</button>
+        </div>
+        <p class="hint">Everything done to this piece's markings, on any device, the newest last. Tap a row to go back to the page as it was just after it. The rows below it turn grey and can be done again, until something new is done.</p>
+        <ol class="past" bind:this={historyList}>
+          {#if entry?.marks.more}
+            <li><button class="vbtn text" onclick={olderHistory}>Show older rows</button></li>
+          {/if}
+          <li><button class="was" class:now={standing === -1} data-row="-1" onclick={() => jumpTo(-1)}>
+            <span class="ic"></span><span class="t">{entry?.marks.more ? "Before these rows" : "Before any markings"}</span></button></li>
+          {#each listed as { a, i, pages } (a.id)}
+            {@const Icon = ICONS[a.kind] ?? PenLine}
+            <li><button class="was" class:grey={a.state === "undone"} class:now={i === standing} data-row={i} data-state={a.state} onclick={() => jumpTo(i)}>
+              <span class="ic"><Icon size={18} strokeWidth={1.75} /></span>
+              <span class="t">{a.label}{#if !a.mine}<small>on another device</small>{/if}</span>
+              <span class="p">{pages.length ? `p. ${pages[0]}` : ""}</span></button></li>
+          {/each}
+        </ol>
+        {#if !rows.length}<p class="hint">Nothing has been done to this piece's markings yet.</p>{/if}
       {:else if panel === "unplaced"}
         <p class="hint">These were drawn on a bar that this version of the piece no longer has. They are kept, and are shown again on the version they were drawn on (Library, Make current).</p>
         <ul class="lost">
@@ -1046,7 +1277,7 @@
   {#if tool === "none" && !loading && !fatal && unplaced.length && chrome}
     <button class="pill" onclick={() => (panel = "unplaced")}>{unplaced.length} marking{unplaced.length === 1 ? "" : "s"} could not be placed on this version</button>
   {/if}
-  {#if trouble && (chrome || tool !== "none")}<p class="pill quiet" role="status">{trouble}</p>{/if}
+  {#if (trouble || (told && tool !== "none")) && (chrome || tool !== "none")}<p class="pill quiet" role="status">{trouble || told}</p>{/if}
 
   {#if tool !== "none"}
     <div class="tray">
@@ -1107,6 +1338,7 @@
         <span class="sep"></span>
         <button class="vbtn" onclick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 size={22} strokeWidth={1.75} /></button>
         <button class="vbtn" onclick={redo} disabled={!canRedo} title="Redo (Ctrl+Y)" aria-label="Redo"><Redo2 size={22} strokeWidth={1.75} /></button>
+        <button class="vbtn" class:on={panel === "history"} onclick={() => (panel = panel === "history" ? null : "history")} title="History: everything done, and back to any of it" aria-label="History"><History size={22} strokeWidth={1.75} /></button>
         <button class="vbtn" class:on={panel === "layers"} onclick={() => (panel = panel === "layers" ? null : "layers")} title="Layers, and clear the page" aria-label="Layers"><Layers size={22} strokeWidth={1.75} /></button>
         <span class="grow"></span>
         {#if waiting}<span class="lbl figure" title="Changes not yet on the server">{waiting} to send</span>{/if}
@@ -1128,7 +1360,10 @@
   .screen.scrolls { align-items: flex-start; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
   /* The top half of the next page, over the top of this one. */
   .screen.over { visibility: visible; clip-path: inset(0 0 var(--fold, 50%) 0); z-index: 2; }
-  .fold { position: absolute; left: 0; right: 0; top: 50%; height: 0; border-top: 2px dashed var(--accent); z-index: 3; opacity: .7; }
+  .fold { position: absolute; left: 0; right: 0; top: 50%; height: 0; border-top: 2px dashed var(--accent); z-index: 3; opacity: .7; pointer-events: none; }
+  .fold.trying { border-top-width: 3px; opacity: 1; }
+  .levels { align-self: stretch; display: flex; }
+  .levels button { flex: 1; }
   .gate { position: absolute; inset: 0; margin: 0; display: grid; place-content: center; justify-items: center; gap: var(--s3);
     color: var(--text-muted); font-size: var(--text-page); padding: var(--s5); text-align: center; }
 
@@ -1167,7 +1402,6 @@
   .sheet.low { top: auto; bottom: 132px; max-height: calc(100% - 148px); }
   .sheethead { display: flex; align-items: center; gap: var(--s2); }
   .sheethead h3 { flex: 1; margin: 0; font-size: var(--text-heading); color: var(--text-strong); }
-  .field-row { display: flex; align-items: center; gap: var(--s3); justify-content: space-between; color: var(--text-muted); font-size: var(--text-control); flex-wrap: wrap; }
   .hint { color: var(--text-dim); font-size: var(--text-small); margin: 0; }
   .check { display: flex; align-items: flex-start; gap: 12px; min-height: 44px; color: var(--text); font-size: var(--text-body); cursor: pointer; }
   .check input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
@@ -1187,6 +1421,17 @@
   .jump small { display: block; color: var(--text-dim); font-size: var(--text-small); }
   .jump .p { color: var(--text-dim); font-size: var(--text-small); flex: none; }
   .layer { display: flex; align-items: center; gap: var(--s2); }
+  .past { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; max-height: 46vh; }
+  .was { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 1px solid transparent;
+    border-radius: var(--r-tool); background: transparent; color: var(--text); font: var(--text-body) var(--font-ui); text-align: left; cursor: pointer; }
+  .was:hover { background: var(--control-hover); }
+  .was.now { background: var(--control-active); border-color: var(--accent-dim); color: var(--text-strong); }
+  .was.grey { color: var(--text-dim); }
+  .was.grey .t { text-decoration: line-through; text-decoration-color: var(--line); }
+  .was .ic { width: 22px; flex: none; display: grid; place-items: center; }
+  .was .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .was small { display: block; color: var(--text-dim); font-size: var(--text-small); }
+  .was .p { color: var(--text-dim); font-size: var(--text-small); flex: none; font-variant-numeric: tabular-nums; }
   .lost { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
   .lost li { display: flex; align-items: center; gap: var(--s2); border-top: 1px solid var(--line-soft); min-height: 48px; }
   .lost span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

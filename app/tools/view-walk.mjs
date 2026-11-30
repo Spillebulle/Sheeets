@@ -4,19 +4,32 @@
 // holding made-up pieces.
 //
 // node tools/view-walk.mjs <base-url> <token-file> <out-dir> <piece> <piece-with-scan> <setlist>
+//                          [<worker-token-file> <scan.pdf> <reading.musicxml>]
 //
 // <piece>: an imported piece of at least three pages.  <piece-with-scan>: one
-// with a scan and a reading.  <setlist>: a set list of at least two pieces.
+// with a scan and a reading.  <setlist>: a set list of three pieces, the
+// second with a scan.  With the last three, a scan of three pages is uploaded
+// and left unread, played from, and then given that reading as a worker would.
+// The viewer's settings on the server are put back to the built-in ones.
 import { chromium } from "playwright-core";
 import { readFileSync, mkdirSync } from "node:fs";
 
-const [base, tokenFile, out, piece, scanned, setlist] = process.argv.slice(2);
+const [base, tokenFile, out, piece, scanned, setlist, workerFile, pdf, musicxml] = process.argv.slice(2);
 const token = readFileSync(tokenFile, "utf8").trim();
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: "msedge" });
 let failed = 0, step = 0;
 const check = (name, ok, more = "") => { if (!ok) failed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${more ? ` | ${more}` : ""}`); };
 const api = async (path) => (await fetch(base + path, { headers: { Authorization: `Bearer ${token}` } })).json();
+const put = (path, body) => fetch(base + path, { method: "PUT", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+// The viewer's settings are kept on the server: every run starts from the built-in ones.
+async function plainSettings() {
+  const held = await api("/api/viewer-settings");
+  await put("/api/viewer-settings/common", {});
+  for (const id of Object.keys(held.setlists)) await put(`/api/viewer-settings/setlist/${id}`, {});
+  for (const id of Object.keys(held.pieces)) await put(`/api/viewer-settings/piece/${id}`, {});
+}
+await plainSettings();
 
 // Start from clean pages: what an earlier run drew is taken off (it stays in the table, removed).
 for (const id of [piece, scanned]) {
@@ -71,7 +84,17 @@ function tools(page) {
     if (touch) await page.touchscreen.tap(size.width / 2, size.height / 2); else await page.mouse.click(size.width / 2, size.height / 2);
     await page.waitForSelector(".bar");
   };
-  return { viewer, shot, bar, at, where, count, marks, paper, open, tool, drag, settled };
+  // the settings panel inside the viewer: one row a setting, one button a value
+  const row = (key) => page.locator(`.sheet [data-setting="${key}"]`);
+  const setting = async (key, label) => {
+    await row(key).getByRole("button", { name: label, exact: true }).click();
+    await page.waitForTimeout(300);
+  };
+  const level = async (name) => { await page.locator(".sheet .levels button", { hasText: name }).click(); await page.waitForTimeout(150); };
+  const settings = async (touch = false) => { await bar(touch); await page.locator('[aria-label="View settings"]').click(); };
+  const shut = () => page.locator('.sheet [aria-label="Close this panel"]').click();
+  const data = (name) => viewer.getAttribute(`data-${name}`);
+  return { viewer, shot, bar, at, where, count, marks, paper, open, tool, drag, settled, row, setting, level, settings, shut, data };
 }
 
 // ---------------------------------------------------------------- a desktop, with a mouse
@@ -109,8 +132,8 @@ function tools(page) {
   // one page, so that what is drawn is easy to find again
   await page.locator('[aria-label="View settings"]').click();
   await t.shot("view-settings");
-  await page.locator(".sheet .seg button", { hasText: "One" }).click();
-  await page.locator('.sheet [aria-label="Close this panel"]').click();
+  await t.setting("two", "One page");
+  await t.shut();
   check("one page at a time when asked", (await t.count(".paper")) === 1, await t.where());
 
   // go to a bar
@@ -241,41 +264,52 @@ function tools(page) {
   await t.shot("after-an-edit");
 
   // the same markings at another print size
-  await t.bar();
-  await page.locator('[aria-label="View settings"]').click();
-  await page.locator(".sheet .seg button", { hasText: "Large" }).click();
+  await t.settings();
+  await t.setting("profile", "Large");
   await page.waitForTimeout(900);
   check("large print keeps the markings with their bars", (await t.marks()) > 0, `${await t.marks()} on this page; ${await t.where()}`);
   await t.shot("large-print");
-  await page.locator(".sheet .seg button", { hasText: "Normal" }).click();
+  await t.setting("profile", "Normal");
   await page.waitForTimeout(600);
-  await page.locator(".sheet .seg button", { hasText: "Night" }).click();
+  await t.setting("paper", "Night");
   await t.shot("night-paper");
-  await page.locator(".sheet .seg button", { hasText: "Warm" }).click();
+  await t.setting("paper", "Warm");
   await t.shot("warm-paper");
-  await page.locator(".sheet .seg button", { hasText: "White" }).click();
-  await page.locator(".sheet .seg button", { hasText: "Page width" }).click();
+  await t.setting("paper", "White");
+  await t.setting("fit", "Page width");
   await page.waitForTimeout(400);
   await t.shot("page-width");
   const top = () => page.locator(".screen.shown").evaluate((el) => el.scrollTop);
   await page.locator('.sheet [aria-label="Close this panel"]').click();
   await page.keyboard.press("PageDown");
   check("a page as wide as the screen is read a screenful at a time", (await top()) > 100 && /Page 1 /.test(await t.where()), `scrolled ${await top()}`);
-  await t.bar();
-  await page.locator('[aria-label="View settings"]').click();
-  await page.locator(".sheet .seg button", { hasText: "Whole page" }).click();
-  await page.locator(".sheet label", { hasText: "Half-page turns" }).click();
-  await page.locator('.sheet [aria-label="Close this panel"]').click();
+  await t.settings();
+  await t.setting("fit", "Whole page");
   await page.keyboard.press("Home");
+  await t.setting("step", "Part of a page");
+  check("while the amount is being set, a line shows where the cut falls", (await page.locator(".fold.trying").count()) === 1);
+  const cutAt = async () => Number(await t.data("fold"));
+  const middle = await cutAt();
+  check("half a page is cut near the middle, between two lines of music", Math.abs(middle - 0.5) <= 0.12, `at ${middle}`);
+  await t.row("part").locator("input").fill("30");
+  await page.waitForTimeout(300);
+  const high = await cutAt();
+  check("30% of the page is cut higher, still within reach of a gap", high < middle && Math.abs(high - 0.3) <= 0.12, `at ${high}`);
+  await t.shot("part-turn-30");
+  await t.setting("snap", "Exactly there");
+  check("told to cut exactly there, it does", (await cutAt()) === 0.3, `at ${await cutAt()}`);
+  await t.setting("snap", "Yes");
+  await t.row("part").locator("input").fill("50");
+  await page.waitForTimeout(300);
+  await t.shut();
   await page.keyboard.press("PageDown");
   check("a half-page turn shows the top of the next page first", (await t.viewer.getAttribute("data-half")) === "true" && (await page.locator(".screen.over").count()) === 1);
   await t.shot("half-page-turn");
   await page.keyboard.press("PageDown");
   check("and the next turn shows all of it", (await t.viewer.getAttribute("data-half")) === "false" && /Page 2 /.test(await t.where()));
-  await t.bar();
-  await page.locator('[aria-label="View settings"]').click();
-  await page.locator(".sheet label", { hasText: "Half-page turns" }).click();
-  await page.locator('.sheet [aria-label="Close this panel"]').click();
+  await t.settings();
+  await t.setting("step", "A screenful");
+  await t.shut();
 
   // offline: pages already fetched turn, a marking waits and is sent later
   await page.keyboard.press("Home");
@@ -290,7 +324,7 @@ function tools(page) {
   const far = await t.paper();
   await t.drag(far.x + far.width * 0.3, far.y + far.width * 0.2, far.x + far.width * 0.5, far.y + far.width * 0.22);
   await page.waitForTimeout(1200);
-  check("a marking drawn offline waits to be sent", (await t.viewer.getAttribute("data-waiting")) === "1");
+  check("a marking drawn offline waits to be sent", Number(await t.viewer.getAttribute("data-waiting")) > 0);
   await t.shot("offline-waiting");
   await made.setOffline(false);
   await page.evaluate(() => dispatchEvent(new Event("online")));
@@ -401,6 +435,354 @@ function tools(page) {
   await made.close();
 }
 
+
+// ------------------------------------------- the settings, level by level: common, a set list, a piece
+{
+  await plainSettings();
+  const { made, page } = await context({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });
+  const t = tools(page);
+  const list = await api(`/api/setlists/${setlist}`);
+  const own = list.items[1].piece_id;                       // the piece that gets settings of its own
+  const pick = async (key, label) => {
+    await page.locator(`[data-setting="${key}"]`).getByRole("button", { name: label, exact: true }).click();
+    await page.waitForTimeout(350);
+  };
+
+  // common, from Settings
+  await page.goto(`${base}/#/settings`);
+  await page.waitForSelector('#viewer [data-setting="paper"]');
+  await pick("paper", "Warm");
+  await t.shot("settings-common");
+  check("a common setting is kept by the server", (await api("/api/viewer-settings")).common.paper === "warm");
+  await t.open(`view/${piece}`);
+  check("and is in force for any piece", (await t.data("paper")) === "warm");
+
+  // a piece's own, from inside the viewer
+  await t.settings();
+  await t.level("This piece");
+  check("at the piece's level a value says where it comes from", /From common/.test(await t.row("paper").locator(".src").textContent()));
+  await t.setting("paper", "Night");
+  check("a piece's own setting wins over common", (await t.data("paper")) === "night");
+  check("and is said to be set for this piece", /Set for this piece/.test(await t.row("paper").locator(".src").textContent()));
+  await t.shot("settings-this-piece");
+  await t.level("Common");
+  check("the common level says the piece has its own", /This piece has its own/.test(await t.row("paper").locator(".src").textContent()));
+  await t.shut();
+  check("the server holds the piece's one setting and no more", JSON.stringify((await api("/api/viewer-settings")).pieces[piece]) === '{"paper":"night"}');
+
+  // a set list's, and a piece's inside it, from their own pages
+  await page.goto(`${base}/#/setlists/${setlist}`);
+  await page.locator("a", { hasText: "Viewer settings" }).click();
+  await page.waitForSelector('[data-setting="paper"]');
+  await pick("paper", "White");
+  await pick("card", "No");
+  await t.shot("settings-set-list");
+  await page.goto(`${base}/#/library`);
+  await page.locator(`a[href="#/settings/piece/${own}"]`).click();
+  await page.waitForSelector('[data-setting="paper"]');
+  await pick("paper", "Night");
+  await t.shot("settings-piece-page");
+  check("the piece's page says how much is its own", (await page.locator("[data-own]").getAttribute("data-own")) === "1");
+
+  await t.open(`play/${setlist}`);
+  check("in the set list, the set list's setting wins over common", (await t.data("paper")) === "white", await t.data("paper"));
+  let turns = 0, cards = 0;
+  while ((await t.data("title")) !== list.items[1].title && turns++ < 40) {
+    await page.keyboard.press("PageDown");
+    cards += await page.locator(".screen.shown .between").count();
+  }
+  check("the set list asked for no card between pieces", cards === 0 && (await t.data("title")) === list.items[1].title, `${cards} cards`);
+  check("and a piece's own setting still wins inside the set list", (await t.data("paper")) === "night", await t.data("paper"));
+  await t.settings();
+  await t.level("This piece");
+  await t.row("paper").locator("button.back").click();
+  await page.waitForTimeout(400);
+  check("given back, the piece follows the set list again", (await t.data("paper")) === "white" && /From this set list/.test(await t.row("paper").locator(".src").textContent()));
+  await t.shut();
+  check("and the server holds nothing for that piece", !((await api("/api/viewer-settings")).pieces[own]));
+
+  // how a page turns
+  await plainSettings();
+  await put("/api/viewer-settings/common", { zones: "bottom" });
+  await t.open(`view/${piece}`);
+  await page.keyboard.press("Home");
+  let was = await t.at();
+  await page.mouse.click(120, 860);
+  check("with taps at the bottom, a tap at the bottom left goes on", (await t.at()) > was);
+  await page.mouse.click(120, 300);
+  check("and the left side above it goes back", (await t.at()) === was);
+  await put("/api/viewer-settings/common", { turnBy: "drag" });
+  await t.open(`view/${piece}`);
+  await page.keyboard.press("Home");
+  was = await t.at();
+  await page.mouse.click(1400, 450);
+  check("with drag only, a tap at the side does not turn", (await t.at()) === was);
+  await t.drag(900, 450, 500, 460, 4);
+  check("and a drag does", (await t.at()) > was);
+  await put("/api/viewer-settings/common", { turnBy: "tap" });
+  await t.open(`view/${piece}`);
+  await page.keyboard.press("Home");
+  await t.drag(900, 450, 500, 460, 4);
+  check("with tap only, a drag does not turn", (await t.at()) === was);
+  await put("/api/viewer-settings/common", { step: "one" });
+  await t.open(`view/${piece}`);
+  await page.keyboard.press("Home");
+  check("two pages side by side", /Pages 1 and 2 /.test(await t.where()), await t.where());
+  await page.keyboard.press("PageDown");
+  check("one page a turn: the right page moves to the left", /Pages 2 and 3 /.test(await t.where()) && (await t.count(".paper")) === 2, await t.where());
+  await t.shot("one-page-of-two");
+  await put("/api/viewer-settings/common", { keys: "pages", keysSwap: true });
+  await t.open(`view/${piece}`);
+  await page.keyboard.press("Home");
+  was = await t.at();
+  await page.keyboard.press("ArrowRight");
+  check("with Page Up and Down only, an arrow does nothing", (await t.at()) === was);
+  await page.keyboard.press("PageUp");
+  check("and swapped, Page Up goes on", (await t.at()) > was);
+
+  // what is round the page
+  await put("/api/viewer-settings/common", { surround: "black", margin: "large", paper: "warm" });
+  await t.open(`view/${piece}`);
+  const round = await t.viewer.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const sheet = await t.paper();
+  check("black round the page, and a margin", round === "rgb(0, 0, 0)" && sheet.y >= 30, `${round}, page ${sheet.y} px down`);
+  await t.shot("black-surround-margin");
+
+  // an animated turn: what is on the stand changes at once, and the pictures move after
+  for (const kind of ["slide", "fade"]) {
+    await put("/api/viewer-settings/common", { animation: kind, two: false });
+    await t.open(`view/${piece}`);
+    await page.keyboard.press("Home");
+    await page.waitForTimeout(500);
+    was = await t.at();
+    await page.keyboard.press("PageDown");
+    const during = await page.evaluate(() => ({ leaf: Number(document.querySelector(".viewer").dataset.leaf), moving: document.getAnimations().length }));
+    check(`${kind}: the page is turned at once and the picture is moving`, during.leaf === was + 1 && during.moving > 0, JSON.stringify(during));
+    if (kind === "slide") { await page.waitForTimeout(70); await t.shot("slide-in-flight"); }
+    await page.waitForTimeout(450);
+    const rest = await page.evaluate(() => ({ moving: document.getAnimations().length,
+      styled: [...document.querySelectorAll(".screen")].filter((el) => el.getAttribute("style")?.match(/transform|visibility|z-index/)).length,
+      seen: [...document.querySelectorAll(".screen")].filter((el) => getComputedStyle(el).visibility === "visible").length }));
+    check(`${kind}: and then stands still, one page showing`, rest.moving === 0 && rest.styled === 0 && rest.seen === 1, JSON.stringify(rest));
+    await page.keyboard.press("PageUp"); await page.keyboard.press("PageDown"); await page.keyboard.press("PageDown");
+    await page.waitForTimeout(450);
+    check(`${kind}: three turns quicker than one animation all count`, (await t.at()) === was + 2, `leaf ${await t.at()}`);
+  }
+
+  // the engraving's headings (the pieces here have a title and nothing else to hide)
+  await plainSettings();
+  await t.open(`view/${piece}`);
+  await page.keyboard.press("Home");
+  await t.settings();
+  await t.level("This piece");
+  await t.setting("showTitle", "Hidden");
+  await page.waitForTimeout(900);
+  await t.shut();
+  await t.shot("title-hidden");
+  const saw = [];
+  page.on("request", (r) => { if (/\/view\/page\/\d+\.svg/.test(r.url())) saw.push(r.url()); });
+  await t.open(`view/${piece}`);
+  await page.waitForTimeout(600);
+  check("a hidden heading is part of how the pages are asked for", saw.length > 0 && saw.every((u) => u.includes("hide=title")), saw[0]);
+  await plainSettings();
+
+  // where the headings are put: a preset for everything, one text moved, and a piece left as printed
+  await page.goto(`${base}/#/settings`);
+  const head = page.locator("[data-head-preview]");
+  await head.waitFor();
+  check("the head is shown as it will be drawn, as printed to begin with", (await head.getAttribute("data-placed")) === "false" && (await head.getAttribute("data-lines")) === "2");
+  await page.locator('[data-preset="compact"]').click();
+  await page.waitForFunction(() => document.querySelector("[data-head-preview]")?.getAttribute("data-lines") === "1");
+  check("Compact puts every heading on one line", (await head.getAttribute("data-placed")) === "true");
+  check("and the server holds it as eighteen settings of common", Object.keys((await api("/api/viewer-settings")).common).length === 18);
+  await head.locator('[data-kind="title"]').click();
+  await page.locator('[data-setting="atTitle"] .seg button', { hasText: "Left" }).click();
+  await page.waitForFunction(() => document.querySelector('[data-head-preview] [data-kind="title"]')?.getAttribute("data-at") === "left");
+  await page.locator('[data-setting="sizeTitle"] .seg button', { hasText: "Large" }).click();
+  await page.waitForFunction(() => document.querySelector('[data-setting="sizeTitle"]')?.getAttribute("data-value") === "large");
+  await page.locator("[data-head-preview]").scrollIntoViewIfNeeded();
+  await t.shot("headings-placed-settings");
+  saw.length = 0;
+  await t.open(`view/${piece}`);
+  await page.keyboard.press("Home");
+  await page.waitForTimeout(600);
+  check("where the headings are is part of how the pages are asked for", saw.length > 0 && saw.every((u) => u.includes("head=title.l.1.l")), saw[0]);
+  const placedSvg = await (await fetch(saw[0].replace(/\/\d+\.svg/, "/1.svg"), { headers: { Authorization: `Bearer ${token}` } })).text();
+  check("the first page's title is written at the left", /data-head="title" x="0" [^>]*text-anchor="start"/.test(placedSvg));
+  await page.mouse.click(720, 450);              // the bar is over the head of the page: a tap takes it away
+  await t.shot("headings-placed-page");
+  await t.settings();
+  await t.level("This piece");
+  await page.locator('.panel [data-preset="printed"], [data-preset="printed"]').first().click();
+  await page.waitForTimeout(900);
+  saw.length = 0;
+  await t.open(`view/${piece}`);
+  await page.waitForTimeout(600);
+  check("a piece set to As printed is drawn the piece's own way though common places the headings", saw.length > 0 && saw.every((u) => !u.includes("head=")), saw[0]);
+  await page.mouse.click(720, 450);              // the bar is over the head of the page: a tap takes it away
+  await t.shot("headings-as-printed-on-the-piece");
+  await plainSettings();
+  await made.close();
+}
+
+// ------------------------------------------- a dragged page follows the finger (touch)
+{
+  await plainSettings();
+  await put("/api/viewer-settings/common", { animation: "slide" });
+  const { made, page } = await context({ viewport: { width: 1200, height: 1920 }, hasTouch: true, colorScheme: "light" });
+  const t = tools(page);
+  const cdp = await made.newCDPSession(page);
+  const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+  await t.open(`view/${piece}`);
+  await page.keyboard.press("Home");
+  await page.waitForTimeout(500);
+  const was = await t.at();
+  await touch("touchStart", 900, 900);
+  for (const x of [880, 820, 760, 700]) { await touch("touchMove", x, 903); await page.waitForTimeout(30); }
+  const held = await page.evaluate(() => {
+    const shown = document.querySelector(".screen.shown"), next = shown.nextElementSibling;
+    return { here: shown.style.transform, next: next?.style.transform ?? "", nextSeen: next ? getComputedStyle(next).visibility : "" };
+  });
+  check("a dragged page follows the finger, with the next page beside it",
+    /translateX\(-200px\)/.test(held.here) && /translateX\(101[0-9]px\)/.test(held.next) && held.nextSeen === "visible", JSON.stringify(held));
+  await t.shot("dragged-page");
+  await page.waitForTimeout(400);                 // held, not flicked
+  await touch("touchEnd");
+  await page.waitForTimeout(450);
+  check("let go before a quarter of the way, it goes back", (await t.at()) === was);
+  await touch("touchStart", 1000, 900);
+  for (const x of [900, 700, 500]) { await touch("touchMove", x, 905); await page.waitForTimeout(30); }
+  await page.waitForTimeout(350);
+  await touch("touchEnd");
+  check("let go past a quarter of the way, it turns at once", (await t.at()) === was + 1);
+  await page.waitForTimeout(450);
+  const rest = await page.evaluate(() => [...document.querySelectorAll(".screen")].filter((el) => el.getAttribute("style")?.match(/transform|visibility/)).length);
+  check("and settles with nothing left moved", rest === 0);
+  await plainSettings();
+  await made.close();
+}
+
+// ------------------------------------------- the history: back to any row, kept over a reload
+{
+  await plainSettings();
+  await put("/api/viewer-settings/common", { two: false });
+  const list = await api(`/api/setlists/${setlist}`);
+  const quiet = list.items[2].piece_id;                     // a piece nothing else here draws on
+  const held = await api(`/api/pieces/${quiet}/annotations`);
+  await fetch(`${base}/api/pieces/${quiet}/annotations`, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ ops: held.added.map((m) => ({ op: "remove", id: m.id })) }) });
+  const { made, page } = await context({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });
+  page.on("dialog", (d) => d.accept());
+  const t = tools(page);
+  const write = async () => { await t.bar(); await page.locator('[aria-label="Write on the page"]').click(); await page.waitForTimeout(400); };
+  const history = async () => { if (!(await page.locator(".past").count())) await t.tool("History").click(); await page.waitForTimeout(200); };
+  const rows = () => page.locator(".past .was[data-state]");
+  const grey = () => page.locator(".past .was.grey").count();
+  await t.open(`view/${quiet}`);
+  await write();
+  const box = await t.paper();
+  for (let i = 0; i < 5; i++) await t.drag(box.x + box.width * 0.2, box.y + box.width * (0.25 + i * 0.1), box.x + box.width * 0.5, box.y + box.width * (0.26 + i * 0.1));
+  check("five strokes are drawn", (await t.marks()) === 5);
+  await history();
+  const before = await rows().count();
+  const last = await rows().evaluateAll((els) => els.slice(-5).map((el) => el.querySelector(".t").textContent.trim()));
+  check("each is a row of the history, the newest last", before >= 5 && last.every((l) => l === "Pen stroke"), last.join(", "));
+  await t.shot("history");
+  await rows().nth(before - 4).click();
+  await page.waitForTimeout(300);
+  check("tapping a row three back takes the page back to it", (await t.marks()) === 2, `${await t.marks()} markings`);
+  check("and the three rows after it are greyed, not gone", (await grey()) === 3 && (await rows().count()) === before);
+  await t.shot("history-three-back");
+  await t.settled();
+  await t.open(`view/${quiet}`);
+  check("after a reload the page is still three rows back", (await t.marks()) === 2);
+  await write();
+  await history();
+  check("and so is the history", (await grey()) === 3 && (await rows().count()) === before);
+  await t.tool("Redo").click();
+  await page.waitForTimeout(200);
+  check("redo does the next greyed row again", (await t.marks()) === 3 && (await grey()) === 2);
+  await t.tool("Pen").click();
+  await t.drag(box.x + box.width * 0.6, box.y + box.width * 0.3, box.x + box.width * 0.8, box.y + box.width * 0.32);
+  await history();
+  check("something new drops the rows that were still greyed", (await t.marks()) === 4 && (await grey()) === 0 && (await rows().count()) === before - 2 + 1,
+    `${await rows().count()} rows, ${before} before`);
+  await t.tool("Layers").click();
+  await page.locator(".sheet button", { hasText: "Clear this page" }).click();
+  await page.waitForTimeout(300);
+  await history();
+  const cleared = (await rows().last().locator(".t").textContent()).trim();
+  check("clearing the page is a row like any other", (await t.marks()) === 0 && cleared === "Cleared page 1", cleared);
+  await t.tool("Undo").click();
+  await page.waitForTimeout(200);
+  check("and undo brings the four back", (await t.marks()) === 4);
+  await t.settled();
+  const kept = await api(`/api/pieces/${quiet}/annotations?history=0`);
+  check("the server holds the same four markings and the rows", kept.added.length === 4 && kept.history.actions.at(-1).label === "Cleared page 1" && kept.history.actions.at(-1).state === "undone",
+    `${kept.added.length} markings, last row ${kept.history.actions.at(-1).label}: ${kept.history.actions.at(-1).state}`);
+  await plainSettings();
+  await made.close();
+}
+
+// ------------------------------------------- a piece uploaded and not read yet: the scan is enough to play from
+if (workerFile && pdf && musicxml) {
+  const auth = { Authorization: `Bearer ${token}` };
+  const form = new FormData();
+  form.append("files", new Blob([readFileSync(pdf)], { type: "application/pdf" }), "unread.pdf");
+  form.append("title", "Unread Study");
+  const sent = await (await fetch(`${base}/api/pieces`, { method: "POST", headers: auth, body: form })).json();
+  const unread = sent.piece.id;
+  check("a scan is uploaded and waits to be read", !sent.piece.current_version_id, unread);
+  const gig = await (await fetch(`${base}/api/setlists`, { method: "POST", headers: { ...auth, "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Crisis", items: [{ piece_id: piece, note: "" }, { piece_id: unread, note: "from the scan" }] }) })).json();
+  const { made, page } = await context({ viewport: { width: 1200, height: 1920 }, hasTouch: true, colorScheme: "light" });
+  const t = tools(page);
+  await page.goto(`${base}/#/library`);
+  await page.waitForSelector(`a[href="#/view/${unread}"]`);
+  check("it is in the Library with Open", /Open/.test(await page.locator(`a[href="#/view/${unread}"]`).textContent()));
+  await t.shot("unread-in-library");
+  await page.locator(`a[href="#/view/${unread}"]`).click();
+  await page.waitForSelector(".screen.shown canvas");
+  await page.waitForFunction(() => { const c = document.querySelector(".screen.shown canvas"); return c && c.width > 300 && !document.querySelector(".screen.shown .wait"); });
+  const engraved = page.locator(".bar .seg button", { hasText: "Engraved" });
+  check("it opens on its scan, and the engraving cannot be chosen", /Page 1 of 3/.test(await t.where()) && (await engraved.isDisabled()), await t.where());
+  await page.locator('[aria-label="Write on the page"]').click();
+  await page.waitForTimeout(400);
+  const box = await t.paper();
+  await t.drag(box.x + box.width * 0.3, box.y + box.width * 0.4, box.x + box.width * 0.6, box.y + box.width * 0.42);
+  check("it takes a marking", (await t.marks()) === 1);
+  await t.shot("unread-marked");
+  await page.locator(".tray button", { hasText: "Done" }).click();
+  await t.settled();
+  check("and the server keeps it", (await api(`/api/pieces/${unread}/annotations`)).added.length === 1);
+
+  await t.open(`play/${gig.id}/1`);
+  check("it plays inside a set list", (await t.data("title")) === "Unread Study" && /Page 1 of 3/.test(await t.where()) && (await t.marks()) === 1, await t.where());
+
+  // the reading finishes while the piece is open
+  await t.open(`view/${unread}`);
+  const worker = { Authorization: `Bearer ${readFileSync(workerFile, "utf8").trim()}` };
+  const job = (await (await fetch(`${base}/api/worker/claim`, { method: "POST", headers: worker })).json()).job.id;
+  const result = new FormData();
+  result.append("musicxml", new Blob([readFileSync(musicxml)], { type: "application/xml" }), "score.musicxml");
+  result.append("doubts", new Blob([JSON.stringify({ doubts: [], measures: 40, pages: [{ page: 1, first_measure: 0, parts: 1, readings: 1, measures: 40 }] })], { type: "application/json" }), "d.json");
+  result.append("provenance", new Blob(['{"engines": "made up"}'], { type: "application/json" }), "p.json");
+  const posted = await fetch(`${base}/api/worker/jobs/${job}/result`, { method: "POST", headers: worker, body: result });
+  check("a reading is posted for it", posted.ok);
+  check("the engraving still cannot be chosen until the bar is looked at", await engraved.isDisabled());
+  await page.touchscreen.tap(600, 960); await page.waitForTimeout(200);     // hide the bar
+  await page.touchscreen.tap(600, 960);                                      // and show it: this is when it asks
+  await page.waitForFunction(() => { const b = [...document.querySelectorAll(".bar .seg button")].find((x) => x.textContent.trim() === "Engraved"); return b && !b.disabled; }, null, { timeout: 15000 });
+  check("with the bar shown again the engraving can be chosen, without reopening", /Page 1 of 3/.test(await t.where()) && (await t.marks()) === 1, await t.where());
+  await engraved.click();
+  await page.waitForFunction(() => { const c = document.querySelector(".screen.shown canvas"); return c && c.width > 300 && !document.querySelector(".screen.shown .wait"); });
+  check("and shows the reading", /Page 1 of \d/.test(await t.where()) && (await t.marks()) === 0, await t.where());
+  await t.shot("unread-now-engraved");
+  await made.close();
+  await fetch(`${base}/api/setlists/${gig.id}`, { method: "DELETE", headers: auth });
+  await fetch(`${base}/api/pieces/${unread}`, { method: "DELETE", headers: auth });
+} else console.log("     (no worker token, scan and reading given: the unread piece was not walked)");
+
 // ------------------------------------------------- pictures at a phone's and a lying tablet's size
 for (const [name, options] of [
   ["phone-dark", { viewport: { width: 390, height: 844 }, hasTouch: true, colorScheme: "dark" }],
@@ -416,6 +798,16 @@ for (const [name, options] of [
   await page.locator('[aria-label="View settings"]').tap();
   await t.shot(`${name}-view-panel`);
   await page.locator('.sheet [aria-label="Close this panel"]').tap();
+  if (name.startsWith("phone")) {
+    await page.goto(`${base}/#/settings`);
+    await page.waitForSelector('#viewer [data-setting="paper"]');
+    await page.locator("#viewer").scrollIntoViewIfNeeded();
+    await t.shot(`${name}-settings-viewer`);
+    const small = await page.locator("#viewer .seg button, #viewer .back, #viewer input").evaluateAll((els) => Math.min(...els.map((el) => el.getBoundingClientRect().height).filter((v) => v > 0)));
+    check(`${name}: every control of the viewer's settings is at least 40 px high`, small >= 40, `smallest ${small.toFixed(0)} px`);
+    await t.open(`view/${piece}`);
+    await page.waitForTimeout(400);
+  }
   await page.locator('[aria-label="Write on the page"]').tap();
   await page.waitForTimeout(400);
   await t.tool("Stamps").tap();

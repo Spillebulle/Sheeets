@@ -56,8 +56,17 @@ export function scanPath(piece: string, page: number, width: number): string {
   return `/api/pieces/${piece}/scan/${page}.png?width=${width}`;
 }
 
-export function scorePath(version: string, profile: string, page: number): string {
-  return `/api/versions/${version}/view/${profile}/${page}.svg`;
+/** A page of the engraving.  `print` is a page size, with what is left off
+ *  the page after a "?" (`prefs.printOf`). */
+export function scorePath(version: string, print: string, page: number): string {
+  const [profile, query] = print.split("?");
+  return `/api/versions/${version}/view/${profile}/${page}.svg${query ? `?${query}` : ""}`;
+}
+
+/** Where the pages of a print are listed: how many, and where every bar is. */
+export function indexPath(version: string, print: string): string {
+  const [profile, query] = print.split("?");
+  return `/api/versions/${version}/view/${profile}${query ? `?${query}` : ""}`;
 }
 
 /** The size of a page's canvas in device pixels: the page's size on screen

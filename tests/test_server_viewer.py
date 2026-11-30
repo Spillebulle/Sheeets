@@ -2,12 +2,15 @@
 only ever added or removed and follow their bar into a new version, and set
 lists.  No engine: a worker's result is posted by hand."""
 
+import re
 import sqlite3
+from pathlib import Path
 
 import pytest
+from xml.etree import ElementTree as ET
 
 from sheeets import edits
-from sheeets.server import viewer
+from sheeets.server import auth, viewer
 from sheeets.server.config import Settings
 from sheeets.server.store import Store
 from tests.test_edits import FOUR, note, score
@@ -260,6 +263,173 @@ def test_markings_and_set_lists_need_a_token(client, read):
     assert signed.get("/api/setlists").status_code == 401
 
 
+# ------------------------------------------------------------------ history
+
+
+def did(ident, added=(), removed=(), label="Pen stroke", kind="pen", page=1):
+    return {"op": "action", "action": {"id": ident, "kind": kind, "label": label, "surface": "score",
+                                       "page": page, "added": list(added), "removed": list(removed)}}
+
+
+def restore(ident):
+    return {"op": "restore", "id": ident}
+
+
+def now(ident, state):
+    return {"op": "state", "id": ident, "state": state}
+
+
+def tablet(client):
+    """A second device of the same account, as headers."""
+    store = client.app.state.store
+    with store.db() as db:
+        account = db.execute("SELECT id FROM accounts").fetchone()[0]
+    return {"Authorization": f"Bearer {auth.new_token(store, account, 'tablet')}"}
+
+
+def rows(answer):
+    return [f"{a['label']}:{a['state']}" for a in answer["history"]["actions"]]
+
+
+def on_page(client, piece):
+    return sorted(m["id"] for m in client.get(f"/api/pieces/{piece}/annotations").json()["added"])
+
+
+def test_what_was_done_is_kept_with_the_piece_and_given_to_any_device(read):
+    client, piece, version = read
+    push(client, piece, add(ink("stroke-01", version, 1)), did("action-01", ["stroke-01"]))
+    push(client, piece, add(ink("stroke-02", version, 2)),
+         did("action-02", ["stroke-02"], label="Stamp: accent", kind="stamp"))
+    mine = client.get(f"/api/pieces/{piece}/annotations?history=0").json()
+    assert rows(mine) == ["Pen stroke:done", "Stamp: accent:done"]
+    first = mine["history"]["actions"][0]
+    assert first["added"] == ["stroke-01"] and first["removed"] == [] and first["mine"] is True
+    assert first["page"] == 1 and first["surface"] == "score" and first["seq"] < mine["history"]["actions"][1]["seq"]
+    other = client.get(f"/api/pieces/{piece}/annotations?history=0", headers=tablet(client)).json()
+    assert rows(other) == rows(mine) and [a["mine"] for a in other["history"]["actions"]] == [False, False]
+    # a device that does not ask for the history is not sent it
+    assert "history" not in client.get(f"/api/pieces/{piece}/annotations").json()
+
+
+def test_undoing_a_row_takes_its_marking_off_and_redoing_puts_the_same_one_back(read, settings):
+    client, piece, version = read
+    push(client, piece, add(ink("stroke-01", version, 1)), did("action-01", ["stroke-01"]))
+    at = client.get(f"/api/pieces/{piece}/annotations?history=0").json()
+    undone = push(client, piece, remove("stroke-01"), now("action-01", "undone"),
+                  after=at["cursor"], history=at["history"]["cursor"]).json()
+    assert undone["removed"] == ["stroke-01"] and rows(undone) == ["Pen stroke:undone"]
+    # what a row names that is off the page comes with the row, so it can be shown again offline
+    assert list(undone["history"]["held"]) == ["stroke-01"]
+    again = push(client, piece, restore("stroke-01"), now("action-01", "done"),
+                 after=undone["cursor"], history=undone["history"]["cursor"]).json()
+    assert [m["id"] for m in again["added"]] == ["stroke-01"] and again["removed"] == []
+    assert rows(again) == ["Pen stroke:done"] and again["history"]["held"] == {}
+    assert on_page(client, piece) == ["stroke-01"]
+    with sqlite3.connect(Store(settings).path) as db:
+        assert db.execute("SELECT COUNT(*) FROM annotations").fetchone()[0] == 1
+        assert [r[0] for r in db.execute("SELECT op FROM annotation_ops ORDER BY seq")] == [
+            "add", "remove", "restore"]
+
+
+def test_a_device_that_was_away_is_told_how_each_marking_stands_now_not_every_step(read):
+    client, piece, version = read
+    push(client, piece, add(ink("stroke-01", version, 1)), add(ink("stroke-02", version, 2)))
+    seen = client.get(f"/api/pieces/{piece}/annotations").json()["cursor"]
+    push(client, piece, remove("stroke-01"), restore("stroke-01"), remove("stroke-02"))
+    since = client.get(f"/api/pieces/{piece}/annotations?after={seen}").json()
+    assert [m["id"] for m in since["added"]] == ["stroke-01"] and since["removed"] == ["stroke-02"]
+
+
+def test_putting_back_and_sending_twice_change_nothing_more(read):
+    client, piece, version = read
+    push(client, piece, add(ink("stroke-01", version, 1)), did("action-01", ["stroke-01"]))
+    assert push(client, piece, restore("stroke-01")).status_code == 200      # it is on the page: nothing to put back
+    assert push(client, piece, restore("no-such-marking")).status_code == 200
+    for _ in range(2):
+        push(client, piece, remove("stroke-01"), now("action-01", "undone"))
+        push(client, piece, did("action-01", ["other-id"], label="Not this"))    # a row is made once
+    answer = client.get(f"/api/pieces/{piece}/annotations?history=0").json()
+    assert rows(answer) == ["Pen stroke:undone"] and answer["history"]["actions"][0]["added"] == ["stroke-01"]
+
+
+def test_a_new_action_drops_the_undone_rows_and_they_stay_dropped(read):
+    client, piece, version = read
+    for n in (1, 2, 3):
+        push(client, piece, add(ink(f"stroke-0{n}", version, n)), did(f"action-0{n}", [f"stroke-0{n}"],
+                                                                         label=f"Row {n}"))
+    at = client.get(f"/api/pieces/{piece}/annotations?history=0").json()["history"]["cursor"]
+    changed = push(client, piece, remove("stroke-03"), now("action-03", "undone"),
+                   remove("stroke-02"), now("action-02", "undone"), history=at).json()
+    assert rows(changed) == ["Row 2:undone", "Row 3:undone"]      # only the rows that changed
+    push(client, piece, now("action-02", "dropped"), now("action-03", "dropped"),
+         add(ink("stroke-04", version, 4)), did("action-04", ["stroke-04"], label="Row 4"))
+    push(client, piece, now("action-03", "done"))                  # too late: it was dropped
+    fresh = client.get(f"/api/pieces/{piece}/annotations?history=0").json()
+    assert rows(fresh) == ["Row 1:done", "Row 4:done"]
+    assert on_page(client, piece) == ["stroke-01", "stroke-04"]
+    # a device that held the dropped rows is told they were dropped
+    told = client.get(f"/api/pieces/{piece}/annotations?history={changed['history']['cursor']}").json()
+    assert rows(told) == ["Row 2:dropped", "Row 3:dropped", "Row 4:done"]
+    assert told["history"]["held"] == {}
+
+
+def test_two_devices_write_one_history_and_either_undoes_the_others_row(read):
+    client, piece, version = read
+    pad = tablet(client)
+    send = lambda headers, *ops, **more: client.post(  # noqa: E731
+        f"/api/pieces/{piece}/annotations", json={"ops": list(ops), **more}, headers=headers).json()
+    send(None, add(ink("laptop-01", version, 1)), did("action-l1", ["laptop-01"], label="On the laptop"))
+    send(pad, add(ink("tablet-01", version, 2)), did("action-t1", ["tablet-01"], label="On the tablet"))
+    send(None, add(ink("laptop-02", version, 3)), remove("tablet-01"),
+         did("action-l2", ["laptop-02"], ["tablet-01"], label="Moved on the laptop", kind="move"))
+    seen = send(pad, history=0)
+    assert rows(seen) == ["On the laptop:done", "On the tablet:done", "Moved on the laptop:done"]
+    assert [a["mine"] for a in seen["history"]["actions"]] == [False, True, False]
+    assert list(seen["history"]["held"]) == ["tablet-01"]
+    # the tablet takes back the laptop's move: what the move took off is put back as it was
+    send(pad, remove("laptop-02"), restore("tablet-01"), now("action-l2", "undone"))
+    assert on_page(client, piece) == ["laptop-01", "tablet-01"]
+    back = send(None, history=seen["history"]["cursor"])
+    assert rows(back) == ["Moved on the laptop:undone"]
+    assert back["history"]["actions"][0]["mine"] is True
+
+
+def test_a_long_history_comes_a_page_at_a_time(read, monkeypatch):
+    client, piece, version = read
+    monkeypatch.setattr(viewer, "HISTORY_PAGE", 3)
+    for n in range(1, 8):
+        push(client, piece, add(ink(f"stroke-0{n}", version, 1)), did(f"action-0{n}", [f"stroke-0{n}"],
+                                                                         label=f"Row {n}"))
+    newest = client.get(f"/api/pieces/{piece}/annotations?history=0").json()["history"]
+    assert [a["label"] for a in newest["actions"]] == ["Row 5", "Row 6", "Row 7"] and newest["more"] is True
+    older = client.get(f"/api/pieces/{piece}/history?before={newest['actions'][0]['seq']}").json()
+    assert [a["label"] for a in older["actions"]] == ["Row 2", "Row 3", "Row 4"] and older["more"] is True
+    oldest = client.get(f"/api/pieces/{piece}/history?before={older['actions'][0]['seq']}").json()
+    assert [a["label"] for a in oldest["actions"]] == ["Row 1"] and oldest["more"] is False
+
+
+def test_a_row_that_is_not_one_is_refused_with_everything_sent_with_it(read):
+    client, piece, version = read
+    good = did("action-01", ["stroke-01"])
+    for bad in [did("x"), {**good, "action": {**good["action"], "kind": "magic"}},
+                {**good, "action": {**good["action"], "label": ""}},
+                {**good, "action": {**good["action"], "page": 0}},
+                {**good, "action": {**good["action"], "added": "stroke-01"}},
+                now("action-01", "forgotten"), {"op": "restore"}]:
+        assert push(client, piece, add(ink("stroke-01", version, 1)), bad).status_code == 422, bad
+    assert on_page(client, piece) == []
+    assert client.get(f"/api/pieces/{piece}/history?before=5", headers={"Authorization": "Bearer x"}
+                      ).status_code == 401
+
+
+def test_the_history_goes_with_its_piece(read):
+    client, piece, version = read
+    push(client, piece, add(ink("stroke-01", version, 1)), did("action-01", ["stroke-01"]))
+    client.delete(f"/api/pieces/{piece}")
+    with sqlite3.connect(client.app.state.store.path) as db:
+        assert db.execute("SELECT COUNT(*) FROM annotation_actions").fetchone()[0] == 0
+
+
 # ---------------------------------------------------------------- set lists
 
 
@@ -309,6 +479,236 @@ def test_a_deleted_piece_leaves_every_set_list(read):
     assert [i["title"] for i in left["items"]] == ["Encore"]
 
 
+# ------------------------------------- what is printed round the music
+
+
+HEAD = """<work><work-title>Grand Title</work-title></work>
+<movement-title>Allegro</movement-title>
+<credit page="1"><credit-type>title</credit-type><credit-words>Grand Title</credit-words></credit>
+<credit page="1"><credit-type>subtitle</credit-type><credit-words>for the test</credit-words></credit>
+<credit page="1"><credit-type>composer</credit-type><credit-words>A. Composer</credit-words></credit>
+<credit page="1"><credit-type>arranger</credit-type><credit-words>arr. B. Arranger</credit-words></credit>
+<credit page="1"><credit-type>part name</credit-type><credit-words>Timpani in D</credit-words></credit>"""
+FINAL = "<barline location=\"right\"><bar-style>light-heavy</bar-style></barline>"
+
+
+def two_movements(new_page=False, head=HEAD):
+    """Five bars in two flats and a bass clef: bars 1 and 2 are a movement
+    (a final barline ends it), bars 3 to 5 the next."""
+    tree = plain(A, B, C, D, E, clef="F", key=-2)
+    root = tree.getroot()
+    for element in reversed(ET.fromstring(f"<x>{head}</x>")):
+        root.insert(0, element)
+    bars = root.find("part").findall("measure")
+    bars[1].append(ET.fromstring(FINAL))
+    bars[4].append(ET.fromstring(FINAL))
+    if new_page:
+        bars[2].insert(0, ET.fromstring('<print new-page="yes"/>'))
+    return tree
+
+
+@pytest.fixture
+def suite(signed_in, worker):
+    piece = upload(signed_in).json()["piece"]["id"]
+    return signed_in, piece, finish(signed_in, worker, two_movements(), [])
+
+
+def words(svg):
+    return re.findall(r"<tspan[^>]*>([^<]+)</tspan>", svg)
+
+
+def test_a_movement_starts_after_a_final_barline_that_is_not_the_last():
+    assert viewer.movement_starts(two_movements()) == [2]
+    assert viewer.movement_starts(plain(A, B, C)) == []
+    # the end of a repeat is not the end of a movement
+    again = plain(A, B, C)
+    again.getroot().find("part").findall("measure")[0].append(ET.fromstring(
+        '<barline location="right"><bar-style>light-heavy</bar-style>'
+        '<repeat direction="backward"/></barline>'))
+    assert viewer.movement_starts(again) == []
+
+
+def test_a_movement_is_put_on_a_new_page_or_not_as_asked_and_every_bar_is_still_found(suite):
+    client, _, version = suite
+    as_is = client.get(f"/api/versions/{version}/view/page").json()
+    apart = client.get(f"/api/versions/{version}/view/page?movements=page").json()
+    assert as_is["pages"] == 1 and apart["pages"] == 2
+    where = {b[1]: b[0] for b in apart["boxes"]}
+    assert where == {0: 1, 1: 1, 2: 2, 3: 2, 4: 2}
+    # the same bars under the same numbers either way: a marking is on a bar
+    assert sorted({b[1] for b in as_is["boxes"]}) == sorted(where)
+    assert as_is["numbers"] == apart["numbers"]
+    assert client.get(f"/api/versions/{version}/view/page/2.svg").status_code == 404
+    second = client.get(f"/api/versions/{version}/view/page/2.svg?movements=page")
+    assert second.status_code == 200
+    # the second movement opens with the clef and the key that stand there
+    assert 'class="clef"' in second.text and 'class="keySig"' in second.text
+    # and the title is printed once, on the first
+    assert "Grand Title" not in words(second.text)
+    assert client.get(f"/api/versions/{version}/view/page?movements=sideways").status_code == 422
+
+
+def test_a_page_break_the_piece_itself_makes_is_kept_or_run_through(signed_in, worker):
+    upload(signed_in)
+    version = finish(signed_in, worker, two_movements(new_page=True), [])
+    pages = lambda how: signed_in.get(f"/api/versions/{version}/view/page{how}").json()["pages"]  # noqa: E731
+    assert pages("") == 2                      # as in the piece
+    assert pages("?movements=run") == 1        # the opposite of what it did
+    assert pages("?movements=page") == 2
+
+
+def test_a_marking_on_a_bar_is_untouched_by_how_the_piece_is_printed(suite):
+    client, piece, version = suite
+    push(client, piece, add(ink("stroke-01", version, 3)))
+    before = client.get(f"/api/pieces/{piece}/annotations?version={version}").json()["added"]
+    client.get(f"/api/versions/{version}/view/page?movements=page&hide=title")
+    after = client.get(f"/api/pieces/{piece}/annotations?version={version}").json()["added"]
+    assert before == after and after[0]["anchor"]["measure"] == 3
+
+
+def test_headings_are_left_off_the_page_one_kind_at_a_time(suite):
+    client, _, version = suite
+    page = lambda how="": words(client.get(  # noqa: E731
+        f"/api/versions/{version}/view/page/1.svg{how}").text)
+    everything = page()
+    for said in ["Grand Title", "for the test", "A. Composer", "arr. B. Arranger", "Timpani in D"]:
+        assert said in everything
+    assert "A. Composer" not in page("?hide=composer") and "Grand Title" in page("?hide=composer")
+    left = page("?hide=title,subtitle,arranger,part")
+    assert "A. Composer" in left
+    for said in ["Grand Title", "for the test", "arr. B. Arranger", "Timpani in D"]:
+        assert said not in left
+    assert "Part 1" in left                    # the name beside the staff is notation, and stays
+    assert client.get(f"/api/versions/{version}/view/page?hide=notes").status_code == 422
+    # the stored file is as it was
+    assert "Grand Title" in client.get(f"/api/versions/{version}/files/score.musicxml").text
+
+
+def test_a_file_with_no_credits_has_its_one_title_hidden_as_the_title():
+    """Most files with a single title have it as `movement-title`."""
+    alone = viewer.without(two_movements(head="<movement-title>Polka</movement-title>"), ["title"])
+    assert alone.getroot().find("movement-title") is None
+    both = two_movements(head="<work><work-title>Suite</work-title></work>"
+                              "<movement-title>Polka</movement-title>")
+    kept = viewer.without(both, ["title"]).getroot()
+    assert kept.find("work/work-title") is None and kept.findtext("movement-title") == "Polka"
+    gone = viewer.without(two_movements(head="<work><work-title>Suite</work-title></work>"
+                                             "<movement-title>Polka</movement-title>"),
+                          ["movement"]).getroot()
+    assert gone.findtext("work/work-title") == "Suite" and gone.find("movement-title") is None
+
+
+def test_a_piece_cut_into_movements_opens_each_with_what_stands_there():
+    tree = viewer.with_bar_ids(two_movements())
+    # the key changes in bar 2, before the cut
+    bars = tree.getroot().find("part").findall("measure")
+    bars[1].insert(0, ET.fromstring("<attributes><key><fifths>3</fifths></key></attributes>"))
+    first, second = viewer.in_movements(tree, [2])
+    assert [m.get("id") for m in first.getroot().iter("measure")] == ["m-0-0", "m-0-1"]
+    assert [m.get("id") for m in second.getroot().iter("measure")] == ["m-0-2", "m-0-3", "m-0-4"]
+    opens = second.getroot().find("part/measure/attributes")
+    assert opens.findtext("key/fifths") == "3" and opens.findtext("clef/sign") == "F"
+    assert opens.findtext("divisions") == "4" and opens.findtext("time/beats") == "4"
+    assert second.getroot().find("credit") is None and first.getroot().find("credit") is not None
+    assert viewer.in_movements(tree, []) == [tree]
+    # the whole file was not changed by being cut
+    assert tree.getroot().find("part").findall("measure")[2].find("attributes") is None
+
+
+# ------------------------------------------------- how the viewer behaves
+
+
+def test_each_level_keeps_only_what_was_set_there(read):
+    client, piece, _ = read
+    assert client.get("/api/viewer-settings").json() == {"common": {}, "setlists": {}, "pieces": {}}
+    made = client.post("/api/setlists", json={"name": "Gig", "items": [{"piece_id": piece}]}).json()
+    assert client.put("/api/viewer-settings/common",
+                      json={"paper": "warm", "animation": "slide", "two": False}).json() == {
+        "paper": "warm", "animation": "slide", "two": False}
+    client.put(f"/api/viewer-settings/setlist/{made['id']}", json={"card": False, "part": 40})
+    client.put(f"/api/viewer-settings/piece/{piece}", json={"paper": "night"})
+    assert client.get("/api/viewer-settings").json() == {
+        "common": {"paper": "warm", "animation": "slide", "two": False},
+        "setlists": {made["id"]: {"card": False, "part": 40}},
+        "pieces": {piece: {"paper": "night"}}}
+
+
+def test_a_level_is_sent_whole_and_what_is_left_out_is_inherited_again(read):
+    """"Use common again" is the level sent without that setting; a level
+    with nothing left in it is no row at all."""
+    client, piece, _ = read
+    client.put(f"/api/viewer-settings/piece/{piece}", json={"paper": "night", "fit": "width"})
+    client.put(f"/api/viewer-settings/piece/{piece}", json={"fit": "width", "paper": None})
+    assert client.get("/api/viewer-settings").json()["pieces"] == {piece: {"fit": "width"}}
+    assert client.put(f"/api/viewer-settings/piece/{piece}", json={}).json() == {}
+    assert client.get("/api/viewer-settings").json()["pieces"] == {}
+    with sqlite3.connect(client.app.state.store.path) as db:
+        assert db.execute("SELECT COUNT(*) FROM viewer_settings").fetchone()[0] == 0
+
+
+def test_a_setting_that_is_not_one_is_refused_and_the_level_stays_as_it_was(read):
+    client, piece, _ = read
+    client.put("/api/viewer-settings/common", json={"paper": "warm"})
+    for bad in [{"paper": "sepia"}, {"part": 20}, {"part": 71}, {"part": 50.5}, {"part": True},
+                {"snap": "yes"}, {"two": 1}, {"surroundColour": "red"}, {"nonsense": 1},
+                {"paper": "night", "zones": "top"}]:
+        assert client.put("/api/viewer-settings/common", json=bad).status_code == 422, bad
+    assert client.put("/api/viewer-settings/common", json=["paper"]).status_code == 422
+    assert client.get("/api/viewer-settings").json()["common"] == {"paper": "warm"}
+    assert client.put("/api/viewer-settings/common",
+                      json={"part": 30, "surroundColour": "#1A2b3C", "snap": False}).status_code == 200
+
+
+def test_settings_are_for_a_piece_and_a_set_list_that_exist_and_go_with_them(read):
+    client, piece, _ = read
+    other = upload(client, title="Encore").json()["piece"]["id"]
+    assert client.put("/api/viewer-settings/piece/nope", json={"paper": "night"}).status_code == 404
+    assert client.put("/api/viewer-settings/setlist/nope", json={"card": False}).status_code == 404
+    made = client.post("/api/setlists", json={"name": "Gig", "items": [{"piece_id": piece}]}).json()
+    client.put(f"/api/viewer-settings/setlist/{made['id']}", json={"card": False})
+    client.put(f"/api/viewer-settings/piece/{piece}", json={"paper": "night"})
+    client.put(f"/api/viewer-settings/piece/{other}", json={"paper": "warm"})
+    # a copy of a set list plays as the one it was copied from
+    copy = client.post(f"/api/setlists/{made['id']}/duplicate").json()
+    assert client.get("/api/viewer-settings").json()["setlists"] == {
+        made["id"]: {"card": False}, copy["id"]: {"card": False}}
+    client.delete(f"/api/setlists/{made['id']}")
+    client.delete(f"/api/pieces/{piece}")
+    assert client.get("/api/viewer-settings").json() == {
+        "common": {}, "setlists": {copy["id"]: {"card": False}}, "pieces": {other: {"paper": "warm"}}}
+
+
+def test_the_settings_need_a_token(read):
+    signed, piece, _ = read
+    del signed.headers["Authorization"]
+    assert signed.get("/api/viewer-settings").status_code == 401
+    assert signed.put("/api/viewer-settings/common", json={}).status_code == 401
+    assert signed.put(f"/api/viewer-settings/piece/{piece}", json={}).status_code == 401
+
+
+def test_the_server_and_the_app_list_the_same_settings_and_values():
+    """The app resolves the levels and the server only keeps them, so each
+    has its own list of what a setting may be.  A setting added to one and
+    not the other would be refused by the server or dropped by the app,
+    quietly; this reads the app's list out of its source."""
+    source = (Path(__file__).parent.parent / "app" / "src" / "lib" / "prefs.ts").read_text("utf-8")
+    block = source[source.index("export const CHOICES = {"):]
+    block = block[:block.index("} as const;")]
+    listed = {}
+    for key, value in re.findall(r"^\s+(\w+): (\[.*?\]|\"\w+\"),", block, re.M):
+        if value.startswith("["):
+            items = [v.strip() for v in value[1:-1].split(",")]
+            listed[key] = (tuple(int(v) for v in items) if items[0].isdigit()
+                           else tuple(v.strip('"') for v in items))
+        else:
+            listed[key] = value.strip('"')
+    served = {}
+    for key, allowed in viewer.SETTINGS.items():
+        served[key] = ("bool" if allowed is bool else "colour" if isinstance(allowed, re.Pattern)
+                       else tuple(allowed))
+    assert listed == served
+
+
 # ----------------------------------------------------------- the data folder
 
 
@@ -331,4 +731,121 @@ def test_the_new_tables_are_added_to_a_data_folder_that_was_there_before(tmp_pat
     with store.db(write=False) as db:
         assert db.execute("SELECT title FROM pieces").fetchone()[0] == "Radetzky"
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert {"annotations", "annotation_ops", "setlists"} <= tables
+    assert {"annotations", "annotation_ops", "annotation_actions", "setlists",
+            "viewer_settings"} <= tables
+
+
+# ------------------------------------------------------- where the head is put
+
+
+def head_of(svg):
+    """{kind: (text, x, y, anchor, size)} of a head this module wrote."""
+    found = re.findall(r'data-head="(\w+)" x="(\d+)" y="(\d+)" text-anchor="(\w+)">'
+                       r'<tspan class="text"><tspan font-size="(\d+)px">([^<]+)', svg)
+    return {k: (text, int(x), int(y), anchor, int(size)) for k, x, y, anchor, size, text in found}
+
+
+def test_a_placing_is_three_letters_a_kind_and_anything_else_is_refused():
+    assert viewer.head_plan("title.l.1.s,composer.r.2.n") == {
+        "title": ("l", "1", "s"), "composer": ("r", "2", "n")}
+    assert viewer.head_plan("") == {} and viewer.head_plan("title.p.p.n") == {}   # as printed is no plan
+    for bad in ["title", "title.l.1", "notes.l.1.s", "title.x.1.s", "title.l.3.s", "title.l.1.x",
+                "title.l.1.s,title.r.1.s"]:
+        with pytest.raises(ValueError):
+            viewer.head_plan(bad)
+
+
+def test_a_head_is_laid_out_in_rows_and_what_shares_a_place_is_stacked():
+    texts = viewer.head_texts(two_movements())
+    assert [(t["kind"], t["text"]) for t in texts] == [
+        ("title", "Grand Title"), ("subtitle", "for the test"), ("composer", "A. Composer"),
+        ("arranger", "arr. B. Arranger"), ("part", "Timpani in D")]
+    rows = viewer.head_rows(texts, viewer.head_plan("part.l.1.n"))
+    first, second = [{i["kind"]: i for i in row} for row in rows]
+    assert set(first) == {"title", "part"} and set(second) == {"subtitle", "composer", "arranger"}
+    assert first["title"]["column"] == "center" and first["part"]["column"] == "left"
+    assert first["part"]["top"] == 0 and second["composer"]["top"] == first["title"]["lines"]
+    # the arranger is under the composer, both on the right
+    assert second["arranger"]["column"] == "right"
+    assert second["arranger"]["top"] == second["composer"]["top"] + second["composer"]["lines"]
+    # everything on one line
+    one = viewer.head_rows(texts, viewer.head_plan(
+        "title.c.1.s,subtitle.c.1.s,composer.r.1.s,arranger.r.1.s,part.l.1.s"))
+    assert len(one) == 1
+
+
+def test_a_file_with_no_credits_has_a_head_made_of_its_titles_and_names():
+    bare = two_movements(head="<work><work-title>Suite</work-title></work>"
+                              "<movement-title>Polka</movement-title>"
+                              "<identification><creator type=\"composer\">C. Poser</creator></identification>")
+    assert [(t["kind"], t["text"]) for t in viewer.head_texts(bare)] == [
+        ("title", "Suite"), ("composer", "C. Poser"), ("movement", "Polka")]
+    # the one part's name is a heading only where it was placed, which is asking for it
+    assert [t["kind"] for t in viewer.head_texts(bare, part_too=True)] == ["title", "composer", "part", "movement"]
+    assert viewer.head_texts(plain(A, B)) == []
+    assert viewer.with_head(plain(A, B), viewer.head_plan("title.l.1.l"))[1] == []
+    _, rows = viewer.with_head(plain(A, B), viewer.head_plan("part.l.1.n"))
+    assert [(i["kind"], i["text"], i["column"]) for i in rows[0]] == [("part", "Part 1", "left")]
+    # nothing planned: the file is not touched and Verovio prints its own head
+    tree = two_movements()
+    assert viewer.with_head(tree, {}) == (tree, []) and len(tree.getroot().findall("credit")) == 5
+
+
+def test_each_text_of_the_head_is_put_where_it_was_asked_at_the_size_asked(suite):
+    client, _, version = suite
+    as_printed = client.get(f"/api/versions/{version}/view/page/1.svg").text
+    assert head_of(as_printed) == {}                       # Verovio's own head
+    placed = client.get(f"/api/versions/{version}/view/page/1.svg"
+                        "?head=title.l.1.l,composer.c.2.s,part.r.1.n").text
+    head = head_of(placed)
+    assert {k: v[0] for k, v in head.items()} == {
+        "title": "Grand Title", "subtitle": "for the test", "composer": "A. Composer",
+        "arranger": "arr. B. Arranger", "part": "Timpani in D"}
+    right = head["part"][1]
+    assert head["title"][1] == 0 and head["title"][3] == "start"
+    assert head["part"][3] == "end" and right > 10000
+    assert head["composer"][1] == right // 2 and head["composer"][3] == "middle"
+    assert head["title"][2] < head["composer"][2] and head["part"][2] < head["subtitle"][2]
+    assert head["title"][4] > head["part"][4] > head["composer"][4]      # large, normal, small
+    assert viewer._PLACE_HOLDER not in placed and words(placed).count("Grand Title") == 1
+    # only the first page has the head, and a hidden text is not placed
+    hidden = client.get(f"/api/versions/{version}/view/page/1.svg?head=title.l.1.l&hide=title").text
+    assert "title" not in head_of(hidden) and "composer" in head_of(hidden)
+    second = client.get(f"/api/versions/{version}/view/page/2.svg?head=title.l.1.l&movements=page").text
+    assert head_of(second) == {}
+    assert client.get(f"/api/versions/{version}/view/page?head=title.left").status_code == 422
+    # the file that is kept says what it said
+    kept = client.get(f"/api/versions/{version}/files/score.musicxml").text
+    assert kept.count("<credit ") == 5 and viewer._PLACE_HOLDER not in kept
+
+
+def test_a_taller_head_moves_the_music_down_and_every_bar_and_marking_stays_its_own(suite):
+    client, piece, version = suite
+    push(client, piece, add(ink("stroke-01", version, 3)))
+    before = client.get(f"/api/pieces/{piece}/annotations?version={version}").json()["added"]
+    low = client.get(f"/api/versions/{version}/view/page"
+                     "?head=title.c.1.s,subtitle.c.1.s,composer.r.1.s,arranger.r.1.s,part.l.1.s").json()
+    # five texts under each other in the middle: five lines and more
+    high = client.get(f"/api/versions/{version}/view/page"
+                      "?head=title.c.1.l,subtitle.c.1.l,composer.c.1.l,arranger.c.1.l,part.c.1.l").json()
+    top = lambda index: min(b[5] for b in index["boxes"])  # noqa: E731
+    assert top(high) > top(low) + 0.05                     # of the page's width
+    assert [b[:3] for b in high["boxes"]] == [b[:3] for b in low["boxes"]]
+    assert high["numbers"] == low["numbers"]
+    after = client.get(f"/api/pieces/{piece}/annotations?version={version}").json()["added"]
+    assert after == before and after[0]["anchor"]["measure"] == 3
+
+
+def test_a_long_piece_whose_head_grows_goes_onto_more_pages_with_the_same_bars(signed_in, worker):
+    upload(signed_in)
+    tree = plain(*([A, B, C, D, E] * 50))
+    root = tree.getroot()
+    for element in reversed(ET.fromstring(f"<x>{HEAD}</x>")):
+        root.insert(0, element)
+    version = finish(signed_in, worker, tree, [])
+    small = signed_in.get(f"/api/versions/{version}/view/page").json()
+    tall = signed_in.get(f"/api/versions/{version}/view/page"
+                         "?head=title.c.1.l,subtitle.c.1.l,composer.c.1.l,arranger.c.1.l,part.c.1.l").json()
+    assert sorted({b[1] for b in tall["boxes"]}) == sorted({b[1] for b in small["boxes"]}) == list(range(250))
+    moved = sum(1 for a, b in zip(small["boxes"], tall["boxes"]) if a[0] != b[0] or abs(a[5] - b[5]) > 0.01)
+    assert moved > 0 and tall["pages"] >= small["pages"]

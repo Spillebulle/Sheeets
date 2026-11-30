@@ -272,22 +272,30 @@ export function firstBarOn(index: PageIndex, page: number): number | null {
   return best;
 }
 
+/** How far from the amount asked for the cut of a part turn may move to
+ *  miss a line of music, as a fraction of the page's height. */
+export const FOLD_REACH = 0.12;
+
 /**
- * Where to cut for a half-page turn, as a fraction of the page's height: the
- * height nearest the middle that is clear of the staves of both the page
- * being left (its lower part stays) and the page coming (its upper part
- * shows), so that no line of music is cut through.  Half way down where
- * nothing is known about the pages, or no height between 30% and 70% is clear.
+ * Where to cut for a part turn, as a fraction of the page's height.  `target`
+ * is what the player asked for (0.5: half a page).  The cut is moved, by at
+ * most `FOLD_REACH` either way, to the height that is clear of the staves of
+ * both the page being left (its lower part stays) and the page coming (its
+ * upper part shows), so that no line of music is cut through.  Exactly at
+ * the target where nothing is known about the pages (a scan), where no
+ * height in reach is clear, or where the player asked for the exact amount
+ * (`snap` false).
  */
-export function foldAt(index: PageIndex | null, page: number, next: number): number {
-  if (!index || !index.width || !index.height) return 0.5;
+export function foldAt(index: PageIndex | null, page: number, next: number, target = 0.5, snap = true): number {
+  target = Math.max(0.1, Math.min(0.9, target));
+  if (!snap || !index || !index.width || !index.height) return target;
   // Measured on a thirteen-staff page: the two pages' staves are a few
   // millimetres apart in height, and what is clear of both is 1.6 staff
   // heights.  Asking for 0.9 either side of the cut found nothing there.
   const tall = index.height / index.width, least = index.unit * 0.4;
   const bands = index.boxes.filter((b) => b[0] === page || b[0] === next).map((b) => band(b, index.unit));
-  let best = 0.5, room = -Infinity;
-  for (let f = 0.3; f <= 0.7001; f += 0.005) {
+  let best = target, room = -Infinity;
+  for (let f = target - FOLD_REACH; f <= target + FOLD_REACH + 0.0001; f += 0.005) {
     const y = f * tall;
     let clear = Infinity;
     for (const [top, bottom] of bands) {
@@ -295,7 +303,7 @@ export function foldAt(index: PageIndex | null, page: number, next: number): num
       if (d < clear) clear = d;
     }
     // a little more room is not worth going far from the middle for
-    const score = Math.min(clear, index.unit * 1.5) - Math.abs(f - 0.5) * index.unit * 0.5;
+    const score = Math.min(clear, index.unit * 1.5) - Math.abs(f - target) * index.unit * 0.5;
     if (clear >= least && score > room) { room = score; best = f; }
   }
   return Math.round(best * 1000) / 1000;

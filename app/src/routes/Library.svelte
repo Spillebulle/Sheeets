@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BookOpen, ChevronDown, ChevronRight, Download, FileInput, Pencil, Search, Trash2, Type } from "@lucide/svelte";
+  import { BookOpen, ChevronDown, ChevronRight, Download, FileInput, Pencil, Search, Settings2, Trash2, Type } from "@lucide/svelte";
   import { bare, entryFor, type Setlist } from "../lib/setlists";
   import { api } from "../lib/client.svelte";
   import { deleteQuestion, removePiece } from "../lib/pieces";
@@ -191,6 +191,7 @@
               <a class="btn outline" href={`#/edit/${piece.id}`}><Pencil size={16} strokeWidth={1.5} />Edit</a>
             {/if}
             <button class="btn ghost icon" onclick={() => startRename(piece)} title="Rename" aria-label={`Rename ${piece.title}`}><Type size={16} strokeWidth={1.5} /></button>
+            <a class="btn ghost icon" href={`#/settings/piece/${piece.id}`} title="How the viewer behaves for this piece" aria-label={`Viewer settings for ${piece.title}`}><Settings2 size={16} strokeWidth={1.5} /></a>
             <button class="btn ghost icon" onclick={() => remove(piece)} title="Delete this piece" aria-label={`Delete ${piece.title}`}><Trash2 size={16} strokeWidth={1.5} /></button>
           </div>
         </div>

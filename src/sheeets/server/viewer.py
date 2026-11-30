@@ -16,20 +16,35 @@ Three things, and one rule each:
   bar it was drawn on; shown on another version it goes where
   `notes.pair_bars` puts that bar, and where the bar has no partner it is
   listed as unplaced, never dropped.  A marking on a scan page names the page.
+- **History** (`annotation_actions`).  Everything a player did to the
+  markings, one row a thing done, kept with the piece: which markings it put
+  on and which it took off.  Undoing a row takes off what it put on and
+  *restores* what it took off, under the same ids; a row is done, undone, or
+  dropped (undone, and then something new was done).  The rows are kept for
+  good and so is every marking, so undo works after a reload and on another
+  device.
 - **Set lists.**  An ordered list of pieces with a note on each.  The last
   writer wins, whole list at a time.
+- **How the viewer behaves** (`viewer_settings`).  Three levels: common to
+  the account, one set list, one piece.  A level holds only the settings set
+  *there*; a setting it does not hold is inherited, and which level wins is
+  the device's business (`app/src/lib/prefs.ts`).  The last writer wins, one
+  level at a time.
 """
 
 from __future__ import annotations
 
+import copy
 import json
+import math
 import re
 import threading
+from xml.sax.saxutils import escape
 import time
 from collections import OrderedDict
 from xml.etree import ElementTree as ET
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Body, Depends, FastAPI, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -53,6 +68,10 @@ SURFACES = ("scan", "score")
 KINDS = ("ink", "stamp", "span", "text")
 MAX_BODY = 400_000          # one marking, as JSON
 MAX_OPS = 2000              # one push
+HISTORY_PAGE = 200          # rows of history a device is given at a time
+STATES = ("done", "undone", "dropped")
+ACTION_KINDS = ("pen", "highlight", "stamp", "line", "text", "erase", "clear", "move", "size",
+                "colour", "layer", "edit", "remove")
 _ID = re.compile(r"^[A-Za-z0-9_-]{6,40}$")
 _SVG = "{http://www.w3.org/2000/svg}"
 _LINE = re.compile(r"M\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*L\s*(-?[\d.]+)[ ,]+(-?[\d.]+)")
@@ -69,6 +88,296 @@ def with_bar_ids(tree: ET.ElementTree) -> ET.ElementTree:
         for m, measure in enumerate(part.findall("measure")):
             measure.set("id", f"m-{p}-{m}")
     return tree
+
+
+# What is printed round the music and can be left off a drawn page, and the
+# `credit-type` each is in a file that states its credits.
+HIDEABLE = ("title", "subtitle", "composer", "arranger", "part", "movement")
+_CREDIT = {"title": "title", "subtitle": "subtitle", "composer": "composer",
+           "arranger": "arranger", "part": "part name", "movement": "movement title"}
+# Where a movement starts on the page: as the file says, always on a new
+# page, or never.
+MOVEMENTS = ("source", "page", "run")
+_PAGE_NUMBER = re.compile(r"(–\s*)(\d+)(\s*–)")
+
+
+def movement_starts(tree: ET.ElementTree) -> list[int]:
+    """The bars (counted from 0) at which a movement after the first begins.
+
+    **This is the seam for the front-matter contract** (`docs/front-matter.md`,
+    being written on another branch): when the ingest states the movement
+    boundaries, read them here and nothing else in this module changes.
+
+    Until then a file says it the only way plain MusicXML can: the bar after
+    a final barline (`light-heavy` on the right) that is not the last bar of
+    the piece.  A file with no such barline has one movement and every
+    option about movements does nothing.
+    """
+    starts: set[int] = set()
+    for part in tree.getroot().findall("part"):
+        measures = part.findall("measure")
+        for i, measure in enumerate(measures[:-1]):
+            for barline in measure.findall("barline"):
+                if (barline.get("location", "right") == "right"
+                        and (barline.findtext("bar-style") or "") == "light-heavy"
+                        and barline.find("repeat") is None):
+                    starts.add(i + 1)
+    return sorted(starts)
+
+
+def page_breaks(tree: ET.ElementTree, starts: list[int], movements: str) -> list[int]:
+    """The movement starts that begin a new page: all of them, none, or the
+    ones where the file itself asks for a new page."""
+    if movements == "page":
+        return list(starts)
+    if movements == "run":
+        return []
+    asked = set()
+    for part in tree.getroot().findall("part"):
+        for i, measure in enumerate(part.findall("measure")):
+            if any(p.get("new-page") == "yes" for p in measure.findall("print")):
+                asked.add(i)
+    return [s for s in starts if s in asked]
+
+
+def without(tree: ET.ElementTree, hide) -> ET.ElementTree:
+    """The file with what is not to be printed taken out of its head: the
+    credits of those kinds, and the titles Verovio prints where a file has
+    no credits.  The music is not touched, and the stored file never is: this
+    is done to the copy a page is drawn from.
+
+    A file with one title often has it as `movement-title` and no
+    `work-title`: there it is the piece's title, and "title" hides it.  Where
+    both are there, `movement-title` is the movement's.
+    """
+    hide = set(hide)
+    root = tree.getroot()
+    gone = {_CREDIT[h] for h in hide}
+    for credit in list(root.findall("credit")):
+        if (credit.findtext("credit-type") or "").strip().lower() in gone:
+            root.remove(credit)
+    work = root.find("work")
+    has_work_title = work is not None and work.find("work-title") is not None
+    if "title" in hide and has_work_title:
+        work.remove(work.find("work-title"))
+    if ("movement" in hide and has_work_title) or ("title" in hide and not has_work_title):
+        for tag in ("movement-title", "movement-number"):
+            for found in root.findall(tag):
+                root.remove(found)
+    identification = root.find("identification")
+    if identification is not None:
+        for creator in list(identification.findall("creator")):
+            if creator.get("type") in hide:
+                identification.remove(creator)
+    return tree
+
+
+# ---------------------------------------------------------------- the head
+#
+# Where each text of the head is put.  Measured on Verovio 2100 x 2970 with
+# credits written every way (scratch `hd.py`, 2026-11-30): of a credit it
+# takes `justify` (three columns) and `valign` (three rows) and stacks what
+# shares a cell, one line 361 units under the other; `font-size`, `default-x`
+# and `default-y` change nothing, and `halign` is not read.  So a size cannot
+# be asked of it.  What is done instead: Verovio is given as many one-line
+# place-holders as the wanted head is lines high, which is what makes room
+# above the first system, and the texts are then written into the head of
+# the first page's picture.  The file that is kept is never touched.
+
+HEAD_ALIGN = {"p": None, "l": "left", "c": "center", "r": "right"}
+HEAD_ROW = {"p": None, "1": 1, "2": 2}
+HEAD_SIZE = {"s": 0.75, "n": 1.0, "l": 1.3}
+# as printed, where the file does not say: (column, row, how many lines high)
+_HEAD_DEFAULT = {"title": ("center", 1, 1.4), "subtitle": ("center", 2, 1.0),
+                 "composer": ("right", 2, 1.0), "arranger": ("right", 2, 1.0),
+                 "part": ("left", 2, 1.0), "movement": ("center", 2, 1.0),
+                 "other": ("center", 2, 1.0)}
+_ANCHOR = {"left": "start", "center": "middle", "right": "end"}
+_PG_HEAD = re.compile(r'(<g id="[^"]*" class="pgHead[^"]*">)(.*?)(\s*</g>)', re.S)
+_PLACE_HOLDER = "\u2e3b"            # a character no title holds
+
+
+def head_plan(spec: str) -> dict[str, tuple[str, str, str]]:
+    """`title.c.1.l,composer.r.2.n` as {kind: (column, row, size)}, each a
+    letter of `HEAD_ALIGN`, `HEAD_ROW`, `HEAD_SIZE`.  ValueError otherwise."""
+    plan = {}
+    for word in filter(None, spec.split(",")):
+        bits = word.split(".")
+        if (len(bits) != 4 or bits[0] not in HIDEABLE or bits[0] in plan or bits[1] not in HEAD_ALIGN
+                or bits[2] not in HEAD_ROW or bits[3] not in HEAD_SIZE):
+            raise ValueError(f"A heading cannot be placed as {word!r}.")
+        if bits[1:] != ["p", "p", "n"]:
+            plan[bits[0]] = (bits[1], bits[2], bits[3])
+    return plan
+
+
+def head_texts(tree: ET.ElementTree, part_too: bool = False) -> list[dict]:
+    """What the head of this file says, each with its kind and, where the
+    file states one, its column: the first page's credits, or with no
+    credits the titles and names.  A credit of no stated kind is the kind
+    whose text it repeats, or `other`.
+
+    A file with no credits prints no instrument in its head, and its one
+    part's name becomes one only with `part_too`: where the player placed
+    it, which is asking for it."""
+    root = tree.getroot()
+    work = root.find("work")
+    work_title = (work.findtext("work-title") or "").strip() if work is not None else ""
+    movement_title = (root.findtext("movement-title") or "").strip()
+    named = {"title": work_title or movement_title,
+             "movement": movement_title if work_title else ""}
+    identification = root.find("identification")
+    if identification is not None:
+        for creator in identification.findall("creator"):
+            if creator.get("type") in ("composer", "arranger") and (creator.text or "").strip():
+                named.setdefault(creator.get("type"), creator.text.strip())
+    kind_of = {v: k for k, v in _CREDIT.items()}
+    out = []
+    for credit in root.findall("credit"):
+        if credit.get("page", "1") != "1":
+            continue
+        words = credit.findall("credit-words")
+        text = " ".join(" ".join((w.text or "").split()) for w in words).strip()
+        if not text:
+            continue
+        kind = kind_of.get((credit.findtext("credit-type") or "").strip().lower())
+        if kind is None:
+            kind = next((k for k, v in named.items() if v and v == text), "other")
+        justify = words[0].get("justify")
+        out.append({"kind": kind, "text": text,
+                    "justify": justify if justify in _ANCHOR else None})
+    if not out:
+        parts = root.findall("part-list/score-part")
+        if part_too and len(parts) == 1 and (parts[0].findtext("part-name") or "").strip():
+            named["part"] = parts[0].findtext("part-name").strip()
+        out = [{"kind": k, "text": named[k], "justify": None}
+               for k in HIDEABLE if named.get(k)]
+    return out
+
+
+def head_rows(texts: list[dict], plan: dict) -> list[list[dict]]:
+    """The head laid out: rows from the top, each a list of
+    {text, kind, column, lines (its height in lines), top (lines from the
+    top of the head)}.  What shares a column of a row is stacked."""
+    rows: dict[int, list[dict]] = {}
+    for text in texts:
+        column, row, lines = _HEAD_DEFAULT[text["kind"]]
+        column = text["justify"] or column
+        a, r, s = plan.get(text["kind"], ("p", "p", "n"))
+        rows.setdefault(HEAD_ROW[r] or row, []).append(
+            {"text": text["text"], "kind": text["kind"], "column": HEAD_ALIGN[a] or column,
+             "lines": lines * HEAD_SIZE[s]})
+    out, top = [], 0.0
+    for number in sorted(rows):
+        used: dict[str, float] = {}
+        for item in rows[number]:
+            item["top"] = top + used.get(item["column"], 0.0)
+            used[item["column"]] = used.get(item["column"], 0.0) + item["lines"]
+        top += max(used.values())
+        out.append(rows[number])
+    return out
+
+
+def with_head(tree: ET.ElementTree, plan: dict) -> tuple[ET.ElementTree, list[list[dict]]]:
+    """The file with its head taken out and room for the planned one held
+    open, and the planned head.  With nothing planned, or nothing to print,
+    the file as it is and no rows: Verovio prints the head its own way."""
+    texts = head_texts(tree, "part" in plan) if plan else []
+    if not texts:
+        return tree, []
+    rows = head_rows(texts, plan)
+    high = max(i["top"] + i["lines"] for row in rows for i in row)
+    root = tree.getroot()
+    for credit in list(root.findall("credit")):
+        root.remove(credit)
+    at = next((i for i, child in enumerate(root) if child.tag == "part-list"), len(root))
+    # 0.35 of a line may hang into the white Verovio leaves under its head
+    for n in range(max(1, math.ceil(high - 0.35))):
+        credit = ET.Element("credit", page="1")
+        ET.SubElement(credit, "credit-words", justify="right", valign="top").text = _PLACE_HOLDER
+        root.insert(at, credit)
+    return tree, rows
+
+
+def set_head(svg: str, rows: list[list[dict]]) -> str:
+    """The first page's picture with the planned head written where the
+    place-holders are.  The right edge, the size of a line and the height of
+    a line are read off the place-holders, so a page of another size works."""
+    found = _PG_HEAD.search(svg)
+    if not rows or found is None:
+        return svg
+    marks = re.findall(r'x="(-?[\d.]+)" y="(-?[\d.]+)"', found.group(2))
+    size = re.search(r'font-size="([\d.]+)px">' + _PLACE_HOLDER, found.group(2))
+    if not marks or size is None:
+        return svg
+    right, first = float(marks[0][0]), float(marks[0][1])
+    size = float(size.group(1))
+    pitch = float(marks[1][1]) - first if len(marks) > 1 else size * 0.89
+    x = {"left": 0.0, "center": right / 2, "right": right}
+    made = []
+    for row in rows:
+        for item in row:
+            px = size * item["lines"]
+            y = item["top"] * pitch + first * item["lines"]
+            made.append(f'\n<text font-size="0px"><tspan class="rend" data-head="{item["kind"]}" '
+                        f'x="{x[item["column"]]:.0f}" y="{y:.0f}" '
+                        f'text-anchor="{_ANCHOR[item["column"]]}"><tspan class="text">'
+                        f'<tspan font-size="{px:.0f}px">{escape(item["text"])}</tspan></tspan></tspan></text>')
+    return svg[:found.start(2)] + "".join(made) + svg[found.end(2):]
+
+
+_ATTRIBUTE_ORDER = ("divisions", "key", "time", "staves", "part-symbol", "instruments", "clef",
+                    "staff-details", "transpose")
+
+
+def _standing(measures) -> ET.Element | None:
+    """The clef, key, time and the rest in force after these bars, as one
+    `attributes`: what a part cut at this point has to open with."""
+    held: dict[tuple[str, str], ET.Element] = {}
+    for measure in measures:
+        for attributes in measure.iter("attributes"):
+            for child in attributes:
+                if child.tag in _ATTRIBUTE_ORDER:
+                    held[(child.tag, child.get("number", ""))] = child
+    if not held:
+        return None
+    made = ET.Element("attributes")
+    for tag in _ATTRIBUTE_ORDER:
+        for (kind, _), child in sorted(held.items(), key=lambda kv: kv[0][1]):
+            if kind == tag:
+                made.append(copy.deepcopy(child))
+    return made
+
+
+def in_movements(tree: ET.ElementTree, breaks: list[int]) -> list[ET.ElementTree]:
+    """The file cut at these bars into files of its own, each opening with
+    the clef, key and time that stand there.  Drawing each by itself is what
+    starts it on a new page (Verovio's `smart` breaks, which the lines need,
+    take no page break from a file).  A bar keeps the id it had, so where a
+    bar is on its page is still known by its place in the whole file.  Only
+    the first keeps the head of the file: the title is printed once."""
+    root = tree.getroot()
+    count = max((len(p.findall("measure")) for p in root.findall("part")), default=0)
+    cuts = [0] + [b for b in sorted(set(breaks)) if 0 < b < count] + [count]
+    if len(cuts) == 2:
+        return [tree]
+    out = []
+    for k, (start, end) in enumerate(zip(cuts, cuts[1:])):
+        piece = copy.deepcopy(root)
+        if k:
+            for tag in ("work", "movement-title", "movement-number", "credit"):
+                for found in piece.findall(tag):
+                    piece.remove(found)
+        for part, whole in zip(piece.findall("part"), root.findall("part")):
+            measures = part.findall("measure")
+            for i, measure in enumerate(measures):
+                if not start <= i < end:
+                    part.remove(measure)
+            standing = _standing(whole.findall("measure")[:start]) if k else None
+            if standing is not None and start < len(measures):
+                measures[start].insert(0, standing)
+        out.append(ET.ElementTree(piece))
+    return out
 
 
 def page_boxes(svg: str, page: int) -> tuple[list[list], float, float]:
@@ -209,10 +518,104 @@ def checked(body: dict) -> dict:
     return body
 
 
+# What can be set about how the viewer behaves, and the values each takes.
+# `app/src/lib/prefs.ts` holds the same list (a test reads both); a setting is
+# added in both places or the server refuses it.
+_COLOUR = re.compile(r"^#[0-9a-fA-F]{6}$")
+SETTINGS: dict[str, object] = {
+    "turnBy": ("both", "tap", "drag"),
+    "zones": ("edges", "right", "bottom"),
+    "step": ("page", "part", "one"),
+    "part": (30, 70),
+    "snap": bool,
+    "animation": ("none", "slide", "fade"),
+    "surround": ("theme", "black", "paper", "custom"),
+    "surroundColour": _COLOUR,
+    "paper": ("white", "warm", "night"),
+    "margin": ("none", "small", "large"),
+    "surface": ("last", "score", "scan"),
+    "two": bool,
+    "fit": ("page", "width"),
+    "profile": tuple(PROFILES),
+    "doubts": bool,
+    "card": bool,
+    "keys": ("all", "pages", "sideways", "updown", "space"),
+    "keysSwap": bool,
+    "awake": bool,
+    "showTitle": bool,
+    "showSubtitle": bool,
+    "showComposer": bool,
+    "showArranger": bool,
+    "showPart": bool,
+    "showMovement": bool,
+    "movements": MOVEMENTS,
+    **{f"{what}{kind.capitalize()}": allowed for kind in HIDEABLE
+       for what, allowed in (("at", ("printed", "left", "centre", "right")),
+                             ("row", ("printed", "1", "2")),
+                             ("size", ("small", "normal", "large")))},
+}
+SCOPES = ("common", "setlist", "piece")
+
+
+def clean_settings(body) -> dict:
+    """One level's settings as kept: only what is set there, each a value
+    its setting takes.  Anything else is refused, not dropped: a device that
+    sends a setting this server does not know is told so."""
+    if not isinstance(body, dict):
+        raise ValueError("Settings are sent as one object.")
+    out = {}
+    for key, value in body.items():
+        if value is None:
+            continue                       # "not set here"
+        allowed = SETTINGS.get(key)
+        if allowed is None:
+            raise ValueError(f"There is no viewer setting called {key!r}.")
+        if allowed is bool:
+            good = isinstance(value, bool)
+        elif isinstance(allowed, re.Pattern):
+            good = isinstance(value, str) and bool(allowed.match(value))
+        elif isinstance(allowed[0], int):
+            good = (isinstance(value, int) and not isinstance(value, bool)
+                    and allowed[0] <= value <= allowed[1])
+        else:
+            good = isinstance(value, str) and value in allowed
+        if not good:
+            raise ValueError(f"The viewer setting {key!r} cannot be {value!r}.")
+        out[key] = value
+    return out
+
+
+def checked_action(body) -> dict:
+    """A row of the history as a device sent it, or ValueError."""
+    if not isinstance(body, dict):
+        raise ValueError("A row of the history is an object.")
+    if not isinstance(body.get("id"), str) or not _ID.match(body["id"]):
+        raise ValueError("A row of the history needs an id of 6 to 40 letters, digits, - or _.")
+    if body.get("kind") not in ACTION_KINDS:
+        raise ValueError("A row of the history says what kind of thing was done.")
+    label = body.get("label")
+    if not isinstance(label, str) or not 0 < len(label) <= 200:
+        raise ValueError("A row of the history says what was done, in a few words.")
+    if body.get("surface") not in SURFACES:
+        raise ValueError("A row of the history is on a scan or on the engraving.")
+    page = body.get("page")
+    if page is not None and (not isinstance(page, int) or isinstance(page, bool) or page < 1):
+        raise ValueError("A row of the history names its page, or none.")
+    for side in ("added", "removed"):
+        ids = body.get(side)
+        if (not isinstance(ids, list) or len(ids) > MAX_OPS
+                or any(not isinstance(i, str) or not _ID.match(i) for i in ids)):
+            raise ValueError("A row of the history lists the markings it put on and took off.")
+    return {"id": body["id"], "kind": body["kind"], "label": label, "surface": body["surface"],
+            "page": page, "added": list(body["added"]), "removed": list(body["removed"])}
+
+
 def forget_piece(db, piece_id: str) -> None:
     """A piece's markings go when the piece does, and it leaves every set list."""
     db.execute("DELETE FROM annotations WHERE piece_id = ?", (piece_id,))
+    db.execute("DELETE FROM viewer_settings WHERE scope = 'piece' AND target = ?", (piece_id,))
     db.execute("DELETE FROM annotation_ops WHERE piece_id = ?", (piece_id,))
+    db.execute("DELETE FROM annotation_actions WHERE piece_id = ?", (piece_id,))
     for row in db.execute("SELECT id, items_json FROM setlists WHERE items_json LIKE ?",
                           (f'%"{piece_id}"%',)).fetchall():
         items = json.loads(row["items_json"])
@@ -226,6 +629,7 @@ class Push(BaseModel):
     ops: list[dict] = []
     after: int = 0
     version: str | None = None
+    history: int | None = None     # the history cursor; None: a device that keeps no history
 
 
 class SetlistBody(BaseModel):
@@ -282,25 +686,53 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             return store.blob_path(row["sha"]).read_bytes()
         return None
 
-    def drawn(row, profile: str) -> str:
+    def drawn(row, profile: str, hide: str = "", movements: str = "source", head: str = "") -> str:
         """Draw a version at a profile, once: every page and the index are
-        kept from the one layout.  Returns the cache kind."""
+        kept from the one layout.  `hide` (kinds of heading, comma between)
+        and `movements` are how the player wants it printed, and are part of
+        what the layout is kept under.  Returns the cache kind."""
         if profile not in PROFILES:
             raise HTTPException(404, "There is no such page size.")
+        hidden = sorted({h for h in hide.split(",") if h})
+        if any(h not in HIDEABLE for h in hidden) or movements not in MOVEMENTS:
+            raise HTTPException(422, "A page cannot be drawn that way.")
+        try:
+            plan = head_plan(head)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
         kind = f"view{render.LAYOUT}.{VIEW}-{profile}"
+        if hidden:
+            kind += "-h." + ".".join(hidden)
+        if movements != "source":
+            kind += f"-m.{movements}"
+        if plan:
+            kind += "-p." + "_".join(k + "".join(plan[k]) for k in sorted(plan))
         if kept(row["id"], kind, 0) is None:
             tree = with_bar_ids(ET.parse(store.blob_path(row["musicxml_sha"])))
+            breaks = page_breaks(tree, movement_starts(tree), movements)
             width, height = PROFILES[profile]
+            pages: list[str] = []
             try:
-                pages = render.draw_pages(ET.tostring(tree.getroot(), encoding="unicode"),
-                                          width, height)
+                for piece in in_movements(without(tree, hidden), breaks):
+                    before = len(pages)
+                    piece, rows = with_head(piece, {} if before else plan)
+                    made = render.draw_pages(ET.tostring(piece.getroot(), encoding="unicode"),
+                                             width, height)
+                    if rows and made:
+                        made[0] = set_head(made[0], rows)
+                    # Verovio's own page header ("– 2 –" from the second page
+                    # on) came back from the Windows build with its dashes
+                    # decoded as cp1252 and drew as "â€“ 2 â€“".  Those three
+                    # characters together are nothing a title holds, so they
+                    # are put right here.  A movement drawn by itself numbers
+                    # its pages from 1: the number is made the piece's.
+                    made = [svg.replace("â€“", "–") for svg in made]
+                    if before:
+                        made = [_PAGE_NUMBER.sub(lambda m: f"{m.group(1)}{before + int(m.group(2))}"
+                                                 f"{m.group(3)}", svg) for svg in made]
+                    pages += made
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from None
-            # Verovio's own page header ("– 2 –" from the second page on) came
-            # back from the Windows build with its dashes decoded as cp1252 and
-            # drew as "â€“ 2 â€“".  Those three characters together are nothing
-            # a title holds, so they are put right here.
-            pages = [svg.replace("â€“", "–") for svg in pages]
             index = json.dumps(index_of(pages, tree)).encode()
             shas = [store.put_blob(svg.encode()) for svg in pages]
             with store.db() as db:
@@ -314,18 +746,21 @@ def install(app: FastAPI, store: Store, require_device) -> None:
     forever = {"Cache-Control": "private, max-age=31536000, immutable"}
 
     @app.get("/api/versions/{version_id}/view/{profile}")
-    def view_index(version_id: str, profile: str, device: auth.Device = Depends(require_device)):
+    def view_index(version_id: str, profile: str, hide: str = "", movements: str = "source",
+                   head: str = "", device: auth.Device = Depends(require_device)):
         """A version's pages at one page size: how many, and where every
-        bar's staff is on its page (`index_of`)."""
+        bar's staff is on its page (`index_of`).  `hide` leaves headings off
+        the page (`HIDEABLE`), `movements` says where a movement starts."""
         row = version_row(device, version_id)
-        kind = drawn(row, profile)
+        kind = drawn(row, profile, hide, movements, head)
         return Response(kept(version_id, kind, 0), media_type="application/json", headers=forever)
 
     @app.get("/api/versions/{version_id}/view/{profile}/{page}.svg")
-    def view_page(version_id: str, profile: str, page: int,
+    def view_page(version_id: str, profile: str, page: int, hide: str = "",
+                  movements: str = "source", head: str = "",
                   device: auth.Device = Depends(require_device)):
         row = version_row(device, version_id)
-        kind = drawn(row, profile)
+        kind = drawn(row, profile, hide, movements, head)
         data = kept(version_id, kind, page) if page >= 1 else None
         if data is None:
             raise HTTPException(404, "There is no such page.")
@@ -345,7 +780,50 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             return bar_map(a, b) if a is not None and b is not None else []
         return maps.get((old, new), make)
 
-    def state(piece_id: str, after: int, version: str | None) -> dict:
+    def described(row, device: auth.Device) -> dict:
+        return {"id": row["id"], "seq": row["seq"], "kind": row["kind"], "label": row["label"],
+                "surface": row["surface"], "page": row["page"], "at": row["at"],
+                "added": json.loads(row["added_json"]), "removed": json.loads(row["removed_json"]),
+                "state": row["state"], "mine": row["device_id"] == device.id}
+
+    def held(db, piece_id: str, rows) -> dict:
+        """The markings these rows name that are off the page now: what a
+        device needs to show one again when a row is undone or redone while
+        the server cannot be reached."""
+        named = sorted({i for row in rows if row["state"] != "dropped"
+                        for i in json.loads(row["added_json"]) + json.loads(row["removed_json"])})
+        out = {}
+        for start in range(0, len(named), 500):
+            lot = named[start:start + 500]
+            for found in db.execute(
+                    f"SELECT id, body_json FROM annotations WHERE piece_id = ? AND removed = 1 "
+                    f"AND id IN ({','.join('?' * len(lot))})", (piece_id, *lot)):
+                out[found["id"]] = json.loads(found["body_json"])
+        return out
+
+    def history_of(db, piece_id: str, device: auth.Device, since: int) -> dict:
+        """The rows of the history a device lacks: with `since` 0 the newest
+        `HISTORY_PAGE` that were not dropped; otherwise every row that was
+        added or changed its state after that cursor."""
+        cursor = db.execute("SELECT COALESCE(MAX(rev), 0) FROM annotation_actions WHERE "
+                            "piece_id = ?", (piece_id,)).fetchone()[0]
+        if since <= 0:
+            rows = db.execute("SELECT * FROM annotation_actions WHERE piece_id = ? AND "
+                              "state != 'dropped' ORDER BY seq DESC LIMIT ?",
+                              (piece_id, HISTORY_PAGE + 1)).fetchall()
+            more, rows = len(rows) > HISTORY_PAGE, list(reversed(rows[:HISTORY_PAGE]))
+        else:
+            rows = db.execute("SELECT * FROM annotation_actions WHERE piece_id = ? AND rev > ? "
+                              "ORDER BY seq", (piece_id, since)).fetchall()
+            more = None
+        out = {"cursor": cursor, "actions": [described(r, device) for r in rows],
+               "held": held(db, piece_id, rows)}
+        if more is not None:
+            out["more"] = more
+        return out
+
+    def state(piece_id: str, after: int, version: str | None, device: auth.Device | None = None,
+              history: int | None = None) -> dict:
         """What a device that has seen everything up to `after` lacks."""
         with store.db(write=False) as db:
             cursor = db.execute("SELECT COALESCE(MAX(seq), 0) FROM annotation_ops WHERE "
@@ -355,17 +833,22 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                                   "removed = 0 ORDER BY created", (piece_id,)).fetchall()
                 removed = []
             else:
-                rows = db.execute(
-                    "SELECT a.body_json FROM annotation_ops o JOIN annotations a ON "
-                    "a.id = o.annotation_id WHERE o.piece_id = ? AND o.seq > ? AND "
-                    "o.op = 'add' AND a.removed = 0 ORDER BY o.seq", (piece_id, after)).fetchall()
-                removed = [r[0] for r in db.execute(
-                    "SELECT annotation_id FROM annotation_ops WHERE piece_id = ? AND seq > ? "
-                    "AND op = 'remove' ORDER BY seq", (piece_id, after))]
+                # Every marking something happened to since, as it is now: a
+                # marking taken off and put back since is on the page.
+                touched = db.execute(
+                    "SELECT a.id, a.body_json, a.removed FROM annotations a WHERE a.piece_id = ? "
+                    "AND a.id IN (SELECT annotation_id FROM annotation_ops WHERE piece_id = ? "
+                    "AND seq > ?) ORDER BY a.created", (piece_id, piece_id, after)).fetchall()
+                rows = [(r["body_json"],) for r in touched if not r["removed"]]
+                removed = [r["id"] for r in touched if r["removed"]]
             others = [r[0] for r in db.execute(
                 "SELECT DISTINCT version_id FROM annotations WHERE piece_id = ? AND removed = 0 "
                 "AND surface = 'score' AND version_id IS NOT NULL", (piece_id,))]
+            past = (history_of(db, piece_id, device, history)
+                    if history is not None and device is not None else None)
         out = {"cursor": cursor, "added": [json.loads(r[0]) for r in rows], "removed": removed}
+        if past is not None:
+            out["history"] = past
         if version:
             # Where the bars of every version that carries a marking are in
             # the version being shown.
@@ -374,14 +857,28 @@ def install(app: FastAPI, store: Store, require_device) -> None:
 
     @app.get("/api/pieces/{piece_id}/annotations")
     def annotations(piece_id: str, after: int = 0, version: str | None = None,
-                    device: auth.Device = Depends(require_device)):
+                    history: int | None = None, device: auth.Device = Depends(require_device)):
         """The markings on a piece: everything (`after` 0) or what has
         happened since a cursor.  With `version`, also where the bars of the
-        other versions that carry markings are in that one."""
+        other versions that carry markings are in that one.  With `history`,
+        also the rows of the history since that cursor (0: the newest)."""
         piece_row(device, piece_id)
         if version and version_row(device, version)["piece_id"] != piece_id:
             raise HTTPException(404, "This piece has no such version.")
-        return state(piece_id, after, version)
+        return state(piece_id, after, version, device, history)
+
+    @app.get("/api/pieces/{piece_id}/history")
+    def older_history(piece_id: str, before: int, device: auth.Device = Depends(require_device)):
+        """The rows of the history before one a device already has, newest
+        `HISTORY_PAGE` of them, oldest first."""
+        piece_row(device, piece_id)
+        with store.db(write=False) as db:
+            rows = db.execute("SELECT * FROM annotation_actions WHERE piece_id = ? AND seq < ? "
+                              "AND state != 'dropped' ORDER BY seq DESC LIMIT ?",
+                              (piece_id, before, HISTORY_PAGE + 1)).fetchall()
+            more, rows = len(rows) > HISTORY_PAGE, list(reversed(rows[:HISTORY_PAGE]))
+            return {"actions": [described(r, device) for r in rows], "more": more,
+                    "held": held(db, piece_id, rows)}
 
     @app.post("/api/pieces/{piece_id}/annotations")
     def push(piece_id: str, body: Push, device: auth.Device = Depends(require_device)):
@@ -398,13 +895,19 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             raise HTTPException(404, "This piece has no such version.")
         adds = []
         for op in body.ops:
-            if op.get("op") == "add":
-                try:
+            what = op.get("op")
+            try:
+                if what == "add":
                     adds.append(checked(op.get("annotation")))
-                except ValueError as exc:
-                    raise HTTPException(422, str(exc)) from None
-            elif op.get("op") != "remove" or not isinstance(op.get("id"), str):
-                raise HTTPException(422, "A marking is added or removed.")
+                elif what == "action":
+                    op["action"] = checked_action(op.get("action"))
+                elif what == "state":
+                    if not isinstance(op.get("id"), str) or op.get("state") not in STATES:
+                        raise ValueError("A row of the history is done, undone or dropped.")
+                elif what not in ("remove", "restore") or not isinstance(op.get("id"), str):
+                    raise ValueError("A marking is added, removed or put back.")
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from None
         now = time.time()
         with store.db() as db:
             mine = {r[0] for r in db.execute("SELECT id FROM versions WHERE piece_id = ?",
@@ -413,8 +916,37 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                 anchor = marking["anchor"]
                 if anchor["surface"] == "score" and anchor["version"] not in mine:
                     raise HTTPException(422, "A marking names a version this piece does not have.")
+            def next_rev() -> int:
+                return db.execute("SELECT COALESCE(MAX(rev), 0) + 1 FROM annotation_actions "
+                                  "WHERE piece_id = ?", (piece_id,)).fetchone()[0]
+
             for op in body.ops:
-                if op["op"] == "add":
+                if op["op"] == "action":
+                    action = op["action"]
+                    db.execute(
+                        "INSERT OR IGNORE INTO annotation_actions (id, piece_id, account_id, "
+                        "device_id, kind, label, surface, page, added_json, removed_json, at, "
+                        "state, rev) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (action["id"], piece_id, device.account_id, device.id, action["kind"],
+                         action["label"], action["surface"], action["page"],
+                         json.dumps(action["added"]), json.dumps(action["removed"]), now, "done",
+                         next_rev()))
+                elif op["op"] == "state":
+                    # A dropped row stays dropped: something was done after it.
+                    db.execute("UPDATE annotation_actions SET state = ?, rev = ? WHERE id = ? "
+                               "AND piece_id = ? AND state != ? AND state != 'dropped'",
+                               (op["state"], next_rev(), op["id"], piece_id, op["state"]))
+                elif op["op"] == "restore":
+                    # Put back under its own id: only ever by undoing or
+                    # redoing a row of the history.  The marking itself is as
+                    # it was drawn; nothing about it can be changed this way.
+                    done = db.execute("UPDATE annotations SET removed = 0, removed_at = NULL, "
+                                      "removed_by = NULL WHERE id = ? AND piece_id = ? AND "
+                                      "removed = 1", (op["id"], piece_id))
+                    if done.rowcount:
+                        db.execute("INSERT INTO annotation_ops (piece_id, annotation_id, op, at) "
+                                   "VALUES (?,?,?,?)", (piece_id, op["id"], "restore", now))
+                elif op["op"] == "add":
                     marking = op["annotation"]
                     anchor = marking["anchor"]
                     done = db.execute(
@@ -435,7 +967,7 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                     if done.rowcount:
                         db.execute("INSERT INTO annotation_ops (piece_id, annotation_id, op, at) "
                                    "VALUES (?,?,?,?)", (piece_id, op["id"], "remove", now))
-        return state(piece_id, body.after, body.version)
+        return state(piece_id, body.after, body.version, device, body.history)
 
     # ---------------------------------------------------------- set lists
 
@@ -530,6 +1062,11 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                        "VALUES (?,?,?,?,?,?)", (fresh, device.account_id,
                                                 f"{row['name']} (copy)"[:200], json.dumps(items),
                                                 now, now))
+            # A copy plays as the list it was copied from does.
+            db.execute("INSERT INTO viewer_settings (account_id, scope, target, body_json, "
+                       "updated) SELECT account_id, scope, ?, body_json, ? FROM viewer_settings "
+                       "WHERE account_id = ? AND scope = 'setlist' AND target = ?",
+                       (fresh, now, device.account_id, setlist_id))
         return describe(setlist_row(device, fresh), titles(device))
 
     @app.delete("/api/setlists/{setlist_id}", status_code=204)
@@ -537,4 +1074,59 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         setlist_row(device, setlist_id)
         with store.db() as db:
             db.execute("DELETE FROM setlists WHERE id = ?", (setlist_id,))
+            db.execute("DELETE FROM viewer_settings WHERE scope = 'setlist' AND target = ?",
+                       (setlist_id,))
         return Response(status_code=204)
+
+    # ------------------------------------------------- how the viewer behaves
+
+    @app.get("/api/viewer-settings")
+    def viewer_settings(device: auth.Device = Depends(require_device)):
+        """Every level's settings, in one answer: there are few, and a device
+        about to play wants them all at once."""
+        out: dict = {"common": {}, "setlists": {}, "pieces": {}}
+        with store.db(write=False) as db:
+            for row in db.execute("SELECT scope, target, body_json FROM viewer_settings "
+                                  "WHERE account_id = ?", (device.account_id,)):
+                values = json.loads(row["body_json"])
+                if row["scope"] == "common":
+                    out["common"] = values
+                elif row["scope"] in ("setlist", "piece"):
+                    out[row["scope"] + "s"][row["target"]] = values
+        return out
+
+    def keep_settings(device: auth.Device, scope: str, target: str, body) -> dict:
+        try:
+            values = clean_settings(body)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        with store.db() as db:
+            if values:
+                db.execute("INSERT INTO viewer_settings (account_id, scope, target, body_json, "
+                           "updated) VALUES (?,?,?,?,?) ON CONFLICT (account_id, scope, target) "
+                           "DO UPDATE SET body_json = excluded.body_json, "
+                           "updated = excluded.updated",
+                           (device.account_id, scope, target, json.dumps(values), time.time()))
+            else:
+                # Nothing set here: the level inherits everything again.
+                db.execute("DELETE FROM viewer_settings WHERE account_id = ? AND scope = ? "
+                           "AND target = ?", (device.account_id, scope, target))
+        return values
+
+    @app.put("/api/viewer-settings/common")
+    def set_common(body: dict = Body(...), device: auth.Device = Depends(require_device)):
+        """The settings every piece starts from.  The whole level is sent;
+        what is left out goes back to the built-in value."""
+        return keep_settings(device, "common", "", body)
+
+    @app.put("/api/viewer-settings/setlist/{setlist_id}")
+    def set_for_setlist(setlist_id: str, body: dict = Body(...),
+                        device: auth.Device = Depends(require_device)):
+        setlist_row(device, setlist_id)
+        return keep_settings(device, "setlist", setlist_id, body)
+
+    @app.put("/api/viewer-settings/piece/{piece_id}")
+    def set_for_piece(piece_id: str, body: dict = Body(...),
+                      device: auth.Device = Depends(require_device)):
+        piece_row(device, piece_id)
+        return keep_settings(device, "piece", piece_id, body)

@@ -1,45 +1,75 @@
 import { describe, expect, it } from "vitest";
-import { Markings, type Keeper, type Kept, type Op, type Pulled } from "./markstore";
-import type { Stamp } from "./marks";
+import type { Action } from "./history";
+import { Markings, type Keeper, type Kept, type Op, type Pulled, type Said } from "./markstore";
+import type { Marking, Stamp } from "./marks";
 
 const mark = (id: string): Stamp => ({ id, kind: "stamp", layer: "mine", colour: "red", stamp: "breath", size: 1,
   anchor: { surface: "scan", page: 1, x: 0.5, y: 0.5 } });
+const said = (label = "Stamp: breath mark"): Said => ({ kind: "stamp", label, surface: "scan", page: 1 });
 
 function memory(): Keeper & { kept: Record<string, Kept> } {
   const kept: Record<string, Kept> = {};
   return { kept, load: (p) => structuredClone(kept[p] ?? { pending: [], refused: [] }), save: (p, k) => { kept[p] = structuredClone(k); } };
 }
 
-/** A server that keeps what it is sent, the way the real one does. */
-function server() {
-  const rows = new Map<string, { m: Stamp; removed: boolean }>();
-  const log: { seq: number; op: "add" | "remove"; id: string }[] = [];
-  const send = async (ops: Op[], after: number): Promise<Pulled> => {
+/** A server that keeps what it is sent, the way the real one does
+ *  (`server/viewer.py`, `push` and `state`), for as many devices as ask. */
+function server(page = 200) {
+  const rows = new Map<string, { m: Marking; removed: boolean }>();
+  const log: { seq: number; id: string }[] = [];
+  const actions: (Omit<Action, "mine"> & { device: string; rev: number })[] = [];
+  let rev = 0;
+  const describe_ = (a: (typeof actions)[number], device: string): Action => {
+    const { device: by, rev: _, ...rest } = a;
+    return { ...structuredClone(rest), mine: by === device };
+  };
+  const held = (list: typeof actions) => {
+    const out: Record<string, Marking> = {};
+    for (const a of list) if (a.state !== "dropped") for (const id of [...a.added, ...a.removed]) if (rows.get(id)?.removed) out[id] = rows.get(id)!.m;
+    return out;
+  };
+  const sender = (device: string) => async (ops: Op[], after: number, history: number): Promise<Pulled> => {
     for (const op of ops) {
-      if (op.op === "add" && !rows.has(op.annotation.id)) {
-        rows.set(op.annotation.id, { m: op.annotation as Stamp, removed: false });
-        log.push({ seq: log.length + 1, op: "add", id: op.annotation.id });
-      } else if (op.op === "remove" && rows.get(op.id)?.removed === false) {
-        rows.get(op.id)!.removed = true;
-        log.push({ seq: log.length + 1, op: "remove", id: op.id });
+      if (op.op === "add") {
+        if (!rows.has(op.annotation.id)) { rows.set(op.annotation.id, { m: op.annotation, removed: false }); log.push({ seq: log.length + 1, id: op.annotation.id }); }
+      } else if (op.op === "remove") {
+        if (rows.get(op.id)?.removed === false) { rows.get(op.id)!.removed = true; log.push({ seq: log.length + 1, id: op.id }); }
+      } else if (op.op === "restore") {
+        if (rows.get(op.id)?.removed === true) { rows.get(op.id)!.removed = false; log.push({ seq: log.length + 1, id: op.id }); }
+      } else if (op.op === "action") {
+        if (!actions.some((a) => a.id === op.action.id)) {
+          actions.push({ ...op.action, at: op.action.at ?? 0, seq: actions.length + 1, state: "done", device, rev: ++rev });
+        }
+      } else {
+        const a = actions.find((x) => x.id === op.id);
+        if (a && a.state !== "dropped" && a.state !== op.state) { a.state = op.state; a.rev = ++rev; }
       }
     }
-    const since = log.filter((l) => l.seq > after);
+    const touched = after <= 0 ? [...rows.keys()] : [...new Set(log.filter((l) => l.seq > after).map((l) => l.id))];
+    let list = history <= 0 ? actions.filter((a) => a.state !== "dropped") : actions.filter((a) => a.rev > history);
+    const more = history <= 0 ? list.length > page : undefined;
+    if (history <= 0) list = list.slice(-page);
     return {
       cursor: log.length,
-      added: since.filter((l) => l.op === "add" && !rows.get(l.id)!.removed).map((l) => rows.get(l.id)!.m),
-      removed: since.filter((l) => l.op === "remove").map((l) => l.id),
+      added: touched.filter((id) => !rows.get(id)!.removed).map((id) => rows.get(id)!.m),
+      removed: after <= 0 ? [] : touched.filter((id) => rows.get(id)!.removed),
+      history: { cursor: rev, actions: list.map((a) => describe_(a, device)), held: held(list), ...(more === undefined ? {} : { more }) },
     };
   };
-  return { rows, send, live: () => [...rows.values()].filter((r) => !r.removed).map((r) => r.m.id).sort() };
+  const older = (device: string) => async (before: number) => {
+    const list = actions.filter((a) => a.seq! < before && a.state !== "dropped");
+    return { actions: list.slice(-page).map((a) => describe_(a, device)), held: held(list.slice(-page)), more: list.length > page };
+  };
+  return { rows, actions, send: sender("one"), sender, older, live: () => [...rows.values()].filter((r) => !r.removed).map((r) => r.m.id).sort() };
 }
 
 const ids = (m: Markings) => [...m.live.keys()].sort();
+const labels = (m: Markings) => m.actions.map((a) => `${a.label}${a.state === "undone" ? " (undone)" : ""}`);
 
 describe("the markings of a piece on this device", () => {
   it("are on the page at once and reach the server on a sync", async () => {
     const remote = server(), store = new Markings("p", memory());
-    store.act({ added: [mark("a"), mark("b")], removed: [] });
+    store.act({ added: [mark("a"), mark("b")], removed: [] }, said());
     expect(ids(store)).toEqual(["a", "b"]);
     expect(remote.live()).toEqual([]);
     await store.sync(remote.send);
@@ -52,13 +82,14 @@ describe("the markings of a piece on this device", () => {
     const keeper = memory(), remote = server();
     const offline = async () => { throw Object.assign(new Error("The server could not be reached."), { status: 0 }); };
     const store = new Markings("p", keeper);
-    store.act({ added: [mark("a")], removed: [] });
+    store.act({ added: [mark("a")], removed: [] }, said());
     await store.sync(offline);
-    expect(store.trouble).toContain("1 change waiting");
-    expect(keeper.kept.p.pending).toHaveLength(1);
+    expect(store.trouble).toContain("2 changes waiting");       // the marking, and its row of the history
+    expect(keeper.kept.p.pending).toHaveLength(2);
     // the tab is closed and opened again: the marking is still on the page, and still waiting
     const again = new Markings("p", keeper);
     expect(ids(again)).toEqual(["a"]);
+    expect(again.canUndo).toBe(true);
     await again.sync(remote.send);
     expect(remote.live()).toEqual(["a"]);
     expect(again.trouble).toBe("");
@@ -67,10 +98,10 @@ describe("the markings of a piece on this device", () => {
 
   it("sent twice because the answer was lost are kept once", async () => {
     const remote = server(), store = new Markings("p", memory());
-    store.act({ added: [mark("a")], removed: [] });
+    store.act({ added: [mark("a")], removed: [] }, said());
     let lose = true;
-    const flaky = async (ops: Op[], after: number) => {
-      const answer = await remote.send(ops, after);
+    const flaky = async (ops: Op[], after: number, history: number) => {
+      const answer = await remote.send(ops, after, history);
       if (lose) { lose = false; throw Object.assign(new Error("dropped"), { status: 0 }); }
       return answer;
     };
@@ -78,31 +109,33 @@ describe("the markings of a piece on this device", () => {
     await store.sync(flaky);
     expect(remote.live()).toEqual(["a"]);
     expect(ids(store)).toEqual(["a"]);
+    expect(remote.actions).toHaveLength(1);
+    expect(store.actions).toHaveLength(1);
   });
 
   it("refused by the server are set aside, not thrown away, and the rest go", async () => {
     const keeper = memory(), remote = server(), store = new Markings("p", keeper);
-    store.act({ added: [mark("bad")], removed: [] });
+    store.act({ added: [mark("bad")], removed: [] }, said());
     await store.sync(async () => { throw Object.assign(new Error("A marking names its layer."), { status: 422 }); });
-    expect(store.refused).toHaveLength(1);
-    expect(keeper.kept.p.refused).toHaveLength(1);
+    expect(store.refused).toHaveLength(2);
+    expect(keeper.kept.p.refused).toHaveLength(2);
     expect(store.trouble).toContain("refused");
-    store.act({ added: [mark("good")], removed: [] });
+    store.act({ added: [mark("good")], removed: [] }, said());
     await store.sync(remote.send);
     expect(remote.live()).toEqual(["good"]);
   });
 
   it("take in what another device did, and keep what is still waiting here", async () => {
     const remote = server(), tablet = new Markings("p", memory()), laptop = new Markings("p", memory());
-    tablet.act({ added: [mark("a"), mark("b")], removed: [] });
-    await tablet.sync(remote.send);
-    await laptop.sync(remote.send);
+    tablet.act({ added: [mark("a"), mark("b")], removed: [] }, said());
+    await tablet.sync(remote.sender("tablet"));
+    await laptop.sync(remote.sender("laptop"));
     expect(ids(laptop)).toEqual(["a", "b"]);
-    laptop.act({ added: [mark("c")], removed: [mark("a")] });
-    tablet.act({ added: [mark("d")], removed: [] });
-    await laptop.sync(remote.send);
-    await tablet.sync(remote.send);
-    await laptop.sync(remote.send);
+    laptop.act({ added: [mark("c")], removed: [mark("a")] }, said());
+    tablet.act({ added: [mark("d")], removed: [] }, said());
+    await laptop.sync(remote.sender("laptop"));
+    await tablet.sync(remote.sender("tablet"));
+    await laptop.sync(remote.sender("laptop"));
     expect(ids(tablet)).toEqual(["b", "c", "d"]);
     expect(ids(laptop)).toEqual(["b", "c", "d"]);
     expect(remote.live()).toEqual(["b", "c", "d"]);
@@ -110,13 +143,13 @@ describe("the markings of a piece on this device", () => {
 
   it("removed on two devices at once are removed once and nothing breaks", async () => {
     const remote = server(), one = new Markings("p", memory()), two = new Markings("p", memory());
-    one.act({ added: [mark("a")], removed: [] });
-    await one.sync(remote.send);
-    await two.sync(remote.send);
-    one.act({ added: [], removed: [mark("a")] });
-    two.act({ added: [], removed: [mark("a")] });
-    await one.sync(remote.send);
-    await two.sync(remote.send);
+    one.act({ added: [mark("a")], removed: [] }, said());
+    await one.sync(remote.sender("one"));
+    await two.sync(remote.sender("two"));
+    one.act({ added: [], removed: [mark("a")] }, said("Erased breath mark"));
+    two.act({ added: [], removed: [mark("a")] }, said("Erased breath mark"));
+    await one.sync(remote.sender("one"));
+    await two.sync(remote.sender("two"));
     expect(remote.live()).toEqual([]);
     expect(ids(one)).toEqual([]);
     expect(ids(two)).toEqual([]);
@@ -124,75 +157,236 @@ describe("the markings of a piece on this device", () => {
 });
 
 describe("undo and redo", () => {
-  it("take a drawn marking off and put it back as a new one", async () => {
+  it("take a drawn marking off and put the same one back", async () => {
     const remote = server(), store = new Markings("p", memory());
-    store.act({ added: [mark("a")], removed: [] });
+    store.act({ added: [mark("a")], removed: [] }, said());
     expect(store.canUndo).toBe(true);
     store.undo();
     expect(ids(store)).toEqual([]);
     expect(store.canRedo).toBe(true);
     store.redo();
-    expect(store.live.size).toBe(1);
-    expect(ids(store)).not.toEqual(["a"]);        // a removed id is never used again
+    expect(ids(store)).toEqual(["a"]);
     store.undo();
-    expect(store.live.size).toBe(0);
     store.redo();
     await store.sync(remote.send);
-    expect(remote.live()).toHaveLength(1);
-    expect(store.live.has(remote.live()[0])).toBe(true);
+    expect(remote.live()).toEqual(["a"]);
+    expect(remote.rows.size).toBe(1);             // one marking, taken off and put back; no copies
   });
 
   it("bring back what an eraser or a clear took off, as one step", () => {
     const store = new Markings("p", memory());
-    store.act({ added: [mark("a"), mark("b"), mark("c")], removed: [] });
-    store.act({ added: [], removed: [mark("a"), mark("b")] });
+    store.act({ added: [mark("a"), mark("b"), mark("c")], removed: [] }, said());
+    store.act({ added: [], removed: [mark("a"), mark("b")] }, said("Erased 2 markings"));
     expect(ids(store)).toEqual(["c"]);
     store.undo();
-    expect(store.live.size).toBe(3);
+    expect(ids(store)).toEqual(["a", "b", "c"]);
     store.redo();
     expect(ids(store)).toEqual(["c"]);
-  });
-
-  it("undo a move as a move back", () => {
-    const store = new Markings("p", memory());
-    store.act({ added: [mark("a")], removed: [] });
-    store.act({ added: [{ ...mark("a2"), anchor: { surface: "scan", page: 1, x: 0.9, y: 0.9 } }], removed: [mark("a")] });
-    expect(ids(store)).toEqual(["a2"]);
-    store.undo();
-    expect(store.live.size).toBe(1);
-    expect([...store.live.values()][0].anchor).toEqual({ surface: "scan", page: 1, x: 0.5, y: 0.5 });
   });
 
   it("undo all the way back through a move, and redo all the way forward", () => {
     const store = new Markings("p", memory());
     const moved = { ...mark("a2"), anchor: { surface: "scan" as const, page: 1, x: 0.9, y: 0.9 } };
-    store.act({ added: [mark("a")], removed: [] });
-    store.act({ added: [moved], removed: [mark("a")] });
+    store.act({ added: [mark("a")], removed: [] }, said());
+    store.act({ added: [moved], removed: [mark("a")] }, said("Moved breath mark"));
+    expect(ids(store)).toEqual(["a2"]);
     store.undo();
+    expect(ids(store)).toEqual(["a"]);
     store.undo();
-    expect(store.live.size).toBe(0);          // the marking put back by the first undo is found by the second
+    expect(store.live.size).toBe(0);
     expect(store.canUndo).toBe(false);
     store.redo();
-    expect([...store.live.values()].map((m) => m.anchor)).toEqual([mark("a").anchor]);
+    expect(ids(store)).toEqual(["a"]);
     store.redo();
-    expect([...store.live.values()].map((m) => m.anchor)).toEqual([moved.anchor]);
+    expect(ids(store)).toEqual(["a2"]);
     store.undo(); store.undo(); store.redo(); store.redo(); store.undo();
-    expect([...store.live.values()].map((m) => m.anchor)).toEqual([mark("a").anchor]);
+    expect(ids(store)).toEqual(["a"]);
   });
 
-  it("a new action forgets what could have been redone", () => {
-    const store = new Markings("p", memory());
-    store.act({ added: [mark("a")], removed: [] });
+  it("a new action drops what could have been redone, on the server too", async () => {
+    const remote = server(), store = new Markings("p", memory());
+    store.act({ added: [mark("a")], removed: [] }, said("first"));
+    store.act({ added: [mark("b")], removed: [] }, said("second"));
     store.undo();
-    store.act({ added: [mark("b")], removed: [] });
+    expect(labels(store)).toEqual(["first", "second (undone)"]);
+    store.act({ added: [mark("c")], removed: [] }, said("third"));
+    expect(labels(store)).toEqual(["first", "third"]);
     expect(store.canRedo).toBe(false);
     expect(store.redo()).toBeNull();
+    await store.sync(remote.send);
+    expect(remote.actions.map((a) => `${a.label}:${a.state}`)).toEqual(["first:done", "second:dropped", "third:done"]);
+    expect(remote.rows.has("b")).toBe(true);        // the marking itself is kept, off the page
+    expect(remote.live()).toEqual(["a", "c"]);
   });
 
-  it("an action that changes nothing is not a step", () => {
+  it("an action that changes nothing is not a row", () => {
     const store = new Markings("p", memory());
-    store.act({ added: [], removed: [mark("never")] });
+    expect(store.act({ added: [], removed: [mark("never")] }, said())).toBeNull();
     expect(store.canUndo).toBe(false);
     expect(store.pending).toEqual([]);
+  });
+});
+
+describe("the history, kept with the piece", () => {
+  async function five(remote = server(), keeper = memory()) {
+    const store = new Markings("p", keeper);
+    for (const id of ["a", "b", "c", "d", "e"]) store.act({ added: [mark(id)], removed: [] }, said(id));
+    await store.sync(remote.send);
+    return { remote, keeper, store };
+  }
+
+  it("is there after the tab was closed, and a row made before can be undone", async () => {
+    const { remote } = await five();
+    const again = new Markings("p", memory());
+    await again.sync(remote.send);
+    expect(labels(again)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(again.actions.every((a) => a.seq !== null && a.mine)).toBe(true);
+    again.undo();
+    await again.sync(remote.send);
+    expect(remote.live()).toEqual(["a", "b", "c", "d"]);
+    expect(remote.actions[4].state).toBe("undone");
+  });
+
+  it("goes back three rows at once, stays there over a reload, and comes forward again", async () => {
+    const { remote, store } = await five();
+    expect(store.jump(1)).toBe(3);
+    expect(ids(store)).toEqual(["a", "b"]);
+    expect(labels(store)).toEqual(["a", "b", "c (undone)", "d (undone)", "e (undone)"]);
+    await store.sync(remote.send);
+    expect(remote.live()).toEqual(["a", "b"]);
+    // another visit: the page and the list are as they were left
+    const again = new Markings("p", memory());
+    await again.sync(remote.send);
+    expect(ids(again)).toEqual(["a", "b"]);
+    expect(labels(again)).toEqual(["a", "b", "c (undone)", "d (undone)", "e (undone)"]);
+    again.redo();
+    expect(ids(again)).toEqual(["a", "b", "c"]);      // put back from what the server sent with the rows
+    expect(again.jump(4)).toBe(2);
+    expect(ids(again)).toEqual(["a", "b", "c", "d", "e"]);
+    await again.sync(remote.send);
+    expect(remote.live()).toEqual(["a", "b", "c", "d", "e"]);
+    expect(remote.rows.size).toBe(5);
+  });
+
+  it("goes back before everything, and a new action then drops every greyed row", async () => {
+    const { remote, store } = await five();
+    store.jump(-1);
+    expect(ids(store)).toEqual([]);
+    store.act({ added: [mark("z")], removed: [] }, said("z"));
+    expect(labels(store)).toEqual(["z"]);
+    await store.sync(remote.send);
+    expect(remote.actions.filter((a) => a.state === "dropped")).toHaveLength(5);
+    expect(remote.live()).toEqual(["z"]);
+    const again = new Markings("p", memory());
+    await again.sync(remote.send);
+    expect(labels(again)).toEqual(["z"]);
+  });
+
+  it("jumps through a move and an erase with every marking ending where the row says", async () => {
+    const remote = server(), store = new Markings("p", memory());
+    const moved = { ...mark("a2"), anchor: { surface: "scan" as const, page: 1, x: 0.9, y: 0.9 } };
+    store.act({ added: [mark("a")], removed: [] }, said("drawn"));
+    store.act({ added: [moved], removed: [mark("a")] }, said("moved"));
+    store.act({ added: [mark("b")], removed: [] }, said("another"));
+    store.act({ added: [], removed: [moved, mark("b")] }, said("cleared"));
+    expect(ids(store)).toEqual([]);
+    store.jump(0);
+    expect(ids(store)).toEqual(["a"]);
+    store.jump(2);
+    expect(ids(store)).toEqual(["a2", "b"]);
+    store.jump(3);
+    expect(ids(store)).toEqual([]);
+    store.jump(1);
+    await store.sync(remote.send);
+    expect(remote.live()).toEqual(["a2"]);
+  });
+
+  it("holds the newest rows and fetches older ones when asked", async () => {
+    const { remote } = await five(server(3));
+    const again = new Markings("p", memory());
+    await again.sync(remote.send);
+    expect(labels(again)).toEqual(["c", "d", "e"]);
+    expect(again.more).toBe(true);
+    await again.older(remote.older("one"));
+    expect(labels(again)).toEqual(["a", "b", "c", "d", "e"]);
+    expect(again.more).toBe(false);
+  });
+
+  it("undone with no network after a reload still takes the marking off, and says so to the server later", async () => {
+    const { remote } = await five();
+    const keeper = memory(), again = new Markings("p", keeper);
+    await again.sync(remote.send);
+    const offline = async () => { throw Object.assign(new Error("offline"), { status: 0 }); };
+    again.undo();
+    again.undo();
+    again.redo();
+    await again.sync(offline);
+    expect(ids(again)).toEqual(["a", "b", "c", "d"]);
+    const later = new Markings("p", keeper);      // the tab closed and opened, still offline
+    expect(later.pending.length).toBeGreaterThan(0);
+    await later.sync(remote.send);
+    expect(remote.live()).toEqual(["a", "b", "c", "d"]);
+    expect(labels(later)).toEqual(["a", "b", "c", "d", "e (undone)"]);
+  });
+});
+
+describe("two devices and one history", () => {
+  it("each sees the other's rows, in the order the server took them, and whose they are", async () => {
+    const remote = server(), tablet = new Markings("p", memory()), laptop = new Markings("p", memory());
+    tablet.act({ added: [mark("t1")], removed: [] }, said("tablet one"));
+    await tablet.sync(remote.sender("tablet"));
+    laptop.act({ added: [mark("l1")], removed: [] }, said("laptop one"));
+    await laptop.sync(remote.sender("laptop"));
+    tablet.act({ added: [mark("t2")], removed: [] }, said("tablet two"));
+    await tablet.sync(remote.sender("tablet"));
+    await laptop.sync(remote.sender("laptop"));
+    expect(labels(laptop)).toEqual(["tablet one", "laptop one", "tablet two"]);
+    expect(laptop.actions.map((a) => a.mine)).toEqual([false, true, false]);
+    expect(labels(tablet)).toEqual(["tablet one", "laptop one", "tablet two"]);
+  });
+
+  it("a row undone on one is greyed on the other, and can be done again there", async () => {
+    const remote = server(), tablet = new Markings("p", memory()), laptop = new Markings("p", memory());
+    tablet.act({ added: [mark("t1")], removed: [] }, said("tablet one"));
+    await tablet.sync(remote.sender("tablet"));
+    await laptop.sync(remote.sender("laptop"));
+    tablet.undo();
+    await tablet.sync(remote.sender("tablet"));
+    await laptop.sync(remote.sender("laptop"));
+    expect(labels(laptop)).toEqual(["tablet one (undone)"]);
+    expect(ids(laptop)).toEqual([]);
+    laptop.redo();
+    expect(ids(laptop)).toEqual(["t1"]);
+    await laptop.sync(remote.sender("laptop"));
+    await tablet.sync(remote.sender("tablet"));
+    expect(ids(tablet)).toEqual(["t1"]);
+    expect(labels(tablet)).toEqual(["tablet one"]);
+  });
+
+  it("undoing a row takes back only what that row did: what the other device did after it stays", async () => {
+    const remote = server(), tablet = new Markings("p", memory()), laptop = new Markings("p", memory());
+    tablet.act({ added: [mark("x")], removed: [] }, said("drawn on the tablet"));
+    await tablet.sync(remote.sender("tablet"));
+    await laptop.sync(remote.sender("laptop"));
+    // the laptop moves it; the tablet, which has not heard, draws something and undoes its own two rows
+    const moved = { ...mark("x2"), anchor: { surface: "scan" as const, page: 1, x: 0.2, y: 0.2 } };
+    laptop.act({ added: [moved], removed: [mark("x")] }, said("moved on the laptop"));
+    await laptop.sync(remote.sender("laptop"));
+    tablet.act({ added: [mark("y")], removed: [] }, said("another on the tablet"));
+    tablet.undo();
+    const first = tablet.undo();                    // "drawn on the tablet": x is still on the page here
+    expect(first?.missed).toBe(0);
+    await tablet.sync(remote.sender("tablet"));
+    // x was already off (moved); the moved one is the laptop's and stays
+    expect(remote.live()).toEqual(["x2"]);
+    expect(ids(tablet)).toEqual(["x2"]);
+    await laptop.sync(remote.sender("laptop"));
+    expect(ids(laptop)).toEqual(["x2"]);
+    await tablet.sync(remote.sender("tablet"));
+    expect(labels(tablet)).toEqual(["drawn on the tablet (undone)", "moved on the laptop", "another on the tablet (undone)"]);
+    // a row whose marking is already off has nothing of its own left to take off, and says so
+    const moveRow = laptop.undo();                  // the laptop takes its move back: x2 off, x back
+    expect(moveRow?.missed).toBe(0);
+    expect(ids(laptop)).toEqual(["x"]);
   });
 });

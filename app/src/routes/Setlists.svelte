@@ -1,6 +1,6 @@
 <script lang="ts">
   // Set lists: every list, and one list being put in order.
-  import { ArrowDown, ArrowLeft, ArrowUp, Copy, GripVertical, Play, Plus, Search, Trash2, X } from "@lucide/svelte";
+  import { ArrowDown, ArrowLeft, ArrowUp, Copy, GripVertical, Play, Plus, Search, Settings2, Trash2, X } from "@lucide/svelte";
   import { api, go } from "../lib/client.svelte";
   import { arrange } from "../lib/library";
   import { bare, dropIndex, entryFor, moved, summary, type Entry, type Setlist } from "../lib/setlists";
@@ -151,6 +151,7 @@
     <span class="state" role="status">{saved === "saving" ? "Saving…" : saved === "saved" ? "Saved" : ""}</span>
     <div class="acts">
       <a class="btn primary" class:disabled={!list.items.length} href={list.items.length ? `#/play/${list.id}` : undefined}><Play size={16} strokeWidth={1.5} />Play</a>
+      <a class="btn outline" href={`#/settings/setlist/${list.id}`} title="How the viewer behaves while this set list is played"><Settings2 size={16} strokeWidth={1.5} />Viewer settings</a>
       <button class="btn ghost icon" onclick={() => remove(list!)} title="Delete this set list" aria-label="Delete this set list"><Trash2 size={16} strokeWidth={1.5} /></button>
     </div>
   </div>

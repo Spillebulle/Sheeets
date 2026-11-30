@@ -54,7 +54,7 @@
         {:else if route.parts[0] === "setlists"}
           <Setlists setlistId={route.parts[1] ?? ""} />
         {:else if route.parts[0] === "settings"}
-          <Settings />
+          <Settings kind={route.parts[1] ?? ""} id={route.parts[2] ?? ""} />
         {:else if route.parts[0] === "upload"}
           <Upload />
         {:else}

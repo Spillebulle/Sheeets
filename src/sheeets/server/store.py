@@ -68,6 +68,16 @@ CREATE TABLE IF NOT EXISTS setlists (
     id TEXT PRIMARY KEY, account_id TEXT NOT NULL, name TEXT NOT NULL,
     items_json TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
     revision INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS annotation_actions (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, piece_id TEXT NOT NULL,
+    account_id TEXT NOT NULL, device_id TEXT, kind TEXT NOT NULL, label TEXT NOT NULL,
+    surface TEXT NOT NULL, page INTEGER, added_json TEXT NOT NULL, removed_json TEXT NOT NULL,
+    at REAL NOT NULL, state TEXT NOT NULL DEFAULT 'done', rev INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS annotation_actions_piece ON annotation_actions (piece_id, rev);
+CREATE TABLE IF NOT EXISTS viewer_settings (
+    account_id TEXT NOT NULL, scope TEXT NOT NULL, target TEXT NOT NULL DEFAULT '',
+    body_json TEXT NOT NULL, updated REAL NOT NULL,
+    PRIMARY KEY (account_id, scope, target));
 """
 
 # Columns added after a data folder may already exist: (table, column, definition).

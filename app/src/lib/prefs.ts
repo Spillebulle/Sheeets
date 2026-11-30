@@ -1,0 +1,316 @@
+// How the viewer behaves, as settings in three levels.
+//
+// Common to the account, then one set list (while it is being played), then
+// one piece: the most specific level that *sets* a thing decides it.  A level
+// holds only what was set there; everything else it inherits.  So changing a
+// common setting changes it everywhere it was not deliberately made
+// different, and "use common again" is deleting one entry.
+//
+// Pure functions.  The server keeps each level as it is sent
+// (`server/viewer.py`, `SETTINGS`, which lists the same settings and values:
+// `tests/test_server_viewer.py` reads both files and compares them).
+
+export type Prefs = {
+  turnBy: "both" | "tap" | "drag";          // what turns the page: a tap at a side, a drag across, or both
+  zones: "edges" | "right" | "bottom";      // where a tap turns
+  step: "page" | "part" | "one";            // a turn moves a screenful, part of a page, or one page of two
+  part: number;                             // a part turn: how much of the next page it shows, in percent
+  snap: boolean;                            // the cut of a part turn moves to a gap between staves
+  animation: "none" | "slide" | "fade";
+  surround: "theme" | "black" | "paper" | "custom";
+  surroundColour: string;                   // "#rrggbb", for surround "custom"
+  paper: "white" | "warm" | "night";
+  margin: "none" | "small" | "large";
+  surface: "last" | "score" | "scan";       // what a piece opens on
+  two: boolean;                             // two pages side by side when the screen lies down
+  fit: "page" | "width";
+  profile: "page" | "large" | "wide";
+  doubts: boolean;                          // mark the bars with open doubts
+  card: boolean;                            // the card between two pieces of a set list
+  keys: "all" | "pages" | "sideways" | "updown" | "space";   // which keys (a pedal's) turn
+  keysSwap: boolean;                        // the pedal's two keys the other way round
+  awake: boolean;                           // keep the screen on
+  // What is printed round the music on the engraving, and where a movement starts.
+  showTitle: boolean; showSubtitle: boolean; showComposer: boolean; showArranger: boolean;
+  showPart: boolean;                        // the instrument's or part's name, top left
+  showMovement: boolean;                    // movement titles
+  movements: "source" | "page" | "run";     // a movement starts as the file says, on a new page, or runs on
+} & HeadPrefs;
+/** The texts of the head of the first page, and for each: its column, its
+ *  line and its size.  "printed" is where the file (or Verovio) puts it. */
+export const HEAD_KINDS = ["title", "subtitle", "composer", "arranger", "part", "movement"] as const;
+export type HeadKind = (typeof HEAD_KINDS)[number];
+export type HeadAt = "printed" | "left" | "centre" | "right";
+export type HeadRow = "printed" | "1" | "2";
+export type HeadSize = "small" | "normal" | "large";
+type Cap = "Title" | "Subtitle" | "Composer" | "Arranger" | "Part" | "Movement";
+type HeadPrefs = { [K in `at${Cap}`]: HeadAt } & { [K in `row${Cap}`]: HeadRow } & { [K in `size${Cap}`]: HeadSize };
+const cap = (kind: HeadKind) => (kind[0].toUpperCase() + kind.slice(1)) as Cap;
+export const headKeys = (kind: HeadKind) => ({ at: `at${cap(kind)}`, row: `row${cap(kind)}`, size: `size${cap(kind)}`, show: `show${cap(kind)}` }) as
+  { at: `at${Cap}`; row: `row${Cap}`; size: `size${Cap}`; show: `show${Cap}` };
+export type Key = keyof Prefs;
+/** What one level sets.  A key that is absent is inherited. */
+export type Overrides = Partial<Prefs>;
+
+/** Every setting and the values it takes.  One line a setting: the server's
+ *  list is compared with this file line by line. */
+export const CHOICES = {
+  turnBy: ["both", "tap", "drag"],
+  zones: ["edges", "right", "bottom"],
+  step: ["page", "part", "one"],
+  part: [30, 70],
+  snap: "bool",
+  animation: ["none", "slide", "fade"],
+  surround: ["theme", "black", "paper", "custom"],
+  surroundColour: "colour",
+  paper: ["white", "warm", "night"],
+  margin: ["none", "small", "large"],
+  surface: ["last", "score", "scan"],
+  two: "bool",
+  fit: ["page", "width"],
+  profile: ["page", "large", "wide"],
+  doubts: "bool",
+  card: "bool",
+  keys: ["all", "pages", "sideways", "updown", "space"],
+  keysSwap: "bool",
+  awake: "bool",
+  showTitle: "bool",
+  showSubtitle: "bool",
+  showComposer: "bool",
+  showArranger: "bool",
+  showPart: "bool",
+  showMovement: "bool",
+  movements: ["source", "page", "run"],
+  atTitle: ["printed", "left", "centre", "right"],
+  rowTitle: ["printed", "1", "2"],
+  sizeTitle: ["small", "normal", "large"],
+  atSubtitle: ["printed", "left", "centre", "right"],
+  rowSubtitle: ["printed", "1", "2"],
+  sizeSubtitle: ["small", "normal", "large"],
+  atComposer: ["printed", "left", "centre", "right"],
+  rowComposer: ["printed", "1", "2"],
+  sizeComposer: ["small", "normal", "large"],
+  atArranger: ["printed", "left", "centre", "right"],
+  rowArranger: ["printed", "1", "2"],
+  sizeArranger: ["small", "normal", "large"],
+  atPart: ["printed", "left", "centre", "right"],
+  rowPart: ["printed", "1", "2"],
+  sizePart: ["small", "normal", "large"],
+  atMovement: ["printed", "left", "centre", "right"],
+  rowMovement: ["printed", "1", "2"],
+  sizeMovement: ["small", "normal", "large"],
+} as const;
+
+/** What a setting is where no level sets it.  The viewer as it was before
+ *  there were settings: no animation, because that is what was measured. */
+export const BUILT_IN: Prefs = {
+  turnBy: "both", zones: "edges", step: "page", part: 50, snap: true, animation: "none",
+  surround: "theme", surroundColour: "#202124", paper: "white", margin: "none", surface: "last",
+  two: true, fit: "page", profile: "page", doubts: true, card: true, keys: "all", keysSwap: false, awake: true,
+  showTitle: true, showSubtitle: true, showComposer: true, showArranger: true, showPart: true, showMovement: true,
+  movements: "source",
+  atTitle: "printed", rowTitle: "printed", sizeTitle: "normal", atSubtitle: "printed", rowSubtitle: "printed", sizeSubtitle: "normal", atComposer: "printed", rowComposer: "printed", sizeComposer: "normal", atArranger: "printed", rowArranger: "printed", sizeArranger: "normal", atPart: "printed", rowPart: "printed", sizePart: "normal", atMovement: "printed", rowMovement: "printed", sizeMovement: "normal",
+};
+
+export const KEYS = Object.keys(CHOICES) as Key[];
+
+function valid(key: Key, value: unknown): boolean {
+  const allowed = CHOICES[key] as unknown;
+  if (allowed === "bool") return typeof value === "boolean";
+  if (allowed === "colour") return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value);
+  const list = allowed as readonly (string | number)[];
+  if (typeof list[0] === "number") return typeof value === "number" && Number.isInteger(value) && value >= list[0] && value <= (list[1] as number);
+  return typeof value === "string" && list.includes(value);
+}
+
+/** One level as it can be used: what is not a setting, or not a value its
+ *  setting takes, is left out (and so inherited). */
+export function clean(values: unknown): Overrides {
+  const out: Record<string, unknown> = {};
+  if (!values || typeof values !== "object") return out;
+  for (const key of KEYS) {
+    const value = (values as Record<string, unknown>)[key];
+    if (value !== undefined && value !== null && valid(key, value)) out[key] = value;
+  }
+  return out as Overrides;
+}
+
+export type Level = "built-in" | "common" | "setlist" | "piece";
+
+export type Resolved = { values: Prefs; from: Record<Key, Level> };
+
+/** Every setting's value and the level it comes from.  The piece wins over
+ *  the set list, the set list over common, common over the built-in value. */
+export function resolve(common: Overrides | null | undefined, setlist?: Overrides | null, piece?: Overrides | null): Resolved {
+  const values = { ...BUILT_IN } as Record<Key, unknown>;
+  const from = {} as Record<Key, Level>;
+  const levels: [Level, Overrides | null | undefined][] = [["common", common], ["setlist", setlist], ["piece", piece]];
+  for (const key of KEYS) {
+    from[key] = "built-in";
+    for (const [level, set] of levels) {
+      const value = set?.[key];
+      if (value !== undefined && valid(key, value)) { values[key] = value; from[key] = level; }
+    }
+  }
+  return { values: values as Prefs, from };
+}
+
+/** A level with several settings set, or (with `undefined`) inherited again. */
+export function withValues(set: Overrides, values: { [K in Key]?: Prefs[K] | undefined }): Overrides {
+  const out = { ...set } as Record<string, unknown>;
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined) delete out[key];
+    else out[key] = value;
+  }
+  return out as Overrides;
+}
+
+/** A level with one setting set, or (with `undefined`) inherited again. */
+export function withValue<K extends Key>(set: Overrides, key: K, value: Prefs[K] | undefined): Overrides {
+  const out = { ...set };
+  if (value === undefined) delete out[key];
+  else out[key] = value;
+  return out;
+}
+
+/** Everything the server keeps: common, and what each set list and each
+ *  piece sets of its own. */
+export type AllPrefs = { common: Overrides; setlists: Record<string, Overrides>; pieces: Record<string, Overrides> };
+
+export const NOTHING: AllPrefs = { common: {}, setlists: {}, pieces: {} };
+
+export type Scope = { level: "common" } | { level: "setlist"; id: string } | { level: "piece"; id: string };
+
+export function levelOf(all: AllPrefs, scope: Scope): Overrides {
+  if (scope.level === "common") return all.common;
+  return (scope.level === "setlist" ? all.setlists : all.pieces)[scope.id] ?? {};
+}
+
+export function withLevel(all: AllPrefs, scope: Scope, set: Overrides): AllPrefs {
+  if (scope.level === "common") return { ...all, common: set };
+  const which = scope.level === "setlist" ? "setlists" : "pieces";
+  const group = { ...all[which] };
+  if (Object.keys(set).length) group[scope.id] = set;
+  else delete group[scope.id];
+  return { ...all, [which]: group };
+}
+
+/** What is in force for a piece, played in a set list or alone. */
+export function inForce(all: AllPrefs, setlist: string | null | undefined, piece: string | null | undefined): Resolved {
+  return resolve(all.common, setlist ? all.setlists[setlist] : null, piece ? all.pieces[piece] : null);
+}
+
+/**
+ * What a row of the settings shows at one level: the value in force there,
+ * whether this level sets it, and where it would come from otherwise.
+ * `shadowed` is the more specific level that hides a value being edited at a
+ * broader one (common edited while the piece on the stand has its own).
+ */
+export function rowAt(all: AllPrefs, scope: Scope, key: Key, context: { setlist?: string | null; piece?: string | null } = {}):
+  { value: Prefs[Key]; here: boolean; otherwise: Level; shadowed: Level | null } {
+  const setlist = scope.level === "setlist" ? scope.id : context.setlist ?? null;
+  const piece = scope.level === "piece" ? scope.id : context.piece ?? null;
+  const upTo = scope.level === "common" ? resolve(all.common)
+    : scope.level === "setlist" ? resolve(all.common, all.setlists[scope.id])
+    : resolve(all.common, setlist ? all.setlists[setlist] : null, all.pieces[scope.id]);
+  const without = scope.level === "common" ? resolve(null)
+    : scope.level === "setlist" ? resolve(all.common)
+    : resolve(all.common, setlist ? all.setlists[setlist] : null);
+  const full = inForce(all, setlist, piece);
+  const order: Level[] = ["built-in", "common", "setlist", "piece"];
+  const shadowed = order.indexOf(full.from[key]) > order.indexOf(scope.level) ? full.from[key] : null;
+  return { value: upTo.values[key], here: upTo.from[key] === scope.level, otherwise: without.from[key], shadowed };
+}
+
+export const LEVEL_NAMES: Record<Level, string> = {
+  "built-in": "the built-in setting", common: "common", setlist: "this set list", piece: "this piece",
+};
+
+/** The colour round the page, or null for the theme's own. */
+export function surroundOf(prefs: Pick<Prefs, "surround" | "surroundColour" | "paper">): string | null {
+  if (prefs.surround === "black") return "#000000";
+  if (prefs.surround === "custom") return prefs.surroundColour;
+  if (prefs.surround === "paper") return PAPERS[prefs.paper];
+  return null;
+}
+/**
+ * How the engraving is asked for: the page size, and what is left off it.
+ * One string, used both as the name the pages are kept under on the device
+ * and to build their addresses (`pages.scorePath`): the page size, then the
+ * query.  Two pieces of settings that print alike share their pages.
+ */
+export function printOf(prefs: Prefs): string {
+  const hide = ([["title", prefs.showTitle], ["subtitle", prefs.showSubtitle], ["composer", prefs.showComposer],
+    ["arranger", prefs.showArranger], ["part", prefs.showPart], ["movement", prefs.showMovement]] as const)
+    .filter(([, shown]) => !shown).map(([name]) => name).sort();
+  const head = HEAD_KINDS.map((kind) => {
+    const k = headKeys(kind);
+    const word = `${prefs[k.at][0]}.${prefs[k.row][0]}.${prefs[k.size][0]}`;
+    return word === "p.p.n" ? "" : `${kind}.${word}`;
+  }).filter(Boolean);
+  const query = [hide.length ? `hide=${hide.join(",")}` : "", prefs.movements !== "source" ? `movements=${prefs.movements}` : "",
+    head.length ? `head=${head.join(",")}` : ""].filter(Boolean);
+  return prefs.profile + (query.length ? `?${query.join("&")}` : "");
+}
+
+/** Where a text of the head goes when it is "as printed" and the file does
+ *  not say: the same table as the server's (`viewer._HEAD_DEFAULT`). */
+const HEAD_DEFAULT: Record<HeadKind, { at: Exclude<HeadAt, "printed">; row: 1 | 2; lines: number }> = {
+  title: { at: "centre", row: 1, lines: 1.4 }, subtitle: { at: "centre", row: 2, lines: 1 },
+  composer: { at: "right", row: 2, lines: 1 }, arranger: { at: "right", row: 2, lines: 1 },
+  part: { at: "left", row: 2, lines: 1 }, movement: { at: "centre", row: 2, lines: 1 },
+};
+const HEAD_SCALE: Record<HeadSize, number> = { small: 0.75, normal: 1, large: 1.3 };
+export type HeadItem = { kind: HeadKind; at: "left" | "centre" | "right"; lines: number };
+
+/** Whether any text of the head is placed: with none, the head is drawn the
+ *  file's own way and the preview is only the usual arrangement. */
+export function headPlaced(prefs: Prefs): boolean {
+  return HEAD_KINDS.some((kind) => { const k = headKeys(kind); return prefs[k.at] !== "printed" || prefs[k.row] !== "printed" || prefs[k.size] !== "normal"; });
+}
+
+/** The head as it will be laid out, for the preview: its lines from the top,
+ *  each the texts on it (what shares a column of a line is stacked).  The
+ *  server lays the real one out the same way (`viewer.head_rows`). */
+export function headRows(prefs: Prefs): HeadItem[][] {
+  const rows = new Map<number, HeadItem[]>();
+  for (const kind of HEAD_KINDS) {
+    const k = headKeys(kind);
+    if (!prefs[k.show]) continue;
+    const usual = HEAD_DEFAULT[kind];
+    const row = prefs[k.row] === "printed" ? usual.row : Number(prefs[k.row]);
+    const at = prefs[k.at] === "printed" ? usual.at : prefs[k.at];
+    rows.set(row, [...(rows.get(row) ?? []), { kind, at: at as HeadItem["at"], lines: usual.lines * HEAD_SCALE[prefs[k.size]] }]);
+  }
+  return [...rows.keys()].sort().map((n) => rows.get(n)!);
+}
+
+type HeadPlace = [HeadAt, HeadRow, HeadSize];
+/** Arrangements to start from.  A preset sets every text's three settings at
+ *  the level being changed; "printed" sets them to as printed (which, on a
+ *  piece, wins over an arrangement that is common). */
+export const HEAD_PRESETS: Record<"classic" | "compact" | "printed", { name: string; hint: string; places: Record<HeadKind, HeadPlace> }> = {
+  classic: { name: "Classic", hint: "Title in the middle; under it the instrument on the left and the composer on the right.",
+    places: { title: ["centre", "1", "normal"], subtitle: ["centre", "2", "normal"], composer: ["right", "2", "normal"],
+      arranger: ["right", "2", "normal"], part: ["left", "2", "normal"], movement: ["centre", "2", "normal"] } },
+  compact: { name: "Compact", hint: "Everything small on one line, to leave the height to the music.",
+    places: { title: ["centre", "1", "small"], subtitle: ["centre", "1", "small"], composer: ["right", "1", "small"],
+      arranger: ["right", "1", "small"], part: ["left", "1", "small"], movement: ["centre", "1", "small"] } },
+  printed: { name: "As printed", hint: "Where the piece itself has them.",
+    places: { title: ["printed", "printed", "normal"], subtitle: ["printed", "printed", "normal"], composer: ["printed", "printed", "normal"],
+      arranger: ["printed", "printed", "normal"], part: ["printed", "printed", "normal"], movement: ["printed", "printed", "normal"] } },
+};
+export function presetValues(name: keyof typeof HEAD_PRESETS): Overrides {
+  const out: Record<string, string> = {};
+  for (const kind of HEAD_KINDS) {
+    const k = headKeys(kind), [at, row, size] = HEAD_PRESETS[name].places[kind];
+    out[k.at] = at; out[k.row] = row; out[k.size] = size;
+  }
+  return out as Overrides;
+}
+
+export const PAPERS: Record<Prefs["paper"], string> = { white: "#FFFFFF", warm: "#F4ECD8", night: "#0E0F12" };
+export const MARGINS: Record<Prefs["margin"], number> = { none: 0, small: 12, large: 32 };
+
+/** How long a turn's animation runs, in milliseconds. */
+export const ANIMATION_MS: Record<Prefs["animation"], number> = { none: 0, slide: 180, fade: 140 };

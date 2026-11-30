@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draws, gesture, inkColour, keyAction, leafOf, leaves, pageSize, screenOf, screens, turn, used, zoneAt } from "./viewer";
+import { draws, dragTurns, gesture, inkColour, keyAction, leafOf, leaves, pageSize, screenOf, screens, turn, used, zoneAt } from "./viewer";
 
 describe("what there is to turn through", () => {
   it("is a piece's pages, with a card before every piece after the first", () => {
@@ -18,6 +18,23 @@ describe("what there is to turn through", () => {
     expect(screenOf(screens(all, true), 5)).toBe(3);
     expect(leafOf(all, 1, 2)).toBe(5);
     expect(leafOf(all, 1, 9)).toBe(3);      // a page it does not have: the piece's start
+  });
+
+  it("leaves the card out where a setting says so, but never for a piece with nothing to show", () => {
+    expect(leaves([1, 2, 0, 1], [true, false, false, true]).map((l) => `${l.kind}${l.entry}`))
+      .toEqual(["page0", "page1", "page1", "card2", "card3", "page3"]);
+  });
+
+  it("side by side but one page a turn, shows 1 and 2, then 2 and 3, and the last page is not shown alone", () => {
+    const all = leaves([4, 1, 2]);            // p1 p2 p3 p4 | card p1 | card p1 p2
+    const list = screens(all, true, true);
+    expect(list).toEqual([[0, 1], [1, 2], [2, 3], [4], [5], [6], [7, 8]]);
+    // a page that is on two screens is found on the one it is first on
+    expect(screenOf(list, 1)).toBe(1);
+    expect(screenOf(list, 3)).toBe(2);
+    expect(turn({ screen: 0, half: false }, 1, list, all, false)).toEqual({ screen: 1, half: false });
+    // one page to a screen, the setting changes nothing
+    expect(screens(all, false, true)).toEqual(screens(all, false));
   });
 });
 
@@ -69,11 +86,55 @@ describe("what turns the page", () => {
     expect(keyAction("q")).toBeNull();
   });
 
+  it("is only the pair of keys chosen, where one is, and the other keys do nothing", () => {
+    expect(keyAction("PageDown", false, "pages")).toBe("next");
+    expect(keyAction("PageUp", false, "pages")).toBe("previous");
+    for (const key of ["ArrowRight", "ArrowDown", " ", "Enter", "Backspace"]) expect(keyAction(key, false, "pages")).toBeNull();
+    expect(keyAction("ArrowRight", false, "sideways")).toBe("next");
+    expect(keyAction("ArrowDown", false, "sideways")).toBeNull();
+    expect(keyAction("ArrowUp", false, "updown")).toBe("previous");
+    expect(keyAction(" ", false, "space")).toBe("next");
+    expect(keyAction(" ", true, "space")).toBe("previous");
+    expect(keyAction("Backspace", false, "space")).toBe("previous");
+    // what is not a pedal's works whatever the pair
+    expect(keyAction("Home", false, "pages")).toBe("first");
+    expect(keyAction("Escape", false, "updown")).toBe("close");
+  });
+
+  it("is the pair the other way round for a pedal that stands the other way", () => {
+    expect(keyAction("PageDown", false, "all", true)).toBe("previous");
+    expect(keyAction("ArrowLeft", false, "sideways", true)).toBe("next");
+    expect(keyAction(" ", true, "all", true)).toBe("next");
+    expect(keyAction("End", false, "all", true)).toBe("last");
+  });
+
   it("is a tap at either side, and the middle is for the bar", () => {
-    expect(zoneAt(100, 1000)).toBe("previous");
-    expect(zoneAt(500, 1000)).toBe("middle");
-    expect(zoneAt(900, 1000)).toBe("next");
-    expect(zoneAt(5, 0)).toBe("middle");
+    expect(zoneAt(100, 500, 1000, 1000)).toBe("previous");
+    expect(zoneAt(500, 500, 1000, 1000)).toBe("middle");
+    expect(zoneAt(900, 500, 1000, 1000)).toBe("next");
+    expect(zoneAt(5, 5, 0, 100)).toBe("middle");
+  });
+
+  it("is the whole right half where that is chosen, with the left edge to go back", () => {
+    expect(zoneAt(510, 20, 1000, 1000, "right")).toBe("next");
+    expect(zoneAt(400, 500, 1000, 1000, "right")).toBe("middle");
+    expect(zoneAt(150, 500, 1000, 1000, "right")).toBe("previous");
+  });
+
+  it("is the bottom of the screen where that is chosen, and the left side above it goes back", () => {
+    expect(zoneAt(100, 900, 1000, 1000, "bottom")).toBe("next");     // even at the left
+    expect(zoneAt(900, 700, 1000, 1000, "bottom")).toBe("next");
+    expect(zoneAt(100, 300, 1000, 1000, "bottom")).toBe("previous");
+    expect(zoneAt(900, 300, 1000, 1000, "bottom")).toBe("middle");
+  });
+
+  it("is a page dragged a quarter of the way or flicked, and let go sooner it goes back", () => {
+    expect(dragTurns(-300, 1000, 900)).toBe(1);
+    expect(dragTurns(300, 1000, 900)).toBe(-1);
+    expect(dragTurns(-120, 1000, 900)).toBe(0);
+    expect(dragTurns(-120, 1000, 150)).toBe(1);       // a flick
+    expect(dragTurns(-30, 1000, 100)).toBe(0);
+    expect(dragTurns(-300, 0, 100)).toBe(0);
   });
 
   it("is a swipe, and a slow press or a vertical drag is nothing", () => {
@@ -102,6 +163,10 @@ describe("the size of a page", () => {
     expect(pageSize(1.414, 1920, 1200, "page")).toEqual({ width: 848, height: 1199 });
     expect(pageSize(1.414, 1920, 1200, "width")).toEqual({ width: 1920, height: 2715 });
     expect(pageSize(0, 100, 100, "page")).toEqual({ width: 0, height: 0 });
+    // a margin is kept clear all round a whole page, and at the sides of one as wide as the screen
+    expect(pageSize(1.414, 1200, 1920, "page", 32)).toEqual({ width: 1136, height: 1606 });
+    expect(pageSize(1.414, 1920, 1200, "page", 32)).toEqual({ width: 803, height: 1135 });
+    expect(pageSize(1.414, 1920, 1200, "width", 12)).toEqual({ width: 1896, height: 2681 });
   });
 });
 

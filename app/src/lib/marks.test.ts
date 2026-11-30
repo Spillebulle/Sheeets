@@ -178,6 +178,24 @@ describe("moving and resizing", () => {
   });
 });
 
+it("a marking is on its bar wherever that bar is printed: a movement moved to a new page takes its markings with it", () => {
+  // bar 2 is the second system of page 1; printed with each movement on a page of its own it opens page 2
+  const apart: ScoreView = { ...view, index: { ...index, pages: 3, boxes: [
+    [1, 0, 0, 0.1, 0.5, 0.1, 0.14], [1, 1, 0, 0.5, 0.9, 0.1, 0.14],
+    [2, 2, 0, 0.1, 0.4, 0.1, 0.14], [2, 3, 0, 0.4, 0.9, 0.1, 0.14],
+    [3, 4, 0, 0.1, 0.3, 0.1, 0.14], [3, 5, 0, 0.3, 0.6, 0.1, 0.14], [3, 8, 0, 0.6, 0.9, 0.1, 0.14],
+  ] } };
+  const stamp: Stamp = { id: "s1", kind: "stamp", layer: "mine", colour: "red", stamp: "accent", size: 1,
+    anchor: { surface: "score", version: "v1", measure: 2, staff: 0, fx: 0.5, sy: -0.5 } };
+  const here = place(stamp, view)!, there = place(stamp, apart)!;
+  expect(here.page).toBe(1);
+  expect(there.page).toBe(2);
+  expect(here.y).toBeCloseTo(0.3 - 0.5 * 0.04, 6);
+  expect(there.y).toBeCloseTo(0.1 - 0.5 * 0.04, 6);       // the same height above its own staff
+  expect(there.x).toBeCloseTo(here.x, 6);
+  expect(laidOut([stamp], apart).unplaced).toEqual([]);
+});
+
 describe("where a half-page turn cuts", () => {
   const systems = (page: number, tops: number[]): PageIndex["boxes"] => tops.map((t, i) => [page, page * 10 + i, 0, 0.1, 0.9, t, t + 0.04]);
 
@@ -201,6 +219,27 @@ describe("where a half-page turn cuts", () => {
     const y = foldAt(tight, 1, 2) * (29700 / 21000);
     expect(Math.abs(y - 0.707)).toBeLessThan(0.07);
     for (const b of tight.boxes) expect(y < b[5] - 0.013 || y > b[6] + 0.013, `${y} against the staff at ${b[5]}`).toBe(true);
+  });
+
+  it("is where the player asked, moved only as far as the nearest room between two lines", () => {
+    // staves 0.04 high every 0.2 down a page 1.4142 tall: clear from 0.34 to 0.5, 0.54 to 0.7, ...
+    const page: PageIndex = { ...index, boxes: [...systems(1, [0.1, 0.3, 0.5, 0.7, 0.9, 1.1]), ...systems(2, [0.1, 0.3, 0.5, 0.7, 0.9, 1.1])] };
+    const tall = 29700 / 21000;
+    for (const target of [0.3, 0.4, 0.5, 0.6, 0.7]) {
+      const f = foldAt(page, 1, 2, target);
+      expect(Math.abs(f - target), `asked for ${target}, cut at ${f}`).toBeLessThanOrEqual(0.12 + 1e-9);
+      for (const top of [0.1, 0.3, 0.5, 0.7, 0.9, 1.1]) expect(f * tall < top - 0.015 || f * tall > top + 0.055, `${f} against the staff at ${top}`).toBe(true);
+    }
+    // 30% of the page and 70% of it are not the same cut
+    expect(foldAt(page, 1, 2, 0.7) - foldAt(page, 1, 2, 0.3)).toBeGreaterThan(0.25);
+  });
+
+  it("is exactly where the player asked when told not to look for room, and on a scan", () => {
+    const page: PageIndex = { ...index, boxes: [...systems(1, [0.5, 0.69]), ...systems(2, [0.5, 0.7])] };
+    expect(foldAt(page, 1, 2, 0.5, false)).toBe(0.5);       // through the staff at 0.69: the player's choice
+    expect(foldAt(page, 1, 2, 0.5)).not.toBe(0.5);
+    expect(foldAt(null, 1, 2, 0.35)).toBe(0.35);
+    expect(foldAt(null, 1, 2, 0.02)).toBe(0.1);             // never so little that nothing of a page shows
   });
 
   it("is half way where nothing is in the way, or nothing is known", () => {
