@@ -346,7 +346,16 @@ class Score:
 
     tally: notes.Tally = field(default_factory=notes.Tally)
     staff_bars: int = 0                 # staff-bars in the key that are vouched for
-    staff_bars_right: int = 0
+    staff_bars_right: int = 0           # right in their notes (what `tally` counts)
+    # Noteheads and rolls, over the notes that are right, from 2026-11-30: a
+    # percussion part is mostly these, and `notes.compare` leaves them out.
+    staff_bars_as_printed: int = 0      # right in notes, noteheads and rolls
+    heads_differ: int = 0               # right notes whose notehead is not the key's
+    heads_printed: int = 0              # right notes the key prints with another head than normal
+    heads_printed_right: int = 0
+    rolls_differ: int = 0
+    rolls_printed: int = 0              # right notes the key prints as a roll
+    rolls_printed_right: int = 0
     bars_missing: int = 0               # in the key, not in the reading
     bars_extra: int = 0                 # in the reading, between vouched-for bars, not in the key
     known_wrong_uncorrected: int = 0    # known wrong, truth not given: in no note count
@@ -371,7 +380,12 @@ class Score:
             "note_recall": t.recall if t.truth else None, "note_f1": t.f1 if t.truth else None,
             "staff_bars_in_key_version": self.bars_in_key,
             "staff_bars_vouched_for": self.staff_bars,
-            "staff_bars_right": self.staff_bars_right, "bars_missing": self.bars_missing,
+            "staff_bars_right": self.staff_bars_right,
+            "staff_bars_as_printed": self.staff_bars_as_printed,
+            "noteheads_differ": self.heads_differ, "noteheads_printed": self.heads_printed,
+            "noteheads_printed_right": self.heads_printed_right,
+            "rolls_differ": self.rolls_differ, "rolls_printed": self.rolls_printed,
+            "rolls_printed_right": self.rolls_printed_right, "bars_missing": self.bars_missing,
             "bars_extra": self.bars_extra,
             "known_wrong_uncorrected": self.known_wrong_uncorrected, "unclear": self.unclear,
             "vouched_by": self.sources, "known_from_a_doubt_only": dict(self.from_doubts),
@@ -382,6 +396,29 @@ class Score:
             "remarks": {f"{kind}:{what}" if what else kind: n
                         for (kind, what), n in sorted(self.remarks.items())},
         }
+
+
+def _printed(wanted: notes.Bar, read: notes.Bar, mark: str, plain) -> tuple[int, int, int]:
+    """A notehead's shape (`head`) or a roll's strokes (`roll`) over the notes
+    of one bar that are right in time, length and line, paired as
+    `notes.head_tally` pairs them (the same mark first).  Returns how many of
+    those notes differ in the mark, how many the key prints other than
+    `plain`, and how many of those the reading has."""
+    pool: dict[tuple, list] = {}
+    for e in read.notes:
+        pool.setdefault(e.key(), []).append(getattr(e, mark))
+    differ = special = special_right = 0
+    for e in sorted(wanted.notes, key=lambda e: getattr(e, mark) not in pool.get(e.key(), ())):
+        have = pool.get(e.key())
+        if not have:
+            continue
+        want = getattr(e, mark)
+        got = want if want in have else have[0]
+        have.remove(got)
+        differ += got != want
+        special += want != plain
+        special_right += want != plain and got == want
+    return differ, special, special_right
 
 
 def _is_record(doubt: dict) -> bool:
@@ -397,8 +434,11 @@ def score(reading: ET.ElementTree, key: ET.ElementTree, known: Truth,
     answered on each.  The key is put through `notes.exact_tuplets` first, as
     every key from an engraving program is.  A doubt is "on a wrong bar"
     where the staff it names (any staff of its part where it names none)
-    differs from the key in its notes; noteheads, rolls and rests are not
-    what makes a bar wrong here, as they are not in `notes.compare`.
+    differs from the key in its notes, a notehead's shape or a roll's
+    strokes.  The note counts are `notes.compare`'s and so comparable with
+    every benchmark; heads and rolls are counted beside them, over the notes
+    that are right, and a bar right in its notes and wrong in a head is in
+    `wrong_bars` with `what` saying so.  Rests are still not scored.
     """
     doubts, reviews = doubts or [], reviews or {}
     out = Score(sources=known.by_source())
@@ -440,12 +480,23 @@ def score(reading: ET.ElementTree, key: ET.ElementTree, known: Truth,
             bar = read.bars[j] if read is not None and j is not None and j < len(read.bars) \
                 else None
             one = notes.bar_tally(staff.bars[i], bar)
-            exact = bool(one.bars_exact)
+            noted = bool(one.bars_exact)
+            heads = _printed(staff.bars[i], bar, "head", "normal") if bar else (0, 0, 0)
+            rolls = _printed(staff.bars[i], bar, "roll", 0) if bar else (0, 0, 0)
+            what = ([] if noted else ["notes"]) + (["noteheads"] if heads[0] else [])                 + (["rolls"] if rolls[0] else [])
+            exact = not what
             if (staff.part, i) in surveyed:
                 out.tally.add(one)
                 out.staff_bars += 1
-                out.staff_bars_right += exact
+                out.staff_bars_right += noted
+                out.staff_bars_as_printed += exact
                 out.bars_missing += one.bars_missing
+                out.heads_differ += heads[0]
+                out.heads_printed += heads[1]
+                out.heads_printed_right += heads[2]
+                out.rolls_differ += rolls[0]
+                out.rolls_printed += rolls[1]
+                out.rolls_printed_right += rolls[2]
             if not exact:
                 if j is not None:
                     wrong_staff_bars.add((staff.part, staff.number, j))
@@ -455,7 +506,7 @@ def score(reading: ET.ElementTree, key: ET.ElementTree, known: Truth,
                               if doubts[d].get("staff") in (None, staff.number)]
                     out.wrong_bars.append({
                         "part": staff.part, "staff": staff.number, "key_measure": i,
-                        "reading_measure": j, "number": staff.bars[i].number,
+                        "reading_measure": j, "number": staff.bars[i].number, "what": what,
                         "wanted": _show(staff.bars[i].notes),
                         "read": _show(bar.notes) if bar else "",
                         "doubts": [doubts[d].get("kind") for d in listed]})
@@ -541,6 +592,18 @@ def report(title: str, result: Score) -> str:
             + (f", {result.bars_missing} missing from the reading" if result.bars_missing else "")
             + (f", {result.bars_extra} in the reading that the page does not print"
                if result.bars_extra else ""))
+        if result.heads_printed or result.heads_differ:
+            lines.append(
+                f"  noteheads: {result.heads_printed_right} right of {result.heads_printed} "
+                f"printed other than normal; {result.heads_differ} of the right notes "
+                "have another head than the page")
+        if result.rolls_printed or result.rolls_differ:
+            lines.append(
+                f"  rolls: {result.rolls_printed_right} right of {result.rolls_printed} printed; "
+                f"{result.rolls_differ} of the right notes differ in their strokes")
+        if result.staff_bars_as_printed != result.staff_bars_right:
+            lines.append(f"  bars right in notes, noteheads and rolls: "
+                         f"{result.staff_bars_as_printed} of {result.staff_bars}")
         wrong = len(result.wrong_bars)
         lines.append(f"  wrong bars with no doubt at all: {result.wrong_no_doubt} of {wrong}"
                      + (f" (and {result.wrong_no_open_doubt} named only by a record of a change)"

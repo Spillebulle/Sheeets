@@ -148,9 +148,11 @@ are a biased sample, wrong far more often than the page as a whole. So:
   not the whole page, and the tool prints that under every table.
 
 A bar is "wrong" where its notes differ (onset, length, pitch), as in
-`notes.compare`. Noteheads, rolls, rests and the frame are reported in the
-diff (`what: ["noteheads"]`) but do not make a bar wrong in the score, so the
-figures are comparable with every other figure in `NOTES.md`.
+`notes.compare`, or, since the merge on 2026-11-30, where its notes are right
+and a notehead or a roll is not: a percussion part is corrected mostly in
+those. The note counts are untouched, so they stay comparable with every
+other figure in `NOTES.md`; heads and rolls are counted beside them over the
+notes that are right. Rests and the frame are reported in the diff only.
 
 ## The way back to the developers *(my call)*
 
@@ -293,6 +295,5 @@ reading. Hence scan above reading.
    already known, which proves the plumbing and nothing about paper.
 2. `tools/percussion.py`-style table over `fleet/feedback/` once there are
    several pieces, and a line in `NOTES.md` with the first real numbers.
-3. Scoring noteheads and rolls against the key (`notes.head_tally`,
-   `roll_tally` already exist) once a real key has them.
+3. (Done at the merge.) Noteheads and rolls are scored against the key.
 4. Remarks on the scan shown as pins in the editor.

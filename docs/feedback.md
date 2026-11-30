@@ -86,9 +86,12 @@ the bars in `feedback.json` → `truth.right`: comparing the whole of
   first.
 - A bar called wrong and never corrected has no truth to score notes by; the
   report says how many, and the notes figure is too kind by that much.
-- A wrong bar is one whose notes differ, as in `notes.compare`. Noteheads,
-  rolls and rests show in the diff (`feedback.json` → `changes[].what`) and
-  are not scored.
+- A wrong bar is one whose notes differ, as in `notes.compare`, or whose
+  notes are right and a notehead's shape or a roll's strokes is not (each
+  wrong bar says which in `what`). The note counts are still
+  `notes.compare`'s; noteheads and rolls get their own lines, counted over
+  the notes that are right. Rests show in the diff (`feedback.json` →
+  `changes[].what`) and are not scored.
 - Remarks of kind `missing` are the list of what the reading dropped (rolls,
   rehearsal marks, dynamics). There is nothing in the file to score them
   against; count them and read them.

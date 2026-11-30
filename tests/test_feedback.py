@@ -161,6 +161,30 @@ def test_the_score_agrees_with_notes_compare_when_the_whole_key_is_proofread():
         (want.exact, want.truth, want.read)
 
 
+def test_a_cross_read_as_a_plain_head_makes_the_bar_wrong_and_no_note_wrong():
+    """Asked for by the owner's use, 2026-11-30: a percussion part is corrected
+    mostly in its heads and rolls.  The note counts stay `notes.compare`'s, so
+    they remain comparable with the benchmarks; the bar is wrong all the same,
+    and a doubt on it is a doubt on a wrong bar."""
+    reading, key = version("CDEF", "GGGG"), version("CDEF", "GgGG")
+    known = f.truth([f.Said(reading), f.Said(key, made="edited", statements=[whole()])])
+    found = f.score(reading, key, known, doubts=[doubt(1, kind="notehead-differs")])
+    assert (found.tally.exact, found.tally.truth) == (8, 8)
+    assert (found.staff_bars_right, found.staff_bars_as_printed) == (2, 1)
+    assert (found.heads_differ, found.heads_printed, found.heads_printed_right) == (1, 1, 0)
+    assert [(w["number"], w["what"]) for w in found.wrong_bars] == [("2", ["noteheads"])]
+    assert found.kinds["notehead-differs"].on_wrong == 1
+    assert "noteheads: 0 right of 1" in f.report("piece", found)
+
+
+def test_a_cross_the_reading_has_is_counted_right_and_a_wrong_note_says_notes():
+    reading, key = version("CDEF", "GgGA"), version("CDEF", "GgGG")
+    known = f.truth([f.Said(reading), f.Said(key, made="edited", statements=[whole()])])
+    found = f.score(reading, key, known)
+    assert (found.heads_differ, found.heads_printed, found.heads_printed_right) == (0, 1, 1)
+    assert [w["what"] for w in found.wrong_bars] == [["notes"]]
+
+
 def test_a_wrong_bar_that_no_doubt_names_is_counted_as_the_dangerous_kind():
     reading, key = version("CDEF", "GGGG", "CCCC"), version("CDEF", "GAGG", "CCCD")
     known = f.truth([f.Said(reading), f.Said(key, made="edited", statements=[whole()])])
