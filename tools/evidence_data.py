@@ -9,7 +9,7 @@ detector and front end over each, and its own `match.targets` gives every
 symbol the meaning of the label it lies on.  The output is what its
 `python -m copisteria.train --data ... --init models/evidence-2m.pt` reads.
 
-Four things differ from its `training/tokenize.py`, each because these labels
+Five things differ from its `training/tokenize.py`, each because these labels
 say less than its renderer's did:
 
 *   Only notes, rests and bars are judged.  A beam, a barline or a dynamic has
@@ -18,6 +18,7 @@ say less than its renderer's did:
 *   A note or rest the detector saw inside a whole-bar or multi-bar rest, where
     nothing is labelled, is left out as well, and so is a bar no label matches.
 *   The key of a bar under a percussion clef is not taught.
+*   A page whose labels do not lie on its ink is set aside (`lined_up`).
 *   The detector is held to float32 on the GPU, as every reading in this
     project is (`NOTES.md`, "Copisteria on a GPU"), unless `--precision
     bfloat16` asks for its own arithmetic.  That reads a bar in fifty
@@ -112,6 +113,49 @@ def page_tokens(det, image, labels: dict) -> tuple[dict | None, dict]:
     return a, stats
 
 
+def lined_up(arrays: dict) -> bool:
+    """Whether a page's labels lie on its ink.
+
+    The labels come from LilyPond's SVG and the picture from its PDF, and the
+    two are not always one layout: text is measured by another font, a title
+    is a little taller, a line of sticking a little wider, and every system
+    after it sits somewhere else.  On the first 4,191 pages 143 held 19,518
+    of all 20,273 "ghost" notes -- noteheads the labels did not cover --
+    which would have been taught as not there.  A page is kept only when its
+    labels and the detector's symbols agree as an aligned page's do: nine in
+    ten labels matched, no more than one note in twenty a ghost, and the
+    staff position the detector read the label's on 19 notes of 20 (it is
+    right on 999 of 1,000 where a page is aligned).
+    """
+    from copisteria.vocab import FAMILIES
+    note = arrays["fam"] == FAMILIES.index("note")
+    real, ghost = (arrays["t_real"] == 1) & note, (arrays["t_real"] == 0) & note
+    meta = json.loads(str(arrays["meta"]))
+    if meta["n_matched"] < 0.9 * meta["n_gt"]:
+        return False
+    if ghost.sum() >= 5 and ghost.sum() > 0.05 * (real.sum() + ghost.sum()):
+        return False
+    judged = real & (arrays["t_pos"] != IGNORE)
+    wrong = (arrays["t_pos"][judged].astype(int) - 24 != arrays["pos_v"][judged].astype(int)).sum()
+    return not (wrong >= 5 and wrong > 0.05 * judged.sum())
+
+
+def sift(out: Path) -> None:
+    """Move the token files of pages that are not lined up into `set-aside/`."""
+    aside = out.parent / "set-aside"
+    aside.mkdir(parents=True, exist_ok=True)
+    kept = moved = 0
+    for path in sorted(out.glob("*.npz")):
+        with np.load(path) as z:
+            good = lined_up({k: z[k] for k in ("fam", "t_real", "t_pos", "pos_v", "meta")})
+        if good:
+            kept += 1
+        else:
+            path.replace(aside / path.name)
+            moved += 1
+    print(kept, "pages kept,", moved, "set aside as not lined up")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("pages", type=Path, help="a folder of pieces, each with pageNNN.png and pageNNN.labels.json")
@@ -123,7 +167,11 @@ def main() -> int:
                     help="the detector's arithmetic on a GPU; bfloat16 is its own default and far quicker")
     ap.add_argument("--reverse", action="store_true", help="from the last page back (a second run meets the first)")
     ap.add_argument("--shard", default="0/1", help="i/n: every n-th page from the i-th, to run n at once")
+    ap.add_argument("--sift", action="store_true", help="only set aside the token files of pages not lined up")
     args = ap.parse_args()
+    if args.sift:
+        sift(args.out / args.tranche)
+        return 0
 
     import torch
     if args.device == "cuda" and args.precision == "float32":     # as the reader is held to (copisteria-safe.py)
@@ -158,13 +206,18 @@ def main() -> int:
                 if how == "damaged":        # one of the settings, by the page's name
                     how = sorted(DAMAGE)[zlib.crc32(f"{piece}/{png.stem}".encode()) % len(DAMAGE)]
                 target = out / f"{piece}-{png.stem}-{how}.npz"
-                if target.exists():
+                if target.exists() or (args.out / "set-aside" / target.name).exists():
                     continue
                 arrays, stats = page_tokens(det, damaged(clean, how, zlib.crc32(f"{piece}{png.stem}".encode())),
                                             labels)
                 for k, v in stats.items():
                     total[k] = total.get(k, 0) + v
                 if arrays is not None:
+                    if not lined_up(arrays):
+                        total["not_lined_up"] = total.get("not_lined_up", 0) + 1
+                        aside = args.out / "set-aside"
+                        aside.mkdir(parents=True, exist_ok=True)
+                        target = aside / target.name
                     np.savez_compressed(target, **arrays)
         except Exception:
             total["errors"] = total.get("errors", 0) + 1

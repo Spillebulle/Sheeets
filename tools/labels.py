@@ -35,8 +35,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from sheeets.engrave import _plain_staff, _spawn  # noqa: E402
-
 TAGS = Path(__file__).resolve().with_name("lytags.ily")
 VALUES = {-3: "long", -2: "long", -1: "breve", 0: "whole", 1: "half", 2: "quarter", 3: "eighth",
           4: "16th", 5: "32nd", 6: "64th", 7: "128th"}
@@ -48,6 +46,7 @@ STEPS = "CDEFGAB"
 
 def ly_source(musicxml: Path, staff_size: float | None = None) -> str:
     """The LilyPond source `tools/roundtrip.engrave` would engrave, as text."""
+    from sheeets.engrave import _plain_staff, _spawn
     ly = musicxml.with_suffix(".convert.ly")
     run = subprocess.run(
         [*_spawn("musicxml2ly"), "--no-beaming", "--output", str(ly), str(musicxml)],
@@ -77,6 +76,7 @@ def tagged(source: str) -> str:
 
 def engrave(source: str, folder: Path, stem: str = "truth") -> tuple[Path, list[Path]]:
     """(the PDF, its pages as tagged SVG), both from `source`."""
+    from sheeets.engrave import _spawn
     folder.mkdir(parents=True, exist_ok=True)
     plain, marked = folder / f"{stem}.ly", folder / f"{stem}-tags.ly"
     plain.write_text(source, encoding="utf-8")
