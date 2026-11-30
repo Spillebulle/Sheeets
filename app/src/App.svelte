@@ -9,6 +9,7 @@
   import Upload from "./routes/Upload.svelte";
   import Review from "./routes/Review.svelte";
   import Settings from "./routes/Settings.svelte";
+  import Proofread from "./routes/Proofread.svelte";
 
   applyTheme(loadTheme());
 
@@ -38,6 +39,8 @@
       <main class="content">
         {#if route.parts[0] === "review"}
           <Review pieceId={route.parts[1] ?? ""} />
+        {:else if route.parts[0] === "proof"}
+          <Proofread pieceId={route.parts[1] ?? ""} />
         {:else if route.parts[0] === "settings"}
           <Settings />
         {:else}

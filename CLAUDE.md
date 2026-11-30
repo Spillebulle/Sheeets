@@ -420,6 +420,39 @@ touched only with their OK.
   engine-difference doubts with no bar number and a reading drawn off the
   bottom of its page, neither visible in any figure.
 
+## Feedback, from 2026-11-30
+
+Design: `docs/superpowers/specs/2026-11-30-feedback-design.md`. **How to pull
+and score it: `docs/feedback.md`; read that before touching `fleet/feedback/`.**
+
+- A person's proofreading is the answer key real paper never had. Three
+  things are kept beside the answers on doubts, and none changes a file:
+  remarks (`wrong`, `missing` + what, `unclear`, `note`; on a bar or a point
+  on the scan), proofread marks (append-only ranges), and what was sent.
+- `sheeets/feedback.py` is pure, like `notes.py`: `diff` (any two versions),
+  `truth` (which bars a person vouched for, and how), `score`.
+  `server/feedback.py` is the tables and routes, `server/feedback_cli.py`
+  is `sheeets feedback pull | score | token`.
+- **A bar nobody marked, changed or answered is not truth.** Never score a
+  reading against the whole of a `key.musicxml`; only against its vouched-for
+  bars. And bars known only from a doubt's answer are the bars the reading
+  already suspected: they are in the doubt kinds' record and in no accuracy.
+- A version is a *reading* iff a `jobs` row names it; anything else a person
+  made. There is no column for it, on purpose (two modules insert eight
+  values into `versions`).
+- Nothing leaves a library unless a person presses Send for that piece, the
+  sending is a frozen manifest, and the developers' token (`kind="feedback"`)
+  reads what was sent and nothing else. `pull` refuses a folder git would
+  track. Pulled feedback is real music: `fleet/feedback/` only.
+- A figure from pulled feedback is real paper **over the proofread bars of
+  the pieces the owner chose**. Quote it with its coverage. It is not a
+  ceiling and not "accuracy on real paper".
+- The Proofread page (`#/proof/<piece>`) puts the scan *above* the reading
+  up to 1279 px: three columns on the 1200 px tablet drew noteheads too
+  small to judge, and one pane at a time took the scan away.
+  `node tools/shots-proof.mjs <url> <token-file> <out> <piece>` for
+  screenshots with a bar chosen.
+
 ## Where this is up to
 
 **Both halves run end to end on ten real scans, and the honest summary is that
@@ -740,6 +773,8 @@ actually writes one.
 | `test_tupletnum.py` | 4 | The number printed over a tuplet figure, read for a suggestion only. |
 | `test_single_lines.py` | 10 | One-line staves found on a page (`detect.single`): staff-wide thin lines in no five-line staff, with heads on them, and no partner line; piano scans' thick lines not taken for one. |
 | `test_one_line.py` | 8 | A staff read with four lines drawn round it written back as one line: unpitched on E4, a percussion clef, `<staff-lines>1</staff-lines>`, five lines back after it. |
+| `test_feedback.py` | 22 | What a person said held against the reading: the diff of two versions lined up bar by bar, which bars are truth (marked, changed, taken, answered) and which never are (untouched, called wrong, unclear), and a score that counts accuracy only over bars a person went through. |
+| `test_server_feedback.py` | 29 | Feedback through the API and back to the repository: the two new answers on a doubt, remarks on a bar or a point on the scan, proofread marks that follow their bars into a corrected version, nothing sent until a piece is sent, a feedback token that reads nothing else, and `sheeets feedback pull` and `score`, including its refusal of a folder git would track. |
 
 **Two conventions worth keeping.** A test name is a claim in English —
 `test_a_trill_sign_is_not_a_triangle`,

@@ -296,6 +296,8 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             out["truth"] = rules.truth(line).as_dict()
             last = line[-1].tree
             out["bars"] = [{"part": part.get("id", ""),
+                            "staves": max([1] + [int(n.text) for n in part.iter("staves")
+                                                 if (n.text or "").strip().isdigit()]),
                             "numbers": [m.get("number", "") for m in part.findall("measure")]}
                            for part in last.getroot().findall("part")]
             if len(line) > 1:
@@ -307,6 +309,13 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         # Whether anything was said or made since the last time it was sent.
         out["unsent"] = not sent or sent[-1]["digest"] != digest(manifest(piece, known))
         return out
+
+    @app.get("/api/versions/{version_id}/feedback")
+    def version_feedback(version_id: str, device: auth.Device = Depends(require_device)):
+        """The same, asked for by a version alone (the editor's bar panel
+        knows the version it shows and nothing else)."""
+        row = version_row(device, version_id)
+        return piece_feedback(row["piece_id"], version_id, device)
 
     @app.get("/api/versions/{old}/diff/{new}")
     def version_diff(old: str, new: str, device: auth.Device = Depends(require_device)):

@@ -7,7 +7,9 @@ export type Doubt = {
   suggestions: string[]; resolved: string;
   // right: the reading is what the page prints.  wrong: it is not, and it is
   // still to fix.  taken: what the doubt offered was put in the file.
-  state: "open" | "right" | "wrong" | "taken";
+  // suggestion: the file is wrong and what the doubt suggests is what the page
+  // prints.  unclear: the page itself does not settle it.
+  state: "open" | "right" | "wrong" | "suggestion" | "unclear" | "taken";
   can_take?: boolean;
   // Which offer can be taken (OFFERS below); null: none.  A server from
   // before the offers had names sends can_take alone.
@@ -146,7 +148,8 @@ export function summary(version: VersionFacts): { badge: string; tone: "caution"
     : compared > 0 ? `Read by ${first}, checked by ${checker} on ${compared} bars${left}`
     : `Read by ${first}. Not checked by a second engine.`;
   const open = version.doubts.filter((d) => d.state === "open").length;
-  const wrong = version.doubts.filter((d) => d.state === "wrong").length;
+  // A suggestion called right is a bar still to fix, as a wrong one is.
+  const wrong = version.doubts.filter((d) => d.state === "wrong" || d.state === "suggestion").length;
   const warned = version.warnings.length > 0 || (checker !== undefined && compared === 0);
   const unchecked = `${open} ${open === 1 ? "doubt" : "doubts"} not checked`;
   if (open && wrong) return { badge: `${unchecked}, ${wrong} marked wrong`, tone: "caution", engines: said };

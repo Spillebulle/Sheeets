@@ -157,7 +157,7 @@
     note = `Bar ${aim.measureNumber} is not drawn in the reading.`;
   }
 
-  async function answer(doubt: Doubt, state: "open" | "right" | "wrong") {
+  async function answer(doubt: Doubt, state: Doubt["state"]) {
     if (!version) return;
     try {
       await api.put(`/api/versions/${version.id}/doubts/${doubt.index}`, { state });
@@ -222,6 +222,8 @@
     </div>
     {#if version}
       <div class="actions">
+        <a class="btn outline" href={`#/proof/${piece?.id ?? ""}`}
+          title="Mark bars as proofread, say what is wrong or missing, and send it to the developers">Proofread</a>
         <button class="btn outline" onclick={() => download("score.musicxml")}><Download size={16} strokeWidth={1.5} />MusicXML</button>
         <button class="btn outline" onclick={() => download("doubts.json")}>Doubts</button>
         <button class="btn outline" disabled={!version.has_preview} onclick={() => download("preview.pdf")}
