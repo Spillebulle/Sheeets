@@ -71,8 +71,8 @@ def family_of(name: str) -> str | None:
 
 def one_part(root: ET.Element, family: str | None) -> ET.Element | None:
     """The score with only its first part of `family` (None: its only part).
-    The other parts and their entries in the part list are taken out; nothing
-    in the part that stays is touched."""
+    The other parts and their entries in the part list are taken out.  Of the
+    part that stays only the score's line and page breaks are dropped."""
     plist = root.find("part-list")
     if plist is None:
         return None
@@ -90,6 +90,13 @@ def one_part(root: ET.Element, family: str | None) -> ET.Element | None:
     for child in list(plist):
         if child.tag != "score-part" or child.get("id") != keep:
             plist.remove(child)
+    if family is not None:
+        # The score's line and page breaks were made for all its staves: kept,
+        # they put a bar or two of the part on each page (one lifted part of
+        # 83 bars came out on 83 pages).  The part is laid out afresh.
+        for mark in root.iter("print"):
+            mark.attrib.pop("new-page", None)
+            mark.attrib.pop("new-system", None)
     return root
 
 
