@@ -1,13 +1,13 @@
 <script lang="ts">
   import { __version__ } from "../lib/version";
-  import { destinations } from "../lib/nav";
+  import { destinations, section } from "../lib/nav";
   import { route } from "../lib/client.svelte";
 </script>
 
 <nav class="sidebar" aria-label="Sections">
   <div class="rows">
     {#each destinations as d (d.id)}
-      <a class="navrow" class:on={route.parts[0] === d.id} href={`#/${d.id}`}>
+      <a class="navrow" class:on={section(route.parts[0]) === d.id} href={`#/${d.id}`}>
         <d.icon size={18} strokeWidth={1.5} />{d.label}
       </a>
     {/each}

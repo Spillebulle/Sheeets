@@ -222,6 +222,7 @@
     </div>
     {#if version}
       <div class="actions">
+        <a class="btn outline" href={`#/edit/${pieceId}`} title="Correct this reading: change notes and bars and save a new version">Edit</a>
         <button class="btn outline" onclick={() => download("score.musicxml")}><Download size={16} strokeWidth={1.5} />MusicXML</button>
         <button class="btn outline" onclick={() => download("doubts.json")}>Doubts</button>
         <button class="btn outline" disabled={!version.has_preview} onclick={() => download("preview.pdf")}

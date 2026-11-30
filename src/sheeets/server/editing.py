@@ -249,14 +249,18 @@ def install(app: FastAPI, store: Store, settings, require_device) -> None:
             page = next((n for n, svg in enumerate(pages, start=1) if wanted in svg), None)
         page = min(max(page or 1, 1), max(len(pages), 1))
         svg = pages[page - 1] if pages else ""
-        shown = set(_MEASURE_ID.findall(svg))
-        bars = edits.model(tree, shown)
+        # Verovio draws the parts' bars as one measure carrying the first
+        # part's id; the bars of every part at those places are sent.
+        places = {int(found.split("-")[2]) for found in _MEASURE_ID.findall(svg)}
+        bars = edits.model(tree, {edits.measure_id(p, m) for p in range(len(parts))
+                                  for m in places})
         report = report_of(row)
         spans = pages_of(report)
         counted = edits.origins(tree)
         return {
             "pages": len(pages), "page": page, "svg": svg, "bars": bars,
             "measures": len(counted), "parts": parts,
+            "origins": counted,
             "numbers": [m.get("number") for m in tree.getroot().find("part").findall("measure")]
             if parts else [],
             "flags": edits.flags(tree), "said": state["said"],

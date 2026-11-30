@@ -26,7 +26,7 @@ export const route = $state({ parts: parse() });
 
 function parse(): string[] {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
-  return parts.length ? parts : ["upload"];
+  return parts.length ? parts : ["library"];
 }
 
 addEventListener("hashchange", () => { route.parts = parse(); });

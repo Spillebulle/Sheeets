@@ -1,0 +1,237 @@
+<script lang="ts">
+  import { ChevronDown, ChevronRight, Download, FileInput, Pencil, Search, Trash2, Type } from "@lucide/svelte";
+  import { api } from "../lib/client.svelte";
+  import { deleteQuestion, removePiece } from "../lib/pieces";
+  import { accepts, arrange, doubtsLine, fileName, source, type Formats, type Order, type VersionRow } from "../lib/library";
+  import { describe } from "../lib/progress";
+  import { full, relative } from "../lib/time";
+  import type { Piece } from "../lib/types";
+
+  let pieces = $state<Piece[]>([]);
+  let loaded = $state(false);
+  let query = $state("");
+  let order: Order = $state("recent");
+  let error = $state("");
+  let note = $state("");
+  let open = $state<string | null>(null);
+  let versions = $state<Record<string, VersionRow[]>>({});
+  let renaming = $state<string | null>(null);
+  let title = $state("");
+  let formats = $state<Formats | null>(null);
+  let busy = $state(false);
+  let picker: HTMLInputElement | undefined = $state();
+  let importInto: string | null = null;     // a piece's id: the file is a version of it
+
+  const shown = $derived(arrange(pieces, query, order));
+
+  async function load() {
+    try {
+      pieces = await api.get<Piece[]>("/api/pieces");
+      loaded = true;
+      formats ??= await api.get<Formats>("/api/formats");
+    } catch (e) { error = (e as Error).message; }
+  }
+  $effect(() => { load(); });
+
+  async function toggle(piece: Piece) {
+    open = open === piece.id ? null : piece.id;
+    if (open) await loadVersions(piece.id);
+  }
+
+  async function loadVersions(id: string) {
+    try { versions = { ...versions, [id]: await api.get<VersionRow[]>(`/api/pieces/${id}/versions`) }; }
+    catch (e) { error = (e as Error).message; }
+  }
+
+  function startRename(piece: Piece) { renaming = piece.id; title = piece.title; }
+
+  async function rename(piece: Piece) {
+    const wanted = title.trim();
+    renaming = null;
+    if (!wanted || wanted === piece.title) return;
+    error = "";
+    try {
+      await api.put(`/api/pieces/${piece.id}`, { title: wanted });
+      pieces = pieces.map((p) => (p.id === piece.id ? { ...p, title: wanted } : p));
+    } catch (e) { error = (e as Error).message; }
+  }
+
+  async function remove(piece: Piece) {
+    if (!confirm(deleteQuestion(piece))) return;
+    error = "";
+    try {
+      await removePiece(api, piece.id);
+      pieces = pieces.filter((p) => p.id !== piece.id);
+    } catch (e) { error = (e as Error).message; }
+  }
+
+  async function makeCurrent(piece: Piece, row: VersionRow) {
+    error = "";
+    try {
+      await api.put(`/api/pieces/${piece.id}`, { current_version_id: row.id });
+      pieces = pieces.map((p) => (p.id === piece.id ? { ...p, current_version_id: row.id } : p));
+      await loadVersions(piece.id);
+    } catch (e) { error = (e as Error).message; }
+  }
+
+  async function download(piece: Piece, row: VersionRow, name: string) {
+    const format = formats?.export.find((f) => f.name === name);
+    if (!format) return;
+    error = ""; busy = true;
+    try {
+      const url = await api.blobUrl(`/api/versions/${row.id}/export/${name}`);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName(piece.title, format.extension ?? "");
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { error = (e as Error).message; }
+    finally { busy = false; }
+  }
+
+  function choose(into: string | null) { importInto = into; picker?.click(); }
+
+  async function send(files: FileList | null) {
+    const file = files?.[0];
+    if (!file) return;
+    error = ""; note = ""; busy = true;
+    const form = new FormData();
+    form.append("file", file, file.name);
+    try {
+      if (importInto) {
+        await api.post(`/api/pieces/${importInto}/versions/import`, form);
+        note = `${file.name} is now the current version of this piece. The version before is kept.`;
+        await load();
+        await loadVersions(importInto);
+      } else {
+        await api.post("/api/pieces/import", form);
+        note = `${file.name} was imported as a new piece. It has no scan and no doubts: nothing checked it.`;
+        await load();
+      }
+    } catch (e) { error = (e as Error).message; }
+    finally { busy = false; if (picker) picker.value = ""; }
+  }
+</script>
+
+<div class="top">
+  <div class="grow">
+    <h1>Library</h1>
+    <p class="lede">Every piece on this server. Open one to check it against its scan, or to correct it.</p>
+  </div>
+  <div class="actions">
+    <a class="btn primary" href="#/upload">Upload a scan</a>
+    <button class="btn outline" disabled={busy} onclick={() => choose(null)}
+      title="Add a MusicXML file as a piece. A scan or a photo goes through Upload."><FileInput size={16} strokeWidth={1.5} />Import a notation file</button>
+  </div>
+</div>
+<input bind:this={picker} type="file" hidden accept={accepts(formats)} onchange={(e) => send((e.currentTarget as HTMLInputElement).files)} />
+
+<div class="find">
+  <label class="search"><Search size={16} strokeWidth={1.5} /><input class="field" type="search" placeholder="Search by title or file name" bind:value={query} aria-label="Search the library" /></label>
+  <div class="seg" role="group" aria-label="Order">
+    <button class:on={order === "recent"} onclick={() => (order = "recent")}>Newest first</button>
+    <button class:on={order === "title"} onclick={() => (order = "title")}>By title</button>
+  </div>
+</div>
+{#if error}<p class="error">{error}</p>{/if}
+{#if note}<p class="note" role="status">{note}</p>{/if}
+
+{#if shown.length}
+  <div class="card list">
+    {#each shown as piece (piece.id)}
+      {@const state = piece.job?.state}
+      <div class="piece" class:open={open === piece.id}>
+        <div class="row">
+          <button class="btn ghost fold" onclick={() => toggle(piece)} aria-expanded={open === piece.id}
+            aria-label={`Versions of ${piece.title}`} title="Versions and downloads">
+            {#if open === piece.id}<ChevronDown size={18} strokeWidth={1.5} />{:else}<ChevronRight size={18} strokeWidth={1.5} />{/if}
+          </button>
+          <div class="grow">
+            {#if renaming === piece.id}
+              <!-- svelte-ignore a11y_autofocus -->
+              <input class="field" bind:value={title} autofocus aria-label="Title"
+                onkeydown={(e) => { if (e.key === "Enter") rename(piece); if (e.key === "Escape") renaming = null; }}
+                onblur={() => rename(piece)} />
+            {:else}
+              <div class="title">{piece.title}</div>
+            {/if}
+            <div class="meta">
+              <span title={full(piece.created)}>{relative(piece.created)}</span> · {source(piece)}
+              {#if state === "queued" || state === "running"}<span class="badge caution">{describe(piece.job!).label}</span>
+              {:else if state === "failed" && !piece.current_version_id}<span class="badge critical">Could not be read</span>{/if}
+            </div>
+          </div>
+          <div class="acts">
+            {#if piece.current_version_id}
+              <a class="btn outline" href={`#/review/${piece.id}`}>Review</a>
+              <a class="btn outline" href={`#/edit/${piece.id}`}><Pencil size={16} strokeWidth={1.5} />Edit</a>
+            {/if}
+            <button class="btn ghost icon" onclick={() => startRename(piece)} title="Rename" aria-label={`Rename ${piece.title}`}><Type size={16} strokeWidth={1.5} /></button>
+            <button class="btn ghost icon" onclick={() => remove(piece)} title="Delete this piece" aria-label={`Delete ${piece.title}`}><Trash2 size={16} strokeWidth={1.5} /></button>
+          </div>
+        </div>
+        {#if open === piece.id}
+          <div class="versions">
+            {#each [...(versions[piece.id] ?? [])].reverse() as row (row.id)}
+              <div class="version">
+                <div class="grow">
+                  <div class="what">{row.what}{#if row.current}<span class="badge good">Current</span>{/if}</div>
+                  <div class="meta"><span title={full(row.created)}>{relative(row.created)}</span> · {doubtsLine(row)}</div>
+                </div>
+                {#if !row.current}
+                  <button class="btn ghost" onclick={() => makeCurrent(piece, row)} title="Show and edit this version from now on. No version is removed.">Make current</button>
+                {/if}
+                <button class="btn outline" disabled={busy} onclick={() => download(piece, row, "musicxml")}><Download size={16} strokeWidth={1.5} />MusicXML</button>
+                <select class="field other" disabled={busy} aria-label="Download in another format" value=""
+                  onchange={(e) => { const el = e.currentTarget as HTMLSelectElement; if (el.value) download(piece, row, el.value); el.value = ""; }}>
+                  <option value="">Other format…</option>
+                  {#each (formats?.export ?? []).filter((f) => f.name !== "musicxml") as f}
+                    <option value={f.name} disabled={!f.available} title={f.note}>{f.label}{f.lossy ? " (loses detail)" : ""}{f.available ? "" : " · not installed"}</option>
+                  {/each}
+                </select>
+              </div>
+            {:else}
+              <p class="empty">{piece.current_version_id ? "…" : "This piece has not been read yet."}</p>
+            {/each}
+            <div class="version foot">
+              <span class="meta grow">Corrected this piece in another program? Bring the file back as a new version of it.</span>
+              <button class="btn outline" disabled={busy} onclick={() => choose(piece.id)}><FileInput size={16} strokeWidth={1.5} />Import corrected file</button>
+            </div>
+          </div>
+        {/if}
+      </div>
+    {/each}
+  </div>
+{:else if loaded}
+  <p class="empty">{pieces.length ? "No piece matches that search." : "The library is empty. Upload a scan, or import a notation file."}</p>
+{/if}
+
+<style>
+  .top { display: flex; align-items: flex-start; gap: var(--s3); flex-wrap: wrap; max-width: 1100px; }
+  .grow { flex: 1; min-width: 0; }
+  .actions { display: flex; gap: var(--s2); flex-wrap: wrap; }
+  .find { display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap; margin-top: var(--s4); max-width: 1100px; }
+  .search { position: relative; flex: 1; min-width: 220px; display: flex; align-items: center; color: var(--placeholder); }
+  .search :global(svg) { position: absolute; left: 10px; pointer-events: none; }
+  .search .field { padding-left: 34px; }
+  .note { margin: var(--s2) 0 0; font-size: var(--text-control); color: var(--text-muted); }
+  .list { margin-top: var(--s3); max-width: 1100px; overflow: hidden; }
+  .piece { border-bottom: 1px solid var(--line-soft); }
+  .piece:last-child { border-bottom: 0; }
+  .piece.open { background: var(--dock); }
+  .row { display: flex; align-items: center; gap: var(--s2); min-height: var(--h-row); padding: 10px var(--s3) 10px 6px; }
+  .fold, .icon { padding: 0 8px; }
+  .title { color: var(--text-strong); font-size: var(--text-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .meta { color: var(--text-dim); font-size: var(--text-small); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .acts { display: flex; align-items: center; gap: 4px; flex: none; }
+  .versions { padding: 0 var(--s3) var(--s2) 44px; }
+  .version { display: flex; align-items: center; gap: var(--s2); padding: 8px 0; border-top: 1px solid var(--line-soft); flex-wrap: wrap; }
+  .what { color: var(--text); font-size: var(--text-control); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .other { width: 150px; }
+  .empty { color: var(--text-dim); margin: var(--s3) 0; }
+  @media (max-width: 700px) {
+    .row { flex-wrap: wrap; }
+    .acts { width: 100%; justify-content: flex-end; }
+    .versions { padding-left: var(--s3); }
+  }
+</style>

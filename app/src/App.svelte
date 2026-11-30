@@ -8,6 +8,8 @@
   import SignIn from "./routes/SignIn.svelte";
   import Upload from "./routes/Upload.svelte";
   import Review from "./routes/Review.svelte";
+  import Library from "./routes/Library.svelte";
+  import Editor from "./routes/Editor.svelte";
   import Settings from "./routes/Settings.svelte";
 
   applyTheme(loadTheme());
@@ -34,14 +36,18 @@
   <div class="shell">
     <TopBar />
     <div class="body">
-      <Sidebar />
+      {#if route.parts[0] !== "edit"}<Sidebar />{/if}
       <main class="content">
         {#if route.parts[0] === "review"}
           <Review pieceId={route.parts[1] ?? ""} />
+        {:else if route.parts[0] === "edit"}
+          <Editor pieceId={route.parts[1] ?? ""} />
         {:else if route.parts[0] === "settings"}
           <Settings />
-        {:else}
+        {:else if route.parts[0] === "upload"}
           <Upload />
+        {:else}
+          <Library />
         {/if}
       </main>
     </div>

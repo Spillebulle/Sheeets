@@ -1,0 +1,337 @@
+// The editor's logic with no screen in it: the list of edits and its undo,
+// what a selection becomes as operations for the server (sheeets.edits),
+// where a tap on a staff falls, and which key does what.  The file itself is
+// only ever changed on the server; this decides what to ask for.
+
+export type Ev = {
+  id: string; i: number; rest: boolean; chord: boolean; grace: boolean; whole_bar: boolean;
+  voice: string; staff: number; position: number | null; spelled: string; unpitched: boolean;
+  alter: number | null; accidental: string | null; type: string | null; dots: number;
+  head: string; tie_start: boolean; tie_stop: boolean; tuplet: [number, number] | null;
+  tremolo: number; onset: string; length: string;
+};
+
+export type Bar = {
+  id: string; part: string; p: number; measure: number; was: number | null; edited: boolean;
+  number: string | null; time: [number, number] | null; keys: Record<string, number>;
+  clefs: Record<string, [string, number, number]>; tops: Record<string, number>;
+  lines: Record<string, number>; staves: number; expected: string; length: string;
+  adds_up: boolean; voices: { voice: string; length: string }[]; events: Ev[];
+};
+
+export type Flag = {
+  part: string; measure: number; number: string | null; expected: string; length: string;
+  edited: boolean;
+};
+
+export type Preview = {
+  pages: number; page: number; svg: string; bars: Bar[]; measures: number; parts: string[];
+  numbers: (string | null)[]; origins: (number | null)[]; flags: Flag[]; said: string[];
+  select: string[]; scan_pages: (number | null)[];
+};
+
+export type Op = { op: string; part?: string; measure?: number; notes?: number[] } & Record<string, unknown>;
+
+// ------------------------------------------------------------- the history
+
+/** Each step is what one press did: one operation, or one for each bar a
+ *  selection reached into.  Undo takes a whole step back. */
+export type History = { done: Op[][]; undone: Op[][] };
+
+export const emptyHistory = (): History => ({ done: [], undone: [] });
+
+export function push(history: History, step: Op[]): History {
+  return step.length ? { done: [...history.done, step], undone: [] } : history;
+}
+
+export function undo(history: History): History {
+  if (!history.done.length) return history;
+  const last = history.done[history.done.length - 1];
+  return { done: history.done.slice(0, -1), undone: [...history.undone, last] };
+}
+
+export function redo(history: History): History {
+  if (!history.undone.length) return history;
+  const next = history.undone[history.undone.length - 1];
+  return { done: [...history.done, next], undone: history.undone.slice(0, -1) };
+}
+
+/** The operations to send: every step, in order. */
+export const flat = (history: History): Op[] => history.done.flat();
+
+/** Take back the step that holds operation `index` of the flat list (the
+ *  server refused it) and every step after it. */
+export function dropFrom(history: History, index: number): History {
+  let seen = 0;
+  for (let k = 0; k < history.done.length; k++) {
+    seen += history.done[k].length;
+    if (index < seen) return { done: history.done.slice(0, k), undone: [] };
+  }
+  return history;
+}
+
+type Keeper = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+const draftKey = (versionId: string) => `sheeets.draft.${versionId}`;
+
+/** Unsaved edits are kept on the device, so closing the tab loses nothing. */
+export function saveDraft(storage: Keeper, versionId: string, history: History): void {
+  try {
+    if (history.done.length) storage.setItem(draftKey(versionId), JSON.stringify(history.done));
+    else storage.removeItem(draftKey(versionId));
+  } catch { /* storage blocked: the edits live for this visit only */ }
+}
+
+export function loadDraft(storage: Keeper, versionId: string): History {
+  try {
+    const kept = JSON.parse(storage.getItem(draftKey(versionId)) ?? "[]");
+    if (Array.isArray(kept) && kept.every((step) => Array.isArray(step))) {
+      return { done: kept as Op[][], undone: [] };
+    }
+  } catch { /* nothing usable kept */ }
+  return emptyHistory();
+}
+
+// ------------------------------------------------------------ the selection
+
+export function parseId(id: string): { p: number; measure: number; note: number } | null {
+  const m = /^n-(\d+)-(\d+)-(\d+)$/.exec(id);
+  return m ? { p: Number(m[1]), measure: Number(m[2]), note: Number(m[3]) } : null;
+}
+
+export const barId = (p: number, measure: number) => `m-${p}-${measure}`;
+
+export function findEvent(bars: Bar[], id: string): { bar: Bar; ev: Ev } | null {
+  for (const bar of bars) {
+    const ev = bar.events.find((e) => e.id === id);
+    if (ev) return { bar, ev };
+  }
+  return null;
+}
+
+/** The notes of one part on the page, in the order they are read. */
+export function inOrder(bars: Bar[], p: number): Ev[] {
+  return bars.filter((b) => b.p === p).sort((a, b) => a.measure - b.measure)
+    .flatMap((b) => b.events);
+}
+
+/** The note before or after one, staying in its part; itself at either end. */
+export function neighbour(bars: Bar[], id: string, by: 1 | -1): string {
+  const at = parseId(id);
+  if (!at) return id;
+  const all = inOrder(bars, at.p);
+  const k = all.findIndex((e) => e.id === id);
+  return all[Math.min(Math.max(k + by, 0), all.length - 1)]?.id ?? id;
+}
+
+/** Every note from one to another, both included, in reading order. */
+export function between(bars: Bar[], from: string, to: string): string[] {
+  const a = parseId(from), b = parseId(to);
+  if (!a || !b || a.p !== b.p) return [to];
+  const all = inOrder(bars, a.p).map((e) => e.id);
+  const i = all.indexOf(from), j = all.indexOf(to);
+  if (i < 0 || j < 0) return [to];
+  return all.slice(Math.min(i, j), Math.max(i, j) + 1);
+}
+
+/** One operation for each bar the selection reaches into. */
+export function noteOps(bars: Bar[], ids: string[], op: string, fields: Record<string, unknown> = {}): Op[] {
+  const byBar = new Map<string, { bar: Bar; notes: number[] }>();
+  for (const id of ids) {
+    const found = findEvent(bars, id);
+    if (!found) continue;
+    const held = byBar.get(found.bar.id) ?? { bar: found.bar, notes: [] };
+    held.notes.push(found.ev.i);
+    byBar.set(found.bar.id, held);
+  }
+  return [...byBar.values()].sort((a, b) => a.bar.measure - b.bar.measure)
+    .map(({ bar, notes }) => ({ op, part: bar.part, measure: bar.measure,
+      notes: notes.sort((x, y) => x - y), ...fields }));
+}
+
+/** What the selected notes share, for showing the palette pressed: a value
+ *  where every note has it, undefined where they differ. */
+export function shared<K extends keyof Ev>(events: Ev[], key: K): Ev[K] | undefined {
+  if (!events.length) return undefined;
+  const first = JSON.stringify(events[0][key]);
+  return events.every((e) => JSON.stringify(e[key]) === first) ? events[0][key] : undefined;
+}
+
+// ------------------------------------------------------------- the staff
+
+export const STEPS = "CDEFGAB";
+
+export function pitchOf(position: number): { step: string; octave: number } {
+  return { step: STEPS[((position % 7) + 7) % 7], octave: Math.floor(position / 7) };
+}
+
+export function positionOf(step: string, octave: number): number {
+  return octave * 7 + STEPS.indexOf(step);
+}
+
+/**
+ * The staff position (steps above C0) of a height on the page.  `lineYs` are
+ * the staff's lines top to bottom, `top` the position of its top line.  A
+ * staff of one line has no spacing of its own, so `space` (the distance
+ * between two lines of an ordinary staff on this page) is given.
+ */
+export function positionAt(y: number, lineYs: number[], top: number, space?: number): number {
+  const first = lineYs[0];
+  const gap = lineYs.length > 1 ? (lineYs[lineYs.length - 1] - first) / (lineYs.length - 1) : space ?? 0;
+  if (!gap) return top;
+  return top - Math.round((y - first) / (gap / 2));
+}
+
+/** The octave that puts a letter nearest a place on the staff: typing "A"
+ *  gives the A closest to the note before it, as notation programs do. */
+export function nearest(step: string, near: number): { step: string; octave: number } {
+  const base = Math.floor(near / 7);
+  let best = base, gap = Infinity;
+  for (const octave of [base - 1, base, base + 1]) {
+    const d = Math.abs(positionOf(step, octave) - near);
+    if (d < gap) { gap = d; best = octave; }
+  }
+  return { step, octave: best };
+}
+
+/** Where a tap at `x` falls among a bar's notes (each with the middle of its
+ *  head): on one of them, or after the last one to its left (-1: before all). */
+export function placeAt(x: number, heads: { i: number; x: number }[], reach: number):
+  { on: number } | { after: number } {
+  let hit: { i: number; x: number } | null = null;
+  for (const head of heads) {
+    if (Math.abs(head.x - x) <= reach && (!hit || Math.abs(head.x - x) < Math.abs(hit.x - x))) hit = head;
+  }
+  if (hit) return { on: hit.i };
+  const left = heads.filter((h) => h.x < x).sort((a, b) => b.x - a.x)[0];
+  return { after: left ? left.i : -1 };
+}
+
+/** The last note of the chord a note begins, so a new note goes after all of it. */
+export function chordEnd(bar: Bar, i: number): number {
+  let end = i;
+  while (bar.events[end + 1]?.chord) end += 1;
+  return end;
+}
+
+// ------------------------------------------------------------ the palette
+
+export const LENGTHS = [
+  { type: "whole", label: "1", name: "Whole note", key: "7" },
+  { type: "half", label: "1/2", name: "Half note", key: "6" },
+  { type: "quarter", label: "1/4", name: "Quarter note", key: "5" },
+  { type: "eighth", label: "1/8", name: "Eighth note", key: "4" },
+  { type: "16th", label: "1/16", name: "Sixteenth note", key: "3" },
+  { type: "32nd", label: "1/32", name: "Thirty-second note", key: "2" },
+  { type: "64th", label: "1/64", name: "Sixty-fourth note", key: "1" },
+] as const;
+
+export const HEADS = [
+  { head: "normal", label: "Normal" }, { head: "x", label: "Cross (x)" },
+  { head: "circle-x", label: "Circled cross" }, { head: "triangle", label: "Triangle" },
+  { head: "inverted triangle", label: "Triangle, point down" },
+  { head: "diamond", label: "Diamond" }, { head: "slash", label: "Slash" },
+  { head: "square", label: "Square" }, { head: "cross", label: "Plus" },
+  { head: "none", label: "No head" },
+] as const;
+
+export const CLEFS = [
+  { sign: "percussion", label: "Percussion" }, { sign: "G", label: "Treble" },
+  { sign: "F", label: "Bass" }, { sign: "C", label: "Alto (C)" },
+] as const;
+
+export function keyName(fifths: number): string {
+  if (!fifths) return "No sharps or flats";
+  const n = Math.abs(fifths);
+  return `${n} ${fifths > 0 ? "sharp" : "flat"}${n === 1 ? "" : "s"}`;
+}
+
+/** A count of quarter notes ("7/2") in words a person reads: "3½". */
+export function quarters(fraction: string): string {
+  const [n, d = "1"] = fraction.split("/");
+  const num = Number(n), den = Number(d);
+  if (!Number.isFinite(num) || !Number.isFinite(den) || !den) return fraction;
+  const whole = Math.floor(num / den), rest = num - whole * den;
+  if (!rest) return String(whole);
+  const part = ({ "1/2": "½", "1/4": "¼", "3/4": "¾", "1/3": "⅓", "2/3": "⅔", "1/8": "⅛", "3/8": "⅜", "5/8": "⅝", "7/8": "⅞" } as Record<string, string>)[`${rest}/${den}`]
+    ?? ` ${rest}/${den}`;
+  return `${whole || ""}${part}`.trim();
+}
+
+/** What the bar line says about a bar's length, and whether to warn. */
+export function lengthLine(bar: Pick<Bar, "expected" | "length" | "adds_up" | "time">): { text: string; warn: boolean } {
+  if (!bar.time) return { text: "No time signature is in force here", warn: false };
+  const time = `${bar.time[0]}/${bar.time[1]}`;
+  if (bar.adds_up) return { text: `${time} · adds up`, warn: false };
+  return { text: `${time} · holds ${quarters(bar.length)} of ${quarters(bar.expected)} quarter notes`, warn: true };
+}
+
+export function flagLine(flag: Flag): string {
+  return `Bar ${flag.number ?? flag.measure + 1} holds ${quarters(flag.length)} of ${quarters(flag.expected)} quarter notes`;
+}
+
+// --------------------------------------------------------------- the keys
+
+export type Action =
+  | { do: "undo" } | { do: "redo" } | { do: "save" } | { do: "escape" } | { do: "write" }
+  | { do: "select"; by: 1 | -1; extend: boolean } | { do: "bar"; by: 1 | -1 }
+  | { do: "move"; steps: number } | { do: "length"; type: string } | { do: "dot" }
+  | { do: "rest" } | { do: "delete" } | { do: "tie" } | { do: "head"; head: string }
+  | { do: "roll" } | { do: "accidental"; alter: number } | { do: "tuplet"; actual: number }
+  | { do: "letter"; step: string; chord: boolean };
+
+type Pressed = { key: string; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; altKey?: boolean };
+
+/**
+ * Which key does what.  The keys are the ones notation programs have taught
+ * (MuseScore's: 1 to 7 for lengths, a full stop for a dot, 0 for a rest, N
+ * for note entry, T for a tie, letters for pitches, shift and a letter to add
+ * to a chord), with two differences forced by a browser: tuplets are Alt and
+ * a number, because Ctrl and a number changes tab, and Delete takes a note
+ * out where 0 makes it a rest.
+ */
+export function keyAction(e: Pressed): Action | null {
+  const mod = !!(e.ctrlKey || e.metaKey);
+  const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  if (mod) {
+    if (key === "z") return e.shiftKey ? { do: "redo" } : { do: "undo" };
+    if (key === "y") return { do: "redo" };
+    if (key === "s") return { do: "save" };
+    if (key === "ArrowLeft") return { do: "bar", by: -1 };
+    if (key === "ArrowRight") return { do: "bar", by: 1 };
+    if (key === "ArrowUp") return { do: "move", steps: 7 };
+    if (key === "ArrowDown") return { do: "move", steps: -7 };
+    return null;
+  }
+  if (e.altKey) {
+    return /^[2-9]$/.test(key) ? { do: "tuplet", actual: Number(key) } : key === "1" ? { do: "tuplet", actual: 0 } : null;
+  }
+  switch (key) {
+    case "ArrowLeft": return { do: "select", by: -1, extend: !!e.shiftKey };
+    case "ArrowRight": return { do: "select", by: 1, extend: !!e.shiftKey };
+    case "ArrowUp": return { do: "move", steps: 1 };
+    case "ArrowDown": return { do: "move", steps: -1 };
+    case "Escape": return { do: "escape" };
+    case "Delete": case "Backspace": return { do: "delete" };
+    case ".": return { do: "dot" };
+    case "0": return { do: "rest" };
+    case "n": return { do: "write" };
+    case "t": return { do: "tie" };
+    case "x": return { do: "head", head: "x" };
+    case "r": return { do: "roll" };
+    case "+": return { do: "accidental", alter: 1 };
+    case "-": return { do: "accidental", alter: -1 };
+    case "=": return { do: "accidental", alter: 0 };
+  }
+  const length = LENGTHS.find((l) => l.key === key);
+  if (length) return { do: "length", type: length.type };
+  if (/^[a-g]$/.test(key)) return { do: "letter", step: key.toUpperCase(), chord: !!e.shiftKey };
+  return null;
+}
+
+/** Which bar of the edited file a doubt is about: a doubt names its bar by
+ *  where it was in the stored version, and bars may have gone in or out. */
+export function draftIndex(origins: (number | null)[], stored: number | null): number | null {
+  if (stored === null) return null;
+  const at = origins.indexOf(stored);
+  return at < 0 ? null : at;
+}

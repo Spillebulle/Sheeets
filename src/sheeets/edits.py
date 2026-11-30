@@ -1526,7 +1526,9 @@ def model(tree: ET.ElementTree, only: set[str] | None = None) -> list[dict]:
                 "number": measure.get("number"), "time": list(frame.time) if frame.time else None,
                 "keys": {str(k): v for k, v in frame.keys.items()},
                 "clefs": {str(k): list(v) for k, v in frame.clefs.items()},
-                "tops": {str(s): top_line(frame.clefs.get(s)) for s in range(1, frame.staves + 1)},
+                # A staff of fewer lines keeps its bottom line where it was.
+                "tops": {str(s): top_line(frame.clefs.get(s)) - 2 * (5 - frame.lines.get(s, 5))
+                         for s in range(1, frame.staves + 1)},
                 "lines": {str(s): frame.lines.get(s, 5) for s in range(1, frame.staves + 1)},
                 "staves": frame.staves, "expected": str(state["expected"]),
                 "length": str(state["length"]), "adds_up": state["adds_up"],

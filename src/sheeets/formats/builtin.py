@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import io
+import re
 import shutil
 import subprocess
 import tempfile
@@ -176,13 +177,35 @@ class SVG(_Verovio):
                         for n in range(1, made.getPageCount() + 1)], ".svg")
 
 
+_INNER = re.compile(r'<svg class="definition-scale"[^>]*viewBox="0 0 (\d+) (\d+)"[^>]*>')
+
+
+def _flat(svg: str) -> str:
+    """Verovio's page with its inner, ten-times-finer drawing turned into a
+    scaled group.  MuPDF does not apply a nested `<svg>`'s viewBox: measured
+    2026-11-30, the page came out ten times too large, two noteheads filling
+    the sheet."""
+    outer = re.search(r'<svg width="(\d+)px"', svg)
+    inner = _INNER.search(svg)
+    if not outer or not inner:
+        return svg
+    scale = int(outer.group(1)) / int(inner.group(1))
+    # Markers Verovio hides with a style MuPDF does not read.
+    svg = re.sub(r'<g [^>]*class="[^"]*placeholder[^"]*">\s*<ellipse[^>]*/>\s*</g>', "", svg)
+    inner = _INNER.search(svg)
+    head, tail = svg[:inner.start()], svg[inner.end():]
+    last = tail.rfind("</svg>", 0, tail.rfind("</svg>"))
+    return (head + f'<g transform="scale({scale})" color="black" fill="black" stroke="black">'
+            + tail[:last] + "</g>" + tail[last + len("</svg>"):])
+
+
 def _pdf(musicxml: bytes):
     import fitz
 
     made = _toolkit(musicxml)
     out = fitz.open()
     for n in range(1, made.getPageCount() + 1):
-        page = fitz.open(stream=made.renderToSVG(n).encode("utf-8"), filetype="svg")
+        page = fitz.open(stream=_flat(made.renderToSVG(n)).encode("utf-8"), filetype="svg")
         drawn = fitz.open("pdf", page.convert_to_pdf())
         # Verovio's page is 2100 by 2970 units; on paper that is an A4 sheet.
         sheet = out.new_page(width=595, height=842)

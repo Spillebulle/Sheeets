@@ -2,7 +2,8 @@
 // desktop or Android client uses.  Every error carries a sentence to show.
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
+  /** `detail` is what the server sent where that was more than a sentence. */
+  constructor(message: string, readonly status: number, readonly detail?: unknown) { super(message); }
 }
 
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
@@ -45,11 +46,13 @@ export class Api {
     }
     if (!response.ok) {
       let detail = `The server answered ${response.status}.`;
+      let more: unknown;
       try {
         const parsed = await response.json();
         if (typeof parsed.detail === "string") detail = parsed.detail;
+        else if (typeof parsed.detail?.message === "string") { detail = parsed.detail.message; more = parsed.detail; }
       } catch { /* not JSON */ }
-      throw new ApiError(detail, response.status);
+      throw new ApiError(detail, response.status, more);
     }
     return response;
   }
