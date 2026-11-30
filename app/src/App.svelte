@@ -12,6 +12,8 @@
   import Editor from "./routes/Editor.svelte";
   import Settings from "./routes/Settings.svelte";
   import Proofread from "./routes/Proofread.svelte";
+  import Viewer from "./routes/Viewer.svelte";
+  import Setlists from "./routes/Setlists.svelte";
 
   applyTheme(loadTheme());
 
@@ -33,6 +35,10 @@
   <Setup ondone={() => (setupNeeded = false)} />
 {:else if !session.token}
   <SignIn />
+{:else if route.parts[0] === "view" && route.parts[1]}
+  {#key route.parts[1]}<Viewer pieceId={route.parts[1]} />{/key}
+{:else if route.parts[0] === "play" && route.parts[1]}
+  {#key route.parts.join("/")}<Viewer setlistId={route.parts[1]} start={Number(route.parts[2] ?? 0) || 0} />{/key}
 {:else}
   <div class="shell">
     <TopBar />
@@ -45,6 +51,8 @@
           <Editor pieceId={route.parts[1] ?? ""} />
         {:else if route.parts[0] === "proof"}
           <Proofread pieceId={route.parts[1] ?? ""} />
+        {:else if route.parts[0] === "setlists"}
+          <Setlists setlistId={route.parts[1] ?? ""} />
         {:else if route.parts[0] === "settings"}
           <Settings />
         {:else if route.parts[0] === "upload"}

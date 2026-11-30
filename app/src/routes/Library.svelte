@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { ChevronDown, ChevronRight, Download, FileInput, Pencil, Search, Trash2, Type } from "@lucide/svelte";
+  import { BookOpen, ChevronDown, ChevronRight, Download, FileInput, Pencil, Search, Trash2, Type } from "@lucide/svelte";
+  import { bare, entryFor, type Setlist } from "../lib/setlists";
   import { api } from "../lib/client.svelte";
   import { deleteQuestion, removePiece } from "../lib/pieces";
   import { accepts, arrange, doubtsLine, fileName, source, type Formats, type Order, type VersionRow } from "../lib/library";
@@ -21,6 +22,7 @@
   let busy = $state(false);
   let picker: HTMLInputElement | undefined = $state();
   let importInto: string | null = null;     // a piece's id: the file is a version of it
+  let setlists = $state<Setlist[]>([]);
 
   const shown = $derived(arrange(pieces, query, order));
 
@@ -29,6 +31,7 @@
       pieces = await api.get<Piece[]>("/api/pieces");
       loaded = true;
       formats ??= await api.get<Formats>("/api/formats");
+      setlists = await api.get<Setlist[]>("/api/setlists");
     } catch (e) { error = (e as Error).message; }
   }
   $effect(() => { load(); });
@@ -87,6 +90,24 @@
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) { error = (e as Error).message; }
     finally { busy = false; }
+  }
+
+  async function addTo(piece: Piece, id: string) {
+    error = ""; note = "";
+    try {
+      let target = setlists.find((l) => l.id === id);
+      if (id === "new") {
+        const name = prompt("Name of the new set list")?.trim();
+        if (!name) return;
+        target = await api.post<Setlist>("/api/setlists", { name });
+      }
+      if (!target) return;
+      // The list as the server has it now: another device may have changed it.
+      const now = await api.get<Setlist>(`/api/setlists/${target.id}`);
+      await api.put(`/api/setlists/${now.id}`, { items: bare([...now.items, entryFor(piece)]) });
+      setlists = await api.get<Setlist[]>("/api/setlists");
+      note = `${piece.title} was added to the end of ${now.name}.`;
+    } catch (e) { error = (e as Error).message; }
   }
 
   function choose(into: string | null) { importInto = into; picker?.click(); }
@@ -162,6 +183,9 @@
             </div>
           </div>
           <div class="acts">
+            {#if piece.current_version_id || piece.uploads.length}
+              <a class="btn primary" href={`#/view/${piece.id}`} title="Open on the stand: play from it and write on it"><BookOpen size={16} strokeWidth={1.5} />Open</a>
+            {/if}
             {#if piece.current_version_id}
               <a class="btn outline" href={`#/review/${piece.id}`}>Review</a>
               <a class="btn outline" href={`#/edit/${piece.id}`}><Pencil size={16} strokeWidth={1.5} />Edit</a>
@@ -193,6 +217,15 @@
             {:else}
               <p class="empty">{piece.current_version_id ? "…" : "This piece has not been read yet."}</p>
             {/each}
+            <div class="version foot">
+              <span class="meta grow">Play it with other pieces, in order.</span>
+              <select class="field other" aria-label={`Add ${piece.title} to a set list`} value=""
+                onchange={(e) => { const el = e.currentTarget as HTMLSelectElement; const id = el.value; el.value = ""; if (id) addTo(piece, id); }}>
+                <option value="">Add to a set list…</option>
+                {#each setlists as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+                <option value="new">New set list…</option>
+              </select>
+            </div>
             <div class="version foot">
               <span class="meta grow">Corrected this piece in another program? Bring the file back as a new version of it.</span>
               <button class="btn outline" disabled={busy} onclick={() => choose(piece.id)}><FileInput size={16} strokeWidth={1.5} />Import corrected file</button>
@@ -227,7 +260,7 @@
   .versions { padding: 0 var(--s3) var(--s2) 44px; }
   .version { display: flex; align-items: center; gap: var(--s2); padding: 8px 0; border-top: 1px solid var(--line-soft); flex-wrap: wrap; }
   .what { color: var(--text); font-size: var(--text-control); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-  .other { width: 150px; }
+  .other { width: 170px; }
   .empty { color: var(--text-dim); margin: var(--s3) 0; }
   @media (max-width: 700px) {
     .row { flex-wrap: wrap; }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import BarFeedback from "../components/BarFeedback.svelte";
   import { tick, untrack } from "svelte";
-  import { ArrowDown, ArrowLeft, ArrowUp, Copy, MousePointer2, Pencil, Plus, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "@lucide/svelte";
+  import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Copy, MousePointer2, Pencil, Plus, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "@lucide/svelte";
   import { api, go } from "../lib/client.svelte";
   import { ApiError } from "../lib/api";
   import { relative } from "../lib/time";
@@ -427,6 +427,7 @@
       {/if}
     </div>
     <div class="actions">
+      <a class="btn outline" href={`#/view/${pieceId}`} title="Open this piece in the viewer, to play from. Unsaved changes stay here."><BookOpen size={16} strokeWidth={1.5} /><span class="word">Open</span></a>
       <button class="btn outline" disabled={!history.done.length || busy} onclick={stepBack} title="Undo (Ctrl+Z)"><Undo2 size={16} strokeWidth={1.5} /><span class="word">Undo</span></button>
       <button class="btn outline" disabled={!history.undone.length || busy} onclick={stepAgain} title="Redo (Ctrl+Y)"><Redo2 size={16} strokeWidth={1.5} /><span class="word">Redo</span></button>
       <button class="btn primary" disabled={!ops.length || saving || busy} onclick={save}

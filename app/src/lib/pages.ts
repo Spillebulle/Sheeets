@@ -1,0 +1,87 @@
+// The pictures of pages, fetched once and kept for as long as the tab lives.
+//
+// A page already fetched is turned to with no network at all: that is what
+// keeps a piece playable when the connection drops in the middle of it.  The
+// viewer fetches the pages either side of the one shown first, then the rest
+// of what is being played while nothing else is happening.
+import type { Api } from "./api";
+
+export type Picture = { image: HTMLImageElement; aspect: number };
+/** A stroke while it is being drawn, in the overlay's own units. */
+export type Live = { d: string; fill: boolean; colour: string; width: number; highlighter: boolean };
+/** The marking picked on a page: the box round it and what it can be taken by. */
+export type Picked = { rect: { x0: number; y0: number; x1: number; y1: number }; handles: { x: number; y: number; kind: string }[] };
+
+const held = new Map<string, Promise<Picture>>();
+const ready = new Map<string, Picture>();
+
+/** A page's picture, from the server the first time and from memory after. */
+export function picture(api: Api, path: string): Promise<Picture> {
+  let found = held.get(path);
+  if (!found) {
+    found = load(api, path);
+    held.set(path, found);
+    // A fetch that failed is tried again the next time the page is wanted.
+    found.then((p) => ready.set(path, p), () => held.delete(path));
+  }
+  return found;
+}
+
+/** The picture if it is already here, without waiting. */
+export function pictureNow(path: string): Picture | null {
+  return ready.get(path) ?? null;
+}
+
+async function load(api: Api, path: string): Promise<Picture> {
+  const response = await api.request("GET", path);
+  const url = URL.createObjectURL(await response.blob());
+  const image = new Image();
+  image.decoding = "async";
+  image.src = url;
+  // The address is kept for as long as the picture is: an SVG is drawn again
+  // from it whenever the page changes size.
+  await image.decode();
+  if (!image.naturalWidth) throw new Error("This page could not be drawn.");
+  return { image, aspect: image.naturalHeight / image.naturalWidth };
+}
+
+/** How wide to ask for a scan page: enough for this screen's longer side at
+ *  its pixel density, in steps so that two devices alike share a cache. */
+export function scanWidth(longSide: number, density: number): number {
+  const wanted = Math.ceil((longSide * Math.min(density || 1, 2)) / 400) * 400;
+  return Math.max(1200, Math.min(2400, wanted));
+}
+
+export function scanPath(piece: string, page: number, width: number): string {
+  return `/api/pieces/${piece}/scan/${page}.png?width=${width}`;
+}
+
+export function scorePath(version: string, profile: string, page: number): string {
+  return `/api/versions/${version}/view/${profile}/${page}.svg`;
+}
+
+/** The size of a page's canvas in device pixels: the page's size on screen
+ *  times the screen's density, held under a ceiling so that a page as wide
+ *  as a large screen does not take a hundred megabytes. */
+export function canvasSize(width: number, height: number, density: number, ceiling = 9_000_000): { width: number; height: number } {
+  let k = Math.max(1, Math.min(density || 1, 3));
+  if (width * height * k * k > ceiling) k = Math.sqrt(ceiling / (width * height));
+  return { width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)) };
+}
+
+const answers = new Map<string, unknown>();
+
+/** A GET whose last good answer is kept: asked of the server every time, and
+ *  answered from memory when the server cannot be reached.  For what a piece
+ *  being played is made of (the piece, its pages' index, the set list), so
+ *  that going back into it with no network still works in this tab. */
+export async function remembered<T>(api: Api, path: string): Promise<T> {
+  try {
+    const answer = await api.get<T>(path);
+    answers.set(path, answer);
+    return answer;
+  } catch (error) {
+    if ((error as { status?: number }).status === 0 && answers.has(path)) return answers.get(path) as T;
+    throw error;
+  }
+}

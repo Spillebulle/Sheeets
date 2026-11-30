@@ -82,12 +82,23 @@ export class Markings {
     this.undone = [];
   }
 
+  /** What a marking that was taken off and put back is called now. */
+  private renamed = new Map<string, string>();
+  private now(id: string): string {
+    for (let next = this.renamed.get(id); next !== undefined; next = this.renamed.get(id)) id = next;
+    return id;
+  }
+
   /** The step that takes `step` back.  What it removed comes back as new
-   *  markings (a removed id is never used again), and the record of the step
-   *  is rewritten to name them, so undo and redo can go on turning. */
+   *  markings (a removed id is never used again); the new name is kept, so
+   *  that an older step that drew the marking can still find it to undo. */
   private reverse(step: Step): Step {
-    const back = step.removed.map((m) => ({ ...m, id: newId() }) as Marking);
-    const gone = step.added.filter((m) => this.live.has(m.id));
+    const gone = step.added.map((m) => this.live.get(this.now(m.id))).filter((m): m is Marking => !!m);
+    const back = step.removed.map((m) => {
+      const fresh = { ...m, id: newId() } as Marking;
+      this.renamed.set(this.now(m.id), fresh.id);
+      return fresh;
+    });
     this.queue([...gone.map((m): Op => ({ op: "remove", id: m.id })),
                 ...back.map((m): Op => ({ op: "add", annotation: m }))]);
     return { added: back, removed: gone };

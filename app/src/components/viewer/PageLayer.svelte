@@ -1,0 +1,92 @@
+<script lang="ts">
+  // One page on the stand: its picture drawn once into a canvas at the size
+  // it is shown, and the markings over it.  A page waiting to be turned to is
+  // drawn already, so the turn itself only shows it.
+  import type { Placed, Rect } from "../../lib/marks";
+  import { canvasSize, type Live, type Picked, type Picture } from "../../lib/pages";
+  import type { Paper } from "../../lib/viewer";
+  import MarkArt from "./MarkArt.svelte";
+
+  let { leaf, picture, problem = "", width, height, paper, items, hide = null, ghost = [], live = null,
+        picked = null, doubts = [], onpainted = null }:
+    { leaf: number; picture: Picture | null; problem?: string; width: number; height: number; paper: Paper;
+      items: Placed[]; hide?: Set<string> | null; ghost?: Placed[]; live?: Live | null; picked?: Picked | null;
+      doubts?: Rect[]; onpainted?: ((leaf: number) => void) | null } = $props();
+
+  const K = 1000;
+  let canvas: HTMLCanvasElement | undefined = $state();
+  let drawnFor = "";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  function draw(image: HTMLImageElement, w: number, h: number) {
+    if (!canvas || w <= 0 || h <= 0) return;
+    const size = canvasSize(w, h, window.devicePixelRatio);
+    canvas.width = size.width;
+    canvas.height = size.height;
+    const context = canvas.getContext("2d");
+    if (!context) return;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(image, 0, 0, size.width, size.height);
+    drawnFor = `${image.src}/${w}/${h}`;
+    onpainted?.(leaf);
+  }
+
+  $effect(() => {
+    const image = picture?.image, w = width, h = height;
+    if (!image || !canvas) return;
+    if (drawnFor === `${image.src}/${w}/${h}`) return;
+    clearTimeout(timer);
+    // The first time at once, so the page is ready before it is turned to;
+    // while the screen is being resized, once the size has settled.
+    if (!drawnFor || !drawnFor.startsWith(image.src + "/")) draw(image, w, h);
+    else timer = setTimeout(() => draw(image, w, h), 140);
+    return () => clearTimeout(timer);
+  });
+
+  const aspect = $derived(width > 0 ? height / width : 1.414);
+  const night = $derived(paper === "night");
+  const handle = $derived(width > 0 ? (11 / width) * K : 10);
+</script>
+
+<div class="paper {paper}" data-leaf={leaf} style:width={`${width}px`} style:height={`${height}px`}>
+  <canvas bind:this={canvas} aria-hidden="true"></canvas>
+  {#if !picture}
+    <p class="wait" class:error={!!problem}>{problem || "Fetching this page…"}</p>
+  {/if}
+  <svg class="marks" viewBox={`0 0 ${K} ${K * aspect}`} preserveAspectRatio="none" aria-hidden="true">
+    {#each doubts as r}
+      <rect class="doubt" x={r.x0 * K} y={r.y0 * K - 6} width={(r.x1 - r.x0) * K} height={(r.y1 - r.y0) * K + 12} rx="3" />
+    {/each}
+    <MarkArt {items} {night} {hide} {K} />
+    {#if ghost.length}<MarkArt items={ghost} {night} {K} faint />{/if}
+    {#if live}
+      <path class:highlighter={live.highlighter} class:night d={live.d} fill={live.fill ? live.colour : "none"}
+        stroke={live.fill ? "none" : live.colour} stroke-width={live.width} stroke-linecap="round" stroke-linejoin="round" />
+    {/if}
+    {#if picked}
+      <rect class="picked" x={picked.rect.x0 * K} y={picked.rect.y0 * K} width={(picked.rect.x1 - picked.rect.x0) * K}
+        height={(picked.rect.y1 - picked.rect.y0) * K} rx="2" />
+      {#each picked.handles as h}
+        <circle class="handle" data-handle={h.kind} cx={h.x * K} cy={h.y * K} r={handle} />
+      {/each}
+    {/if}
+  </svg>
+</div>
+
+<style>
+  .paper { position: relative; flex: none; background: #FFFFFF; box-shadow: 0 1px 8px rgba(0, 0, 0, .35); overflow: hidden; }
+  .paper.warm { background: #F4ECD8; }
+  .paper.night { background: #0E0F12; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08); }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .warm canvas { mix-blend-mode: multiply; }
+  .night canvas { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; }
+  .marks { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: hidden; }
+  .wait { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; text-align: center; padding: 24px;
+    color: #6B6E73; font-size: 15px; }
+  .wait.error { color: #B3261E; }
+  .doubt { fill: oklch(0.693 0.096 38 / .16); stroke: oklch(0.6 0.12 38); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+  .picked { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+  .handle { fill: #FFFFFF; stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+  .highlighter { opacity: 0.4; mix-blend-mode: multiply; }
+  .highlighter.night { mix-blend-mode: screen; opacity: 0.45; }
+</style>

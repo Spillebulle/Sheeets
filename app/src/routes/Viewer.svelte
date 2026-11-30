@@ -1,0 +1,1213 @@
+<script lang="ts">
+  // The stand: one piece, or a set list from end to end, full screen.
+  //
+  // What is turned through is a list of leaves (pages, and a card between two
+  // pieces).  The screen before and the screen after the one shown are drawn
+  // and waiting, so a turn only changes which is visible.  Markings are drawn
+  // over a page with a pen, a mouse or (until a pen has been seen) a finger;
+  // any other touch turns the page.
+  import {
+    ArrowLeft, ChevronLeft, ChevronRight, Eraser, Eye, EyeOff, Hand, Highlighter, Layers, ListMusic, Maximize, Minus,
+    PenLine, Pencil, Plus, Redo2, Settings2, Stamp as StampIcon, Trash2, TriangleAlert, Type, Undo2, Hash, X,
+  } from "@lucide/svelte";
+  import { tick, untrack } from "svelte";
+  import { api, go } from "../lib/client.svelte";
+  import { flat, simplify, strokePath, type Pt } from "../lib/ink";
+  import {
+    anchorAt, barNumbered, barRect, bounds, clampSize, firstBarOn, laidOut, movedTo, newId, pageOfBar, scaledBy,
+    spanBetween, topAt, unitOf, type Marking, type PageIndex, type Placed, type Rect, type Text, type View,
+  } from "../lib/marks";
+  import { Markings, type Op, type Pulled } from "../lib/markstore";
+  import { picture, pictureNow, remembered, scanPath, scanWidth, scorePath, type Live, type Picked } from "../lib/pages";
+  import type { Setlist } from "../lib/setlists";
+  import { isSpan, spanDef, stampDef } from "../lib/stamps";
+  import type { Piece, Version } from "../lib/types";
+  import {
+    draws, gesture, HIGHLIGHT_WIDTH, HIGHLIGHTS, inkColour, INKS, keyAction, LAYERS, leafOf, leaves, loadBookmark,
+    loadSettings, pageSize, saveBookmark, saveSettings, screenOf, screens, turn, used, WIDTH_UNIT, WIDTHS, zoneAt,
+    type Leaf, type Profile,
+  } from "../lib/viewer";
+  import PageLayer from "../components/viewer/PageLayer.svelte";
+  import StampArt from "../components/viewer/StampArt.svelte";
+  import StampPicker from "../components/viewer/StampPicker.svelte";
+
+  let { pieceId = "", setlistId = "", start = 0 }: { pieceId?: string; setlistId?: string; start?: number } = $props();
+
+  type Entry = {
+    key: string; pieceId: string; title: string; note: string; piece: Piece | null; versionId: string | null;
+    doubts: number[]; scanPages: number; indexes: Partial<Record<Profile, PageIndex>>;
+    surface: "score" | "scan"; marks: Markings; rev: number; problem: string; hidden: string[];
+  };
+  type Tool = "none" | "select" | "pen" | "highlighter" | "eraser" | "text" | "stamp";
+  type Panel = null | "view" | "goto" | "list" | "layers" | "stamps" | "unplaced";
+
+  let entries = $state.raw<Entry[]>([]);
+  let setlist = $state.raw<Setlist | null>(null);
+  let loading = $state(true);
+  let fatal = $state("");
+  let settings = $state(loadSettings());
+  let at = $state(0);                       // the first leaf of the screen shown
+  let half = $state(false);
+  let chrome = $state(true);
+  let panel = $state<Panel>(null);
+  let tool = $state<Tool>("none");
+  let stageW = $state(0), stageH = $state(0);
+  let stage: HTMLDivElement | undefined = $state();
+  let pictures = $state(0);                 // counts pictures arriving, to draw them when they do
+  let notice = $state("");
+  let selected = $state<string | null>(null);
+  let penSeen = $state(false);
+  let gotoPage = $state(""), gotoBar = $state("");
+
+  // What is being drawn or moved right now.
+  let workLeaf = $state(-1);
+  let live = $state.raw<Live | null>(null);
+  let ghost = $state.raw<Placed[]>([]);
+  let hide = $state.raw<Set<string> | null>(null);
+  let writing = $state<{ leaf: number; page: number; entry: number; x: number; y: number; left: number; top: number; px: number;
+                         value: string; replaces: Marking | null } | null>(null);
+
+  $effect(() => { saveSettings($state.snapshot(settings)); });
+
+  // ------------------------------------------------------------ what is shown
+
+  const profile = $derived(settings.profile);
+  const landscape = $derived(stageW > stageH);
+  const two = $derived(settings.two && landscape && settings.fit === "page");
+
+  function pagesOf(entry: Entry): number {
+    return entry.surface === "score" ? entry.indexes[profile]?.pages ?? 0 : entry.scanPages;
+  }
+  const all = $derived(leaves(entries.map(pagesOf)));
+  const list = $derived(screens(all, two));
+  const screen = $derived(screenOf(list, Math.min(at, Math.max(all.length - 1, 0))));
+  const shown = $derived(list[screen] ?? []);
+  const leaf = $derived<Leaf | null>(all[shown[0]] ?? null);
+  const entry = $derived(leaf ? entries[leaf.entry] ?? null : null);
+  const halves = $derived(settings.halves && !two && settings.fit === "page" && tool === "none");
+  const mounted = $derived([screen - 1, screen, screen + 1].filter((s) => s >= 0 && s < list.length));
+  const night = $derived(settings.paper === "night");
+
+  function viewOf(e: Entry): View | null {
+    if (e.surface === "scan") return { surface: "scan" };
+    const index = e.indexes[profile];
+    return index && e.versionId ? { surface: "score", version: e.versionId, index, maps: e.marks.maps } : null;
+  }
+
+  const layouts = new Map<string, { key: string; pages: Map<number, Placed[]>; unplaced: Marking[] }>();
+  function layoutOf(e: Entry) {
+    const key = `${e.rev}/${e.surface}/${profile}/${e.hidden.join()}`;
+    let found = layouts.get(e.key);
+    if (!found || found.key !== key) {
+      const view = viewOf(e);
+      const seen = [...e.marks.live.values()].filter((m) => !e.hidden.includes(m.layer));
+      found = { key, ...(view ? laidOut(seen, view) : { pages: new Map(), unplaced: [] }) };
+      layouts.set(e.key, found);
+    }
+    return found;
+  }
+  function itemsOf(l: Leaf): Placed[] {
+    if (l.kind !== "page") return [];
+    const e = entries[l.entry];
+    return e ? layoutOf(e).pages.get(l.page) ?? [] : [];
+  }
+  const unplaced = $derived(entry ? layoutOf(entry).unplaced : []);
+
+  function pathOf(l: Leaf): string | null {
+    if (l.kind !== "page") return null;
+    const e = entries[l.entry];
+    if (!e) return null;
+    if (e.surface === "scan") return scanPath(e.pieceId, l.page, scanWidth(Math.max(screen_.width, screen_.height), devicePixelRatio));
+    return e.versionId ? scorePath(e.versionId, profile, l.page) : null;
+  }
+  const screen_ = window.screen;
+
+  function aspectOf(l: Leaf): number {
+    const path = pathOf(l);
+    void pictures;
+    const have = path ? pictureNow(path) : null;
+    if (have) return have.aspect;
+    const e = l.kind === "page" ? entries[l.entry] : null;
+    const index = e?.surface === "score" ? e.indexes[profile] : null;
+    return index && index.width ? index.height / index.width : 1.414;
+  }
+  function sizeOf(l: Leaf, count: number) {
+    const slot = count > 1 ? (stageW - 8) / 2 : stageW;
+    return pageSize(aspectOf(l), slot, stageH, two ? "page" : settings.fit);
+  }
+  function doubtsOf(l: Leaf): Rect[] {
+    if (!settings.doubts || l.kind !== "page") return [];
+    const e = entries[l.entry], index = e?.surface === "score" ? e.indexes[profile] : null;
+    if (!e || !index) return [];
+    const out: Rect[] = [];
+    for (const measure of e.doubts) {
+      const rect = barRect(index, measure);
+      if (rect && rect.page === l.page) out.push(rect);
+    }
+    return out;
+  }
+  function keyOf(leafIndexes: number[]): string {
+    return leafIndexes.map((i) => {
+      const l = all[i], e = entries[l.entry];
+      return l.kind === "card" ? `card/${e?.key}` : `${e?.key}/${e?.surface}/${profile}/${l.page}`;
+    }).join("+");
+  }
+
+  // ----------------------------------------------------------------- loading
+
+  function patch(i: number, changes: Partial<Entry>) {
+    entries = entries.map((e, k) => (k === i ? { ...e, ...changes } : e));
+  }
+  function indexOfEntry(key: string): number { return entries.findIndex((e) => e.key === key); }
+
+  function sender(e: { pieceId: string; versionId: string | null }) {
+    return (ops: Op[], after: number): Promise<Pulled> => {
+      const version = e.versionId ?? undefined;
+      return ops.length
+        ? api.post<Pulled>(`/api/pieces/${e.pieceId}/annotations`, { ops, after, version })
+        : api.get<Pulled>(`/api/pieces/${e.pieceId}/annotations?after=${after}${version ? `&version=${version}` : ""}`);
+    };
+  }
+
+  const syncTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  function syncSoon(key: string, wait = 500) {
+    clearTimeout(syncTimers.get(key));
+    syncTimers.set(key, setTimeout(() => {
+      const e = entries[indexOfEntry(key)];
+      if (e) e.marks.sync(sender(e));
+    }, wait));
+  }
+  function syncAll() {
+    for (const e of entries) if (e.piece) e.marks.sync(sender(e));
+  }
+
+  async function loadIndex(e: Entry, wanted: Profile): Promise<PageIndex | null> {
+    if (!e.versionId) return null;
+    return remembered<PageIndex>(api, `/api/versions/${e.versionId}/view/${wanted}`);
+  }
+
+  async function loadEntry(i: number) {
+    const blank = entries[i];
+    try {
+      const piece = await remembered<Piece>(api, `/api/pieces/${blank.pieceId}`);
+      const versionId = piece.current_version_id;
+      const bookmark = loadBookmark(piece.id);
+      let index: PageIndex | null = null, doubts: number[] = [], problem = "";
+      if (versionId) {
+        try {
+          index = await loadIndex({ ...blank, versionId }, profile);
+          const version = await remembered<Version>(api, `/api/versions/${versionId}`);
+          doubts = version.doubts.filter((d) => d.state === "open" && !d.resolved && typeof d.measure === "number")
+            .map((d) => d.measure as number);
+        } catch (e) { problem = (e as Error).message; }
+      }
+      const scanPages = piece.scan_pages ?? 0;
+      let surface: "score" | "scan" = bookmark?.surface ?? (index ? "score" : "scan");
+      if (surface === "score" && !index) surface = "scan";
+      if (surface === "scan" && !scanPages && index) surface = "score";
+      const marks = new Markings(piece.id, undefined, () => {
+        const k = indexOfEntry(blank.key);
+        if (k >= 0) patch(k, { rev: entries[k].rev + 1 });
+      });
+      patch(i, {
+        piece, versionId, title: blank.title || piece.title, scanPages, doubts, surface, marks,
+        indexes: index ? { [profile]: index } : {}, hidden: bookmark?.hidden ?? [],
+        problem: !index && !scanPages ? (problem || "This piece has not been read yet and has no scan to show.") : "",
+      });
+      marks.sync(sender({ pieceId: piece.id, versionId }));
+    } catch (e) {
+      patch(i, { problem: (e as Error).message });
+    }
+  }
+
+  async function open() {
+    loading = true; fatal = "";
+    try {
+      let wanted: { pieceId: string; title: string; note: string }[];
+      if (setlistId) {
+        setlist = await remembered<Setlist>(api, `/api/setlists/${setlistId}`);
+        wanted = setlist.items.map((item) => ({ pieceId: item.piece_id, title: item.title ?? "", note: item.note }));
+        if (!wanted.length) { fatal = "This set list is empty."; return; }
+      } else wanted = [{ pieceId, title: "", note: "" }];
+      entries = wanted.map((w, i) => ({
+        key: `${i}:${w.pieceId}`, ...w, piece: null, versionId: null, doubts: [], scanPages: 0, indexes: {},
+        surface: "score", marks: new Markings(`unopened-${i}`, { load: () => ({ pending: [], refused: [] }), save: () => {} }),
+        rev: 0, problem: "", hidden: [],
+      }));
+      await Promise.all(entries.map((_, i) => loadEntry(i)));
+      const first = Math.max(0, Math.min(start, entries.length - 1));
+      const e = entries[first];
+      let page = 1;
+      if (!setlistId && e?.piece) {
+        const bookmark = loadBookmark(e.piece.id);
+        const index = e.indexes[profile];
+        if (bookmark) {
+          page = bookmark.surface === e.surface ? bookmark.page : 1;
+          if (e.surface === "score" && index && bookmark.bar !== null) page = pageOfBar(index, bookmark.bar) ?? page;
+        }
+      }
+      at = leafOf(all, first, page);
+      if (!setlistId && e?.problem && !pagesOf(e)) fatal = e.problem;
+    } catch (e) { fatal = (e as Error).message; }
+    finally { loading = false; }
+  }
+
+  $effect(() => {
+    void pieceId; void setlistId;
+    untrack(() => { open(); });
+  });
+
+  // Pictures: the screens either side first, then everything being played,
+  // one at a time while nothing else is happening.
+  let fetching = 0;
+  function want(l: Leaf | undefined): Promise<unknown> | null {
+    const path = l ? pathOf(l) : null;
+    if (!path || pictureNow(path)) return null;
+    return picture(api, path).then(() => { pictures++; }, () => { pictures++; });
+  }
+  $effect(() => {
+    const near = [screen, screen + 1, screen - 1, screen + 2].flatMap((s) => list[s] ?? []).map((i) => all[i]);
+    const rest = all.slice();
+    const run = ++fetching;
+    (async () => {
+      await Promise.all(near.map((l) => want(l)));
+      for (const l of rest) {
+        if (run !== fetching) return;
+        const waiting = want(l);
+        if (waiting) { await waiting; await new Promise((r) => setTimeout(r, 30)); }
+      }
+    })();
+    return () => { fetching++; };
+  });
+  function pictureOf(l: Leaf) {
+    void pictures;
+    const path = pathOf(l);
+    return path ? pictureNow(path) : null;
+  }
+  function problemOf(l: Leaf): string {
+    void pictures;
+    const path = pathOf(l);
+    return path || l.kind !== "page" ? "" : "This page cannot be shown.";
+  }
+
+  // Where the player is, kept on this device.
+  $effect(() => {
+    if (loading || !leaf || leaf.kind !== "page" || !entry?.piece) return;
+    const index = entry.surface === "score" ? entry.indexes[profile] : null;
+    saveBookmark(entry.piece.id, { surface: entry.surface, page: leaf.page,
+      bar: index ? firstBarOn(index, leaf.page) : null, hidden: entry.hidden });
+  });
+
+  // ------------------------------------------------------------------ turning
+
+  function scroller(s = screen): HTMLElement | null {
+    return stage?.querySelector<HTMLElement>(`.screen[data-screen="${s}"]`) ?? null;
+  }
+
+  async function step(direction: 1 | -1) {
+    if (writing) commitText();
+    const box = scroller();
+    if (settings.fit === "width" && !two && box && box.scrollHeight > box.clientHeight + 2) {
+      // A page as wide as the screen is read a screenful at a time.
+      const room = direction === 1 ? box.scrollHeight - box.clientHeight - box.scrollTop : box.scrollTop;
+      if (room > 2) { box.scrollTop += direction * box.clientHeight * 0.88; return; }
+    }
+    const next = turn({ screen, half }, direction, list, all, halves);
+    if (next.screen === screen && next.half === half) return;
+    chrome = false; panel = panel === "list" ? panel : null;
+    selected = null;
+    const moved = next.screen !== screen;
+    at = list[next.screen][0];
+    half = next.half;
+    if (moved && settings.fit === "width") {
+      await tick();
+      const fresh = scroller(next.screen);
+      if (fresh) fresh.scrollTop = direction === 1 ? 0 : fresh.scrollHeight;
+    }
+  }
+
+  function jump(leafIndex: number) {
+    at = Math.max(0, Math.min(leafIndex, all.length - 1));
+    half = false; selected = null;
+  }
+
+  function close() {
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    syncAll();
+    go(setlistId ? `setlists/${setlistId}` : "library");
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) return;
+    if (e.ctrlKey || e.metaKey) {
+      if (tool !== "none" && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+      else if (tool !== "none" && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
+      return;
+    }
+    if (e.altKey) return;
+    if ((e.key === "Delete" || e.key === "Backspace") && selected) { e.preventDefault(); removeSelected(); return; }
+    const action = keyAction(e.key, e.shiftKey);
+    if (!action) return;
+    // A button that has the focus is not pressed by the pedal: the page turns.
+    e.preventDefault();
+    if (action === "next") step(1);
+    else if (action === "previous") step(-1);
+    else if (action === "first") jump(0);
+    else if (action === "last") jump(all.length - 1);
+    else if (action === "goto") { panel = "goto"; chrome = true; }
+    else if (panel) panel = null;
+    else if (tool !== "none") stopAnnotating();
+    else close();
+  }
+
+  // --------------------------------------------------------- the screen itself
+
+  $effect(() => {
+    if (!stage) return;
+    const watch = new ResizeObserver(() => { stageW = stage!.clientWidth; stageH = stage!.clientHeight; });
+    watch.observe(stage);
+    return () => watch.disconnect();
+  });
+
+  // The screen stays on while a piece is open, where the browser allows it.
+  let awake = $state<"on" | "off" | "unsupported">("off");
+  $effect(() => {
+    let lock: { release(): Promise<void> } | null = null, over = false;
+    const wake = (navigator as Navigator & { wakeLock?: { request(kind: string): Promise<{ release(): Promise<void> }> } }).wakeLock;
+    const hold = async () => {
+      if (!wake) { awake = "unsupported"; return; }
+      try { lock = await wake.request("screen"); awake = "on"; if (over) lock.release(); }
+      catch { awake = "off"; }
+    };
+    const back = () => {
+      if (document.visibilityState !== "visible") return;
+      hold();
+      syncAll();
+    };
+    hold();
+    document.addEventListener("visibilitychange", back);
+    addEventListener("online", syncAll);
+    return () => {
+      over = true;
+      lock?.release().catch(() => {});
+      document.removeEventListener("visibilitychange", back);
+      removeEventListener("online", syncAll);
+    };
+  });
+
+  function fullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else document.documentElement.requestFullscreen?.().catch(() => { notice = "This browser did not allow full screen."; });
+  }
+
+  // ---------------------------------------------------------------- settings
+
+  async function remap(change: () => void | Promise<void>) {
+    // Keep the player on the same music while what is turned through changes.
+    const l = leaf, e = entry;
+    const index = e?.surface === "score" ? e.indexes[profile] : null;
+    const bar = l?.kind === "page" && index ? firstBarOn(index, l.page) : null;
+    const was = e?.surface;
+    await change();
+    await tick();
+    if (!l || !e) return;
+    const now = entries[l.entry];
+    let page = l.kind === "page" ? l.page : 1;
+    const fresh = now?.surface === "score" ? now.indexes[profile] : null;
+    if (now && now.surface !== was) page = 1;
+    if (now?.surface === "score" && was === "score" && fresh && bar !== null) page = pageOfBar(fresh, bar) ?? 1;
+    at = l.kind === "card" ? all.findIndex((x) => x.kind === "card" && x.entry === l.entry) : leafOf(all, l.entry, page);
+    if (at < 0) at = 0;
+    half = false;
+  }
+
+  function setSurface(surface: "score" | "scan") {
+    if (!leaf || !entry || entry.surface === surface) return;
+    const i = leaf.entry;
+    selected = null;
+    remap(() => patch(i, { surface }));
+  }
+
+  function setProfile(wanted: Profile) {
+    if (wanted === profile) return;
+    remap(async () => {
+      const loaded = await Promise.all(entries.map((e) =>
+        e.indexes[wanted] ? e.indexes[wanted]! : loadIndex(e, wanted).catch(() => null)));
+      entries = entries.map((e, i) => (loaded[i] ? { ...e, indexes: { ...e.indexes, [wanted]: loaded[i]! } } : e));
+      settings.profile = wanted;
+    }).catch((e) => { notice = (e as Error).message; });
+  }
+
+  function toggleLayer(id: string) {
+    if (!leaf || !entry) return;
+    const hidden = entry.hidden.includes(id) ? entry.hidden.filter((h) => h !== id) : [...entry.hidden, id];
+    patch(leaf.entry, { hidden });
+    if (hidden.includes(settings.layer)) notice = "The layer you draw on is hidden: new markings will not show until it is shown again.";
+    else notice = "";
+  }
+
+  function goTo() {
+    if (!leaf || !entry) return;
+    const index = entry.surface === "score" ? entry.indexes[profile] : null;
+    if (gotoBar.trim() && index) {
+      const from = leaf.kind === "page" ? firstBarOn(index, leaf.page) ?? 0 : 0;
+      const bar = barNumbered(index, gotoBar, from);
+      const page = bar === null ? null : pageOfBar(index, bar);
+      if (page === null) { notice = `There is no bar numbered ${gotoBar.trim()} in this piece.`; return; }
+      jump(leafOf(all, leaf.entry, page));
+    } else if (gotoPage.trim()) {
+      const page = Number.parseInt(gotoPage, 10);
+      if (!(page >= 1 && page <= pagesOf(entry))) { notice = `This piece has pages 1 to ${pagesOf(entry)}.`; return; }
+      jump(leafOf(all, leaf.entry, page));
+    } else return;
+    notice = ""; gotoBar = ""; gotoPage = ""; panel = null;
+  }
+
+  // ---------------------------------------------------------------- markings
+
+  function startAnnotating(first: Tool = "pen") {
+    tool = first; chrome = false; panel = null; half = false;
+  }
+  function stopAnnotating() {
+    if (writing) commitText();
+    tool = "none"; selected = null; panel = null; cancelWork();
+    syncAll();
+  }
+  function cancelWork() { live = null; ghost = []; hide = null; workLeaf = -1; drag = null; }
+
+  function act(entryIndex: number, added: Marking[], removed: Marking[]) {
+    const e = entries[entryIndex];
+    if (!e) return;
+    e.marks.act({ added, removed });
+    syncSoon(e.key);
+  }
+  function undo() { if (entry) { selected = null; entry.marks.undo(); syncSoon(entry.key); } }
+  function redo() { if (entry) { selected = null; entry.marks.redo(); syncSoon(entry.key); } }
+
+  function clearPage() {
+    const targets = shown.map((i) => all[i]).filter((l) => l.kind === "page");
+    const gone = targets.flatMap((l) => itemsOf(l).map((p) => p.m));
+    if (!gone.length || !leaf) return;
+    if (!confirm(`Remove the ${gone.length} marking${gone.length === 1 ? "" : "s"} shown on ${targets.length > 1 ? "these pages" : "this page"}? Undo brings them back.`)) return;
+    selected = null;
+    act(leaf.entry, [], gone);
+  }
+
+  type Loc = { leaf: number; entry: number; page: number; rect: DOMRect; view: View };
+  function locate(clientX: number, clientY: number, only = -1): Loc | null {
+    if (!stage) return null;
+    let best: { el: HTMLElement; d: number } | null = null;
+    for (const el of stage.querySelectorAll<HTMLElement>(".screen.shown [data-leaf]")) {
+      if (only >= 0 && Number(el.dataset.leaf) !== only) continue;
+      const r = el.getBoundingClientRect();
+      const dx = Math.max(r.left - clientX, 0, clientX - r.right), dy = Math.max(r.top - clientY, 0, clientY - r.bottom);
+      const d = Math.hypot(dx, dy);
+      if (!best || d < best.d) best = { el, d };
+    }
+    if (!best || (only < 0 && best.d > 0)) return null;
+    const index = Number(best.el.dataset.leaf), l = all[index];
+    const e = l?.kind === "page" ? entries[l.entry] : null;
+    const view = e ? viewOf(e) : null;
+    if (!l || l.kind !== "page" || !e || !view) return null;
+    return { leaf: index, entry: l.entry, page: l.page, rect: best.el.getBoundingClientRect(), view };
+  }
+  const px = (loc: Loc, e: PointerEvent) => (e.clientX - loc.rect.left) / loc.rect.width;
+  const py = (loc: Loc, e: PointerEvent) => (e.clientY - loc.rect.top) / loc.rect.width;
+
+  function pickedOn(leafIndex: number): Picked | null {
+    if (!selected) return null;
+    const p = itemsOf(all[leafIndex]).find((x) => x.m.id === selected);
+    if (!p || (hide?.has(p.m.id) ?? false)) return null;
+    const b = bounds(p), pad = 0.004;
+    const rect = { x0: b.x0 - pad, y0: b.y0 - pad, x1: b.x1 + pad, y1: b.y1 + pad };
+    const handles = p.m.kind === "span"
+      ? [{ x: p.x, y: p.y, kind: "start" }, { x: p.x2, y: p.y2, kind: "end" }]
+      : [{ x: rect.x1, y: rect.y1, kind: "size" }];
+    return { rect, handles };
+  }
+
+  type Drag =
+    | { kind: "gesture"; id: number; x0: number; y0: number; t0: number; scroll0: number; scrolled: boolean }
+    | { kind: "ink"; id: number; loc: Loc; points: Pt[]; highlighter: boolean }
+    | { kind: "erase"; id: number; loc: Loc; gone: Map<string, Marking> }
+    | { kind: "stamp"; id: number; loc: Loc }
+    | { kind: "span"; id: number; loc: Loc; x0: number; y0: number }
+    | { kind: "move"; id: number; loc: Loc; p: Placed; x0: number; y0: number; far: boolean }
+    | { kind: "size"; id: number; loc: Loc; p: Placed; d0: number }
+    | { kind: "end"; id: number; loc: Loc; p: Placed; which: "start" | "end" }
+    | { kind: "text"; id: number; loc: Loc; x0: number; y0: number };
+  let drag: Drag | null = null;
+  let penDown = false;
+
+  const inkWidth = () => settings.width * WIDTH_UNIT;
+
+  function stampInHand(x: number, y: number, loc: Loc): Placed {
+    const m: Marking = { id: "in-hand", kind: "stamp", layer: settings.layer, colour: settings.colour, stamp: settings.stamp,
+      size: settings.stampSize, anchor: { surface: "scan", page: loc.page, x, y } };
+    return { m, page: loc.page, x, y, unit: unitOf(loc.view), x2: x, y2: y };
+  }
+  function spanInHand(x1: number, y1: number, x2: number, y2: number, loc: Loc): Placed {
+    const m: Marking = { id: "in-hand", kind: "span", layer: settings.layer, colour: settings.colour, stamp: settings.stamp,
+      size: 0.8 * settings.stampSize, anchor: { surface: "scan", page: loc.page, x: x1, y: y1 },
+      to: { surface: "scan", page: loc.page, x: x2, y: y2 }, d: [0, 0] };
+    return { m, page: loc.page, x: x1, y: y1, unit: unitOf(loc.view), x2, y2 };
+  }
+
+  /** Whether a press lands on the marking already picked: a handle, or its body. */
+  function grab(e: PointerEvent, loc: Loc): Drag | null {
+    if (!selected) return null;
+    const p = itemsOf(all[loc.leaf]).find((x) => x.m.id === selected);
+    const picked = pickedOn(loc.leaf);
+    if (!p || !picked) return null;
+    const x = px(loc, e), y = py(loc, e), reach = 22 / loc.rect.width;
+    for (const h of picked.handles) {
+      if (Math.hypot(x - h.x, y - h.y) > reach) continue;
+      if (h.kind === "size") {
+        const cx = (picked.rect.x0 + picked.rect.x1) / 2, cy = (picked.rect.y0 + picked.rect.y1) / 2;
+        const ox = p.m.kind === "text" ? p.x : cx, oy = p.m.kind === "text" ? p.y : cy;
+        return { kind: "size", id: e.pointerId, loc, p: { ...p, x2: ox, y2: oy }, d0: Math.max(Math.hypot(h.x - ox, h.y - oy), 1e-4) };
+      }
+      return { kind: "end", id: e.pointerId, loc, p, which: h.kind as "start" | "end" };
+    }
+    const r = picked.rect;
+    if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1) return { kind: "move", id: e.pointerId, loc, p, x0: x, y0: y, far: false };
+    return null;
+  }
+
+  function onpointerdown(e: PointerEvent) {
+    if (e.pointerType === "pen") penSeen = true;
+    if (drag || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (writing) { commitText(); return; }
+    const drawing = tool !== "none" && draws(e.pointerType, penSeen, penDown, settings.finger);
+    const loc = drawing ? locate(e.clientX, e.clientY) : null;
+    stage?.setPointerCapture?.(e.pointerId);
+    if (!drawing || !loc) {
+      // Anything that does not draw turns the page, as it does while reading.
+      drag = { kind: "gesture", id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: e.timeStamp,
+               scroll0: scroller()?.scrollTop ?? 0, scrolled: false };
+      return;
+    }
+    if (e.pointerType === "pen") penDown = true;
+    e.preventDefault();
+    workLeaf = loc.leaf;
+    const x = px(loc, e), y = py(loc, e);
+    if (tool === "pen" || tool === "highlighter") {
+      const pressure = e.pointerType === "pen" && tool === "pen" && e.pressure > 0 ? e.pressure : 0.5;
+      drag = { kind: "ink", id: e.pointerId, loc, points: [[x, y, pressure]], highlighter: tool === "highlighter" };
+      selected = null;
+      drawLive();
+    } else if (tool === "eraser") {
+      drag = { kind: "erase", id: e.pointerId, loc, gone: new Map() };
+      selected = null;
+      erase(x, y);
+    } else {
+      const held = grab(e, loc);
+      if (held) { drag = held; return; }
+      if (tool === "select") {
+        const hit = topAt(itemsOf(all[loc.leaf]), x, y, 14 / loc.rect.width);
+        selected = hit?.m.id ?? null;
+        if (hit) drag = { kind: "move", id: e.pointerId, loc, p: hit, x0: x, y0: y, far: false };
+        else drag = { kind: "gesture", id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: e.timeStamp, scroll0: scroller()?.scrollTop ?? 0, scrolled: true };
+      } else if (tool === "text") {
+        drag = { kind: "text", id: e.pointerId, loc, x0: x, y0: y };
+      } else if (isSpan(settings.stamp)) {
+        selected = null;
+        drag = { kind: "span", id: e.pointerId, loc, x0: x, y0: y };
+        ghost = [spanInHand(x, y, x, y, loc)];
+      } else {
+        selected = null;
+        drag = { kind: "stamp", id: e.pointerId, loc };
+        ghost = [stampInHand(x, y, loc)];
+      }
+    }
+  }
+
+  function drawLive() {
+    if (drag?.kind !== "ink") return;
+    const K = 1000;
+    const width = (drag.highlighter ? HIGHLIGHT_WIDTH : inkWidth()) * unitOf(drag.loc.view) * K;
+    const drawn = strokePath(drag.points.map(([x, y, p]) => [x * K, y * K, p]), width);
+    live = { ...drawn, width, highlighter: drag.highlighter,
+             colour: inkColour(drag.highlighter ? settings.highlight : settings.colour, night, drag.highlighter) };
+  }
+
+  function erase(x: number, y: number) {
+    if (drag?.kind !== "erase") return;
+    const reach = 12 / drag.loc.rect.width;
+    let more = false;
+    for (const p of itemsOf(all[drag.loc.leaf])) {
+      if (drag.gone.has(p.m.id)) continue;
+      const b = bounds(p);
+      if (x < b.x0 - reach || x > b.x1 + reach || y < b.y0 - reach || y > b.y1 + reach) continue;
+      if (topAt([p], x, y, reach)) { drag.gone.set(p.m.id, p.m); more = true; }
+    }
+    if (more) hide = new Set(drag.gone.keys());
+  }
+
+  function onpointermove(e: PointerEvent) {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (drag.kind === "gesture") {
+      const dy = e.clientY - drag.y0;
+      if (e.pointerType === "touch" && settings.fit === "width" && Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(e.clientX - drag.x0)) {
+        const box = scroller();
+        if (box) { box.scrollTop = drag.scroll0 - dy; drag.scrolled = true; }
+      }
+      return;
+    }
+    const loc = drag.loc, x = px(loc, e), y = py(loc, e);
+    if (drag.kind === "ink") {
+      const events = e.getCoalescedEvents?.() ?? [];
+      for (const c of events.length ? events : [e]) {
+        const pressure = c.pointerType === "pen" && !drag.highlighter && c.pressure > 0 ? c.pressure : 0.5;
+        drag.points.push([px(loc, c), py(loc, c), pressure]);
+      }
+      drawLive();
+    } else if (drag.kind === "erase") erase(x, y);
+    else if (drag.kind === "stamp") ghost = [stampInHand(x, y, loc)];
+    else if (drag.kind === "span") ghost = [spanInHand(drag.x0, drag.y0, x, y, loc)];
+    else if (drag.kind === "move") {
+      const dx = x - drag.x0, dy = y - drag.y0;
+      if (!drag.far && Math.hypot(dx, dy) * loc.rect.width < 4) return;
+      drag.far = true;
+      const p = drag.p;
+      ghost = [{ ...p, x: p.x + dx, y: p.y + dy, x2: p.x2 + dx, y2: p.y2 + dy }];
+      hide = new Set([p.m.id]);
+    } else if (drag.kind === "size") {
+      const factor = Math.hypot(x - drag.p.x2, y - drag.p.y2) / drag.d0;
+      ghost = [{ ...drag.p, m: { ...scaledBy(drag.p.m, factor), id: "in-hand" } as Marking, x2: drag.p.x, y2: drag.p.y }];
+      hide = new Set([drag.p.m.id]);
+    } else if (drag.kind === "end") {
+      const p = drag.p;
+      ghost = [drag.which === "start" ? { ...p, x, y } : { ...p, x2: x, y2: y }];
+      hide = new Set([p.m.id]);
+    }
+  }
+
+  function onpointerup(e: PointerEvent) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const done = drag;
+    drag = null;
+    if (e.pointerType === "pen") penDown = false;
+    if (done.kind === "gesture") {
+      if (done.scrolled || e.type === "pointercancel") return;
+      const what = gesture(e.clientX - done.x0, e.clientY - done.y0, e.timeStamp - done.t0);
+      if (what === "next") step(1);
+      else if (what === "previous") step(-1);
+      else if (what === "tap" && stage) {
+        const box = stage.getBoundingClientRect();
+        const zone = zoneAt(e.clientX - box.left, box.width);
+        if (zone === "next") step(1);
+        else if (zone === "previous") step(-1);
+        else if (tool === "none") { chrome = !chrome; if (!chrome) panel = null; }
+        else if (panel) panel = null;
+      }
+      return;
+    }
+    const loc = done.loc, x = px(loc, e), y = py(loc, e), unit = unitOf(loc.view);
+    if (e.type === "pointercancel") { cancelWork(); return; }
+    if (done.kind === "ink") {
+      const points = simplify(done.points, 0.5 / loc.rect.width);
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const [a, b] of points) { x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b); }
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      const anchor = anchorAt(loc.view, loc.page, cx, cy);
+      if (anchor) {
+        // The stroke is kept relative to where the anchor really is, so it
+        // comes back exactly where it was drawn.
+        act(loc.entry, [{
+          id: newId(), kind: "ink", layer: settings.layer, anchor, tool: done.highlighter ? "highlighter" : "pen",
+          colour: done.highlighter ? settings.highlight : settings.colour,
+          width: done.highlighter ? HIGHLIGHT_WIDTH : inkWidth(),
+          points: flat(points.map(([a, b, p]) => [(a - cx) / unit, (b - cy) / unit, p])),
+        }], []);
+      }
+    } else if (done.kind === "erase") {
+      if (done.gone.size) act(loc.entry, [], [...done.gone.values()]);
+    } else if (done.kind === "stamp") {
+      const anchor = anchorAt(loc.view, loc.page, x, y);
+      if (anchor) {
+        const made: Marking = { id: newId(), kind: "stamp", layer: settings.layer, colour: settings.colour, anchor,
+          stamp: settings.stamp, size: settings.stampSize };
+        act(loc.entry, [made], []);
+        selected = made.id;
+        settings.recent = used(settings.recent, settings.stamp);
+      }
+    } else if (done.kind === "span") {
+      // A tap with no drag still leaves something to take by its ends.
+      const short = Math.hypot(x - done.x0, y - done.y0) * loc.rect.width < 10;
+      const made = spanBetween(loc.view, loc.page, done.x0, done.y0, short ? done.x0 + 3 * unit : x, short ? done.y0 : y,
+        { stamp: settings.stamp, size: clampSize(0.8 * settings.stampSize), colour: settings.colour, layer: settings.layer });
+      if (made) {
+        act(loc.entry, [made], []);
+        selected = made.id;
+        settings.recent = used(settings.recent, settings.stamp);
+      }
+    } else if (done.kind === "move") {
+      if (done.far) {
+        const dx = x - done.x0, dy = y - done.y0, p = done.p;
+        let made: Marking | null = null;
+        if (p.m.kind === "span") made = spanBetween(loc.view, loc.page, p.x + dx, p.y + dy, p.x2 + dx, p.y2 + dy, p.m);
+        else {
+          const anchor = anchorAt(loc.view, loc.page, p.x + dx, p.y + dy);
+          made = anchor ? movedTo(p.m, anchor) : null;
+        }
+        if (made) { act(loc.entry, [made], [p.m]); selected = made.id; }
+      } else selected = done.p.m.id;
+    } else if (done.kind === "size") {
+      const factor = Math.hypot(x - done.p.x2, y - done.p.y2) / done.d0;
+      if (Math.abs(factor - 1) > 0.03) {
+        const made = scaledBy(done.p.m, factor);
+        act(loc.entry, [made], [done.p.m]);
+        selected = made.id;
+      }
+    } else if (done.kind === "end") {
+      const p = done.p;
+      if (p.m.kind === "span") {
+        const made = done.which === "start" ? spanBetween(loc.view, loc.page, x, y, p.x2, p.y2, p.m)
+                                            : spanBetween(loc.view, loc.page, p.x, p.y, x, y, p.m);
+        if (made) { act(loc.entry, [made], [p.m]); selected = made.id; }
+      }
+    } else if (done.kind === "text") {
+      if (Math.hypot(x - done.x0, y - done.y0) * loc.rect.width < 12) {
+        const hit = topAt(itemsOf(all[loc.leaf]).filter((p) => p.m.kind === "text"), x, y, 8 / loc.rect.width);
+        if (hit) { selected = hit.m.id; }
+        else beginText(loc, x, y, null);
+      }
+    }
+    live = null; ghost = []; hide = null; workLeaf = -1;
+  }
+
+  // Text is typed into a box laid over the page where it was tapped.
+  const TEXT_SIZE = 0.8;
+  function beginText(loc: Loc, x: number, y: number, replaces: Text | null) {
+    const box = stage!.getBoundingClientRect();
+    const size = (replaces?.size ?? TEXT_SIZE * settings.stampSize) * unitOf(loc.view) * loc.rect.width;
+    writing = { leaf: loc.leaf, page: loc.page, entry: loc.entry, x, y, left: loc.rect.left - box.left + x * loc.rect.width,
+                top: loc.rect.top - box.top + y * loc.rect.width, px: Math.max(size, 14), value: replaces?.text ?? "", replaces };
+    selected = null;
+  }
+  let typingBox: HTMLTextAreaElement | undefined = $state();
+  $effect(() => { if (writing && typingBox) typingBox.focus(); });
+  function commitText() {
+    const w = writing;
+    writing = null;
+    if (!w) return;
+    const text = w.value.replace(/\s+$/g, "");
+    const e = entries[w.entry], view = e ? viewOf(e) : null;
+    if (!view) return;
+    const old = w.replaces as Text | null;
+    if (!text) { if (old) act(w.entry, [], [old]); return; }
+    if (old && old.text === text) return;
+    const anchor = old ? old.anchor : anchorAt(view, w.page, w.x, w.y);
+    if (!anchor) return;
+    const made: Text = { id: newId(), kind: "text", layer: old?.layer ?? settings.layer, colour: old?.colour ?? settings.colour,
+      anchor, text: text.slice(0, 500), size: old?.size ?? clampSize(TEXT_SIZE * settings.stampSize) };
+    act(w.entry, [made], old ? [old] : []);
+    selected = made.id;
+  }
+  function editSelectedText() {
+    const found = selectedPlaced();
+    if (!found || found.p.m.kind !== "text" || !stage) return;
+    const el = stage.querySelector<HTMLElement>(`.screen.shown [data-leaf="${found.leaf}"]`);
+    const e = entries[all[found.leaf].entry], view = e ? viewOf(e) : null;
+    if (!el || !view) return;
+    beginText({ leaf: found.leaf, entry: all[found.leaf].entry, page: found.p.page, rect: el.getBoundingClientRect(), view },
+      found.p.x, found.p.y, found.p.m);
+  }
+
+  function selectedPlaced(): { p: Placed; leaf: number } | null {
+    if (!selected) return null;
+    for (const i of shown) {
+      const p = itemsOf(all[i]).find((x) => x.m.id === selected);
+      if (p) return { p, leaf: i };
+    }
+    return null;
+  }
+  const picked = $derived(selectedPlaced());
+  function removeSelected() {
+    const found = selectedPlaced();
+    if (!found) return;
+    act(all[found.leaf].entry, [], [found.p.m]);
+    selected = null;
+  }
+  function resizeSelected(factor: number) {
+    const found = selectedPlaced();
+    if (!found) return;
+    const made = scaledBy(found.p.m, factor);
+    act(all[found.leaf].entry, [made], [found.p.m]);
+    selected = made.id;
+  }
+  function recolourSelected(colour: string) {
+    const found = selectedPlaced();
+    if (!found || found.p.m.kind === "ink" && found.p.m.tool === "highlighter") return;
+    if (found.p.m.colour === colour) return;
+    const made = { ...found.p.m, id: newId(), colour } as Marking;
+    act(all[found.leaf].entry, [made], [found.p.m]);
+    selected = made.id;
+  }
+
+  function pickStamp(id: string) {
+    settings.stamp = id;
+    tool = "stamp"; selected = null; panel = null;
+  }
+  function pickColour(name: string) {
+    if (tool === "highlighter") settings.highlight = name;
+    else { settings.colour = name; recolourSelected(name); }
+  }
+
+  function dropUnplaced(which: Marking[]) {
+    if (!leaf || !which.length) return;
+    if (!confirm(`Remove ${which.length === 1 ? "this marking" : `these ${which.length} markings`}? ${which.length === 1 ? "It belongs" : "They belong"} to a bar this version no longer has.`)) return;
+    act(leaf.entry, [], which);
+  }
+
+  const openDoubts = $derived(entry?.doubts.length ?? 0);
+  const canUndo = $derived.by(() => { void entry?.rev; return entry?.marks.canUndo ?? false; });
+  const canRedo = $derived.by(() => { void entry?.rev; return entry?.marks.canRedo ?? false; });
+  const waiting = $derived(entries.reduce((n, e) => n + (e.rev >= 0 ? e.marks.pending.length : 0), 0));
+  const trouble = $derived(entries.map((e) => (e.rev >= 0 ? e.marks.trouble : "")).find(Boolean) ?? "");
+  const where = $derived.by(() => {
+    if (!leaf || !entry) return "";
+    const position = setlist ? ` · ${leaf.entry + 1} of ${entries.length} in ${setlist.name}` : "";
+    if (leaf.kind === "card") return `Next piece${position}`;
+    const last = all[shown[shown.length - 1]];
+    const pages = shown.length > 1 && last.kind === "page" ? `Pages ${leaf.page} and ${last.page}` : `Page ${leaf.page}`;
+    return `${pages} of ${pagesOf(entry)}${position}`;
+  });
+  const canScan = $derived((entry?.scanPages ?? 0) > 0);
+  const canScore = $derived(!!entry?.indexes[profile]);
+  const colours = $derived(tool === "highlighter" ? HIGHLIGHTS : INKS);
+  const colourNow = $derived(tool === "highlighter" ? settings.highlight : settings.colour);
+</script>
+
+<svelte:window {onkeydown} />
+
+<div class="viewer" class:annotating={tool !== "none"} data-leaf={at} data-half={half} data-where={where} data-title={entry?.title ?? ""}
+  data-waiting={waiting} data-tool={tool}>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="stage" bind:this={stage} class:drawing={tool !== "none"} {onpointerdown} {onpointermove} onpointerup={onpointerup}
+    onpointercancel={onpointerup} oncontextmenu={(e) => e.preventDefault()}>
+    {#if loading}
+      <p class="gate">Opening…</p>
+    {:else if fatal}
+      <div class="gate"><p class="error">{fatal}</p><button class="vbtn solid" onclick={close}>Back</button></div>
+    {:else}
+      {#each mounted as s (keyOf(list[s]))}
+        {@const leafIndexes = list[s]}
+        <div class="screen" class:shown={s === screen} class:over={half && s === screen + 1} class:scrolls={settings.fit === "width" && !two}
+          data-screen={s} aria-hidden={s !== screen}>
+          {#each leafIndexes as i (i)}
+            {@const l = all[i]}
+            {#if l.kind === "card"}
+              {@const e = entries[l.entry]}
+              <div class="between" data-card={l.entry}>
+                <p class="eyebrow">{l.entry === 0 ? "This set list starts with" : "Next"} · {l.entry + 1} of {entries.length}</p>
+                <h2>{e?.title || "A piece that is no longer in the library"}</h2>
+                {#if e?.note}<p class="say">{e.note}</p>{/if}
+                {#if e?.problem}<p class="error">{e.problem}</p>
+                {:else if e && !pagesOf(e)}<p class="error">This piece has no pages to show.</p>
+                {:else}<p class="hint">Turn the page to begin.</p>{/if}
+              </div>
+            {:else}
+              {@const size = sizeOf(l, leafIndexes.length)}
+              <PageLayer leaf={i} picture={pictureOf(l)} problem={problemOf(l)}
+                width={size.width} height={size.height} paper={settings.paper} items={itemsOf(l)}
+                hide={workLeaf === i ? hide : null} ghost={workLeaf === i ? ghost : []} live={workLeaf === i ? live : null}
+                picked={s === screen ? pickedOn(i) : null} doubts={doubtsOf(l)} />
+            {/if}
+          {/each}
+        </div>
+      {/each}
+      {#if half}<div class="fold" aria-hidden="true"></div>{/if}
+    {/if}
+
+    {#if writing}
+      <textarea class="typing" bind:this={typingBox} rows="1" style:left={`${writing.left}px`} style:top={`${writing.top}px`}
+        style:font-size={`${writing.px}px`} style:color={inkColour(settings.colour, night)} bind:value={writing.value}
+        placeholder="Type a note" onpointerdown={(e) => e.stopPropagation()}
+        onkeydown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commitText(); } else if (e.key === "Escape") { writing = null; } }}
+        onblur={commitText}></textarea>
+    {/if}
+  </div>
+
+  {#if chrome && tool === "none" && !loading}
+    <header class="bar">
+      <button class="vbtn" onclick={close} title="Close" aria-label="Close the viewer"><ArrowLeft size={22} strokeWidth={1.75} /></button>
+      <div class="names">
+        <div class="title">{entry?.title ?? ""}</div>
+        <div class="sub">{where}</div>
+      </div>
+      {#if openDoubts}
+        <a class="badge caution doubts" href={`#/review/${entry?.pieceId}`} title="Bars the reading is not sure of. Open the review.">
+          <TriangleAlert size={14} strokeWidth={1.75} />{openDoubts} open doubt{openDoubts === 1 ? "" : "s"}</a>
+      {/if}
+      <div class="seg big" role="group" aria-label="What is shown">
+        <button class:on={entry?.surface === "score"} disabled={!canScore} onclick={() => setSurface("score")}>Engraved</button>
+        <button class:on={entry?.surface === "scan"} disabled={!canScan} onclick={() => setSurface("scan")}>Scan</button>
+      </div>
+      <button class="vbtn" class:on={panel === "goto"} onclick={() => (panel = panel === "goto" ? null : "goto")} title="Go to a page or a bar (G)" aria-label="Go to"><Hash size={22} strokeWidth={1.75} /></button>
+      {#if setlist}
+        <button class="vbtn" class:on={panel === "list"} onclick={() => (panel = panel === "list" ? null : "list")} title="The set list" aria-label="The set list"><ListMusic size={22} strokeWidth={1.75} /></button>
+      {/if}
+      <button class="vbtn" class:on={panel === "view"} onclick={() => (panel = panel === "view" ? null : "view")} title="How the page is shown" aria-label="View settings"><Settings2 size={22} strokeWidth={1.75} /></button>
+      <button class="vbtn" onclick={() => startAnnotating()} title="Write on the page" aria-label="Write on the page" disabled={leaf?.kind !== "page"}><Pencil size={22} strokeWidth={1.75} /></button>
+      <button class="vbtn wideonly" onclick={fullscreen} title="Full screen" aria-label="Full screen"><Maximize size={22} strokeWidth={1.75} /></button>
+    </header>
+  {/if}
+
+  {#if panel && panel !== "stamps"}
+    <aside class="sheet" class:low={tool !== "none"}>
+      <div class="sheethead">
+        <h3>{panel === "view" ? "View" : panel === "goto" ? "Go to" : panel === "list" ? setlist?.name : panel === "layers" ? "Layers" : "Markings with no bar"}</h3>
+        <button class="vbtn small" onclick={() => (panel = null)} aria-label="Close this panel"><X size={20} strokeWidth={1.75} /></button>
+      </div>
+      {#if panel === "view"}
+        <div class="field-row"><span>Pages</span>
+          <div class="seg big"><button class:on={!settings.two} onclick={() => remap(() => { settings.two = false; })}>One</button>
+            <button class:on={settings.two} onclick={() => remap(() => { settings.two = true; })}>Two side by side</button></div></div>
+        <p class="hint">Two pages are shown when the screen is wider than it is tall.</p>
+        <div class="field-row"><span>Fit</span>
+          <div class="seg big"><button class:on={settings.fit === "page"} onclick={() => remap(() => { settings.fit = "page"; })}>Whole page</button>
+            <button class:on={settings.fit === "width"} onclick={() => remap(() => { settings.fit = "width"; })}>Page width</button></div></div>
+        <label class="check"><input type="checkbox" bind:checked={settings.halves} /><span>Half-page turns<small>A turn first shows the top of the next page over this one. One whole page at a time only.</small></span></label>
+        <div class="field-row"><span>Paper</span>
+          <div class="seg big">{#each [["white", "White"], ["warm", "Warm"], ["night", "Night"]] as [id, name]}
+            <button class:on={settings.paper === id} onclick={() => (settings.paper = id as typeof settings.paper)}>{name}</button>{/each}</div></div>
+        <div class="field-row"><span>Print</span>
+          <div class="seg big">{#each [["page", "Normal"], ["large", "Large"], ["wide", "Wide"]] as [id, name]}
+            <button class:on={profile === id} disabled={!canScore} onclick={() => setProfile(id as Profile)}>{name}</button>{/each}</div></div>
+        <p class="hint">The engraving only. Large is the same sheet with bigger notes; Wide is laid out a screenful at a time for a screen lying down. Markings follow their bars.</p>
+        <label class="check"><input type="checkbox" bind:checked={settings.doubts} /><span>Mark doubtful bars<small>Bars with a doubt still open, on the engraving.</small></span></label>
+        <label class="check"><input type="checkbox" bind:checked={settings.finger} /><span>A finger may draw<small>Until a pen touches the screen. After that, only the pen draws and a finger turns the page.</small></span></label>
+        <p class="hint">{awake === "on" ? "The screen is kept awake while this is open." : awake === "unsupported" ? "This browser cannot keep the screen awake: set the device's screen timeout yourself." : "The screen is not being kept awake just now."}</p>
+      {:else if panel === "goto"}
+        <form class="goto" onsubmit={(e) => { e.preventDefault(); goTo(); }}>
+          <label class="stack">Page (1 to {entry ? pagesOf(entry) : 0})<input class="field tall" inputmode="numeric" bind:value={gotoPage} /></label>
+          {#if entry?.surface === "score"}
+            <label class="stack">Bar number<input class="field tall" inputmode="numeric" bind:value={gotoBar} /></label>
+          {/if}
+          <button class="vbtn solid" type="submit">Go</button>
+        </form>
+        <div class="row2">
+          <button class="vbtn text" onclick={() => { jump(leafOf(all, leaf?.entry ?? 0, 1)); panel = null; }}>First page</button>
+          <button class="vbtn text" onclick={() => { jump(leafOf(all, leaf?.entry ?? 0, entry ? pagesOf(entry) : 1)); panel = null; }}>Last page</button>
+        </div>
+      {:else if panel === "list"}
+        <ol class="jump">
+          {#each entries as e, i (e.key)}
+            <li><button class:on={leaf?.entry === i} onclick={() => { jump(leafOf(all, i, 1)); panel = null; }}>
+              <span class="n">{i + 1}</span><span class="t">{e.title || "No longer in the library"}{#if e.note}<small>{e.note}</small>{/if}</span>
+              <span class="p">{pagesOf(e) ? `${pagesOf(e)} p.` : "no pages"}</span></button></li>
+          {/each}
+        </ol>
+      {:else if panel === "layers"}
+        {#each LAYERS as layer (layer.id)}
+          <div class="layer">
+            <button class="vbtn small" onclick={() => toggleLayer(layer.id)} aria-pressed={!entry?.hidden.includes(layer.id)}
+              title={entry?.hidden.includes(layer.id) ? "Show this layer" : "Hide this layer"} aria-label={`${entry?.hidden.includes(layer.id) ? "Show" : "Hide"} ${layer.label}`}>
+              {#if entry?.hidden.includes(layer.id)}<EyeOff size={20} strokeWidth={1.75} />{:else}<Eye size={20} strokeWidth={1.75} />{/if}</button>
+            <label class="check grow"><input type="radio" name="layer" value={layer.id} bind:group={settings.layer} /><span>{layer.label}<small>{settings.layer === layer.id ? "New markings go here" : ""}</small></span></label>
+          </div>
+        {/each}
+        <button class="vbtn text danger" onclick={clearPage}><Trash2 size={18} strokeWidth={1.75} />Clear {shown.length > 1 ? "these pages" : "this page"}</button>
+        {#if unplaced.length}
+          <button class="vbtn text" onclick={() => (panel = "unplaced")}>{unplaced.length} marking{unplaced.length === 1 ? "" : "s"} with no bar in this version</button>
+        {/if}
+      {:else if panel === "unplaced"}
+        <p class="hint">These were drawn on a bar that this version of the piece no longer has. They are kept, and are shown again on the version they were drawn on (Library, Make current).</p>
+        <ul class="lost">
+          {#each unplaced as m (m.id)}
+            <li><span>{m.kind === "ink" ? (m.tool === "highlighter" ? "A highlight" : "A pen stroke") : m.kind === "text" ? `Text: ${m.text}` : (stampDef(m.stamp)?.label ?? spanDef(m.stamp)?.label ?? "A stamp")}
+              {#if m.anchor.surface === "score"}<small>was on bar {m.anchor.measure + 1}</small>{/if}</span>
+              <button class="vbtn small" onclick={() => dropUnplaced([m])} aria-label="Remove this marking"><Trash2 size={18} strokeWidth={1.75} /></button></li>
+          {/each}
+        </ul>
+      {/if}
+      {#if notice}<p class="error">{notice}</p>{/if}
+    </aside>
+  {/if}
+
+  {#if tool === "none" && !loading && !fatal && unplaced.length && chrome}
+    <button class="pill" onclick={() => (panel = "unplaced")}>{unplaced.length} marking{unplaced.length === 1 ? "" : "s"} could not be placed on this version</button>
+  {/if}
+  {#if trouble && (chrome || tool !== "none")}<p class="pill quiet" role="status">{trouble}</p>{/if}
+
+  {#if tool !== "none"}
+    <div class="tray">
+      {#if panel === "stamps"}
+        <div class="stamps"><StampPicker current={settings.stamp} recent={settings.recent} onpick={pickStamp} /></div>
+      {/if}
+      <div class="options">
+        {#if picked}
+          <span class="lbl">Selected</span>
+          <button class="vbtn" onclick={() => resizeSelected(1 / 1.2)} title="Smaller" aria-label="Make it smaller"><Minus size={22} strokeWidth={1.75} /></button>
+          <button class="vbtn" onclick={() => resizeSelected(1.2)} title="Larger" aria-label="Make it larger"><Plus size={22} strokeWidth={1.75} /></button>
+          {#if picked.p.m.kind === "text"}<button class="vbtn text" onclick={editSelectedText}>Edit text</button>{/if}
+          <button class="vbtn" onclick={removeSelected} title="Remove it (Delete)" aria-label="Remove the selected marking"><Trash2 size={22} strokeWidth={1.75} /></button>
+          <span class="sep"></span>
+        {/if}
+        {#if tool !== "eraser"}
+          {#each Object.entries(colours) as [name, c] (name)}
+            <button class="swatch" class:on={colourNow === name} style:--c={night ? c.night : c.day} onclick={() => pickColour(name)}
+              title={c.label} aria-label={`${c.label} ${tool === "highlighter" ? "highlighter" : "ink"}`} aria-pressed={colourNow === name}></button>
+          {/each}
+        {/if}
+        {#if tool === "pen"}
+          <span class="sep"></span>
+          {#each WIDTHS as w}
+            <button class="vbtn" class:on={settings.width === w} onclick={() => (settings.width = w)} title={`Pen width ${w}`} aria-label={`Pen width ${w}`} aria-pressed={settings.width === w}>
+              <span class="nib" style:width={`${4 + w * 3.5}px`} style:height={`${4 + w * 3.5}px`}></span></button>
+          {/each}
+        {:else if tool === "stamp" || tool === "text"}
+          <span class="sep"></span>
+          <button class="vbtn" onclick={() => (settings.stampSize = clampSize(settings.stampSize / 1.2))} title="New ones smaller" aria-label="New stamps smaller"><Minus size={20} strokeWidth={1.75} /></button>
+          <span class="lbl figure">{Math.round(settings.stampSize * 100)}%</span>
+          <button class="vbtn" onclick={() => (settings.stampSize = clampSize(settings.stampSize * 1.2))} title="New ones larger" aria-label="New stamps larger"><Plus size={20} strokeWidth={1.75} /></button>
+        {:else if tool === "eraser"}
+          <span class="lbl">Rub over a marking to remove it. Undo brings it back.</span>
+        {/if}
+        {#if tool === "stamp"}
+          <span class="sep"></span>
+          {#each settings.recent.slice(0, 8) as id (id)}
+            {@const def = stampDef(id)}
+            <button class="vbtn recent" class:on={settings.stamp === id} onclick={() => pickStamp(id)} title={def?.label ?? spanDef(id)?.label} aria-label={def?.label ?? spanDef(id)?.label} data-recent={id}>
+              {#if def}
+                {@const side = Math.max(def.box[2], def.box[3], 0.9) + 0.24}
+                <svg viewBox={`${def.box[0] + def.box[2] / 2 - side / 2} ${def.box[1] + def.box[3] / 2 - side / 2} ${side} ${side}`}><StampArt {def} /></svg>
+              {:else}<span class="word">{spanDef(id)?.label.split(" ")[0]}</span>{/if}
+            </button>
+          {/each}
+        {/if}
+      </div>
+      <div class="tools">
+        <button class="vbtn solid" onclick={stopAnnotating}>Done</button>
+        <span class="sep"></span>
+        <button class="vbtn" class:on={tool === "select"} onclick={() => { tool = "select"; panel = null; }} title="Pick a marking to move, resize or remove" aria-label="Select and move" aria-pressed={tool === "select"}><Hand size={22} strokeWidth={1.75} /></button>
+        <button class="vbtn" class:on={tool === "pen"} onclick={() => { tool = "pen"; selected = null; panel = null; }} title="Pen" aria-label="Pen" aria-pressed={tool === "pen"}><PenLine size={22} strokeWidth={1.75} /></button>
+        <button class="vbtn" class:on={tool === "highlighter"} onclick={() => { tool = "highlighter"; selected = null; panel = null; }} title="Highlighter" aria-label="Highlighter" aria-pressed={tool === "highlighter"}><Highlighter size={22} strokeWidth={1.75} /></button>
+        <button class="vbtn" class:on={tool === "eraser"} onclick={() => { tool = "eraser"; selected = null; panel = null; }} title="Eraser" aria-label="Eraser" aria-pressed={tool === "eraser"}><Eraser size={22} strokeWidth={1.75} /></button>
+        <button class="vbtn" class:on={tool === "text"} onclick={() => { tool = "text"; selected = null; panel = null; }} title="Text: tap where it goes" aria-label="Text" aria-pressed={tool === "text"}><Type size={22} strokeWidth={1.75} /></button>
+        <button class="vbtn" class:on={tool === "stamp"} onclick={() => { tool = "stamp"; panel = panel === "stamps" ? null : "stamps"; }} title="Stamps" aria-label="Stamps" aria-pressed={tool === "stamp"}><StampIcon size={22} strokeWidth={1.75} /></button>
+        <span class="sep"></span>
+        <button class="vbtn" onclick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 size={22} strokeWidth={1.75} /></button>
+        <button class="vbtn" onclick={redo} disabled={!canRedo} title="Redo (Ctrl+Y)" aria-label="Redo"><Redo2 size={22} strokeWidth={1.75} /></button>
+        <button class="vbtn" class:on={panel === "layers"} onclick={() => (panel = panel === "layers" ? null : "layers")} title="Layers, and clear the page" aria-label="Layers"><Layers size={22} strokeWidth={1.75} /></button>
+        <span class="grow"></span>
+        {#if waiting}<span class="lbl figure" title="Changes not yet on the server">{waiting} to send</span>{/if}
+        <button class="vbtn" onclick={() => step(-1)} title="Previous page" aria-label="Previous page"><ChevronLeft size={24} strokeWidth={1.75} /></button>
+        <button class="vbtn" onclick={() => step(1)} title="Next page" aria-label="Next page"><ChevronRight size={24} strokeWidth={1.75} /></button>
+      </div>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .viewer { position: fixed; inset: 0; z-index: 40; background: var(--backdrop); display: flex; flex-direction: column;
+    user-select: none; -webkit-user-select: none; }
+  .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; }
+  .stage.drawing { cursor: crosshair; }
+  .screen { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px;
+    visibility: hidden; pointer-events: none; }
+  .screen.shown { visibility: visible; pointer-events: auto; }
+  .screen.scrolls { align-items: flex-start; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  /* The top half of the next page, over the top of this one. */
+  .screen.over { visibility: visible; clip-path: inset(0 0 50% 0); z-index: 2; }
+  .fold { position: absolute; left: 0; right: 0; top: 50%; height: 0; border-top: 2px dashed var(--accent); z-index: 3; opacity: .7; }
+  .gate { position: absolute; inset: 0; margin: 0; display: grid; place-content: center; justify-items: center; gap: var(--s3);
+    color: var(--text-muted); font-size: var(--text-page); padding: var(--s5); text-align: center; }
+
+  .between { width: min(92%, 720px); padding: var(--s6) var(--s5); background: var(--chrome); border: 1px solid var(--line);
+    border-radius: var(--r-modal); text-align: center; }
+  .between h2 { margin: var(--s2) 0 var(--s3); font-size: clamp(26px, 5vw, 44px); font-weight: 700; color: var(--text-strong); line-height: 1.15; }
+  .between .say { font-size: clamp(17px, 2.6vw, 24px); color: var(--text); margin: 0 0 var(--s4); white-space: pre-wrap; }
+  .between .hint { color: var(--text-dim); margin: 0; }
+  .between .eyebrow { margin: 0; font-size: 12px; }
+
+  .bar { position: absolute; top: 0; left: 0; right: 0; z-index: 10; display: flex; align-items: center; gap: 6px;
+    padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); background: var(--chrome);
+    border-bottom: 1px solid var(--line); min-height: 60px; }
+  .names { flex: 1; min-width: 0; padding: 0 6px; }
+  .title { color: var(--text-strong); font-size: var(--text-page); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { color: var(--text-dim); font-size: var(--text-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .doubts { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px; font-size: var(--text-small); text-decoration: none; flex: none; }
+
+  .vbtn { flex: none; min-width: 48px; height: 48px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--r-tool);
+    background: transparent; color: var(--text); display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    font: 600 var(--text-body) var(--font-ui); cursor: pointer; text-decoration: none; }
+  .vbtn:hover { background: var(--control-hover); }
+  .vbtn.on { background: var(--control-active); color: var(--text-strong); border-color: var(--accent-dim); }
+  .vbtn.solid { background: var(--accent); color: var(--accent-ink); padding: 0 18px; }
+  .vbtn.text { padding: 0 14px; border-color: var(--line); font-weight: 500; }
+  .vbtn.danger { color: var(--critical); }
+  .vbtn.small { min-width: 44px; height: 44px; }
+  .vbtn:disabled { opacity: .35; cursor: not-allowed; }
+  .seg.big { flex: none; }
+  .seg.big button { height: 40px; padding: 0 14px; font-size: var(--text-control); }
+  .seg.big button:disabled { opacity: .4; cursor: not-allowed; }
+
+  .sheet { position: absolute; top: 68px; right: 8px; z-index: 12; width: min(380px, calc(100% - 16px)); max-height: calc(100% - 84px);
+    overflow-y: auto; background: var(--popover); border: 1px solid var(--line-popover); border-radius: var(--r-modal);
+    box-shadow: var(--shadow-float); padding: var(--s3); display: flex; flex-direction: column; gap: var(--s3); }
+  .sheet.low { top: auto; bottom: 132px; max-height: calc(100% - 148px); }
+  .sheethead { display: flex; align-items: center; gap: var(--s2); }
+  .sheethead h3 { flex: 1; margin: 0; font-size: var(--text-heading); color: var(--text-strong); }
+  .field-row { display: flex; align-items: center; gap: var(--s3); justify-content: space-between; color: var(--text-muted); font-size: var(--text-control); flex-wrap: wrap; }
+  .hint { color: var(--text-dim); font-size: var(--text-small); margin: 0; }
+  .check { display: flex; align-items: flex-start; gap: 12px; min-height: 44px; color: var(--text); font-size: var(--text-body); cursor: pointer; }
+  .check input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
+  .check small { display: block; color: var(--text-dim); font-size: var(--text-small); }
+  .check.grow { flex: 1; align-items: center; }
+  .goto { display: flex; gap: var(--s2); align-items: flex-end; }
+  .goto .stack { flex: 1; min-width: 0; }
+  .field.tall { height: 48px; font-size: 18px; }
+  .row2 { display: flex; gap: var(--s2); }
+  .row2 .vbtn { flex: 1; }
+  .jump { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .jump button { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 6px 10px; border: 1px solid transparent;
+    border-radius: var(--r-tool); background: transparent; color: var(--text); font: var(--text-body) var(--font-ui); text-align: left; cursor: pointer; }
+  .jump button.on { background: var(--control-active); border-color: var(--accent-dim); color: var(--text-strong); }
+  .jump .n { width: 24px; color: var(--text-dim); font-variant-numeric: tabular-nums; flex: none; }
+  .jump .t { flex: 1; min-width: 0; }
+  .jump small { display: block; color: var(--text-dim); font-size: var(--text-small); }
+  .jump .p { color: var(--text-dim); font-size: var(--text-small); flex: none; }
+  .layer { display: flex; align-items: center; gap: var(--s2); }
+  .lost { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+  .lost li { display: flex; align-items: center; gap: var(--s2); border-top: 1px solid var(--line-soft); min-height: 48px; }
+  .lost span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .lost small { display: block; color: var(--text-dim); font-size: var(--text-small); }
+
+  .pill { position: absolute; left: 50%; transform: translateX(-50%); bottom: 14px; z-index: 9; margin: 0; max-width: calc(100% - 24px);
+    padding: 10px 16px; border-radius: 999px; border: 1px solid var(--caution-line); background: var(--caution-bg); color: var(--caution);
+    font: var(--text-control) var(--font-ui); cursor: pointer; text-align: center; }
+  .pill.quiet { bottom: auto; top: 72px; cursor: default; }
+  .annotating .pill.quiet { top: 10px; }
+
+  .tray { flex: none; background: var(--chrome); border-top: 1px solid var(--line); display: flex; flex-direction: column;
+    padding-bottom: env(safe-area-inset-bottom); z-index: 11; max-height: 70%; }
+  .stamps { padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line-soft); max-height: 44vh; display: flex; min-height: 0; }
+  .stamps :global(.picker) { flex: 1; }
+  .options, .tools { display: flex; align-items: center; gap: 4px; padding: 6px 8px; overflow-x: auto; scrollbar-width: none; }
+  .options { border-bottom: 1px solid var(--line-soft); min-height: 60px; }
+  .sep { width: 1px; height: 28px; background: var(--line); flex: none; margin: 0 4px; }
+  .grow { flex: 1; }
+  .lbl { color: var(--text-dim); font-size: var(--text-small); padding: 0 6px; white-space: nowrap; }
+  .swatch { flex: none; width: 48px; height: 48px; border-radius: 50%; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
+  .swatch::after { content: ""; width: 30px; height: 30px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1px var(--line); }
+  .swatch.on::after { box-shadow: 0 0 0 3px var(--chrome), 0 0 0 5px var(--accent); }
+  .nib { border-radius: 50%; background: var(--text-strong); display: block; }
+  .recent { padding: 4px; }
+  .recent svg { width: 36px; height: 36px; overflow: visible; }
+  .recent .word { font-size: var(--text-tiny); }
+
+  .typing { position: absolute; z-index: 8; min-width: 160px; max-width: 70%; padding: 2px 6px; margin: -3px 0 0 -7px; border: 1px dashed var(--accent);
+    border-radius: 4px; background: rgba(255, 255, 255, .92); font-family: var(--font-ui); font-weight: 600; line-height: 1.25; resize: none;
+    outline: none; field-sizing: content; user-select: text; -webkit-user-select: text; }
+
+  @media (max-width: 700px) {
+    .wideonly { display: none; }
+    .bar { flex-wrap: wrap; }
+    .names { flex-basis: calc(100% - 70px); }
+    .sheet { top: 124px; }
+  }
+</style>

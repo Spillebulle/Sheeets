@@ -163,6 +163,23 @@ describe("undo and redo", () => {
     expect([...store.live.values()][0].anchor).toEqual({ surface: "scan", page: 1, x: 0.5, y: 0.5 });
   });
 
+  it("undo all the way back through a move, and redo all the way forward", () => {
+    const store = new Markings("p", memory());
+    const moved = { ...mark("a2"), anchor: { surface: "scan" as const, page: 1, x: 0.9, y: 0.9 } };
+    store.act({ added: [mark("a")], removed: [] });
+    store.act({ added: [moved], removed: [mark("a")] });
+    store.undo();
+    store.undo();
+    expect(store.live.size).toBe(0);          // the marking put back by the first undo is found by the second
+    expect(store.canUndo).toBe(false);
+    store.redo();
+    expect([...store.live.values()].map((m) => m.anchor)).toEqual([mark("a").anchor]);
+    store.redo();
+    expect([...store.live.values()].map((m) => m.anchor)).toEqual([moved.anchor]);
+    store.undo(); store.undo(); store.redo(); store.redo(); store.undo();
+    expect([...store.live.values()].map((m) => m.anchor)).toEqual([mark("a").anchor]);
+  });
+
   it("a new action forgets what could have been redone", () => {
     const store = new Markings("p", memory());
     store.act({ added: [mark("a")], removed: [] });

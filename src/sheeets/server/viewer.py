@@ -47,7 +47,7 @@ PROFILES = {
 }
 # Part of the cache key, with `render.LAYOUT`: change it when the index or
 # the ids change.
-VIEW = "1"
+VIEW = "2"
 
 SURFACES = ("scan", "score")
 KINDS = ("ink", "stamp", "span", "text")
@@ -296,6 +296,11 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                                           width, height)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from None
+            # Verovio's own page header ("– 2 –" from the second page on) came
+            # back from the Windows build with its dashes decoded as cp1252 and
+            # drew as "â€“ 2 â€“".  Those three characters together are nothing
+            # a title holds, so they are put right here.
+            pages = [svg.replace("â€“", "–") for svg in pages]
             index = json.dumps(index_of(pages, tree)).encode()
             shas = [store.put_blob(svg.encode()) for svg in pages]
             with store.db() as db:

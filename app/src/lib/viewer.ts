@@ -138,11 +138,13 @@ export type Settings = {
   colour: string; width: number; highlight: string;
   stampSize: number;
   recent: string[];        // stamps last used, newest first
+  layer: string;           // the layer new markings go on
+  stamp: string;           // the stamp in hand
 };
 
 export const DEFAULTS: Settings = {
   two: true, fit: "page", halves: false, paper: "white", profile: "page", doubts: true, finger: true,
-  colour: "red", width: 2, highlight: "yellow", stampSize: 1, recent: [],
+  colour: "red", width: 2, highlight: "yellow", stampSize: 1, recent: [], layer: "mine", stamp: "accent",
 };
 
 const SETTINGS = "sheeets.viewer";
