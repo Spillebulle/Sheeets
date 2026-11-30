@@ -1,5 +1,6 @@
 import type { Job } from "./progress";
 import type { Doubt } from "./doubts";
+import type { FrontMatter, Movement } from "./details";
 
 export type Piece = {
   id: string; title: string; created: number; current_version_id: string | null;
@@ -7,10 +8,18 @@ export type Piece = {
   versions: { id: string; created: number; parent_id: string | null }[];
   job: Job | null;
   scan_pages?: number;
+  // The piece's details (lib/details.ts).  `read` is what the page was read
+  // as saying, by the file's names for the fields; `edited` the fields a
+  // person has set, which no later reading overwrites.
+  subtitle?: string; composer?: string; arranger?: string; lyricist?: string; instrument?: string;
+  movements?: Movement[];
+  read?: Record<string, string>;
+  edited?: string[];
 };
 
 export type Version = {
   id: string; piece_id: string; parent_id: string | null; created: number;
   provenance: Record<string, string | number>; doubts: Doubt[]; has_preview: boolean;
+  front_matter?: FrontMatter | null;
   warnings: string[]; readings: { bars_compared?: number; bars_agreed?: number; bars_unchecked?: number };
 };

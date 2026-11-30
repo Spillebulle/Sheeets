@@ -8,6 +8,7 @@
   import type { Piece, Version } from "../lib/types";
   import type { Doubt } from "../lib/doubts";
   import EditorDoubts from "../components/EditorDoubts.svelte";
+  import EditorPiece from "../components/EditorPiece.svelte";
   import {
     CLEFS, HEADS, LENGTHS, between, chordEnd, draftIndex, dropFrom, emptyHistory, findEvent, flagLine,
     flat, keyAction, keyName, lengthLine, loadDraft, nearest, neighbour, noteOps, parseId, pitchOf,
@@ -30,7 +31,7 @@
   let note = $state("");
   let busy = $state(false);
   let saving = $state(false);
-  let side: "scan" | "bar" | "doubts" | "changes" = $state("scan");
+  let side: "scan" | "bar" | "piece" | "doubts" | "changes" = $state("scan");
   let view: "side" | "reading" = $state("reading");
   let scanPage = $state(1);
   let scanUrl = $state("");
@@ -449,6 +450,7 @@
           <div class="seg" role="group" aria-label="Beside the reading">
             <button class:on={side === "scan"} onclick={() => (side = "scan")}>Scan</button>
             <button class:on={side === "bar"} onclick={() => (side = "bar")}>Bar</button>
+            <button class:on={side === "piece"} onclick={() => (side = "piece")} title="Title, composer, instrument, and where the movements start">Piece</button>
             <button class:on={side === "doubts"} onclick={() => (side = "doubts")}>Doubts <span class="figure">{version.doubts.length}</span></button>
             <button class:on={side === "changes"} onclick={() => (side = "changes")}>Changes <span class="figure">{preview.said.length}</span></button>
           </div>
@@ -512,6 +514,10 @@
               <p class="empty">Tap a bar in the reading to see it here.</p>
             {/if}
           </div>
+        {:else if side === "piece"}
+          <EditorPiece front={preview.front ?? null} read={version.front_matter} numbers={preview.numbers}
+            bar={bar ? { measure: bar.measure, number: bar.number ?? null } : null}
+            onact={(step) => act(step)} onjump={(measure) => jump(barAt?.p ?? 0, measure)} />
         {:else if side === "doubts"}
           <EditorDoubts doubts={version.doubts} origins={preview.origins} onpick={pickDoubt} />
         {:else}

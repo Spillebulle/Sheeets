@@ -361,6 +361,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--inputs", default="pdf,image,photocopy")
     parser.add_argument("--show", action="store_true", help="print every field not exact")
     parser.add_argument("--tag", default="")
+    parser.add_argument("--engine", default="",
+                        help="also read the pieces with several movements through this "
+                             "engine, and score the bar each movement is marked at")
     args = parser.parse_args(argv)
 
     import roundtrip
@@ -373,7 +376,7 @@ def main(argv: list[str] | None = None) -> int:
     pieces = [make_piece(seed) for seed in range(args.first, args.first + args.pieces)]
     pieces = [p for p in pieces if not args.only or args.only in p["name"]]
     results: dict[str, list[dict]] = {}
-    for how in args.inputs.split(","):
+    for how in filter(None, args.inputs.split(",")):
         rows = []
         for piece in pieces:
             holder = workdir / piece["name"]
@@ -406,7 +409,52 @@ def main(argv: list[str] | None = None) -> int:
         print(table(rows, how))
     if args.tag:
         (workdir / f"results-{args.tag}.json").write_text(json.dumps(results, indent=2))
+    if args.engine:
+        placed(pieces, workdir, args.engine)
     return 0
+
+
+def placed(pieces: list[dict], workdir: Path, engine: str) -> None:
+    """Through `sheeets.transcribe`, to the file: is each movement marked at
+    the bar it starts at?  The answer is the bars engraved before it."""
+    from xml.etree import ElementTree as ET
+
+    from sheeets import front_matter
+    from sheeets.transcribe import transcribe
+
+    right = wrong = unplaced = wanted = extra = 0
+    for piece in pieces:
+        movements = piece["truth"]["movements"]
+        if len(movements) < 2:
+            continue
+        holder = workdir / piece["name"]
+        try:
+            result = transcribe(holder / "piece.pdf", holder / f"read-{engine}.musicxml",
+                                engine=engine, readings=1, preview=False,
+                                workdir=holder / f"work-{engine}", reuse=True)
+        except Exception as exc:
+            print(f"  {piece['name']}: not read ({exc})")
+            continue
+        tree = ET.parse(result.musicxml)
+        marked = [m["measure"] for m in front_matter.movements(tree)]
+        starts, at = [], 0
+        for k, movement in enumerate(movements):
+            if k or movement["title"]:
+                starts.append(at)
+            at += movement["bars"]
+        bars = len(tree.getroot().find("part").findall("measure"))
+        block = result.front_matter or {}
+        missing = sum(1 for m in block.get("movements", []) if m["measure"] is None)
+        good = sum(1 for s in starts if s in marked)
+        right += good
+        wanted += len(starts)
+        unplaced += missing
+        wrong += sum(1 for m in marked if m not in starts)
+        print(f"  {piece['name']} ({piece['heading']}): {at} bars engraved, {bars} read; starts "
+              f"at {starts}, marked at {marked}; {missing} read and not placed; fields written: "
+              f"{sorted(r for r, e in block.get('fields', {}).items() if e['written'])}")
+    print(f"movement starts through {engine}: {right} of {wanted} marked at their bar, {wrong} "
+          f"marked at another bar, {unplaced} read off the page and not placed")
 
 
 if __name__ == "__main__":

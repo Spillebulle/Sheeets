@@ -25,6 +25,28 @@ describe("searching the library", () => {
     expect(matches(radetzky, "scan.pdf")).toBe(true);
   });
 
+  it("finds a piece by its composer, arranger, instrument, a movement, or the title the page prints", () => {
+    const suite = piece("scan", 1, {
+      composer: "Edvard Solheim", arranger: "J. P. Whitcombe", instrument: "Clarinet in Bb 1",
+      read: { title: "Three Northern Dances" }, movements: [{ measure: 9, number: "II", title: "II. Halling" }],
+    });
+    for (const query of ["solheim", "whitcombe", "clarinet bb", "northern dances", "halling"]) {
+      expect(matches(suite, query)).toBe(true);
+    }
+    expect(matches(suite, "solheim trumpet")).toBe(false);
+  });
+
+  it("orders by composer or instrument, pieces without one last and then by title", () => {
+    const all = [
+      piece("B", 1, { composer: "Zimmer", instrument: "Timpani" }),
+      piece("A", 2),
+      piece("D", 3, { composer: "Arkwright", instrument: "Timpani" }),
+      piece("C", 4, { composer: "arkwright", instrument: "Cornet" }),
+    ];
+    expect(arrange([...all], "", "composer").map((p) => p.title)).toEqual(["C", "D", "B", "A"]);
+    expect(arrange([...all], "", "instrument").map((p) => p.title)).toEqual(["C", "B", "D", "A"]);
+  });
+
   it("does not mind a missing accent", () => {
     expect(matches(piece("Boléro, caisse claire", 1), "bolero")).toBe(true);
     expect(matches(piece("Bolero", 1), "boléro")).toBe(true);

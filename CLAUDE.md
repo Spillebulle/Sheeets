@@ -105,6 +105,15 @@ these has a section in `NOTES.md` with the measurement:
 13. Everything doubtful is written to the sidecar; a bar settled by a vote is
    still listed, and a doubt that names no bar (missing bars, a failed page)
    is counted separately in the summary.
+14. **The front matter is read off the page and written in**
+   (`front_read.py` reads, `front_matter.py` keeps; `front_matter_of` in
+   `transcribe.py` is the one hook, called last so it can change no note):
+   title, subtitle, composer, arranger, words by, the part's name, the
+   copyright line, a dedication, each movement's heading, first bar and
+   tempo word. Written where surely read (a resolved `front-matter` doubt),
+   offered where not. Contract for anything that draws it:
+   `docs/front-matter.md`. Benchmark: `tools/frontmatter.py`. Figures and the
+   real pages read by eye: `NOTES.md`, "Front matter".
 
 Rules for working on it, each learned by getting it wrong the same day:
 
@@ -854,6 +863,9 @@ actually writes one.
 | `test_tupletnum.py` | 4 | The number printed over a tuplet figure, read for a suggestion only. |
 | `test_single_lines.py` | 10 | One-line staves found on a page (`detect.single`): staff-wide thin lines in no five-line staff, with heads on them, and no partner line; piano scans' thick lines not taken for one. |
 | `test_one_line.py` | 8 | A staff read with four lines drawn round it written back as one line: unpitched on E4, a percussion clef, `<staff-lines>1</staff-lines>`, five lines back after it. |
+| `test_front_read.py` | 69 | Which line at the head of a page is which, from lines as tesseract and a PDF's own text returned them: title by size and place, names by the words that introduce them, a part by a known instrument, a tempo by a list, movements by numbered headings in order (rehearsal letters are not), and everything unsure offered. |
+| `test_front_matter.py` | 38 | Front matter in the file: one credit and one element per field, movements marked in their first bar in every part, set, moved and removed without a note changing, and a reading applied (written where sure, a doubt where not). |
+| `test_server_details.py` | 11 | A piece's details on the server: filled from the reading, a person's entry never overwritten by a later one, the read title offered and not applied, an edit made as a version. |
 | `test_feedback.py` | 22 | What a person said held against the reading: the diff of two versions lined up bar by bar, which bars are truth (marked, changed, taken, answered) and which never are (untouched, called wrong, unclear), and a score that counts accuracy only over bars a person went through. |
 | `test_server_feedback.py` | 29 | Feedback through the API and back to the repository: the two new answers on a doubt, remarks on a bar or a point on the scan, proofread marks that follow their bars into a corrected version, nothing sent until a piece is sent, a feedback token that reads nothing else, and `sheeets feedback pull` and `score`, including its refusal of a folder git would track. |
 | `test_server_viewer.py` | 19 | The viewer through the API: a version drawn per profile with every bar's box, markings kept as sent, sent twice kept once, removed as a tombstone, pulled from a cursor; a marking following its bar through an edit and a re-read, and kept with no place where its bar is gone; set lists made, ordered, copied, deleted; the new tables made beside a database that was there before. |

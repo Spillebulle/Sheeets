@@ -28,6 +28,8 @@ export type Preview = {
   pages: number; page: number; svg: string; bars: Bar[]; measures: number; parts: string[];
   numbers: (string | null)[]; origins: (number | null)[]; flags: Flag[]; said: string[];
   select: string[]; scan_pages: (number | null)[];
+  // the piece's details and its movements as the edits leave them (lib/details.ts)
+  front?: import("./details").Front;
 };
 
 export type Op = { op: string; part?: string; measure?: number; notes?: number[] } & Record<string, unknown>;

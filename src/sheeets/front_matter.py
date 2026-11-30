@@ -498,9 +498,12 @@ def apply(tree: ET.ElementTree, spans: Sequence[Any], reading: Any,
                   page=item.page, resolved="written as the page prints it",
                   confidence=item.confidence)
         else:
+            offers = [f"set the {role} to {value!r}"]
+            if "may be a roman numeral: " in item.why:      # the cleaned-up reading, second
+                offers.append(f"set the {role} to {item.why.split(': ', 1)[1]}")
             doubt(f"{role} read as {item.text!r} ({how(item)}) and not written: "
                   f"{item.why or 'not surely read'}{was}", page=item.page,
-                  suggestions=[f"set the {role} to {value!r}"], confidence=item.confidence)
+                  suggestions=offers, confidence=item.confidence)
         block["fields"][role] = entry
     if block["others"]:
         said = "; ".join(f"{o['text']!r}" + (f" ({o['why']})" if o.get("why") else "")

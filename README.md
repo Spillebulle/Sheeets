@@ -107,6 +107,21 @@ percussion or timpani and nobody has written down the right answer note by
 note, so there is **no accuracy figure for real paper at all**. What has been
 run on real paper is listed under "What is verified, and what is not".
 
+**The words round the music** — title, subtitle, composer, arranger, author
+of the words, the part's name, the copyright line, a dedication, each
+movement's heading and where it starts — are read off the page by
+`front_read.py` (a PDF's own text where it has any, tesseract otherwise) and
+written into the MusicXML where they were surely read; anything else read is
+listed as a doubt with the words as a suggestion, and nothing is tidied or
+guessed. `docs/front-matter.md` says where each is in the file and how to
+hide it; `tools/frontmatter.py` scores the reading on engraved pages whose
+words are known. Those figures are a ceiling like the ones above. On ten real
+first pages, checked by reading each page, nothing wrong was written for a
+title, a name or a part, and one copyright line went in with two characters
+misread; what real paper costs is that more is *offered* than written
+(`NOTES.md`, "Front matter"). Not read: a title drawn as artwork, anything
+handwritten, a name set at an angle, a cover page with no music on it.
+
 Things the engine does not read and that are therefore simply absent from the
 output, with nothing to flag: **trills**, rehearsal letters on a full score,
 some of the text printed beside the staff, and anything handwritten.

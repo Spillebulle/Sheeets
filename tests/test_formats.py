@@ -147,3 +147,34 @@ def test_plain_notes_survive_every_lossless_format_as_the_same_notes():
         back = formats.importer_for("x", formats.exporter(name).write(plain)).read(
             formats.exporter(name).write(plain))
         assert back == plain
+
+
+def test_a_lilypond_header_is_written_from_what_the_file_states_not_guessed():
+    """musicxml2ly guesses a header from where the credits stand: measured on
+    a file with every field, the part's name came out as the poet and the
+    lyricist was lost.  The header is written from the file's own fields."""
+    from xml.etree import ElementTree as ET
+
+    from sheeets import front_matter
+    from sheeets.formats.builtin import _lilypond_header
+
+    root = ET.fromstring('<score-partwise><part-list><score-part id="P1"><part-name/>'
+                         '</score-part></part-list><part id="P1"><measure number="1"/></part>'
+                         '</score-partwise>')
+    tree = ET.ElementTree(root)
+    front_matter.set_field(tree, "title", 'The "Lantern" March')
+    front_matter.set_field(tree, "lyricist", "Words by A. Poet")
+    front_matter.set_field(tree, "part", "Side Drum")
+    converted = b'\version "2.24.4"\n\header {\n    poet = "Side Drum"\n    }\n\score { }\n'
+    text = _lilypond_header(converted, ET.tostring(root)).decode()
+    assert 'title = "The \\"Lantern\\" March"' in text
+    assert 'poet = "Words by A. Poet"' in text and 'instrument = "Side Drum"' in text
+    assert text.count("\header") == 1 and "\score { }" in text
+
+
+def test_a_file_that_states_nothing_keeps_the_converters_header():
+    from sheeets.formats.builtin import _lilypond_header
+
+    converted = b'\version "2.24.4"\n\header {\n    title = "x"\n    }\n'
+    plain = b'<score-partwise><part-list/></score-partwise>'
+    assert _lilypond_header(converted, plain) == converted
