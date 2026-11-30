@@ -10,7 +10,12 @@ tests.md
 # Not needed in the image.
 .superpowers/
 app/node_modules/
-app/
+app/*
+!app/src/
+app/src/*
+!app/src/lib/
+app/src/lib/*
+!app/src/lib/prefs.ts
 **/__pycache__/
 *.egg-info/
 .venv/
