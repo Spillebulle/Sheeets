@@ -36,8 +36,10 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import re
 import threading
+from xml.sax.saxutils import escape
 import time
 from collections import OrderedDict
 from xml.etree import ElementTree as ET
@@ -168,6 +170,160 @@ def without(tree: ET.ElementTree, hide) -> ET.ElementTree:
             if creator.get("type") in hide:
                 identification.remove(creator)
     return tree
+
+
+# ---------------------------------------------------------------- the head
+#
+# Where each text of the head is put.  Measured on Verovio 2100 x 2970 with
+# credits written every way (scratch `hd.py`, 2026-11-30): of a credit it
+# takes `justify` (three columns) and `valign` (three rows) and stacks what
+# shares a cell, one line 361 units under the other; `font-size`, `default-x`
+# and `default-y` change nothing, and `halign` is not read.  So a size cannot
+# be asked of it.  What is done instead: Verovio is given as many one-line
+# place-holders as the wanted head is lines high, which is what makes room
+# above the first system, and the texts are then written into the head of
+# the first page's picture.  The file that is kept is never touched.
+
+HEAD_ALIGN = {"p": None, "l": "left", "c": "center", "r": "right"}
+HEAD_ROW = {"p": None, "1": 1, "2": 2}
+HEAD_SIZE = {"s": 0.75, "n": 1.0, "l": 1.3}
+# as printed, where the file does not say: (column, row, how many lines high)
+_HEAD_DEFAULT = {"title": ("center", 1, 1.4), "subtitle": ("center", 2, 1.0),
+                 "composer": ("right", 2, 1.0), "arranger": ("right", 2, 1.0),
+                 "part": ("left", 2, 1.0), "movement": ("center", 2, 1.0),
+                 "other": ("center", 2, 1.0)}
+_ANCHOR = {"left": "start", "center": "middle", "right": "end"}
+_PG_HEAD = re.compile(r'(<g id="[^"]*" class="pgHead[^"]*">)(.*?)(\s*</g>)', re.S)
+_PLACE_HOLDER = "\u2e3b"            # a character no title holds
+
+
+def head_plan(spec: str) -> dict[str, tuple[str, str, str]]:
+    """`title.c.1.l,composer.r.2.n` as {kind: (column, row, size)}, each a
+    letter of `HEAD_ALIGN`, `HEAD_ROW`, `HEAD_SIZE`.  ValueError otherwise."""
+    plan = {}
+    for word in filter(None, spec.split(",")):
+        bits = word.split(".")
+        if (len(bits) != 4 or bits[0] not in HIDEABLE or bits[0] in plan or bits[1] not in HEAD_ALIGN
+                or bits[2] not in HEAD_ROW or bits[3] not in HEAD_SIZE):
+            raise ValueError(f"A heading cannot be placed as {word!r}.")
+        if bits[1:] != ["p", "p", "n"]:
+            plan[bits[0]] = (bits[1], bits[2], bits[3])
+    return plan
+
+
+def head_texts(tree: ET.ElementTree, part_too: bool = False) -> list[dict]:
+    """What the head of this file says, each with its kind and, where the
+    file states one, its column: the first page's credits, or with no
+    credits the titles and names.  A credit of no stated kind is the kind
+    whose text it repeats, or `other`.
+
+    A file with no credits prints no instrument in its head, and its one
+    part's name becomes one only with `part_too`: where the player placed
+    it, which is asking for it."""
+    root = tree.getroot()
+    work = root.find("work")
+    work_title = (work.findtext("work-title") or "").strip() if work is not None else ""
+    movement_title = (root.findtext("movement-title") or "").strip()
+    named = {"title": work_title or movement_title,
+             "movement": movement_title if work_title else ""}
+    identification = root.find("identification")
+    if identification is not None:
+        for creator in identification.findall("creator"):
+            if creator.get("type") in ("composer", "arranger") and (creator.text or "").strip():
+                named.setdefault(creator.get("type"), creator.text.strip())
+    kind_of = {v: k for k, v in _CREDIT.items()}
+    out = []
+    for credit in root.findall("credit"):
+        if credit.get("page", "1") != "1":
+            continue
+        words = credit.findall("credit-words")
+        text = " ".join(" ".join((w.text or "").split()) for w in words).strip()
+        if not text:
+            continue
+        kind = kind_of.get((credit.findtext("credit-type") or "").strip().lower())
+        if kind is None:
+            kind = next((k for k, v in named.items() if v and v == text), "other")
+        justify = words[0].get("justify")
+        out.append({"kind": kind, "text": text,
+                    "justify": justify if justify in _ANCHOR else None})
+    if not out:
+        parts = root.findall("part-list/score-part")
+        if part_too and len(parts) == 1 and (parts[0].findtext("part-name") or "").strip():
+            named["part"] = parts[0].findtext("part-name").strip()
+        out = [{"kind": k, "text": named[k], "justify": None}
+               for k in HIDEABLE if named.get(k)]
+    return out
+
+
+def head_rows(texts: list[dict], plan: dict) -> list[list[dict]]:
+    """The head laid out: rows from the top, each a list of
+    {text, kind, column, lines (its height in lines), top (lines from the
+    top of the head)}.  What shares a column of a row is stacked."""
+    rows: dict[int, list[dict]] = {}
+    for text in texts:
+        column, row, lines = _HEAD_DEFAULT[text["kind"]]
+        column = text["justify"] or column
+        a, r, s = plan.get(text["kind"], ("p", "p", "n"))
+        rows.setdefault(HEAD_ROW[r] or row, []).append(
+            {"text": text["text"], "kind": text["kind"], "column": HEAD_ALIGN[a] or column,
+             "lines": lines * HEAD_SIZE[s]})
+    out, top = [], 0.0
+    for number in sorted(rows):
+        used: dict[str, float] = {}
+        for item in rows[number]:
+            item["top"] = top + used.get(item["column"], 0.0)
+            used[item["column"]] = used.get(item["column"], 0.0) + item["lines"]
+        top += max(used.values())
+        out.append(rows[number])
+    return out
+
+
+def with_head(tree: ET.ElementTree, plan: dict) -> tuple[ET.ElementTree, list[list[dict]]]:
+    """The file with its head taken out and room for the planned one held
+    open, and the planned head.  With nothing planned, or nothing to print,
+    the file as it is and no rows: Verovio prints the head its own way."""
+    texts = head_texts(tree, "part" in plan) if plan else []
+    if not texts:
+        return tree, []
+    rows = head_rows(texts, plan)
+    high = max(i["top"] + i["lines"] for row in rows for i in row)
+    root = tree.getroot()
+    for credit in list(root.findall("credit")):
+        root.remove(credit)
+    at = next((i for i, child in enumerate(root) if child.tag == "part-list"), len(root))
+    # 0.35 of a line may hang into the white Verovio leaves under its head
+    for n in range(max(1, math.ceil(high - 0.35))):
+        credit = ET.Element("credit", page="1")
+        ET.SubElement(credit, "credit-words", justify="right", valign="top").text = _PLACE_HOLDER
+        root.insert(at, credit)
+    return tree, rows
+
+
+def set_head(svg: str, rows: list[list[dict]]) -> str:
+    """The first page's picture with the planned head written where the
+    place-holders are.  The right edge, the size of a line and the height of
+    a line are read off the place-holders, so a page of another size works."""
+    found = _PG_HEAD.search(svg)
+    if not rows or found is None:
+        return svg
+    marks = re.findall(r'x="(-?[\d.]+)" y="(-?[\d.]+)"', found.group(2))
+    size = re.search(r'font-size="([\d.]+)px">' + _PLACE_HOLDER, found.group(2))
+    if not marks or size is None:
+        return svg
+    right, first = float(marks[0][0]), float(marks[0][1])
+    size = float(size.group(1))
+    pitch = float(marks[1][1]) - first if len(marks) > 1 else size * 0.89
+    x = {"left": 0.0, "center": right / 2, "right": right}
+    made = []
+    for row in rows:
+        for item in row:
+            px = size * item["lines"]
+            y = item["top"] * pitch + first * item["lines"]
+            made.append(f'\n<text font-size="0px"><tspan class="rend" data-head="{item["kind"]}" '
+                        f'x="{x[item["column"]]:.0f}" y="{y:.0f}" '
+                        f'text-anchor="{_ANCHOR[item["column"]]}"><tspan class="text">'
+                        f'<tspan font-size="{px:.0f}px">{escape(item["text"])}</tspan></tspan></tspan></text>')
+    return svg[:found.start(2)] + "".join(made) + svg[found.end(2):]
 
 
 _ATTRIBUTE_ORDER = ("divisions", "key", "time", "staves", "part-symbol", "instruments", "clef",
@@ -393,6 +549,10 @@ SETTINGS: dict[str, object] = {
     "showPart": bool,
     "showMovement": bool,
     "movements": MOVEMENTS,
+    **{f"{what}{kind.capitalize()}": allowed for kind in HIDEABLE
+       for what, allowed in (("at", ("printed", "left", "centre", "right")),
+                             ("row", ("printed", "1", "2")),
+                             ("size", ("small", "normal", "large")))},
 }
 SCOPES = ("common", "setlist", "piece")
 
@@ -526,7 +686,7 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             return store.blob_path(row["sha"]).read_bytes()
         return None
 
-    def drawn(row, profile: str, hide: str = "", movements: str = "source") -> str:
+    def drawn(row, profile: str, hide: str = "", movements: str = "source", head: str = "") -> str:
         """Draw a version at a profile, once: every page and the index are
         kept from the one layout.  `hide` (kinds of heading, comma between)
         and `movements` are how the player wants it printed, and are part of
@@ -536,11 +696,17 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         hidden = sorted({h for h in hide.split(",") if h})
         if any(h not in HIDEABLE for h in hidden) or movements not in MOVEMENTS:
             raise HTTPException(422, "A page cannot be drawn that way.")
+        try:
+            plan = head_plan(head)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
         kind = f"view{render.LAYOUT}.{VIEW}-{profile}"
         if hidden:
             kind += "-h." + ".".join(hidden)
         if movements != "source":
             kind += f"-m.{movements}"
+        if plan:
+            kind += "-p." + "_".join(k + "".join(plan[k]) for k in sorted(plan))
         if kept(row["id"], kind, 0) is None:
             tree = with_bar_ids(ET.parse(store.blob_path(row["musicxml_sha"])))
             breaks = page_breaks(tree, movement_starts(tree), movements)
@@ -549,8 +715,11 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             try:
                 for piece in in_movements(without(tree, hidden), breaks):
                     before = len(pages)
+                    piece, rows = with_head(piece, {} if before else plan)
                     made = render.draw_pages(ET.tostring(piece.getroot(), encoding="unicode"),
                                              width, height)
+                    if rows and made:
+                        made[0] = set_head(made[0], rows)
                     # Verovio's own page header ("– 2 –" from the second page
                     # on) came back from the Windows build with its dashes
                     # decoded as cp1252 and drew as "â€“ 2 â€“".  Those three
@@ -578,19 +747,20 @@ def install(app: FastAPI, store: Store, require_device) -> None:
 
     @app.get("/api/versions/{version_id}/view/{profile}")
     def view_index(version_id: str, profile: str, hide: str = "", movements: str = "source",
-                   device: auth.Device = Depends(require_device)):
+                   head: str = "", device: auth.Device = Depends(require_device)):
         """A version's pages at one page size: how many, and where every
         bar's staff is on its page (`index_of`).  `hide` leaves headings off
         the page (`HIDEABLE`), `movements` says where a movement starts."""
         row = version_row(device, version_id)
-        kind = drawn(row, profile, hide, movements)
+        kind = drawn(row, profile, hide, movements, head)
         return Response(kept(version_id, kind, 0), media_type="application/json", headers=forever)
 
     @app.get("/api/versions/{version_id}/view/{profile}/{page}.svg")
     def view_page(version_id: str, profile: str, page: int, hide: str = "",
-                  movements: str = "source", device: auth.Device = Depends(require_device)):
+                  movements: str = "source", head: str = "",
+                  device: auth.Device = Depends(require_device)):
         row = version_row(device, version_id)
-        kind = drawn(row, profile, hide, movements)
+        kind = drawn(row, profile, hide, movements, head)
         data = kept(version_id, kind, page) if page >= 1 else None
         if data is None:
             raise HTTPException(404, "There is no such page.")

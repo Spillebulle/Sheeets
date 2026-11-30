@@ -8462,3 +8462,135 @@ reports pressure to a browser, how far ink trails the tip), a palm on glass,
 a Bluetooth pedal, a real scanned part with a real reading, a score of
 several parts or a piano staff in the viewer, a one-line staff, Safari and
 Firefox.
+
+## The viewer: animations, the head of the page, and the second walk (2026-11-30)
+
+Same machine, same stand-ins and the same warning as the section above:
+**this PC's Edge with the processor throttled, not a tablet.**
+
+### A turn shown moving
+
+`node app/tools/turn-latency.mjs <url> <token> <piece> animations`: the
+generated 120-bar part, 24 turns 450 ms apart per line, one run. "Frame" and
+"after" are the clocks defined above (the first and the second animation
+frame after the key): that is **input to first frame**. "Settled" is new:
+the key to the app's own mark at the end of the animation, when the new page
+stands still. A turn shown at once has no animation, and "after" is when it
+stands still. Milliseconds, median / worst.
+
+| shown | on the stand | slowed | frame | after | settled |
+|---|---|---|---|---|---|
+| at once | one page | 1 | 1 / 3 | 5 / 13 | (= after) |
+| at once | two pages | 1 | 1 / 6 | 4 / 12 | |
+| at once | one page | 4 | 10 / 27 | 14 / 36 | |
+| at once | two pages | 4 | 3 / 15 | 8 / 22 | |
+| at once | one page | 6 | 26 / 60 | 36 / 70 | |
+| at once | two pages | 6 | 7 / 20 | 17 / 42 | |
+| sliding (180 ms) | one page | 1 | 2 / 14 | 5 / 18 | 187 / 198 |
+| sliding | two pages | 1 | 1 / 3 | 4 / 7 | 185 / 189 |
+| sliding | one page | 4 | 14 / 31 | 25 / 40 | 205 / 221 |
+| sliding | two pages | 4 | 5 / 21 | 11 / 33 | 200 / 216 |
+| sliding | one page | 6 | 27 / 59 | 42 / 69 | 223 / 251 |
+| sliding | two pages | 6 | 9 / 39 | 18 / **209** | 211 / 227 |
+| fading (140 ms) | one page | 1 | 2 / 4 | 4 / 7 | 144 / 147 |
+| fading | two pages | 1 | 1 / 2 | 4 / 8 | 144 / 152 |
+| fading | one page | 4 | 10 / 24 | 17 / 39 | 157 / 178 |
+| fading | two pages | 4 | 6 / 21 | 9 / 33 | 154 / 169 |
+| fading | one page | 6 | 30 / **101** | 44 / **147** | 184 / **293** |
+| fading | two pages | 6 | 14 / 39 | 27 / 99 | 179 / 211 |
+
+- **Input to first frame is the same with and without an animation** within
+  what one run can show (medians within 11 ms of each other at every
+  throttle; the section above says not to read 30 ms between two lines as a
+  finding). The animation starts on that frame; it does not wait for
+  anything, because the page it moves is already drawn.
+- **Input to settled is the animation's length plus that**: about 185 ms
+  sliding and 145 fading unthrottled, 180 to 225 at six times. That is past
+  the first design's 100 ms "new page fully drawn", by construction: a page
+  that takes 180 ms to arrive has not arrived at 100. During a slide the new
+  page is on screen and readable from the first frame, moving; during a fade
+  it is there and faint. Whether that counts as drawn is the owner's call,
+  and it is why "at once" stays what a new account gets.
+- Three worst figures over 100 (209, 101/147/293) and three first turns
+  after opening of 508, 549 and 168 ms, all with an animation and all
+  throttled four or six times; the six lines without one had no first turn
+  over 69. The earlier section has an unexplained 852 ms first turn without
+  any animation, so this is not shown to be the animation's doing, and with
+  one run each it is not shown not to be. Not explained.
+- "Settled" is reported for 23 of 24 turns upright and 11 of 24 lying down:
+  the part is three pages, so two pages side by side are two screens and
+  every other key meets the end and turns nothing.
+- Not measured: a dragged page (the script sends keys), whether the motion
+  is smooth (these are end times; a dropped frame in the middle is not in
+  them), anything with markings on the page, the scan.
+
+### What Verovio reads of a credit
+
+For "where the headings are put". One bar, 2100 x 2970, credits written
+every way (scratch script, the first staff line's y in Verovio's units as
+the measure of how much room the head took):
+
+| credits | what came out | first staff at |
+|---|---|---|
+| none, a `work-title` | the title in the middle at 607 px | 1254 |
+| three, `justify` centre / right / left, `default-y` and `font-size` 24 / 12 / 12 | three columns, **all on one line, all 405 px** | 1083 |
+| the same with other `default-y`, sizes 14 / 10 / 10 | identical | 1083 |
+| two at `justify="center"` | the second under the first, 363 units lower | 1439 |
+| `valign` top / middle / bottom | three lines 361 apart | 1800 |
+| `font-size` as `xx-large`, `8`, `150%` | all 405 px | 1083 |
+| `halign` in place of `justify` | not read: everything at the left, stacked | 1439 |
+| a `composer` creator and no credits | not printed at all | |
+
+So: three columns and stacking, nothing else. A size cannot be asked for and
+a line only by `valign`. What is done (`viewer.with_head`, `set_head`): as
+many right-justified one-line place-holders as the wanted head is lines
+high, then the texts written over them in the first page's SVG, with the
+right edge, the size of a line (405) and the height of a line (361) read off
+the place-holders. Title 1.4 lines as printed; small 0.75, large 1.3 of a
+text's own size.
+
+Looked at (`app/tools/head-look.mjs`, a generated piece with five credits):
+as printed (Verovio's own: all five at the left, one under the other, since
+the file gives no `justify`), Classic, Compact, a large title at the left
+with the instrument at the right, and all five large in the middle of one
+line. All five read correctly and none touches the first staff. Compact puts
+the first staff about 40 px higher than Classic in a picture 1200 px wide. On the
+walk's piece (a title and no credits) Compact with a large left title prints
+the part's name under the title as a heading, because Compact places the
+instrument: intended, and a surprise the first time.
+
+Not looked at: a real file's credits (MuseScore's, Finale's, the
+front-matter ingest's), a title too long for its column (nothing wraps or
+shrinks: two long texts on one line will run into each other), a part of
+several staves, the `large` and `wide` prints with a placed head (the
+positions are read off the place-holders, so they should hold; not seen).
+
+### The second walk
+
+`app/tools/view-walk.mjs`: **140 checks, all passing, 65 pictures.** New
+since the 73: the three levels of settings (common set, a piece overriding
+it, a set list overriding common while the piece still wins, an override
+cleared), ways of turning (taps at the bottom, drag only, tap only, one page
+of two, Page Up and Down only and swapped), the part turn (its line drawn
+while the amount is set; half a page cut at 0.54 between two lines, 30% cut
+at 0.25, and at 0.3 when told to cut exactly), a black surround with a margin,
+both animations, a page dragged by a finger and let go before and past a
+quarter of the way, a heading hidden, headings placed by a preset
+and by hand and a piece left as printed, the history (five strokes, back
+three rows, reload, state kept, redo, a new action dropping the grey rows),
+and a scan uploaded and not read: in the Library with Open, opened on its
+scan, drawn on, in a set list, then given a reading the way a worker does
+and "Engraved" offered without reopening.
+
+What the pictures showed that no check did, this time: the "slide in
+flight" picture shows the page standing still (a screenshot takes longer
+than the slide; the picture proves nothing about the motion and is kept
+only as the state after it), and the first picture of a placed head had the
+viewer's bar lying over the head of the page, so it showed no head at all
+while its check passed.
+
+Not walked: the "right half" tap zones, a part turn at more than half, a
+chosen surround colour, the history on two devices at once in two browsers (the server
+tests and the store's tests with a server that behaves like the real one
+cover the interleaving; nobody watched it), a set-list change of settings
+made offline and sent later, in a browser.

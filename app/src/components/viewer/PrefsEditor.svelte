@@ -2,7 +2,7 @@
   // The viewer's settings at one level, fetched and saved: used for common
   // in Settings, and as a page of its own for one piece or one set list.
   import { api } from "../../lib/client.svelte";
-  import { levelOf, NOTHING, withValue, type AllPrefs, type Key, type Prefs, type Scope } from "../../lib/prefs";
+  import { levelOf, NOTHING, withValues, type AllPrefs, type Key, type Overrides, type Prefs, type Scope } from "../../lib/prefs";
   import { loadPrefs, savePrefs } from "../../lib/prefstore";
   import ViewerPrefs from "./ViewerPrefs.svelte";
 
@@ -19,10 +19,11 @@
 
   const count = $derived(Object.keys(levelOf(all, scope)).length);
 
-  async function set(key: Key, value: Prefs[Key] | undefined) {
+  const set = (key: Key, value: Prefs[Key] | undefined) => setMany({ [key]: value } as Overrides);
+  async function setMany(values: Overrides) {
     error = "";
     const before = all;
-    const level = withValue(levelOf(before, scope), key, value);
+    const level = withValues(levelOf(before, scope), values);
     try {
       const done = await savePrefs(api, before, scope, level);
       all = done.all;
@@ -44,7 +45,7 @@
       {#if count}<button class="btn outline" onclick={clearAll}>Use common for everything</button>{/if}
     </div>
   {/if}
-  <ViewerPrefs {all} {scope} onset={set} />
+  <ViewerPrefs {all} {scope} onset={set} onsetmany={setMany} />
 {/if}
 
 <style>

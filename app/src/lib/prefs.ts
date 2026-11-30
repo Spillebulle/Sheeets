@@ -35,7 +35,19 @@ export type Prefs = {
   showPart: boolean;                        // the instrument's or part's name, top left
   showMovement: boolean;                    // movement titles
   movements: "source" | "page" | "run";     // a movement starts as the file says, on a new page, or runs on
-};
+} & HeadPrefs;
+/** The texts of the head of the first page, and for each: its column, its
+ *  line and its size.  "printed" is where the file (or Verovio) puts it. */
+export const HEAD_KINDS = ["title", "subtitle", "composer", "arranger", "part", "movement"] as const;
+export type HeadKind = (typeof HEAD_KINDS)[number];
+export type HeadAt = "printed" | "left" | "centre" | "right";
+export type HeadRow = "printed" | "1" | "2";
+export type HeadSize = "small" | "normal" | "large";
+type Cap = "Title" | "Subtitle" | "Composer" | "Arranger" | "Part" | "Movement";
+type HeadPrefs = { [K in `at${Cap}`]: HeadAt } & { [K in `row${Cap}`]: HeadRow } & { [K in `size${Cap}`]: HeadSize };
+const cap = (kind: HeadKind) => (kind[0].toUpperCase() + kind.slice(1)) as Cap;
+export const headKeys = (kind: HeadKind) => ({ at: `at${cap(kind)}`, row: `row${cap(kind)}`, size: `size${cap(kind)}`, show: `show${cap(kind)}` }) as
+  { at: `at${Cap}`; row: `row${Cap}`; size: `size${Cap}`; show: `show${Cap}` };
 export type Key = keyof Prefs;
 /** What one level sets.  A key that is absent is inherited. */
 export type Overrides = Partial<Prefs>;
@@ -69,6 +81,24 @@ export const CHOICES = {
   showPart: "bool",
   showMovement: "bool",
   movements: ["source", "page", "run"],
+  atTitle: ["printed", "left", "centre", "right"],
+  rowTitle: ["printed", "1", "2"],
+  sizeTitle: ["small", "normal", "large"],
+  atSubtitle: ["printed", "left", "centre", "right"],
+  rowSubtitle: ["printed", "1", "2"],
+  sizeSubtitle: ["small", "normal", "large"],
+  atComposer: ["printed", "left", "centre", "right"],
+  rowComposer: ["printed", "1", "2"],
+  sizeComposer: ["small", "normal", "large"],
+  atArranger: ["printed", "left", "centre", "right"],
+  rowArranger: ["printed", "1", "2"],
+  sizeArranger: ["small", "normal", "large"],
+  atPart: ["printed", "left", "centre", "right"],
+  rowPart: ["printed", "1", "2"],
+  sizePart: ["small", "normal", "large"],
+  atMovement: ["printed", "left", "centre", "right"],
+  rowMovement: ["printed", "1", "2"],
+  sizeMovement: ["small", "normal", "large"],
 } as const;
 
 /** What a setting is where no level sets it.  The viewer as it was before
@@ -79,6 +109,7 @@ export const BUILT_IN: Prefs = {
   two: true, fit: "page", profile: "page", doubts: true, card: true, keys: "all", keysSwap: false, awake: true,
   showTitle: true, showSubtitle: true, showComposer: true, showArranger: true, showPart: true, showMovement: true,
   movements: "source",
+  atTitle: "printed", rowTitle: "printed", sizeTitle: "normal", atSubtitle: "printed", rowSubtitle: "printed", sizeSubtitle: "normal", atComposer: "printed", rowComposer: "printed", sizeComposer: "normal", atArranger: "printed", rowArranger: "printed", sizeArranger: "normal", atPart: "printed", rowPart: "printed", sizePart: "normal", atMovement: "printed", rowMovement: "printed", sizeMovement: "normal",
 };
 
 export const KEYS = Object.keys(CHOICES) as Key[];
@@ -122,6 +153,16 @@ export function resolve(common: Overrides | null | undefined, setlist?: Override
     }
   }
   return { values: values as Prefs, from };
+}
+
+/** A level with several settings set, or (with `undefined`) inherited again. */
+export function withValues(set: Overrides, values: { [K in Key]?: Prefs[K] | undefined }): Overrides {
+  const out = { ...set } as Record<string, unknown>;
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined) delete out[key];
+    else out[key] = value;
+  }
+  return out as Overrides;
 }
 
 /** A level with one setting set, or (with `undefined`) inherited again. */
@@ -198,12 +239,74 @@ export function surroundOf(prefs: Pick<Prefs, "surround" | "surroundColour" | "p
  * and to build their addresses (`pages.scorePath`): the page size, then the
  * query.  Two pieces of settings that print alike share their pages.
  */
-export function printOf(prefs: Pick<Prefs, "profile" | "showTitle" | "showSubtitle" | "showComposer" | "showArranger" | "showPart" | "showMovement" | "movements">): string {
+export function printOf(prefs: Prefs): string {
   const hide = ([["title", prefs.showTitle], ["subtitle", prefs.showSubtitle], ["composer", prefs.showComposer],
     ["arranger", prefs.showArranger], ["part", prefs.showPart], ["movement", prefs.showMovement]] as const)
     .filter(([, shown]) => !shown).map(([name]) => name).sort();
-  const query = [hide.length ? `hide=${hide.join(",")}` : "", prefs.movements !== "source" ? `movements=${prefs.movements}` : ""].filter(Boolean);
+  const head = HEAD_KINDS.map((kind) => {
+    const k = headKeys(kind);
+    const word = `${prefs[k.at][0]}.${prefs[k.row][0]}.${prefs[k.size][0]}`;
+    return word === "p.p.n" ? "" : `${kind}.${word}`;
+  }).filter(Boolean);
+  const query = [hide.length ? `hide=${hide.join(",")}` : "", prefs.movements !== "source" ? `movements=${prefs.movements}` : "",
+    head.length ? `head=${head.join(",")}` : ""].filter(Boolean);
   return prefs.profile + (query.length ? `?${query.join("&")}` : "");
+}
+
+/** Where a text of the head goes when it is "as printed" and the file does
+ *  not say: the same table as the server's (`viewer._HEAD_DEFAULT`). */
+const HEAD_DEFAULT: Record<HeadKind, { at: Exclude<HeadAt, "printed">; row: 1 | 2; lines: number }> = {
+  title: { at: "centre", row: 1, lines: 1.4 }, subtitle: { at: "centre", row: 2, lines: 1 },
+  composer: { at: "right", row: 2, lines: 1 }, arranger: { at: "right", row: 2, lines: 1 },
+  part: { at: "left", row: 2, lines: 1 }, movement: { at: "centre", row: 2, lines: 1 },
+};
+const HEAD_SCALE: Record<HeadSize, number> = { small: 0.75, normal: 1, large: 1.3 };
+export type HeadItem = { kind: HeadKind; at: "left" | "centre" | "right"; lines: number };
+
+/** Whether any text of the head is placed: with none, the head is drawn the
+ *  file's own way and the preview is only the usual arrangement. */
+export function headPlaced(prefs: Prefs): boolean {
+  return HEAD_KINDS.some((kind) => { const k = headKeys(kind); return prefs[k.at] !== "printed" || prefs[k.row] !== "printed" || prefs[k.size] !== "normal"; });
+}
+
+/** The head as it will be laid out, for the preview: its lines from the top,
+ *  each the texts on it (what shares a column of a line is stacked).  The
+ *  server lays the real one out the same way (`viewer.head_rows`). */
+export function headRows(prefs: Prefs): HeadItem[][] {
+  const rows = new Map<number, HeadItem[]>();
+  for (const kind of HEAD_KINDS) {
+    const k = headKeys(kind);
+    if (!prefs[k.show]) continue;
+    const usual = HEAD_DEFAULT[kind];
+    const row = prefs[k.row] === "printed" ? usual.row : Number(prefs[k.row]);
+    const at = prefs[k.at] === "printed" ? usual.at : prefs[k.at];
+    rows.set(row, [...(rows.get(row) ?? []), { kind, at: at as HeadItem["at"], lines: usual.lines * HEAD_SCALE[prefs[k.size]] }]);
+  }
+  return [...rows.keys()].sort().map((n) => rows.get(n)!);
+}
+
+type HeadPlace = [HeadAt, HeadRow, HeadSize];
+/** Arrangements to start from.  A preset sets every text's three settings at
+ *  the level being changed; "printed" sets them to as printed (which, on a
+ *  piece, wins over an arrangement that is common). */
+export const HEAD_PRESETS: Record<"classic" | "compact" | "printed", { name: string; hint: string; places: Record<HeadKind, HeadPlace> }> = {
+  classic: { name: "Classic", hint: "Title in the middle; under it the instrument on the left and the composer on the right.",
+    places: { title: ["centre", "1", "normal"], subtitle: ["centre", "2", "normal"], composer: ["right", "2", "normal"],
+      arranger: ["right", "2", "normal"], part: ["left", "2", "normal"], movement: ["centre", "2", "normal"] } },
+  compact: { name: "Compact", hint: "Everything small on one line, to leave the height to the music.",
+    places: { title: ["centre", "1", "small"], subtitle: ["centre", "1", "small"], composer: ["right", "1", "small"],
+      arranger: ["right", "1", "small"], part: ["left", "1", "small"], movement: ["centre", "1", "small"] } },
+  printed: { name: "As printed", hint: "Where the piece itself has them.",
+    places: { title: ["printed", "printed", "normal"], subtitle: ["printed", "printed", "normal"], composer: ["printed", "printed", "normal"],
+      arranger: ["printed", "printed", "normal"], part: ["printed", "printed", "normal"], movement: ["printed", "printed", "normal"] } },
+};
+export function presetValues(name: keyof typeof HEAD_PRESETS): Overrides {
+  const out: Record<string, string> = {};
+  for (const kind of HEAD_KINDS) {
+    const k = headKeys(kind), [at, row, size] = HEAD_PRESETS[name].places[kind];
+    out[k.at] = at; out[k.row] = row; out[k.size] = size;
+  }
+  return out as Overrides;
 }
 
 export const PAPERS: Record<Prefs["paper"], string> = { white: "#FFFFFF", warm: "#F4ECD8", night: "#0E0F12" };

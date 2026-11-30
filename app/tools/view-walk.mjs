@@ -585,6 +585,43 @@ function tools(page) {
   await page.waitForTimeout(600);
   check("a hidden heading is part of how the pages are asked for", saw.length > 0 && saw.every((u) => u.includes("hide=title")), saw[0]);
   await plainSettings();
+
+  // where the headings are put: a preset for everything, one text moved, and a piece left as printed
+  await page.goto(`${base}/#/settings`);
+  const head = page.locator("[data-head-preview]");
+  await head.waitFor();
+  check("the head is shown as it will be drawn, as printed to begin with", (await head.getAttribute("data-placed")) === "false" && (await head.getAttribute("data-lines")) === "2");
+  await page.locator('[data-preset="compact"]').click();
+  await page.waitForFunction(() => document.querySelector("[data-head-preview]")?.getAttribute("data-lines") === "1");
+  check("Compact puts every heading on one line", (await head.getAttribute("data-placed")) === "true");
+  check("and the server holds it as eighteen settings of common", Object.keys((await api("/api/viewer-settings")).common).length === 18);
+  await head.locator('[data-kind="title"]').click();
+  await page.locator('[data-setting="atTitle"] .seg button', { hasText: "Left" }).click();
+  await page.waitForFunction(() => document.querySelector('[data-head-preview] [data-kind="title"]')?.getAttribute("data-at") === "left");
+  await page.locator('[data-setting="sizeTitle"] .seg button', { hasText: "Large" }).click();
+  await page.waitForFunction(() => document.querySelector('[data-setting="sizeTitle"]')?.getAttribute("data-value") === "large");
+  await page.locator("[data-head-preview]").scrollIntoViewIfNeeded();
+  await t.shot("headings-placed-settings");
+  saw.length = 0;
+  await t.open(`view/${piece}`);
+  await page.keyboard.press("Home");
+  await page.waitForTimeout(600);
+  check("where the headings are is part of how the pages are asked for", saw.length > 0 && saw.every((u) => u.includes("head=title.l.1.l")), saw[0]);
+  const placedSvg = await (await fetch(saw[0].replace(/\/\d+\.svg/, "/1.svg"), { headers: { Authorization: `Bearer ${token}` } })).text();
+  check("the first page's title is written at the left", /data-head="title" x="0" [^>]*text-anchor="start"/.test(placedSvg));
+  await page.mouse.click(720, 450);              // the bar is over the head of the page: a tap takes it away
+  await t.shot("headings-placed-page");
+  await t.settings();
+  await t.level("This piece");
+  await page.locator('.panel [data-preset="printed"], [data-preset="printed"]').first().click();
+  await page.waitForTimeout(900);
+  saw.length = 0;
+  await t.open(`view/${piece}`);
+  await page.waitForTimeout(600);
+  check("a piece set to As printed is drawn the piece's own way though common places the headings", saw.length > 0 && saw.every((u) => !u.includes("head=")), saw[0]);
+  await page.mouse.click(720, 450);              // the bar is over the head of the page: a tap takes it away
+  await t.shot("headings-as-printed-on-the-piece");
+  await plainSettings();
   await made.close();
 }
 

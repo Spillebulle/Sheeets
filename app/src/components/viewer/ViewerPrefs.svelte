@@ -3,16 +3,37 @@
   // Every row shows the value in force at this level and says where it comes
   // from; a value set here can be given back to the level above with one tap.
   import { RotateCcw } from "@lucide/svelte";
-  import { CHOICES, LEVEL_NAMES, rowAt, type AllPrefs, type Key, type Level, type Prefs, type Scope } from "../../lib/prefs";
+  import {
+    CHOICES, HEAD_KINDS, HEAD_PRESETS, headKeys, headPlaced, headRows, KEYS, LEVEL_NAMES, presetValues, rowAt,
+    type AllPrefs, type HeadKind, type Key, type Level, type Overrides, type Prefs, type Scope,
+  } from "../../lib/prefs";
 
-  let { all, scope, context = {}, onset, onpreview, compact = false }: {
+  let { all, scope, context = {}, onset, onsetmany, onpreview, compact = false }: {
     all: AllPrefs; scope: Scope; context?: { setlist?: string | null; piece?: string | null };
     onset: (key: Key, value: Prefs[Key] | undefined) => void;
+    onsetmany?: (values: Overrides) => void;
     onpreview?: (key: Key, value: Prefs[Key] | null) => void; compact?: boolean;
   } = $props();
 
+  // The head of the first page: one text is adjusted at a time, and a small
+  // picture of the head shows where everything stands at this level.
+  const HEAD_NAMES: Record<HeadKind, string> = { title: "Title", subtitle: "Subtitle", composer: "Composer", arranger: "Arranger", part: "Instrument", movement: "Movement" };
+  let headKind = $state<HeadKind>("title");
+  const places: [string, string][] = [["printed", "As printed"], ["left", "Left"], ["centre", "Middle"], ["right", "Right"]];
+  const lines: [string, string][] = [["printed", "As printed"], ["1", "Top line"], ["2", "Second line"]];
+  const sizes: [string, string][] = [["small", "Small"], ["normal", "Normal"], ["large", "Large"]];
+  const headRowsOf = (kind: HeadKind): Row[] => {
+    const k = headKeys(kind), mine = () => headKind === kind;
+    return [
+      { key: k.at, label: `${HEAD_NAMES[kind]}: across the page`, options: places, when: mine },
+      { key: k.row, label: `${HEAD_NAMES[kind]}: line`, options: lines, when: mine,
+        hint: "Two texts at the same place on a line go under each other." },
+      { key: k.size, label: `${HEAD_NAMES[kind]}: size`, options: sizes, when: mine },
+    ];
+  };
+
   type Row = { key: Key; label: string; hint?: string; options?: [string, string][]; when?: (at: (key: Key) => unknown) => boolean };
-  const groups: { name: string; rows: Row[] }[] = [
+  const groups: { name: string; head?: boolean; rows: Row[] }[] = [
     { name: "Turning the page", rows: [
       { key: "turnBy", label: "A page is turned by", options: [["both", "Tap or drag"], ["tap", "Tap"], ["drag", "Drag"]],
         hint: "A pedal and the keys always turn." },
@@ -54,6 +75,7 @@
       { key: "movements", label: "A movement starts", options: [["source", "As in the piece"], ["page", "On a new page"], ["run", "On the same page"]],
         hint: "As in the piece: on a new page where the piece itself turns the page there. A piece that does not say where its movements are is printed the same whichever is chosen." },
     ] },
+    { name: "Where the headings are put", head: true, rows: HEAD_KINDS.flatMap(headRowsOf) },
     { name: "Set lists", rows: [
       { key: "card", label: "A card before each piece", options: [["true", "Yes"], ["false", "No"]],
         hint: "The card shows the next piece's title and its note, and costs one turn. A piece with nothing to show always gets one." },
@@ -74,6 +96,15 @@
   }
   const fromText = (level: Level) => (level === "built-in" || level === "common" ? "From common" : `From ${LEVEL_NAMES[level]}`);
   const backText = (level: Level) => (scope.level === "common" ? "Built-in again" : level === "setlist" ? "Use the set list's again" : "Use common again");
+  // The head as this level has it: every setting's value in force here.
+  const shownHere = $derived(Object.fromEntries(KEYS.map((key) => [key, rowAt(all, scope, key, context).value])) as unknown as Prefs);
+  const preview = $derived(headRows(shownHere));
+  const placed = $derived(headPlaced(shownHere));
+  function preset(name: keyof typeof HEAD_PRESETS) {
+    const values = presetValues(name);
+    if (onsetmany) onsetmany(values);
+    else for (const [key, value] of Object.entries(values)) onset(key as Key, value as Prefs[Key]);
+  }
   const hereText = $derived(scope.level === "common" ? "Changed" : scope.level === "setlist" ? "Set for this set list" : "Set for this piece");
 </script>
 
@@ -82,6 +113,37 @@
     {@const rows = group.rows.filter((r) => !r.when || r.when(valueAt))}
     {#if rows.length}
       <div class="eyebrow">{group.name}</div>
+      {#if group.head}
+        <div class="headbox">
+          <div class="head" data-head-preview data-lines={preview.length} data-placed={placed} aria-label="The head of the first page as it is set here">
+            {#each preview as row, n (n)}
+              <div class="hline">
+                {#each ["left", "centre", "right"] as const as side (side)}
+                  <div class="hcell {side}">
+                    {#each row.filter((i) => i.at === side) as item (item.kind)}
+                      <button class="htext" class:on={headKind === item.kind} data-kind={item.kind} data-at={item.at} data-line={n + 1}
+                        style:font-size="{(11 * item.lines).toFixed(1)}px" onclick={() => (headKind = item.kind)}>{HEAD_NAMES[item.kind]}</button>
+                    {/each}
+                  </div>
+                {/each}
+              </div>
+            {/each}
+            {#if !preview.length}<div class="hnone">Every heading is hidden.</div>{/if}
+            <div class="hstaff" aria-hidden="true"></div>
+          </div>
+          <p class="hint">{placed ? "The first page of the engraving is drawn like this." : "Nothing is placed: the first page is drawn as the piece has it, which is usually like this."} Tap a text to adjust it.</p>
+          <div class="presets">
+            {#each Object.entries(HEAD_PRESETS) as [id, one] (id)}
+              <button class="back" data-preset={id} title={one.hint} onclick={() => preset(id as keyof typeof HEAD_PRESETS)}>{one.name}</button>
+            {/each}
+          </div>
+          <div class="seg kinds" role="group" aria-label="The text to adjust">
+            {#each HEAD_KINDS as kind (kind)}
+              <button class:on={headKind === kind} aria-pressed={headKind === kind} data-head-kind={kind} onclick={() => (headKind = kind)}>{HEAD_NAMES[kind]}</button>
+            {/each}
+          </div>
+        </div>
+      {/if}
       {#each rows as row (row.key)}
         {@const now = at(row.key)}
         <div class="row" data-setting={row.key} data-here={now.here} data-value={String(now.value)}>
@@ -142,6 +204,19 @@
   .figure { font-family: var(--font-figure); font-size: var(--text-small); color: var(--text-muted); min-width: 4ch; }
   .src { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s2) var(--s3); flex-wrap: wrap; font-size: var(--text-small); color: var(--text-dim); min-height: 0; }
   .src:empty { display: none; }
+  .headbox { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s2) 0; }
+  .head { background: #fff; color: #111; border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 10px 12px 0; max-width: 520px;
+    font-family: Georgia, "Times New Roman", serif; }
+  .hline { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; align-items: start; }
+  .hcell { display: flex; flex-direction: column; min-width: 0; }
+  .hcell.left { align-items: flex-start; } .hcell.centre { align-items: center; } .hcell.right { align-items: flex-end; }
+  .htext { background: transparent; border: 0; padding: 1px 3px; margin: 0; color: inherit; font-family: inherit; line-height: 1.2; cursor: pointer;
+    border-radius: 3px; white-space: nowrap; }
+  .htext.on { outline: 2px solid var(--accent); }
+  .hnone { font: var(--text-small) var(--font-ui); color: #666; }
+  .hstaff { height: 22px; margin: 10px 0 8px; background: repeating-linear-gradient(to bottom, #333 0 1px, transparent 1px 5px); background-size: 100% 21px; background-repeat: no-repeat; }
+  .presets { display: flex; gap: var(--s2); flex-wrap: wrap; }
+  .kinds button { padding: 0 10px; }
   .here { color: var(--accent-text, var(--text)); font-weight: 600; }
   .shadow { color: var(--caution); }
   .back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-ctl);

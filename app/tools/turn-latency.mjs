@@ -1,7 +1,11 @@
 // How long a page turn takes in a real browser, from the key to the picture.
 // A measurement to write down, not a test.
 //
-// node tools/turn-latency.mjs <base-url> <token-file> <piece> [<piece-with-scan>]
+// node tools/turn-latency.mjs <base-url> <token-file> <piece> [<piece-with-scan>] [animations]
+//
+// With "animations" as the last word only the three ways a turn is shown are
+// measured (at once, sliding, fading), each set as the common viewer setting
+// and what was there put back afterwards.
 //
 // Two clocks per turn, both started at the key's own timestamp:
 //   frame  the first animation frame after the key was handled: everything
@@ -13,12 +17,19 @@
 //   paint  what the browser itself reports as "to the next paint" for the
 //          key (Event Timing; in steps of 8 ms, and nothing under 16 ms is
 //          reported at all, which is shown as "<16").
+//   settled  where a turn is shown moving: the moment the animation has
+//          finished and the new page stands still (the app's own
+//          "sheeets-turn-settled" mark).  A turn shown at once has no such
+//          moment and "after" is when it stands still.
 // The processor is slowed 1, 4 and 6 times with Chrome's own throttle to
 // stand in for a slow tablet.  That is a stand-in and not the tablet.
 import { chromium } from "playwright-core";
 import { readFileSync } from "node:fs";
 
-const [base, tokenFile, piece, scanned] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const animations = args[args.length - 1] === "animations";
+if (animations) args.pop();
+const [base, tokenFile, piece, scanned] = args;
 const token = readFileSync(tokenFile, "utf8").trim();
 const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
 const browser = await chromium.launch({ channel: "msedge" });
@@ -47,9 +58,15 @@ async function run(label, options, hash, slow, prepare) {
     window.__turns = [];
     window.__nexts = [];
     window.__paints = [];
+    window.__settled = [];
+    window.__began = 0;
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) if (entry.name === "sheeets-turn-settled") window.__settled.push(entry.startTime - window.__began);
+    }).observe({ type: "mark" });
     addEventListener("keydown", (e) => {
       if (e.key !== "PageDown" && e.key !== "PageUp") return;
       const began = e.timeStamp;
+      window.__began = began;
       requestAnimationFrame(() => {
         window.__turns.push(performance.now() - began);
         requestAnimationFrame(() => window.__nexts.push(performance.now() - began));
@@ -69,12 +86,12 @@ async function run(label, options, hash, slow, prepare) {
   // the very first turn, as soon as the first page is up
   await page.keyboard.press("PageDown");
   await page.waitForTimeout(700);
-  const first = await page.evaluate(() => { const v = window.__nexts[0]; window.__turns = []; window.__nexts = []; window.__paints = []; return v; });
+  const first = await page.evaluate(() => { const v = window.__nexts[0]; window.__turns = []; window.__nexts = []; window.__paints = []; window.__settled = []; return v; });
   for (let i = 0; i < 24; i++) {
     await page.keyboard.press(i % 4 < 2 ? "PageDown" : "PageUp");
     await page.waitForTimeout(450);
   }
-  const { turns, nexts, paints } = await page.evaluate(() => ({ turns: window.__turns, nexts: window.__nexts, paints: window.__paints }));
+  const { turns, nexts, paints, settled } = await page.evaluate(() => ({ turns: window.__turns, nexts: window.__nexts, paints: window.__paints, settled: window.__settled }));
   // quick turns: the pedal pressed again before the page after next has been drawn
   await page.evaluate(() => { window.__turns = []; window.__nexts = []; });
   await page.keyboard.press("Home");
@@ -83,7 +100,8 @@ async function run(label, options, hash, slow, prepare) {
   await page.waitForTimeout(500);
   const quick = await page.evaluate(() => window.__nexts);
   const painted = paints.length ? `${paints.length} of 24 reported: ${summary(paints)}` : "all 24 <16";
-  console.log(`${label.padEnd(46)} x${slow}  first ${first?.toFixed(0).padStart(3)}  frame: ${summary(turns)}   after: ${summary(nexts)}   paint: ${painted}   quick: ${summary(quick)}`);
+  const still = settled.length ? `   settled (${settled.length} of 24): ${summary(settled)}` : "";
+  console.log(`${label.padEnd(46)} x${slow}  first ${first?.toFixed(0).padStart(3)}  frame: ${summary(turns)}   after: ${summary(nexts)}   paint: ${painted}   quick: ${summary(quick)}${still}`);
   await context.close();
 }
 
@@ -96,6 +114,25 @@ const scan = async (page) => {
 };
 
 console.log("milliseconds from the key; 24 turns each, 450 ms apart, then 6 turns 90 ms apart");
+if (animations) {
+  const put = (path, body) => fetch(`${base}${path}`, { method: "PUT", headers, body: JSON.stringify(body) });
+  const held = await (await fetch(`${base}/api/viewer-settings`, { headers })).json();
+  await put(`/api/viewer-settings/piece/${piece}`, {});
+  try {
+    for (const animation of ["none", "slide", "fade"]) {
+      await put("/api/viewer-settings/common", { ...held.common, animation });
+      for (const slow of [1, 4, 6]) {
+        await run(`${animation}: engraving, upright`, upright, `view/${piece}`, slow);
+        await run(`${animation}: engraving, lying down, two pages`, lying, `view/${piece}`, slow);
+      }
+    }
+  } finally {
+    await put("/api/viewer-settings/common", held.common ?? {});
+    await put(`/api/viewer-settings/piece/${piece}`, held.pieces?.[piece] ?? {});
+  }
+  await browser.close();
+  process.exit(0);
+}
 for (const slow of [1, 4, 6]) {
   await run("engraving, upright, no markings", upright, `view/${piece}`, slow);
   await run("engraving, lying down, two pages", lying, `view/${piece}`, slow);

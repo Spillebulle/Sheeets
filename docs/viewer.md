@@ -15,7 +15,7 @@ in the middle of the screen brings it back.
 | Engraved / Scan | the reading drawn by Verovio, or the pages that were uploaded. A piece that was imported has no scan; a piece not read yet has only its scan. |
 | `#` | go to a page, or to a bar by its printed number (key: G) |
 | the list (set lists only) | every piece of the set list; tap one to go to it |
-| the sliders | one or two pages, fit, half-page turns, paper, print size, doubtful bars, whether a finger may draw |
+| the sliders | the viewer's settings, for everything, for this set list or for this piece (see "Settings") |
 | the pencil | write on the page |
 | the square | full screen |
 
@@ -25,25 +25,113 @@ on the engraving until "Mark doubtful bars" is turned off.
 The device remembers, per piece: which of the two was showing, the page (by
 its first bar, so it survives a change of print size), and which layers were
 hidden. The screen is kept awake while the viewer is open where the browser
-has the Wake Lock API; the View panel says whether it is.
+has the Wake Lock API (and "Keep the screen awake" is on); the settings panel
+says whether it is.
+
+**A piece that has not been read** (uploaded, no reading yet, or a reading
+that failed) is in the Library with **Open** all the same. It opens on its
+scan, takes markings there and can be put in a set list: the page to play
+from when nothing else is ready. When its reading arrives while it is open,
+"Engraved" becomes available the next time the bar is shown, the tab is seen
+again or the network comes back; there is no timer, so not at the very moment.
 
 ## Turning
 
-- **Tap** the left third to go back, the right third to go on.
-- **Swipe** left to go on, right to go back.
+- **Tap** the left third to go back, the right third to go on. Settings can
+  make that the whole right half (left edge back), or the bottom third (the
+  left side above it back), or turn taps off.
+- **Swipe** left to go on, right to go back; or turn swipes off. With the
+  sliding animation chosen the page follows the finger and settles when it is
+  let go: past a quarter of the width, or a quick flick, it turns; otherwise it
+  goes back.
 - **Keys**, which is what a Bluetooth pedal sends: PageDown, →, ↓, Space,
   Enter go on; PageUp, ←, ↑, Shift+Space, Backspace go back; Home and End;
   Escape closes.
 - **Two pages** side by side whenever the screen is wider than tall (turn it
-  off under View). Pages pair 1–2, 3–4.
+  off in the settings). Pages pair 1–2, 3–4. "One page of two" turns a spread
+  by one page: the right page moves to the left.
 - **Page width** makes the page as wide as the screen; a turn then moves down
   a screenful, and to the next page at the bottom.
-- **Half-page turns** (one whole page at a time): the first turn lays the top
-  of the next page over the top of this one, cut between two lines of music,
-  the second shows all of it.
+- **Part of a page** (one whole page at a time): the first turn lays the top
+  of the next page over the top of this one, the second shows all of it. How
+  much is laid over is a setting, 30% to 70% of the page, 50% as it comes.
+  The percentage is where the cut is aimed; on the engraving the cut then
+  moves to the nearest gap between two lines of music of both pages, no
+  further than 12% of the page away, and stays exactly at the percentage if
+  there is no such gap. "Cut exactly here" turns the moving off. On a scan
+  nothing is known about where the lines are, and the cut is always exact.
+  While the amount is being changed the cut is drawn across the page.
+- **How a turn is shown**: at once (as it comes), sliding, or fading. Either
+  animation takes about a sixth of a second; the page turned to is drawn
+  before the turn either way, and a second turn does not wait for the first
+  to finish moving. A device set to reduce motion shows every turn at once.
 - **Print** (the engraving only): Normal, Large (the same sheet, notes 1.4
   times the size) or Wide (laid out a screenful at a time for a screen lying
   down).
+
+## Settings
+
+Every viewer setting has three levels, and **the most specific one that is
+set wins: this piece, then the set list it is being played from, then
+common.** A level only holds what was set there; everything else follows the
+level below. They are kept on the server, so every device signed in has the
+same.
+
+- **Common**: Settings → Viewer.
+- **A set list**: "Viewer settings" on the set list's page.
+- **A piece**: the sliders on its row in the Library.
+- All three from inside the viewer: the sliders in the bar, then Common /
+  This set list / This piece.
+
+Under each setting it says where the value in force comes from ("from
+common", "from this set list", "set here") and, where a more specific level
+overrides what is being set, that too. One tap ("Use common again", "Use the
+set list's again", "Built-in again") takes the setting off that level.
+
+| group | settings |
+|---|---|
+| Turning the page | turned by tap, drag or both; where a tap turns; a screenful, part of a page or one page of two; how much of the page a part turn lays over, and whether the cut moves to a gap; at once, sliding or fading |
+| The page | paper (white, warm, night); round the page (the theme's, black, the paper's colour, a chosen colour); margin (none, small, large) |
+| What is shown | engraving or scan first; one or two pages; fit; print size; doubtful bars marked |
+| Printed round the music | title, subtitle, composer, arranger, the part's name, movement titles: each shown or left off the engraved page; each movement on a new page, run on, or as the file has it |
+| Where the headings are put | for each of title, subtitle, composer, arranger, instrument and movement title: left, middle or right; top line or second line; small, normal or large. Or "as printed" |
+| Set lists | the card between two pieces shown or skipped |
+| Pedal and screen | which keys turn (all, arrows only, PageUp/PageDown only), the two directions swapped, screen kept awake |
+
+Kept on the device and not on the server, because they are about the hand
+and the screen in front of it: whether a finger may draw, the pen's colour
+and width, the highlighter's colour, the stamp in hand, its size and the
+last eight used, the layer written on. Per piece per device as before: the
+page, engraving or scan, hidden layers.
+
+Not built: cropping a page. The settings a device had chosen before this
+(one or two pages, fit, paper) are not carried over; they start as built in.
+
+**Where the headings are put.** A small picture of the head of the first
+page shows the arrangement at the level being changed; tap a text in it (or
+its name underneath) and set where it goes across the page, which line it is
+on and its size. Two texts at the same place on a line go under each other.
+Three arrangements to start from: **Classic** (title in the middle; under it
+the instrument left and the composer right), **Compact** (everything small on
+one line, to leave the height to the music) and **As printed**. A preset
+sets all eighteen settings at that level, so "As printed" on one piece wins
+over a common Classic.
+
+"As printed" means the engraver's own reading of the file, which is all the
+viewer did before: it takes left, middle or right from the file and nothing
+else, so a file that does not say draws every heading at the left, one under
+the other. As soon as one text is placed, the whole head is laid out by the
+viewer and the texts left "as printed" take the usual places (title in the
+middle of the top line; subtitle under it; composer and arranger right,
+instrument left). Placing the instrument on a piece with no instrument
+heading prints the part's name there. The tempo marking is notation, not a
+heading, and is not placed. Only the first page has a head; a movement title
+is placed only where it is in the head of the first page.
+
+"Printed round the music" changes the picture and not the file. The part's
+name means the one printed as a heading; the label beside the first staff
+stays. A file with no title, composer or movements is drawn as before
+whatever is chosen.
 
 ## Writing on the page
 
@@ -73,21 +161,45 @@ Afterwards either end can be taken and moved.
 
 **Who draws.** A pen and a mouse always draw. A finger draws until a pen has
 touched the screen; from then on a finger turns the page and scrolls, and
-only the pen draws. "A finger may draw" under View turns finger drawing off
-altogether.
+only the pen draws. "A finger may draw" in the tray's settings turns finger
+drawing off altogether.
 
 **Layers.** Three, the same on every device: My markings, From the conductor,
 Practice. New markings go on the one chosen; each can be hidden. "Clear this
 page" removes what is shown on the page (undo brings it back).
 
-**Undo and redo** cover everything, including an erase, a move and a clear.
+**History.** Everything done to a piece's markings is one list, kept with
+the piece on the server: "Pen stroke", "Stamp: accent", "Moved crescendo",
+"Erased 3 markings", "Cleared page 4", each with its page, the newest at the
+bottom. The clock in the tray opens it.
+
+- Undo and redo (the arrows, Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y) walk that list.
+- Tapping a row goes back to the page as it was just after it. The rows below
+  turn grey and can be done again, one by one or by tapping one of them,
+  until something new is done; then they are gone from the list (the server
+  keeps them, marked dropped).
+- It survives a reload and is the same on another device: there is **one
+  history per piece**, not one per device. Undo takes back the newest row
+  whoever made it, and only what that row itself did. If a marking of that
+  row was changed since by something else, that part is left alone and the
+  viewer says how many were.
+- "This page" lists only the rows about the page on the stand.
+- Nothing clears it. Clearing a page, moving a marking to another layer and
+  removing a marking with no bar are rows like any other.
+- The newest 200 rows come with the piece; "Earlier" fetches 200 more.
+
+Known limit: a row whose marking was moved on another device and then redone
+after an undo of both, out of order, can leave two copies; the list is meant
+to be walked in order. The editor has no such list (its own undo is
+separate).
 
 ### What happens to markings
 
 - They are kept on the server, per piece, and are **never written into the
   MusicXML**. A download of the piece does not carry them.
-- A marking is only ever added or removed. Moving one removes it and adds
-  another. Removed markings stay in the database (`annotations.removed = 1`).
+- A marking is only ever added, removed or put back as it was. Moving one
+  removes it and adds another; undoing the move puts the first back under its
+  own id. Removed markings stay in the database (`annotations.removed = 1`).
 - On the **scan** a marking belongs to its page and stays put whatever
   happens to the reading.
 - On the **engraving** a marking belongs to its bar. When the piece is edited
@@ -110,7 +222,8 @@ Library (open the row, "Add to a set list…").
 
 **Play** opens the list in the viewer at `#/play/<list>`; the triangle on an
 entry starts there. After the last page of a piece comes a card with the next
-piece's title and note, then its first page. Turning back goes the same way.
+piece's title and note, then its first page (the set list's setting "the card
+between pieces" leaves it out). Turning back goes the same way.
 
 ## Without a network
 
@@ -129,10 +242,13 @@ shown before. Set-list changes made offline are not queued: the editor says
 
 | | |
 |---|---|
-| routes | `GET /api/versions/{id}/view/{profile}` (the index: pages, every bar's box, printed numbers), `…/view/{profile}/{page}.svg`, `GET`/`POST /api/pieces/{id}/annotations`, `/api/setlists…` (`src/sheeets/server/viewer.py`) |
-| tables | `annotations`, `annotation_ops`, `setlists`: new tables only, made with `CREATE TABLE IF NOT EXISTS` |
-| logic | `app/src/lib/`: `marks.ts` (anchors), `ink.ts`, `stamps.ts` + `glyphs.ts`, `markstore.ts` (queue, undo), `viewer.ts` (turns, keys, settings), `pages.ts`, `setlists.ts` |
-| screens | `routes/Viewer.svelte`, `routes/Setlists.svelte`, `components/viewer/` |
+| routes | `GET /api/versions/{id}/view/{profile}` (the index: pages, every bar's box, printed numbers; `?hide=title,composer…&movements=source\|page\|run`), `&head=title.l.1.l,composer.r.2.n` (kind, then left/centre/right or p, line 1/2 or p, size s/n/l), `…/view/{profile}/{page}.svg`, `GET`/`POST /api/pieces/{id}/annotations` (`history=<cursor>` asks for the rows too), `GET /api/pieces/{id}/history?before=<seq>`, `GET /api/viewer-settings`, `PUT /api/viewer-settings/common\|setlist/{id}\|piece/{id}` (the whole level each time; empty removes it), `/api/setlists…` (`src/sheeets/server/viewer.py`) |
+| tables | `annotations`, `annotation_ops`, `annotation_actions`, `setlists`, `viewer_settings`: new tables only, made with `CREATE TABLE IF NOT EXISTS` |
+| logic | `app/src/lib/`: `marks.ts` (anchors, the part-turn cut), `ink.ts`, `stamps.ts` + `glyphs.ts`, `markstore.ts` (queue, history), `history.ts` (rows, undo, jump), `prefs.ts` (the settings and their three levels), `prefstore.ts`, `viewer.ts` (turns, keys, zones), `pages.ts`, `setlists.ts` |
+| a new setting | one line in `CHOICES` in `prefs.ts` and one in `SETTINGS` in `viewer.py` (a test holds the two lists to each other), a row in `ViewerPrefs.svelte` |
+| movements | `viewer.movement_starts(tree)` is the one place that says where a movement begins; see the design note |
+| screens | `routes/Viewer.svelte`, `routes/Setlists.svelte`, `routes/Settings.svelte`, `components/viewer/` |
 | a new stamp | one line in `STAMPS` in `stamps.ts`; for a new music glyph, its SMuFL code in `app/tools/glyphs.py` first |
-| look at it | `node tools/view-walk.mjs <url> <token-file> <out> <piece> <piece-with-scan> <setlist>` (73 checks and 45 pictures; it writes markings and saves an edit, so a local server) |
-| measure it | `node tools/turn-latency.mjs <url> <token-file> <piece> [<piece-with-scan>]` |
+| look at it | `node tools/view-walk.mjs <url> <token-file> <out> <piece> <piece-with-scan> <setlist>` `[<worker-token-file> <scan.pdf> <reading.musicxml>]` (140 checks and 65 pictures with the last three, which walk a piece that is not read yet; it writes markings and settings and saves an edit, so a local server) |
+| look at a head | `node tools/head-look.mjs <url> <token-file> <out> <piece>`: the first page's head under five arrangements |
+| measure it | `node tools/turn-latency.mjs <url> <token-file> <piece> [<piece-with-scan>] [animations]` |

@@ -733,3 +733,119 @@ def test_the_new_tables_are_added_to_a_data_folder_that_was_there_before(tmp_pat
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"annotations", "annotation_ops", "annotation_actions", "setlists",
             "viewer_settings"} <= tables
+
+
+# ------------------------------------------------------- where the head is put
+
+
+def head_of(svg):
+    """{kind: (text, x, y, anchor, size)} of a head this module wrote."""
+    found = re.findall(r'data-head="(\w+)" x="(\d+)" y="(\d+)" text-anchor="(\w+)">'
+                       r'<tspan class="text"><tspan font-size="(\d+)px">([^<]+)', svg)
+    return {k: (text, int(x), int(y), anchor, int(size)) for k, x, y, anchor, size, text in found}
+
+
+def test_a_placing_is_three_letters_a_kind_and_anything_else_is_refused():
+    assert viewer.head_plan("title.l.1.s,composer.r.2.n") == {
+        "title": ("l", "1", "s"), "composer": ("r", "2", "n")}
+    assert viewer.head_plan("") == {} and viewer.head_plan("title.p.p.n") == {}   # as printed is no plan
+    for bad in ["title", "title.l.1", "notes.l.1.s", "title.x.1.s", "title.l.3.s", "title.l.1.x",
+                "title.l.1.s,title.r.1.s"]:
+        with pytest.raises(ValueError):
+            viewer.head_plan(bad)
+
+
+def test_a_head_is_laid_out_in_rows_and_what_shares_a_place_is_stacked():
+    texts = viewer.head_texts(two_movements())
+    assert [(t["kind"], t["text"]) for t in texts] == [
+        ("title", "Grand Title"), ("subtitle", "for the test"), ("composer", "A. Composer"),
+        ("arranger", "arr. B. Arranger"), ("part", "Timpani in D")]
+    rows = viewer.head_rows(texts, viewer.head_plan("part.l.1.n"))
+    first, second = [{i["kind"]: i for i in row} for row in rows]
+    assert set(first) == {"title", "part"} and set(second) == {"subtitle", "composer", "arranger"}
+    assert first["title"]["column"] == "center" and first["part"]["column"] == "left"
+    assert first["part"]["top"] == 0 and second["composer"]["top"] == first["title"]["lines"]
+    # the arranger is under the composer, both on the right
+    assert second["arranger"]["column"] == "right"
+    assert second["arranger"]["top"] == second["composer"]["top"] + second["composer"]["lines"]
+    # everything on one line
+    one = viewer.head_rows(texts, viewer.head_plan(
+        "title.c.1.s,subtitle.c.1.s,composer.r.1.s,arranger.r.1.s,part.l.1.s"))
+    assert len(one) == 1
+
+
+def test_a_file_with_no_credits_has_a_head_made_of_its_titles_and_names():
+    bare = two_movements(head="<work><work-title>Suite</work-title></work>"
+                              "<movement-title>Polka</movement-title>"
+                              "<identification><creator type=\"composer\">C. Poser</creator></identification>")
+    assert [(t["kind"], t["text"]) for t in viewer.head_texts(bare)] == [
+        ("title", "Suite"), ("composer", "C. Poser"), ("movement", "Polka")]
+    # the one part's name is a heading only where it was placed, which is asking for it
+    assert [t["kind"] for t in viewer.head_texts(bare, part_too=True)] == ["title", "composer", "part", "movement"]
+    assert viewer.head_texts(plain(A, B)) == []
+    assert viewer.with_head(plain(A, B), viewer.head_plan("title.l.1.l"))[1] == []
+    _, rows = viewer.with_head(plain(A, B), viewer.head_plan("part.l.1.n"))
+    assert [(i["kind"], i["text"], i["column"]) for i in rows[0]] == [("part", "Part 1", "left")]
+    # nothing planned: the file is not touched and Verovio prints its own head
+    tree = two_movements()
+    assert viewer.with_head(tree, {}) == (tree, []) and len(tree.getroot().findall("credit")) == 5
+
+
+def test_each_text_of_the_head_is_put_where_it_was_asked_at_the_size_asked(suite):
+    client, _, version = suite
+    as_printed = client.get(f"/api/versions/{version}/view/page/1.svg").text
+    assert head_of(as_printed) == {}                       # Verovio's own head
+    placed = client.get(f"/api/versions/{version}/view/page/1.svg"
+                        "?head=title.l.1.l,composer.c.2.s,part.r.1.n").text
+    head = head_of(placed)
+    assert {k: v[0] for k, v in head.items()} == {
+        "title": "Grand Title", "subtitle": "for the test", "composer": "A. Composer",
+        "arranger": "arr. B. Arranger", "part": "Timpani in D"}
+    right = head["part"][1]
+    assert head["title"][1] == 0 and head["title"][3] == "start"
+    assert head["part"][3] == "end" and right > 10000
+    assert head["composer"][1] == right // 2 and head["composer"][3] == "middle"
+    assert head["title"][2] < head["composer"][2] and head["part"][2] < head["subtitle"][2]
+    assert head["title"][4] > head["part"][4] > head["composer"][4]      # large, normal, small
+    assert viewer._PLACE_HOLDER not in placed and words(placed).count("Grand Title") == 1
+    # only the first page has the head, and a hidden text is not placed
+    hidden = client.get(f"/api/versions/{version}/view/page/1.svg?head=title.l.1.l&hide=title").text
+    assert "title" not in head_of(hidden) and "composer" in head_of(hidden)
+    second = client.get(f"/api/versions/{version}/view/page/2.svg?head=title.l.1.l&movements=page").text
+    assert head_of(second) == {}
+    assert client.get(f"/api/versions/{version}/view/page?head=title.left").status_code == 422
+    # the file that is kept says what it said
+    kept = client.get(f"/api/versions/{version}/files/score.musicxml").text
+    assert kept.count("<credit ") == 5 and viewer._PLACE_HOLDER not in kept
+
+
+def test_a_taller_head_moves_the_music_down_and_every_bar_and_marking_stays_its_own(suite):
+    client, piece, version = suite
+    push(client, piece, add(ink("stroke-01", version, 3)))
+    before = client.get(f"/api/pieces/{piece}/annotations?version={version}").json()["added"]
+    low = client.get(f"/api/versions/{version}/view/page"
+                     "?head=title.c.1.s,subtitle.c.1.s,composer.r.1.s,arranger.r.1.s,part.l.1.s").json()
+    # five texts under each other in the middle: five lines and more
+    high = client.get(f"/api/versions/{version}/view/page"
+                      "?head=title.c.1.l,subtitle.c.1.l,composer.c.1.l,arranger.c.1.l,part.c.1.l").json()
+    top = lambda index: min(b[5] for b in index["boxes"])  # noqa: E731
+    assert top(high) > top(low) + 0.05                     # of the page's width
+    assert [b[:3] for b in high["boxes"]] == [b[:3] for b in low["boxes"]]
+    assert high["numbers"] == low["numbers"]
+    after = client.get(f"/api/pieces/{piece}/annotations?version={version}").json()["added"]
+    assert after == before and after[0]["anchor"]["measure"] == 3
+
+
+def test_a_long_piece_whose_head_grows_goes_onto_more_pages_with_the_same_bars(signed_in, worker):
+    upload(signed_in)
+    tree = plain(*([A, B, C, D, E] * 50))
+    root = tree.getroot()
+    for element in reversed(ET.fromstring(f"<x>{HEAD}</x>")):
+        root.insert(0, element)
+    version = finish(signed_in, worker, tree, [])
+    small = signed_in.get(f"/api/versions/{version}/view/page").json()
+    tall = signed_in.get(f"/api/versions/{version}/view/page"
+                         "?head=title.c.1.l,subtitle.c.1.l,composer.c.1.l,arranger.c.1.l,part.c.1.l").json()
+    assert sorted({b[1] for b in tall["boxes"]}) == sorted({b[1] for b in small["boxes"]}) == list(range(250))
+    moved = sum(1 for a, b in zip(small["boxes"], tall["boxes"]) if a[0] != b[0] or abs(a[5] - b[5]) > 0.01)
+    assert moved > 0 and tall["pages"] >= small["pages"]

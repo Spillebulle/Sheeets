@@ -21,8 +21,8 @@
   import { Markings, markingsFor, type Op, type Pulled } from "../lib/markstore";
   import { indexPath, picture, pictureNow, remembered, scanPath, scanWidth, scorePath, type Live, type Picked } from "../lib/pages";
   import {
-    ANIMATION_MS, BUILT_IN, inForce, levelOf, MARGINS, NOTHING, printOf, surroundOf, withLevel, withValue,
-    type AllPrefs, type Key, type Prefs, type Scope,
+    ANIMATION_MS, BUILT_IN, inForce, levelOf, MARGINS, NOTHING, printOf, surroundOf, withLevel, withValues,
+    type AllPrefs, type Key, type Overrides, type Prefs, type Scope,
   } from "../lib/prefs";
   import { loadPrefs, savePrefs } from "../lib/prefstore";
   import type { Setlist } from "../lib/setlists";
@@ -521,11 +521,12 @@
   /** Set one setting at the level chosen (or, with `undefined`, inherit it
    *  again).  It is in force at once and sent behind; the player stays on
    *  the same music while what is turned through changes. */
-  function setPref(key: Key, value: Prefs[Key] | undefined) {
+  const setPref = (key: Key, value: Prefs[Key] | undefined) => setPrefs({ [key]: value } as Overrides);
+  function setPrefs(values: Overrides) {
     const scope = scopeNow;
     if (!scope) return;
     const before = prefsAll;
-    const set = withValue(levelOf(before, scope), key, value);
+    const set = withValues(levelOf(before, scope), values);
     const next = withLevel(before, scope, set);
     running?.stop();
     remap(async () => {
@@ -1197,7 +1198,7 @@
           : `Only for ${entry?.title || "this piece"}, wherever it is played.`}</p>
         {#if scopeNow}
           <ViewerPrefs all={prefsAll} scope={scopeNow} context={{ setlist: setlistId || null, piece: entry?.pieceId ?? null }}
-            onset={setPref} onpreview={(key, value) => { if (key === "part") trying = value as number | null; }} compact />
+            onset={setPref} onsetmany={setPrefs} onpreview={(key, value) => { if (key === "part") trying = value as number | null; }} compact />
         {/if}
         <div class="eyebrow">This device only</div>
         <label class="check"><input type="checkbox" bind:checked={settings.finger} /><span>A finger may draw<small>Until a pen touches the screen. After that, only the pen draws and a finger turns the page.</small></span></label>

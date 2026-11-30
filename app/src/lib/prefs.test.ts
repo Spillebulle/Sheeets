@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  BUILT_IN, CHOICES, clean, inForce, KEYS, levelOf, printOf, resolve, rowAt, surroundOf, withLevel, withValue, type AllPrefs,
+  BUILT_IN, CHOICES, clean, headPlaced, headRows, inForce, KEYS, levelOf, presetValues, printOf, resolve, rowAt, surroundOf, withLevel,
+  withValue, withValues, type AllPrefs,
 } from "./prefs";
 import { loadPrefs, savePrefs, type Keeper } from "./prefstore";
 
@@ -115,12 +116,45 @@ describe("how the engraving is asked for", () => {
     expect(printOf({ ...BUILT_IN, movements: "run" })).toBe("page?movements=run");
   });
 
+  it("names where each text of the head is put, and nothing for a text left as printed", () => {
+    expect(printOf({ ...BUILT_IN, atTitle: "left", sizeComposer: "small" })).toBe("page?head=title.l.p.n,composer.p.p.s");
+    expect(printOf({ ...BUILT_IN, showPart: false, rowPart: "1", atPart: "centre", sizePart: "large" })).toBe("page?hide=part&head=part.c.1.l");
+    expect(printOf({ ...BUILT_IN, ...presetValues("printed") })).toBe("page");
+    expect(printOf({ ...BUILT_IN, ...presetValues("compact") })).toBe(
+      "page?head=title.c.1.s,subtitle.c.1.s,composer.r.1.s,arranger.r.1.s,part.l.1.s,movement.c.1.s");
+  });
+
   it("is the address of the index and of a page", async () => {
     const { indexPath, scorePath } = await import("./pages");
     expect(indexPath("v1", "page")).toBe("/api/versions/v1/view/page");
     expect(scorePath("v1", "page", 2)).toBe("/api/versions/v1/view/page/2.svg");
     expect(indexPath("v1", "large?hide=part&movements=page")).toBe("/api/versions/v1/view/large?hide=part&movements=page");
     expect(scorePath("v1", "large?hide=part&movements=page", 3)).toBe("/api/versions/v1/view/large/3.svg?hide=part&movements=page");
+  });
+});
+
+describe("the head of the first page, as the preview lays it out", () => {
+  const kinds = (rows: ReturnType<typeof headRows>) => rows.map((row) => row.map((i) => `${i.kind}:${i.at}`));
+
+  it("is the usual arrangement where nothing is placed", () => {
+    expect(headPlaced(BUILT_IN)).toBe(false);
+    expect(kinds(headRows(BUILT_IN))).toEqual([["title:centre"],
+      ["subtitle:centre", "composer:right", "arranger:right", "part:left", "movement:centre"]]);
+  });
+
+  it("moves a text to the line and the column asked, and sizes it", () => {
+    const prefs = { ...BUILT_IN, atPart: "right" as const, rowPart: "1" as const, sizeTitle: "small" as const, showArranger: false };
+    expect(headPlaced(prefs)).toBe(true);
+    const rows = headRows(prefs);
+    expect(kinds(rows)).toEqual([["title:centre", "part:right"], ["subtitle:centre", "composer:right", "movement:centre"]]);
+    expect(rows[0][0].lines).toBeCloseTo(1.4 * 0.75);
+  });
+
+  it("is one line with Compact, and a preset is taken off a level again setting by setting", () => {
+    expect(headRows({ ...BUILT_IN, ...presetValues("compact") })).toHaveLength(1);
+    const level = withValues({ paper: "warm" }, presetValues("classic"));
+    expect(Object.keys(level)).toHaveLength(19);
+    expect(withValues(level, { atTitle: undefined, paper: undefined })).not.toHaveProperty("atTitle");
   });
 });
 
