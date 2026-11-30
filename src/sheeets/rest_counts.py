@@ -24,7 +24,10 @@ on, and:
 
 Only the bar's own rest sign is believed about where to look: the number has
 to stand over the middle of the sign, which a bar number at the head of a
-line and the figure under a volta bracket do not.
+line and the figure under a volta bracket usually do not -- and where the
+sign is not a thick line, only a count an old block sign can stand for (ten
+at most) is taken, and none over the bar that opens a line after the
+piece's first, because that is where a bar number stands.
 
 The reading and placing are pure over a tree, tokens and a picture; the
 digits need `tesseract`, and without it nothing is read and nothing is said.
@@ -55,6 +58,11 @@ def _is_line(token: dict) -> bool:
 
 
 FAINT = 0.2
+# The most bars an old block sign stands for; a longer rest is a thick line.
+# The owner's first proofread part (2026-11-30) numbers its bars, and over two
+# bars of plain rest the bar number was taken for a count: 31 and 189, 218
+# bars that are not there.
+BLOCK_MOST = 10
 BLOCKS = ("rest_whole", "rest_half", "rest_breve", "rest_long", "rest_maxima")
 
 
@@ -113,7 +121,7 @@ def count_over(gray, box: Sequence[float], top: float, space: float) -> int | No
     from . import barnum
 
     cx = (box[0] + box[2]) / 2
-    reach = max(2.0 * space, 0.5 * (box[2] - box[0]) + 0.5 * space)
+    reach = 2.0 * space + 0.1 * (box[2] - box[0])
     near = barnum._clusters_between(gray, int(box[0]), int(box[2]), int(top), space, 160)
     for found in near[:2]:
         if abs(found[0] + found[2] / 2 - cx) > reach:
@@ -245,8 +253,11 @@ def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                    max(t["box"][2] for t in pieces), max(t["box"][3] for t in pieces)]
             where = staff_of(reading, box)
             count = read(gray, box, *where) if where else None
-            out.append({"page": span.page, "measure": index,
-                        "line": any(_is_line(t) for t in music),
+            line = any(_is_line(t) for t in pieces)
+            opens = any(str(witness._value(t, "cls") or "").startswith("clef_") for t in tokens)                 and not (span is spans[0] and index == span.first_measure)
+            if count is not None and not line and (count > BLOCK_MOST or opens):
+                count = None        # a bar number over a bar of rest, not a count
+            out.append({"page": span.page, "measure": index, "line": line,
                         "count": count, "held": _held(measures[index])})
     return out
 

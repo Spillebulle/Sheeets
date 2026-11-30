@@ -203,3 +203,33 @@ def test_a_bar_with_a_shorter_rest_or_a_note_on_the_page_is_not_looked_at():
         tree = _score(NOTE, REST, NOTE)
         doubts, put = _run(tree, [[_head(100)], [_sign(300), extra], [_head(500)]], {300: 3})
         assert put == [] and doubts == []
+
+
+def test_a_bar_number_over_a_bar_of_plain_rest_is_not_a_count():
+    """The owner's first proofread part: a line opens on a bar of rest with
+    the bar number 189 over it, and another bar of rest stands under 31.
+    Both were written as rests of that many bars -- 218 bars that are not on
+    the page.  A sign that is not a thick line stands for ten bars at most."""
+    for number in (189, 31, 11):
+        tree = _score(NOTE, REST, NOTE)
+        doubts, put = _run(tree, [[_head(100)], [_sign(300, line=False)], [_head(500)]],
+                           {300: number})
+        assert put == [] and doubts == []
+    tree = _score(NOTE, REST, NOTE)
+    _doubts, put = _run(tree, [[_head(100)], [_sign(300)], [_head(500)]], {300: 31})
+    assert put == [(1, 30)]         # under a thick line it is a count
+
+
+def test_a_small_number_over_the_plain_rest_that_opens_a_later_line_is_not_a_count():
+    """Bar numbers 2 to 10 fit an old block sign's count; they are printed
+    over the first bar of a line, and never over the first line."""
+    def clef():
+        return {"real": {"det": 1.0, "p": 1.0}, "cls": {"v": "clef_perc", "det": "clef_perc"},
+                "box": [205, 100, 225, 140]}
+    tree = _score(NOTE, REST, NOTE)
+    doubts, put = _run(tree, [[_head(100)], [clef(), _sign(300, line=False)], [_head(500)]],
+                       {300: 5})
+    assert put == [] and doubts == []
+    tree = _score(REST, NOTE)                    # the piece's first bar: a count
+    _doubts, put = _run(tree, [[clef(), _sign(100, line=False)], [_head(300)]], {100: 3})
+    assert put == [(0, 2)]
