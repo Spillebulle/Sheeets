@@ -28,6 +28,7 @@ from pydantic import BaseModel
 from .. import __version__, decisions, dropped_bars, repeat_signs
 from ..review import order as reading_order
 from . import auth, jobs, render
+from . import feedback as feedback_routes
 from .config import Settings
 from .progress import ProgressEvent
 from .store import Store
@@ -400,6 +401,7 @@ def create_app(settings: Settings) -> FastAPI:
                         f"SELECT sha FROM {table} WHERE version_id IN ({marks})", versions))
                 for table in ("doubt_reviews", "version_files", "renders"):
                     db.execute(f"DELETE FROM {table} WHERE version_id IN ({marks})", versions)
+            feedback_routes.forget_piece(db, piece_id, versions)
             db.execute("UPDATE pieces SET current_version_id = NULL WHERE id = ?", (piece_id,))
             for table in ("versions", "uploads", "jobs"):
                 db.execute(f"DELETE FROM {table} WHERE piece_id = ?", (piece_id,))
@@ -541,8 +543,10 @@ def create_app(settings: Settings) -> FastAPI:
         # "checked" is what the first interface sent; it meant "looked at and
         # fine", which is "right".
         state = "right" if body.state == "checked" else body.state
-        if state not in ("open", "right", "wrong"):
-            raise HTTPException(422, "A doubt is open, right or wrong.")
+        # "suggestion": the file is wrong and what the doubt offers is what
+        # the page prints.  "unclear": the page itself does not settle it.
+        if state not in ("open", "right", "wrong", "suggestion", "unclear"):
+            raise HTTPException(422, "A doubt is open, right, wrong, suggestion or unclear.")
         if not 0 <= index < len(doubts_of(row)):
             raise HTTPException(404, "There is no such doubt.")
         with store.db() as db:
@@ -734,6 +738,8 @@ def create_app(settings: Settings) -> FastAPI:
                        (version, job.piece_id))
         held(lambda: jobs.finish(store, job_id, worker.id, version))
         return {"id": version}
+
+    feedback_routes.install(app, store, require_device)
 
     # --------------------------------------------------------- web UI
 

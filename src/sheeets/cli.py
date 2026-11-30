@@ -140,6 +140,10 @@ def build_parser() -> argparse.ArgumentParser:
     wk.add_argument("--workdir", default="sheeets-work")
     wk.add_argument("--jobs", type=int, default=3, help="pages read at once")
     wk.add_argument("--once", action="store_true", help="read at most one piece, then stop")
+
+    from .server import feedback_cli
+
+    feedback_cli.add_parser(subs)
     return parser
 
 
@@ -149,6 +153,10 @@ def main(argv: list[str] | None = None) -> int:
         return _engines()
     if args.command in ("serve", "add-worker", "worker"):
         return _server(args)
+    if args.command == "feedback":
+        from .server import feedback_cli
+
+        return feedback_cli.run(args)
     dpi = args.dpi if args.dpi == "auto" else float(args.dpi)
     if args.command == "inspect":
         return _inspect(args, dpi)
