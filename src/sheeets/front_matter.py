@@ -505,6 +505,18 @@ def apply(tree: ET.ElementTree, spans: Sequence[Any], reading: Any,
                   f"{item.why or 'not surely read'}{was}", page=item.page,
                   suggestions=offers, confidence=item.confidence)
         block["fields"][role] = entry
+    # A name the engine wrote that the page was not read as printing.  An
+    # engine names things by where they stand: on a real part the first of
+    # the player's instruments, top left, came out as the author of the
+    # words ("GIockenspieI").  It is taken out and said, with its words as
+    # the suggestion; the title and the part's own name are not touched.
+    if _field(reading, "pages", []):
+        for role in ("composer", "arranger", "lyricist", "rights"):
+            had = before.get(role, "")
+            if had and role not in seen:
+                set_field(tree, role, "")
+                doubt(f"the engine wrote the {role} {had!r}; nothing on the page was read as "
+                      f"one, and it was taken out", suggestions=[f"set the {role} to {had!r}"])
     if block["others"]:
         said = "; ".join(f"{o['text']!r}" + (f" ({o['why']})" if o.get("why") else "")
                          for o in block["others"])

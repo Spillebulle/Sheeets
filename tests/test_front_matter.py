@@ -241,6 +241,27 @@ def test_what_the_engine_had_read_is_said_when_the_page_s_reading_replaces_it():
     assert "the engine had read 'Mikhail Gum'" in doubts[0]["detail"]
 
 
+def test_a_name_the_engine_wrote_that_the_page_was_not_read_as_printing_is_taken_out():
+    """A real part: the first of a player's instruments, top left, written
+    by the engine as the author of the words."""
+    tree = score(FOUR)
+    front_matter.set_field(tree, "lyricist", "GIockenspieI")
+    front_matter.set_field(tree, "title", "Nocturne")
+    doubts, _ = front_matter.apply(tree, [span(measures=1)],
+                                   reading(item("part", "Glockenspiel")))
+    assert front_matter.fields(tree) == {"title": "Nocturne", "part": "Glockenspiel"}
+    said = [d for d in doubts if "the engine wrote the lyricist" in d["detail"]]
+    assert len(said) == 1 and not said[0]["resolved"]
+    assert said[0]["suggestions"] == ["set the lyricist to 'GIockenspieI'"]
+
+
+def test_with_no_page_read_what_the_engine_wrote_stays():
+    tree = score(FOUR)
+    front_matter.set_field(tree, "composer", "Mikhail Gum")
+    doubts, _ = front_matter.apply(tree, [], Reading())
+    assert front_matter.fields(tree)["composer"] == "Mikhail Gum" and doubts == []
+
+
 def test_lines_nobody_could_place_are_one_doubt_and_are_not_in_the_file():
     tree = score(FOUR)
     doubts, block = front_matter.apply(tree, [span(measures=1)], reading(

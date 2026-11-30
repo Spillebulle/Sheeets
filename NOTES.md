@@ -8462,3 +8462,195 @@ reports pressure to a browser, how far ink trails the tip), a palm on glass,
 a Bluetooth pedal, a real scanned part with a real reading, a score of
 several parts or a piano staff in the viewer, a one-line staff, Safari and
 Firefox.
+
+
+## Front matter: the words round the music (2026-11-30)
+
+`front_read.py` reads them off the page, `front_matter.py` keeps them in the
+file, `docs/front-matter.md` is the contract for anything that draws them.
+The hook is `transcribe.front_matter_of`, called last, after every rule that
+touches a note; `two_engines` calls it once on the file it writes.
+
+**Notes did not move.** `tools/roundtrip.py --two`, before and after, same
+cached readings: clean 4,827 of 4,831 exact and 1,132 of 1,136 bars both
+times; photocopy 4,824 and 1,129 both times. The 32 files written before and
+after hold the same notes, staff for staff and bar for bar (`notes.compare`
+of each pair: 32 of 32 with no difference). What changed in them is a title
+credit, and on one case a part name.
+
+### How a line is found and read
+
+- **A PDF's own text is used where it has any** (`_pdf_lines`), music fonts
+  left out; a page that is mostly one image is a scan with somebody's OCR
+  under it and is read from the picture like any other.
+- **Otherwise lines are found in the picture** (`find_lines`): ink above the
+  first staff, between systems, and under the last, gathered into words and
+  words into lines; a frame round the words is left out. Each line goes to
+  tesseract alone (`--psm 7`), and the mean word confidence comes back with
+  it.
+- **One ink level for the page, not one per strip.** With a level of its own
+  the foot of the page (one line of small print) gave no level at all: the
+  copyright line was found on 2 clean pages of 10. With the page's: 10 of 10.
+- **The crop is close above and below and wide at the sides.** A wide crop
+  all round read 12 of 15 tempo words on the photocopies, a close one 14 of
+  15 but lost closing brackets; three pixels above and below and half a
+  line's height at the sides kept both.
+- **How tall a line is, is how tall its small letters are** (the rows holding
+  at least half the ink of the fullest row). By its box a subtitle in 12
+  point with a "y" in it was "as large as" a title in 26.
+- **`SURE = 0.80`.** At or over it the words are written; under it they are
+  offered. On the engraved photocopies every graded line under 0.80 was
+  misread. It is not a guarantee the other way: one title in 30
+  was written with one letter wrong at 0.8 or more ("Lullabv").
+
+### What says what a line is
+
+Words first, wherever they stand: "arr.", "trans.", "ed.", "Words by",
+"Music by", "©". Then place and size on the first page **with music on it**
+(a bound score's is its third): the largest centred line is the title, what
+is centred under it the subtitle, the top of the right margin the composer,
+a line holding a known instrument at a margin the part. A tempo is a line
+over the start of a system whose first word is one of a list. A movement
+starts at a numbered heading ("II", "2.", "No. 3", with or without words),
+or at an unnumbered heading only where two things in the layout agree (the
+system set in, a wider gap above). Everything read and not placed is
+*offered*, not dropped: each is a `front-matter` doubt with the words.
+
+### Engraved pages whose words are known (`tools/frontmatter.py`)
+
+Thirty pieces from a seed, three layouts, three ways of heading a movement;
+read as the PDF, as a clean 300 dpi image, and as a simulated photocopy.
+**A ceiling**: one engraver, invented words, simulated damage.
+
+| field | printed | PDF exact | image exact / near / wrong / missing | photocopy exact / near / wrong / missing |
+|---|---|---|---|---|
+| title | 30 | 30 | 28 / 1 / 1 / 0 | 28 / 1 / 1 / 0 |
+| subtitle | 15 | 15 | 14 / 0 / 0 / 1 | 14 / 0 / 0 / 1 |
+| composer | 25 | 25 | 25 / 0 / 0 / 0 | 25 / 0 / 0 / 0 |
+| arranger | 10 | 10 | 10 / 0 / 0 / 0 | 10 / 0 / 0 / 0 |
+| words by | 5 | 5 | 5 / 0 / 0 / 0 | 4 / 1 / 0 / 0 |
+| part | 25 | 25 | 20 / 5 / 0 / 0 | 21 / 4 / 0 / 0 |
+| copyright | 10 | 10 | 10 / 0 / 0 / 0 | 10 / 0 / 0 / 0 |
+| dedication | 4 | 4 | 4 / 0 / 0 / 0 | 4 / 0 / 0 / 0 |
+| movement starts | 47 | 46 | 41 found, 0 false | 40 found, 0 false |
+| tempo at a start | 43 | 42 | 40 | 41 |
+
+Nothing was invented on any input. Written and wrong: nothing from a PDF;
+from an image one title of 30, where a year in brackets set close under the
+title came back as part of it ("... (1923)"), and the one-letter slip above.
+The five part names that are "near" are all "Violin II" read "Violin I1" or
+"IT": tesseract does not read a roman numeral standing alone, so a part
+name ending in one is offered with the numeral as a second suggestion, and
+a bare "I / II / III" heading at the top of a page is the movement start
+this misses (a piece headed that way: 1 start of 3 found from an image).
+
+Through the engine (`--engine audiveris`, seven pieces of several
+movements): 19 of 20 starts marked at exactly the bar the movement starts
+at, none at another bar. The one missed is the one not read.
+
+### Ten real first pages, checked by reading the page
+
+The fleet's parts and the piece in the feedback folder, copied out of the
+repository, read by `front_read.read`, and each result held against the
+page by eye (the private notes name the files). **Small n, and a tuning
+set**: the rules in the next list were written looking at these pages, so
+this is what the reader does on pages it was fitted to, not what it will do
+on the next ten.
+
+| field | printed on the ten | written, right | written, wrong | offered, words right | offered, misread | not read |
+|---|---|---|---|---|---|---|
+| title | 10 | 8 | 0 | 1 | 1 | 0 |
+| subtitle | 3 | 3 | 0 | 0 | 0 | 0 |
+| composer | 10 | 7 | 0 | 1 | 2 | 0 |
+| arranger | 3 | 2 | 0 | 1 | 0 | 0 |
+| part | 9 | 6 | 0 | 0 | 1 | 2 |
+| copyright line | 6 | 4 | 1 | 0 | 0 | 1 |
+| dedication | 2 | 1 | 0 | 0 | 1 | 0 |
+| first tempo | 8 | 5 | 0 | 2 | 0 | 1 |
+
+One of the ten has three movements: all three starts found at the right
+systems with their headings, and no rehearsal letter taken for one. One
+false start was *offered* on another part (a system the detector saw as set
+in, under a wider gap); none was written. Six lines were offered as "other"
+(a journal's name, a publisher's line, "QUICK MARCH", a catalogue number, a
+soloist's line, a part name as large as the title).
+
+What that table says: on these pages nothing wrong was written for a title,
+a name or a part, and the cost is that about a third of what is printed is
+offered or missed rather than written. The one wrong thing written is a
+copyright line of small italics, two characters out at 0.85. The not-read:
+a title drawn as artwork in a font whose letters the PDF cannot spell (kept
+in its place and offered as what could be made of it, so that a movement
+heading was not written as the title in its stead), a part name set at an
+angle, a part name as large as the title, a handwritten tempo, a copyright
+line on a grey photocopy.
+
+### What the real pages changed, each measured there
+
+- **A PDF may carry each word as its own span with no space in either.** A
+  name came back as one word with its year, and a numbered heading was not
+  known for one. Spans further apart than a tenth of their size get a space.
+- **Rehearsal letters are roman numerals.** A part lettered A to X gave
+  three movements, "I", "V" and "X". Now: a movement's number follows the
+  one before; a bare numeral out of turn is dropped unless the layout also
+  says a movement starts there (then offered); and where a PDF's text shows
+  other letters standing alone, a bare I, V or X is one of them.
+- **One player's instruments listed under each other are one part name**,
+  the lines joined by ", " (the later pages of the same part print it that
+  way on one line).
+- **A tempo marking of three lines stands fifteen staff spaces up.** The
+  reach is 16, only for small type at the left, with a capital; "medium hard
+  mallets." is how to play. The first reach of 16 without those took a
+  centred title beginning "March" for a tempo and its opus number for the
+  title: caught by the benchmark, not by looking.
+- **An instrument printed on the first staff of a page is a change of
+  instrument, not the page's header**: two such made a book of parts out of
+  one player's. A header stands four spaces clear.
+- **A gap three times the usual is staves nobody found, not a movement.**
+- **A subtitle is under the title, not merely in the middle third**, and a
+  line with no word to say what it is, read under 0.6, is left out: pencil
+  and slur ends were being offered as subtitles.
+- **What stands within five spaces of the first staff and is not a name at
+  the margin is the music's**: ten playing instructions were listed on one
+  page.
+- **A "1" is a stroke a sixth of a space wide** and was dropped before it
+  could join its line: "Percussion 1" was written as "Percussion".
+- **Display type let out wide is one line** where the words share top and
+  bottom; a kind of piece ("QUICK MARCH") at the right margin is not the
+  composer; a name with a mark standing alone in it was misread and is
+  offered.
+- **A copyright block is all its lines**, the address between "©" and "All
+  Rights Reserved" included; a speck under it is not a line.
+- **A book of parts shows itself by its later headers** even where the first
+  page's own name was not made out.
+- **A name the engine wrote and the page was not read as printing is taken
+  out, and said.** An engine names things by where they stand: the same
+  piece through Audiveris had the first of the player's instruments, top
+  left, as the author of the words ("GIockenspieI"), and the Library would
+  have shown it. Composer, arranger, author and copyright only; the title
+  and the part's own name are left. An open doubt with the words as its
+  suggestion.
+
+### Not done, not verified
+
+- Nothing handwritten is read. A title that is a picture is not read.
+- A cover page (no staves) is not read at all; the piece is taken to start
+  on the first page with music.
+- The names of the staves down the left of a score are not front matter
+  here; they are the engines' part names.
+- Movement starts on real paper were checked at the *system*, by eye, on
+  the one real piece that has movements. That piece was also put through
+  `transcribe --engine audiveris`: the three marks landed on the bars that
+  hold what the page prints there (the rehearsal letter, the key and the
+  two-bar rest of the second; the directions over the third), 3 of 3. The
+  engine's own bar *numbers* at those bars are 114 and 219 where the page
+  prints 161 and 284: it read fewer bars than the page has, which is the
+  engine's and is why a movement is addressed by index and marked in its
+  bar. Two engines on real paper: not run for this.
+- The preview PDF goes through `musicxml2ly`, which guesses its own header
+  from the credits; the LilyPond *export* rewrites the header from the file,
+  the preview was not looked at.
+- Verovio draws a bottom-aligned copyright credit in the page head, under
+  the title. That is the renderer's, and the viewer's to place.
+- `detect/` missed an indented first staff on one engraved page and three
+  systems on one real page; the reader works with the staves it is given.
