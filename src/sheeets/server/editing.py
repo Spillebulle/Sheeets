@@ -466,8 +466,10 @@ def install(app: FastAPI, store: Store, settings, require_device) -> None:
                            "WHERE version_id = ? AND name != ?", (version, parent_id, EDITS))
                 db.execute("INSERT INTO doubt_reviews SELECT ?, doubt_index, state, device_id, "
                            "at FROM doubt_reviews WHERE version_id = ?", (version, parent_id))
-            # feedback: mark_proofread(db, version, device.id) here when
-            # fields.get("proofread") == "all" (the feedback module's helper).
+            if fields.get("proofread") == "all":
+                # a corrected file brought in as "this is the page"
+                from .feedback import mark_proofread
+                mark_proofread(db, version, device.id)
             db.execute("UPDATE pieces SET current_version_id = ? WHERE id = ?",
                        (version, piece_id))
         return {"piece": piece_id, "version": version, "parent": parent_id,

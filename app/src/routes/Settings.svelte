@@ -30,6 +30,23 @@
   }
   $effect(() => { load(); });
 
+  // A token for the developers' tools: it reads the pieces whose feedback was
+  // sent and nothing else.  Shown once, here, and never again.
+  let readerLabel = $state("");
+  let readerToken = $state("");
+
+  async function makeReader() {
+    error = "";
+    try {
+      const made = await api.post<{ token: string }>("/api/feedback/tokens", { label: readerLabel.trim() || "Developer" });
+      readerToken = made.token;
+      readerLabel = "";
+      await load();
+    } catch (e) {
+      error = (e as Error).message;
+    }
+  }
+
   async function revoke(device: Device) {
     error = "";
     try {
@@ -70,6 +87,7 @@
             {device.label}
             {#if device.this}<span class="badge">This device</span>{/if}
             {#if device.kind === "worker"}<span class="badge">Worker</span>{/if}
+            {#if device.kind === "feedback"}<span class="badge">Feedback only</span>{/if}
           </div>
           <div class="hint" title={full(device.last_seen)}>Last seen {relative(device.last_seen)}</div>
         </div>
@@ -82,7 +100,26 @@
   </div>
 </section>
 
+<section>
+  <div class="eyebrow">Developer access</div>
+  <p class="hint">
+    A feedback token lets the developers' tools download the pieces you chose to send from Proofread, and nothing else.
+    It cannot read your library. It is listed above and can be signed out like any device.
+  </p>
+  <div class="maker">
+    <input class="field" placeholder="A name for it, such as Claude on the desktop" bind:value={readerLabel} aria-label="A name for the token" />
+    <button class="btn outline" onclick={makeReader}>Make a feedback token</button>
+  </div>
+  {#if readerToken}
+    <p class="hint">Copy it now. It is not shown again.</p>
+    <code class="token">{readerToken}</code>
+  {/if}
+</section>
+
 <style>
+  .maker { display: flex; gap: var(--s2); }
+  .maker .field { flex: 1; }
+  .token { display: block; padding: var(--s2) var(--s3); background: var(--field); border: 1px solid var(--line); border-radius: var(--r-ctl); font-family: var(--font-figure); font-size: var(--text-small); color: var(--text-strong); overflow-wrap: anywhere; user-select: all; }
   section { margin-top: var(--s5); max-width: 720px; display: flex; flex-direction: column; gap: var(--s2); }
   .setting {
     display: flex; align-items: center; justify-content: space-between; gap: var(--s4);

@@ -1,13 +1,14 @@
 <script lang="ts">
   import { groupLabel, offer, taken, type Doubt } from "../lib/doubts";
+  import { answers, type Answer } from "../lib/feedback";
 
   let { doubt, selected, onselect, onstate, ontake }: {
     doubt: Doubt; selected: boolean; onselect: () => void;
-    onstate: (state: "open" | "right" | "wrong") => void; ontake: () => void;
+    onstate: (state: "open" | Answer) => void; ontake: () => void;
   } = $props();
 
   // Pressing the answer already given takes it back.
-  const answer = (state: "right" | "wrong") => onstate(doubt.state === state ? "open" : state);
+  const answer = (state: Answer) => onstate(doubt.state === state ? "open" : state);
 
   const where = $derived([
     doubt.number ? `Bar ${doubt.number}` : null,
@@ -22,7 +23,7 @@
 
 <div class="row" class:selected role="button" tabindex="0" onclick={onselect}
   onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onselect(); } }}>
-  <span class="dot" class:caution={doubt.state === "open"} class:critical={doubt.state === "wrong"}
+  <span class="dot" class:caution={doubt.state === "open"} class:critical={doubt.state === "wrong" || doubt.state === "suggestion"}
     class:good={doubt.state === "right" || doubt.state === "taken"}></span>
   <div class="grow">
     <div class="where">{where}{#if doubt.resolved}<span class="badge" title={`What was done: ${doubt.resolved}.`}>Handled</span>{/if}</div>
@@ -35,6 +36,15 @@
           title={offered.title}>
           {offered.label}
         </button>
+      {/if}
+      {#if !done}
+        <div class="more" role="group" aria-label="Or">
+          {#each answers(doubt) as option (option.state)}
+            <button class="btn outline" class:on={doubt.state === option.state}
+              aria-pressed={doubt.state === option.state} title={option.title}
+              onclick={(e) => { e.stopPropagation(); answer(option.state); }}>{option.label}</button>
+          {/each}
+        </div>
       {/if}
     {/if}
   </div>
@@ -71,4 +81,7 @@
   .suggestion { font-family: var(--font-figure); font-size: var(--text-tiny); color: var(--text-muted); }
   .seg, .badge.good { flex: none; }
   .take { margin-top: var(--s2); }
+  .more { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--s2); }
+  .more .btn { height: 28px; font-size: var(--text-small); }
+  .more .btn.on { background: var(--control); color: var(--text-strong); border-color: var(--accent); }
 </style>

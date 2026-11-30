@@ -363,3 +363,18 @@ def test_a_format_whose_program_is_missing_says_so_instead_of_failing(read, monk
     assert gone.status_code == 409 and "not installed" in gone.json()["detail"]
     assert not {f["name"]: f for f in client.get("/api/formats").json()["export"]}[
         "lilypond"]["available"]
+
+
+def test_a_corrected_file_brought_in_as_the_page_is_marked_proofread_whole(read):
+    """The join between the editor's import and the feedback module: a file
+    corrected elsewhere and imported with proofread=all is an answer key, so
+    every bar of it is vouched for; one imported without that is not."""
+    client, piece, _ = read
+    key = send(client, f"/api/pieces/{piece}/versions/import", "fixed.musicxml",
+               xml(plain(FOUR, FOUR, FOUR)), proofread="all").json()["version"]
+    marks = client.get(f"/api/versions/{key}/feedback").json()["proofread"]
+    assert [(m["first"], m["last"], m["state"]) for m in marks] == [(None, None, "proofread")]
+    with_no_claim = send(client, f"/api/pieces/{piece}/versions/import", "again.musicxml",
+                         xml(plain(FOUR, note("G4") * 4, FOUR)), parent=key).json()["version"]
+    later = client.get(f"/api/versions/{with_no_claim}/feedback").json()["proofread"]
+    assert all(m["version_id"] == key for m in later)

@@ -8305,3 +8305,37 @@ that reaches the server and is accepted prints.  **Not verified: a piece
 read by it through the server** — that needs an upload from the account.
 Pancake's CPU worker is still running, so a job goes to whichever asks
 first.
+
+
+## Feedback as an answer key: what was checked, and what was not (2026-11-30)
+
+`sheeets/feedback.py` scores a reading against the bars a person vouched for
+(design: `docs/superpowers/specs/2026-11-30-feedback-design.md`; use:
+`docs/feedback.md`). **No real page has been through it.** What was checked is
+the arithmetic, on engraved pieces whose key is known
+(`work/percussion-heldout3`), by giving the known key as the "corrected
+version" with the whole of it marked proofread:
+
+| piece | `feedback.score` | `notes.compare` on the same two files |
+|---|---|---|
+| snare-01 | 72 of 74 notes, 16 of 17 bars | 72/74, 16/17 |
+| kit-01 | 769 of 769, 61 of 72 bars, 11 missing | 769/769, 61/72, 11 missing |
+| marimba-01 | 285 of 613, 34 of 106, 4 missing, 52 extra | 285/613, 34/106, 4 missing, 52 extra |
+| marimba-02 | 181 of 183, 34 of 36 | (through a local server, `pull` and `score`) |
+
+So with everything proofread the two agree, as they must. What the new count
+adds on those: kit-01's 11 wrong bars are all bars the reading lacks, and
+**no doubt names any of them by bar** (two `bar-count` doubts name no bar);
+marimba-01 has 72 wrong staff-bars and 51 with no doubt of any kind. Those
+are engraved pieces and the figures are the benchmark's, restated; they are
+here to show the count works, not as news.
+
+What a partial key gives, on snare-01 with bars 1 to 8 marked, bar 3 called
+wrong, bar 11 unclear: 7 staff-bars proofread of 17, 26 of 26 notes, one bar
+"called wrong and not put right" counted against its `engines-differ` doubt
+and in no note count. A bar nobody marked is in no figure.
+
+Not measured, and not to be assumed: how long proofreading a page takes at a
+stand, whether "a bar a person changed is truth" holds up (it is a ruling,
+and the source is kept so it can be dropped), and anything at all about real
+paper.

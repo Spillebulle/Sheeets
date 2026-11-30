@@ -1,4 +1,5 @@
 <script lang="ts">
+  import BarFeedback from "../components/BarFeedback.svelte";
   import { tick, untrack } from "svelte";
   import { ArrowDown, ArrowLeft, ArrowUp, Copy, MousePointer2, Pencil, Plus, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "@lucide/svelte";
   import { api, go } from "../lib/client.svelte";
@@ -474,7 +475,7 @@
                 <p class="fact dim">{#each bar.voices as v, k}{k ? " · " : ""}voice {v.voice}: {v.length} quarter notes{/each}</p>
               {/if}
               {#if line.warn}<p class="fact dim">It is kept as it is. Nothing is filled in or trimmed for you.</p>{/if}
-              <!-- feedback: <BarFeedback versionId={version.id} part={bar.part} measure={bar.was} number={bar.number ?? ""} feedback={null} onchange={() => {}} /> mounts here -->
+              <BarFeedback versionId={version.id} part={bar.part} measure={bar.was} number={String(bar.number ?? "")} />
 
               <div class="eyebrow group">Bars</div>
               <div class="tools">

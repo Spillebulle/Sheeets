@@ -11,6 +11,7 @@
   import Library from "./routes/Library.svelte";
   import Editor from "./routes/Editor.svelte";
   import Settings from "./routes/Settings.svelte";
+  import Proofread from "./routes/Proofread.svelte";
 
   applyTheme(loadTheme());
 
@@ -42,6 +43,8 @@
           <Review pieceId={route.parts[1] ?? ""} />
         {:else if route.parts[0] === "edit"}
           <Editor pieceId={route.parts[1] ?? ""} />
+        {:else if route.parts[0] === "proof"}
+          <Proofread pieceId={route.parts[1] ?? ""} />
         {:else if route.parts[0] === "settings"}
           <Settings />
         {:else if route.parts[0] === "upload"}

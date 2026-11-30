@@ -1,0 +1,181 @@
+// What a person says about a reading, beyond an answer on a doubt: a bar
+// marked as what the page prints, a bar called wrong, something printed that
+// the file lacks, and the choice to send all of it to the developers.  The
+// server's words are in sheeets/feedback.py; this file is their sentences and
+// the small sums the screen needs.  Nothing here changes the music.
+
+import type { Doubt } from "./doubts";
+
+export type Remark = {
+  id: string; version_id: string; kind: "wrong" | "missing" | "unclear" | "note";
+  what: string; text: string; part: string | null; staff: number | null;
+  measure: number | null; number: string | null; page: number | null;
+  x: number | null; y: number | null; at: number;
+};
+
+export type Change = {
+  part: string; staff: number; old: number | null; new: number | null;
+  old_number: string; new_number: string; what: string[]; was: string; now: string;
+};
+
+export type PieceFeedback = {
+  piece_id: string; version_id: string | null; reading_id: string | null;
+  versions: { id: string; parent_id: string | null; created: number; made: string; decision: string }[];
+  remarks: Remark[];
+  proofread: { id: string; part: string | null; first: number | null; last: number | null; state: string; at: number }[];
+  // right: [part, bar, how]; how is marked, changed, taken or verdict.
+  truth: { right: [string, number, string][]; wrong: [string, number, string][]; unclear: [string, number][] };
+  bars: { part: string; staves: number; numbers: string[] }[];
+  changes: Change[];
+  sent: { id: string; sent: number; note: string }[];
+  unsent: boolean;
+};
+
+// What can be missing from a bar, as the server names it, in the order a
+// percussionist meets them.  One tap each: typing on a stand is the last resort.
+export const MISSING: { what: string; label: string }[] = [
+  { what: "roll", label: "Roll" },
+  { what: "rehearsal-mark", label: "Rehearsal mark" },
+  { what: "dynamic", label: "Dynamic" },
+  { what: "articulation", label: "Accent or articulation" },
+  { what: "grace-note", label: "Grace note" },
+  { what: "tie-or-slur", label: "Tie or slur" },
+  { what: "repeat", label: "Repeat" },
+  { what: "text", label: "Words" },
+  { what: "other", label: "Something else" },
+];
+
+export type BarState = "right" | "wrong" | "unclear" | "open";
+
+/** What is known of one bar: vouched for, known wrong, unclear, or nothing said. */
+export function barState(feedback: PieceFeedback, part: string, measure: number): { state: BarState; how: string } {
+  const wrong = feedback.truth.wrong.find(([p, i]) => p === part && i === measure);
+  if (wrong) return { state: "wrong", how: wrong[2] };
+  if (feedback.truth.unclear.some(([p, i]) => p === part && i === measure)) return { state: "unclear", how: "" };
+  const right = feedback.truth.right.find(([p, i]) => p === part && i === measure);
+  return right ? { state: "right", how: right[2] } : { state: "open", how: "" };
+}
+
+const HOW: Record<string, string> = {
+  marked: "You marked this bar as what the page prints.",
+  changed: "You corrected this bar, so it counts as what the page prints.",
+  taken: "You chose this bar from a suggestion, so it counts as what the page prints.",
+  verdict: "You answered a doubt on this bar: the file is right.",
+  "remarked wrong": "You said this bar is wrong. It is still to fix.",
+  "doubt answered wrong": "You answered a doubt on this bar: the file is wrong. It is still to fix.",
+  "doubt answered suggestion": "You answered a doubt on this bar: the suggestion is right. It is still to put in.",
+};
+
+/** The sentence under a selected bar. */
+export function barSentence(state: BarState, how: string): string {
+  if (state === "open") return "Nothing has been said about this bar.";
+  if (state === "unclear") return "You said the page itself does not settle this bar. It is left out of every count.";
+  return HOW[how] ?? (state === "right" ? "This bar counts as what the page prints." : "This bar is marked wrong.");
+}
+
+/**
+ * The state of a whole column of the score (one bar through every part), for
+ * tinting the reading: wrong if any part is, right only when every part is.
+ */
+export function columnState(feedback: PieceFeedback, measure: number): BarState {
+  const states = feedback.bars.filter((b) => measure < b.numbers.length)
+    .map((b) => barState(feedback, b.part, measure).state);
+  if (!states.length) return "open";
+  if (states.includes("wrong")) return "wrong";
+  if (states.includes("unclear")) return "unclear";
+  return states.every((s) => s === "right") ? "right" : "open";
+}
+
+/** "12 of 40 bars proofread", and how many are known wrong. */
+export function progress(feedback: PieceFeedback): { right: number; wrong: number; total: number; label: string } {
+  const total = feedback.bars.reduce((sum, b) => sum + b.numbers.length, 0);
+  const right = feedback.truth.right.length, wrong = feedback.truth.wrong.length;
+  const label = `${right} of ${total} ${total === 1 ? "bar" : "bars"} proofread`
+    + (wrong ? `, ${wrong} marked wrong` : "");
+  return { right, wrong, total, label };
+}
+
+/**
+ * The bars "everything up to here is right" covers: back from the chosen bar
+ * to the bar after the last one already vouched for, so one tap at the end
+ * of a line marks the line.  Bars called wrong on the way are inside the
+ * range and stay wrong (the server keeps them out of the truth).
+ */
+export function rangeUpTo(feedback: PieceFeedback, part: string, measure: number): { first: number; last: number } {
+  let first = measure;
+  while (first > 0 && barState(feedback, part, first - 1).state !== "right") first--;
+  return { first, last: measure };
+}
+
+/**
+ * Which bar of the file a measure drawn on the page is.  The drawing carries
+ * the printed number only, and a number is not always one bar's: where it is
+ * unique it decides, otherwise the bar's place among the drawn measures does.
+ */
+export function measureIndex(numbers: string[], printed: string | null, ordinal: number): number | null {
+  if (printed !== null) {
+    const first = numbers.indexOf(printed);
+    if (first >= 0 && numbers.indexOf(printed, first + 1) < 0) return first;
+  }
+  return ordinal >= 0 && ordinal < numbers.length ? ordinal : null;
+}
+
+/** Which part a staff of a drawn measure belongs to, counted from the top. */
+export function partOfStaff(bars: PieceFeedback["bars"], staffIndex: number): string | null {
+  let seen = 0;
+  for (const bar of bars) {
+    seen += Math.max(1, bar.staves);
+    if (staffIndex < seen) return bar.part;
+  }
+  return bars.length ? bars[bars.length - 1].part : null;
+}
+
+/** One remark as a line: where, and what. */
+export function remarkLine(remark: Remark): { where: string; what: string } {
+  const where = remark.measure !== null ? `Bar ${remark.number || remark.measure + 1}`
+    : remark.page !== null ? `Scan page ${remark.page}` : "The whole piece";
+  const missing = MISSING.find((m) => m.what === remark.what)?.label.toLowerCase();
+  const what = remark.kind === "wrong" ? "Wrong"
+    : remark.kind === "missing" ? `Missing: ${missing ?? "something"}`
+    : remark.kind === "unclear" ? "The page is unclear" : "Note";
+  return { where, what: remark.text ? `${what}. ${remark.text}` : what };
+}
+
+const WHAT: Record<string, string> = {
+  notes: "notes", rests: "rests", noteheads: "notehead shapes", rolls: "rolls",
+  frame: "clef, key or time", "grace-notes": "grace notes", bar: "",
+};
+
+/** One changed bar as a line for the list of what was corrected. */
+export function changeLine(change: Change): string {
+  if (change.old === null) return `Bar ${change.new_number} put in`;
+  if (change.new === null) return `Bar ${change.old_number} taken out`;
+  const what = change.what.map((w) => WHAT[w] ?? w).filter(Boolean).join(", ");
+  return `Bar ${change.new_number}: ${what} changed`;
+}
+
+/** What the send panel says about where a piece's feedback stands. */
+export function sendState(feedback: PieceFeedback): { label: string; tone: "neutral" | "good" | "caution"; action: string } {
+  if (!feedback.sent.length) return { label: "Not sent. Nothing about this piece has left your library.", tone: "neutral", action: "Send to the developers" };
+  if (feedback.unsent) return { label: "Changed since it was sent. The developers have the earlier state.", tone: "caution", action: "Send again" };
+  return { label: "Sent. The developers have this piece as it is now.", tone: "good", action: "Send again" };
+}
+
+// The answers on a doubt.  Right and Wrong were all there was; a doubt that
+// offers another reading can now be answered "the suggestion is right", and
+// any doubt "the page is unclear".
+export type Answer = "right" | "wrong" | "suggestion" | "unclear";
+
+export function answers(doubt: Doubt): { state: Answer; label: string; title: string }[] {
+  const out: { state: Answer; label: string; title: string }[] = [];
+  if (doubt.suggestions.length && !doubt.resolved) {
+    out.push({ state: "suggestion", label: "Suggestion is right",
+      title: "The file is wrong here and what the doubt suggests is what the page prints." });
+  }
+  out.push({ state: "unclear", label: "Page is unclear",
+    title: "The page itself does not settle it: smudged, cut off or ambiguous. Left out of every count." });
+  return out;
+}
+
+/** Whether an answer counts as looked at (anything but open). */
+export function answered(state: string): boolean { return state !== "open"; }
