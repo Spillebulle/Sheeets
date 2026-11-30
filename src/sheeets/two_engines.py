@@ -49,6 +49,7 @@ from .transcribe import (
     Progress,
     TranscribeResult,
     _describe,
+    front_matter_of,
     _page_of,
     _preview,
     number_doubts,
@@ -2191,7 +2192,7 @@ def read_with_two_engines(
     temporary = None if workdir else tempfile.TemporaryDirectory(prefix="sheeets-two-")
     holder = Path(workdir or temporary.name)
     common = dict(pages=pages, dpi=dpi, reuse=reuse, jobs=jobs, preview=False, title=title,
-                  progress=progress)
+                  progress=progress, front=False)   # the front matter is read once, below
     try:
         # A page printing one-line staves is read with four lines drawn round
         # each (`one_line_pages`, `render`'s `oneline`); any other is not touched.
@@ -2210,7 +2211,8 @@ def read_with_two_engines(
         except Exception as exc:
             say(f"the first engine read nothing ({exc}); using the second alone")
             return transcribe(source, out, engine=second, readings=readings,
-                              workdir=holder / "second", **{**common, "preview": preview})
+                              workdir=holder / "second",
+                              **{**common, "preview": preview, "front": True})
         tree = ET.parse(main.musicxml)
         warnings = list(main.warnings)
         doubts = list(main.doubts)
@@ -2305,12 +2307,16 @@ def read_with_two_engines(
                                   getattr(first, "name", first), getattr(second, "name", second))
             if why:
                 say(why)
+                theirs, front_block = front_matter_of(
+                    other, check.pages, source, pages, dpi, title, list(check.doubts),
+                    warnings, say)
                 other.write(out, encoding="UTF-8", xml_declaration=True)
                 result = replace(
                     check, musicxml=out, report=out.with_suffix(".doubts.json"),
+                    front_matter=front_block,
                     doubts=[Doubt(SECOND_WROTE, why,
                                   suggestions=["check the parts against the scan"]),
-                            *check.doubts],
+                            *theirs],
                     warnings=[*check.warnings,
                               *(f"{getattr(first, 'name', first)}: {line}"
                                 for line in main.warnings)],
@@ -2433,8 +2439,12 @@ def read_with_two_engines(
         if drawn:  # last: every check above was made on the staff as drawn
             from . import one_line
             doubts.extend(Doubt(**found) for found in one_line.write(tree, main.pages, drawn))
+        # Last of all, and no note is touched: the words round the music.
+        doubts, front_block = front_matter_of(tree, main.pages, source, pages, dpi, title,
+                                              doubts, warnings, say)
         tree.write(out, encoding="UTF-8", xml_declaration=True)
         result = replace(main, musicxml=out, report=out.with_suffix(".doubts.json"),
+                         front_matter=front_block,
                          doubts=doubts, warnings=warnings, compared=compared, agreed=agreed,
                          unchecked=len(unchecked),
                          engine=f"{getattr(first, 'name', first)}, "

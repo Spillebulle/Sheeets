@@ -73,6 +73,17 @@ CREATE TABLE IF NOT EXISTS setlists (
 # Columns added after a data folder may already exist: (table, column, definition).
 MIGRATIONS = [
     ("jobs", "attempts", "INTEGER NOT NULL DEFAULT 0"),
+    # A piece's details (`server/details.py`): the library's copy of what the
+    # current version's file states, what the page was read as saying, and
+    # which of them a person has set (those a later reading never overwrites).
+    ("pieces", "subtitle", "TEXT NOT NULL DEFAULT ''"),
+    ("pieces", "composer", "TEXT NOT NULL DEFAULT ''"),
+    ("pieces", "arranger", "TEXT NOT NULL DEFAULT ''"),
+    ("pieces", "lyricist", "TEXT NOT NULL DEFAULT ''"),
+    ("pieces", "instrument", "TEXT NOT NULL DEFAULT ''"),
+    ("pieces", "movements_json", "TEXT NOT NULL DEFAULT '[]'"),
+    ("pieces", "read_json", "TEXT NOT NULL DEFAULT '{}'"),
+    ("pieces", "edited_json", "TEXT NOT NULL DEFAULT '{}'"),
 ]
 
 

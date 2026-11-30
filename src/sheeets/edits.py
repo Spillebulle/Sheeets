@@ -38,6 +38,8 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from xml.etree import ElementTree as ET
 
+from . import front_matter
+
 
 class Refused(Exception):
     """The edit cannot be applied; the message is a sentence to show."""
@@ -68,7 +70,7 @@ RHYTHMIC = {"duration", "rest", "note", "insert", "delete", "tuplet"}
 BAR_OPS = {"insert-bar", "delete-bar", "duplicate-bar"}
 OPS = ("pitch", "move", "duration", "rest", "note", "head", "tie", "tuplet", "tremolo",
        "accidental", "insert", "delete", "insert-bar", "delete-bar", "duplicate-bar",
-       "time", "clef", "key")
+       "time", "clef", "key", "front", "movement")
 
 
 # ------------------------------------------------------------------ helpers
@@ -943,6 +945,14 @@ def _empty_bar(frame: Frame) -> ET.Element:
     return fresh
 
 
+def _movement_mark(child: ET.Element) -> bool:
+    """A movement's mark or its drawn heading (`front_matter`): it belongs to
+    the place, like a line break, not to the notes of the bar."""
+    return (child.tag == "grouping" and child.get("member-of") == front_matter.MOVEMENT) or (
+        child.tag == "direction" and (child.get("id") or "").startswith(
+            (front_matter.TITLE_ID, front_matter.TEMPO_ID)))
+
+
 def _put(part: ET.Element, at: int, fresh: ET.Element) -> None:
     """Put a bar in as measure `at`, numbered after the bar before it; the
     numbers after it go up by one for as long as they followed on."""
@@ -953,7 +963,7 @@ def _put(part: ET.Element, at: int, fresh: ET.Element) -> None:
         # The first bar says what the part is read under; that stays first.
         moved = 0
         for child in list(later[0]):
-            if child.tag in ("print", "attributes"):
+            if child.tag in ("print", "attributes") or _movement_mark(child):
                 later[0].remove(child)
                 fresh.insert(moved, child)
                 moved += 1
@@ -1006,7 +1016,7 @@ def _op_duplicate_bar(tree, op) -> Done:
         fresh = copy.deepcopy(old)
         fresh.attrib.pop(WAS, None)
         for child in list(fresh):
-            if child.tag in ("print", "attributes") or (
+            if child.tag in ("print", "attributes") or _movement_mark(child) or (
                     child.tag == "direction"
                     and child.find("direction-type/rehearsal") is not None):
                 fresh.remove(child)
@@ -1034,6 +1044,12 @@ def _op_delete_bar(tree, op) -> Done:
             if heir.find("print") is None:
                 for at, printing in enumerate(old.findall("print")):
                     heir.insert(at, printing)
+            # A movement that began with the bar taken out begins with the next.
+            if not front_matter.starts_movement(heir):
+                at = sum(1 for c in heir if c.tag in ("print", "attributes"))
+                for mark in [c for c in old if _movement_mark(c)]:
+                    heir.insert(at, mark)
+                    at += 1
             # What the bar stated (divisions, key, time, clef) still holds for
             # the bars after it, unless the next bar states its own.
             for attributes in old.findall("attributes"):
@@ -1252,12 +1268,72 @@ def _op_key(tree, op) -> Done:
     return Done(said, bars, [])
 
 
+_FRONT_NAMES = {"part": "instrument", "rights": "copyright line"}
+
+
+def _op_front(tree, op) -> Done:
+    """State one of the piece's details: its title, a name, the part's name."""
+    name, text = op.get("field"), op.get("text")
+    if name not in front_matter.FIELDS or not isinstance(text, str):
+        raise Refused("A piece has no such detail.")
+    text = " ".join(text.split())
+    if len(text) > 300:
+        raise Refused("That is too long for a title or a name.")
+    said = _FRONT_NAMES.get(name, name)
+    if front_matter.fields(tree).get(name, "") == text:
+        raise Refused(f"The {said} is that already.")
+    front_matter.set_field(tree, name, text)
+    return Done(f"the {said} set to \u201c{text}\u201d" if text else f"the {said} taken out",
+                [], [])
+
+
+def _op_movement(tree, op) -> Done:
+    """Say that a movement starts at a bar (with `title`, `number`), move the
+    start that is there to another bar (`to`), or take it away (`remove`)."""
+    index = op.get("measure")
+    parts = _parts(tree)
+    bars = parts[0].findall("measure") if parts else []
+    if not isinstance(index, int) or not 0 <= index < len(bars):
+        raise Refused("The file has no such bar.")
+    first = parts[0].get("id")
+    here = next((m for m in front_matter.movements(tree) if m["measure"] == index), None)
+    name = _bar_name(bars[index], index)
+    if op.get("remove"):
+        if here is None:
+            raise Refused(f"No movement starts at {name}.")
+        front_matter.remove_movement(tree, index)
+        return Done(f"the movement start at {name} taken away", [(first, index)], [])
+    if "to" in op:
+        to = op.get("to")
+        if here is None:
+            raise Refused(f"No movement starts at {name}.")
+        if not isinstance(to, int) or not 0 <= to < len(bars) or to == index:
+            raise Refused("A movement's start is moved to another bar of the file.")
+        if any(m["measure"] == to for m in front_matter.movements(tree)):
+            raise Refused(f"A movement starts at {_bar_name(bars[to], to)} already.")
+        front_matter.move_movement(tree, index, to)
+        return Done(f"the movement start at {name} moved to {_bar_name(bars[to], to)}",
+                    [(first, index), (first, to)], [])
+    title = " ".join(str(op.get("title") or "").split())
+    if len(title) > 200:
+        raise Refused("That is too long for a movement's title.")
+    number = " ".join(str(op.get("number") or "").split())
+    if not number and title:
+        found = front_matter.numbered(title)
+        number = found[0] if found else ""
+    if here is not None and (here["title"], here["number"]) == (title, number):
+        raise Refused(f"A movement starts at {name} already, with that title.")
+    front_matter.set_movement(tree, index, number, title)
+    return Done(f"a movement starts at {name}" + (f": \u201c{title}\u201d" if title else ""),
+                [(first, index)], [])
+
+
 _APPLY = {"pitch": _op_pitch, "move": _op_pitch, "duration": _op_duration, "rest": _op_rest,
           "note": _op_note, "head": _op_head, "tie": _op_tie, "tuplet": _op_tuplet,
           "tremolo": _op_tremolo, "accidental": _op_accidental, "insert": _op_insert,
           "delete": _op_delete, "insert-bar": _op_insert_bar, "delete-bar": _op_delete_bar,
           "duplicate-bar": _op_duplicate_bar, "time": _op_time, "clef": _op_clef,
-          "key": _op_key}
+          "key": _op_key, "front": _op_front, "movement": _op_movement}
 
 
 # ------------------------------------------------------------- a whole edit
@@ -1337,6 +1413,10 @@ def _stated(measure: ET.Element) -> list[str]:
         for clef in attributes.findall("clef"):
             out.append(f"clef {clef.findtext('sign')}{clef.findtext('line') or ''}"
                        + (f" staff {clef.get('number')}" if clef.get("number") else ""))
+    for grouping in measure.findall("grouping"):
+        if grouping.get("member-of") == front_matter.MOVEMENT:
+            said = {f.get("type"): (f.text or "").strip() for f in grouping.findall("feature")}
+            out.append(f"movement {said.get('title') or said.get('number') or ''}".strip())
     return out
 
 

@@ -125,6 +125,9 @@ class TranscribeResult:
     # engine was to check and did not: a staff it has no match for, a page it
     # could not read, the whole file where it read nothing.
     unchecked: int = 0
+    # The words round the music as `front_read` read them off the pages: each
+    # field with its page, box, confidence and whether it was written.
+    front_matter: dict | None = None
 
     def flagged(self) -> set[tuple[str, int]]:
         """(part id, measure index) of every bar some doubt points at."""
@@ -187,6 +190,7 @@ class TranscribeResult:
             "bars_to_check": len(self.flagged()),
             "wider_doubts": sum(1 for d in self.doubts
                                 if d.measure is None and not d.resolved),
+            "front_matter": self.front_matter,
             "doubts": [asdict(d) for d in self.doubts],
             # The doubts stay as they were found (a review is kept by a doubt's
             # place in that list); this is the order to read them in.
@@ -1227,6 +1231,7 @@ def transcribe(
     preview: bool = True,
     title: str = "",
     progress: Progress | None = None,
+    front: bool = True,
 ) -> TranscribeResult:
     """Read every page of `source` and write the music as one MusicXML file.
 
@@ -1530,6 +1535,10 @@ def transcribe(
 
     if title:
         score_xml.set_titles(tree, title=title, part_abbreviation=None)
+    front_block = None
+    if front:   # the title, the names, the movements: read off the page, not the engine
+        doubts, front_block = front_matter_of(tree, spans, src, indices, dpi, title,
+                                              doubts, warnings, say)
     musicxml = score_xml.write(tree, out)
     parts = _describe_parts(tree)
     measures = max((len(p.findall("measure")) for p in tree.getroot().findall("part")),
@@ -1539,7 +1548,7 @@ def transcribe(
         source=str(source), engine=recognizer.name, musicxml=musicxml,
         report=out.with_suffix(".doubts.json"), preview=None, parts=parts,
         measures=measures, pages=spans, doubts=doubts, warnings=warnings,
-        compared=compared, agreed=agreed,
+        compared=compared, agreed=agreed, front_matter=front_block,
     )
     if preview:
         try:
@@ -1549,6 +1558,23 @@ def transcribe(
     result.report.write_text(json.dumps(result.as_dict(), indent=2), encoding="utf-8")
     say(result.summary())
     return result
+
+
+def front_matter_of(tree: ET.ElementTree, spans, source, pages, dpi: float, title: str,
+                    doubts: list[Doubt], warnings: list[str], say: Progress):
+    """The title, the names, the part's name and the movements, read off the
+    pages by `front_read` and written into `tree` where they were surely
+    read; everything else it read is a doubt.  No note is touched, and a
+    failure here costs only the words: (the doubts with its own added, the
+    sidecar's `front_matter` block or None)."""
+    try:
+        from . import front_read
+
+        found, block = front_read.read_into(tree, spans, source, pages, dpi, title, say)
+    except Exception as exc:
+        warnings.append(f"the front matter was not read ({_brief(exc)})")
+        return doubts, None
+    return [*doubts, *(Doubt(**fields) for fields in found)], block
 
 
 def take_bars_from_detections(facts, per_page: dict[int, list[tuple[int, list[int]]]]
