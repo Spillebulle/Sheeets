@@ -157,8 +157,9 @@ def _crossings(ink, box, stem, others, sx, left, right, run, w, space) -> int:
     """Strokes counted along their own slope.  The staff lines looked
     through, each row of the picture beside the stem is taken on a slant --
     a stroke rises to the right -- and a stroke is a run of such rows with
-    ink a quarter of a head out on both sides of the stem and none a head and
-    a quarter away.  The slant that finds most is taken.
+    ink a quarter of a head out on both sides of the stem and none a head
+    of a head away (16ths in a triplet stand a head apart, and the second beam
+    between two of them is otherwise a level stroke).  The slant that finds most is taken.
 
     This is how strokes are told apart where they stand close, lie on a staff
     line or lean into one another: on a publisher's part three strokes inside
@@ -206,8 +207,8 @@ def _crossings(ink, box, stem, others, sx, left, right, run, w, space) -> int:
     cut = win.copy()
     cut[:, (xs >= lo) & (xs <= hi)] = False
     labels, n = ndimage.label(cut, structure=np.ones((3, 3), dtype=int))
-    long = np.zeros(n + 1, dtype=bool)             # pieces that run on a head and a quarter from the stem
-    edge = int(round(1.2 * w))
+    long = np.zeros(n + 1, dtype=bool)             # pieces that run on a head from the stem
+    edge = int(round(1.0 * w))
     for label in set(labels[:, np.abs(xs) >= edge].ravel().tolist()) - {0}:
         long[label] = True
     short = cut & ~long[labels]

@@ -183,3 +183,18 @@ def test_a_ledger_line_across_a_stem_is_not_a_roll_stroke():
     x = _stem_up(ink, box, 100)
     _bar(ink, x - 18, x + 18, 170, 2)
     assert strokes.across(ink, box, "up")[0] == 0
+
+
+def test_a_short_beam_to_a_stem_close_by_is_not_a_roll_stroke():
+    """16ths in a triplet stand a head apart: the second beam between two of
+    them is no thicker than a stroke and ends a head away on either side.
+    One note of the owner's first proofread part was given a roll by it; a
+    stroke reaches 0.4 to 0.6 of a head from its stem."""
+    ink = _page()
+    box = _head(ink, 100, 200)
+    x = _stem_up(ink, box, 100)
+    for side in (-28, 28):                         # the neighbours' stems
+        ink[100:200, x + side:x + side + 3] = True
+    _bar(ink, x - 28, x + 31, 100, 9)              # the beam over all three
+    _bar(ink, x - 28, x + 31, 118, 7)              # the second beam, stem to stem
+    assert strokes.across(ink, box, "up")[0] == 0
