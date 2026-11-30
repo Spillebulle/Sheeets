@@ -8186,3 +8186,122 @@ and 2 heads that took an invented triangle are now plain (the key has a
 diamond there, so they are still wrong, but no longer a shape the page does
 not print).  No fleet output had a copied triangle.  847 tests in the image,
 smoke passed, `/api/health` ok.
+
+## Copisteria on a GPU, and what the timing run found broken (2026-11-30)
+
+Task 13 of the first plan: a worker on `lin-fridge-01`'s RTX 2070, and the
+development PC's RTX 3080 for local work.  Only Copisteria can use a GPU;
+Audiveris and tesseract cannot.
+
+### What a CUDA torch does to Copisteria if nothing is said
+
+Its detector takes the GPU by itself whenever torch can see one
+(`detect.Detector`), its reader only with `--device`, and on a GPU both leave
+float32 for bfloat16 (an autocast round the detector, the dtype handed to
+`EvidenceNet.basis`).  So installing CUDA wheels alone would move half of it
+and change its arithmetic.  The wrapper (`copisteria-safe.py`, here and in
+`docker/`) now decides both: `COPISTERIA_DEVICE` is `cpu` (default) or
+`cuda`, and on a GPU `COPISTERIA_PRECISION` is `float32` (default) or
+`bfloat16`.
+
+### Forty pages, read on each (agreement, not accuracy)
+
+14 systems of `olimpic-fresh`, 21 pages of `percussion-heldout3` (clean and
+photocopied), 5 generated; each page a fresh process and its own copy, so no
+cached detections cross over.  torch 2.15.0 everywhere (`+cpu`, `+cu132`).
+
+| against this PC's CPU reading | notes the same, of 6,938 | bars the same, of 1,029 | pages with a differing bar |
+|---|---|---|---|
+| the CUDA environment told `cpu` | 6,938 | 1,029 | 0 (first 2 pages byte-identical; not run on all 40) |
+| RTX 3080, float32 | 6,934 | 1,026 | 3 |
+| RTX 3080, bfloat16 (its own default) | 6,842 | 1,009 | 9 |
+| fridge image, its CPU (i5-9400F) | 6,938 | 1,029 | 0 |
+| fridge image, RTX 2070, float32 | 6,935 | 1,027 | 2 |
+
+- **bfloat16 reads differently**: 96 notes and 20 bars in 40 pages, and on
+  two small one-line snare pages almost every note.  Nothing here says which
+  reading is the better one; every figure in this file was measured in
+  float32, so float32 is what a GPU is held to.
+- **float32 on a GPU is not bit-identical either**: 3 or 4 notes in 6,938.
+  The detections differ in their last digits on every page (0 of 40
+  detection files identical) and now and then one crosses a threshold.  That
+  is rounding, it cannot be configured away, and it means a piece read by
+  the GPU worker can differ from the same piece read on a CPU by a bar in a
+  few hundred.
+- bfloat16 was **no faster** than float32 on the 3080 (451 s against 439 s
+  for the forty), so nothing is given up.
+
+### Time
+
+Seconds a page, one process a page as `CopisteriaRecognizer` runs it (median
+of the 26 full pages; the 14 single systems are 9 to 10 s on anything,
+because that is mostly starting Python and loading the models):
+
+| | CPU | GPU, float32 |
+|---|---|---|
+| this PC (RTX 3080) | 18.6 | 11.7 |
+| fridge (i5-9400F, RTX 2070), all 40 pages | 14.8 | 7.3 |
+
+In one process with the models loaded once, a full page on the 3080 is 7 s
+against 14 s.  Peak GPU memory for a page: 0.8 GB allocated, 1.0 reserved.
+The 2070 had 2.2 of 8 GB in use by the owner's other containers.
+
+A whole piece, both engines, three readings (an engraved two-page drum-kit
+part from `percussion-heldout3`, 61 bars, 769 notes):
+
+| where | time | |
+|---|---|---|
+| this PC, Copisteria on CPU, `--jobs 3` | 314 s | |
+| this PC, Copisteria on the 3080 | 358 s | the same file, byte for byte |
+| pancake, the deployed image, `--jobs 6` | 639 s | second reading failed (below); 768 of 769 notes as the PC |
+| fridge, GPU image, `--jobs 3` | 261 s | 769 of 769 notes as the PC |
+
+**The GPU does not make a two-engine job faster on this PC**: Audiveris,
+three readings a page and a fourth pass for drum notation, is nearly all of
+it.  The fridge worker is 2.4 times faster than pancake's because its
+processor is seven years newer, and a little because of the card.  What a
+GPU is worth is Copisteria alone: the benchmarks that read hundreds of pages
+with it, and `--engine copisteria`.  The next thing to do for speed there is
+to stop starting a process a page (its pipeline takes many pages in one
+call); for a whole job it is Audiveris, and nothing was tried.
+
+### Found by the timing run: the image had no small detector
+
+`two_engines.read_again` reads with `--detector 2m`, whose weights
+(`small/v7_obj-recall_best.pt`) are in a second published model,
+`kobimusic/copista-2m`.  The Dockerfile fetched only `copista-28m`.  So in
+the deployed image every second reading has failed since it was introduced
+on 2026-11-12 — "copisteria was not read again (copisteria could not read
+any page)" — and with it the review order's first witness
+(`reread_differs`) and `take_second_readings`.  The 847 tests and the smoke
+run cannot see it: no test runs an engine.  The Dockerfile now fetches both,
+pinned (`c37d89e`) and hash-checked against this PC's file.  **The GPU image
+has the fix; pancake's `sheeets:latest` does not until it is rebuilt.**
+
+### Building on fridge
+
+- From a container on fridge, `archive.ubuntu.com` and `security.ubuntu.com`
+  answer on neither port 80 nor 443 (a TCP connection opens on 443 and the
+  TLS handshake never finishes); `mirrors.edge.kernel.org`,
+  `no.archive.ubuntu.com` and `ftp.acc.umu.se` answer.  Pancake builds from
+  Canonical's servers without trouble.  The Dockerfile takes `APT_MIRROR`.
+  apt will not use HTTPS without a certificate bundle even with
+  `Verify-Peer=false`, so "switch to HTTPS" is not a way round it.
+- The driver is 590.48 ("CUDA 13.1"); the `cu132` wheels run on it, which
+  keeps torch at pancake's 2.15.0.
+- `docker/remote.py` builds through Portainer from a tar of exactly what the
+  Dockerfile copies, and runs a command in a fresh container.  From Git Bash
+  it needs `MSYS_NO_PATHCONV=1`, or `/opt/...` arrives as `C:/Program
+  Files/Git/opt/...`.
+
+### Deployed
+
+Portainer stack `sheeets-gpu` (id 61) on `lin-fridge-01`, image
+`sheeets:gpu` (`09df10908b41`), one service: `sheeets worker --server
+https://sheeets.blarrowtv.com --jobs 3`, `COPISTERIA_DEVICE=cuda`, float32,
+its own worker token (label `fridge-gpu`).  847 tests passed in the image on
+the card.  The container is up and its log is silent, which is what a worker
+that reaches the server and is accepted prints.  **Not verified: a piece
+read by it through the server** — that needs an upload from the account.
+Pancake's CPU worker is still running, so a job goes to whichever asks
+first.

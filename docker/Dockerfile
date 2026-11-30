@@ -21,8 +21,13 @@ ARG TESSDATA_COMMIT=ced78752cc61322fb554c280d13360b35b8684e4
 ARG TESSDATA_SHA256=daa0c97d651c19fba3b25e81317cd697e9908c8208090c94c3905381c23fc047
 ARG COPISTERIA_COMMIT=c685f280914d91a694494588d9f6a376d7917eba
 ARG COPISTA_REVISION=44464d11234a22ba23634ec8eb1e31e3b012021a
-# cpu, or a CUDA wheel index name such as cu126 for the GPU worker (Task 13).
+ARG COPISTA_2M_REVISION=c37d89e1e52edc95c1a73bda0aea5f2f71a9c763
+# cpu, or a CUDA wheel index name for the GPU worker (docker/README.md, "A GPU
+# worker"), and the packages to take from it, so a version can be pinned.
 ARG TORCH_INDEX=cpu
+ARG TORCH_PACKAGES="torch torchvision"
+# Empty for Ubuntu's own servers, or a mirror's URL ending in /ubuntu.
+ARG APT_MIRROR=
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
@@ -30,6 +35,16 @@ ENV DEBIAN_FRONTEND=noninteractive \
     SHEEETS_AUDIVERIS=/opt/audiveris/bin/Audiveris \
     TESSDATA_PREFIX=/opt/tessdata \
     SHEEETS_DATA=/data
+
+# An Ubuntu mirror, for a host that cannot reach Canonical's own servers.
+# From a container on lin-fridge-01, archive.ubuntu.com and
+# security.ubuntu.com answer on neither port 80 nor 443 while other mirrors
+# do (measured 2026-11-30).  apt checks the archive's signature whatever
+# server the lists came from.
+RUN if [ -n "${APT_MIRROR}" ]; then \
+        sed -i "s|http://archive.ubuntu.com/ubuntu|${APT_MIRROR}|g; s|http://security.ubuntu.com/ubuntu|${APT_MIRROR}|g" \
+            /etc/apt/sources.list.d/ubuntu.sources; \
+    fi
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 python3-venv python3-pip ca-certificates curl git \
@@ -58,20 +73,26 @@ RUN mkdir -p /opt/tessdata \
     && echo "${TESSDATA_SHA256}  /opt/tessdata/eng.traineddata" | sha256sum -c -
 
 # Copisteria in its own environment, at the commit that was measured, with
-# its weights from the published model at a fixed revision, checked by hash.
+# its weights from the published models at fixed revisions, checked by hash.
+# Both detectors: until 2026-11-30 only copista-28m's was fetched, so every
+# second reading (`--detector 2m`, two_engines.read_again) failed in the image
+# and the deployed worker said only "copisteria was not read again".
 RUN git clone https://github.com/kobimusic/copisteria /opt/copisteria \
     && git -C /opt/copisteria checkout "${COPISTERIA_COMMIT}" \
     && python3 -m venv /opt/copisteria/.venv \
     && /opt/copisteria/.venv/bin/pip install --no-cache-dir \
-        --index-url "https://download.pytorch.org/whl/${TORCH_INDEX}" torch torchvision \
+        --index-url "https://download.pytorch.org/whl/${TORCH_INDEX}" ${TORCH_PACKAGES} \
     && /opt/copisteria/.venv/bin/pip install --no-cache-dir -e /opt/copisteria \
     && /opt/copisteria/.venv/bin/pip install --no-cache-dir "huggingface_hub>=0.24" \
     && /opt/copisteria/.venv/bin/hf download kobimusic/copista-28m \
         --revision "${COPISTA_REVISION}" --include "*.pt" --local-dir /opt/copisteria/models \
+    && /opt/copisteria/.venv/bin/hf download kobimusic/copista-2m \
+        --revision "${COPISTA_2M_REVISION}" --include "small/*.pt" --local-dir /opt/copisteria/models \
     && cd /opt/copisteria/models \
     && printf '%s  %s\n' \
         7a3eb0362b44016e941680c5df1e133239576592ab134057c3dbac8e9f3b8838 evidence-2m.pt \
         9f1db282271fb1064461387da4a2e15de14b099c49b619c21429cdc45be85cfe small/v7_obj-recall-30m_best.pt \
+        b6dd1d9e0431e267f088ab5a2201c102920cd3da806f77950c9df6217aeb76e4 small/v7_obj-recall_best.pt \
        | sha256sum -c - \
     && rm -rf /opt/copisteria/models/.cache
 COPY docker/copisteria-safe.py /opt/copisteria-safe.py

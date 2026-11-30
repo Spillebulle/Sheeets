@@ -1,0 +1,37 @@
+# A Sheeets worker on lin-fridge-01, whose RTX 2070 reads Copisteria's half of
+# a piece.  It has no API of its own: it claims jobs from the server on
+# lin-pancake-01 over HTTPS, like any other worker (docker/README.md, "A GPU
+# worker").  Image `sheeets:gpu` is the same Dockerfile built with CUDA wheels.
+#
+# The card is shared with the owner's other containers (Plex, Immich,
+# InvokeAI, Viseron: 2.2 of 8 GB in use when measured), and one Copisteria
+# page peaks near 1 GB, so pages are read three at a time and no more.
+name: sheeets-gpu
+
+services:
+  worker:
+    image: sheeets:gpu
+    command: ["sheeets", "worker", "--server", "https://sheeets.blarrowtv.com", "--workdir", "/work", "--jobs", "3"]
+    restart: unless-stopped
+    environment:
+      SHEEETS_WORKER_TOKEN: ${SHEEETS_WORKER_TOKEN:-}
+      # cuda, held to float32: bfloat16 is faster and reads differently.
+      COPISTERIA_DEVICE: cuda
+      COPISTERIA_PRECISION: float32
+    volumes:
+      - sheeets-work:/work
+    healthcheck:
+      disable: true
+    labels:
+      # a local image: there is nothing for Watchtower to pull
+      com.centurylinklabs.watchtower.enable: "false"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+volumes:
+  sheeets-work:

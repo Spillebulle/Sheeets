@@ -1,0 +1,145 @@
+"""Build the image on one of the owner's Docker hosts through Portainer, and run things in it.
+
+There is no Docker on the development PC, so the image is built where it runs:
+the build context is tarred here (the web UI already built, see README.md) and
+sent to Portainer's build API.  Nothing under fleet/ or work/ and no PDF can be
+in the tar: it holds only the paths the Dockerfile copies.
+
+    python docker/remote.py build 6 sheeets:gpu TORCH_INDEX=cu130 "TORCH_PACKAGES=torch==2.14.1 torchvision"
+    python docker/remote.py run   6 sheeets:gpu --gpu -- sheeets-smoke
+    python docker/remote.py run   2 sheeets:latest -- sheeets engines
+
+The first argument is Portainer's environment id.  PORTAINER_URL and
+PORTAINER_TOKEN come from ~/.secrets/homelab.env and are never printed.
+The owner's servers are touched only with the owner's OK (CLAUDE.md).
+"""
+from __future__ import annotations
+
+import io
+import json
+import sys
+import tarfile
+import time
+from pathlib import Path
+
+import httpx
+
+ROOT = Path(__file__).resolve().parent.parent
+CONTEXT = ["pyproject.toml", "README.md", "LICENSE", "src", "tests", "tools/make_fixture.py", "docker"]
+NEVER = (".pdf", ".mxl", ".musicxml", ".pyc")
+
+
+def secrets() -> dict:
+    out = {}
+    path = Path.home() / ".secrets" / "homelab.env"
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        key, eq, value = line.strip().partition("=")
+        if eq and not key.startswith("#"):
+            out[key.strip()] = value.strip().strip("\"'")
+    return out
+
+
+def client(timeout: float = 120) -> httpx.Client:
+    s = secrets()
+    base = "https://" + s["PORTAINER_URL"].removeprefix("https://").rstrip("/")
+    return httpx.Client(base_url=base, headers={"X-API-Key": s["PORTAINER_TOKEN"]}, timeout=timeout)
+
+
+def context() -> bytes:
+    """The build context: only what the Dockerfile copies, and no score."""
+    if not (ROOT / "src/sheeets/server/web/index.html").is_file():
+        sys.exit("build the web UI first: cd app && npm run build")
+    held = io.BytesIO()
+    with tarfile.open(fileobj=held, mode="w:gz") as tar:
+        for name in CONTEXT:
+            for path in sorted([ROOT / name] if (ROOT / name).is_file() else (ROOT / name).rglob("*")):
+                if path.is_file() and "__pycache__" not in path.parts and path.suffix.lower() not in NEVER:
+                    tar.add(path, arcname=path.relative_to(ROOT).as_posix())
+    return held.getvalue()
+
+
+def build(endpoint: int, tag: str, args: dict[str, str]) -> None:
+    tar = context()
+    print(f"context {len(tar) / 1e6:.1f} MB -> environment {endpoint}, {tag} {args or ''}", flush=True)
+    failed, tail = False, []
+    with client(timeout=None) as http, http.stream(
+            "POST", f"/api/endpoints/{endpoint}/docker/build",
+            params={"t": tag, "dockerfile": "docker/Dockerfile", "buildargs": json.dumps(args), "rm": "1"},
+            headers={"Content-Type": "application/x-tar"}, content=tar) as reply:
+        reply.raise_for_status()
+        for line in reply.iter_lines():
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if "stream" in event and event["stream"].strip():
+                text = event["stream"].rstrip()
+                # pip's progress is long; steps and the last lines are what matter
+                tail.append(text)
+                if text.startswith(("Step ", "Successfully")):
+                    print(text[:200], flush=True)
+            if "error" in event:
+                failed = True
+                print(*tail[-25:], sep="\n")
+                print("ERROR", event["error"][:3000], flush=True)
+    if failed:
+        sys.exit(1)
+
+
+def run(endpoint: int, image: str, command: list[str], gpu: bool = False, env: dict[str, str] | None = None,
+        user: str = "", quiet: bool = False, put: bytes | None = None, put_at: str = "/tmp",
+        get: str | None = None, got: Path | None = None) -> tuple[int, str]:
+    """One command in a fresh container, removed afterwards: (exit code, output).
+
+    `put` is a tar unpacked at `put_at` before it starts; `get` is a path in
+    the container fetched afterwards as a tar and written to `got`."""
+    docker = f"/api/endpoints/{endpoint}/docker"
+    host: dict = {}
+    if gpu:
+        host["DeviceRequests"] = [{"Driver": "nvidia", "Count": -1, "Capabilities": [["gpu"]]}]
+    with client(timeout=None) as http:
+        made = http.post(f"{docker}/containers/create", json={
+            "Image": image, "Cmd": command, "Tty": True, "User": user,
+            "Env": [f"{k}={v}" for k, v in (env or {}).items()], "HostConfig": host,
+            "Labels": {"com.centurylinklabs.watchtower.enable": "false"}})
+        made.raise_for_status()
+        cid = made.json()["Id"]
+        try:
+            if put is not None:
+                http.put(f"{docker}/containers/{cid}/archive", params={"path": put_at}, content=put,
+                         headers={"Content-Type": "application/x-tar"}).raise_for_status()
+            started = http.post(f"{docker}/containers/{cid}/start")
+            if started.is_error:
+                sys.exit(f"could not start: {started.text[:600]}")
+            code = http.post(f"{docker}/containers/{cid}/wait").json()["StatusCode"]
+            output = http.get(f"{docker}/containers/{cid}/logs", params={"stdout": 1, "stderr": 1}).text
+            if get and got is not None:
+                fetched = http.get(f"{docker}/containers/{cid}/archive", params={"path": get})
+                fetched.raise_for_status()
+                got.write_bytes(fetched.content)
+        finally:
+            http.delete(f"{docker}/containers/{cid}", params={"force": 1})
+    if not quiet:
+        print(output)
+        print(f"exit {code}")
+    return code, output
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 3 or argv[0] not in ("build", "run"):
+        sys.exit(__doc__)
+    endpoint, image = int(argv[1]), argv[2]
+    if argv[0] == "build":
+        start = time.time()
+        build(endpoint, image, dict(arg.split("=", 1) for arg in argv[3:]))
+        print(f"built in {time.time() - start:.0f} s")
+        return 0
+    rest = argv[3:]
+    gpu = "--gpu" in rest
+    command = rest[rest.index("--") + 1:] if "--" in rest else [a for a in rest if a != "--gpu"]
+    env = {"COPISTERIA_DEVICE": "cuda"} if gpu else {}
+    return run(endpoint, image, command, gpu=gpu, env=env)[0]
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

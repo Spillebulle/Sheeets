@@ -3,7 +3,18 @@
 Its source calls torch.load(..., weights_only=False), which would let a
 checkpoint run code when it is opened.  Forcing True means a checkpoint holding
 anything but tensors and plain data fails instead of executing.
+
+COPISTERIA_DEVICE says where it runs: "cpu" (the default, whichever torch is
+installed) or "cuda".  Left alone, its detector takes a GPU whenever torch can
+see one and its reader only when told to, so a CUDA torch would quietly move
+half of it; here both go where the variable says.
+
+On a GPU its source also changes arithmetic, from float32 to bfloat16, and
+that changes what it reads (NOTES.md, "Copisteria on a GPU").  Every figure
+in this project was measured on float32, so a GPU is held to float32 here
+unless COPISTERIA_PRECISION=bfloat16 asks for its own.
 """
+import os
 import runpy
 import sys
 
@@ -18,5 +29,34 @@ def safe_load(*args, **kwargs):
 
 
 torch.load = safe_load
-sys.argv = ["copisteria.pipeline", *sys.argv[1:]]
+
+device = os.environ.get("COPISTERIA_DEVICE", "cpu").strip().lower() or "cpu"
+precision = os.environ.get("COPISTERIA_PRECISION", "float32").strip().lower() or "float32"
+if device not in ("cpu", "cuda"):
+    sys.exit(f"COPISTERIA_DEVICE is {device!r}; it can be cpu or cuda")
+if precision not in ("float32", "bfloat16"):
+    sys.exit(f"COPISTERIA_PRECISION is {precision!r}; it can be float32 or bfloat16")
+if device == "cuda" and not torch.cuda.is_available():
+    sys.exit("COPISTERIA_DEVICE is cuda and this torch can see no GPU")
+if device == "cpu":
+    torch.cuda.is_available = lambda: False
+elif precision == "float32":
+    # The two places its source reaches for bfloat16: an autocast round the
+    # detector, and the dtype the reader hands its `basis`.
+    _autocast = torch.autocast
+
+    def autocast(*args, **kwargs):
+        kwargs["enabled"] = False
+        return _autocast(*args, **kwargs)
+
+    torch.autocast = autocast
+    from copisteria.model import EvidenceNet
+
+    _basis = EvidenceNet.basis
+    EvidenceNet.basis = staticmethod(lambda b, dtype: _basis(b, torch.float32))
+
+argv = sys.argv[1:]
+if "--device" not in argv:
+    argv = [*argv, "--device", device]
+sys.argv = ["copisteria.pipeline", *argv]
 runpy.run_module("copisteria.pipeline", run_name="__main__", alter_sys=True)
