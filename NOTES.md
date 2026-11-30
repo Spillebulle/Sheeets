@@ -8462,3 +8462,96 @@ reports pressure to a browser, how far ink trails the tip), a palm on glass,
 a Bluetooth pedal, a real scanned part with a real reading, a score of
 several parts or a piano staff in the viewer, a one-line staff, Safari and
 Firefox.
+
+## Doubts shown as a choice between bars (2026-11-30)
+
+Design and decisions: `docs/superpowers/specs/2026-11-30-doubt-choices-design.md`.
+A doubt with a candidate is no longer answered Right or Wrong beside a line
+of note names: the bar as the file has it and the bar as each offer would
+leave it are engraved side by side under the bar cut out of the scan, and a
+tap on the one that matches the page is the answer.
+
+Everything below is one real part, the percussion part proofread on
+2026-11-30 (six pages, 342 bars, 341 doubts, read by Copisteria and checked
+by Audiveris), loaded into a server on this PC from the pulled feedback.
+One part. Nothing here is a rate.
+
+### Where a bar is on the scan
+
+The boxes of what the first engine detected (`page-readings.json`) carry no
+page size. Held against the staves `detect` finds on the scan rendered at
+300 dpi, they are the same pixels: staff tops at 577, 849, 1469 against
+measure boxes at 577.1, 849.1, 1468.1, lines from x 209 to 2303 against
+212-225 to 2304-2307, on a page of 2480 x 3509. So a box is taken to be
+pixels of a PDF page at 300 dpi (an uploaded image: its own pixels), and a
+page whose boxes do not fit a page that size, or all sit in one half of it,
+gets none (`choices.fits`). No box is fitted to the staves: the first idea
+was to, and it was not needed.
+
+322 of the 342 bars have a box (`witness.tokens_by_bar`, in part where the
+page does not line up whole). Of the 277 doubts that name a bar, 7 name one
+with no box; those say so and point at the page.
+
+### What there is to choose between
+
+Of the 277 doubts on a bar:
+
+| the doubt | how many | what is drawn |
+|---|---|---|
+| engines differ, the second engine's bar can be taken | 46 | file, second engine (one also: rhythm as printed) |
+| engines differ, it cannot (another clef, key or time) | 70 | file, second engine's own bar: to see, not to take |
+| engines differ, the second engine has no bar or the doubt is a record | 48 | nothing: right, wrong, unclear |
+| an empty bar that may be a repeat sign | 3 | file, the bar before again |
+| the rhythm as printed | 1 | file, rhythm as printed, second engine |
+| another kind, on a bar the engines also differ on | 5 | file, second engine |
+| every other doubt on a bar | 104 | nothing; 73 of them records |
+
+**70 of the 116 bars with a second reading cannot be taken.** `take` always
+refused them (409, after the press): the second engine read the page under
+another clef or time. They are shown now, under their own clef, and choosing
+one marks the bar as still to fix. Whether a bar read under another clef
+could be respelled and taken is the open question this table raises; it was
+not tried.
+
+The one `missing-bars` doubt that offers a bar to put in is refused when it
+is tried, so it shows nothing.
+
+### Time
+
+Lining the two readings' bars up (`notes.pair_bars`) is the same for every
+doubt of a version and was done again for each: 1.5 s of a doubt's 2. It is
+done once a version now (`decisions.pairing`, kept for the two versions last
+asked about). `rhythm.take` laid out every bar of every page to find one; it
+is given the bar's own page. With both: median 0.16 s a doubt, nine in ten
+under 0.37, worst 0.71; the first of a version about 1.4. The screen asks
+for the next doubt's while the present one is looked at. The answer is kept
+in `renders` by version and doubt.
+
+### What was looked at
+
+`app/tools/doubts-walk.mjs` on that part, in Edge at 1440 x 900: 45 checks,
+all passing. The file's bar chosen (the feedback has a verdict); the second
+engine's taken (a new version, the bar "taken", the earlier answer carried);
+undone (the version before current again, nothing claimed of the bar, the
+earlier answer still there); Neither (known wrong) and the editor opened on
+that bar; the keys 1, 2, Z, U and the arrows; a doubt with no other version;
+the larger view kept open across a choice.
+
+`app/tools/shots-doubts.mjs`: both themes at 1440 x 900, 1200 x 1920 and
+1920 x 1200 with touch, and 390 x 844. Looking found what the checks did
+not: nine warnings leaving 150 px for the doubts; three columns leaving the
+scan 200 px wide on an upright tablet; the selected doubt opening below the
+fold; the reading still showing the old version after a take (the page
+number said 1, the picture was the last page); a second engine's bar headed
+with *its* bar number, 270 on the file's bar 309; and, on the first press of
+Enter, nothing (the row had the key).
+
+And what the choices themselves showed on the first three bars looked at,
+which no count did: the file's bar 11 under 4/4 where the page prints 3/4;
+bar 233, "may be a repeat sign", is a two-bar rest on the page, so neither
+card is right.
+
+Not looked at: a real tablet or phone (touch was simulated), a score of
+several parts or a piano staff (one part, one staff), an uploaded image
+rather than a PDF, a one-line staff, a bar put in or taken out on real paper
+(drawn only in the tests), Safari and Firefox.

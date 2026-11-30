@@ -384,6 +384,23 @@ touched only with their OK.
   The `take` route applies what a doubt offers (the `take` field: the second
   engine's bar, the rhythm as printed, a bar put in or taken out, the bar
   before repeated); the worker sends `page_readings` for the rhythm offer.
+- **A doubt with a candidate is answered by choosing a bar, not Right or
+  Wrong** (2026-11-30; `docs/superpowers/specs/2026-11-30-doubt-choices-design.md`,
+  `NOTES.md`, "Doubts shown as a choice between bars"). `offers.py` is the
+  body of the `take` route; `choices.py` runs it on a copy of the file and
+  engraves the bar each way (`GET /api/versions/<id>/doubts/<n>/choices`,
+  read-only, cached in `renders`), so **what is drawn is what a take writes:
+  never draw a candidate any other way.** Choosing the file's bar is the old
+  `right`, a takeable card the old `take`, a card that can only be seen
+  (second engine under another clef, key or time: 70 of 116 on the one real
+  part) is `suggestion`; `feedback.truth` is unchanged. No "accept all", no
+  answer on a row that is not open. Undo of a take makes the parent version
+  current; nothing is deleted. The bar's place on the scan assumes the first
+  engine's boxes are pixels of the page at 300 dpi and gives no box where
+  they do not fit. After changing the screen run
+  `node tools/doubts-walk.mjs <url> <token-file> <piece>` (in `app/`, on a
+  **copy** of a two-engine piece: it answers doubts) and look at
+  `tools/shots-doubts.mjs`'s pictures at all four sizes.
 - `sheeets serve` prints a **setup code** until the account exists;
   `sheeets add-worker` makes a worker token; `sheeets worker` reads pieces.
 - `SHEEETS_TRUSTED_PROXIES` names the proxy; `*` is refused, because trusting
@@ -844,6 +861,7 @@ actually writes one.
 | `test_lineup.py` | 18 | Lining up part of a page: one staff dealt out in order, the one choice of clef marks that fits, a short system left out and never placed, a page with fewer parts, and refusal where a rival arrangement fits the notes too. |
 | `test_chosen_bars.py` | 13 | A bar put in, taken out or written as the bar before on a person's choice, every doubt following its bar, and each refused where the file is no longer as the doubt found it. |
 | `test_server_actions.py` | 16 | The five offers taken through the API (`take`): a new version each, reviews carried, a second press refused, a settled difference offering nothing. |
+| `test_server_choices.py` | 23 | A doubt's bar drawn each way it could be: the drawn bar is the bar a take writes, the route changes nothing, a bar under another clef shown but not takeable, differing notes marked, the bar's box on the scan (and none where the boxes do not fit the page), and each choice leaving in the feedback what the old buttons left. |
 | `test_extra_bars.py` | 12 | Bars the page does not print: one printed bar cut in pieces (each piece's music starting where the last stopped) and a line cut by the image's edge — listed, never merged. |
 | `test_missing_bars.py` | 21 | Bars the page shows and the file lacks: Copisteria's file held against its own barlines, per clef line and line by line, so a one-line staff written as one bar is said, and a bar dropped from the empty edge of a line named where it fell, with a faintly seen repeat sign said. |
 | `test_frame.py` | 44 | The frame set to what the page prints, from Copisteria's own detections: a time signature the file stretched bars to avoid, a clef change the file lacks (notes kept on their staff positions), a tuplet with no number or bracket on the page written plain, and an octave-figure clef listed. |
