@@ -178,6 +178,24 @@ describe("moving and resizing", () => {
   });
 });
 
+it("a marking is on its bar wherever that bar is printed: a movement moved to a new page takes its markings with it", () => {
+  // bar 2 is the second system of page 1; printed with each movement on a page of its own it opens page 2
+  const apart: ScoreView = { ...view, index: { ...index, pages: 3, boxes: [
+    [1, 0, 0, 0.1, 0.5, 0.1, 0.14], [1, 1, 0, 0.5, 0.9, 0.1, 0.14],
+    [2, 2, 0, 0.1, 0.4, 0.1, 0.14], [2, 3, 0, 0.4, 0.9, 0.1, 0.14],
+    [3, 4, 0, 0.1, 0.3, 0.1, 0.14], [3, 5, 0, 0.3, 0.6, 0.1, 0.14], [3, 8, 0, 0.6, 0.9, 0.1, 0.14],
+  ] } };
+  const stamp: Stamp = { id: "s1", kind: "stamp", layer: "mine", colour: "red", stamp: "accent", size: 1,
+    anchor: { surface: "score", version: "v1", measure: 2, staff: 0, fx: 0.5, sy: -0.5 } };
+  const here = place(stamp, view)!, there = place(stamp, apart)!;
+  expect(here.page).toBe(1);
+  expect(there.page).toBe(2);
+  expect(here.y).toBeCloseTo(0.3 - 0.5 * 0.04, 6);
+  expect(there.y).toBeCloseTo(0.1 - 0.5 * 0.04, 6);       // the same height above its own staff
+  expect(there.x).toBeCloseTo(here.x, 6);
+  expect(laidOut([stamp], apart).unplaced).toEqual([]);
+});
+
 describe("where a half-page turn cuts", () => {
   const systems = (page: number, tops: number[]): PageIndex["boxes"] => tops.map((t, i) => [page, page * 10 + i, 0, 0.1, 0.9, t, t + 0.04]);
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  BUILT_IN, CHOICES, clean, inForce, KEYS, levelOf, resolve, rowAt, surroundOf, withLevel, withValue, type AllPrefs,
+  BUILT_IN, CHOICES, clean, inForce, KEYS, levelOf, printOf, resolve, rowAt, surroundOf, withLevel, withValue, type AllPrefs,
 } from "./prefs";
 import { loadPrefs, savePrefs, type Keeper } from "./prefstore";
 
@@ -101,6 +101,27 @@ it("the colour round the page is black, the paper's, one chosen, or the app's ow
   expect(surroundOf({ surround: "black", surroundColour: "#123456", paper: "warm" })).toBe("#000000");
   expect(surroundOf({ surround: "paper", surroundColour: "#123456", paper: "warm" })).toBe("#F4ECD8");
   expect(surroundOf({ surround: "custom", surroundColour: "#123456", paper: "warm" })).toBe("#123456");
+});
+
+describe("how the engraving is asked for", () => {
+  it("is the page size alone where nothing is left off, so those pages are shared", () => {
+    expect(printOf(BUILT_IN)).toBe("page");
+    expect(printOf({ ...BUILT_IN, profile: "wide" })).toBe("wide");
+  });
+
+  it("names what is left off in one order, and where a movement starts", () => {
+    expect(printOf({ ...BUILT_IN, showComposer: false, showTitle: false })).toBe("page?hide=composer,title");
+    expect(printOf({ ...BUILT_IN, showPart: false, movements: "page", profile: "large" })).toBe("large?hide=part&movements=page");
+    expect(printOf({ ...BUILT_IN, movements: "run" })).toBe("page?movements=run");
+  });
+
+  it("is the address of the index and of a page", async () => {
+    const { indexPath, scorePath } = await import("./pages");
+    expect(indexPath("v1", "page")).toBe("/api/versions/v1/view/page");
+    expect(scorePath("v1", "page", 2)).toBe("/api/versions/v1/view/page/2.svg");
+    expect(indexPath("v1", "large?hide=part&movements=page")).toBe("/api/versions/v1/view/large?hide=part&movements=page");
+    expect(scorePath("v1", "large?hide=part&movements=page", 3)).toBe("/api/versions/v1/view/large/3.svg?hide=part&movements=page");
+  });
 });
 
 describe("the settings kept on this device for when the server is away", () => {

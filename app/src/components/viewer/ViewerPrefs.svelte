@@ -43,6 +43,17 @@
         hint: "The engraving only. Large is the same sheet with bigger notes; Wide is laid out a screenful at a time for a screen lying down." },
       { key: "doubts", label: "Mark doubtful bars", options: [["true", "Yes"], ["false", "No"]], hint: "Bars with a doubt still open, on the engraving." },
     ] },
+    { name: "Printed round the music", rows: [
+      { key: "showTitle", label: "Title", options: [["true", "Shown"], ["false", "Hidden"]],
+        hint: "On the engraving only, as all of these. A scan shows what was scanned." },
+      { key: "showSubtitle", label: "Subtitle", options: [["true", "Shown"], ["false", "Hidden"]] },
+      { key: "showComposer", label: "Composer", options: [["true", "Shown"], ["false", "Hidden"]] },
+      { key: "showArranger", label: "Arranger", options: [["true", "Shown"], ["false", "Hidden"]] },
+      { key: "showPart", label: "Instrument or part name", options: [["true", "Shown"], ["false", "Hidden"]], hint: "The name at the top left of the first page. The name beside the first staff stays." },
+      { key: "showMovement", label: "Movement titles", options: [["true", "Shown"], ["false", "Hidden"]] },
+      { key: "movements", label: "A movement starts", options: [["source", "As in the piece"], ["page", "On a new page"], ["run", "On the same page"]],
+        hint: "As in the piece: on a new page where the piece itself turns the page there. A piece that does not say where its movements are is printed the same whichever is chosen." },
+    ] },
     { name: "Set lists", rows: [
       { key: "card", label: "A card before each piece", options: [["true", "Yes"], ["false", "No"]],
         hint: "The card shows the next piece's title and its note, and costs one turn. A piece with nothing to show always gets one." },

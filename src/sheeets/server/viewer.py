@@ -27,6 +27,7 @@ Three things, and one rule each:
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 import threading
@@ -74,6 +75,142 @@ def with_bar_ids(tree: ET.ElementTree) -> ET.ElementTree:
         for m, measure in enumerate(part.findall("measure")):
             measure.set("id", f"m-{p}-{m}")
     return tree
+
+
+# What is printed round the music and can be left off a drawn page, and the
+# `credit-type` each is in a file that states its credits.
+HIDEABLE = ("title", "subtitle", "composer", "arranger", "part", "movement")
+_CREDIT = {"title": "title", "subtitle": "subtitle", "composer": "composer",
+           "arranger": "arranger", "part": "part name", "movement": "movement title"}
+# Where a movement starts on the page: as the file says, always on a new
+# page, or never.
+MOVEMENTS = ("source", "page", "run")
+_PAGE_NUMBER = re.compile(r"(–\s*)(\d+)(\s*–)")
+
+
+def movement_starts(tree: ET.ElementTree) -> list[int]:
+    """The bars (counted from 0) at which a movement after the first begins.
+
+    **This is the seam for the front-matter contract** (`docs/front-matter.md`,
+    being written on another branch): when the ingest states the movement
+    boundaries, read them here and nothing else in this module changes.
+
+    Until then a file says it the only way plain MusicXML can: the bar after
+    a final barline (`light-heavy` on the right) that is not the last bar of
+    the piece.  A file with no such barline has one movement and every
+    option about movements does nothing.
+    """
+    starts: set[int] = set()
+    for part in tree.getroot().findall("part"):
+        measures = part.findall("measure")
+        for i, measure in enumerate(measures[:-1]):
+            for barline in measure.findall("barline"):
+                if (barline.get("location", "right") == "right"
+                        and (barline.findtext("bar-style") or "") == "light-heavy"
+                        and barline.find("repeat") is None):
+                    starts.add(i + 1)
+    return sorted(starts)
+
+
+def page_breaks(tree: ET.ElementTree, starts: list[int], movements: str) -> list[int]:
+    """The movement starts that begin a new page: all of them, none, or the
+    ones where the file itself asks for a new page."""
+    if movements == "page":
+        return list(starts)
+    if movements == "run":
+        return []
+    asked = set()
+    for part in tree.getroot().findall("part"):
+        for i, measure in enumerate(part.findall("measure")):
+            if any(p.get("new-page") == "yes" for p in measure.findall("print")):
+                asked.add(i)
+    return [s for s in starts if s in asked]
+
+
+def without(tree: ET.ElementTree, hide) -> ET.ElementTree:
+    """The file with what is not to be printed taken out of its head: the
+    credits of those kinds, and the titles Verovio prints where a file has
+    no credits.  The music is not touched, and the stored file never is: this
+    is done to the copy a page is drawn from.
+
+    A file with one title often has it as `movement-title` and no
+    `work-title`: there it is the piece's title, and "title" hides it.  Where
+    both are there, `movement-title` is the movement's.
+    """
+    hide = set(hide)
+    root = tree.getroot()
+    gone = {_CREDIT[h] for h in hide}
+    for credit in list(root.findall("credit")):
+        if (credit.findtext("credit-type") or "").strip().lower() in gone:
+            root.remove(credit)
+    work = root.find("work")
+    has_work_title = work is not None and work.find("work-title") is not None
+    if "title" in hide and has_work_title:
+        work.remove(work.find("work-title"))
+    if ("movement" in hide and has_work_title) or ("title" in hide and not has_work_title):
+        for tag in ("movement-title", "movement-number"):
+            for found in root.findall(tag):
+                root.remove(found)
+    identification = root.find("identification")
+    if identification is not None:
+        for creator in list(identification.findall("creator")):
+            if creator.get("type") in hide:
+                identification.remove(creator)
+    return tree
+
+
+_ATTRIBUTE_ORDER = ("divisions", "key", "time", "staves", "part-symbol", "instruments", "clef",
+                    "staff-details", "transpose")
+
+
+def _standing(measures) -> ET.Element | None:
+    """The clef, key, time and the rest in force after these bars, as one
+    `attributes`: what a part cut at this point has to open with."""
+    held: dict[tuple[str, str], ET.Element] = {}
+    for measure in measures:
+        for attributes in measure.iter("attributes"):
+            for child in attributes:
+                if child.tag in _ATTRIBUTE_ORDER:
+                    held[(child.tag, child.get("number", ""))] = child
+    if not held:
+        return None
+    made = ET.Element("attributes")
+    for tag in _ATTRIBUTE_ORDER:
+        for (kind, _), child in sorted(held.items(), key=lambda kv: kv[0][1]):
+            if kind == tag:
+                made.append(copy.deepcopy(child))
+    return made
+
+
+def in_movements(tree: ET.ElementTree, breaks: list[int]) -> list[ET.ElementTree]:
+    """The file cut at these bars into files of its own, each opening with
+    the clef, key and time that stand there.  Drawing each by itself is what
+    starts it on a new page (Verovio's `smart` breaks, which the lines need,
+    take no page break from a file).  A bar keeps the id it had, so where a
+    bar is on its page is still known by its place in the whole file.  Only
+    the first keeps the head of the file: the title is printed once."""
+    root = tree.getroot()
+    count = max((len(p.findall("measure")) for p in root.findall("part")), default=0)
+    cuts = [0] + [b for b in sorted(set(breaks)) if 0 < b < count] + [count]
+    if len(cuts) == 2:
+        return [tree]
+    out = []
+    for k, (start, end) in enumerate(zip(cuts, cuts[1:])):
+        piece = copy.deepcopy(root)
+        if k:
+            for tag in ("work", "movement-title", "movement-number", "credit"):
+                for found in piece.findall(tag):
+                    piece.remove(found)
+        for part, whole in zip(piece.findall("part"), root.findall("part")):
+            measures = part.findall("measure")
+            for i, measure in enumerate(measures):
+                if not start <= i < end:
+                    part.remove(measure)
+            standing = _standing(whole.findall("measure")[:start]) if k else None
+            if standing is not None and start < len(measures):
+                measures[start].insert(0, standing)
+        out.append(ET.ElementTree(piece))
+    return out
 
 
 def page_boxes(svg: str, page: int) -> tuple[list[list], float, float]:
@@ -238,6 +375,13 @@ SETTINGS: dict[str, object] = {
     "keys": ("all", "pages", "sideways", "updown", "space"),
     "keysSwap": bool,
     "awake": bool,
+    "showTitle": bool,
+    "showSubtitle": bool,
+    "showComposer": bool,
+    "showArranger": bool,
+    "showPart": bool,
+    "showMovement": bool,
+    "movements": MOVEMENTS,
 }
 SCOPES = ("common", "setlist", "piece")
 
@@ -344,25 +488,44 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             return store.blob_path(row["sha"]).read_bytes()
         return None
 
-    def drawn(row, profile: str) -> str:
+    def drawn(row, profile: str, hide: str = "", movements: str = "source") -> str:
         """Draw a version at a profile, once: every page and the index are
-        kept from the one layout.  Returns the cache kind."""
+        kept from the one layout.  `hide` (kinds of heading, comma between)
+        and `movements` are how the player wants it printed, and are part of
+        what the layout is kept under.  Returns the cache kind."""
         if profile not in PROFILES:
             raise HTTPException(404, "There is no such page size.")
+        hidden = sorted({h for h in hide.split(",") if h})
+        if any(h not in HIDEABLE for h in hidden) or movements not in MOVEMENTS:
+            raise HTTPException(422, "A page cannot be drawn that way.")
         kind = f"view{render.LAYOUT}.{VIEW}-{profile}"
+        if hidden:
+            kind += "-h." + ".".join(hidden)
+        if movements != "source":
+            kind += f"-m.{movements}"
         if kept(row["id"], kind, 0) is None:
             tree = with_bar_ids(ET.parse(store.blob_path(row["musicxml_sha"])))
+            breaks = page_breaks(tree, movement_starts(tree), movements)
             width, height = PROFILES[profile]
+            pages: list[str] = []
             try:
-                pages = render.draw_pages(ET.tostring(tree.getroot(), encoding="unicode"),
-                                          width, height)
+                for piece in in_movements(without(tree, hidden), breaks):
+                    before = len(pages)
+                    made = render.draw_pages(ET.tostring(piece.getroot(), encoding="unicode"),
+                                             width, height)
+                    # Verovio's own page header ("– 2 –" from the second page
+                    # on) came back from the Windows build with its dashes
+                    # decoded as cp1252 and drew as "â€“ 2 â€“".  Those three
+                    # characters together are nothing a title holds, so they
+                    # are put right here.  A movement drawn by itself numbers
+                    # its pages from 1: the number is made the piece's.
+                    made = [svg.replace("â€“", "–") for svg in made]
+                    if before:
+                        made = [_PAGE_NUMBER.sub(lambda m: f"{m.group(1)}{before + int(m.group(2))}"
+                                                 f"{m.group(3)}", svg) for svg in made]
+                    pages += made
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from None
-            # Verovio's own page header ("– 2 –" from the second page on) came
-            # back from the Windows build with its dashes decoded as cp1252 and
-            # drew as "â€“ 2 â€“".  Those three characters together are nothing
-            # a title holds, so they are put right here.
-            pages = [svg.replace("â€“", "–") for svg in pages]
             index = json.dumps(index_of(pages, tree)).encode()
             shas = [store.put_blob(svg.encode()) for svg in pages]
             with store.db() as db:
@@ -376,18 +539,20 @@ def install(app: FastAPI, store: Store, require_device) -> None:
     forever = {"Cache-Control": "private, max-age=31536000, immutable"}
 
     @app.get("/api/versions/{version_id}/view/{profile}")
-    def view_index(version_id: str, profile: str, device: auth.Device = Depends(require_device)):
+    def view_index(version_id: str, profile: str, hide: str = "", movements: str = "source",
+                   device: auth.Device = Depends(require_device)):
         """A version's pages at one page size: how many, and where every
-        bar's staff is on its page (`index_of`)."""
+        bar's staff is on its page (`index_of`).  `hide` leaves headings off
+        the page (`HIDEABLE`), `movements` says where a movement starts."""
         row = version_row(device, version_id)
-        kind = drawn(row, profile)
+        kind = drawn(row, profile, hide, movements)
         return Response(kept(version_id, kind, 0), media_type="application/json", headers=forever)
 
     @app.get("/api/versions/{version_id}/view/{profile}/{page}.svg")
-    def view_page(version_id: str, profile: str, page: int,
-                  device: auth.Device = Depends(require_device)):
+    def view_page(version_id: str, profile: str, page: int, hide: str = "",
+                  movements: str = "source", device: auth.Device = Depends(require_device)):
         row = version_row(device, version_id)
-        kind = drawn(row, profile)
+        kind = drawn(row, profile, hide, movements)
         data = kept(version_id, kind, page) if page >= 1 else None
         if data is None:
             raise HTTPException(404, "There is no such page.")

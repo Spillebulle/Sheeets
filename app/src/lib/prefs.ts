@@ -30,6 +30,11 @@ export type Prefs = {
   keys: "all" | "pages" | "sideways" | "updown" | "space";   // which keys (a pedal's) turn
   keysSwap: boolean;                        // the pedal's two keys the other way round
   awake: boolean;                           // keep the screen on
+  // What is printed round the music on the engraving, and where a movement starts.
+  showTitle: boolean; showSubtitle: boolean; showComposer: boolean; showArranger: boolean;
+  showPart: boolean;                        // the instrument's or part's name, top left
+  showMovement: boolean;                    // movement titles
+  movements: "source" | "page" | "run";     // a movement starts as the file says, on a new page, or runs on
 };
 export type Key = keyof Prefs;
 /** What one level sets.  A key that is absent is inherited. */
@@ -57,6 +62,13 @@ export const CHOICES = {
   keys: ["all", "pages", "sideways", "updown", "space"],
   keysSwap: "bool",
   awake: "bool",
+  showTitle: "bool",
+  showSubtitle: "bool",
+  showComposer: "bool",
+  showArranger: "bool",
+  showPart: "bool",
+  showMovement: "bool",
+  movements: ["source", "page", "run"],
 } as const;
 
 /** What a setting is where no level sets it.  The viewer as it was before
@@ -65,6 +77,8 @@ export const BUILT_IN: Prefs = {
   turnBy: "both", zones: "edges", step: "page", part: 50, snap: true, animation: "none",
   surround: "theme", surroundColour: "#202124", paper: "white", margin: "none", surface: "last",
   two: true, fit: "page", profile: "page", doubts: true, card: true, keys: "all", keysSwap: false, awake: true,
+  showTitle: true, showSubtitle: true, showComposer: true, showArranger: true, showPart: true, showMovement: true,
+  movements: "source",
 };
 
 export const KEYS = Object.keys(CHOICES) as Key[];
@@ -178,6 +192,20 @@ export function surroundOf(prefs: Pick<Prefs, "surround" | "surroundColour" | "p
   if (prefs.surround === "paper") return PAPERS[prefs.paper];
   return null;
 }
+/**
+ * How the engraving is asked for: the page size, and what is left off it.
+ * One string, used both as the name the pages are kept under on the device
+ * and to build their addresses (`pages.scorePath`): the page size, then the
+ * query.  Two pieces of settings that print alike share their pages.
+ */
+export function printOf(prefs: Pick<Prefs, "profile" | "showTitle" | "showSubtitle" | "showComposer" | "showArranger" | "showPart" | "showMovement" | "movements">): string {
+  const hide = ([["title", prefs.showTitle], ["subtitle", prefs.showSubtitle], ["composer", prefs.showComposer],
+    ["arranger", prefs.showArranger], ["part", prefs.showPart], ["movement", prefs.showMovement]] as const)
+    .filter(([, shown]) => !shown).map(([name]) => name).sort();
+  const query = [hide.length ? `hide=${hide.join(",")}` : "", prefs.movements !== "source" ? `movements=${prefs.movements}` : ""].filter(Boolean);
+  return prefs.profile + (query.length ? `?${query.join("&")}` : "");
+}
+
 export const PAPERS: Record<Prefs["paper"], string> = { white: "#FFFFFF", warm: "#F4ECD8", night: "#0E0F12" };
 export const MARGINS: Record<Prefs["margin"], number> = { none: 0, small: 12, large: 32 };
 

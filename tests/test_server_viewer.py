@@ -7,6 +7,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from xml.etree import ElementTree as ET
 
 from sheeets import edits
 from sheeets.server import viewer
@@ -309,6 +310,142 @@ def test_a_deleted_piece_leaves_every_set_list(read):
     client.delete(f"/api/pieces/{piece}")
     left = client.get(f"/api/setlists/{made['id']}").json()
     assert [i["title"] for i in left["items"]] == ["Encore"]
+
+
+# ------------------------------------- what is printed round the music
+
+
+HEAD = """<work><work-title>Grand Title</work-title></work>
+<movement-title>Allegro</movement-title>
+<credit page="1"><credit-type>title</credit-type><credit-words>Grand Title</credit-words></credit>
+<credit page="1"><credit-type>subtitle</credit-type><credit-words>for the test</credit-words></credit>
+<credit page="1"><credit-type>composer</credit-type><credit-words>A. Composer</credit-words></credit>
+<credit page="1"><credit-type>arranger</credit-type><credit-words>arr. B. Arranger</credit-words></credit>
+<credit page="1"><credit-type>part name</credit-type><credit-words>Timpani in D</credit-words></credit>"""
+FINAL = "<barline location=\"right\"><bar-style>light-heavy</bar-style></barline>"
+
+
+def two_movements(new_page=False, head=HEAD):
+    """Five bars in two flats and a bass clef: bars 1 and 2 are a movement
+    (a final barline ends it), bars 3 to 5 the next."""
+    tree = plain(A, B, C, D, E, clef="F", key=-2)
+    root = tree.getroot()
+    for element in reversed(ET.fromstring(f"<x>{head}</x>")):
+        root.insert(0, element)
+    bars = root.find("part").findall("measure")
+    bars[1].append(ET.fromstring(FINAL))
+    bars[4].append(ET.fromstring(FINAL))
+    if new_page:
+        bars[2].insert(0, ET.fromstring('<print new-page="yes"/>'))
+    return tree
+
+
+@pytest.fixture
+def suite(signed_in, worker):
+    piece = upload(signed_in).json()["piece"]["id"]
+    return signed_in, piece, finish(signed_in, worker, two_movements(), [])
+
+
+def words(svg):
+    return re.findall(r"<tspan[^>]*>([^<]+)</tspan>", svg)
+
+
+def test_a_movement_starts_after_a_final_barline_that_is_not_the_last():
+    assert viewer.movement_starts(two_movements()) == [2]
+    assert viewer.movement_starts(plain(A, B, C)) == []
+    # the end of a repeat is not the end of a movement
+    again = plain(A, B, C)
+    again.getroot().find("part").findall("measure")[0].append(ET.fromstring(
+        '<barline location="right"><bar-style>light-heavy</bar-style>'
+        '<repeat direction="backward"/></barline>'))
+    assert viewer.movement_starts(again) == []
+
+
+def test_a_movement_is_put_on_a_new_page_or_not_as_asked_and_every_bar_is_still_found(suite):
+    client, _, version = suite
+    as_is = client.get(f"/api/versions/{version}/view/page").json()
+    apart = client.get(f"/api/versions/{version}/view/page?movements=page").json()
+    assert as_is["pages"] == 1 and apart["pages"] == 2
+    where = {b[1]: b[0] for b in apart["boxes"]}
+    assert where == {0: 1, 1: 1, 2: 2, 3: 2, 4: 2}
+    # the same bars under the same numbers either way: a marking is on a bar
+    assert sorted({b[1] for b in as_is["boxes"]}) == sorted(where)
+    assert as_is["numbers"] == apart["numbers"]
+    assert client.get(f"/api/versions/{version}/view/page/2.svg").status_code == 404
+    second = client.get(f"/api/versions/{version}/view/page/2.svg?movements=page")
+    assert second.status_code == 200
+    # the second movement opens with the clef and the key that stand there
+    assert 'class="clef"' in second.text and 'class="keySig"' in second.text
+    # and the title is printed once, on the first
+    assert "Grand Title" not in words(second.text)
+    assert client.get(f"/api/versions/{version}/view/page?movements=sideways").status_code == 422
+
+
+def test_a_page_break_the_piece_itself_makes_is_kept_or_run_through(signed_in, worker):
+    upload(signed_in)
+    version = finish(signed_in, worker, two_movements(new_page=True), [])
+    pages = lambda how: signed_in.get(f"/api/versions/{version}/view/page{how}").json()["pages"]  # noqa: E731
+    assert pages("") == 2                      # as in the piece
+    assert pages("?movements=run") == 1        # the opposite of what it did
+    assert pages("?movements=page") == 2
+
+
+def test_a_marking_on_a_bar_is_untouched_by_how_the_piece_is_printed(suite):
+    client, piece, version = suite
+    push(client, piece, add(ink("stroke-01", version, 3)))
+    before = client.get(f"/api/pieces/{piece}/annotations?version={version}").json()["added"]
+    client.get(f"/api/versions/{version}/view/page?movements=page&hide=title")
+    after = client.get(f"/api/pieces/{piece}/annotations?version={version}").json()["added"]
+    assert before == after and after[0]["anchor"]["measure"] == 3
+
+
+def test_headings_are_left_off_the_page_one_kind_at_a_time(suite):
+    client, _, version = suite
+    page = lambda how="": words(client.get(  # noqa: E731
+        f"/api/versions/{version}/view/page/1.svg{how}").text)
+    everything = page()
+    for said in ["Grand Title", "for the test", "A. Composer", "arr. B. Arranger", "Timpani in D"]:
+        assert said in everything
+    assert "A. Composer" not in page("?hide=composer") and "Grand Title" in page("?hide=composer")
+    left = page("?hide=title,subtitle,arranger,part")
+    assert "A. Composer" in left
+    for said in ["Grand Title", "for the test", "arr. B. Arranger", "Timpani in D"]:
+        assert said not in left
+    assert "Part 1" in left                    # the name beside the staff is notation, and stays
+    assert client.get(f"/api/versions/{version}/view/page?hide=notes").status_code == 422
+    # the stored file is as it was
+    assert "Grand Title" in client.get(f"/api/versions/{version}/files/score.musicxml").text
+
+
+def test_a_file_with_no_credits_has_its_one_title_hidden_as_the_title():
+    """Most files with a single title have it as `movement-title`."""
+    alone = viewer.without(two_movements(head="<movement-title>Polka</movement-title>"), ["title"])
+    assert alone.getroot().find("movement-title") is None
+    both = two_movements(head="<work><work-title>Suite</work-title></work>"
+                              "<movement-title>Polka</movement-title>")
+    kept = viewer.without(both, ["title"]).getroot()
+    assert kept.find("work/work-title") is None and kept.findtext("movement-title") == "Polka"
+    gone = viewer.without(two_movements(head="<work><work-title>Suite</work-title></work>"
+                                             "<movement-title>Polka</movement-title>"),
+                          ["movement"]).getroot()
+    assert gone.findtext("work/work-title") == "Suite" and gone.find("movement-title") is None
+
+
+def test_a_piece_cut_into_movements_opens_each_with_what_stands_there():
+    tree = viewer.with_bar_ids(two_movements())
+    # the key changes in bar 2, before the cut
+    bars = tree.getroot().find("part").findall("measure")
+    bars[1].insert(0, ET.fromstring("<attributes><key><fifths>3</fifths></key></attributes>"))
+    first, second = viewer.in_movements(tree, [2])
+    assert [m.get("id") for m in first.getroot().iter("measure")] == ["m-0-0", "m-0-1"]
+    assert [m.get("id") for m in second.getroot().iter("measure")] == ["m-0-2", "m-0-3", "m-0-4"]
+    opens = second.getroot().find("part/measure/attributes")
+    assert opens.findtext("key/fifths") == "3" and opens.findtext("clef/sign") == "F"
+    assert opens.findtext("divisions") == "4" and opens.findtext("time/beats") == "4"
+    assert second.getroot().find("credit") is None and first.getroot().find("credit") is not None
+    assert viewer.in_movements(tree, []) == [tree]
+    # the whole file was not changed by being cut
+    assert tree.getroot().find("part").findall("measure")[2].find("attributes") is None
 
 
 # ------------------------------------------------- how the viewer behaves

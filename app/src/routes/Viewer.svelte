@@ -18,9 +18,9 @@
     spanBetween, topAt, unitOf, type Marking, type PageIndex, type Placed, type Rect, type Text, type View,
   } from "../lib/marks";
   import { Markings, markingsFor, type Op, type Pulled } from "../lib/markstore";
-  import { picture, pictureNow, remembered, scanPath, scanWidth, scorePath, type Live, type Picked } from "../lib/pages";
+  import { indexPath, picture, pictureNow, remembered, scanPath, scanWidth, scorePath, type Live, type Picked } from "../lib/pages";
   import {
-    ANIMATION_MS, BUILT_IN, inForce, levelOf, MARGINS, NOTHING, surroundOf, withLevel, withValue,
+    ANIMATION_MS, BUILT_IN, inForce, levelOf, MARGINS, NOTHING, printOf, surroundOf, withLevel, withValue,
     type AllPrefs, type Key, type Prefs, type Scope,
   } from "../lib/prefs";
   import { loadPrefs, savePrefs } from "../lib/prefstore";
@@ -30,7 +30,7 @@
   import {
     draws, dragTurns, gesture, HIGHLIGHT_WIDTH, HIGHLIGHTS, inkColour, INKS, keyAction, LAYERS, leafOf, leaves, loadBookmark,
     loadSettings, pageSize, saveBookmark, saveSettings, screenOf, screens, turn, used, WIDTH_UNIT, WIDTHS, zoneAt,
-    type Leaf, type Profile,
+    type Leaf,
   } from "../lib/viewer";
   import PageLayer from "../components/viewer/PageLayer.svelte";
   import StampArt from "../components/viewer/StampArt.svelte";
@@ -41,7 +41,7 @@
 
   type Entry = {
     key: string; n: number; pieceId: string; title: string; note: string; piece: Piece | null; versionId: string | null;
-    doubts: number[]; scanPages: number; indexes: Partial<Record<Profile, PageIndex>>;
+    doubts: number[]; scanPages: number; indexes: Record<string, PageIndex>;   // by print (`prefs.printOf`)
     surface: "score" | "scan"; marks: Markings; rev: number; problem: string; hidden: string[];
   };
   type Tool = "none" | "select" | "pen" | "highlighter" | "eraser" | "text" | "stamp";
@@ -83,7 +83,8 @@
 
   // What is in force for each piece being played, and for the one on the stand.
   const effs = $derived(entries.map((e) => inForce(prefsAll, setlistId || null, e.pieceId).values));
-  const prof = (e: Entry): Profile => effs[e.n]?.profile ?? BUILT_IN.profile;
+  // How a piece's engraving is printed: its page size and what is left off it.
+  const prof = (e: Entry): string => printOf(effs[e.n] ?? BUILT_IN);
   const landscape = $derived(stageW > stageH);
 
   function pagesOf(entry: Entry): number {
@@ -100,7 +101,7 @@
   const halves = $derived(cur.step === "part" && !two && cur.fit === "page" && tool === "none");
   const mounted = $derived([screen - 1, screen, screen + 1].filter((s) => s >= 0 && s < list.length));
   const night = $derived(cur.paper === "night");
-  const profile = $derived(entry ? prof(entry) : cur.profile);
+  const profile = $derived(entry ? prof(entry) : printOf(cur));
   // Where a part turn cuts: how far down the page, and how far down the screen.
   const fold = $derived.by(() => {
     const target = (trying ?? cur.part) / 100;
@@ -212,9 +213,9 @@
     for (const e of entries) if (e.piece) e.marks.sync(sender(e));
   }
 
-  async function loadIndex(e: Entry, wanted: Profile): Promise<PageIndex | null> {
+  async function loadIndex(e: Entry, wanted: string): Promise<PageIndex | null> {
     if (!e.versionId) return null;
-    return remembered<PageIndex>(api, `/api/versions/${e.versionId}/view/${wanted}`);
+    return remembered<PageIndex>(api, indexPath(e.versionId, wanted));
   }
 
   async function loadEntry(i: number) {
@@ -530,7 +531,7 @@
       // A print not fetched yet is fetched before it is asked for, so that
       // no piece is without pages for a moment.
       const loaded = await Promise.all(entries.map((e) => {
-        const wanted = inForce(next, setlistId || null, e.pieceId).values.profile;
+        const wanted = printOf(inForce(next, setlistId || null, e.pieceId).values);
         return e.indexes[wanted] || !e.versionId ? null : loadIndex(e, wanted).then((index) => [wanted, index] as const, () => null);
       }));
       entries = entries.map((e, i) => (loaded[i]?.[1] ? { ...e, indexes: { ...e.indexes, [loaded[i]![0]]: loaded[i]![1]! } } : e));
