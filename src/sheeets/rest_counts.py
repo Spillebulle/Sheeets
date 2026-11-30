@@ -54,6 +54,7 @@ def _is_line(token: dict) -> bool:
     return str(witness._value(token, "cls") or "").startswith("multiRest")
 
 
+FAINT = 0.2
 BLOCKS = ("rest_whole", "rest_half", "rest_breve", "rest_long", "rest_maxima")
 
 
@@ -80,6 +81,18 @@ def staff_of(reading: dict, box: Sequence[float]) -> tuple[float, float] | None:
         if b[0] <= cx <= b[2] and b[1] - 0.2 * (b[3] - b[1]) <= cy <= b[3] + 0.2 * (b[3] - b[1]) \
                 and b[3] - b[1] > 8:
             return float(b[1]), (b[3] - b[1]) / 4.0
+    # no bar box round it (a line's first bar, a bar the reader was unsure of): the line it is on
+    for top, space, left, right in lines_of(reading):
+        if top - space <= cy <= top + 5 * space and left - 2 * space <= cx <= right + 2 * space:
+            return top, space
+    # nor any bar box on its line: the nearest barline, which is as tall as the staff
+    lines = [t["box"] for t in (reading.get("tokens") or {}).values()
+             if isinstance(t, dict) and "box" in t
+             and str(witness._value(t, "cls") or "").startswith("barLine")
+             and t["box"][1] - 2 <= cy <= t["box"][3] + 2 and t["box"][3] - t["box"][1] > 8]
+    if lines:
+        b = min(lines, key=lambda b: abs((b[0] + b[2]) / 2 - cx))
+        return float(b[1]), (b[3] - b[1]) / 4.0
     return None
 
 
@@ -100,14 +113,15 @@ def count_over(gray, box: Sequence[float], top: float, space: float) -> int | No
     from . import barnum
 
     cx = (box[0] + box[2]) / 2
-    reach = max(1.5 * space, 0.5 * (box[2] - box[0]))
+    reach = max(2.0 * space, 0.5 * (box[2] - box[0]) + 0.5 * space)
     near = barnum._clusters_between(gray, int(box[0]), int(box[2]), int(top), space, 160)
     for found in near[:2]:
         if abs(found[0] + found[2] / 2 - cx) > reach:
             continue
         beside = [o for o in near if o is not found
                   and min(abs(o[0] - (found[0] + found[2])), abs(found[0] - (o[0] + o[2]))) < space
-                  and abs((o[1] + o[3] / 2) - (found[1] + found[3] / 2)) < found[3]]
+                  and abs((o[1] + o[3] / 2) - (found[1] + found[3] / 2)) < 0.5 * found[3]
+                  and o[3] >= 0.6 * found[3]]
         if beside:
             return None
         text = barnum._ocr_digits(gray, found, max(1, int(round(0.4 * space))),
@@ -225,8 +239,10 @@ def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
             # An old block sign for a few bars comes back as several pieces,
             # whole-bar rests and long ones: the number is looked for over
             # the middle of all of them together.
-            box = [min(t["box"][0] for t in music), min(t["box"][1] for t in music),
-                   max(t["box"][2] for t in music), max(t["box"][3] for t in music)]
+            pieces = [t for t in tokens if "box" in t and _is_block(t)
+                      and witness._real(t) >= FAINT]      # a faint piece is still where the sign is
+            box = [min(t["box"][0] for t in pieces), min(t["box"][1] for t in pieces),
+                   max(t["box"][2] for t in pieces), max(t["box"][3] for t in pieces)]
             where = staff_of(reading, box)
             count = read(gray, box, *where) if where else None
             out.append({"page": span.page, "measure": index,
