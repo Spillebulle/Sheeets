@@ -19,7 +19,11 @@ say less than its renderer's did:
     nothing is labelled, is left out as well, and so is a bar no label matches.
 *   The key of a bar under a percussion clef is not taught.
 *   The detector is held to float32 on the GPU, as every reading in this
-    project is (`NOTES.md`, "Copisteria on a GPU").
+    project is (`NOTES.md`, "Copisteria on a GPU"), unless `--precision
+    bfloat16` asks for its own arithmetic.  That reads a bar in fifty
+    differently; for pages to learn from it is one more kind of damage, and
+    three float32 readers at once filled a 10 GB card and ran at four seconds
+    a page.
 
 `--variants` names how each page is degraded before it is read: `clean`, a
 grain-and-blur setting from `DAMAGE` (no rotation: the labels would move), or
@@ -113,11 +117,14 @@ def main() -> int:
     ap.add_argument("--variants", default="clean,damaged")
     ap.add_argument("--tranche", default="t-percussion")
     ap.add_argument("--device", default="cuda")
+    ap.add_argument("--precision", default="float32", choices=["float32", "bfloat16"],
+                    help="the detector's arithmetic on a GPU; bfloat16 is its own default and far quicker")
+    ap.add_argument("--reverse", action="store_true", help="from the last page back (a second run meets the first)")
     ap.add_argument("--shard", default="0/1", help="i/n: every n-th page from the i-th, to run n at once")
     args = ap.parse_args()
 
     import torch
-    if args.device == "cuda":           # float32, as the reader is held to (copisteria-safe.py)
+    if args.device == "cuda" and args.precision == "float32":     # as the reader is held to (copisteria-safe.py)
         _autocast = torch.autocast
 
         def autocast(*a, **k):
@@ -136,6 +143,8 @@ def main() -> int:
     pages = sorted(args.pages.glob("*/page*.labels.json"))
     part, _, parts = args.shard.partition("/")
     pages = [p for n, p in enumerate(pages) if n % int(parts or 1) == int(part or 0)]
+    if args.reverse:
+        pages.reverse()
     for n, path in enumerate(pages):
         piece = path.parent.name
         png = path.with_name(path.name.replace(".labels.json", ".png"))

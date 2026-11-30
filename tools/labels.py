@@ -398,7 +398,7 @@ def page_labels(svg: Path, width: int, height: int, source: str, parts_staves: i
             src["tie_start"] = g.get("tie") == "1" or any(
                 x0 - 0.3 * space <= t["px"][0] <= x1 + 1.5 * space and abs(t["cy"] - g["cy"]) <= 1.2 * space
                 for t in ties if t["s"] == g["s"])
-            src["grace_slash"] = False
+            src["grace_slash"] = g.get("slash") == "1"
         else:
             element["type"] = "rest"
         elements.append(element)
@@ -414,7 +414,7 @@ def page_labels(svg: Path, width: int, height: int, source: str, parts_staves: i
                     "lines": ([s["y0"] + i * (s["y1"] - s["y0"]) / (s["n_lines"] - 1) for i in range(s["n_lines"])]
                               if s["n_lines"] > 1 else [(s["y0"] + s["y1"]) / 2]),
                     "clef": s["clef"], "key": s["key"], "time": s["time"]} for s in staves],
-        "ignore": ignore, "tuplet_numbers": figure_boxes,
+        "ignore": ignore, "tuplet_numbers": figure_boxes, "version": 2,
     }
 
 

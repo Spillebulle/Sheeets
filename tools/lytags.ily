@@ -60,6 +60,9 @@
          (set! more (append more
            `((data-tup . ,(string-append (number->string (ly:event-property ev 'denominator)) "/"
                                          (number->string (ly:event-property ev 'numerator))))))))
+     (if (and (eq? name 'NoteHead) (not (zero? (ly:moment-grace now)))
+              (equal? "grace" (ly:assoc-get 'stroke-style (ly:context-grob-definition context 'Flag) #f)))
+         (set! more (append more '((data-slash . "1")))))
      (if (eq? name 'NoteHead)
          (set! more (append more
            `((data-pos . ,(number->string (ly:grob-property grob 'staff-position 0)))
