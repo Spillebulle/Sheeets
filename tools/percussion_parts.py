@@ -72,7 +72,7 @@ def family_of(name: str) -> str | None:
 def one_part(root: ET.Element, family: str | None) -> ET.Element | None:
     """The score with only its first part of `family` (None: its only part).
     The other parts and their entries in the part list are taken out.  Of the
-    part that stays only the score's line and page breaks are dropped."""
+    part that stays only the score's breaks, staff size and page are dropped."""
     plist = root.find("part-list")
     if plist is None:
         return None
@@ -97,6 +97,11 @@ def one_part(root: ET.Element, family: str | None) -> ET.Element | None:
         for mark in root.iter("print"):
             mark.attrib.pop("new-page", None)
             mark.attrib.pop("new-system", None)
+        # ... and at an ordinary part's size on an ordinary page: a full score's
+        # staff is a part's halved (one lifted bass drum came out with 11 px
+        # between its lines at 300 dpi, on a landscape page).
+        for old in root.findall("defaults"):
+            root.remove(old)
     return root
 
 
@@ -234,8 +239,12 @@ def heldout(out: Path, seed: int, prefix: str) -> None:
     print(len(picked), "picked,", len(turned), "turned away")
 
 
-def train(out: Path, held: list[Path], seed: int, per_family: int, most_bars: int) -> None:
+def train(out: Path, held: list[Path], seed: int, per_family: int, most_bars: int,
+          skip: list[Path] = (), prefix: str = "") -> None:
+    """`skip`: manifests of earlier batches, whose scores are not taken again."""
     rows, used = index()
+    for manifest_path in skip:
+        used |= {r["path"] for r in json.loads(Path(manifest_path).read_text("utf-8")).values()}
     for folder in held:
         used |= {r["path"] for r in json.loads((folder / "picked" / "picked.json").read_text("utf-8")).values()}
     known = earlier_marks([f / "picked" for f in held])
@@ -261,7 +270,7 @@ def train(out: Path, held: list[Path], seed: int, per_family: int, most_bars: in
                 continue                                  # the same piece twice teaches nothing new
             seen.append(mine)
             got += 1
-            name = f"{family.lstrip('+')}{'p' if lift else ''}-{got:04d}"
+            name = f"{prefix}{family.lstrip('+')}{'p' if lift else ''}-{got:04d}"
             ET.ElementTree(root).write(out / f"{name}.musicxml", encoding="utf-8", xml_declaration=True)
             manifest[name] = {"path": row["path"], "lifted": lift, "notes": count_notes(root)}
         print(f"{family:15} {len(pool):5} to choose from, took {got}", flush=True)
@@ -278,13 +287,16 @@ def main() -> int:
     ap.add_argument("--heldout", type=Path, action="append", default=[])
     ap.add_argument("--per-family", type=int, default=60)
     ap.add_argument("--most-bars", type=int, default=160)
+    ap.add_argument("--skip", type=Path, action="append", default=[],
+                    help="train: a manifest.json of an earlier batch, not to be taken from again")
     args = ap.parse_args()
     if args.what == "unpack":
         unpack()
     elif args.what == "heldout":
         heldout(args.out, args.seed, args.prefix)
     else:
-        train(args.out, args.heldout, args.seed, args.per_family, args.most_bars)
+        train(args.out, args.heldout, args.seed, args.per_family, args.most_bars, args.skip,
+              "" if args.prefix == "u" else args.prefix)
     return 0
 
 

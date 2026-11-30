@@ -68,6 +68,18 @@ def noteheads(tree: ET.ElementTree) -> int:
     return sum(1 for n in tree.iter("notehead") if (n.text or "") in ("x", "cross", "diamond"))
 
 
+class Nobody:
+    """A second engine that reads nothing, for `--alone`: the first engine and
+    the rules that need only its own detections, without Audiveris's hours."""
+    name = "nobody"
+
+    def available(self) -> bool:
+        return True
+
+    def recognize_page(self, image: Path, out_dir: Path, timeout: int = 0) -> Path:
+        raise RuntimeError("no second engine was asked")
+
+
 def verovio_pages(musicxml: Path, folder: Path, font: str, reuse: bool) -> Path:
     """The piece set by Verovio (`tools/verovio_pages.py`), as a folder of
     pages.  Verovio lives in another environment, named by `SHEEETS_LAB_PYTHON`."""
@@ -133,13 +145,14 @@ def run_piece(mxl: Path, workdir: Path, how: str | None, reuse: bool, options: d
     try:
         if options.get("two"):
             from sheeets.two_engines import read_with_two_engines
+            more = {"second": Nobody()} if options.get("alone") else {}
             result = read_with_two_engines(source, holder / f"two-{tag}.musicxml",
                                            workdir=holder / f"two-{tag}", reuse=reuse,
-                                           preview=False, readings=options.get("readings", 3))
+                                           preview=False, readings=options.get("readings", 3), **more)
         else:
             result = transcribe(source, holder / f"read-{tag}.musicxml", workdir=holder / f"work-{tag}",
                                 reuse=reuse, preview=False,
-                                **{k: v for k, v in options.items() if k not in ("engraver", "font")})
+                                **{k: v for k, v in options.items() if k not in ("engraver", "font", "alone")})
     except Exception as exc:  # a piece that cannot be read is a result too
         row["error"] = str(exc).strip().splitlines()[-1][:160]
         return row
@@ -239,6 +252,8 @@ def main() -> int:
     ap.add_argument("--two", action="store_true", help="copisteria writes, audiveris checks")
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("--tag", default="")
+    ap.add_argument("--alone", action="store_true",
+                    help="with --two: no second engine, only what the first and its own detections give")
     ap.add_argument("--engraver", default="lilypond", choices=["lilypond", "verovio"],
                     help="who sets the page: LilyPond (every figure before 2026-11-30) or Verovio")
     ap.add_argument("--font", default="", help="Verovio's music font: Leipzig, Bravura, Leland, Gootville, Petaluma")
@@ -258,7 +273,7 @@ def main() -> int:
         options["engine"] = AudiverisRecognizer(switches=tuple(args.switches.split(",")))
     if args.two:
         options["two"] = True
-    options["engraver"], options["font"] = args.engraver, args.font
+    options["engraver"], options["font"], options["alone"] = args.engraver, args.font, args.alone
     args.workdir.mkdir(parents=True, exist_ok=True)
     how = args.degrade or None
     with ThreadPoolExecutor(args.jobs) as pool:

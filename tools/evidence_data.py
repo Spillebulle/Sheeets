@@ -9,7 +9,7 @@ detector and front end over each, and its own `match.targets` gives every
 symbol the meaning of the label it lies on.  The output is what its
 `python -m copisteria.train --data ... --init models/evidence-2m.pt` reads.
 
-Three things differ from its `training/tokenize.py`, each because these labels
+Four things differ from its `training/tokenize.py`, each because these labels
 say less than its renderer's did:
 
 *   Only notes, rests and bars are judged.  A beam, a barline or a dynamic has
@@ -17,6 +17,7 @@ say less than its renderer's did:
     other family's `real` and class targets are left out.
 *   A note or rest the detector saw inside a whole-bar or multi-bar rest, where
     nothing is labelled, is left out as well, and so is a bar no label matches.
+*   The key of a bar under a percussion clef is not taught.
 *   The detector is held to float32 on the GPU, as every reading in this
     project is (`NOTES.md`, "Copisteria on a GPU").
 
@@ -62,7 +63,13 @@ def targets(layout, labels: dict) -> dict:
     from copisteria import match
     T = match.targets(layout, labels)
     zones = labels.get("ignore") or []
+    states = match.bar_states(labels)
     for s in layout.syms:
+        # A bar under a percussion clef has no key to set.  Whether its renderer
+        # called that "C major" or "nothing" is not known (its model gives the
+        # first bar of such a page a key 3 times in 4), so it is not taught.
+        if s.fam == "measure" and (states.get(T["gt_id"][s.i]) or {}).get("clef") == "perc":
+            T["key"][s.i] = IGNORE
         if s.synthetic:
             continue
         if s.fam not in JUDGED:
@@ -106,6 +113,7 @@ def main() -> int:
     ap.add_argument("--variants", default="clean,damaged")
     ap.add_argument("--tranche", default="t-percussion")
     ap.add_argument("--device", default="cuda")
+    ap.add_argument("--shard", default="0/1", help="i/n: every n-th page from the i-th, to run n at once")
     args = ap.parse_args()
 
     import torch
@@ -126,6 +134,8 @@ def main() -> int:
     total: dict[str, int] = {}
     variants = args.variants.split(",")
     pages = sorted(args.pages.glob("*/page*.labels.json"))
+    part, _, parts = args.shard.partition("/")
+    pages = [p for n, p in enumerate(pages) if n % int(parts or 1) == int(part or 0)]
     for n, path in enumerate(pages):
         piece = path.parent.name
         png = path.with_name(path.name.replace(".labels.json", ".png"))
