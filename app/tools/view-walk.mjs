@@ -48,7 +48,8 @@ function tools(page) {
   const marks = () => count(".marks [data-id]");
   const paper = async (n = 0) => page.locator(".screen.shown .paper").nth(n).boundingBox();
   const open = async (hash) => {
-    await page.goto(`${base}/#/${hash}`);
+    // the same address again is no navigation at all, so the page is loaded afresh
+    if (page.url() === `${base}/#/${hash}`) await page.reload(); else await page.goto(`${base}/#/${hash}`);
     await page.waitForSelector(".screen.shown");
     await page.waitForFunction(() => {
       const c = document.querySelector(".screen.shown canvas");
@@ -296,6 +297,37 @@ function tools(page) {
   await t.settled();
   const after = await api(`/api/pieces/${piece}/annotations`);
   check("and is sent when the network is back", after.added.length === drawn + 1, `${after.added.length} on the server`);
+  await page.locator(".tray button", { hasText: "Done" }).click();
+
+  // a bar that carries a marking is taken out of the piece: the marking is kept, and said
+  const json = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  const now = (await api(`/api/pieces/${piece}`)).current_version_id;
+  const kept = await api(`/api/pieces/${piece}/annotations?version=${now}`);
+  const note = kept.added.find((m) => m.kind === "text");
+  const bar = note.anchor.version === now ? note.anchor.measure : kept.maps[note.anchor.version][note.anchor.measure];
+  const cut = await fetch(`${base}/api/versions/${now}/edits`, { method: "POST", headers: json,
+    body: JSON.stringify({ ops: [{ op: "delete-bar", measure: bar }] }) });
+  await page.keyboard.press("Home");
+  await page.waitForTimeout(400);
+  check("the note is on the page before its bar is deleted", (await t.count(".marks text.note")) === 1);
+  check("a bar carrying a marking is deleted in an edit", cut.ok, `bar ${bar + 1}`);
+  await t.open(`view/${piece}`);
+  await page.keyboard.press("Home");
+  await page.waitForTimeout(700);
+  await t.bar();
+  check("its marking is not drawn on the new version", (await t.count(".marks text.note")) === 0);
+  check("and the viewer says a marking could not be placed", /1 marking could not be placed/.test((await page.locator("button.pill").textContent()) ?? ""));
+  await page.locator("button.pill").click();
+  check("and lists it", (await page.locator(".lost li").count()) === 1, (await page.locator(".lost li span").first().textContent())?.trim().replace(/\s+/g, " "));
+  await t.shot("marking-with-no-bar");
+  const still = await api(`/api/pieces/${piece}/annotations`);
+  check("nothing was removed from the server", still.added.length === drawn + 1);
+  await page.locator('.sheet [aria-label="Close this panel"]').click();
+  await fetch(`${base}/api/pieces/${piece}`, { method: "PUT", headers: json, body: JSON.stringify({ current_version_id: now }) });
+  await t.open(`view/${piece}`);
+  await page.keyboard.press("Home");
+  await page.waitForTimeout(700);
+  check("made current again, the version before shows it where it was", (await t.count(".marks text.note")) === 1);
   await made.close();
 }
 
@@ -369,6 +401,36 @@ function tools(page) {
   await made.close();
 }
 
+// ------------------------------------------------- pictures at a phone's and a lying tablet's size
+for (const [name, options] of [
+  ["phone-dark", { viewport: { width: 390, height: 844 }, hasTouch: true, colorScheme: "dark" }],
+  ["phone-light", { viewport: { width: 390, height: 844 }, hasTouch: true, colorScheme: "light" }],
+  ["tablet-lying-light", { viewport: { width: 1920, height: 1200 }, hasTouch: true, colorScheme: "light" }],
+  ["tablet-lying-dark", { viewport: { width: 1920, height: 1200 }, hasTouch: true, colorScheme: "dark" }],
+]) {
+  const { made, page } = await context(options);
+  const t = tools(page);
+  await t.open(`view/${piece}`);
+  await page.waitForTimeout(500);
+  await t.shot(`${name}-viewer`);
+  await page.locator('[aria-label="View settings"]').tap();
+  await t.shot(`${name}-view-panel`);
+  await page.locator('.sheet [aria-label="Close this panel"]').tap();
+  await page.locator('[aria-label="Write on the page"]').tap();
+  await page.waitForTimeout(400);
+  await t.tool("Stamps").tap();
+  await t.shot(`${name}-stamps`);
+  const sizes = await page.locator(".tray .vbtn, .tray .swatch, .picker .stamp, .picker .tabs button")
+    .evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return Math.min(r.width, r.height); }).filter((v) => v > 0));
+  check(`${name}: every control in the tray is at least 40 px`, Math.min(...sizes) >= 40, `smallest ${Math.min(...sizes).toFixed(0)} px of ${sizes.length}`);
+  for (const hash of ["library", "setlists", `setlists/${setlist}`]) {
+    await page.goto(`${base}/#/${hash}`);
+    await page.waitForTimeout(900);
+    await t.shot(`${name}-${hash.split("/")[0]}${hash.includes("/") ? "-one" : ""}`);
+  }
+  await made.close();
+}
+
 await browser.close();
-console.log(failed ? `${failed} check(s) FAILED` : "every check passed");
+console.log(failed ?`${failed} check(s) FAILED` : "every check passed");
 process.exit(failed ? 1 : 0);

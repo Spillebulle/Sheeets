@@ -241,7 +241,8 @@
 
 <style>
   .top { display: flex; align-items: flex-start; gap: var(--s3); flex-wrap: wrap; max-width: 1100px; }
-  .grow { flex: 1; min-width: 0; }
+  /* wide enough to be read: on a phone the buttons go under it */
+  .grow { flex: 1 1 260px; min-width: 0; }
   .actions { display: flex; gap: var(--s2); flex-wrap: wrap; }
   .find { display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap; margin-top: var(--s4); max-width: 1100px; }
   .search { position: relative; flex: 1; min-width: 220px; display: flex; align-items: center; color: var(--placeholder); }

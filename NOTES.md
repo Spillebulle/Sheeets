@@ -8339,3 +8339,126 @@ Not measured, and not to be assumed: how long proofreading a page takes at a
 stand, whether "a bar a person changed is truth" holds up (it is a ruling,
 and the source is kept so it can be dropped), and anything at all about real
 paper.
+
+## The viewer: page turns, and what was looked at (2026-11-30)
+
+Design: `docs/superpowers/specs/2026-11-30-viewer-design.md`. Use:
+`docs/viewer.md`. **Nothing here was measured on a tablet.** The first
+design's budget is "page turn, input to new page fully drawn: under 100 ms,
+every time" on the Lenovo Tab M11. Neither that tablet nor the Samsung was
+available, nor a pen, nor a pedal. What was measured is this PC's Edge
+(Chromium, headless, through Playwright) with the browser's own processor
+throttle as a stand-in for a slow device. A throttle slows scripting and
+layout; it says nothing true about a tablet's graphics, memory or display.
+These are numbers about the design, not about the M11.
+
+### How a turn is timed
+
+`app/tools/turn-latency.mjs`, 24 turns 450 ms apart (PageDown and PageUp,
+as a pedal sends them), then 6 turns 90 ms apart, at a 1200 x 1920 pixel
+viewport (800 x 1280 at 1.5) on a generated 120-bar part of three pages:
+
+- **frame**: the key's own timestamp to the first animation frame after the
+  handler ran. All this app does for a turn is done by then.
+- **after**: to the frame after that. The turned page has been handed over.
+- **paint**: what the browser reports itself (Event Timing, "to the next
+  paint"). It comes in steps of 8 ms and is not reported under 16 ms, so "2
+  of 24 reported" means the other 22 were under 16.
+- **first**: the first turn after opening, on the "after" clock.
+- **quick**: the six turns 90 ms apart, on the "after" clock.
+
+The first version of the script took the animation frame's own timestamp and
+printed negative times: that timestamp is the start of the frame, which can
+be before the key. It reads `performance.now()` inside the frame now.
+
+### The figures (the last of three runs; milliseconds)
+
+| what is on the stand | slowed | first | frame med / worst | after med / worst | paint med / worst | quick med / worst |
+|---|---|---|---|---|---|---|
+| engraving, one page | 1 | 88 | 2 / 5 | 4 / 7 | 16 / 24 (7 of 24 reported) | 4 / 7 |
+| engraving, two pages lying down | 1 | 7 | 1 / 5 | 4 / 9 | 16 / 16 (1 of 24) | 3 / 7 |
+| engraving, one page | 4 | 38 | 9 / 24 | 19 / 32 | 24 / 40 | 17 / 28 |
+| engraving, two pages lying down | 4 | 26 | 5 / 10 | 9 / 16 | 16 / 16 (9 of 24) | 10 / 25 |
+| engraving, one page | 6 | 55 | 22 / 47 | 29 / 67 | 32 / 64 | 29 / 41 |
+| engraving, two pages lying down | 6 | 44 | 6 / 21 | 14 / 57 | 32 / 48 (11 of 24) | 10 / 25 |
+| engraving, 60 pen strokes over the 3 pages | 1 | 6 | 2 / 7 | 5 / 10 | 16 / 24 (13 of 24) | 5 / 7 |
+| engraving, 60 pen strokes | 4 | 39 | 13 / 89 | 20 / 115 | 24 / **120** | 22 / 89 |
+| engraving, 60 pen strokes | 6 | 58 | 41 / 134 | 51 / 145 | 56 / **152** | 69 / 118 |
+| scan, one page | 1 | 19 | 2 / 6 | 4 / 10 | 16 / 16 (3 of 24) | 5 / 9 |
+| scan, one page | 4 | 13 | 11 / 40 | 17 / 45 | 24 / 56 | 27 / 46 |
+| scan, one page | 6 | 68 | 21 / 93 | 33 / 109 | 32 / **112** | 24 / 41 |
+
+What that says, and no more:
+
+- Unthrottled, a turn is inside one frame. That was the point of drawing
+  pages into a canvas ahead of time and only changing what is visible.
+- **The worst turn is over 100 ms where there are many markings or the
+  processor is slowed six times.** With 60 strokes (twenty a page) the worst
+  was 120 ms at four times and 152 at six; the run before had 64 and 168 for
+  the same two lines, and one first turn of 852 ms at six times that the
+  other two runs did not repeat (67 and 58) and that I cannot explain. The
+  median stays at 24 to 56. The markings are an SVG over the canvas, and
+  showing a page shows all its strokes at once; drawing settled markings
+  into the canvas with the page would take that out of the turn. Not done.
+  If the M11 behaves like the six-times line, this is the first thing to do.
+- Run to run the worst figures move by a factor of two (scan at six times:
+  48, 72, 112 over the three runs). One run each; a worst of 24 turns is one
+  turn. Do not read a difference of 30 ms between two lines as a finding.
+
+### Drawing the waiting pages one at a time: not shown to help
+
+Between the first run and the second, a page waiting to be turned to was
+changed from being drawn at once (all the neighbours in one task) to being
+drawn in a task of its own, the next page 1 ms later and the page before 40
+ms later (`PageLayer`'s `wait`), so that a key pressed meanwhile is handled
+between two drawings. The browser's paint figure is the one clock both runs
+share:
+
+| | before, median / worst | after (two runs), median / worst |
+|---|---|---|
+| engraving, one page, x4 | 16 / 48 | 16 / 24, 24 / 40 |
+| engraving, one page, x6 | 32 / 96 | 32 / 88, 32 / 64 |
+| 60 strokes, x4 | 24 / 72 | 24 / 64, 24 / 120 |
+| 60 strokes, x6 | 40 / 96 | 48 / 168, 56 / 152 |
+| scan, x6 | 24 / 48 | 40 / 72, 32 / 112 |
+
+No better, and on the marked pages the worst is worse, inside the noise
+above. The change is kept because the reasoning stands for a slow device
+(drawing a 1200 x 1920 canvas is the one long task there is) and it costs
+nothing measured here unthrottled; it is **not** a measured improvement and
+must not be quoted as one.
+
+### Where a half-page turn cuts
+
+The cut is placed between the lines of music of both pages (`marks.foldAt`).
+The first version wanted 0.9 of a staff height clear on each side of the cut
+and, on the test part, found no such height and cut half way down, through a
+line: thirteen staves a page 0.103 of the page width apart, each 0.034 high,
+the first page's 0.012 lower than the second's, leaves 0.056 clear of both
+(1.6 staff heights). It asks for 0.4 either side now and takes the height
+with most room near the middle. Seen in the walk's picture, not by a check:
+the check ("a half-page turn shows the top of the next page first") passed
+both times.
+
+### What was looked at
+
+`app/tools/view-walk.mjs`: 73 checks, all passing, and 45 pictures, in Edge.
+A desktop (1440 x 900, mouse), a tablet upright (1200 x 1920, touch events,
+and pen events with pressure sent through the debugging interface), a phone
+(390 x 844) and a tablet lying down (1920 x 1200), the last two in both
+themes. Pieces were generated MusicXML and one drawn "scan". Looking at the
+pictures found what no check did: a page header drawn as "â€“ 2 â€“" (Verovio's
+dashes read back in the wrong encoding on Windows; repaired in
+`viewer.py`), the half-page cut above, and the Library's heading squeezed to
+one word a line beside its buttons on a phone.
+
+The walk's own faults, for whoever extends it: going to the address the page
+is already at is no navigation, so a "reopened" viewer was the old one and
+knew nothing of a new version (it reloads now); and a check that a marking
+is "not drawn" passed while the viewer stood on another page.
+
+Not looked at, by anyone: a real tablet, a real pen (whether the Tab Pen
+reports pressure to a browser, how far ink trails the tip), a palm on glass,
+a Bluetooth pedal, a real scanned part with a real reading, a score of
+several parts or a piano staff in the viewer, a one-line staff, Safari and
+Firefox.

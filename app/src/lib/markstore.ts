@@ -53,7 +53,7 @@ export class Markings {
   trouble = "";
   private sending: Promise<void> | null = null;
 
-  constructor(readonly piece: string, private keeper: Keeper = browserKeeper, private onChange: () => void = () => {}) {
+  constructor(readonly piece: string, private keeper: Keeper = browserKeeper, public onChange: () => void = () => {}) {
     const kept = keeper.load(piece);
     this.pending = kept.pending;
     this.refused = kept.refused;
@@ -165,4 +165,15 @@ export class Markings {
     }).finally(() => { this.sending = null; });
     return this.sending.then(() => (this.pending.length && !this.trouble ? this.sync(send) : undefined));
   }
+}
+
+const opened = new Map<string, Markings>();
+
+/** The markings of a piece for as long as the tab lives: opened again (with
+ *  or without a network) they are what they were, undo included. */
+export function markingsFor(piece: string, onChange: () => void): Markings {
+  let found = opened.get(piece);
+  if (!found) { found = new Markings(piece); opened.set(piece, found); }
+  found.onChange = onChange;
+  return found;
 }

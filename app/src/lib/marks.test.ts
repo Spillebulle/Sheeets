@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  anchorAt, barIn, barNumbered, barRect, bounds, firstBarOn, laidOut, movedTo, pageOfBar, place, resolve,
+  anchorAt, barIn, barNumbered, barRect, bounds, firstBarOn, foldAt, laidOut, movedTo, pageOfBar, place, resolve,
   scaledBy, SCAN_UNIT, spanBetween, topAt, touches,
   type Ink, type PageIndex, type ScoreAnchor, type ScoreView, type Span, type Stamp, type Text,
 } from "./marks";
@@ -175,6 +175,42 @@ describe("moving and resizing", () => {
     const scaled = scaledBy(ink, 2) as Ink;
     expect(scaled.points).toEqual([2, 4, 0.5, -2, 0, 0.9]);
     expect(scaled.width).toBe(0.2);
+  });
+});
+
+describe("where a half-page turn cuts", () => {
+  const systems = (page: number, tops: number[]): PageIndex["boxes"] => tops.map((t, i) => [page, page * 10 + i, 0, 0.1, 0.9, t, t + 0.04]);
+
+  it("is between the lines of music of both pages, as near the middle as that allows", () => {
+    // a page 1.4142 tall: half way down is y = 0.707, where both pages have a staff
+    const both: PageIndex = { ...index, boxes: [...systems(1, [0.1, 0.3, 0.5, 0.69, 0.9, 1.1]), ...systems(2, [0.1, 0.3, 0.5, 0.7, 0.9, 1.1])] };
+    const y = foldAt(both, 1, 2) * (29700 / 21000);
+    for (const top of [0.5, 0.69, 0.7, 0.9]) expect(y < top - 0.03 || y > top + 0.04 + 0.03, `${y} against the staff at ${top}`).toBe(true);
+    expect(Math.abs(foldAt(both, 1, 2) - 0.5)).toBeLessThan(0.12);
+  });
+
+  it("finds the narrow room between thirteen staves a page, the two pages a little apart", () => {
+    // Measured on a generated part of thirteen staves a page (unit 0.0343):
+    // the first page's staves start 0.012 lower than the second's, so what
+    // is clear of both near the middle is 0.633 to 0.689, 1.6 staff heights.
+    // The first version wanted 0.9 either side of the cut and cut through
+    // a line of music half way down.
+    const tight: PageIndex = { ...index, unit: 0.0343,
+      boxes: [...systems(1, [0.3927, 0.4956, 0.5984, 0.7013, 0.8041, 0.907, 1.0099]).map((b) => [...b.slice(0, 6), b[5] + 0.0343] as PageIndex["boxes"][number]),
+              ...systems(2, [0.3804, 0.4833, 0.5861, 0.689, 0.7919, 0.8947, 0.9976]).map((b) => [...b.slice(0, 6), b[5] + 0.0343] as PageIndex["boxes"][number])] };
+    const y = foldAt(tight, 1, 2) * (29700 / 21000);
+    expect(Math.abs(y - 0.707)).toBeLessThan(0.07);
+    for (const b of tight.boxes) expect(y < b[5] - 0.013 || y > b[6] + 0.013, `${y} against the staff at ${b[5]}`).toBe(true);
+  });
+
+  it("is half way where nothing is in the way, or nothing is known", () => {
+    expect(foldAt({ ...index, boxes: systems(1, [0.1]) }, 1, 2)).toBeCloseTo(0.5, 2);
+    expect(foldAt(null, 1, 2)).toBe(0.5);
+  });
+
+  it("is half way where no height is clear", () => {
+    const dense: PageIndex = { ...index, boxes: systems(1, Array.from({ length: 40 }, (_, i) => 0.02 + i * 0.035)) };
+    expect(foldAt(dense, 1, 2)).toBe(0.5);
   });
 });
 

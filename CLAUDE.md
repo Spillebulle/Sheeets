@@ -420,6 +420,50 @@ touched only with their OK.
   engine-difference doubts with no bar number and a reading drawn off the
   bottom of its page, neither visible in any figure.
 
+### The viewer, markings and set lists, from 2026-11-30
+
+Design and every decision made for the owner:
+`docs/superpowers/specs/2026-11-30-viewer-design.md`. How to use it:
+`docs/viewer.md`. Measurements: `NOTES.md`, "The viewer: page turns, and what
+was looked at". **Nothing of it has been on a tablet, under a real pen or a
+real pedal**; say so wherever it is described.
+
+- `server/viewer.py` (installed by one line in `create_app`, like
+  `editing.py`): a version drawn per **profile** (`page`, `large`, `wide`)
+  with an **index** of where every bar's staff is on its page; markings
+  (`annotations`, `annotation_ops`); set lists (`setlists`). New tables only:
+  the deployed database holds the owner's pieces, and a migration there may
+  add and never alter.
+- **A marking is added or removed, never changed, and never written into the
+  MusicXML.** A move is a removal and an addition. A removed row stays in the
+  table and its id is never used again. Do not add an "update" route: two
+  devices editing one stroke is the conflict this shape exists to rule out.
+- **A marking on the engraving is anchored to a bar of the version it was
+  drawn on**, and shown on another version through `viewer.bar_map`
+  (`notes.pair_bars`), never by counting bars and never by rewriting the
+  marking. A bar with no partner makes the marking *unplaced*: counted and
+  listed in the viewer, never dropped. `tests/test_server_viewer.py` holds
+  an edit, a re-read and a deleted bar to that.
+- **A marking moves with its bar and does not stretch with it**: its anchor
+  is a point (how far across the bar, how far below the top staff line) and
+  its shape is in staff heights (`app/src/lib/marks.ts`).
+- **A turn only changes what is visible.** Pages are pictures drawn into a
+  canvas ahead of the turn (`components/viewer/PageLayer.svelte`); the device
+  never lays music out. Before changing how a page is drawn or mounted, run
+  `app/tools/turn-latency.mjs` before and after and put the numbers in
+  `NOTES.md`.
+- **No timer while a page is being read.** Markings sync on opening, after a
+  change, when the tab is seen again and when the network comes back.
+- Stamps are data: one line in `app/src/lib/stamps.ts`. Music glyphs are
+  Bravura's, generated into `glyphs.ts` by `app/tools/glyphs.py` from the
+  verovio package (SIL OFL 1.1; keep the notice at the top of that file).
+- `node app/tools/view-walk.mjs <url> <token-file> <out> <piece>
+  <piece-with-scan> <setlist>` walks the whole viewer in Edge with a picture
+  per step. It writes markings and saves edits: a local server with made-up
+  pieces only. Read the pictures; the first run of it found a page header
+  drawn as "â€“ 2 â€“" and a half-page turn cut through a line of music, and
+  no check had failed.
+
 ### The Library, the editor and the formats, from 2026-11-30
 
 Design and every decision made on the owner's behalf:
@@ -812,6 +856,13 @@ actually writes one.
 | `test_one_line.py` | 8 | A staff read with four lines drawn round it written back as one line: unpitched on E4, a percussion clef, `<staff-lines>1</staff-lines>`, five lines back after it. |
 | `test_feedback.py` | 22 | What a person said held against the reading: the diff of two versions lined up bar by bar, which bars are truth (marked, changed, taken, answered) and which never are (untouched, called wrong, unclear), and a score that counts accuracy only over bars a person went through. |
 | `test_server_feedback.py` | 29 | Feedback through the API and back to the repository: the two new answers on a doubt, remarks on a bar or a point on the scan, proofread marks that follow their bars into a corrected version, nothing sent until a piece is sent, a feedback token that reads nothing else, and `sheeets feedback pull` and `score`, including its refusal of a folder git would track. |
+| `test_server_viewer.py` | 19 | The viewer through the API: a version drawn per profile with every bar's box, markings kept as sent, sent twice kept once, removed as a tombstone, pulled from a cursor; a marking following its bar through an edit and a re-read, and kept with no place where its bar is gone; set lists made, ordered, copied, deleted; the new tables made beside a database that was there before. |
+
+The interface's own logic is tested with vitest in `app/` (`npx vitest run`,
+156 tests): for the viewer, `marks.test.ts` (anchors, placing, touching, the
+cut of a half-page turn), `ink.test.ts`, `stamps.test.ts`,
+`markstore.test.ts` (the queue, two devices, undo through a move),
+`viewer.test.ts` (turns, keys, zones, who draws) and `setlists.test.ts`.
 
 **Two conventions worth keeping.** A test name is a claim in English —
 `test_a_trill_sign_is_not_a_triangle`,

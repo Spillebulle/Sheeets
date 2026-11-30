@@ -66,10 +66,10 @@ export function hasPressure(points: Pt[]): boolean {
   return high - low > 0.08;
 }
 
-/** Half the drawn width at a pressure: a light touch is a third of the
+/** Half the drawn width at a pressure: a light touch is half the
  *  chosen width and a firm one a little over it. */
 export function halfWidth(width: number, pressure: number): number {
-  return (width / 2) * (0.35 + 1.1 * Math.max(0, Math.min(1, pressure)));
+  return (width / 2) * (0.5 + 0.95 * Math.max(0, Math.min(1, pressure)));
 }
 
 /**

@@ -8,10 +8,10 @@
   import MarkArt from "./MarkArt.svelte";
 
   let { leaf, picture, problem = "", width, height, paper, items, hide = null, ghost = [], live = null,
-        picked = null, doubts = [], onpainted = null }:
+        picked = null, doubts = [], wait = 0 }:
     { leaf: number; picture: Picture | null; problem?: string; width: number; height: number; paper: Paper;
       items: Placed[]; hide?: Set<string> | null; ghost?: Placed[]; live?: Live | null; picked?: Picked | null;
-      doubts?: Rect[]; onpainted?: ((leaf: number) => void) | null } = $props();
+      doubts?: Rect[]; wait?: number } = $props();
 
   const K = 1000;
   let canvas: HTMLCanvasElement | undefined = $state();
@@ -28,18 +28,21 @@
     context.imageSmoothingQuality = "high";
     context.drawImage(image, 0, 0, size.width, size.height);
     drawnFor = `${image.src}/${w}/${h}`;
-    onpainted?.(leaf);
   }
 
   $effect(() => {
-    const image = picture?.image, w = width, h = height;
+    const image = picture?.image, w = width, h = height, later = wait;
     if (!image || !canvas) return;
     if (drawnFor === `${image.src}/${w}/${h}`) return;
     clearTimeout(timer);
-    // The first time at once, so the page is ready before it is turned to;
-    // while the screen is being resized, once the size has settled.
-    if (!drawnFor || !drawnFor.startsWith(image.src + "/")) draw(image, w, h);
-    else timer = setTimeout(() => draw(image, w, h), 140);
+    const fresh = !drawnFor || !drawnFor.startsWith(image.src + "/");
+    // The page on show is drawn at once.  A page waiting to be turned to
+    // is drawn in a turn of its own (`wait` ms from now), so that a pedal
+    // pressed meanwhile is heard between two pages being drawn and not
+    // after all of them.  While the screen is being resized, a page is
+    // drawn again once the size has settled.
+    if (fresh && later <= 0) draw(image, w, h);
+    else timer = setTimeout(() => draw(image, w, h), fresh ? later : 140);
     return () => clearTimeout(timer);
   });
 

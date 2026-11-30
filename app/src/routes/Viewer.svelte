@@ -14,10 +14,10 @@
   import { api, go } from "../lib/client.svelte";
   import { flat, simplify, strokePath, type Pt } from "../lib/ink";
   import {
-    anchorAt, barNumbered, barRect, bounds, clampSize, firstBarOn, laidOut, movedTo, newId, pageOfBar, scaledBy,
+    anchorAt, barNumbered, barRect, bounds, clampSize, firstBarOn, foldAt, laidOut, movedTo, newId, pageOfBar, scaledBy,
     spanBetween, topAt, unitOf, type Marking, type PageIndex, type Placed, type Rect, type Text, type View,
   } from "../lib/marks";
-  import { Markings, type Op, type Pulled } from "../lib/markstore";
+  import { Markings, markingsFor, type Op, type Pulled } from "../lib/markstore";
   import { picture, pictureNow, remembered, scanPath, scanWidth, scorePath, type Live, type Picked } from "../lib/pages";
   import type { Setlist } from "../lib/setlists";
   import { isSpan, spanDef, stampDef } from "../lib/stamps";
@@ -87,6 +87,16 @@
   const halves = $derived(settings.halves && !two && settings.fit === "page" && tool === "none");
   const mounted = $derived([screen - 1, screen, screen + 1].filter((s) => s >= 0 && s < list.length));
   const night = $derived(settings.paper === "night");
+  // Where a half-page turn cuts: how far down the page, and how far down the screen.
+  const fold = $derived.by(() => {
+    const next = all[list[screen + 1]?.[0] ?? -1];
+    if (!leaf || leaf.kind !== "page" || !next || next.kind !== "page") return { f: 0.5, px: stageH / 2 };
+    const e = entries[leaf.entry];
+    const index = e?.surface === "score" && next.entry === leaf.entry ? e.indexes[profile] ?? null : null;
+    const f = foldAt(index, leaf.page, next.page);
+    const size = sizeOf(next, 1);
+    return { f, px: (stageH - size.height) / 2 + f * size.height };
+  });
 
   function viewOf(e: Entry): View | null {
     if (e.surface === "scan") return { surface: "scan" };
@@ -171,8 +181,10 @@
 
   const syncTimers = new Map<string, ReturnType<typeof setTimeout>>();
   function syncSoon(key: string, wait = 500) {
-    clearTimeout(syncTimers.get(key));
+    // At most one send in the wait: drawing fast does not put it off.
+    if (syncTimers.has(key)) return;
     syncTimers.set(key, setTimeout(() => {
+      syncTimers.delete(key);
       const e = entries[indexOfEntry(key)];
       if (e) e.marks.sync(sender(e));
     }, wait));
@@ -205,9 +217,9 @@
       let surface: "score" | "scan" = bookmark?.surface ?? (index ? "score" : "scan");
       if (surface === "score" && !index) surface = "scan";
       if (surface === "scan" && !scanPages && index) surface = "score";
-      const marks = new Markings(piece.id, undefined, () => {
-        const k = indexOfEntry(blank.key);
-        if (k >= 0) patch(k, { rev: entries[k].rev + 1 });
+      // A piece that is in a set list twice is one set of markings.
+      const marks = markingsFor(piece.id, () => {
+        entries = entries.map((e) => (e.pieceId === piece.id ? { ...e, rev: e.rev + 1 } : e));
       });
       patch(i, {
         piece, versionId, title: blank.title || piece.title, scanPages, doubts, surface, marks,
@@ -519,8 +531,10 @@
     if (!selected) return null;
     const p = itemsOf(all[leafIndex]).find((x) => x.m.id === selected);
     if (!p || (hide?.has(p.m.id) ?? false)) return null;
-    const b = bounds(p), pad = 0.004;
-    const rect = { x0: b.x0 - pad, y0: b.y0 - pad, x1: b.x1 + pad, y1: b.y1 + pad };
+    // The box is never smaller than a finger can find.
+    const b = bounds(p), least = 0.012;
+    const padX = Math.max(0.004, (least - (b.x1 - b.x0)) / 2), padY = Math.max(0.004, (least - (b.y1 - b.y0)) / 2);
+    const rect = { x0: b.x0 - padX, y0: b.y0 - padY, x1: b.x1 + padX, y1: b.y1 + padY };
     const handles = p.m.kind === "span"
       ? [{ x: p.x, y: p.y, kind: "start" }, { x: p.x2, y: p.y2, kind: "end" }]
       : [{ x: rect.x1, y: rect.y1, kind: "size" }];
@@ -895,7 +909,7 @@
     {:else}
       {#each mounted as s (keyOf(list[s]))}
         {@const leafIndexes = list[s]}
-        <div class="screen" class:shown={s === screen} class:over={half && s === screen + 1} class:scrolls={settings.fit === "width" && !two}
+        <div class="screen" class:shown={s === screen} class:over={half && s === screen + 1} style:--fold={half && s === screen + 1 ? `${stageH - fold.px}px` : null} class:scrolls={settings.fit === "width" && !two}
           data-screen={s} aria-hidden={s !== screen}>
           {#each leafIndexes as i (i)}
             {@const l = all[i]}
@@ -914,12 +928,13 @@
               <PageLayer leaf={i} picture={pictureOf(l)} problem={problemOf(l)}
                 width={size.width} height={size.height} paper={settings.paper} items={itemsOf(l)}
                 hide={workLeaf === i ? hide : null} ghost={workLeaf === i ? ghost : []} live={workLeaf === i ? live : null}
-                picked={s === screen ? pickedOn(i) : null} doubts={doubtsOf(l)} />
+                picked={s === screen ? pickedOn(i) : null} doubts={doubtsOf(l)}
+                wait={s === screen || (half && s === screen + 1) ? 0 : s > screen ? 1 : 40} />
             {/if}
           {/each}
         </div>
       {/each}
-      {#if half}<div class="fold" aria-hidden="true"></div>{/if}
+      {#if half}<div class="fold" aria-hidden="true" style:top={`${fold.px}px`}></div>{/if}
     {/if}
 
     {#if writing}
@@ -1112,7 +1127,7 @@
   .screen.shown { visibility: visible; pointer-events: auto; }
   .screen.scrolls { align-items: flex-start; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
   /* The top half of the next page, over the top of this one. */
-  .screen.over { visibility: visible; clip-path: inset(0 0 50% 0); z-index: 2; }
+  .screen.over { visibility: visible; clip-path: inset(0 0 var(--fold, 50%) 0); z-index: 2; }
   .fold { position: absolute; left: 0; right: 0; top: 50%; height: 0; border-top: 2px dashed var(--accent); z-index: 3; opacity: .7; }
   .gate { position: absolute; inset: 0; margin: 0; display: grid; place-content: center; justify-items: center; gap: var(--s3);
     color: var(--text-muted); font-size: var(--text-page); padding: var(--s5); text-align: center; }
