@@ -28,7 +28,7 @@ from pydantic import BaseModel
 
 from .. import __version__, decisions, dropped_bars
 from ..review import order as reading_order
-from . import auth, choices, editing, jobs, offers, render
+from . import auth, choices, details, editing, jobs, offers, render
 from . import feedback as feedback_routes
 from . import viewer as viewer_routes
 from .config import Settings
@@ -170,6 +170,7 @@ def create_app(settings: Settings) -> FastAPI:
         return {
             "id": row["id"], "title": row["title"], "created": row["created"],
             "current_version_id": row["current_version_id"],
+            **details.of_row(row),
             "uploads": [{"position": u["position"], "filename": u["filename"],
                          "media_type": u["media_type"]} for u in uploads_of(row["id"])],
             "versions": [dict(v) for v in versions],
@@ -285,12 +286,18 @@ def create_app(settings: Settings) -> FastAPI:
         if len(received) > settings.max_pages:
             raise HTTPException(422, f"This upload has {len(received)} pages; "
                                      f"the limit is {settings.max_pages}.")
+        # A title typed at upload is the person's; without one the piece goes
+        # by its file's name until someone says otherwise, and what the page
+        # prints is offered beside it when the reading arrives.
+        chosen = bool(title)
         title = title or Path(received[0][0]).stem
         piece = store.new_id()
         now = time.time()
         with store.db() as db:
             db.execute("INSERT INTO pieces (id, account_id, title, created) VALUES (?,?,?,?)",
                        (piece, device.account_id, title, now))
+            if chosen:
+                details.mark_edited(db, piece, ["title"])
             for position, (name, data, kind) in enumerate(received):
                 db.execute("INSERT INTO uploads VALUES (?,?,?,?,?)",
                            (piece, position, store.put_blob(data), name, kind))
@@ -450,6 +457,7 @@ def create_app(settings: Settings) -> FastAPI:
                 "created": row["created"], "provenance": json.loads(row["provenance_json"]),
                 "doubts": doubts, "warnings": list(report.get("warnings", [])),
                 "readings": report.get("readings", {}),
+                "front_matter": report.get("front_matter"),
                 "has_preview": bool(row["preview_sha"])}
 
     @app.get("/api/versions/{version_id}/score/{page}.svg")
@@ -576,6 +584,7 @@ def create_app(settings: Settings) -> FastAPI:
                        (fresh, index, "taken", device.id, time.time()))
             db.execute("UPDATE pieces SET current_version_id = ? WHERE id = ?",
                        (fresh, row["piece_id"]))
+            details.sync(db, row["piece_id"], music)    # a bar in or out moves a movement
         return {"version": fresh, "said": said}
 
     # ---------------------------------------------- what a doubt chooses between
@@ -733,7 +742,10 @@ def create_app(settings: Settings) -> FastAPI:
             return Response(status_code=204)
         with store.db() as db:
             piece = db.execute("SELECT * FROM pieces WHERE id = ?", (job.piece_id,)).fetchone()
-        return {"job": job.as_dict(), "piece": {"id": piece["id"], "title": piece["title"]},
+        # `named`: a person chose the title, so it goes into the file as it is;
+        # otherwise the title is the upload's file name and stays out of it.
+        return {"job": job.as_dict(), "piece": {"id": piece["id"], "title": piece["title"],
+                                                "named": details.named(piece)},
                 "uploads": [{"position": u["position"], "filename": u["filename"],
                              "media_type": u["media_type"],
                              "url": f"/api/worker/uploads/{u['sha']}"}
@@ -800,8 +812,11 @@ def create_app(settings: Settings) -> FastAPI:
         facts["worker"] = worker.label
         version = store.new_id()
         with store.db() as db:
-            piece = db.execute("SELECT current_version_id FROM pieces WHERE id = ?",
-                               (job.piece_id,)).fetchone()
+            piece = db.execute("SELECT * FROM pieces WHERE id = ?", (job.piece_id,)).fetchone()
+            try:    # what a person set stays, also in the new reading's file
+                music, report = details.keep_persons(piece, music, report)
+            except Exception:   # a reading is never lost to its title
+                pass
             db.execute("INSERT INTO versions VALUES (?,?,?,?,?,?,?,?)", (
                 version, job.piece_id, piece["current_version_id"], time.time(),
                 json.dumps(facts), store.put_blob(music), store.put_blob(report),
@@ -816,6 +831,10 @@ def create_app(settings: Settings) -> FastAPI:
             # the version it replaces is kept as its parent.
             db.execute("UPDATE pieces SET current_version_id = ? WHERE id = ?",
                        (version, job.piece_id))
+            try:
+                details.sync(db, job.piece_id, music, json.loads(report))
+            except Exception:
+                pass
         held(lambda: jobs.finish(store, job_id, worker.id, version))
         return {"id": version}
 

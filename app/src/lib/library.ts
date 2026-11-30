@@ -15,21 +15,38 @@ export type Formats = { import: Format[]; export: Format[] };
 
 const fold = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-/** Every word typed is somewhere in the title or a file's name, accents and case aside. */
+/** Every word typed is somewhere in the title, a name on the piece, its
+ * instrument, a movement's heading, the title the page prints or a file's
+ * name, accents and case aside. */
 export function matches(piece: Piece, query: string): boolean {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const hay = fold([piece.title, ...piece.uploads.map((u) => u.filename)].join(" "));
+  const hay = fold([
+    piece.title, piece.subtitle, piece.composer, piece.arranger, piece.lyricist, piece.instrument,
+    piece.read?.title, ...(piece.movements ?? []).map((m) => m.title),
+    ...piece.uploads.map((u) => u.filename),
+  ].filter(Boolean).join(" "));
   return words.every((word) => hay.includes(word));
 }
 
-export type Order = "recent" | "title";
+export type Order = "recent" | "title" | "composer" | "instrument";
+
+const alphabetical = (a: string, b: string) => a.localeCompare(b, "en-GB", { sensitivity: "base", numeric: true });
+
+/** By a detail, pieces without it last; within the same, by title. */
+function by(key: "composer" | "instrument") {
+  return (a: Piece, b: Piece) => {
+    const x = a[key] ?? "", y = b[key] ?? "";
+    if (!x !== !y) return x ? -1 : 1;
+    return alphabetical(x, y) || alphabetical(a.title, b.title);
+  };
+}
 
 export function arrange(pieces: Piece[], query: string, order: Order): Piece[] {
   const found = pieces.filter((p) => matches(p, query));
-  return order === "title"
-    ? found.sort((a, b) => a.title.localeCompare(b.title, "en-GB", { sensitivity: "base", numeric: true }))
-    : found.sort((a, b) => b.created - a.created);
+  if (order === "title") return found.sort((a, b) => alphabetical(a.title, b.title));
+  if (order === "composer" || order === "instrument") return found.sort(by(order));
+  return found.sort((a, b) => b.created - a.created);
 }
 
 /** What a piece is made of, in a few words. */

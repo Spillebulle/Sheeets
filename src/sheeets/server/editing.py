@@ -29,10 +29,10 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import edits, formats
+from .. import edits, formats, front_matter
 from .. import notes as notes_mod
 from ..review import order as reading_order
-from . import auth, render
+from . import auth, details, render
 from .store import Store
 
 # The record of an edit, kept beside the version it made and never copied to
@@ -46,6 +46,12 @@ NOT_READ = ("This file was imported, not read from a scan: no engine checked it,
 class PieceChange(BaseModel):
     title: str | None = None
     current_version_id: str | None = None
+    # The piece's other details (`server/details.py`); "" takes one out.
+    subtitle: str | None = None
+    composer: str | None = None
+    arranger: str | None = None
+    lyricist: str | None = None
+    instrument: str | None = None
 
 
 class Focus(BaseModel):
@@ -150,26 +156,57 @@ def install(app: FastAPI, store: Store, settings, require_device) -> None:
     @app.put("/api/pieces/{piece_id}")
     def change_piece(piece_id: str, body: PieceChange,
                      device: auth.Device = Depends(require_device)):
-        """Rename a piece, or choose which of its versions is the current one."""
+        """Rename a piece, set its other details, or choose which of its
+        versions is the current one.
+
+        A detail a person sets is theirs from then on: no later reading
+        overwrites it.  Where the piece has a version, the change is also
+        made in its file, as an edit that makes a new version (so the file
+        that is downloaded says what the library says, and the correction is
+        on record like any other).
+        """
         piece_row(device, piece_id)
         title = body.title.strip() if body.title is not None else None
         if body.title is not None and not title:
             raise HTTPException(422, "A piece needs a title.")
         if title and len(title) > 200:
             raise HTTPException(422, "That title is too long.")
+        wanted: dict[str, str] = {}
+        if title:
+            wanted["title"] = " ".join(title.split())
+        for name, role in details.API_FIELDS.items():
+            value = getattr(body, name)
+            if name != "title" and value is not None:
+                if len(value) > 300:
+                    raise HTTPException(422, f"That {name} is too long.")
+                wanted[role] = " ".join(value.split())
         with store.db() as db:
             if body.current_version_id is not None:
-                mine = db.execute("SELECT 1 FROM versions WHERE id = ? AND piece_id = ?",
+                mine = db.execute("SELECT * FROM versions WHERE id = ? AND piece_id = ?",
                                   (body.current_version_id, piece_id)).fetchone()
                 if mine is None:
                     raise HTTPException(404, "This piece has no such version.")
                 db.execute("UPDATE pieces SET current_version_id = ? WHERE id = ?",
                            (body.current_version_id, piece_id))
-            if title:
-                db.execute("UPDATE pieces SET title = ? WHERE id = ?", (title, piece_id))
-            row = db.execute("SELECT id, title, current_version_id FROM pieces WHERE id = ?",
-                             (piece_id,)).fetchone()
-        return dict(row)
+                details.sync(db, piece_id, store.blob_path(mine["musicxml_sha"]).read_bytes())
+            if wanted:
+                for role, text in wanted.items():
+                    column = "title" if role == "title" else details.COLUMNS[role]
+                    db.execute(f"UPDATE pieces SET {column} = ? WHERE id = ?", (text, piece_id))
+                details.mark_edited(db, piece_id, wanted)
+            current = db.execute("SELECT current_version_id FROM pieces WHERE id = ?",
+                                 (piece_id,)).fetchone()["current_version_id"]
+        version = None
+        if wanted and current:
+            row = version_row(device, current)
+            ops = details.ops_for(ET.parse(store.blob_path(row["musicxml_sha"])), wanted)
+            if ops:
+                version = store_edit(row, ops, device)["version"]
+        with store.db(write=False) as db:
+            row = db.execute("SELECT * FROM pieces WHERE id = ?", (piece_id,)).fetchone()
+        return {"id": row["id"], "title": row["title"],
+                "current_version_id": row["current_version_id"], **details.of_row(row),
+                "version": version}
 
     def how_made(provenance: dict, read: bool) -> tuple[str, str]:
         """What kind of version this is and a few words for it."""
@@ -267,6 +304,8 @@ def install(app: FastAPI, store: Store, settings, require_device) -> None:
             "numbers": [m.get("number") for m in tree.getroot().find("part").findall("measure")]
             if parts else [],
             "flags": edits.flags(tree), "said": state["said"],
+            # the piece's details and its movements as the edits leave them
+            "front": front_matter.describe(tree),
             "select": [edits.note_id(parts.index(p), m, n) for p, m, n in select if p in parts],
             "scan_pages": [edits.scan_page(spans, tree, k) for k in range(len(counted))]
             if spans else [],
@@ -284,7 +323,11 @@ def install(app: FastAPI, store: Store, settings, require_device) -> None:
         """
         if not body.ops:
             raise HTTPException(422, "There are no edits to save.")
-        row = version_row(device, version_id)
+        return store_edit(version_row(device, version_id), body.ops, device)
+
+    def store_edit(row, ops: list[dict], device: auth.Device) -> dict:
+        version_id = row["id"]
+        body = Edit(ops=ops)
         source = store.blob_path(row["musicxml_sha"])
         state = replay(None, version_id, source, body.ops)
         tree = state["tree"]
@@ -333,6 +376,8 @@ def install(app: FastAPI, store: Store, settings, require_device) -> None:
                        "FROM doubt_reviews WHERE version_id = ?", (fresh, version_id))
             db.execute("UPDATE pieces SET current_version_id = ? WHERE id = ?",
                        (fresh, row["piece_id"]))
+            # A detail or a movement a person set is the library's from now on.
+            details.sync(db, row["piece_id"], music, person=details.touched(body.ops))
         return {"version": fresh, "said": state["said"], "flags": made["flags"],
                 "bars": len(made["bars"])}
 
@@ -426,6 +471,9 @@ def install(app: FastAPI, store: Store, settings, require_device) -> None:
                 version, piece, None, now, json.dumps(provenance_of(name, importer, device)),
                 store.put_blob(music), store.put_blob(json.dumps(report).encode()), None))
             db.execute("UPDATE pieces SET current_version_id = ? WHERE id = ?", (version, piece))
+            if (fields.get("title") or "").strip():
+                details.mark_edited(db, piece, ["title"])
+            details.sync(db, piece, music, report)     # what the file itself states
         return {"piece": piece, "version": version, "format": importer.name,
                 "lossy": importer.lossy}
 
@@ -472,6 +520,7 @@ def install(app: FastAPI, store: Store, settings, require_device) -> None:
                 mark_proofread(db, version, device.id)
             db.execute("UPDATE pieces SET current_version_id = ? WHERE id = ?",
                        (version, piece_id))
+            details.sync(db, piece_id, music, report)
         return {"piece": piece_id, "version": version, "parent": parent_id,
                 "format": importer.name, "lossy": importer.lossy}
 

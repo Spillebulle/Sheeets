@@ -151,8 +151,12 @@ def run_once(client: httpx.Client, workdir: Path, read=default_read, jobs: int =
         out = folder / "out" / "score.musicxml"
         out.parent.mkdir(parents=True, exist_ok=True)
         try:
-            result = read(source, out, folder / "reading", claimed["piece"]["title"],
-                          progress, jobs)
+            # The file is titled by what the page prints (`front_read`) unless
+            # a person named the piece; a title that is only the upload's file
+            # name is not written into the music.
+            piece = claimed["piece"]
+            result = read(source, out, folder / "reading",
+                          piece["title"] if piece.get("named", True) else "", progress, jobs)
         except LostJob:
             return True
         except Exception as exc:  # the engines' failures are the job's, not the worker's

@@ -257,7 +257,50 @@ class LilyPond:
             if not target.exists():
                 raise Unreadable("musicxml2ly could not convert this file: "
                                  + (done.stderr.strip().splitlines() or ["no reason given"])[-1])
-            return target.read_bytes()
+            return _lilypond_header(target.read_bytes(), musicxml)
+
+
+def _lilypond_header(ly: bytes, musicxml: bytes) -> bytes:
+    """The `\\header` of a converted file, from what the MusicXML states.
+
+    musicxml2ly guesses a header from where the credits stand on the page:
+    measured on a file with every field, the part's name came out as the
+    poet, the lyricist was lost, and the instrument and dedication have no
+    place in its guess at all.  The file says what each is
+    (`sheeets.front_matter`), so the header is written from that; where the
+    file states nothing the converter's own header is left alone.
+    """
+    from xml.etree import ElementTree as ET
+
+    from .. import front_matter
+
+    try:
+        tree = ET.ElementTree(ET.fromstring(musicxml))
+    except ET.ParseError:
+        return ly
+    stated, shown = front_matter.fields(tree), front_matter.printed(tree)
+    if not stated:
+        return ly
+    names = (("dedication", "dedication"), ("title", "title"), ("subtitle", "subtitle"),
+             ("composer", "composer"), ("arranger", "arranger"), ("poet", "lyricist"),
+             ("instrument", "part"), ("copyright", "rights"))
+    lines = []
+    for key, role in names:
+        # a name as the page prints it ("arr. J. Smith"), which is what a header shows
+        value = shown.get(role) or stated.get(role)
+        if value:
+            quoted = value.replace("\\", "\\\\").replace('"', '\\"')
+            lines.append(f'    {key} = "{quoted}"')
+    text = ly.decode("utf-8", errors="replace")
+    start = text.find("\\header {")
+    end = text.find("}", start) if start >= 0 else -1
+    block = "\\header {\n" + "\n".join(lines) + "\n    }"
+    if start >= 0 and end > start and "{" not in text[start + 9:end]:
+        text = text[:start] + block + text[end + 1:]
+    else:
+        at = text.find("\n", text.find("\\version")) + 1
+        text = text[:at] + block + "\n" + text[at:]
+    return text.encode("utf-8")
 
 
 register_importer(MusicXML())

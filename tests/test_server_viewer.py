@@ -7,6 +7,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+import copy
 from xml.etree import ElementTree as ET
 
 from sheeets import edits
@@ -509,7 +510,8 @@ def two_movements(new_page=False, head=HEAD):
 
 @pytest.fixture
 def suite(signed_in, worker):
-    piece = upload(signed_in).json()["piece"]["id"]
+    # no title given at upload: a given one would be kept over the page's own
+    piece = upload(signed_in, title="").json()["piece"]["id"]
     return signed_in, piece, finish(signed_in, worker, two_movements(), [])
 
 
@@ -849,3 +851,29 @@ def test_a_long_piece_whose_head_grows_goes_onto_more_pages_with_the_same_bars(s
     assert sorted({b[1] for b in tall["boxes"]}) == sorted({b[1] for b in small["boxes"]}) == list(range(250))
     moved = sum(1 for a, b in zip(small["boxes"], tall["boxes"]) if a[0] != b[0] or abs(a[5] - b[5]) > 0.01)
     assert moved > 0 and tall["pages"] >= small["pages"]
+
+
+def test_a_movement_the_ingest_marked_is_where_the_viewer_breaks_and_its_heading_can_be_hidden():
+    """The two were built on separate branches against `docs/front-matter.md`;
+    this holds them together.  A final barline elsewhere in a marked file is
+    not a second opinion: the marks are the whole answer."""
+    from sheeets import front_matter
+    from sheeets.server import viewer
+
+    bars = "".join(
+        f'<measure number="{n}">'
+        + ('<attributes><divisions>1</divisions></attributes>' if n == 1 else "")
+        + '<note><rest/><duration>4</duration></note>'
+        + ('<barline location="right"><bar-style>light-heavy</bar-style></barline>' if n == 2 else "")
+        + "</measure>" for n in range(1, 7))
+    tree = ET.ElementTree(ET.fromstring(
+        '<score-partwise><part-list><score-part id="P1"><part-name>P</part-name></score-part>'
+        f'</part-list><part id="P1">{bars}</part></score-partwise>'))
+    assert viewer.movement_starts(tree) == [2]              # unmarked: the barline speaks
+    front_matter.set_movement(tree, 4, number="II", title="II. Andante")
+    assert viewer.movement_starts(tree) == [4]
+    assert viewer.page_breaks(tree, [4], "page") == [4]
+    shown = ET.tostring(tree.getroot(), encoding="unicode")
+    hidden = ET.tostring(viewer.without(copy.deepcopy(tree), ["movement"]).getroot(), encoding="unicode")
+    assert "movement-title-" in shown and "movement-title-" not in hidden
+    assert viewer.movement_starts(ET.ElementTree(ET.fromstring(hidden))) == [4]   # the mark stays

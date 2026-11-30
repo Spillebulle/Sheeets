@@ -1,0 +1,113 @@
+// A piece's details: its title, the names on it, the instrument, its movements.
+// The server keeps them (server/details.py) and the file carries them
+// (sheeets.front_matter); this is what the library and the editor show.
+import type { Op } from "./editor";
+import type { Piece } from "./types";
+
+export type Movement = { measure: number; number: string; title: string };
+
+/** What a version's sidecar says was read off the page for one field. */
+export type ReadField = {
+  text: string; name?: string; page: number; confidence: number; source: string;
+  written: boolean; why?: string;
+};
+export type FrontMatter = {
+  fields: Record<string, ReadField>;
+  others: { text: string; why?: string; page: number }[];
+  movements: { measure: number | null; page: number; system: number; title: string; written: boolean; first: boolean }[];
+  warnings: string[];
+};
+
+/** What the editor's preview says the file states, edits applied. */
+export type Front = { fields: Record<string, string>; printed: Record<string, string>; movements: Movement[] };
+
+/** The details a person can set. `api` is the name the pieces route uses,
+ * `role` the name the file and an edit use. */
+export const FIELDS = [
+  { api: "title", role: "title", label: "Title" },
+  { api: "subtitle", role: "subtitle", label: "Subtitle" },
+  { api: "composer", role: "composer", label: "Composer" },
+  { api: "arranger", role: "arranger", label: "Arranger" },
+  { api: "lyricist", role: "lyricist", label: "Words by" },
+  { api: "instrument", role: "part", label: "Instrument" },
+] as const;
+
+/** Those, and the two only the file keeps. */
+export const FILE_FIELDS = [
+  ...FIELDS.map(({ role, label }) => ({ role: role as string, label: label as string })),
+  { role: "rights", label: "Copyright line" },
+  { role: "dedication", label: "Dedication" },
+];
+
+export type Draft = Record<(typeof FIELDS)[number]["api"], string>;
+
+const tidy = (text: string) => text.replace(/\s+/g, " ").trim();
+
+export function draftOf(piece: Piece): Draft {
+  return {
+    title: piece.title, subtitle: piece.subtitle ?? "", composer: piece.composer ?? "",
+    arranger: piece.arranger ?? "", lyricist: piece.lyricist ?? "", instrument: piece.instrument ?? "",
+  };
+}
+
+/** Who and what, under a title: "Edvard Solheim · arr. J. P. Whitcombe · Clarinet in Bb 1". */
+export function byline(piece: Piece): string {
+  const bits = [piece.composer, piece.arranger ? `arr. ${piece.arranger}` : "", piece.instrument];
+  return bits.filter(Boolean).join(" · ");
+}
+
+/** The body of the request that makes a piece say what the draft says:
+ * only what differs, and never an empty title. */
+export function changes(piece: Piece, draft: Draft): Partial<Draft> {
+  const now = draftOf(piece);
+  const out: Partial<Draft> = {};
+  for (const { api } of FIELDS) {
+    const wanted = tidy(draft[api]);
+    if (wanted !== now[api] && (api !== "title" || wanted)) out[api] = wanted;
+  }
+  return out;
+}
+
+/** What the page was read as saying where the piece says something else,
+ * or nothing: each can be taken with one press. */
+export function offers(piece: Piece): { api: keyof Draft; label: string; text: string }[] {
+  const read = piece.read ?? {};
+  const now = draftOf(piece);
+  return FIELDS.filter(({ api, role }) => read[role] && tidy(read[role]) !== now[api])
+    .map(({ api, role, label }) => ({ api, label, text: tidy(read[role]) }));
+}
+
+/** The title the page prints, where the piece goes by another and nobody chose that one. */
+export function offeredTitle(piece: Piece): string | null {
+  const read = tidy(piece.read?.title ?? "");
+  if (!read || read === piece.title || (piece.edited ?? []).includes("title")) return null;
+  return read;
+}
+
+/** The edit that states one detail in the file; null where it says that already. */
+export function frontOp(front: Front | null | undefined, role: string, text: string): Op | null {
+  const wanted = tidy(text);
+  if ((front?.fields[role] ?? "") === wanted) return null;
+  return { op: "front", field: role, text: wanted };
+}
+
+/** The movement that bar `measure` is in: the last that starts at or before it. */
+export function movementAt(movements: Movement[], measure: number): Movement | null {
+  let found: Movement | null = null;
+  for (const m of movements) if (m.measure <= measure) found = m;
+  return found;
+}
+
+export const startsAt = (movements: Movement[], measure: number) =>
+  movements.find((m) => m.measure === measure) ?? null;
+
+/** What to call a movement in a list. */
+export function movementName(m: Movement, index: number): string {
+  return m.title || (m.number ? `Movement ${m.number}` : `Movement ${index + 1}`);
+}
+
+/** How surely a field was read, in a few words. */
+export function howRead(field: ReadField): string {
+  if (field.source === "pdf-text") return "from the file's own text";
+  return `read from the image, ${Math.round(field.confidence * 100)} % sure`;
+}

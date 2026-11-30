@@ -48,6 +48,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from .. import front_matter
 from .. import notes as notes_mod
 from . import auth, render
 from .store import Store
@@ -104,15 +105,16 @@ _PAGE_NUMBER = re.compile(r"(–\s*)(\d+)(\s*–)")
 def movement_starts(tree: ET.ElementTree) -> list[int]:
     """The bars (counted from 0) at which a movement after the first begins.
 
-    **This is the seam for the front-matter contract** (`docs/front-matter.md`,
-    being written on another branch): when the ingest states the movement
-    boundaries, read them here and nothing else in this module changes.
-
-    Until then a file says it the only way plain MusicXML can: the bar after
-    a final barline (`light-heavy` on the right) that is not the last bar of
-    the piece.  A file with no such barline has one movement and every
-    option about movements does nothing.
+    A file the ingest marked says so itself (`docs/front-matter.md`, section
+    2: a `<grouping member-of="movement">` in the movement's first bar), and
+    those marks are the whole answer.  A file with no mark says it the only
+    way plain MusicXML can: the bar after a final barline (`light-heavy` on
+    the right) that is not the last bar of the piece.  A file with neither
+    has one movement and every option about movements does nothing.
     """
+    marked = [m["measure"] for m in front_matter.movements(tree)]
+    if marked:
+        return sorted({m for m in marked if m > 0})
     starts: set[int] = set()
     for part in tree.getroot().findall("part"):
         measures = part.findall("measure")
@@ -169,6 +171,12 @@ def without(tree: ET.ElementTree, hide) -> ET.ElementTree:
         for creator in list(identification.findall("creator")):
             if creator.get("type") in hide:
                 identification.remove(creator)
+    if "movement" in hide:
+        # The headings the ingest wrote over each movement's first bar.
+        for measure in root.iter("measure"):
+            for direction in list(measure.findall("direction")):
+                if (direction.get("id") or "").startswith(front_matter.TITLE_ID):
+                    measure.remove(direction)
     return tree
 
 

@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { BookOpen, ChevronDown, ChevronRight, Download, FileInput, Pencil, Search, Settings2, Trash2, Type } from "@lucide/svelte";
+  import { BookOpen, ChevronDown, ChevronRight, Download, FileInput, Info, Pencil, Search, Settings2, Trash2, Type } from "@lucide/svelte";
+  import PieceDetails from "../components/PieceDetails.svelte";
+  import { byline, offeredTitle } from "../lib/details";
   import { bare, entryFor, type Setlist } from "../lib/setlists";
   import { api } from "../lib/client.svelte";
   import { deleteQuestion, removePiece } from "../lib/pieces";
@@ -23,6 +25,7 @@
   let picker: HTMLInputElement | undefined = $state();
   let importInto: string | null = null;     // a piece's id: the file is a version of it
   let setlists = $state<Setlist[]>([]);
+  let details = $state<Piece | null>(null);     // the piece whose details are open
 
   const shown = $derived(arrange(pieces, query, order));
 
@@ -48,15 +51,22 @@
 
   function startRename(piece: Piece) { renaming = piece.id; title = piece.title; }
 
-  async function rename(piece: Piece) {
-    const wanted = title.trim();
+  async function rename(piece: Piece, to: string = title) {
+    const wanted = to.trim();
     renaming = null;
     if (!wanted || wanted === piece.title) return;
     error = "";
     try {
-      await api.put(`/api/pieces/${piece.id}`, { title: wanted });
-      pieces = pieces.map((p) => (p.id === piece.id ? { ...p, title: wanted } : p));
+      const told = await api.put<Partial<Piece>>(`/api/pieces/${piece.id}`, { title: wanted });
+      pieces = pieces.map((p) => (p.id === piece.id ? { ...p, ...told } : p));
+      if (open === piece.id) await loadVersions(piece.id);
     } catch (e) { error = (e as Error).message; }
+  }
+
+  async function saved(piece: Piece) {
+    details = null;
+    pieces = pieces.map((p) => (p.id === piece.id ? piece : p));
+    if (open === piece.id) await loadVersions(piece.id);
   }
 
   async function remove(piece: Piece) {
@@ -148,10 +158,12 @@
 <input bind:this={picker} type="file" hidden accept={accepts(formats)} onchange={(e) => send((e.currentTarget as HTMLInputElement).files)} />
 
 <div class="find">
-  <label class="search"><Search size={16} strokeWidth={1.5} /><input class="field" type="search" placeholder="Search by title or file name" bind:value={query} aria-label="Search the library" /></label>
+  <label class="search"><Search size={16} strokeWidth={1.5} /><input class="field" type="search" placeholder="Search by title, composer, instrument or file name" bind:value={query} aria-label="Search the library" /></label>
   <div class="seg" role="group" aria-label="Order">
     <button class:on={order === "recent"} onclick={() => (order = "recent")}>Newest first</button>
     <button class:on={order === "title"} onclick={() => (order = "title")}>By title</button>
+    <button class:on={order === "composer"} onclick={() => (order = "composer")}>By composer</button>
+    <button class:on={order === "instrument"} onclick={() => (order = "instrument")}>By instrument</button>
   </div>
 </div>
 {#if error}<p class="error">{error}</p>{/if}
@@ -161,6 +173,8 @@
   <div class="card list">
     {#each shown as piece (piece.id)}
       {@const state = piece.job?.state}
+      {@const who = byline(piece)}
+      {@const printed = offeredTitle(piece)}
       <div class="piece" class:open={open === piece.id}>
         <div class="row">
           <button class="btn ghost fold" onclick={() => toggle(piece)} aria-expanded={open === piece.id}
@@ -174,7 +188,12 @@
                 onkeydown={(e) => { if (e.key === "Enter") rename(piece); if (e.key === "Escape") renaming = null; }}
                 onblur={() => rename(piece)} />
             {:else}
-              <div class="title">{piece.title}</div>
+              <div class="title">{piece.title}{#if piece.subtitle}<span class="sub"> · {piece.subtitle}</span>{/if}</div>
+            {/if}
+            {#if who}<div class="who">{who}</div>{/if}
+            {#if printed}
+              <div class="meta offer">The page prints <q>{printed}</q>
+                <button class="btn ghost use" onclick={() => rename(piece, printed)} title="Call this piece what its page prints">Use as title</button></div>
             {/if}
             <div class="meta">
               <span title={full(piece.created)}>{relative(piece.created)}</span> · {source(piece)}
@@ -190,6 +209,7 @@
               <a class="btn outline" href={`#/review/${piece.id}`}>Review</a>
               <a class="btn outline" href={`#/edit/${piece.id}`}><Pencil size={16} strokeWidth={1.5} />Edit</a>
             {/if}
+            <button class="btn ghost icon" onclick={() => (details = piece)} title="Details: composer, arranger, instrument" aria-label={`Details of ${piece.title}`}><Info size={16} strokeWidth={1.5} /></button>
             <button class="btn ghost icon" onclick={() => startRename(piece)} title="Rename" aria-label={`Rename ${piece.title}`}><Type size={16} strokeWidth={1.5} /></button>
             <a class="btn ghost icon" href={`#/settings/piece/${piece.id}`} title="How the viewer behaves for this piece" aria-label={`Viewer settings for ${piece.title}`}><Settings2 size={16} strokeWidth={1.5} /></a>
             <button class="btn ghost icon" onclick={() => remove(piece)} title="Delete this piece" aria-label={`Delete ${piece.title}`}><Trash2 size={16} strokeWidth={1.5} /></button>
@@ -239,6 +259,9 @@
 {:else if loaded}
   <p class="empty">{pieces.length ? "No piece matches that search." : "The library is empty. Upload a scan, or import a notation file."}</p>
 {/if}
+{#if details}
+  <PieceDetails piece={details} onclose={() => (details = null)} onsaved={saved} />
+{/if}
 
 <style>
   .top { display: flex; align-items: flex-start; gap: var(--s3); flex-wrap: wrap; max-width: 1100px; }
@@ -257,6 +280,10 @@
   .row { display: flex; align-items: center; gap: var(--s2); min-height: var(--h-row); padding: 10px var(--s3) 10px 6px; }
   .fold, .icon { padding: 0 8px; }
   .title { color: var(--text-strong); font-size: var(--text-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub { color: var(--text-muted); }
+  .who { color: var(--text-muted); font-size: var(--text-control); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .offer q { color: var(--text); }
+  .use { min-height: 0; padding: 0 6px; color: var(--accent); font-size: var(--text-small); }
   .meta { color: var(--text-dim); font-size: var(--text-small); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .acts { display: flex; align-items: center; gap: 4px; flex: none; }
   .versions { padding: 0 var(--s3) var(--s2) 44px; }
