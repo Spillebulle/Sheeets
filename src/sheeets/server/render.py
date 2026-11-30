@@ -91,6 +91,24 @@ def scan_page_png(path: Path, media_type: str, page: int, width: int = 1600) -> 
     return out.getvalue()
 
 
+def scan_page_size(path: Path, media_type: str, page: int, dpi: float = 300.0
+                   ) -> tuple[float, float]:
+    """The size in pixels of the image the engines are given of one page of
+    an upload (1-based): a PDF page rendered at `dpi` (what `transcribe`
+    renders the first engine's page at), an image as it is.  The boxes of
+    what the first engine detected are in these pixels."""
+    if media_type == PDF:
+        with fitz.open(path) as doc:
+            if not 1 <= page <= doc.page_count:
+                raise IndexError(page)
+            rect = doc.load_page(page - 1).rect
+            return rect.width * dpi / 72.0, rect.height * dpi / 72.0
+    if page != 1:
+        raise IndexError(page)
+    with Image.open(path) as source:
+        return float(source.width), float(source.height)
+
+
 def toolkit(page_width_px: int = 2100, page_height_px: int = 2970):
     """A Verovio toolkit set up the way every reading is drawn."""
     import os

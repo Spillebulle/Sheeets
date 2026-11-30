@@ -31,23 +31,39 @@ class Refused(Exception):
     """The decision cannot be applied; the message is a sentence to show."""
 
 
-def other_bar(tree: ET.ElementTree, other: ET.ElementTree, part_id: str,
-              measure: int) -> tuple[int, notes_mod.Bar, notes_mod.Bar] | None:
-    """The measure in `other` that lines up with `measure` of `part_id`.
+def pairing(tree: ET.ElementTree, other: ET.ElementTree) -> tuple | None:
+    """How the bars of two readings line up: (the staves of each, the pairs).
 
     Bars are paired the way the doubts were found (`notes.pair_bars`, every
     staff voting, rests lined up with rests, unpitched notes as the pitches
-    on their lines), so the bar offered is the one the doubt was about.
+    on their lines).  It is the same for every bar of the two, and lining up
+    a long piece takes a second or two, so a caller that asks about many bars
+    of the same two readings works it out once and hands it to `other_bar`.
+    None where the readings do not hold the same number of staves.
     """
     mine, theirs = notes_mod.staves(tree), notes_mod.staves(other)
     if len(mine) != len(theirs) or not mine:
         return None
+    return mine, theirs, notes_mod.pair_bars(
+        notes_mod.unpitched_as_pitches([s.bars for s in mine]),
+        notes_mod.unpitched_as_pitches([s.bars for s in theirs]))
+
+
+def other_bar(tree: ET.ElementTree, other: ET.ElementTree, part_id: str,
+              measure: int, paired: tuple | None = None
+              ) -> tuple[int, notes_mod.Bar, notes_mod.Bar] | None:
+    """The measure in `other` that lines up with `measure` of `part_id`, so
+    that the bar offered is the one the doubt was about.  `paired` is
+    `pairing` of the same two readings, where the caller has it already.
+    """
+    paired = paired or pairing(tree, other)
+    if paired is None:
+        return None
+    mine, theirs, pairs = paired
     staff = next((i for i, s in enumerate(mine) if s.part == part_id), None)
     if staff is None:
         return None
-    for i, j in notes_mod.pair_bars(
-            notes_mod.unpitched_as_pitches([s.bars for s in mine]),
-            notes_mod.unpitched_as_pitches([s.bars for s in theirs])):
+    for i, j in pairs:
         if i is None or j is None:
             continue
         if i < len(mine[staff].bars) and mine[staff].bars[i].source == measure \
@@ -57,14 +73,14 @@ def other_bar(tree: ET.ElementTree, other: ET.ElementTree, part_id: str,
 
 
 def take_bar(tree: ET.ElementTree, other: ET.ElementTree, part_id: str,
-             measure: int) -> str:
+             measure: int, paired: tuple | None = None) -> str:
     """Put `other`'s reading of this bar into `tree`, in place.
 
     Returns a sentence saying what was done; raises `Refused` with one saying
-    why not.  `other` is not changed.
+    why not.  `other` is not changed.  `paired`: see `other_bar`.
     """
     other = copy.deepcopy(other)
-    found = other_bar(tree, other, part_id, measure)
+    found = other_bar(tree, other, part_id, measure, paired)
     if found is None:
         raise Refused("The second engine has no bar that lines up with this one.")
     index, here, there = found

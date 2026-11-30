@@ -13,11 +13,12 @@ import asyncio
 import hmac
 import json
 import os
-import re
 import secrets
+import sys
+import threading
 import time
+from collections import OrderedDict
 from pathlib import Path
-from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
 from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
@@ -25,72 +26,23 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
-from .. import __version__, decisions, dropped_bars, repeat_signs
+from .. import __version__, decisions, dropped_bars
 from ..review import order as reading_order
-from . import auth, editing, jobs, render
+from . import auth, choices, editing, jobs, offers, render
 from . import feedback as feedback_routes
 from . import viewer as viewer_routes
 from .config import Settings
+from .offers import OFFERS, PAGE_READINGS, SECOND_READING, offered
 from .progress import ProgressEvent
 from .store import Store
 
 WEB = Path(__file__).parent / "web"
-
-# The second engine's reading, kept beside a version so that a person can take
-# its version of a bar the engines read differently.
-SECOND_READING = "second.musicxml"
-# What the first engine saw on each page (its reading, with the boxes of what
-# it detected), kept so that a bar's rhythm can be read from it again when a
-# person takes that offer: {"<page>": reading}, as `rhythm.load` returns them.
-PAGE_READINGS = "page-readings.json"
 
 
 def shown_state(stored: str) -> str:
     """What a stored review state means now: "checked" is the first
     interface's word for "right"."""
     return "right" if stored == "checked" else stored
-
-
-def takeable(doubt: dict) -> bool:
-    """A doubt about one bar the two engines read differently, where the
-    second engine has a version of it: that version is its suggestion, and a
-    doubt with none ("the reading at audiveris has no bar here at all") has
-    nothing to take."""
-    return (doubt.get("kind") == "engines-differ" and doubt.get("measure") is not None
-            and bool(doubt.get("part")) and bool(doubt.get("suggestions"))
-            and not doubt.get("resolved"))   # settled by the ingest, or taken already
-
-
-# What a person can take, and the file kept beside the version that it needs.
-OFFERS = {"second-engine-bar": SECOND_READING, "rhythm-as-printed": PAGE_READINGS,
-          "take-bar-out": None, "put-bar-in": SECOND_READING, "repeat-previous-bar": None}
-_REPEAT = re.compile(r"^repeat the previous bar \(bar (\S+)\)")
-
-
-def offered(doubt: dict) -> str | None:
-    """Which of `OFFERS` a doubt's candidate is, from the doubt alone; None
-    where it has nothing a person can take, or it has been taken."""
-    if takeable(doubt):
-        return "second-engine-bar"
-    if doubt.get("measure") is None or not doubt.get("part"):
-        return None
-    if dropped_bars.still_put_in(doubt):
-        return "take-bar-out"
-    if doubt.get("resolved"):
-        return None
-    if doubt.get("kind") == "rhythm-as-printed" and doubt.get("suggestions"):
-        return "rhythm-as-printed"
-    if dropped_bars.offer(doubt):
-        return "put-bar-in"
-    if doubt.get("kind") == repeat_signs.UNREAD and _repeated(doubt):
-        return "repeat-previous-bar"
-    return None
-
-
-def _repeated(doubt: dict) -> str | None:
-    """The number of the bar an unread sign's doubt offers to repeat."""
-    found = next((m for m in map(_REPEAT.match, doubt.get("suggestions") or []) if m), None)
-    return found.group(1) if found else None
 
 
 class Setup(BaseModel):
@@ -588,37 +540,17 @@ def create_app(settings: Settings) -> FastAPI:
                                      "saw on the page, so the bar's rhythm cannot be read "
                                      "from the page again.")
         tree = ET.parse(store.blob_path(row["musicxml_sha"]))
-        part, measure = doubt["part"], int(doubt["measure"])
         pages = report.get("pages") if isinstance(report.get("pages"), list) else []
-        moved = None    # (measure index, bars put in or, negative, taken out)
         try:
-            if action == "second-engine-bar":
-                decisions.bar_of(tree, part, measure, doubt.get("number"))
-                said = decisions.take_bar(tree, ET.parse(store.blob_path(kept)), part, measure)
-                chose, short = "the second engine's reading", "the second engine's bar"
-            elif action == "rhythm-as-printed":
-                from .. import rhythm
-
-                decisions.bar_of(tree, part, measure, doubt.get("number"))
-                seen = json.loads(store.blob_path(kept).read_text(encoding="utf-8"))
-                said = rhythm.take(
-                    tree, [SimpleNamespace(**span) for span in pages],
-                    {int(page): reading for page, reading in seen.items()},
-                    part, measure, doubt.get("staff"))
-                chose, short = "the rhythm the page spells", "the rhythm as printed"
-            elif action == "take-bar-out":
-                said, *moved = dropped_bars.take_out(tree, doubts, index)
-                chose, short = "to take this bar out again", "a bar taken out again"
-            elif action == "put-bar-in":
-                said, *moved = dropped_bars.put_in_chosen(
-                    tree, ET.parse(store.blob_path(kept)), doubts, index)
-                chose, short = "to put in the bar the second engine read", "a bar put in"
-            else:
-                decisions.bar_of(tree, part, measure, doubt.get("number"))
-                said = repeat_signs.repeat_previous(tree, part, measure, _repeated(doubt))
-                chose, short = "to repeat the bar before", "the bar before again"
+            # moved: (measure index, bars put in or, negative, taken out), or None
+            said, moved = offers.apply(
+                action, tree, doubts, index, pages,
+                second=ET.parse(store.blob_path(kept)) if needs == SECOND_READING else None,
+                seen=json.loads(store.blob_path(kept).read_text(encoding="utf-8"))
+                if needs == PAGE_READINGS else None)
         except decisions.Refused as refused:
             raise HTTPException(409, str(refused)) from None
+        chose, short = offers.SAID[action]
         doubts[index] = {**doubts[index], "resolved": f"you chose {chose}; {said}"}
         report = {**report, "doubts": doubts, "review_order": reading_order(doubts)}
         if moved:
@@ -645,6 +577,152 @@ def create_app(settings: Settings) -> FastAPI:
             db.execute("UPDATE pieces SET current_version_id = ? WHERE id = ?",
                        (fresh, row["piece_id"]))
         return {"version": fresh, "said": said}
+
+    # ---------------------------------------------- what a doubt chooses between
+
+    # The last few versions asked about, opened: the file, the second engine's,
+    # what the first engine saw, and how the two readings' bars line up.  A
+    # person goes through a version's doubts one after another, and opening
+    # these and lining a long piece up takes two seconds each time.  Nothing
+    # that uses them changes them (`choices.choices` works on copies).
+    open_versions: OrderedDict[str, tuple] = OrderedDict()
+    open_lock = threading.Lock()
+
+    def opened(row) -> tuple:
+        with open_lock:
+            found = open_versions.get(row["id"])
+            if found is not None:
+                open_versions.move_to_end(row["id"])
+                return found
+
+        def kept(name: str):
+            sha = extra_file(row["id"], name)
+            return store.blob_path(sha) if sha else None
+
+        second, seen = kept(SECOND_READING), kept(PAGE_READINGS)
+        tree = ET.parse(store.blob_path(row["musicxml_sha"]))
+        second = ET.parse(second) if second else None
+        try:
+            paired = decisions.pairing(tree, second) if second is not None else None
+        except Exception:
+            paired = None
+        found = (tree, second,
+                 json.loads(seen.read_text(encoding="utf-8")) if seen else None, paired)
+        with open_lock:
+            open_versions[row["id"]] = found
+            while len(open_versions) > 2:
+                open_versions.popitem(last=False)
+        return found
+
+    def page_source(piece_id: str, page: int):
+        """The upload holding a scan page, and the page's number inside it."""
+        uploads = uploads_of(piece_id)
+        if uploads and uploads[0]["media_type"] == render.PDF:
+            return uploads[0], page
+        return (uploads[page - 1] if 1 <= page <= len(uploads) else None), 1
+
+    def boxes_of(row) -> dict:
+        """{part id: {measure index: [page, left, top, right, bottom]}}: where
+        each bar of this version is on its scan page, as fractions of the
+        page.  Empty where the first engine's view of the pages was not kept,
+        and a page whose boxes cannot be pixels of the scan has none."""
+        def make() -> bytes:
+            if extra_file(row["id"], PAGE_READINGS) is None:
+                return b"{}"
+            report = report_of(row)
+            pages = report.get("pages") if isinstance(report.get("pages"), list) else []
+            try:
+                tree, _second, seen, _paired = opened(row)
+                found = choices.bar_boxes(tree, pages, seen or {})
+            except Exception:
+                found = {}
+            by_page: dict[int, list] = {}
+            for box in found.values():
+                by_page.setdefault(box[0], []).append(box[1:])
+            sizes = {}
+            for page, boxes in by_page.items():
+                source, inner = page_source(row["piece_id"], page)
+                try:
+                    size = render.scan_page_size(store.blob_path(source["sha"]),
+                                                 source["media_type"], inner)
+                except Exception:
+                    continue
+                if choices.fits(boxes, size):
+                    sizes[page] = size
+            out: dict[str, dict[str, list]] = {}
+            for (part, measure), box in found.items():
+                placed = choices.on_page(box[1:], sizes[box[0]]) if box[0] in sizes else None
+                if placed:
+                    out.setdefault(part, {})[str(measure)] = [box[0], *placed]
+            return json.dumps(out, separators=(",", ":")).encode()
+
+        return json.loads(cached(row["id"], f"boxes{choices.DRAWN}", 0, 0, make))
+
+    def scan_of(doubt: dict, boxes: dict, wide: bool) -> dict | None:
+        """Where a doubt's bar is on the scan: {"page", "box"}; the box is
+        None where only the page is known.  `wide`: with the bars either side
+        on the same line, for a bar that is missing or was put in."""
+        measure = doubt.get("measure")
+        found = None
+        if measure is not None:
+            held = [boxes[doubt["part"]]] if doubt.get("part") in boxes else list(boxes.values())
+            for near in ((int(measure) - 1, int(measure), int(measure) + 1) if wide
+                         else (int(measure),)):
+                for bars in held:
+                    box = bars.get(str(near))
+                    if box is None:
+                        continue
+                    if found is None and near != int(measure) and str(int(measure)) in bars:
+                        continue    # the bar itself decides the page and the line
+                    if found is None:
+                        found = list(box)
+                    elif box[0] == found[0] and box[2] < found[4] and found[2] < box[4]:
+                        found = [found[0], min(found[1], box[1]), min(found[2], box[2]),
+                                 max(found[3], box[3]), max(found[4], box[4])]
+        if found is not None:
+            return {"page": found[0], "box": found[1:]}
+        return {"page": doubt["page"], "box": None} if doubt.get("page") else None
+
+    @app.get("/api/versions/{version_id}/doubts/{index}/choices")
+    def doubt_choices(version_id: str, index: int,
+                      device: auth.Device = Depends(require_device)):
+        """What this doubt lets a person choose between, each drawn as music,
+        and where its bar is on the scan.
+
+        `choices` is empty for a doubt with no alternative that can be drawn;
+        otherwise the first is the bar as the file has it and the others are
+        the bar as each offer would leave it (`choices.py`), the notes that
+        differ carrying the class `differs`.  Choosing one with `take` true is
+        `POST .../doubts/{doubt}/take`; any other is `PUT .../doubts/{index}`
+        with its `answer`.  Nothing here changes anything.
+        """
+        row = version_row(device, version_id)
+        report = report_of(row)
+        listed = report.get("doubts", [])
+        if not 0 <= index < len(listed):
+            raise HTTPException(404, "There is no such doubt.")
+
+        doubt = listed[index]
+        wide = doubt.get("kind") in ("missing-bars", dropped_bars.KIND)
+
+        def said(found: list) -> bytes:
+            return json.dumps({"index": index, "choices": found,
+                               "scan": scan_of(doubt, boxes_of(row), wide)}).encode()
+
+        def make() -> bytes:
+            tree, second, seen, paired = opened(row)
+            return said(choices.choices(tree, report, index, second=second, seen=seen,
+                                        paired=paired))
+
+        try:
+            data = cached(version_id, f"choices{choices.DRAWN}", index, 0, make)
+        except Exception as exc:
+            # The doubt is still answered right or wrong; the failure is said
+            # in the log and not kept, so a repaired server draws it.
+            print(f"choices: doubt {index} of version {version_id} could not be drawn "
+                  f"({type(exc).__name__}: {exc})", file=sys.stderr)
+            data = said([])
+        return Response(data, media_type="application/json")
 
     # ------------------------------------------------------------ worker
 
