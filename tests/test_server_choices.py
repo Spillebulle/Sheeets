@@ -115,9 +115,20 @@ def test_a_bar_read_under_another_clef_can_be_seen_and_not_taken(signed_in, work
     assert [(c["id"], c["take"], c["answer"]) for c in found] == [
         ("file", False, "right"), ("second-engine-bar", False, "suggestion")]
     assert "clef" in found[1]["note"]
-    assert 'class="clef"' in found[1]["svg"] or "clef" in found[1]["svg"]
+    assert "clef" in found[1]["svg"]
     signed_in.put(f"/api/versions/{first}/doubts/0", json={"state": found[1]["answer"]})
     assert truth(signed_in, piece)["wrong"] == [["P1", 1, "doubt answered suggestion"]]
+
+
+def test_another_reading_s_bar_is_drawn_under_the_file_s_number():
+    """The second engine counts its own bars (a real part: the file's bar 309
+    was its bar 270), and a card headed 270 looks like another bar."""
+    tree, other = score([A, B, D]), score([A, C, D], clef=("F", 4), start=40)
+    found = choices.choices(tree, {"doubts": [engines_differ()], "pages": []}, 0, second=other)
+    assert [c["take"] for c in found] == [False, False]
+    assert ">2<" in found[1]["svg"] and ">41<" not in found[1]["svg"]
+    assert ET.fromstring(choices.excerpt(other, "P1", 1, 1, "c", "2")[0]).find(
+        "part/measure").get("number") == "2"
 
 
 def test_a_bar_to_put_in_is_drawn_between_its_neighbours(signed_in, worker):

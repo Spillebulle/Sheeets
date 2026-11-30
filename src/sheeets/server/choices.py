@@ -127,12 +127,14 @@ def _signatures(measure: ET.Element, divisions: int) -> tuple[list[tuple[ET.Elem
     return out, divisions
 
 
-def excerpt(tree: ET.ElementTree, part_id: str, first: int, last: int, prefix: str
-            ) -> tuple[str, list[tuple[str, int, tuple]]] | None:
+def excerpt(tree: ET.ElementTree, part_id: str, first: int, last: int, prefix: str,
+            number: str | None = None) -> tuple[str, list[tuple[str, int, tuple]]] | None:
     """Bars `first` to `last` of one part as a MusicXML file of their own,
     opening with the clef, key and time in force there, and every note and
     rest named: [(id, measure index, what it is)].  None where the part has
-    no such bars."""
+    no such bars.  `number` is drawn as the first bar's number in place of
+    its own: another reading's bar is shown under the number the file's has,
+    not the one that reading counted to."""
     part = _part(tree, part_id)
     measures = part.findall("measure") if part is not None else []
     first, last = max(first, 0), min(last, len(measures) - 1)
@@ -149,6 +151,8 @@ def excerpt(tree: ET.ElementTree, part_id: str, first: int, last: int, prefix: s
     for index in range(first, last + 1):
         measure = copy.deepcopy(measures[index])
         measure.attrib.pop("width", None)
+        if index == first and number is not None:
+            measure.set("number", str(number))
         for child in list(measure):
             if child.tag == "print":
                 measure.remove(child)
@@ -259,7 +263,8 @@ def choices(tree: ET.ElementTree, report: dict, index: int,
             wanted.append((i, action))
 
     # (id, doubt, take, note, tree, first, last, bars that are the difference
-    # on the file's side, and on this side: None for "compare the notes")
+    # on the file's side, and on this side: None for "compare the notes";
+    # the number to draw on the bar, where it is not its own)
     made: list[tuple] = []
     window = (at, at)
     for i, action in wanted:
@@ -269,14 +274,15 @@ def choices(tree: ET.ElementTree, report: dict, index: int,
                                         second=second, seen=seen, paired=paired)
         except decisions.Refused as refused:
             if i == index and action == "second-engine-bar":
-                shown = _seen_only(tree, second, part_id, at, index, str(refused), paired)
+                shown = _seen_only(tree, second, part_id, at, index, str(refused), paired,
+                                   doubt.get("number"))
                 if shown:
                     made.append(shown)
             continue
         except Exception:
             continue        # a drawing is never a reason to fail the screen
         if moved is None:
-            made.append((action, i, True, "", after, at, at, None, None))
+            made.append((action, i, True, "", after, at, at, None, None, None))
         elif i == index:
             # A bar goes in or comes out: each side is drawn with the bars
             # round the place, and the bar itself is what differs.  Nothing
@@ -286,14 +292,14 @@ def choices(tree: ET.ElementTree, report: dict, index: int,
             if by > 0:
                 window = (before, where)
                 made = [(action, i, True, "", after, before, where + by,
-                         set(), set(range(where, where + by)))]
+                         set(), set(range(where, where + by)), None)]
             else:
                 window = (before, where + 1)
-                made = [(action, i, True, "", after, before, where, {where}, set())]
+                made = [(action, i, True, "", after, before, where, {where}, set(), None)]
             break
     if not made and doubt.get("kind") == "engines-differ" and not doubt.get("resolved") \
             and not offers.offered(doubt):
-        shown = _seen_only(tree, second, part_id, at, index, "", paired)
+        shown = _seen_only(tree, second, part_id, at, index, "", paired, doubt.get("number"))
         if shown:
             made.append(shown)
     if not made:
@@ -305,8 +311,8 @@ def choices(tree: ET.ElementTree, report: dict, index: int,
     out = [{"id": FILE, "label": LABELS[FILE], "doubt": index, "take": False,
             "answer": "right", "note": "", "differs": 0}]
     texts, marks = [mine[0]], [set()]
-    for name, i, take, note, other, first, last, ours, theirs in made:
-        drawn = excerpt(other, part_id, first, last, f"c{len(out)}")
+    for name, i, take, note, other, first, last, ours, theirs, number in made:
+        drawn = excerpt(other, part_id, first, last, f"c{len(out)}", number)
         if drawn is None:
             continue
         if ours is None:
@@ -331,7 +337,8 @@ def choices(tree: ET.ElementTree, report: dict, index: int,
 
 
 def _seen_only(tree: ET.ElementTree, second: ET.ElementTree | None, part_id: str, at: int,
-               index: int, why: str, paired: tuple | None = None) -> tuple | None:
+               index: int, why: str, paired: tuple | None = None,
+               number: str | None = None) -> tuple | None:
     """The second engine's bar as its own file has it, for a bar that cannot
     be taken (it was read under another clef, key or time): to look at."""
     if second is None:
@@ -342,9 +349,9 @@ def _seen_only(tree: ET.ElementTree, second: ET.ElementTree | None, part_id: str
         found = None
     if found is None or _part(second, part_id) is None:
         return None
-    note = why or ("The second engine's bar cannot be put in the file as it is. Choosing it "
-                   "marks this bar wrong, to fix in the editor.")
-    return ("second-engine-bar", index, False, note, second, found[0], found[0], None, None)
+    note = why or "The second engine's bar cannot be put in the file as it is."
+    return ("second-engine-bar", index, False, note, second, found[0], found[0], None, None,
+            number)
 
 
 # ----------------------------------------------------- the bar on the scan

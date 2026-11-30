@@ -69,7 +69,7 @@
             <span class="nodraw">This bar could not be drawn.</span>
           {/if}
           {#if choice.differs}<span class="diff"><i></i>{differsLine(choice.differs)}</span>{/if}
-          {#if choice.note}<span class="why">{choice.note}</span>{/if}
+          {#if choice.note}<span class="why">{choice.note}{#if !choice.take && choice.id !== "file"} Choosing it marks the bar as still to fix.{/if}</span>{/if}
         </button>
       {/each}
     </div>
