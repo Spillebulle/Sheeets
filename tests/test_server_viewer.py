@@ -2,7 +2,9 @@
 only ever added or removed and follow their bar into a new version, and set
 lists.  No engine: a worker's result is posted by hand."""
 
+import re
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -309,6 +311,100 @@ def test_a_deleted_piece_leaves_every_set_list(read):
     assert [i["title"] for i in left["items"]] == ["Encore"]
 
 
+# ------------------------------------------------- how the viewer behaves
+
+
+def test_each_level_keeps_only_what_was_set_there(read):
+    client, piece, _ = read
+    assert client.get("/api/viewer-settings").json() == {"common": {}, "setlists": {}, "pieces": {}}
+    made = client.post("/api/setlists", json={"name": "Gig", "items": [{"piece_id": piece}]}).json()
+    assert client.put("/api/viewer-settings/common",
+                      json={"paper": "warm", "animation": "slide", "two": False}).json() == {
+        "paper": "warm", "animation": "slide", "two": False}
+    client.put(f"/api/viewer-settings/setlist/{made['id']}", json={"card": False, "part": 40})
+    client.put(f"/api/viewer-settings/piece/{piece}", json={"paper": "night"})
+    assert client.get("/api/viewer-settings").json() == {
+        "common": {"paper": "warm", "animation": "slide", "two": False},
+        "setlists": {made["id"]: {"card": False, "part": 40}},
+        "pieces": {piece: {"paper": "night"}}}
+
+
+def test_a_level_is_sent_whole_and_what_is_left_out_is_inherited_again(read):
+    """"Use common again" is the level sent without that setting; a level
+    with nothing left in it is no row at all."""
+    client, piece, _ = read
+    client.put(f"/api/viewer-settings/piece/{piece}", json={"paper": "night", "fit": "width"})
+    client.put(f"/api/viewer-settings/piece/{piece}", json={"fit": "width", "paper": None})
+    assert client.get("/api/viewer-settings").json()["pieces"] == {piece: {"fit": "width"}}
+    assert client.put(f"/api/viewer-settings/piece/{piece}", json={}).json() == {}
+    assert client.get("/api/viewer-settings").json()["pieces"] == {}
+    with sqlite3.connect(client.app.state.store.path) as db:
+        assert db.execute("SELECT COUNT(*) FROM viewer_settings").fetchone()[0] == 0
+
+
+def test_a_setting_that_is_not_one_is_refused_and_the_level_stays_as_it_was(read):
+    client, piece, _ = read
+    client.put("/api/viewer-settings/common", json={"paper": "warm"})
+    for bad in [{"paper": "sepia"}, {"part": 20}, {"part": 71}, {"part": 50.5}, {"part": True},
+                {"snap": "yes"}, {"two": 1}, {"surroundColour": "red"}, {"nonsense": 1},
+                {"paper": "night", "zones": "top"}]:
+        assert client.put("/api/viewer-settings/common", json=bad).status_code == 422, bad
+    assert client.put("/api/viewer-settings/common", json=["paper"]).status_code == 422
+    assert client.get("/api/viewer-settings").json()["common"] == {"paper": "warm"}
+    assert client.put("/api/viewer-settings/common",
+                      json={"part": 30, "surroundColour": "#1A2b3C", "snap": False}).status_code == 200
+
+
+def test_settings_are_for_a_piece_and_a_set_list_that_exist_and_go_with_them(read):
+    client, piece, _ = read
+    other = upload(client, title="Encore").json()["piece"]["id"]
+    assert client.put("/api/viewer-settings/piece/nope", json={"paper": "night"}).status_code == 404
+    assert client.put("/api/viewer-settings/setlist/nope", json={"card": False}).status_code == 404
+    made = client.post("/api/setlists", json={"name": "Gig", "items": [{"piece_id": piece}]}).json()
+    client.put(f"/api/viewer-settings/setlist/{made['id']}", json={"card": False})
+    client.put(f"/api/viewer-settings/piece/{piece}", json={"paper": "night"})
+    client.put(f"/api/viewer-settings/piece/{other}", json={"paper": "warm"})
+    # a copy of a set list plays as the one it was copied from
+    copy = client.post(f"/api/setlists/{made['id']}/duplicate").json()
+    assert client.get("/api/viewer-settings").json()["setlists"] == {
+        made["id"]: {"card": False}, copy["id"]: {"card": False}}
+    client.delete(f"/api/setlists/{made['id']}")
+    client.delete(f"/api/pieces/{piece}")
+    assert client.get("/api/viewer-settings").json() == {
+        "common": {}, "setlists": {copy["id"]: {"card": False}}, "pieces": {other: {"paper": "warm"}}}
+
+
+def test_the_settings_need_a_token(read):
+    signed, piece, _ = read
+    del signed.headers["Authorization"]
+    assert signed.get("/api/viewer-settings").status_code == 401
+    assert signed.put("/api/viewer-settings/common", json={}).status_code == 401
+    assert signed.put(f"/api/viewer-settings/piece/{piece}", json={}).status_code == 401
+
+
+def test_the_server_and_the_app_list_the_same_settings_and_values():
+    """The app resolves the levels and the server only keeps them, so each
+    has its own list of what a setting may be.  A setting added to one and
+    not the other would be refused by the server or dropped by the app,
+    quietly; this reads the app's list out of its source."""
+    source = (Path(__file__).parent.parent / "app" / "src" / "lib" / "prefs.ts").read_text("utf-8")
+    block = source[source.index("export const CHOICES = {"):]
+    block = block[:block.index("} as const;")]
+    listed = {}
+    for key, value in re.findall(r"^\s+(\w+): (\[.*?\]|\"\w+\"),", block, re.M):
+        if value.startswith("["):
+            items = [v.strip() for v in value[1:-1].split(",")]
+            listed[key] = (tuple(int(v) for v in items) if items[0].isdigit()
+                           else tuple(v.strip('"') for v in items))
+        else:
+            listed[key] = value.strip('"')
+    served = {}
+    for key, allowed in viewer.SETTINGS.items():
+        served[key] = ("bool" if allowed is bool else "colour" if isinstance(allowed, re.Pattern)
+                       else tuple(allowed))
+    assert listed == served
+
+
 # ----------------------------------------------------------- the data folder
 
 
@@ -331,4 +427,4 @@ def test_the_new_tables_are_added_to_a_data_folder_that_was_there_before(tmp_pat
     with store.db(write=False) as db:
         assert db.execute("SELECT title FROM pieces").fetchone()[0] == "Radetzky"
         tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert {"annotations", "annotation_ops", "setlists"} <= tables
+    assert {"annotations", "annotation_ops", "setlists", "viewer_settings"} <= tables

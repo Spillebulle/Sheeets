@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { ArrowLeft } from "@lucide/svelte";
   import { api } from "../lib/client.svelte";
+  import PrefsEditor from "../components/viewer/PrefsEditor.svelte";
   import { applyTheme, loadTheme, type Theme } from "../lib/theme";
   import { full, relative } from "../lib/time";
 
@@ -7,6 +9,18 @@
     id: string; label: string; kind: string; created: number;
     last_seen: number | null; this: boolean;
   };
+
+  // `#/settings/piece/<id>` and `#/settings/setlist/<id>`: the viewer's
+  // settings for one piece or one set list, as a page of their own.
+  let { kind = "", id = "" }: { kind?: string; id?: string } = $props();
+  const one = $derived((kind === "piece" || kind === "setlist") && id ? { level: kind, id } as const : null);
+  let name = $state("");
+  $effect(() => {
+    name = "";
+    if (!one) return;
+    api.get<{ title?: string; name?: string }>(one.level === "piece" ? `/api/pieces/${one.id}` : `/api/setlists/${one.id}`)
+      .then((found) => { name = found.title ?? found.name ?? ""; }, (e) => { error = (e as Error).message; });
+  });
 
   const themes: { id: Theme; label: string }[] = [
     { id: "system", label: "System" }, { id: "dark", label: "Dark" }, { id: "light", label: "Light" },
@@ -58,6 +72,16 @@
   }
 </script>
 
+{#if one}
+  <a class="btn ghost back" href={one.level === "piece" ? "#/library" : `#/setlists/${one.id}`}><ArrowLeft size={16} strokeWidth={1.5} />{one.level === "piece" ? "Library" : "The set list"}</a>
+  <h1>Viewer settings for {name || (one.level === "piece" ? "this piece" : "this set list")}</h1>
+  <p class="lede">{one.level === "piece"
+    ? "What is set here is for this piece only, wherever it is played, and wins over a set list's settings and the common ones. Everything else follows them."
+    : "What is set here is in force while this set list is played, and wins over the common settings. A piece's own settings still win over these."}
+    Saved as you change them. <a href="#/settings">The common settings</a></p>
+  {#if error}<p class="error">{error}</p>{/if}
+  <section class="wide">{#key `${one.level}/${one.id}`}<PrefsEditor scope={one} />{/key}</section>
+{:else}
 <h1>Settings</h1>
 <p class="lede">Saved as you change them.</p>
 
@@ -74,6 +98,13 @@
       {/each}
     </div>
   </div>
+</section>
+
+<section class="wide" id="viewer">
+  <h2>Viewer</h2>
+  <p class="hint">How a piece on the stand behaves, on every device signed in here. A set list or a piece can have its own
+    (from the set list's page, a piece's row in the Library, or the settings inside the viewer); what they do not set follows these.</p>
+  <PrefsEditor scope={{ level: "common" }} />
 </section>
 
 <section>
@@ -115,12 +146,16 @@
     <code class="token">{readerToken}</code>
   {/if}
 </section>
+{/if}
 
 <style>
   .maker { display: flex; gap: var(--s2); }
   .maker .field { flex: 1; }
   .token { display: block; padding: var(--s2) var(--s3); background: var(--field); border: 1px solid var(--line); border-radius: var(--r-ctl); font-family: var(--font-figure); font-size: var(--text-small); color: var(--text-strong); overflow-wrap: anywhere; user-select: all; }
   section { margin-top: var(--s5); max-width: 720px; display: flex; flex-direction: column; gap: var(--s2); }
+  section.wide { max-width: 820px; }
+  h2 { margin: 0; font-size: var(--text-heading); color: var(--text-strong); }
+  .back { align-self: flex-start; margin-bottom: var(--s2); min-height: 44px; }
   .setting {
     display: flex; align-items: center; justify-content: space-between; gap: var(--s4);
     padding: var(--s3) 0; border-bottom: 1px solid var(--line-soft);

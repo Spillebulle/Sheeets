@@ -203,6 +203,27 @@ describe("where a half-page turn cuts", () => {
     for (const b of tight.boxes) expect(y < b[5] - 0.013 || y > b[6] + 0.013, `${y} against the staff at ${b[5]}`).toBe(true);
   });
 
+  it("is where the player asked, moved only as far as the nearest room between two lines", () => {
+    // staves 0.04 high every 0.2 down a page 1.4142 tall: clear from 0.34 to 0.5, 0.54 to 0.7, ...
+    const page: PageIndex = { ...index, boxes: [...systems(1, [0.1, 0.3, 0.5, 0.7, 0.9, 1.1]), ...systems(2, [0.1, 0.3, 0.5, 0.7, 0.9, 1.1])] };
+    const tall = 29700 / 21000;
+    for (const target of [0.3, 0.4, 0.5, 0.6, 0.7]) {
+      const f = foldAt(page, 1, 2, target);
+      expect(Math.abs(f - target), `asked for ${target}, cut at ${f}`).toBeLessThanOrEqual(0.12 + 1e-9);
+      for (const top of [0.1, 0.3, 0.5, 0.7, 0.9, 1.1]) expect(f * tall < top - 0.015 || f * tall > top + 0.055, `${f} against the staff at ${top}`).toBe(true);
+    }
+    // 30% of the page and 70% of it are not the same cut
+    expect(foldAt(page, 1, 2, 0.7) - foldAt(page, 1, 2, 0.3)).toBeGreaterThan(0.25);
+  });
+
+  it("is exactly where the player asked when told not to look for room, and on a scan", () => {
+    const page: PageIndex = { ...index, boxes: [...systems(1, [0.5, 0.69]), ...systems(2, [0.5, 0.7])] };
+    expect(foldAt(page, 1, 2, 0.5, false)).toBe(0.5);       // through the staff at 0.69: the player's choice
+    expect(foldAt(page, 1, 2, 0.5)).not.toBe(0.5);
+    expect(foldAt(null, 1, 2, 0.35)).toBe(0.35);
+    expect(foldAt(null, 1, 2, 0.02)).toBe(0.1);             // never so little that nothing of a page shows
+  });
+
   it("is half way where nothing is in the way, or nothing is known", () => {
     expect(foldAt({ ...index, boxes: systems(1, [0.1]) }, 1, 2)).toBeCloseTo(0.5, 2);
     expect(foldAt(null, 1, 2)).toBe(0.5);

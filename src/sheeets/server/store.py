@@ -68,6 +68,10 @@ CREATE TABLE IF NOT EXISTS setlists (
     id TEXT PRIMARY KEY, account_id TEXT NOT NULL, name TEXT NOT NULL,
     items_json TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,
     revision INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS viewer_settings (
+    account_id TEXT NOT NULL, scope TEXT NOT NULL, target TEXT NOT NULL DEFAULT '',
+    body_json TEXT NOT NULL, updated REAL NOT NULL,
+    PRIMARY KEY (account_id, scope, target));
 """
 
 # Columns added after a data folder may already exist: (table, column, definition).

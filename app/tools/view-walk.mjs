@@ -17,6 +17,15 @@ const browser = await chromium.launch({ channel: "msedge" });
 let failed = 0, step = 0;
 const check = (name, ok, more = "") => { if (!ok) failed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${more ? ` | ${more}` : ""}`); };
 const api = async (path) => (await fetch(base + path, { headers: { Authorization: `Bearer ${token}` } })).json();
+const put = (path, body) => fetch(base + path, { method: "PUT", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+// The viewer's settings are kept on the server: every run starts from the built-in ones.
+async function plainSettings() {
+  const held = await api("/api/viewer-settings");
+  await put("/api/viewer-settings/common", {});
+  for (const id of Object.keys(held.setlists)) await put(`/api/viewer-settings/setlist/${id}`, {});
+  for (const id of Object.keys(held.pieces)) await put(`/api/viewer-settings/piece/${id}`, {});
+}
+await plainSettings();
 
 // Start from clean pages: what an earlier run drew is taken off (it stays in the table, removed).
 for (const id of [piece, scanned]) {
@@ -71,7 +80,17 @@ function tools(page) {
     if (touch) await page.touchscreen.tap(size.width / 2, size.height / 2); else await page.mouse.click(size.width / 2, size.height / 2);
     await page.waitForSelector(".bar");
   };
-  return { viewer, shot, bar, at, where, count, marks, paper, open, tool, drag, settled };
+  // the settings panel inside the viewer: one row a setting, one button a value
+  const row = (key) => page.locator(`.sheet [data-setting="${key}"]`);
+  const setting = async (key, label) => {
+    await row(key).getByRole("button", { name: label, exact: true }).click();
+    await page.waitForTimeout(300);
+  };
+  const level = async (name) => { await page.locator(".sheet .levels button", { hasText: name }).click(); await page.waitForTimeout(150); };
+  const settings = async (touch = false) => { await bar(touch); await page.locator('[aria-label="View settings"]').click(); };
+  const shut = () => page.locator('.sheet [aria-label="Close this panel"]').click();
+  const data = (name) => viewer.getAttribute(`data-${name}`);
+  return { viewer, shot, bar, at, where, count, marks, paper, open, tool, drag, settled, row, setting, level, settings, shut, data };
 }
 
 // ---------------------------------------------------------------- a desktop, with a mouse
@@ -109,8 +128,8 @@ function tools(page) {
   // one page, so that what is drawn is easy to find again
   await page.locator('[aria-label="View settings"]').click();
   await t.shot("view-settings");
-  await page.locator(".sheet .seg button", { hasText: "One" }).click();
-  await page.locator('.sheet [aria-label="Close this panel"]').click();
+  await t.setting("two", "One page");
+  await t.shut();
   check("one page at a time when asked", (await t.count(".paper")) === 1, await t.where());
 
   // go to a bar
@@ -241,41 +260,52 @@ function tools(page) {
   await t.shot("after-an-edit");
 
   // the same markings at another print size
-  await t.bar();
-  await page.locator('[aria-label="View settings"]').click();
-  await page.locator(".sheet .seg button", { hasText: "Large" }).click();
+  await t.settings();
+  await t.setting("profile", "Large");
   await page.waitForTimeout(900);
   check("large print keeps the markings with their bars", (await t.marks()) > 0, `${await t.marks()} on this page; ${await t.where()}`);
   await t.shot("large-print");
-  await page.locator(".sheet .seg button", { hasText: "Normal" }).click();
+  await t.setting("profile", "Normal");
   await page.waitForTimeout(600);
-  await page.locator(".sheet .seg button", { hasText: "Night" }).click();
+  await t.setting("paper", "Night");
   await t.shot("night-paper");
-  await page.locator(".sheet .seg button", { hasText: "Warm" }).click();
+  await t.setting("paper", "Warm");
   await t.shot("warm-paper");
-  await page.locator(".sheet .seg button", { hasText: "White" }).click();
-  await page.locator(".sheet .seg button", { hasText: "Page width" }).click();
+  await t.setting("paper", "White");
+  await t.setting("fit", "Page width");
   await page.waitForTimeout(400);
   await t.shot("page-width");
   const top = () => page.locator(".screen.shown").evaluate((el) => el.scrollTop);
   await page.locator('.sheet [aria-label="Close this panel"]').click();
   await page.keyboard.press("PageDown");
   check("a page as wide as the screen is read a screenful at a time", (await top()) > 100 && /Page 1 /.test(await t.where()), `scrolled ${await top()}`);
-  await t.bar();
-  await page.locator('[aria-label="View settings"]').click();
-  await page.locator(".sheet .seg button", { hasText: "Whole page" }).click();
-  await page.locator(".sheet label", { hasText: "Half-page turns" }).click();
-  await page.locator('.sheet [aria-label="Close this panel"]').click();
+  await t.settings();
+  await t.setting("fit", "Whole page");
   await page.keyboard.press("Home");
+  await t.setting("step", "Part of a page");
+  check("while the amount is being set, a line shows where the cut falls", (await page.locator(".fold.trying").count()) === 1);
+  const cutAt = async () => Number(await t.data("fold"));
+  const middle = await cutAt();
+  check("half a page is cut near the middle, between two lines of music", Math.abs(middle - 0.5) <= 0.12, `at ${middle}`);
+  await t.row("part").locator("input").fill("30");
+  await page.waitForTimeout(300);
+  const high = await cutAt();
+  check("30% of the page is cut higher, still within reach of a gap", high < middle && Math.abs(high - 0.3) <= 0.12, `at ${high}`);
+  await t.shot("part-turn-30");
+  await t.setting("snap", "Exactly there");
+  check("told to cut exactly there, it does", (await cutAt()) === 0.3, `at ${await cutAt()}`);
+  await t.setting("snap", "Yes");
+  await t.row("part").locator("input").fill("50");
+  await page.waitForTimeout(300);
+  await t.shut();
   await page.keyboard.press("PageDown");
   check("a half-page turn shows the top of the next page first", (await t.viewer.getAttribute("data-half")) === "true" && (await page.locator(".screen.over").count()) === 1);
   await t.shot("half-page-turn");
   await page.keyboard.press("PageDown");
   check("and the next turn shows all of it", (await t.viewer.getAttribute("data-half")) === "false" && /Page 2 /.test(await t.where()));
-  await t.bar();
-  await page.locator('[aria-label="View settings"]').click();
-  await page.locator(".sheet label", { hasText: "Half-page turns" }).click();
-  await page.locator('.sheet [aria-label="Close this panel"]').click();
+  await t.settings();
+  await t.setting("step", "A screenful");
+  await t.shut();
 
   // offline: pages already fetched turn, a marking waits and is sent later
   await page.keyboard.press("Home");

@@ -11,11 +11,12 @@ export type Leaf =
 /** Everything a set list (or one piece) turns through, in order: each
  *  piece's pages, with a card between two pieces.  A piece with no pages
  *  still gets its card, so a piece that cannot be shown is seen, not
- *  skipped. */
-export function leaves(pageCounts: number[]): Leaf[] {
+ *  skipped.  `cards[entry]` false leaves out the card before a piece that
+ *  has pages (a setting, per set list or per piece). */
+export function leaves(pageCounts: number[], cards: boolean[] = []): Leaf[] {
   const out: Leaf[] = [];
   pageCounts.forEach((count, entry) => {
-    if (entry > 0 || count === 0) out.push({ kind: "card", entry });
+    if ((entry > 0 && cards[entry] !== false) || count === 0) out.push({ kind: "card", entry });
     for (let page = 1; page <= count; page++) out.push({ kind: "page", entry, page });
   });
   return out;
@@ -23,12 +24,20 @@ export function leaves(pageCounts: number[]): Leaf[] {
 
 /** The leaves as screenfuls.  One to a screen; or, side by side, the pages
  *  of a piece in pairs (1 and 2, 3 and 4, an odd last page alone) with every
- *  card on a screen of its own. */
-export function screens(all: Leaf[], two: boolean): number[][] {
+ *  card on a screen of its own.  With `byOne`, side by side but a turn moves
+ *  one page: 1 and 2, then 2 and 3, so the page being read moves to the left
+ *  and the next is already beside it. */
+export function screens(all: Leaf[], two: boolean, byOne = false): number[][] {
   const out: number[][] = [];
   for (let i = 0; i < all.length; i++) {
     const a = all[i], b = all[i + 1];
-    if (two && a.kind === "page" && b?.kind === "page" && b.entry === a.entry && a.page % 2 === 1) {
+    const pair = two && a.kind === "page" && b?.kind === "page" && b.entry === a.entry;
+    if (pair && byOne) {
+      out.push([i, i + 1]);
+      // the last page of a piece is already on show beside the one before it
+      const after = all[i + 2];
+      if (!(after?.kind === "page" && after.entry === a.entry)) i++;
+    } else if (pair && a.page % 2 === 1) {
       out.push([i, i + 1]);
       i++;
     } else out.push([i]);
@@ -36,7 +45,10 @@ export function screens(all: Leaf[], two: boolean): number[][] {
   return out;
 }
 
+/** The screen a leaf is on: the one it is first on, where there are two. */
 export function screenOf(list: number[][], leaf: number): number {
+  const first = list.findIndex((s) => s[0] === leaf);
+  if (first >= 0) return first;
   const at = list.findIndex((s) => s.includes(leaf));
   return at < 0 ? 0 : at;
 }
@@ -72,16 +84,38 @@ export function turn(place: Place, direction: 1 | -1, list: number[][], all: Lea
 
 export type Action = "next" | "previous" | "first" | "last" | "close" | "goto" | null;
 
+export type KeySet = "all" | "pages" | "sideways" | "updown" | "space";
+
+/** The two keys of each set that turn: forward, then back. */
+const TURNING: Record<Exclude<KeySet, "all">, [string[], string[]]> = {
+  pages: [["PageDown"], ["PageUp"]],
+  sideways: [["ArrowRight"], ["ArrowLeft"]],
+  updown: [["ArrowDown"], ["ArrowUp"]],
+  space: [[" ", "Spacebar", "Enter"], ["Backspace"]],
+};
+
 /**
  * What a key does.  A foot pedal is a Bluetooth keyboard: depending on its
  * mode it sends PageDown / PageUp, the arrows (either pair), Space or Enter.
- * All of them turn.
+ * With `keys` "all" every one of them turns; otherwise only the pair named,
+ * so that the other keys of a keyboard on the stand do nothing.  `swap`
+ * turns the pair round, for a pedal that stands the other way.  Home, End,
+ * Escape and G are not a pedal's and always work.
  */
-export function keyAction(key: string, shift = false): Action {
+export function keyAction(key: string, shift = false, keys: KeySet = "all", swap = false): Action {
+  const turned = (way: "next" | "previous"): Action => (swap ? (way === "next" ? "previous" : "next") : way);
+  if (keys !== "all") {
+    const [forward, back] = TURNING[keys];
+    if (forward.includes(key)) return turned(shift && keys === "space" && key !== "Enter" ? "previous" : "next");
+    if (back.includes(key)) return turned("previous");
+  } else {
+    switch (key) {
+      case "PageDown": case "ArrowRight": case "ArrowDown": case "Enter": return turned("next");
+      case " ": case "Spacebar": return turned(shift ? "previous" : "next");
+      case "PageUp": case "ArrowLeft": case "ArrowUp": case "Backspace": return turned("previous");
+    }
+  }
   switch (key) {
-    case "PageDown": case "ArrowRight": case "ArrowDown": case "Enter": return "next";
-    case " ": case "Spacebar": return shift ? "previous" : "next";
-    case "PageUp": case "ArrowLeft": case "ArrowUp": case "Backspace": return "previous";
     case "Home": return "first";
     case "End": return "last";
     case "Escape": return "close";
@@ -91,13 +125,30 @@ export function keyAction(key: string, shift = false): Action {
 }
 
 export type Zone = "previous" | "next" | "middle";
+export type Zones = "edges" | "right" | "bottom";
 
-/** Which part of the screen a tap is in: the left third turns back, the
- *  right third forward, the middle shows or hides the bar. */
-export function zoneAt(x: number, width: number): Zone {
-  if (width <= 0) return "middle";
-  const f = x / width;
+/**
+ * Which part of the screen a tap is in.  The middle shows or hides the bar.
+ *   edges   the left 30% turns back, the right 30% forward.
+ *   right   the whole right half turns forward, the left 20% back: for a
+ *           hand that reaches in from the right.
+ *   bottom  the bottom 35% turns forward, and above it the left 30% back:
+ *           for a tablet low on a stand, tapped from below.
+ */
+export function zoneAt(x: number, y: number, width: number, height: number, zones: Zones = "edges"): Zone {
+  if (width <= 0 || height <= 0) return "middle";
+  const f = x / width, g = y / height;
+  if (zones === "right") return f > 0.5 ? "next" : f < 0.2 ? "previous" : "middle";
+  if (zones === "bottom") return g > 0.65 ? "next" : f < 0.3 ? "previous" : "middle";
   return f < 0.3 ? "previous" : f > 0.7 ? "next" : "middle";
+}
+
+/** Whether a finger dragged across has gone far enough to turn when it is
+ *  let go: a quarter of the screen, or a quick flick. */
+export function dragTurns(dx: number, width: number, ms: number): -1 | 0 | 1 {
+  if (width <= 0) return 0;
+  const far = Math.abs(dx) >= width * 0.25, flick = Math.abs(dx) >= 48 && ms < 300;
+  return far || flick ? (dx < 0 ? 1 : -1) : 0;
 }
 
 export type Gesture = "tap" | "next" | "previous" | null;
@@ -127,13 +178,9 @@ export type Fit = "page" | "width";
 export type Paper = "white" | "warm" | "night";
 export type Profile = "page" | "large" | "wide";
 
+/** What this device remembers by itself: the pen in the hand.  How the
+ *  viewer behaves is in `prefs.ts`, kept on the server and shared. */
 export type Settings = {
-  two: boolean;            // two pages side by side when the screen lies down
-  fit: Fit;
-  halves: boolean;         // half-page turns
-  paper: Paper;
-  profile: Profile;
-  doubts: boolean;         // mark the bars with open doubts
   finger: boolean;         // a finger may draw (until a pen is seen)
   colour: string; width: number; highlight: string;
   stampSize: number;
@@ -143,7 +190,7 @@ export type Settings = {
 };
 
 export const DEFAULTS: Settings = {
-  two: true, fit: "page", halves: false, paper: "white", profile: "page", doubts: true, finger: true,
+  finger: true,
   colour: "red", width: 2, highlight: "yellow", stampSize: 1, recent: [], layer: "mine", stamp: "accent",
 };
 
@@ -153,9 +200,11 @@ export function loadSettings(): Settings {
   try {
     const found = JSON.parse(localStorage.getItem(SETTINGS) ?? "null");
     if (found && typeof found === "object") {
-      const out = { ...DEFAULTS, ...found };
+      // only what is still a device's own: the rest moved to the server
+      const out = { ...DEFAULTS } as Record<string, unknown>;
+      for (const key of Object.keys(DEFAULTS)) if (typeof found[key] === typeof out[key]) out[key] = found[key];
       if (!Array.isArray(out.recent)) out.recent = [];
-      return out;
+      return out as Settings;
     }
   } catch { /* the defaults */ }
   return { ...DEFAULTS };
@@ -192,7 +241,9 @@ export function saveBookmark(piece: string, bookmark: Bookmark): void {
 
 /** The size a page is shown at: as large as fits its place, or as wide as
  *  its place (and then it scrolls).  `aspect` is height over width. */
-export function pageSize(aspect: number, slotWidth: number, slotHeight: number, fit: Fit): { width: number; height: number } {
+export function pageSize(aspect: number, slotWidth: number, slotHeight: number, fit: Fit, margin = 0): { width: number; height: number } {
+  slotWidth -= 2 * margin;
+  if (fit !== "width") slotHeight -= 2 * margin;
   if (!(aspect > 0) || slotWidth <= 0 || slotHeight <= 0) return { width: 0, height: 0 };
   const width = fit === "width" ? slotWidth : Math.min(slotWidth, slotHeight / aspect);
   const whole = Math.floor(width);

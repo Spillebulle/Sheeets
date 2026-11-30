@@ -18,6 +18,11 @@ Three things, and one rule each:
   listed as unplaced, never dropped.  A marking on a scan page names the page.
 - **Set lists.**  An ordered list of pieces with a note on each.  The last
   writer wins, whole list at a time.
+- **How the viewer behaves** (`viewer_settings`).  Three levels: common to
+  the account, one set list, one piece.  A level holds only the settings set
+  *there*; a setting it does not hold is inherited, and which level wins is
+  the device's business (`app/src/lib/prefs.ts`).  The last writer wins, one
+  level at a time.
 """
 
 from __future__ import annotations
@@ -29,7 +34,7 @@ import time
 from collections import OrderedDict
 from xml.etree import ElementTree as ET
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Body, Depends, FastAPI, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -209,9 +214,66 @@ def checked(body: dict) -> dict:
     return body
 
 
+# What can be set about how the viewer behaves, and the values each takes.
+# `app/src/lib/prefs.ts` holds the same list (a test reads both); a setting is
+# added in both places or the server refuses it.
+_COLOUR = re.compile(r"^#[0-9a-fA-F]{6}$")
+SETTINGS: dict[str, object] = {
+    "turnBy": ("both", "tap", "drag"),
+    "zones": ("edges", "right", "bottom"),
+    "step": ("page", "part", "one"),
+    "part": (30, 70),
+    "snap": bool,
+    "animation": ("none", "slide", "fade"),
+    "surround": ("theme", "black", "paper", "custom"),
+    "surroundColour": _COLOUR,
+    "paper": ("white", "warm", "night"),
+    "margin": ("none", "small", "large"),
+    "surface": ("last", "score", "scan"),
+    "two": bool,
+    "fit": ("page", "width"),
+    "profile": tuple(PROFILES),
+    "doubts": bool,
+    "card": bool,
+    "keys": ("all", "pages", "sideways", "updown", "space"),
+    "keysSwap": bool,
+    "awake": bool,
+}
+SCOPES = ("common", "setlist", "piece")
+
+
+def clean_settings(body) -> dict:
+    """One level's settings as kept: only what is set there, each a value
+    its setting takes.  Anything else is refused, not dropped: a device that
+    sends a setting this server does not know is told so."""
+    if not isinstance(body, dict):
+        raise ValueError("Settings are sent as one object.")
+    out = {}
+    for key, value in body.items():
+        if value is None:
+            continue                       # "not set here"
+        allowed = SETTINGS.get(key)
+        if allowed is None:
+            raise ValueError(f"There is no viewer setting called {key!r}.")
+        if allowed is bool:
+            good = isinstance(value, bool)
+        elif isinstance(allowed, re.Pattern):
+            good = isinstance(value, str) and bool(allowed.match(value))
+        elif isinstance(allowed[0], int):
+            good = (isinstance(value, int) and not isinstance(value, bool)
+                    and allowed[0] <= value <= allowed[1])
+        else:
+            good = isinstance(value, str) and value in allowed
+        if not good:
+            raise ValueError(f"The viewer setting {key!r} cannot be {value!r}.")
+        out[key] = value
+    return out
+
+
 def forget_piece(db, piece_id: str) -> None:
     """A piece's markings go when the piece does, and it leaves every set list."""
     db.execute("DELETE FROM annotations WHERE piece_id = ?", (piece_id,))
+    db.execute("DELETE FROM viewer_settings WHERE scope = 'piece' AND target = ?", (piece_id,))
     db.execute("DELETE FROM annotation_ops WHERE piece_id = ?", (piece_id,))
     for row in db.execute("SELECT id, items_json FROM setlists WHERE items_json LIKE ?",
                           (f'%"{piece_id}"%',)).fetchall():
@@ -530,6 +592,11 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                        "VALUES (?,?,?,?,?,?)", (fresh, device.account_id,
                                                 f"{row['name']} (copy)"[:200], json.dumps(items),
                                                 now, now))
+            # A copy plays as the list it was copied from does.
+            db.execute("INSERT INTO viewer_settings (account_id, scope, target, body_json, "
+                       "updated) SELECT account_id, scope, ?, body_json, ? FROM viewer_settings "
+                       "WHERE account_id = ? AND scope = 'setlist' AND target = ?",
+                       (fresh, now, device.account_id, setlist_id))
         return describe(setlist_row(device, fresh), titles(device))
 
     @app.delete("/api/setlists/{setlist_id}", status_code=204)
@@ -537,4 +604,59 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         setlist_row(device, setlist_id)
         with store.db() as db:
             db.execute("DELETE FROM setlists WHERE id = ?", (setlist_id,))
+            db.execute("DELETE FROM viewer_settings WHERE scope = 'setlist' AND target = ?",
+                       (setlist_id,))
         return Response(status_code=204)
+
+    # ------------------------------------------------- how the viewer behaves
+
+    @app.get("/api/viewer-settings")
+    def viewer_settings(device: auth.Device = Depends(require_device)):
+        """Every level's settings, in one answer: there are few, and a device
+        about to play wants them all at once."""
+        out: dict = {"common": {}, "setlists": {}, "pieces": {}}
+        with store.db(write=False) as db:
+            for row in db.execute("SELECT scope, target, body_json FROM viewer_settings "
+                                  "WHERE account_id = ?", (device.account_id,)):
+                values = json.loads(row["body_json"])
+                if row["scope"] == "common":
+                    out["common"] = values
+                elif row["scope"] in ("setlist", "piece"):
+                    out[row["scope"] + "s"][row["target"]] = values
+        return out
+
+    def keep_settings(device: auth.Device, scope: str, target: str, body) -> dict:
+        try:
+            values = clean_settings(body)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        with store.db() as db:
+            if values:
+                db.execute("INSERT INTO viewer_settings (account_id, scope, target, body_json, "
+                           "updated) VALUES (?,?,?,?,?) ON CONFLICT (account_id, scope, target) "
+                           "DO UPDATE SET body_json = excluded.body_json, "
+                           "updated = excluded.updated",
+                           (device.account_id, scope, target, json.dumps(values), time.time()))
+            else:
+                # Nothing set here: the level inherits everything again.
+                db.execute("DELETE FROM viewer_settings WHERE account_id = ? AND scope = ? "
+                           "AND target = ?", (device.account_id, scope, target))
+        return values
+
+    @app.put("/api/viewer-settings/common")
+    def set_common(body: dict = Body(...), device: auth.Device = Depends(require_device)):
+        """The settings every piece starts from.  The whole level is sent;
+        what is left out goes back to the built-in value."""
+        return keep_settings(device, "common", "", body)
+
+    @app.put("/api/viewer-settings/setlist/{setlist_id}")
+    def set_for_setlist(setlist_id: str, body: dict = Body(...),
+                        device: auth.Device = Depends(require_device)):
+        setlist_row(device, setlist_id)
+        return keep_settings(device, "setlist", setlist_id, body)
+
+    @app.put("/api/viewer-settings/piece/{piece_id}")
+    def set_for_piece(piece_id: str, body: dict = Body(...),
+                      device: auth.Device = Depends(require_device)):
+        piece_row(device, piece_id)
+        return keep_settings(device, "piece", piece_id, body)
