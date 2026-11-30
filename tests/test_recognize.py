@@ -659,6 +659,70 @@ def test_copisteria_s_second_opinion_is_the_same_engine_with_its_small_detector(
     assert again.name == "copisteria" and again.second_opinion() is None
 
 
+def _copisteria_that_writes(monkeypatch, calls):
+    import subprocess
+
+    def run(argv, **_kwargs):
+        calls.append(argv)
+        out = Path(argv[argv.index("--out") + 1])
+        (out / f"{Path(argv[1]).stem}.musicxml").write_text(
+            '<score-partwise><part id="P1"><measure number="1"/></part></score-partwise>')
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setattr("sheeets.recognize.engines.subprocess.run", run)
+
+
+def test_another_evidence_model_is_asked_for_by_name_and_only_then(tmp_path, monkeypatch):
+    """`SHEEETS_COPISTERIA_MODEL` hands Copisteria's `--model` a checkpoint;
+    unset, nothing is passed and it reads with the weights it ships with, as
+    every figure before 2026-11-30 was read."""
+    from sheeets.recognize.engines import CopisteriaRecognizer
+
+    calls: list = []
+    _copisteria_that_writes(monkeypatch, calls)
+    image = tmp_path / "page001.png"
+    image.write_bytes(b"")
+    monkeypatch.delenv("SHEEETS_COPISTERIA_MODEL", raising=False)
+    CopisteriaRecognizer().recognize_page(image, tmp_path / "a")
+    assert "--model" not in calls[0]
+    weights = tmp_path / "percussion.pt"
+    monkeypatch.setenv("SHEEETS_COPISTERIA_MODEL", str(weights))
+    CopisteriaRecognizer().recognize_page(image, tmp_path / "b")
+    assert calls[1][calls[1].index("--model") + 1] == str(weights.resolve())
+    CopisteriaRecognizer(detector="2m").recognize_page(image, tmp_path / "c")
+    assert "--detector" in calls[2] and "--model" in calls[2]
+
+
+def test_a_reading_kept_from_one_evidence_model_is_not_reused_under_another(tmp_path, monkeypatch):
+    """`--reuse` asks only whether the page's file is there, and a file does
+    not say which weights wrote it.  A GPU and a CPU reading already differ by
+    a bar in a few hundred (2026-11-30) and must not be mixed; two models
+    differ by far more.  The folder is stamped with the model's name, a
+    reading stamped otherwise is not offered, and reading into such a folder
+    empties it first."""
+    from sheeets.recognize.engines import CopisteriaRecognizer
+
+    calls: list = []
+    _copisteria_that_writes(monkeypatch, calls)
+    one, two = tmp_path / "page001.png", tmp_path / "page002.png"
+    one.write_bytes(b""), two.write_bytes(b"")
+    out = tmp_path / "xml"
+    monkeypatch.delenv("SHEEETS_COPISTERIA_MODEL", raising=False)
+    engine = CopisteriaRecognizer()
+    engine.recognize_page(one, out)
+    engine.recognize_page(two, out)
+    assert engine.cached_page(one, out) is not None
+
+    monkeypatch.setenv("SHEEETS_COPISTERIA_MODEL", str(tmp_path / "percussion.pt"))
+    assert engine.cached_page(one, out) is None
+    engine.recognize_page(one, out)
+    assert engine.cached_page(one, out) is not None
+    assert not (out / "page002.musicxml").exists()       # the other model's page went with the stamp
+
+    monkeypatch.delenv("SHEEETS_COPISTERIA_MODEL")
+    assert engine.cached_page(one, out) is None
+
+
 def test_two_files_for_a_page_written_at_the_same_moment_give_the_prepared_one(tmp_path):
     """A cache copied from an older run holds `page001.reading.json` beside
     `page001-deskew.reading.json` with one timestamp.  The plain one was

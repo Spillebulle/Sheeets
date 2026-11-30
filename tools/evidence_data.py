@@ -20,8 +20,9 @@ say less than its renderer's did:
 *   The detector is held to float32 on the GPU, as every reading in this
     project is (`NOTES.md`, "Copisteria on a GPU").
 
-`--variants` names how each page is degraded before it is read: `clean`, or a
-grain-and-blur setting from `DAMAGE` (no rotation: the labels would move).
+`--variants` names how each page is degraded before it is read: `clean`, a
+grain-and-blur setting from `DAMAGE` (no rotation: the labels would move), or
+`damaged` for one of those settings chosen by the page's name.
 """
 from __future__ import annotations
 
@@ -102,7 +103,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("pages", type=Path, help="a folder of pieces, each with pageNNN.png and pageNNN.labels.json")
     ap.add_argument("out", type=Path, help="where the token files go (a `t-...` folder is made in it)")
-    ap.add_argument("--variants", default="clean,scan")
+    ap.add_argument("--variants", default="clean,damaged")
     ap.add_argument("--tranche", default="t-percussion")
     ap.add_argument("--device", default="cuda")
     args = ap.parse_args()
@@ -133,6 +134,8 @@ def main() -> int:
             labels["source"] = piece
             clean = Image.open(png).convert("L")
             for how in variants:
+                if how == "damaged":        # one of the settings, by the page's name
+                    how = sorted(DAMAGE)[zlib.crc32(f"{piece}/{png.stem}".encode()) % len(DAMAGE)]
                 target = out / f"{piece}-{png.stem}-{how}.npz"
                 if target.exists():
                     continue

@@ -476,14 +476,50 @@ def look(row: dict, out: Path) -> None:
     image.save(out)
 
 
+def _one(job) -> tuple[str, str]:
+    musicxml, folder, size = job
+    if (folder / "done").exists():
+        return musicxml.stem, "already"
+    try:
+        rows = make(musicxml, folder, size)
+        (folder / "done").write_text(str(len(rows)), encoding="utf-8")
+        return musicxml.stem, f"{len(rows)} pages"
+    except Exception as exc:
+        return musicxml.stem, "FAILED " + str(exc).strip().splitlines()[-1][:120]
+
+
+def many(source: Path, out: Path, jobs: int, sizes: list[float]) -> None:
+    """Every `.musicxml` in `source`, each at a staff size drawn by its name
+    (so a run is repeatable) from `sizes`; 0 is the file's own size."""
+    import zlib
+    from concurrent.futures import ThreadPoolExecutor
+    work = []
+    for musicxml in sorted(source.glob("*.musicxml")):
+        size = sizes[zlib.crc32(musicxml.stem.encode()) % len(sizes)]
+        work.append((musicxml, out / musicxml.stem, size or None))
+    failed = 0
+    with ThreadPoolExecutor(jobs) as pool:
+        for n, (name, what) in enumerate(pool.map(_one, work)):
+            failed += what.startswith("FAILED")
+            if what.startswith("FAILED") or n % 50 == 0:
+                print(n, name, what, flush=True)
+    print(len(work), "pieces,", failed, "failed", flush=True)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("musicxml", type=Path)
+    ap.add_argument("musicxml", type=Path, help="a file, or a folder of them")
     ap.add_argument("out", type=Path)
     ap.add_argument("--staff-size", type=float, default=None)
     ap.add_argument("--dpi", type=int, default=300)
+    ap.add_argument("--jobs", type=int, default=6)
+    ap.add_argument("--sizes", default="0,16,17,18,19,20,21,22",
+                    help="staff sizes a folder's pieces are drawn at, by name; 0 is the file's own")
     ap.add_argument("--look", action="store_true", help="also write each page with its labels drawn on it")
     args = ap.parse_args()
+    if args.musicxml.is_dir():
+        many(args.musicxml, args.out, args.jobs, [float(v) for v in args.sizes.split(",")])
+        return 0
     rows = make(args.musicxml, args.out, args.staff_size, args.dpi)
     for row in rows:
         labels = json.loads(Path(row["labels"]).read_text(encoding="utf-8"))
