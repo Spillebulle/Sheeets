@@ -1,6 +1,7 @@
 """How an evidence model reads tokenised, labelled pages: each head's accuracy.
 
     <copisteria-gpu python> tools/evidence_eval.py work/train/tok [--model path.pt] [--only val]
+    <copisteria-gpu python> tools/evidence_eval.py - --model run/last.pt --export weights/name.pt
 
 Copisteria's own `train.evaluate`, over the pages `tools/evidence_data.py`
 made, without its corruption.  It reads every page in the folder unless
@@ -22,8 +23,17 @@ def main() -> int:
     ap.add_argument("--model", default=None)
     ap.add_argument("--only", default="all", choices=["all", "val", "train"])
     ap.add_argument("--windows", type=int, default=600)
+    ap.add_argument("--export", default=None,
+                    help="write the model alone (weights and shape, no optimiser) to this file and stop")
     args = ap.parse_args()
     import torch
+    if args.export:
+        # what `copisteria --model` needs and nothing else: tensors and plain data, so it loads weights-only
+        ck = torch.load(args.model, map_location="cpu", weights_only=True)
+        Path(args.export).parent.mkdir(parents=True, exist_ok=True)
+        torch.save({"model": ck["model"], "cfg": ck["cfg"], "step": ck.get("step", 0)}, args.export)
+        print("wrote", args.export, "step", ck.get("step"))
+        return 0
     from copisteria import read, train
     from copisteria.paths import EVIDENCE
     device = "cuda" if torch.cuda.is_available() else "cpu"

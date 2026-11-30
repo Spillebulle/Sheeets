@@ -90,6 +90,8 @@ def page_tokens(det, image, labels: dict) -> tuple[dict | None, dict]:
     from copisteria.detect import Detector, imgsz_for
     arr, s = Detector.prepare(image, imgsz_for(float(labels.get("staff_space") or 0), max(image.width, image.height)))
     dets = det.run_array(np.asarray(arr), float(s))
+    if det.device.startswith("cuda"):      # several of these share one card; keep only what a page needs
+        det.torch.cuda.empty_cache()
     L = front.build(dets, image.width, image.height, image=image.convert("L"))
     if not L.staves:
         return None, {"empty": 1}
