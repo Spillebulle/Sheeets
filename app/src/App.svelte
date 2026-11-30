@@ -48,7 +48,7 @@
         {#if route.parts[0] === "review"}
           <Review pieceId={route.parts[1] ?? ""} />
         {:else if route.parts[0] === "edit"}
-          <Editor pieceId={route.parts[1] ?? ""} />
+          <Editor pieceId={route.parts[1] ?? ""} doubt={route.parts[2] ?? ""} />
         {:else if route.parts[0] === "proof"}
           <Proofread pieceId={route.parts[1] ?? ""} />
         {:else if route.parts[0] === "setlists"}

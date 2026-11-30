@@ -1,0 +1,218 @@
+// Choosing between the versions of a bar a doubt is about.  The server draws
+// them (GET /api/versions/<id>/doubts/<n>/choices, server/choices.py); this
+// file is what the screen does with them: which request a choice is, which
+// doubt comes next, what a key means, and how the last choice is undone.
+// Nothing here answers a doubt by itself: every answer is a person's tap on a
+// bar they were shown.
+
+import type { Doubt } from "./doubts";
+
+export type Choice = {
+  id: string;                  // "file", or the offer's name (OFFERS in doubts.ts)
+  label: string;
+  doubt: number;               // the doubt whose offer this is (take is posted there)
+  take: boolean;               // true: choosing it makes a new version
+  answer: "right" | "suggestion" | "taken";
+  svg: string;                 // the bar, engraved; "" where it could not be drawn
+  note: string;                // why it cannot be taken, where it cannot
+  differs: number;             // how many of its notes the other side lacks
+};
+
+export type Box = [number, number, number, number];   // left, top, right, bottom: fractions of the page
+
+export type Look = {
+  index: number;
+  choices: Choice[];
+  scan: { page: number; box: Box | null } | null;
+};
+
+export type State = Doubt["state"];
+
+/** What choosing a card asks of the server. */
+export type Request =
+  | { kind: "take"; doubt: number }
+  | { kind: "answer"; doubt: number; state: State };
+
+/**
+ * The request a chosen card is.  The file's own bar is the answer "right";
+ * a candidate that can be taken is a take (on the doubt that offers it, which
+ * may be another doubt on the same bar); one that can only be seen is the
+ * answer "suggestion": the file is wrong and that bar is what the page prints.
+ * Choosing the answer already given takes it back.
+ */
+export function request(choice: Choice, doubt: Doubt): Request {
+  if (choice.take) return { kind: "take", doubt: choice.doubt };
+  const state: State = choice.answer === "taken" ? "suggestion" : choice.answer;
+  return { kind: "answer", doubt: doubt.index, state: doubt.state === state ? "open" : state };
+}
+
+/** Which card shows as chosen, from the doubt's state; null: none. */
+export function chosen(look: Look | null, doubt: Doubt): string | null {
+  if (!look) return null;
+  if (doubt.state === "right") return look.choices.find((c) => c.answer === "right")?.id ?? null;
+  if (doubt.state === "suggestion") return look.choices.find((c) => !c.take && c.answer === "suggestion")?.id ?? null;
+  return null;
+}
+
+/** A doubt still to answer: open, and not a record of something already done. */
+export function toAnswer(doubt: Doubt): boolean {
+  return doubt.state === "open" && !doubt.resolved;
+}
+
+/**
+ * The doubt to go to once `current` is answered: the next one still to answer
+ * after it in the order shown, else the first still to answer before it, else
+ * none (the list is done; the screen stays where it is).
+ */
+export function nextToAnswer(order: Doubt[], current: number): Doubt | null {
+  const at = order.findIndex((d) => d.index === current);
+  const rest = [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))];
+  return rest.find((d) => d.index !== current && toAnswer(d)) ?? null;
+}
+
+/** The doubt before or after `current` in the order shown, whatever its state. */
+export function neighbour(order: Doubt[], current: number | null, by: 1 | -1): Doubt | null {
+  if (!order.length) return null;
+  const at = order.findIndex((d) => d.index === current);
+  if (at < 0) return order[0];
+  return order[Math.min(Math.max(at + by, 0), order.length - 1)];
+}
+
+export type Key =
+  | { do: "choose"; card: number }      // the n-th card, 0 first
+  | { do: "right" } | { do: "wrong" } | { do: "unclear" }
+  | { do: "move"; by: 1 | -1 }
+  | { do: "undo" } | { do: "larger" } | { do: "close" };
+
+/**
+ * What a key means on the review screen.  With cards shown, 1 to 9 choose
+ * one (1 is always the bar as the file has it); with none, 1 is "right".
+ * 0 or N is "neither" (wrong), U "the page is unclear", the arrows move
+ * between doubts, Z undoes the last choice, Enter opens the larger view.
+ */
+export function keyMeaning(key: string, cards: number): Key | null {
+  if (/^[1-9]$/.test(key)) {
+    const card = Number(key) - 1;
+    if (cards === 0) return card === 0 ? { do: "right" } : null;
+    return card < cards ? { do: "choose", card } : null;
+  }
+  switch (key.length === 1 ? key.toLowerCase() : key) {
+    case "0": case "n": return { do: "wrong" };
+    case "u": return { do: "unclear" };
+    case "z": return { do: "undo" };
+    case "ArrowRight": case "ArrowDown": case "j": return { do: "move", by: 1 };
+    case "ArrowLeft": case "ArrowUp": case "k": return { do: "move", by: -1 };
+    case "Enter": return { do: "larger" };
+    case "Escape": return { do: "close" };
+    default: return null;
+  }
+}
+
+// ---------------------------------------------------------------- undo
+
+/**
+ * A choice that was made, kept so that it can be taken back.  An answer is
+ * undone by putting the state before it back; a take made a new version, and
+ * is undone by making the version it was made from the current one again
+ * (the version made is kept, as every version is; nothing is deleted).
+ */
+export type Done =
+  | { kind: "answer"; version: string; doubt: number; before: State; after: State; where: string }
+  | { kind: "take"; version: string; parent: string; doubt: number; where: string; what: string };
+
+/** The line shown for the last choice, beside its Undo. */
+export function doneLine(done: Done): string {
+  if (done.kind === "take") return `${done.where}: ${done.what}.`;
+  const said: Record<string, string> = {
+    right: "the file is right", wrong: "marked wrong, to fix",
+    suggestion: "the suggestion is right; the bar is still to fix",
+    unclear: "the page is unclear", open: "answer taken back",
+  };
+  return `${done.where}: ${said[done.after] ?? done.after}.`;
+}
+
+/**
+ * Whether the last choice can be undone on the version now shown.  A choice
+ * is undone only on the version it was made on (or, for a take, the version
+ * it made): after the piece is read again or another version is chosen, what
+ * it would put back is no longer there.
+ */
+export function canUndo(done: Done | undefined, version: string | undefined): boolean {
+  return !!done && !!version && done.version === version;
+}
+
+// ------------------------------------------------------------ the list
+
+const LACKING = new Set(["missing-bars", "bar-count", "page-failed"]);
+
+/**
+ * Whether a doubt is one of the bars that one of the second engine's own
+ * other readings holds exactly as the file does (group 4 of
+ * sheeets.review.order).  They come together in the list and the file is
+ * usually right on them, so they can be gone through quickly; never all at once.
+ */
+export function checkerAgrees(doubt: Doubt): boolean {
+  return !doubt.resolved && doubt.kind !== "text" && !LACKING.has(doubt.kind)
+    && doubt.measure !== null && doubt.kind !== "not-checked" && !!doubt.checker_agrees;
+}
+
+/** A doubt that records something already done, or words: nothing to decide. */
+export function isRecord(doubt: Doubt): boolean {
+  return !!doubt.resolved || doubt.kind === "text";
+}
+
+export type Heading = { title: string; text: string };
+
+/**
+ * The headings in the list, by the index of the doubt each stands before:
+ * one where the bars the second engine half agrees with begin, one where the
+ * records begin.  Only where the order shown really has them together.
+ */
+export function headings(order: Doubt[]): Map<number, Heading> {
+  const out = new Map<number, Heading>();
+  const agree = order.filter(checkerAgrees);
+  const first = order.findIndex(checkerAgrees);
+  if (agree.length > 1 && first >= 0 && order.slice(first, first + agree.length).every(checkerAgrees)) {
+    const left = agree.filter(toAnswer).length;
+    out.set(agree[0].index, {
+      title: `${agree.length} bars the second engine half agrees with`,
+      text: "The engines differ here, but one of the second engine's other readings of the page holds "
+        + "the bar exactly as the file has it. Where that was measured the file was right on 118 of 121 "
+        + "such bars, so most of these are one tap; three were not, so each is still yours to look at."
+        + (left ? ` ${left} to go.` : ""),
+    });
+  }
+  const records = order.findIndex(isRecord);
+  if (records > 0 && order.slice(records).every(isRecord)) {
+    out.set(order[records].index, {
+      title: order.length - records === 1 ? "1 record" : `${order.length - records} records`,
+      text: "What the reading changed or noted by itself, each on the bar it touched. Nothing to answer "
+        + "unless one looks wrong beside the scan.",
+    });
+  }
+  return out;
+}
+
+// ------------------------------------------------------- the bar on the scan
+
+/**
+ * How to show one box of a page picture in a frame: the frame's shape, and
+ * where the whole page sits behind it.  `ratio` is the page's width over its
+ * height.  Percentages, so it holds at any size.
+ */
+export function cropStyle(box: Box, ratio: number): { aspect: string; shape: string; width: string; left: string; top: string } {
+  const [l, t, r, b] = box;
+  const w = Math.max(r - l, 0.01), h = Math.max(b - t, 0.01);
+  return {
+    aspect: `${(w * ratio).toFixed(4)} / ${h.toFixed(4)}`,
+    shape: (w * ratio / h).toFixed(4),       // the frame's width over its height
+    width: `${(100 / w).toFixed(3)}%`,
+    left: `${(-100 * l / w).toFixed(3)}%`,
+    top: `${(-100 * t / h).toFixed(3)}%`,
+  };
+}
+
+/** What the coloured notes and rests of a card are; "" where none is marked. */
+export function differsLine(count: number): string {
+  return count > 0 ? `${count} coloured: the other reading has ${count === 1 ? "it" : "them"} differently, or not at all` : "";
+}

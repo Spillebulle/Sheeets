@@ -1,7 +1,13 @@
 <script lang="ts">
-  import { Download, RotateCw, Trash2 } from "@lucide/svelte";
+  import { Download, Pencil, RotateCw, Trash2, Undo2 } from "@lucide/svelte";
   import { api, go } from "../lib/client.svelte";
-  import { reviewOrder, summary, target, type Doubt } from "../lib/doubts";
+  import { tick } from "svelte";
+  import { OFFERS, reviewOrder, summary, target, type Doubt } from "../lib/doubts";
+  import {
+    canUndo, doneLine, headings, keyMeaning, neighbour, nextToAnswer, request, toAnswer,
+    type Choice, type Done, type Look,
+  } from "../lib/choices";
+  import Compare from "../components/Compare.svelte";
   import { relative } from "../lib/time";
   import type { Piece, Version } from "../lib/types";
   import DoubtRow from "../components/DoubtRow.svelte";
@@ -25,6 +31,23 @@
   let scoreBox: HTMLDivElement | undefined = $state();
   const svgCache = new Map<number, string>();
   let stopFollowing: (() => void) | null = null;
+  // What each doubt offers to choose between, as the server drew it; kept by
+  // version and doubt, since a version never changes.
+  const looks = new Map<string, Promise<Look>>();
+  let look = $state<Look | null>(null);
+  let busy = $state(false);
+  let larger = $state(false);
+  let done = $state<Done[]>([]);          // the choices made here, the last one last
+  let rowsBox: HTMLDivElement | undefined = $state();
+  let scanBox: HTMLDivElement | undefined = $state();
+
+  const order = $derived(version ? reviewOrder(version.doubts) : []);
+  const heads = $derived(headings(order));
+  const current = $derived(version?.doubts.find((d) => d.index === selected) ?? null);
+  const left = $derived(order.filter(toAnswer).length);
+  const last = $derived(done.at(-1));
+  // Where the selected bar is on the scan page now shown, for the outline.
+  const mark = $derived(look?.scan?.box && look.scan.page === scanPage && look.index === selected ? look.scan.box : null);
   const reading = $derived(piece?.job && !canRescan(piece) ? describeJob(piece.job).label : "");
 
   const shown = $derived(version ? summary(version) : null);
@@ -37,7 +60,7 @@
   }
 
   async function loadPiece(id: string) {
-    error = ""; version = null; selected = null; svgCache.clear();
+    error = ""; version = null; selected = null; look = null; done = []; svgCache.clear();
     try {
       piece = await api.get<Piece>(`/api/pieces/${id}`);
       if (piece.job && !canRescan(piece) && !stopFollowing) followJob(piece.job);
@@ -45,6 +68,9 @@
       version = await api.get<Version>(`/api/versions/${piece.current_version_id}`);
       await showScan(1);
       await showScore(1);
+      // Open on the first doubt there is to answer, ready to choose.
+      const first = reviewOrder(version.doubts).find(toAnswer);
+      if (first && selected === null) await pick(first);
     } catch (e) { error = (e as Error).message; }
   }
 
@@ -86,7 +112,8 @@
   async function showScan(page: number) {
     if (!piece) return;
     try {
-      const url = await api.blobUrl(`/api/pieces/${piece.id}/scan/${page}.png?width=1600`);
+      // Wide enough that one bar cut out of it is still sharp.
+      const url = await api.blobUrl(`/api/pieces/${piece.id}/scan/${page}.png?width=2200`);
       if (scanUrl) URL.revokeObjectURL(scanUrl);
       scanUrl = url;
       scanPage = page;
@@ -137,51 +164,167 @@
     group.scrollIntoView?.({ block: "center", behavior: "auto" });
   }
 
+  function lookOf(doubt: Doubt): Promise<Look> {
+    const key = `${version?.id}:${doubt.index}`;
+    let found = looks.get(key);
+    if (!found) {
+      found = api.get<Look>(`/api/versions/${version?.id}/doubts/${doubt.index}/choices`);
+      looks.set(key, found);
+      found.catch(() => looks.delete(key));
+    }
+    return found;
+  }
+
   async function pick(doubt: Doubt) {
     selected = doubt.index;
     note = "";
+    look = null;
     const aim = target(doubt);
+    // The choices and the place on the scan are asked for at once, and the
+    // doubt likely to come next is asked for ahead, so a tap is not a wait.
+    const asked = lookOf(doubt).catch(() => ({ index: doubt.index, choices: [], scan: null }) as Look);
+    const next = nextToAnswer(order, doubt.index);
+    if (next) lookOf(next).catch(() => {});
+    tick().then(() => showRow(doubt.index));
     if (aim.scanPage && aim.scanPage !== scanPage) await showScan(aim.scanPage);
+    asked.then(async (found) => {
+      if (selected !== doubt.index) return;
+      look = found;
+      if (found.scan && found.scan.page !== scanPage) await showScan(found.scan.page);
+      await tick();
+      scanBox?.querySelector(".mark")?.scrollIntoView?.({ block: "center", inline: "nearest" });
+    });
     if (!aim.measureNumber) {
-      note = "This doubt is about the whole page or piece, not one bar.";
       outline(null);
       return;
     }
     for (let page = 1; page <= Math.max(scorePages, 1); page++) {
       const svg = await svgOf(page);
       if (svg.includes(`data-n="${aim.measureNumber}"`)) {
-        await showScore(page, aim.measureNumber);
+        if (selected === doubt.index) await showScore(page, aim.measureNumber);
         return;
       }
     }
     note = `Bar ${aim.measureNumber} is not drawn in the reading.`;
   }
 
-  async function answer(doubt: Doubt, state: Doubt["state"]) {
-    if (!version) return;
+  /** Bring a doubt's row to the top of the list, without moving the page. */
+  function showRow(index: number) {
+    const row = rowsBox?.querySelector<HTMLElement>(`[data-doubt="${index}"]`);
+    if (!row || !rowsBox) return;
+    rowsBox.scrollTop += row.getBoundingClientRect().top - rowsBox.getBoundingClientRect().top - 4;
+  }
+
+  function whereOf(doubt: Doubt): string {
+    return doubt.number ? `Bar ${doubt.number}` : doubt.page ? `Page ${doubt.page}` : "The whole piece";
+  }
+
+  /** Once a doubt is answered, on to the next one there is to answer. */
+  async function advance(from: number) {
+    const next = nextToAnswer(order, from);
+    if (next) await pick(next);
+    else note = "Every doubt has an answer. Still put the reading beside the scan before trusting it.";
+  }
+
+  async function answer(doubt: Doubt, state: Doubt["state"], record = true) {
+    if (!version || busy) return;
+    error = "";
     try {
       await api.put(`/api/versions/${version.id}/doubts/${doubt.index}`, { state });
+      if (record) done = [...done, { kind: "answer", version: version.id, doubt: doubt.index, before: doubt.state, after: state, where: whereOf(doubt) }];
       version = { ...version, doubts: version.doubts.map((d) => (d.index === doubt.index ? { ...d, state } : d)) };
+      // An answer taken back leaves the doubt open, here, to answer again.
+      if (record && state !== "open") await advance(doubt.index);
     } catch (e) { error = (e as Error).message; }
   }
 
   // What the doubt offers (the other engine's bar, the printed rhythm, a bar
   // put in or taken out, the bar before again) goes in as a new version; the
-  // reading as it was is kept.  The new one is shown at once, at the same
-  // doubt: the server keeps every doubt on its bar when bars move.
-  async function take(doubt: Doubt) {
-    if (!version || !piece) return;
-    error = "";
+  // reading as it was is kept, which is what Undo goes back to.  The server
+  // keeps every doubt on its bar when bars move.
+  async function take(index: number) {
+    if (!version || !piece || busy) return;
+    const doubt = version.doubts.find((d) => d.index === index);
+    if (!doubt) return;
+    error = ""; busy = true;
     try {
+      const parent = version.id;
       const made = await api.post<{ version: string; said: string }>(
-        `/api/versions/${version.id}/doubts/${doubt.index}/take`);
+        `/api/versions/${parent}/doubts/${index}/take`);
       svgCache.clear();
       piece = { ...piece, current_version_id: made.version };
       version = await api.get<Version>(`/api/versions/${made.version}`);
-      scorePage = 1;
-      await pick(version.doubts[doubt.index]);
-      note = `${made.said[0].toUpperCase()}${made.said.slice(1)}.`;
+      await showScore(1);          // the reading drawn is the new version's from here on
+      done = [...done, { kind: "take", version: made.version, parent, doubt: index, where: whereOf(doubt),
+        what: OFFERS[doubt.take ?? "second-engine-bar"]?.done ?? "the suggestion was put in the file" }];
+      busy = false;
+      await advance(index);
     } catch (e) { error = (e as Error).message; }
+    busy = false;
+  }
+
+  /** A card was tapped: the file's bar is "right", another is taken or, where
+   *  it cannot be, marks the bar as still to fix. */
+  async function choose(choice: Choice) {
+    if (!current) return;
+    const asked = request(choice, current);
+    if (asked.kind === "take") await take(asked.doubt);
+    else await answer(current, asked.state);
+  }
+
+  /** Take the last choice back.  An answer returns to what it was; a take
+   *  returns to the version it was made from, where the doubt is open again. */
+  async function undo() {
+    const top = done.at(-1);
+    if (!top || !version || !piece || busy) return;
+    if (!canUndo(top, version.id)) { note = "The last choice was made on another version, so it cannot be undone from here."; done = []; return; }
+    error = ""; busy = true;
+    try {
+      if (top.kind === "answer") {
+        await api.put(`/api/versions/${version.id}/doubts/${top.doubt}`, { state: top.before });
+        version = { ...version, doubts: version.doubts.map((d) => (d.index === top.doubt ? { ...d, state: top.before } : d)) };
+      } else {
+        await api.put(`/api/pieces/${piece.id}`, { current_version_id: top.parent });
+        svgCache.clear();
+        piece = { ...piece, current_version_id: top.parent };
+        version = await api.get<Version>(`/api/versions/${top.parent}`);
+        await showScore(1);
+      }
+      done = done.slice(0, -1);
+      busy = false;
+      const back = version.doubts.find((d) => d.index === top.doubt);
+      if (back) await pick(back);
+      note = `Undone: ${top.where} is as it was.`;
+    } catch (e) { error = (e as Error).message; }
+    busy = false;
+  }
+
+  function move(by: 1 | -1) {
+    const to = neighbour(order, selected, by);
+    if (to && to.index !== selected) pick(to);
+  }
+
+  // The keys: 1 to 9 choose a card, 0 or N neither, U unclear, the arrows
+  // move, Z undoes, Enter opens the larger view.  Never while typing, and
+  // never with Ctrl, Alt or the command key held (those are the browser's).
+  function onkey(event: KeyboardEvent) {
+    if (event.ctrlKey || event.altKey || event.metaKey || !version) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("input, textarea, select, [contenteditable]")) return;
+    if ((event.key === "Enter" || event.key === " ") && target?.closest("button, a, summary")) return;
+    const cards = current && current.state !== "taken" ? look?.choices ?? [] : [];
+    const meant = keyMeaning(event.key, cards.length);
+    if (!meant) return;
+    if (meant.do === "close") { if (larger) { larger = false; event.preventDefault(); } return; }
+    event.preventDefault();
+    if (meant.do === "move") return move(meant.by);
+    if (meant.do === "undo") { undo(); return; }
+    if (!current || busy) return;
+    if (meant.do === "larger") { larger = true; return; }
+    // Until the choices have arrived there is nothing to have looked at.
+    if (!look || look.index !== current.index || current.state === "taken") return;
+    if (meant.do === "choose") choose(cards[meant.card]);
+    else answer(current, current.state === meant.do ? "open" : meant.do);
   }
 
   async function download(name: string) {
@@ -194,6 +337,8 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 </script>
+
+<svelte:window onkeydown={onkey} />
 
 {#if !pieceId}
   <h1>Review</h1>
@@ -256,7 +401,17 @@
             <button class="btn ghost" disabled={scanPage >= scanCount} onclick={() => showScan(scanPage + 1)} title="Next page">›</button>
           </span>
         </div>
-        <div class="paper">{#if scanUrl}<img src={scanUrl} alt={`Scan, page ${scanPage}`} />{/if}</div>
+        <div class="paper" bind:this={scanBox}>
+          {#if scanUrl}
+            <div class="sheet">
+              <img src={scanUrl} alt={`Scan, page ${scanPage}`} />
+              {#if mark}
+                <div class="mark" style:left={`${mark[0] * 100}%`} style:top={`${mark[1] * 100}%`}
+                  style:width={`${(mark[2] - mark[0]) * 100}%`} style:height={`${(mark[3] - mark[1]) * 100}%`}></div>
+              {/if}
+            </div>
+          {/if}
+        </div>
       </section>
       <section class="pane reading">
         <div class="pane-head">
@@ -270,24 +425,45 @@
         <div class="paper score" bind:this={scoreBox}>{@html scoreSvg}</div>
       </section>
       <section class="pane doubts">
-        <div class="pane-head"><span class="eyebrow">Doubts</span><span class="figure">{version.doubts.length}</span></div>
+        <div class="pane-head"><span class="eyebrow">Doubts</span>
+          <span class="figure" title="Doubts still to answer, of all that are listed">{left} to answer · {version.doubts.length}</span></div>
         {#if version.warnings.length}
-          <div class="warnings">
-            <div class="warn-title">Warnings from the reading</div>
+          <details class="warnings">
+            <summary class="warn-title">{version.warnings.length} {version.warnings.length === 1 ? "warning" : "warnings"} from the reading</summary>
             {#each version.warnings as warning}<p>{warning}</p>{/each}
+          </details>
+        {/if}
+        {#if last}
+          <div class="last">
+            <span class="said">{doneLine(last)}</span>
+            {#if last.kind === "answer" && (last.after === "wrong" || last.after === "suggestion")}
+              <a class="btn outline" href={`#/edit/${pieceId}/${last.doubt}`} title="Open the editor at this bar and write what the page prints">
+                <Pencil size={16} strokeWidth={1.5} />Fix in the editor</a>
+            {/if}
+            <button class="btn outline undo" onclick={undo} disabled={busy} title="Take the last choice back (Z)">
+              <Undo2 size={16} strokeWidth={1.5} />Undo</button>
           </div>
         {/if}
         {#if note}<p class="note">{note}</p>{/if}
-        <div class="rows">
-          {#each reviewOrder(version.doubts) as doubt (doubt.index)}
-            <DoubtRow {doubt} selected={selected === doubt.index} onselect={() => pick(doubt)}
-              onstate={(state) => answer(doubt, state)} ontake={() => take(doubt)} />
+        <div class="rows" bind:this={rowsBox}>
+          {#each order as doubt (doubt.index)}
+            {@const head = heads.get(doubt.index)}
+            {#if head}
+              <div class="heading"><div class="heading-title">{head.title}</div><p>{head.text}</p></div>
+            {/if}
+            <DoubtRow {doubt} selected={selected === doubt.index} look={selected === doubt.index ? look : null}
+              {scanUrl} {pieceId} {busy} onselect={() => { if (selected !== doubt.index) pick(doubt); }}
+              onstate={(state) => answer(doubt, state)} onchoose={choose} onlarger={() => (larger = true)} />
           {:else}
             <p class="empty">No doubts. Still put the reading beside the scan before trusting it.</p>
           {/each}
         </div>
       </section>
     </div>
+    {#if larger && current}
+      <Compare doubt={current} {look} {scanUrl} {pieceId} {busy} {left} onchoose={choose}
+        onstate={(state) => answer(current, state)} onmove={move} onclose={() => (larger = false)} />
+    {/if}
   {/if}
 {/if}
 
@@ -305,7 +481,7 @@
   .narrow { display: none; margin-top: var(--s3); }
   .panes {
     margin-top: var(--s4); display: grid; gap: var(--s3);
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 360px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) clamp(360px, 30vw, 460px);
     height: calc(100vh - var(--h-menubar) - 160px); min-height: 420px;
   }
   .pane { display: flex; flex-direction: column; min-height: 0; background: var(--chrome); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; }
@@ -314,17 +490,41 @@
   .pager .btn { height: 26px; padding: 0 8px; }
   /* The scan and the music are content, not chrome: paper-white in both themes. */
   .paper { flex: 1; overflow: auto; background: #ffffff; }
+  .sheet { position: relative; }
   .paper img { display: block; width: 100%; height: auto; }
+  /* The bar the selected doubt is about, outlined on the scan as it is in the reading. */
+  .mark {
+    position: absolute; pointer-events: none; border-radius: 3px;
+    border: 2px solid var(--accent); background: color-mix(in oklab, var(--accent) 14%, transparent);
+  }
   .score :global(svg) { display: block; width: 100%; height: auto; }
   .score :global(rect.picked) { stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
   .rows { overflow: auto; flex: 1; }
-  .warnings { padding: 8px var(--s3); border-bottom: 1px solid var(--line-soft); background: var(--caution-bg); }
-  .warn-title { color: var(--caution); font-size: var(--text-small); font-weight: 600; }
+  .warnings { flex: none; max-height: 40%; overflow: auto; padding: 8px var(--s3); border-bottom: 1px solid var(--line-soft); background: var(--caution-bg); }
+  .warn-title { color: var(--caution); font-size: var(--text-small); font-weight: 600; cursor: pointer; }
   .warnings p { margin: 4px 0 0; font-size: var(--text-small); color: var(--text); overflow-wrap: anywhere; }
   .note { margin: 0; padding: 8px var(--s3); font-size: var(--text-small); color: var(--text-muted); border-bottom: 1px solid var(--line-soft); }
+  .last { flex: none; display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; padding: 6px var(--s3); border-bottom: 1px solid var(--line-soft); background: var(--window); }
+  .last .said { flex: 1; min-width: 140px; font-size: var(--text-small); color: var(--text); }
+  .last .btn { height: 30px; gap: 6px; }
+  .heading { padding: var(--s3) var(--s3) var(--s2); border-bottom: 1px solid var(--line-soft); background: var(--window); }
+  .heading-title { font-size: var(--text-control); font-weight: 600; color: var(--text-strong); }
+  .heading p { margin: 4px 0 0; font-size: var(--text-small); color: var(--text-muted); }
+  @media (pointer: coarse) { .last .btn { height: 40px; } }
+  /* An upright tablet: the scan and the reading side by side above, the
+     doubts across the full width below, so the versions of a bar lie side by side. */
+  @media (min-width: 1024px) and (orientation: portrait) {
+    .panes {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
+    }
+    .panes .doubts { grid-column: 1 / -1; }
+  }
   @media (max-width: 1023px) {
     .narrow { display: inline-flex; }
-    .panes { grid-template-columns: minmax(0, 1fr); height: calc(100vh - var(--h-menubar) - var(--h-bottomnav) - 200px); }
+    /* Tall enough that, with the head of the page scrolled away, a doubt's
+       bar and the versions of it are on the screen together. */
+    .panes { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - var(--h-menubar) - var(--h-bottomnav) - 76px); }
     .panes[data-view="scan"] .reading, .panes[data-view="scan"] .doubts,
     .panes[data-view="reading"] .scan, .panes[data-view="reading"] .doubts,
     .panes[data-view="doubts"] .scan, .panes[data-view="doubts"] .reading { display: none; }

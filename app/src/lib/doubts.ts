@@ -75,24 +75,29 @@ export function groupLabel(kind: string): string {
 // server/app.py): the button, what pressing it does, and what the row says
 // once it is done.  Each is one press and makes a new version.
 const KEPT = "The reading as it was is kept as an earlier version.";
-export const OFFERS: Record<string, { label: string; title: string }> = {
+export const OFFERS: Record<string, { label: string; title: string; done: string }> = {
   "second-engine-bar": {
+    done: "the second engine's bar was put in the file",
     label: "Use the other engine's bar",
     title: `Put the second engine's reading of this bar in the file. ${KEPT}`,
   },
   "rhythm-as-printed": {
+    done: "the rhythm as printed was put in the file",
     label: "Use the rhythm as printed",
     title: `Write this bar's notes at the times its note heads and beams spell on the page. ${KEPT}`,
   },
   "put-bar-in": {
+    done: "the bar was put in",
     label: "Put this bar in",
     title: `Put the bar the second engine read into the file here. The bars after it are renumbered. ${KEPT}`,
   },
   "take-bar-out": {
+    done: "the bar was taken out",
     label: "Take this bar out",
     title: `Take out the bar that was put in from the second engine. The bars after it are renumbered. ${KEPT}`,
   },
   "repeat-previous-bar": {
+    done: "the bar before was written again",
     label: "Repeat the bar before",
     title: `Write this empty bar out as the bar before it, as a repeat sign means. ${KEPT}`,
   },
@@ -107,7 +112,7 @@ const DONE: Record<string, string> = {
 };
 
 /** The offer to show a button for; null when there is none or it was taken. */
-export function offer(doubt: Doubt): { label: string; title: string } | null {
+export function offer(doubt: Doubt): { label: string; title: string; done: string } | null {
   if (!doubt.can_take || doubt.state === "taken") return null;
   return OFFERS[doubt.take ?? "second-engine-bar"] ?? null;
 }

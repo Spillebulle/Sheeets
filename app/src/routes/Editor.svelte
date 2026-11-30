@@ -15,7 +15,9 @@
     type Action, type Bar, type Ev, type History, type Op, type Preview,
   } from "../lib/editor";
 
-  let { pieceId }: { pieceId: string } = $props();
+  // `doubt`: the number of a doubt to open at (from Review, on a bar called
+  // wrong), so that the editor starts on the bar there is to fix.
+  let { pieceId, doubt = "" }: { pieceId: string; doubt?: string } = $props();
 
   let piece = $state<Piece | null>(null);
   let version = $state<Version | null>(null);
@@ -59,6 +61,11 @@
       if (history.done.length) note = `${history.done.length} unsaved ${history.done.length === 1 ? "change was" : "changes were"} kept on this device and put back.`;
       await refresh({ page: 1 });
       if (scanCount) await showScan(1);
+      const named = /^\d+$/.test(doubt) ? version.doubts.find((d) => d.index === Number(doubt)) : undefined;
+      if (named) {
+        pickDoubt(named);
+        if (named.page && named.page !== scanPage) await showScan(named.page);
+      }
     } catch (e) { error = (e as Error).message; }
   }
 
