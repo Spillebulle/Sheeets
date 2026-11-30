@@ -54,17 +54,26 @@ def _stem(ink: np.ndarray, box: Sequence[float], stem: str, space: float):
     cy = int(round((box[1] + box[3]) / 2))
     step = -1 if stem == "up" else 1
     lo, hi = (x2 - 0.35 * w, x2 + 0.2 * w) if stem == "up" else (x1 - 0.2 * w, x1 + 0.35 * w)
-    best = None
-    for x in range(max(0, int(lo)), min(width, int(hi) + 1)):
-        y, gap, run = cy, 0, 0
-        while 0 <= y < height and gap <= 2:
-            if ink[y, x]:
-                gap, run = 0, abs(y - cy)
-            else:
-                gap += 1
-            y += step
-        if best is None or run > best[0]:
-            best = (run, x)
+    def longest(most_gap, most_run, solid):
+        best = None
+        for x in range(max(0, int(lo)), min(width, int(hi) + 1)):
+            y, gap, run, dark = cy, 0, 0, 0
+            while 0 <= y < height and gap <= most_gap and abs(y - cy) <= most_run:
+                if ink[y, x]:
+                    gap, run, dark = 0, abs(y - cy), dark + 1
+                else:
+                    gap += 1
+                y += step
+            if run and dark < solid * run:
+                continue
+            if best is None or run > best[0]:
+                best = (run, x)
+        return best
+
+    best = longest(2, height, 0.0)
+    if best is None or best[0] < 2 * space:
+        # a stem a photocopy has broken: gaps of half a space, no further than a stem goes
+        best = longest(int(0.6 * space), int(4.2 * space), 0.6)
     if best is None or best[0] < 2 * space:
         return None
     run, sx = best
@@ -141,6 +150,108 @@ def _short(ink, rows, ys, i, j, left, right, w, space) -> bool:
     return xx.max() - xx.min() + 1 <= 1.7 * w and yy.max() - yy.min() + 1 <= 1.0 * space
 
 
+SLOPES = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5)
+
+
+def _crossings(ink, box, stem, others, sx, left, right, run, w, space) -> int:
+    """Strokes counted along their own slope.  The staff lines looked
+    through, each row of the picture beside the stem is taken on a slant --
+    a stroke rises to the right -- and a stroke is a run of such rows with
+    ink a quarter of a head out on both sides of the stem and none a head and
+    a quarter away.  The slant that finds most is taken.
+
+    This is how strokes are told apart where they stand close, lie on a staff
+    line or lean into one another: on a publisher's part three strokes inside
+    the staff leave no row of bare stem between them, and reading the stem
+    row by row found one or none (`NOTES.md`, "Rolls and multi-bar rests on
+    real parts")."""
+    height, width = ink.shape
+    cy = int(round((box[1] + box[3]) / 2))
+    if stem == "up":
+        y0, y1 = cy - run, int(box[1]) - 1
+    else:
+        y0, y1 = int(box[3]) + 2, cy + run + 1
+    y0, y1 = max(0, y0), min(height, y1)
+    half = int(round(1.3 * w))
+    x0, x1 = max(0, sx - 3 * int(w)), min(width, sx + 3 * int(w) + 1)
+    if y1 - y0 < 3 or sx - half < 0 or sx + half >= width:
+        return 0
+    wide = ink[y0:y1, x0:x1]
+    full = wide.mean(axis=1) > 0.6                 # a staff line, or a beam passing through
+    win = ink[y0:y1, sx - half:sx + half + 1].copy()
+    y = 0
+    while y < len(full):
+        if not full[y]:
+            y += 1
+            continue
+        end = y
+        while end < len(full) and full[end]:
+            end += 1
+        if end - y <= 0.3 * space and y > 0 and end < len(full):
+            win[y:end, :] = win[y - 1, :] & win[end, :]      # a line: what stands on both sides of it
+        else:
+            win[y:end, :] = False
+        y = end
+    for o in others:
+        win[max(0, int(o[1]) - 1 - y0):max(0, int(o[3]) + 2 - y0),
+            max(0, int(o[0]) - 1 - (sx - half)):max(0, int(o[2]) + 2 - (sx - half))] = False
+    rows, cols = win.shape
+    xs = np.arange(cols) - half                    # from the stem
+    lo, hi = left - 1 - sx, right + 1 - sx
+    near = max(3, int(round(0.5 * w)))
+    side_l = (xs < lo) & (xs >= lo - near)
+    side_r = (xs > hi) & (xs <= hi + near)
+    from scipy import ndimage
+
+    cut = win.copy()
+    cut[:, (xs >= lo) & (xs <= hi)] = False
+    labels, n = ndimage.label(cut, structure=np.ones((3, 3), dtype=int))
+    long = np.zeros(n + 1, dtype=bool)             # pieces that run on a head and a quarter from the stem
+    edge = int(round(1.2 * w))
+    for label in set(labels[:, np.abs(xs) >= edge].ravel().tolist()) - {0}:
+        long[label] = True
+    short = cut & ~long[labels]
+    reaches = long[labels]
+    need = 0.22 * w
+    best = 0
+    for slope in SLOPES:
+        shift = np.round(slope * xs).astype(int)   # ink at (y, x) is on the slanted row y + slope * x
+        count_l, count_r, count_long = np.zeros(rows), np.zeros(rows), np.zeros(rows)
+        for c in np.nonzero(side_l | side_r)[0]:
+            k = shift[c]
+            moved = np.zeros(rows, dtype=bool)
+            gone = np.zeros(rows, dtype=bool)
+            if k > 0:
+                moved[k:], gone[k:] = short[:rows - k, c], reaches[:rows - k, c]
+            elif k < 0:
+                moved[:k], gone[:k] = short[-k:, c], reaches[-k:, c]
+            else:
+                moved, gone = short[:, c], reaches[:, c]
+            if side_l[c]:
+                count_l += moved
+            else:
+                count_r += moved
+            count_long += gone
+        on = (count_l >= need) & (count_r >= need)
+        count, y = 0, 0
+        while y < rows:
+            if not on[y]:
+                y += 1
+                continue
+            end = y
+            while end < rows and on[end]:
+                end += 1
+            # A ledger line or a slur's end crosses a stem too, and is thin:
+            # a stroke's ink beside the stem is a fifth of a space thick over
+            # most of a head's width.
+            mass = float((count_l[y:end] + count_r[y:end]).sum())
+            if 0.12 * space <= end - y <= 0.65 * space and count_long[y:end].max() < need                     and mass >= 0.18 * space * w:
+                count += 1
+            y = end
+        best = max(best, count)
+    return best
+
+
 def _beams(text: str, space: float) -> int:
     """Blocks with no stroke in them, at least 0.3 of a space thick, stacked
     at the stem's far end with gaps under 0.6 of a space."""
@@ -182,4 +293,4 @@ def across(ink: np.ndarray, box: Sequence[float], stem: str | None,
         if plain >= 2 and core >= 0.25 * space and before in ".h" and after in ".h" \
                 and _short(ink, rows, ys, m.start(), m.end(), left, right, w, space):
             count += 1
-    return count, _beams(text, space)
+    return max(count, _crossings(ink, box, stem, others, sx, left, right, run, w, space)), _beams(text, space)

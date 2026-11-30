@@ -111,6 +111,7 @@ TRIPLETS = "triplets written in"
 FIGURES = "triplets under the figures seen"
 IMPLIED = "triplets nothing prints, among other notes"
 MARKED = "tuplets the page marks whole"
+ROLL_UNPLACED = "roll-not-written"
 ROLLS = "rolls written in"
 
 THIRD = Fraction(2, 3)
@@ -1281,7 +1282,9 @@ def mark_rolls(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                ) -> list[dict]:
     """A single tremolo, with as many strokes as were seen, on each note of
     the file whose head has a roll's stroke across its stem (`roll`, from
-    `rolled`).  Changes `tree`; returns one resolved doubt a bar marked.
+    `rolled`).  Changes `tree`; returns one resolved doubt a bar marked, and an open
+    one (`ROLL_UNPLACED`) for a bar or a page whose strokes were seen and could
+    not be given to a note.
 
     A bar's heads and the file's notes are paired in order -- the heads'
     columns left to right against the notes' onsets, each low to high --
@@ -1300,6 +1303,20 @@ def mark_rolls(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
         printed = witness.printed_bars(parts[0], span.first_measure, span.measures)
         bars = witness.tokens_by_bar(reading, len(staves), printed,
                                      witness.staves_on(staves, span)) if reading else None
+        seen = sum(1 for t in ((reading or {}).get("tokens") or {}).values()
+                   if isinstance(t, dict) and "box" in t and (t.get("roll") or (0,))[0] >= 1
+                   and witness._real(t) >= witness.REAL)
+        placed = sum(1 for tokens in (bars or {}).values() for t in tokens
+                     if "box" in t and (t.get("roll") or (0,))[0] >= 1
+                     and witness._real(t) >= witness.REAL)
+        if seen > placed:
+            out.append({"page": span.page, "part": None, "staff": None, "measure": None,
+                        "number": None, "kind": ROLL_UNPLACED, "resolved": "",
+                        "suggestions": ["mark the rolled notes of this page by hand"],
+                        "detail": f"{seen - placed} note{'s' if seen - placed > 1 else ''} on "
+                                  "this page carry a roll's stroke across the stem, in bars the "
+                                  "page's reading could not be lined up with the file's; no "
+                                  "tremolo was written for them"})
         for (row, index), tokens in sorted((bars or {}).items(),
                                            key=lambda kv: (kv[0][1], kv[0][0])):
             heads = [t for t in tokens if "box" in t
@@ -1312,17 +1329,32 @@ def mark_rolls(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             measures = part.findall("measure")
             if index >= len(measures):
                 continue
+            several = sum(1 for which, _n in staves if which is part) > 1
+            rolls = sum(1 for t in heads if (t.get("roll") or (0,))[0] >= 1)
+            unpaired = {"page": span.page, "part": part.get("id"),
+                        "staff": number if several else None, "measure": index,
+                        "number": measures[index].get("number"), "kind": ROLL_UNPLACED,
+                        "resolved": "",
+                        "suggestions": ["mark the rolled notes of this bar by hand"],
+                        "detail": f"{rolls} note{'s' if rolls > 1 else ''} of this bar carry a "
+                                  "roll's stroke across the stem on the page, and the bar's "
+                                  "heads could not be paired one for one with the file's notes "
+                                  "(another number of notes, or at other places on the staff); "
+                                  "no tremolo was written"}
             timed = _timed(measures[index], number)
             if len(timed) != len(heads) or any(h is None for _a, h, _n in timed):
+                out.append(unpaired)
                 continue
             columns = _columns(heads)
             onsets = sorted({at for at, _h, _n in timed})
             if [len(c) for c in columns] != [sum(1 for t in timed if t[0] == at)
                                              for at in onsets]:
+                out.append(unpaired)
                 continue
             ordered = [t for column in columns for t in column]
             shift = min(h for _a, h, _n in timed) - min(_place(t) for t in ordered)
             if any(h - shift != _place(t) for (_a, h, _n), t in zip(timed, ordered)):
+                out.append(unpaired)
                 continue
             marked = 0
             for (_a, _h, note), token in zip(timed, ordered):
@@ -1331,7 +1363,6 @@ def mark_rolls(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                     _tremolo(note, count)
                     marked += 1
             if marked:
-                several = sum(1 for which, _n in staves if which is part) > 1
                 out.append({"page": span.page, "part": part.get("id"),
                             "staff": number if several else None, "measure": index,
                             "number": measures[index].get("number"), "suggestions": [],

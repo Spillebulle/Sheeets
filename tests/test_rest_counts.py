@@ -1,0 +1,205 @@
+"""A multi-bar rest's count, read off the page and written into the file.
+
+No tesseract here: the number over a rest is handed in, and what is tested
+is which bars are looked at, what is written and what is said.  The readings
+are tokens in Copisteria's order, as in `test_rhythm.py`.
+"""
+from xml.etree import ElementTree as ET
+
+from sheeets import rest_counts
+from sheeets.transcribe import PageRead
+
+
+def _measure_token(x0, x1, first):
+    return {"cls": {"v": "measure", "det": "measure"}, "clef": {"v": "G2" if first else None},
+            "box": [x0, 100, x1, 140]}
+
+
+def _sign(x, line=True):
+    cls = "multiRest" if line else "mRest_measure"
+    return {"real": {"det": 1.0, "p": 1.0}, "cls": {"v": cls, "det": cls},
+            "box": [x - 40, 115, x + 40, 125]}
+
+
+def _head(x):
+    return {"real": {"det": 1.0, "p": 1.0}, "cls": {"v": "note_quarter", "det": "note_quarter"},
+            "pos": {"v": 0}, "voice": {"v": 1}, "box": [x - 6, 115, x + 6, 125]}
+
+
+def _reading(bars):
+    tokens, i = {}, 0
+    for b, bar in enumerate(bars):
+        tokens[str(i)] = _measure_token(200 * b, 200 * b + 200, b == 0)
+        i += 1
+        for token in bar:
+            tokens[str(i)] = token
+            i += 1
+    return {"tokens": tokens, "staves": 1, "systems": 1}
+
+
+NOTE = ("<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration>"
+        "<voice>1</voice><type>whole</type></note>")
+REST = '<note><rest measure="yes"/><duration>4</duration><voice>1</voice></note>'
+
+
+def _score(*measures, counts=None):
+    inner = []
+    for i, m in enumerate(measures):
+        head = "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4" \
+               "</beat-type></time></attributes>" if i == 0 else ""
+        if counts and i in counts:
+            head += (f"<attributes><measure-style><multiple-rest>{counts[i]}</multiple-rest>"
+                     "</measure-style></attributes>")
+        inner.append(f'<measure number="{i + 1}">{head}{m}</measure>')
+    return ET.ElementTree(ET.fromstring(
+        '<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>P1'
+        '</part-name></score-part></part-list><part id="P1">' + "".join(inner)
+        + "</part></score-partwise>"))
+
+
+def _page(count):
+    return [PageRead(page=1, first_measure=0, measures=count, parts=1)]
+
+
+def _reads(answers):
+    """A reader that gives the count for the sign whose middle is at x."""
+    def read(_gray, box, _top, _space):
+        return answers.get(int((box[0] + box[2]) / 2))
+    return read
+
+
+def _run(tree, bars, answers):
+    held = len(tree.getroot().find("part").findall("measure"))
+    return rest_counts.as_printed(tree, _page(held), {1: _reading(bars)}, {1: object()},
+                                  _reads(answers))
+
+
+def test_a_rest_under_a_number_is_made_that_many_bars():
+    """A side-drum part with no bar numbers (2026-11-30): the page prints one
+    bar with 14 over a thick line, the file had one bar of rest, and every
+    bar after it was numbered 13 too low with nothing said."""
+    tree = _score(NOTE, REST, NOTE)
+    doubts, put = _run(tree, [[_head(100)], [_sign(300)], [_head(500)]], {300: 14})
+    measures = tree.getroot().find("part").findall("measure")
+    assert len(measures) == 16 and put == [(1, 13)]
+    assert measures[1].findtext("attributes/measure-style/multiple-rest") == "14"
+    assert all(m.find("note/rest") is not None for m in measures[1:15])
+    assert measures[15].find("note/pitch") is not None
+    assert [m.get("number") for m in measures] == [str(n) for n in range(1, 17)]
+    assert len(doubts) == 1 and doubts[0]["resolved"] == rest_counts.RESOLVED
+    assert doubts[0]["measure"] == 1 and "14" in doubts[0]["detail"]
+
+
+def test_two_rests_on_a_line_each_keep_their_own_place():
+    tree = _score(REST, NOTE, REST)
+    doubts, put = _run(tree, [[_sign(100)], [_head(300)], [_sign(500)]], {100: 3, 500: 2})
+    measures = tree.getroot().find("part").findall("measure")
+    assert len(measures) == 6 and put == [(0, 2), (2, 1)]
+    assert measures[3].find("note/pitch") is not None
+    assert [d["measure"] for d in doubts] == [0, 4]
+    assert measures[4].findtext("attributes/measure-style/multiple-rest") == "2"
+
+
+def test_a_thick_line_whose_number_is_not_read_is_said_and_left_one_bar():
+    tree = _score(NOTE, REST)
+    doubts, put = _run(tree, [[_head(100)], [_sign(300)]], {})
+    assert put == [] and len(tree.getroot().find("part").findall("measure")) == 2
+    assert [d["kind"] for d in doubts] == [rest_counts.UNREAD] and not doubts[0]["resolved"]
+    assert "numbered too low" in doubts[0]["detail"]
+
+
+def test_a_whole_bar_rest_with_no_number_is_one_bar_and_nothing_is_said():
+    tree = _score(NOTE, REST)
+    doubts, put = _run(tree, [[_head(100)], [_sign(300, line=False)]], {})
+    assert put == [] and doubts == []
+
+
+def test_a_one_over_a_bar_of_rest_adds_nothing():
+    """The same part prints 1 over every single bar of rest."""
+    tree = _score(NOTE, REST)
+    doubts, put = _run(tree, [[_head(100)], [_sign(300, line=False)]], {300: 1})
+    assert put == [] and doubts == []
+
+
+def test_a_bar_with_notes_in_the_file_is_never_made_a_rest():
+    """The sign is the first engine's own; where its file has notes in that
+    bar the two do not agree about the bar and nothing is written."""
+    tree = _score(NOTE, NOTE)
+    doubts, put = _run(tree, [[_head(100)], [_sign(300)]], {300: 8})
+    assert put == [] and doubts == []
+    assert len(tree.getroot().find("part").findall("measure")) == 2
+
+
+def test_a_rest_the_file_already_counts_is_left_and_a_different_number_is_said():
+    """A count set from the page's bar numbers (`reconcile`) is the stronger
+    reading: it is arithmetic over the whole line, this is one digit read."""
+    tree = _score(NOTE, REST, REST, REST, NOTE, counts={1: 3})
+    reading = [[_head(100)], [_sign(300)], [_head(500)]]
+    doubts, put = _run(tree, reading, {300: 8})
+    assert put == [] and len(tree.getroot().find("part").findall("measure")) == 5
+    assert [d["kind"] for d in doubts] == [rest_counts.DIFFERS]
+    assert doubts[0]["suggestions"] == ["a rest of 8 bars"]
+    again, put = _run(_score(NOTE, REST, REST, REST, NOTE, counts={1: 3}), reading, {300: 3})
+    assert again == [] and put == []
+
+
+def test_a_file_of_two_parts_is_left_alone():
+    tree = _score(NOTE, REST)
+    root = tree.getroot()
+    root.append(ET.fromstring(ET.tostring(root.find("part")).replace(b'"P1"', b'"P2"')))
+    doubts, put = _run(tree, [[_head(100)], [_sign(300)]], {300: 4})
+    assert put == [] and doubts == []
+
+
+def _picture():
+    """A staff 40 px tall at y 100 (lines 10 apart) with a thick bar on its
+    middle line from x 250 to 350."""
+    import numpy as np
+
+    gray = np.full((240, 600), 255, dtype=np.uint8)
+    for k in range(5):
+        gray[100 + 10 * k:101 + 10 * k, :] = 0
+    gray[117:124, 250:350] = 0
+    return gray
+
+
+def test_a_thick_line_the_first_engine_has_no_sign_for_is_said():
+    """A march part's rest of 17 bars (2026-11-30): a long thin bar the
+    detector did not box at all, so the file had nothing to hang a count on
+    and said nothing.  The picture is looked at the way the bar numbers'
+    reader looks for these."""
+    reading = _reading([[_head(100)], [], [_head(500)]])
+    (seen,) = rest_counts.thick_lines(reading, _picture())
+    assert seen["line"] == 1 and 250 <= seen["x"] <= 350
+    tree = _score(NOTE, REST, NOTE)
+    doubts, put = rest_counts.as_printed(tree, _page(3), {1: reading}, {1: _picture()})
+    assert put == [] and [d["kind"] for d in doubts] == [rest_counts.UNREAD]
+    assert doubts[0]["measure"] is None and "line 1 of this page" in doubts[0]["detail"]
+
+
+def test_a_thick_line_the_first_engine_boxed_is_not_said_twice():
+    reading = _reading([[_head(100)], [_sign(300)], [_head(500)]])
+    assert rest_counts.thick_lines(reading, _picture()) == []
+
+
+def test_an_old_block_sign_read_in_pieces_is_one_rest_under_its_number():
+    """LilyPond and older publishers print a rest of up to ten bars as
+    blocks between the lines; the first engine boxes the pieces as whole-bar
+    and half rests.  Of 64 multi-bar rests on the 45 engraved pieces, 59 are
+    such blocks or on a piano staff."""
+    half = {"real": {"det": 1.0, "p": 1.0}, "cls": {"v": "rest_half", "det": "rest_half"},
+            "box": [330, 115, 350, 122]}
+    tree = _score(NOTE, REST, NOTE)
+    doubts, put = _run(tree, [[_head(100)], [_sign(290, line=False), half], [_head(500)]],
+                       {300: 3})
+    assert put == [(1, 2)] and len(tree.getroot().find("part").findall("measure")) == 5
+    assert doubts[0]["resolved"] == rest_counts.RESOLVED
+
+
+def test_a_bar_with_a_shorter_rest_or_a_note_on_the_page_is_not_looked_at():
+    quarter = {"real": {"det": 1.0, "p": 1.0},
+               "cls": {"v": "rest_quarter", "det": "rest_quarter"}, "box": [330, 110, 340, 130]}
+    for extra in (quarter, _head(340)):
+        tree = _score(NOTE, REST, NOTE)
+        doubts, put = _run(tree, [[_head(100)], [_sign(300), extra], [_head(500)]], {300: 3})
+        assert put == [] and doubts == []

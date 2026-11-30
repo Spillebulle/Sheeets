@@ -958,15 +958,44 @@ def test_each_head_with_a_stroke_gets_a_tremolo_on_its_note():
     assert notes.staves(tree)[0].bars[0].notes[2].roll == 1
 
 
-def test_no_tremolo_where_the_heads_and_the_notes_do_not_pair_off():
+def _one_note_short():
     tokens = _run(8, group=4)
     heads = [t for t in tokens if t["cls"]["v"] != "beam"]
     for k, t in enumerate(heads):
         t["pos"]["v"] = k % 5
     _rolled(heads[2], 1, 1)
     tree = _score("".join(_note(STEPS[k % 5]) for k in range(7)))     # one note short
-    rhythm.as_read(tree, _page(1), {1: _reading([tokens])})
+    found = rhythm.as_read(tree, _page(1), {1: _reading([tokens])})
+    return tree, found
+
+
+def test_no_tremolo_where_the_heads_and_the_notes_do_not_pair_off():
+    tree, _found = _one_note_short()
     assert tree.getroot().find(".//tremolo") is None
+
+
+def test_a_roll_seen_in_a_bar_that_does_not_pair_off_is_said():
+    """The owner's parts read on the server came back with almost no rolls
+    (2026-11-30).  A stroke that is seen and cannot be given to a note used
+    to leave nothing behind: on four fleet parts 54 of 221 strokes seen were
+    in a bar or on a page like that.  Now the bar is an open doubt."""
+    _tree, found = _one_note_short()
+    (doubt,) = [d for d in found if d["kind"] == rhythm.ROLL_UNPLACED]
+    assert doubt["measure"] == 0 and not doubt["resolved"]
+    assert "1 note of this bar" in doubt["detail"]
+
+
+def test_rolls_seen_on_a_page_that_does_not_line_up_are_said_once_for_the_page():
+    tokens = _run(8, group=4)
+    heads = [t for t in tokens if t["cls"]["v"] != "beam"]
+    _rolled(heads[2], 3, 0)
+    _rolled(heads[6], 3, 0)
+    tree = _score("".join(_note(STEPS[k % 5]) for k in range(8)), _note(), _note())
+    found = rhythm.mark_rolls(tree, _page(3), {1: _reading([tokens])})   # one bar read, three held
+    assert tree.getroot().find(".//tremolo") is None
+    (doubt,) = found
+    assert doubt["kind"] == rhythm.ROLL_UNPLACED and doubt["measure"] is None
+    assert doubt["page"] == 1 and doubt["detail"].startswith("2 notes on this page")
 
 
 def test_load_reads_the_strokes_off_the_picture_beside_the_detections(tmp_path):

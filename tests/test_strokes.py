@@ -127,3 +127,59 @@ def test_a_head_with_no_stem_gives_nothing():
     ink = _page()
     box = _head(ink, 100, 200)
     assert strokes.across(ink, box, "up") is None
+
+
+def _stem_down(ink, box, bottom, gaps=()):
+    """A stem down from the head's left side to row `bottom`, with the rows
+    in `gaps` (first, last) left white; returns its x."""
+    x = int(box[0])
+    ink[int((box[1] + box[3]) / 2):bottom, x:x + 3] = True
+    for a, b in gaps:
+        ink[a:b, x:x + 3] = False
+    return x
+
+
+def test_three_strokes_close_together_inside_the_staff_are_counted_three():
+    """A publisher's side-drum part (2026-11-30): a half note in the third
+    space, stem down, three thick strokes inside the staff -- 10 px thick
+    and 5 apart at a staff space of 28, one touching a staff line, leaning
+    into one another so that no row of bare stem lies between them.  Reading
+    the stem row by row found 2 or 3 rolled notes of about 30 on the page;
+    counted along the strokes' own slope, 24, and none where none is
+    printed."""
+    ink = _page()
+    _lines(ink, 60)
+    box = _head(ink, 100, 60 + SPACE + SPACE // 2)
+    x = _stem_down(ink, box, 60 + 5 * SPACE)
+    for y in (60 + 2 * SPACE + 3, 60 + 2 * SPACE + 16, 60 + 3 * SPACE + 6):
+        _bar(ink, x - 12, x + 16, y + 4, 8, slope=-0.3)
+    assert strokes.across(ink, box, "down")[0] == 3
+
+
+def test_a_stem_a_photocopy_has_broken_is_still_followed():
+    """The same part: stems with 6 to 14 rows missing between the staff
+    lines.  A stem was only followed over gaps of 2 rows, so most of the
+    page's stems were not found and their strokes never looked for."""
+    ink = _page()
+    box = _head(ink, 100, 100)
+    x = _stem_down(ink, box, 180, gaps=[(118, 128)])
+    _bar(ink, x - 10, x + 14, 150, 8, slope=-0.2)
+    assert strokes.across(ink, box, "down")[0] == 1
+
+
+def test_a_long_gap_under_a_head_is_not_a_stem():
+    ink = _page()
+    box = _head(ink, 100, 100)
+    _stem_down(ink, box, 180, gaps=[(115, 150)])
+    assert strokes.across(ink, box, "down") is None
+
+
+def test_a_ledger_line_across_a_stem_is_not_a_roll_stroke():
+    """Counting along the stroke's slope first called ten notes of the 45
+    engraved pieces rolled that are not: nine had the ledger line of the
+    next note down crossing their stem, thin and level."""
+    ink = _page()
+    box = _head(ink, 100, 200)
+    x = _stem_up(ink, box, 100)
+    _bar(ink, x - 18, x + 18, 170, 2)
+    assert strokes.across(ink, box, "up")[0] == 0
