@@ -8,12 +8,14 @@
   import { api } from "../lib/client.svelte";
   import { MISSING, barSentence, barState, rangeUpTo, remarkLine, type PieceFeedback } from "../lib/feedback";
 
-  let { versionId, part, measure, number, feedback = null, onchange = () => {} }: {
+  let { versionId, part, measure, number, feedback = null, onchange = () => {}, heading = true }: {
     versionId: string; part: string;
     // The bar's 0-based place in the stored version; null for a bar that is
     // not stored yet (an editor's unsaved draft).
     measure: number | null; number: string;
     feedback?: PieceFeedback | null; onchange?: () => void;
+    // false where the place it is mounted already names the bar (the editor)
+    heading?: boolean;
   } = $props();
 
   let own = $state<PieceFeedback | null>(null);
@@ -81,7 +83,7 @@
   {#if measure === null}
     <p class="hint">Save your changes first. A bar has to be in a saved version before anything can be said about it.</p>
   {:else}
-    <div class="where">Bar {number || measure + 1}<span class="dim">{part}</span></div>
+    {#if heading}<div class="where">Bar {number || measure + 1}<span class="dim">{part}</span></div>{/if}
     {#if said}<p class="hint">{barSentence(said.state, said.how)}</p>{/if}
     <div class="answers" role="group" aria-label="This bar">
       <button class="big" class:good={said?.state === "right"} aria-pressed={said?.state === "right"}

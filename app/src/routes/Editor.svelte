@@ -475,7 +475,7 @@
                 <p class="fact dim">{#each bar.voices as v, k}{k ? " · " : ""}voice {v.voice}: {v.length} quarter notes{/each}</p>
               {/if}
               {#if line.warn}<p class="fact dim">It is kept as it is. Nothing is filled in or trimmed for you.</p>{/if}
-              <BarFeedback versionId={version.id} part={bar.part} measure={bar.was} number={String(bar.number ?? "")} />
+              <BarFeedback versionId={version.id} part={bar.part} measure={bar.was} number={String(bar.number ?? "")} heading={false} />
 
               <div class="eyebrow group">Bars</div>
               <div class="tools">
