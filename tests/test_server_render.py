@@ -1,6 +1,7 @@
 """Uploads checked by their contents, scan pages as PNG, readings as SVG."""
 
 import io
+from xml.etree import ElementTree as ET
 
 import fitz
 import pytest
@@ -127,3 +128,67 @@ def test_the_readings_own_line_breaks_are_kept(tmp_path):
     pytest.importorskip("verovio")
     pages = render.score_pages_svg(_score(tmp_path, _bars(24, every=3)))
     assert sum(svg.count('class="system"') for svg in pages) == 8
+
+
+REST = ('<score-partwise><part-list><score-part id="P1"><part-name>P</part-name></score-part>'
+        '</part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions>'
+        '<time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line>'
+        '</clef><measure-style><multiple-rest>2</multiple-rest></measure-style></attributes>'
+        '<direction placement="above"><direction-type><words>Grave</words></direction-type>'
+        '</direction><direction placement="above"><direction-type><rehearsal>A</rehearsal>'
+        '</direction-type></direction><note><rest measure="yes"/><duration>4</duration></note>'
+        '</measure><measure number="2"><note><rest measure="yes"/><duration>4</duration></note>'
+        '</measure><measure number="3"><note><rest measure="yes"/><duration>4</duration></note>'
+        '</measure></part></score-partwise>')
+
+
+def test_what_stands_over_a_multi_bar_rest_is_drawn():
+    """Verovio 6.4.1 stops reading a bar at the `<attributes>` that says
+    `<multiple-rest>`: a tempo, a rehearsal letter and a movement's heading in
+    the first bar of a rest were not drawn at all.  Measured on a real part:
+    a tempo word and a movement's heading over a two-bar rest, absent."""
+    svg = render.draw_pages(REST)[0]
+    assert "Grave" in svg and 'class="reh"' in svg and 'class="multiRest"' in svg
+
+
+def test_a_file_with_no_multi_bar_rest_is_given_to_the_engraver_as_it_is():
+    plain = REST.replace("<measure-style><multiple-rest>2</multiple-rest></measure-style>", "")
+    assert render.rests_last(plain) is plain
+    # a rest stated beside a time and a clef is set apart from them, so that
+    # they are read as well
+    bare = REST.split("<direction", 1)[0] + "<note>" + REST.split("<note>", 1)[1]
+    moved = render.rests_last(bare)
+    assert moved.count("<attributes>") == 2 and "<multiple-rest>2" in moved
+
+
+def _marked(*kinds):
+    made = "".join(f"<direction-type>{kind}</direction-type>" for kind in kinds)
+    return ('<score-partwise><part id="P1"><measure number="1"><direction placement="above">'
+            + made + "</direction><note><rest/><duration>4</duration></note></measure></part>"
+            "</score-partwise>")
+
+
+METRONOME = "<metronome><beat-unit>quarter</beat-unit><per-minute>34</per-minute></metronome>"
+
+
+def test_words_round_a_metronome_mark_are_drawn_in_their_order_with_a_space():
+    """Verovio 6.4.1 draws a direction's words first and its metronome mark
+    after them whatever their order, with nothing between: "c. (note) = 34
+    (in 8)" came out "c.(in 8)(note) = 34".  The copy that is drawn says a
+    mark with words after it as words; the file keeps its `<metronome>`."""
+    file = _marked("<words>c.</words>", METRONOME, "<words>(in 8)</words>")
+    drawn = ET.fromstring(render.for_verovio(file))
+    assert drawn.find(".//metronome") is None
+    assert [w.text for w in drawn.iter("words")] == ["c. \u2669 = 34 (in 8)"]
+    assert "<metronome>" in file
+
+
+def test_words_before_a_metronome_mark_keep_their_mark_and_gain_a_space():
+    drawn = ET.fromstring(render.for_verovio(_marked("<words>Allegro</words>", METRONOME)))
+    assert drawn.find(".//metronome") is not None
+    assert [w.text for w in drawn.iter("words")] == ["Allegro "]
+
+
+def test_a_metronome_mark_alone_is_given_to_the_engraver_as_it_is():
+    alone = _marked(METRONOME)
+    assert render.for_verovio(alone) is alone

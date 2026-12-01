@@ -128,10 +128,27 @@ heading prints the part's name there. The tempo marking is notation, not a
 heading, and is not placed. Only the first page has a head; a movement title
 is placed only where it is in the head of the first page.
 
-"Printed round the music" changes the picture and not the file. The part's
-name means the one printed as a heading; the label beside the first staff
-stays. A file with no title, composer or movements is drawn as before
-whatever is chosen.
+"Printed round the music" changes the picture and not the file. A file with
+no composer or movements is drawn as before whatever is chosen.
+
+**The part's name is printed once.** A part's file carries its instrument
+both as a heading and as the name of its one staff, and an engraver draws
+both. Where a file of one part has its name as a heading of the first page
+(or the name is placed as one), the label beside the first staff is not
+drawn, and hiding the part's name hides it altogether. A file of several
+parts keeps every label. Where the head's texts would run through each other
+(nothing in it wraps) the title gets a line to itself.
+
+**A page always has a title.** Where the file states none (a title drawn as
+artwork is not read, and is not written), the page is drawn under the
+piece's name in the Library. That is the picture only: the file still has no
+title, a download has none, and the reading's offer of what it made of the
+page's title stays open. Renaming the piece draws it under the new name;
+"title" off leaves it off.
+
+What stands over a multi-bar rest (a tempo, a rehearsal letter, a movement's
+heading) is drawn: the engraver skipped it until the file was handed to it
+with the rest said last (`render.rests_last`).
 
 ## Writing on the page
 

@@ -535,3 +535,32 @@ def test_a_title_that_opens_with_a_tempo_word_is_still_the_title():
                   centred("Op. 14", 430, 40, wide=200)])
     assert found.best("title").text == "March of the Lanterns"
     assert found.best("subtitle").text == "Op. 14" and found.best("tempo") is None
+
+
+# ------------------------------------------ the file's name as a second witness
+
+
+def test_a_title_read_with_letters_missing_is_spelled_as_the_file_s_name_has_it():
+    """A title set as artwork came off the page two letters short and 0 % sure;
+    its file was named with the title, the part and a number."""
+    assert fr.in_name("Nightfll Dnces", "003 Nightfall Dances - Trumpet 2") \
+        == "Nightfall Dances"
+    assert fr.in_name("Concert Piece No. 2", "Concert_Piece_No._2_score") \
+        == "Concert Piece No. 2"
+
+
+def test_a_file_named_for_something_else_spells_nothing():
+    """Every title of 120 engraved pages against every other piece's name,
+    and ten real first pages against each other's: none answered."""
+    assert fr.in_name("Nightfll Dnces", "Morning Song - Trumpet 2") is None
+    assert fr.in_name("Nightfll Dnces", "scan0042") is None
+
+
+def test_the_part_s_name_in_a_file_s_name_is_not_a_title():
+    assert fr.in_name("Percusion", "Nightfall Dances - Percussion 1") is None
+
+
+def test_a_name_typed_all_in_small_letters_does_not_say_how_a_title_is_cased():
+    assert fr.in_name("Nightfll Dnces", "nightfall-dances-trumpet") is None
+    assert fr.in_name("NIGHTFLL DNCES", "NIGHTFALL DANCES - HORN") == "NIGHTFALL DANCES"
+    assert fr.in_name("Nightfll Dnces", "NIGHTFALL DANCES - HORN") is None

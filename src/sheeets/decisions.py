@@ -129,6 +129,12 @@ def move_bar(tree: ET.ElementTree, other: ET.ElementTree, part_id: str,
         for direction in old.findall("direction"):
             if direction.find("direction-type/rehearsal") is not None:
                 fresh.insert(at, copy.deepcopy(direction))
+    # The words over the bar were read off the page, not by either engine
+    # (`staff_text`): they are the place's and stay when its notes change.
+    for direction in old.findall("direction"):
+        if (direction.get("id") or "").startswith("text-"):
+            fresh.insert(at, copy.deepcopy(direction))
+            at += 1
     for name in ("number", "implicit", "width"):
         if old.get(name) is not None:
             fresh.set(name, old.get(name))

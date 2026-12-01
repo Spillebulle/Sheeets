@@ -128,6 +128,9 @@ class TranscribeResult:
     # The words round the music as `front_read` read them off the pages: each
     # field with its page, box, confidence and whether it was written.
     front_matter: dict | None = None
+    # The words above and below the staff (`staff_text`): each with its page,
+    # box, the bar it was written at or why it was not.
+    staff_text: dict | None = None
 
     def flagged(self) -> set[tuple[str, int]]:
         """(part id, measure index) of every bar some doubt points at."""
@@ -191,6 +194,7 @@ class TranscribeResult:
             "wider_doubts": sum(1 for d in self.doubts
                                 if d.measure is None and not d.resolved),
             "front_matter": self.front_matter,
+            "staff_text": self.staff_text,
             "doubts": [asdict(d) for d in self.doubts],
             # The doubts stay as they were found (a review is kept by a doubt's
             # place in that list); this is the order to read them in.
@@ -1232,6 +1236,7 @@ def transcribe(
     title: str = "",
     progress: Progress | None = None,
     front: bool = True,
+    name: str = "",
 ) -> TranscribeResult:
     """Read every page of `source` and write the music as one MusicXML file.
 
@@ -1538,7 +1543,7 @@ def transcribe(
     front_block = None
     if front:   # the title, the names, the movements: read off the page, not the engine
         doubts, front_block = front_matter_of(tree, spans, src, indices, dpi, title,
-                                              doubts, warnings, say)
+                                              doubts, warnings, say, name)
     musicxml = score_xml.write(tree, out)
     parts = _describe_parts(tree)
     measures = max((len(p.findall("measure")) for p in tree.getroot().findall("part")),
@@ -1561,7 +1566,7 @@ def transcribe(
 
 
 def front_matter_of(tree: ET.ElementTree, spans, source, pages, dpi: float, title: str,
-                    doubts: list[Doubt], warnings: list[str], say: Progress):
+                    doubts: list[Doubt], warnings: list[str], say: Progress, name: str = ""):
     """The title, the names, the part's name and the movements, read off the
     pages by `front_read` and written into `tree` where they were surely
     read; everything else it read is a doubt.  No note is touched, and a
@@ -1570,7 +1575,7 @@ def front_matter_of(tree: ET.ElementTree, spans, source, pages, dpi: float, titl
     try:
         from . import front_read
 
-        found, block = front_read.read_into(tree, spans, source, pages, dpi, title, say)
+        found, block = front_read.read_into(tree, spans, source, pages, dpi, title, say, name)
     except Exception as exc:
         warnings.append(f"the front matter was not read ({_brief(exc)})")
         return doubts, None

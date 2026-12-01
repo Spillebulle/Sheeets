@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import fitz
 from PIL import Image
@@ -16,7 +17,7 @@ from PIL import Image
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
-LAYOUT = "3"
+LAYOUT = "5"
 
 
 class UnreadableUpload(ValueError):
@@ -144,6 +145,91 @@ def score_pages_svg(musicxml: Path, page_width_px: int = 2100,
     return draw_pages(Path(musicxml).read_text(encoding="utf-8"), page_width_px, page_height_px)
 
 
+_NOTE = {"whole": "\U0001d15d", "half": "\U0001d15e", "quarter": "\u2669",
+         "eighth": "\u266a", "16th": "\U0001d161"}
+
+
+def for_verovio(musicxml: str) -> str:
+    """The file as Verovio has to be handed it to draw what it says.  The
+    copy that is drawn; never the file.  Measured on Verovio 6.4.1:
+
+    *   **What stands over a multi-bar rest.**  Reading a bar, it stops at
+        the `<attributes>` that holds `<multiple-rest>` and reads nothing
+        after it, so a tempo, a rehearsal letter, a dynamic or a movement's
+        heading in the first bar of a multi-bar rest was not drawn at all,
+        nor a change of time or clef stated in the same `<attributes>`.  A
+        percussion part changes tempo over its rests more often than over
+        its notes.  What comes before that element is read, so the
+        `<measure-style>` is given an `<attributes>` of its own after the
+        bar's directions.
+    *   **Words round a metronome mark.**  It draws a direction's words
+        first and its metronome mark after them whatever their order, with
+        no space between: "c. (note) = 34 (in 8)" came out "c.(in 8)(note) =
+        34".  Words before the mark are given a space; a mark with words
+        after it is written out as words, its note as the character.
+    """
+    if "<multiple-rest" not in musicxml and "<metronome" not in musicxml:
+        return musicxml
+    root = ET.fromstring(musicxml)
+    changed = False
+    for measure in root.iter("measure"):
+        for node in measure.findall("direction"):
+            kinds = node.findall("direction-type")
+            marks = [k for k, kind in enumerate(kinds) if kind.find("metronome") is not None]
+            if len(marks) != 1 or len(kinds) == 1:
+                continue
+            at = marks[0]
+            if any(kind.find("words") is None for k, kind in enumerate(kinds) if k != at):
+                continue
+            if at == len(kinds) - 1:
+                for kind in kinds[:at]:
+                    last = kind.find("words")
+                    if last.text and not last.text.endswith(" "):
+                        last.text += " "
+                        last.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+                        changed = True
+                continue
+            mark = kinds[at].find("metronome")
+            note = _NOTE.get((mark.findtext("beat-unit") or "").strip())
+            if note is None or mark.find("per-minute") is None:
+                continue
+            said = [(kind.find("words").text or "").strip() if k != at else
+                    f"{note}{'.' if mark.find('beat-unit-dot') is not None else ''} = "
+                    f"{(mark.findtext('per-minute') or '').strip()}"
+                    for k, kind in enumerate(kinds)]
+            keep = kinds[0 if at else 1]
+            keep.find("words").text = " ".join(filter(None, said))
+            for kind in kinds:
+                if kind is not keep:
+                    node.remove(kind)
+            changed = True
+        for attributes in measure.findall("attributes"):
+            style = next((s for s in attributes.findall("measure-style")
+                          if s.find("multiple-rest") is not None), None)
+            if style is None:
+                continue
+            children = list(measure)
+            after = children[children.index(attributes) + 1:]
+            last = max((i for i, c in enumerate(after)
+                        if c.tag in ("direction", "print", "barline")
+                        and not (c.tag == "barline" and c.get("location", "right") == "right")),
+                       default=-1)
+            if last < 0 and len(attributes) == 1:
+                break
+            attributes.remove(style)
+            alone = ET.Element("attributes")
+            alone.append(style)
+            measure.insert(children.index(attributes) + 1 + last + 1, alone)
+            if not len(attributes):
+                measure.remove(attributes)
+            changed = True
+            break
+    return ET.tostring(root, encoding="unicode") if changed else musicxml
+
+
+rests_last = for_verovio
+
+
 def draw_pages(musicxml: str, page_width_px: int = 2100,
                page_height_px: int = 2970, options: dict | None = None) -> list[str]:
     """MusicXML text as SVG pages.  An `id` on a measure or a note in the
@@ -152,6 +238,6 @@ def draw_pages(musicxml: str, page_width_px: int = 2100,
     made = toolkit(page_width_px, page_height_px)
     if options:
         made.setOptions(options)
-    if not made.loadData(musicxml):
+    if not made.loadData(for_verovio(musicxml)):
         raise ValueError("The reading could not be drawn.")
     return [made.renderToSVG(n) for n in range(1, made.getPageCount() + 1)]

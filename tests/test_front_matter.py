@@ -394,3 +394,19 @@ def test_the_record_of_an_edit_says_where_a_movement_was_put():
     made = edits.record(parent, tree, ops, said)
     assert made["bars"][0]["measure"] == 1 and made["bars"][0]["stated"] == ["movement Finale"]
     assert made["bars"][0]["before"] == made["bars"][0]["after"]
+
+
+def test_a_title_not_surely_read_is_offered_as_the_file_s_name_spells_it_and_not_written():
+    """One real page and no engraved one has ever asked this of the name, so
+    it is the first suggestion and not a write."""
+    tree = score(FOUR)
+    unsure = item("title", "Nightfll Dnces", sure=False, confidence=0.0)
+    unsure.spelled = "Nightfall Dances"
+    doubts, block = front_matter.apply(tree, [span()], Reading(items=[unsure]))
+    assert tree.getroot().findtext("work/work-title") in (None, "")
+    assert block["fields"]["title"]["written"] is False
+    assert block["fields"]["title"]["spelled"] == "Nightfall Dances"
+    (doubt,) = [d for d in doubts if "Nightfll" in d["detail"]]
+    assert doubt["suggestions"][0] == "set the title to 'Nightfall Dances'"
+    assert "set the title to 'Nightfll Dnces'" in doubt["suggestions"]
+    assert not doubt.get("resolved")

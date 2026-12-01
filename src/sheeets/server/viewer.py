@@ -35,6 +35,7 @@ Three things, and one rule each:
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import math
 import re
@@ -63,7 +64,7 @@ PROFILES = {
 }
 # Part of the cache key, with `render.LAYOUT`: change it when the index or
 # the ids change.
-VIEW = "2"
+VIEW = "3"
 
 SURFACES = ("scan", "score")
 KINDS = ("ink", "stamp", "span", "text")
@@ -177,6 +178,95 @@ def without(tree: ET.ElementTree, hide) -> ET.ElementTree:
             for direction in list(measure.findall("direction")):
                 if (direction.get("id") or "").startswith(front_matter.TITLE_ID):
                     measure.remove(direction)
+    return tree
+
+
+def _said(text: str | None) -> str:
+    return " ".join((text or "").split()).casefold()
+
+
+def one_name(tree: ET.ElementTree, plan: dict | None = None) -> ET.ElementTree:
+    """The file with the name beside the first staff left off where the head
+    of the page already prints it.
+
+    A part's file carries its instrument twice (`docs/front-matter.md`): as
+    the `part name` credit, which is the heading the page prints, and as the
+    one part's `<part-name>`, which an engraver draws beside the first staff.
+    Drawn as they stand the same words are on the first page twice, and a
+    player's list of six instruments beside the staff took the whole first
+    line.  So in a file of **one part** whose name is a heading of the first
+    page (or is placed as one, with no credits), the label is not drawn.  It
+    is decided on the file as it is kept, before anything is hidden: hiding
+    the instrument hides it, it does not bring the label back.  A file of
+    several parts keeps every label, which is what tells its staves apart;
+    the short name on later lines is left as the file has it.  Done to the
+    copy a page is drawn from, like `without`.
+    """
+    root = tree.getroot()
+    parts = root.findall("part-list/score-part")
+    name = parts[0].find("part-name") if len(parts) == 1 else None
+    if name is None or not _said(name.text):
+        return tree
+    credits = [c for c in root.findall("credit") if c.get("page", "1") == "1"]
+    headed = any(_said(" ".join(w.text or "" for w in c.findall("credit-words")))
+                 == _said(name.text) for c in credits)
+    if headed or (not credits and plan and "part" in plan):
+        name.set("print-object", "no")
+        shown = parts[0].find("part-name-display")
+        if shown is not None:
+            parts[0].remove(shown)
+    return tree
+
+
+def with_title(tree: ET.ElementTree, title: str) -> ET.ElementTree:
+    """The file with `title` printed as its title where it states none: the
+    piece's name in the library, on a page that would otherwise have no
+    title at all (a title drawn as artwork is not read, and is not written).
+    A fallback for the picture only: the stored file still has no title, and
+    the reading's own offer of one is still open."""
+    title = " ".join((title or "").split())
+    if not title or front_matter.fields(tree).get("title"):
+        return tree
+    root = tree.getroot()
+    credit = ET.Element("credit", page="1")
+    ET.SubElement(credit, "credit-type").text = "title"
+    ET.SubElement(credit, "credit-words", justify="center", halign="center",
+                  valign="top").text = title
+    at = next((i for i, child in enumerate(root)
+               if child.tag in ("credit", "part-list")), len(root))
+    root.insert(at, credit)
+    return tree
+
+
+# Verovio sets a head's line at 405 units on a page 21000 wide and nothing
+# wraps; a letter of its text font is about 0.45 of that wide on average.
+_HEAD_LETTER = 0.45 * 405 / 21000
+
+
+def head_apart(tree: ET.ElementTree) -> ET.ElementTree:
+    """The file with its title on a line of its own where the head, drawn
+    the engraver's way, would print two texts through each other.
+
+    Verovio draws every top credit on one line in three columns, at one
+    size, and wraps nothing: a player's six instruments at the left ran
+    through the title in the middle.  Where the widths (estimated from the
+    count of letters) say the title's column and a margin's overlap, the
+    credits beside the title are given the row under it (`valign="middle"`,
+    which Verovio reads).  Nothing is done to a head that fits, so a page
+    that was drawn well is drawn as before.  The copy, never the file."""
+    root = tree.getroot()
+    top = [(c, c.find("credit-words")) for c in root.findall("credit")
+           if c.get("page", "1") == "1" and c.find("credit-words") is not None
+           and c.find("credit-words").get("valign", "top") == "top"]
+    wide = {"left": 0.0, "center": 0.0, "right": 0.0}
+    for _, words in top:
+        column = words.get("justify") if words.get("justify") in wide else "left"
+        wide[column] = max(wide[column], len(" ".join((words.text or "").split())) * _HEAD_LETTER)
+    if not wide["center"] or max(wide["left"], wide["right"]) + wide["center"] / 2 < 0.48:
+        return tree
+    for _, words in top:
+        if words.get("justify") in ("left", "right", None):
+            words.set("valign", "middle")
     return tree
 
 
@@ -709,6 +799,15 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
         kind = f"view{render.LAYOUT}.{VIEW}-{profile}"
+        # The piece's name in the library stands in for a title the file
+        # does not have (`with_title`), so it is part of what a page is kept
+        # under: renaming the piece draws it again.
+        with store.db(write=False) as db:
+            named = db.execute("SELECT title FROM pieces WHERE id = ?",
+                               (row["piece_id"],)).fetchone()
+        fallback = (named["title"] or "").strip() if named and "title" not in hidden else ""
+        if fallback:
+            kind += "-t." + hashlib.sha256(fallback.encode()).hexdigest()[:12]
         if hidden:
             kind += "-h." + ".".join(hidden)
         if movements != "source":
@@ -717,6 +816,7 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             kind += "-p." + "_".join(k + "".join(plan[k]) for k in sorted(plan))
         if kept(row["id"], kind, 0) is None:
             tree = with_bar_ids(ET.parse(store.blob_path(row["musicxml_sha"])))
+            tree = with_title(one_name(tree, plan), fallback)
             breaks = page_breaks(tree, movement_starts(tree), movements)
             width, height = PROFILES[profile]
             pages: list[str] = []
@@ -724,6 +824,8 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                 for piece in in_movements(without(tree, hidden), breaks):
                     before = len(pages)
                     piece, rows = with_head(piece, {} if before else plan)
+                    if not rows:
+                        piece = head_apart(piece)
                     made = render.draw_pages(ET.tostring(piece.getroot(), encoding="unicode"),
                                              width, height)
                     if rows and made:

@@ -41,6 +41,7 @@ export const KINDS: Record<string, string> = {
   "bar-count": "The bar numbers printed on the page say a different number of bars.",
   "rehearsal-marks": "Rehearsal letters on the page: check where they were put.",
   "text": "Words in the file that nothing checked.",
+  "staff-text": "Words printed above and below the staff: tempo, how to play, which instrument.",
   "one-instrument": "One staff per line was read as several parts.",
   "drum-notation": "This percussion page was read again for drum notation.",
   "engines-differ": "The two engines read this bar differently.",

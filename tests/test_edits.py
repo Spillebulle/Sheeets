@@ -810,3 +810,17 @@ def test_a_short_second_voice_beside_a_full_first_is_reported_and_not_flagged():
     told = state(score(two))
     assert told["adds_up"] and told["voices"] == [{"voice": "1", "length": "4"},
                                                    {"voice": "2", "length": "2"}]
+
+
+def test_a_bar_written_again_does_not_say_the_words_over_it_again():
+    """A tempo or a change of instrument is the place's, as a rehearsal
+    letter is; a note edited in the bar leaves them where they are."""
+    tree = score(FOUR, FOUR)
+    bar(tree).insert(1, ET.fromstring(
+        '<direction placement="above" id="text-tempo-1"><direction-type><words>rit.</words>'
+        '</direction-type></direction>'))
+    do(tree, "move", notes=[0], steps=1)
+    assert len(bar(tree).findall("direction")) == 1
+    do(tree, "duplicate-bar", measure=0)
+    assert len(bar(tree, 0).findall("direction")) == 1
+    assert bar(tree, 1).findall("direction") == []

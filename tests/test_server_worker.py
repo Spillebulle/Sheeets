@@ -254,3 +254,17 @@ def test_what_the_first_engine_saw_on_each_page_goes_up_with_the_result(server, 
     seen = json.loads(store.blob_path(sha).read_text(encoding="utf-8"))
     assert list(seen) == ["1"]
     assert seen["1"]["tokens"]["0"]["box"] == [1, 2, 3, 4] and seen["1"]["tokens"]["0"]["stem"] == "up"
+
+
+def test_a_single_upload_s_file_name_reaches_a_reader_that_takes_one(server, tmp_path):
+    """The name is a second witness for the title; a reader written before
+    it existed is still called as it was."""
+    names = []
+
+    def read(source, out, workdir, title, progress, jobs, name=""):
+        names.append(name)
+        return fake_read()(source, out, workdir, title, progress, jobs)
+
+    piece(server, [("files", ("Nightfall Dances - Horn 1.pdf", _pdf(), "application/pdf"))])
+    assert worker.run_once(server.worker, tmp_path / "work", read=read)
+    assert names == ["Nightfall Dances - Horn 1"]

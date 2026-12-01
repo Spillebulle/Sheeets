@@ -2185,6 +2185,7 @@ def read_with_two_engines(
     preview: bool = True,
     title: str = "",
     progress: Progress | None = None,
+    name: str = "",
 ) -> TranscribeResult:
     say = progress or (lambda _line: None)
     out = Path(out)
@@ -2309,7 +2310,7 @@ def read_with_two_engines(
                 say(why)
                 theirs, front_block = front_matter_of(
                     other, check.pages, source, pages, dpi, title, list(check.doubts),
-                    warnings, say)
+                    warnings, say, name)
                 other.write(out, encoding="UTF-8", xml_declaration=True)
                 result = replace(
                     check, musicxml=out, report=out.with_suffix(".doubts.json"),
@@ -2442,10 +2443,14 @@ def read_with_two_engines(
             doubts.extend(Doubt(**found) for found in one_line.write(tree, main.pages, drawn))
         # Last of all, and no note is touched: the words round the music.
         doubts, front_block = front_matter_of(tree, main.pages, source, pages, dpi, title,
-                                              doubts, warnings, say)
+                                              doubts, warnings, say, name)
+        # And the words above and below the staff, from a PDF's own text.
+        texts, text_block = staff_text_of(tree, main.pages, source, dpi, holder / "first",
+                                          front_block, warnings, say)
+        doubts.extend(texts)
         tree.write(out, encoding="UTF-8", xml_declaration=True)
         result = replace(main, musicxml=out, report=out.with_suffix(".doubts.json"),
-                         front_matter=front_block,
+                         front_matter=front_block, staff_text=text_block,
                          doubts=doubts, warnings=warnings, compared=compared, agreed=agreed,
                          unchecked=len(unchecked),
                          engine=f"{getattr(first, 'name', first)}, "
@@ -2454,6 +2459,76 @@ def read_with_two_engines(
     finally:
         if temporary is not None:
             temporary.cleanup()
+
+
+def staff_text_of(tree: ET.ElementTree, spans, source, dpi: float, first: Path,
+                  front: dict | None, warnings: list[str], say) -> tuple[list[Doubt], dict | None]:
+    """The words above and below the staff, written at their bars
+    (`staff_text`, which has the rules): what they say from the PDF's own
+    text, which bar from the first engine's boxes in `first`.  A scan, or a
+    page the first engine left no boxes for, gets nothing.  No note is
+    touched, and a failure here costs only the words."""
+    try:
+        import json
+
+        from PIL import Image
+
+        from . import front_read, rhythm, staff_text
+        from .pipeline import analyse
+        from .recognize.engines import page_file
+        from .sources import PageSource, open_source
+
+        src = source if isinstance(source, PageSource) else open_source(source)
+        document = getattr(src, "_doc", None)
+        if document is None:
+            return [], None
+        lines, readings, staves = {}, {}, {}
+        for span in spans:
+            path = page_file(first / "xml", span.page, ".reading.json")
+            if path is None or not 0 < span.page <= len(document):
+                continue
+            stem = path.name[:-len(".reading.json")]
+            found = sorted((first / "pages").glob(f"{stem}.dets_*.json"),
+                           key=lambda p: p.stat().st_mtime)
+            picture = first / "pages" / f"{stem}.png"
+            if not found or not picture.exists():
+                continue
+            # The boxes are pixels of the picture the engine read; the PDF's
+            # words are put on the same scale by that picture's own width.
+            with Image.open(picture) as image:
+                width = image.width
+            scale = width / document[span.page - 1].rect.width
+            lines[span.page] = staff_text.read_pdf(src, span.page - 1, 72.0 * scale)
+            if lines[span.page] is None:
+                continue
+            readings[span.page] = rhythm.boxed(
+                json.loads(path.read_text(encoding="utf-8")),
+                json.loads(found[-1].read_text(encoding="utf-8")))
+            try:  # where the staves are, from the page and not from the engine
+                _src, seen, _dpi = analyse(src, pages=[span.page - 1], dpi=72.0 * scale)
+                staves[span.page] = [(staff.top, staff.bottom) for system in seen[0].systems
+                                     for staff in system.staves]
+            except Exception:
+                pass
+        if not any(lines.values()):
+            return [], None
+        known: list[str] = []
+        for entry in ((front or {}).get("fields") or {}).values():
+            known += [entry.get("text", ""), entry.get("read", "")]
+        known += [entry.get("text", "") for entry in (front or {}).get("others") or []]
+        known += [entry.get("title", "") for entry in (front or {}).get("movements") or []]
+        known += [entry.get("part", "") for entry in (front or {}).get("pages") or []]
+        found, block = staff_text.write(tree, spans, readings, lines, known,
+                                        front_read.instrument_in, staves)
+    except Exception as exc:
+        warnings.append(f"the words beside the staff were not read ({exc})")
+        return [], None
+    written = sum(page["written"] for page in block["pages"])
+    lost = sum(page["not_written"] for page in block["pages"])
+    if written or lost:
+        say(f"words beside the staff: {written} written at their bars from the file's own "
+            f"text" + (f"; {lost} over a bar that is not known, listed" if lost else ""))
+    return [Doubt(**fields) for fields in found], block
 
 
 def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,

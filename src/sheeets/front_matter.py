@@ -376,7 +376,9 @@ def set_tempo(tree: ET.ElementTree, measure: int, text: str) -> bool:
             return False
     heading = ET.Element("direction", {"placement": "above", "id": TEMPO_ID})
     kind = ET.SubElement(heading, "direction-type")
-    ET.SubElement(kind, "words", {"font-weight": "bold"}).text = " ".join(text.split())
+    # upright, and said: an engraver slants words over a staff if left to itself
+    ET.SubElement(kind, "words", {"font-weight": "bold", "font-style": "normal"}).text = (
+        " ".join(text.split()))
     _at_head(bar, heading)
     renumber(tree)
     return True
@@ -498,7 +500,16 @@ def apply(tree: ET.ElementTree, spans: Sequence[Any], reading: Any,
                   page=item.page, resolved="written as the page prints it",
                   confidence=item.confidence)
         else:
+            # The page says which words, the file's name how they are
+            # spelled (`front_read.in_name`).  Offered first, not written: it
+            # has fired on one real page (right) and on none of 120 engraved
+            # ones, where no title is read unsurely.
+            named = _field(item, "spelled", "") if role == "title" else ""
             offers = [f"set the {role} to {value!r}"]
+            if named and named != value:
+                offers.insert(0, f"set the {role} to {named!r}")
+                entry["spelled"] = named
+                was += f"; the file's name spells those words {named!r}"
             if "may be a roman numeral: " in item.why:      # the cleaned-up reading, second
                 offers.append(f"set the {role} to {item.why.split(': ', 1)[1]}")
             doubt(f"{role} read as {item.text!r} ({how(item)}) and not written: "

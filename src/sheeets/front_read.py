@@ -172,6 +172,7 @@ class Item:
     name: str = ""                        # a creator's name without "arr." or "Words by"
     why: str = ""
     system: int | None = None             # for a tempo: the system on its page
+    spelled: str = ""                     # a title not surely read, as the file's name has it
 
 
 @dataclass
@@ -248,6 +249,65 @@ def instrument_in(text: str) -> str | None:
                     len(known) >= 6 and _close(low, known) >= 0.86):
                 return known
     return None
+
+
+# How alike a title read off the page and a run of the file's name have to be
+# for the name's spelling to be written (`in_name`), and how far ahead of any
+# other run of the name.  Measured in `NOTES.md`, "The file's name as a second
+# witness for the title".
+NAME_ALIKE = 0.8
+NAME_CLEAR = 0.1
+NAME_LETTERS = 5
+
+
+def _only_letters(text: str) -> str:
+    return "".join(c for c in text.casefold() if c.isalnum())
+
+
+def in_name(read: str, name: str) -> str | None:
+    """The run of words in a file's name that a title read off the page is,
+    or None.
+
+    Two witnesses, neither enough alone: a title set as artwork is read with
+    letters missing (ten letters read as eight, 0 % sure), and a file's name holds the title
+    among a part's name, a number and whatever else its owner typed.  Where
+    what was read is, letter for letter, nearly one run of the name's words
+    and no other run comes close, the page says *which* words and the name
+    says how they are spelled.  The words are returned as the name has them.
+    A name typed all in small letters or capitals does not say how the title
+    is cased, and gives nothing."""
+    seen = _only_letters(read)
+    spans = [m.span() for m in re.finditer(r"[^\s_\-–—.,;:()\[\]{}+]+", name)]
+    words = [name[a:b] for a, b in spans]
+    if len(seen) < NAME_LETTERS or not words:
+        return None
+    scored: list[tuple[float, int, int]] = []
+    for start in range(len(words)):
+        for end in range(start + 1, min(len(words), start + 8) + 1):
+            run = _only_letters("".join(words[start:end]))
+            if len(run) >= NAME_LETTERS:
+                scored.append((difflib.SequenceMatcher(None, seen, run, autojunk=False).ratio(),
+                               start, end))
+    if not scored:
+        return None
+    best, start, end = max(scored)
+    apart = max((s for s, a, b in scored if b <= start or a >= end), default=0.0)
+    if best < NAME_ALIKE or best - apart < NAME_CLEAR:
+        return None
+    # as the name has them, with what stands between them ("No. 2" keeps its
+    # stop: rebuilt from the words alone, 4 of 120 engraved titles lost one)
+    found = " ".join(name[spans[start][0]:spans[end - 1][1]].replace("_", " ").split())
+    # The part's name is in a file's name as well, and a part's name printed
+    # as large as a title is offered as one: 'Percusion' is not a title.
+    if not [w for w in words[start:end]
+            if len(w) > 2 and not w.isdigit() and not instrument_in(w)]:
+        return None
+    letters = [c for c in found if c.isalpha()]
+    if not letters or all(c.islower() for c in letters) or (
+            all(c.isupper() for c in letters) and not all(
+                c.isupper() for c in read if c.isalpha())):
+        return None
+    return found
 
 
 def tempo_in(text: str) -> bool:
@@ -1156,13 +1216,17 @@ def _book(reading: Reading) -> None:
 
 
 def read_into(tree, spans, source, pages=None, dpi: float | str = 300.0,
-              given_title: str = "", say=None) -> tuple[list[dict], dict]:
+              given_title: str = "", say=None, file_name: str = "") -> tuple[list[dict], dict]:
     """Read the front matter of `source` and write what was surely read into
     `tree` (`front_matter.apply`): (doubts as dictionaries, the sidecar's
     `front_matter` block).  `spans` say which bars are on which page."""
     from . import front_matter
 
     reading = read(source, pages, dpi)
+    if file_name and not given_title.strip():
+        for item in reading.items:
+            if item.role == "title" and not item.sure:
+                item.spelled = in_name(item.text, file_name) or ""
     found, block = front_matter.apply(tree, spans, reading, given_title)
     if say is not None:
         written = [role for role, entry in block["fields"].items() if entry["written"]]

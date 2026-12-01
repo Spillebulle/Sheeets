@@ -877,3 +877,86 @@ def test_a_movement_the_ingest_marked_is_where_the_viewer_breaks_and_its_heading
     hidden = ET.tostring(viewer.without(copy.deepcopy(tree), ["movement"]).getroot(), encoding="unicode")
     assert "movement-title-" in shown and "movement-title-" not in hidden
     assert viewer.movement_starts(ET.ElementTree(ET.fromstring(hidden))) == [4]   # the mark stays
+
+
+# ------------------------------ a name printed once, and a title for the page
+
+
+NAMED = ('<credit page="1"><credit-type>part name</credit-type>'
+         '<credit-words justify="left" valign="top">Part 1</credit-words></credit>')
+
+
+def test_a_parts_name_that_heads_the_page_is_not_drawn_again_beside_the_first_staff(
+        signed_in, worker):
+    """The owner's part came up with its six instruments twice on the first
+    page, once as the heading and once as the staff's label, where the label
+    was as wide as the page and took the first line of music with it."""
+    upload(signed_in, title="")
+    version = finish(signed_in, worker, two_movements(head=NAMED), [])
+    page = lambda how="": words(signed_in.get(  # noqa: E731
+        f"/api/versions/{version}/view/page/1.svg{how}").text)
+    assert page().count("Part 1") == 1
+    # hiding the instrument hides it: the label does not come back in its place
+    assert "Part 1" not in page("?hide=part")
+    # and the file that is kept still names its part
+    kept = signed_in.get(f"/api/versions/{version}/files/score.musicxml").text
+    assert "<part-name>Part 1</part-name>" in kept and "print-object" not in kept
+
+
+def test_a_label_is_kept_where_the_head_prints_another_name_or_there_are_several_parts():
+    other = viewer.one_name(two_movements())               # headed "Timpani in D"
+    assert other.getroot().find("part-list/score-part/part-name").get("print-object") is None
+    score_of_two = edits.finish(score(A, B, parts=2))
+    root = score_of_two.getroot()
+    root.insert(0, ET.fromstring(NAMED))
+    names = viewer.one_name(score_of_two).getroot().findall("part-list/score-part/part-name")
+    assert [n.get("print-object") for n in names] == [None, None]
+    # with no credits at all, the name is a heading only where the player placed it
+    bare = lambda: plain(A, B)                              # noqa: E731
+    assert viewer.one_name(bare()).getroot().find(
+        "part-list/score-part/part-name").get("print-object") is None
+    placed = viewer.one_name(bare(), viewer.head_plan("part.l.1.n"))
+    assert placed.getroot().find("part-list/score-part/part-name").get("print-object") == "no"
+
+
+def test_a_file_with_no_title_is_drawn_under_the_pieces_name_and_keeps_none(signed_in, worker):
+    """A title drawn as artwork was not read and rightly not written, and the
+    page then had no title at all."""
+    piece = upload(signed_in, title="").json()["piece"]["id"]      # named by its file: "scan"
+    version = finish(signed_in, worker, plain(A, B), [])
+    page = lambda how="": words(signed_in.get(  # noqa: E731
+        f"/api/versions/{version}/view/page/1.svg{how}").text)
+    assert "scan" in page()
+    assert "scan" not in page("?hide=title")
+    assert "scan" in page("?head=title.l.1.l")                      # and it can be placed
+    kept = signed_in.get(f"/api/versions/{version}/files/score.musicxml").text
+    assert "scan" not in kept and "<credit" not in kept
+    # renamed in the library, it is drawn again under the new name
+    signed_in.put(f"/api/pieces/{piece}", json={"title": "Night Music"})
+    current = signed_in.get(f"/api/pieces/{piece}").json()["current_version_id"]
+    assert "Night Music" in words(signed_in.get(f"/api/versions/{current}/view/page/1.svg").text)
+
+
+def test_a_file_that_states_its_title_is_not_given_the_pieces_name():
+    stated = viewer.with_title(two_movements(), "scan")
+    assert [c.findtext("credit-words") for c in stated.getroot().findall("credit")
+            if c.findtext("credit-type") == "title"] == ["Grand Title"]
+    alone = viewer.with_title(two_movements(head="<movement-title>Polka</movement-title>"), "scan")
+    assert alone.getroot().find("credit") is None
+
+
+def test_a_title_is_given_its_own_line_only_where_a_margin_would_run_through_it():
+    long = ('<credit page="1"><credit-type>title</credit-type>'
+            '<credit-words justify="center" valign="top">A Title</credit-words></credit>'
+            '<credit page="1"><credit-type>part name</credit-type>'
+            '<credit-words justify="left" valign="top">Glockenspiel, Percussion, Tam-tam, '
+            'Tambourine, Bass Drum, Temple Blocks</credit-words></credit>'
+            '<credit page="1"><credit-type>composer</credit-type>'
+            '<credit-words justify="right" valign="top">A. Composer</credit-words></credit>')
+    rows = [w.get("valign") for w in viewer.head_apart(two_movements(head=long)).getroot()
+            .iter("credit-words")]
+    assert rows == ["top", "middle", "middle"]
+    short = long.replace("Glockenspiel, Percussion, Tam-tam, Tambourine, Bass Drum, "
+                         "Temple Blocks", "Timpani")
+    assert [w.get("valign") for w in viewer.head_apart(two_movements(head=short)).getroot()
+            .iter("credit-words")] == ["top", "top", "top"]

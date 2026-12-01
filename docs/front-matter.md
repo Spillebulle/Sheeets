@@ -84,7 +84,7 @@ Remove both carriers from a copy of the tree before drawing it:
 | arranger | `credit[credit-type='arranger']`, `identification/creator[@type='arranger']` |
 | words by | `credit[credit-type='lyricist']`, `identification/creator[@type='lyricist']` |
 | copyright | `credit[credit-type='rights']`, `identification/rights` |
-| instrument | `credit[credit-type='part name']` (and, to hide the name beside the first staff, set `print-object="no"` on `part-name`; do not delete it, a `score-part` needs one) |
+| instrument | `credit[credit-type='part name']` (and, to hide the name beside the first staff, set `print-object="no"` on `part-name`; do not delete it, a `score-part` needs one). **A renderer should not draw both**: in a file of one part whose `part-name` is the text of the `part name` credit, the label beside the first staff repeats the heading; the viewer leaves the label off (`viewer.one_name`) |
 | dedication | `credit[credit-type='dedication']` |
 
 `front_matter.set_field(tree, role, "")` does exactly this for one role
@@ -112,7 +112,7 @@ thing after the bar's `<print>` and `<attributes>`:
     <direction-type><words font-weight="bold" relative-y="40">II. Andante</words></direction-type>
   </direction>
   <direction placement="above" id="movement-tempo-2">   <!-- first part only; only where the reading put a tempo word in -->
-    <direction-type><words font-weight="bold">Andante</words></direction-type>
+    <direction-type><words font-weight="bold" font-style="normal">Andante</words></direction-type>
   </direction>
   <note>…
 ```
@@ -213,6 +213,12 @@ read (a single-engine sub-reading, an import):
 - `written` says whether the item went into the file.  An item read and not
   written (`written: false`) is also an open doubt of kind `front-matter`
   whose suggestion is the text; a written one is a resolved doubt.
+- `spelled`, on a title that was not surely read: the same words as the
+  upload's file name spells them (`front_read.in_name`: what was read is,
+  letter for letter, nearly one run of the name's words, and no other run
+  comes close).  It is the doubt's first suggestion and is not written.  The
+  name is passed as `name` (`sheeets transcribe` and the worker pass the
+  file's own); a title a person gave the piece is used instead of it.
 - `stated` is `front_matter.describe` of the file as written.
 
 ## 5. The API

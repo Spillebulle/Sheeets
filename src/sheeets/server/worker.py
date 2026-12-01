@@ -9,6 +9,7 @@ and nothing is sent.
 
 from __future__ import annotations
 
+import inspect
 import json
 import shutil
 import socket
@@ -38,12 +39,14 @@ class LostJob(BaseException):
 
 
 def default_read(source: Path, out: Path, workdir: Path, title: str,
-                 progress: Callable[[str], None], jobs: int):
+                 progress: Callable[[str], None], jobs: int, name: str = ""):
+    """`name` is the upload's file name without its ending: a second witness
+    for a title the page's type hides (`front_read.in_name`), never a title."""
     from .. import two_engines
     from ..transcribe import transcribe
 
     options = dict(readings=READINGS, workdir=workdir, jobs=jobs, preview=True, title=title,
-                   progress=progress)
+                   progress=progress, name=name)
     if two_engines.both_available():
         return two_engines.read_with_two_engines(source, out=out, **options)
     return transcribe(source, out=out, **options)
@@ -155,8 +158,12 @@ def run_once(client: httpx.Client, workdir: Path, read=default_read, jobs: int =
             # a person named the piece; a title that is only the upload's file
             # name is not written into the music.
             piece = claimed["piece"]
+            uploads = sorted(claimed["uploads"], key=lambda u: u["position"])
+            name = Path(uploads[0].get("filename") or "").stem if len(uploads) == 1 else ""
+            more = {"name": name} if name and "name" in inspect.signature(read).parameters else {}
             result = read(source, out, folder / "reading",
-                          piece["title"] if piece.get("named", True) else "", progress, jobs)
+                          piece["title"] if piece.get("named", True) else "", progress, jobs,
+                          **more)
         except LostJob:
             return True
         except Exception as exc:  # the engines' failures are the job's, not the worker's

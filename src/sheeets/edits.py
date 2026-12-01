@@ -1018,7 +1018,9 @@ def _op_duplicate_bar(tree, op) -> Done:
         for child in list(fresh):
             if child.tag in ("print", "attributes") or _movement_mark(child) or (
                     child.tag == "direction"
-                    and child.find("direction-type/rehearsal") is not None):
+                    and (child.find("direction-type/rehearsal") is not None
+                         # the words over a bar (`staff_text`) are the place's
+                         or (child.get("id") or "").startswith("text-"))):
                 fresh.remove(child)
         for attr in ("width", "implicit"):
             fresh.attrib.pop(attr, None)

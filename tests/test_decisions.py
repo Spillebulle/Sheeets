@@ -78,3 +78,17 @@ def test_a_bar_whose_reading_states_no_key_or_time_can_still_be_taken():
         node.clear()
     decisions.take_bar(mine, theirs, "P1", 1)
     assert _steps(mine, 1) == ["G", "A", "B", "C"]
+
+
+def test_the_words_over_a_bar_stay_when_the_other_engines_notes_are_taken():
+    """They were read off the page's own text, by neither engine."""
+    mine = page([BAR, BAR])
+    bar = mine.getroot().find("part").findall("measure")[1]
+    bar.insert(0, ET.fromstring(
+        '<direction placement="above" id="text-tempo-1"><direction-type><words>rit.</words>'
+        '</direction-type></direction>'))
+    theirs = page([BAR, note("G") + note("A") + note("B") + note("C")])
+    decisions.take_bar(mine, theirs, "P1", 1)
+    bar = mine.getroot().find("part").findall("measure")[1]
+    assert _steps(mine, 1) == ["G", "A", "B", "C"]
+    assert [d.get("id") for d in bar.findall("direction")] == ["text-tempo-1"]

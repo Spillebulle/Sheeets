@@ -232,6 +232,8 @@ def _transcribe(args, dpi) -> int:
         workdir=args.workdir, reuse=args.reuse,
         jobs=args.jobs, preview=not args.no_preview, title=args.title,
         progress=progress,
+        # a second witness for a title the page's own type hides (`front_matter.in_name`)
+        name=Path(args.score).stem if Path(args.score).is_file() else "",
     )
     if args.engine is None and two_engines.both_available():
         result = two_engines.read_with_two_engines(args.score, out=args.out, **options)

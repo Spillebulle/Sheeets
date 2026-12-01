@@ -25,7 +25,7 @@ describe("doubts", () => {
     const fromEngine = [
       "bar-length", "readings-disagree", "rest-and-notes", "voice-rests-alone",
       "signature-flicker", "key-change-late", "parts-changed", "page-failed",
-      "structural-repair", "metre", "bar-count", "rehearsal-marks", "text",
+      "structural-repair", "metre", "bar-count", "rehearsal-marks", "text", "staff-text",
       "one-instrument", "drum-notation", "engines-differ", "noteheads-from-second-engine",
       "printed-signature", "detections-differ", "split-bar", "cut-off-line", "missing-bars", "second-engine-wrote",
       "engines-write-differently", "repeat-signs", "repeat-sign-unread", "two-bar-repeat", "repeat-sign-in-notes", "written-as-printed", "octave-clef",

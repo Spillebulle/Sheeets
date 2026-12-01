@@ -9577,3 +9577,183 @@ the rest was compared with Brokey's workflow line by line. `actionlint` was
 not available. On Android nothing is known: the origin, the file chooser,
 downloads through a blob link, the pen, the pedal. The first
 `workflow_dispatch` run is the test, and the tablet is the second.
+
+
+## Words above and below the staff (2026-12-02)
+
+A percussionist proofreading their own six-page part (born digital, a PDF
+from a notation program; "the first real part" below, named in `tests.md`)
+reported three things, in this order: the instruments at the top left were
+printed twice, the title was nowhere, and most of the text over the staves
+was missing. The third is `staff_text.py`; the first two are at the end of
+this section.
+
+**Two witnesses, and only the exact one is used for the words.** A PDF from
+a notation program carries every word with its place, font and size
+(pymupdf's spans). What a text says is taken from there and from nowhere
+else: nothing is read off a picture. Which bar it stands over comes from the
+first engine's own boxes (`rhythm.boxed`, measure tokens line by line), with
+the file's bar from `systems_from_reading` or, where the page does not line
+up whole, `witness.tokens_by_bar`. A scan has no text layer and gets nothing
+from this module. That is the weaker half and it is not built.
+
+**What the first engine's boxes are like.** On the first real page 19 of 54
+measure tokens have no box of their own (key beyond the detections, `det`
+0.5); they are laid between the bar before and the barline token that closes
+them. One token's key named a stray box at the foot of another page; a box
+whose middle is off its line's median is dropped.
+
+**The answer key, by hand.** Every text on the six pages was listed from the
+PDF pictures and its bar read off the printed bar numbers. "Right bar" means
+the bar under the text's left edge; where the file itself has merged two
+printed bars into one, the merged bar counts as right and is counted apart.
+
+| kind (as classed) | written, right bar | wrong bar | wrong words | listed, not written | invented |
+|---|---|---|---|---|---|
+| tempo (bold: tempo words, metronome marks, rit./accel., headings over a system) | 72 | 0 | 0 | 4 | 0 |
+| expression (how to play, in plain type) | 43 | 0 | 0 | 3 | 0 |
+| instrument ("To ...", an instrument named) | 36 | 0 | 0 | 1 | 0 |
+| rehearsal letters written or moved | 17 | 0 | 0 | 0 | 0 |
+| rehearsal letters already right in the file | 13 | - | - | - | - |
+
+168 written of 176 printed (a metronome mark and the words set over it count
+as one), every one in the bar the page has it over. 13 of those sit in a bar
+the file merged or beside a bar the file lacks (page 2's first system, where
+three printed bars are one measure; page 6, where a three-bar rest after a
+2/4 bar is missing and its letter, tempo and "To Perc." are on the 2/4 bar).
+The 8 listed are all on the last two systems of the last page, which the
+engine did not read and the staff finder did not find: three tempos, a
+"molto rall.", and four plain texts. They are one open doubt with the texts
+as its suggestion. **This is the part the rules were tuned on.** Every
+number below was set by looking at this part's misses.
+
+The kinds are a classing for the `id` and for hiding, not a reading: plain
+names of instruments with no "To" and not in the vocabulary ("Toms",
+"Hats.", "Susp. Cym.") are classed as expression, and a bold character
+heading ("Like a choral.") as tempo. Nothing depends on it but the id.
+
+What it took, each a miss on this part first:
+
+- A metronome's note is a letter in a music font between two runs of words;
+  it is attached only to words on the same baseline, size and weight. The
+  first version wrote "A (note) = 54", the rehearsal letter standing nearer.
+- Two texts level with each other and 0.8 of the type's size apart are two
+  ("Slow (shine)" and the "rit." after it). Lines are joined at under 0.6.
+- A sign inside a sentence ("Random accents (eighth note) of no more than
+  mp, ...") is bridged, and the lines inside one drawn frame are one text.
+- Plain lines stand up to 5.2 staff spaces from their staff on their own;
+  the nearest plain line that is not the music's (the running header) is
+  14.2 off. `REACH` is 5.5. Bold lines stand up to 8.5 off on their own
+  (`REACH_TEMPO`); one at 8.7 is level with another that is nearer, and a
+  tempo of three lines is taken by being set directly over a line that is
+  the staff's. A movement's heading stands as near as 7.0 and is known only
+  by front matter having taken it.
+- Where a page sets some words bold, bold is the tempo and plain is how to
+  play: "Fast roll." in plain type is not a tempo, and no word list says so.
+- A tempo and a rehearsal letter belong to the staff *under* them; the top
+  line of a stack is nearer the staff above.
+- A text's left edge stands 2 spaces left of what it is over (`NUDGE`), a
+  metronome mark up to 4 (`HEAD`): "Allegro (note) = 126" starts 0.9 of a
+  space left of the double barline its bar begins at. A metronome mark with
+  none of its bar's notes left under it and the next barline within 8 spaces
+  is the next bar's ("Slower. Pesante." begins 4.5 spaces early, over the
+  end of a two-bar rest). An empty first bar of a line begins after its clef
+  and signature.
+- Rehearsal letters: the PDF's text has them, with their place. `marks.py`,
+  reading the picture, had A four bars late, B two bars late, Q two bars
+  early, and Y and Z on a page that ends at X (its run closing over what it
+  had not read). Where a page's text carries rehearsal letters, the file's
+  are set to them: three moved, two taken out, each said. Where it carries
+  none, nothing is touched.
+- A text at no staff that was found is said and not dropped. The first
+  version dropped the last page's eight without a word.
+
+**Unseen.** One other real part with a text layer (the fleet's born-digital
+drum-kit part, two pages, cached reading): it prints a metronome mark, two
+playing instructions (one of them twice) and "V.S.". Three written, all in
+the right bar by eye; "V.S." listed (its bar did not line up); the fourth
+was "already in the file", which showed a fault: that file was the second
+engine's, and it held the engine's own reading of the same words, "tamb. on
+Mb", in the bar where the page's text has "tamb. on h/h". An engine's words
+in the same bar that are the same letters to 0.7 (that pair is 0.75) are now
+taken out for the page's, and said. Five texts measure nothing but "no
+inventions".
+
+**Engraved.** The sixteen roundtrip cases are LilyPond PDFs with a text
+layer and print no staff text: 0 written, 0 invented, over dynamics, bar
+numbers, tuplet numbers and two piano cases. They did show a false open
+doubt on every file: the staff's name left of the first bar ("Solo",
+"Violin II") listed as a text whose bar is not known. A line that ends
+left of the bars level with it is now skipped (not left of every bar on
+the page: a piece's first line is set in, and the first try missed them
+all for that; the engine's first box of a line starts up to 32 px left of
+the staff, so the name may reach one type size into it). All sixteen are
+silent now. `tools/roundtrip.py --two`: clean 4,827 of
+4,831 and photocopy 4,824, both as before; no note is touched by this module
+(`test_no_note_is_touched`).
+
+**Not measured:** lyrics (a row under the staff is counted and not written,
+on a drawn test only), chord symbols and fingering (skipped by pattern, on
+drawn tests only), a score of several parts (the staff under a text is
+found; the part it is written to has not been looked at on a real score), a
+PDF whose text is outlines (it has no text and gets nothing), and any scan.
+
+**How it is drawn (Verovio 6.4.1, measured by drawing it).**
+
+- It stops reading a bar at the `<attributes>` holding `<multiple-rest>`:
+  every direction after it in the bar was dropped, so nothing over a
+  multi-bar rest was drawn, front matter's tempo included. The copy that is
+  drawn gets the `<measure-style>` in an `<attributes>` of its own after the
+  directions (`render.for_verovio`); the file is as it was.
+- Words over a staff are slanted unless `font-style="normal"` is said. It is
+  now said, on front matter's tempo word as well.
+- A direction's words are drawn before its metronome mark whatever their
+  order and with no space: "c. (note) = 34 (in 8)" came out "c.(in 8)(note)
+  = 34". The drawn copy gives words before a mark a space and writes a mark
+  with words after it out as words.
+- A metronome mark is stacked apart from words, outermost: a mark under a
+  line of words is drawn above it. A mark is therefore joined to the words
+  directly over it into one direction (also where it opens with "c."). What
+  is left: a mark that is *lower* on the page than another text of its bar
+  can still be drawn above it.
+- `<dashes>` are not drawn, and none are written: "rall. _ _ _" is "rall.".
+- `<sound tempo>` is not written. "c. 34 (in 8)" is not a number to play at,
+  and nothing here plays.
+
+**LilyPond preview.** `musicxml2ly` writes the words as markup and the
+metronome marks as `\tempo`. On the first real part its output stops at bar
+154 of 353 with or without the texts (the file as it was before stops at
+the same bar); the 107 texts in those bars are all there.
+
+**Edits.** A note edit leaves the bar's words where they are. A bar written
+again does not repeat them (they are the place's, like a rehearsal letter).
+Taking the second engine's bar used to drop them with the old notes; they
+are now carried over, at the head of the bar. A deleted bar takes its words
+with it. There is no operation to add, change or move a text, and the
+viewer cannot hide them yet (`staff_text.without` is there for it).
+
+### The instruments printed twice, and the title
+
+The part's name was drawn twice on page 1: as the credit front matter wrote
+and as the staff's label. `viewer.one_name` hides the label on the copy that
+is drawn when the one part's name is the credit's text. The title: the page
+sets it as artwork in a display font whose letters the PDF maps to private
+code points, so two of ten letters have no character and it was read "0 %
+sure" and offered. Two changes. The viewer falls back to the Library's title
+when the file has none, as the centred credit, and gives it a row of its
+own where the other credits are wide (`with_title`, `head_apart`). And the
+upload's file name is a second witness for the spelling
+(`front_read.in_name`): the read title has to be, letter for letter, 0.8 of
+one run of the name's words, 0.1 clear of any other run, and not only an
+instrument's name; a name in all small letters or all capitals says nothing
+about case.
+
+Measured before deciding whether to write it: on 120 engraved first pages
+(sixty pieces, picture and photocopy) no title is read unsurely, so the rule
+never fires there. Asked of every title anyway it rebuilt 118 of 120 from a
+name holding it, 2 none, 0 wrong (4 lost the stop in "No. 2" until the name
+was cut as typed and not rebuilt from its words). Every title against every
+*other* piece's name: 0 answers of 7,080. Ten real first pages against each
+other's names: 0 of 90; the nine fleet names are all lower case and say
+nothing; the first real part's was right. One real firing is not a
+measurement, so it is the doubt's first suggestion and not a write.
