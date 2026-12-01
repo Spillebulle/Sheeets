@@ -462,3 +462,67 @@ def test_another_accounts_piece_cannot_be_deleted_or_read_again(client, signed_i
     assert client.delete(f"/api/pieces/{piece}", headers=headers).status_code == 404
     assert client.post(f"/api/pieces/{piece}/rescan", headers=headers).status_code == 404
     assert signed_in.get(f"/api/pieces/{piece}").status_code == 200
+
+
+# --------------------------------------------------- the desktop and Android apps
+
+APP_ORIGINS = ["http://tauri.localhost", "https://tauri.localhost", "tauri://localhost"]
+
+
+@pytest.mark.parametrize("origin", APP_ORIGINS)
+def test_the_apps_origins_may_read_an_answer(client, origin):
+    """The shells load the interface from their own origin, so every call to
+    the server is cross-origin: Windows and Android serve it from
+    http://tauri.localhost, Linux and macOS from tauri://localhost."""
+    answer = client.get("/api/health", headers={"Origin": origin})
+    assert answer.status_code == 200
+    assert answer.headers["access-control-allow-origin"] == origin
+
+
+def test_any_other_origin_is_told_nothing(client):
+    answer = client.get("/api/health", headers={"Origin": "https://example.com"})
+    assert answer.status_code == 200
+    assert "access-control-allow-origin" not in answer.headers
+
+
+def test_no_origin_is_ever_allowed_with_credentials(client):
+    """Sign-in is a bearer token the app sends itself, never a cookie, so the
+    browser is not asked to attach anything of its own."""
+    for origin in APP_ORIGINS:
+        answer = client.get("/api/health", headers={"Origin": origin})
+        assert "access-control-allow-credentials" not in answer.headers
+        assert answer.headers["access-control-allow-origin"] != "*"
+
+
+def test_a_preflight_for_the_token_header_is_answered(client):
+    answer = client.options("/api/pieces", headers={
+        "Origin": "http://tauri.localhost", "Access-Control-Request-Method": "PUT",
+        "Access-Control-Request-Headers": "authorization,content-type"})
+    assert answer.status_code == 200
+    assert "authorization" in answer.headers["access-control-allow-headers"].lower()
+    assert "PUT" in answer.headers["access-control-allow-methods"]
+
+
+def test_a_preflight_from_another_origin_is_refused(client):
+    answer = client.options("/api/pieces", headers={
+        "Origin": "https://example.com", "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers": "authorization"})
+    assert answer.status_code == 400
+    assert "access-control-allow-origin" not in answer.headers
+
+
+def test_the_page_count_header_can_be_read_across_origins(client):
+    """Review and Proofread read X-Pages off a score page's answer; a browser
+    hides every header that is not named here from a cross-origin page."""
+    answer = client.get("/api/health", headers={"Origin": "http://tauri.localhost"})
+    assert "x-pages" in answer.headers["access-control-expose-headers"].lower()
+
+
+def test_more_origins_can_be_named_and_a_wildcard_cannot(monkeypatch, settings):
+    from sheeets.server.app import app_origins
+    monkeypatch.setenv("SHEEETS_APP_ORIGINS", "http://localhost:1420, https://stand.example")
+    assert app_origins()[-2:] == ["http://localhost:1420", "https://stand.example"]
+    assert app_origins()[:3] == APP_ORIGINS
+    monkeypatch.setenv("SHEEETS_APP_ORIGINS", "*")
+    with pytest.raises(ValueError):
+        app_origins()
