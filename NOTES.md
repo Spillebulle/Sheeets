@@ -9449,3 +9449,34 @@ ran from the `copisteria-gpu` venv, read-only.  `CopisteriaRecognizer`
 stamps each folder of readings with the weights that made them
 (`evidence-model.txt`) and will not reuse a reading made under other
 weights.
+
+## What went onto the servers, 30 November and 1 December 2026
+
+Four deploys, each to pancake (`sheeets:latest`, stack 60) and, from the
+second, to fridge (`sheeets:gpu`, stack 61). Every image ran `sheeets-smoke`
+inside itself before its stack was updated, and no job was queued or running
+at any restart.
+
+| what | in-image tests |
+|---|---|
+| the viewer: markings, stamps, set lists, page turns | 1,034 |
+| doubt choices, layered viewer settings, history, the GitHub link | 1,085 |
+| front matter: titles, credits, movements | 1,209 |
+| rolls and multi-bar rest counts (`percussion-ingest`) | 1,245 |
+
+Two images failed their own tests first and were not deployed:
+
+- One test reads `app/src/lib/prefs.ts` to hold the app's list of settings
+  against the server's, and the image had no `app/`. The file is now copied
+  in (`Dockerfile`, `.dockerignore`, `remote.py` `CONTEXT`).
+- `test_labels.py` and `test_labels_verovio.py` import four files from
+  `tools/` that the image lacked. They are copied in; they import nothing
+  outside the standard library until run.
+
+Both are the same fault: a test that reaches outside `src/` and `tests/`
+passes on this PC and cannot be collected in the image. A new test that
+imports from `tools/` or reads from `app/` needs its file in all three places.
+
+Not done after any of the four: reading one real piece on the new build and
+looking for "was not read again". Pieces read before a deploy keep their old
+reading until they are read again.
