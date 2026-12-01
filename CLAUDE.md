@@ -462,7 +462,7 @@ touched only with their OK.
   enter it) and the compose file. **Build the web UI on this PC first and never
   inside the image**: pancake's Xeon E5-2450 has no AVX2 and the bundler dies
   there with "Illegal instruction". The image is built on pancake through
-  Portainer's build API from a context tar; `sheeets-smoke` in it runs all 847
+  Portainer's build API from a context tar; `sheeets-smoke` in it runs all 1,245
   tests (none skip). A smoke script that says "passed" has to have run them:
   the first version printed it after pytest failed to install.
 - **A GPU worker runs on `lin-fridge-01`** (RTX 2070; Portainer stack
@@ -810,14 +810,14 @@ checkout; the other two need the fleet, which is real copyright music and is
 
 | layer | what it proves | what it needs | how long |
 |---|---|---|---|
-| **1. unit tests** | nothing was broken structurally | the checkout only | ~15 s |
+| **1. unit tests** | nothing was broken structurally | the checkout only | ~95 s |
 | **2. fleet, geometry** | staves are still found on real paper | the fleet PDFs | ~4 min |
 | **3. fleet, `--retype`** | the music still comes out | fleet + Audiveris + LilyPond + tesseract | 25–40 min cold |
 
 ```console
 PY=C:/Users/spill/.venvs/sheeets/Scripts/python.exe        # not the global python
 
-$PY -m pytest                                             # layer 1, 847 tests
+$PY -m pytest                                             # layer 1, 1,245 tests
 $PY tools/fleet.py --manifest fleet/fleet.json
 $PY tools/fleet.py --manifest fleet/fleet.json --only castell --retype
 $PY -m sheeets.cli retype fleet/scores/ruslan-timpani-part.pdf \
@@ -885,7 +885,7 @@ fleet run is about four minutes.
 
 ## The test suite
 
-**847 tests, no score and no OMR engine needed, about 15 seconds** — all 847
+**1,245 tests, no score and no OMR engine needed, about a minute and a half** — all 1,245
 pass on this machine; four skip where tesseract or LilyPond is missing. They are
 the fast half of the safety net; the fleet (next section) is the slow half, and
 neither substitutes for the other. Every test here is named as a sentence about
@@ -895,7 +895,7 @@ to read a test rather than skim it.
 
 ```console
 pip install -e .[dev]
-python -m pytest                    # all 847
+python -m pytest                    # all 1,245
 python -m pytest tests/test_marks.py
 python -m pytest tests/test_reflow.py::test_a_one_staff_system_still_has_barlines
 python -m pytest -k "barline or rehearsal"
@@ -1085,7 +1085,7 @@ is enough for anything in `detect/`, `layout.py`, `crop.py` or `reflow.py`.
 
 ```console
 pip install -e .[dev]
-python -m pytest                                     # 847 tests, no score needed
+python -m pytest                                     # 1,245 tests, no score needed
 
 sheeets engines                                      # what is installed here
 sheeets inspect score.pdf --pages 3 --overlay out/   # which staff is which
