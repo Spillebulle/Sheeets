@@ -2093,9 +2093,12 @@ def set_frame(tree: ET.ElementTree, spans: Sequence[PageRead], readings: str | P
             sum(1 for d in found if d["resolved"]))
 
 
-def one_line_pages(source, folder: Path, pages, dpi: float, engine) -> dict[int, int]:
+def one_line_pages(source, folder: Path, pages, dpi: float, engine,
+                   stretches: dict | None = None) -> dict[int, int]:
     """page (from 1) -> how many one-line staves it prints, for the pages that
-    print them and no five-line staff (`detect.single`).
+    print them and no five-line staff (`detect.single`).  A page that has
+    five-line staves as well goes into `stretches`, where one is given:
+    page -> the stretches of one line on it (`single.stretches`).
 
     Looked for on the page as the first engine is given it -- rasterised and
     turned level by `transcribe`'s own steps into `folder`, the files it would
@@ -2120,10 +2123,40 @@ def one_line_pages(source, folder: Path, pages, dpi: float, engine) -> dict[int,
     for index, path in _rasterise(src, indices, Path(folder) / "pages", dpi, most_pixels=most):
         level = _rendered(path, "deskew", Path(folder) / "pages", most)
         with Image.open(level) as image:
-            lines = single.find(np.asarray(image.convert("L")))
+            grey = np.asarray(image.convert("L"))
+        lines = single.find(grey)
         if lines.one_line_page:
             found[index + 1] = len(lines.lines)
+        elif stretches is not None:
+            some = single.stretches(grey)
+            if some:
+                stretches[index + 1] = some
     return found
+
+
+def one_line_bars(tree: ET.ElementTree, holder: Path, spans: Sequence,
+                  stretches: dict) -> tuple[dict, list[int]]:
+    """Which bars of the file are printed on the one-line stretches of their
+    page (`one_line.stretch_bars`), by where the first engine's own boxes
+    are: its reading lined up with the file's bars as every other check
+    lines it up (`witness.tokens_by_bar`)."""
+    from . import one_line, rhythm, witness
+
+    if not stretches:
+        return {}, []
+    readings = rhythm.load(holder / "first" / "xml", holder / "first" / "pages", spans)
+    staves = witness._staves(tree)
+    parts = tree.getroot().findall("part")
+
+    def bars_of(span):
+        reading = readings.get(span.page)
+        if not reading or not parts:
+            return None
+        printed = witness.printed_bars(parts[0], span.first_measure, span.measures)
+        return witness.tokens_by_bar(reading, len(staves), printed,
+                                     witness.staves_on(staves, span))
+
+    return one_line.stretch_bars(tree, spans, bars_of, stretches)
 
 
 def read_again(source, holder: Path, first, tree: ET.ElementTree, doubts: Sequence[Doubt],
@@ -2196,14 +2229,18 @@ def read_with_two_engines(
     try:
         # A page printing one-line staves is read with four lines drawn round
         # each (`one_line_pages`, `render`'s `oneline`); any other is not touched.
+        stretches: dict = {}
         try:
-            drawn = one_line_pages(source, holder / "first", pages, dpi, first)
+            drawn = one_line_pages(source, holder / "first", pages, dpi, first, stretches)
         except Exception:
-            drawn = {}
-        reading = "deskew-oneline" if drawn else "deskew"
+            drawn, stretches = {}, {}
+        reading = "deskew-oneline" if drawn or stretches else "deskew"
         if drawn:
             say(f"one-line staves on page(s) {', '.join(map(str, drawn))}: read with four "
                 "lines drawn round each")
+        if stretches:
+            say(f"one-line stretches of staff on page(s) {', '.join(map(str, sorted(stretches)))}"
+                ": read with four lines drawn round each")
         say(f"first engine: {getattr(first, 'name', first)}")
         try:
             main = transcribe(source, holder / "first" / "score.musicxml", engine=first,
@@ -2436,10 +2473,22 @@ def read_with_two_engines(
                     tree, main.pages, sign_bars, marked, forgiven))
             except Exception as exc:
                 warnings.append(f"the bar-repeat signs were not marked in the file ({exc})")
-        main = rests_as_printed(tree, holder, main, doubts, warnings, say)
-        if drawn:  # last: every check above was made on the staff as drawn
+        main = rests_as_printed(tree, holder, main, doubts, warnings, say, stretches)
+        if drawn or stretches:  # last: every check above was made on the staff as drawn
             from . import one_line
-            doubts.extend(Doubt(**found) for found in one_line.write(tree, main.pages, drawn))
+            try:
+                placed, lost = one_line_bars(tree, holder, main.pages, stretches)
+            except Exception as exc:
+                warnings.append(f"the one-line stretches were not given their bars ({exc})")
+                placed, lost = {}, sorted(stretches)
+            doubts.extend(Doubt(**found)
+                          for found in one_line.write(tree, main.pages, drawn, placed))
+            doubts.extend(Doubt(**found) for found in one_line.unplaced(lost, stretches))
+        try:  # an unpitched staff prints no key signature: none is carried onto it
+            from . import one_line
+            doubts.extend(Doubt(**found) for found in one_line.no_key_when_unpitched(tree))
+        except Exception as exc:
+            warnings.append(f"key signatures under a percussion clef were left ({exc})")
         # Last of all, and no note is touched: the words round the music.
         doubts, front_block = front_matter_of(tree, main.pages, source, pages, dpi, title,
                                               doubts, warnings, say)
@@ -2457,7 +2506,8 @@ def read_with_two_engines(
 
 
 def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
-                     doubts: list[Doubt], warnings: list[str], say) -> TranscribeResult:
+                     doubts: list[Doubt], warnings: list[str], say,
+                     stretches: dict | None = None) -> TranscribeResult:
     """The count over each multi-bar rest, read off the page and written in
     (`rest_counts.as_printed`, which has the rule).  After everything that
     holds a bar by its index: bars are added, every doubt keeps its bar and
@@ -2468,9 +2518,13 @@ def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
         readings = holder / "first" / "xml"
         part = tree.getroot().find("part")
         was = [m.get("number") for m in part.findall("measure")] if part is not None else []
+        plain = rest_counts.as_printed_pictures(readings, holder / "first" / "pages",
+                                                main.pages) if stretches else {}
         found, put = rest_counts.as_printed(
             tree, main.pages, rhythm.load(readings, holder / "first" / "pages", main.pages),
-            rest_counts.images(readings, holder / "first" / "pages", main.pages))
+            rest_counts.images(readings, holder / "first" / "pages", main.pages),
+            one_line={page: (stretches[page], plain[page]) for page in plain
+                      if page in stretches})
     except Exception as exc:
         warnings.append(f"the multi-bar rests' counts were not read off the page ({exc})")
         return main

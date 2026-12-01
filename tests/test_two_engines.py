@@ -2370,3 +2370,54 @@ def test_a_page_of_five_line_staves_is_read_as_it_always_was(tmp_path):
     result = run(folder, tmp_path, first, Canned({"page001": page([BAR])}))
     assert first.calls == ["page001-deskew"]
     assert not [d for d in result.doubts if d.kind == "one-line-staff"]
+
+
+def _mixed_scan(tmp_path):
+    """One page of four five-line staves, the third printed on one line from
+    its left end, under a percussion clef."""
+    from make_fixture import draw_page, one_line_stretch, staff_tops
+
+    folder = tmp_path / "mixed"
+    folder.mkdir()
+    image = draw_page(staves=4, space=20, width=2480, height=2000, top=300, left=250,
+                      joined=False)
+    one_line_stretch(image, staff_tops(4, 20, 2000, 300)[2], 20, 250, 2360, clef_at=270)
+    image.convert("L").save(folder / "a.png")
+    return folder
+
+
+def test_a_page_that_changes_between_five_lines_and_one_is_drawn_round_where_it_is_one(tmp_path):
+    """The first proofread part: thirteen stretches of one line on four of
+    six pages, none of them a page with no five-line staff, and none read."""
+    scan = _mixed_scan(tmp_path)
+    stretches = {}
+    whole = two.one_line_pages(scan, tmp_path / "work" / "first", None, 300.0, None, stretches)
+    assert whole == {} and list(stretches) == [1] and len(stretches[1]) == 1
+
+
+def test_the_bars_of_a_stretch_are_written_on_one_line_and_the_rest_as_read(tmp_path, monkeypatch):
+    scan = _mixed_scan(tmp_path)
+    monkeypatch.setattr(two, "one_line_bars",
+                        lambda tree, holder, spans, stretches: ({1: {0: {1}}}, []))
+    first = Canned({"page001": page([BAR, _middle_line_bar(), BAR])})
+    result = run(scan, tmp_path, first, Canned({"page001": page([BAR, _middle_line_bar(), BAR])}))
+    assert first.calls == ["page001-deskew-oneline"]
+    measures = ET.parse(result.musicxml).getroot().find("part").findall("measure")
+    assert [m.findtext("attributes/staff-details/staff-lines") for m in measures] \
+        == [None, "1", "5"]
+    assert [len(m.findall("note/unpitched")) for m in measures] == [0, 4, 0]
+    said = [d for d in result.doubts if d.kind == "one-line-staff"]
+    assert len(said) == 1 and said[0].measure == 1 and said[0].resolved
+
+
+def test_stretches_whose_bars_cannot_be_found_are_said_and_nothing_is_written(tmp_path):
+    """A canned reading leaves no boxes, as a page whose reading does not
+    line up leaves none that can be used: the file stays on five lines and
+    an open doubt names the page."""
+    scan = _mixed_scan(tmp_path)
+    first = Canned({"page001": page([BAR, _middle_line_bar()])})
+    result = run(scan, tmp_path, first, Canned({"page001": page([BAR, _middle_line_bar()])}))
+    tree = ET.parse(result.musicxml)
+    assert not list(tree.iter("staff-details"))
+    said = [d for d in result.doubts if d.kind == "one-line-staff"]
+    assert len(said) == 1 and said[0].page == 1 and not said[0].resolved

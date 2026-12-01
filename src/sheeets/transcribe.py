@@ -1407,10 +1407,16 @@ def transcribe(
     # count one reading got and another did not is not a disagreement about
     # the music.
     if page_numbers and resolve:
-        evidence = _page_evidence(src, indices, dpi, trees, say, holder)
+        # Where the pages were read with a staff drawn round their one-line
+        # stretches, the staves are counted on the page as drawn: the staff
+        # finder knows five lines only, and a page whose systems it cannot
+        # all find has its printed bar numbers thrown away.
+        counted = (_StretchesDrawn(src) if any("oneline" in label.split("-") for label in labels)
+                   else src)
+        evidence = _page_evidence(counted, indices, dpi, trees, say, holder)
         if evidence is None and any(len(tree.getroot().findall("part")) > 1
                                     for tree in trees.values()):
-            doubts.extend(_score_numbers(src, indices, dpi, ranked, say))
+            doubts.extend(_score_numbers(counted, indices, dpi, ranked, say))
         if evidence is not None:
             facts, wanted, refused, detected = evidence
             for line in refused:
@@ -1631,6 +1637,37 @@ def _detected_bars(holder: Path | None, indices: list[int]) -> dict[int, list[tu
         if systems:
             out[index] = systems
     return out
+
+
+class _StretchesDrawn:
+    """A source whose pages have a staff drawn round each one-line stretch
+    (`render.staff_round_single_lines`), for the staff finder.  A page with
+    no five-line staff at all is given as printed, as it always was."""
+
+    def __init__(self, source) -> None:
+        self._source = source
+
+    def __getattr__(self, name):
+        return getattr(self._source, name)
+
+    @property
+    def name(self) -> str:
+        return self._source.name
+
+    def page_count(self) -> int:
+        return self._source.page_count()
+
+    def load(self, index: int, dpi: float):
+        from dataclasses import replace as _replace
+
+        from .render import staff_round_single_lines
+
+        page = self._source.load(index, dpi)
+        try:
+            drawn = staff_round_single_lines(page.array, whole_pages=False)
+        except Exception:
+            return page
+        return page if drawn is page.array else _replace(page, array=drawn)
 
 
 def _page_evidence(src, indices: list[int], dpi: float,
