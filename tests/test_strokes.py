@@ -198,3 +198,25 @@ def test_a_short_beam_to_a_stem_close_by_is_not_a_roll_stroke():
     _bar(ink, x - 28, x + 31, 100, 9)              # the beam over all three
     _bar(ink, x - 28, x + 31, 118, 7)              # the second beam, stem to stem
     assert strokes.across(ink, box, "up")[0] == 0
+
+
+def test_a_word_printed_over_the_beam_is_not_a_roll_stroke():
+    """Held-out 4, a kit part: "Reff" stands a third of a space above the
+    beam of the first cymbal note of a group.  The beam leaves that stem to
+    the right only, so its rows are not full across, the stem was followed on
+    through it into the letters, and the serifs of two letters crossed the
+    column on both sides: 2 notes rolled where the key rolls none, at any
+    threshold on the ink that keeps a publisher's thin strokes.  Nothing is
+    looked for past a beam."""
+    ink = _page()
+    box = _head(ink, 100, 200)
+    x = _stem_up(ink, box, 60)                     # on through the beam, as a letter's stroke is
+    _bar(ink, x, x + 120, 100, 9)                  # the beam, away to the right
+    _bar(ink, x - 12, x + 14, 86, 4)               # serifs of the word above it
+    assert strokes.across(ink, box, "up")[0] == 0
+    plain = _page()
+    box = _head(plain, 100, 200)
+    x = _stem_up(plain, box, 100)
+    _bar(plain, x, x + 120, 100, 9)
+    _bar(plain, x - 9, x + 12, 140, 9, slope=-0.15)
+    assert strokes.across(plain, box, "up")[0] == 1

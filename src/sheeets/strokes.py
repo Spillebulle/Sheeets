@@ -193,6 +193,30 @@ def _crossings(ink, box, stem, others, sx, left, right, run, w, space) -> int:
         else:
             win[y:end, :] = False
         y = end
+    # Past a beam there is no stem.  The first stem of a beamed group has its
+    # beam on one side only, so the rows of it are not full, and a word
+    # printed over the group ("Reff", close above the beam) crossed the
+    # followed column on both sides: two notes of a held-out kit part were
+    # given a roll.  A beam here is 0.3 of a space of rows solid for 0.9 of a
+    # head on either side of the stem.
+    span = int(round(0.9 * w))
+    a, b = left - (sx - half), right - (sx - half)
+    solid = win[:, max(0, a - span):a].all(axis=1) | win[:, b + 1:b + 1 + span].all(axis=1)
+    beams, y = [], 0
+    while y < len(solid):
+        if not solid[y]:
+            y += 1
+            continue
+        end = y
+        while end < len(solid) and solid[end]:
+            end += 1
+        if end - y >= 0.3 * space:
+            beams.append((y, end))
+        y = end
+    if beams and stem == "up":
+        win[:max(end for _start, end in beams), :] = False
+    elif beams:
+        win[min(start for start, _end in beams):, :] = False
     for o in others:
         win[max(0, int(o[1]) - 1 - y0):max(0, int(o[3]) + 2 - y0),
             max(0, int(o[0]) - 1 - (sx - half)):max(0, int(o[2]) + 2 - (sx - half))] = False
