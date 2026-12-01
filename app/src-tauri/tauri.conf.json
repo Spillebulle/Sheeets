@@ -1,0 +1,53 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Sheeets",
+  "version": "../package.json",
+  "identifier": "io.github.spillebulle.sheeets",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../../src/sheeets/server/web"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Sheeets",
+        "label": "main",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 360,
+        "minHeight": 520,
+        "resizable": true,
+        "decorations": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data:; connect-src 'self' ipc: http://ipc.localhost https: http://localhost:* http://127.0.0.1:*"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "deb", "rpm", "appimage"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.png",
+      "icons/icon.ico"
+    ],
+    "category": "Music",
+    "publisher": "Spillebulle",
+    "homepage": "https://github.com/Spillebulle/Sheeets",
+    "license": "GPL-3.0-or-later",
+    "licenseFile": "../../LICENSE",
+    "shortDescription": "Sheet music read from scans, on the stand",
+    "longDescription": "Sheeets reads scans, photographs and PDFs of sheet music into MusicXML on a server of your own, lists every bar it is not sure of, and shows the result on the stand. This app is the window onto that server: it uploads, reviews, plays from and edits what the server holds. It reads no page itself.",
+    "linux": {
+      "appimage": { "bundleMediaFramework": false }
+    },
+    "windows": {
+      "nsis": { "installMode": "currentUser" }
+    }
+  }
+}
