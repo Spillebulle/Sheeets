@@ -1,13 +1,20 @@
 // The app-wide session: one Api, the token, and why the user was signed out.
 import { Api } from "./api";
+import { clearServer, inShell, loadServer, saveServer } from "./server";
 import { clearToken, loadToken, saveToken } from "./session";
+
+/** True inside the desktop or Android app, where the server has an address
+ *  of its own; in a browser the server is the one that served this page. */
+export const shell = inShell();
+
+export const server = $state({ base: shell ? loadServer() : "" });
 
 export const session = $state({
   token: loadToken() as string | null,
   notice: "" as string,
 });
 
-export const api = new Api("", () => session.token, (why) => signOut(why));
+export const api = new Api(() => server.base, () => session.token, (why) => signOut(why));
 
 export function signIn(token: string): void {
   saveToken(token);
@@ -19,6 +26,25 @@ export function signOut(why = ""): void {
   clearToken();
   session.token = null;
   session.notice = why;
+}
+
+/** Use this server from now on (the app only).  A token belongs to the
+ *  server that made it, so a different address starts signed out.  False
+ *  when the address could not be kept and will be asked for again. */
+export function useServer(url: string): boolean {
+  if (url !== server.base) signOut();
+  const kept = saveServer(url);
+  server.base = url;
+  return kept;
+}
+
+/** Forget the server and start again at the address screen.  The page is
+ *  loaded afresh: pictures and answers held in memory are that server's. */
+export function leaveServer(): void {
+  clearToken();
+  clearServer();
+  location.hash = "";
+  location.reload();
 }
 
 /** The current location, from the hash: `#/review/<id>` → ["review", "<id>"]. */

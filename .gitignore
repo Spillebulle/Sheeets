@@ -30,3 +30,9 @@ venv/
 # Node, and the web UI built from app/ (npm run build writes it)
 node_modules/
 src/sheeets/server/web/
+
+# The desktop and Android shell (app/src-tauri): what cargo builds, and what
+# Tauri generates. gen/android is made afresh by `tauri android init` in the
+# release workflow and is not kept.
+app/src-tauri/target/
+app/src-tauri/gen/

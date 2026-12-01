@@ -1,6 +1,8 @@
 <script lang="ts">
   import { ArrowLeft } from "@lucide/svelte";
-  import { api } from "../lib/client.svelte";
+  import { api, leaveServer, server, shell } from "../lib/client.svelte";
+  import { external } from "../lib/external";
+  import { __version__ } from "../lib/version";
   import PrefsEditor from "../components/viewer/PrefsEditor.svelte";
   import { applyTheme, loadTheme, type Theme } from "../lib/theme";
   import { full, relative } from "../lib/time";
@@ -61,6 +63,14 @@
     }
   }
 
+  // The app only.  This device's token is the old server's: it is signed out
+  // there if the server can be reached, and forgotten here either way.
+  async function changeServer() {
+    const mine = devices.find((d) => d.this);
+    if (mine) await api.del(`/api/devices/${mine.id}`).catch(() => {});
+    leaveServer();
+  }
+
   async function revoke(device: Device) {
     error = "";
     try {
@@ -99,6 +109,19 @@
     </div>
   </div>
 </section>
+
+{#if shell}
+<section>
+  <div class="eyebrow">Server</div>
+  <div class="setting">
+    <div class="grow">
+      <div class="title address">{server.base}</div>
+      <div class="hint">Where this app finds your music. Changing it signs this device out.</div>
+    </div>
+    <button class="btn outline" onclick={changeServer}>Change server</button>
+  </div>
+</section>
+{/if}
 
 <section class="wide" id="viewer">
   <h2>Viewer</h2>
@@ -146,9 +169,24 @@
     <code class="token">{readerToken}</code>
   {/if}
 </section>
+
+<section>
+  <div class="eyebrow">About</div>
+  <div class="setting">
+    <div class="grow">
+      <div class="title">Sheeets {__version__}</div>
+      <div class="hint">{shell
+        ? "A newer app, when there is one, is on the releases page. Install it over this one."
+        : "There is an app for Windows, Linux and Android. It connects to this server."}</div>
+    </div>
+    <a class="btn outline" href="https://github.com/Spillebulle/Sheeets/releases/latest" target="_blank"
+      rel="noreferrer noopener" use:external>{shell ? "Releases" : "Get the app"}</a>
+  </div>
+</section>
 {/if}
 
 <style>
+  .address { overflow-wrap: anywhere; font-family: var(--font-figure); font-size: var(--text-small); }
   .maker { display: flex; gap: var(--s2); }
   .maker .field { flex: 1; }
   .token { display: block; padding: var(--s2) var(--s3); background: var(--field); border: 1px solid var(--line); border-radius: var(--r-ctl); font-family: var(--font-figure); font-size: var(--text-small); color: var(--text-strong); overflow-wrap: anywhere; user-select: all; }

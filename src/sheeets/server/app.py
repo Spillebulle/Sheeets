@@ -23,6 +23,7 @@ from xml.etree import ElementTree as ET
 
 from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
@@ -81,6 +82,29 @@ def proxy_options() -> dict:
     return {"proxy_headers": True, "forwarded_allow_ips": trusted}
 
 
+# Where the desktop and Android apps load the interface from.  The shells
+# carry the interface inside themselves, so every call they make to a server
+# is cross-origin: WebView2 on Windows and the Android WebView serve it from
+# http://tauri.localhost (https where the shell asks for that), WebKit on
+# Linux and macOS from tauri://localhost.
+APP_ORIGINS = ("http://tauri.localhost", "https://tauri.localhost", "tauri://localhost")
+
+
+def app_origins() -> list[str]:
+    """The origins whose pages may read this server's answers.
+
+    The apps' own, and any more named in SHEEETS_APP_ORIGINS (comma-separated;
+    a development server's address, say).  Never every origin: the server is
+    told who is asking by a bearer token and not by a cookie, so an allowed
+    origin gains nothing it has no token for, but there is no reason for a
+    page on some other site to be able to read a sign-in's answer at all.
+    """
+    more = [o.strip().rstrip("/") for o in os.environ.get("SHEEETS_APP_ORIGINS", "").split(",")]
+    if any("*" in o for o in more):
+        raise ValueError("SHEEETS_APP_ORIGINS must name each origin, not '*'.")
+    return [*APP_ORIGINS, *(o for o in more if o)]
+
+
 def _bearer(request: Request) -> str:
     header = request.headers.get("authorization", "")
     return header[7:].strip() if header.lower().startswith("bearer ") else ""
@@ -132,6 +156,13 @@ def create_app(settings: Settings) -> FastAPI:
     store = Store(settings)
     app = FastAPI(title="Sheeets", version=__version__, openapi_url="/api/openapi.json",
                   docs_url="/api/docs", redoc_url=None)
+    # No credentials: sign-in is the Authorization header the app writes, and
+    # no cookie exists for a browser to attach.  X-Pages is read by Review and
+    # Proofread.  A preflight is kept for the two hours Chromium allows.
+    app.add_middleware(CORSMiddleware, allow_origins=app_origins(), allow_credentials=False,
+                       allow_methods=["GET", "POST", "PUT", "DELETE"],
+                       allow_headers=["Authorization", "Content-Type"],
+                       expose_headers=["X-Pages"], max_age=7200)
     app.state.store = store
     app.state.limiter = auth.RateLimiter()
     # Until the account exists, setup needs this code, which `serve` prints to

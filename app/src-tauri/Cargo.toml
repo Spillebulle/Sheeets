@@ -1,0 +1,47 @@
+[package]
+name = "sheeets-app"
+# Kept in step with src/sheeets/__init__.py, which is the version;
+# tests/test_versions.py fails when any of the copies disagrees.
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77.2"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/Spillebulle/Sheeets"
+description = "Sheet music read from scans, on the stand"
+default-run = "sheeets-app"
+publish = false
+
+# The program is `sheeets-app`, not `sheeets`: `sheeets` is the command line
+# this repository's Python package installs, and a .deb putting another
+# program of that name in /usr/bin would shadow one with the other.
+[[bin]]
+name = "sheeets-app"
+path = "src/main.rs"
+
+# Android loads the app as a shared library; the desktop binary links the rlib.
+[lib]
+name = "sheeets_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+# Tauri decides at compile time whether the window loads the interface built
+# into the binary or a development server, by this feature. `tauri build`
+# passes it and a plain `cargo build --release` does not; Brokey shipped an
+# installer that opened "localhost refused to connect" that way. A default
+# feature cannot be forgotten. `npm run app:dev` opts back out.
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2.6", features = [] }
+
+[dependencies]
+tauri = { version = "2.11", features = [] }
+tauri-plugin-opener = "2.5"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

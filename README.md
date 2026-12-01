@@ -25,6 +25,41 @@ below) — and those work as documented, but the direction is transcription:
 any image or PDF in, the whole of its music out as **MusicXML**, which
 MuseScore, Sibelius, Dorico and Finale all open.
 
+## Download the app
+
+**Sheeets 0.1.0.** Sheeets also runs as a server (`sheeets serve`, or the image
+in [`docker/`](docker/README.md)) with an interface for uploading scans,
+reviewing the doubts, editing, and playing from the result on a music stand.
+Any browser can open it. The app is that same interface in a window of its
+own, for a tablet on the stand or a desktop. Take the file for your system, or
+browse the [release itself](https://github.com/Spillebulle/Sheeets/releases/latest)
+for the notes.
+
+| Your system | x86-64 | ARM64 |
+|---|---|---|
+| Android 7 and later | not built | [`.apk`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.0/sheeets-0.1.0.apk), also for 32-bit ARM |
+| Windows 11, Windows 10 | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.0/sheeets-setup-0.1.0-x64.exe) | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.0/sheeets-setup-0.1.0-arm64.exe) |
+| Debian, Ubuntu, Mint, Pop!_OS | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.0/sheeets_0.1.0_amd64.deb) | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.0/sheeets_0.1.0_arm64.deb) |
+| Fedora, RHEL, openSUSE | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.0/sheeets-0.1.0-1.x86_64.rpm) | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.0/sheeets-0.1.0-1.aarch64.rpm) |
+| Any other Linux | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.0/Sheeets-0.1.0-x86_64.AppImage), one file with nothing to install | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.0/Sheeets-0.1.0-aarch64.AppImage) |
+
+The app needs a Sheeets server to talk to: it reads no page itself and keeps
+nothing offline yet. It asks for the server's address the first time it
+starts. A server on another machine has to be reached over `https://`, and
+has to be this version or newer; an older one answers a browser and not the
+app, and the app says so.
+
+On Android, open the `.apk` and allow your browser or file manager to install
+apps when asked. On Windows the setup program installs for you alone and asks
+for no Administrator; it is not signed, so SmartScreen shows "Windows
+protected your PC" the first time, and More info, Run anyway goes on. Windows
+10 without the WebView2 runtime gets it fetched by the installer. On Linux
+the `.deb` and `.rpm` pull in WebKitGTK 4.1, and the program they install is
+`sheeets-app`, so that it does not take the name of the command line below.
+
+What has been run and what has not, how a release is cut, and what the app
+leaves out: [`docs/apps.md`](docs/apps.md).
+
 ## Transcribing
 
 `transcribe` reads every page with an optical music recognition engine (not
