@@ -1,0 +1,131 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # The release files are only exercised when a release is built, which is
+  # the worst moment to discover a typo in one. They cost seconds to check.
+  packaging:
+    name: packaging files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Parse
+        run: |
+          python3 - <<'PY'
+          import json, sys, yaml
+          bad = False
+          for f in ['.github/workflows/ci.yml', '.github/workflows/release.yml']:
+              try:
+                  yaml.safe_load(open(f, encoding='utf-8'))
+              except Exception as e:
+                  bad = True
+                  print(f'{f}: {e}')
+          for f in ['app/src-tauri/tauri.conf.json', 'app/src-tauri/capabilities/default.json']:
+              try:
+                  json.load(open(f, encoding='utf-8'))
+              except Exception as e:
+                  bad = True
+                  print(f'{f}: {e}')
+          sys.exit(1 if bad else 0)
+          PY
+      - name: Shell syntax
+        run: |
+          for f in tools/*.sh docker/*.sh; do
+            bash -n "$f"
+          done
+      - name: The release has notes
+        run: |
+          version=$(grep -m1 '^__version__' src/sheeets/__init__.py | cut -d'"' -f2)
+          sh tools/release-notes.sh "$version"
+
+  # The interface: its tests (which include that every copy of the version
+  # agrees), its types, and the build both the server and the apps carry.
+  app:
+    name: interface
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: app
+      - run: npm test
+        working-directory: app
+      - run: npm run check
+        working-directory: app
+      - run: npm run build
+        working-directory: app
+
+  # The Python package: every stage and the server, with no score and no OMR
+  # engine. tesseract and LilyPond are there so that the tests that use them
+  # run and do not skip; the packages are the image's own list
+  # (docker/Dockerfile) without the engines.
+  python:
+    name: python
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr lilypond \
+            fontconfig fonts-dejavu-core libgl1 libglib2.0-0
+          pip install -e ".[dev,server]"
+      - run: python -m pytest -q
+
+  # The shell. ubuntu-22.04 rather than latest, matching the release.
+  shell:
+    name: shell ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev patchelf
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: app
+      # The Tauri build script wants the built interface to exist.
+      - run: npm run build
+        working-directory: app
+      - name: Format
+        run: cargo fmt --manifest-path app/src-tauri/Cargo.toml --check
+      - name: Clippy
+        run: cargo clippy --manifest-path app/src-tauri/Cargo.toml --all-targets
+      - name: Test
+        run: cargo test --manifest-path app/src-tauri/Cargo.toml

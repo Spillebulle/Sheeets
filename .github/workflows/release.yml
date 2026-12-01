@@ -1,0 +1,270 @@
+name: Release
+
+# Cutting a release is pushing a tag `v<version>`; everything below follows
+# from that. `workflow_dispatch` builds and packages everything and publishes
+# nothing, which is how a change to this file is rehearsed without spending a
+# tag. The shape is Brokey's release workflow; `docs/apps.md` says where it
+# differs and why.
+#
+# What is released is the app: a window onto a Sheeets server, for Windows,
+# Linux and Android. The server itself is the Docker image (`docker/`) and is
+# not built or published here.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: write
+
+jobs:
+  desktop:
+    name: build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # ubuntu-22.04, not latest: a binary built against an old glibc runs
+          # on newer distributions and not the other way round.
+          - { os: ubuntu-22.04,     target: x86_64-unknown-linux-gnu,  deb: amd64, rpm: x86_64  }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, deb: arm64, rpm: aarch64 }
+          - { os: windows-latest,   target: x86_64-pc-windows-msvc,    arch: x64   }
+          # Built on the x64 runner for the ARM target, which is how Tauri's
+          # documentation builds an ARM64 NSIS installer.
+          - { os: windows-latest,   target: aarch64-pc-windows-msvc,   arch: arm64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+          key: ${{ matrix.target }}
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          # xdg-utils: the AppImage bundler shells out to xdg-open and the
+          # ARM runner image does not carry it (Brokey's workflow found that).
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils \
+            rpm file desktop-file-utils
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: app
+
+      - name: Version
+        run: |
+          set -eu
+          version=$(grep -m1 '^__version__' src/sheeets/__init__.py | cut -d'"' -f2)
+          [ -n "$version" ] || { echo "no __version__ in src/sheeets/__init__.py" >&2; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Test
+        working-directory: app
+        run: |
+          npm test
+          npm run check
+
+      # `tauri build` runs `npm run build` itself (beforeBuildCommand), then
+      # compiles the shell in release and wraps it.
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        working-directory: app
+        run: npm run app:build -- --target ${{ matrix.target }} --bundles deb,rpm,appimage
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        working-directory: app
+        run: npm run app:build -- --target ${{ matrix.target }} --bundles nsis
+
+      # The bundler names its files after productName and its own idea of the
+      # architecture. The release's names are the house's (Brokey's README has
+      # the same table), and the README's download links are built from them.
+      # Exactly one file of each kind, or the step fails: a glob that matched
+      # nothing would otherwise publish a release with a file missing.
+      - name: Stage
+        run: |
+          set -eu
+          bundle="app/src-tauri/target/${{ matrix.target }}/release/bundle"
+          mkdir -p dist
+          one() {
+            set -- "$1" "$2" $(ls $1 2>/dev/null || true)
+            [ $# -eq 3 ] || { echo "expected one file matching $1, found $(($# - 2))" >&2; exit 1; }
+            cp "$3" "dist/$2"
+          }
+          if [ "$RUNNER_OS" = Linux ]; then
+            one "$bundle/deb/*.deb"           "sheeets_${VERSION}_${{ matrix.deb }}.deb"
+            one "$bundle/rpm/*.rpm"           "sheeets-${VERSION}-1.${{ matrix.rpm }}.rpm"
+            one "$bundle/appimage/*.AppImage" "Sheeets-${VERSION}-${{ matrix.rpm }}.AppImage"
+          else
+            one "$bundle/nsis/*-setup.exe"    "sheeets-setup-${VERSION}-${{ matrix.arch }}.exe"
+          fi
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  # The Android app. No sibling ships one, so nothing here is copied from a
+  # workflow known to work; `docs/apps.md` keeps the list of what the first
+  # run has to show. The Gradle project is not kept in the repository:
+  # `tauri android init` writes it afresh here, so it cannot go stale against
+  # the Tauri version, and the APK is signed after the build with the SDK's
+  # own tools, so no signing setup has to be patched into generated files.
+  android:
+    name: build Android
+    runs-on: ubuntu-latest
+    env:
+      # The two the tablet and a phone are: 64-bit ARM, and 32-bit for an
+      # older device. One APK holds both.
+      RUST_TARGETS: aarch64-linux-android,armv7-linux-androideabi
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ env.RUST_TARGETS }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+          key: android
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: app
+
+      # The runner image carries the Android SDK and an NDK and says where.
+      - name: Find the SDK
+        run: |
+          set -eu
+          [ -d "${ANDROID_HOME:-}" ] || { echo "the runner has no ANDROID_HOME" >&2; exit 1; }
+          ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          [ -d "$ndk" ] || { echo "the runner has no NDK" >&2; exit 1; }
+          echo "NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          [ -x "$tools/apksigner" ] && [ -x "$tools/zipalign" ] || { echo "no apksigner in $tools" >&2; exit 1; }
+          echo "BUILD_TOOLS=$tools" >> "$GITHUB_ENV"
+          version=$(grep -m1 '^__version__' src/sheeets/__init__.py | cut -d'"' -f2)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # `tauri icon` after `init`: that is when there is a project for the
+      # launcher icons to go into.
+      - name: Build
+        working-directory: app
+        run: |
+          set -eu
+          npx tauri android init --ci
+          npx tauri icon src-tauri/icons/app-icon.png
+          npx tauri android build --ci --apk --target aarch64 --target armv7
+
+      # A release APK comes out of Gradle unsigned, and Android installs
+      # nothing unsigned. With the four secrets it is signed with the
+      # release key. Without them it is signed with a key made here and
+      # thrown away, so that a rehearsal still exercises every step, and it
+      # is named for what it is: an APK signed with a different key each time
+      # cannot be installed over the one before, so it is never published
+      # (the publish job refuses the name). A step that does less than it
+      # looks like it does must say so.
+      - name: Sign
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -eu
+          set -- $(find app/src-tauri/gen/android/app/build/outputs/apk -name '*release*.apk')
+          [ $# -eq 1 ] || { echo "expected one release APK, found $#: $*" >&2; exit 1; }
+          unsigned=$1
+          store="$RUNNER_TEMP/sheeets.jks"
+          name="sheeets-${VERSION}.apk"
+          if [ -n "${ANDROID_KEYSTORE_BASE64}" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$store"
+          else
+            echo "::warning title=The APK is not signed with the release key::ANDROID_KEYSTORE_BASE64 is not set, so this APK is signed with a key made for this run and is not published. Set ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD (docs/apps.md says how the keystore is made) and the release carries an APK."
+            export ANDROID_KEYSTORE_PASSWORD=throwaway ANDROID_KEY_PASSWORD=throwaway ANDROID_KEY_ALIAS=throwaway
+            keytool -genkeypair -keystore "$store" -storepass throwaway -keypass throwaway \
+              -alias throwaway -keyalg RSA -keysize 2048 -validity 1 -dname "CN=throwaway"
+            name="sheeets-${VERSION}-THROWAWAY-KEY.apk"
+          fi
+          mkdir -p dist
+          "$BUILD_TOOLS/zipalign" -p -f 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
+          "$BUILD_TOOLS/apksigner" sign --ks "$store" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --ks-key-alias "$ANDROID_KEY_ALIAS" --out "dist/$name" "$RUNNER_TEMP/aligned.apk"
+          rm -f "$store"
+          "$BUILD_TOOLS/apksigner" verify --verbose "dist/$name" | head -5
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/*.apk
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: [desktop, android]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Release notes
+        run: |
+          set -eu
+          version="${GITHUB_REF_NAME#v}"
+          declared=$(grep -m1 '^__version__' src/sheeets/__init__.py | cut -d'"' -f2)
+          if [ "$version" != "$declared" ]; then
+            echo "tag ${GITHUB_REF_NAME} does not match src/sheeets/__init__.py's ${declared}" >&2
+            exit 1
+          fi
+          sh tools/release-notes.sh "$version" > "$RUNNER_TEMP/release-notes.md"
+          cat "$RUNNER_TEMP/release-notes.md"
+
+      # An APK signed with a run's own key is not a release (see Sign above).
+      - name: Leave out what is not a release
+        run: |
+          set -eu
+          for f in artifacts/*THROWAWAY-KEY*; do
+            [ -e "$f" ] || continue
+            echo "::warning title=This release has no APK::$(basename "$f") was signed with a throwaway key because the signing secrets are not set, and is left out. The README's APK link will not resolve for ${GITHUB_REF_NAME} until a release is cut with them."
+            rm "$f"
+          done
+
+      # The title is the bare version, built from the tag so it cannot drift
+      # (STYLE-GUIDE.md §17.2). The body is the changelog section, verbatim.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la artifacts
+          gh release create "$GITHUB_REF_NAME" \
+            --title "${GITHUB_REF_NAME#v}" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            artifacts/*
