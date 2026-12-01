@@ -482,6 +482,15 @@ touched only with their OK.
   lacked `copista-2m`'s, so every second reading failed on the server and no
   test could see it. Pancake's `sheeets:latest` still lacks it until rebuilt.
   After a deploy, read one real piece and look for "was not read again".
+- **The apps** (2026-12-01; `docs/apps.md`, and `NOTES.md`, "The apps: a shell
+  round the interface"): `app/src-tauri/` is a thin Tauri 2 shell, built and
+  published by `.github/workflows/release.yml` on a `v*` tag. The page talks
+  to the server itself, so the server must name the apps' origins
+  (`APP_ORIGINS` in `server/app.py`; never a wildcard) and must be deployed
+  before an app can use it. The version has copies; `app/src/lib/version.test.ts`
+  holds them to `src/sheeets/__init__.py`. Only the Windows installer has
+  been run. Never write a file called `notes.md` here: on Windows it is
+  `NOTES.md`.
 - Look at the review screen beside the scan, as with the PDF: doing so found
   engine-difference doubts with no bar number and a reading drawn off the
   bottom of its page, neither visible in any figure.

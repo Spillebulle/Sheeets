@@ -9480,3 +9480,100 @@ imports from `tools/` or reads from `app/` needs its file in all three places.
 Not done after any of the four: reading one real piece on the new build and
 looking for "was not read again". Pieces read before a deploy keep their old
 reading until they are read again.
+
+## The apps: a shell round the interface (2026-12-01)
+
+The owner asked for installers on GitHub "like our other apps". There was no
+native shell at all, so this is the first one: Tauri 2 round the built
+interface, a release workflow, and a download table in the README.
+`docs/apps.md` is the how-to; this is what was measured and decided.
+
+**What the siblings do.** Seven have a release workflow. Only Brokey is
+Tauri (the rest are egui or browser extensions), so Brokey is the model:
+tag `v*` publishes, `workflow_dispatch` rehearses, runners `ubuntu-22.04`,
+`ubuntu-22.04-arm`, `windows-latest`, the notes are the changelog section
+verbatim, the README links each file of one release by name. **None of them
+builds an APK**, so no Android signing convention exists to copy and no
+Android secret exists in any of their repositories. What was not copied:
+Brokey's own `.deb`/`.rpm` scripts (they enrol the machine in the package
+archive), its WiX MSI inside a setup executable, the Arch package and the
+AUR push. Tauri's bundler makes the `.deb`, `.rpm`, AppImage and an NSIS
+setup program instead, renamed to the house's file names.
+
+**Every call already went through one class.** `grep` for `/api`, `fetch(`,
+`href`, `EventSource`, `download` over `app/src`: 90 call sites, all of
+them `api.get/post/put/del/request/blobUrl/text/follow` or the two helpers
+in `pages.ts` that take the `Api`. Images, SVG pages
+and downloads are fetched with the token and shown from blob addresses,
+because an `<img>` cannot send a bearer header. So the base address is one
+constructor argument, now a function (`Api`, `client.svelte.ts`). The only
+`fetch(` outside `Api` is a parameter of that name in `markstore.older`.
+
+**CORS on the server, not Tauri's HTTP plugin.** The plugin needs no server
+change, but it carries bodies through the app's message channel; the
+WebView's own `fetch` streams an upload and the job events as a browser
+does. The cost is a server change that has to be deployed first, and one
+preflight per address (cached two hours). The origins were read off the
+running app, not assumed: WebView2 reports `http://tauri.localhost`.
+`tauri://localhost` (Linux) and the Android origin are from Tauri's
+documentation and have not been observed.
+
+**A server without the change looks exactly like no server.** A refused
+cross-origin answer and a dead address are the same `TypeError` to a page.
+Asked again with `mode: "no-cors"` the answer is opaque but exists, which
+tells them apart. Measured in the built app: `nothing-here.invalid` says no
+server answered; `example.com` and `https://sheeets.blarrowtv.com` (live,
+without the change: 200 on `/api/health`, no `access-control-allow-origin`)
+say the server does not let the app in; a scratch server from this branch
+goes on to setup. The sentence has to cover both a Sheeets server that is
+too old and a site that is not Sheeets, because the app cannot tell which.
+
+**Run in the built app on this PC** against a scratch server from this
+branch (port 38765, its own data folder): address screen, `http://` to
+another machine refused, setup with the code, an upload (multipart, then the
+row saying Queued and "1 queued" in the bar, so the health poll and the job
+row both crossed origins), Settings with the server row, the device listed
+as "Sheeets app on Windows" (it said "Edge on Windows" before, the WebView's
+claim), restart with address and token kept, Change server (the server's log has
+`DELETE /api/devices/<id>` 204, and the app is back at the address screen
+with neither address nor token kept), and a cold start with the server down. The server's log shows the preflights
+(`OPTIONS /api/setup`, `/api/health`, `/api/pieces`, all 200). The browser
+build served by the same server still asks `/api/setup` of its own origin
+and shows no server screen.
+
+**Sizes.** The NSIS setup program is 1,547,494 bytes and `sheeets-app.exe`
+3,662,848, with the 1.1 MB interface inside it; WebView2 is the system's.
+The first release build took more than three minutes here (not timed
+closer).
+
+**Four things that were wrong first.**
+
+- `http://[::1]:*` in the content policy's `connect-src`: Chromium said "an
+  invalid source … will be ignored". An IPv6 host cannot be named with any
+  port, so `[::1]` is not accepted as an address either.
+- The "too old" sentence was shown for `example.com`. It said the server
+  had to be updated; it now says what is known.
+- The version check was first going to be a Python test. The image runs the
+  whole suite and holds neither `app/src-tauri` nor `CHANGELOG.md` (see the
+  section above this one: the same fault, twice already). It is a vitest
+  file, `app/src/lib/version.test.ts`, which the image never runs.
+- The publish job wrote its notes to `notes.md` in the checkout. Rehearsing
+  that step on this PC overwrote and then deleted `NOTES.md`: Windows file
+  names do not tell the two apart. Restored from git, nothing lost; the
+  workflow writes to `$RUNNER_TEMP/release-notes.md`. Do not name a file
+  `notes.md` in this repository.
+
+**The opener is scoped.** `opener:allow-open-url` allows `https://*` only.
+Asked from the page's console in the built app, the releases address opened
+in the system's browser and `file:///C:/Windows/win.ini` came back "Not
+allowed to open url".
+
+**Not verified, and it is most of the release.** No Linux bundle, no ARM64
+Windows installer and no APK has been built: this PC has no Android SDK and
+the workflows have never run. They were parsed as YAML, the three shell
+steps that need no runner (version, staging with its "exactly one file"
+guard, notes with the tag check) were run here against the real bundle, and
+the rest was compared with Brokey's workflow line by line. `actionlint` was
+not available. On Android nothing is known: the origin, the file chooser,
+downloads through a blob link, the pen, the pedal. The first
+`workflow_dispatch` run is the test, and the tablet is the second.

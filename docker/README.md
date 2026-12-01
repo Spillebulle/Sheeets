@@ -58,6 +58,13 @@ address. The compose network has a fixed subnet (`172.30.0.0/24`), so a
 request NPM forwards to the published port arrives from the gateway
 `172.30.0.1`. That address and the host's own are the trusted ones.
 
+The desktop and Android apps (`docs/apps.md`) call the server from their own
+origin, which the server allows by name: `http://tauri.localhost`,
+`https://tauri.localhost` and `tauri://localhost`, without credentials.
+`SHEEETS_APP_ORIGINS` adds more, comma-separated (`*` is refused); nothing
+needs setting for the released apps. A server built before 2026-12-01 does
+not send those headers, and the apps say it does not let them in.
+
 The proxy should allow request bodies of at least 200 MB (the upload limit,
 `SHEEETS_MAX_UPLOAD_MB`) and must not buffer `text/event-stream` responses
 (the server sends `X-Accel-Buffering: no`).
