@@ -11,12 +11,17 @@ type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 export const SIGNED_OUT = "You have been signed out. Sign in again.";
 
 export class Api {
+  /** `base` is the server's address, or a function giving it where it can
+   *  change while the app runs (the desktop and Android apps); "" is the
+   *  server this page was served by. */
   constructor(
-    readonly base: string,
+    private where: string | (() => string),
     private token: () => string | null,
     private onSignedOut: (why: string) => void,
     private fetcher: Fetcher = (input, init) => fetch(input, init),
   ) {}
+
+  get base(): string { return typeof this.where === "string" ? this.where : this.where(); }
 
   url(path: string): string { return this.base + path; }
 

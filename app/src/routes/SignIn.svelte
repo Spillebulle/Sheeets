@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, session, signIn } from "../lib/client.svelte";
+  import { api, leaveServer, server, session, shell, signIn } from "../lib/client.svelte";
   import { deviceLabel } from "../lib/device";
 
   let name = $state("");
@@ -34,6 +34,10 @@
     <label class="stack">This device<input class="field" bind:value={label} /></label>
     {#if error}<p class="error">{error}</p>{/if}
     <button class="btn primary" disabled={busy}>Sign in</button>
+    {#if shell}
+      <p class="where"><span>{server.base}</span>
+        <button type="button" class="btn ghost" onclick={leaveServer}>Change server</button></p>
+    {/if}
   </form>
 </main>
 
@@ -44,4 +48,7 @@
   .mark { width: var(--mark); height: var(--mark); border-radius: 3px; background: var(--accent); }
   .notice { margin: 0; color: var(--caution); font-size: var(--text-control); }
   .btn { align-self: flex-start; }
+  .where { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--s2); font-size: var(--text-small); color: var(--text-dim); border-top: 1px solid var(--line-soft); padding-top: var(--s3); }
+  .where span { overflow-wrap: anywhere; min-width: 0; }
+  .where .btn { flex: none; }
 </style>
