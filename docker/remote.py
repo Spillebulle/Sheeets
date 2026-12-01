@@ -25,7 +25,8 @@ from pathlib import Path
 import httpx
 
 ROOT = Path(__file__).resolve().parent.parent
-CONTEXT = ["pyproject.toml", "README.md", "LICENSE", "src", "tests", "tools/make_fixture.py", "docker",
+CONTEXT = ["pyproject.toml", "README.md", "LICENSE", "src", "tests", "tools/make_fixture.py", "tools/labels.py", "tools/labels_verovio.py",
+           "tools/percussion_parts.py", "tools/percussion_pick.py", "docker",
            "app/src/lib/prefs.ts", ".dockerignore"]
 NEVER = (".pdf", ".mxl", ".musicxml", ".pyc")
 
