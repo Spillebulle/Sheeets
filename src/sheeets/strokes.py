@@ -243,10 +243,12 @@ def _crossings(ink, box, stem, others, sx, left, right, run, w, space) -> int:
             while end < rows and on[end]:
                 end += 1
             # A ledger line or a slur's end crosses a stem too, and is thin:
-            # a stroke's ink beside the stem is a fifth of a space thick over
-            # most of a head's width.
+            # a tenth of a space by a head of ink is asked for.  The reach
+            # rule above is what stops a ledger line; 0.18 here lost the thin
+            # strokes of a hand-engraved part (12 found of 45).
             mass = float((count_l[y:end] + count_r[y:end]).sum())
-            if 0.12 * space <= end - y <= 0.65 * space and count_long[y:end].max() < need                     and mass >= 0.18 * space * w:
+            if 0.12 * space <= end - y <= 0.65 * space and count_long[y:end].max() < need \
+                    and mass >= 0.10 * space * w:
                 count += 1
             y = end
         best = max(best, count)
