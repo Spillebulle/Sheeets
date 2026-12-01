@@ -8879,3 +8879,573 @@ line on a grey photocopy.
   the title. That is the renderer's, and the viewer's to place.
 - `detect/` missed an indented first staff on one engraved page and three
   systems on one real page; the reader works with the staves it is given.
+
+## Rolls and multi-bar rests on real parts (2026-11-30)
+
+The owner read some of their own percussion parts on the server and reported
+two things: a rest of many bars (one bar, a thick line, a number over it)
+came out wrong nearly every time, and the strokes across a stem that mark a
+roll "almost never came with".  Both were true, both were quiet, and neither
+shows in any figure the benchmarks printed: `notes.compare` counts neither a
+rest's length nor a tremolo mark.
+
+Note for whoever reads the owner's report again: the server had no second
+Copisteria reading until the image was rebuilt on 2026-11-30, which costs
+review order and a few taken bars but neither of these two things.
+
+### What was happening to a roll
+
+`strokes.across` (2026-11-14) reads a stem row by row and calls a run of
+rows with ink a little way out on both sides a stroke, *if bare stem lies
+above and below it*.  That is LilyPond's roll: one stroke, clear of
+everything.  Counted on the fleet's outputs before any change
+(`<tremolo>` marks in the file): castell 2, festival 1, prismatic 1, essence
+1, the other four 0.
+
+The castell part (a publisher's side-drum part, photocopied) prints about 30
+rolled notes, counted by hand off an overlay.  Two things lost them:
+
+- **Three strokes inside the staff.**  At a staff space of 28 px the strokes
+  are 10 px thick and 5 apart, one of them touching a staff line, and they
+  lean into one another: there is no row of bare stem between them.  The
+  row string of one stem: `ossssssssoosllllssssssssssooooooossssssoooo`
+  -- one segment, taller than a space, refused.
+- **Stems the photocopy has broken.**  `_stem` followed a stem over gaps of
+  2 rows.  These have 6 to 14 rows missing between staff lines, so on most
+  heads of the page no stem was found and nothing was looked for.
+
+What is done now, in `strokes.py`:
+
+- `_crossings`: the staff lines looked through (a full row no thicker than
+  0.3 of a space is replaced by what stands on both sides of it), the stem's
+  columns taken out, then each row beside the stem is summed *on a slant* --
+  six slopes from level to 0.5 -- and a stroke is a run of slanted rows with
+  ink a quarter of a head out on both sides.  The slant that finds most is
+  taken.  A piece of ink that runs on a head's width from the stem is not
+  counted (a beam, a slur, the ledger line of the next note), and the ink
+  in the run must come to 0.10 space x head.  The count is the larger of
+  this and the old row-by-row count, so nothing the old reader found is
+  lost.
+- `_stem`: where no stem two spaces long is found the old way, it is looked
+  for again over gaps of 0.6 of a space, no further than 4.2 spaces, and
+  only if six rows in ten of it are dark.
+
+Tried first and thrown away: counting runs down one column either side of
+the stem (strokes that lean merge into one run a space tall), and pieces of
+ink touching the stem on both sides (a stroke abutting a staff line joins
+the next one through it).
+
+**The ledger line, and a threshold set on the wrong evidence.**  The first
+version of the slanted count, run over the 45 engraved pieces, marked 10
+notes the key does not roll, where the old reader marked none.  Nine were
+the ledger line of the next note crossing a stem; the tenth a slur from a
+grace note.  A rule on the ink's mass (0.18 space x head) was put in for
+those, and the false marks went.  Then the reach was shortened to one head
+for the owner's part (below), and the three-staff percussion part (essence),
+whose strokes are a publisher's thin ones, was looked at: 12 rolls marked
+where four pages of it looked at stem by stem hold about 45.  The mass
+rule was swept with the reach at one head, counting stems with a stroke on
+four of that part's pages, the other real parts, and the engraved pieces
+that had shown false marks: at 0.10 those pages of essence give 45, castell
+24, festival 46, the owner's part 9 (as at 0.18), and the engraved pieces
+that the key does not roll give none.
+
+The ledger lines had been stopped by the reach all along (a ledger line
+runs on past a head; a stroke does not), and the mass rule was only costing
+thin strokes.  It is 0.10 now.  Slopes steeper than 0.5 were tried for the
+same page and marked notes on the engraved set that the key does not roll;
+they are not used.
+
+**A word over a beam.**  Held-out 4 had been run once, at 0.18.  Run again
+at 0.10 its notes were the same and two notes of one kit part had a roll
+the key does not print.  The page: "Reff" printed a third of a space above
+the beam of the first cymbal note of a group.  That beam leaves its stem to
+the right only, so its rows are not full across and were not taken for a
+beam; the stem was followed through it into a letter, and the serifs of two
+letters crossed the column on both sides.  Nothing is looked for now past
+0.3 of a space of rows that are solid for 0.9 of a head on either side of
+the stem.  Both false marks went, one of the tuning set's two went with
+them (the same thing), and no real part lost a mark.  So held-out 4 has
+been looked at three times for the rolls and is spent *for them*: its roll
+figures below are no longer unseen ones.  Its note figures never moved
+(15,721 and 15,781 at every step after the first).
+
+### What was happening to a rest
+
+Copisteria's detector has a class for the thick line (`multiRest`) and
+writes one bar of rest; it reads the number only through an OCR it does not
+have here.  The count reached the file in one case only: a part that prints
+bar numbers on most of its lines, where `reconcile` sets the rests to what
+the numbers add up to.  Most band parts print no bar numbers.  So on castell
+the rest of 14 bars was one bar, every bar after it numbered 13 too low, and
+there was no doubt of any kind.  On the 45 engraved pieces LilyPond prints
+64 multi-bar rests (285 bars; `tools/rests.py` takes them from the `R1*7` of
+the engraver's source, because `musicxml2ly` joins a run of whole-bar rests
+whether or not the key marks it) and the files held **none** of them as a
+rest of that length.
+
+`rest_counts.py`, run last in `two_engines` (after everything that holds a
+bar by its index), one part of one staff:
+
+- every bar the file holds as rest, whose only signs on the page are rests
+  of a bar or longer, is looked at; the number is searched for above the
+  staff over the middle of the sign(s) with the reader the bar numbers use
+  (`barnum._ocr_digits`, `--psm 7`);
+- a number of two or more makes the bar that many bars
+  (`<multiple-rest>`, N measures), the bars after are renumbered, every
+  doubt keeps its bar, and a resolved `written-as-printed` doubt says the
+  count was read and nothing checks it;
+- a rest the file already counts (from the bar numbers) is left, and a
+  different number is a `rest-count-differs` doubt;
+- a thick line with no number read is a `rest-count-unread` doubt that says
+  what it costs;
+- the picture is also searched the way `barnum.multi_rests` searches it, on
+  staves taken from the reading's bar boxes, and a thick line three spaces
+  long that the first engine has no sign for is a `rest-count-unread` doubt
+  on the page.  The festival part's rest of 17 is one of these: the
+  detector boxed nothing, so there was nothing to hang a count on.
+
+Things learned on the way:
+
+- **An old block rest comes back in pieces.**  LilyPond (and castell's
+  publisher) print rests of up to ten bars as blocks between the lines.  The
+  detector boxes the pieces as `mRest_measure`, some of them faintly (0.3 to
+  0.5).  The number stands over the middle of the whole sign, so the search
+  is centred on every piece down to 0.2, not on the confident one: kit-03's
+  six rests went from 2 read to 5.
+- **A bar with no bar box.**  The staff's top line and spacing came from the
+  bar box round the sign; a line's first bar and a bar the reader was unsure
+  of have none ("no staff" on 9 of 30 looked at).  The line the sign is on,
+  then the nearest barline, stand in.
+- **The dropped digit, again.**  One of prismatic's rests was read `2` by a
+  second crop where the page plainly holds a longer rest.  Asking two
+  tesseract modes to agree was tried and lost castell's 14 (one mode says 4)
+  and two right single digits.  What is used instead is the shape of the
+  ink: 37 single digits measured 0.46 to 0.89 as wide as tall, 8 two-digit
+  counts 1.17 to 1.68; a reading whose digits do not fit its ink's width is
+  not used, nor one with another digit-sized piece of ink beside it.
+- **The timpani part adds up.**  It prints 401 bars.  Before: 306.  With
+  the counts read: 375, and the two things said in doubts are a rest whose
+  count was not read (the page: 24) and a thick line the detector has no
+  sign for (the page: 4).  375 + 23 + 3 = 401.  That is the one real-paper
+  arithmetic check there is on this rule, and it closes.
+
+### The owner's first proofread part
+
+A born-digital percussion part of six pages, read on the server and gone
+through bar by bar by the owner: 342 bars, 251 marked right, 91 marked wrong
+and not corrected, 87 notes written (`tests.md` says where it is kept).  It
+is the first real page with anything like a key, and what it is good for
+here is two things: which of the owner's complaints a change touches, and
+that the 251 right bars do not move.
+
+Read again on this PC from the PDF with the code as it stood before this
+work, the file is the server's reading bar for bar (342 bars, none differ in
+notes, heads or rolls), so the server's result is reproducible here.
+
+It found two faults in the first version of the rules above, neither of
+which any engraved page or fleet part had shown:
+
+- **A bar number is a number over a bar.**  The part numbers its bars.  A
+  line opens on a bar of plain rest with `189` over it; another bar of rest
+  stands a space and a half from `31`.  Both were written as rests of that
+  many bars: 342 bars became 571.  Now a sign that is not a thick line may
+  stand for ten bars at most (an old block sign's range), no count is taken
+  over the plain rest that opens a line after the piece's first, and the
+  number has to stand within two spaces (plus a tenth of the sign's width)
+  of the sign's middle instead of anywhere over a wide sign.
+- **A short beam is a level stroke.**  16ths in a triplet stand a head
+  apart, and the second beam between two of them is as thick as a stroke
+  and ends a head away on each side.  One note was given a roll.  A piece
+  of ink that reaches a full head from the stem is now a beam (it was 1.2
+  heads); castell's long strokes reach 0.6.
+
+With both in, against the owner's marks:
+
+| | before | after |
+|---|---|---|
+| bars in the file | 342 | 353 |
+| `<multiple-rest>` | 10 | 14 |
+| tremolo marks | 5 | 9 |
+| of the 251 right bars, changed | | 2 |
+| of the 91 wrong bars, changed | | 5 |
+
+- The four rests written (2, 3, 8, 2 bars) are four the owner wrote down:
+  "missing 2 bars rest before E", "should be 3 bars rest", "supposed to be 8
+  bars rest", "should be 2 bars rest".  Two more are now open doubts on
+  their page (a thick line the first engine has no sign for, "with 2 over
+  it"), which fit two more of the owner's notes but are not placed.  Not
+  touched: two rests "missing after this bar" (the bar is not in the file
+  at all), and the bar that should be 28 bars in five metres.  The six
+  rehearsal marks the owner found two to four bars out follow from the rest
+  counts and were not re-checked.
+- Rolls: of the owner's 11 "missing roll" bars, 4 now carry a tremolo.  The
+  other 7: five are on the one-line staff the file writes as five lines,
+  two were not looked into.
+- **The two right bars that changed** both hold a roll the file wrote with
+  2 strokes and now writes with 3.  The page prints three (looked at, both).
+  The owner marked those bars right with the wrong stroke count in them, so
+  "right" on this part does not vouch for a roll's strokes.  No note, head
+  or bar of the 251 changed otherwise.
+- **What `sheeets feedback score --reading` says of the new file**, and how
+  to read it: notes 1,374 of 1,374 and heads 863 of 863 as before; "rolls 0
+  right of 2 printed, 2 of the right notes differ in their strokes" -- those
+  are the two bars above, where the key is the server's own 2 and the page
+  prints 3; and "1 bar in the reading that the page does not print" -- the
+  second bar of a rest the owner marked right *and* annotated "should be 2
+  bars rest".  Both are the key being the reading that was sent.  A scorer
+  that takes a remark's text over the mark would not count either.
+
+What this part says that nothing here fixes (the owner's other notes, for
+whoever takes them next): quintuplets and sextuplets read as 32nd triplets
+and triplets invented where an x and a drum note stacked on one beat were
+split; hollow diamond heads read as normal (7 bars); two flats written on
+untuned sections (7 bars) and a change to untuned after a double bar
+missed; a one-line staff written as five lines and its last two bars
+missing; three changes of time missed; hairpins (17), fermatas (5), tempo
+text and double barlines, none of which the first engine writes.
+
+### What was measured, and on what
+
+Engraved, released weights, the same caches, the code before this work and
+after (`tools/rolls.py`, `tools/rests.py`, `tools/percussion_compare.py`):
+
+| | tuning clean | tuning photocopy | held-out 4 clean | held-out 4 photocopy |
+|---|---|---|---|---|
+| notes right, before | 17,356 | 17,393 | 15,698 | 15,781 |
+| after | 17,361 | 17,394 | 15,721 | 15,781 |
+| bars better / worse | 2 / 0 | 1 / 0 | 5 / 1 | 0 / 0 |
+| rolls in the key | 143 | 143 | 400 | 400 |
+| marked, before | 59 | 65 | 165 | 156 |
+| after | 72 | 75 | 198 | 166 |
+| with the key's strokes, before | 56 | 56 | 161 | 152 |
+| after | 68 | 70 | 193 | 161 |
+| marked where the key has none, before | 0 | 0 | 2 | 1 |
+| after | 1 | 0 | 0 | 2 |
+| multi-bar rests printed (bars in them) | 64 (285) | 64 | 89 (758) | 89 |
+| in the file with the printed count, before | 0 | 0 | 0 | 1 |
+| after | 13 | 10 | 21 | 15 |
+| rests given a count at all, after | 13 | 10 | 27 | 20 |
+| measures in the file, before | | | 1,619 | 1,643 |
+| after (the key: 2,101 and 2,237) | 1,988 | 1,980 | 1,821 | 1,877 |
+
+Two things that table does not flatter.  **Half the key's rolls are still
+not marked**, and most of the missing half are on notes the first engine
+did not read right in the first place (219 of 400 are on a right note
+clean held-out; 198 of those are marked).  And **the rests: a quarter**.
+`tools/rests.py` undercounts a little (LilyPond splits a long rest at a
+rehearsal mark and prints some the source writes otherwise), but the main
+loss is real: the first engine's detector boxes no sign for most of
+LilyPond's thick lines, the picture search finds them, and a thick line
+with no sign token is only a doubt on the page, because there is no bar in
+the file to hang the count on.  Of the six rests held-out that were given
+a count the key does not have, looked at one by one: two are right (the
+tool's undercount), one is `reconcile`'s from the bar numbers and is
+flagged `rest-count-differs` with the number read, and one is a misreading
+that got through every guard -- **a printed 75 read 19 clean and 79
+photocopied**.  A wrong count is silent to everything but the bar numbers,
+and its doubt is a resolved one, last in the review order.  That is the
+known cost of writing instead of offering, taken because the owner's
+complaint was that these are nearly always wrong, and now most that are
+read are right; whoever sees a second misread count on real paper should
+turn the write into an offer.
+
+Real paper, the fleet's eight cases, old code against new on the same
+caches: **no bar's notes or heads differ on any case** (2,744 staff-bars).
+What changed:
+
+| case | tremolo marks | multi-bar rests | measures |
+|---|---|---|---|
+| castell | 2 -> 24 | 0 -> 1 (the 14) | 99 -> 112 |
+| festival | 1 -> 44 | 0 | 85 |
+| essence | 1 -> 45 | 0 | 960 |
+| prismatic | 1 -> 1 | 1 -> 3 | 97 -> 102 |
+| timpani | 0 | 26 -> 31 | 306 -> 375 |
+| war, fourminute, bound score | 0 | unchanged | unchanged |
+
+Real paper, by hand off an overlay of the page (red where a stroke was
+counted): castell, about 30 rolled notes printed, 2 found before, 24 after,
+none where none is printed; festival, 56 printed, 1 in the file before, 44
+after, 1 or 2 doubtful (a flagged note).  Essence was looked at on four
+pages only and not counted through; its 45 are not a checked figure.  What
+is still missed: a roll on a whole note (no stem to look along), half
+notes of the lower voice with the stem down through the staff, and heads
+the detector did not box.  The drum-kit part (war) has no stem direction
+for 2,666 of its 3,239 heads and nothing is looked for on those.  The
+timpani part's rolls are trills, which nothing reads.
+
+A stroke that is seen and cannot be given to a note is no longer silent.
+Before: essence had 46 of 154 strokes seen on pages that did not line up
+with the file, fourminute 8 of 18 in bars left out of the line-up, the
+bound score 6 of 6.  `rhythm.mark_rolls` now leaves an open
+`roll-not-written` doubt on the bar (heads and notes do not pair off) or on
+the page (not lined up).
+
+What is not covered, plainly: both rules run only in the two-engine path
+with Copisteria's file as the file.  `--engine audiveris`, and a piece
+whose file is Audiveris's (`uneven_grouping`), get neither.  No rest count
+is read on a part of more than one staff.  `notes.compare` still counts
+neither a roll nor a rest's length, so `tools/roundtrip.py` and the
+percussion totals cannot see a regression in either: `tools/rolls.py` and
+`tools/rests.py` are the only nets, and they need LilyPond's source.
+
+## An evidence model taught on percussion (2026-11-30)
+
+The percussion sections of 2026-11-14 end the same way three times: what is
+left is inside the first engine.  This is the first change made *there*.
+Copisteria is two models: a detector that boxes every symbol (28.7M
+parameters, 270 classes), and a small transformer, its "evidence model"
+(2.03M), that reads the boxes in context and decides each note's value,
+dots, voice, chord, tuplet and place in the bar, and each bar's clef, key
+and time.  Its repository holds the training code for the second and
+describes the labels it wants; its renderer is not published.  So the work
+was: a way to make labelled pages here, a fine-tune of the evidence model on
+percussion, and the measurement.  The detector was not touched: what it
+does not box (a one-line staff, an x-notehead class, a tremolo) is as
+missing as before.
+
+**The short of it.**  On engraved percussion the new weights are better
+than the released ones on the tuning set and far better on music no rule
+had seen (0.932 to 0.974 of notes; 112 bars better, 15 worse).  On real
+paper they are worse: on the fleet's drum-kit part the bars that do not add
+up go from 12 to 34, and on the owner's proofread part a bar marked right
+has a pitch made wrong.  They are therefore **opt-in and not for real
+paper** (`SHEEETS_COPISTERIA_MODEL=<file>`), not what `sheeets
+transcribe` uses, and nothing on the servers knows of them.
+
+### Pages whose every note is known and placed
+
+`tools/percussion.py` already engraves a file whose notes are known.  What
+it never had is *where* each note is on the page.
+
+`tools/lytags.ily` is a LilyPond engraver that writes into each printed
+object's `output-attributes` its name, voice, the moment it sounds at, and
+for a note or rest the value, dots and tuplet ratio of the event behind it.
+With `-dbackend=svg` LilyPond wraps each object in a `<g data-...>`.
+`tools/labels.py` engraves a piece twice from one source -- the PDF as the
+benchmarks read it, and the tagged SVG -- reads each object's box off the
+SVG's paths and lays it over the PDF's pixels, in the form Copisteria's own
+`match.targets` reads (elements with a type, a box and a `src`; a bar's box
+is the staff's height between its barlines; a staff position counts from
+the middle line, up).
+
+`tools/labels_verovio.py` does the same from Verovio: the SVG's ids are the
+MEI's, the MEI says what each note is, and the SVG is rasterised with
+resvg (MuPDF draws Verovio's SVG blank).  Here the picture *is* the SVG, so
+the labels cannot be out of place.
+
+Things that were wrong first:
+
+- **The tagger was thrown away by the file's own staff size.**
+  `#(set-global-staff-size ...)` rebuilds the default layout; an `\include`
+  before it tags nothing.  The include goes just before `\score`.
+- **Glyph outlines are relative.**  LilyPond writes `M218 136c55 0 ...`; a
+  box made from the numbers as absolute points sits at the origin.
+- **A triplet and a sextuplet scale a note alike** (2/3).  The reader's
+  tuplet head has a class for each, so the ratio is taken from the
+  `TupletNumber`'s own event, by voice and moment.
+- **A part lifted from a score keeps the score's layout.**  `<print
+  new-page>` on every other bar: one part of 83 bars came out on 83 pages
+  (295 pieces, 3,528 pages).  And the score's staff size: 11 px between
+  lines at 300 dpi on a landscape page, where the detector's staff positions
+  were a step out on 707 notes of three pieces.  A lifted part now drops the
+  breaks and `<defaults>`.
+- **The PDF and the SVG are not always the same layout.**  LilyPond measures
+  text differently for the two backends, and a title a few points longer
+  moves a system.  Of the first 2,100 pages, 143 held 19,518 of the 20,273
+  notes the detector saw where no label was (one page 17 px out vertically;
+  another 3 px vertically and wholly out horizontally).  `evidence_data.py
+  --sift` sets a page aside when the detector's notes and the labels do not
+  line up: 609 of 11,399 page renders.
+- **A grace note's slash** is not in LilyPond's note event; it is read from
+  the flag's stroke style in the context.
+- **Percussion has no key**, and the reader's key head answered one anyway;
+  a percussion-clef bar's key is left out of the loss.
+
+Checked on a tuning piece that was never trained on (kit-01): 2,716 of
+2,720 labelled notes matched by the detector, none seen where no label is;
+the released model against the labels: class 0.998, position 1.0, voice
+0.999, chord 0.998, tuplet 0.977.  That agreement is the evidence the labels
+mean what Copisteria's own labels meant; where they did not (a tuplet the
+released model calls none), it was a 7:4 or a ratio it has no class for.
+
+### The music, and what was kept out of it
+
+PDMX again: 7,901 files unpacked (`work/pdmx-perc`), a part lifted out of a
+score where it is a percussion instrument's (`tools/percussion_parts.py`).
+Any piece sharing 0.3 or more of its telling bars with a tuning or held-out
+piece was left out of training (22 pieces), and held-out 4 was picked and
+committed before any of this was read (below).  2,450 pieces engraved by
+both engravers (26 would not engrave), LilyPond at staff sizes 16 to 22 and
+Verovio in several fonts and scales chosen by a hash of the name,
+5,395 pages, each tokenised clean and once damaged (scan, photocopy or
+soft): 10,790 page renders kept.
+
+### The fine-tune
+
+Copisteria's own `train.py`, started from its released weights
+(`--init`), lr 1e-4, 200 steps of warm-up.  On the RTX 3080 a batch of 24
+does not fit beside the detector's features (it spills to shared memory and
+runs at over 2 s a step); batch 8 with 3 accumulated is 0.43 s a step.  The
+tokeniser in float32 fills the card with three processes; in bfloat16 four
+of them make about 95 page renders a minute.  Training and tokenising at
+once is slower than either after the other.
+
+Two runs:
+
+| | pages | steps | made of |
+|---|---|---|---|
+| v1 | 3,814 train, 57 held back | 6,000 | LilyPond only |
+| v2 | 10,790 renders, 2 % held back by piece | 8,000 | LilyPond and Verovio |
+
+v1 against its held-back pages, released weights first: class 0.9986 to
+0.9999, position 0.9971 to 0.9988, explicit accidentals 0.969 to 0.990, key
+set 0.966 to 1.0 -- and clef set 0.981 to 0.947, tuplet 0.9594 to 0.9581.
+Symbol accuracy is not notes in a file, and the next table is why the first
+was not trusted.
+
+### The 45 tuning pieces
+
+`tools/percussion.py --two`, the chain unchanged, Copisteria's two readings
+made again with the named weights from its cached detections
+(`tools/percussion_recopy.sh`, `percussion_preread.py`,
+`percussion_reread.sh`); `tools/percussion_compare.py` counts, for every bar
+of the key, the notes each run has right in it.  Notes of 18,357:
+
+| | clean | bars better / same / worse | photocopy | better / same / worse |
+|---|---|---|---|---|
+| released | 17,361 | | 17,394 | |
+| v1 | 17,429 | 70 / 2,410 / 28 | 17,401 | 71 / 2,400 / 37 |
+| v2 | 17,507 | 72 / 2,416 / 20 | 17,504 | 74 / 2,402 / 32 |
+
+(v1 was measured before the roll work, against 17,356 and 17,393; the two
+bars that work changed are not in its columns.)  v1 on photocopies gains
+139 notes in the bars it betters and loses 131 in those it worsens: a coin.
+v2 gains 202 and loses 92.
+
+By family, v2, notes gained clean / photocopied: bass drum +52 / +26, kit
++22 / +35, marimba +34 / -15, snare +14 / +16, timpani +4 / +24, xylophone
++13 / +13, glockenspiel +7 / +7, tambourine +2 / +4, vibraphone -2 / 0.
+
+Where it is worse, looked at:
+
+- **Marimba, photocopied: 8 bars better, 12 worse.**  Nine of the twelve
+  are one run of bars in one piece an octave out (a clef the chain then
+  sets from the detections), where the released weights are *two* octaves
+  out in the bars either side.  A clef the piece changes often; neither
+  reading holds it.
+- **Timpani-06 with v1: 35 notes lost** in bars of beamed eighths where two
+  drums are struck together.  The chord is read as two notes one after the
+  other and Copisteria's writer then fits triplets to make the bar add up
+  (bar 42: 23 right to 4).  On 1,048 training pages of timpani the chord
+  head agrees with the labels 0.9975 released and 0.9977 v1, so it is not a
+  label fault; v2 loses 8 notes there clean and gains 1
+  photocopied.
+
+### Verovio pages, and what they say about the released weights
+
+`tools/percussion.py --engraver verovio --alone` sets the same 45 pieces
+with Verovio and reads them with the first engine alone.  Released weights:
+17,716 of 18,744 notes (0.949).  The piece LilyPond's page defeats
+(vibraphone-06, 0.314) reads 0.990; a one-line snare part 0.991.  The
+released weights were taught on something very like Verovio's output, and
+part of what the percussion benchmark has been measuring since 2026-11-14
+is LilyPond's engraving being unfamiliar to them.  v1, which saw no Verovio
+page: 17,795 (83 bars better, 55 worse).  1,707 heads are wrong among the
+right notes there, because no second engine copied a cross in.
+
+### Held-out 4
+
+Picked before anything was tuned: `tools/percussion_parts.py heldout`, seed
+20261130, a quota per family (snare 8, kit 8, marimba 5, timpani 3,
+glockenspiel, xylophone, vibraphone and bass drum 2 each, cymbals,
+tambourine and triangle 1, and 2 more of snare and kit from lifted parts),
+39 pieces, 6 turned away (one the same music as a held-out piece of an
+earlier set, five with fewer than 30 notes); the list was committed before
+any page of it was read.  Its caches were warmed with the released weights
+during the work and the results not opened.  Read once, with the code and
+weights frozen (`7e9d40c`, v2):
+
+| 39 pieces, 16,941 notes | clean | bars better / same / worse | photocopy | better / same / worse |
+|---|---|---|---|---|
+| released | 15,721 (0.932) | | 15,781 (0.937) | |
+| v2 | 16,429 (0.974) | 112 / 2,224 / 15 | 16,359 (0.970) | 115 / 2,226 / 10 |
+
+Notes gained in the bars made better, lost in those made worse: 743 and 34
+clean, 612 and 32 photocopied.  That is five times the tuning set's gain,
+and the reason is in the families: the vibraphone parts 1,307 to 1,705 (42
+bars better, 1 worse), the snare parts 1,714 to 1,877 and 533 to 647 (43
+better, 3 worse), bass drum 541 to 551 (9, 0), lifted kit parts 668 to 688
+(9, 2).  The eight whole kit pieces: 7,088 to 7,089, **5 bars better and 8
+worse** -- nothing.  Marimba, glockenspiel, timpani, cymbals, tambourine:
+within two notes.  One xylophone bar worse.  Rolls follow the notes: 325 of
+the key's 400 marked against 198, none where the key has none.
+
+So on engraved pages the gain is real and unseen music confirms it: 12 to
+1 by bars.  What the figure is a ceiling *of* matters more than usual here.
+The held-out pieces were lifted and engraved exactly as the training pieces
+were -- other music, the same LilyPond, the same way of laying out a lifted
+part -- and the gain sits in parts whose LilyPond pages the released weights
+read badly.  It measures how well the weights learned this engraver's
+pages, which is what they were taught.
+
+### Real paper, with v2: worse
+
+The fleet has no key, so this is counts, and they are one-sided enough to
+act on.  The eight cases read again with v2 on copies of the caches, the
+code the same, held against the released weights' files bar by bar:
+
+| case | bars whose notes differ | bars that do not add up, released | v2 |
+|---|---|---|---|
+| drum-kit part (war) | 47 of 68 | 12 | 34 |
+| three percussion staves (essence) | 47 of 960 | 3 | 40 |
+| festival | 10 of 85 | 0 | 1 |
+| prismatic | 5 of 102 | 1 | 5 |
+| castell | 1 of 112 | 1 | 2 |
+| timpani | 2, and four rests' counts lost | 0 | 0 |
+| fourminute, bound score | 0 | | |
+
+A bar that does not add up is wrong whatever its notes are.  On the two
+parts where v2 changes most, three to thirteen times as many bars fail the
+one check that needs no key.
+
+### The owner's proofread part, with v2
+
+The same part as in the section above, read with v2 and held against the
+released weights' file under the same code.  Of the 251 bars the owner
+marked right, **two changed for the model's own reasons and a third fell
+out of the line-up**: one bar has a B flat written B natural (a pitch made
+wrong on a bar that was right), one lost a rest.  Of the 91 wrong bars six
+changed, and with no key for them nothing says which way.  Four fewer
+multi-bar rests were given their count (the file has 345 bars against
+353).  One part is one part; it is still the only real page with marks, and
+on it the model is not safe to switch on.
+
+### What was not done, and what is left
+
+- **The detector.**  Everything the 2026-11-14 sections list as needing the
+  first engine's detector still does.  Its training code is not in the
+  repository; a head classifier on crops (crosses, diamonds, triangles)
+  taught from these same labelled pages is the cheapest next thing, and the
+  owner's part asks for it: 7 bars of hollow diamonds read as normal.
+- **No MuseScore.**  It is not on this PC; two engravers, not three.
+- **Real paper in the training.**  None.  The damage is simulated.
+- **A mixed model.**  The fine-tune has only percussion to look at, and the
+  pitch made wrong on the owner's part is what forgetting looks like.
+  Training on these pages *with* pitched pages (OLiMPiC's systems have
+  boxes of a kind; Verovio will set any MusicXML) is the obvious next run,
+  and a tuning check on the piano hundreds before any switch.
+- `SHEEETS_COPISTERIA_MODEL` names the weights for both of Copisteria's
+  readings.  Using the new weights for one reading and the released for the
+  other (a second witness that differs more) was not tried.
+
+Where things are: weights in `C:\Users\spill\tools\copisteria-percussion`
+(`evidence-percussion-v1.pt`, `-v2.pt`; 8 MB each, weights only, loaded
+with `weights_only=True`); labelled pages and tokens under `work/train`;
+the readings under `work/dev45-*` and `work/h4-*`; a venv for the engraving
+side in `C:\Users\spill\.venvs\sheeets-lab` (verovio, resvg-py).  The
+`copisteria` venv and its `models` folder were not written to; training
+ran from the `copisteria-gpu` venv, read-only.  `CopisteriaRecognizer`
+stamps each folder of readings with the weights that made them
+(`evidence-model.txt`) and will not reuse a reading made under other
+weights.

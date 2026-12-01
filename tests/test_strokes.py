@@ -127,3 +127,96 @@ def test_a_head_with_no_stem_gives_nothing():
     ink = _page()
     box = _head(ink, 100, 200)
     assert strokes.across(ink, box, "up") is None
+
+
+def _stem_down(ink, box, bottom, gaps=()):
+    """A stem down from the head's left side to row `bottom`, with the rows
+    in `gaps` (first, last) left white; returns its x."""
+    x = int(box[0])
+    ink[int((box[1] + box[3]) / 2):bottom, x:x + 3] = True
+    for a, b in gaps:
+        ink[a:b, x:x + 3] = False
+    return x
+
+
+def test_three_strokes_close_together_inside_the_staff_are_counted_three():
+    """A publisher's side-drum part (2026-11-30): a half note in the third
+    space, stem down, three thick strokes inside the staff -- 10 px thick
+    and 5 apart at a staff space of 28, one touching a staff line, leaning
+    into one another so that no row of bare stem lies between them.  Reading
+    the stem row by row found 2 or 3 rolled notes of about 30 on the page;
+    counted along the strokes' own slope, 24, and none where none is
+    printed."""
+    ink = _page()
+    _lines(ink, 60)
+    box = _head(ink, 100, 60 + SPACE + SPACE // 2)
+    x = _stem_down(ink, box, 60 + 5 * SPACE)
+    for y in (60 + 2 * SPACE + 3, 60 + 2 * SPACE + 16, 60 + 3 * SPACE + 6):
+        _bar(ink, x - 12, x + 16, y + 4, 8, slope=-0.3)
+    assert strokes.across(ink, box, "down")[0] == 3
+
+
+def test_a_stem_a_photocopy_has_broken_is_still_followed():
+    """The same part: stems with 6 to 14 rows missing between the staff
+    lines.  A stem was only followed over gaps of 2 rows, so most of the
+    page's stems were not found and their strokes never looked for."""
+    ink = _page()
+    box = _head(ink, 100, 100)
+    x = _stem_down(ink, box, 180, gaps=[(118, 128)])
+    _bar(ink, x - 10, x + 14, 150, 8, slope=-0.2)
+    assert strokes.across(ink, box, "down")[0] == 1
+
+
+def test_a_long_gap_under_a_head_is_not_a_stem():
+    ink = _page()
+    box = _head(ink, 100, 100)
+    _stem_down(ink, box, 180, gaps=[(115, 150)])
+    assert strokes.across(ink, box, "down") is None
+
+
+def test_a_ledger_line_across_a_stem_is_not_a_roll_stroke():
+    """Counting along the stroke's slope first called ten notes of the 45
+    engraved pieces rolled that are not: nine had the ledger line of the
+    next note down crossing their stem, thin and level."""
+    ink = _page()
+    box = _head(ink, 100, 200)
+    x = _stem_up(ink, box, 100)
+    _bar(ink, x - 18, x + 18, 170, 2)
+    assert strokes.across(ink, box, "up")[0] == 0
+
+
+def test_a_short_beam_to_a_stem_close_by_is_not_a_roll_stroke():
+    """16ths in a triplet stand a head apart: the second beam between two of
+    them is no thicker than a stroke and ends a head away on either side.
+    One note of the owner's first proofread part was given a roll by it; a
+    stroke reaches 0.4 to 0.6 of a head from its stem."""
+    ink = _page()
+    box = _head(ink, 100, 200)
+    x = _stem_up(ink, box, 100)
+    for side in (-28, 28):                         # the neighbours' stems
+        ink[100:200, x + side:x + side + 3] = True
+    _bar(ink, x - 28, x + 31, 100, 9)              # the beam over all three
+    _bar(ink, x - 28, x + 31, 118, 7)              # the second beam, stem to stem
+    assert strokes.across(ink, box, "up")[0] == 0
+
+
+def test_a_word_printed_over_the_beam_is_not_a_roll_stroke():
+    """Held-out 4, a kit part: "Reff" stands a third of a space above the
+    beam of the first cymbal note of a group.  The beam leaves that stem to
+    the right only, so its rows are not full across, the stem was followed on
+    through it into the letters, and the serifs of two letters crossed the
+    column on both sides: 2 notes rolled where the key rolls none, at any
+    threshold on the ink that keeps a publisher's thin strokes.  Nothing is
+    looked for past a beam."""
+    ink = _page()
+    box = _head(ink, 100, 200)
+    x = _stem_up(ink, box, 60)                     # on through the beam, as a letter's stroke is
+    _bar(ink, x, x + 120, 100, 9)                  # the beam, away to the right
+    _bar(ink, x - 12, x + 14, 86, 4)               # serifs of the word above it
+    assert strokes.across(ink, box, "up")[0] == 0
+    plain = _page()
+    box = _head(plain, 100, 200)
+    x = _stem_up(plain, box, 100)
+    _bar(plain, x, x + 120, 100, 9)
+    _bar(plain, x - 9, x + 12, 140, 9, slope=-0.15)
+    assert strokes.across(plain, box, "up")[0] == 1

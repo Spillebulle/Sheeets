@@ -63,6 +63,8 @@ Four modules, all new, and one tool:
 | `tools/roundtrip.py` | The benchmark: sixteen generated cases, four kinds of input. |
 | `two_engines.py` | Two engines on one score: the first writes, the second's disagreements become doubts, its notehead shapes are copied where both read the note. |
 | `tools/percussion.py` | Percussion from PDMX (`tools/percussion_pick.py` chooses it), engraved and read back. A ceiling, on music people wrote. |
+| `rest_counts.py` | The count printed over a multi-bar rest, read off the page and written in or said. |
+| `tools/rolls.py`, `tools/rests.py` | Rolls and multi-bar rests of an engraved set counted against the key: the note totals see neither. |
 
 How a page is read, in order, and why each step is there — every one of
 these has a section in `NOTES.md` with the measurement:
@@ -348,6 +350,44 @@ read differently, while all 90 bars they agreed on were right. So:
   false doubts). Held-out 3's five one-line pieces: 1 -> 849 of 1,333 notes
   clean, 1 -> 858 photocopied; the other 15 pieces byte-identical; no false
   page among 584. Engraved only: no real one-line staff has been read.
+- **Rolls and multi-bar rests, from the owner's own parts** (2026-11-30;
+  `NOTES.md`, "Rolls and multi-bar rests on real parts"). Both were quiet
+  and in no figure: `notes.compare` counts neither a tremolo nor a rest's
+  length, so only `tools/rolls.py` and `tools/rests.py` (which need
+  LilyPond's source) and the page can see them. `strokes._crossings` counts
+  strokes along their own slant with the staff lines looked through, and
+  `_stem` follows a stem a photocopy has broken: fleet tremolo marks castell
+  2 -> 24 (about 30 printed, none false), festival 1 -> 44 of 56, essence
+  1 -> 45 (not counted through by hand); engraved held-out 165 -> 198 of
+  400 marked. Three guards, each from one page: ink that reaches a full head
+  from the stem is a beam, the ink must come to 0.10 space x head (0.18 lost
+  a publisher's thin strokes), nothing is looked for past a beam (a word
+  over a beamed group). A stroke seen and not placed is an open
+  `roll-not-written` doubt. `rest_counts.py` reads the number over a rest's
+  sign and writes the bar as that many (`<multiple-rest>`, resolved
+  `written-as-printed`, run last in `two_engines`); a thick line with no
+  number read, or one the first engine has no sign for, is a
+  `rest-count-unread` doubt; a count `reconcile` already set is left and a
+  different number is `rest-count-differs`. Timpani part 306 -> 375 of 401
+  bars, and the two doubts name the other 26. Engraved: a quarter of printed
+  rests get their count (21 of 89 held-out), because the detector boxes no
+  sign for most thick lines. One count misread through every guard (75 as
+  19); if a second turns up on real paper, make the write an offer. A bar
+  number over a bar of plain rest is not a count (342 bars became 571 on
+  the owner's part): a sign that is not a thick line stands for ten bars at
+  most and never opens a later line. Two-engine path only, one staff only.
+- **A percussion evidence model exists and is not used** (2026-11-30;
+  `NOTES.md`, "An evidence model taught on percussion").
+  `SHEEETS_COPISTERIA_MODEL=<file>` makes Copisteria read with other
+  evidence weights (in `tools/copisteria-percussion` under the user's home,
+  v2 the better); readings are stamped with their weights and never reused
+  across them. On engraved percussion no rule had seen: 0.932 -> 0.974 of
+  notes, 112 bars better, 15 worse. On real paper worse: the fleet's
+  drum-kit part 12 -> 34 bars that do not add up, essence 3 -> 40, and on
+  the owner's proofread part a right bar's pitch made wrong. Do not make it
+  the default and do not put it on a server without a real-paper key saying
+  otherwise. `tools/labels.py`, `labels_verovio.py`, `evidence_data.py` make
+  the training pages. Held-out 4 (`work/percussion-heldout4`) is spent.
 - `--engine audiveris` (or any engine) still runs one engine as before.
 
 Where it stands at the end of 2026-11-10 (figures in `NOTES.md`, per-file
@@ -880,7 +920,7 @@ actually writes one.
 | `test_pipeline.py` | 8 | The extract path end to end on a drawn page, plus the manifest round-trip and that a missing part is a warning and not a crash. |
 | `test_cli.py` | 4 | `inspect` and `extract` from the command line, including the overlay. |
 | `test_book.py` | 8 | Splitting a book of parts by its page headers, using headers as OCR really returned them. |
-| `test_recognize.py` | 28 | The recognition *seam*. No engine ships here, so what is tested is the registry, the protocol and the wiring — plus rejoining the movement files Audiveris writes when it thinks a system is indented, which is where the photograph case lost two thirds of its music. |
+| `test_recognize.py` | 30 | The recognition *seam*. No engine ships here, so what is tested is the registry, the protocol and the wiring — plus rejoining the movement files Audiveris writes when it thinks a system is indented, which is where the photograph case lost two thirds of its music. |
 | `test_barnum.py` | 9 | Reading the page's own bar numbers and multi-measure rest counts, and `bars_wanted` arithmetic over them, including boxed numbers printed high and two unnumbered systems split only when the sum is exact. |
 | `test_reconcile.py` | 13 | Which witness is believed where — the printed numbers or the barline count — and the two placement guards. Getting this backwards silently drops bars out of the middle of a part, which is exactly what it did once. |
 | `test_marks.py` | 25 | Rehearsal boxes and the words beside the staff: finding a box by its four strokes, keeping one whose letter cannot be read, the sequence logic, and the vocabulary matcher with the junk readings that broke it. |
@@ -893,7 +933,7 @@ actually writes one.
 | `test_witness.py` | 13 | Copisteria's reading held against its own file: a tuplet bracket set aside, a tuplet with no sign seen, note values that differ, and a page whose reading does not line up left unchecked. |
 | `test_decisions.py` | 6 | Taking the second engine's bar on a person's choice: notes replaced, number and line break kept, durations restated in common divisions, refused under a stated different clef, key or time, and unknown is not different. |
 | `test_dropped_bars.py` | 20 | A bar the page shows and Audiveris read, put into Copisteria's file: only where the barlines count Audiveris's bars, the place is certain and the frame is the same; later bars renumbered, doubts following their bar; otherwise a suggestion. |
-| `test_rhythm.py` | 63 | A bar laid out again from its heads, beams and tuplet figures: chords by position, voices by stem, a triplet group on its own grid, each voice filling the bar in one way only, heads paired one for one with the file's notes, and nothing done when any of that fails. |
+| `test_rhythm.py` | 65 | A bar laid out again from its heads, beams and tuplet figures: chords by position, voices by stem, a triplet group on its own grid, each voice filling the bar in one way only, heads paired one for one with the file's notes, and nothing done when any of that fails. |
 | `test_lineup.py` | 18 | Lining up part of a page: one staff dealt out in order, the one choice of clef marks that fits, a short system left out and never placed, a page with fewer parts, and refusal where a rival arrangement fits the notes too. |
 | `test_chosen_bars.py` | 13 | A bar put in, taken out or written as the bar before on a person's choice, every doubt following its bar, and each refused where the file is no longer as the doubt found it. |
 | `test_server_actions.py` | 16 | The five offers taken through the API (`take`): a new version each, reviews carried, a second press refused, a settled difference offering nothing. |
@@ -904,7 +944,9 @@ actually writes one.
 | `test_review.py` | 15 | One review order over every doubt: bars the file lacks, bars read two ways, other open bars by confidence, bar-less doubts, checker-agrees bars, then records and text; nothing dropped; the sidecar and `two_engines.review_order` saying the same order. |
 | `test_repeat_signs.py` | 38 | Bar-repeat signs: a bar written out from a seen sign un-listed and named once per page, an empty bar filled only where Audiveris read a one-bar sign, any other empty bar on such a page a doubt, two-bar and beat repeats listed, and `<measure-repeat>` opened and closed. |
 | `test_noteheads.py` | 17 | Noteheads read off the page from the first engine's own boxes: a cross (thick or thin strokes) or a triangle point down written only with a second witness on that line, anything else listed and offered, a head the file has as a cross never called another shape. |
-| `test_strokes.py` | 9 | Tremolo strokes on a stem counted from the image, for a roll's value. |
+| `test_strokes.py` | 15 | Tremolo strokes on a stem counted from the image: close together inside the staff, on a broken stem, and not a ledger line, a short beam or a word over a beam. |
+| `test_rest_counts.py` | 14 | The number over a multi-bar rest read and written in, a bar number not taken for one, a thick line with no number or no sign said. |
+| `test_labels.py`, `test_labels_verovio.py` | 12 | Training labels for the evidence model made from LilyPond's and Verovio's own output. |
 | `test_tupletnum.py` | 4 | The number printed over a tuplet figure, read for a suggestion only. |
 | `test_single_lines.py` | 10 | One-line staves found on a page (`detect.single`): staff-wide thin lines in no five-line staff, with heads on them, and no partner line; piano scans' thick lines not taken for one. |
 | `test_one_line.py` | 8 | A staff read with four lines drawn round it written back as one line: unpitched on E4, a percussion clef, `<staff-lines>1</staff-lines>`, five lines back after it. |

@@ -68,6 +68,54 @@ def noteheads(tree: ET.ElementTree) -> int:
     return sum(1 for n in tree.iter("notehead") if (n.text or "") in ("x", "cross", "diamond"))
 
 
+class Nobody:
+    """A second engine that reads nothing, for `--alone`: the first engine and
+    the rules that need only its own detections, without Audiveris's hours."""
+    name = "nobody"
+
+    def available(self) -> bool:
+        return True
+
+    def recognize_page(self, image: Path, out_dir: Path, timeout: int = 0) -> Path:
+        raise RuntimeError("no second engine was asked")
+
+
+def verovio_pages(musicxml: Path, folder: Path, font: str, reuse: bool) -> Path:
+    """The piece set by Verovio (`tools/verovio_pages.py`), as a folder of
+    pages.  Verovio lives in another environment, named by `SHEEETS_LAB_PYTHON`."""
+    import os
+    import subprocess
+    if reuse and any(folder.glob("page*.png")):
+        return folder
+    python = os.environ.get("SHEEETS_LAB_PYTHON", "C:/Users/spill/.venvs/sheeets-lab/Scripts/python.exe")
+    run = subprocess.run([python, str(Path(__file__).with_name("verovio_pages.py")), str(musicxml), str(folder),
+                          "--font", font], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                         timeout=600)
+    if not any(folder.glob("page*.png")):
+        raise RuntimeError("verovio: " + (run.stderr.strip().splitlines() or ["no pages"])[-1])
+    return folder
+
+
+def degrade_images(pages: Path, folder: Path, how: str, seed: int = 0) -> Path:
+    """`roundtrip.degrade` for pages that are already pictures: the same turn,
+    blur, grain and squeezed greys, at the size they have."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    _dpi, angle, blur, sigma, black, white = roundtrip.DEGRADE[how]
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("*.png"):
+        old.unlink()
+    rng = np.random.default_rng(seed)
+    for path in sorted(pages.glob("page*.png")):
+        image = Image.open(path).convert("L")
+        image = image.rotate(angle, resample=Image.BICUBIC, fillcolor=255, expand=False)
+        image = image.filter(ImageFilter.GaussianBlur(blur))
+        array = black + np.asarray(image, dtype=np.float32) * (white - black) / 255.0
+        array += rng.normal(0.0, sigma, array.shape)
+        Image.fromarray(np.clip(array, 0, 255).astype("uint8")).save(folder / path.name, dpi=(300, 300))
+    return folder
+
+
 def run_piece(mxl: Path, workdir: Path, how: str | None, reuse: bool, options: dict) -> dict:
     from sheeets.transcribe import transcribe
 
@@ -78,24 +126,33 @@ def run_piece(mxl: Path, workdir: Path, how: str | None, reuse: bool, options: d
     truth_path = holder / "truth.musicxml"
     unpack(mxl, truth_path)
     pdf = holder / "truth.pdf"
+    engraver = options.get("engraver") or "lilypond"
     try:
-        if not (reuse and pdf.exists()):
-            roundtrip.engrave(truth_path, pdf, 20, rewrite=_plain_staff)
+        if engraver == "verovio":
+            source = verovio_pages(truth_path, holder / "pages-verovio", options.get("font") or "Leipzig", reuse)
+            if how:
+                source = degrade_images(source, holder / f"pages-verovio-{how}", how)
+            row["input"] = "verovio-" + row["input"]
+        else:
+            if not (reuse and pdf.exists()):
+                roundtrip.engrave(truth_path, pdf, 20, rewrite=_plain_staff)
+            source = roundtrip.degrade(pdf, holder / f"pages-{how}", how) if how else pdf
     except Exception as exc:
         row["error"] = "engrave: " + str(exc).strip().splitlines()[-1][:160]
         return row
-    source: Path = roundtrip.degrade(pdf, holder / f"pages-{how}", how) if how else pdf
     tag = row["input"]
     started = time.time()
     try:
         if options.get("two"):
             from sheeets.two_engines import read_with_two_engines
+            more = {"second": Nobody()} if options.get("alone") else {}
             result = read_with_two_engines(source, holder / f"two-{tag}.musicxml",
                                            workdir=holder / f"two-{tag}", reuse=reuse,
-                                           preview=False, readings=options.get("readings", 3))
+                                           preview=False, readings=options.get("readings", 3), **more)
         else:
             result = transcribe(source, holder / f"read-{tag}.musicxml", workdir=holder / f"work-{tag}",
-                                reuse=reuse, preview=False, **options)
+                                reuse=reuse, preview=False,
+                                **{k: v for k, v in options.items() if k not in ("engraver", "font", "alone")})
     except Exception as exc:  # a piece that cannot be read is a result too
         row["error"] = str(exc).strip().splitlines()[-1][:160]
         return row
@@ -195,6 +252,11 @@ def main() -> int:
     ap.add_argument("--two", action="store_true", help="copisteria writes, audiveris checks")
     ap.add_argument("--jobs", type=int, default=3)
     ap.add_argument("--tag", default="")
+    ap.add_argument("--alone", action="store_true",
+                    help="with --two: no second engine, only what the first and its own detections give")
+    ap.add_argument("--engraver", default="lilypond", choices=["lilypond", "verovio"],
+                    help="who sets the page: LilyPond (every figure before 2026-11-30) or Verovio")
+    ap.add_argument("--font", default="", help="Verovio's music font: Leipzig, Bravura, Leland, Gootville, Petaluma")
     args = ap.parse_args()
 
     pieces = sorted(args.picked.glob("*.mxl"))
@@ -211,12 +273,13 @@ def main() -> int:
         options["engine"] = AudiverisRecognizer(switches=tuple(args.switches.split(",")))
     if args.two:
         options["two"] = True
+    options["engraver"], options["font"], options["alone"] = args.engraver, args.font, args.alone
     args.workdir.mkdir(parents=True, exist_ok=True)
     how = args.degrade or None
     with ThreadPoolExecutor(args.jobs) as pool:
         rows = list(pool.map(lambda p: run_piece(p, args.workdir, how, not args.fresh, options), pieces))
     show(rows)
-    tag = args.tag or (how or "clean")
+    tag = args.tag or (("verovio-" if args.engraver == "verovio" else "") + (how or "clean"))
     (args.workdir / f"results-{tag}.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")
     return 0
 

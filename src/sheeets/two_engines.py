@@ -2436,6 +2436,7 @@ def read_with_two_engines(
                     tree, main.pages, sign_bars, marked, forgiven))
             except Exception as exc:
                 warnings.append(f"the bar-repeat signs were not marked in the file ({exc})")
+        main = rests_as_printed(tree, holder, main, doubts, warnings, say)
         if drawn:  # last: every check above was made on the staff as drawn
             from . import one_line
             doubts.extend(Doubt(**found) for found in one_line.write(tree, main.pages, drawn))
@@ -2453,6 +2454,55 @@ def read_with_two_engines(
     finally:
         if temporary is not None:
             temporary.cleanup()
+
+
+def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
+                     doubts: list[Doubt], warnings: list[str], say) -> TranscribeResult:
+    """The count over each multi-bar rest, read off the page and written in
+    (`rest_counts.as_printed`, which has the rule).  After everything that
+    holds a bar by its index: bars are added, every doubt keeps its bar and
+    the pages' spans grow.  Returns the result with those spans."""
+    from . import rest_counts, rhythm
+
+    try:
+        readings = holder / "first" / "xml"
+        part = tree.getroot().find("part")
+        was = [m.get("number") for m in part.findall("measure")] if part is not None else []
+        found, put = rest_counts.as_printed(
+            tree, main.pages, rhythm.load(readings, holder / "first" / "pages", main.pages),
+            rest_counts.images(readings, holder / "first" / "pages", main.pages))
+    except Exception as exc:
+        warnings.append(f"the multi-bar rests' counts were not read off the page ({exc})")
+        return main
+    if put:
+        now = [m.get("number") for m in part.findall("measure")]
+
+        def where(index: int) -> int:
+            return index + sum(added for at, added in put if at < index)
+
+        for doubt in doubts:
+            if doubt.measure is None or not 0 <= doubt.measure < len(was):
+                continue
+            index = doubt.measure
+            doubt.measure = where(index)
+            if doubt.number == was[index]:
+                doubt.number = now[doubt.measure]
+        pages, before = [], 0
+        for span in main.pages:
+            more = sum(added for at, added in put
+                       if span.first_measure <= at < span.first_measure + span.measures)
+            pages.append(replace(span, first_measure=span.first_measure + before,
+                                 measures=span.measures + more))
+            before += more
+        main = replace(main, pages=pages, measures=main.measures + before)
+        say(f"{len(put)} multi-bar rest(s) given the count the page prints over them: "
+            f"{before} bar(s) added")
+    doubts.extend(Doubt(**fields) for fields in found)
+    unread = sum(1 for fields in found if fields["kind"] == rest_counts.UNREAD)
+    if unread:
+        say(f"{unread} multi-bar rest(s) whose count could not be read: the bars after "
+            "each are numbered too low")
+    return main
 
 
 def heads_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead],

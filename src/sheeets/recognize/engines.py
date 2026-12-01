@@ -20,6 +20,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
@@ -197,6 +198,9 @@ class AudiverisRecognizer:
         return _unpack(out_dir, Path(image).stem)
 
 
+_STAMP = threading.Lock()
+
+
 class CopisteriaRecognizer:
     """https://github.com/kobimusic/copisteria — a learned reader of printed music.
 
@@ -238,13 +242,51 @@ class CopisteriaRecognizer:
         command = self.command
         return bool(shutil.which(command) or Path(command).is_file())
 
+    @property
+    def model(self) -> str:
+        """Another checkpoint for its evidence model, named by
+        `SHEEETS_COPISTERIA_MODEL`; empty for the one it ships with.
+
+        Opt-in, and never the default: every figure in `NOTES.md` before
+        2026-11-30 was read with the released weights.  The one made here was
+        trained on engraved percussion (`NOTES.md`, "An evidence model taught
+        on percussion") and is measured only there.
+        """
+        return os.environ.get("SHEEETS_COPISTERIA_MODEL", "").strip()
+
+    def _same_model(self, out_dir: Path, claim: bool = False) -> bool:
+        """Whether the readings in `out_dir` were made with the model in use.
+
+        A reading kept from one model and reused under another is the mix a
+        comparison must never hold, and nothing in the file says which it
+        was.  So the folder is stamped; `claim` empties a folder stamped
+        otherwise and takes it.
+        """
+        stamp = Path(out_dir) / "evidence-model.txt"
+        was = stamp.read_text(encoding="utf-8").strip() if stamp.exists() else ""
+        now = Path(self.model).name if self.model else ""
+        if was == now or not claim:
+            return was == now
+        with _STAMP:
+            was = stamp.read_text(encoding="utf-8").strip() if stamp.exists() else ""
+            if was != now:
+                for stale in [*Path(out_dir).glob("*.musicxml"), *Path(out_dir).glob("*.reading.json")]:
+                    stale.unlink()
+                if now:
+                    stamp.write_text(now, encoding="utf-8")
+                else:
+                    stamp.unlink()
+        return True
+
     def recognize_page(self, image: Path, out_dir: Path, timeout: int = 1800) -> Path:
         out_dir = Path(out_dir).resolve()
         out_dir.mkdir(parents=True, exist_ok=True)
+        self._same_model(out_dir, claim=True)
         produced = out_dir / f"{Path(image).stem}.musicxml"
         subprocess.run(
             [shutil.which(self.command) or self.command, str(Path(image).resolve()),
-             "--out", str(out_dir), *(["--detector", self.detector] if self.detector else [])],
+             "--out", str(out_dir), *(["--detector", self.detector] if self.detector else []),
+             *(["--model", str(Path(self.model).resolve())] if self.model else [])],
             check=True, capture_output=True, text=True,
             encoding="utf-8", errors="replace", timeout=timeout,
         )
@@ -260,7 +302,7 @@ class CopisteriaRecognizer:
 
     def cached_page(self, image: Path, out_dir: Path) -> Path | None:
         produced = Path(out_dir) / f"{Path(image).stem}.musicxml"
-        if not produced.exists():
+        if not produced.exists() or not self._same_model(Path(out_dir)):
             return None
         mark_systems(produced, Path(image))
         return produced
