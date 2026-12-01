@@ -213,11 +213,18 @@ def deskewed(page: np.ndarray) -> np.ndarray:
     return page if degrees == 0.0 else np.ascontiguousarray(turned)
 
 
-def staff_round_single_lines(page: np.ndarray) -> np.ndarray:
+def staff_round_single_lines(page: np.ndarray, whole_pages: bool = True) -> np.ndarray:
     """Four lines drawn round each one-line staff, a head's height apart, the
     single line in the middle of five (`detect.single` says which lines are
-    one-line staves, and only on a page with no five-line staff); the page
-    itself, the same array, when there is none.
+    one-line staves); the page itself, the same array, when there is none.
+
+    Two kinds of page.  One with no five-line staff at all (`single.find`),
+    where the heads give the spacing; `whole_pages=False` leaves that one as
+    it is.  And one that has five-line staves as well (`single.stretches`):
+    a real part changes between the two inside a line, the middle line
+    running on alone, so there the lines are drawn along each stretch a staff
+    space apart and the barlines, printed a space each way, are drawn on to
+    the outer lines (`_barlines_to_the_staff`).
 
     Neither engine reads a one-line staff.  Given the engraved one-line snare
     pages with four lines drawn round each, Copisteria read 618 of 664 notes
@@ -231,23 +238,106 @@ def staff_round_single_lines(page: np.ndarray) -> np.ndarray:
     from .detect import single
 
     found = single.find(page)
-    if not found.one_line_page:
+    if found.one_line_page:
+        drawn = [(line, found.head) for line in found.lines] if whole_pages else []
+    else:
+        drawn = [(stretch, stretch.space) for stretch in single.stretches(page)]
+    if not drawn:
         return page
     out = page.copy()
     height = out.shape[0]
-    for line in found.lines:
+    for line, apart in drawn:
         xs = np.arange(line.x0, line.x1 + 1)
         thick = max(1, int(round(line.thickness)))
         rows = np.clip(np.round(line.y_at(xs)).astype(int), 0, height - 1)
         grey = int(np.median(page[rows, xs]))
+        clear = (np.ones(xs.size, dtype=bool) if found.one_line_page
+                 else ~_over_a_long_rest(page, line, apart))
         for step in (-2, -1, 1, 2):
-            centre = line.y_at(xs) + step * found.head
+            centre = line.y_at(xs) + step * apart
             first = np.round(centre - (thick - 1) / 2).astype(int)
             for k in range(thick):
                 y = first + k
-                keep = (y >= 0) & (y < height)
+                keep = (y >= 0) & (y < height) & (clear | (step > 0))
                 out[y[keep], xs[keep]] = np.minimum(out[y[keep], xs[keep]], grey)
+        if not found.one_line_page:
+            _barlines_to_the_staff(out, page, line, apart)
     return out
+
+
+def _over_a_long_rest(page: np.ndarray, line, apart: float) -> np.ndarray:
+    """For each column of `line`, whether a number stands over it above the
+    thick bar of a rest of several bars.
+
+    On one line the count is printed close over the bar: on the first
+    proofread part its foot is two spaces above the line, where the top line
+    of the drawn staff goes.  Struck through, a 2 and a 3 were not read by the
+    reader of rest counts and one came back from the first engine as a time
+    signature.  So the two upper lines are not drawn across the number: a
+    bar of ink on the line at least three spaces long and between a third of
+    a space and a space and a half thick is the rest, and the ink over its
+    middle, clear of it, between one and four and a half spaces up, is the
+    number.
+    """
+    height, width = page.shape
+    ink = page < 160
+    xs = np.arange(int(line.x0), int(line.x1) + 1)
+    thickness = np.zeros(xs.size)
+    for i, x in enumerate(xs):
+        y = int(round(line.y_at(x)))
+        if not (0 <= y < height) or not ink[y, x]:
+            continue
+        top = y
+        while top > 0 and ink[top - 1, x]:
+            top -= 1
+        bottom = y
+        while bottom < height - 1 and ink[bottom + 1, x]:
+            bottom += 1
+        if abs((y - top) - (bottom - y)) <= 0.3 * apart:
+            thickness[i] = bottom - top + 1
+    bar = (thickness >= apart / 3) & (thickness <= 1.5 * apart)
+    out = np.zeros(xs.size, dtype=bool)
+    padded = np.concatenate(([False], bar, [False]))
+    change = np.flatnonzero(padded[1:] != padded[:-1])
+    for lo, hi in zip(change[::2], change[1::2] - 1):
+        if hi - lo + 1 < 3 * apart:
+            continue
+        middle = (lo + hi) // 2
+        y = line.y_at(xs[middle])
+        left = max(0, middle - int(3 * apart))
+        right = min(xs.size - 1, middle + int(3 * apart))
+        band = ink[max(0, int(y - 4.5 * apart)):max(0, int(y - 1.0 * apart)),
+                   xs[left]:xs[right] + 1]
+        columns = np.flatnonzero(band.any(axis=0))
+        if not columns.size:
+            continue
+        pad = int(round(0.4 * apart))
+        out[max(0, left + columns[0] - pad):left + columns[-1] + pad + 1] = True
+    return out
+
+
+def _barlines_to_the_staff(out: np.ndarray, page: np.ndarray, line, apart: float) -> None:
+    """A one-line staff's barlines made as tall as the staff drawn round it.
+
+    The owner's part prints a barline on one line as a stroke a space above
+    and a space below it.  Inside five lines that is half a barline, and the
+    reader wrote 3 of a line's 5 bars and 2 of another's 3 (NOTES.md,
+    "One-line staves on a real part").  A stroke through the line that ends a
+    space above and a space below it, both ways alike, is drawn on to the
+    outer lines; a stem runs one way from its head and is not touched.
+    """
+    from .detect import single
+
+    height = out.shape[0]
+    strokes = single.strokes_across(page < 160, line, apart)
+    for stroke in strokes:
+        if len(stroke) > single.TICK * apart:
+            continue        # the two bars of a percussion clef are as tall and three times as thick
+        for x, top, bottom in stroke:
+            y = line.y_at(x)
+            grey = int(np.median(page[top:bottom + 1, x]))
+            lo, hi = max(0, int(round(y - 2 * apart))), min(height - 1, int(round(y + 2 * apart)))
+            out[lo:hi + 1, x] = np.minimum(out[lo:hi + 1, x], grey)
 
 
 def then(*steps: Rendering) -> Rendering:

@@ -82,8 +82,11 @@ class Found:
 HEADS_A_LINE = 8
 
 
-def _long_lines(ink: np.ndarray) -> list[SingleLine]:
-    """Every long thin horizontal thing, its fragments put back together."""
+def _long_lines(ink: np.ndarray, widest: bool = False) -> list[SingleLine]:
+    """Every long thin horizontal thing, its fragments put back together.
+    `widest`: the slope is the widest fragment's, not the median of them all
+    (a short tilted fragment beside a staff line -- the end of a hairpin --
+    otherwise tilts the whole line: 23 px over a system on the owner's part)."""
     width = ink.shape[1]
     candidates = line_candidates(ink, min_width_frac=0.04, max_thickness=6.0, run_frac=0.03)
     middle = width / 2
@@ -99,7 +102,8 @@ def _long_lines(ink: np.ndarray) -> list[SingleLine]:
     out = []
     for group in groups:
         widths = [c.width for c in group]
-        slope = float(np.median([c.b for c in group]))
+        slope = (max(group, key=lambda c: c.width).b if widest
+                 else float(np.median([c.b for c in group])))
         level = float(np.average([c.y_at(middle) for c in group], weights=widths))
         line = SingleLine(a=level - slope * middle, b=slope,
                           x0=min(c.x0 for c in group), x1=max(c.x1 for c in group),
@@ -236,3 +240,210 @@ def find(page: np.ndarray, threshold: int = 160) -> Found:
         if nearest >= 3 * head and line.crossings:
             found.lines.append(line)
     return found
+
+
+# ---------------------------------------------------------------------------
+# A stretch of one line on a page that also has five-line staves.
+#
+# A real part changes between the two, between systems and inside one: the
+# middle line of the staff runs on alone and the other four stop (NOTES.md,
+# "One-line staves on a real part").  So what is looked for here is not a
+# page and not a line but a *stretch* of a line: where a staff-wide thin line
+# has no thin line a space or two above or below it.
+
+@dataclass
+class Stretch:
+    a: float          # y = a + b * x, the line it is a stretch of
+    b: float
+    x0: int
+    x1: int
+    thickness: float
+    space: float      # the page's staff space: its five-line staves give it
+    whole: bool = False      # the line is alone from end to end
+    crossings: int = 0
+    ticks: int = 0           # barlines of a one-line staff across it (`strokes_across`)
+    clef: bool = False       # a percussion clef's two bars at its left end
+    aligned: bool = False    # it begins and ends where the page's staves do
+
+    def y_at(self, x: float) -> float:
+        return self.a + self.b * x
+
+
+# A stretch is at least this many spaces long; shorter and it is a gap in a
+# faint staff.  The shortest on the owner's part, one bar: 17.
+STRETCH_SPACES = 6.0
+# A line alone from end to end carries at least this many marks across it
+# (barlines, heads, rests) to be a staff and not a rule or a bracket.
+WHOLE_CROSSINGS = 3
+
+
+def _thin_rows(ink: np.ndarray, space: float) -> np.ndarray:
+    """The ink that is thin and runs level: staff lines, not beams or heads."""
+    from scipy import ndimage
+
+    from .projection import horizontal_runs
+
+    thick = ndimage.binary_opening(
+        ink, structure=np.ones((max(3, int(round(0.45 * space))), 1), dtype=bool))
+    return horizontal_runs(ink & ~thick, max(8, int(1.5 * space)))
+
+
+def _beside(thin: np.ndarray, line: SingleLine, space: float, along: float = 0.0) -> np.ndarray:
+    """For each column of `line`, how many of the four places a staff's other
+    lines would be (one and two spaces above and below) hold ink in `thin`.
+    With `along`, a place counts where ink is in six columns of ten over that
+    many pixels: a staff line cut to pieces by heads and slanted beams is
+    still mostly ink along its row, and a beam over a one-line staff covers
+    one place, not two."""
+    from scipy import ndimage
+
+    height = thin.shape[0]
+    xs = np.arange(line.x0, line.x1 + 1)
+    centre = line.y_at(xs)
+    reach = max(1, int(round(0.2 * space)))
+    count = np.zeros(xs.size, dtype=int)
+    for step in (-2, -1, 1, 2):
+        seen = np.zeros(xs.size, dtype=bool)
+        rows = np.round(centre + step * space).astype(int)
+        for dy in range(-reach, reach + 1):
+            y = rows + dy
+            ok = (y >= 0) & (y < height)
+            seen[ok] |= thin[y[ok], xs[ok]]
+        if along:
+            seen = ndimage.uniform_filter1d(seen.astype(float), size=max(3, int(along)),
+                                            mode="nearest") > 0.6
+        count += seen
+    return count
+
+
+def strokes_across(ink: np.ndarray, line, apart: float) -> list[list[tuple[int, int, int]]]:
+    """The upright strokes through `line` that end a space above it and a
+    space below, both ways alike: each a run of columns (x, top, bottom).
+
+    That is how a barline is printed on one line (the owner's part: a space
+    each way), and the two bars of a percussion clef, which are three times
+    as thick.  A stem runs one way from its head and is not one."""
+    height = ink.shape[0]
+    out: list[list[tuple[int, int, int]]] = []
+    for x in range(int(line.x0), int(line.x1) + 1):
+        y = int(round(line.y_at(x)))
+        if not (0 <= y < height) or not ink[y, x]:
+            continue
+        top = y
+        while top > 0 and ink[top - 1, x]:
+            top -= 1
+        bottom = y
+        while bottom < height - 1 and ink[bottom + 1, x]:
+            bottom += 1
+        up, down = (y - top) / apart, (bottom - y) / apart
+        if not (0.7 <= up <= 1.4 and 0.7 <= down <= 1.4 and abs(up - down) <= 0.35):
+            continue
+        if out and out[-1][-1][0] == x - 1:
+            out[-1].append((x, top, bottom))
+        else:
+            out.append([(x, top, bottom)])
+    return out
+
+
+# CLEF.  A lone line is a staff only where a percussion clef stands on it, at
+# the stretch or before it on the line.  Without that rule 310 lone lines on
+# 1,032 cached pages of pitched and engraved music passed every other test
+# here (pedal and octave lines, a first-ending bracket, a system's edge at the
+# top of a cropped image, a hairpin's end): with it, none, and all thirteen
+# stretches of the owner's part (NOTES.md, "One-line staves on a real part").
+
+# A barline's stroke is no wider than this many spaces; a clef's bar is wider.
+TICK = 0.3
+
+
+def _clef_before(strokes, x1: int, apart: float) -> bool:
+    """A percussion clef on the line at or before `x1`: two thick strokes
+    side by side, each a space above and below the line."""
+    thick = [s for s in strokes if TICK * apart < len(s) <= apart and s[0][0] <= x1]
+    return any(0 < b[0][0] - a[-1][0] <= apart for a, b in zip(thick, thick[1:]))
+
+
+def _intervals(mask: np.ndarray) -> list[tuple[int, int]]:
+    padded = np.concatenate(([False], mask, [False]))
+    change = np.flatnonzero(padded[1:] != padded[:-1])
+    return [(int(change[k]), int(change[k + 1]) - 1) for k in range(0, change.size, 2)]
+
+
+def stretches(page: np.ndarray, threshold: int = 160) -> list[Stretch]:
+    """The stretches of one-line staff on a grey page that has five-line
+    staves as well, top to bottom.  None on a page with no five-line staff
+    (`find` is for that page) and none where nothing says the lone line is a
+    staff: it must be the middle line of a five-line staff further along, or
+    run alone from end to end with marks across it, and either way carry a
+    percussion clef (`CLEF`)."""
+    ink = binarise(page, threshold)
+    width = ink.shape[1]
+    middle = width / 2
+    space = space_from_runs(ink)
+    if not space:
+        return []
+    wide = [line for line in _long_lines(ink, widest=True) if line.width >= 0.2 * width]
+    staves = comb_staves([line.y_at(middle) for line in wide], space)
+    if not staves:
+        return []
+    thin = _thin_rows(ink, space)
+    inside = [line for line in wide for staff in staves
+              if any(abs(line.y_at(middle) - y) < 0.3 * space for y in staff)]
+    left = float(np.median([line.x0 for line in inside])) if inside else 0.0
+    right = float(np.median([line.x1 for line in inside])) if inside else float(width)
+    out: list[Stretch] = []
+    for line in wide:
+        beside = _beside(thin, line, space)
+        # two or more of a staff's other lines, along a space and a half at least
+        staffed = np.zeros(beside.size, dtype=bool)
+        for lo, hi in _intervals(beside >= 2):
+            if hi - lo + 1 >= 1.5 * space:
+                staffed[lo:hi + 1] = True
+        if staffed.all():
+            continue
+        dense = _beside(ink, line, space, along=STRETCH_SPACES * space) >= 2
+        # Which line of a staff is it?  The comb says, where it found the staff;
+        # where it did not (five lines along a fifth of the system), all four
+        # neighbours along four spaces do.  A ledger line over the staff gives
+        # the second line four neighbours for the length of a ledger line.
+        place = None
+        for staff in staves:
+            for k, y in enumerate(staff):
+                if abs(line.y_at(middle) - y) < 0.3 * space:
+                    place = k
+        middle_of_five = place == 2 or (place is None and any(
+            hi - lo + 1 >= 4 * space for lo, hi in _intervals(beside == 4)))
+        if place not in (None, 2) or (staffed.sum() >= STRETCH_SPACES * space
+                                      and not middle_of_five):
+            continue      # another line of a staff, its neighbours hidden here and there
+        # close the gaps a note leaves in a staff's lines
+        gap = int(2 * space)
+        lone = ~staffed
+        for lo, hi in _intervals(lone):
+            if hi - lo + 1 < gap and lo > 0 and hi < lone.size - 1:
+                lone[lo:hi + 1] = False
+        for lo, hi in _intervals(lone):
+            if hi - lo + 1 < STRETCH_SPACES * space:
+                continue
+            # five lines for the width of a clef and then one: alone all the same
+            if dense[lo:hi + 1].mean() > 0.5:
+                continue      # a staff's lines, cut to pieces by heads and beams
+            whole = staffed.sum() < STRETCH_SPACES * space
+            piece = SingleLine(a=line.a, b=line.b, x0=line.x0 + lo, x1=line.x0 + hi,
+                               thickness=line.thickness)
+            _measure(ink, piece)
+            if whole and piece.crossings < WHOLE_CROSSINGS:
+                continue
+            strokes = strokes_across(ink, piece, space)
+            clef = _clef_before(strokes_across(ink, line, space), piece.x1, space)
+            if not clef:
+                continue      # see CLEF, below
+            out.append(Stretch(a=line.a, b=line.b, x0=piece.x0, x1=piece.x1,
+                               thickness=line.thickness, space=space, whole=whole,
+                               crossings=piece.crossings,
+                               ticks=sum(1 for s in strokes if len(s) <= TICK * space),
+                               clef=clef,
+                               aligned=abs(line.x0 - left) <= 2 * space
+                               and abs(line.x1 - right) <= 2 * space))
+    out.sort(key=lambda s: (s.y_at(middle), s.x0))
+    return out
