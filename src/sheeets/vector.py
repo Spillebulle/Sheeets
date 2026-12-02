@@ -129,10 +129,8 @@ class Slab:
         return (self.left + self.right) / 2
 
     def at(self, x: float) -> float:
-        """Its height at `x`, its own line carried on past its ends."""
-        return self.left + (self.right - self.left) * (x - self.x0) / (self.x1 - self.x0)
 
-        """The height of its middle at `x`."""
+        """The height of its middle at `x`, its own line carried on past its ends."""
         wide = self.x1 - self.x0
         return self.left if wide <= 0 else \
             self.left + (self.right - self.left) * (x - self.x0) / wide
