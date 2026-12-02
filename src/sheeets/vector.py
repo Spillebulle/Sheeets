@@ -159,6 +159,13 @@ def _corners(path_drawn: Mapping) -> list[tuple[float, float]]:
     return []
 
 
+def _blank(text: str) -> bool:
+    """Whether a character puts nothing on the paper.  A font cut down to the
+    characters used can number them from 0, and what would be a tab or a line
+    feed is then a flag or a rest."""
+    return not text or text.isspace() and ord(text[0]) >= 32
+
+
 def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
     """The layer of one page (`page` from 1) in the pixels of a picture
     `width` by `height` of the whole page; None where the page has none worth
@@ -195,7 +202,7 @@ def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
                     name, size = family(span.get("font", "")), float(span.get("size", 0))
                     for char in span.get("chars", []):
                         text = char.get("c", "")
-                        if not text or text.isspace():
+                        if _blank(text):
                             continue
                         x, y = char["origin"]
                         layer.glyphs.append(Glyph(
