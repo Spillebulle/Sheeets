@@ -388,6 +388,39 @@ read differently, while all 90 bars they agreed on were right. So:
   the default and do not put it on a server without a real-paper key saying
   otherwise. `tools/labels.py`, `labels_verovio.py`, `evidence_data.py` make
   the training pages. Held-out 4 (`work/percussion-heldout4`) is spent.
+- **A page that is drawn, not scanned, is read from its own drawing**
+  (2026-12-02; `vector.py`, `places.py`, `drawn.py`, hook
+  `two_engines.drawn_as_printed` after the rest counts; `NOTES.md`, "Marks
+  from the page's own drawing"). A PDF exported from a notation program
+  hands out its characters and lines. No table of fonts is kept (a browser
+  reprint renumbers the characters): a character is what the detector's
+  boxes call it where it stands (`vector.glyph_classes`), and a class of
+  drawn thing is believed only where the detector's own boxes lie on it.
+  Written, each a resolved doubt: rehearsal marks on the bar that starts
+  under the box (27 of 30 on the owner's part, where barline counting had
+  11 of 18 right), hairpins with the pieces broken over a line end joined
+  (44 -> 48 of 51), a head by its character (43 crosses, 7 hollow
+  diamonds), a fermata over a rest (1 -> 7 of 8), a double barline (6), and
+  a repeat taken out where the page draws a clef and no thick line (2 of
+  2). Not written where the bar is not known: an open doubt. Two of the
+  fleet's ten PDFs are drawn. `tools/marks.py` counts the signs round the
+  notes against a key, which no other tool does. Tuplets, the four-bar
+  repeat sign and time signatures on merged bars are lost in the first
+  engine's sequence, not in anything a drawing supplies.
+- **On a scan, two things from the same code** (`drawn.place_letters`,
+  `drawn.fermatas`). A boxed rehearsal letter `marks.py` finds is put on the
+  bar that starts under its box (`places`) instead of a count of barlines:
+  on the pictures of the drawn part, with its drawing as the answer, 18
+  letters and 11 right by counting, 23 and all right by place; on two real
+  parts the 18 placed letters stay and 7 refused ones go in. One part of
+  one staff; nothing changes if the letters would not ascend through the
+  piece; a letter over the middle of a bar is taken off and said. This
+  places a letter over a multi-bar rest whose count is wrong, on purpose:
+  it is the bar under the box, and "its bar is known" was a rule about
+  counting into a system. A fermata the detector saw and its file lacks is
+  an open `detections-differ` doubt only at 0.9 (below that the boxes are
+  rest counts and the ends of ties, 8 of 8 looked at). Faintness alone
+  never removes a repeat (3 faint ones on the engraved sets are the key's).
 - `--engine audiveris` (or any engine) still runs one engine as before.
 
 Where it stands at the end of 2026-11-10 (figures in `NOTES.md`, per-file
@@ -959,6 +992,8 @@ actually writes one.
 | `test_tupletnum.py` | 4 | The number printed over a tuplet figure, read for a suggestion only. |
 | `test_single_lines.py` | 10 | One-line staves found on a page (`detect.single`): staff-wide thin lines in no five-line staff, with heads on them, and no partner line; piano scans' thick lines not taken for one. |
 | `test_one_line.py` | 8 | A staff read with four lines drawn round it written back as one line: unpitched on E4, a percussion clef, `<staff-lines>1</staff-lines>`, five lines back after it. |
+| `test_vector.py` | 9 | A page's own drawing (`vector`): a drawn page told from a scan with OCR under it, characters and lines scaled to the picture, a beam's outline not taken for lines, and a character named by the detector's boxes where it stands. |
+| `test_drawn.py` | 42 | Where a bar is on the page (`places`) and what a drawn page prints (`drawn`): a rehearsal mark on the bar under it or refused, a hairpin joined over a line end, heads by their character, a fermata over a rest, a double barline, a repeat that is a clef; and on a scan a boxed letter moved to the bar under it, kept, refused or taken off, and a fermata that is only a doubt. |
 | `test_front_read.py` | 70 | Which line at the head of a page is which, from lines as tesseract and a PDF's own text returned them: title by size and place, names by the words that introduce them, a part by a known instrument, a tempo by a list, movements by numbered headings in order (rehearsal letters are not), and everything unsure offered. |
 | `test_front_matter.py` | 40 | Front matter in the file: one credit and one element per field, movements marked in their first bar in every part, set, moved and removed without a note changing, and a reading applied (written where sure, a doubt where not). |
 | `test_server_details.py` | 11 | A piece's details on the server: filled from the reading, a person's entry never overwritten by a later one, the read title offered and not applied, an edit made as a version. |

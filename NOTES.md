@@ -9577,3 +9577,286 @@ the rest was compared with Brokey's workflow line by line. `actionlint` was
 not available. On Android nothing is known: the origin, the file chooser,
 downloads through a blob link, the pen, the pedal. The first
 `workflow_dispatch` run is the test, and the tablet is the second.
+
+
+## Marks from the page's own drawing (2026-12-02)
+
+The owner proofread a real six-page percussion part (born digital, about
+350 bars) and left 202 remarks. The notes were not the bulk of them. This is
+about the classes of remark that are *signs round the notes*, where each is
+lost, and what was done for a page that is drawn rather than scanned.
+Modules `vector.py`, `places.py`, `drawn.py`; one hook,
+`two_engines.drawn_as_printed`; a counter, `tools/marks.py`.
+
+### Where each class is lost
+
+| class | what the page prints | what the file had | lost in |
+|---|---|---|---|
+| rehearsal marks (14 missing, 6 in the wrong bar) | 30 boxed marks, A to Z and AA to DD | 18, 11 of them on the right bar | here: `marks.py` finds the boxes (the first engine has no class for one) and `retype._place_marks` gives each a bar by counting barlines in the picture; a multi-bar rest's end strokes count as barlines |
+| hairpins (about 17) | 51, 2 of them over a line end, one of those over three lines | 44 | the first engine: its detector boxes a closed hairpin and not the open piece that carries one on to the next line; one diminuendo written as a crescendo |
+| noteheads (10) | one character for a cross (1,257 times), one for a hollow diamond (7), a circle with a cross | 43 crosses ordinary; diamonds ordinary | the first engine: one class for a black head of any shape. `noteheads.as_printed` then reads each head alone and wants a second witness on the line |
+| fermatas (5) | 8 | 1 | the first engine's *file*: its detector boxed all 8 at 0.99; the file keeps one only over a note, and 7 are over rests |
+| double barlines | 52 | 45 right, 4 as a final barline, 2 plain | the first engine: read as `barLine_final`, or as single |
+| repeats (2 "should not repeat") | a percussion clef at the head of a line | `<repeat direction="forward">` | the first engine: a `barLine_repeat_start` it was 0.05 and 0.06 sure of, written anyway |
+| the four-bar repeat sign | `////` with a 4 over it | one bar, and a `two-bar-repeat` doubt | the first engine: no class for it (`multiRpt`); listed, never expanded |
+| tuplets (4 bars) | 3, 5 and 6 over beamed groups | triplets of the wrong value, or one head short | the first engine's sequence: a head missing or a value wrong. The figure and its number *are* read (each of the 36 tuplet digits the page draws has a detector figure; `tupletnum` read the same number over 33 and none over 3, never a wrong one); no number repairs a missing head. The one bar the rebuild can lay out is already a `rhythm-as-printed` offer |
+| time signatures (about 4), "28 bars in a mix of metres" | changes on a one-line staff | bars merged or missing | the first engine, on one-line staves: the bars themselves are missing, so there is nowhere to put the signature (the one-line work, not this) |
+| accents and articulations | | 518 accents, 52 strong accents in the file | not lost: no remark class once the bars are right |
+| rolls (11 "missing roll") | strokes on a stem of a one-line staff | none | one-line staves (not this) |
+
+### What a drawn page is, and how many there are
+
+`vector.read` asks PyMuPDF for a page's characters (`rawdict`) and its
+drawings, scaled to the picture the first engine read. A page is *drawn*
+when no picture covers more than a fifth of it and it holds at least 40
+things; `registered` then wants nine in ten of its characters' pen places
+to stand on ink in that picture.
+
+- Of the fleet's ten real PDFs **two are drawn** (both from one notation
+  program) and eight are pictures, two of those with a few characters of
+  somebody's OCR under them. Most real input is a scan: it gets the
+  letters' places and the fermata doubt below, and nothing else here.
+- The engraved benchmarks (`truth.pdf`, LilyPond) are drawn too, so the
+  clean runs of `percussion.py` and `roundtrip.py` do go through the code.
+
+**No table of fonts.** The first plan was a table from character code to
+sign. On the drawn part 21 of 38 music characters arrive with private-use
+codes: the PDF was printed again by a browser, which renumbers them. So a
+character is what the first engine's detector calls it *where it stands*
+(`vector.glyph_classes`): each glyph votes for the class of the smallest
+detector box its pen is in, and a character with three votes, four in five
+alike, has that class and the middle offsets of those boxes. The detector
+is then the witness for *what* a character is, and the drawing for *where
+every one of them is*, including the ones the detector missed.
+
+**Where a bar is** (`places.py`): the reading's bar boxes, each given the
+file's bar by which bar's signs stand in it. One bar in five on this part
+has no box (the reader wrote it from barlines); those run between their
+barlines. Bars known: 35 of 54 on page 1 before that, 99 % of the part
+after.
+
+Two things got in the way and are fixed in the code: filled shapes (beams)
+arrive as outlines, and their edges are not strokes (152 "slanted lines"
+on one page were beams); and a hairpin's two lines miss their point by a
+tenth of a point, so gaps under half a point count as none.
+
+### What is written, class by class
+
+Everything is a doubt, resolved where written (`written-as-printed`,
+`rehearsal-marks`, `noteheads-as-printed`), open where it is not.
+
+**Rehearsal marks** (`place_rehearsal_marks`). An outlined box with one to
+three letters or digits in it, over a staff; the bar is the one that
+starts under it (within two staff spaces), or the first of the line when
+the box stands in the line's first ten spaces. The file's own marks are
+taken out on a page where the drawn ones are placed, so a mark is moved,
+not doubled. All marks of a page are refused if two would share a bar or
+come out of order. On the part: 30 drawn, **27 placed**, 3 refused (E, F,
+AA: each stands over bars the file merged or lacks, and says so).
+
+*Rejected:* the first-bar rule without the ten-space limit accepted E and
+AA over a merged bar.
+
+**Hairpins** (`write_hairpins`). Two lines from one point, or two lines
+that open (a continuation); pieces are joined across a line end when one
+ends open at the right margin and the next starts open at the left. The
+file's hairpins on a drawn page are *replaced* by the drawn ones, and only
+where the detector's own hairpin boxes lie on the drawn pieces (four in
+five): a program that draws hairpins some other way keeps the file's. An
+end is placed among the bar's signs by its x; an end past the last known
+bar of its line goes to the nearest bar and the doubt says so. On the
+part: 54 pieces, 51 hairpins, **48 written** where the file had 44; the 3
+not written lie under lines the file has no bars for. The eight bars of
+the long crescendo the owner marked "no crescendo" are right.
+
+**Noteheads** (`write_heads`). One character is one head. Its shape is
+read off all its glyphs together (`noteheads.shape`, and `diamond`: no ink
+in the corners of the box, 0.00 for each of the seven hollow diamonds,
+0.17 at least for a half note's head), and named when four in five of at
+least three agree. Only black-valued notes whose head the reader boxed
+are touched. On the part: **11 bars changed** (43 crosses that were
+ordinary, 7 hollow diamonds), 234 bars' heads settled, which removes the
+`notehead-differs` doubts in them. The circle with a cross in it (a
+tam-tam) is no shape this names and is left.
+
+**Fermatas** (`fermatas`). A character voted `fermata` is written on the
+note or rest it stands over, where the bar has none. On the part: 8
+drawn, 1 in the file, **6 written** (all five the owner marked), 1 open
+doubt where the signs and the notes could not be paired (a half rest
+among notes). On a scan the detector's box alone is an open
+`detections-differ` doubt and nothing is written, and the box has to be
+0.9 sure (`sure_of`): the detector also calls the count over a multi-bar
+rest a fermata.
+
+| fermata boxes | 0.9 and more | 0.5 to 0.9 |
+|---|---|---|
+| the engraved pieces, clean | 20, the 20 printed | 2 (0.51, 0.69): the 2 over a rest |
+| the same photocopied | 20, the 20 printed | 0 (two at 0.36, 0.39) |
+| eight real parts | 3 (0.98 to 1.0) | 6 (0.56 to 0.84): rest counts and the ends of ties, looked at one by one |
+
+The engraved files had all 20 already (they are over notes), so the doubt
+says nothing there. On the eight real parts it is said once: a fermata
+over a double barline on a photocopy, and it is there.
+
+**Double barlines** (`write_barlines`). Two thin upright lines of one
+thickness and height, half a point to five points apart; believed where
+the detector's `barLine_double` boxes lie on the pairs. On the part: 52
+pairs, **6 written** (4 the file had as final barlines, 2 as plain).
+
+**A clef read as a repeat** (`clefs_read_as_repeats`). The reading's
+opening repeat is a sighting below 0.5, a character voted a clef stands at
+the head of the bar, and the page draws no thick upright line there: the
+repeat is taken out. On the part: **2 of 2**. *Not* from faintness alone,
+so not on a scan: of 48 repeats in the engraved files, one clean and two
+photocopied were seen below 0.5, and the key has all three.
+
+### Rehearsal letters on a scan, by the same places
+
+The drawing gave an answer key for a question about scans: is the bar
+under the box a better place for a letter than a count of barlines? The
+part's own pictures were read as a scan is (`marks.find_marks` above each
+line of the first engine's picture, `marks.tidy_sequence` over the piece,
+nothing of the drawing used) and each letter given `bar_under`, with the
+drawn marks as the truth:
+
+| | letters in the file | on the drawn bar | on another |
+|---|---|---|---|
+| counted (`marks.measure_of`, `retype._place_marks`) | 18 | 11 | 7 |
+| by place (`drawn.place_letters`) | 23 | 23 | 0 |
+
+(30 are drawn. The box finder misses I and M and `tidy_sequence` stops at
+Z, so AA to DD are not read; E and F are over bars the file lacks and are
+refused, and taken off the bars counting had put them on.)
+
+On two real parts of the fleet, by eye beside the scan: all 18 letters
+counting had placed are on the same bar by place, and 7 it had refused
+("in a system whose bars could not be lined up") have one. Four of those
+are over the multi-bar rests of the timpani part's system 6. Each is put
+on the rest under its box, which is the right bar of the *file* whatever
+its number: the rule that a letter may only go where its bar is known was
+written for a count into a system, and a count cannot be made into a
+system whose rests came out wrong; a place can. The fifth letter of that
+line, B, stands where the file lacks a bar and is refused.
+
+So on a scan, for one part of one staff, `place_letters` moves a letter
+to the bar under its box, puts in one counting refused, leaves a letter
+it did not find where it is, and changes nothing if the letters would not
+then ascend through the piece. A resolved `rehearsal-marks` doubt per
+page says which were moved from where; an earlier open doubt that letters
+were left out is resolved where every letter it names is now in the file
+or named in a new one.
+
+*Rejected:* checking the order page by page. Page 5's letters were all
+refused because Y and Z, still on the wrong bars of page 6, came before
+them; the check is over the piece.
+
+Not done: the same on a score (the letter is over the top staff of a
+system and belongs to every part), and letters past Z.
+
+### What it measured
+
+`tools/marks.py` counts the signs round the notes bar by bar against a key
+(bars lined up as `notes.compare` lines them up): in the key, in the file,
+in the same bar of both. Nothing counted them before: `percussion.py` and
+`feedback score` count notes, heads and rolls.
+
+**The owner's part** (`feedback score`, 251 proofread staff-bars): notes
+1,374 of 1,374 and bars 251 of 251 before and after; no wrong bar lost its
+only doubt. The 12 `notehead-differs` doubts are gone (their bars' heads
+are settled by the drawing) and 11 `noteheads-as-printed` records stand in
+their place. Between the two readings (`marks.py --between`, which is
+agreement, not accuracy): hairpins 44 -> 48, fermatas 1 -> 7, rehearsal
+marks 18 -> 27 with 11 left where they were, heads other than ordinary
+1,045 -> 1,095, double barlines +2 and 4 changed from final, repeats
+2 -> 0. Accents, dynamics, graces, ties, rolls, times, tuplets: the same.
+
+**The engraved percussion pieces** (`work/dev45-rr5`, my copy; 44 pieces,
+one fails in the tool before and after):
+
+| clean | key | file before | same bar before | file after | same bar after |
+|---|---|---|---|---|---|
+| hairpin | 77 | 70 | 56 | 72 | 61 |
+| head (not ordinary) | 1,614 | 1,383 | 1,369 | 1,440 | 1,427 |
+| fermata | 20 | 20 | 20 | 20 | 20 |
+| barline (not plain) | 95 | 103 | 66 | 104 | 67 |
+| repeat | 65 | 66 | 60 | 66 | 60 |
+| rehearsal | 13 | 1 | 0 | 1 | 0 |
+
+Notes exact 17,361 of 18,357 and bars 2,115 of 2,508, the same before and
+after, piece by piece. Heads of the notes counted right: 219 not as the
+key before, 161 after (`x>normal` 69 -> 12, `normal>x` 1 -> 0; the keys'
+98 back slashes, 31 diamonds and 20 triangles are as they were, and why
+the diamonds were not named was not looked into). LilyPond's
+rehearsal marks have no box round them, so no mark was placed; one double
+barline was written and it is the key's. The first run of this raised two
+fermata doubts on these pages, in pieces whose keys have no fermata; the
+one looked at is the 2 over a two-bar rest. That is where the 0.9 comes
+from, and at 0.9 there is none.
+Photocopied the pages are pictures: PHOTOCOPY.
+
+**`roundtrip.py --two`**, my copy of the cached readings: clean 4,827 of
+4,831 exact and 1,132 of 1,136 bars; photocopy 4,824 and 1,129: the
+figures before. The 32 files hold the same notes as the 32 before, staff
+for staff and bar for bar, and the same signs and the same doubts by kind.
+
+**The fleet's eight cases** against `fleet/out/transcribe/pi-final3`, staff
+by staff and bar by bar: every staff-bar holds the same notes in all eight
+(112, 85, 102, 68, 375, 103, 1,026 and 960 of them). What differs, apart
+from the front-matter doubts that came in between the two runs:
+
+- the drawn drum-kit part: 10 heads (9 hollow diamonds, 1 cross), three
+  `notehead-differs` doubts answered;
+- a photocopied part: one open fermata doubt (true);
+- two parts with boxed letters: 9 -> 11 and 9 -> 14 letters, the 9 where
+  they were; the three open "left out" doubts are closed and one new one
+  stands, for the one letter with no bar.
+
+The other four hold no change at all, and no letter was found on a page
+that has none.
+
+### Looked at beside the scan
+
+Rendered with Verovio (`tools/verovio_pages.py`) and set beside the page:
+
+- the long crescendo over three lines starts and stops where it is drawn,
+  and a diminuendo broken over a line end runs on to its `p`;
+- K and L stand on their bars, and L's bar no longer opens a repeat;
+- the fermatas are over the rests they are printed over;
+- the hollow diamonds (an open hi-hat on the last sixteenth) are diamonds,
+  with their staccato;
+- the 40 heads of the tambourine line the file had as ordinary are
+  crosses on the page.
+
+On the fleet's drawn drum-kit part the nine hollow diamonds and the one
+cross written are on the page as such. The one fermata doubt on real
+paper (a photocopy) is a fermata over a double barline, and it is there.
+
+What the looking showed that no figure did: the doubts named bars by a
+number that went stale when `rest_counts` lengthened a rest after them
+(the hook was moved after it), and the detector's "fermata" at 0.69 on an
+engraved page is the 2 over a two-bar rest (the 0.9 above).
+
+### Left, and why
+
+- **Tuplets.** See the table: the number is not what is missing. The one
+  bar of this part the rebuild can lay out is a `MARKED` offer, and its
+  drawn digits could have been the witness to write it. The same rule
+  from numbers read off the picture was 14 better, 1 worse on the tuning
+  pieces and 0 better, 1 worse held out, and the picture's numbers were
+  not wrong here (33 of 36 the same, 3 unread). Left an offer.
+- **The four-bar repeat sign, time signatures on merged bars, rolls on a
+  one-line staff, E, F and AA:** each waits on bars the file lacks.
+- **Double barlines the file invents.** The engraved files hold 35
+  double barlines where the keys have 12 (`barLine_double` on a plain
+  line; one piece has 6 and its key none). A drawn page could take them
+  out as it takes out a repeat. Not done: that needs every real double
+  barline of a page to be found in its drawing, and the pair finder has
+  been checked on two programs' drawings only. On the engraved pages it
+  wrote one barline, the key's; elsewhere the pairs the detector's boxes
+  confirmed were already double barlines in the file.
+- **A double barline after a multi-bar rest.** `rest_counts` makes one
+  bar of rest into N by adding bars after it, and a right barline the
+  first engine wrote stays on the first of them. The drawing is read
+  after it, so the six written here are on the last bar; the ones the
+  file already had are where they were (another piece of work owns that
+  file).
