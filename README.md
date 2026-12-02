@@ -168,6 +168,17 @@ misread; what real paper costs is that more is *offered* than written
 (`NOTES.md`, "Front matter"). Not read: a title drawn as artwork, anything
 handwritten, a name set at an angle, a cover page with no music on it.
 
+**The words above and below the staff** — tempo words and metronome marks,
+"rit.", how to play, changes of instrument — are written at their bars, from a
+PDF's own text where it has any and otherwise read off the picture. Off a
+picture only words from a closed list and metronome marks are written, and
+only where two readings agree; any other words are offered, with their bar. On
+pages whose words are known this wrote nothing wrong from a clean picture or a
+simulated scan or photocopy of one real part, and about two thirds of what is
+printed there; on 11 pages of four real parts, checked by reading the pages,
+26 texts were written and all 26 were right. A phone's picture of small print
+gets half, and loses most metronome marks (`NOTES.md`, "Words off a scan").
+
 Things the engine does not read and that are therefore simply absent from the
 output, with nothing to flag: **trills**, rehearsal letters on a full score,
 some of the text printed beside the staff, and anything handwritten.

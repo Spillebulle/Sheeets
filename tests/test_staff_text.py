@@ -361,3 +361,67 @@ def test_a_file_whose_own_lines_are_not_the_reading_s_names_no_bar():
     assert _directions(tree) == []
     assert block["items"][0]["written"] is False
     assert [d["resolved"] for d in doubts] == [""]
+
+
+# ------------------------------------------------- words read off a picture
+
+
+def test_words_read_surely_off_a_scan_are_written_and_the_page_says_so():
+    tree, doubts, block = _write([_line("rit.", 320, 180, scanned=True)])
+    ((bar, made),) = _directions(tree)
+    assert bar == 2 and made.findtext("direction-type/words") == "rit."
+    assert block["pages"][0]["source"] == "ocr" and block["pages"][0]["written"] == 1
+    assert doubts[0]["resolved"] and "read off the scan" in doubts[0]["detail"]
+
+
+def test_words_not_read_surely_are_a_doubt_with_their_bar_and_are_not_written():
+    tree, doubts, block = _write(
+        [_line("Dark waters", 320, 180, scanned=True, unsure="not one of the words known here")])
+    assert not _directions(tree)
+    (item,) = block["items"]
+    assert item["offered"] and not item["written"] and item["measure"] == 1
+    assert block["pages"][0]["offered"] == 1
+    (doubt,) = doubts
+    assert doubt["kind"] == "staff-text" and not doubt["resolved"]
+    assert doubt["suggestions"] == ["write in bar 2 'Dark waters'"]
+
+
+def test_a_text_that_could_be_the_staff_over_it_or_the_one_under_is_offered():
+    """Level with neither: plain words go to the nearer staff and a tempo to
+    the one under it, and off a picture how bold a word is is not certain."""
+    staves = [(200.0, 240.0), (340.0, 380.0)]
+    line = _line("Presto", 320, 285, scanned=True)          # a tempo word, not bold
+    staff_text.place([line], staves, [])
+    assert line.unsure
+    plain = _line("simile", 320, 285, scanned=True, plain_words=True)
+    staff_text.place([plain], staves, [])
+    assert not plain.unsure
+
+
+def test_words_off_a_scan_that_the_bar_nearly_says_already_are_not_said_twice():
+    said = ('<direction><direction-type><words>Allegro con bno</words></direction-type>'
+            '</direction>')
+    tree = _file(extra={1: said})
+    _tree, _doubts, block = _write([_line("Allegro con brio", 320, 180, scanned=True)], tree)
+    assert block["items"][0]["why"] == "already in the file"
+
+
+def test_a_scan_changes_no_rehearsal_letter():
+    """A letter read off a picture is `marks.py`'s; only a page's own text may
+    move one."""
+    tree = _file(extra={1: _letter("B")})
+    _write([_line("solo", 520, 180, scanned=True)], tree)
+    assert [d.findtext("direction-type/rehearsal") for _b, d in _directions(tree)
+            if d.find("direction-type/rehearsal") is not None] == ["B"]
+
+
+def test_the_words_and_the_mark_under_them_are_one_marking_off_a_scan_too():
+    """How bold a short line is cannot be told off a picture, and is not
+    asked."""
+    over = _line("Presto", 320, 160, bold=True, scanned=True)
+    mark = _line(f"{NOTE} = 160", 320, 182, scanned=True, unit="quarter")
+    (one,) = staff_text.stack([over, mark])
+    assert one.under is mark
+    over, mark = _line("Presto", 320, 160, bold=True), _line(f"{NOTE} = 160", 320, 182,
+                                                             unit="quarter")
+    assert len(staff_text.stack([over, mark])) == 2         # a PDF says, and is asked
