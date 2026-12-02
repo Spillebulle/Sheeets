@@ -218,6 +218,19 @@ def tuplet_value(m, rng):
     n.find("type").text = VALUES[VALUES.index(n.findtext("type")) - 1]
 
 
+def roll_taken(m, rng):
+    note = rng.choice([n for n in sounding(m) if n.find("notations/ornaments/tremolo") is not None])
+    note.find("notations").remove(note.find("notations/ornaments"))
+
+
+def roll_given(m, rng):
+    note = rng.choice([n for n in firsts(m) if n.find("rest") is None
+                       and n.find("notations/ornaments/tremolo") is None])
+    at = note.find("notations")
+    at = ET.SubElement(note, "notations") if at is None else at
+    ET.SubElement(ET.SubElement(at, "ornaments"), "tremolo", type="single").text = "3"
+
+
 def voice_turned(m, rng):
     """The second voice starts with its second note and ends with its first."""
     at = list(m).index(rng.choice(m.findall("backup")[-1:]))
@@ -242,6 +255,7 @@ KINDS = {
     "chord's head on another": head_moved, "two notes changed over": neighbours_swapped,
     "grace note dropped": grace_dropped, "note and rest changed over": rest_moved,
     "tuplet gone": tuplet_gone, "tuplet's value": tuplet_value, "voice turned": voice_turned,
+    "roll taken": roll_taken, "roll given": roll_given,
 }
 
 
@@ -270,7 +284,7 @@ def wrong_bars(tree, key: Path | None) -> set[tuple[int, int]]:
 def said(bar: confirm.FileBar) -> list[str]:
     """What the bar says; which voice a whole note is in is not drawn and not
     heard, and is no error."""
-    return sorted(str((n.onset, n.length, n.rest, n.value, n.dots, n.ratio, n.small,
+    return sorted(str((n.onset, n.length, n.rest, n.value, n.dots, n.ratio, n.small, n.roll,
                        sorted(n.heads, key=str))) for n in confirm._as_stemless(bar.notes))
 
 

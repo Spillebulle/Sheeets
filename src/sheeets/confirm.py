@@ -701,6 +701,15 @@ def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
             over_wholes.append(middle)
         else:
             raise Unsure("a stroke of a roll at no stem")
+    for slab in layer.slabs:                # or as shapes: short, over or under a whole note
+        if not 0.7 * space <= slab.x1 - slab.x0 <= 2.6 * space \
+                or not 0.2 * space <= slab.thick <= 0.8 * space:
+            continue
+        if any(h.kind == "whole" and abs(h.x - slab.x) <= 0.6 * space
+               and abs(h.mark.y - slab.y) <= 4.5 * space for h in heads) and not any(
+                slab.x0 - 0.15 * space <= s.x0 <= slab.x1 + 0.15 * space and s.length >= space
+                and s.y0 - space <= slab.y <= s.y1 + space for s in ruled._upright(layer)):
+            over_wholes.append(slab.x)
     flags = _flags(stems, marks, signs, space)
     out = DrawnBar(key=key, space=space)
     rests = []

@@ -526,6 +526,22 @@ read differently, while all 90 bars they agreed on were right. So:
   or a bar calls `staff_text.mend_lines` after it. Verovio needs its own copy
   of them (`render.lines_over_rests`, `without_lines_undrawn`) and the
   LilyPond converter makes a trill of each, so `engrave.py` leaves them out.
+- **A drawn page answers for its own bars** (2026-12-02; `confirm.py`, hook
+  `two_engines.held_against_drawing`, the very last step; `NOTES.md`, "The
+  page's own drawing against the file"). Each bar of the finished file is read
+  again from the PDF's heads, stems, beams, dots, rests, accidentals and
+  tuplet numbers: it agrees, differs (and what is said) or is not checked.
+  Agreeing settles the doubts about its notes ("the page's own drawing agrees
+  with the file"); differing marks the doubt for the top of the review order,
+  or makes one (`drawing-differs`). No note is written. The owner's part: open
+  doubts 230 -> 44, bars to check 246 -> 34, none of 13 known wrong bars
+  confirmed; engraved percussion, two sets: 2,056 bars confirmed, 4 of them wrong
+  by a key that is itself at fault, none other. **Keep the hook last**: a step that
+  changes the file goes before it. **A wrong bar confirmed is the one serious failure here**:
+  before loosening anything run `tools/plant.py`, which plants twenty-four
+  kinds of error in confirmed bars (27,661 planted, 0 still confirmed). A
+  character is named by the detector over the whole piece, never in the bar
+  it is used on, and anything left over in a bar makes it not checked.
 - **On a scan, two things from the same code** (`drawn.place_letters`,
   `drawn.fermatas`). A boxed rehearsal letter `marks.py` finds is put on the
   bar that starts under its box (`places`) instead of a count of barlines:
@@ -1165,6 +1181,7 @@ actually writes one.
 | `test_drawn_bars.py` | 19 | The file held against those bars: a count set, a rest put in, two bars cut apart, metres and printed values written, a head nothing read said and never written, a four-bar sign marked; every doubt, text and movement following its bar; a scan untouched. The page is drawn by `drawn_page.py`. |
 | `test_drawn_notes.py` | 19 | The notes of a drawn page at what its drawing says (`stems`, `drawn_notes`): a rest beside a rest, a fermata over it, five under a 5 and nothing where digit and heads disagree, two brackets, a head no reading holds written only where the bar is whole with it, a beam over a barline, none left open, a bar with an unnamed sign left alone, a clef in the middle of a line with the key and the accidentals. |
 | `test_drawn_signs.py` | 23 | Small signs of a drawn page on the notes they are drawn at: accents, dots, ties (a half over a line end, none from a grace note), a grace note's slash and flag, a rolled chord's arrow, words at a barline, and the dashed line after "rit." to where it ends, with nothing done in a bar whose notes are not the heads drawn. |
+| `test_confirm.py` | 36 | A bar held against its drawing: confirmed only when every sign is accounted for, each single error contradicted in words, a nameless sign or a headless stem not checked; which doubts that settles, over every staff and bar they mean, and the bars no longer counted as ones to check. |
 | `test_one_line_stretches.py` | 20 | The bars of a stretch written on one line and five lines back after; no key carried onto an unpitched percussion clef; a five-line bar of such a page taken from the page read plain, and each case where it is left. |
 | `test_front_read.py` | 70 | Which line at the head of a page is which, from lines as tesseract and a PDF's own text returned them: title by size and place, names by the words that introduce them, a part by a known instrument, a tempo by a list, movements by numbered headings in order (rehearsal letters are not), and everything unsure offered. |
 | `test_front_matter.py` | 40 | Front matter in the file: one credit and one element per field, movements marked in their first bar in every part, set, moved and removed without a note changing, and a reading applied (written where sure, a doubt where not). |
