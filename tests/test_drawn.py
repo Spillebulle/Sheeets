@@ -530,3 +530,67 @@ def test_a_fermata_only_the_detector_saw_on_a_scan_is_a_doubt_and_not_written():
     assert again == (found, set())
 
 
+# ------------------------------------------------------------ double barlines
+
+
+def _double(x, top=TOP, bottom=BOTTOM, apart=8.0):
+    return [vector.Box(x - apart - 1, top, x - apart + 1, bottom, True),
+            vector.Box(x - 1, top, x + 1, bottom, True)]
+
+
+def _styles(tree):
+    return [measure.findtext("barline/bar-style")
+            for measure in tree.getroot().find("part").findall("measure")]
+
+
+def _double_box(x):
+    return ("barLine_double", [x - 12, TOP, x + 4, BOTTOM])
+
+
+def test_a_drawn_double_barline_is_written_at_the_end_of_its_bar():
+    """On a drawn part 52 pairs of thin lines, 45 of them double barlines in
+    the file already, 4 written as a final barline and 2 as a plain one."""
+    layer = _layer()
+    layer.boxes.extend(_double(LEFT + BAR) + _double(LEFT + 3 * BAR))
+    final = '<barline location="right"><bar-style>light-heavy</bar-style></barline>'
+    tree = _score(QUARTERS, QUARTERS, QUARTERS + final)
+    found = drawn.write_barlines(tree, _spans(3), {1: _reading([3])}, {1: layer},
+                                 {1: [_double_box(LEFT + BAR), _double_box(LEFT + 3 * BAR)]})
+    assert _styles(tree) == ["light-light", None, "light-light"]
+    assert len(found) == 1 and found[0]["resolved"] == drawn.BARLINES_DRAWN
+    assert "bar 1 (was plain), bar 3 (was light-heavy)" in found[0]["detail"]
+
+
+def test_pairs_of_lines_the_detector_saw_no_double_barline_at_are_not_believed():
+    layer = _layer()
+    layer.boxes.extend(_double(LEFT + BAR))
+    tree = _score(QUARTERS, QUARTERS)
+    assert drawn.write_barlines(tree, _spans(2), {1: _reading([2])}, {1: layer}, {1: []}) == []
+    assert _styles(tree) == [None, None]
+
+
+def test_a_thick_second_line_is_a_final_barline_and_a_repeat_is_left_alone():
+    layer = _layer()
+    thick = _double(LEFT + BAR)
+    thick[1] = vector.Box(LEFT + BAR - 3, TOP, LEFT + BAR + 3, BOTTOM, True)
+    layer.boxes.extend(thick + _double(LEFT + 2 * BAR) + _double(LEFT + 3 * BAR))
+    repeat = ('<barline location="right"><bar-style>light-heavy</bar-style>'
+              '<repeat direction="backward"/></barline>')
+    tree = _score(QUARTERS, QUARTERS + repeat, QUARTERS)
+    drawn.write_barlines(tree, _spans(3), {1: _reading([3])}, {1: layer},
+                         {1: [_double_box(LEFT + 2 * BAR), _double_box(LEFT + 3 * BAR)]})
+    assert _styles(tree) == [None, "light-heavy", "light-light"]
+
+
+def test_a_double_barline_after_a_rest_of_several_bars_ends_its_last_bar():
+    layer = _layer()
+    layer.boxes.extend(_double(LEFT + BAR))
+    many = ("<attributes><measure-style><multiple-rest>3</multiple-rest></measure-style>"
+            "</attributes>" + REST)
+    reading = _reading([2], notes=1)
+    tree = _score(many, REST, REST, QUARTERS)
+    spans = [PageRead(page=1, first_measure=0, measures=4, parts=1)]
+    drawn.write_barlines(tree, spans, {1: reading}, {1: layer}, {1: [_double_box(LEFT + BAR)]})
+    assert _styles(tree) == [None, None, "light-light", None]
+
+

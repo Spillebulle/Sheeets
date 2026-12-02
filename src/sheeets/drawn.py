@@ -893,6 +893,110 @@ def fermatas(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict]
                             "suggestions": ["a fermata in this bar"]})
     return out
 
+# ---------------------------------------------------------------- double barlines
+
+BARLINES_DRAWN = "double barlines written as the page draws them"
+
+
+def double_barlines(layer: vector.Layer) -> list[tuple[float, float, float]]:
+    """(x of the right line, top, bottom) of each double barline a page
+    draws: two upright lines of one thickness, no thicker than a point and a
+    half, at least twelve points tall, level at both ends and between half a
+    point and five points apart.  (A final barline's second line is thick.)"""
+    point = _pt(layer, 1.0)
+    upright = [(b.x0, b.x1, b.y0, b.y1) for b in layer.boxes if b.filled]
+    upright += [(s.x0 - s.width / 2, s.x0 + s.width / 2, min(s.y0, s.y1), max(s.y0, s.y1))
+                for s in layer.strokes if abs(s.x1 - s.x0) < 0.5 * point]
+    upright = sorted((u for u in upright if u[3] - u[2] >= 12 * point
+                      and u[1] - u[0] <= 1.5 * point), key=lambda u: (u[2], u[0]))
+    out = []
+    for i, a in enumerate(upright):
+        for b in upright[i + 1:]:
+            if b[2] - a[2] > point:
+                break
+            if abs(a[3] - b[3]) < point and 0.5 * point < b[0] - a[0] < 5 * point \
+                    and abs((a[1] - a[0]) - (b[1] - b[0])) < 0.2 * point:
+                out.append(((b[0] + b[1]) / 2, a[2], a[3]))
+    return out
+
+
+def _right_barline(measure: ET.Element) -> ET.Element | None:
+    for barline in measure.findall("barline"):
+        if barline.get("location", "right") == "right":
+            return barline
+    return None
+
+
+def write_barlines(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+                   drawn: Mapping[int, vector.Layer],
+                   seen: Mapping[int, Sequence[tuple[str, Sequence[float]]]]) -> list[dict]:
+    """Give each bar that ends at a drawn double barline a double barline
+    (`light-light`), where the file has a plain one there or a final one.
+    Changes `tree` (the `<bar-style>` of a right `<barline>` that holds no
+    repeat); one resolved doubt per page that names the bars.
+
+    As with hairpins, the drawing is believed only where the detector's own
+    double barlines lie on the pairs found (four in five, at least one).  On
+    a drawn part: 52 pairs, 45 of them in the file already, 4 written as a
+    final barline and 2 as a plain one.
+    """
+    staves = witness._staves(tree)
+    found = {page: double_barlines(layer) for page, layer in drawn.items()}
+    boxes = lying = 0
+    for page, pairs in found.items():
+        for name, box in seen.get(page) or ():
+            if name != "barLine_double":
+                continue
+            boxes += 1
+            lying += any(box[0] - 4 <= x <= box[2] + 4 and top <= (box[1] + box[3]) / 2 <= bottom
+                         for x, top, bottom in pairs)
+    if not staves or not lying or lying < CONFIRMED * boxes:
+        return []
+    out = []
+    for span in spans:
+        pairs = found.get(span.page)
+        if not pairs:
+            continue
+        bars = places.on_page(tree, span, readings.get(span.page))
+        changed = []
+        for x, top, bottom in pairs:
+            row = places.line_at(bars, (top + bottom) / 2, reach=0.5)
+            if not row:
+                continue
+            bar = min(row, key=lambda b: abs(b.x1 - x))
+            if abs(bar.x1 - x) > 1.5 * places.space(row):
+                continue
+            for part in {id(p): p for p, _n in staves}.values():
+                measures = part.findall("measure")
+                # A rest of several bars the file holds as that many measures
+                # ends at its last one.
+                held = (measures[bar.index].findtext(
+                    "attributes/measure-style/multiple-rest") or "").strip()
+                last = bar.index + (int(held) - 1 if held.isdigit() else 0)
+                measure = measures[min(last, len(measures) - 1)]
+                barline = _right_barline(measure)
+                if barline is not None and barline.find("repeat") is not None:
+                    continue
+                style = barline.findtext("bar-style") if barline is not None else None
+                if (style or "regular").strip() == "light-light":
+                    continue
+                if barline is None:
+                    barline = ET.SubElement(measure, "barline", {"location": "right"})
+                node = barline.find("bar-style")
+                if node is None:
+                    node = ET.Element("bar-style")
+                    barline.insert(0, node)
+                node.text = "light-light"
+                said = f"bar {measure.get('number')} (was {(style or 'plain').strip()})"
+                if said not in changed:
+                    changed.append(said)
+        if changed:
+            out.append({"kind": KIND, "page": span.page, "resolved": BARLINES_DRAWN,
+                        "suggestions": [],
+                        "detail": f"the page draws a double barline at the end of "
+                                  f"{', '.join(changed)}: written"})
+    return out
+
 # ---------------------------------------------------------------- all of it
 
 def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
@@ -910,4 +1014,5 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     heads, settled = write_heads(tree, spans, readings, drawn, seen, images or {})
     return [*place_rehearsal_marks(tree, spans, readings, drawn),
             *write_hairpins(tree, spans, readings, drawn, seen), *heads,
-            *fermatas(tree, spans, readings, drawn, seen)], settled
+            *fermatas(tree, spans, readings, drawn, seen),
+            *write_barlines(tree, spans, readings, drawn, seen)], settled
