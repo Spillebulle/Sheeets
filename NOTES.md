@@ -10384,3 +10384,20 @@ key pressed while it runs waits for it. It is one call into the browser and
 cannot be cut up from here. What is left to try is handing it a bitmap the
 server made. The 120 and 168 ms measured on 2026-11-30 were not seen again at
 four times, before or after, on the script as it was.
+
+## Lines to play from (2026-12-02)
+
+The viewer kept every line break of the page read (`breaksSmartSb` 0, which
+the review screen needs to stand beside the scan). A printed line too wide for
+the sheet then left its last bar alone, stretched, on the next. The owner's
+403-bar part, systems holding one bar, by how full a line must be for its
+printed break to be kept:
+
+| threshold | page | large | wide |
+|---|---|---|---|
+| 0 (before) | 10 of 81, 9 pages | 11 of 104, 16 pages | 10 of 81, 21 pages |
+| 0.4 | 1 of 70, 8 | 8 of 100, 15 | 1 of 70, 19 |
+| **0.6** | 1 of 68, 8 | 8 of 96, 14 | 1 of 68, 19 |
+| 0.8 | 1 of 66, 8 | 7 of 95, 14 | 1 of 66, 19 |
+
+0.6 is used in the viewer only (`viewer.LINES`). One part was measured.

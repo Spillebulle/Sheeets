@@ -1041,3 +1041,27 @@ def test_a_title_is_given_its_own_line_only_where_a_margin_would_run_through_it(
                          "Temple Blocks", "Timpani")
     assert [w.get("valign") for w in viewer.head_apart(two_movements(head=short)).getroot()
             .iter("credit-words")] == ["top", "top", "top"]
+
+
+def test_a_bar_that_did_not_fit_its_printed_line_is_not_left_alone_on_the_next():
+    """Ten of the 81 systems of the owner's 403-bar part held one stretched
+    bar when every printed line break was kept (2026-12-02)."""
+    from sheeets.server import render
+
+    bar = "".join("<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration>"
+                  "<type>16th</type></note>" for _ in range(16))
+    bars = "".join(
+        f"<measure number='{n}'>" + ("<print new-system='yes'/>" if n in (5, 9) else "")
+        + ("<attributes><divisions>4</divisions><time><beats>4</beats><beat-type>4</beat-type>"
+           "</time><clef><sign>G</sign><line>2</line></clef></attributes>" if n == 1 else "")
+        + bar + "</measure>" for n in range(1, 21))
+    music = ("<score-partwise><part-list><score-part id='P1'><part-name/></score-part></part-list>"
+             f"<part id='P1'>{bars}</part></score-partwise>")
+
+    def lines(options):
+        svg = "".join(render.draw_pages(music, *viewer.PROFILES["page"], options))
+        return [part.count('class="measure"') for part in svg.split('class="system"')[1:]]
+
+    as_printed, to_play = lines(None), lines(viewer.LINES)
+    assert sum(as_printed) == sum(to_play) == 20
+    assert as_printed.count(1) == 2 and to_play.count(1) == 0
