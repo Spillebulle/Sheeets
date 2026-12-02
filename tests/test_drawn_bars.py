@@ -207,7 +207,7 @@ def test_a_time_signature_printed_again_is_in_the_file_again():
     tree = score([FOUR, FOUR, FOUR], [FOUR], [FOUR])
     written = write(page, tree)
     assert [m.find("attributes/time") is not None for m in measures(tree)] ==         [True, False, True, False, False]
-    assert not written.doubts
+    assert len(said(written, drawn_bars.TIMED)) == len(written.doubts) == 1
 
 
 def test_beams_close_up_where_a_note_leaves_them():

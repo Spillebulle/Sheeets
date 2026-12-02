@@ -1076,7 +1076,13 @@ def _write_times(part: ET.Element, want: Mapping[int, tuple[int, int]], shown: s
     on a page."""
     held: tuple[int, int] | None = None
     changed: dict[int, list[tuple[ET.Element, str]]] = {}
+    again: dict[int, list[tuple[ET.Element, str]]] = {}
     before: tuple[int, int] | None = None                  # what the file had in force
+
+    def page_of(index: int | None) -> int | None:
+        return next((s.page for s in spans if index is not None
+                     and s.first_measure <= index < s.first_measure + s.measures), None)
+
     for measure in part.findall("measure"):
         index = old.get(id(measure))
         if index is not None:
@@ -1084,16 +1090,18 @@ def _write_times(part: ET.Element, want: Mapping[int, tuple[int, int]], shown: s
         metre = want.get(id(measure)) or before
         node, stated = frame._stated(measure)
         printed = id(measure) in shown
+        differs = id(measure) in want and metre != before
         if metre is None or stated is None and node is not None:
             held = stated or held
             continue
-        differs = id(measure) in want and metre != before
         if metre == held and node is not None and not printed and id(measure) in want \
                 and node.get("print-object") != "no" and index != 0:
             _take_time_out(measure)
         elif metre == stated and (not printed or node.get("print-object") != "no"):
             pass
         elif metre != held or stated is not None and stated != metre or printed and node is None:
+            if metre == held and not differs:
+                again.setdefault(page_of(index), []).append((measure, f"{metre[0]}/{metre[1]}"))
             frame._write_time(measure, metre, printed or stated is not None)
             node = measure.find("attributes/time")
             if printed:
@@ -1102,11 +1110,16 @@ def _write_times(part: ET.Element, want: Mapping[int, tuple[int, int]], shown: s
             node.attrib.pop("print-object", None)
         held = metre
         if differs:
-            page = next((s.page for s in spans if index is not None
-                         and s.first_measure <= index < s.first_measure + s.measures), None)
-            changed.setdefault(page, []).append((measure, f"{metre[0]}/{metre[1]}"))
+            changed.setdefault(page_of(index), []).append((measure, f"{metre[0]}/{metre[1]}"))
     changed.pop(None, None)
+    again.pop(None, None)
     out = []
+    for page, found in again.items():
+        out.append(_bar_fields(
+            page, part, found[0][0], KIND,
+            f"the page draws the time signature already in force again at {len(found)} bar(s), "
+            "this the first (" + ", ".join(text for _m, text in found)
+            + "), and the file had none there; written.  No bar's length changes", TIMED))
     for page, found in changed.items():
         said = [(m, text) for m, text in found if id(m) in shown] or found[:1]
         out.append(_bar_fields(
