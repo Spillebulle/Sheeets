@@ -2462,13 +2462,16 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
     """What the PDF itself draws on a page that is not a scan: rehearsal
     marks, hairpins, noteheads, fermatas, double barlines, and a clef where
     the file opened a repeat (`drawn.as_printed`, which has the rules;
-    `vector` says what a drawn page is).  On a scan, only the fermatas the
-    first engine saw and did not write, as doubts.  After
+    `vector` says what a drawn page is).  On a scan: the boxed rehearsal
+    letters put on the bars under them, and the fermatas the first engine
+    saw and did not write, as doubts.  After
     `rests_as_printed`, which adds bars: the bars a doubt here names in
     words are the file's as it is written.  Returns the
     doubts, without the ones the drawing answers: rehearsal letters read off
     the picture on a page whose drawn marks replace them, and a notehead
-    that may be another shape in a bar whose heads are all drawn."""
+    that may be another shape in a bar whose heads are all drawn.  On a
+    scan, a doubt that letters could not be placed by counting is resolved
+    where every letter it names is now in the file."""
     from . import drawn, noteheads, rhythm
 
     try:
@@ -2483,12 +2486,17 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
         found, settled = drawn.as_printed(tree, spans, rhythm.load(readings, pages, spans),
                                           layers, seen, images)
     except Exception as exc:
-        warnings.append(f"the page's own drawing was not read ({exc})")
+        warnings.append(f"the page's own drawing and its boxed letters were not read ({exc})")
         return doubts
-    moved = {fields["page"] for fields in found
-             if fields["kind"] == drawn.MARKS and fields["resolved"]}
+    moved = {fields.get("page") for fields in found if fields["resolved"] == drawn.MARKS_DRAWN}
     doubts = [d for d in doubts if not (d.kind == drawn.MARKS and d.page in moved)
               and not (d.kind == noteheads.UNSURE and (d.part, d.measure) in settled)]
+    placed = {fields.get("page") for fields in found
+              if fields["resolved"] == drawn.MARKS_PLACED}
+    for doubt in doubts:    # letters refused by count that now stand on the bar under them
+        if doubt.kind == drawn.MARKS and doubt.page in placed and not doubt.resolved \
+                and drawn.letters_all_in(tree, doubt.detail):
+            doubt.resolved = drawn.MARKS_PLACED
     doubts.extend(Doubt(**fields) for fields in found)
     if layers:
         say(f"{len(layers)} page(s) are drawn, not scanned: rehearsal marks, hairpins, "

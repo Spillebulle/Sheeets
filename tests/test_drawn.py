@@ -1,6 +1,7 @@
 """Where a bar is on the page (`places`) and what a page's own drawing prints
 (`drawn`): rehearsal marks, hairpins, noteheads, fermatas, double barlines
-and a clef read as a repeat.
+and a clef read as a repeat; and, on a scan, boxed letters put on the bar
+under them.
 
 The page is built in each test: a reading with bar boxes, barlines and note
 heads at known places, as the first engine writes one, a MusicXML file of
@@ -661,6 +662,91 @@ def test_a_faintly_seen_repeat_on_a_scan_is_left_alone():
     assert drawn.as_printed(tree, _spans(6), {1: reading}, {}, seen) == ([], set())
     assert _repeats(tree)[4] == ["forward"]
 
+
+# ------------------------------------------------------------ rehearsal letters on a scan
+
+
+def _letter(text, bar, row=0, into=0.0):
+    """A boxed letter found in the picture over the start of `bar` of line
+    `row` (or `into` px into it)."""
+    return drawn.Mark(text, LEFT + bar * BAR + into, TOP + row * LINE - 40, 46.0, 46.0)
+
+
+def _with_marks(tree, held):
+    for index, text in held.items():
+        tree.getroot().find("part").findall("measure")[index].insert(0, drawn._rehearsal(text))
+    return tree
+
+
+def test_a_letter_found_in_the_picture_is_put_on_the_bar_that_starts_under_it():
+    """Counting barlines along the line put 18 letters into a part of 30
+    and 11 of them on the right bar: a multi-bar rest's end strokes count
+    as barlines.  The bar under the box: 23, all on the right bar."""
+    tree = _with_marks(_score(*[QUARTERS] * 6), {2: "A", 5: "C"})
+    found = {1: [_letter("A", 1), _letter("B", 0, row=1), _letter("C", 2, row=1)]}
+    out = drawn.place_letters(tree, _spans(6), {1: _reading([3, 3])}, found)
+    assert _marks(tree) == {1: "A", 3: "B", 5: "C"}
+    assert [(d["kind"], d["page"], d["resolved"]) for d in out] == [
+        (drawn.MARKS, 1, drawn.MARKS_PLACED)]
+    assert "put in: B at bar 4" in out[0]["detail"]
+    assert "A from bar 3 to bar 2" in out[0]["detail"]
+
+
+def test_a_letter_the_file_has_that_was_not_found_is_left_where_it_is():
+    tree = _with_marks(_score(*[QUARTERS] * 6), {0: "A", 2: "B"})
+    out = drawn.place_letters(tree, _spans(6), {1: _reading([3, 3])},
+                              {1: [_letter("C", 1, row=1)]})
+    assert _marks(tree) == {0: "A", 2: "B", 4: "C"}
+    assert len(out) == 1
+
+
+def test_letters_already_on_their_bars_are_not_said():
+    tree = _with_marks(_score(*[QUARTERS] * 6), {1: "A", 4: "B"})
+    out = drawn.place_letters(tree, _spans(6), {1: _reading([3, 3])},
+                              {1: [_letter("A", 1), _letter("B", 1, row=1)]})
+    assert out == [] and _marks(tree) == {1: "A", 4: "B"}
+
+
+def test_letters_that_would_not_ascend_with_the_files_own_change_nothing():
+    """Rehearsal letters ascend through a piece; a place that puts B before
+    an A the file holds is wrong, whichever of the two is."""
+    tree = _with_marks(_score(*[QUARTERS] * 6), {4: "A"})
+    out = drawn.place_letters(tree, _spans(6), {1: _reading([3, 3])}, {1: [_letter("B", 1)]})
+    assert _marks(tree) == {4: "A"}
+    assert [(d["resolved"], d["suggestions"]) for d in out] == [
+        ("", ["write in the rehearsal letters B"])]
+
+
+def test_a_letter_over_the_middle_of_a_bar_is_taken_off_and_said():
+    """Where the file holds two of the page's bars as one, the letter over
+    the second has no bar to stand on: on another bar it would be wrong."""
+    tree = _with_marks(_score(*[QUARTERS] * 6), {0: "A", 2: "B"})
+    found = {1: [_letter("A", 0), _letter("B", 1, into=BAR / 2)]}
+    out = drawn.place_letters(tree, _spans(6), {1: _reading([3, 3])}, found)
+    assert _marks(tree) == {0: "A"}
+    assert [d["resolved"] for d in out] == [drawn.MARKS_PLACED, ""]
+    assert "B taken off bar 3" in out[0]["detail"]
+    assert out[1]["suggestions"] == ["write in the rehearsal letter(s) B"]
+
+
+def test_no_letter_is_looked_for_above_a_staff_of_a_system():
+    """One part of one staff only: above the lower staff of a system is the
+    upper one, and its notes."""
+    two = ET.ElementTree(ET.fromstring(
+        '<score-partwise><part-list><score-part id="P1"/><score-part id="P2"/></part-list>'
+        f'<part id="P1"><measure number="1">{QUARTERS}</measure></part>'
+        f'<part id="P2"><measure number="1">{QUARTERS}</measure></part></score-partwise>'))
+    assert drawn.letters_in_picture(two, _spans(1), {1: _reading([1])},
+                                    {1: _picture()}) == {}
+
+
+
+def test_a_doubt_that_letters_were_left_out_is_answered_when_all_are_in_the_file():
+    tree = _with_marks(_score(*[QUARTERS] * 3), {0: "A", 2: "B"})
+    said = "2 rehearsal mark(s) are in a system whose bars could not be lined up"
+    assert drawn.letters_all_in(tree, said + " (the page has: A B)")
+    assert not drawn.letters_all_in(tree, said + " (the page has: A B C)")
+    assert not drawn.letters_all_in(tree, said)
 
 # ------------------------------------------------------------ the hook
 

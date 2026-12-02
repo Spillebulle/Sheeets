@@ -33,8 +33,10 @@ the detector's own boxes lie on it (`vector.glyph_classes`, `confirmed`).
 And the bar: a mark or a hairpin end over a place the file has no known bar
 for (`places`) is not written and is an open doubt.
 
-A scan has no drawing and nothing here changes its file; the one thing said
-for it is a fermata the detector saw and its file lacks, as an open doubt.
+A scan has no drawing.  Two things are done for one: the boxed rehearsal
+letters `marks.py` finds in the picture are put on the bar that starts under
+each (`place_letters`: the same `places`, in place of counting barlines), and
+a fermata the detector saw and its file lacks is an open doubt.
 
 `layers` touches files; the rest are pure functions over a tree, the pages'
 readings and their layers.
@@ -421,7 +423,8 @@ def _put(measure: ET.Element, before: ET.Element | None, direction: ET.Element,
     children = list(measure)
     for at, child in enumerate(children):
         if child is before:
-            while ahead and at and children[at - 1].tag == "direction"                     and _only(children[at - 1], "dynamics"):
+            while ahead and at and children[at - 1].tag == "direction" \
+                    and _only(children[at - 1], "dynamics"):
                 at -= 1
             measure.insert(at, direction)
             return
@@ -477,7 +480,8 @@ def confirmed(drawn: Mapping[int, vector.Layer],
             width, middle = box[2] - box[0], (box[1] + box[3]) / 2
             for piece in pieces:
                 shared = min(box[2], piece.x1) - max(box[0], piece.x0)
-                if shared >= 0.5 * min(width, piece.x1 - piece.x0)                         and abs(piece.y - middle) <= max(box[3] - box[1], _pt(layer, 6)):
+                if shared >= 0.5 * min(width, piece.x1 - piece.x0) \
+                        and abs(piece.y - middle) <= max(box[3] - box[1], _pt(layer, 6)):
                     lying += 1
                     break
     return boxes, lying
@@ -1110,6 +1114,182 @@ def clefs_read_as_repeats(tree: ET.ElementTree, spans: Sequence, readings: Mappi
                                       "repeat sign: the repeat is taken out"})
     return out
 
+# ---------------------------------------------------------------- rehearsal letters on a scan
+
+MARKS_PLACED = "rehearsal letters put on the bar that starts under each"
+
+
+def letters_in_picture(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+                       images: Mapping[int, object]) -> dict[int, list[Mark]]:
+    """page -> the boxed rehearsal letters found in the pictures the first
+    engine read, each with the letter the run gives it.
+
+    The boxes are found and read as `retype` finds and reads them
+    (`marks.find_marks` above each line, `marks.tidy_sequence` over the
+    piece: its rules about a run are not loosened here), but on the picture
+    the reading's boxes are measured on, so that a box has a place among the
+    bars (`places`).  One part of one staff only: above a staff of a system
+    there is another staff.
+    """
+    from . import marks as marks_mod
+
+    if len(tree.getroot().findall("part")) != 1 or len(witness._staves(tree)) != 1:
+        return {}
+    found: list[tuple[int, Mark]] = []
+    for span in spans:
+        image = images.get(span.page)
+        if image is None:
+            continue
+        picture = _picture(image)
+        floor = 0.0
+        for row in places.lines(places.on_page(tree, span, readings.get(span.page))):
+            tall = max(row, key=lambda bar: bar.bottom - bar.top)
+            space = places.space(row)
+            if tall.bottom - tall.top < 3 * space:      # a one-line staff: no top line
+                floor = tall.bottom
+                continue
+            # Never past the staff above (`retype._read_boxes`).
+            reach = min(12.0, max(1.5, (tall.top - floor) / space - 0.3))
+            floor = tall.bottom
+            for box in marks_mod.find_marks(picture, int(round(tall.top)), space,
+                                            reach_spaces=reach):
+                found.append((span.page, Mark(box.text, box.x + box.width / 2,
+                                              box.y + box.height / 2, box.width, box.height)))
+    letters, _said, kept = marks_mod.tidy_sequence([mark.text for _page, mark in found])
+    if not letters or len(kept) != len(letters):
+        return {}
+    out: dict[int, list[Mark]] = {}
+    for at, text in zip(kept, letters):
+        page, mark = found[at]
+        out.setdefault(page, []).append(Mark(text, mark.x, mark.y, mark.width, mark.height))
+    return out
+
+
+def letters_all_in(tree: ET.ElementTree, detail: str) -> bool:
+    """Every letter an earlier doubt names as on its page ("(the page has: A
+    B C)", `transcribe._place_letters`) is a rehearsal mark of the file."""
+    import re
+
+    named = re.search(r"\(the page has: ([^)]*)\)", detail or "")
+    if not named or not named.group(1).split():
+        return False
+    held = {(mark.text or "").strip() for mark in tree.getroot().iter("rehearsal")}
+    return all(text in held for text in named.group(1).split())
+
+
+def _rank(text: str) -> tuple[int, str]:
+    """Rehearsal marks in the order they come: A to Z, then AA."""
+    return (len(text), text)
+
+
+def place_letters(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+                  found: Mapping[int, Sequence[Mark]]) -> list[dict]:
+    """Put each boxed letter found in a scan's picture (`letters_in_picture`)
+    on the bar that starts under its box.  Changes `tree`; one doubt per
+    page: resolved where a letter was put in or moved, open for the letters
+    whose bar the file does not have.
+
+    Until now a letter's bar was counted: so many barlines along its line
+    (`marks.measure_of`), then so many bars into the system as recognised
+    (`retype._place_marks`).  A multi-bar rest's end strokes count as
+    barlines, and a system whose rests came out wrong cannot be counted
+    into at all.  The bar under the box needs neither.  On the pictures of
+    a part whose drawing says where its 30 marks are: counted, 18 put in
+    and 11 of them on the right bar; by place, 22 on the right bar, none on
+    a wrong one, and 2 refused that stand over bars the file lacks.  On two
+    real parts every letter counting had placed (18) is on the same bar by
+    place, and 7 it had refused have one -- four of them over the multi-bar
+    rests of the line `CLAUDE.md` calls system 6, each rest the bar under
+    its letter whatever its count.
+
+    A letter the file has that was not found here is left where it is.
+    Nothing is changed anywhere if the letters, with those, would not then
+    ascend bar by bar through the piece.
+    """
+    staves = witness._staves(tree)
+    if len(staves) != 1:
+        return []
+    part = staves[0][0]
+    measures = part.findall("measure")
+    known: dict[str, int] = {}
+    lost: dict[str, int] = {}
+    pages: dict[int, list[str]] = {}
+    for span in spans:
+        marks = list(found.get(span.page) or ())
+        bars = places.on_page(tree, span, readings.get(span.page)) if marks else []
+        for mark in marks:
+            bar = bar_under(mark, bars)
+            if bar is not None:
+                known[mark.text] = bar.index
+                pages.setdefault(span.page, []).append(mark.text)
+            elif places.line_at(bars, mark.y, above=True):
+                # Over a line of known bars and at the start of none of them.
+                lost[mark.text] = span.page
+                pages.setdefault(span.page, []).append(mark.text)
+    if not known:
+        return []
+    held: dict[str, tuple[int, ET.Element]] = {}
+    for index, measure in enumerate(measures):
+        for direction in measure.findall("direction"):
+            if _only(direction, "rehearsal"):
+                held["".join(direction.itertext()).strip()] = (index, direction)
+    after = {text: index for text, (index, _d) in held.items()}
+    after.update(known)
+    for text in lost:                      # its bar is not known: it is not left on another
+        after.pop(text, None)
+    order = sorted(after, key=_rank)
+    said = " ".join(sorted([*known, *lost], key=_rank))
+    if any(after[b] <= after[a] for a, b in zip(order, order[1:])):
+        return [{"kind": MARKS, "resolved": "",
+                 "detail": f"{len(known) + len(lost)} boxed rehearsal letter(s) were found "
+                           f"({said}); on the bars that start under them they would share a "
+                           "bar or come out of order with the letters the file has, so none "
+                           "was moved or put in",
+                 "suggestions": [f"write in the rehearsal letters {said}"]}]
+    out: list[dict] = []
+    for page in sorted(pages):
+        moved, fresh, missing = [], [], []
+        for text in pages[page]:
+            if text in lost:
+                missing.append(text)
+                if text in held:
+                    was, direction = held[text]
+                    measures[was].remove(direction)
+                    moved.append(f"{text} taken off bar {measures[was].get('number')}")
+                continue
+            index = known[text]
+            if text in held:
+                was, direction = held[text]
+                if was == index:
+                    continue
+                measures[was].remove(direction)
+                moved.append(f"{text} from bar {measures[was].get('number')} to bar "
+                             f"{measures[index].get('number')}")
+            else:
+                fresh.append(f"{text} at bar {measures[index].get('number')}")
+            at = 0
+            for k, child in enumerate(measures[index]):
+                if child.tag in ("print", "attributes"):
+                    at = k + 1
+            measures[index].insert(at, _rehearsal(text))
+        here = " ".join(pages[page])
+        if moved or fresh:
+            out.append({"kind": MARKS, "page": page, "resolved": MARKS_PLACED,
+                        "suggestions": [],
+                        "detail": f"{len(pages[page])} boxed rehearsal letter(s) were found on "
+                                  f"this page ({here}), and each is put on the bar that starts "
+                                  "under its box"
+                                  + (f"; put in: {', '.join(fresh)}" if fresh else "")
+                                  + (f"; moved from where counting barlines had put it: "
+                                     f"{', '.join(moved)}" if moved else "")})
+        if missing:
+            out.append({"kind": MARKS, "page": page, "resolved": "",
+                        "detail": f"rehearsal letter(s) {' '.join(missing)} stand on this page "
+                                  "over a place the file has no known bar for (a bar may be "
+                                  "missing there); not written",
+                        "suggestions": [f"write in the rehearsal letter(s) {' '.join(missing)}"]})
+    return out
+
 
 # ---------------------------------------------------------------- all of it
 
@@ -1121,10 +1301,13 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     """Everything above, in order: the fields of each doubt, and the bars
     whose noteheads the drawing settles (`write_heads`).  `seen` is each
     page's detections as (class, box), `images` the pictures the detections
-    were made on.  For a piece none of whose pages is drawn only the
-    fermatas the detector saw are looked at, and they are doubts."""
+    were made on.  For a piece none of whose pages is drawn: the boxed
+    letters found in the picture are put on the bars under them
+    (`place_letters`), and the fermatas the detector saw are doubts."""
     if not drawn:
-        return fermatas(tree, spans, readings, drawn, seen), set()
+        letters = letters_in_picture(tree, spans, readings, images or {})
+        return [*place_letters(tree, spans, readings, letters),
+                *fermatas(tree, spans, readings, drawn, seen)], set()
     heads, settled = write_heads(tree, spans, readings, drawn, seen, images or {})
     return [*place_rehearsal_marks(tree, spans, readings, drawn),
             *write_hairpins(tree, spans, readings, drawn, seen), *heads,
