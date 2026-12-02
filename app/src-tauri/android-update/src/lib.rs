@@ -13,6 +13,7 @@ use tauri::{
 pub struct Updater<R: Runtime>(PluginHandle<R>);
 
 #[derive(Serialize)]
+#[serde(bound = "")]
 struct Fetch<'a, P> {
     url: &'a str,
     file: &'a str,

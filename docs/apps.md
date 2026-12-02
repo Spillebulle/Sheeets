@@ -21,7 +21,6 @@ Not in it:
   is the shell without it.
 - **No reading of pages** on any device. Local processing on the desktop is
   milestone 5.
-- **No update check.** Settings, About links to the releases page.
 - **No macOS or iOS build**, no Windows `.msi`, no Arch package, and the
   `.deb` and `.rpm` do not enrol the machine in the Spillebulle package
   archive (Brokey's do). No sibling builds for Apple; the rest is what a
@@ -46,6 +45,41 @@ the address logic and `lib/server.test.ts` holds it down.
 - Changing the server signs the device out of the old one and reloads the
   page: a token belongs to the server that made it, and pictures held in
   memory are the old server's.
+
+## Updating
+
+The app asks GitHub for the newest release when it starts, and again when it
+is looked at after twelve hours open; Settings, About has a switch for that
+and a button that asks now. A newer one is a strip at the top of the page with
+Update, What is new and Not now (a week, and for that version only). It is not
+drawn in the viewer, the editor or Proofread, and a download that ends while
+one of them is open waits behind Install: an update closes the app. It is drawn
+on the address and sign-in screens, because an app too old for its server needs
+it most.
+
+`lib/update.ts` (pure), `lib/updater.svelte.ts` and
+`components/UpdateNotice.svelte` are the page's side. `src-tauri/src/update.rs`
+decides what is fetched. The page gives it a version and nothing else; the
+address is built there, and a version that is not newer is refused.
+
+| installed as | what Update does |
+|---|---|
+| Windows setup program | fetches the setup program and runs it with a progress bar and no questions; it starts the app again |
+| AppImage | fetches the new one beside the old, puts it in its place and starts it |
+| AppImage in a folder that cannot be written to, `.deb`, `.rpm` | names the file and links to it. Replacing a package manager's files behind its back is undone by the next system upgrade |
+| Android | fetches the APK to the app's cache (`src-tauri/android-update/`, Kotlin) and opens the system's installer. Android asks once whether Sheeets may install apps, and for a yes to every update |
+| anything else | links to the release's page |
+
+On the desktop the file has to be the size and the SHA-256 GitHub lists for it.
+That says it arrived whole. It is not a signature: the Windows and Linux files
+are as trustworthy as the releases page is, the same as a download by hand.
+On Android the system itself refuses an update signed with another key.
+
+`.github/workflows/android-update.yml`, run by hand, builds this commit under
+an older version's name and has it update itself to the newest published
+release, on an emulator, finding every button by its words
+(`tools/android_update.py`). Run it after touching any of this: a broken
+updater can only be repaired by hand on every device.
 
 ## The server has to let the apps in
 

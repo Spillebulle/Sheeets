@@ -22,11 +22,12 @@
         {:else}Sheeets {update.release.version} is available{/if}
       </div>
       {#if update.error}<div class="hint error">{update.error}</div>
-      {:else if update.stage === "offered" && how === "file"}<div class="hint">This copy is updated by your system. Download {update.means.file} and install it over this one.</div>{/if}
+      {:else if update.stage === "offered" && how === "file"}<div class="hint">Download {update.means.file} and install it over this one.</div>{/if}
       {#if update.stage === "downloading"}
         <div class="track" aria-hidden="true">{#if done !== null}<div class="fill" style={`width:${done}%`}></div>{/if}</div>
       {/if}
     </div>
+    <div class="actions">
     {#if update.stage === "offered"}
       <a class="btn ghost" href={update.release.page} target="_blank" rel="noreferrer noopener" use:external>What is new</a>
       {#if !kept}<button class="btn ghost" onclick={notNow} title="Ask again in a week. It stays in Settings.">Not now</button>{/if}
@@ -38,6 +39,7 @@
     {:else if update.stage === "ready"}
       <button class="btn primary" onclick={install}>Install</button>
     {/if}
+    </div>
   </div>
 {/if}
 
@@ -51,6 +53,7 @@
   .title { color: var(--text-strong); font-size: var(--text-control); }
   .hint { font-size: var(--text-small); color: var(--text-muted); overflow-wrap: anywhere; }
   .hint.error { color: var(--critical); margin: 0; }
+  .actions { display: flex; gap: var(--s2); margin-left: auto; }
   .track { height: 4px; margin-top: 6px; border-radius: 2px; background: var(--line); overflow: hidden; }
   .fill { height: 100%; background: var(--accent); }
   .btn { min-height: 40px; }

@@ -4,6 +4,13 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.1.2
+
+- The app says when there is a newer version and updates itself. On Windows, and with the AppImage, Update downloads it, puts it in and starts the app again. On Android it downloads it and opens Android's installer, which asks you to confirm; the first time it also asks whether Sheeets may install apps. For a `.deb` or an `.rpm` it names the file and links to it.
+- The notice never shows over a piece on the stand or in the editor, and nothing is installed while one is open. Not now puts it off for a week.
+- Settings, About has a button that looks for a new version, and a switch for looking when the app starts.
+- This version still has to be installed by hand, over the one you have. Later ones come through the app.
+
 ## 0.1.1
 
 - The viewer can show or hide the words beside the music: tempos, how to play, and changes of instrument, each on its own or all at once. Words that are not tempos can stand as in the piece, or all above or all below the staff.
