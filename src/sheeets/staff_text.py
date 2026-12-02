@@ -65,6 +65,7 @@ REACH = 5.5
 # not by where it is.
 REACH_TEMPO = 8.5
 BETWEEN = 14.0                  # further from the staff under it than words between two stand
+MIDWAY = 0.7                    # off a picture, one staff is nearer only by more than this
 ALIKE = 0.7                     # an engine's reading of the same words: 0.75 the one seen
 STACK = 4                       # lines one over the other
 # A text's own left edge stands a little left of what it is over.
@@ -791,6 +792,10 @@ def place(lines: Sequence[Printed], staves: Sequence[tuple[float, float]],
             continue
         if line.scanned and line.plain_words:
             kind = kind if kind != "tempo" else "expression"
+            gaps = sorted(gap for at in staves for _k, _above, gap in [
+                staff_near(line, [at])])
+            if len(gaps) > 1 and gaps[1] - gaps[0] < MIDWAY:
+                line.unsure = "it stands midway between two staves"
         elif line.scanned and len({line.bold, is_tempo(line), not line.plain_words}) > 1:
             # How thick the type is and what the words are do not say the
             # same of it, and a tempo stands over its staff and other words

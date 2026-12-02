@@ -420,13 +420,20 @@ def note_before(ink: Ink, eq: Piece, foot: float, size: float
         elif not on and start is not None:
             runs.append((start, x))
             start = None
-    dotted, dot = False, (0, 0)
-    if runs and runs[-1][1] - runs[-1][0] < 0.22 * size:
-        dot = runs.pop()
-        # the end of an eighth's flag hangs down there too, from the stem
-        hung = ink.image[int(foot - 0.6 * size):int(foot - 0.4 * size), a + dot[0]:a + dot[1]]
-        dotted = bool(runs) and dot[0] - runs[-1][1] < 0.3 * size and not (
-            hung.size and float((ink.paper - hung).mean()) > 0.15 * ink.dark)
+    narrow = []
+    while runs and runs[-1][1] - runs[-1][0] < 0.22 * size:
+        narrow.append(runs.pop())
+    dot = None
+    for start, end in narrow:
+        # A dot is a solid round; the grain of a photocopy between the note and
+        # the sign is not, and the end of an eighth's flag hangs from the stem.
+        solid = (low[:, start:end] < ink.paper - 0.5 * ink.dark).sum(axis=0).max()
+        hung = ink.image[int(foot - 0.6 * size):int(foot - 0.4 * size),
+                         a + start:a + end].astype(float)
+        if runs and start - runs[-1][1] < 0.45 * size and solid >= 0.07 * size and not (
+                hung.size and float((ink.paper - hung).mean()) > 0.15 * ink.dark):
+            dot = (start, end)
+    dotted = dot is not None
     if not runs:
         return None
     x0, x1 = runs[-1][0] + a, runs[-1][1] + a
@@ -532,6 +539,7 @@ def rows_of(ink: Ink) -> list[Row]:
         _take_lone(row, lone)
         row.pieces.sort(key=lambda p: p.x0)
         _stops(ink, row)
+    ink.lone = [one.pieces[0] for one in lone]
     return rows
 
 
@@ -841,13 +849,20 @@ def _joined(found: list[Found]) -> list[Found]:
     return out
 
 
-def _whole(found: list[Found]) -> list[Found]:
+def _whole(found: list[Found], lone: Sequence[Piece] = ()) -> list[Found]:
     """A sure line set close over or under one of its size that was not read
     surely is half a text, and is not sure: a hand-lettered "molto" over
     "rall." came back as "rall.".  So is one with an unread word close beside
-    it ("Sus." and a "cym." no reading could make out)."""
+    it ("Sus." and a "cym." no reading could make out), or with a letter there
+    that is in no line: where print has run together "poco a poco cresc." came
+    back as "poco", a lone "a" and "poco cresc."."""
     for f in [f for f in found if f.sure and not f.printed.unit]:
         a = f.printed
+        if any(0.25 * a.size < p.tall < 0.9 * a.size
+               and 0 < max(p.x0 - a.box[2], a.box[0] - p.x1) < 1.0 * a.size
+               and min(p.y1, a.box[3]) - max(p.y0, a.box[1]) > 0.8 * p.tall for p in lone):
+            f.sure, f.why = False, "a letter beside it was not read"
+            continue
         for g in found:
             b = g.printed
             if g.sure or b.unit or sum(c.isalpha() for c in b.text) < LETTERS:
@@ -968,7 +983,7 @@ def read(image: np.ndarray, staves: Sequence[tuple[float, float]],
         found = [f for f in pool.map(lambda row: read_row(ink, row), rows) if f is not None]
         after = [f.after for f in found if f.after is not None]
         found += [f for f in pool.map(lambda row: read_row(ink, row), after) if f is not None]
-    found = _whole(_joined(found))
+    found = _whole(_joined(found), ink.lone)
     if scale != 1.0:
         for f in found:
             f.printed.box = tuple(v / scale for v in f.printed.box)

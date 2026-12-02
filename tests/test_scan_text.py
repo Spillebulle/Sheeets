@@ -191,6 +191,35 @@ def test_a_metronome_mark_is_a_note_an_equals_sign_and_a_number():
 
 
 @needs_tesseract
+def test_the_dot_of_a_dotted_note_is_seen_through_the_grain_of_a_photocopy():
+    """Four of eight were lost, and the mark written without them, where a
+    speck stood between the dot and the sign."""
+    page = _page(marks=[(300, 270, "96", True)]).copy()
+    page[258:265, 322:329] = 0
+    grain = np.random.default_rng(3).normal(215, 12, page.shape)
+    page = np.clip(np.where(page < 128, page + 45.0, grain), 0, 255).astype(np.uint8)
+    (mark,) = [f for f in _said(page).values() if f.printed.unit]
+    assert mark.printed.dotted and mark.sure
+
+
+def test_a_word_midway_between_two_staves_is_never_sure_of_its_staff():
+    """3.0 spaces under one and 3.1 over the next: written five bars off."""
+    from sheeets import staff_text
+
+    mid = Printed("Snare Drum", (300, 528, 500, 548), 20.0, scanned=True, plain_words=True)
+    staff_text.place([mid], STAVES, [])
+    near = Printed("Snare Drum", (300, 390, 500, 410), 20.0, scanned=True, plain_words=True)
+    staff_text.place([near], STAVES, [])
+    assert mid.unsure and not near.unsure
+
+
+def test_a_line_with_an_unread_letter_beside_it_is_not_sure():
+    line = _found("poco cresc.", 100, 100)
+    st._whole([line], [st.Piece(80, 82, 95, 100, (1,))])
+    assert not line.sure
+
+
+@needs_tesseract
 def test_a_number_without_a_note_before_its_equals_sign_is_never_sure():
     found = _said(_page(("= 96", 600, 270)))
     assert found and not any(f.sure for f in found.values())
