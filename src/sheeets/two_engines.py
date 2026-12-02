@@ -2697,6 +2697,18 @@ def dynamics_as_printed(tree: ET.ElementTree, spans: Sequence[PageRead], reading
         return []
 
 
+def seen_boxes(pages: str | Path, spans: Sequence[PageRead]
+               ) -> dict[int, list[tuple[str, Sequence[float]]]]:
+    """page -> (class, box) of each thing the first engine's detector was sure
+    enough of to count as seen (`drawn.sure_of`)."""
+    from . import drawn
+
+    return {span.page: [(d.get("cls", ""), d["xyxy"])
+                        for d in _detections(Path(pages), span.page) or ()
+                        if float(d.get("conf", 0)) >= drawn.sure_of(d.get("cls", ""))]
+            for span in spans}
+
+
 def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], source,
                      doubts: list[Doubt], warnings: list[str], say) -> list[Doubt]:
     """What the PDF itself draws on a page that is not a scan: dynamics
@@ -2720,10 +2732,7 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
         pages = holder / "first" / "pages"
         images = noteheads.page_images(readings, pages, spans)
         layers = drawn.layers(source, spans, images)
-        seen = {span.page: [(d.get("cls", ""), d["xyxy"])
-                            for d in _detections(pages, span.page) or ()
-                            if float(d.get("conf", 0)) >= drawn.sure_of(d.get("cls", ""))]
-                for span in spans}
+        seen = seen_boxes(pages, spans)
         read = rhythm.load(readings, pages, spans)
         # First, so that a hairpin written next stops before the dynamic it leads to.
         placed_dynamics = dynamics_as_printed(tree, spans, read, layers, seen, warnings)
@@ -2768,10 +2777,7 @@ def bars_as_drawn(tree: ET.ElementTree, holder: Path, main: TranscribeResult, so
                               noteheads.page_images(readings, pages, main.pages))
         if not layers:
             return main, doubts
-        seen = {span.page: [(d.get("cls", ""), d["xyxy"])
-                            for d in _detections(pages, span.page) or ()
-                            if float(d.get("conf", 0)) >= drawn.sure_of(d.get("cls", ""))]
-                for span in main.pages}
+        seen = seen_boxes(pages, main.pages)
         trial = copy.deepcopy(tree)
         written = drawn_bars.as_printed(trial, main.pages,
                                         rhythm.load(readings, pages, main.pages), layers, seen)

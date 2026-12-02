@@ -95,12 +95,54 @@ class Box:
     filled: bool = False
 
 
+@dataclass(frozen=True)
+class Slab:
+    """A filled shape of four corners with two upright sides, or near enough:
+    a beam, a stroke across a stem.  `left` and `right` are the heights of its
+    middle at either end, `thick` how deep it is there."""
+
+    x0: float
+    x1: float
+    left: float
+    right: float
+    thick: float
+
+    def at(self, x: float) -> float:
+        """The height of its middle at `x`."""
+        wide = self.x1 - self.x0
+        return self.left if wide <= 0 else             self.left + (self.right - self.left) * (x - self.x0) / wide
+
+
 @dataclass
 class Layer:
+    """`glyphs` are the characters as text (a code that means a space in text
+    is left out, and one program numbers its signs from 0 up, so that a sign
+    there can have the code of a tab); `marks` are every character drawn,
+    with the same fields, its code the file's own number for the shape where
+    the file says no better."""
+
     glyphs: list[Glyph] = field(default_factory=list)
     strokes: list[Stroke] = field(default_factory=list)
     boxes: list[Box] = field(default_factory=list)
     scale: float = 1.0
+    marks: list[Glyph] = field(default_factory=list)
+    slabs: list[Slab] = field(default_factory=list)
+
+
+NUMBERED = 0x110000        # added to a shape's number where it has no code of its own
+
+
+def _slab(points: Sequence[tuple[float, float]]) -> Slab | None:
+    """Four corners as a `Slab`; None where they are no such shape."""
+    corners = sorted(set((round(x, 3), round(y, 3)) for x, y in points))
+    if len(corners) != 4:
+        return None
+    (ax, ay), (bx, by), (cx, cy), (dx, dy) = corners
+    wide = (cx + dx) / 2 - (ax + bx) / 2
+    if wide <= 0 or abs(bx - ax) > 0.2 * wide or abs(dx - cx) > 0.2 * wide:
+        return None
+    return Slab((ax + bx) / 2, (cx + dx) / 2, (ay + by) / 2, (cy + dy) / 2,
+                (abs(by - ay) + abs(dy - cy)) / 2)
 
 
 def family(name: str) -> str:
@@ -150,8 +192,30 @@ def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
                         layer.glyphs.append(Glyph(
                             name, ord(text[0]), (x - left) * scale, (y - top) * scale,
                             size * scale, (char["bbox"][2] - left) * scale))
+        for span in sheet.get_texttrace():
+            name, size = family(span.get("font", "")), float(span.get("size", 0))
+            for code, shape, (x, y), box in span.get("chars", ()):
+                if code == 0x20:
+                    continue
+                layer.marks.append(Glyph(
+                    name, code if code != 0xFFFD else NUMBERED + shape, (x - left) * scale,
+                    (y - top) * scale, size * scale, (box[2] - left) * scale))
         for path_drawn in sheet.get_drawings():
             filled = path_drawn.get("type") == "f"
+            if "f" in (path_drawn.get("type") or ""):
+                items = path_drawn.get("items", [])
+                corners = []
+                if len(items) == 1 and items[0][0] == "re":
+                    r = items[0][1]
+                    corners = [(r.x0, r.y0), (r.x1, r.y0), (r.x0, r.y1), (r.x1, r.y1)]
+                elif len(items) == 1 and items[0][0] == "qu":
+                    q = items[0][1]
+                    corners = [(p.x, p.y) for p in (q.ul, q.ur, q.ll, q.lr)]
+                elif items and all(item[0] == "l" for item in items):
+                    corners = [(p.x, p.y) for item in items for p in item[1:3]]
+                slab = _slab([((x - left) * scale, (y - top) * scale) for x, y in corners])                     if corners else None
+                if slab is not None:
+                    layer.slabs.append(slab)
             thick = float(path_drawn.get("width") or 0) * scale
             for item in path_drawn.get("items", []):
                 if item[0] == "l":
