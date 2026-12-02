@@ -2438,6 +2438,7 @@ def read_with_two_engines(
             except Exception as exc:
                 warnings.append(f"the bar-repeat signs were not marked in the file ({exc})")
         main = rests_as_printed(tree, holder, main, doubts, warnings, say)
+        doubts = drawn_as_printed(tree, holder, main.pages, source, doubts, warnings, say)
         if drawn:  # last: every check above was made on the staff as drawn
             from . import one_line
             doubts.extend(Doubt(**found) for found in one_line.write(tree, main.pages, drawn))
@@ -2529,6 +2530,53 @@ def staff_text_of(tree: ET.ElementTree, spans, source, dpi: float, first: Path,
         say(f"words beside the staff: {written} written at their bars from the file's own "
             f"text" + (f"; {lost} over a bar that is not known, listed" if lost else ""))
     return [Doubt(**fields) for fields in found], block
+
+
+def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], source,
+                     doubts: list[Doubt], warnings: list[str], say) -> list[Doubt]:
+    """What the PDF itself draws on a page that is not a scan: rehearsal
+    marks, hairpins, noteheads, fermatas, double barlines, and a clef where
+    the file opened a repeat (`drawn.as_printed`, which has the rules;
+    `vector` says what a drawn page is).  On a scan: the boxed rehearsal
+    letters put on the bars under them, and the fermatas the first engine
+    saw and did not write, as doubts.  After
+    `rests_as_printed`, which adds bars: the bars a doubt here names in
+    words are the file's as it is written.  Returns the
+    doubts, without the ones the drawing answers: rehearsal letters read off
+    the picture on a page whose drawn marks replace them, and a notehead
+    that may be another shape in a bar whose heads are all drawn.  On a
+    scan, a doubt that letters could not be placed by counting is resolved
+    where every letter it names is now in the file or in a doubt of its own."""
+    from . import drawn, noteheads, rhythm
+
+    try:
+        readings = holder / "first" / "xml"
+        pages = holder / "first" / "pages"
+        images = noteheads.page_images(readings, pages, spans)
+        layers = drawn.layers(source, spans, images)
+        seen = {span.page: [(d.get("cls", ""), d["xyxy"])
+                            for d in _detections(pages, span.page) or ()
+                            if float(d.get("conf", 0)) >= drawn.sure_of(d.get("cls", ""))]
+                for span in spans}
+        found, settled = drawn.as_printed(tree, spans, rhythm.load(readings, pages, spans),
+                                          layers, seen, images)
+    except Exception as exc:
+        warnings.append(f"the page's own drawing and its boxed letters were not read ({exc})")
+        return doubts
+    moved = {fields.get("page") for fields in found if fields["resolved"] == drawn.MARKS_DRAWN}
+    doubts = [d for d in doubts if not (d.kind == drawn.MARKS and d.page in moved)
+              and not (d.kind == noteheads.UNSURE and (d.part, d.measure) in settled)]
+    placed = {fields.get("page") for fields in found
+              if fields["resolved"] == drawn.MARKS_PLACED}
+    for doubt in doubts:    # letters refused by count: now on the bar under them, or said anew
+        if doubt.kind == drawn.MARKS and doubt.page in placed and not doubt.resolved \
+                and drawn.letters_all_in(tree, doubt.detail, drawn.refused(found, doubt.page)):
+            doubt.resolved = drawn.MARKS_PLACED
+    doubts.extend(Doubt(**fields) for fields in found)
+    if layers:
+        say(f"{len(layers)} page(s) are drawn, not scanned: rehearsal marks, hairpins, "
+            "noteheads, fermatas and barlines written as the file draws them")
+    return doubts
 
 
 def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,

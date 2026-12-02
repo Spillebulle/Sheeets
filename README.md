@@ -100,12 +100,23 @@ listed as not checked and counted (`readings.bars_unchecked` in the sidecar);
 it is never passed as though it had been compared.
 
 Two things are read off the page separately from the notes. **Rehearsal
-letters** on a single-staff part are found by their boxes and put in where
-their bar is certain; where it is not they are left out and named in the
-doubts. **Text** — titles, names, words beside the staff — is kept as the
+letters** on a single-staff part are found by their boxes and put on the bar
+that starts under the box; a letter over a place the file has no bar for is
+left out and named in the doubts. (Measured on one part whose PDF says where
+its marks are, read as a picture: 23 letters, all on their bar, where counting
+barlines had 11 of 18. Letters past Z are not read.) **Text** — titles, names, words beside the staff — is kept as the
 engine read it, which is often wrong, and listed in the doubts for reading
 through; words that were read as lyrics under an instrumental part (usually
 the publisher's imprint) are pointed at bar by bar rather than deleted.
+
+**A PDF that was exported from a notation program and never printed** is
+more than a picture: its file says where every character and line is. From
+that, on such pages only, rehearsal marks, hairpins (also the ones broken over
+a line end), cross and diamond noteheads, fermatas over rests and double
+barlines are written as the page draws them, each listed in the doubts. Tried
+on two real parts, both from one notation program, and on the benchmark's own
+engravings; a PDF from another program may draw these differently, and then
+they are left as the engine read them. A scan gets none of this.
 
 Where the main reading of a bar cannot be right (it does not add up) and
 another reading can, the other reading is used and the bar is still listed.
