@@ -12,7 +12,8 @@ characters.  This module turns some of them into music and writes it:
   drawn with the character of a cross is a cross;
 - **fermatas**: a character the first engine's detector calls a fermata,
   over a rest as well as over a note;
-- **double barlines**: two thin lines of one height side by side;
+- **double and final barlines** (`drawn_lines`): two thin lines of one
+  height side by side, or a thin one and a thick one;
 - **a clef read as a repeat**: a repeat the file opens where the page draws
   a clef is taken out.
 
@@ -49,7 +50,7 @@ from pathlib import Path
 from typing import Collection, Mapping, Sequence
 from xml.etree import ElementTree as ET
 
-from . import places, vector, witness
+from . import drawn_lines, places, vector, witness
 
 KIND = "written-as-printed"
 MARKS = "rehearsal-marks"
@@ -170,6 +171,7 @@ class Hairpin:
     start: tuple[int, float, float]
     stop: tuple[int, float, float]
     pieces: int = 1
+    niente: bool = False      # a small circle at its closed end
 
 
 def hairpin_pieces(layer: vector.Layer) -> list[Piece]:
@@ -177,9 +179,16 @@ def hairpin_pieces(layer: vector.Layer) -> list[Piece]:
     bottom, left to right: two lines over the same stretch (ends within a
     point), at least six points long, never crossing, no further apart than
     twelve points, and at least a point further apart at one end than at the
-    other (staff lines, and the two lines of a tuplet bracket, are parallel)."""
+    other (staff lines, and the two lines of a tuplet bracket, are parallel).
+
+    A shorter pair (two points at least) is one only where it is open at
+    both ends and drawn with the pen of a longer one on the page: the end of
+    a hairpin whose tip is hidden behind the dynamic before it, with a
+    barline close after."""
     near, out = _pt(layer, 1.0), []
-    lines = sorted((s for s in layer.strokes if s.x1 - s.x0 >= _pt(layer, 6)
+    pens: list[float] = []
+    short: list[tuple[Piece, float]] = []
+    lines = sorted((s for s in layer.strokes if s.x1 - s.x0 >= _pt(layer, 2)
                     and abs(s.y1 - s.y0) < 0.3 * (s.x1 - s.x0)), key=lambda s: (s.x0, s.x1))
     used: set[int] = set()
     for i, a in enumerate(lines):
@@ -202,9 +211,18 @@ def hairpin_pieces(layer: vector.Layer) -> list[Piece]:
             if max(left, right) > _pt(layer, 12) or max(left, right) < _pt(layer, 1.5) \
                     or abs(left - right) < _pt(layer, 1.0):
                 continue
+            piece = Piece(a.x0, a.x1, (a.y0 + a.y1 + b.y0 + b.y1) / 4, left, right)
+            if a.x1 - a.x0 < _pt(layer, 6):
+                if min(left, right) > _pt(layer, 1.0) and abs(a.width - b.width) < near / 10:
+                    used.update((i, j))
+                    short.append((piece, a.width))
+                    break
+                continue
             used.update((i, j))
-            out.append(Piece(a.x0, a.x1, (a.y0 + a.y1 + b.y0 + b.y1) / 4, left, right))
+            out.append(piece)
+            pens.append(a.width)
             break
+    out += [piece for piece, pen in short if any(abs(pen - width) < near / 10 for width in pens)]
     return sorted(out, key=lambda p: (p.y, p.x0))
 
 
@@ -212,7 +230,9 @@ def hairpins(drawn: Mapping[int, vector.Layer], order=None) -> list[Hairpin]:
     """The hairpins of the pages, pieces joined: a crescendo whose lines are
     already apart where it starts is the rest of the one before it, and a
     diminuendo whose lines have not met where it ends runs on into the one
-    after.  `order` puts a page's pieces in reading order (default: top to
+    after -- on another line of music: one further right at the same height is
+    another hairpin, its tip hidden behind a dynamic, and starts where its
+    lines would meet.  `order` puts a page's pieces in reading order (default: top to
     bottom by their height on the page)."""
     out: list[Hairpin] = []
     running = None       # index in `out` of a hairpin the next piece may carry on
@@ -224,10 +244,17 @@ def hairpins(drawn: Mapping[int, vector.Layer], order=None) -> list[Hairpin]:
             pieces = order(page, pieces)
         for piece in pieces:
             start, stop = (page, piece.x0, piece.y), (page, piece.x1, piece.y)
+            beside = running is not None and out[running].stop[0] == page \
+                and abs(out[running].stop[2] - piece.y) < _pt(layer, 10) \
+                and piece.x0 > out[running].stop[1]
             if piece.grows:
-                carries = piece.left > shut and running is not None and out[running].grows
+                carries = piece.left > shut and running is not None and out[running].grows \
+                    and not beside
+                if beside and piece.left > shut:
+                    tip = piece.x0 - piece.left * (piece.x1 - piece.x0) / (piece.right - piece.left)
+                    start = (page, max(tip, piece.x0 - _pt(layer, 15)), piece.y)
             else:
-                carries = running is not None and not out[running].grows
+                carries = running is not None and not out[running].grows and not beside
             if carries:
                 held = out[running]
                 out[running] = Hairpin(held.grows, held.start, stop, held.pieces + 1)
@@ -338,9 +365,10 @@ def place_rehearsal_marks(tree: ET.ElementTree, spans: Sequence, readings: Mappi
     return out
 
 
-def _wedge(kind: str) -> ET.Element:
+def _wedge(kind: str, niente: bool = False) -> ET.Element:
     direction = ET.Element("direction", {"placement": "below"})
-    ET.SubElement(ET.SubElement(direction, "direction-type"), "wedge", {"type": kind})
+    said = {"type": kind, "niente": "yes"} if niente else {"type": kind}
+    ET.SubElement(ET.SubElement(direction, "direction-type"), "wedge", said)
     return direction
 
 
@@ -487,9 +515,23 @@ def confirmed(drawn: Mapping[int, vector.Layer],
     return boxes, lying
 
 
+def _with_niente(found: Sequence[Hairpin], drawn: Mapping[int, vector.Layer],
+                 by_page: Mapping[int, Sequence[places.Bar]], look) -> list[Hairpin]:
+    """The hairpins, those with a small circle at their closed end marked."""
+    from dataclasses import replace
+
+    from .drawn_rolls import page_space
+
+    tips = [(*(h.start if h.grows else h.stop), h.grows) for h in found]
+    spaces = {page: page_space(by_page.get(page) or [], layer) for page, layer in drawn.items()}
+    circled = drawn_lines.rings(drawn, tips, spaces, look)
+    return [replace(h, niente=n in circled) for n, h in enumerate(found)]
+
+
 def write_hairpins(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                    drawn: Mapping[int, vector.Layer],
-                   seen: Mapping[int, Sequence[tuple[str, Sequence[float]]]]) -> list[dict]:
+                   seen: Mapping[int, Sequence[tuple[str, Sequence[float]]]],
+                   look=None) -> list[dict]:
     """Write the hairpins the pages draw in place of the file's, on the
     pages that have a drawing.  Changes `tree` (only `<direction>`s that
     hold a `<wedge>` and nothing else); returns the fields of one resolved
@@ -505,7 +547,9 @@ def write_hairpins(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int,
     A hairpin starts at the first note or rest whose sign stands right of a
     point one and a half staff spaces left of its tip (the tip of a hairpin
     after a dynamic stands beside the note the dynamic is under), and stops
-    before the first that stands right of its end.
+    before the first that stands right of its end.  One with the small circle
+    of niente at its tip (`drawn_lines.rings`; `look` draws a piece of a page
+    large) says so.
     """
     staves = witness._staves(tree)
     if not staves or not drawn:
@@ -526,7 +570,7 @@ def write_hairpins(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int,
             return (at, piece.x0)
         return sorted(pieces, key=key)
 
-    found = hairpins(drawn, order)
+    found = _with_niente(hairpins(drawn, order), drawn, by_page, look)
     held: dict[int, int] = {}
     for page in drawn:
         if page not in span_of:
@@ -557,7 +601,8 @@ def write_hairpins(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int,
         space = max(ends[0].space, ends[1].space)
         begin = slot(first, number, ends[0], hairpin.start[1], 1.5 * space)
         end = slot(last, number, ends[1], hairpin.stop[1], 0.5 * space)
-        opening, closing = _wedge(name), _wedge("stop")
+        opening = _wedge(name, hairpin.niente and hairpin.grows)
+        closing = _wedge("stop", hairpin.niente and not hairpin.grows)
         _put(first, begin, opening)
         _put(last, end, closing, ahead=True)
         if first is last and _index(first, closing) < _index(first, opening):
@@ -575,6 +620,7 @@ def write_hairpins(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int,
         near[page] = near.get(page, 0) + unsure
         written.setdefault(page, []).append(
             f"{name} bar {numbers[0]}" + (f" to {numbers[1]}" if numbers[1] != numbers[0] else "")
+            + ((" from nothing" if hairpin.grows else " to nothing") if hairpin.niente else "")
             + (" (nearest bar)" if unsure else ""))
     out = []
     for page in sorted(drawn):
@@ -916,31 +962,16 @@ def fermatas(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict]
                             "suggestions": ["a fermata in this bar"]})
     return out
 
-# ---------------------------------------------------------------- double barlines
+# ---------------------------------------------------------------- double and final barlines
 
-BARLINES_DRAWN = "double barlines written as the page draws them"
+BARLINES_DRAWN = "double and final barlines written as the page draws them"
 
 
 def double_barlines(layer: vector.Layer) -> list[tuple[float, float, float]]:
     """(x of the right line, top, bottom) of each double barline a page
-    draws: two upright lines of one thickness, no thicker than a point and a
-    half, at least twelve points tall, level at both ends and between half a
-    point and five points apart.  (A final barline's second line is thick.)"""
-    point = _pt(layer, 1.0)
-    upright = [(b.x0, b.x1, b.y0, b.y1) for b in layer.boxes if b.filled]
-    upright += [(s.x0 - s.width / 2, s.x0 + s.width / 2, min(s.y0, s.y1), max(s.y0, s.y1))
-                for s in layer.strokes if abs(s.x1 - s.x0) < 0.5 * point]
-    upright = sorted((u for u in upright if u[3] - u[2] >= 12 * point
-                      and u[1] - u[0] <= 1.5 * point), key=lambda u: (u[2], u[0]))
-    out = []
-    for i, a in enumerate(upright):
-        for b in upright[i + 1:]:
-            if b[2] - a[2] > point:
-                break
-            if abs(a[3] - b[3]) < point and 0.5 * point < b[0] - a[0] < 5 * point \
-                    and abs((a[1] - a[0]) - (b[1] - b[0])) < 0.2 * point:
-                out.append(((b[0] + b[1]) / 2, a[2], a[3]))
-    return out
+    draws (`drawn_lines.endings`, which has the rule)."""
+    return [(x, top, bottom) for x, top, bottom, style in drawn_lines.endings(layer)
+            if style == drawn_lines.LIGHT_LIGHT]
 
 
 def _right_barline(measure: ET.Element) -> ET.Element | None:
@@ -950,21 +981,45 @@ def _right_barline(measure: ET.Element) -> ET.Element | None:
     return None
 
 
+PLAIN = "regular"
+
+
+def _set_style(measure: ET.Element, style: str) -> str | None:
+    """Give a bar's right barline `style`; what it had, or None where it had
+    that already or holds a repeat, whose sign is not this rule's."""
+    barline = _right_barline(measure)
+    if barline is not None and barline.find("repeat") is not None:
+        return None
+    was = ((barline.findtext("bar-style") if barline is not None else None) or PLAIN).strip()
+    if was == style:
+        return None
+    if barline is None:
+        barline = ET.SubElement(measure, "barline", {"location": "right"})
+    node = barline.find("bar-style")
+    if node is None:
+        node = ET.Element("bar-style")
+        barline.insert(0, node)
+    node.text = style
+    return "plain" if was == PLAIN else was
+
+
 def write_barlines(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                    drawn: Mapping[int, vector.Layer],
                    seen: Mapping[int, Sequence[tuple[str, Sequence[float]]]]) -> list[dict]:
-    """Give each bar that ends at a drawn double barline a double barline
-    (`light-light`), where the file has a plain one there or a final one.
-    Changes `tree` (the `<bar-style>` of a right `<barline>` that holds no
-    repeat); one resolved doubt per page that names the bars.
+    """Give each bar that ends at a drawn double or final barline that
+    barline (`light-light`, `light-heavy`), where the file has another, and a
+    plain one to a bar the file ends with either where the page draws one
+    thin line and no more (`drawn_lines.plain_at`).  Changes `tree` (the
+    `<bar-style>` of a right `<barline>` that holds no repeat); one resolved
+    doubt per page that names the bars.
 
     As with hairpins, the drawing is believed only where the detector's own
-    double barlines lie on the pairs found (four in five, at least one).  On
-    a drawn part: 52 pairs, 45 of them in the file already, 4 written as a
-    final barline and 2 as a plain one.
+    double barlines lie on the pairs found (four in five, at least one; a
+    box over a thick rest's end and the plain barline after it does not
+    count, the drawing says what it is).
     """
     staves = witness._staves(tree)
-    found = {page: double_barlines(layer) for page, layer in drawn.items()}
+    found = {page: drawn_lines.endings(layer) for page, layer in drawn.items()}
     boxes = lying = 0
     for page, pairs in found.items():
         for name, box in seen.get(page) or ():
@@ -972,53 +1027,68 @@ def write_barlines(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int,
                 continue
             boxes += 1
             lying += any(box[0] - 4 <= x <= box[2] + 4 and top <= (box[1] + box[3]) / 2 <= bottom
-                         for x, top, bottom in pairs)
-    if not staves or not lying or lying < CONFIRMED * boxes:
+                         for x, top, bottom, _style in pairs)
+    if not boxes:
+        # Nothing vouches for a pair of thin lines; a thin and a thick one need nobody.
+        found = {page: [pair for pair in pairs if pair[3] == drawn_lines.LIGHT_HEAVY]
+                 for page, pairs in found.items()}
+    if not staves or lying < CONFIRMED * boxes or not any(found.values()):
         return []
     out = []
+    parts = {id(p): p for p, _n in staves}.values()
     for span in spans:
-        pairs = found.get(span.page)
-        if not pairs:
+        if span.page not in drawn:
             continue
         bars = places.on_page(tree, span, readings.get(span.page))
-        changed = []
-        for x, top, bottom in pairs:
+        changed: dict[str, list[str]] = {}
+        ended: set[int] = set()
+
+        def give(index: int, style: str) -> None:
+            for part in parts:
+                measures = part.findall("measure")
+                measure = measures[_last_of_rest(measures, index)]
+                was = _set_style(measure, style)
+                said = f"bar {measure.get('number')} (was {was})"
+                if was is not None and said not in changed.setdefault(style, []):
+                    changed[style].append(said)
+
+        for x, top, bottom, style in found[span.page]:
             row = places.line_at(bars, (top + bottom) / 2, reach=0.5)
             if not row:
                 continue
             bar = min(row, key=lambda b: abs(b.x1 - x))
-            if abs(bar.x1 - x) > 1.5 * places.space(row):
+            # a line's last bar may be boxed no further than the thick rest in it
+            reach = 3 if bar is row[-1] and x > bar.x1 else 1.5
+            if abs(bar.x1 - x) > reach * places.space(row):
                 continue
-            for part in {id(p): p for p, _n in staves}.values():
-                measures = part.findall("measure")
-                # A rest of several bars the file holds as that many measures
-                # ends at its last one.
-                held = (measures[bar.index].findtext(
-                    "attributes/measure-style/multiple-rest") or "").strip()
-                last = bar.index + (int(held) - 1 if held.isdigit() else 0)
-                measure = measures[min(last, len(measures) - 1)]
-                barline = _right_barline(measure)
-                if barline is not None and barline.find("repeat") is not None:
-                    continue
-                style = barline.findtext("bar-style") if barline is not None else None
-                if (style or "regular").strip() == "light-light":
-                    continue
-                if barline is None:
-                    barline = ET.SubElement(measure, "barline", {"location": "right"})
-                node = barline.find("bar-style")
-                if node is None:
-                    node = ET.Element("bar-style")
-                    barline.insert(0, node)
-                node.text = "light-light"
-                said = f"bar {measure.get('number')} (was {(style or 'plain').strip()})"
-                if said not in changed:
-                    changed.append(said)
-        if changed:
+            ended.add(bar.index)
+            give(bar.index, style)
+        for bar in bars if boxes else ():
+            if bar.index in ended:
+                continue
+            measures = staves[bar.row][0].findall("measure")
+            barline = _right_barline(measures[_last_of_rest(measures, bar.index)])
+            style = (barline.findtext("bar-style") if barline is not None else None) or ""
+            if style.strip() in (drawn_lines.LIGHT_LIGHT, drawn_lines.LIGHT_HEAVY) \
+                    and drawn_lines.plain_at(drawn[span.page], bar.x1, bar.top, bar.bottom, bar.space):
+                give(bar.index, PLAIN)
+        names = {drawn_lines.LIGHT_LIGHT: "a double barline", drawn_lines.LIGHT_HEAVY:
+                 "a final barline", PLAIN: "a plain barline"}
+        said = [f"{names[style]} at the end of {', '.join(at)}"
+                for style, at in changed.items() if at]
+        if said:
             out.append({"kind": KIND, "page": span.page, "resolved": BARLINES_DRAWN,
                         "suggestions": [],
-                        "detail": f"the page draws a double barline at the end of "
-                                  f"{', '.join(changed)}: written"})
+                        "detail": f"the page draws {'; '.join(said)}: written"})
     return out
+
+
+def _last_of_rest(measures: Sequence[ET.Element], index: int) -> int:
+    """The bar itself, or the last of the measures a rest of several bars
+    that starts there is held as: its barline is that one's."""
+    held = (measures[index].findtext("attributes/measure-style/multiple-rest") or "").strip()
+    return min(index + (int(held) - 1 if held.isdigit() else 0), len(measures) - 1)
+
 
 # ---------------------------------------------------------------- repeats
 
@@ -1027,11 +1097,12 @@ FAINT = 0.5         # a detection below this is not in `seen`, and is not a sigh
 
 
 def _faint_repeat(bar: places.Bar) -> bool:
-    """The reading has an opening repeat sign in `bar`, and its detector was
-    less than half sure of every one it has there."""
+    """The reading's detector was less than half sure of every opening repeat
+    sign it has in `bar`, or has none there at all (the file's came from a
+    bar taken from another reading)."""
     found = [t for t in bar.tokens
              if str(witness._value(t, "cls") or "") == "barLine_repeat_start"]
-    return bool(found) and all(
+    return all(
         float((t.get("real") or {}).get("det", 1.0)) < FAINT for t in found)
 
 
@@ -1110,8 +1181,8 @@ def clefs_read_as_repeats(tree: ET.ElementTree, spans: Sequence, readings: Mappi
                             "staff": number if several else None, "measure": bar.index,
                             "number": measure.get("number"), "suggestions": [],
                             "resolved": REPEAT_NOT_DRAWN,
-                            "detail": "the file opened a repeat at this bar from a sign its "
-                                      "detector was less than half sure of; the page draws a "
+                            "detail": "the file opened a repeat at this bar from no sign its "
+                                      "detector was half sure of; the page draws a "
                                       "clef at the head of this bar and no thick line of a "
                                       "repeat sign: the repeat is taken out"})
     return out
@@ -1315,12 +1386,13 @@ def place_letters(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, 
 def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                drawn: Mapping[int, vector.Layer],
                seen: Mapping[int, Sequence[tuple[str, Sequence[float]]]],
-               images: Mapping[int, object] | None = None
+               images: Mapping[int, object] | None = None, look=None
                ) -> tuple[list[dict], set[tuple[str, int]]]:
     """Everything above, in order: the fields of each doubt, and the bars
     whose noteheads the drawing settles (`write_heads`).  `seen` is each
     page's detections as (class, box), `images` the pictures the detections
-    were made on.  For a piece none of whose pages is drawn: the boxed
+    were made on, `look` a function that draws a piece of a page large
+    (`vector.closer`).  For a piece none of whose pages is drawn: the boxed
     letters found in the picture are put on the bars under them
     (`place_letters`), and the fermatas the detector saw are doubts."""
     if not drawn:
@@ -1329,7 +1401,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                 *fermatas(tree, spans, readings, drawn, seen)], set()
     heads, settled = write_heads(tree, spans, readings, drawn, seen, images or {})
     return [*place_rehearsal_marks(tree, spans, readings, drawn),
-            *write_hairpins(tree, spans, readings, drawn, seen), *heads,
+            *write_hairpins(tree, spans, readings, drawn, seen, look), *heads,
             *fermatas(tree, spans, readings, drawn, seen),
             *write_barlines(tree, spans, readings, drawn, seen),
             *clefs_read_as_repeats(tree, spans, readings, drawn, seen)], settled

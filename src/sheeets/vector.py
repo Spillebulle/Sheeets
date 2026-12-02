@@ -95,17 +95,88 @@ class Box:
     filled: bool = False
 
 
+@dataclass(frozen=True)
+class Slab:
+    """A filled bar with upright ends, level or slanted: a beam, a piece of
+    one, or a roll's stroke.  `left` and `right` are the heights of its
+    middle at either end, `thick` how thick it is, measured upright."""
+
+    x0: float
+    x1: float
+    left: float
+    right: float
+    thick: float
+
+    @property
+    def x(self) -> float:
+        return (self.x0 + self.x1) / 2
+
+    @property
+    def y(self) -> float:
+        return (self.left + self.right) / 2
+
+
+def slab(points: Sequence[tuple[float, float]]) -> Slab | None:
+    """The four corners of a filled shape as a `Slab`, or None where it is
+    not one: two upright sides of the same length."""
+    corners = sorted(set((round(x, 2), round(y, 2)) for x, y in points))
+    if len(corners) != 4:
+        return None
+    (ax, a0), (bx, a1), (cx, b0), (dx, b1) = corners
+    width, left, right = cx - ax, abs(a1 - a0), abs(b1 - b0)
+    if width <= 0 or abs(ax - bx) > 0.05 * width or abs(cx - dx) > 0.05 * width             or not left or abs(left - right) > 0.2 * max(left, right):
+        return None
+    return Slab(ax, cx, (a0 + a1) / 2, (b0 + b1) / 2, (left + right) / 2)
+
+
 @dataclass
 class Layer:
     glyphs: list[Glyph] = field(default_factory=list)
     strokes: list[Stroke] = field(default_factory=list)
     boxes: list[Box] = field(default_factory=list)
     scale: float = 1.0
+    slabs: list[Slab] = field(default_factory=list)
 
 
 def family(name: str) -> str:
     """A font's name without the tag a subset carries (`ABCDEF+Name`)."""
     return _SUBSET.sub("", name or "")
+
+
+def _corners(items: Sequence) -> list:
+    """The corners of a path of straight lines, or of one rectangle; none
+    where the path holds a curve or more than one shape."""
+    if len(items) == 1 and items[0][0] == "re":
+        r = items[0][1]
+        return [r.tl, r.tr, r.bl, r.br]
+    if len(items) == 1 and items[0][0] == "qu":
+        q = items[0][1]
+        return [q.ul, q.ur, q.ll, q.lr]
+    if 3 <= len(items) <= 5 and all(item[0] == "l" for item in items):
+        return [p for item in items for p in (item[1], item[2])]
+    return []
+
+
+def closer(pdf: str | Path, scale: float, zoom: float = 4.0):
+    """A function that draws a piece of a page again, `zoom` times as large
+    as the layer's pixels: (page, x0, y0, x1, y1) -> array of greys.  A
+    small sign is a few pixels on the picture the engines read (a staff
+    space was 14 on one part), too few to say what shape it is.  The file
+    is opened once and closed with the function's `close`."""
+    import pymupdf
+
+    document = pymupdf.open(pdf)
+
+    def look(page: int, x0: float, y0: float, x1: float, y1: float) -> np.ndarray:
+        sheet = document[page - 1]
+        clip = pymupdf.Rect(x0 / scale, y0 / scale, x1 / scale, y1 / scale)             + (sheet.rect.x0, sheet.rect.y0) * 2
+        picture = sheet.get_pixmap(matrix=pymupdf.Matrix(scale * zoom, scale * zoom),
+                                   clip=clip, colorspace=pymupdf.csGRAY)
+        return np.frombuffer(picture.samples, np.uint8).reshape(
+            picture.height, picture.stride)[:, :picture.width].copy()
+
+    look.close = document.close
+    return look
 
 
 def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
@@ -153,6 +224,12 @@ def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
         for path_drawn in sheet.get_drawings():
             filled = path_drawn.get("type") == "f"
             thick = float(path_drawn.get("width") or 0) * scale
+            if "f" in (path_drawn.get("type") or ""):
+                corners = [((p.x - left) * scale, (p.y - top) * scale)
+                           for p in _corners(path_drawn.get("items", []))]
+                bar = slab(corners)
+                if bar is not None:
+                    layer.slabs.append(bar)
             for item in path_drawn.get("items", []):
                 if item[0] == "l":
                     if filled:      # an edge of a filled shape (a beam), not a line

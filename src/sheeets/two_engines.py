@@ -2678,8 +2678,9 @@ def staff_text_of(tree: ET.ElementTree, spans, source, dpi: float, first: Path,
 def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], source,
                      doubts: list[Doubt], warnings: list[str], say) -> list[Doubt]:
     """What the PDF itself draws on a page that is not a scan: rehearsal
-    marks, hairpins, noteheads, fermatas, double barlines, and a clef where
-    the file opened a repeat (`drawn.as_printed`, which has the rules;
+    marks, hairpins, noteheads, fermatas, double and final barlines, a clef
+    where the file opened a repeat (`drawn.as_printed`, which has the rules)
+    and the rolls, on whole notes too (`drawn_rolls`;
     `vector` says what a drawn page is).  On a scan: the boxed rehearsal
     letters put on the bars under them, and the fermatas the first engine
     saw and did not write, as doubts.  After
@@ -2690,7 +2691,7 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
     that may be another shape in a bar whose heads are all drawn.  On a
     scan, a doubt that letters could not be placed by counting is resolved
     where every letter it names is now in the file or in a doubt of its own."""
-    from . import drawn, noteheads, rhythm
+    from . import drawn, drawn_rolls, noteheads, rhythm, vector
 
     try:
         readings = holder / "first" / "xml"
@@ -2701,8 +2702,17 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
                             for d in _detections(pages, span.page) or ()
                             if float(d.get("conf", 0)) >= drawn.sure_of(d.get("cls", ""))]
                 for span in spans}
-        found, settled = drawn.as_printed(tree, spans, rhythm.load(readings, pages, spans),
-                                          layers, seen, images)
+        boxed = rhythm.load(readings, pages, spans)
+        look = vector.closer(source, next(iter(layers.values())).scale) if layers else None
+        try:
+            found, settled = drawn.as_printed(tree, spans, boxed, layers, seen, images, look)
+            if layers:
+                rolls = drawn_rolls.as_printed(tree, spans, boxed, layers, look)
+                doubts = [d for d in doubts if not drawn_rolls.answered(d, rolls)]
+                found += rolls
+        finally:
+            if look is not None:
+                look.close()
     except Exception as exc:
         warnings.append(f"the page's own drawing and its boxed letters were not read ({exc})")
         return doubts
@@ -2718,7 +2728,7 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
     doubts.extend(Doubt(**fields) for fields in found)
     if layers:
         say(f"{len(layers)} page(s) are drawn, not scanned: rehearsal marks, hairpins, "
-            "noteheads, fermatas and barlines written as the file draws them")
+            "noteheads, fermatas, rolls and barlines written as the file draws them")
     return doubts
 
 
