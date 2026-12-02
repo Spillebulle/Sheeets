@@ -2370,3 +2370,107 @@ def test_a_page_of_five_line_staves_is_read_as_it_always_was(tmp_path):
     result = run(folder, tmp_path, first, Canned({"page001": page([BAR])}))
     assert first.calls == ["page001-deskew"]
     assert not [d for d in result.doubts if d.kind == "one-line-staff"]
+
+
+def _mixed_scan(tmp_path):
+    """One page of four five-line staves, the third printed on one line from
+    its left end, under a percussion clef."""
+    from make_fixture import draw_page, one_line_stretch, staff_tops
+
+    folder = tmp_path / "mixed"
+    folder.mkdir()
+    image = draw_page(staves=4, space=20, width=2480, height=2000, top=300, left=250,
+                      joined=False)
+    one_line_stretch(image, staff_tops(4, 20, 2000, 300)[2], 20, 250, 2360, clef_at=270)
+    image.convert("L").save(folder / "a.png")
+    return folder
+
+
+def test_a_page_that_changes_between_five_lines_and_one_is_drawn_round_where_it_is_one(tmp_path):
+    """The first proofread part: thirteen stretches of one line on four of
+    six pages, none of them a page with no five-line staff, and none read."""
+    scan = _mixed_scan(tmp_path)
+    stretches = {}
+    whole = two.one_line_pages(scan, tmp_path / "work" / "first", None, 300.0, None, stretches)
+    assert whole == {} and list(stretches) == [1] and len(stretches[1]) == 1
+
+
+def test_the_bars_of_a_stretch_are_written_on_one_line_and_the_rest_as_read(tmp_path, monkeypatch):
+    scan = _mixed_scan(tmp_path)
+    monkeypatch.setattr(two, "one_line_bars",
+                        lambda tree, holder, spans, stretches: ({1: {0: {1}}}, []))
+    first = Canned({"page001": page([BAR, _middle_line_bar(), BAR])})
+    result = run(scan, tmp_path, first, Canned({"page001": page([BAR, _middle_line_bar(), BAR])}))
+    # once with the lines drawn, once as printed for the bars on five lines
+    assert first.calls == ["page001-deskew-oneline", "page001-deskew"]
+    measures = ET.parse(result.musicxml).getroot().find("part").findall("measure")
+    assert [m.findtext("attributes/staff-details/staff-lines") for m in measures] \
+        == [None, "1", "5"]
+    assert [len(m.findall("note/unpitched")) for m in measures] == [0, 4, 0]
+    said = [d for d in result.doubts if d.kind == "one-line-staff"]
+    assert len(said) == 1 and said[0].measure == 1 and said[0].resolved
+
+
+def test_stretches_whose_bars_cannot_be_found_are_said_and_nothing_is_written(tmp_path):
+    """A canned reading leaves no boxes, as a page whose reading does not
+    line up leaves none that can be used: the file stays on five lines and
+    an open doubt names the page."""
+    scan = _mixed_scan(tmp_path)
+    first = Canned({"page001": page([BAR, _middle_line_bar()])})
+    result = run(scan, tmp_path, first, Canned({"page001": page([BAR, _middle_line_bar()])}))
+    tree = ET.parse(result.musicxml)
+    assert not list(tree.iter("staff-details"))
+    said = [d for d in result.doubts if d.kind == "one-line-staff"]
+    assert len(said) == 1 and said[0].page == 1 and not said[0].resolved
+
+
+def test_the_five_line_bars_of_such_a_page_are_handed_to_the_plain_reading(tmp_path, monkeypatch):
+    """`one_line.keep_as_printed` has the rule; here, that it is asked with
+    the page read both ways and the bars on the stretches, and that a failure
+    of it costs a warning and not the reading."""
+    from sheeets import one_line
+
+    scan = _mixed_scan(tmp_path)
+    monkeypatch.setattr(two, "one_line_bars",
+                        lambda tree, holder, spans, stretches: ({1: {0: {1}}}, []))
+    asked = []
+
+    def keep(tree, spans, bars_of, plain, plain_spans, plain_bars_of, placed, stretches):
+        asked.append(([s.page for s in spans], [s.page for s in plain_spans], placed,
+                      sorted(stretches)))
+        return {}
+
+    monkeypatch.setattr(one_line, "keep_as_printed", keep)
+    bars = {"page001": page([BAR, _middle_line_bar(), BAR])}
+    run(scan, tmp_path / "a", Canned(bars), Canned(bars))
+    assert asked == [([1], [1], {1: {0: {1}}}, [1])]
+
+    def broken(*args):
+        raise ValueError("no")
+
+    monkeypatch.setattr(one_line, "keep_as_printed", broken)
+    result = run(scan, tmp_path / "b", Canned(bars), Canned(bars))
+    assert any("were not read as printed" in line for line in result.warnings)
+    assert len(ET.parse(result.musicxml).getroot().find("part").findall("measure")) == 3
+
+
+
+def test_a_letter_said_not_to_be_written_is_settled_once_the_pages_text_has_written_it():
+    """On the owner's part F stood at its bar, put there from the PDF's text,
+    under an open doubt that said it was not written."""
+    from xml.etree import ElementTree as ET
+
+    from sheeets import drawn, two_engines
+    from sheeets.transcribe import Doubt
+
+    tree = ET.ElementTree(ET.fromstring(
+        "<score-partwise><part id='P1'><measure number='1'><direction><direction-type>"
+        "<rehearsal>F</rehearsal></direction-type></direction></measure></part></score-partwise>"))
+
+    def said(letters):
+        return Doubt(drawn.MARKS, f"rehearsal mark(s) {letters} are drawn on this page over a "
+                                  "place the file has no known bar for; not written")
+
+    written, half = said("F"), said("F G")
+    two_engines.close_letters(tree, [written, half])
+    assert written.resolved and not half.resolved

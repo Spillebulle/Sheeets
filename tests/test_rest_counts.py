@@ -233,3 +233,45 @@ def test_a_small_number_over_the_plain_rest_that_opens_a_later_line_is_not_a_cou
     tree = _score(REST, NOTE)                    # the piece's first bar: a count
     _doubts, put = _run(tree, [[clef(), _sign(100, line=False)], [_head(300)]], {100: 3})
     assert put == [(0, 2)]
+
+
+def _stretch(x0, x1, y=120.0, space=10.0):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(x0=x0, x1=x1, space=space, y_at=lambda x: y)
+
+
+def test_the_count_over_a_rest_on_one_line_is_read_off_the_page_as_printed_and_lower():
+    """On a one-line staff the count stands close over the bar: its foot two
+    spaces above the line, where the staff drawn round the line for the
+    reading has its top line.  Looked for above that top line on the drawn
+    picture, a 2 and a 3 on the proofread part were half a digit each and
+    not read; on the page as printed, from a space above the line, both are."""
+    tree = _score(NOTE, REST, REST)
+    seen = []
+
+    def read(gray, box, top, space):
+        seen.append((gray, int((box[0] + box[2]) / 2), top, space))
+        return 3 if gray == "printed" else None
+
+    bars = [[_head(100)], [_sign(300)], [_sign(500)]]
+    doubts, put = rest_counts.as_printed(
+        tree, _page(3), {1: _reading(bars)}, {1: "drawn"}, read,
+        one_line={1: ([_stretch(200, 400)], "printed")})
+    assert seen == [("printed", 300, 110.0, 10.0), ("drawn", 500, 100.0, 10.0)]
+    assert put == [(1, 2)]
+    assert tree.getroot().find("part").findall("measure")[1].findtext(
+        "attributes/measure-style/multiple-rest") == "3"
+
+
+def test_a_rest_on_one_line_boxed_in_two_pieces_is_read_over_one_of_them():
+    """The last line of the proofread part: the thick bar came back as two
+    overlapping boxes, neither the whole of it, and the count stands over
+    the middle of one."""
+    tree = _score(NOTE, REST)
+    pieces = [_sign(260), _sign(340)]
+    pieces[0]["real"] = {"det": 0.6, "p": 0.6}
+    doubts, put = rest_counts.as_printed(
+        tree, _page(2), {1: _reading([[_head(100)], pieces])}, {1: "drawn"}, _reads({340: 2}),
+        one_line={1: ([_stretch(200, 400)], "printed")})
+    assert put == [(1, 1)]

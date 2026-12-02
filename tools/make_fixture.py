@@ -82,6 +82,41 @@ def draw_page(
     return image
 
 
+def one_line_stretch(image: Image.Image, y_top: float, space: int, x0: int, x1: int,
+                     clef_at: int | None = None, bars: int = 3, heads: bool = True,
+                     line_width: int = 2) -> Image.Image:
+    """Make part of a drawn five-line staff a one-line staff, in place.
+
+    Between `x0` and `x1` the staff whose top line is at `y_top` is rubbed out
+    and drawn again as a real part prints it where it changes to one line
+    inside a system: the middle line only, barlines a space above and a space
+    below it, heads on the line with their stems up.  `clef_at` draws a
+    percussion clef there, on the middle line: two bars as tall as those
+    barlines and three times as thick.
+    """
+    draw = ImageDraw.Draw(image)
+    middle = y_top + 2 * space
+    draw.rectangle([x0, y_top - 3.6 * space, x1, y_top + 4 * space + line_width], fill=255)
+    draw.line([(x0, middle), (x1, middle)], fill=0, width=line_width)
+    for b in range(1, bars + 1):
+        x = x0 + (x1 - x0) * b / bars - 2
+        draw.line([(x, middle - space), (x, middle + space)], fill=0, width=3)
+    if heads:
+        for b in range(bars):
+            for n in range(2):
+                x = x0 + (x1 - x0) * (b + 0.35 + 0.3 * n) / bars
+                draw.ellipse([x - space * 0.6, middle - space * 0.5,
+                              x + space * 0.6, middle + space * 0.5], fill=0)
+                draw.line([(x + space * 0.6, middle), (x + space * 0.6, middle - 3.5 * space)],
+                          fill=0, width=2)
+    if clef_at is not None:
+        thick = max(4, int(round(0.45 * space)))
+        for k in range(2):
+            left = clef_at + k * int(round(0.9 * space))
+            draw.rectangle([left, middle - space, left + thick - 1, middle + space], fill=0)
+    return image
+
+
 def staff_tops(staves: int, space: int, height: int, top: int) -> list[float]:
     staff_height = 4 * space
     gap = (height - 2 * top - staves * staff_height) / max(staves - 1, 1)

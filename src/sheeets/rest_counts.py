@@ -220,8 +220,41 @@ def _held(measure: ET.Element) -> int | None:
     return int(text) if text.isdigit() else None
 
 
+def as_printed_pictures(readings: str | Path, pages: str | Path, spans: Sequence) -> dict:
+    """page -> the grey picture of the page as it is printed, where the
+    detections were made on one with a staff drawn round its one-line
+    stretches (`render`'s `oneline`: the same page, `-oneline` off its name)."""
+    import numpy as np
+    from PIL import Image
+
+    from .recognize.engines import page_file
+
+    out = {}
+    for span in spans:
+        path = page_file(Path(readings), span.page, ".reading.json")
+        if path is None:
+            continue
+        stem = path.name[:-len(".reading.json")]
+        if not stem.endswith("-oneline"):
+            continue
+        picture = Path(pages) / (stem[:-len("-oneline")] + ".png")
+        if picture.exists():
+            out[span.page] = np.asarray(Image.open(picture).convert("L"))
+    return out
+
+
+def _on_one_line(box: Sequence[float], where: tuple[float, float], stretches: Sequence) -> bool:
+    """Whether the sign in `box`, on the staff `where` (top line, space),
+    stands on one of the page's one-line stretches (`detect.single`)."""
+    cx = (box[0] + box[2]) / 2
+    top, space = where
+    return any(s.x0 - space <= cx <= s.x1 + space and abs(s.y_at(cx) - (top + 2 * space)) <= space
+               for s in stretches)
+
+
 def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
-          pictures: Mapping, read=count_over) -> list[dict]:
+          pictures: Mapping, read=count_over,
+          one_line: Mapping[int, tuple[Sequence, object]] | None = None) -> list[dict]:
     """Every bar the file holds as rest whose only signs on the page are rests
     of a bar or longer:
     {"page", "measure", "line" (a thick line, not a whole-bar rest), "count"
@@ -252,7 +285,23 @@ def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
             box = [min(t["box"][0] for t in pieces), min(t["box"][1] for t in pieces),
                    max(t["box"][2] for t in pieces), max(t["box"][3] for t in pieces)]
             where = staff_of(reading, box)
-            count = read(gray, box, *where) if where else None
+            stretches, printed_page = (one_line or {}).get(span.page) or ((), None)
+            if where and printed_page is not None and _on_one_line(box, where, stretches):
+                # On one line the count stands close over the bar, its foot
+                # where the drawn staff has its top line: it is looked for on
+                # the page as printed, from a space above the line.
+                count = read(printed_page, box, where[0] + where[1], where[1])
+                if count is None and len(pieces) > 1:
+                    # The detector boxed the bar in two overlapping pieces,
+                    # neither the whole of it (the part's last line): the
+                    # count is over one piece's middle, not over both's.
+                    for piece in sorted((t for t in pieces if _is_line(t)),
+                                        key=witness._real, reverse=True):
+                        count = read(printed_page, piece["box"], where[0] + where[1], where[1])
+                        if count is not None:
+                            break
+            else:
+                count = read(gray, box, *where) if where else None
             line = any(_is_line(t) for t in pieces)
             opens = any(str(witness._value(t, "cls") or "").startswith("clef_") for t in tokens)                 and not (span is spans[0] and index == span.first_measure)
             if count is not None and not line and (count > BLOCK_MOST or opens):
@@ -283,14 +332,16 @@ def _make(part: ET.Element, measure: ET.Element, count: int) -> list[ET.Element]
 
 
 def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
-               pictures: Mapping, read=count_over) -> tuple[list[dict], list[tuple[int, int]]]:
+               pictures: Mapping, read=count_over,
+               one_line: Mapping[int, tuple[Sequence, object]] | None = None
+               ) -> tuple[list[dict], list[tuple[int, int]]]:
     """Write the counts read off the page into `tree`, in place.  Returns the
     doubts (their `measure` an index into the file as it now stands) and, for
     whoever holds other bar indexes, (measure index before, bars added) for
     each rest lengthened, in order."""
     from . import dropped_bars
 
-    seen = found(tree, spans, readings, pictures, read)
+    seen = found(tree, spans, readings, pictures, read, one_line)
     parts = tree.getroot().findall("part")
     if len(parts) != 1 or len(witness._staves(tree)) != 1:
         return [], []
