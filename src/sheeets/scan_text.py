@@ -456,8 +456,13 @@ def note_before(ink: Ink, eq: Piece, foot: float, size: float
     left = over[:max(1, int(0.6 * (stem - x0)))]
     if left.max() > 0.5 * over[stem - x0 + 2]:
         return None                       # a letter: "d" has a bowl, "b" its stem at the left
-    right = ink.paper - ink.image[up0:up1, stem + 3:int(stem + 3 + 0.22 * size)].astype(float)
-    flag = right.size and float(right.mean()) > 0.15 * ink.dark
+    # A flag crosses every row right of the stem, close to it in one font and
+    # half a letter away in another (an eighth was written as a quarter).
+    right = ink.paper - ink.image[up0:up1, stem + 3:int(stem + 0.42 * size)].astype(float)
+    crossed = float((right > 0.35 * ink.dark).any(axis=1).mean()) if right.size else 0.0
+    if 0.4 < crossed < 0.6:
+        return None
+    flag = crossed >= 0.6
     head = ink.paper - ink.image[top:bottom, x0:stem].astype(float)
     tall, wide = head.shape
     if tall < 4 or wide < 4:

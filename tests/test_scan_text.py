@@ -202,6 +202,16 @@ def test_the_dot_of_a_dotted_note_is_seen_through_the_grain_of_a_photocopy():
     assert mark.printed.dotted and mark.sure
 
 
+@needs_tesseract
+def test_an_eighth_is_told_by_a_flag_that_stands_clear_of_its_stem():
+    page = _page(marks=[(300, 270, "96", True)]).copy()
+    for k in range(30):                        # from the top of the stem, outwards and down
+        x = 318 + round(8 * min(1.0, k / 10))
+        page[230 + k, x:x + 3] = 0
+    (mark,) = [f for f in _said(page).values() if f.printed.unit]
+    assert (mark.printed.unit, mark.printed.dotted) == ("eighth", False)
+
+
 def test_a_word_midway_between_two_staves_is_never_sure_of_its_staff():
     """3.0 spaces under one and 3.1 over the next: written five bars off."""
     from sheeets import staff_text
