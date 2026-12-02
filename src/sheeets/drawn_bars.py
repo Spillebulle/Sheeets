@@ -1,0 +1,1182 @@
+"""The file's bars held against the bars a drawn page draws.
+
+`ruled` lists the printed bars of every line of a drawn page and proves the
+list by the bar numbers the page prints.  Here each is given the file's bar
+it is, by where the first engine's own heads and rests for that bar stand,
+and what the page certainly prints and the file has not is written in:
+
+- **the count of a multi-bar rest** the file holds as one bar, or as none;
+- **a bar of rest** the file has not;
+- **two printed bars the file ran into one**, cut where the barline is drawn;
+- **the time signature** at the head of a bar, where the file has another, none,
+  or one the page does not print;
+- **the notes of a bar at their printed values**, where the file's bar does not
+  fill the metre drawn and those values do: the rests and gaps the first
+  engine filled the bar up with go, and a note drawn with a small head is a
+  grace note;
+- **a sign that repeats the last N bars**: marked, on as many bars as it is
+  drawn over.  What they repeat is offered, not written out.
+
+Nothing is invented.  A printed bar with notes in it that the file has not is
+an open doubt that names its place and nothing else, and a line is left alone
+where its bars could not be proved or the file's could not be given to them
+in one way only.  One part of one staff; a scan has no drawing and is not
+touched.
+
+A bar put in here is one the first engine's reading of the page has no token
+for, and the second half of a bar cut in two is another.  Both carry an `id`
+that says so (`witness.PUT_IN`), so that whoever lines the file up with that
+reading afterwards -- the server, to show a bar on its scan -- steps over
+them (`witness.printed_bars`).
+
+Pure functions over a tree, the pages' readings (with boxes) and the lines.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from fractions import Fraction
+from typing import Mapping, Sequence
+from xml.etree import ElementTree as ET
+
+from . import drawn, frame, missing_bars, rhythm, ruled, vector, witness
+
+KIND = frame.KIND
+COUNTED = "rest count written as the page draws it"
+PUT_IN = "put in as the page draws it"
+CUT = "cut where the page draws the barline"
+TIMED = "time signature written as the page draws it"
+VALUED = "written at the printed note values"
+MARKED = "repeat sign marked as the page draws it"
+REPEAT = "multi-bar-repeat"
+HEAD_UNREAD = "head-not-read"
+SMALL = 0.85                # of the size of the bar's other heads: a grace note's
+SOUNDS = ("note_", "rest_", "mRest", "multiRest")
+
+
+@dataclass
+class Placed:
+    """A printed bar with the file's bar it is: `index` None where the file
+    has none, `cut` 0 for the first (or only) printed bar of that file's bar,
+    1 for the next."""
+
+    line: ruled.Line
+    bar: ruled.Bar
+    page: int
+    row: int                               # line of the page, from 0
+    index: int | None = None
+    cut: int = 0
+    tokens: list[dict] = field(default_factory=list)
+    before: int = 0                        # the file's bar it stands before, where it has none
+
+
+@dataclass
+class Written:
+    """What `as_printed` did.  `doubts` are the fields of each doubt, with
+    `measure` an index into the file as it now stands.  `put_in` says where
+    bars went in, in order: (index before, how many, page), those bars
+    standing before the measure that had that index.  `whole` are the pages
+    every line of which now holds the bars the page draws, `timed` those of
+    them where the metre drawn is known at every bar, `silent` the measures
+    (as they now stand) the page draws with no note in them."""
+
+    doubts: list[dict] = field(default_factory=list)
+    put_in: list[tuple[int, int, int]] = field(default_factory=list)
+    whole: set[int] = field(default_factory=set)
+    timed: set[int] = field(default_factory=set)
+    silent: set[int] = field(default_factory=set)
+
+
+def _middle(box: Sequence[float]) -> tuple[float, float]:
+    return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+
+def _sounding(tokens: Sequence[dict]) -> list[dict]:
+    return [t for t in tokens if "box" in t and witness._real(t) >= witness.REAL
+            and str(witness._value(t, "cls") or "").startswith(SOUNDS)]
+
+
+def _notes_drawn(bar: ruled.Bar, classes: Mapping[ruled.Key, str]) -> list[vector.Glyph]:
+    return [g for g in bar.glyphs if classes.get(g.key, "").startswith("note")]
+
+
+# ------------------------------------------------- which bar is which
+
+def _file_lines(part: ET.Element, printed: Sequence[int]) -> list[list[int]]:
+    measures = part.findall("measure")
+    out: list[list[int]] = []
+    for index in printed:
+        if not out or measures[index].find("print") is not None:
+            out.append([])
+        out[-1].append(index)
+    return out
+
+
+def _line_of(tokens: Sequence[dict], lines: Sequence[ruled.Line]) -> int | None:
+    """The drawn line most of these signs stand on."""
+    votes = Counter()
+    for token in _sounding(tokens):
+        _x, y = _middle(token["box"])
+        near = min(range(len(lines)), key=lambda k: abs(lines[k].y - y))
+        if abs(lines[near].y - y) <= 8 * lines[near].space:
+            votes[near] += 1
+    return votes.most_common(1)[0][0] if votes else None
+
+
+def _give(line: ruled.Line, row: int, indices: Sequence[int], bars: Mapping[int, Sequence[dict]],
+          classes: Mapping[ruled.Key, str]) -> list[Placed] | None:
+    """The printed bars of one line with the file's bars `indices` given to
+    them; None where that cannot be done in one way."""
+    out = [Placed(line, bar, line.page, row) for bar in line.bars]
+    votes: list[Counter] = [Counter() for _ in out]
+    for index in indices:
+        for token in _sounding(bars.get(index) or ()):
+            x, _y = _middle(token["box"])
+            for k, bar in enumerate(line.bars):
+                if bar.x0 <= x <= bar.x1:
+                    votes[k][index] += 1
+    for k, counted in enumerate(votes):
+        if counted:
+            out[k].index = counted.most_common(1)[0][0]
+    given = [p.index for p in out if p.index is not None]
+    if given != sorted(given):
+        return None
+    # A file's bar that stands over several printed ones: those have to be neighbours.
+    for a, b in zip(out, out[1:]):
+        if a.index is not None and a.index == b.index:
+            b.cut = a.cut + 1
+    if any(n > 1 for n in Counter(p.index for p in out
+                                  if p.index is not None and not p.cut).values()):
+        return None
+    # The bars nothing was seen in lie between the others.
+    at = 0
+    while at < len(out):
+        if out[at].index is not None:
+            at += 1
+            continue
+        end = at
+        while end < len(out) and out[end].index is None:
+            end += 1
+        low = out[at - 1].index if at else indices[0] - 1
+        high = out[end].index if end < len(out) else indices[-1] + 1
+        free = [i for i in indices if low < i < high]
+        gap = out[at:end]
+        if len(free) > len(gap):
+            return None
+        if 0 < len(free) < len(gap) and any(
+                _notes_drawn(p.bar, classes) or p.bar.count != 1 for p in gap):
+            return None                    # which of them is missing matters
+        for placed, index in zip(reversed(gap), reversed(free)):
+            placed.index = index
+        at = end
+    if {p.index for p in out if p.index is not None} != set(indices):
+        return None
+    following = indices[-1] + 1
+    for placed in reversed(out):
+        if placed.index is None:
+            placed.before = following
+        else:
+            following = placed.index
+            placed.tokens = [t for t in bars.get(placed.index) or () if "box" in t
+                             and placed.bar.x0 <= _middle(t["box"])[0] <= placed.bar.x1]
+    return out
+
+
+def place(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+          lines: Sequence[ruled.Line], classes: Mapping[ruled.Key, str]
+          ) -> list[tuple[ruled.Line, list[Placed] | None]]:
+    """Every drawn line with its printed bars given to the file's bars, or
+    None for one whose bars are not given: the page's count was not proved,
+    the page's reading does not line up with the file, or there is more than
+    one way."""
+    staves = witness._staves(tree)
+    parts = tree.getroot().findall("part")
+    out: list[tuple[ruled.Line, list[Placed] | None]] = []
+    for span in spans:
+        mine = [line for line in lines if line.page == span.page]
+        reading = readings.get(span.page)
+        found = None
+        if len(staves) == 1 and len(parts) == 1 and mine and reading:
+            printed = witness.printed_bars(parts[0], span.first_measure, span.measures)
+            found = witness.tokens_by_bar(reading, 1, printed, witness.staves_on(staves, span))
+        if not found:
+            out += [(line, None) for line in mine]
+            continue
+        bars = {index: tokens for (_row, index), tokens in found.items()}
+        held = _file_lines(parts[0], printed)
+        on = [_line_of([t for i in group for t in bars.get(i) or ()], mine) for group in held]
+        if len(held) == len(mine):         # a line with nothing seen on it is in its place
+            on = [k if where is None else where for k, where in enumerate(on)]
+        known = [where for where in on if where is not None]
+        if known != sorted(set(known)):
+            out += [(line, None) for line in mine]
+            continue
+        for k, line in enumerate(mine):
+            group = held[on.index(k)] if k in on else None
+            out.append((line, _give(line, k, group, bars, classes)
+                        if group and line.checked else None))
+    return out
+
+
+# --------------------------------------------------------------- writing a bar
+
+def _rest_bar(length: int) -> ET.Element:
+    """A measure that is a bar's rest and nothing else."""
+    measure = ET.Element("measure")
+    note = ET.SubElement(measure, "note")
+    ET.SubElement(note, "rest", {"measure": "yes"})
+    ET.SubElement(note, "duration").text = str(length)
+    ET.SubElement(note, "voice").text = "1"
+    return measure
+
+
+def _set_count(measure: ET.Element, count: int) -> None:
+    attributes = measure.find("attributes")
+    if attributes is None:
+        attributes = ET.Element("attributes")
+        measure.insert(1 if len(measure) and measure[0].tag == "print" else 0, attributes)
+    for style in attributes.findall("measure-style"):
+        if style.find("multiple-rest") is not None:
+            attributes.remove(style)
+    ET.SubElement(ET.SubElement(attributes, "measure-style"), "multiple-rest").text = str(count)
+
+
+def _close_after(first: ET.Element, last: ET.Element) -> None:
+    """The barline that closes a rest of several bars stands after the last
+    of them; the first engine wrote one bar and closed that."""
+    if first is last or any(b.get("location", "right") == "right" for b in last.findall("barline")):
+        return
+    for barline in first.findall("barline"):
+        if barline.get("location", "right") == "right":
+            first.remove(barline)
+            last.append(barline)
+
+
+def _silent(measure: ET.Element) -> bool:
+    return all(note.find("rest") is not None for note in measure.findall("note"))
+
+
+def _to_rest(measure: ET.Element, length: int) -> None:
+    """The measure's time as one bar's rest; what else it holds stays."""
+    at = None
+    for k, child in enumerate(list(measure)):
+        if child.tag in ("note", "backup", "forward"):
+            at = k if at is None else at
+            measure.remove(child)
+    rest = _rest_bar(length)[0]
+    if at is None:
+        at = next((k for k, child in enumerate(measure) if child.tag == "barline"
+                   and child.get("location", "right") == "right"), len(measure))
+    measure.insert(at, rest)
+
+
+def _to_gap(measure: ET.Element, length: int) -> None:
+    """The measure's time as nothing at all, neither note nor rest."""
+    _to_rest(measure, length)
+    at = [child.tag for child in measure].index("note")
+    measure.remove(measure[at])
+    gap = ET.Element("forward")
+    ET.SubElement(gap, "duration").text = str(length)
+    measure.insert(at, gap)
+
+
+@dataclass
+class Event:
+    """Heads of one column, or a rest: the tokens and the drawn characters,
+    the printed value, and whether it is drawn small."""
+
+    tokens: list[dict]
+    value: str
+    dots: int
+    rest: bool = False
+    grace: bool = False
+    glyphs: list[vector.Glyph] = field(default_factory=list)
+    hole: bool = False                     # a head drawn that no reading holds
+
+    @property
+    def played(self) -> bool:
+        return not self.rest and not self.hole
+
+    @property
+    def length(self) -> Fraction:
+        if self.grace:
+            return Fraction(0)
+        return frame._QUARTERS[self.value] * (2 - Fraction(1, 2 ** self.dots))
+
+
+def _pair(placed: Placed, heads: Sequence[vector.Glyph]
+          ) -> tuple[list[tuple[dict, vector.Glyph]], list[dict], list[vector.Glyph]]:
+    """The head tokens of a printed bar each with the drawn head it lies on,
+    the tokens on none, and the heads drawn that no token lies on."""
+    space = placed.line.space
+    free, pairs, loose = list(heads), [], []
+    for token in _sounding(placed.tokens):
+        if not str(witness._value(token, "cls") or "").startswith("note_"):
+            continue
+        x, y = _middle(token["box"])
+
+        def away(g: vector.Glyph) -> float:
+            return abs((g.x + g.right) / 2 - x) + abs(g.y - y)
+
+        near = [g for g in free if abs((g.x + g.right) / 2 - x) <= 0.8 * space
+                and abs(g.y - y) <= space]
+        if not near:
+            loose.append(token)
+            continue
+        glyph = min(near, key=away)
+        free = [g for g in free if g is not glyph]
+        pairs.append((token, glyph))
+    return pairs, loose, free
+
+
+def events(placed: Placed, classes: Mapping[ruled.Key, str], hole: str | None = None
+           ) -> tuple[list[Event], list[vector.Glyph]] | None:
+    """(a printed bar's heads and rests in the order they stand, one voice;
+    the small heads drawn that the first engine did not read).
+
+    The drawing is the witness that none is missing: every ordinary head the
+    page draws in the bar has a token of the first engine's on it, and every
+    token a drawn head under it.  A head's value is the first engine's;
+    whether it is small, and every rest, are the drawing's.  None where that
+    fails, or where two heads of one column have different values.
+
+    With `hole`, a value, exactly one ordinary head may have no token, and
+    stands there as an event of that length with no note."""
+    space = placed.line.space
+    heads = _notes_drawn(placed.bar, classes)
+    usual = max((g.size for g in heads), default=0.0)
+    pairs, loose, free = _pair(placed, heads)
+    big = [g for g in free if g.size >= SMALL * usual]
+    if loose or len(big) != (hole is not None):
+        return None
+    found: list[tuple[float, Event]] = [
+        ((g.x + g.right) / 2, Event([], hole or "", 0, glyphs=[g], hole=True)) for g in big]
+    free = [g for g in free if not any(g is o for o in big)]
+    for token, glyph in pairs:
+        value = str(witness._value(token, "cls") or "").split("_", 1)[-1]
+        if value not in frame._QUARTERS:
+            return None
+        found.append(((glyph.x + glyph.right) / 2,
+                      Event([token], value, int(witness._value(token, "dots") or 0),
+                            grace=glyph.size < SMALL * usual, glyphs=[glyph])))
+    for glyph in placed.bar.glyphs:
+        name = classes.get(glyph.key, "")
+        if not name.startswith(("rest", "mRest")):
+            continue
+        x, value = (glyph.x + glyph.right) / 2, name.split("_", 1)[-1]
+        if value not in frame._QUARTERS:
+            return None
+        on = [t for t in _sounding(placed.tokens)
+              if str(witness._value(t, "cls") or "").startswith("rest_")
+              and abs(_middle(t["box"])[0] - x) <= 0.8 * space]
+        found.append((x, Event([], value, int(witness._value(on[0], "dots") or 0) if on else 0,
+                               rest=True, glyphs=[glyph])))
+    out: list[tuple[float, Event]] = []
+    for x, event in sorted(found, key=lambda one: one[0]):
+        last = out[-1][1] if out else None
+        if last is not None and event.played and last.played and last.grace == event.grace                 and x - out[-1][0] <= 0.5 * space:
+            if (last.value, last.dots) != (event.value, event.dots):
+                return None
+            last.tokens += event.tokens
+            last.glyphs += event.glyphs
+            continue
+        out.append((x, event))
+    return [event for _x, event in out], free
+
+
+def _groups(measure: ET.Element) -> list[tuple[list[ET.Element], list[ET.Element]]] | None:
+    """A measure's notes as (what stood before it, its note and the notes of
+    its chord), grace notes too, rests left out; None where it has a second
+    voice with notes in it."""
+    out: list[tuple[list[ET.Element], list[ET.Element]]] = []
+    waiting: list[ET.Element] = []
+    second = False
+    for child in measure:
+        if child.tag in ("print", "attributes", "barline"):
+            if child.tag == "attributes" and out:
+                return None
+            continue
+        if child.tag == "backup":
+            second = True
+        elif child.tag == "note" and child.find("rest") is None:
+            if second:
+                return None
+            if child.find("chord") is not None and out:
+                out[-1][1].append(child)
+            else:
+                out.append((waiting, [child]))
+                waiting = []
+        elif child.tag not in ("note", "forward"):
+            waiting.append(child)
+    out.append((waiting, []))              # what stood after the last note
+    return out
+
+
+def _fits(columns: Sequence[Event], groups: Sequence[tuple[list, list[ET.Element]]]) -> bool:
+    """The page's columns and the file's notes are the same notes: as many,
+    in the order they stand, each as far above the lowest."""
+    drawn = [event for event in columns if event.played]
+    if len(drawn) != len(groups) or any(len(e.tokens) != len(g[1])
+                                        for e, g in zip(drawn, groups)):
+        return False
+    shifts = set()
+    for event, (_before, notes) in zip(drawn, groups):
+        places = sorted(rhythm._place(t) for t in event.tokens)
+        heights = [rhythm._height(note) for note in notes]
+        if any(h is None for h in heights):
+            return False
+        shifts.update(h - p for h, p in zip(sorted(heights), places))
+    return len(shifts) <= 1
+
+
+def _small(note: ET.Element, small: bool, ticks: int) -> None:
+    """Make a note a grace note, or an ordinary one of `ticks`."""
+    grace = note.find("grace")
+    duration = note.find("duration")
+    if small:
+        if grace is None:
+            note.insert(0, ET.Element("grace"))     # no slash: none was looked for
+        if duration is not None:
+            note.remove(duration)
+        if grace is None:
+            for beam in note.findall("beam"):
+                note.remove(beam)
+        return
+    if grace is not None:
+        note.remove(grace)
+    rhythm._set(note, "duration", str(ticks), ("grace", "chord", "pitch", "unpitched", "rest"))
+
+
+def _lay(measure: ET.Element, columns: Sequence[Event],
+         groups: Sequence[tuple[list[ET.Element], list[ET.Element]]],
+         after: Sequence[ET.Element], divisions: int) -> None:
+    """Write the measure's time as `columns`, one after the other; `groups`
+    are the file's notes for the columns that are not rests, `after` what
+    stood behind the last of them."""
+    head = [c for c in measure if c.tag in ("print", "attributes")
+            or c.tag == "barline" and c.get("location") == "left"]
+    tail = [c for c in measure if c.tag == "barline" and c.get("location") != "left"]
+    body: list[ET.Element] = []
+    notes = iter(groups)
+    for event in columns:
+        ticks = int(event.length * divisions)
+        if event.hole:
+            gap = ET.Element("forward")
+            ET.SubElement(gap, "duration").text = str(ticks)
+            body.append(gap)
+            continue
+        if event.rest:
+            rest = ET.Element("note")
+            ET.SubElement(rest, "rest")
+            ET.SubElement(rest, "duration").text = str(ticks)
+            ET.SubElement(rest, "voice").text = "1"
+            ET.SubElement(rest, "type").text = event.value
+            for _dot in range(event.dots):
+                ET.SubElement(rest, "dot")
+            body.append(rest)
+            continue
+        before, mine = next(notes)
+        body.extend(before)
+        for note in mine:
+            _small(note, event.grace, ticks)
+            body.append(note)
+    body.extend(after)
+    for child in list(measure):
+        measure.remove(child)
+    measure.extend([*head, *body, *tail])
+    _mend_beams(measure)
+
+
+def _mend_beams(measure: ET.Element) -> None:
+    """Close up the beams of a bar some of whose notes have left them (a
+    grace note, or a note now in another bar): each run begins, goes on and
+    ends again, and a note left alone in one has none."""
+    runs: dict[str, list[tuple[ET.Element, ET.Element]]] = {}
+
+    def close(number: str) -> None:
+        run = runs.pop(number, [])
+        for k, (note, beam) in enumerate(run):
+            if len(run) > 1:
+                beam.text = "begin" if k == 0 else "end" if k == len(run) - 1 else "continue"
+            elif number == "1" or note.find("beam[@number='1']") is None:
+                note.remove(beam)
+            else:
+                beam.text = "forward hook" if beam.text == "begin" else "backward hook"
+
+    for note in measure.findall("note"):
+        for beam in note.findall("beam"):
+            number, text = beam.get("number", "1"), (beam.text or "").strip()
+            if text not in ("begin", "continue", "end"):
+                continue
+            if text == "begin":
+                close(number)
+            runs.setdefault(number, []).append((note, beam))
+            if text == "end":
+                close(number)
+    for number in sorted(runs):
+        close(number)
+
+
+def _fills(measure: ET.Element, want: int) -> bool:
+    """The measure is one voice of notes and rests that come to `want`."""
+    return measure.find("backup") is None and measure.find("forward") is None \
+        and sum(frame._ticks(n) for n in measure.findall("note") if frame._counts(n)) == want
+
+
+def _rest_too_many(measure: ET.Element, placed: Placed, drawn_rests: int,
+                   classes: Mapping[ruled.Key, str], want: int) -> bool:
+    """Take out a rest at the end of a bar that the page does not draw: every
+    head drawn is a note of the file, the file has one rest more than is
+    drawn, it is the bar's last note or rest, and the bar is too long by
+    exactly it."""
+    _pairs, loose, free = _pair(placed, _notes_drawn(placed.bar, classes))
+    notes = measure.findall("note")
+    rests = [n for n in notes if n.find("rest") is not None]
+    if loose or free or not notes or len(rests) != drawn_rests + 1 or notes[-1] is not rests[-1]             or len(notes) - len(rests) != len(_pairs):
+        return False
+    if not _fills(measure, want + frame._ticks(notes[-1])):
+        return False
+    measure.remove(notes[-1])
+    return True
+
+
+def _with_hole(placed: Placed, classes: Mapping[ruled.Key, str], metre: tuple[int, int]
+               ) -> list[Event] | None:
+    """The events of a bar one of whose ordinary heads no reading holds, that
+    head a hole of the one value that the bar's other heads have and that
+    fills the metre; None where there is no such value, or two."""
+    length = Fraction(metre[0] * 4, metre[1])
+    values = {str(witness._value(t, "cls") or "").split("_", 1)[-1]
+              for t in _sounding(placed.tokens)
+              if str(witness._value(t, "cls") or "").startswith("note_")}
+    out = []
+    for value in sorted(values & set(frame._QUARTERS)):
+        read = events(placed, classes, value)
+        if read is not None and sum(e.length for e in read[0]) == length:
+            out.append(read[0])
+    return out[0] if len(out) == 1 else None
+
+
+def _heads_unread(placed: Placed, measure: ET.Element, classes: Mapping[ruled.Key, str],
+                  metre: tuple[int, int], hole: Sequence[Event] | None
+                  ) -> tuple[str, str, list[str]] | None:
+    """What to say of a bar the page draws more heads in than the file has
+    notes: (detail, "", suggestions), or None.  The head is as certain as
+    anything on the page; what note it is no reading holds, so it is said and
+    not written.  `hole` is the bar as drawn where its value is known."""
+    heads = _notes_drawn(placed.bar, classes)
+    _pairs, loose, free = _pair(placed, heads)
+    notes = [n for n in measure.findall("note") if n.find("rest") is None]
+    if loose or not free or len(free) != len(heads) - len(notes):
+        return None
+    usual = max(g.size for g in heads)
+    ordered = sorted(heads, key=lambda g: g.x)
+    what = ", ".join(("small head " if g.size < SMALL * usual else "head ") + str(k + 1)
+                     for k, g in enumerate(ordered) if any(g is o for o in free))
+    fixes = ["write the missing note in from the page"]
+    if hole:
+        at = Fraction(0)
+        for event in hole:
+            if event.hole:
+                fixes = [f"write the missing note in from the page: {event.value} at beat "
+                         f"{float(at) + 1:g}, with which the bar fills {metre[0]}/{metre[1]}"]
+            at += event.length
+    return (f"the page draws {len(heads)} heads in this bar and the file has {len(notes)} "
+            f"notes: {what} from the left, in the PDF's own drawing, has no note here.  No "
+            "reading holds it, so nothing was put in", "", fixes)
+
+
+def _small_heads(alike: Sequence[tuple[Sequence[Event], Sequence]]) -> None:
+    """A small head has the shape of the big ones drawn with its character:
+    `drawn.write_heads` names a head by its character and leaves grace notes
+    alone, so a line of crosses had ordinary grace notes."""
+    shapes: dict[ruled.Key, Counter] = {}
+    for columns, groups in alike:
+        for event, (_before, notes) in zip([e for e in columns if e.played], groups):
+            if not event.grace and len(event.glyphs) == len(notes) == 1:
+                shapes.setdefault(event.glyphs[0].key, Counter())[
+                    (notes[0].findtext("notehead") or "normal").strip()] += 1
+    for columns, groups in alike:
+        for event, (_before, notes) in zip([e for e in columns if e.played], groups):
+            if not event.grace or len(event.glyphs) != 1 or len(notes) != 1:
+                continue
+            counted = shapes.get(event.glyphs[0].key)
+            if not counted:
+                continue
+            shape, n = counted.most_common(1)[0]
+            if n >= 3 and n >= 0.9 * sum(counted.values()) and shape != "normal"                     and notes[0].find("notehead") is None:
+                rhythm._set(notes[0], "notehead", shape,
+                            (*rhythm._BEFORE_TIME, "time-modification", "stem"))
+
+
+def _ticks_of(metre: tuple[int, int], divisions: int) -> int | None:
+    ticks = Fraction(metre[0] * 4 * divisions, metre[1])
+    return int(ticks) if ticks.denominator == 1 else None
+
+
+def _holds(columns: Sequence[Event], divisions: int) -> bool:
+    return bool(columns) and all((e.length * divisions).denominator == 1 for e in columns)
+
+
+# ------------------------------------------------------------ the whole of it
+
+def _bar_fields(page: int, part: ET.Element, measure: ET.Element | None, kind: str, detail: str,
+                resolved: str = "", suggestions: Sequence[str] = ()) -> dict:
+    """The fields of a doubt; `measure` is the element and is turned into its
+    index and number when all the bars are in."""
+    return {"page": page, "part": part.get("id"), "staff": None, "measure": measure,
+            "number": None, "kind": kind, "detail": detail, "resolved": resolved,
+            "suggestions": list(suggestions)}
+
+
+def _metres(given: Sequence[tuple[ruled.Line, list[Placed] | None]]) -> dict[int, tuple[int, int]]:
+    """id(printed bar) -> the metre the page has in force there."""
+    out: dict[int, tuple[int, int]] = {}
+    held: tuple[int, int] | None = None
+    for line, _placed in given:
+        for bar in line.bars:
+            held = None if bar.unread else bar.metre or held
+            if held is not None:
+                out[id(bar)] = held
+    return out
+
+
+def _repeats(given: Sequence[tuple[ruled.Line, list[Placed] | None]],
+             readings: Mapping[int, dict], digits: Mapping[ruled.Key, int],
+             classes: Mapping[ruled.Key, str], layers: Mapping[int, vector.Layer]
+             ) -> list[tuple[int, list[Placed]]]:
+    """(N, its printed bars) of each sign that repeats the last N bars, N two
+    or more: a sign the first engine's detector calls one (`multiRpt`), with
+    N over it, across the middle of N printed bars with no note or rest
+    drawn in them, after at least N bars of the same line."""
+    out = []
+    for line, placed in given:
+        layer, reading = layers.get(line.page), readings.get(line.page)
+        if not placed or layer is None or not reading:
+            continue
+        for token in (reading.get("tokens") or {}).values():
+            if not isinstance(token, dict) or "box" not in token \
+                    or witness._detected(token).split("_", 1)[0] != "multiRpt" \
+                    or witness._real(token) < witness.REAL:
+                continue
+            x, y = _middle(token["box"])
+            if abs(y - line.y) > 2 * line.space:
+                continue
+            over = [g for g in layer.glyphs if g.key in digits
+                    and abs((g.x + g.right) / 2 - x) <= 1.2 * line.space
+                    and line.y - 7 * line.space <= g.y <= line.y - 2 * line.space]
+            runs = ruled._numbers(over, digits, 0.6 * line.space)
+            if len(runs) != 1 or runs[0][0] < 2:
+                continue
+            count = runs[0][0]
+            mids = [(p.bar.x0 + p.bar.x1) / 2 for p in placed]
+            if count % 2:
+                inside = next((k for k, p in enumerate(placed) if p.bar.x0 < x < p.bar.x1), None)
+                first = None if inside is None else inside - count // 2
+            else:
+                ends = [k for k, p in enumerate(placed) if abs(p.bar.x1 - x) <= 1.5 * line.space]
+                first = ends[0] + 1 - count // 2 if ends else None
+            if first is None or first < count or first + count > len(mids):
+                continue
+            mine = placed[first:first + count]
+            if any(p.bar.count != 1 or any(
+                    classes.get(g.key, "").startswith(("note", "rest", "mRest"))
+                    for g in p.bar.glyphs) for p in mine):
+                continue
+            out.append((count, mine))
+    return out
+
+
+def _named(measures: Sequence[ET.Element]) -> str:
+    first, last = measures[0].get("number"), measures[-1].get("number")
+    return f"bar {first}" if first == last else f"bars {first}-{last}"
+
+
+def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+               layers: Mapping[int, vector.Layer],
+               boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]]
+               ) -> Written:
+    """Write what the pages draw and the file has not (see the module) into
+    `tree`, in place."""
+    from . import dropped_bars
+
+    parts = tree.getroot().findall("part")
+    if len(parts) != 1 or len(witness._staves(tree)) != 1 or not layers:
+        return Written()
+    part = parts[0]
+    lines = ruled.lines_of(layers, boxes, [span.page for span in spans])
+    digits = ruled.digits(layers, boxes)
+    classes = ruled.classes_of(layers, boxes)
+    given = place(tree, spans, readings, lines, classes)
+    metres = _metres(given)
+    repeats = _repeats(given, readings, digits, classes, layers)
+    measures = part.findall("measure")
+    old = {id(m): k for k, m in enumerate(measures)}
+    divisions = frame._divisions([part])[0]
+    in_force: list[tuple[int, int] | None] = []
+    for measure in measures:
+        _node, stated = frame._stated(measure)
+        in_force.append(stated or (in_force[-1] if in_force else None))
+    want: dict[int, tuple[int, int]] = {}                 # id(measure) -> the page's metre
+    shown: set[int] = set()                               # where the page prints it
+    doubts: list[dict] = []
+    alike: list[tuple[list[Event], list]] = []            # bars whose notes are the heads drawn
+    whole = {span.page for span in spans if span.page in layers}
+    short: dict[int, list[ET.Element]] = {}               # id of a first bar -> its bars
+    of_bar: dict[int, ET.Element] = {}                    # id(printed bar) -> its measure
+    serial = 1 + max([int(text) for m in measures
+                      for text in [(m.get("id") or "")[len(witness.PUT_IN):]]
+                      if (m.get("id") or "").startswith(witness.PUT_IN) and text.isdigit()] or [0])
+
+    def mark(measure: ET.Element) -> None:
+        nonlocal serial
+        measure.set("id", f"{witness.PUT_IN}{serial}")
+        serial += 1
+
+    page_of: dict[int, int] = {}                          # id(bar put in) -> its page
+    silent: list[ET.Element] = []                         # drawn with no note in them
+
+    def put(fresh: Sequence[ET.Element], before: int) -> None:
+        """Put bars in before the measure that had index `before`."""
+        page_of.update((id(measure), line.page) for measure in fresh)
+        if before < len(measures):
+            at = list(part).index(measures[before])
+        else:
+            at = len(part)
+        for k, measure in enumerate(fresh):
+            part.insert(at + k, measure)
+
+    for line, placed in given:
+        if placed is None:
+            whole.discard(line.page)
+            continue
+        where = f"line {placed[0].row + 1} of page {line.page}"
+        for k, one in enumerate(placed):
+            metre = metres.get(id(one.bar))
+            index = one.index
+            # A bar put in stands behind the one before it, in its divisions.
+            near = max(one.before - 1, 0) if index is None else index
+            step = divisions[near]
+            ticks = _ticks_of(metre or in_force[near] or (4, 4), step)
+            notes = _notes_drawn(one.bar, classes)
+            rests = [g for g in one.bar.glyphs
+                     if classes.get(g.key, "").startswith(("rest", "mRest"))]
+            empty = len(rests) == 1 and not notes \
+                and classes[rests[0].key].startswith(("rest_whole", "mRest"))
+            # The sign on one line is another character, seen too seldom to have a name.
+            if not notes and not rests:
+                seen = _sounding(one.tokens)
+                empty = len(seen) == 1 and str(witness._value(seen[0], "cls")).startswith("mRest_")
+            number = line.first + sum(p.bar.count for p in placed[:k])
+            if index is None:
+                repeated = any(one is p for _n, mine in repeats for p in mine)
+                count = one.bar.count
+                if notes or ticks is None or not (one.bar.line or count > 1 or empty or repeated):
+                    whole.discard(line.page)
+                    doubts.append(_bar_fields(
+                        line.page, part, measures[min(one.before, len(measures) - 1)], missing_bars.KIND,
+                        f"the page draws {len(line.bars)} bars in {where}, and the file has none "
+                        f"for number {k + 1} of them (bar {number} as the page counts): "
+                        + (f"{len(notes)} note(s) are drawn in it that no reading holds in a bar "
+                           "of its own" if notes else "what stands in it is not known")
+                        + ".  Nothing was put in, so the bars after it are numbered too low",
+                        suggestions=["put the bar in by hand from the page"]))
+                    continue
+                fresh = [_rest_bar(ticks) for _ in range(count)]
+                if repeated:
+                    for measure in fresh:
+                        _to_gap(measure, ticks)
+                if count > 1:
+                    _set_count(fresh[0], count)
+                for measure in fresh:
+                    mark(measure)
+                    if metre:
+                        want[id(measure)] = metre
+                if one.bar.metre:
+                    shown.add(id(fresh[0]))
+                if k == 0 and one.before < len(measures):    # the line's break moves to it
+                    for at, node in enumerate(measures[one.before].findall("print")):
+                        measures[one.before].remove(node)
+                        fresh[0].insert(at, node)
+                put(fresh, one.before)
+                of_bar[id(one.bar)] = fresh[0]
+                short[id(fresh[0])] = fresh
+                if not repeated:
+                    what = f"a rest of {count} bars" if count > 1 else "a bar of rest"
+                    doubts.append(_bar_fields(
+                        line.page, part, fresh[0], KIND,
+                        f"{what}: the page draws it in {where} and the file had no bar there; "
+                        "put in.  The barlines"
+                        + (", the thick line and the number over it" if count > 1 else "")
+                        + " are drawn in the PDF, and the bar numbers the page prints add up "
+                          "with it", PUT_IN))
+                continue
+            measure = measures[index]
+            if not one.cut and _no_repeat(measure, one, layers[line.page], classes):
+                doubts.append(_bar_fields(
+                    line.page, part, measure, KIND,
+                    "the file opened a repeat at this bar and the page draws no thick line of a "
+                    "repeat sign at its head: the repeat is taken out", drawn.REPEAT_NOT_DRAWN))
+            if one.cut:
+                continue                   # cut off below, with the bar it was read in
+            of_bar[id(one.bar)] = measure
+            if metre:
+                want[id(measure)] = metre
+            if one.bar.metre:
+                shown.add(id(measure))
+            if (empty or one.bar.count > 1) and not notes and _silent(measure):
+                silent.append(measure)
+            over = [p for p in placed if p.index == index]
+            if len(over) > 1:
+                cut = _cut(measure, over, metres, divisions[index], classes)
+                if cut is None:
+                    whole.discard(line.page)
+                    doubts.append(_bar_fields(
+                        line.page, part, measure, missing_bars.KIND,
+                        f"the page draws {len(over)} bars here, in {where}, and the file holds "
+                        "them as one; its notes could not be given to them one for one, so it "
+                        "was not cut and the bars after it are numbered too low",
+                        suggestions=[f"cut this bar into {len(over)} at the barlines drawn"]))
+                    continue
+                put(cut, index + 1)
+                for fresh, other in zip(cut, over[1:]):
+                    mark(fresh)
+                    of_bar[id(other.bar)] = fresh
+                    if metres.get(id(other.bar)):
+                        want[id(fresh)] = metres[id(other.bar)]
+                    if other.bar.metre:
+                        shown.add(id(fresh))
+                short[id(measure)] = [measure, *cut]
+                for other, bar in zip(over, [measure, *cut]):
+                    alike.append((events(other, classes)[0], _groups(bar)[:-1]))
+                doubts.append(_bar_fields(
+                    line.page, part, measure, KIND,
+                    f"the page draws {len(over)} bars here, in {where}, and the file held their "
+                    "notes as one bar: cut where the barline is drawn, each note in the bar its "
+                    "head stands in, at its printed value; none was added or left out", CUT))
+                continue
+            held = int(measure.findtext("attributes/measure-style/multiple-rest") or 1)
+            if one.bar.count > 1 and not notes and _silent(measure) and ticks is not None:
+                if held < one.bar.count and (held > 1 or len(measure.findall("note")) <= 1):
+                    if held == 1:
+                        _to_rest(measure, ticks)
+                    extra = [_rest_bar(ticks) for _ in range(one.bar.count - held)]
+                    for rest in extra:
+                        if metre:
+                            want[id(rest)] = metre
+                    _set_count(measure, one.bar.count)
+                    _close_after(measure, extra[-1])
+                    put(extra, index + held)
+                    short[id(measure)] = [*measures[index:index + held], *extra]
+                    doubts.append(_bar_fields(
+                        line.page, part, measure, KIND,
+                        f"a rest of {one.bar.count} bars: the page draws one bar here, in "
+                        f"{where}, with {one.bar.count} over it, and the file held "
+                        + ("one" if held == 1 else f"a rest of {held}")
+                        + f"; {len(extra)} bar(s) added.  The bar numbers the page prints add "
+                          "up with it", COUNTED,
+                        ["one bar of rest, as the first engine wrote it"] if held == 1 else []))
+                elif held > one.bar.count:
+                    whole.discard(line.page)
+                elif held > 1:
+                    _close_after(measure, measures[index + held - 1])
+                for rest in measures[index:index + held]:
+                    if metre:
+                        want[id(rest)] = metre
+                continue
+            if held > 1:
+                whole.discard(line.page)
+                continue
+            if metre is None or ticks is None:
+                continue
+            if empty and _silent(measure):
+                if not _fills(measure, ticks) or len(measure.findall("note")) != 1:
+                    _to_rest(measure, ticks)
+                continue
+            read = events(one, classes)
+            groups = _groups(measure)
+            hole = _with_hole(one, classes, metre) if read is None else None
+            said = _heads_unread(one, measure, classes, metre, hole)
+            if said:
+                doubts.append(_bar_fields(line.page, part, measure, HEAD_UNREAD, *said))
+                if hole:
+                    read = hole, []
+            if read is not None and groups is not None and _fits(read[0], groups[:-1]):
+                alike.append((read[0], groups[:-1]))
+            if _fills(measure, ticks):
+                continue
+            if _rest_too_many(measure, one, len(rests), classes, ticks):
+                doubts.append(_bar_fields(
+                    line.page, part, measure, KIND,
+                    f"the page draws {metre[0]}/{metre[1]} here and the file's bar was longer by "
+                    f"a rest at its end; the page draws {len(rests)} rest(s) in it and the file "
+                    f"had {len(rests) + 1}.  The last is taken out and the bar fills the metre",
+                    VALUED))
+                continue
+            if read is None or groups is None:
+                continue
+            columns, lost = read
+            if not _holds(columns, step) or sum(e.length for e in columns) * step != ticks \
+                    or not _fits(columns, groups[:-1]):
+                continue
+            was = rhythm._say(rhythm._as_written(measure, 1, step))
+            _lay(measure, columns, groups[:-1], groups[-1][0], step)
+            small = sum(1 for e in columns if e.grace)
+            gap = any(e.hole for e in columns)
+            doubts.append(_bar_fields(
+                line.page, part, measure, KIND,
+                f"the page draws {metre[0]}/{metre[1]} here and the file's bar did not fill it; "
+                "its heads and rests, at their printed values in the order they stand, do "
+                "exactly, and each note of the file is written so"
+                + (", with a gap where a head is drawn that no reading holds" if gap else "")
+                + (f" ({small} of them small heads: grace notes)" if small else "")
+                + f".  The file held {was}", VALUED))
+    _small_heads(alike)
+    doubts.extend(_write_times(part, want, shown, in_force, old, spans))
+    _mark_repeats(part, repeats, of_bar, doubts, divisions, want)
+    now = part.findall("measure")
+    added = {k for k, m in enumerate(now) if id(m) not in old}
+    put_in: list[tuple[int, int, int]] = []
+    if added:
+        dropped_bars._renumber(now, added)
+        for k in sorted(added):
+            before = k - len([a for a in added if a < k])
+            page = page_of[id(now[k])]
+            if put_in and put_in[-1][0] == before and put_in[-1][2] == page:
+                put_in[-1] = (before, put_in[-1][1] + 1, page)
+            else:
+                put_in.append((before, 1, page))
+    at = {id(m): k for k, m in enumerate(now)}
+    for fields in doubts:
+        measure = fields["measure"]
+        fields["measure"], fields["number"] = at[id(measure)], measure.get("number")
+        if "bars" in fields:
+            fields["detail"] = fields["detail"].replace("@bars", _named(fields.pop("bars")))
+        if "again" in fields:
+            fields["suggestions"] = [fix.replace("@bars", _named(fields["again"]))
+                                     for fix in fields["suggestions"]]
+            fields.pop("again")
+    timed = {page for page in whole
+             if all(id(bar) in metres for line in lines if line.page == page for bar in line.bars)}
+    for _count, mine in repeats:
+        silent += [of_bar[id(p.bar)] for p in mine if id(p.bar) in of_bar]
+    return Written(doubts, put_in, whole, timed, {at[id(m)] for m in silent})
+
+
+def shifted(index: int, put_in: Sequence[tuple[int, int, int]]) -> int:
+    """Where the measure that had this index stands now."""
+    return index + sum(count for before, count, _page in put_in if before <= index)
+
+
+def move(doubts: Sequence, put_in: Sequence[tuple[int, int, int]], was: Sequence[str],
+         now: Sequence[str]) -> None:
+    """Every doubt keeps its bar, and what it says of a bar by its number is
+    said of that bar still.  `was` and `now` are the bars' numbers before and
+    after."""
+    from . import dropped_bars
+
+    told = {}
+    if len(set(was)) == len(was) and all(number.isdigit() for number in was):
+        told = {number: now[shifted(k, put_in)] for k, number in enumerate(was)}
+    for doubt in doubts:
+        doubt.detail = dropped_bars._retell(doubt.detail, told)
+        doubt.suggestions = [dropped_bars._retell(fix, told) for fix in doubt.suggestions]
+        if doubt.measure is None or not 0 <= doubt.measure < len(was):
+            continue
+        index, doubt.measure = doubt.measure, shifted(doubt.measure, put_in)
+        if doubt.number == was[index]:
+            doubt.number = now[doubt.measure]
+
+
+def settle(doubts: Sequence, written: Written) -> None:
+    """Mark the doubts the drawing has answered: what was said of missing
+    bars, unread counts and time signatures on a page that now holds every
+    bar and every metre it draws, and of an empty bar the page draws empty."""
+    for doubt in doubts:
+        if doubt.resolved:
+            continue
+        if doubt.page in written.whole and doubt.kind in (
+                "bar-count", "rest-count-unread", missing_bars.KIND):
+            doubt.resolved = "the file now holds every bar the page draws here"
+        elif doubt.page in written.timed and doubt.kind == frame.PRINTED \
+                and re.search(r"\d/\d+ time signature|changes the time to", doubt.detail):
+            doubt.resolved = "the file's time signatures are the ones the page draws"
+        elif doubt.measure in written.silent and doubt.kind == "repeat-sign-unread":
+            doubt.resolved = "what the page draws in this bar is written"
+        elif doubt.measure in written.silent and doubt.kind == "two-bar-repeat" and any(
+                fields["kind"] == REPEAT for fields in written.doubts):
+            doubt.resolved = "the sign is marked over every bar it is drawn over"
+
+
+def _no_repeat(measure: ET.Element, placed: Placed, layer: vector.Layer,
+               classes: Mapping[ruled.Key, str]) -> bool:
+    """Take out a repeat the file opens at a bar where the page draws no thick
+    upright between a space before the bar and its first note.
+    (`drawn.clefs_read_as_repeats` does it where its reading of that bar saw
+    the sign faintly; a bar taken from another reading of the page has no
+    sighting there at all.)"""
+    opening = [b for b in measure.findall("barline")
+               if b.find("repeat") is not None and b.find("repeat").get("direction") == "forward"]
+    if not opening:
+        return False
+    line = placed.line
+    first = min((g.x for g in placed.bar.glyphs
+                 if classes.get(g.key, "").startswith(("note", "rest"))), default=placed.bar.x1)
+    if any(placed.bar.x0 - 2 * line.space <= x <= first and top < line.bottom and line.top < bottom
+           for x, top, bottom in drawn._thick_uprights(layer)):
+        return False
+    for barline in opening:
+        measure.remove(barline)
+    return True
+
+
+def _cut(measure: ET.Element, over: Sequence[Placed], metres: Mapping[int, tuple[int, int]],
+         divisions: int, classes: Mapping[ruled.Key, str]) -> list[ET.Element] | None:
+    """Cut a measure that holds the notes of several printed bars into those
+    bars: the measure is left the first, the others are returned.  None, and
+    nothing changed, unless the file's notes are the heads drawn, one for
+    one, and every printed bar's fill the metre drawn."""
+    groups = _groups(measure)
+    read = [events(placed, classes) for placed in over]
+    if groups is None or any(found is None or found[1] for found in read):
+        return None
+    columns = [found[0] for found in read]
+    if not all(_holds(c, divisions) for c in columns):
+        return None
+    if not _fits([event for c in columns for event in c], groups[:-1]):
+        return None
+    for placed, c in zip(over, columns):
+        metre = metres.get(id(placed.bar))
+        if metre is None or sum(e.length for e in c) != Fraction(metre[0] * 4, metre[1]):
+            return None
+    notes, after = groups[:-1], groups[-1][0]
+    closing = [c for c in measure if c.tag == "barline" and c.get("location") != "left"]
+    for node in closing:
+        measure.remove(node)
+    out, at = [], 0
+    for k, c in enumerate(columns):
+        count = sum(1 for e in c if e.played)
+        target = measure if k == 0 else ET.Element("measure")
+        _lay(target, c, notes[at:at + count], after if k == len(columns) - 1 else [], divisions)
+        at += count
+        if k:
+            out.append(target)
+    out[-1].extend(closing)
+    return out
+
+
+def _write_times(part: ET.Element, want: Mapping[int, tuple[int, int]], shown: set[int],
+                 was: Sequence[tuple[int, int] | None], old: Mapping[int, int],
+                 spans: Sequence) -> list[dict]:
+    """State the page's metre at every bar it is known for, and the file's own
+    at every other, with a `<time>` only where it changes: printed where the
+    page prints it, hidden elsewhere.  One doubt for each stretch of changes
+    on a page."""
+    held: tuple[int, int] | None = None
+    changed: dict[int, list[tuple[ET.Element, str]]] = {}
+    again: dict[int, list[tuple[ET.Element, str]]] = {}
+    before: tuple[int, int] | None = None                  # what the file had in force
+
+    def page_of(index: int | None) -> int | None:
+        return next((s.page for s in spans if index is not None
+                     and s.first_measure <= index < s.first_measure + s.measures), None)
+
+    for measure in part.findall("measure"):
+        index = old.get(id(measure))
+        if index is not None:
+            before = was[index]
+        metre = want.get(id(measure)) or before
+        node, stated = frame._stated(measure)
+        printed = id(measure) in shown
+        differs = id(measure) in want and metre != before
+        if metre is None or stated is None and node is not None:
+            held = stated or held
+            continue
+        if metre == held and node is not None and not printed and id(measure) in want \
+                and node.get("print-object") != "no" and index != 0:
+            _take_time_out(measure)
+        elif metre == stated and (not printed or node.get("print-object") != "no"):
+            pass
+        elif metre != held or stated is not None and stated != metre or printed and node is None:
+            if metre == held and not differs:
+                again.setdefault(page_of(index), []).append((measure, f"{metre[0]}/{metre[1]}"))
+            frame._write_time(measure, metre, printed or stated is not None)
+            node = measure.find("attributes/time")
+            if printed:
+                node.attrib.pop("print-object", None)
+        elif printed and node is not None:
+            node.attrib.pop("print-object", None)
+        held = metre
+        if differs:
+            changed.setdefault(page_of(index), []).append((measure, f"{metre[0]}/{metre[1]}"))
+    changed.pop(None, None)
+    again.pop(None, None)
+    out = []
+    for page, found in again.items():
+        out.append(_bar_fields(
+            page, part, found[0][0], KIND,
+            f"the page draws the time signature already in force again at {len(found)} bar(s), "
+            "this the first (" + ", ".join(text for _m, text in found)
+            + "), and the file had none there; written.  No bar's length changes", TIMED))
+    for page, found in changed.items():
+        said = [(m, text) for m, text in found if id(m) in shown] or found[:1]
+        out.append(_bar_fields(
+            page, part, said[0][0], KIND,
+            f"{len(found)} bar(s) of this page were in another metre than the page draws; the "
+            "time signatures are set to the ones drawn in the PDF: "
+            + ", ".join(text for _m, text in said), TIMED))
+    return out
+
+
+def _take_time_out(measure: ET.Element) -> None:
+    attributes = measure.find("attributes")
+    for node in attributes.findall("time"):
+        attributes.remove(node)
+    if not len(attributes):
+        measure.remove(attributes)
+
+
+def _mark_repeats(part: ET.Element, repeats: Sequence[tuple[int, list[Placed]]],
+                  of_bar: Mapping[int, ET.Element], doubts: list[dict],
+                  divisions: Sequence[int], want: Mapping[int, tuple[int, int]]) -> None:
+    """`<measure-repeat>` over the bars of each sign that repeats N bars."""
+    now = part.findall("measure")
+    at = {id(m): k for k, m in enumerate(now)}
+    for count, mine in repeats:
+        bars = [of_bar.get(id(placed.bar)) for placed in mine]
+        if any(bar is None for bar in bars):
+            continue
+        first = at[id(bars[0])]
+        if [at[id(bar)] for bar in bars] != list(range(first, first + count)) or first < count:
+            continue
+        repeated = now[first - count:first]
+        # One of them may hold the first engine's copy of the bar it repeats.
+        # It stays: it is what that bar sounds, and a proofreader passed it.
+        held = [k for k, bar in enumerate(bars) if not _silent(bar)]
+
+        def style(measure: ET.Element, kind: str, text: str | None) -> None:
+            attributes = measure.find("attributes")
+            if attributes is None:
+                attributes = ET.Element("attributes")
+                measure.insert(1 if len(measure) and measure[0].tag == "print" else 0, attributes)
+            node = ET.SubElement(ET.SubElement(attributes, "measure-style"),
+                                 "measure-repeat", {"type": kind})
+            if text:
+                node.set("slashes", text)
+                node.text = text
+
+        style(bars[0], "start", str(count))
+        if first + count < len(now):
+            style(now[first + count], "stop", None)
+        fields = _bar_fields(
+            mine[0].page, part, bars[0], REPEAT,
+            f"the page draws a sign with {count} over it here, across @bars: the {count} bars "
+            f"before are played again.  The {count} bars are in the file, marked with the sign"
+            + (f"; {len(bars) - len(held)} of them hold nothing and the other what the first "
+               "engine wrote there" if held else " and hold nothing")
+            + ".  They are not written out",
+            suggestions=["write @bars out again in them"])
+        fields["bars"], fields["again"] = bars, repeated
+        doubts.append(fields)

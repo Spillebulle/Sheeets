@@ -19,7 +19,7 @@ from PIL import Image
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
-LAYOUT = "9"
+LAYOUT = "10"
 
 
 class UnreadableUpload(ValueError):
@@ -253,6 +253,39 @@ def broken_rests(root: ET.Element) -> bool:
     return changed
 
 
+def said_repeats(root: ET.Element) -> bool:
+    """A sign that repeats several bars, said in words over its first bar.
+
+    Verovio has a sign for one bar and for two, and drew the owner's four-bar
+    sign as three empty bars and a one-bar sign, which is other music."""
+    changed = False
+    for part in root.iter("part"):
+        inside = False
+        for measure in part.findall("measure"):
+            for attributes in measure.findall("attributes"):
+                for style in attributes.findall("measure-style"):
+                    sign = style.find("measure-repeat")
+                    if sign is None:
+                        continue
+                    count = (sign.text or "").strip()
+                    if sign.get("type") == "start" and count.isdigit() and int(count) > 1:
+                        inside = True
+                        said = ET.Element("direction", placement="above")
+                        words = ET.SubElement(ET.SubElement(said, "direction-type"), "words",
+                                              {"font-weight": "bold"})
+                        words.text = f"Repeat the last {count} bars"
+                        measure.insert(list(measure).index(attributes) + 1, said)
+                    elif not (inside and sign.get("type") == "stop"):
+                        continue
+                    else:
+                        inside = False
+                    style.remove(sign)
+                    if not len(style):
+                        attributes.remove(style)
+                    changed = True
+    return changed
+
+
 def for_verovio(musicxml: str) -> str:
     """The file as Verovio has to be handed it to draw what it says.  The
     copy that is drawn; never the file.  Measured on Verovio 6.4.1:
@@ -279,10 +312,11 @@ def for_verovio(musicxml: str) -> str:
         too, so that the two are the same to it and stack as the file has
         them, the nearer to the staff first.
     """
-    if "<multiple-rest" not in musicxml and "<metronome" not in musicxml:
+    if not any(tag in musicxml for tag in ("<multiple-rest", "<metronome", "<measure-repeat")):
         return musicxml
     root = ET.fromstring(musicxml)
-    changed = broken_rests(root)
+    changed = said_repeats(root)
+    changed = broken_rests(root) or changed
     for measure in root.iter("measure"):
         for node in measure.findall("direction"):
             kinds = node.findall("direction-type")
