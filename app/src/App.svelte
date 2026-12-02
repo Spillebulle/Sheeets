@@ -119,5 +119,6 @@
   @media (max-width: 1023px) { .content { padding: var(--s4); } }
   /* The editor has its own way back, and wants the room. */
   .content.editing { padding: var(--s3) var(--s4); }
-  @media (pointer: coarse), (max-width: 1099px) { .content.editing { padding: var(--s2); } }
+  :global(html.tablet) .content.editing { padding: var(--s2); }
+  @media (max-width: 1099px) { .content.editing { padding: var(--s2); } }
 </style>

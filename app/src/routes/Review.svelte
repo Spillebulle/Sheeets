@@ -573,7 +573,7 @@
   .heading { padding: var(--s3) var(--s3) var(--s2); border-bottom: 1px solid var(--line-soft); background: var(--window); }
   .heading-title { font-size: var(--text-control); font-weight: 600; color: var(--text-strong); }
   .heading p { margin: 4px 0 0; font-size: var(--text-small); color: var(--text-muted); }
-  @media (pointer: coarse) { .last .btn { height: 40px; } }
+  :global(html.tablet) .last .btn { height: 40px; }
   /* An upright tablet: the scan and the reading side by side above, the
      doubts across the full width below, so the versions of a bar lie side by side. */
   @media (min-width: 1024px) and (orientation: portrait) {

@@ -4,6 +4,7 @@
   import { tick, untrack } from "svelte";
   import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Copy, MousePointer2, Pencil, Plus, Redo2, Save, Trash2, Undo2, X, ZoomIn, ZoomOut } from "@lucide/svelte";
   import { api, go } from "../lib/client.svelte";
+  import { tablet } from "../lib/touch";
   import { ApiError } from "../lib/api";
   import { relative } from "../lib/time";
   import type { Piece, Version } from "../lib/types";
@@ -40,6 +41,7 @@
   // computer is opened when it is wanted: the scan over the music, so that a
   // whole line of each is seen, and the rest in a window on top of it.
   let opened = $state(false);
+  let wide = $state(innerWidth);
   const SIDES = { scan: "Scan", bar: "Bar", piece: "Piece", doubts: "Doubts", changes: "Changes" } as const;
   function show(which: keyof typeof SIDES) {
     opened = !(opened && side === which);
@@ -448,9 +450,9 @@
   const none = $derived(!selection.length);
 </script>
 
-<svelte:window onkeydown={keyed} />
+<svelte:window bind:innerWidth={wide} onkeydown={keyed} />
 
-<div class="editor">
+<div class="editor" class:compact={tablet || wide < 1100}>
   <div class="head">
     <a class="btn ghost back" href="#/library" title="Back to the library"><ArrowLeft size={18} strokeWidth={1.5} /></a>
     <div class="grow">
@@ -707,25 +709,23 @@
   .pick { height: 40px; width: auto; max-width: 150px; }
   .hint { flex: none; margin: 0; padding: 4px var(--s3) 8px; font-size: var(--text-small); color: var(--text-dim); background: var(--dock); }
   /* A tablet, or a window too narrow for two columns: the music has it all. */
-  @media (pointer: coarse), (max-width: 1099px) {
-    .panes { position: relative; margin-top: var(--s2); grid-template-columns: minmax(0, 1fr); }
-    .panes.opened[data-side="scan"] { grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); }
-    .panes:not(.opened) .side { display: none; }
-    .panes.opened:not([data-side="scan"]) .side { position: absolute; z-index: 3; top: 56px; right: 8px; width: min(440px, calc(100% - 16px));
+  .compact .panes { position: relative; margin-top: var(--s2); grid-template-columns: minmax(0, 1fr); }
+  .compact .panes.opened[data-side="scan"] { grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); }
+  .compact .panes:not(.opened) .side { display: none; }
+  .compact .panes.opened:not([data-side="scan"]) .side { position: absolute; z-index: 3; top: 56px; right: 8px; width: min(440px, calc(100% - 16px));
       max-height: calc(100% - 72px); background: var(--popover); border-color: var(--line-popover); box-shadow: var(--shadow-float); }
-    .tabs, .popped { display: inline-flex; }
-    .tabs button { height: 36px; }
-    .beside { display: none; }
-    .shut { margin-left: auto; padding: 0 10px; height: 36px; }
-    .pager .btn { height: 40px; min-width: 40px; justify-content: center; }
-    .pane-head { padding: 4px var(--s2); }
-    .head { align-items: center; gap: var(--s2); flex-wrap: nowrap; }
-    .head h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-heading); }
-    .head .dim, .hint { display: none; }
-    .actions { flex-wrap: nowrap; }
-    .palette { gap: 6px; }
-    .palette select { max-width: 108px; }
-  }
+  .compact .tabs, .compact .popped { display: inline-flex; }
+  .compact .tabs button { height: 36px; }
+  .compact .beside { display: none; }
+  .compact .shut { margin-left: auto; padding: 0 10px; height: 36px; }
+  .compact .pager .btn { height: 40px; min-width: 40px; justify-content: center; }
+  .compact .pane-head { padding: 4px var(--s2); }
+  .compact .head { align-items: center; gap: var(--s2); flex-wrap: nowrap; }
+  .compact .head h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-heading); }
+  .compact .head .dim, .compact .hint { display: none; }
+  .compact .actions { flex-wrap: nowrap; }
+  .compact .palette { gap: 6px; }
+  .compact .palette select { max-width: 108px; }
   @media (max-width: 799px) {
     .word { display: none; }
     .where { display: none; }

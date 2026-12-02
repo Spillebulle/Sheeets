@@ -141,9 +141,7 @@
   .other.plain .btn { flex: 1 1 96px; }
   .other .btn.on { background: var(--control); color: var(--text-strong); border-color: var(--accent); }
   .fix { align-self: flex-start; min-height: 36px; gap: 6px; }
-  @media (pointer: coarse) {
-    .other .btn { min-height: 46px; }
-    .larger { height: 40px; width: 44px; }
-    kbd { display: none; }          /* a touch screen has no keys to hint at */
-  }
+  :global(html.tablet) .other .btn { min-height: 46px; }
+  :global(html.tablet) .larger { height: 40px; width: 44px; }
+  :global(html.tablet) kbd { display: none; }          /* a touch screen has no keys to hint at */
 </style>

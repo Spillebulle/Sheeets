@@ -102,7 +102,8 @@ def sign_in(url: str, name: str, password: str) -> None:
     fields = [w for _, kind, w in screen() if kind == "EditText"]
     fields = sorted(set(fields), key=lambda w: w[1])
     write(fields[0], name)
-    write(fields[1], password)
+    adb("shell", "input", "keyevent", "TAB")        # the keyboard has moved the next field
+    adb("shell", "input", "text", password.replace(" ", "%s"))
     adb("shell", "input", "keyevent", "ENTER")
     find(r"^Library$", wait=60)
 
@@ -116,6 +117,10 @@ if __name__ == "__main__":
     expect("the library has both bars", True)
     tap(find(r"^Open$"))
     time.sleep(6)
+    for said, _, where in screen():
+        if said == "Got it":                        # what Android says the first time
+            shot("androids-own-word")
+            tap(where)
     shot("stand")
     expect("a piece on the stand has the screen to itself", False)
     adb("shell", "settings", "put", "system", "user_rotation", "1")

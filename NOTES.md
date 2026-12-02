@@ -11593,3 +11593,9 @@ height and the others open over it.
 from the settings in force, and a print size is in force only when its pages
 are laid out. The second press within that half second was worked out from the
 old ones. They now add to what has been pressed.
+
+The first version of that layout asked the browser whether the pointer is
+coarse, and passed in a browser pretending to be a tablet. On Android 14's
+emulator the old two columns came back: the app was told of a mouse. A tablet
+with a pen or a keyboard cover may be too. `app/src/lib/touch.ts` goes by the
+system instead, and `tools/android_stand.py` takes the pictures.

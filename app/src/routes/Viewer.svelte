@@ -1586,7 +1586,7 @@
   .pill.quiet { bottom: auto; top: 72px; cursor: default; }
   .annotating .pill.quiet { top: 10px; }
 
-  @media (pointer: coarse) { .mouse { display: none; } }  /* two fingers do it */
+  :global(html.tablet) .mouse { display: none; }  /* two fingers do it */
   /* An upright tablet has room for the tools and the page buttons and no more. */
   @media (max-width: 900px) { .tray .tools .sep, .tray .tools .lbl { display: none; } }
   .tray { flex: none; background: var(--chrome); border-top: 1px solid var(--line); display: flex; flex-direction: column;

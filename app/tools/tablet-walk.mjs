@@ -59,6 +59,7 @@ for (const [name, width, height] of [["upright", 800, 1280], ["lying", 1280, 800
   if (!(await page.getByRole("button", { name: "Write on the page" }).isVisible())) await page.touchscreen.tap(width / 2, height / 2);
   await page.getByRole("button", { name: "Write on the page" }).tap();
   const marks = () => page.locator(".screen.shown svg.marks path").count();
+  await page.waitForTimeout(800);              // those from before have come
   const before = await marks();
   await spread(width / 2, height / 3, 60, 180);
   check(`${name}: two fingers hold the page closer`, Math.abs((await zoom()) - 300) < 12, `${await zoom()}%`);

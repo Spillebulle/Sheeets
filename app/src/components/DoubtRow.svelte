@@ -74,5 +74,5 @@
   .words summary { cursor: pointer; font-size: var(--text-tiny); color: var(--text-dim); }
   .detail, .suggestion { margin: 6px 0 0; font-size: var(--text-small); color: var(--text); overflow-wrap: anywhere; }
   .suggestion { font-family: var(--font-figure); font-size: var(--text-tiny); color: var(--text-muted); }
-  @media (pointer: coarse) { .row { padding: 14px var(--s3); } }
+  :global(html.tablet) .row { padding: 14px var(--s3); }
 </style>

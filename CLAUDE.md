@@ -807,7 +807,8 @@ of a drum-kit part: `docs/formats.md`. Local only; not deployed.
   upright and lying: the editor's panes, the page filling the screen, two
   fingers on a page and a stroke drawn while it is held closer.
   `app/tools/upload-walk.mjs <url> <token-file> <out> <a.pdf>` is several files
-  at once. `app/tools/csp.mjs <exe>` starts the **built** app and fails where a
+  at once. `tools/android_stand.py` does the stand and the editor on a connected
+  Android device and keeps pictures: look at them. `app/tools/csp.mjs <exe>` starts the **built** app and fails where a
   style inside an inline SVG is blocked: the fault it is for (staves with no
   lines, `NOTES.md`, "The staves with no lines") is in no browser and no test.
 - `app/tools/edit-walk.mjs` carries out an edit in a real browser with a
