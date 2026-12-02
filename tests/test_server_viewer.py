@@ -945,6 +945,19 @@ def test_a_file_that_states_its_title_is_not_given_the_pieces_name():
     assert alone.getroot().find("credit") is None
 
 
+def test_a_title_kept_only_as_the_work_title_is_printed_beside_the_other_credits():
+    """Measured on the owner's part, read on the server on 2026-12-02: the
+    name given at upload was in the file as its work title, the reader wrote
+    credits for the instrument and the composer, and the engraver, which
+    draws credits and nothing else once there is one, printed no title."""
+    head = ('<work><work-title>Given Name</work-title></work>'
+            '<credit page="1"><credit-type>composer</credit-type>'
+            '<credit-words justify="right" valign="top">A. Composer</credit-words></credit>')
+    drawn = viewer.with_title(two_movements(head=head), "library name")
+    assert [c.findtext("credit-words") for c in drawn.getroot().findall("credit")
+            if c.findtext("credit-type") == "title"] == ["Given Name"]
+
+
 def test_a_title_is_given_its_own_line_only_where_a_margin_would_run_through_it():
     long = ('<credit page="1"><credit-type>title</credit-type>'
             '<credit-words justify="center" valign="top">A Title</credit-words></credit>'

@@ -64,7 +64,7 @@ PROFILES = {
 }
 # Part of the cache key, with `render.LAYOUT`: change it when the index or
 # the ids change.
-VIEW = "3"
+VIEW = "4"
 
 SURFACES = ("scan", "score")
 KINDS = ("ink", "stamp", "span", "text")
@@ -224,10 +224,18 @@ def with_title(tree: ET.ElementTree, title: str) -> ET.ElementTree:
     title at all (a title drawn as artwork is not read, and is not written).
     A fallback for the picture only: the stored file still has no title, and
     the reading's own offer of one is still open."""
-    title = " ".join((title or "").split())
-    if not title or front_matter.fields(tree).get("title"):
-        return tree
     root = tree.getroot()
+    # The engraver draws credits and nothing else: a title the file states
+    # only as its work title (the name given at upload is kept that way) is
+    # on no page, so it is the first thing to print, before the library's.
+    if any((c.findtext("credit-type") or "").strip() == "title" for c in root.findall("credit")):
+        return tree
+    stated = front_matter.fields(tree).get("title")
+    if stated and root.find("credit") is None:
+        return tree          # with no credit at all the engraver prints the stated title itself
+    title = " ".join((stated or title or "").split())
+    if not title:
+        return tree
     credit = ET.Element("credit", page="1")
     ET.SubElement(credit, "credit-type").text = "title"
     ET.SubElement(credit, "credit-words", justify="center", halign="center",
