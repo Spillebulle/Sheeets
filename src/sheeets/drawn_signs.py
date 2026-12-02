@@ -544,6 +544,20 @@ def _pitch(note: ET.Element) -> tuple:
     return (rhythm._height(note), (note.findtext("pitch/alter") or "0").strip())
 
 
+def _parted(bar: Bar, first: ET.Element, bar2: Bar, second: ET.Element) -> bool:
+    """Whether their voice rests between two notes, or a slur already joins
+    them in the file: a bow between them is a slur."""
+    said = [{(s.get("type"), s.get("number", "1")) for s in note.findall("notations/slur")}
+            for note in (first, second)]
+    if any(kind == "start" and ("stop", number) in said[1] for kind, number in said[0]):
+        return True
+    voice = first.findtext("voice")
+    notes = bar.measure.findall("note") + (bar2.measure.findall("note") if bar2 is not bar else [])
+    between = notes[next(k for k, n in enumerate(notes) if n is first) + 1:
+                    next(k for k, n in enumerate(notes) if n is second)]
+    return any(n.find("rest") is not None and n.findtext("voice") == voice for n in between)
+
+
 def ties(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int, vector.Layer],
          seen: Mapping[int, Sequence]) -> list[dict]:
     """Every tie drawn is in the file; one the file has between two heads next
@@ -557,7 +571,7 @@ def ties(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int, v
         if first is None or second is None:
             continue
         held.add((id(first), id(second)))
-        if _pitch(first) != _pitch(second):
+        if _pitch(first) != _pitch(second) or _parted(bar, first, bar2, second):
             continue
         changed = _tie(first, "start")
         changed = _tie(second, "stop") or changed
