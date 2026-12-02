@@ -234,3 +234,18 @@ def test_a_hairpin_close_after_a_dynamic_starts_at_the_note_the_dynamic_is_under
     before = [c.tag for c in list(measure)[:next(k for k, c in enumerate(measure)
                                                  if c.find(".//wedge") is not None)]]
     assert before == ["note"]
+
+
+def test_a_hairpin_to_the_end_of_a_bar_stops_after_the_voice_that_goes_furthest():
+    """Bar 55 of a drawn part: a rolled whole note in one voice, and a second
+    voice written after it that stops at the first beat.  The hairpin under
+    the whole note was stopped there, before it began."""
+    sound = "<note><rest/><duration>{}</duration><voice>{}</voice></note>"
+    tree = _score(sound.format(4, 1) + sound.format(16, 1)
+                  + "<backup><duration>20</duration></backup>" + sound.format(4, 2)
+                  + '<barline location="right"><bar-style>light-light</bar-style></barline>')
+    measure = tree.getroot().find("part/measure")
+    stop = ET.Element("direction")
+    drawn._put(measure, None, stop)
+    tags = [c.tag for c in measure if c.tag != "attributes"]
+    assert tags == ["note", "note", "direction", "backup", "note", "barline"]

@@ -480,11 +480,26 @@ def _put(measure: ET.Element, before: ET.Element | None, direction: ET.Element,
                 at -= 1
             measure.insert(at, direction)
             return
-    at = len(children)
-    while at and children[at - 1].tag == "barline" \
-            and children[at - 1].get("location", "right") == "right":
-        at -= 1
-    measure.insert(at, direction)
+    measure.insert(_end_of(measure), direction)
+
+
+def _end_of(measure: ET.Element) -> int:
+    """Where in a measure the time is its end: before a closing barline, or,
+    where the last voice written stops sooner than another, after the last
+    thing of the one that goes furthest."""
+    last = len(measure)
+    while last and measure[last - 1].tag == "barline" \
+            and measure[last - 1].get("location", "right") == "right":
+        last -= 1
+    time = furthest = end = 0
+    for index, child in enumerate(list(measure)[:last]):
+        if child.tag == "note" and child.find("grace") is None and child.find("chord") is None:
+            time += _ticks(child)
+        elif child.tag in ("backup", "forward"):
+            time += _ticks(child) * (1 if child.tag == "forward" else -1)
+        if time >= furthest:
+            furthest, end = time, index + 1
+    return last if time >= furthest else end
 
 
 def _bar_for(bars: Sequence[places.Bar], x: float, y: float
