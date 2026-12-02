@@ -2572,6 +2572,7 @@ def read_with_two_engines(
         # a bar put in here is one no reading has.
         main, doubts = bars_as_drawn(tree, holder, main, source, doubts, front_block,
                                      text_block, warnings, say)
+        signs_as_drawn(tree, holder, main.pages, source, doubts, text_block, warnings, say)
         tree.write(out, encoding="UTF-8", xml_declaration=True)
         result = replace(main, musicxml=out, report=out.with_suffix(".doubts.json"),
                          front_matter=front_block, staff_text=text_block,
@@ -2808,6 +2809,39 @@ def bars_as_drawn(tree: ET.ElementTree, holder: Path, main: TranscribeResult, so
             f"{sum(1 for d in written.doubts if d['resolved'])} change(s) written, "
             f"{sum(1 for d in written.doubts if not d['resolved'])} left as doubts")
     return main, doubts
+
+
+def signs_as_drawn(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], source,
+                   doubts: list[Doubt], text: dict | None, warnings: list[str], say) -> None:
+    """On a page that is drawn, not scanned: accents and dots, ties, grace
+    notes, rolled chords, the dashed line after a "rit.", and words printed at
+    a barline, each where the page draws it (`drawn_signs`, which has the
+    rules).  After `bars_as_drawn`, which gives each bar drawn its measure.
+    On a copy: a failure leaves the file as it was."""
+    from . import drawn, drawn_signs, noteheads, rhythm
+
+    try:
+        readings, pages = holder / "first" / "xml", holder / "first" / "pages"
+        layers = drawn.layers(source, spans, noteheads.page_images(readings, pages, spans))
+        if not layers:
+            return
+        seen = {span.page: [(d.get("cls", ""), d["xyxy"])
+                            for d in _detections(pages, span.page) or ()
+                            if float(d.get("conf", 0)) >= drawn.sure_of(d.get("cls", ""))]
+                for span in spans}
+        trial, items = copy.deepcopy(tree), copy.deepcopy((text or {}).get("items") or [])
+        found = drawn_signs.as_printed(trial, spans, rhythm.load(readings, pages, spans),
+                                       layers, seen, items)
+    except Exception as exc:
+        warnings.append(f"accents, ties and grace notes were not held against the page ({exc})")
+        return
+    if found:
+        tree._setroot(trial.getroot())
+        if text and items:
+            text["items"] = items
+        doubts.extend(Doubt(**fields) for fields in found)
+        say(f"accents, ties, grace notes and the length of a rit. as the page draws them: "
+            f"{sum(1 for fields in found if fields['resolved'])} kind(s) of change written")
 
 
 def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,

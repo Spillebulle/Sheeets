@@ -956,7 +956,11 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
                 # At the head of the bar, nearer the staff than a movement's
                 # heading and the tempo word under it, which stand over all.
                 children = list(measure)
-                at = children.index(first) if first is not None else len(children)
+                # (a bar nothing was read in holds its time as a gap, and the words
+                # over a multi-bar rest stood behind it once the rest was written)
+                at = children.index(first) if first is not None else next(
+                    (k for k, c in enumerate(children) if c.tag in ("forward", "backup")),
+                    len(children))
                 if item.kind == "rehearsal":
                     at = min([k for k, c in enumerate(children[:at]) if c.tag == "direction"]
                              or [at])
