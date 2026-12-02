@@ -80,13 +80,16 @@ class Written:
     standing before the measure that had that index.  `whole` are the pages
     every line of which now holds the bars the page draws, `timed` those of
     them where the metre drawn is known at every bar, `silent` the measures
-    (as they now stand) the page draws with no note in them."""
+    (as they now stand) the page draws with no note in them, `repeated` those
+    under a sign that repeats several bars which hold nothing or the very bar
+    they repeat."""
 
     doubts: list[dict] = field(default_factory=list)
     put_in: list[tuple[int, int, int]] = field(default_factory=list)
     whole: set[int] = field(default_factory=set)
     timed: set[int] = field(default_factory=set)
     silent: set[int] = field(default_factory=set)
+    repeated: set[int] = field(default_factory=set)
 
 
 def _middle(box: Sequence[float]) -> tuple[float, float]:
@@ -962,7 +965,20 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
              if all(id(bar) in metres for line in lines if line.page == page for bar in line.bars)}
     for _count, mine in repeats:
         silent += [of_bar[id(p.bar)] for p in mine if id(p.bar) in of_bar]
-    return Written(doubts, put_in, whole, timed, {at[id(m)] for m in silent})
+    repeated = set()
+    for count, mine in repeats:
+        for placed in mine:
+            k = at.get(id(of_bar.get(id(placed.bar))), -1)
+            if k >= count and (_silent(now[k]) or _plays(now[k]) == _plays(now[k - count])):
+                repeated.add(k)
+    return Written(doubts, put_in, whole, timed, {at[id(m)] for m in silent}, repeated)
+
+
+def _plays(measure: ET.Element) -> list[tuple]:
+    return [(note.find("chord") is not None, note.findtext("type"), len(note.findall("dot")),
+             *[(n.text or "").strip() for tag in ("pitch", "unpitched")
+               for node in note.findall(tag) for n in node])
+            for note in measure.findall("note")]
 
 
 def shifted(index: int, put_in: Sequence[tuple[int, int, int]]) -> int:
@@ -1008,6 +1024,12 @@ def settle(doubts: Sequence, written: Written) -> None:
         elif doubt.measure in written.silent and doubt.kind == "two-bar-repeat" and any(
                 fields["kind"] == REPEAT for fields in written.doubts):
             doubt.resolved = "the sign is marked over every bar it is drawn over"
+        elif doubt.measure in written.repeated and doubt.kind in (
+                "engines-differ", "second-reading-differs") and any(
+                fields["kind"] == REPEAT for fields in written.doubts):
+            # One reading wrote the sign out and the other left the bar empty,
+            # as it is printed: they do not differ about the music.
+            doubt.resolved = "the bar is under a sign that repeats the bars before"
 
 
 def _no_repeat(measure: ET.Element, placed: Placed, layer: vector.Layer,
