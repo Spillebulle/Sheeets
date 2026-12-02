@@ -741,11 +741,15 @@ def test_no_letter_is_looked_for_above_a_staff_of_a_system():
 
 
 
-def test_a_doubt_that_letters_were_left_out_is_answered_when_all_are_in_the_file():
+def test_a_doubt_that_letters_were_left_out_is_answered_when_all_are_in_or_said_anew():
     tree = _with_marks(_score(*[QUARTERS] * 3), {0: "A", 2: "B"})
     said = "2 rehearsal mark(s) are in a system whose bars could not be lined up"
     assert drawn.letters_all_in(tree, said + " (the page has: A B)")
     assert not drawn.letters_all_in(tree, said + " (the page has: A B C)")
+    anew = [{"kind": drawn.MARKS, "page": 1, "resolved": "",
+             "suggestions": ["write in the rehearsal letter(s) C"]}]
+    assert drawn.refused(anew, 1) == {"C"} and drawn.refused(anew, 2) == set()
+    assert drawn.letters_all_in(tree, said + " (the page has: A B C)", drawn.refused(anew, 1))
     assert not drawn.letters_all_in(tree, said)
 
 # ------------------------------------------------------------ the hook

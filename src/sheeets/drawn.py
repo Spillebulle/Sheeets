@@ -46,7 +46,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import Collection, Mapping, Sequence
 from xml.etree import ElementTree as ET
 
 from . import places, vector, witness
@@ -1165,16 +1165,33 @@ def letters_in_picture(tree: ET.ElementTree, spans: Sequence, readings: Mapping[
     return out
 
 
-def letters_all_in(tree: ET.ElementTree, detail: str) -> bool:
+NOT_WRITTEN = "write in the rehearsal letter(s) "
+
+
+def refused(found: Sequence[Mapping], page: int | None) -> set[str]:
+    """The letters `place_letters` said it did not write on `page`, from the
+    doubts it returned."""
+    out: set[str] = set()
+    for fields in found:
+        if fields.get("kind") == MARKS and fields.get("page") == page \
+                and not fields.get("resolved"):
+            for offer in fields.get("suggestions") or ():
+                if offer.startswith(NOT_WRITTEN):
+                    out.update(offer[len(NOT_WRITTEN):].split())
+    return out
+
+
+def letters_all_in(tree: ET.ElementTree, detail: str, said: Collection[str] = ()) -> bool:
     """Every letter an earlier doubt names as on its page ("(the page has: A
-    B C)", `transcribe._place_letters`) is a rehearsal mark of the file."""
+    B C)", `transcribe._place_letters`) is a rehearsal mark of the file, or
+    one of `said`: the letters a new doubt already names as not written."""
     import re
 
     named = re.search(r"\(the page has: ([^)]*)\)", detail or "")
     if not named or not named.group(1).split():
         return False
     held = {(mark.text or "").strip() for mark in tree.getroot().iter("rehearsal")}
-    return all(text in held for text in named.group(1).split())
+    return all(text in held or text in said for text in named.group(1).split())
 
 
 def _rank(text: str) -> tuple[int, str]:
@@ -1287,7 +1304,7 @@ def place_letters(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, 
                         "detail": f"rehearsal letter(s) {' '.join(missing)} stand on this page "
                                   "over a place the file has no known bar for (a bar may be "
                                   "missing there); not written",
-                        "suggestions": [f"write in the rehearsal letter(s) {' '.join(missing)}"]})
+                        "suggestions": [NOT_WRITTEN + " ".join(missing)]})
     return out
 
 

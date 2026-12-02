@@ -2471,7 +2471,7 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
     the picture on a page whose drawn marks replace them, and a notehead
     that may be another shape in a bar whose heads are all drawn.  On a
     scan, a doubt that letters could not be placed by counting is resolved
-    where every letter it names is now in the file."""
+    where every letter it names is now in the file or in a doubt of its own."""
     from . import drawn, noteheads, rhythm
 
     try:
@@ -2493,9 +2493,9 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
               and not (d.kind == noteheads.UNSURE and (d.part, d.measure) in settled)]
     placed = {fields.get("page") for fields in found
               if fields["resolved"] == drawn.MARKS_PLACED}
-    for doubt in doubts:    # letters refused by count that now stand on the bar under them
+    for doubt in doubts:    # letters refused by count: now on the bar under them, or said anew
         if doubt.kind == drawn.MARKS and doubt.page in placed and not doubt.resolved \
-                and drawn.letters_all_in(tree, doubt.detail):
+                and drawn.letters_all_in(tree, doubt.detail, drawn.refused(found, doubt.page)):
             doubt.resolved = drawn.MARKS_PLACED
     doubts.extend(Doubt(**fields) for fields in found)
     if layers:
