@@ -379,9 +379,8 @@ def test_the_bars_are_held_against_the_page_after_every_step_that_writes():
     import inspect
 
     body = inspect.getsource(two_engines.read_with_two_engines)
-    after = body.split("held_against_drawing(", 1)[1].split("
-", 2)[2]
-    assert after.strip().startswith("tree.write(out")
+    after = body.split("held_against_drawing(", 1)[1]
+    assert after[after.index("say)") + 4:].strip().startswith("tree.write(out")
 
 
 def test_a_page_that_cannot_be_held_against_costs_only_that(tmp_path, monkeypatch):
