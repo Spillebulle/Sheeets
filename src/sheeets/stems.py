@@ -464,3 +464,25 @@ def bar_of(st: Staff, bar: ruled.Bar, signs: Signs, metre: tuple[int, int],
                 cols[k].ratio = Fraction(NORMAL[number], number)
         out.groups.append(Group(i, j, number, NORMAL[number], unit, bracket, above))
     return out
+
+
+def join(st: Staff, bars: Sequence[Sequence[Column]]) -> None:
+    """Say of each beam of each column whether it begins, goes on, ends or is
+    a piece of one (`Column.joined`), over the bars of a line: a beam can run
+    across a barline."""
+    space = st.line.space
+    flat = [c for cols in bars for c in cols if c.beams and not c.rest]
+    for small in (False, True):
+        row = [c for c in flat if c.grace == small]
+        before = [0] + [_joined(a, b) for a, b in zip(row, row[1:])] + [0]
+        for k, c in enumerate(row):
+            c.joined = []
+            for level in range(1, c.beams + 1):
+                back, on = before[k] >= level, before[k + 1] >= level
+                if back or on:
+                    c.joined.append("continue" if back and on else "end" if back else "begin")
+                    continue
+                right = sum(1 for b in c.slabs if b.x1 > c.stem.x0 + 0.4 * space)
+                c.joined.append("forward hook" if right >= level else "backward hook")
+            if c.joined and c.joined[0].endswith("hook"):     # joined to nothing: no beam
+                c.joined = []

@@ -344,6 +344,69 @@ def test_two_brackets_of_three_are_two_tuplets():
 
 
 
+# ---------------------------------------------------------------------- beams
+
+def test_a_beam_drawn_across_a_barline_is_one_beam():
+    page, held = Score(), []
+
+    def second(x, y):
+        page.silent(x + 40, y, "half")
+        page.silent(x + 120, y, "quarter")
+        page.silent(x + 180, y, "eighth")
+        held.append(page.note(x + 260, y, "eighth"))
+
+    def third(x, y):
+        held.append(page.note(x + 30, y, "eighth"))
+        page.beam(held[0], held[1], y)
+        page.silent(x + 70, y, "eighth")
+        page.silent(x + 130, y, "quarter")
+        page.silent(x + 200, y, "half")
+
+    page.build(second, third)
+    tree = score(rest("half") + rest("quarter") + rest("eighth") + note("eighth"), MIXED)
+    found = write(page, tree)
+    assert [b.text for b in measure(tree, 2).iter("beam")] == ["begin"]
+    assert [b.text for b in measure(tree, 3).iter("beam")] == ["end"]
+    assert len(told(found, drawn_notes.BEAMED)) == 1
+    assert write(page, tree) == []
+
+
+def test_a_grace_note_under_the_beam_of_the_notes_round_it_is_not_on_it():
+    """Its stem ends just under the lowest of their beams."""
+    page = Score()
+
+    def bar(x, y):
+        page.beamed(x + 60, y, ["16th"] * 4, 40.0)
+        for k in (1, 2):
+            page.glyph(MUSIC, HEAD, x + 80 + 40 * k, y, 36.0, 10.0)
+            page.upright(x + 90 + 40 * k, y - 2.9 * SPACE, y, 0.3)
+            page.glyph(MUSIC, FLAG, x + 90 + 40 * k, y - 2 * SPACE, 36.0)
+            page.box("note_eighth", x + 80 + 40 * k, y)
+        page.silent(x + 220, y, "quarter")
+        page.silent(x + 260, y, "half")
+
+    page.build(bar)
+    grace = note("eighth").replace("<note>", "<note><grace/>").replace("<duration>24</duration>", "")
+    tree = score(note("16th") + (note("16th") + grace) * 2 + note("16th") + rest("quarter")
+                 + rest("half"))
+    write(page, tree)
+    beams = [[b.text for b in n.findall("beam")] for n in measure(tree, 2).findall("note")[:6]]
+    assert beams == [["begin"] * 2, ["continue"] * 2, [], ["continue"] * 2, [], ["end"] * 2]
+
+
+def test_no_beam_is_left_open():
+    """A beam begun and never ended was drawn on through eight bars."""
+    tree = score(note("eighth", ["begin"]),
+                 note("eighth", ["begin"]) + note("eighth", ["continue"]),
+                 first=note("16th", ["begin", "begin"]) + note("16th", ["end", "continue"])
+                 + note("eighth", ["end"]))
+    part = tree.getroot().find("part")
+    assert drawn_notes.close_open(part)
+    assert [[b.text for b in measure(tree, k).iter("beam")] for k in (1, 2, 3)] == [
+        ["begin", "begin", "end", "end"], [], ["begin", "end"]]
+    assert not drawn_notes.close_open(part)
+
+
 # ---------------------------------------------------------------------- clefs
 
 def turning(to_treble):

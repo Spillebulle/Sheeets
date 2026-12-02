@@ -12,6 +12,7 @@ held against what `stems` reads off the drawing for it:
   for is written too, and only then: its place on the staff is measured, its
   value is its stem's and its beams', and the bar adds up with it.
 - **Fermatas** over a column, known now which that is.
+- **Beams** (`beams`), as they are drawn, across a barline too.
 
 Each is a resolved doubt.  One part of one staff, one voice in the bar: where
 a bar is not read whole it is left as it was.  A scan has no drawing and is
@@ -34,10 +35,12 @@ KIND = frame.KIND
 CLEF = "clef written as the page draws it"
 VALUED = drawn_bars.VALUED
 NOTE_PUT_IN = "a note written in as the page draws it"
+BEAMED = "beams written as the page draws them"
 PERCUSSION = ("percussion", 2, 0)
 _CLEF = re.compile(r"clef_([GFC])(\d)(?:_(8|15)([ab]))?$")
 _STEPS = "CDEFGAB"
 _TIME = (*rhythm._BEFORE_TIME,)
+_STEM = (*_TIME, "time-modification", "stem", "notehead", "notehead-text", "staff")
 
 
 @dataclass
@@ -652,6 +655,73 @@ def _told(read: stems.Bar, measure: ET.Element, missing: Sequence[int]) -> str:
     return "; ".join(said)
 
 
+# ------------------------------------------------------------------- the beams
+
+def _beams_of(note: ET.Element) -> list[str]:
+    return [(b.text or "").strip() for b in
+            sorted(note.findall("beam"), key=lambda b: b.get("number", "1"))]
+
+
+def _set_beams(note: ET.Element, joined: Sequence[str]) -> None:
+    for old in note.findall("beam"):
+        note.remove(old)
+    at = max([i + 1 for i, child in enumerate(note) if child.tag in _STEM] or [0])
+    for level, text in enumerate(joined, 1):
+        node = ET.Element("beam", {"number": str(level)})
+        node.text = text
+        note.insert(at, node)
+        at += 1
+
+
+def close_open(part: ET.Element) -> list[ET.Element]:
+    """No beam left open and none ended that was never begun: each run of a
+    voice's beam is closed up, one that goes on over a barline too.  Returns
+    the measures changed."""
+    runs: dict[tuple, list[tuple[ET.Element, ET.Element, ET.Element]]] = {}
+    changed: list[ET.Element] = []
+
+    def close(key: tuple) -> None:
+        run = runs.pop(key, [])
+        for k, (measure, note, beam) in enumerate(run):
+            if len(run) > 1:
+                text = "begin" if k == 0 else "end" if k == len(run) - 1 else "continue"
+            elif key[-1] == "1" or note.find("beam[@number='1']") is None:
+                text = None
+            else:
+                text = "forward hook" if (beam.text or "").strip() == "begin" else "backward hook"
+            if text is None:
+                note.remove(beam)
+            elif (beam.text or "").strip() != text:
+                beam.text = text
+            else:
+                continue
+            if not any(measure is m for m in changed):
+                changed.append(measure)
+
+    for measure in part.findall("measure"):
+        for note in measure.findall("note"):
+            if note.find("rest") is not None or note.find("chord") is not None:
+                continue
+            small = note.find("grace") is not None
+            voice = ((note.findtext("voice") or "1").strip(),
+                     (note.findtext("staff") or "1").strip(), small)
+            held = {b.get("number", "1") for b in note.findall("beam")}
+            for key in [k for k in runs if k[:-1] == voice and k[-1] not in held]:
+                close(key)                 # a note outside the beam ends it
+            for beam in note.findall("beam"):
+                key = (*voice, beam.get("number", "1"))
+                text = (beam.text or "").strip()
+                if text not in ("begin", "continue", "end"):
+                    close(key)
+                    continue
+                if text == "begin":
+                    close(key)
+                runs.setdefault(key, []).append((measure, note, beam))
+                if text == "end":
+                    close(key)
+    for key in list(runs):
+        close(key)
+    return changed
 
 
 # ------------------------------------------------------------- the whole of it
@@ -659,8 +729,8 @@ def _told(read: stems.Bar, measure: ET.Element, missing: Sequence[int]) -> str:
 def as_drawn(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
              layers: Mapping[int, vector.Layer],
              boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]]) -> list[dict]:
-    """Write what the pages draw of clefs, values, rests and fermatas
-    into `tree`, in place; returns the fields of each doubt."""
+    """Write what the pages draw of clefs, values, rests, tuplets, fermatas
+    and beams into `tree`, in place; returns the fields of each doubt."""
     parts = tree.getroot().findall("part")
     if len(parts) != 1 or len(witness._staves(tree)) != 1 or not layers:
         return []
@@ -707,6 +777,7 @@ def as_drawn(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict]
                                                 for row in rows for here in row})
     doubts += _values(tree, part, rows, classes)
     doubts += _fermatas(part, rows, classes)
+    doubts += _beams(part, rows, layers)
     return doubts
 
 
@@ -835,6 +906,40 @@ def _fermatas(part: ET.Element, rows: Sequence[Sequence[Here]], classes: Mapping
             what = "rest" if here.read.columns[k].rest is not None else "note"
             out.append(_fields(part, here, f"the page draws a fermata over a {what} of this bar and "
                                            "the file had none: written on it", drawn.FERMATA_DRAWN))
+    return out
+
+
+def _beams(part: ET.Element, rows: Sequence[Sequence[Here]],
+           layers: Mapping[int, vector.Layer]) -> list[dict]:
+    """The beams drawn, in every bar whose columns are known; then no beam of
+    the file left open."""
+    touched: dict[int, list[Here]] = {}
+    for row in rows:
+        known = [here for here in row if here.file]
+        stems.join(known[0].st, [here.read.columns for here in known]) if known else None
+        for here in known:
+            differs = False
+            for c, note in zip(here.read.columns, here.file):
+                if c.rest is None and _beams_of(note) != c.joined:
+                    _set_beams(note, c.joined)
+                    differs = True
+            if differs:
+                touched.setdefault(here.placed.page, []).append(here)
+    measures = part.findall("measure")
+    at = {id(m): k for k, m in enumerate(measures)}
+    by_index = {here.index: here for row in rows for here in row}
+    for measure in close_open(part):
+        here = by_index.get(at[id(measure)])
+        if here is not None and here not in touched.get(here.placed.page, []):
+            touched.setdefault(here.placed.page, []).append(here)
+    out = []
+    for _page, heres in sorted(touched.items()):
+        heres.sort(key=lambda here: here.index)
+        numbers = ", ".join(str(measures[here.index].get("number")) for here in heres)
+        out.append(_fields(part, heres[0],
+                           f"the beams of {len(heres)} bar(s) of this page were not the ones it "
+                           f"draws, or were left open, and are set to them: bar(s) {numbers}.  No "
+                           "note's time changes", BEAMED))
     return out
 
 
