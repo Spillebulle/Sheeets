@@ -24,7 +24,7 @@ export type Prefs = {
   surface: "last" | "score" | "scan";       // what a piece opens on
   two: boolean;                             // two pages side by side when the screen lies down
   fit: "page" | "width";
-  profile: "page" | "large" | "wide";
+  profile: "screen" | "screenlarge" | "page" | "large" | "wide";
   doubts: boolean;                          // mark the bars with open doubts
   card: boolean;                            // the card between two pieces of a set list
   keys: "all" | "pages" | "sideways" | "updown" | "space";   // which keys (a pedal's) turn
@@ -74,7 +74,7 @@ export const CHOICES = {
   surface: ["last", "score", "scan"],
   two: "bool",
   fit: ["page", "width"],
-  profile: ["page", "large", "wide"],
+  profile: ["screen", "screenlarge", "page", "large", "wide"],
   doubts: "bool",
   card: "bool",
   keys: ["all", "pages", "sideways", "updown", "space"],
@@ -117,7 +117,7 @@ export const CHOICES = {
 export const BUILT_IN: Prefs = {
   turnBy: "both", zones: "edges", step: "page", part: 50, snap: true, animation: "none",
   surround: "theme", surroundColour: "#202124", paper: "white", margin: "none", surface: "last",
-  two: true, fit: "page", profile: "page", doubts: true, card: true, keys: "all", keysSwap: false, awake: true,
+  two: true, fit: "page", profile: "screen", doubts: true, card: true, keys: "all", keysSwap: false, awake: true,
   showTitle: true, showSubtitle: true, showComposer: true, showArranger: true, showPart: true, showMovement: true,
   instruments: "lines", movements: "source", showTempo: true, showExpression: true, showInstrument: true, texts: "printed",
   atTitle: "printed", rowTitle: "printed", sizeTitle: "normal", atSubtitle: "printed", rowSubtitle: "printed", sizeSubtitle: "normal", atComposer: "printed", rowComposer: "printed", sizeComposer: "normal", atArranger: "printed", rowArranger: "printed", sizeArranger: "normal", atPart: "printed", rowPart: "printed", sizePart: "normal", atMovement: "printed", rowMovement: "printed", sizeMovement: "normal",
@@ -244,13 +244,31 @@ export function surroundOf(prefs: Pick<Prefs, "surround" | "surroundColour" | "p
   if (prefs.surround === "paper") return PAPERS[prefs.paper];
   return null;
 }
+/** The place one page has on a screen of this size, in pixels. */
+export function placeOf(prefs: Prefs, width: number, height: number): { width: number; height: number } {
+  const margin = MARGINS[prefs.margin];
+  const two = prefs.two && width > height && prefs.fit === "page";
+  return { width: two ? (width - 8) / 2 - margin : width - 2 * margin, height: height - 2 * margin };
+}
+
+/** The page size the server is asked for.  "screen" is a page in the shape of
+ *  its place: the height goes in steps (`viewer.SCREEN_STEP`), the one below,
+ *  so that the page is never too tall for the screen and narrower for it. */
+function profileOf(prefs: Prefs, place?: { width: number; height: number }): string {
+  if (prefs.profile !== "screen" && prefs.profile !== "screenlarge") return prefs.profile;
+  const width = prefs.profile === "screen" ? 2100 : 1500;
+  if (!place || !(place.width > 0) || !(place.height > 0)) return prefs.profile === "screen" ? "page" : "large";
+  const height = Math.floor((width * place.height) / place.width / 50 + 1e-6) * 50;
+  return `s${width}x${Math.max(900, Math.min(5000, height))}`;
+}
+
 /**
  * How the engraving is asked for: the page size, and what is left off it.
  * One string, used both as the name the pages are kept under on the device
  * and to build their addresses (`pages.scorePath`): the page size, then the
  * query.  Two pieces of settings that print alike share their pages.
  */
-export function printOf(prefs: Prefs): string {
+export function printOf(prefs: Prefs, place?: { width: number; height: number }): string {
   const hide = ([["title", prefs.showTitle], ["subtitle", prefs.showSubtitle], ["composer", prefs.showComposer],
     ["arranger", prefs.showArranger], ["part", prefs.showPart], ["movement", prefs.showMovement],
     ["tempo", prefs.showTempo], ["expression", prefs.showExpression], ["instrument", prefs.showInstrument]] as const)
@@ -264,7 +282,7 @@ export function printOf(prefs: Prefs): string {
     head.length ? `head=${head.join(",")}` : "", prefs.texts !== "printed" ? `texts=${prefs.texts}` : "",
     // The default is the one that is said: pages kept from before there was a choice have the bare address.
     prefs.showPart && prefs.instruments === "lines" ? "instruments=lines" : ""].filter(Boolean);
-  return prefs.profile + (query.length ? `?${query.join("&")}` : "");
+  return profileOf(prefs, place) + (query.length ? `?${query.join("&")}` : "");
 }
 
 /** Where a text of the head goes when it is "as printed" and the file does

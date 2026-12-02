@@ -7,11 +7,13 @@
   // over a page with a pen, a mouse or (until a pen has been seen) a finger;
   // any other touch turns the page.
   import {
-    ArrowLeft, ChevronLeft, ChevronRight, Eraser, Eye, EyeOff, Hand, Highlighter, History, Layers, ListMusic, Maximize, Minus,
+    ArrowLeft, ChevronLeft, ChevronRight, Eraser, Eye, EyeOff, Hand, Highlighter, History, Layers, ListMusic, Maximize, Minimize, Minus,
     Palette, PenLine, Pencil, Plus, Redo2, Scaling, Settings2, Spline, Stamp as StampIcon, Trash2, TriangleAlert, Type, Undo2, Hash, X,
+    ZoomIn, ZoomOut,
   } from "@lucide/svelte";
   import { tick, untrack } from "svelte";
-  import { api, go } from "../lib/client.svelte";
+  import { api, go, shell } from "../lib/client.svelte";
+  import { isFull, onFull, setFull } from "../lib/fullscreen";
   import { describe, ordered, position, type Action, type ActionKind, type Hint } from "../lib/history";
   import { flat, simplify, strokePath, type Pt } from "../lib/ink";
   import {
@@ -21,7 +23,7 @@
   import { Markings, markingsFor, type Op, type Pulled } from "../lib/markstore";
   import { indexPath, picture, pictureNow, remembered, scanPath, scanWidth, scorePath, type Live, type Picked } from "../lib/pages";
   import {
-    ANIMATION_MS, BUILT_IN, inForce, levelOf, MARGINS, NOTHING, printOf, surroundOf, withLevel, withValues,
+    ANIMATION_MS, BUILT_IN, inForce, levelOf, MARGINS, NOTHING, placeOf, printOf, surroundOf, withLevel, withValues,
     type AllPrefs, type Key, type Overrides, type Prefs, type Scope,
   } from "../lib/prefs";
   import { loadPrefs, savePrefs } from "../lib/prefstore";
@@ -30,8 +32,8 @@
   import type { Piece, Version } from "../lib/types";
   import {
     draws, dragTurns, gesture, HIGHLIGHT_WIDTH, HIGHLIGHTS, inkColour, INKS, keyAction, LAYERS, leafOf, leaves, loadBookmark,
-    loadSettings, pageSize, saveBookmark, saveSettings, screenOf, screens, turn, used, WIDTH_UNIT, WIDTHS, zoneAt,
-    type Leaf,
+    loadSettings, pageSize, saveBookmark, saveSettings, screenOf, screens, turn, used, WHOLE, WIDTH_UNIT, WIDTHS, zoneAt, zoomed,
+    type Leaf, type Zoom,
   } from "../lib/viewer";
   import PageLayer from "../components/viewer/PageLayer.svelte";
   import StampArt from "../components/viewer/StampArt.svelte";
@@ -64,6 +66,15 @@
   let tool = $state<Tool>("none");
   let stageW = $state(0), stageH = $state(0);
   let stage: HTMLDivElement | undefined = $state();
+  let frame: HTMLDivElement | undefined = $state();
+  // The size of the screen the pages are laid out for.  Not the stage's: the
+  // tray and a keyboard take from that, and the music must not move to other
+  // lines because somebody writes on it.
+  let sheet = $state.raw({ width: 0, height: 0 });
+  // The page held closer: while two fingers do it, and as it was let go.
+  let zoom = $state.raw<Zoom>(WHOLE);
+  let closer = $state(1);
+  let full = $state(isFull());
   let pictures = $state(0);                 // counts pictures arriving, to draw them when they do
   let notice = $state("");
   let selected = $state<string | null>(null);
@@ -85,7 +96,8 @@
   // What is in force for each piece being played, and for the one on the stand.
   const effs = $derived(entries.map((e) => inForce(prefsAll, setlistId || null, e.pieceId).values));
   // How a piece's engraving is printed: its page size and what is left off it.
-  const prof = (e: Entry): string => printOf(effs[e.n] ?? BUILT_IN);
+  const print = (values: Prefs, size = sheet): string => printOf(values, placeOf(values, size.width, size.height));
+  const prof = (e: Entry): string => print(effs[e.n] ?? BUILT_IN);
   const landscape = $derived(stageW > stageH);
 
   function pagesOf(entry: Entry): number {
@@ -102,7 +114,7 @@
   const halves = $derived(cur.step === "part" && !two && cur.fit === "page" && tool === "none");
   const mounted = $derived([screen - 1, screen, screen + 1].filter((s) => s >= 0 && s < list.length));
   const night = $derived(cur.paper === "night");
-  const profile = $derived(entry ? prof(entry) : printOf(cur));
+  const profile = $derived(entry ? prof(entry) : print(cur));
   // Where a part turn cuts: how far down the page, and how far down the screen.
   const fold = $derived.by(() => {
     const target = (trying ?? cur.part) / 100;
@@ -258,6 +270,10 @@
     loading = true; fatal = "";
     try {
       let wanted: { pieceId: string; title: string; note: string }[];
+      // The screen first: the pages are drawn in its shape.
+      if (settings.full && !full) await setFull(true);
+      await settled();
+      sheet = measure();
       // The settings first: what a piece opens on and how it is printed are among them.
       try { prefsAll = await loadPrefs(api); }
       catch (e) { notice = `The viewer's settings could not be fetched (${(e as Error).message}); the built-in ones are in use.`; }
@@ -293,6 +309,49 @@
     void pieceId; void setlistId;
     untrack(() => { open(); });
   });
+
+  const measure = () => ({ width: frame?.clientWidth || innerWidth, height: frame?.clientHeight || innerHeight });
+  /** When the screen has had the same size for a moment: hiding a tablet's
+   *  bars takes it a few frames. */
+  async function settled() {
+    let was = measure();
+    for (let same = 0, tries = 0; same < 3 && tries < 20; tries++) {
+      await new Promise((r) => setTimeout(r, 40));
+      const now = measure();
+      same = now.width === was.width && now.height === was.height ? same + 1 : 0;
+      was = now;
+    }
+  }
+  // Turned round, or a window made another size: the pages are laid out again
+  // once it has settled, and never while something is written on them.
+  let frames = $state(0);
+  $effect(() => {
+    if (!frame) return;
+    const watch = new ResizeObserver(() => { frames++; });
+    watch.observe(frame);
+    return () => watch.disconnect();
+  });
+  $effect(() => {
+    void frames;
+    if (loading || fatal || tool !== "none") return;
+    const wait = setTimeout(() => untrack(() => { reshape(); }), 350);
+    return () => clearTimeout(wait);
+  });
+  async function reshape() {
+    const next = measure();
+    if (next.width === sheet.width && next.height === sheet.height) return;
+    const prints = entries.map((e, i) => print(effs[i] ?? BUILT_IN, next));
+    const loaded = await Promise.all(entries.map((e, i) => (e.indexes[prints[i]] || !e.versionId ? null
+      : loadIndex(e, prints[i]).catch(() => "none" as const))));
+    // With no server to draw that shape the pages stay as they are.
+    if (loaded.includes("none") || tool !== "none") return;
+    const now = measure();
+    if (now.width !== next.width || now.height !== next.height) return;
+    await remap(() => {
+      entries = entries.map((e, i) => (loaded[i] ? { ...e, indexes: { ...e.indexes, [prints[i]]: loaded[i] as PageIndex } } : e));
+      sheet = next;
+    });
+  }
 
   // Pictures: the screens either side first, then everything being played,
   // one at a time while nothing else is happening.
@@ -392,7 +451,7 @@
     const next = turn({ screen, half }, direction, list, all, halves);
     if (next.screen === screen && next.half === half) { if (startX) settle(screen, null, direction, startX); return; }
     chrome = false; panel = panel === "list" ? panel : null;
-    selected = null;
+    selected = null; whole();
     const moved = next.screen !== screen;
     if (moved && !half && !next.half) settle(screen, next.screen, direction, startX);
     else running?.stop();
@@ -408,11 +467,10 @@
   function jump(leafIndex: number) {
     running?.stop();
     at = Math.max(0, Math.min(leafIndex, all.length - 1));
-    half = false; selected = null;
+    half = false; selected = null; whole();
   }
 
   function close() {
-    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
     syncAll();
     go(setlistId ? `setlists/${setlistId}` : "library");
   }
@@ -480,9 +538,48 @@
     };
   });
 
-  function fullscreen() {
-    if (document.fullscreenElement) document.exitFullscreen?.();
-    else document.documentElement.requestFullscreen?.().catch(() => { notice = "This browser did not allow full screen."; });
+  async function fullscreen() {
+    if (!(await setFull(!full))) told = shell ? "The whole screen could not be taken." : "This browser did not allow full screen.";
+  }
+  $effect(() => {
+    const stop = onFull((on) => { full = on; });
+    // However this is left, what comes after has its bars back.
+    return () => { stop(); setFull(false); };
+  });
+
+  // ------------------------------------------------------------------ closer
+  //
+  // Two fingers hold a page closer, in the hand and while writing on it, and
+  // one finger then moves it.  Only the picture is scaled, so nothing that
+  // works out where a pen is has to know: it asks where the page is.
+  const whole = () => { zoom = WHOLE; closer = 1; };
+  const around = () => {
+    const box = scroller();
+    return { width: stageW, height: stageH, tall: box?.querySelector<HTMLElement>(".zoomer")?.offsetHeight || stageH, scroll: box?.scrollTop ?? 0 };
+  };
+  const touches = new Map<number, { x: number; y: number }>();
+  let pinch: { from: { x: number; y: number }; apart: number; was: Zoom } | null = null;
+  function fingers() {
+    const box = stage!.getBoundingClientRect(), [a, b] = [...touches.values()];
+    return { middle: { x: (a.x + b.x) / 2 - box.left, y: (a.y + b.y) / 2 - box.top }, apart: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) };
+  }
+  function letGo() {
+    pinch = null;
+    if (zoom.z < 1.08) whole(); else closer = zoom.z;
+  }
+  /** Closer or further with the buttons and the wheel, round a place on the stage. */
+  function zoomBy(times: number, round = { x: stageW / 2, y: stageH / 2 }) {
+    if (writing) commitText();
+    if (half) return;
+    zoom = zoomed(zoom, round, round, times, around());
+    letGo();
+  }
+  function onwheel(e: WheelEvent) {
+    if (!stage || (!e.ctrlKey && zoom.z === 1)) return;
+    e.preventDefault();
+    const box = stage.getBoundingClientRect(), round = { x: e.clientX - box.left, y: e.clientY - box.top };
+    if (e.ctrlKey) zoomBy(Math.exp(-e.deltaY / 400), round);
+    else zoom = zoomed(zoom, round, { x: round.x - e.deltaX, y: round.y - e.deltaY }, 1, around());
   }
 
   // ---------------------------------------------------------------- settings
@@ -522,26 +619,32 @@
    *  again).  It is in force at once and sent behind; the player stays on
    *  the same music while what is turned through changes. */
   const setPref = (key: Key, value: Prefs[Key] | undefined) => setPrefs({ [key]: value } as Overrides);
+  // What has been pressed and is still being laid out: a second press adds to
+  // it, and the panel shows it at once.
+  let coming: typeof prefsAll | null = $state.raw(null);
   function setPrefs(values: Overrides) {
     const scope = scopeNow;
     if (!scope) return;
-    const before = prefsAll;
+    const before = coming ?? prefsAll;
     const set = withValues(levelOf(before, scope), values);
     const next = withLevel(before, scope, set);
+    coming = next;
     running?.stop();
     remap(async () => {
       // A print not fetched yet is fetched before it is asked for, so that
       // no piece is without pages for a moment.
       const loaded = await Promise.all(entries.map((e) => {
-        const wanted = printOf(inForce(next, setlistId || null, e.pieceId).values);
+        const wanted = print(inForce(next, setlistId || null, e.pieceId).values);
         return e.indexes[wanted] || !e.versionId ? null : loadIndex(e, wanted).then((index) => [wanted, index] as const, () => null);
       }));
       entries = entries.map((e, i) => (loaded[i]?.[1] ? { ...e, indexes: { ...e.indexes, [loaded[i]![0]]: loaded[i]![1]! } } : e));
+      if (coming !== next) return;                 // one pressed since has this in it
       prefsAll = next;
-    }).catch((e) => { notice = (e as Error).message; });
+      coming = null;
+    }).catch((e) => { coming = null; notice = (e as Error).message; });
     savePrefs(api, before, scope, set).then((done) => {
       notice = done.sent ? "" : "Kept on this device. It is sent when the server can be reached.";
-    }, (e) => { prefsAll = before; notice = (e as Error).message; });
+    }, (e) => { coming = null; prefsAll = before; notice = (e as Error).message; });
   }
 
   // A piece opened before it was read has only its scan.  Whether it has
@@ -604,7 +707,7 @@
   }
   function stopAnnotating() {
     if (writing) commitText();
-    tool = "none"; selected = null; panel = null; cancelWork();
+    tool = "none"; selected = null; panel = null; cancelWork(); whole();
     syncAll();
   }
   function cancelWork() { live = null; ghost = []; hide = null; workLeaf = -1; drag = null; }
@@ -716,7 +819,7 @@
   }
 
   type Drag =
-    | { kind: "gesture"; id: number; x0: number; y0: number; t0: number; scroll0: number; scrolled: boolean; follows: -1 | 0 | 1 }
+    | { kind: "gesture"; id: number; x0: number; y0: number; t0: number; scroll0: number; scrolled: boolean; follows: -1 | 0 | 1; was?: Zoom }
     | { kind: "ink"; id: number; loc: Loc; points: Pt[]; highlighter: boolean }
     | { kind: "erase"; id: number; loc: Loc; gone: Map<string, Marking> }
     | { kind: "stamp"; id: number; loc: Loc }
@@ -730,7 +833,7 @@
   /** Whether a drag across moves the page with it: only where a turn slides,
    *  and a turn is a whole screen. */
   const follows = () => cur.turnBy !== "tap" && cur.animation === "slide" && !calm && !halves && !half
-    && !(cur.fit === "width" && !two) && !writing;
+    && !(cur.fit === "width" && !two) && !writing && zoom.z === 1;
 
   const inkWidth = () => settings.width * WIDTH_UNIT;
 
@@ -769,6 +872,19 @@
 
   function onpointerdown(e: PointerEvent) {
     if (e.pointerType === "pen") penSeen = true;
+    if (e.pointerType === "touch") {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      // A second finger: what the first began (a stroke, a page sliding) was not meant.
+      if (touches.size === 2 && !penDown && !half && !writing && stage) {
+        if (drag?.kind === "gesture" && drag.follows) { unstyle(scroller(), scroller(screen + drag.follows)); }
+        cancelWork();
+        stage.setPointerCapture?.(e.pointerId);
+        const { middle, apart } = fingers();
+        pinch = { from: middle, apart, was: zoom };
+        return;
+      }
+      if (pinch) return;
+    }
     if (drag || (e.pointerType === "mouse" && e.button !== 0)) return;
     if (writing) { commitText(); return; }
     const drawing = tool !== "none" && draws(e.pointerType, penSeen, penDown, settings.finger);
@@ -777,7 +893,7 @@
     if (!drawing || !loc) {
       // Anything that does not draw turns the page, as it does while reading.
       drag = { kind: "gesture", id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: e.timeStamp,
-               scroll0: scroller()?.scrollTop ?? 0, scrolled: false, follows: 0 };
+               scroll0: scroller()?.scrollTop ?? 0, scrolled: false, follows: 0, was: zoom };
       return;
     }
     if (e.pointerType === "pen") penDown = true;
@@ -800,7 +916,7 @@
         const hit = topAt(itemsOf(all[loc.leaf]), x, y, 14 / loc.rect.width);
         selected = hit?.m.id ?? null;
         if (hit) drag = { kind: "move", id: e.pointerId, loc, p: hit, x0: x, y0: y, far: false };
-        else drag = { kind: "gesture", id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: e.timeStamp, scroll0: scroller()?.scrollTop ?? 0, scrolled: true, follows: 0 };
+        else drag = { kind: "gesture", id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: e.timeStamp, scroll0: scroller()?.scrollTop ?? 0, scrolled: true, follows: 0, was: zoom };
       } else if (tool === "text") {
         drag = { kind: "text", id: e.pointerId, loc, x0: x, y0: y };
       } else if (isSpan(settings.stamp)) {
@@ -838,9 +954,22 @@
   }
 
   function onpointermove(e: PointerEvent) {
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && touches.size >= 2) {
+      const { middle, apart } = fingers();
+      zoom = zoomed(pinch.was, pinch.from, middle, apart / pinch.apart, around());
+      return;
+    }
     if (!drag || e.pointerId !== drag.id) return;
     if (drag.kind === "gesture") {
       const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+      if (zoom.z > 1 && drag.was) {
+        // A page held closer is moved by the finger, and does not turn.
+        if (!drag.scrolled && Math.hypot(dx, dy) < 8) return;
+        drag.scrolled = true;
+        zoom = zoomed(drag.was, { x: 0, y: 0 }, { x: dx, y: dy }, 1, around());
+        return;
+      }
       if (e.pointerType === "touch" && cur.fit === "width" && Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) {
         const box = scroller();
         if (box) { box.scrollTop = drag.scroll0 - dy; drag.scrolled = true; }
@@ -890,6 +1019,8 @@
   }
 
   function onpointerup(e: PointerEvent) {
+    touches.delete(e.pointerId);
+    if (pinch) { if (touches.size < 2) letGo(); return; }
     if (!drag || e.pointerId !== drag.id) return;
     const done = drag;
     drag = null;
@@ -909,7 +1040,7 @@
       if (what === "next" || what === "previous") { if (cur.turnBy !== "tap") step(what === "next" ? 1 : -1); }
       else if (what === "tap" && stage) {
         const box = stage.getBoundingClientRect();
-        const zone = cur.turnBy === "drag" ? "middle" : zoneAt(e.clientX - box.left, e.clientY - box.top, box.width, box.height, cur.zones);
+        const zone = cur.turnBy === "drag" || zoom.z > 1 ? "middle" : zoneAt(e.clientX - box.left, e.clientY - box.top, box.width, box.height, cur.zones);
         if (zone === "next") step(1);
         else if (zone === "previous") step(-1);
         else if (tool === "none") { chrome = !chrome; if (!chrome) panel = null; }
@@ -1106,11 +1237,11 @@
 
 <svelte:window {onkeydown} />
 
-<div class="viewer" class:annotating={tool !== "none"} data-leaf={at} data-half={half} data-where={where} data-title={entry?.title ?? ""}
-  data-waiting={waiting} data-tool={tool} data-paper={cur.paper} data-animation={cur.animation} data-step={cur.step} data-surround={cur.surround}
+<div class="viewer" bind:this={frame} class:annotating={tool !== "none"} data-leaf={at} data-half={half} data-where={where} data-title={entry?.title ?? ""}
+  data-waiting={waiting} data-tool={tool} data-paper={cur.paper} data-animation={cur.animation} data-step={cur.step} data-surround={cur.surround} data-zoom={Math.round(zoom.z * 100)} data-print={profile}
   data-fold={Math.round(fold.f * 1000) / 1000} style:background={surround}>
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="stage" bind:this={stage} class:drawing={tool !== "none"} {onpointerdown} {onpointermove} onpointerup={onpointerup}
+  <div class="stage" bind:this={stage} class:drawing={tool !== "none"} {onwheel} {onpointerdown} {onpointermove} onpointerup={onpointerup}
     onpointercancel={onpointerup} oncontextmenu={(e) => e.preventDefault()}>
     {#if loading}
       <p class="gate">Opening…</p>
@@ -1121,6 +1252,7 @@
         {@const leafIndexes = list[s]}
         <div class="screen" class:shown={s === screen} class:over={half && s === screen + 1} style:--fold={half && s === screen + 1 ? `${stageH - fold.px}px` : null} class:scrolls={cur.fit === "width" && !two}
           data-screen={s} aria-hidden={s !== screen}>
+          <div class="zoomer" style:transform={s === screen && zoom.z > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.z})` : null}>
           {#each leafIndexes as i (i)}
             {@const l = all[i]}
             {#if l.kind === "card"}
@@ -1139,9 +1271,10 @@
                 width={size.width} height={size.height} paper={paperOf(l)} items={itemsOf(l)}
                 hide={workLeaf === i ? hide : null} ghost={workLeaf === i ? ghost : []} live={workLeaf === i ? live : null}
                 picked={s === screen ? pickedOn(i) : null} doubts={doubtsOf(l)}
-                wait={s === screen || (half && s === screen + 1) ? 0 : s > screen ? 1 : 40} />
+                wait={s === screen || (half && s === screen + 1) ? 0 : s > screen ? 1 : 40} closer={s === screen ? closer : 1} />
             {/if}
           {/each}
+          </div>
         </div>
       {/each}
       {#if foldShown}<div class="fold" class:trying={!half} aria-hidden="true" style:top={`${fold.px}px`}></div>{/if}
@@ -1177,7 +1310,8 @@
       {/if}
       <button class="vbtn" class:on={panel === "view"} onclick={() => (panel = panel === "view" ? null : "view")} title="How the page is shown" aria-label="View settings"><Settings2 size={22} strokeWidth={1.75} /></button>
       <button class="vbtn" onclick={() => startAnnotating()} title="Write on the page" aria-label="Write on the page" disabled={leaf?.kind !== "page"}><Pencil size={22} strokeWidth={1.75} /></button>
-      <button class="vbtn wideonly" onclick={fullscreen} title="Full screen" aria-label="Full screen"><Maximize size={22} strokeWidth={1.75} /></button>
+      <button class="vbtn wideonly" onclick={fullscreen} title={full ? "Leave full screen" : "Full screen"} aria-label={full ? "Leave full screen" : "Full screen"} aria-pressed={full}>
+        {#if full}<Minimize size={22} strokeWidth={1.75} />{:else}<Maximize size={22} strokeWidth={1.75} />{/if}</button>
     </header>
   {/if}
 
@@ -1197,10 +1331,11 @@
           : level === "setlist" ? `Only while ${setlist?.name ?? "this set list"} is played. A piece's own settings still win.`
           : `Only for ${entry?.title || "this piece"}, wherever it is played.`}</p>
         {#if scopeNow}
-          <ViewerPrefs all={prefsAll} scope={scopeNow} context={{ setlist: setlistId || null, piece: entry?.pieceId ?? null }}
+          <ViewerPrefs all={coming ?? prefsAll} scope={scopeNow} context={{ setlist: setlistId || null, piece: entry?.pieceId ?? null }}
             onset={setPref} onsetmany={setPrefs} onpreview={(key, value) => { if (key === "part") trying = value as number | null; }} compact />
         {/if}
         <div class="eyebrow">This device only</div>
+        <label class="check"><input type="checkbox" bind:checked={settings.full} onchange={() => setFull(settings.full)} /><span>Use the whole screen<small>{shell && /Android/.test(navigator.userAgent) ? "Hides the status bar and the navigation bar while a piece is open. Swipe in from the edge to see them for a moment." : "A piece opens in full screen."}</small></span></label>
         <label class="check"><input type="checkbox" bind:checked={settings.finger} /><span>A finger may draw<small>Until a pen touches the screen. After that, only the pen draws and a finger turns the page.</small></span></label>
         <p class="hint">{!cur.awake ? "The screen is not kept on (see Keep the screen on)." : awake === "on" ? "The screen is kept awake while this is open." : awake === "unsupported" ? "This browser cannot keep the screen awake: set the device's screen timeout yourself." : "The screen is not being kept awake just now."}</p>
       {:else if panel === "goto"}
@@ -1277,7 +1412,8 @@
   {#if tool === "none" && !loading && !fatal && unplaced.length && chrome}
     <button class="pill" onclick={() => (panel = "unplaced")}>{unplaced.length} marking{unplaced.length === 1 ? "" : "s"} could not be placed on this version</button>
   {/if}
-  {#if (trouble || (told && tool !== "none")) && (chrome || tool !== "none")}<p class="pill quiet" role="status">{trouble || told}</p>{/if}
+  {#if zoom.z > 1 && tool === "none"}<button class="pill back" onclick={whole}>{Math.round(zoom.z * 100)}% · Whole page</button>{/if}
+  {#if (trouble || told) && (chrome || tool !== "none")}<p class="pill quiet" role="status">{trouble || told}</p>{/if}
 
   {#if tool !== "none"}
     <div class="tray">
@@ -1342,6 +1478,10 @@
         <button class="vbtn" class:on={panel === "layers"} onclick={() => (panel = panel === "layers" ? null : "layers")} title="Layers, and clear the page" aria-label="Layers"><Layers size={22} strokeWidth={1.75} /></button>
         <span class="grow"></span>
         {#if waiting}<span class="lbl figure" title="Changes not yet on the server">{waiting} to send</span>{/if}
+        <button class="vbtn mouse" onclick={() => zoomBy(1 / 1.5)} disabled={zoom.z === 1} title="Further away" aria-label="Zoom out"><ZoomOut size={22} strokeWidth={1.75} /></button>
+        <button class="vbtn figure" onclick={whole} disabled={zoom.z === 1} title="The whole page" aria-label="The whole page">{Math.round(zoom.z * 100)}%</button>
+        <button class="vbtn mouse" onclick={() => zoomBy(1.5)} title="Closer. Two fingers do it too." aria-label="Zoom in"><ZoomIn size={22} strokeWidth={1.75} /></button>
+        <span class="sep"></span>
         <button class="vbtn" onclick={() => step(-1)} title="Previous page" aria-label="Previous page"><ChevronLeft size={24} strokeWidth={1.75} /></button>
         <button class="vbtn" onclick={() => step(1)} title="Next page" aria-label="Next page"><ChevronRight size={24} strokeWidth={1.75} /></button>
       </div>
@@ -1357,6 +1497,8 @@
   .screen { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px;
     visibility: hidden; pointer-events: none; }
   .screen.shown { visibility: visible; pointer-events: auto; }
+  .zoomer { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; justify-content: center; gap: 8px; transform-origin: 0 0; }
+  .scrolls .zoomer { align-self: flex-start; align-items: flex-start; }
   .screen.scrolls { align-items: flex-start; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
   /* The top half of the next page, over the top of this one. */
   .screen.over { visibility: visible; clip-path: inset(0 0 var(--fold, 50%) 0); z-index: 2; }
@@ -1440,9 +1582,13 @@
   .pill { position: absolute; left: 50%; transform: translateX(-50%); bottom: 14px; z-index: 9; margin: 0; max-width: calc(100% - 24px);
     padding: 10px 16px; border-radius: 999px; border: 1px solid var(--caution-line); background: var(--caution-bg); color: var(--caution);
     font: var(--text-control) var(--font-ui); cursor: pointer; text-align: center; }
+  .pill.back { border-color: var(--line-popover); background: var(--popover); color: var(--text); min-height: 44px; }
   .pill.quiet { bottom: auto; top: 72px; cursor: default; }
   .annotating .pill.quiet { top: 10px; }
 
+  @media (pointer: coarse) { .mouse { display: none; } }  /* two fingers do it */
+  /* An upright tablet has room for the tools and the page buttons and no more. */
+  @media (max-width: 900px) { .tray .tools .sep, .tray .tools .lbl { display: none; } }
   .tray { flex: none; background: var(--chrome); border-top: 1px solid var(--line); display: flex; flex-direction: column;
     padding-bottom: env(safe-area-inset-bottom); z-index: 11; max-height: 70%; }
   .stamps { padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line-soft); max-height: 44vh; display: flex; min-height: 0; }

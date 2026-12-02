@@ -61,15 +61,42 @@ from .store import Store
 # page read is kept only where the line is this full.  Kept always, a line too
 # wide for the sheet left its last bar alone on the next: 10 of 81 systems of a
 # 403-bar part held one bar, 1 of 68 with this, and it takes 8 pages for 9.
-LINES = {"breaksSmartSb": 0.6}
+#
+# A system taller than the page (a score of nineteen staves) makes the page
+# taller: its lowest staves used to be drawn off the bottom edge.
+LINES = {"breaksSmartSb": 0.6, "shrinkToFit": True}
+# A page in the shape of a screen has its lines spread over all of it.
+FILLED = {"justifyVertically": True}
 PROFILES = {
     "page": (2100, 2970),    # an upright sheet
     "large": (1500, 2121),   # the same sheet, print 1.4 times the size
     "wide": (2100, 1312),    # a screenful on a 16:10 tablet lying down
 }
+# A page in the shape of the device's own screen (`s2100x3350`): normal or large
+# print, and a height in steps, so that two tablets alike share their pages and
+# a window being resized does not have one drawn for every pixel.
+_SCREEN = re.compile(r"^s(2100|1500)x(\d{3,4})$")
+SCREEN_STEP = 50
+SCREEN_HEIGHTS = (900, 5000)
+# What can be chosen; the device turns the first two into a shape.
+PRINTS = ("screen", "screenlarge", *PROFILES)
+
+
+def page_size(profile: str) -> tuple[int, int] | None:
+    """The width and height a profile is drawn at, or None: no such one."""
+    if profile in PROFILES:
+        return PROFILES[profile]
+    shape = _SCREEN.match(profile)
+    if shape is None:
+        return None
+    width, height = int(shape.group(1)), int(shape.group(2))
+    low, high = SCREEN_HEIGHTS
+    return (width, height) if low <= height <= high and height % SCREEN_STEP == 0 else None
+
+
 # Part of the cache key, with `render.LAYOUT`: change it when the index or
 # the ids change.
-VIEW = "7"
+VIEW = "8"
 
 SURFACES = ("scan", "score")
 KINDS = ("ink", "stamp", "span", "text")
@@ -379,6 +406,17 @@ def head_apart(tree: ET.ElementTree) -> ET.ElementTree:
         if words.get("justify") in ("left", "right", None):
             words.set("valign", "middle")
     return tree
+
+
+def as_on_the_stand(tree: ET.ElementTree, title: str = "") -> ET.ElementTree:
+    """The file with its head as the viewer prints it where nothing is set:
+    the instruments once and under each other, a title where the piece has
+    one, and no two texts through each other.  Review, Proofread and the
+    editor drew the file as it stands, so what the viewer had long put right
+    (a list of six instruments printed twice, the second time across the
+    first line of music) was still there.  The copy, never the file; no bar
+    and no note is touched."""
+    return head_apart(instruments_apart(with_title(one_name(tree), title)))
 
 
 # ---------------------------------------------------------------- the head
@@ -752,7 +790,7 @@ SETTINGS: dict[str, object] = {
     "surface": ("last", "score", "scan"),
     "two": bool,
     "fit": ("page", "width"),
-    "profile": tuple(PROFILES),
+    "profile": PRINTS,
     "doubts": bool,
     "card": bool,
     "keys": ("all", "pages", "sideways", "updown", "space"),
@@ -854,6 +892,7 @@ class Push(BaseModel):
 
 
 class SetlistBody(BaseModel):
+    id: str | None = None          # a new list's, where the device has named it already
     name: str | None = None
     items: list[dict] | None = None
 
@@ -914,7 +953,8 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         comma between), `movements`, `texts` and `instruments` are how the player
         wants it printed, and are part of what the layout is kept under.  Returns the
         cache kind."""
-        if profile not in PROFILES:
+        size = page_size(profile)
+        if size is None:
             raise HTTPException(404, "There is no such page size.")
         hidden = sorted({h for h in hide.split(",") if h})
         if (any(h not in HIDEABLE for h in hidden) or movements not in MOVEMENTS
@@ -950,7 +990,8 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             if instruments == "lines":
                 tree = instruments_apart(tree)
             breaks = page_breaks(tree, movement_starts(tree), movements)
-            width, height = PROFILES[profile]
+            width, height = size
+            options = LINES if profile in PROFILES else {**LINES, **FILLED}
             pages: list[str] = []
             try:
                 for piece in in_movements(on_side(without(tree, hidden), texts), breaks):
@@ -959,7 +1000,7 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                     if not rows:
                         piece = head_apart(piece)
                     made = render.draw_pages(ET.tostring(piece.getroot(), encoding="unicode"),
-                                             width, height, LINES)
+                                             width, height, options)
                     if rows and made:
                         made[0] = set_head(made[0], rows)
                     # Verovio's own page header ("– 2 –" from the second page
@@ -1247,6 +1288,23 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             raise HTTPException(404, "There is no such set list.")
         return row
 
+    def chosen_id(wanted: str | None) -> str:
+        """A device with no network names what it makes, and sends it when it
+        can.  Sent twice (the first answer was lost) it is still one."""
+        if wanted is None:
+            return store.new_id()
+        if not _ID.match(wanted):
+            raise HTTPException(422, "That is not an id a set list can have.")
+        return wanted
+
+    def there(device: auth.Device, setlist_id: str) -> bool:
+        with store.db(write=False) as db:
+            row = db.execute("SELECT account_id FROM setlists WHERE id = ?",
+                             (setlist_id,)).fetchone()
+        if row is not None and row["account_id"] != device.account_id:
+            raise HTTPException(409, "That id is taken.")
+        return row is not None
+
     def named(name: str | None) -> str:
         name = (name or "").strip()
         if not name:
@@ -1276,7 +1334,9 @@ def install(app: FastAPI, store: Store, require_device) -> None:
     @app.post("/api/setlists")
     def create_setlist(body: SetlistBody, device: auth.Device = Depends(require_device)):
         name, items = named(body.name), entries(device, body.items or [])
-        fresh, now = store.new_id(), time.time()
+        fresh, now = chosen_id(body.id), time.time()
+        if there(device, fresh):
+            return describe(setlist_row(device, fresh), titles(device))
         with store.db() as db:
             db.execute("INSERT INTO setlists (id, account_id, name, items_json, created, updated) "
                        "VALUES (?,?,?,?,?,?)", (fresh, device.account_id, name, items, now, now))
@@ -1304,10 +1364,13 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         return describe(setlist_row(device, setlist_id), titles(device))
 
     @app.post("/api/setlists/{setlist_id}/duplicate")
-    def duplicate_setlist(setlist_id: str, device: auth.Device = Depends(require_device)):
+    def duplicate_setlist(setlist_id: str, body: SetlistBody | None = None,
+                          device: auth.Device = Depends(require_device)):
         row = setlist_row(device, setlist_id)
         items = [{**item, "id": store.new_id()} for item in json.loads(row["items_json"])]
-        fresh, now = store.new_id(), time.time()
+        fresh, now = chosen_id(body.id if body else None), time.time()
+        if there(device, fresh):
+            return describe(setlist_row(device, fresh), titles(device))
         with store.db() as db:
             db.execute("INSERT INTO setlists (id, account_id, name, items_json, created, updated) "
                        "VALUES (?,?,?,?,?,?)", (fresh, device.account_id,

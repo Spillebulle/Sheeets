@@ -27,7 +27,7 @@ MuseScore, Sibelius, Dorico and Finale all open.
 
 ## Download the app
 
-**Sheeets 0.1.2.** Sheeets also runs as a server (`sheeets serve`, or the image
+**Sheeets 0.1.3.** Sheeets also runs as a server (`sheeets serve`, or the image
 in [`docker/`](docker/README.md)) with an interface for uploading scans,
 reviewing the doubts, editing, and playing from the result on a music stand.
 Any browser can open it. The app is that same interface in a window of its
@@ -37,11 +37,11 @@ for the notes.
 
 | Your system | x86-64 | ARM64 |
 |---|---|---|
-| Android 7 and later | not built | [`.apk`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.2/sheeets-0.1.2.apk), also for 32-bit ARM |
-| Windows 11, Windows 10 | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.2/sheeets-setup-0.1.2-x64.exe) | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.2/sheeets-setup-0.1.2-arm64.exe) |
-| Debian, Ubuntu, Mint, Pop!_OS | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.2/sheeets_0.1.2_amd64.deb) | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.2/sheeets_0.1.2_arm64.deb) |
-| Fedora, RHEL, openSUSE | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.2/sheeets-0.1.2-1.x86_64.rpm) | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.2/sheeets-0.1.2-1.aarch64.rpm) |
-| Any other Linux | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.2/Sheeets-0.1.2-x86_64.AppImage), one file with nothing to install | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.2/Sheeets-0.1.2-aarch64.AppImage) |
+| Android 7 and later | not built | [`.apk`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/sheeets-0.1.3.apk), also for 32-bit ARM |
+| Windows 11, Windows 10 | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/sheeets-setup-0.1.3-x64.exe) | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/sheeets-setup-0.1.3-arm64.exe) |
+| Debian, Ubuntu, Mint, Pop!_OS | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/sheeets_0.1.3_amd64.deb) | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/sheeets_0.1.3_arm64.deb) |
+| Fedora, RHEL, openSUSE | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/sheeets-0.1.3-1.x86_64.rpm) | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/sheeets-0.1.3-1.aarch64.rpm) |
+| Any other Linux | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/Sheeets-0.1.3-x86_64.AppImage), one file with nothing to install | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/Sheeets-0.1.3-aarch64.AppImage) |
 
 The app needs a Sheeets server to talk to: it reads no page itself and keeps
 nothing offline yet. It asks for the server's address the first time it
@@ -581,7 +581,7 @@ repository, and the tests draw their own synthetic pages (`tools/make_fixture.py
 ## Tests
 
 ```console
-python -m pytest          # 1,679 tests, no score and no OMR engine required
+python -m pytest          # 1,692 tests, no score and no OMR engine required
 ```
 
 ## Licence

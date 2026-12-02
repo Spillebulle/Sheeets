@@ -4,6 +4,21 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.1.3
+
+- In the apps, the staff lines, stems and barlines were missing from the music in the editor, Review and Proofread. This came with 0.1.2 and is fixed. The browser was never affected.
+- On a tablet the editor gives the music the whole screen. Scan, Bar, Piece, Doubts and Changes open from buttons over the music and close again; the scan opens above the music, the others in a window on top of it.
+- The editor, Review and Proofread show the top of the piece as the viewer does, with each instrument named once.
+- A piece opens in full screen on a tablet, without the status bar and the navigation bar. Swipe in from the edge to see them for a moment. Settings, On this device turns it off. The full screen button in the viewer works in the apps.
+- The viewer lays the lines out for the screen they are shown on, so a tall tablet gets more lines on a page and no empty band above and below. Turn the tablet and the pages are laid out again. The viewer's settings still have the A4 sheet.
+- Two fingers hold a page closer, also while you write on it. One finger moves it, and the button with the percentage goes back to the whole page.
+- A page with a system taller than the page was cut off at the bottom. It is now made to fit.
+- Upload takes many files at once. Each PDF becomes a piece, images are the pages of one piece or a piece each, and you can give each a title before it is sent.
+- Upload can keep a scan without reading it. You can play from it and write on it like any piece, and have it read later from the Library or the Upload list.
+- Uploading more than three pieces to be read says first that it takes a while.
+- Pressing two of the viewer's settings quickly no longer loses the first.
+- The server has to be updated to this release too. With an older one the engraving cannot be laid out for the screen.
+
 ## 0.1.2
 
 - The app says when there is a newer version and updates itself. On Windows, and with the AppImage, Update downloads it, puts it in and starts the app again. On Android it downloads it and opens Android's installer, which asks you to confirm; the first time it also asks whether Sheeets may install apps. For a `.deb` or an `.rpm` it names the file and links to it.

@@ -94,3 +94,26 @@ def test_a_score_is_drawn_the_same_in_a_process_of_its_own():
         assert _bars(render.draw_pages(music)[0]) == here       # and it goes on drawing
     finally:
         render.draw_apart(0)
+
+
+def test_the_editors_first_page_has_the_head_the_viewer_prints():
+    """The player's instruments were printed twice, over the first line of music."""
+    from sheeets.server import viewer
+
+    tree = _score(8)
+    root, name = tree.getroot(), "Glockenspiel, Tam-tam"
+    root.find("part-list/score-part/part-name").text = name
+    credit = ET.Element("credit", page="1")
+    ET.SubElement(credit, "credit-type").text = "part name"
+    ET.SubElement(credit, "credit-words", justify="left", valign="top").text = name
+    root.insert(0, credit)
+    bare, _ = one_page.draw(tree, [0], 0, {})
+    svg, _ = one_page.draw(tree, [0], 0, {}, lambda t: viewer.as_on_the_stand(t, "The piece"))
+
+    def texts(drawn):
+        return [" ".join("".join(t.itertext()).split()) for t in ET.fromstring(drawn).iter("{http://www.w3.org/2000/svg}text")]
+
+    assert texts(bare).count(name) == 2
+    assert [texts(svg).count(t) for t in (name, "Glockenspiel", "Tam-tam", "The piece")] == [0, 1, 1, 1]
+    assert _bars(svg) == _bars(bare)
+    assert root.find("part-list/score-part/part-name").get("print-object") is None     # the file is as it was

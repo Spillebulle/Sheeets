@@ -13,6 +13,7 @@ import asyncio
 import hmac
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -63,6 +64,9 @@ class SignIn(BaseModel):
 
 # The width the interface asks for a scan at (`SCAN_WIDTH` in `lib/pages.ts`).
 SCAN_WIDTH = 2200
+
+
+PIECE_ID = re.compile(r"^[A-Za-z0-9_-]{6,40}$")
 
 
 class ReviewState(BaseModel):
@@ -310,11 +314,28 @@ def create_app(settings: Settings) -> FastAPI:
                 raise HTTPException(413, too_big)
             arrived.append((Path(item.filename or "upload").name, data))
         title = str(form.get("title") or "").strip()
+        # "0": keep the scan and do not read it.  It can be read later
+        # (`rescan`), and is played from and written on like any other.
+        read = str(form.get("read") or "1") != "0"
+        # A device that could not hear the first answer sends the piece again
+        # under the id it gave it, and it is still one piece.
+        wanted = str(form.get("id") or "") or None
+        if wanted is not None and not PIECE_ID.match(wanted):
+            raise HTTPException(422, "That is not an id a piece can have.")
         # Opening PDFs, hashing and writing are slow; off the event loop, so
         # one upload does not stall every other request.
-        return await run_in_threadpool(store_piece, device, arrived, title)
+        return await run_in_threadpool(store_piece, device, arrived, title, read, wanted)
 
-    def store_piece(device: auth.Device, arrived: list[tuple[str, bytes]], title: str) -> dict:
+    def store_piece(device: auth.Device, arrived: list[tuple[str, bytes]], title: str,
+                    read: bool, wanted: str | None) -> dict:
+        if wanted:
+            with store.db(write=False) as db:
+                taken = db.execute("SELECT * FROM pieces WHERE id = ?", (wanted,)).fetchone()
+            if taken is not None:
+                if taken["account_id"] != device.account_id:
+                    raise HTTPException(409, "That id is taken.")
+                there = describe_piece(taken)
+                return {"piece": there, "job": there["job"]}
         received: list[tuple[str, bytes, str]] = []
         for name, data in arrived:
             try:
@@ -334,7 +355,7 @@ def create_app(settings: Settings) -> FastAPI:
         # prints is offered beside it when the reading arrives.
         chosen = bool(title)
         title = title or Path(received[0][0]).stem
-        piece = store.new_id()
+        piece = wanted or store.new_id()
         now = time.time()
         with store.db() as db:
             db.execute("INSERT INTO pieces (id, account_id, title, created) VALUES (?,?,?,?)",
@@ -344,9 +365,10 @@ def create_app(settings: Settings) -> FastAPI:
             for position, (name, data, kind) in enumerate(received):
                 db.execute("INSERT INTO uploads VALUES (?,?,?,?,?)",
                            (piece, position, store.put_blob(data), name, kind))
-        job = jobs.enqueue(store, piece, now=now)
-        return {"piece": describe_piece(piece_row(device, piece)),
-                "job": jobs.get(store, job).as_dict()}
+        if read:
+            jobs.enqueue(store, piece, now=now)
+        made = describe_piece(piece_row(device, piece))
+        return {"piece": made, "job": made["job"]}
 
     @app.get("/api/pieces")
     def list_pieces(device: auth.Device = Depends(require_device)):

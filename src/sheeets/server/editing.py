@@ -20,6 +20,7 @@ import json
 import re
 import threading
 import time
+from functools import partial
 from collections import OrderedDict
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -32,7 +33,7 @@ from pydantic import BaseModel
 from .. import edits, formats, front_matter
 from .. import notes as notes_mod
 from ..review import order as reading_order
-from . import auth, details, one_page
+from . import auth, details, one_page, viewer
 from .drawings import Drawings
 from .store import Store
 
@@ -282,7 +283,8 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
                     # tap the next one in beside it.  The widest minimum
                     # Verovio allows.
                     held[first], state["starts"] = one_page.draw(
-                        tree, starts, at, {"measureMinWidth": 30})
+                        tree, starts, at, {"measureMinWidth": 30},
+                        partial(viewer.as_on_the_stand, title=drawings.title(row)))
                 # A page that holds less than it was thought to hands its last
                 # bars on, and the bar wanted may be one of them.
                 if measure is None or one_page.page_of(state["starts"], measure) == at:

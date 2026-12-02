@@ -21,7 +21,7 @@ const shot = async (name) => {
   await page.waitForTimeout(700);
   const path = `${out}/${String(++step).padStart(2, "0")}-${name}.png`;
   await page.screenshot({ path });
-  console.log(path, "|", (await page.locator(".hint").textContent())?.trim(), "|",
+  console.log(path, "|", (await page.locator(".hint").last().textContent())?.trim(), "|",
     (await page.locator(".pane.reading .where").textContent())?.trim(), "|", (await page.locator(".note").count()) ? (await page.locator(".note").first().textContent())?.trim() : "");
 };
 const tap = async (locator, options) => (touch ? locator.tap(options) : locator.click(options));
@@ -75,15 +75,15 @@ await shot("second-note-written");
 await tap(tool("Select:"));
 
 // the bar panel: a bar after, a time signature
-await tap(page.locator(".pane.side .seg button", { hasText: "Bar" }));
+await tap(page.locator(".pane .seg button:visible", { hasText: "Bar" }));
 await tap(page.locator("button", { hasText: "Empty bar after" }));
 await shot("bar-put-in");
-await tap(page.locator(".pane.side .seg button", { hasText: "Changes" }));
+await tap(page.locator(".pane .seg button:visible", { hasText: "Changes" }));
 await shot("changes-listed");
-await tap(page.locator(".pane.side .seg button", { hasText: "Doubts" }));
-await tap(page.locator(".pane.side .row").first());
+await tap(page.locator(".pane .seg button:visible", { hasText: "Doubts" }));
+if (await page.locator(".pane.side .row").count()) await tap(page.locator(".pane.side .row").first());
 await shot("doubt-picked");
-await tap(page.locator(".pane.side .seg button", { hasText: "Scan" }));
+await tap(page.locator(".pane .seg button:visible", { hasText: "Scan" }));
 
 await tap(page.locator("button", { hasText: "Save as new version" }));
 await page.waitForTimeout(1500);

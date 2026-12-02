@@ -7,12 +7,14 @@ new version, and before anybody opens it.
 
 from __future__ import annotations
 
+import hashlib
 import sys
 import threading
+from functools import partial
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
-from . import one_page, render
+from . import one_page, render, viewer
 from .store import Store
 
 
@@ -35,9 +37,16 @@ class Drawings:
         shas = [r["sha"] for r in rows[1:]]
         return shas if all(self.store.blob_path(sha).exists() for sha in shas) else []
 
+    def title(self, row) -> str:
+        """What the library calls the piece: printed where its file has no title."""
+        with self.store.db(write=False) as db:
+            named = db.execute("SELECT title FROM pieces WHERE id = ?", (row["piece_id"],)).fetchone()
+        return (named["title"] or "").strip() if named else ""
+
     def pages(self, row) -> list[str]:
         """The blobs of a version's pages, drawn if they are not kept."""
-        kind = f"svg{render.LAYOUT}"
+        title = self.title(row)
+        kind = f"svg{render.LAYOUT}.{viewer.VIEW}-{hashlib.sha256(title.encode()).hexdigest()[:12]}"
         shas = self._kept(row["id"], kind)
         if shas:
             return shas
@@ -47,12 +56,14 @@ class Drawings:
             shas = self._kept(row["id"], kind)
             if shas:
                 return shas
-            svgs = render.score_pages_svg(self.store.blob_path(row["musicxml_sha"]))
+            svgs = render.score_pages_svg(self.store.blob_path(row["musicxml_sha"]),
+                                          dress=partial(viewer.as_on_the_stand, title=title))
             shas = [self.store.put_blob(svg.encode()) for svg in svgs]
             count = self.store.put_blob(str(len(shas)).encode())
             with self.store.db() as db:
-                db.execute("DELETE FROM renders WHERE version_id = ? AND kind = ?",
-                           (row["id"], kind))
+                # Also as they were drawn before, or under the piece's old name.
+                db.execute("DELETE FROM renders WHERE version_id = ? AND kind LIKE 'svg%'",
+                           (row["id"],))
                 db.executemany("INSERT INTO renders VALUES (?,?,?,0,?)",
                                [(row["id"], kind, n, sha) for n, sha in enumerate([count, *shas])])
         return shas

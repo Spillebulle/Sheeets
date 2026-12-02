@@ -17,6 +17,7 @@ from __future__ import annotations
 import copy
 import re
 from bisect import bisect_right
+from typing import Callable
 from xml.etree import ElementTree as ET
 
 from .. import edits
@@ -114,16 +115,22 @@ def _open(measure: ET.Element, held: dict) -> None:
         measure.insert(at, opening)
 
 
-def draw(tree: ET.ElementTree, starts: list[int], page: int, options: dict
+def draw(tree: ET.ElementTree, starts: list[int], page: int, options: dict,
+         dress: Callable[[ET.ElementTree], ET.ElementTree] = lambda tree: tree
          ) -> tuple[str, list[int]]:
-    """Page number `page` (from 0) and the starts as they then are."""
+    """Page number `page` (from 0) and the starts as they then are.  `dress`
+    is what is done to the head of the first page before it is drawn."""
     bars = max((len(part.findall("measure")) for part in tree.getroot().findall("part")), default=0)
     first = starts[page]
     expected = starts[page + 1] if page + 1 < len(starts) else bars
     more = _MORE
     while True:
         end = min(expected + more, bars)
-        svg, after = render.draw_first(window(tree, first, end),
+        music = window(tree, first, end)
+        if first == 0:
+            music = ET.tostring(dress(ET.ElementTree(ET.fromstring(music))).getroot(),
+                                encoding="unicode")
+        svg, after = render.draw_first(music,
                                        {**options, **({"header": "none"} if first else {})})
         if after or end >= bars:
             break

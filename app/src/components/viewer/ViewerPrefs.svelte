@@ -60,8 +60,8 @@
         hint: "As last time is what this device showed it as. A piece with only one of the two opens on what it has." },
       { key: "two", label: "Lying down", options: [["true", "Two pages"], ["false", "One page"]], hint: "Two pages side by side when the screen is wider than it is tall." },
       { key: "fit", label: "Fit", options: [["page", "Whole page"], ["width", "Page width"]] },
-      { key: "profile", label: "Print", options: [["page", "Normal"], ["large", "Large"], ["wide", "Wide"]],
-        hint: "The engraving only. Large is the same sheet with bigger notes; Wide is laid out a screenful at a time for a screen lying down." },
+      { key: "profile", label: "Print", options: [["screen", "Fills the screen"], ["screenlarge", "Fills it, large"], ["page", "A4 sheet"], ["large", "A4, large"], ["wide", "Wide"]],
+        hint: "The engraving only. Fills the screen: each device lays the lines out for its own screen, so a tall one gets more of them. The others are the same page everywhere." },
       { key: "doubts", label: "Mark doubtful bars", options: [["true", "Yes"], ["false", "No"]], hint: "Bars with a doubt still open, on the engraving." },
     ] },
     { name: "Printed round the music", rows: [

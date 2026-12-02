@@ -8,6 +8,7 @@
   import PrefsEditor from "../components/viewer/PrefsEditor.svelte";
   import { applyTheme, loadTheme, type Theme } from "../lib/theme";
   import { full, relative } from "../lib/time";
+  import { loadSettings, saveSettings } from "../lib/viewer";
 
   type Device = {
     id: string; label: string; kind: string; created: number;
@@ -32,6 +33,11 @@
 
   let theme: Theme = $state(loadTheme());
   let devices: Device[] = $state([]);
+  let whole = $state(loadSettings().full);
+  function setWhole(on: boolean) {
+    whole = on;
+    saveSettings({ ...loadSettings(), full: on });
+  }
   let error = $state("");
 
   function choose(next: Theme) {
@@ -108,6 +114,22 @@
       {#each themes as option (option.id)}
         <button class:on={theme === option.id} onclick={() => choose(option.id)}>{option.label}</button>
       {/each}
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="eyebrow">On this device</div>
+  <div class="setting">
+    <div class="grow">
+      <div class="title">Open pieces in full screen</div>
+      <div class="hint">{shell && /Android/.test(navigator.userAgent)
+        ? "Hides the status bar and the navigation bar while a piece is open. Swipe in from the edge to see them for a moment."
+        : "The button in the viewer's top bar changes it for the piece that is open."}</div>
+    </div>
+    <div class="seg" role="group" aria-label="Open pieces in full screen">
+      <button class:on={whole} aria-pressed={whole} onclick={() => setWhole(true)}>Yes</button>
+      <button class:on={!whole} aria-pressed={!whole} onclick={() => setWhole(false)}>No</button>
     </div>
   </div>
 </section>

@@ -132,7 +132,10 @@ function tools(page) {
   // one page, so that what is drawn is easy to find again
   await page.locator('[aria-label="View settings"]').click();
   await t.shot("view-settings");
+  await t.setting("profile", "A4 sheet");     // the same page whatever the window: what is counted below is on it
   await t.setting("two", "One page");
+  await page.waitForFunction(() => document.querySelector(".viewer").dataset.print.startsWith("page"), null, { timeout: 10000 });
+  await page.waitForFunction(() => document.querySelectorAll(".paper").length === 1, null, { timeout: 10000 }).catch(() => {});
   await t.shut();
   check("one page at a time when asked", (await t.count(".paper")) === 1, await t.where());
 
@@ -265,11 +268,11 @@ function tools(page) {
 
   // the same markings at another print size
   await t.settings();
-  await t.setting("profile", "Large");
+  await t.setting("profile", "A4, large");
   await page.waitForTimeout(900);
   check("large print keeps the markings with their bars", (await t.marks()) > 0, `${await t.marks()} on this page; ${await t.where()}`);
   await t.shot("large-print");
-  await t.setting("profile", "Normal");
+  await t.setting("profile", "A4 sheet");
   await page.waitForTimeout(600);
   await t.setting("paper", "Night");
   await t.shot("night-paper");
@@ -580,7 +583,7 @@ function tools(page) {
   await t.shut();
   await t.shot("title-hidden");
   const saw = [];
-  page.on("request", (r) => { if (/\/view\/page\/\d+\.svg/.test(r.url())) saw.push(r.url()); });
+  page.on("request", (r) => { if (/\/view\/\w+\/\d+\.svg/.test(r.url())) saw.push(r.url()); });
   await t.open(`view/${piece}`);
   await page.waitForTimeout(600);
   check("a hidden heading is part of how the pages are asked for", saw.length > 0 && saw.every((u) => u.includes("hide=title")), saw[0]);
@@ -665,7 +668,7 @@ function tools(page) {
 // ------------------------------------------- the history: back to any row, kept over a reload
 {
   await plainSettings();
-  await put("/api/viewer-settings/common", { two: false });
+  await put("/api/viewer-settings/common", { two: false, profile: "page" });
   const list = await api(`/api/setlists/${setlist}`);
   const quiet = list.items[2].piece_id;                     // a piece nothing else here draws on
   const held = await api(`/api/pieces/${quiet}/annotations`);

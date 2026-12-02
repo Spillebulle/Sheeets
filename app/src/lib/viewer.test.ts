@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { draws, dragTurns, gesture, inkColour, keyAction, leafOf, leaves, pageSize, screenOf, screens, turn, used, zoneAt } from "./viewer";
+import { draws, dragTurns, gesture, inkColour, keyAction, leafOf, leaves, pageSize, screenOf, screens, turn, used, zoneAt, zoomed } from "./viewer";
+
+describe("a page held closer", () => {
+  const box = { width: 800, height: 1200, tall: 1200, scroll: 0 };
+  const whole = { z: 1, x: 0, y: 0 };
+
+  it("keeps the same music between the two fingers", () => {
+    const at = zoomed(whole, { x: 400, y: 300 }, { x: 420, y: 310 }, 2, box);
+    // what was at 400, 300 is at 420, 310
+    expect([at.z, at.x + 2 * 400, at.y + 2 * 300]).toEqual([2, 420, 310]);
+  });
+
+  it("is never smaller than the whole page, nor past its edges", () => {
+    expect(zoomed(whole, { x: 10, y: 10 }, { x: 10, y: 10 }, 0.3, box)).toEqual(whole);
+    const at = zoomed({ z: 2, x: 0, y: 0 }, { x: 0, y: 0 }, { x: 500, y: 500 }, 1, box);
+    expect([at.x, at.y]).toEqual([0, 0]);
+    const far = zoomed({ z: 2, x: 0, y: 0 }, { x: 0, y: 0 }, { x: -5000, y: -5000 }, 1, box);
+    expect([far.x, far.y]).toEqual([-800, -1200]);
+  });
+});
 
 describe("what there is to turn through", () => {
   it("is a piece's pages, with a card before every piece after the first", () => {

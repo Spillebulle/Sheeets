@@ -9,8 +9,16 @@ builds or releases them. The measurements behind the choices are in
 
 It is a thin shell. The window loads the same built files the server gives a
 browser (`src/sheeets/server/web/`, from `npm run build`), and the page talks
-to a Sheeets server over the public API, itself, with `fetch`. Nothing goes
-through Rust except opening a link in the system's browser.
+to a Sheeets server over the public API, itself, with `fetch`. Rust opens a
+link in the system's browser, gives a piece the whole screen (`fullscreen`:
+an Android WebView does not give a page that, and the window has a frame only
+it can drop) and updates the app.
+
+`tauri.conf.json` has `dangerousDisableAssetCspModification` for `style-src`.
+Tauri otherwise adds a nonce there for every `<style>` in `index.html`, which
+cancels `'unsafe-inline'`, and the styles Verovio writes inside its drawings
+are blocked: staves with no lines (0.1.2). Run `node tools/csp.mjs <built
+exe>` before a release.
 
 Not in it:
 
@@ -202,8 +210,11 @@ Not run anywhere:
 
 - **The installed `.deb`, `.rpm` and ARM64 Windows installer.** They are built
   by every release.
-- On an Android device in somebody's hands: the file chooser for an upload,
-  downloads (the interface saves a file through a blob link, which an Android
-  WebView may not act on), the pen, the pedal, full screen.
+- A pedal on an Android device.
+
+The owner ran 0.1.2 on a real Android tablet on 2 December 2026: it starts and
+signs in, the file chooser, downloads and the pen (with pressure) work. Full
+screen did not, and is rebuilt in 0.1.3.
+
 - The workflows were parsed and their shell steps for the version, the
   staging and the notes were run here; `actionlint` was not available.

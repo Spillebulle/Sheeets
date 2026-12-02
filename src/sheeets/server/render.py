@@ -197,11 +197,12 @@ def toolkit(page_width_px: int = 2100, page_height_px: int = 2970):
     return made
 
 
-def score_pages_svg(musicxml: Path, page_width_px: int = 2100,
-                    page_height_px: int = 2970) -> list[str]:
+def score_pages_svg(musicxml: Path, page_width_px: int = 2100, page_height_px: int = 2970,
+                    dress=lambda tree: tree) -> list[str]:
     """The reading as SVG pages, measures tagged with their printed number and
-    with their place in the file (`m-0-12`: the first part's thirteenth)."""
-    root = ET.parse(musicxml).getroot()
+    with their place in the file (`m-0-12`: the first part's thirteenth).
+    `dress` is what is done to the head of the page (`viewer.as_on_the_stand`)."""
+    root = dress(ET.parse(musicxml)).getroot()
     for p, part in enumerate(root.findall("part")):
         for m, measure in enumerate(part.findall("measure")):
             measure.set("id", f"m-{p}-{m}")

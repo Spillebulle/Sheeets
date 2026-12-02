@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from functools import lru_cache
 from xml.etree import ElementTree as ET
@@ -60,7 +61,11 @@ FORMAT = 1
 EDITS = "edits.json"
 
 
+REMARK_ID = re.compile(r"^[A-Za-z0-9_-]{6,40}$")
+
+
 class Remark(BaseModel):
+    id: str | None = None
     kind: str
     what: str = ""
     text: str = ""
@@ -371,15 +376,19 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             raise HTTPException(422, "A place on the scan is a page, x and y.")
         if body.x is not None and not (0 <= body.x <= 1 and 0 <= body.y <= 1):
             raise HTTPException(422, "x and y are fractions of the page, 0 to 1.")
-        remark = store.new_id()
+        # Named by the device where it was made with no network; sent twice
+        # it is one remark.
+        if body.id is not None and not REMARK_ID.match(body.id):
+            raise HTTPException(422, "That is not an id a remark can have.")
+        remark = body.id or store.new_id()
         now = time.time()
         with store.db() as db:
-            db.execute("INSERT INTO feedback_remarks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
+            db.execute("INSERT OR IGNORE INTO feedback_remarks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
                        (remark, row["piece_id"], version_id, body.kind,
                         body.what if body.kind == "missing" else "", text, body.part, body.staff,
                         body.measure, body.number, body.page, body.x, body.y, device.id, now))
-        return {"id": remark, "version_id": version_id, "at": now,
-                **body.model_dump(), "text": text}
+        return {**body.model_dump(), "id": remark, "version_id": version_id, "at": now,
+                "text": text}
 
     @app.delete("/api/remarks/{remark_id}", status_code=204)
     def withdraw_remark(remark_id: str, device: auth.Device = Depends(require_device)):

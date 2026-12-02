@@ -8,32 +8,34 @@
   import MarkArt from "./MarkArt.svelte";
 
   let { leaf, picture, problem = "", width, height, paper, items, hide = null, ghost = [], live = null,
-        picked = null, doubts = [], wait = 0 }:
+        picked = null, doubts = [], wait = 0, closer = 1 }:
     { leaf: number; picture: Picture | null; problem?: string; width: number; height: number; paper: Paper;
       items: Placed[]; hide?: Set<string> | null; ghost?: Placed[]; live?: Live | null; picked?: Picked | null;
-      doubts?: Rect[]; wait?: number } = $props();
+      doubts?: Rect[]; wait?: number;
+      /** How many times larger than its size the page is shown: it is drawn that much finer. */
+      closer?: number } = $props();
 
   const K = 1000;
   let canvas: HTMLCanvasElement | undefined = $state();
   let drawnFor = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  function draw(image: HTMLImageElement, w: number, h: number) {
+  function draw(image: HTMLImageElement, w: number, h: number, z: number) {
     if (!canvas || w <= 0 || h <= 0) return;
-    const size = canvasSize(w, h, window.devicePixelRatio);
+    const size = canvasSize(w * z, h * z, window.devicePixelRatio);
     canvas.width = size.width;
     canvas.height = size.height;
     const context = canvas.getContext("2d");
     if (!context) return;
     context.imageSmoothingQuality = "high";
     context.drawImage(image, 0, 0, size.width, size.height);
-    drawnFor = `${image.src}/${w}/${h}`;
+    drawnFor = `${image.src}/${w}/${h}/${z}`;
   }
 
   $effect(() => {
-    const image = picture?.image, w = width, h = height, later = wait;
+    const image = picture?.image, w = width, h = height, later = wait, z = closer;
     if (!image || !canvas) return;
-    if (drawnFor === `${image.src}/${w}/${h}`) return;
+    if (drawnFor === `${image.src}/${w}/${h}/${z}`) return;
     clearTimeout(timer);
     const fresh = !drawnFor || !drawnFor.startsWith(image.src + "/");
     // The page on show is drawn at once.  A page waiting to be turned to
@@ -41,8 +43,8 @@
     // pressed meanwhile is heard between two pages being drawn and not
     // after all of them.  While the screen is being resized, a page is
     // drawn again once the size has settled.
-    if (fresh && later <= 0) draw(image, w, h);
-    else timer = setTimeout(() => draw(image, w, h), fresh ? later : 140);
+    if (fresh && later <= 0) draw(image, w, h, z);
+    else timer = setTimeout(() => draw(image, w, h, z), fresh ? later : 140);
     return () => clearTimeout(timer);
   });
 
@@ -61,7 +63,7 @@
 
   const aspect = $derived(width > 0 ? height / width : 1.414);
   const night = $derived(paper === "night");
-  const handle = $derived(width > 0 ? (11 / width) * K : 10);
+  const handle = $derived(width > 0 ? (11 / (width * closer)) * K : 10);
 </script>
 
 <div class="paper {paper}" data-leaf={leaf} style:width={`${width}px`} style:height={`${height}px`}>

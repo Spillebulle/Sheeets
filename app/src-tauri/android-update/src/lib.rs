@@ -32,7 +32,17 @@ struct Bars {
     blue: u8,
 }
 
+#[derive(Serialize)]
+struct Whole {
+    on: bool,
+}
+
 impl<R: Runtime> Updater<R> {
+    /// Give the page the whole screen, or the system its two bars back.
+    pub fn whole(&self, on: bool) -> Result<(), String> {
+        self.run("whole", Whole { on })
+    }
+
     /// Paint what is behind the status bar and the navigation bar.
     pub fn bars(&self, red: u8, green: u8, blue: u8) -> Result<(), String> {
         self.run("bars", Bars { red, green, blue })

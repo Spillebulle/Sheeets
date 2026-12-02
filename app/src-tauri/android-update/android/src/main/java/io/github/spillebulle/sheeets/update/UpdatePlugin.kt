@@ -11,6 +11,7 @@ import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -44,6 +45,11 @@ class BarsArgs {
     var blue: Int = 0
 }
 
+@InvokeArg
+class WholeArgs {
+    var on: Boolean = false
+}
+
 @TauriPlugin
 class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
     // The window there is now, and its colour.  Android makes a new one when
@@ -51,6 +57,7 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
     // activity it was made with, stay the first one's.
     private var shown = activity
     private var colour: Int? = null
+    private var whole = false
 
     override fun load(webView: WebView) {
         keepClear(activity)
@@ -59,6 +66,7 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
                 shown = activity
                 keepClear(activity)
                 colour?.let { paint(it) }
+                if (whole) hideBars(true)
             }
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
             override fun onActivityStarted(activity: Activity) {}
@@ -106,6 +114,27 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
         val args = invoke.parseArgs(BarsArgs::class.java)
         activity.runOnUiThread {
             Color.rgb(args.red, args.green, args.blue).let { colour = it; paint(it) }
+            invoke.resolve()
+        }
+    }
+
+    private fun hideBars(on: Boolean) {
+        val bars = WindowInsetsCompat.Type.systemBars()
+        WindowCompat.getInsetsController(shown.window, shown.window.decorView).apply {
+            // Swiped in from an edge they lie over the page for a moment and
+            // go again; the page keeps its size, so no line of music moves.
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            if (on) hide(bars) else show(bars)
+        }
+    }
+
+    /** The whole screen for the page: no status bar and no navigation bar. */
+    @Command
+    fun whole(invoke: Invoke) {
+        val args = invoke.parseArgs(WholeArgs::class.java)
+        activity.runOnUiThread {
+            whole = args.on
+            hideBars(args.on)
             invoke.resolve()
         }
     }

@@ -4,9 +4,9 @@
 //! server gives a browser. It talks to a Sheeets server over that server's
 //! public HTTP API, from the page itself; nothing goes through Rust. This
 //! side opens the window, hands links that leave the app to the system's
-//! browser, and updates the app (`update.rs`). No page is read here and
-//! nothing is kept offline yet (`docs/apps.md` says what is and is not in the
-//! shell).
+//! browser, gives a piece the whole screen, and updates the app
+//! (`update.rs`). No page is read here, and the copy kept for when there is no
+//! network is the interface's own (`app/src/lib/offline`).
 
 mod update;
 
@@ -21,6 +21,22 @@ async fn bars(app: tauri::AppHandle, red: u8, green: u8, blue: u8) -> Result<(),
     Ok(())
 }
 
+/// The whole screen for a piece on the stand. An Android WebView does not give
+/// a page that by itself, and a window has a frame only the window can drop.
+#[tauri::command]
+async fn fullscreen(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    return tauri_plugin_sheeets_update::updater(&app).whole(on);
+    #[cfg(not(target_os = "android"))]
+    {
+        use tauri::Manager;
+        let window = app
+            .get_webview_window("main")
+            .ok_or("There is no window.")?;
+        window.set_fullscreen(on).map_err(|e| e.to_string())
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
@@ -28,6 +44,7 @@ pub fn run() {
         .manage(update::Ready::default())
         .invoke_handler(tauri::generate_handler![
             bars,
+            fullscreen,
             update::update_means,
             update::update_download,
             update::update_install

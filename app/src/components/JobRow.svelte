@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronRight, RotateCw, Trash2 } from "@lucide/svelte";
+  import { BookOpen, ChevronRight, RotateCw, Trash2 } from "@lucide/svelte";
   import { canRescan } from "../lib/pieces";
   import { describe } from "../lib/progress";
   import { full, relative } from "../lib/time";
@@ -8,9 +8,9 @@
   let { piece, onrescan, ondelete }: {
     piece: Piece; onrescan?: () => void; ondelete?: () => void;
   } = $props();
-  const shown = $derived(piece.job ? describe(piece.job) : { label: "Not queued", fraction: null });
-  const state = $derived(piece.job?.state ?? "queued");
-  const pages = $derived(piece.uploads.length === 1 ? piece.uploads[0].filename
+  const shown = $derived(piece.job ? describe(piece.job) : { label: "", fraction: null });
+  const state = $derived(piece.job?.state ?? "kept");
+  const pages = $derived(!piece.uploads.length ? "Imported file" : piece.uploads.length === 1 ? piece.uploads[0].filename
     : `${piece.uploads.length} images`);
 </script>
 
@@ -19,7 +19,7 @@
     class:caution={state === "running"}></span>
   <div class="grow">
     <div class="title">{piece.title}</div>
-    <div class="meta"><span title={full(piece.created)}>{relative(piece.created)}</span> · {pages}</div>
+    <div class="meta"><span title={full(piece.created)}>{relative(piece.created)}</span> · {pages}{#if state === "kept" && !piece.current_version_id}{" · Scan only, not read"}{/if}</div>
     {#if state === "running" || state === "queued"}
       <div class="progress">
         <div class="track" role="progressbar" aria-label={shown.label}
@@ -37,11 +37,16 @@
       <button class="btn ghost icon" onclick={onrescan} title="Read again with the engines as they are now"
         aria-label={`Read ${piece.title} again`}><RotateCw size={16} strokeWidth={1.5} /></button>
     {/if}
+    {#if onrescan && !piece.job && !piece.current_version_id}
+      <button class="btn outline" onclick={onrescan} title="Turn the scan into notation">Read the music</button>
+    {/if}
     {#if ondelete}
       <button class="btn ghost icon" onclick={ondelete} title="Delete this piece"
         aria-label={`Delete ${piece.title}`}><Trash2 size={16} strokeWidth={1.5} /></button>
     {/if}
-    {#if piece.current_version_id}
+    {#if !piece.current_version_id && piece.uploads.length}
+      <a class="btn outline" href={`#/view/${piece.id}`} title="Open the scan on the stand"><BookOpen size={16} strokeWidth={1.5} />Open</a>
+    {:else if piece.current_version_id}
       <a class="btn outline" href={`#/review/${piece.id}`}>Review<ChevronRight size={16} strokeWidth={1.5} /></a>
     {/if}
   </div>

@@ -2,7 +2,7 @@
   import BarFeedback from "../components/BarFeedback.svelte";
   import { Scans } from "../lib/pages";
   import { tick, untrack } from "svelte";
-  import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Copy, MousePointer2, Pencil, Plus, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "@lucide/svelte";
+  import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Copy, MousePointer2, Pencil, Plus, Redo2, Save, Trash2, Undo2, X, ZoomIn, ZoomOut } from "@lucide/svelte";
   import { api, go } from "../lib/client.svelte";
   import { ApiError } from "../lib/api";
   import { relative } from "../lib/time";
@@ -36,7 +36,15 @@
   let busy = $state(false);
   let saving = $state(false);
   let side: "scan" | "bar" | "piece" | "doubts" | "changes" = $state("scan");
-  let view: "side" | "reading" = $state("reading");
+  // On a tablet the music has the screen and what stands beside it on a
+  // computer is opened when it is wanted: the scan over the music, so that a
+  // whole line of each is seen, and the rest in a window on top of it.
+  let opened = $state(false);
+  const SIDES = { scan: "Scan", bar: "Bar", piece: "Piece", doubts: "Doubts", changes: "Changes" } as const;
+  function show(which: keyof typeof SIDES) {
+    opened = !(opened && side === which);
+    side = which;
+  }
   let scanPage = $state(1);
   let scanUrl = $state("");
   let scanZoom = $state(1);
@@ -68,6 +76,7 @@
       const named = /^\d+$/.test(doubt) ? version.doubts.find((d) => d.index === Number(doubt)) : undefined;
       if (named) {
         pickDoubt(named);
+        opened = scanCount > 0;                    // came here to compare this bar with the page
         if (named.page && named.page !== scanPage) await showScan(named.page);
       }
     } catch (e) { error = (e as Error).message; }
@@ -265,7 +274,7 @@
     // A tap on words or on a rehearsal mark: its bar, with its texts beside it.
     const of = /^m-\d+-(\d+)$/.exec((event.target as Element).closest?.("g.dir, g.tempo, g.reh")?.closest("g.measure")?.id ?? "");
     if (of) {
-      selection = []; anchor = null; side = "bar";
+      selection = []; anchor = null; side = "bar"; opened = true;
       barAt = { p: where?.bar.measure === Number(of[1]) ? where.bar.p : 0, measure: Number(of[1]) };
       return;
     }
@@ -379,7 +388,7 @@
     }
     note = "";
     const p = Math.max(0, preview.parts.indexOf(doubt.part ?? ""));
-    view = "reading";
+    if (side !== "scan") opened = false;         // the bar is under the list it was picked from
     jump(p, at);
   }
 
@@ -465,22 +474,20 @@
   {#if error}<p class="error">{error}</p>{/if}
   {#if note}<p class="note" role="status">{note}</p>{/if}
 
-  <div class="seg narrow" role="group" aria-label="Show">
-    <button class:on={view === "side"} onclick={() => (view = "side")}>Scan and lists</button>
-    <button class:on={view === "reading"} onclick={() => (view = "reading")}>Reading</button>
-  </div>
+  {#snippet sides(open: boolean, press: (which: keyof typeof SIDES) => void)}
+    {#each Object.entries(SIDES) as [which, name] (which)}
+      <button class:on={open && side === which} aria-pressed={open && side === which} data-side-button={which} onclick={() => press(which as keyof typeof SIDES)}
+        title={which === "piece" ? "Title, composer, instrument, and where the movements start" : undefined}>{name}
+        {#if which === "doubts"}<span class="figure">{version?.doubts.length}</span>{:else if which === "changes"}<span class="figure">{preview?.said.length}</span>{/if}</button>
+    {/each}
+  {/snippet}
 
   {#if version && preview}
-    <div class="panes" data-view={view}>
+    <div class="panes" class:opened data-side={side}>
       <section class="pane side">
         <div class="pane-head">
-          <div class="seg" role="group" aria-label="Beside the reading">
-            <button class:on={side === "scan"} onclick={() => (side = "scan")}>Scan</button>
-            <button class:on={side === "bar"} onclick={() => (side = "bar")}>Bar</button>
-            <button class:on={side === "piece"} onclick={() => (side = "piece")} title="Title, composer, instrument, and where the movements start">Piece</button>
-            <button class:on={side === "doubts"} onclick={() => (side = "doubts")}>Doubts <span class="figure">{version.doubts.length}</span></button>
-            <button class:on={side === "changes"} onclick={() => (side = "changes")}>Changes <span class="figure">{preview.said.length}</span></button>
-          </div>
+          <div class="seg beside" role="group" aria-label="Beside the reading">{@render sides(true, (which) => (side = which))}</div>
+          <span class="eyebrow popped">{SIDES[side]}</span>
           {#if side === "scan" && scanCount}
             <span class="pager">
               <button class="btn ghost" onclick={() => (scanZoom = Math.max(1, scanZoom - 0.5))} title="Smaller" aria-label="Scan smaller"><ZoomOut size={16} strokeWidth={1.5} /></button>
@@ -490,6 +497,7 @@
               <button class="btn ghost" disabled={scanPage >= scanCount} onclick={() => showScan(scanPage + 1)} title="Next page">›</button>
             </span>
           {/if}
+          <button class="btn ghost popped shut" onclick={() => (opened = false)} title="Close" aria-label={`Close ${SIDES[side]}`}><X size={18} strokeWidth={1.5} /></button>
         </div>
         {#if side === "scan"}
           <div class="paper">
@@ -567,6 +575,7 @@
             {#if bar && line}<span class="eyebrow">Bar {bar.number ?? bar.measure + 1}</span><span class="fact inline" class:warn={line.warn}>{line.text}</span>
             {:else}<span class="eyebrow">Reading</span>{/if}
           </span>
+          <div class="seg tabs" role="group" aria-label="Open beside the music">{@render sides(opened, show)}</div>
           <span class="pager">
             <button class="btn ghost" onclick={() => (scoreZoom = Math.max(1, scoreZoom - 0.5))} title="Smaller" aria-label="Reading smaller"><ZoomOut size={16} strokeWidth={1.5} /></button>
             <button class="btn ghost" onclick={() => (scoreZoom = Math.min(4, scoreZoom + 0.5))} title="Larger" aria-label="Reading larger"><ZoomIn size={16} strokeWidth={1.5} /></button>
@@ -645,7 +654,7 @@
   .dim { color: var(--text-dim); font-size: var(--text-small); }
   .actions { display: flex; gap: var(--s2); flex-wrap: wrap; }
   .note { margin: var(--s2) 0 0; font-size: var(--text-small); color: var(--text-muted); }
-  .narrow { display: none; margin-top: var(--s3); align-self: flex-start; }
+  .tabs, .popped { display: none; }
   .panes {
     margin-top: var(--s3); flex: 1; min-height: 360px; display: grid; gap: var(--s3);
     grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
@@ -697,14 +706,28 @@
   .tool:disabled { opacity: .4; cursor: not-allowed; }
   .pick { height: 40px; width: auto; max-width: 150px; }
   .hint { flex: none; margin: 0; padding: 4px var(--s3) 8px; font-size: var(--text-small); color: var(--text-dim); background: var(--dock); }
-  /* An upright tablet has the height to spare: the scan above the reading. */
-  @media (orientation: portrait) and (min-width: 800px) {
-    .panes { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 4fr) minmax(0, 5fr); }
+  /* A tablet, or a window too narrow for two columns: the music has it all. */
+  @media (pointer: coarse), (max-width: 1099px) {
+    .panes { position: relative; margin-top: var(--s2); grid-template-columns: minmax(0, 1fr); }
+    .panes.opened[data-side="scan"] { grid-template-rows: minmax(0, 2fr) minmax(0, 3fr); }
+    .panes:not(.opened) .side { display: none; }
+    .panes.opened:not([data-side="scan"]) .side { position: absolute; z-index: 3; top: 56px; right: 8px; width: min(440px, calc(100% - 16px));
+      max-height: calc(100% - 72px); background: var(--popover); border-color: var(--line-popover); box-shadow: var(--shadow-float); }
+    .tabs, .popped { display: inline-flex; }
+    .tabs button { height: 36px; }
+    .beside { display: none; }
+    .shut { margin-left: auto; padding: 0 10px; height: 36px; }
+    .pager .btn { height: 40px; min-width: 40px; justify-content: center; }
+    .pane-head { padding: 4px var(--s2); }
+    .head { align-items: center; gap: var(--s2); flex-wrap: nowrap; }
+    .head h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-heading); }
+    .head .dim, .hint { display: none; }
+    .actions { flex-wrap: nowrap; }
+    .palette { gap: 6px; }
+    .palette select { max-width: 108px; }
   }
   @media (max-width: 799px) {
-    .narrow { display: inline-flex; }
-    .panes { grid-template-columns: minmax(0, 1fr); }
-    .panes[data-view="side"] .reading, .panes[data-view="reading"] .side { display: none; }
     .word { display: none; }
+    .where { display: none; }
   }
 </style>

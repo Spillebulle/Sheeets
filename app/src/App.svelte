@@ -81,11 +81,11 @@
   {#key route.parts.join("/")}<Viewer setlistId={route.parts[1]} start={Number(route.parts[2] ?? 0) || 0} />{/key}
 {:else}
   <div class="shell">
-    <TopBar />
+    {#if route.parts[0] !== "edit"}<TopBar />{/if}
     {#if route.parts[0] !== "edit" && route.parts[0] !== "proof" && route.parts[0] !== "settings"}<UpdateNotice />{/if}
     <div class="body">
       {#if route.parts[0] !== "edit"}<Sidebar />{/if}
-      <main class="content">
+      <main class="content" class:editing={route.parts[0] === "edit"}>
         {#if route.parts[0] === "review"}
           <Review pieceId={route.parts[1] ?? ""} />
         {:else if route.parts[0] === "edit"}
@@ -103,7 +103,7 @@
         {/if}
       </main>
     </div>
-    <BottomBar />
+    {#if route.parts[0] !== "edit"}<BottomBar />{/if}
   </div>
 {/if}
 
@@ -117,4 +117,7 @@
   .body { flex: 1; display: flex; min-height: 0; }
   .content { flex: 1; overflow: auto; padding: var(--s5); min-width: 0; }
   @media (max-width: 1023px) { .content { padding: var(--s4); } }
+  /* The editor has its own way back, and wants the room. */
+  .content.editing { padding: var(--s3) var(--s4); }
+  @media (pointer: coarse), (max-width: 1099px) { .content.editing { padding: var(--s2); } }
 </style>

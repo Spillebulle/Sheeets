@@ -11553,3 +11553,43 @@ anew when the text size or the theme changes, and the padding had been put on
 the first one. It is now put on every window as it is made, which was seen on
 Android 14 at the start, after a new text size and after dark mode. An
 emulator's home screen that hangs is told to wait.
+
+## What the owner's tablet showed (2026-12-02)
+
+The first version on a real tablet, and four faults no test here could see.
+
+**The staves with no lines.** In the editor, Review and Proofread of every
+0.1.2 app the notes stood on nothing; the browser and the viewer were right.
+A `<style>` had been added to `app/index.html` for the first moment of the
+start. Tauri answers that by adding a nonce to the app's own content policy,
+and a nonce cancels `'unsafe-inline'` in the same directive. Verovio writes its
+line widths and colours as a `<style>` inside each drawing, which is then
+blocked, and a path with no stroke is invisible while a filled notehead is not.
+The viewer draws its pages from a blob as a picture, where the policy does not
+reach. Found by starting the built app with a debugging port and reading the
+computed stroke (`none`); `app/tools/csp.mjs` does that and fails on it.
+
+**White above and below.** The engraving was laid out for an A4 sheet (2100 by
+2970) and fitted into a screen of 10:16, which left 5 to 6 per cent empty at
+each end and more under an unfilled last line. A page is now asked for in the
+screen's own shape: the width is kept (2100, or 1500 for large print), the
+height is the screen's in steps of 50, rounded down, and the lines are spread
+over it. On a screen of 800 by 1280 the page is 800 by 1276. The owner's part
+shows ten lines on its first page where it showed eight.
+
+**A system taller than the page was cut off at its foot**, at any size:
+Verovio draws it past the edge and says nothing. `shrinkToFit` makes it fit.
+
+**The whole screen.** An Android WebView has the Fullscreen API and does
+nothing with it. The activity's own two bars are hidden instead, and come back
+for a moment when swiped in from the edge, over the page, so that no line of
+music moves.
+
+The editor on a tablet gave the music under half of the screen, the rest being
+the scan and the lists. The music now has 78 per cent of an upright screen's
+height and the others open over it.
+
+**Two presses in the viewer's settings, the first lost.** Each was worked out
+from the settings in force, and a print size is in force only when its pages
+are laid out. The second press within that half second was worked out from the
+old ones. They now add to what has been pressed.

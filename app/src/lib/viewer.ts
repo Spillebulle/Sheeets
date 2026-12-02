@@ -176,12 +176,12 @@ export function draws(pointerType: string, penSeen: boolean, penDown: boolean, f
 
 export type Fit = "page" | "width";
 export type Paper = "white" | "warm" | "night";
-export type Profile = "page" | "large" | "wide";
 
 /** What this device remembers by itself: the pen in the hand.  How the
  *  viewer behaves is in `prefs.ts`, kept on the server and shared. */
 export type Settings = {
   finger: boolean;         // a finger may draw (until a pen is seen)
+  full: boolean;           // a piece opens with the whole screen to itself
   colour: string; width: number; highlight: string;
   stampSize: number;
   recent: string[];        // stamps last used, newest first
@@ -191,6 +191,8 @@ export type Settings = {
 
 export const DEFAULTS: Settings = {
   finger: true,
+  // A tablet is a music stand; on a computer there is something else on the screen too.
+  full: typeof navigator !== "undefined" && /Android|iPad/.test(navigator.userAgent),
   colour: "red", width: 2, highlight: "yellow", stampSize: 1, recent: [], layer: "mine", stamp: "accent",
 };
 
@@ -248,6 +250,28 @@ export function pageSize(aspect: number, slotWidth: number, slotHeight: number, 
   const width = fit === "width" ? slotWidth : Math.min(slotWidth, slotHeight / aspect);
   const whole = Math.floor(width);
   return { width: whole, height: Math.round(whole * aspect) };
+}
+
+/** A page held closer: how many times larger, and how far it is moved. */
+export type Zoom = { z: number; x: number; y: number };
+export const WHOLE: Zoom = { z: 1, x: 0, y: 0 };
+export const MOST_ZOOM = 6;
+
+/** `box` is the stage's size, how tall what is on it is, and how far that is
+ *  scrolled.  No edge of the page comes further in than the stage's own. */
+function held(zoom: Zoom, box: { width: number; height: number; tall: number; scroll: number }): Zoom {
+  const between = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
+  return { z: zoom.z, x: between(zoom.x, box.width * (1 - zoom.z), 0),
+           y: between(zoom.y, Math.min(box.height + box.scroll - zoom.z * box.tall, box.scroll), box.scroll) };
+}
+
+/** Two fingers that were round `from` are round `to` and `times` as far
+ *  apart: the same music is still between them. */
+export function zoomed(was: Zoom, from: { x: number; y: number }, to: { x: number; y: number }, times: number,
+  box: { width: number; height: number; tall: number; scroll: number }): Zoom {
+  const z = Math.min(MOST_ZOOM, Math.max(1, was.z * times));
+  const x = (from.x - was.x) / was.z, y = (from.y + box.scroll - was.y) / was.z;
+  return held({ z, x: to.x - z * x, y: to.y + box.scroll - z * y }, box);
 }
 
 /** The pens.  A colour is named, not stored as a value, so a marking drawn

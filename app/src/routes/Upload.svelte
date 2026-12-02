@@ -1,13 +1,13 @@
 <script lang="ts">
-  import { FileUp } from "@lucide/svelte";
+  import { FileUp, X } from "@lucide/svelte";
   import { api } from "../lib/client.svelte";
   import type { Job } from "../lib/progress";
   import type { Piece } from "../lib/types";
   import JobRow from "../components/JobRow.svelte";
+  import { apart, formFor, nameOf, stage, warning, type Staged } from "../lib/uploads";
   import { deleteQuestion, removePiece, rescan } from "../lib/pieces";
 
   let pieces: Piece[] = $state([]);
-  let title = $state("");
   let error = $state("");
   let busy = $state(false);
   let dragging = $state(false);
@@ -37,26 +37,46 @@
     return () => { for (const stop of following.values()) stop(); following.clear(); };
   });
 
-  async function send(files: FileList | File[]) {
-    const list = [...files];
-    if (!list.length) return;
+  let chosen: Staged[] = $state([]);
+  let read = $state(remembered());
+  const slow = $derived(warning(chosen.length, read));
+
+  function remembered(): boolean {
+    try { return localStorage.getItem("sheeets.upload.read") !== "0"; } catch { return true; }
+  }
+  function keepReading(on: boolean) {
+    read = on;
+    try { localStorage.setItem("sheeets.upload.read", on ? "1" : "0"); } catch { /* asked again next time */ }
+  }
+
+  function choose(files: FileList | File[] | null | undefined) {
+    const { staged, refused } = stage([...(files ?? [])]);
+    chosen = [...chosen, ...staged];
+    error = refused.length ? `Not a scan, and left out: ${refused.join(", ")}.` : "";
+    if (picker) picker.value = "";
+  }
+
+  /** One after another: a refusal of one file says nothing of the next. */
+  async function send() {
     busy = true;
     error = "";
-    const form = new FormData();
-    for (const file of list) form.append("files", file, file.name);
-    if (title.trim()) form.append("title", title.trim());
-    try {
-      const made = await api.post<{ piece: Piece; job: Job }>("/api/pieces", form);
-      const piece = { ...made.piece, job: made.job };
-      pieces = [piece, ...pieces];
-      follow(piece);
-      title = "";
-    } catch (e) {
-      error = (e as Error).message;
-    } finally {
-      busy = false;
-      if (picker) picker.value = "";
+    for (const { id } of [...chosen]) {
+      const item = chosen.find((s) => s.id === id);
+      if (!item) continue;
+      item.state = "sending";
+      item.error = "";
+      try {
+        const made = await api.post<{ piece: Piece; job: Job | null }>("/api/pieces", formFor(item, read));
+        const piece = { ...made.piece, job: made.job };
+        pieces = [piece, ...pieces.filter((p) => p.id !== piece.id)];
+        follow(piece);
+        chosen = chosen.filter((s) => s.id !== id);
+      } catch (e) {
+        item.state = "failed";
+        item.error = (e as Error).message;
+      }
     }
+    busy = false;
   }
 
   async function again(piece: Piece) {
@@ -82,30 +102,56 @@
   function drop(event: DragEvent) {
     event.preventDefault();
     dragging = false;
-    if (event.dataTransfer?.files) send(event.dataTransfer.files);
+    choose(event.dataTransfer?.files);
   }
 </script>
 
 <h1>Upload</h1>
-<p class="lede">Add a scan, a photo or a PDF. It is read on the server and comes back as MusicXML with a list of doubts.</p>
+<p class="lede">Add scans, photos or PDFs. Have them read into notation, or keep them as they are to play from and write on.</p>
 
 <div class="drop" class:dragging role="region" aria-label="Drop files here"
   ondragover={(e) => { e.preventDefault(); dragging = true; }}
   ondragleave={() => (dragging = false)} ondrop={drop}>
   <FileUp size={22} strokeWidth={1.5} />
-  <p>Drop one PDF, or the images of one piece in page order.</p>
-  <div class="controls">
-    <input class="field" placeholder="Title (optional)" bind:value={title} aria-label="Title" />
-    <button class="btn primary" disabled={busy} onclick={() => picker.click()}>
-      {busy ? "Sending…" : "Choose files…"}
-    </button>
-  </div>
+  <p>Each PDF becomes one piece. Images chosen together are the pages of one piece.</p>
+  <button class="btn {chosen.length ? "outline" : "primary"}" disabled={busy} onclick={() => picker.click()}>{chosen.length ? "Add more files…" : "Choose files…"}</button>
   <input bind:this={picker} type="file" hidden multiple
     accept="application/pdf,image/png,image/jpeg,image/tiff"
-    onchange={(e) => send((e.currentTarget as HTMLInputElement).files ?? [])} />
-  <p class="hint">One upload is one piece. A book of several parts is not split yet.
-    A MusicXML or other notation file is not a scan: <a href="#/library">import it from the Library</a>.</p>
+    onchange={(e) => choose((e.currentTarget as HTMLInputElement).files)} />
+  {#if !chosen.length}
+    <p class="hint">A book of several parts is not split yet.
+      A MusicXML or other notation file is not a scan: <a href="#/library">import it from the Library</a>.</p>
+  {/if}
 </div>
+
+{#if chosen.length}
+  <div class="card chosen">
+    {#each chosen as item (item.id)}
+      <div class="item">
+        <div class="grow">
+          <input class="field" placeholder={nameOf(item.files[0])} bind:value={item.title} disabled={busy} aria-label={`Title of ${item.files[0].name}`} />
+          <div class="hint">
+            {#if item.files.length > 1}{item.files.length} images, {item.files[0].name} first
+              <button class="btn ghost small" disabled={busy} onclick={() => (chosen = apart(chosen, item.id))}>Make each a piece</button>
+            {:else}{item.files[0].name}{/if}
+          </div>
+          {#if item.error}<p class="error">{item.error}</p>{/if}
+        </div>
+        {#if item.state === "sending"}<span class="hint">Sending…</span>
+        {:else}<button class="btn ghost" disabled={busy} onclick={() => (chosen = chosen.filter((s) => s.id !== item.id))} title="Leave this one out" aria-label={`Leave out ${item.files[0].name}`}><X size={16} strokeWidth={1.5} /></button>{/if}
+      </div>
+    {/each}
+    <div class="how">
+      <div class="seg" role="group" aria-label="What to do with them">
+        <button class:on={read} aria-pressed={read} disabled={busy} onclick={() => keepReading(true)}>Read the music</button>
+        <button class:on={!read} aria-pressed={!read} disabled={busy} onclick={() => keepReading(false)}>Keep as scan only</button>
+      </div>
+      <span class="hint grow">{read ? "The server turns the pages into notation you can correct, with a list of doubts." : "Nothing is read. You can have it read later."}</span>
+      <button class="btn primary" disabled={busy} onclick={send}>{busy ? "Sending…" : `Upload ${chosen.length === 1 ? "1 piece" : `${chosen.length} pieces`}`}</button>
+    </div>
+    {#if slow}<p class="slow" role="status">{slow}</p>{/if}
+  </div>
+{/if}
 {#if error}<p class="error">{error}</p>{/if}
 
 <section>
@@ -130,8 +176,15 @@
   }
   .drop.dragging { border-color: var(--accent); background: var(--accent-tint); }
   .drop p { margin: 0; }
-  .controls { display: flex; gap: var(--s2); width: min(480px, 100%); }
-  .controls .field { flex: 1; }
+  .chosen { margin-top: var(--s3); max-width: 720px; overflow: hidden; }
+  .item, .how { display: flex; align-items: center; gap: var(--s2); padding: 10px var(--s3); border-bottom: 1px solid var(--line-soft); }
+  .how { border-bottom: 0; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 0; }
+  .how .grow { flex: 1 1 200px; }
+  .item .field { width: 100%; }
+  .item .hint { margin-top: 4px; overflow: hidden; text-overflow: ellipsis; }
+  .small { min-height: 0; padding: 0 6px; font-size: var(--text-small); color: var(--accent); }
+  .slow { margin: 0; padding: 10px var(--s3); background: var(--dock); border-top: 1px solid var(--line-soft); color: var(--text); font-size: var(--text-control); }
   .hint { font-size: var(--text-small); color: var(--text-dim); }
   section { margin-top: var(--s5); max-width: 960px; display: flex; flex-direction: column; gap: var(--s2); }
   .list { overflow: hidden; }
