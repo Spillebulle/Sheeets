@@ -296,18 +296,6 @@ def head_of(sign: Sign, heads: Sequence[tuple[places.Bar, dict]], space: float
     return best[0][2], best[0][3]
 
 
-def _chord(measure: ET.Element, note: ET.Element) -> list[ET.Element]:
-    """The notes of `note`'s chord, the first of them first."""
-    sounds = [n for n in measure if n.tag == "note"]
-    first = next(k for k, n in enumerate(sounds) if n is note)
-    while first and sounds[first].find("chord") is not None:
-        first -= 1
-    last = first
-    while last + 1 < len(sounds) and sounds[last + 1].find("chord") is not None:
-        last += 1
-    return sounds[first:last + 1]
-
-
 def _mark(note: ET.Element) -> ET.Element | None:
     return next((t for t in note.findall("notations/ornaments/tremolo")
                  if t.get("type") not in ("start", "stop")), None)
@@ -437,7 +425,7 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
             if note is None:
                 lost[where].append(_count(sign.strokes))
                 continue
-            chord = _chord(measure, note)
+            chord = rhythm._chord_of(measure, note)
             rolled.update(id(n) for n in chord)
             was = _set(chord, sign.strokes)
             if was is not None:
@@ -623,7 +611,7 @@ def _join(part: ET.Element, measure: ET.Element, index: int,
             or measure.find("forward") is not None \
             or any(n.find("time-modification") is not None for n in notes):
         return False
-    chords = [_chord(measure, n) for n in notes]
+    chords = [rhythm._chord_of(measure, n) for n in notes]
     firsts = [n for n in measure.findall("note")
               if n.find("grace") is None and n.find("chord") is None]
     order = [next((k for k, n in enumerate(firsts) if n is chord[0]), -1) for chord in chords]

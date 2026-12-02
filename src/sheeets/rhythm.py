@@ -1288,13 +1288,27 @@ def _tremolo(note: ET.Element, strokes: int) -> None:
     ET.SubElement(ornaments, "tremolo", {"type": "single"}).text = str(min(strokes, 4))
 
 
+def _chord_of(measure: ET.Element, note: ET.Element) -> list[ET.Element]:
+    """The notes of `note`'s chord, the first of them first."""
+    notes = measure.findall("note")
+    first = next(k for k, n in enumerate(notes) if n is note)
+    while first and notes[first].find("chord") is not None:
+        first -= 1
+    last = first + 1
+    while last < len(notes) and notes[last].find("chord") is not None:
+        last += 1
+    return notes[first:last]
+
+
 def mark_rolls(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict]
                ) -> list[dict]:
     """A single tremolo, with as many strokes as were seen, on each note of
     the file whose head has a roll's stroke across its stem, or over or
-    under it where it is a whole note (`roll`, from `rolled`).  Changes `tree`; returns one resolved doubt a bar marked, and an open
-    one (`ROLL_UNPLACED`) for a bar or a page whose strokes were seen and could
-    not be given to a note.
+    under it where it is a whole note (`roll`, from `rolled`).  Changes
+    `tree`; returns one resolved doubt a bar marked, and an open one
+    (`ROLL_UNPLACED`) for a bar or a page whose strokes were seen and could not
+    be given to a note.  A chord is rolled once and gets one, on its first
+    note, as MusicXML writes it.
 
     A bar's heads and the file's notes are paired in order -- the heads'
     columns left to right against the notes' onsets, each low to high --
@@ -1369,8 +1383,10 @@ def mark_rolls(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             marked = 0
             for (_a, _h, note), token in zip(timed, ordered):
                 count = (token.get("roll") or (0,))[0]
-                if count >= 1 and note.find("notations/ornaments/tremolo") is None:
-                    _tremolo(note, count)
+                chord = _chord_of(measures[index], note)
+                if count >= 1 and all(n.find("notations/ornaments/tremolo") is None
+                                      for n in chord):
+                    _tremolo(chord[0], count)
                     marked += 1
             if marked:
                 out.append({"page": span.page, "part": part.get("id"),
