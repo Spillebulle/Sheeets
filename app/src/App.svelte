@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api, leaveServer, route, server, session, shell } from "./lib/client.svelte";
-  import { applyTheme, loadTheme } from "./lib/theme";
+  import { applyTheme, loadTheme, paintBars } from "./lib/theme";
   import { watch } from "./lib/updater.svelte";
   import TopBar from "./components/TopBar.svelte";
   import Sidebar from "./components/Sidebar.svelte";
@@ -21,6 +21,12 @@
 
   applyTheme(loadTheme());
   onMount(watch);
+  onMount(() => {
+    const dark = matchMedia("(prefers-color-scheme: dark)");
+    paintBars();
+    dark.addEventListener("change", paintBars);
+    return () => dark.removeEventListener("change", paintBars);
+  });
 
   let setupNeeded: boolean | null = $state(null);
   let unreachable = $state("");

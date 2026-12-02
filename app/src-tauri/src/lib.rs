@@ -10,12 +10,24 @@
 
 mod update;
 
+/// The interface's own colour behind Android's status and navigation bars,
+/// which lie outside the page there. Nothing to do anywhere else.
+#[tauri::command]
+async fn bars(app: tauri::AppHandle, red: u8, green: u8, blue: u8) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    tauri_plugin_sheeets_update::updater(&app).bars(red, green, blue)?;
+    #[cfg(not(target_os = "android"))]
+    let _ = (app, red, green, blue);
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .manage(update::Ready::default())
         .invoke_handler(tauri::generate_handler![
+            bars,
             update::update_means,
             update::update_download,
             update::update_install

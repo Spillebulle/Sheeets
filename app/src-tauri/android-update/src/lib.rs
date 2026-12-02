@@ -25,7 +25,19 @@ struct Install<'a> {
     file: &'a str,
 }
 
+#[derive(Serialize)]
+struct Bars {
+    red: u8,
+    green: u8,
+    blue: u8,
+}
+
 impl<R: Runtime> Updater<R> {
+    /// Paint what is behind the status bar and the navigation bar.
+    pub fn bars(&self, red: u8, green: u8, blue: u8) -> Result<(), String> {
+        self.run("bars", Bars { red, green, blue })
+    }
+
     /// Download `url` to the app's cache as `file`. Returns when it is whole.
     pub fn fetch<P>(&self, url: &str, file: &str, progress: &Channel<P>) -> Result<(), String> {
         self.run(

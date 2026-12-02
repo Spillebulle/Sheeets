@@ -1,11 +1,15 @@
 package io.github.spillebulle.sheeets.update
 
 import android.app.Activity
+import android.app.Application
 import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
 import android.view.View
 import android.webkit.WebView
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -33,8 +37,38 @@ class InstallArgs {
     lateinit var file: String
 }
 
+@InvokeArg
+class BarsArgs {
+    var red: Int = 0
+    var green: Int = 0
+    var blue: Int = 0
+}
+
 @TauriPlugin
 class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
+    // The window there is now, and its colour.  Android makes a new one when
+    // the text size or the display's scale is changed; the plugin, and the
+    // activity it was made with, stay the first one's.
+    private var shown = activity
+    private var colour: Int? = null
+
+    override fun load(webView: WebView) {
+        keepClear(activity)
+        activity.application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityResumed(activity: Activity) {
+                shown = activity
+                keepClear(activity)
+                colour?.let { paint(it) }
+            }
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+            override fun onActivityStarted(activity: Activity) {}
+            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivityStopped(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+            override fun onActivityDestroyed(activity: Activity) {}
+        })
+    }
+
     /**
      * Keep the page out from under the status bar, the navigation bar, a
      * camera hole and the keyboard.  Tauri's activity draws to the edges of
@@ -43,7 +77,7 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
      * buttons (2026-12-02, in the pictures of the update test).  Not about
      * updating; it is here because this is the one piece of Kotlin there is.
      */
-    override fun load(webView: WebView) {
+    private fun keepClear(activity: Activity) {
         val around = activity.findViewById<View>(android.R.id.content) ?: return
         ViewCompat.setOnApplyWindowInsetsListener(around) { view, insets ->
             val covered = insets.getInsets(
@@ -55,6 +89,25 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
             WindowInsetsCompat.CONSUMED
         }
         ViewCompat.requestApplyInsets(around)
+    }
+
+    private fun paint(colour: Int) {
+        shown.findViewById<View>(android.R.id.content)?.setBackgroundColor(colour)
+        val light = Color.red(colour) * 299 + Color.green(colour) * 587 + Color.blue(colour) * 114 > 128_000
+        WindowCompat.getInsetsController(shown.window, shown.window.decorView).apply {
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
+        }
+    }
+
+    /** The interface's own colour round the page, and the clock dark or light on it. */
+    @Command
+    fun bars(invoke: Invoke) {
+        val args = invoke.parseArgs(BarsArgs::class.java)
+        activity.runOnUiThread {
+            Color.rgb(args.red, args.green, args.blue).let { colour = it; paint(it) }
+            invoke.resolve()
+        }
     }
 
     private val folder get() = File(activity.cacheDir, "updates")
@@ -120,7 +173,7 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
             val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.updatefiles", apk)
             // The first time, Android asks here whether Sheeets may install
             // apps, and goes on to the installer once it may.
-            activity.startActivity(Intent(Intent.ACTION_VIEW).apply {
+            shown.startActivity(Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, "application/vnd.android.package-archive")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             })
