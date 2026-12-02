@@ -259,5 +259,13 @@ The owner ran 0.1.2 on a real Android tablet on 2 December 2026: it starts and
 signs in, the file chooser, downloads and the pen (with pressure) work. Full
 screen did not, and is rebuilt in 0.1.3.
 
+On the Android 14 emulator, 2 and 3 December 2026: the published 0.1.2 updated
+itself to the published 0.1.3 through the app. Full screen hides both system
+bars on the stand, after turning and after leaving and coming back
+(`tools/android_stand.py`). A piece opened and drawn on with no server, the app
+killed, and the stroke sent when the server was back
+(`tools/android_offline.py`). Neither of the last two has been seen on a real
+tablet.
+
 - The workflows were parsed and their shell steps for the version, the
   staging and the notes were run here; `actionlint` was not available.
