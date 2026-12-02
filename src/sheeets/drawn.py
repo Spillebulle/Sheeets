@@ -1,0 +1,612 @@
+"""What a page's own drawing prints, written into the file.
+
+Where a PDF was exported from a notation program and never printed, the page
+is not only a picture: `vector.read` hands out its lines, boxes and
+characters.  This module turns some of them into music and writes it:
+
+- **rehearsal marks**: an outlined box with one to three letters or digits
+  in it, over a staff, put on the bar that starts under it;
+- **hairpins**: two lines from one point, or two lines that open, with the
+  pieces of one hairpin broken over a line end joined again;
+- **noteheads**: one character of a music font is one head, so every head
+  drawn with the character of a cross is a cross;
+- **fermatas**: a character the first engine's detector calls a fermata,
+  over a rest as well as over a note;
+- **double barlines**: two thin lines of one height side by side;
+- **a clef read as a repeat**: a repeat the file opens where the page draws
+  a clef is taken out.
+
+Each is a thing the first engine's file gets wrong in ways nothing counts:
+its detector has no class for a rehearsal mark (they are found in the
+picture by shape and placed by counting barlines, `marks.py`), it boxes a
+hairpin but not the open piece that carries one on to the next line, it has
+one class for a black head of any shape, and its file keeps a fermata only
+over a note.
+
+The rule is the project's: what the page certainly prints is written and
+listed.  A drawing is as certain as a page gets, so these are written, each
+as a resolved doubt that says what the file held before.  Two things are
+*not* certain, and are checked every time.  What a drawn thing is: no table
+of fonts is kept (one program's characters arrive renumbered by whatever
+printed the PDF), so a character or a pair of lines is believed only where
+the detector's own boxes lie on it (`vector.glyph_classes`, `confirmed`).
+And the bar: a mark or a hairpin end over a place the file has no known bar
+for (`places`) is not written and is an open doubt.
+
+A scan has no drawing and nothing here changes its file; the one thing said
+for it is a fermata the detector saw and its file lacks, as an open doubt.
+
+`layers` touches files; the rest are pure functions over a tree, the pages'
+readings and their layers.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Mapping, Sequence
+from xml.etree import ElementTree as ET
+
+from . import places, vector, witness
+
+KIND = "written-as-printed"
+MARKS = "rehearsal-marks"
+MARKS_DRAWN = "rehearsal marks put where the page draws them"
+HAIRPINS_DRAWN = "hairpins written as the page draws them"
+
+POINT = 1.0   # a PDF point, in the layer's own unit before scaling; see `_pt`
+
+
+def _pt(layer: vector.Layer, points: float) -> float:
+    return points * layer.scale
+
+
+def layers(source, spans: Sequence, images: Mapping[int, object]) -> dict[int, vector.Layer]:
+    """page -> the drawing of that page of `source`, for the pages that have
+    one that lies on the picture the first engine read (`images`: a file or
+    an array per page)."""
+    import numpy as np
+
+    out: dict[int, vector.Layer] = {}
+    if not isinstance(source, (str, Path)) or Path(source).suffix.lower() != ".pdf":
+        return out
+    for span in spans:
+        image = images.get(span.page)
+        if image is None:
+            continue
+        if not isinstance(image, np.ndarray):
+            from PIL import Image
+
+            with Image.open(image) as picture:
+                image = np.asarray(picture.convert("L"))
+        layer = vector.read(source, span.page, image.shape[1], image.shape[0])
+        if layer is not None and vector.registered(layer, image < 128):
+            out[span.page] = layer
+    return out
+
+
+# ---------------------------------------------------------------- rehearsal marks
+
+@dataclass(frozen=True)
+class Mark:
+    text: str
+    x: float       # the box's middle
+    y: float
+    width: float
+    height: float
+
+
+def rehearsal_marks(layer: vector.Layer) -> list[Mark]:
+    """The boxed marks a page draws, in reading order left to right: an
+    outlined rectangle no wider than three times its height that holds one
+    to three characters, all letters or digits, and nothing else."""
+    out = []
+    for box in layer.boxes:
+        width, height = box.x1 - box.x0, box.y1 - box.y0
+        if box.filled or height < _pt(layer, 6) or height > _pt(layer, 30) \
+                or width > 3 * height or width < 0.4 * height:
+            continue
+        inside = sorted((g for g in layer.glyphs
+                         if box.x0 <= g.x <= box.x1 and box.y0 <= g.y <= box.y1 + 0.1 * height),
+                        key=lambda g: g.x)
+        text = "".join(g.text for g in inside)
+        if 1 <= len(text) <= 3 and text.isalnum() and text.isascii():
+            out.append(Mark(text, (box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2, width, height))
+    return out
+
+
+def bar_under(mark: Mark, bars: Sequence[places.Bar]) -> places.Bar | None:
+    """The bar a rehearsal mark is drawn for, or None where the file has no
+    known bar there.  A mark belongs to a barline: it is the bar whose left
+    end is within two staff spaces and half the box of the mark's middle.
+    At the head of a line there is no barline to stand over and the mark is
+    drawn over the clef, or pushed right by a word beside it: there it is
+    the line's first bar, where the box starts no more than ten staff spaces
+    into it.  (Further in, it is over the middle of what the file holds as
+    one bar and the page as two: 2 marks of a part's 30, both over a bar the
+    file had run into the one before.)"""
+    row = places.line_at(bars, mark.y, above=True)
+    if not row:
+        return None
+    space = places.space(row)
+    reach = 2 * space + mark.width / 2
+    near = places.bar_starting_at(row, mark.x, reach)
+    if near is not None:
+        return near
+    first = row[0]
+    left = mark.x - mark.width / 2
+    if first.x0 - 12 * space <= mark.x and left <= first.x0 + 10 * space \
+            and mark.x < first.x1 - reach:
+        return first
+    return None
+
+
+# ---------------------------------------------------------------- hairpins
+
+@dataclass(frozen=True)
+class Piece:
+    """Two lines that open or close: `left` and `right` are how far apart
+    they are at each end (0 where they meet)."""
+
+    x0: float
+    x1: float
+    y: float
+    left: float
+    right: float
+
+    @property
+    def grows(self) -> bool:
+        return self.right > self.left
+
+
+@dataclass(frozen=True)
+class Hairpin:
+    """A crescendo (`grows`) or diminuendo from one place to another; each
+    place is (page, x, y).  Several pieces where a line end broke it."""
+
+    grows: bool
+    start: tuple[int, float, float]
+    stop: tuple[int, float, float]
+    pieces: int = 1
+
+
+def hairpin_pieces(layer: vector.Layer) -> list[Piece]:
+    """Each pair of drawn lines that is a hairpin or a piece of one, top to
+    bottom, left to right: two lines over the same stretch (ends within a
+    point), at least six points long, never crossing, no further apart than
+    twelve points, and at least a point further apart at one end than at the
+    other (staff lines, and the two lines of a tuplet bracket, are parallel)."""
+    near, out = _pt(layer, 1.0), []
+    lines = sorted((s for s in layer.strokes if s.x1 - s.x0 >= _pt(layer, 6)
+                    and abs(s.y1 - s.y0) < 0.3 * (s.x1 - s.x0)), key=lambda s: (s.x0, s.x1))
+    used: set[int] = set()
+    for i, a in enumerate(lines):
+        if i in used:
+            continue
+        for j in range(i + 1, len(lines)):
+            b = lines[j]
+            if b.x0 - a.x0 > near:
+                break
+            if j in used or abs(b.x1 - a.x1) > near:
+                continue
+            left, right = b.y0 - a.y0, b.y1 - a.y1
+            if abs(left) < near / 2:           # they meet, give or take the pen
+                left = 0.0
+            if abs(right) < near / 2:
+                right = 0.0
+            if left * right < 0:               # they cross
+                continue
+            left, right = abs(left), abs(right)
+            if max(left, right) > _pt(layer, 12) or max(left, right) < _pt(layer, 1.5) \
+                    or abs(left - right) < _pt(layer, 1.0):
+                continue
+            used.update((i, j))
+            out.append(Piece(a.x0, a.x1, (a.y0 + a.y1 + b.y0 + b.y1) / 4, left, right))
+            break
+    return sorted(out, key=lambda p: (p.y, p.x0))
+
+
+def hairpins(drawn: Mapping[int, vector.Layer], order=None) -> list[Hairpin]:
+    """The hairpins of the pages, pieces joined: a crescendo whose lines are
+    already apart where it starts is the rest of the one before it, and a
+    diminuendo whose lines have not met where it ends runs on into the one
+    after.  `order` puts a page's pieces in reading order (default: top to
+    bottom by their height on the page)."""
+    out: list[Hairpin] = []
+    running = None       # index in `out` of a hairpin the next piece may carry on
+    for page in sorted(drawn):
+        layer = drawn[page]
+        shut = _pt(layer, 0.5)
+        pieces = hairpin_pieces(layer)
+        if order is not None:
+            pieces = order(page, pieces)
+        for piece in pieces:
+            start, stop = (page, piece.x0, piece.y), (page, piece.x1, piece.y)
+            if piece.grows:
+                carries = piece.left > shut and running is not None and out[running].grows
+            else:
+                carries = running is not None and not out[running].grows
+            if carries:
+                held = out[running]
+                out[running] = Hairpin(held.grows, held.start, stop, held.pieces + 1)
+            else:
+                out.append(Hairpin(piece.grows, start, stop))
+                running = len(out) - 1
+            if not piece.grows and piece.right <= shut:
+                running = None             # a diminuendo that has closed is over
+    return out
+
+
+def _rehearsal(text: str) -> ET.Element:
+    direction = ET.Element("direction", {"placement": "above"})
+    kind = ET.SubElement(direction, "direction-type")
+    ET.SubElement(kind, "rehearsal", {"enclosure": "rectangle"}).text = text
+    return direction
+
+
+def _only(direction: ET.Element, tag: str) -> bool:
+    kinds = direction.findall("direction-type")
+    return bool(kinds) and all(len(kind) and all(child.tag == tag for child in kind)
+                               for kind in kinds)
+
+
+def _page_measures(part: ET.Element, span) -> list[ET.Element]:
+    return part.findall("measure")[span.first_measure:span.first_measure + span.measures]
+
+
+def place_rehearsal_marks(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+                          drawn: Mapping[int, vector.Layer]) -> list[dict]:
+    """Put each page's drawn rehearsal marks on the bars they are drawn
+    over, in place of any the file has on that page.  Changes `tree`;
+    returns the fields of one doubt per page that draws any: resolved where
+    marks were put in, open (and naming them) for those whose bar the file
+    does not have.
+
+    A page's marks are all refused, and the file left as it was, if two
+    would share a bar or come out of order: marks ascend through a piece,
+    and a mapping that breaks that is wrong however good each place looked
+    (`retype._place_marks` has the history).
+    """
+    staves = witness._staves(tree)
+    out: list[dict] = []
+    for span in spans:
+        layer = drawn.get(span.page)
+        if layer is None:
+            continue
+        marks = rehearsal_marks(layer)
+        if not marks:
+            continue
+        bars = places.on_page(tree, span, readings.get(span.page))
+        rows = places.lines(bars)
+
+        def order(mark: Mark) -> tuple:
+            row = places.line_at(bars, mark.y, above=True)
+            at = next((k for k, r in enumerate(rows) if row and r[0] is row[0]), len(rows))
+            return (at, mark.x)
+
+        marks.sort(key=order)
+        placed = [(mark, bar_under(mark, bars)) for mark in marks]
+        known = [(mark, bar) for mark, bar in placed if bar is not None]
+        lost = [mark.text for mark, bar in placed if bar is None]
+        said = " ".join(mark.text for mark in marks)
+        tangled = any(b[1].index <= a[1].index for a, b in zip(known, known[1:])
+                      if a[1].row == b[1].row)
+        if tangled or not known:
+            why = ("would share a bar or come out of order" if tangled
+                   else "are drawn over places the file has no known bar for")
+            out.append({"kind": MARKS, "page": span.page, "resolved": "",
+                        "detail": f"the page draws {len(marks)} rehearsal mark(s) ({said}) "
+                                  f"and they {why}; none was moved or put in",
+                        "suggestions": [f"write in the rehearsal marks {said}"]})
+            continue
+        had: dict[int, list[str]] = {}
+        parts = {id(part): part for part, _n in staves}
+        for part in parts.values():
+            for index, measure in enumerate(_page_measures(part, span), span.first_measure):
+                for direction in list(measure.findall("direction")):
+                    if _only(direction, "rehearsal"):
+                        had.setdefault(index, []).append(
+                            "".join(direction.itertext()).strip())
+                        measure.remove(direction)
+        same = 0
+        for mark, bar in known:
+            part = staves[bar.row][0]
+            measure = part.findall("measure")[bar.index]
+            same += mark.text in had.get(bar.index, ())
+            at = 0
+            for k, child in enumerate(measure):
+                if child.tag in ("print", "attributes"):
+                    at = k + 1
+            measure.insert(at, _rehearsal(mark.text))
+        before = sum(len(v) for v in had.values())
+        detail = (f"the page draws {len(marks)} rehearsal mark(s) ({said}); {len(known)} put on "
+                  f"the bar each is drawn over.  The file had {before} on this page, placed "
+                  f"by counting barlines in the picture, {same} of them on that bar")
+        if lost:
+            detail += (f"; {' '.join(lost)} stand(s) over a place the file has no known bar "
+                       "for and is not written")
+        out.append({"kind": MARKS, "page": span.page, "resolved": MARKS_DRAWN, "detail": detail,
+                    "suggestions": []})
+        if lost:
+            out.append({"kind": MARKS, "page": span.page, "resolved": "",
+                        "detail": f"rehearsal mark(s) {' '.join(lost)} are drawn on this page "
+                                  "over a place the file has no known bar for (a bar may be "
+                                  "missing there); not written",
+                        "suggestions": [f"write in the rehearsal mark(s) {' '.join(lost)}"]})
+    return out
+
+
+def _wedge(kind: str) -> ET.Element:
+    direction = ET.Element("direction", {"placement": "below"})
+    ET.SubElement(ET.SubElement(direction, "direction-type"), "wedge", {"type": kind})
+    return direction
+
+
+def _ticks(note: ET.Element) -> int:
+    text = (note.findtext("duration") or "").strip()
+    try:
+        return int(float(text)) if text else 0
+    except ValueError:
+        return 0
+
+
+def _sounds(measure: ET.Element, number: int) -> list[ET.Element]:
+    """The notes and rests of one staff that take time, in the file's order:
+    no grace note, no second note of a chord."""
+    return [n for n in measure.findall("note")
+            if n.find("grace") is None and n.find("chord") is None
+            and (n.findtext("staff") or "1").strip() == str(number)]
+
+
+def _signs(bar: places.Bar) -> list[float]:
+    """The middle of each note column and rest the reader kept in a bar,
+    left to right; heads within half a head of each other are one column."""
+    boxes = sorted((t["box"] for t in bar.tokens if "box" in t
+                    and witness._real(t) >= witness.REAL
+                    and witness._value(t, "grace") in (None, "none")
+                    and str(witness._value(t, "cls") or "").startswith(("note_", "rest_"))),
+                   key=lambda box: box[0])
+    out: list[float] = []
+    width = 0.0
+    for box in boxes:
+        middle = (box[0] + box[2]) / 2
+        if out and middle - out[-1] < 0.5 * max(width, box[2] - box[0]):
+            continue
+        out.append(middle)
+        width = box[2] - box[0]
+    return out
+
+
+def slot(measure: ET.Element, number: int, bar: places.Bar, x: float, lean: float
+         ) -> ET.Element | None:
+    """The note or rest of `measure` a place `x` in its bar comes before:
+    the first whose sign on the page stands right of `x - lean`; None for
+    the end of the bar.  The page's signs and the file's are paired in order
+    where they are as many (one voice, or the first of two); where they are
+    not, the place is read off the bar's width against the file's time."""
+    sounds = _sounds(measure, number)
+    first_voice = []
+    for child in measure:
+        if child.tag == "backup":
+            break
+        if any(child is note for note in sounds):
+            first_voice.append(child)
+    signs = _signs(bar)
+    for voice in (sounds, first_voice):
+        if signs and len(signs) == len(voice):
+            for middle, note in zip(signs, voice):
+                if middle > x - lean:
+                    return note
+            return None
+    if not first_voice:
+        return None
+    total = sum(_ticks(n) for n in first_voice)
+    left = signs[0] if signs else bar.x0
+    if total <= 0 or bar.x1 <= left:
+        return first_voice[0] if x - lean <= left else None
+    wanted = (x - lean - left) / (bar.x1 - left) * total
+    at = 0
+    for note in first_voice:
+        if at >= wanted:
+            return note
+        at += _ticks(note)
+    return None
+
+
+def _put(measure: ET.Element, before: ET.Element | None, direction: ET.Element,
+         ahead: bool = False) -> None:
+    """Insert `direction` before a note (at the end of the bar for None);
+    `ahead` puts it before a dynamic that stands at that note too, so that a
+    hairpin stops and then the dynamic it leads to is stated."""
+    children = list(measure)
+    for at, child in enumerate(children):
+        if child is before:
+            while ahead and at and children[at - 1].tag == "direction"                     and _only(children[at - 1], "dynamics"):
+                at -= 1
+            measure.insert(at, direction)
+            return
+    at = len(children)
+    while at and children[at - 1].tag == "barline" \
+            and children[at - 1].get("location", "right") == "right":
+        at -= 1
+    measure.insert(at, direction)
+
+
+def _bar_for(bars: Sequence[places.Bar], x: float, y: float
+             ) -> tuple[places.Bar | None, bool]:
+    """The bar a hairpin's end is under (or over), and whether it is known:
+    on the nearest staff, the bar that holds the place.  Where the place is
+    in the margin, or over a stretch of the line the file has no known bar
+    for, the nearest bar of that line, and False: a hairpin does not leave
+    its line, so it is at most the bars of that stretch out."""
+    row = places.line_at(bars, y)
+    if not row:
+        return None, False
+    found = places.bar_at(row, x)
+    if found is not None:
+        return found, True
+    nearest = min(row, key=lambda bar: min(abs(bar.x0 - x), abs(bar.x1 - x)))
+    away = min(abs(nearest.x0 - x), abs(nearest.x1 - x))
+    margin = x < row[0].x0 or x > row[-1].x1
+    # between two bar boxes that do not quite meet is in one of them
+    return nearest, away <= (4 if margin else 1) * places.space(row)
+
+
+def _index(measure: ET.Element, child: ET.Element) -> int:
+    return next(at for at, found in enumerate(measure) if found is child)
+
+
+# How much of what the detector called a hairpin must lie on drawn pieces.
+CONFIRMED = 0.8
+
+
+def confirmed(drawn: Mapping[int, vector.Layer],
+              seen: Mapping[int, Sequence[tuple[str, Sequence[float]]]]) -> tuple[int, int]:
+    """(hairpins the first engine's detector boxed on the drawn pages, how
+    many of those lie on a drawn piece).  A program may draw a hairpin some
+    other way than as two lines -- then the layer shows none, and taking the
+    file's own out on its word would lose every one of them.  So the pieces
+    are believed only when the detector's boxes lie on them."""
+    boxes = lying = 0
+    for page, layer in drawn.items():
+        pieces = hairpin_pieces(layer)
+        for name, box in seen.get(page) or ():
+            if not name.startswith("hairpin"):
+                continue
+            boxes += 1
+            width, middle = box[2] - box[0], (box[1] + box[3]) / 2
+            for piece in pieces:
+                shared = min(box[2], piece.x1) - max(box[0], piece.x0)
+                if shared >= 0.5 * min(width, piece.x1 - piece.x0)                         and abs(piece.y - middle) <= max(box[3] - box[1], _pt(layer, 6)):
+                    lying += 1
+                    break
+    return boxes, lying
+
+
+def write_hairpins(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+                   drawn: Mapping[int, vector.Layer],
+                   seen: Mapping[int, Sequence[tuple[str, Sequence[float]]]]) -> list[dict]:
+    """Write the hairpins the pages draw in place of the file's, on the
+    pages that have a drawing.  Changes `tree` (only `<direction>`s that
+    hold a `<wedge>` and nothing else); returns the fields of one resolved
+    doubt per page that says what was drawn and what the file had, and an
+    open one for any hairpin an end of which stands where the file has no
+    known bar.
+
+    Nothing is done unless the drawing is shown to draw hairpins as two
+    lines: `seen` is each page's detections as (class, box), and at least
+    one of the detector's hairpins, and four in five of them, must lie on a
+    drawn piece (`confirmed`).
+
+    A hairpin starts at the first note or rest whose sign stands right of a
+    point one and a half staff spaces left of its tip (the tip of a hairpin
+    after a dynamic stands beside the note the dynamic is under), and stops
+    before the first that stands right of its end.
+    """
+    staves = witness._staves(tree)
+    if not staves or not drawn:
+        return []
+    boxes, lying = confirmed(drawn, seen)
+    if not lying or lying < CONFIRMED * boxes:
+        return []
+    by_page = {span.page: places.on_page(tree, span, readings.get(span.page))
+               for span in spans if span.page in drawn}
+    span_of = {span.page: span for span in spans}
+
+    def order(page: int, pieces: Sequence[Piece]) -> list[Piece]:
+        rows = places.lines(by_page.get(page) or [])
+
+        def key(piece: Piece) -> tuple:
+            row = places.line_at(by_page.get(page) or [], piece.y)
+            at = next((k for k, r in enumerate(rows) if row and r[0] is row[0]), len(rows))
+            return (at, piece.x0)
+        return sorted(pieces, key=key)
+
+    found = hairpins(drawn, order)
+    held: dict[int, int] = {}
+    for page in drawn:
+        if page not in span_of:
+            continue
+        for part in {id(p): p for p, _n in staves}.values():
+            for measure in _page_measures(part, span_of[page]):
+                for direction in list(measure.findall("direction")):
+                    if _only(direction, "wedge"):
+                        kind = direction.find("direction-type/wedge").get("type")
+                        held[page] = held.get(page, 0) + (kind != "stop")
+                        measure.remove(direction)
+    written: dict[int, list[str]] = {}
+    lost: dict[int, list[str]] = {}
+    near: dict[int, int] = {}
+    for hairpin in found:
+        name = "crescendo" if hairpin.grows else "diminuendo"
+        placed = [_bar_for(by_page.get(page) or [], x, y)
+                  for page, x, y in (hairpin.start, hairpin.stop)]
+        ends = [bar for bar, _known in placed]
+        page = hairpin.start[0]
+        if ends[0] is None or ends[1] is None or ends[1].index < ends[0].index \
+                or ends[0].row != ends[1].row:
+            lost.setdefault(page, []).append(name)
+            continue
+        part, number = staves[ends[0].row]
+        measures = part.findall("measure")
+        first, last = measures[ends[0].index], measures[ends[1].index]
+        space = max(ends[0].space, ends[1].space)
+        begin = slot(first, number, ends[0], hairpin.start[1], 1.5 * space)
+        end = slot(last, number, ends[1], hairpin.stop[1], 0.5 * space)
+        opening, closing = _wedge(name), _wedge("stop")
+        _put(first, begin, opening)
+        _put(last, end, closing, ahead=True)
+        if first is last and _index(first, closing) < _index(first, opening):
+            # it would stop before it starts: after the note it starts on, then
+            first.remove(closing)
+            at = _index(first, opening) + 1
+            while at < len(first) and first[at].tag != "note":
+                at += 1
+            while at + 1 < len(first) and first[at + 1].tag == "note" \
+                    and first[at + 1].find("chord") is not None:
+                at += 1
+            first.insert(min(at + 1, len(first)), closing)
+        numbers = (first.get("number"), last.get("number"))
+        unsure = not all(known for _bar, known in placed)
+        near[page] = near.get(page, 0) + unsure
+        written.setdefault(page, []).append(
+            f"{name} bar {numbers[0]}" + (f" to {numbers[1]}" if numbers[1] != numbers[0] else "")
+            + (" (nearest bar)" if unsure else ""))
+    out = []
+    for page in sorted(drawn):
+        if not written.get(page) and not lost.get(page) and not held.get(page):
+            continue
+        count = len(written.get(page, [])) + len(lost.get(page, []))
+        detail = (f"the page draws {count} hairpin(s) that start on it; "
+                  f"{len(written.get(page, []))} written where they are drawn "
+                  f"({', '.join(written.get(page, [])) or 'none'}), in place of the "
+                  f"{held.get(page, 0)} the file had on this page")
+        if near.get(page):
+            detail += (f"; {near[page]} of them has an end over a stretch of its line the "
+                       "file has no known bar for, and is put at the nearest bar it has")
+        out.append({"kind": KIND, "page": page, "resolved": HAIRPINS_DRAWN, "detail": detail,
+                    "suggestions": []})
+        if lost.get(page):
+            out.append({"kind": KIND, "page": page, "resolved": "",
+                        "detail": f"{len(lost[page])} hairpin(s) drawn on this page "
+                                  f"({', '.join(lost[page])}) have an end where the file has "
+                                  "no known bar; not written",
+                        "suggestions": ["write the hairpin(s) in from the scan"]})
+    return out
+
+# ---------------------------------------------------------------- all of it
+
+def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+               drawn: Mapping[int, vector.Layer],
+               seen: Mapping[int, Sequence[tuple[str, Sequence[float]]]],
+               images: Mapping[int, object] | None = None
+               ) -> tuple[list[dict], set[tuple[str, int]]]:
+    """Everything above, in order: the fields of each doubt, and the bars
+    whose noteheads the drawing settles (`write_heads`).  `seen` is each
+    page's detections as (class, box), `images` the pictures the detections
+    were made on.  For a piece none of whose pages is drawn only the
+    fermatas the detector saw are looked at, and they are doubts."""
+    if not drawn:
+        return [], set()
+    return [*place_rehearsal_marks(tree, spans, readings, drawn),
+            *write_hairpins(tree, spans, readings, drawn, seen)], set()
