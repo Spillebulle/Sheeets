@@ -1,0 +1,128 @@
+"""The bars of each line of a drawn page (`ruled`): counted between its
+barlines, and believed only where the bar numbers the page prints add up.
+
+The page is built in each test, as `vector.read` hands one out: staff lines,
+barlines and the characters of a music font and a text font at known places,
+and the first engine's boxes round some of them.  No PDF and no score.  What
+each case was on real paper is in `NOTES.md`, "The last bars".
+"""
+
+from drawn_page import DOWN, LEFT, MUSIC, SPACE, TOP, WIDE, Page
+
+from sheeets import ruled, vector
+
+
+def lines(page):
+    return ruled.lines_of({1: page.layer}, {1: page.boxes}, [1])
+
+
+def test_the_bars_of_a_line_are_the_stretches_between_its_barlines():
+    page = Page()
+    page.line(0, [4, 4, "rest"], first=(4, 4))
+    page.line(1, [4, 4], number=4)
+    page.line(2, [4], number=6)
+    found = lines(page)
+    assert [[bar.count for bar in line.bars] for line in found] == [[1, 1, 1], [1, 1], [1]]
+    assert [line.first for line in found] == [1, 4, 6]
+    assert all(line.checked for line in found)
+    assert found[0].bars[0].metre == (4, 4)
+
+
+def test_a_thick_line_under_a_number_is_that_many_bars():
+    page = Page()
+    page.line(0, [4, ("thick", 12), 4], first=(4, 4))
+    page.line(1, [4], number=15)
+    page.line(2, [4], number=16)
+    found = lines(page)
+    assert [bar.count for bar in found[0].bars] == [1, 12, 1]
+    assert found[0].bars[1].line and found[0].checked
+
+
+def test_a_line_whose_bars_do_not_come_to_the_next_number_is_not_believed():
+    page = Page()
+    page.line(0, [4, 4, 4], first=(4, 4))
+    page.line(1, [4, 4], number=5)         # the page says four bars came before
+    page.line(2, [4], number=7)
+    assert [line.checked for line in lines(page)] == [False, True, False]
+
+
+def test_a_page_that_prints_no_numbers_proves_nothing():
+    page = Page()
+    page.line(0, [4, 4, 4], first=(4, 4))
+    page.line(1, [4, 4])
+    assert not any(line.checked for line in lines(page))
+
+
+def test_a_count_that_is_no_known_digit_is_what_the_numbers_leave():
+    page = Page()
+    y = page.line(0, [4, ("thick", 4), 4], first=(4, 4))
+    count = next(g for g in page.layer.glyphs if g.font == MUSIC and g.y == y - 3 * SPACE)
+    page.layer.glyphs.remove(count)
+    page.glyph(MUSIC, 900, count.x, count.y)
+    page.line(1, [4], number=7)
+    page.line(2, [4], number=8)
+    assert [bar.count for bar in lines(page)[0].bars] == [1, 4, 1]
+
+
+def test_digits_are_learned_from_the_detectors_boxes_whatever_their_codes():
+    page = Page()
+    for row, (upper, lower) in enumerate([(3, 4), (3, 4), (4, 4)]):
+        page.line(row, [1], first=(upper, lower))
+    moved = {ord("3"): 500, ord("4"): 501}
+    page.layer.glyphs = [vector.Glyph(g.font, moved.get(g.code, g.code), g.x, g.y, g.size, g.right)
+                         for g in page.layer.glyphs]
+    assert ruled.digits({1: page.layer}, {1: page.boxes}) == {(MUSIC, 500): 3, (MUSIC, 501): 4}
+
+
+def test_a_time_signature_the_detector_has_no_class_for_is_read_from_its_digits():
+    """9/16 and 3/16 stand in the part this was made for, and were boxed as
+    2/2 or not at all."""
+    page = Page()
+    page.line(0, [1, 1], first=(4, 4))
+    page.metre(LEFT + WIDE + 20, TOP, 9, 16, boxed=False)
+    assert [bar.metre for bar in lines(page)[0].bars] == [(4, 4), (9, 16)]
+
+
+def test_a_stem_as_tall_as_the_staff_is_not_a_barline():
+    page = Page()
+    y = page.line(0, [4, 4], first=(4, 4))
+    page.upright(LEFT + 200, y - 2 * SPACE, y + 2 * SPACE, 0.3)      # as thick as the stems
+    assert len(lines(page)[0].bars) == 2
+
+
+def test_the_ends_of_a_rests_thick_line_are_not_barlines():
+    """On one line a barline is two spaces high, and so are the strokes that
+    end the thick line of a rest of several bars."""
+    page = Page()
+    page.line(0, [4, 4], first=(4, 4))
+    y = TOP + DOWN
+    page.staff(y, LEFT, LEFT + 2 * WIDE, lines=1)
+    for x in (LEFT + WIDE, LEFT + 2 * WIDE, LEFT + 80, LEFT + 220):
+        page.upright(x, y - SPACE, y + SPACE)
+    page.thick(LEFT + 80, LEFT + 220, y, 4)
+    page.head(LEFT + WIDE + 80, y)
+    assert [bar.count for bar in lines(page)[1].bars] == [4, 1]
+
+
+def test_a_short_stretch_of_one_line_before_the_five_belongs_to_the_staff():
+    """The time signature drawn on it was lost with it."""
+    page = Page()
+    page.line(0, [4, 4, 4, 4], first=(4, 4))
+    y = TOP + DOWN
+    page.staff(y, LEFT + 60, LEFT + 2 * WIDE)
+    page.staff(y, LEFT, LEFT + 60, lines=1)
+    page.metre(LEFT + 10, y, 5, 4, boxed=False)
+    for k in range(4):
+        page.head(LEFT + 100 + 40 * k, y)
+    for k in (1, 2):
+        page.upright(LEFT + k * WIDE, y - 2 * SPACE, y + 2 * SPACE)
+    assert [bar.metre for bar in lines(page)[1].bars] == [(5, 4), None]
+
+
+def test_a_repeat_sign_behind_the_clef_does_not_make_a_bar():
+    page = Page()
+    page.line(0, [4, 4], first=(4, 4))
+    y = page.line(1, [4])
+    page.line(2, [4])
+    page.upright(LEFT + 60, y - 2 * SPACE, y + 2 * SPACE)
+    assert [len(line.bars) for line in lines(page)] == [2, 1, 1]
