@@ -6,9 +6,11 @@
   // rest of them, which is where a wrong bar that nothing doubted is found.
   import { api } from "../lib/client.svelte";
   import {
-    MISSING, changeLine, columnState, measureIndex, partOfStaff, progress, remarkLine,
+    MISSING, changeLine, columnState, measureIndex, partOfStaff, progress, remarkLine, withMark, withRemark, withoutRemark,
     type PieceFeedback, type Remark,
   } from "../lib/feedback";
+  import { Outbox, isNamed, newId, realId } from "../lib/outbox";
+  import { Scans } from "../lib/pages";
   import { relative } from "../lib/time";
   import type { Piece, Version } from "../lib/types";
   import BarFeedback from "../components/BarFeedback.svelte";
@@ -27,6 +29,7 @@
   let scorePage = $state(1);
   let scoreSvg = $state("");
   let scoreBox: HTMLDivElement | undefined = $state();
+  let scans: Scans | null = null;
   let svgs: string[] = [];
   let before: number[] = [];     // measures drawn on the pages before each page
   let scorePages = $state(0);
@@ -46,21 +49,26 @@
       piece = await api.get<Piece>(`/api/pieces/${id}`);
       if (!piece.current_version_id) { error = "This piece has not been read yet."; return; }
       version = await api.get<Version>(`/api/versions/${piece.current_version_id}`);
-      feedback = await api.get<PieceFeedback>(`/api/pieces/${id}/feedback`);
-      await showScan(1);
-      // Every page of the reading, once: a bar's place in the file is counted
-      // from the measures drawn before it.
+      scans?.close();
+      scans = new Scans(api, id, scanCount);
+      const from = version.id;
+      const drawn = async (page: number) => {
+        const response = await api.request("GET", `/api/versions/${from}/score/${page}.svg`, undefined, true);
+        return { svg: await response.text(), pages: Number(response.headers.get("X-Pages") ?? "1") };
+      };
       svgs = []; before = [];
-      let pages = 1, drawn = 0;
-      for (let page = 1; page <= pages; page++) {
-        const response = await api.request("GET", `/api/versions/${version.id}/score/${page}.svg`, undefined, true);
-        pages = Number(response.headers.get("X-Pages") ?? "1");
-        const svg = await response.text();
-        svgs.push(svg); before.push(drawn);
-        drawn += (svg.match(/class="measure"/g) ?? []).length;
-      }
-      scorePages = pages;
+      const [found, first] = await Promise.all([api.get<PieceFeedback>(`/api/pieces/${id}/feedback`), drawn(1), showScan(1)]);
+      feedback = found; base = found;
+      svgs = [first.svg]; before = [0];
+      scorePages = first.pages;
       showScore(1);
+      // The other pages behind the first, all at once.  A bar's place in the
+      // file is counted from the measures drawn before it.
+      const rest = await Promise.all(Array.from({ length: first.pages - 1 }, (_, k) => drawn(k + 2)));
+      if (version?.id !== from) return;
+      svgs = [first.svg, ...rest.map((r) => r.svg)];
+      before = []; let bars = 0;
+      for (const svg of svgs) { before.push(bars); bars += (svg.match(/class="measure"/g) ?? []).length; }
     } catch (e) { error = (e as Error).message; }
   }
 
@@ -68,22 +76,43 @@
     if (pieceId) load(pieceId);
     else api.get<Piece[]>("/api/pieces").then((all) => { pieces = all.filter((p) => p.current_version_id); })
       .catch((e) => { error = (e as Error).message; });
+    return () => scans?.close();
   });
+
+  // What the server is known to have, for putting back what it would not take.
+  let base: PieceFeedback | null = null;
 
   async function refresh() {
     if (!piece) return;
-    try {
-      feedback = await api.get<PieceFeedback>(`/api/pieces/${piece.id}/feedback`);
-      requestAnimationFrame(tint);
-    } catch (e) { error = (e as Error).message; }
+    const id = piece.id;
+    const found = await api.get<PieceFeedback>(`/api/pieces/${id}/feedback`);
+    if (piece?.id !== id || outbox.waiting) return;     // more was said meanwhile
+    feedback = base = found;
+    requestAnimationFrame(tint);
+  }
+
+  const outbox = new Outbox((failed) => {
+    if (failed) error = failed;
+    refresh().catch((e) => {
+      error ||= (e as Error).message;
+      if (failed && base) { feedback = base; requestAnimationFrame(tint); }
+    });
+  });
+
+  // The screen first, the server behind it (`lib/outbox.ts`).
+  function tell(next: PieceFeedback, send: () => Promise<unknown>) {
+    error = "";
+    feedback = next;
+    requestAnimationFrame(tint);
+    outbox.send(send);
   }
 
   async function showScan(page: number) {
-    if (!piece) return;
+    if (!scans) return;
+    scanPage = page; pin = null;
     try {
-      const url = await api.blobUrl(`/api/pieces/${piece.id}/scan/${page}.png?width=1600`);
-      if (scanUrl) URL.revokeObjectURL(scanUrl);
-      scanUrl = url; scanPage = page; pin = null;
+      const url = await scans.page(page);
+      if (scanPage === page) scanUrl = url;
     } catch (e) { error = (e as Error).message; }
   }
 
@@ -104,6 +133,14 @@
     return out;
   }
 
+  // A bar is where it was drawn for as long as its page is on the screen.
+  const boxes = new WeakMap<SVGGElement, DOMRect>();
+  function boxOf(group: SVGGElement): DOMRect {
+    let box = boxes.get(group);
+    if (!box) { box = group.getBBox(); if (box.width) boxes.set(group, box); }
+    return box;
+  }
+
   /**
    * Lay a tinted, tappable box over every bar: green where it is vouched
    * for, red where it is called wrong, amber where the page is unclear, and
@@ -117,11 +154,12 @@
     const colour = { right: style.getPropertyValue("--good").trim(), wrong: style.getPropertyValue("--critical").trim(),
       unclear: "#6b7280", open: "transparent" };   // grey on the white page: left out, not wrong
     const accent = style.getPropertyValue("--accent").trim();
+    // Every bar is measured before anything is put in: a box added between two
+    // makes the browser lay the whole page out again for the second.
+    const bars = drawn().filter(({ group }) => group.parentNode).map((d) => ({ ...d, box: boxOf(d.group) }));
     const noted = new Set(feedback.remarks.filter((r) => r.version_id === feedback!.version_id && r.measure !== null)
       .map((r) => r.measure));
-    for (const { group, index } of drawn()) {
-      if (!group.parentNode) continue;
-      const box = group.getBBox();
+    for (const { group, index, box } of bars) {
       const state = columnState(feedback, index);
       const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
       rect.setAttribute("class", "said");
@@ -137,7 +175,7 @@
       rect.style.setProperty("stroke-dasharray", chosen ? "none" : "6 4", "important");
       rect.style.setProperty("pointer-events", "all");
       rect.style.setProperty("cursor", "pointer");
-      group.parentNode.appendChild(rect);
+      group.parentNode!.appendChild(rect);
     }
   }
 
@@ -177,27 +215,22 @@
     pinText = "";
   }
 
-  async function say(kind: string, what = "") {
-    if (!pin || !version) return;
-    try {
-      await api.post(`/api/versions/${version.id}/remarks`,
-        { kind, what, text: pinText, page: scanPage, x: pin.x, y: pin.y });
-      pin = null; pinText = "";
-      await refresh();
-    } catch (e) { error = (e as Error).message; }
+  function say(kind: Remark["kind"], what = "") {
+    if (!pin || !version || !feedback) return;
+    const at = version.id, id = newId(), body = { kind, what, text: pinText, page: scanPage, x: pin.x, y: pin.y };
+    tell(withRemark(feedback, { id, ...body }), async () =>
+      isNamed(id, (await api.post<{ id: string }>(`/api/versions/${at}/remarks`, body)).id));
+    pin = null; pinText = "";
   }
 
-  async function all(state: "proofread" | "not") {
-    if (!version) return;
-    try {
-      await api.post(`/api/versions/${version.id}/proofread`, { state });
-      await refresh();
-    } catch (e) { error = (e as Error).message; }
+  function all(state: "proofread" | "not") {
+    if (!version || !feedback) return;
+    const at = version.id;
+    tell(withMark(feedback, null, null, null, state), () => api.post(`/api/versions/${at}/proofread`, { state }));
   }
 
-  async function take(remark: Remark) {
-    try { await api.del(`/api/remarks/${remark.id}`); await refresh(); }
-    catch (e) { error = (e as Error).message; }
+  function take(remark: Remark) {
+    if (feedback) tell(withoutRemark(feedback, remark.id), () => api.del(`/api/remarks/${realId(remark.id)}`));
   }
 </script>
 
@@ -285,7 +318,7 @@
           <div class="bar-sheet">
             <BarFeedback versionId={version.id} part={picked.part} measure={picked.measure}
               number={feedback.bars.find((b) => b.part === picked?.part)?.numbers[picked.measure] ?? ""}
-              {feedback} onchange={refresh} />
+              {feedback} onsay={tell} />
           </div>
         {/if}
       </section>
@@ -335,7 +368,7 @@
           {/if}
 
           <div class="eyebrow sub">Send to the developers</div>
-          <SendFeedback {feedback} onchange={refresh} />
+          <SendFeedback {feedback} ready={() => outbox.idle()} onchange={() => refresh().catch((e) => { error = (e as Error).message; })} />
         </div>
       </section>
     </div>

@@ -226,8 +226,12 @@ def _covered(statement: dict, sizes: dict[str, int]) -> set[Bar]:
     return out
 
 
-def truth(chain: list[Said]) -> Truth:
+def truth(chain: list[Said], compare=None, bars_of=None) -> Truth:
     """What a person has vouched for in the last version of `chain`.
+
+    `compare(before, said)` and `bars_of(said)` stand in for `diff` and the
+    counting of bars where the caller has the answers already: versions never
+    change, and the server is asked this after every mark.
 
     `chain` runs from a reading to a version made from it, each made from the
     one before.  What was said on an earlier version follows its bar into the
@@ -251,9 +255,9 @@ def truth(chain: list[Said]) -> Truth:
     known = Truth()
     before: Said | None = None
     for said in chain:
-        sizes = _bars_of(said.tree)
+        sizes = bars_of(said) if bars_of else _bars_of(said.tree)
         if before is not None:
-            between = diff(before.tree, said.tree)
+            between = compare(before, said) if compare else diff(before.tree, said.tree)
             where = {j: i for j, i in between.pairs if i is not None and j is not None}
             changed = between.changed()
             how = TAKEN if said.made == "taken" else CHANGED

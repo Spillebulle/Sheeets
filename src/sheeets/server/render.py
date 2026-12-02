@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import math
 import re
+import threading
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -21,7 +22,60 @@ from .. import staff_text
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
-LAYOUT = "12"
+LAYOUT = "13"
+
+
+# ------------------------------------------------------ drawing in processes
+#
+# Verovio holds Python's lock for as long as it lays a score out, and while it
+# did nothing else on the server was answered: a request of 0.1 s took 1.8
+# behind one drawing (2026-12-02).  So the server draws in processes of its
+# own (`draw_apart`, called by `sheeets serve`); anything else draws here.
+
+_processes = 0
+_pool = None
+_pool_lock = threading.Lock()
+
+
+def draw_apart(processes: int) -> None:
+    """Draw in this many processes from now on (0: in this one), and start them."""
+    global _processes, _pool
+    with _pool_lock:
+        if _pool is not None:
+            _pool.shutdown(wait=False, cancel_futures=True)
+        _processes, _pool = processes, None
+    for _ in range(processes):
+        _executor().submit(toolkit)
+
+
+def _executor():
+    global _pool
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    with _pool_lock:
+        if _pool is None:
+            # spawn: the server has threads, which a forked child cannot use
+            _pool = ProcessPoolExecutor(_processes, mp_context=multiprocessing.get_context("spawn"))
+        return _pool
+
+
+def _elsewhere(work, *args):
+    global _pool
+    if not _processes:
+        return work(*args)
+    from concurrent.futures.process import BrokenProcessPool
+
+    for again in (True, False):
+        pool = _executor()
+        try:
+            return pool.submit(work, *args).result()
+        except BrokenProcessPool:       # the engraver crashed, on this score or another's
+            with _pool_lock:
+                if _pool is pool:
+                    _pool = None
+            if not again:
+                raise ValueError("The reading could not be drawn.") from None
 
 
 class UnreadableUpload(ValueError):
@@ -92,7 +146,7 @@ def scan_page_png(path: Path, media_type: str, page: int, width: int = 1600) -> 
             image = source.convert("RGB")
             image = image.resize((width, round(image.height * width / image.width)))
     out = io.BytesIO()
-    image.save(out, "PNG", optimize=True)
+    image.save(out, "PNG", compress_level=6)
     return out.getvalue()
 
 
@@ -145,8 +199,13 @@ def toolkit(page_width_px: int = 2100, page_height_px: int = 2970):
 
 def score_pages_svg(musicxml: Path, page_width_px: int = 2100,
                     page_height_px: int = 2970) -> list[str]:
-    """The reading as SVG pages, measures tagged with their printed number."""
-    return draw_pages(Path(musicxml).read_text(encoding="utf-8"), page_width_px, page_height_px)
+    """The reading as SVG pages, measures tagged with their printed number and
+    with their place in the file (`m-0-12`: the first part's thirteenth)."""
+    root = ET.parse(musicxml).getroot()
+    for p, part in enumerate(root.findall("part")):
+        for m, measure in enumerate(part.findall("measure")):
+            measure.set("id", f"m-{p}-{m}")
+    return draw_pages(ET.tostring(root, encoding="unicode"), page_width_px, page_height_px)
 
 
 _NOTE = {"whole": "\U0001d15d", "half": "\U0001d15e", "quarter": "\u2669",
@@ -742,23 +801,45 @@ def draw_pages(musicxml: str, page_width_px: int = 2100,
     """MusicXML text as SVG pages.  An `id` on a measure or a note in the
     file is kept on what is drawn, which is how the editor knows which note
     was touched."""
+    return _elsewhere(_draw_pages, musicxml, page_width_px, page_height_px, options)
+
+
+def draw_first(musicxml: str, options: dict | None = None) -> tuple[str, str]:
+    """The first page and the second ("" where there is none), for a file
+    that is cut to be one page of a score (`one_page`)."""
+    return _elsewhere(_draw_first, musicxml, options)
+
+
+def _draw_first(musicxml: str, options: dict | None) -> tuple[str, str]:
+    pages = _draw_pages(musicxml, 2100, 2970, options, 2)
+    return (pages[0] if pages else ""), (pages[1] if len(pages) > 1 else "")
+
+
+def _draw_pages(musicxml: str, page_width_px: int, page_height_px: int,
+                options: dict | None, most: int | None = None) -> list[str]:
     made = toolkit(page_width_px, page_height_px)
     if options:
         made.setOptions(options)
-    pages, missed = _drawn(made, musicxml, frozenset())
+    pages, missed = _drawn(made, musicxml, frozenset(), most)
     # A sign whose bars came on two lines is said in words instead.
-    return _drawn(made, musicxml, missed)[0] if missed else pages
+    return _drawn(made, musicxml, missed, most)[0] if missed else pages
 
 
-def _drawn(made, musicxml: str, said: frozenset) -> tuple[list[str], frozenset]:
+def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
+           ) -> tuple[list[str], frozenset]:
     """The pages, and the signs for several bars that could not be drawn."""
     music, signs = repeats_apart(musicxml, said)
     music, one_line = five_for_one(for_verovio(music))
     if not made.loadData(music):
         raise ValueError("The reading could not be drawn.")
-    pages = [made.renderToSVG(n) for n in range(1, made.getPageCount() + 1)]
+
+    def render_all() -> list[str]:
+        count = made.getPageCount()
+        return [made.renderToSVG(n) for n in range(1, min(count, most or count) + 1)]
+
+    pages = render_all()
     fewer = without_lines_undrawn(made, music, pages)
     if fewer is not None and made.loadData(fewer):
-        pages = [made.renderToSVG(n) for n in range(1, made.getPageCount() + 1)]
+        pages = render_all()
     pages, missed = with_repeat_signs(pages, signs) if signs else (pages, frozenset())
     return ([off_the_page(svg, one_line) for svg in pages] if one_line else pages), missed

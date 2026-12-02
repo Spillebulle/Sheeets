@@ -100,13 +100,17 @@ def device_for(store: Store, token: str, kind: str | None = None) -> Device | No
     """The device a token belongs to, or None if unknown, revoked or the wrong kind."""
     if not token:
         return None
-    with store.db() as db:
+    with store.db(write=False) as db:
         row = db.execute("SELECT * FROM devices WHERE token_hash = ? AND revoked = 0",
                          (_digest(token),)).fetchone()
-        if row is None or (kind is not None and row["kind"] != kind):
-            return None
-        now = time.time()
-        db.execute("UPDATE devices SET last_seen = ? WHERE id = ?", (now, row["id"]))
+    if row is None or (kind is not None and row["kind"] != kind):
+        return None
+    # Written once a minute and not for every request: each one had to wait
+    # for whatever was being stored, and for the disk.
+    now = time.time()
+    if now - (row["last_seen"] or 0) > 60:
+        with store.db() as db:
+            db.execute("UPDATE devices SET last_seen = ? WHERE id = ?", (now, row["id"]))
     return Device(row["id"], row["account_id"], row["label"], row["kind"], row["created"], now)
 
 

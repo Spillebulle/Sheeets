@@ -4,13 +4,15 @@
   import { tick } from "svelte";
   import { OFFERS, reviewOrder, summary, target, type Doubt } from "../lib/doubts";
   import {
-    canUndo, doneLine, headings, keyMeaning, neighbour, nextToAnswer, request, toAnswer,
+    canUndo, doneLine, headings, keyMeaning, neighbour, nextToAnswer, request, sameBar, staysPut, toAnswer,
     type Choice, type Done, type Look,
   } from "../lib/choices";
   import Compare from "../components/Compare.svelte";
   import { relative } from "../lib/time";
   import type { Piece, Version } from "../lib/types";
   import DoubtRow from "../components/DoubtRow.svelte";
+  import { Outbox } from "../lib/outbox";
+  import { Scans } from "../lib/pages";
   import { canRescan, deleteQuestion, removePiece, rescan } from "../lib/pieces";
   import { describe as describeJob, type Job } from "../lib/progress";
 
@@ -29,11 +31,13 @@
   let note = $state("");
   let view: "scan" | "reading" | "doubts" = $state("doubts");
   let scoreBox: HTMLDivElement | undefined = $state();
-  const svgCache = new Map<number, string>();
+  const svgCache = new Map<number, Promise<string>>();
+  let scans: Scans | null = null;
   let stopFollowing: (() => void) | null = null;
-  // What each doubt offers to choose between, as the server drew it; kept by
-  // version and doubt, since a version never changes.
-  const looks = new Map<string, Promise<Look>>();
+  // What each doubt offers to choose between, as the server drew it, by the
+  // doubt.  Taking an offer makes a new version; what is kept of the other
+  // bars is theirs in that one too.
+  const looks = new Map<number, Promise<Look>>();
   let look = $state<Look | null>(null);
   let busy = $state(false);
   let larger = $state(false);
@@ -60,23 +64,24 @@
   }
 
   async function loadPiece(id: string) {
-    error = ""; version = null; selected = null; look = null; done = []; svgCache.clear();
+    error = ""; version = null; selected = null; look = null; done = []; svgCache.clear(); looks.clear(); scanUrl = ""; scoreSvg = "";
     try {
       piece = await api.get<Piece>(`/api/pieces/${id}`);
       if (piece.job && !canRescan(piece) && !stopFollowing) followJob(piece.job);
       if (!piece.current_version_id) { error = "This piece has not been read yet."; return; }
       version = await api.get<Version>(`/api/versions/${piece.current_version_id}`);
-      await showScan(1);
-      await showScore(1);
+      scans?.close();
+      scans = new Scans(api, id, scanCount);
       // Open on the first doubt there is to answer, ready to choose.
       const first = reviewOrder(version.doubts).find(toAnswer);
       if (first && selected === null) await pick(first);
+      await Promise.all([scanUrl ? null : showScan(scanPage), scoreSvg ? null : showScore(1)]);
     } catch (e) { error = (e as Error).message; }
   }
 
   $effect(() => {
     if (pieceId) loadPiece(pieceId); else loadList();
-    return () => { stopFollowing?.(); stopFollowing = null; };
+    return () => { stopFollowing?.(); stopFollowing = null; scans?.close(); };
   });
 
   // While the piece is read again the reading on screen stays; the new one
@@ -109,26 +114,39 @@
     } catch (e) { error = (e as Error).message; }
   }
 
+  let wantedScan = 1;
   async function showScan(page: number) {
-    if (!piece) return;
+    if (!scans) return;
+    wantedScan = page;
     try {
-      // Wide enough that one bar cut out of it is still sharp.
-      const url = await api.blobUrl(`/api/pieces/${piece.id}/scan/${page}.png?width=2200`);
-      if (scanUrl) URL.revokeObjectURL(scanUrl);
+      const url = await scans.page(page);
+      if (wantedScan !== page) return;
       scanUrl = url;
       scanPage = page;
     } catch (e) { note = (e as Error).message; }
   }
 
-  async function svgOf(page: number): Promise<string> {
-    if (!version) return "";
-    const cached = svgCache.get(page);
-    if (cached) return cached;
-    const response = await api.request("GET", `/api/versions/${version.id}/score/${page}.svg`, undefined, true);
-    scorePages = Number(response.headers.get("X-Pages") ?? "0");
-    const svg = await response.text();
-    svgCache.set(page, svg);
-    return svg;
+  /** A page of the reading; the first one asked for brings the others along,
+   *  since the page a bar is on is found by looking. */
+  function svgOf(page: number): Promise<string> {
+    if (!version) return Promise.resolve("");
+    const from = version.id;
+    let found = svgCache.get(page);
+    if (!found) {
+      const alone = svgCache.size === 0;
+      found = (async () => {
+        const response = await api.request("GET", `/api/versions/${from}/score/${page}.svg`, undefined, true);
+        const count = Number(response.headers.get("X-Pages") ?? "0");
+        if (version?.id === from) {
+          scorePages = count;
+          if (alone) for (let near = 1; near <= count; near++) if (near !== page) svgOf(near).catch(() => {});
+        }
+        return response.text();
+      })();
+      svgCache.set(page, found);
+      found.catch(() => { if (svgCache.get(page) === found) svgCache.delete(page); });
+    }
+    return found;
   }
 
   async function showScore(page: number, measure: string | null = null) {
@@ -165,12 +183,13 @@
   }
 
   function lookOf(doubt: Doubt): Promise<Look> {
-    const key = `${version?.id}:${doubt.index}`;
-    let found = looks.get(key);
+    let found = looks.get(doubt.index);
     if (!found) {
-      found = api.get<Look>(`/api/versions/${version?.id}/doubts/${doubt.index}/choices`);
-      looks.set(key, found);
-      found.catch(() => looks.delete(key));
+      // A bar just changed is drawn from the version that is being made.
+      found = (taking.some((t) => sameBar(t, doubt)) ? outbox.idle() : Promise.resolve())
+        .then(() => api.get<Look>(`/api/versions/${version?.id}/doubts/${doubt.index}/choices`));
+      looks.set(doubt.index, found);
+      found.catch(() => looks.delete(doubt.index));
     }
     return found;
   }
@@ -181,12 +200,12 @@
     look = null;
     const aim = target(doubt);
     // The choices and the place on the scan are asked for at once, and the
-    // doubt likely to come next is asked for ahead, so a tap is not a wait.
+    // doubts likely to come next are asked for ahead, so a tap is not a wait.
     const asked = lookOf(doubt).catch(() => ({ index: doubt.index, choices: [], scan: null }) as Look);
-    const next = nextToAnswer(order, doubt.index);
-    if (next) lookOf(next).catch(() => {});
+    const ahead = order.slice(order.findIndex((d) => d.index === doubt.index) + 1).filter(toAnswer).slice(0, 3);
+    asked.then(async () => { for (const next of ahead) await lookOf(next).catch(() => {}); });
     tick().then(() => showRow(doubt.index));
-    if (aim.scanPage && aim.scanPage !== scanPage) await showScan(aim.scanPage);
+    if (aim.scanPage && (aim.scanPage !== scanPage || !scanUrl)) showScan(aim.scanPage);
     asked.then(async (found) => {
       if (selected !== doubt.index) return;
       look = found;
@@ -226,16 +245,38 @@
     else note = "Every doubt has an answer. Still put the reading beside the scan before trusting it.";
   }
 
-  async function answer(doubt: Doubt, state: Doubt["state"], record = true) {
+  // Everything answered or taken goes to the server behind the screen, in the
+  // order it was pressed (`lib/outbox.ts`).  An answer is given to whatever
+  // version is current when its turn comes: a take before it has made another.
+  const outbox = new Outbox(async (failed) => {
+    if (failed) error = failed;
+    const changed = taking.length > 0;
+    taking = [];
+    if (!piece || !version || !(changed || failed)) return;
+    const asked = version.id;
+    try {
+      const found = await api.get<Version>(`/api/versions/${asked}`);
+      if (version?.id !== asked || outbox.waiting) return;
+      version = found;
+      if (failed) { looks.clear(); done = []; }     // what was refused is still to answer
+    } catch (e) { error ||= (e as Error).message; return; }
+    if (changed) {
+      // The reading as it now is; the old picture stays until the new one is here.
+      svgCache.clear();
+      const measure = current ? target(current).measureNumber : null;
+      await showScore(scorePage, measure);
+    }
+  });
+  let taking: Doubt[] = [];            // taken here and not yet in the version shown
+
+  function answer(doubt: Doubt, state: Doubt["state"]) {
     if (!version || busy) return;
     error = "";
-    try {
-      await api.put(`/api/versions/${version.id}/doubts/${doubt.index}`, { state });
-      if (record) done = [...done, { kind: "answer", version: version.id, doubt: doubt.index, before: doubt.state, after: state, where: whereOf(doubt) }];
-      version = { ...version, doubts: version.doubts.map((d) => (d.index === doubt.index ? { ...d, state } : d)) };
-      // An answer taken back leaves the doubt open, here, to answer again.
-      if (record && state !== "open") await advance(doubt.index);
-    } catch (e) { error = (e as Error).message; }
+    outbox.send(() => api.put(`/api/versions/${version!.id}/doubts/${doubt.index}`, { state }));
+    done = [...done, { kind: "answer", version: version.id, doubt: doubt.index, before: doubt.state, after: state, where: whereOf(doubt) }];
+    version = { ...version, doubts: version.doubts.map((d) => (d.index === doubt.index ? { ...d, state } : d)) };
+    // An answer taken back leaves the doubt open, here, to answer again.
+    if (state !== "open") advance(doubt.index);
   }
 
   // What the doubt offers (the other engine's bar, the printed rhythm, a bar
@@ -246,21 +287,39 @@
     if (!version || !piece || busy) return;
     const doubt = version.doubts.find((d) => d.index === index);
     if (!doubt) return;
-    error = ""; busy = true;
-    try {
-      const parent = version.id;
-      const made = await api.post<{ version: string; said: string }>(
-        `/api/versions/${parent}/doubts/${index}/take`);
-      svgCache.clear();
-      piece = { ...piece, current_version_id: made.version };
-      version = await api.get<Version>(`/api/versions/${made.version}`);
-      await showScore(1);          // the reading drawn is the new version's from here on
-      done = [...done, { kind: "take", version: made.version, parent, doubt: index, where: whereOf(doubt),
-        what: OFFERS[doubt.take ?? "second-engine-bar"]?.done ?? "the suggestion was put in the file" }];
-      busy = false;
-      await advance(index);
-    } catch (e) { error = (e as Error).message; }
+    error = "";
+    const what = OFFERS[doubt.take ?? "second-engine-bar"]?.done ?? "the suggestion was put in the file";
+    const from = version.id, mine: Done = { kind: "take", version: from, parent: from, doubt: index, where: whereOf(doubt), what };
+    const at = done.length;
+    const inPlace = staysPut(doubt.take);
+    let refused = false;
+    const make = async () => {
+      const parent = version!.id;
+      const made = await api.post<{ version: string; said: string }>(`/api/versions/${parent}/doubts/${index}/take`)
+        .catch((e) => { refused = true; throw e; });
+      piece = { ...piece!, current_version_id: made.version };
+      version = { ...version!, id: made.version };
+      // What was chosen after this one is on the version this one made.
+      done = done.map((d, k) => (k === at ? { ...mine, version: made.version, parent }
+        : k > at && d.version === parent ? { ...d, version: made.version } : d));
+    };
+    taking = [...taking, doubt];
+    done = [...done, mine];
+    // The choices of every other doubt on this bar are of the bar as it was.
+    for (const d of version.doubts) if (d.index !== index && sameBar(d, doubt)) looks.delete(d.index);
+    outbox.send(make);
+    if (inPlace) {
+      version = { ...version, doubts: version.doubts.map((d) => (d.index === index ? { ...d, state: "taken" } : d)) };
+      advance(index);
+      return;
+    }
+    // The bars after this one move: nothing more is shown until they have.
+    busy = true; looks.clear();
+    await outbox.idle();
+    try { if (!refused) version = await api.get<Version>(`/api/versions/${version!.id}`); }
+    catch (e) { error = (e as Error).message; }
     busy = false;
+    if (!refused) await advance(index);
   }
 
   /** A card was tapped: the file's bar is "right", another is taken or, where
@@ -275,8 +334,12 @@
   /** Take the last choice back.  An answer returns to what it was; a take
    *  returns to the version it was made from, where the doubt is open again. */
   async function undo() {
+    if (busy) return;
+    busy = true;
+    await outbox.idle();
+    busy = false;
     const top = done.at(-1);
-    if (!top || !version || !piece || busy) return;
+    if (!top || !version || !piece) return;
     if (!canUndo(top, version.id)) { note = "The last choice was made on another version, so it cannot be undone from here."; done = []; return; }
     error = ""; busy = true;
     try {
@@ -285,10 +348,10 @@
         version = { ...version, doubts: version.doubts.map((d) => (d.index === top.doubt ? { ...d, state: top.before } : d)) };
       } else {
         await api.put(`/api/pieces/${piece.id}`, { current_version_id: top.parent });
-        svgCache.clear();
+        svgCache.clear(); looks.clear();
         piece = { ...piece, current_version_id: top.parent };
         version = await api.get<Version>(`/api/versions/${top.parent}`);
-        await showScore(1);
+        showScore(scorePage);
       }
       done = done.slice(0, -1);
       busy = false;

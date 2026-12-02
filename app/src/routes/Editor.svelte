@@ -1,5 +1,6 @@
 <script lang="ts">
   import BarFeedback from "../components/BarFeedback.svelte";
+  import { Scans } from "../lib/pages";
   import { tick, untrack } from "svelte";
   import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Copy, MousePointer2, Pencil, Plus, Redo2, Save, Trash2, Undo2, ZoomIn, ZoomOut } from "@lucide/svelte";
   import { api, go } from "../lib/client.svelte";
@@ -61,8 +62,9 @@
       version = await api.get<Version>(`/api/versions/${piece.current_version_id}`);
       history = loadDraft(localStorage, version.id);
       if (history.done.length) note = `${history.done.length} unsaved ${history.done.length === 1 ? "change was" : "changes were"} kept on this device and put back.`;
-      await refresh({ page: 1 });
-      if (scanCount) await showScan(1);
+      scans?.close();
+      scans = new Scans(api, id, scanCount);
+      await Promise.all([refresh({ page: 1 }), scanCount ? showScan(1) : null]);
       const named = /^\d+$/.test(doubt) ? version.doubts.find((d) => d.index === Number(doubt)) : undefined;
       if (named) {
         pickDoubt(named);
@@ -71,7 +73,8 @@
     } catch (e) { error = (e as Error).message; }
   }
 
-  $effect(() => { if (pieceId) load(pieceId); });
+  let scans: Scans | null = null;
+  $effect(() => { if (pieceId) load(pieceId); return () => scans?.close(); });
 
   /** Ask the server for the version with the edits so far, drawn. */
   async function refresh(where: { page?: number; focus?: { part: number; measure: number } } = {}, follow = false) {
@@ -134,9 +137,9 @@
   async function showScan(page: number) {
     if (!piece || page < 1 || page > scanCount) return;
     try {
-      const url = await api.blobUrl(`/api/pieces/${piece.id}/scan/${page}.png?width=1600`);
-      if (scanUrl) URL.revokeObjectURL(scanUrl);
-      scanUrl = url; scanPage = page;
+      scanPage = page;
+      const url = await scans?.page(page);
+      if (url && scanPage === page) scanUrl = url;
     } catch (e) { note = (e as Error).message; }
   }
 

@@ -11513,3 +11513,43 @@ Drawing a version better did not reach a device that had opened it: pages are
 kept for a year under an address that did not change, and nor did it when a
 piece was renamed. The index carries `drawn`, a word for how its pages were
 drawn, which goes into their addresses, and is itself asked for every time.
+
+## Why the interface was slow (2026-12-02)
+
+The owner: every press seems to wait for the server, and a mark in Proofread
+sometimes takes ten seconds. It did wait. On the live server with nothing
+running, a mark was 0.15 to 0.4 s and then all the feedback was fetched again:
+0.12 s for a piece as read, 0.8 to 1.05 s for one with edits, more with each
+saved version. The editor took 4.7 s to open the first time. Each edit drew
+the whole score again (0.5 to 1.1 s on this PC). Verovio holds Python's lock
+while it lays a score out, so a request of 0.12 s took 1.8 s behind one
+drawing. The ten seconds themselves were never measured: the likely case is a
+reading running on the same machine at the same priority.
+
+What was done:
+
+- **The screen does not wait** (`app/src/lib/outbox.ts`). A mark, an answer or
+  a bar taken is shown at once and sent in order behind it. The next doubts,
+  pages and scans are fetched ahead.
+- **One page is drawn, not the score** (`server/one_page.py`): a window of
+  bars with the clef, key and time in force stated at its head. Each drawing
+  says where the next page starts, so no bar can fall between two. A page
+  drawn alone may break an overfull line elsewhere than the whole drawing.
+- **Drawing is in processes of its own** (`render.draw_apart`,
+  `SHEEETS_DRAW_PROCESSES`, 3), and a new version is drawn before it is asked
+  for (`server/drawings.py`).
+- Feedback is remembered by the files it compares, replies are compressed,
+  reads take no write lock, and the worker has `cpu_shares: 64`.
+
+On this PC: an edit 0.16 to 0.29 s, a save 0.18 s, feedback asked for again
+0.017 s. `app/tools/press-latency.mjs` goes through the three screens in a
+browser with every write held back three seconds: a mark shows in 0.03 to
+0.12 s, the next doubt in 0.03 s or less, and the server ends with what the
+screen showed. Run it after a change to any of the three.
+
+**Android: the bars came back over the page.** The update test passed and its
+pictures showed the clock over the top bar again. Android makes the window
+anew when the text size or the theme changes, and the padding had been put on
+the first one. It is now put on every window as it is made, which was seen on
+Android 14 at the start, after a new text size and after dark mode. An
+emulator's home screen that hangs is told to wait.

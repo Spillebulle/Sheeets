@@ -24,6 +24,7 @@ from xml.etree import ElementTree as ET
 from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
@@ -33,6 +34,7 @@ from . import auth, choices, details, editing, jobs, offers, render
 from . import feedback as feedback_routes
 from . import viewer as viewer_routes
 from .config import Settings
+from .drawings import Drawings
 from .offers import OFFERS, PAGE_READINGS, SECOND_READING, offered
 from .progress import ProgressEvent
 from .store import Store
@@ -57,6 +59,10 @@ class SignIn(BaseModel):
     name: str
     password: str
     label: str = "Unnamed device"
+
+
+# The width the interface asks for a scan at (`SCAN_WIDTH` in `lib/pages.ts`).
+SCAN_WIDTH = 2200
 
 
 class ReviewState(BaseModel):
@@ -154,6 +160,8 @@ def _megabytes(size: int) -> str:
 
 def create_app(settings: Settings) -> FastAPI:
     store = Store(settings)
+    drawings = Drawings(store, ahead=settings.draw_processes > 0)
+    render.draw_apart(settings.draw_processes)
     app = FastAPI(title="Sheeets", version=__version__, openapi_url="/api/openapi.json",
                   docs_url="/api/docs", redoc_url=None)
     # No credentials: sign-in is the Authorization header the app writes, and
@@ -163,6 +171,10 @@ def create_app(settings: Settings) -> FastAPI:
                        allow_methods=["GET", "POST", "PUT", "DELETE"],
                        allow_headers=["Authorization", "Content-Type"],
                        expose_headers=["X-Pages"], max_age=7200)
+    # A drawn page is 300 to 400 KB and an eighth of that packed, which is what
+    # a tablet away from home waits for.  Pictures and the progress stream are
+    # left alone by the middleware itself.
+    app.add_middleware(GZipMiddleware, minimum_size=2000, compresslevel=4)
     app.state.store = store
     app.state.limiter = auth.RateLimiter()
     # Until the account exists, setup needs this code, which `serve` prints to
@@ -172,7 +184,7 @@ def create_app(settings: Settings) -> FastAPI:
     # ------------------------------------------------------------ helpers
 
     def piece_row(device: auth.Device, piece_id: str):
-        with store.db() as db:
+        with store.db(write=False) as db:
             row = db.execute("SELECT * FROM pieces WHERE id = ? AND account_id = ?",
                              (piece_id, device.account_id)).fetchone()
         if row is None:
@@ -180,7 +192,7 @@ def create_app(settings: Settings) -> FastAPI:
         return row
 
     def version_row(device: auth.Device, version_id: str):
-        with store.db() as db:
+        with store.db(write=False) as db:
             row = db.execute(
                 "SELECT v.* FROM versions v JOIN pieces p ON p.id = v.piece_id "
                 "WHERE v.id = ? AND p.account_id = ?", (version_id, device.account_id)).fetchone()
@@ -189,13 +201,13 @@ def create_app(settings: Settings) -> FastAPI:
         return row
 
     def uploads_of(piece_id: str):
-        with store.db() as db:
+        with store.db(write=False) as db:
             return db.execute("SELECT * FROM uploads WHERE piece_id = ? ORDER BY position",
                               (piece_id,)).fetchall()
 
     def describe_piece(row) -> dict:
         job = jobs.latest_for(store, row["id"])
-        with store.db() as db:
+        with store.db(write=False) as db:
             versions = db.execute("SELECT id, created, parent_id FROM versions WHERE piece_id = ? "
                                   "ORDER BY created", (row["id"],)).fetchall()
         return {
@@ -209,7 +221,7 @@ def create_app(settings: Settings) -> FastAPI:
         }
 
     def cached(version_id: str, kind: str, page: int, width: int, make) -> bytes:
-        with store.db() as db:
+        with store.db(write=False) as db:
             row = db.execute("SELECT sha FROM renders WHERE version_id = ? AND kind = ? "
                              "AND page = ? AND width = ?", (version_id, kind, page, width)
                              ).fetchone()
@@ -338,7 +350,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/api/pieces")
     def list_pieces(device: auth.Device = Depends(require_device)):
-        with store.db() as db:
+        with store.db(write=False) as db:
             rows = db.execute("SELECT * FROM pieces WHERE account_id = ? ORDER BY created DESC",
                               (device.account_id,)).fetchall()
         return [describe_piece(row) for row in rows]
@@ -406,7 +418,11 @@ def create_app(settings: Settings) -> FastAPI:
     def scan_page(piece_id: str, page: int, width: int = 1600,
                   device: auth.Device = Depends(require_device)):
         piece_row(device, piece_id)
-        width = max(200, min(width, 3000))
+        return Response(scan_png(piece_id, page, max(200, min(width, 3000))),
+                        media_type="image/png",
+                        headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+    def scan_png(piece_id: str, page: int, width: int) -> bytes:
         uploads = uploads_of(piece_id)
         pages = scan_count(piece_id)
         if uploads and uploads[0]["media_type"] == render.PDF:
@@ -415,10 +431,8 @@ def create_app(settings: Settings) -> FastAPI:
             source, inner = (uploads[page - 1] if 1 <= page <= pages else None), 1
         if source is None or not 1 <= page <= pages:
             raise HTTPException(404, "There is no such page.")
-        data = cached(piece_id, "scan", page, width, lambda: render.scan_page_png(
+        return cached(piece_id, "scan", page, width, lambda: render.scan_page_png(
             store.blob_path(source["sha"]), source["media_type"], inner, width))
-        return Response(data, media_type="image/png",
-                        headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
     # -------------------------------------------------------------- jobs
 
@@ -458,7 +472,7 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/api/versions/{version_id}")
     def get_version(version_id: str, device: auth.Device = Depends(require_device)):
         row = version_row(device, version_id)
-        with store.db() as db:
+        with store.db(write=False) as db:
             reviews = {r["doubt_index"]: r["state"] for r in db.execute(
                 "SELECT doubt_index, state FROM doubt_reviews WHERE version_id = ?",
                 (version_id,))}
@@ -494,25 +508,11 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/api/versions/{version_id}/score/{page}.svg")
     def score_page(version_id: str, page: int, device: auth.Device = Depends(require_device)):
         row = version_row(device, version_id)
-        svg_kind = f"svg{render.LAYOUT}"
-
-        def draw_all() -> list[str]:
-            return render.score_pages_svg(store.blob_path(row["musicxml_sha"]))
-
-        # Verovio lays the whole score out at once, so every page is cached
-        # from the one layout; the count is kept as page 0.
-        with store.db() as db:
-            count = db.execute("SELECT sha FROM renders WHERE version_id = ? AND kind = ? "
-                               "AND page = 0", (version_id, svg_kind)).fetchone()
-        if count is None:
-            pages = draw_all()
-            for number, svg in enumerate(pages, start=1):
-                cached(version_id, svg_kind, number, 0, lambda svg=svg: svg.encode())
-            cached(version_id, svg_kind, 0, 0, lambda: str(len(pages)).encode())
-        total = int(cached(version_id, svg_kind, 0, 0, lambda: b"0"))
+        shas = drawings.pages(row)
+        total = len(shas)
         if not 1 <= page <= total:
             raise HTTPException(404, "There is no such page.")
-        data = cached(version_id, svg_kind, page, 0, lambda: draw_all()[page - 1].encode())
+        data = store.blob_path(shas[page - 1]).read_bytes()
         return Response(data, media_type="image/svg+xml",
                         headers={"X-Pages": str(total),
                                  "Cache-Control": "private, no-cache"})
@@ -616,6 +616,7 @@ def create_app(settings: Settings) -> FastAPI:
             db.execute("UPDATE pieces SET current_version_id = ? WHERE id = ?",
                        (fresh, row["piece_id"]))
             details.sync(db, row["piece_id"], music)    # a bar in or out moves a movement
+        drawings.ahead(fresh)
         return {"version": fresh, "said": said}
 
     # ---------------------------------------------- what a doubt chooses between
@@ -771,7 +772,7 @@ def create_app(settings: Settings) -> FastAPI:
         job = jobs.claim(store, worker.id, account_id=worker.account_id)
         if job is None:
             return Response(status_code=204)
-        with store.db() as db:
+        with store.db(write=False) as db:
             piece = db.execute("SELECT * FROM pieces WHERE id = ?", (job.piece_id,)).fetchone()
         # `named`: a person chose the title, so it goes into the file as it is;
         # otherwise the title is the upload's file name and stays out of it.
@@ -784,7 +785,7 @@ def create_app(settings: Settings) -> FastAPI:
 
     @app.get("/api/worker/uploads/{sha}")
     def worker_upload(sha: str, worker: auth.Device = Depends(require_worker)):
-        with store.db() as db:
+        with store.db(write=False) as db:
             known = db.execute(
                 "SELECT u.media_type FROM uploads u JOIN pieces p ON p.id = u.piece_id "
                 "WHERE u.sha = ? AND p.account_id = ? LIMIT 1",
@@ -867,9 +868,15 @@ def create_app(settings: Settings) -> FastAPI:
             except Exception:
                 pass
         held(lambda: jobs.finish(store, job_id, worker.id, version))
+        drawings.ahead(version)
         return {"id": version}
 
-    editing.install(app, store, settings, require_device)
+    def scans_ready(row) -> None:
+        for page in range(1, scan_count(row["piece_id"]) + 1):
+            scan_png(row["piece_id"], page, SCAN_WIDTH)
+
+    drawings.also += [boxes_of, scans_ready]
+    editing.install(app, store, settings, require_device, drawings)
     feedback_routes.install(app, store, require_device)
     viewer_routes.install(app, store, require_device)
 

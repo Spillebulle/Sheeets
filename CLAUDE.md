@@ -1033,7 +1033,7 @@ checkout; the other two need the fleet, which is real copyright music and is
 ```console
 PY=C:/Users/spill/.venvs/sheeets/Scripts/python.exe        # not the global python
 
-$PY -m pytest                                             # layer 1, 1,674 tests
+$PY -m pytest                                             # layer 1, 1,679 tests
 $PY tools/fleet.py --manifest fleet/fleet.json
 $PY tools/fleet.py --manifest fleet/fleet.json --only castell --retype
 $PY -m sheeets.cli retype fleet/scores/ruslan-timpani-part.pdf \
@@ -1101,7 +1101,7 @@ fleet run is about four minutes.
 
 ## The test suite
 
-**1,674 tests, no score and no OMR engine needed, two to eight minutes** — all 1,245
+**1,679 tests, no score and no OMR engine needed, two to eight minutes** — all 1,245
 pass on this machine; four skip where tesseract or LilyPond is missing. They are
 the fast half of the safety net; the fleet (next section) is the slow half, and
 neither substitutes for the other. Every test here is named as a sentence about
@@ -1111,7 +1111,7 @@ to read a test rather than skim it.
 
 ```console
 pip install -e .[dev]
-python -m pytest                    # all 1,674
+python -m pytest                    # all 1,679
 python -m pytest tests/test_marks.py
 python -m pytest tests/test_reflow.py::test_a_one_staff_system_still_has_barlines
 python -m pytest -k "barline or rehearsal"
@@ -1152,6 +1152,7 @@ actually writes one.
 | `test_rhythm.py` | 66 | A bar laid out again from its heads, beams and tuplet figures: chords by position, voices by stem, a triplet group on its own grid, each voice filling the bar in one way only, heads paired one for one with the file's notes, and nothing done when any of that fails. |
 | `test_lineup.py` | 18 | Lining up part of a page: one staff dealt out in order, the one choice of clef marks that fits, a short system left out and never placed, a page with fewer parts, and refusal where a rival arrangement fits the notes too. |
 | `test_chosen_bars.py` | 13 | A bar put in, taken out or written as the bar before on a person's choice, every doubt following its bar, and each refused where the file is no longer as the doubt found it. |
+| `test_one_page.py` | 5 | One page of a score drawn without the rest: the same bars as in the whole drawing, its clef and key stated, no bar lost between two pages however wrong the starts were, and the same drawing from a process of its own. |
 | `test_server_actions.py` | 16 | The five offers taken through the API (`take`): a new version each, reviews carried, a second press refused, a settled difference offering nothing. |
 | `test_server_choices.py` | 23 | A doubt's bar drawn each way it could be: the drawn bar is the bar a take writes, the route changes nothing, a bar under another clef shown but not takeable, differing notes marked, the bar's box on the scan (and none where the boxes do not fit the page), and each choice leaving in the feedback what the old buttons left. |
 | `test_extra_bars.py` | 12 | Bars the page does not print: one printed bar cut in pieces (each piece's music starting where the last stopped) and a line cut by the image's edge — listed, never merged. |
@@ -1318,7 +1319,7 @@ is enough for anything in `detect/`, `layout.py`, `crop.py` or `reflow.py`.
 
 ```console
 pip install -e .[dev]
-python -m pytest                                     # 1,674 tests, no score needed
+python -m pytest                                     # 1,679 tests, no score needed
 
 sheeets engines                                      # what is installed here
 sheeets inspect score.pdf --pages 3 --overlay out/   # which staff is which

@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from functools import lru_cache
 from xml.etree import ElementTree as ET
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -172,6 +173,31 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             return []
         return list(report.get("doubts", [])) if isinstance(report, dict) else []
 
+    # What a blob holds never changes, and everything below is asked again
+    # after every mark a person makes: on a piece edited twice each mark took
+    # a second, nearly all of it parsing and comparing the same three files.
+    @lru_cache(maxsize=256)
+    def bars_in(sha: str) -> list[dict]:
+        root = ET.parse(store.blob_path(sha)).getroot()
+        return [{"part": part.get("id", ""),
+                 "staves": max([1] + [int(n.text) for n in part.iter("staves")
+                                      if (n.text or "").strip().isdigit()]),
+                 "numbers": [m.get("number", "") for m in part.findall("measure")]}
+                for part in root.findall("part")]
+
+    def sizes_of(row) -> dict[str, int]:
+        return {b["part"]: len(b["numbers"]) for b in bars_in(row["musicxml_sha"])}
+
+    @lru_cache(maxsize=256)
+    def between(old: str, new: str) -> rules.Diff:
+        return rules.diff(ET.parse(store.blob_path(old)), ET.parse(store.blob_path(new)))
+
+    @lru_cache(maxsize=64)
+    def doubt_bars(sha: str) -> list[dict]:
+        """Where each doubt is, which is all that the truth asks of it."""
+        return [{"part": d.get("part"), "measure": d.get("measure")}
+                for d in doubts_of({"doubts_sha": sha})]
+
     def facts(piece_id: str) -> dict:
         """Every version of a piece with what was said on it, by id."""
         with store.db(write=False) as db:
@@ -223,12 +249,13 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         return line[::-1]
 
     def chain(known: dict, version_id: str) -> list[rules.Said]:
+        """What was said on each version of the line; `tree` is the file's blob."""
         out = []
         for one in lineage(known, version_id):
             entry = known["versions"][one]
             out.append(rules.Said(
-                tree=tree_of(entry["row"]), made=entry["made"],
-                statements=entry["proofread"], doubts=doubts_of(entry["row"]),
+                tree=entry["row"]["musicxml_sha"], made=entry["made"],
+                statements=entry["proofread"], doubts=doubt_bars(entry["row"]["doubts_sha"]),
                 reviews=entry["reviews"],
                 remarks=[r for r in known["remarks"] if r["version_id"] == one], id=one))
         return out
@@ -293,15 +320,13 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             out["reading_id"] = line[0].id if known["versions"][line[0].id]["made"] == "reading" \
                 else None
             out["proofread"] = known["versions"][shown]["proofread"]
-            out["truth"] = rules.truth(line).as_dict()
-            last = line[-1].tree
-            out["bars"] = [{"part": part.get("id", ""),
-                            "staves": max([1] + [int(n.text) for n in part.iter("staves")
-                                                 if (n.text or "").strip().isdigit()]),
-                            "numbers": [m.get("number", "") for m in part.findall("measure")]}
-                           for part in last.getroot().findall("part")]
+            out["truth"] = rules.truth(
+                line, compare=lambda a, b: between(a.tree, b.tree),
+                bars_of=lambda said: {b["part"]: len(b["numbers"]) for b in bars_in(said.tree)}
+            ).as_dict()
+            out["bars"] = bars_in(line[-1].tree)
             if len(line) > 1:
-                out["changes"] = rules.diff(line[0].tree, last).as_dict()["changes"]
+                out["changes"] = between(line[0].tree, line[-1].tree).as_dict()["changes"]
         with store.db(write=False) as db:
             sent = db.execute("SELECT id, sent, note, digest FROM feedback_sent "
                               "WHERE piece_id = ? ORDER BY sent", (piece_id,)).fetchall()
@@ -339,7 +364,7 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         if body.kind == "note" and not text:
             raise HTTPException(422, "Write the note.")
         if body.measure is not None:
-            sizes = rules._bars_of(tree_of(row))
+            sizes = sizes_of(row)
             if not body.part or not 0 <= body.measure < sizes.get(body.part, 0):
                 raise HTTPException(422, "There is no such bar in this version.")
         if (body.x is None) != (body.y is None) or (body.x is not None and body.page is None):
@@ -378,7 +403,7 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             raise HTTPException(422, "A mark is proofread or not.")
         if (body.first is None) != (body.last is None):
             raise HTTPException(422, "Give the first and the last bar, or neither.")
-        sizes = rules._bars_of(tree_of(row))
+        sizes = sizes_of(row)
         if body.part is not None and body.part not in sizes:
             raise HTTPException(422, "There is no such part in this version.")
         if body.first is not None:

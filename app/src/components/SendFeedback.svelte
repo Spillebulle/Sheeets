@@ -7,7 +7,9 @@
   import { sendState, type PieceFeedback } from "../lib/feedback";
   import { full, relative } from "../lib/time";
 
-  let { feedback, onchange }: { feedback: PieceFeedback; onchange: () => void } = $props();
+  // `ready`: when everything said on the screen has reached the server, which
+  // is what is sent on.
+  let { feedback, onchange, ready = async () => {} }: { feedback: PieceFeedback; onchange: () => void; ready?: () => Promise<void> } = $props();
 
   let note = $state("");
   let busy = $state(false);
@@ -18,6 +20,7 @@
   async function send() {
     busy = true; error = "";
     try {
+      await ready();
       await api.post(`/api/pieces/${feedback.piece_id}/feedback/send`, { note });
       note = "";
       onchange();

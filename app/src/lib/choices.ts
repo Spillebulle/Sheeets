@@ -120,6 +120,20 @@ export type Done =
   | { kind: "answer"; version: string; doubt: number; before: State; after: State; where: string }
   | { kind: "take"; version: string; parent: string; doubt: number; where: string; what: string };
 
+/**
+ * Whether taking this offer leaves every other bar where it was, so that the
+ * next doubt can be gone to while the new version is being made.  A bar put in
+ * or taken out moves the bars after it and their numbers.
+ */
+export function staysPut(offer: string | null | undefined): boolean {
+  return offer !== "put-bar-in" && offer !== "take-bar-out";
+}
+
+/** Two doubts about one bar: what is taken for one changes the other's. */
+export function sameBar(a: Doubt, b: Doubt): boolean {
+  return a.measure === null || b.measure === null || a.measure === b.measure;
+}
+
 /** The line shown for the last choice, beside its Undo. */
 export function doneLine(done: Done): string {
   if (done.kind === "take") return `${done.where}: ${done.what}.`;

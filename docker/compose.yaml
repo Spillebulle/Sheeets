@@ -24,6 +24,9 @@ services:
     image: sheeets:latest
     command: ["sheeets", "worker", "--server", "http://api:8080", "--workdir", "/work", "--jobs", "6"]
     restart: unless-stopped
+    # Reading a piece fills every core for minutes.  The interface goes first:
+    # the worker has the processor to itself whenever nobody is using it.
+    cpu_shares: 64
     environment:
       SHEEETS_WORKER_TOKEN: ${SHEEETS_WORKER_TOKEN:-}
     volumes:

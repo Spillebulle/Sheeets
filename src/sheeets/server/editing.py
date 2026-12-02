@@ -32,7 +32,8 @@ from pydantic import BaseModel
 from .. import edits, formats, front_matter
 from .. import notes as notes_mod
 from ..review import order as reading_order
-from . import auth, details, render
+from . import auth, details, one_page
+from .drawings import Drawings
 from .store import Store
 
 # The record of an edit, kept beside the version it made and never copied to
@@ -120,10 +121,13 @@ def replay(sessions: _Sessions | None, version_id: str, source: Path, ops: list[
         said.append(done.said)
         select = done.select
     made = {"tree": tree, "said": said, "select": select}
+    if "starts" in state:
+        made["starts"] = one_page.moved(state["starts"], edits.origins(state["tree"]),
+                                        edits.origins(tree))
     return sessions.put(key, made) if sessions else made
 
 
-def install(app: FastAPI, store: Store, settings, require_device) -> None:
+def install(app: FastAPI, store: Store, settings, require_device, drawings: Drawings) -> None:
     sessions = _Sessions()
 
     def piece_row(device: auth.Device, piece_id: str):
@@ -254,17 +258,37 @@ def install(app: FastAPI, store: Store, settings, require_device) -> None:
 
     # ------------------------------------------------------------- editor
 
-    def drawn(state: dict) -> list[str]:
-        if "pages" not in state:
-            text = ET.tostring(edits.with_ids(state["tree"]).getroot(), encoding="unicode")
-            try:
-                # A bar being written into holds one note at first, and Verovio
-                # draws it as narrow as that note: too narrow to tap the next
-                # one in beside it.  The widest minimum Verovio allows.
-                state["pages"] = render.draw_pages(text, options={"measureMinWidth": 30})
-            except ValueError as exc:
-                raise HTTPException(422, str(exc)) from None
-        return state["pages"]
+    def drawn(row, state: dict, page: int, measure: int | None) -> tuple[int, str]:
+        """The page asked for, or the one a bar is on: its number from 0 and
+        the drawing.  Only that page is drawn (`one_page`)."""
+        tree = state["tree"]
+        now = edits.origins(tree)
+        if not now:
+            return 0, ""
+        try:
+            if "starts" not in state:
+                was = ET.parse(store.blob_path(row["musicxml_sha"])).getroot().find("part")
+                state["starts"] = one_page.moved(
+                    drawings.starts(row), list(range(len(was.findall("measure")))), now)
+            held = state.setdefault("pages", {})
+            while True:
+                starts = state["starts"]
+                at = min(max(page if measure is None else one_page.page_of(starts, measure), 0),
+                         len(starts) - 1)
+                first = starts[at]
+                if first not in held:
+                    # A bar being written into holds one note at first, and
+                    # Verovio draws it as narrow as that note: too narrow to
+                    # tap the next one in beside it.  The widest minimum
+                    # Verovio allows.
+                    held[first], state["starts"] = one_page.draw(
+                        tree, starts, at, {"measureMinWidth": 30})
+                # A page that holds less than it was thought to hands its last
+                # bars on, and the bar wanted may be one of them.
+                if measure is None or one_page.page_of(state["starts"], measure) == at:
+                    return at, held[first]
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
 
     @app.post("/api/versions/{version_id}/edit/preview")
     def preview(version_id: str, body: Preview, device: auth.Device = Depends(require_device)):
@@ -275,8 +299,6 @@ def install(app: FastAPI, store: Store, settings, require_device) -> None:
         """
         row = version_row(device, version_id)
         state = replay(sessions, version_id, store.blob_path(row["musicxml_sha"]), body.ops)
-        pages = drawn(state)
-        page = body.page
         select = state["select"]
         tree = state["tree"]
         parts = [p.get("id") for p in tree.getroot().findall("part")]
@@ -293,21 +315,18 @@ def install(app: FastAPI, store: Store, settings, require_device) -> None:
             if isinstance(at, int):
                 focus = Focus(part=parts.index(last["part"]) if last.get("part") in parts else 0,
                               measure=min(max(at, 0), len(edits.origins(tree)) - 1))
-        if focus is not None and page is None:
-            wanted = f'id="{edits.measure_id(focus.part, focus.measure)}"'
-            page = next((n for n, svg in enumerate(pages, start=1) if wanted in svg), None)
-        page = min(max(page or 1, 1), max(len(pages), 1))
-        svg = pages[page - 1] if pages else ""
+        at, svg = drawn(row, state, (body.page or 1) - 1,
+                        focus.measure if focus is not None and body.page is None else None)
         # Verovio draws the parts' bars as one measure carrying the first
         # part's id; the bars of every part at those places are sent.
         places = {int(found.split("-")[2]) for found in _MEASURE_ID.findall(svg)}
         bars = edits.model(tree, {edits.measure_id(p, m) for p in range(len(parts))
                                   for m in places})
-        report = report_of(row)
-        spans = pages_of(report)
         counted = edits.origins(tree)
+        spans = pages_of(report_of(row))
+        spans = edits.spans(spans, tree) if spans else []
         return {
-            "pages": len(pages), "page": page, "svg": svg, "bars": bars,
+            "pages": len(state.get("starts", [])), "page": at + 1, "svg": svg, "bars": bars,
             "measures": len(counted), "parts": parts,
             "origins": counted,
             "numbers": [m.get("number") for m in tree.getroot().find("part").findall("measure")]
@@ -316,8 +335,9 @@ def install(app: FastAPI, store: Store, settings, require_device) -> None:
             # the piece's details and its movements as the edits leave them
             "front": front_matter.describe(tree),
             "select": [edits.note_id(parts.index(p), m, n) for p, m, n in select if p in parts],
-            "scan_pages": [edits.scan_page(spans, tree, k) for k in range(len(counted))]
-            if spans else [],
+            "scan_pages": [next((s.get("page") for s in spans if 0 <= k - s["first_measure"]
+                                 < s["measures"]), None)
+                           for k in range(len(counted))] if spans else [],
         }
 
     @app.post("/api/versions/{version_id}/edits")
@@ -387,6 +407,13 @@ def install(app: FastAPI, store: Store, settings, require_device) -> None:
                        (fresh, row["piece_id"]))
             # A detail or a movement a person set is the library's from now on.
             details.sync(db, row["piece_id"], music, person=details.touched(body.ops))
+        # The editor goes on in the version it just made, at the page it was
+        # on, without the whole piece being drawn first.
+        before = sessions.get(_Sessions.key(version_id, body.ops))
+        if before and "starts" in before:
+            sessions.put(_Sessions.key(fresh, []), {
+                "tree": edits.begin(tree), "said": [], "select": [], "starts": before["starts"]})
+        drawings.ahead(fresh)
         return {"version": fresh, "said": state["said"], "flags": made["flags"],
                 "bars": len(made["bars"])}
 
@@ -483,6 +510,7 @@ def install(app: FastAPI, store: Store, settings, require_device) -> None:
             if (fields.get("title") or "").strip():
                 details.mark_edited(db, piece, ["title"])
             details.sync(db, piece, music, report)     # what the file itself states
+        drawings.ahead(version)
         return {"piece": piece, "version": version, "format": importer.name,
                 "lossy": importer.lossy}
 
@@ -530,6 +558,7 @@ def install(app: FastAPI, store: Store, settings, require_device) -> None:
             db.execute("UPDATE pieces SET current_version_id = ? WHERE id = ?",
                        (version, piece_id))
             details.sync(db, piece_id, music, report)
+        drawings.ahead(version)
         return {"piece": piece_id, "version": version, "parent": parent_id,
                 "format": importer.name, "lossy": importer.lossy}
 

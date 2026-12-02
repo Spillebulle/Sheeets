@@ -56,6 +56,72 @@ export function barState(feedback: PieceFeedback, part: string, measure: number)
   return right ? { state: "right", how: right[2] } : { state: "open", how: "" };
 }
 
+// What a mark or a remark does to the bars, worked out here so that the screen
+// changes as it is made; the server's answer replaces it once it is sent.  The
+// rules are `sheeets.feedback.truth`'s: "unclear" stands over "wrong", and
+// both over "right", however wide a stretch is marked.
+
+const is = (part: string, measure: number) => ([p, i]: readonly [string, number, ...unknown[]]) => p === part && i === measure;
+
+function said(feedback: PieceFeedback, part: string, measure: number): { wrong: boolean; unclear: boolean; marked: boolean } {
+  const here = feedback.remarks.filter((r) => r.version_id === feedback.version_id && r.part === part && r.measure === measure);
+  let marked = false;
+  for (const mark of feedback.proofread) {
+    if ((mark.part === null || mark.part === part) && (mark.first === null || (measure >= mark.first && measure <= (mark.last ?? mark.first)))) {
+      marked = mark.state !== "not";
+    }
+  }
+  return { wrong: here.some((r) => r.kind === "wrong"), unclear: here.some((r) => r.kind === "unclear"), marked };
+}
+
+/** One bar's state again from what is said of it.  What a doubt's answer or an
+ *  earlier version says of it is not among that, and stays. */
+function restated(feedback: PieceFeedback, part: string, measure: number): PieceFeedback {
+  const at = is(part, measure);
+  const now = said(feedback, part, measure);
+  const { truth } = feedback;
+  const other = { wrong: truth.wrong.find(at), unclear: truth.unclear.some(at), right: truth.right.find(at) };
+  const wrong = now.wrong ? "remarked wrong" : other.wrong && other.wrong[2] !== "remarked wrong" ? other.wrong[2] : "";
+  const right = now.marked ? "marked" : other.right && other.right[2] !== "marked" ? other.right[2] : "";
+  const next = { right: truth.right.filter((b) => !at(b)), wrong: truth.wrong.filter((b) => !at(b)), unclear: truth.unclear.filter((b) => !at(b)) };
+  if (now.unclear) next.unclear.push([part, measure]);
+  else if (wrong) next.wrong.push([part, measure, wrong]);
+  else if (right) next.right.push([part, measure, right]);
+  return { ...feedback, truth: next };
+}
+
+/** The feedback with a stretch marked proofread, or not.  `part` null is every
+ *  part, and no range the whole version. */
+export function withMark(feedback: PieceFeedback, part: string | null, first: number | null, last: number | null, state: "proofread" | "not"): PieceFeedback {
+  const proofread = [...feedback.proofread, { id: "", part, first, last, state, at: Date.now() / 1000 }];
+  const covered = feedback.bars.filter((b) => part === null || b.part === part).flatMap((b) =>
+    b.numbers.map((_, i) => i).filter((i) => first === null || (i >= first && i <= (last ?? first))).map((i): [string, number] => [b.part, i]));
+  const key = (b: readonly [string, number, ...unknown[]]) => `${b[1]} ${b[0]}`;
+  const here = new Set(covered.map(key));
+  const held = new Set([...feedback.truth.wrong, ...feedback.truth.unclear].map(key));
+  const right = state === "not"
+    ? feedback.truth.right.filter((b) => !(here.has(key(b)) && b[2] === "marked"))
+    : [...feedback.truth.right.filter((b) => !here.has(key(b))),
+       ...covered.filter((b) => !held.has(key(b))).map(([p, i]): [string, number, string] => [p, i, "marked"])];
+  return { ...feedback, proofread, unsent: true, truth: { ...feedback.truth, right } };
+}
+
+/** The feedback with a remark made. */
+export function withRemark(feedback: PieceFeedback, remark: Partial<Remark> & Pick<Remark, "id" | "kind">): PieceFeedback {
+  const whole: Remark = { version_id: feedback.version_id ?? "", what: "", text: "", part: null, staff: null, measure: null,
+    number: null, page: null, x: null, y: null, at: Date.now() / 1000, ...remark };
+  const next = { ...feedback, unsent: true, remarks: [...feedback.remarks, whole] };
+  return whole.part !== null && whole.measure !== null ? restated(next, whole.part, whole.measure) : next;
+}
+
+/** The feedback with a remark taken back. */
+export function withoutRemark(feedback: PieceFeedback, id: string): PieceFeedback {
+  const gone = feedback.remarks.find((r) => r.id === id);
+  const next = { ...feedback, unsent: true, remarks: feedback.remarks.filter((r) => r.id !== id) };
+  return gone && gone.part !== null && gone.measure !== null && gone.version_id === feedback.version_id
+    ? restated(next, gone.part, gone.measure) : next;
+}
+
 const HOW: Record<string, string> = {
   marked: "You marked this bar as what the page prints.",
   changed: "You corrected this bar, so it counts as what the page prints.",

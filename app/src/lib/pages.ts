@@ -97,3 +97,35 @@ export async function remembered<T>(api: Api, path: string): Promise<T> {
     throw error;
   }
 }
+
+/** The width of a scan beside the reading: one bar cut out of it is still
+ *  sharp.  The server has this one ready (`SCAN_WIDTH` in server/app.py). */
+export const SCAN_WIDTH = 2200;
+
+/** The scan of one piece, page by page, kept while its screen is open and
+ *  fetched a page ahead of the one shown. */
+export class Scans {
+  private urls = new Map<number, Promise<string>>();
+  constructor(private api: Api, private piece: string, private count: number) {}
+
+  private fetch(page: number): Promise<string> {
+    let found = this.urls.get(page);
+    if (!found) {
+      found = this.api.blobUrl(scanPath(this.piece, page, SCAN_WIDTH));
+      this.urls.set(page, found);
+      found.catch(() => this.urls.delete(page));
+    }
+    return found;
+  }
+
+  async page(page: number): Promise<string> {
+    const url = await this.fetch(page);
+    for (const near of [page + 1, page - 1]) if (near >= 1 && near <= this.count) this.fetch(near).catch(() => {});
+    return url;
+  }
+
+  close(): void {
+    for (const url of this.urls.values()) url.then((u) => URL.revokeObjectURL(u), () => {});
+    this.urls.clear();
+  }
+}
