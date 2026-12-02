@@ -2401,7 +2401,8 @@ def test_the_bars_of_a_stretch_are_written_on_one_line_and_the_rest_as_read(tmp_
                         lambda tree, holder, spans, stretches: ({1: {0: {1}}}, []))
     first = Canned({"page001": page([BAR, _middle_line_bar(), BAR])})
     result = run(scan, tmp_path, first, Canned({"page001": page([BAR, _middle_line_bar(), BAR])}))
-    assert first.calls == ["page001-deskew-oneline"]
+    # once with the lines drawn, once as printed for the bars on five lines
+    assert first.calls == ["page001-deskew-oneline", "page001-deskew"]
     measures = ET.parse(result.musicxml).getroot().find("part").findall("measure")
     assert [m.findtext("attributes/staff-details/staff-lines") for m in measures] \
         == [None, "1", "5"]
@@ -2421,3 +2422,34 @@ def test_stretches_whose_bars_cannot_be_found_are_said_and_nothing_is_written(tm
     assert not list(tree.iter("staff-details"))
     said = [d for d in result.doubts if d.kind == "one-line-staff"]
     assert len(said) == 1 and said[0].page == 1 and not said[0].resolved
+
+
+def test_the_five_line_bars_of_such_a_page_are_handed_to_the_plain_reading(tmp_path, monkeypatch):
+    """`one_line.keep_as_printed` has the rule; here, that it is asked with
+    the page read both ways and the bars on the stretches, and that a failure
+    of it costs a warning and not the reading."""
+    from sheeets import one_line
+
+    scan = _mixed_scan(tmp_path)
+    monkeypatch.setattr(two, "one_line_bars",
+                        lambda tree, holder, spans, stretches: ({1: {0: {1}}}, []))
+    asked = []
+
+    def keep(tree, spans, bars_of, plain, plain_spans, plain_bars_of, placed, stretches):
+        asked.append(([s.page for s in spans], [s.page for s in plain_spans], placed,
+                      sorted(stretches)))
+        return {}
+
+    monkeypatch.setattr(one_line, "keep_as_printed", keep)
+    bars = {"page001": page([BAR, _middle_line_bar(), BAR])}
+    run(scan, tmp_path / "a", Canned(bars), Canned(bars))
+    assert asked == [([1], [1], {1: {0: {1}}}, [1])]
+
+    def broken(*args):
+        raise ValueError("no")
+
+    monkeypatch.setattr(one_line, "keep_as_printed", broken)
+    result = run(scan, tmp_path / "b", Canned(bars), Canned(bars))
+    assert any("were not read as printed" in line for line in result.warnings)
+    assert len(ET.parse(result.musicxml).getroot().find("part").findall("measure")) == 3
+

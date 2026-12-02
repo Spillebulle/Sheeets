@@ -327,6 +327,166 @@ def unplaced(pages: Sequence[int], stretches: Mapping[int, Sequence]) -> list[di
     return out
 
 
+# ------------------------------------------- five lines as they were printed
+
+def _extent(tokens: Sequence[dict]) -> tuple[float, float, float] | None:
+    """(left, right, height on the page) of a bar's notes and rests."""
+    music = _music(tokens)
+    if not music:
+        return None
+    ys = sorted((t["box"][1] + t["box"][3]) / 2 for t in music)
+    return (min(t["box"][0] for t in music), max(t["box"][2] for t in music), ys[len(ys) // 2])
+
+
+def _leading(measure: ET.Element) -> list[ET.Element]:
+    """The <attributes> a measure opens with, before any of its music."""
+    out = []
+    for child in measure:
+        if child.tag == "attributes":
+            out.append(child)
+        elif child.tag != "print":
+            break
+    return out
+
+
+_FRAME = ("divisions", "key", "time", "clef")
+
+
+def _said(element: ET.Element) -> str:
+    return "".join(ET.tostring(element, encoding="unicode").split())
+
+
+def _frames(measures: Sequence[ET.Element]) -> list[tuple[tuple, str]]:
+    """For each measure: (the divisions, key, time and clef in force once its
+    opening attributes are read; whatever else those attributes state)."""
+    state: dict[str, str] = {}
+    out = []
+    for measure in measures:
+        leading = _leading(measure)
+        rest = []
+        for attributes in leading:
+            for child in attributes:
+                if child.tag in _FRAME:
+                    state[child.tag] = _said(child)
+                else:
+                    rest.append(_said(child))
+        out.append((tuple(state.get(tag) for tag in _FRAME), "".join(rest)))
+        for attributes in measure.findall("attributes"):
+            if not any(attributes is one for one in leading):
+                for child in attributes:
+                    if child.tag in _FRAME:
+                        state[child.tag] = _said(child)
+    return out
+
+
+def _content(measure: ET.Element) -> list[ET.Element]:
+    leading = _leading(measure)
+    return [child for child in measure
+            if child.tag != "print" and not any(child is one for one in leading)]
+
+
+def _restated(content: list[ET.Element], theirs: str | None, ours: str | None
+              ) -> list[ET.Element] | None:
+    """`content` with its durations counted in our divisions instead of
+    theirs (each joined file restates its own); None where they do not go."""
+    try:
+        a = int(ET.fromstring(theirs).text)
+        b = int(ET.fromstring(ours).text)
+    except (TypeError, ValueError, ET.ParseError):
+        return None
+    if a == b:
+        return content
+    for element in content:
+        for duration in element.iter("duration"):
+            try:
+                scaled = int(duration.text) * b
+            except (TypeError, ValueError):
+                return None
+            if scaled % a:
+                return None
+            duration.text = str(scaled // a)
+    return content
+
+
+def keep_as_printed(tree: ET.ElementTree, spans: Sequence, bars_of,
+                    plain: ET.ElementTree, plain_spans: Sequence, plain_bars_of,
+                    placed: Mapping[int, Mapping[int, set]], stretches: Mapping[int, Sequence]
+                    ) -> dict[int, int]:
+    """Write the five-line bars of a page with one-line stretches as the page
+    reads with nothing drawn on it; {measure index in the file: in `plain`}
+    for the bars whose music was changed by it.
+
+    Lines drawn round a stretch change how the first engine reads bars
+    nowhere near them (NOTES.md, "One-line staves on a real part": 11 five-line
+    bars of 4 pages, 5 better and 6 worse, 5 of the 6 bars a person had marked
+    right).  The drawing is ours and the page is the page: a bar that is not
+    on a stretch is taken from `plain`, the same engine's reading of the same
+    pages as printed, where that reading has one bar in the same place on the
+    page (the notes and rests of the two overlap by six tenths of their
+    width, level within a space and a half, and no other bar does), both
+    files have the same clef, key and time in force there, and
+    their opening attributes state nothing else that differs.  The bar keeps
+    its number, its line break and its own opening attributes.  A file of one
+    staff only; any other bar stays as read off the drawn page.
+    """
+    rows = _rows(tree)
+    if len(rows) != 1 or len(_rows(plain)) != 1:
+        return {}
+    measures = tree.getroot().find("part").findall("measure")
+    others = plain.getroot().find("part").findall("measure")
+    frames, other_frames = _frames(measures), _frames(others)
+    theirs = {span.page: span for span in plain_spans}
+    changed: dict[int, int] = {}
+    for span in spans:
+        some = stretches.get(span.page)
+        if not some or span.page not in theirs:
+            continue
+        bars, plain_bars = bars_of(span), plain_bars_of(theirs[span.page])
+        if not bars or not plain_bars:
+            continue
+        space = some[0].space
+        skip = (placed.get(span.page) or {}).get(0) or set()
+        there = {index: _extent(tokens) for (row, index), tokens in plain_bars.items() if row == 0}
+        there = {index: box for index, box in there.items() if box is not None}
+        pairs: dict[int, int] = {}
+        here = {index: _extent(tokens) for (row, index), tokens in bars.items() if row == 0}
+        here = {index: box for index, box in here.items() if box is not None}
+        for index, box in sorted(here.items()):
+            if index in skip or index >= len(measures):
+                continue
+            fits = []
+            for other, (left, right, level) in there.items():
+                shared = min(box[1], right) - max(box[0], left)
+                whole = max(box[1], right) - min(box[0], left)
+                if abs(level - box[2]) <= 1.5 * space and whole > 0 and shared >= 0.6 * whole:
+                    fits.append(other)
+            if len(fits) != 1 or fits[0] >= len(others):
+                continue
+            # ... and it is no other bar of the file as well: one bar there
+            # that the drawn page has as two would be written with its end twice
+            left, right, level = there[fits[0]]
+            if not any(abs(level - b[2]) <= 1.5 * space
+                       and min(b[1], right) - max(b[0], left) > 0.2 * (b[1] - b[0])
+                       for k, b in here.items() if k != index):
+                pairs[index] = fits[0]
+        taken = list(pairs.values())
+        for index, other in pairs.items():
+            if taken.count(other) != 1 or frames[index][0][1:] != other_frames[other][0][1:]                     or frames[index][1] != other_frames[other][1]:
+                continue
+            was = [_said(child) for child in _content(measures[index])]
+            now = _restated([copy.deepcopy(child) for child in _content(others[other])],
+                            other_frames[other][0][0], frames[index][0][0])
+            if now is None:
+                continue
+            if was == [_said(child) for child in now]:
+                continue
+            for child in _content(measures[index]):
+                measures[index].remove(child)
+            measures[index].extend(now)
+            changed[index] = other
+    return changed
+
+
 NO_KEY = "no key signature under the percussion clef"
 
 

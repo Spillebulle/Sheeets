@@ -205,3 +205,129 @@ def test_a_part_with_no_key_or_one_stated_at_the_clef_is_not_touched():
         before = ET.tostring(tree.getroot())
         assert one_line.no_key_when_unpitched(tree) == []
         assert ET.tostring(tree.getroot()) == before
+
+
+# ------------------------------------------- five lines as the page reads plain
+
+def notes_of(tree):
+    return [[n.findtext("pitch/step") or n.findtext("unpitched/display-step") or "r"
+             for n in measure.findall("note")]
+            for measure in tree.getroot().find("part").findall("measure")]
+
+
+def drawn_and_plain(third="C", plain_third="D", attributes=PERCUSSION, plain_attributes=PERCUSSION):
+    """A file read off the drawn page (a five-line bar, a bar on the stretch,
+    a five-line bar) and the same page read plain, which has no bar where the
+    one line is."""
+    tree = score([pitched("B", 4) * 4, pitched("B", 4) * 4, pitched(third, 5) * 4],
+                 attributes=attributes)
+    plain = score([pitched("B", 4) * 4, pitched(plain_third, 5) * 4], attributes=plain_attributes)
+    return tree, plain
+
+
+def kept(tree, plain, ours=([300], [700], [1500]), theirs=([300], [1500]), placed=None):
+    return one_line.keep_as_printed(
+        tree, [PageRead(1, 0, 3, 1)], bars_at(*[[token(x) for x in xs] for xs in ours]),
+        plain, [PageRead(1, 0, 2, 1)], bars_at(*[[token(x) for x in xs] for xs in theirs]),
+        {1: {0: {1}}} if placed is None else placed, {1: [stretch(600, 1200)]})
+
+
+def test_a_five_line_bar_read_differently_off_the_drawn_page_is_as_the_page_reads_plain():
+    """Lines drawn round a stretch changed eleven five-line bars on four
+    pages of the first proofread part, none of them near a stretch: five for
+    the better and six for the worse, five of those bars a person had marked
+    right.  The drawing is ours; the bar is the plain page's."""
+    tree, plain = drawn_and_plain()
+    assert kept(tree, plain) == {2: 1}
+    assert notes_of(tree) == [["B"] * 4, ["B"] * 4, ["D"] * 4]
+    measures = tree.getroot().find("part").findall("measure")
+    assert [m.get("number") for m in measures] == ["1", "2", "3"]
+
+
+def test_a_bar_on_the_stretch_is_never_the_plain_page_s():
+    tree, plain = drawn_and_plain()
+    assert kept(tree, plain, theirs=([300], [700])) == {}
+    assert notes_of(tree)[1] == ["B"] * 4 and notes_of(tree)[2] == ["C"] * 4
+
+
+def test_a_bar_the_plain_page_has_nowhere_or_twice_stays_as_read():
+    tree, plain = drawn_and_plain()
+    assert kept(tree, plain, theirs=([300], [1900])) == {}
+    plain = score([pitched("B", 4) * 4, pitched("D", 5) * 4, pitched("E", 5) * 4],
+                  attributes=PERCUSSION)
+    assert one_line.keep_as_printed(
+        tree, [PageRead(1, 0, 3, 1)], bars_at([token(300)], [token(700)], [token(1500)]),
+        plain, [PageRead(1, 0, 3, 1)], bars_at([token(300)], [token(1500)], [token(1500)]),
+        {1: {0: {1}}}, {1: [stretch(600, 1200)]}) == {}
+    assert notes_of(tree)[2] == ["C"] * 4
+
+
+def test_a_bar_under_another_time_in_the_plain_reading_stays_as_read():
+    """Its notes were counted against that time; under this one they are
+    another bar."""
+    waltz = PERCUSSION.replace("<beats>4</beats>", "<beats>3</beats>")
+    tree, plain = drawn_and_plain(plain_attributes=waltz)
+    assert kept(tree, plain) == {}
+    assert notes_of(tree)[2] == ["C"] * 4
+
+
+def test_the_bar_keeps_the_attributes_it_opens_with_and_its_line_break():
+    """After a one-line stretch the file states the clef again; the plain
+    reading, which never left it, does not."""
+    tree, plain = drawn_and_plain()
+    measures = tree.getroot().find("part").findall("measure")
+    clef_bar(tree, 2, "percussion")
+    measures[2].insert(0, ET.Element("print", {"new-system": "yes"}))
+    assert kept(tree, plain) == {2: 1}
+    assert measures[2].find("print") is not None
+    assert measures[2].findtext("attributes/clef/sign") == "percussion"
+    assert notes_of(tree)[2] == ["D"] * 4
+
+
+def test_a_page_with_no_stretch_keeps_every_bar_it_was_read_with():
+    tree, plain = drawn_and_plain()
+    assert one_line.keep_as_printed(
+        tree, [PageRead(1, 0, 3, 1)], bars_at([token(300)], [token(700)], [token(1500)]),
+        plain, [PageRead(1, 0, 2, 1)], bars_at([token(300)], [token(1500)]), {}, {}) == {}
+    assert notes_of(tree)[2] == ["C"] * 4
+
+
+def test_the_plain_bar_s_lengths_are_counted_in_the_file_s_own_divisions():
+    """Each joined file restates its durations in divisions of its own: 240
+    and 24 on the proofread part, where the rule first did nothing at all."""
+    tree, plain = drawn_and_plain()
+    for division in plain.getroot().iter("divisions"):
+        scale = 6
+        division.text = str(int(division.text) * scale)
+    for duration in plain.getroot().iter("duration"):
+        duration.text = str(int(duration.text) * 6)
+    assert kept(tree, plain) == {2: 1}
+    third = tree.getroot().find("part").findall("measure")[2]
+    assert [n.findtext("duration") for n in third.findall("note")] == ["4"] * 4
+    # and a length that is no whole number of ours is not written
+    tree, plain = drawn_and_plain()
+    for division in tree.getroot().iter("divisions"):
+        division.text = str(int(division.text) * 2)
+    for duration in tree.getroot().iter("duration"):
+        duration.text = str(int(duration.text) * 2)
+    for division in plain.getroot().iter("divisions"):
+        division.text = str(int(division.text) * 3)
+    for duration in plain.getroot().iter("duration"):
+        duration.text = "5"
+    assert kept(tree, plain) == {}
+
+
+def test_a_plain_bar_the_drawn_page_has_as_two_bars_is_not_written_into_one_of_them():
+    """On the proofread part the drawn page read a 4/4 and a 2/4 bar where
+    the plain page read one long bar: taken into the first, its end stood in
+    the file twice."""
+    tree = score([pitched("B", 4) * 4, pitched("B", 4) * 4, pitched("C", 5) * 4,
+                  pitched("C", 5) * 4], attributes=PERCUSSION)
+    plain = score([pitched("B", 4) * 4, pitched("D", 5) * 4], attributes=PERCUSSION)
+    found = one_line.keep_as_printed(
+        tree, [PageRead(1, 0, 4, 1)],
+        bars_at([token(300)], [token(700)], [token(1400), token(1700)], [token(1800)]),
+        plain, [PageRead(1, 0, 2, 1)], bars_at([token(300)], [token(1400), token(1810)]),
+        {1: {0: {1}}}, {1: [stretch(600, 1200)]})
+    assert found == {}
+    assert notes_of(tree)[2:] == [["C"] * 4, ["C"] * 4]
