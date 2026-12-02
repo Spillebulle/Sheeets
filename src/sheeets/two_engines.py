@@ -2675,10 +2675,28 @@ def staff_text_of(tree: ET.ElementTree, spans, source, dpi: float, first: Path,
     return [Doubt(**fields) for fields in found], block
 
 
+def dynamics_as_printed(tree: ET.ElementTree, spans: Sequence[PageRead], readings, layers, seen,
+                        warnings: list[str]) -> list[dict]:
+    """`dynamics.as_printed`; a fault in it leaves the dynamics as they were
+    and the rest of the drawing to be written."""
+    import copy
+
+    from . import dynamics
+
+    root = tree.getroot()
+    was = copy.deepcopy(root)
+    try:
+        return dynamics.as_printed(tree, spans, readings, layers, seen)
+    except Exception as exc:
+        root[:] = list(was)
+        warnings.append(f"the dynamics were not put on the notes they are printed at ({exc})")
+        return []
+
+
 def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], source,
                      doubts: list[Doubt], warnings: list[str], say) -> list[Doubt]:
-    """What the PDF itself draws on a page that is not a scan: rehearsal
-    marks, hairpins, noteheads, fermatas, double barlines, and a clef where
+    """What the PDF itself draws on a page that is not a scan: dynamics
+    (`dynamics`, on a scan too), rehearsal marks, hairpins, noteheads, fermatas, double barlines, and a clef where
     the file opened a repeat (`drawn.as_printed`, which has the rules;
     `vector` says what a drawn page is).  On a scan: the boxed rehearsal
     letters put on the bars under them, and the fermatas the first engine
@@ -2701,8 +2719,11 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
                             for d in _detections(pages, span.page) or ()
                             if float(d.get("conf", 0)) >= drawn.sure_of(d.get("cls", ""))]
                 for span in spans}
-        found, settled = drawn.as_printed(tree, spans, rhythm.load(readings, pages, spans),
-                                          layers, seen, images)
+        read = rhythm.load(readings, pages, spans)
+        # First, so that a hairpin written next stops before the dynamic it leads to.
+        placed_dynamics = dynamics_as_printed(tree, spans, read, layers, seen, warnings)
+        found, settled = drawn.as_printed(tree, spans, read, layers, seen, images)
+        found = [*placed_dynamics, *found]
     except Exception as exc:
         warnings.append(f"the page's own drawing and its boxed letters were not read ({exc})")
         return doubts
