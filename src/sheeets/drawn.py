@@ -388,9 +388,10 @@ def _sounds(measure: ET.Element, number: int) -> list[ET.Element]:
             and (n.findtext("staff") or "1").strip() == str(number)]
 
 
-def _signs(bar: places.Bar) -> list[float]:
+def _signs(bar: places.Bar, furthest: bool = False) -> list[float]:
     """The middle of each note column and rest the reader kept in a bar,
-    left to right; heads within half a head of each other are one column."""
+    left to right; heads within half a head of each other are one column,
+    and its middle its first head's (its last one's, where `furthest`)."""
     boxes = sorted((t["box"] for t in bar.tokens if "box" in t
                     and witness._real(t) >= witness.REAL
                     and witness._value(t, "grace") in (None, "none")
@@ -401,10 +402,27 @@ def _signs(bar: places.Bar) -> list[float]:
     for box in boxes:
         middle = (box[0] + box[2]) / 2
         if out and middle - out[-1] < 0.5 * max(width, box[2] - box[0]):
+            if furthest:
+                out[-1] = max(out[-1], middle)
             continue
         out.append(middle)
         width = box[2] - box[0]
     return out
+
+
+def _starts(measure: ET.Element, sounds: Sequence[ET.Element]) -> list[ET.Element]:
+    """One note or rest for each time one of `sounds` starts, in order of
+    time: the first in the file of those that start together."""
+    out: dict[int, ET.Element] = {}
+    at = 0
+    for child in measure:
+        if child.tag == "note" and child.find("grace") is None and child.find("chord") is None:
+            if any(child is note for note in sounds):
+                out.setdefault(at, child)
+            at += _ticks(child)
+        elif child.tag in ("backup", "forward"):
+            at += _ticks(child) * (1 if child.tag == "forward" else -1)
+    return [out[time] for time in sorted(out)]
 
 
 def slot(measure: ET.Element, number: int, bar: places.Bar, x: float, lean: float
@@ -412,8 +430,10 @@ def slot(measure: ET.Element, number: int, bar: places.Bar, x: float, lean: floa
     """The note or rest of `measure` a place `x` in its bar comes before:
     the first whose sign on the page stands right of `x - lean`; None for
     the end of the bar.  The page's signs and the file's are paired in order
-    where they are as many (one voice, or the first of two); where they are
-    not, the place is read off the bar's width against the file's time."""
+    where they are as many (one voice, or the first of two, or all of them
+    together, one sign to each time something starts: two voices' signs at
+    one time stand at one place); where they are not, the place is read off
+    the bar's width against the file's time."""
     sounds = _sounds(measure, number)
     first_voice = []
     for child in measure:
@@ -428,6 +448,10 @@ def slot(measure: ET.Element, number: int, bar: places.Bar, x: float, lean: floa
                 if middle > x - lean:
                     return note
             return None
+    together = _starts(measure, sounds)
+    if signs and len(signs) == len(together):
+        return next((note for middle, note in zip(_signs(bar, furthest=True), together)
+                     if middle > x - lean), None)
     if not first_voice:
         return None
     total = sum(_ticks(n) for n in first_voice)
@@ -528,6 +552,20 @@ def _with_niente(found: Sequence[Hairpin], drawn: Mapping[int, vector.Layer],
     return [replace(h, niente=n in circled) for n, h in enumerate(found)]
 
 
+def _dynamic_before(bar: places.Bar, hairpin: Hairpin) -> float | None:
+    """The middle of the dynamic a hairpin leads on from: the one the reader
+    boxed in its first bar, on the hairpin's own height, that ends within a
+    space and a half of its tip.  (`pp` and a crescendo after it are one
+    instruction, from one note; the wider the dynamic the further right the
+    tip, and 21 pixels of `pp` put the tip past the note it is under.)"""
+    _page, x, y = hairpin.start
+    found = [t["box"] for t in bar.tokens if "box" in t
+             and str(witness._value(t, "cls") or "").startswith("dynam_")
+             and t["box"][1] - bar.space <= y <= t["box"][3] + bar.space
+             and t["box"][0] < x and abs(t["box"][2] - x) <= 1.5 * bar.space]
+    return max((box[0] + box[2]) / 2 for box in found) if found else None
+
+
 def write_hairpins(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                    drawn: Mapping[int, vector.Layer],
                    seen: Mapping[int, Sequence[tuple[str, Sequence[float]]]],
@@ -545,9 +583,10 @@ def write_hairpins(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int,
     drawn piece (`confirmed`).
 
     A hairpin starts at the first note or rest whose sign stands right of a
-    point one and a half staff spaces left of its tip (the tip of a hairpin
-    after a dynamic stands beside the note the dynamic is under), and stops
-    before the first that stands right of its end.  One with the small circle
+    point one and a half staff spaces left of its tip; one that starts close
+    after a dynamic (`_dynamic_before`) starts where the dynamic does, at the
+    sign no more than three quarters of a space left of the dynamic's middle.
+    It stops before the first that stands right of its end.  One with the small circle
     of niente at its tip (`drawn_lines.rings`; `look` draws a piece of a page
     large) says so.
     """
@@ -599,8 +638,12 @@ def write_hairpins(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int,
         measures = part.findall("measure")
         first, last = measures[ends[0].index], measures[ends[1].index]
         space = max(ends[0].space, ends[1].space)
-        begin = slot(first, number, ends[0], hairpin.start[1], 1.5 * space)
+        led = _dynamic_before(ends[0], hairpin)
+        begin = slot(first, number, ends[0], *((hairpin.start[1], 1.5 * space) if led is None
+                                               else (led, 0.75 * space)))
         end = slot(last, number, ends[1], hairpin.stop[1], 0.5 * space)
+        if begin is None and end is None and first is last:     # under the bar's last sound
+            begin = next(iter(_starts(first, _sounds(first, number))[::-1]), None)
         opening = _wedge(name, hairpin.niente and hairpin.grows)
         closing = _wedge("stop", hairpin.niente and not hairpin.grows)
         _put(first, begin, opening)

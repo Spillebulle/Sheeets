@@ -200,3 +200,37 @@ def test_a_double_barline_on_the_first_measure_of_a_rest_is_made_plain(monkeypat
     tree = _score(QUARTERS, rest, "")
     drawn.write_barlines(tree, _spans(3), {}, {1: layer}, {1: [box]})
     assert _written(tree) == ["light-light", "regular", None]
+
+
+def test_a_hairpin_in_a_bar_of_two_voices_starts_at_the_sign_over_its_tip():
+    """A bar of two voices has more notes than places on the page (two signs
+    at one time stand at one place), and the hairpin under its last note was
+    started at the end of the bar and drew nothing."""
+    def note(kind, ticks, voice, rest=False):
+        what = "<rest/>" if rest else ("<unpitched><display-step>C</display-step><display-octave>5"
+                                       "</display-octave></unpitched>")
+        return f"<note>{what}<duration>{ticks}</duration><voice>{voice}</voice><type>{kind}</type></note>"
+    tree = _score(note("quarter", 4, 1) + note("whole", 16, 1) + "<backup><duration>20</duration></backup>"
+                  + note("quarter", 4, 2) + note("quarter", 4, 2, True) + note("half", 8, 2, True))
+    measure = tree.getroot().find("part/measure")
+    bar = _bars(1)[0]
+    bar.tokens = [_sign("note_quarter", 250, 120), _sign("note_quarter", 250, 150),
+                  _sign("rest_quarter", 344, 150), _sign("note_whole", 350, 120, width=24),
+                  _sign("rest_half", 430, 150)]
+    assert drawn.slot(measure, 1, bar, 370.0, 21.0) is measure.findall("note")[1]
+    assert drawn.slot(measure, 1, bar, 450.0, 7.0) is None
+
+
+def test_a_hairpin_close_after_a_dynamic_starts_at_the_note_the_dynamic_is_under(monkeypatch):
+    """On a drawn part 18 hairpins of 53 started one note late: the tip of a
+    crescendo after `pp` stands past the note the `pp` is under."""
+    bars = _bars(1)
+    bars[0].tokens.append(_sign("dynam_pp", 340, 200, width=46))       # under the second note
+    monkeypatch.setattr(places, "on_page", lambda *_args: bars)
+    tree = _score(QUARTERS)
+    drawn.write_hairpins(tree, _spans(1), {}, {1: _layer(*_hairpin(372, 520, 200, 0, 20))},
+                         {1: [("hairpin_cres", [372, 190, 520, 210])]})
+    measure = tree.getroot().find("part/measure")
+    before = [c.tag for c in list(measure)[:next(k for k, c in enumerate(measure)
+                                                 if c.find(".//wedge") is not None)]]
+    assert before == ["note"]
