@@ -997,6 +997,103 @@ def write_barlines(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int,
                                   f"{', '.join(changed)}: written"})
     return out
 
+# ---------------------------------------------------------------- repeats
+
+REPEAT_NOT_DRAWN = "a repeat the page does not draw taken out"
+FAINT = 0.5         # a detection below this is not in `seen`, and is not a sighting
+
+
+def _faint_repeat(bar: places.Bar) -> bool:
+    """The reading has an opening repeat sign in `bar`, and its detector was
+    less than half sure of every one it has there."""
+    found = [t for t in bar.tokens
+             if str(witness._value(t, "cls") or "") == "barLine_repeat_start"]
+    return bool(found) and all(
+        float((t.get("real") or {}).get("det", 1.0)) < FAINT for t in found)
+
+
+def _thick_uprights(layer: vector.Layer) -> list[tuple[float, float, float]]:
+    """(x, top, bottom) of each upright line thicker than a point and a half
+    and at least twelve points tall: the thick stroke of a repeat sign or of
+    a final barline."""
+    point = _pt(layer, 1.0)
+    found = [((b.x0 + b.x1) / 2, b.y0, b.y1) for b in layer.boxes
+             if b.filled and 1.5 * point < b.x1 - b.x0 <= 5 * point]
+    found += [(s.x0, min(s.y0, s.y1), max(s.y0, s.y1)) for s in layer.strokes
+              if abs(s.x1 - s.x0) < 0.5 * point and s.width > 1.5 * point]
+    return [u for u in found if u[2] - u[1] >= 12 * point]
+
+
+def clefs_read_as_repeats(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+                          drawn: Mapping[int, vector.Layer],
+                          seen: Mapping[int, Sequence[tuple[str, Sequence[float]]]]
+                          ) -> list[dict]:
+    """Take out a repeat the file opens where the page draws a clef.
+
+    A percussion clef is two thick upright strokes, and so is the thick half
+    of a repeat sign.  On a drawn part the first engine's file opened a
+    repeat at two bars, each the first of a line, from a detection it was
+    0.05 and 0.06 sure of; the detector called the same character a
+    percussion clef 53 times.  Where the reading's opening repeat is such a
+    faint sighting, a character the detector's boxes make a clef
+    (`vector.glyph_classes`) stands at the head of the bar, and the page
+    draws no thick upright line there (the thick stroke every repeat sign
+    has), the page prints a clef and no repeat: the `<repeat>` is taken out
+    (changes `tree`), a resolved doubt on the bar.
+
+    Not done from faintness alone, and so not on a scan: of 48 repeats in
+    the files of 44 engraved pieces one was seen below a half clean and two
+    photocopied, and the key has all three.
+    """
+    staves = witness._staves(tree)
+    classes = vector.glyph_classes(drawn, seen) if drawn else {}
+    clefs = {key: offsets for key, (name, offsets) in classes.items()
+             if name.startswith("clef")}
+    if not staves or not clefs:
+        return []
+    out: list[dict] = []
+    for span in spans:
+        layer = drawn.get(span.page)
+        if layer is None:
+            continue
+        signs = [g for g in layer.glyphs if g.key in clefs]
+        thick = _thick_uprights(layer)
+        for bar in places.on_page(tree, span, readings.get(span.page)):
+            if not _faint_repeat(bar):
+                continue
+            reach = 3 * bar.space
+            if not any(abs(g.x - bar.x0) <= 2 * reach
+                       and bar.top - bar.space <= g.y <= bar.bottom + bar.space for g in signs) \
+                    or any(bar.x0 - reach <= x <= bar.x0 + 2 * reach
+                           and top < bar.bottom and bar.top < bottom for x, top, bottom in thick):
+                continue
+            part, number = staves[bar.row]
+            measure = part.findall("measure")[bar.index]
+            taken = False
+            for barline in list(measure.findall("barline")):
+                repeat = barline.find("repeat")
+                if repeat is None or repeat.get("direction") != "forward":
+                    continue
+                barline.remove(repeat)
+                style = barline.find("bar-style")
+                if style is not None:
+                    barline.remove(style)
+                if not len(barline):
+                    measure.remove(barline)
+                taken = True
+            if taken:
+                several = sum(1 for p, _n in staves if p is part) > 1
+                out.append({"kind": KIND, "page": span.page, "part": part.get("id"),
+                            "staff": number if several else None, "measure": bar.index,
+                            "number": measure.get("number"), "suggestions": [],
+                            "resolved": REPEAT_NOT_DRAWN,
+                            "detail": "the file opened a repeat at this bar from a sign its "
+                                      "detector was less than half sure of; the page draws a "
+                                      "clef at the head of this bar and no thick line of a "
+                                      "repeat sign: the repeat is taken out"})
+    return out
+
+
 # ---------------------------------------------------------------- all of it
 
 def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
@@ -1015,4 +1112,5 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     return [*place_rehearsal_marks(tree, spans, readings, drawn),
             *write_hairpins(tree, spans, readings, drawn, seen), *heads,
             *fermatas(tree, spans, readings, drawn, seen),
-            *write_barlines(tree, spans, readings, drawn, seen)], settled
+            *write_barlines(tree, spans, readings, drawn, seen),
+            *clefs_read_as_repeats(tree, spans, readings, drawn, seen)], settled

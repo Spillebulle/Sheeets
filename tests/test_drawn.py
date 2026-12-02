@@ -594,3 +594,67 @@ def test_a_double_barline_after_a_rest_of_several_bars_ends_its_last_bar():
     assert _styles(tree) == [None, None, "light-light", None]
 
 
+# ------------------------------------------------------------ repeats
+
+OPENS = ('<barline location="left"><bar-style>heavy-light</bar-style>'
+         '<repeat direction="forward"/></barline>')
+
+
+def _repeat_page(sure=0.05):
+    """Three lines of two bars, a percussion clef drawn at the head of each
+    and seen by the detector; the reading opens a repeat at the third line,
+    from a sign its detector was `sure` of."""
+    reading = _reading([2, 2, 2])
+    clefs = [vector.Glyph("Opus", 0xE00C, LEFT + 6, TOP + n * LINE + 40, 20.0) for n in range(3)]
+    layer = _layer()
+    layer.glyphs.extend(clefs)
+    seen = {1: [("clef_perc", [g.x - 1, g.y - 29, g.x + 20, g.y]) for g in clefs]}
+    tokens = list(reading["tokens"].items())
+    at = [k for k, (_key, t) in enumerate(tokens) if t["cls"]["v"] == "measure"][4]
+    sign = {"cls": {"v": "barLine_repeat_start", "det": "barLine_repeat_start"},
+            "real": {"p": 0.5, "det": sure}, "grace": {"v": "none"}}
+    tokens.insert(at + 1, ("sign", sign))
+    reading["tokens"] = {str(k): t for k, (_key, t) in enumerate(tokens)}
+    return reading, layer, seen
+
+
+def _repeats(tree):
+    return [[r.get("direction") for r in measure.iter("repeat")]
+            for measure in tree.getroot().find("part").findall("measure")]
+
+
+def test_a_repeat_opened_where_the_page_draws_a_clef_is_taken_out():
+    """A percussion clef is two thick strokes, as the thick half of a repeat
+    sign is.  On a drawn part the file opened a repeat at two bars from
+    sightings of 0.05 and 0.06, each at the head of a line."""
+    reading, layer, seen = _repeat_page()
+    tree = _score(*[QUARTERS] * 4, OPENS + QUARTERS, QUARTERS)
+    found = drawn.clefs_read_as_repeats(tree, _spans(6), {1: reading}, {1: layer}, seen)
+    assert _repeats(tree) == [[]] * 6
+    assert tree.getroot().find("part").findall("measure")[4].find("barline") is None
+    assert [(d["kind"], d["measure"], d["resolved"]) for d in found] == [
+        (drawn.KIND, 4, drawn.REPEAT_NOT_DRAWN)]
+
+
+def test_a_repeat_the_detector_was_sure_of_is_kept():
+    reading, layer, seen = _repeat_page(sure=0.9)
+    tree = _score(*[QUARTERS] * 4, OPENS + QUARTERS, QUARTERS)
+    assert drawn.clefs_read_as_repeats(tree, _spans(6), {1: reading}, {1: layer}, seen) == []
+    assert _repeats(tree)[4] == ["forward"]
+
+
+def test_a_faintly_seen_repeat_whose_thick_line_is_drawn_is_kept():
+    """Faintness alone says nothing: of 48 repeats in the files of 44
+    engraved pieces one was seen below a half, and the key has it."""
+    reading, layer, seen = _repeat_page()
+    layer.boxes.append(vector.Box(LEFT + 40, TOP + 2 * LINE, LEFT + 48, BOTTOM + 2 * LINE, True))
+    tree = _score(*[QUARTERS] * 4, OPENS + QUARTERS, QUARTERS)
+    assert drawn.clefs_read_as_repeats(tree, _spans(6), {1: reading}, {1: layer}, seen) == []
+    assert _repeats(tree)[4] == ["forward"]
+
+
+def test_a_faintly_seen_repeat_on_a_scan_is_left_alone():
+    reading, _layer_, seen = _repeat_page()
+    tree = _score(*[QUARTERS] * 4, OPENS + QUARTERS, QUARTERS)
+    assert drawn.as_printed(tree, _spans(6), {1: reading}, {}, seen) == ([], set())
+    assert _repeats(tree)[4] == ["forward"]
