@@ -11,7 +11,8 @@ from xml.etree import ElementTree as ET
 
 from drawn_page import DOWN, HEAD, LEFT, MUSIC, SPACE, TOP, WIDE, Page
 
-from sheeets import drawn_notes, vector
+from sheeets import drawn, drawn_notes, vector
+from sheeets import notes as notes_mod
 from sheeets.transcribe import PageRead
 
 FIGURES = "Figures"
@@ -173,8 +174,100 @@ def measure(tree, number):
     return tree.getroot().find("part").findall("measure")[number - 1]
 
 
+def written(tree, number):
+    return [n.findtext("type") for n in measure(tree, number).findall("note")]
+
+
 def told(found, resolved):
     return [d for d in found if d["resolved"] == resolved]
+
+
+def events(tree, number):
+    bar = notes_mod.staves(tree)[0].bars[number - 1]
+    return [(float(e.onset), float(e.duration)) for e in bar.events if e.pitch != "rest"]
+
+
+# ------------------------------------------------------------ values and rests
+
+def test_a_file_that_is_as_the_page_draws_it_is_left_alone():
+    page = Score()
+    page.build(page.plain)
+    tree = score(FOUR)
+    before = ET.tostring(tree.getroot())
+    assert write(page, tree) == []
+    assert ET.tostring(tree.getroot()) == before
+
+
+def test_a_quarter_rest_beside_a_half_rest_is_written_with_the_fermata_over_the_half():
+    """The file had a hidden rest behind the half rest, which filled the bar
+    up, so nothing that adds bars up could see that a rest was missing."""
+    page = Score()
+
+    def bar(x, y):
+        page.mixed(x, y)
+        page.glyph(MUSIC, FERMATA, x + 220, y - 4 * SPACE)
+
+    page.build(bar)
+    tree = score(note("eighth") + rest("eighth") + rest("half") + rest("quarter", hidden=True))
+    found = write(page, tree)
+    now = measure(tree, 2).findall("note")
+    assert written(tree, 2) == ["eighth", "eighth", "quarter", "half"]
+    assert all(n.get("print-object") is None for n in now)
+    assert [n.find("notations/fermata") is not None for n in now] == [False, False, False, True]
+    assert len(told(found, drawn_notes.VALUED)) == len(told(found, drawn.FERMATA_DRAWN)) == 1
+
+
+def test_a_silent_gap_where_a_rest_is_drawn_is_that_rest():
+    page = Score()
+
+    def bar(x, y):
+        page.note(x + 70, y)
+        page.silent(x + 150, y, "quarter")
+        page.silent(x + 220, y, "half")
+
+    page.build(bar)
+    tree = score(note() + gap(DIVISIONS) + rest("half"))
+    write(page, tree)
+    assert measure(tree, 2).find("forward") is None
+    assert written(tree, 2) == ["quarter", "quarter", "half"]
+
+
+# ------------------------------------------------------------------- tuplets
+
+def test_a_bar_with_a_sign_nobody_has_named_on_it_is_left_alone():
+    """Seventeen bars of a second engraved set were rewritten and nine of them
+    made worse: an eighth rest and the flag after it were drawn in characters
+    the detector had seen too seldom to name, and without them the bar was
+    four quarters and filled its metre."""
+    page = Score()
+
+    def bar(x, y):
+        page.note(x + 70, y)
+        page.glyph(MUSIC, 399, x + 120, y)                 # an eighth rest
+        page.glyph(MUSIC, 398, page.note(x + 150, y), y - 2 * SPACE)    # its note's flag
+        page.note(x + 200, y)
+        page.note(x + 250, y)
+
+    page.build(bar)
+    tree = score(note() + rest("eighth") + note("eighth") + note() * 2)
+    before = ET.tostring(tree.getroot())
+    assert write(page, tree) == []
+    assert ET.tostring(tree.getroot()) == before
+
+
+def test_a_head_no_reading_holds_is_not_written_where_the_bar_is_not_whole():
+    page = Score()
+
+    def bar(x, y):
+        for k in range(3):                 # three quarters in a bar of four
+            page.note(x + 80 + 50 * k, y, read=k != 1)
+
+    page.build(bar)
+    tree = score(note() * 2 + gap(2 * DIVISIONS))
+    assert not told(write(page, tree), drawn_notes.NOTE_PUT_IN)
+    assert len(measure(tree, 2).findall("note")) == 2
+
+
 
 
 

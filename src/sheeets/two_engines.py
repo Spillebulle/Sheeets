@@ -2832,6 +2832,7 @@ def notes_as_drawn(tree: ET.ElementTree, spans: Sequence[PageRead], readings, la
     kinds = (BAR_LENGTH, REST_AND_NOTES, VOICE_RESTS)
     at = next((k for k, d in enumerate(doubts) if d.kind in kinds), len(doubts))
     doubts = [*doubts[:at], *sums, *(d for d in doubts[at:] if d.kind not in kinds)]
+    drawn_notes.settle(doubts, found)
     doubts.extend(Doubt(**fields) for fields in found)
     say(f"the notes the page draws: {sum(1 for d in found if d['resolved'])} change(s) written")
     return doubts

@@ -65,6 +65,12 @@ class Column:
         return LENGTH[self.value] * (2 - Fraction(1, 2 ** self.dots)) * self.ratio
 
 
+@dataclass
+class Bar:
+    columns: list[Column]
+    groups: list = field(default_factory=list)
+
+
 def near(g: vector.Glyph) -> float:
     return (g.x + g.right) / 2
 
@@ -325,3 +331,32 @@ def columns(st: Staff, bar: ruled.Bar, signs: Signs, read: Callable[[vector.Glyp
 def _joined(a: Column, b: Column) -> int:
     """How many beams run from one column's stem to the other's."""
     return sum(1 for beam in a.slabs if any(beam is o for o in b.slabs))
+
+
+def _runs(st: Staff, bar: ruled.Bar, signs: Signs) -> list[tuple[int, float, float, bool]]:
+    """(number, middle, height, whether other characters of its kind stand
+    against it) of each tuplet number of a bar."""
+    digits = [g for g in st.layer.glyphs if g.key in signs.numbers
+              and abs(g.size - signs.size) <= 0.1 * signs.size
+              and bar.x0 <= near(g) <= bar.x1
+              and any(g is o for o in bar.glyphs)]
+    out = []
+    for number, left, right, y in ruled._numbers(digits, signs.numbers, 0.3 * st.line.space):
+        size = signs.size
+        tight = any(g.font == font and g.key not in signs.numbers and abs(g.y - y) < 0.3 * size
+                    and (0 <= left - g.right < 0.3 * size or 0 <= g.x - right < 0.3 * size)
+                    for g in bar.glyphs for font in {key[0] for key in signs.numbers})
+        out.append((number, (left + right) / 2, y, tight))
+    return out
+
+
+def bar_of(st: Staff, bar: ruled.Bar, signs: Signs, metre: tuple[int, int],
+           read: Callable[[vector.Glyph], str | None]) -> Bar | None:
+    """A printed bar as its columns at their played lengths; None where it is
+    not read, or does not fill the metre, or does so in more ways than one."""
+    cols = columns(st, bar, signs, read)
+    if not cols:
+        return None
+    if _runs(st, bar, signs) or sum(c.length for c in cols) != Fraction(metre[0] * 4, metre[1]):
+        return None                        # a tuplet's number: its notes are not told yet
+    return Bar(cols)
