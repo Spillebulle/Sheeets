@@ -491,12 +491,29 @@ read differently, while all 90 bars they agreed on were right. So:
   the file has no bar for, two bars run into one, the time signatures drawn,
   a bar's printed values where they fill the metre drawn, small heads as
   grace notes. A head drawn that no reading holds is an open `head-not-read`
-  (19 of 19 right against the key) and a gap, never a note. The owner's part
+  (19 of 19 right against the key) and a gap here; the next step may write it. The owner's part
   403 -> 410 bars, the page's. A sign over four bars is marked with
   `<measure-repeat>` over four bars and not written out; Verovio cannot draw
   it. The hook runs **last**: a bar put in has no token, so it carries
   `id="not-read-N"` and `witness.printed_bars` steps over it. A new step that
   lines the file up with the reading goes before it or uses `printed_bars`.
+- **Its notes are held against its stems, beams and digits** (2026-12-02;
+  `stems.py`, `drawn_notes.py`, hook `two_engines.notes_as_drawn` straight
+  after; `NOTES.md`, "The notes a drawn page draws"). A bar is read from the
+  drawing alone and believed only where its columns fill the metre drawn in
+  exactly one way; do not drop that, nor that a tuplet's digit and the heads
+  under it must agree (quintuplets were invented once), nor `stems._unnamed`:
+  a bar with a music character nobody named on it is not read (a rest and a
+  flag left out of the sum made nine bars of the second set worse). Written, each a
+  resolved doubt: a clef drawn in the middle of a line from the next bar on
+  (notes keep their places; to a pitched clef only with the accidentals
+  drawn), rests, values, 5s and 6s, a fermata over its column, the beams drawn, over a barline
+  too, and a head no reading holds where the bar is whole with it and not
+  without (10 of 10 on the part). 61 bars better, 6 same, 0 worse on three
+  engraved sets it had not seen. No
+  beam is left open in such a file (`close_open`). One voice only. The
+  owner's key has five bars the page has otherwise (25, 27, 28, 218, 270), so
+  the feedback score goes *down* by it: 1,373 -> 1,317 notes.
 - **On a scan, two things from the same code** (`drawn.place_letters`,
   `drawn.fermatas`). A boxed rehearsal letter `marks.py` finds is put on the
   bar that starts under its box (`places`) instead of a count of barlines:
@@ -1134,6 +1151,7 @@ actually writes one.
 | `test_stretches.py` | 12 | A stretch of one-line staff among five-line staves: found by its percussion clef, a lone line without one left, staff lines cut up by stems not taken for one, four lines drawn round it, barlines drawn tall, the count over a rest not struck through. |
 | `test_ruled.py` | 11 | The bars of a drawn page's lines: stretches between barlines, a thick line under a number as that many, believed only where the printed bar numbers add up; digits learned from the detector's boxes; a stem, a rest's end stroke and a repeat behind the clef not taken for barlines. |
 | `test_drawn_bars.py` | 19 | The file held against those bars: a count set, a rest put in, two bars cut apart, metres and printed values written, a head nothing read said and never written, a four-bar sign marked; every doubt, text and movement following its bar; a scan untouched. The page is drawn by `drawn_page.py`. |
+| `test_drawn_notes.py` | 19 | The notes of a drawn page at what its drawing says (`stems`, `drawn_notes`): a rest beside a rest, a fermata over it, five under a 5 and nothing where digit and heads disagree, two brackets, a head no reading holds written only where the bar is whole with it, a beam over a barline, none left open, a bar with an unnamed sign left alone, a clef in the middle of a line with the key and the accidentals. |
 | `test_one_line_stretches.py` | 20 | The bars of a stretch written on one line and five lines back after; no key carried onto an unpitched percussion clef; a five-line bar of such a page taken from the page read plain, and each case where it is left. |
 | `test_front_read.py` | 70 | Which line at the head of a page is which, from lines as tesseract and a PDF's own text returned them: title by size and place, names by the words that introduce them, a part by a known instrument, a tempo by a list, movements by numbered headings in order (rehearsal letters are not), and everything unsure offered. |
 | `test_front_matter.py` | 40 | Front matter in the file: one credit and one element per field, movements marked in their first bar in every part, set, moved and removed without a note changing, and a reading applied (written where sure, a doubt where not). |

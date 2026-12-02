@@ -10948,3 +10948,156 @@ scan is not read. A final barline on a scan is left as the engine had it. A
 ring is found only where it is a character. `musicxml2ly` drops the z and the
 ring, so the preview lacks both; the app (Verovio) draws both, and its editor
 shows a z as three strokes.
+
+
+## The notes a drawn page draws (2026-12-02)
+
+A proofreader held the same six-page part (born digital, 410 bars) against its
+PDF, bar by bar. The bars were all there; inside them a clef changed in the
+middle of a line was lost to the line's end, a quarter rest beside another rest
+was dropped, quintuplets were sixes, and beams were broken at barlines or never closed. The drawing
+holds all of it. Modules `stems.py` (what a bar draws) and `drawn_notes.py`
+(the file held against it), hook `two_engines.notes_as_drawn`, straight after
+`bars_as_drawn`. The beams are `vector.Layer.slabs`, which the rolls use too.
+
+### The witness
+
+`stems.bar_of` puts one printed bar together from the drawing alone, as the
+columns a player reads:
+
+- **a value**: the head's, halved once for each beam that crosses its stem, or
+  what the flags on the stem are worth (learned from the first engine's values
+  of the notes that wear them, as characters are everywhere in this half);
+- **rests, dots and small heads**: characters at places;
+- **a tuplet**: a number in the characters a tuplet's number is drawn in, over
+  the middle of the notes it counts, which are those inside its bracket or under
+  one beam. The number and the heads have to agree: under a 5 or a 6, five or
+  six of one value; under a 3, notes that come to three of one value (a quarter
+  and an eighth). A number with no such notes leaves the whole bar unread.
+
+A tremolo between two notes is `drawn_rolls.write_between`'s: a bar that has one
+is left to it.
+
+It is believed only where those columns **fill the metre drawn exactly, and in
+one way**. One voice: two columns side by side leave the bar unread (the part's
+16 bars of two voices; most bars of a drum-kit part).
+
+The digit and the heads have to agree because quintuplets were once invented
+("What a bar's own heads spell"): that rule saw a figure, no number, and tried
+fives. This one never tries a number the page does not print.
+
+### What is written
+
+The file's notes are paired with the heads drawn, in order and each as far over
+the lowest. Each change is a resolved `written-as-printed`:
+
+| | on the part |
+|---|---|
+| a clef drawn in the middle of a line, set from the next bar to where the file has it | 3 of 3: bars 24-28, 167-168, 268-270 |
+| a bar's rests, values and tuplets as drawn | bars 7, 23, 260, 394 |
+| the same, with a head no reading holds | bars 37, 90, 91, 94, 99, 100, 218, 219, 258, 380 |
+| a fermata over a rest, the column now being known | bar 23 |
+| the beams drawn | 31 bars, 4 beams over a barline among them |
+
+**Clefs.** A clef after a bar's last note or rest is the next bar's. To a
+percussion clef each note is unpitched at its place on the staff, and the key
+goes with `one_line.no_key_when_unpitched`; the key's naturals are not shown
+(`print-object="no"`: the page draws none in the middle of a line). To a
+pitched clef each note takes the accidental drawn before it, or the last one on
+its line in the bar, or the key's, so every note has to be a head drawn:
+otherwise nothing is changed and it is an open doubt.
+
+**A head no reading holds** was an open `head-not-read` with a gap, because "what
+note it is no reading holds". Its stem, its beams and its height on the staff
+say what note it is, and the bar adds up with it and not without: all ten on
+the part are the page's, and every bar of the engraved sets that was given one
+is better against its key. It is written only
+then, its shape the one the file has for nine in ten of that character. Not
+where an accidental on its line is drawn in the bar. Its accent is not written
+here.
+
+**Beams.** A run over a barline is one beam, begun in one bar and ended in the
+next (MusicXML allows it and Verovio 6.4.1 draws it, over a line end too). Then
+`close_open` goes through the voice: no beam is left open and none ended that
+was never begun, which holds for bars that could not be read as well.
+
+**Bar 291 is left as it is.** It holds the first engine's copy of bar 287 inside
+the marked four-bar repeat of 288-291, whose other three bars are empty. Either
+all four bars are written out or none is, and both are the person's to choose:
+the open `multi-bar-repeat` doubt offers the first, and the second takes out a
+bar the proofreader passed. Nothing on the page says which, so there is no rule
+to write.
+
+### Figures
+
+The proofreader's comparison with the PDF, run again: the differences in notes,
+rests, values, accidentals, tuplets and clefs are gone in every bar named above,
+and no bar has a new one.
+
+Against the keys, the stage alone over what `bars_as_drawn` left, clean input:
+
+| set | notes | bars right | changed bars better / same / worse |
+|---|---|---|---|
+| dev45 (tuned on) | 17,363 -> 17,437 of 18,357 | 2,122 -> 2,143 of 2,508 | 26 / 8 / 0 |
+| h4-new3 (tuned on, for the guard) | 15,718 -> 15,764 of 16,941 | 1,709 -> 1,722 of 2,351 | 16 / 1 / 0 |
+| `percussion-heldout` | 6,782 -> 6,837 of 7,769 | 628 -> 644 of 834 | 22 / 4 / 0 |
+| `percussion-heldout2` | 8,229 -> 8,370 of 9,376 | 669 -> 697 of 1,023 | 33 / 1 / 0 |
+| `percussion-heldout3` | 6,316 -> 6,326 of 8,538 | 663 -> 668 of 1,133 | 6 / 1 / 0 |
+
+Engraved and drawn by one engraver: a ceiling. No mid-line clef was in any of
+them, so the clefs rest on the part's three places and the tests.
+
+The round trip with two engines: clean 4,827 of 4,831 and 1,132 of 1,136 bars,
+photocopied 4,824, as before. A drum-kit part: bars 65, 66 and 68
+written at their printed values, checked beside the PDF; 57 of its 64 bars with
+notes are two voices and are left.
+
+**The part's own key goes the other way**, and the key is what is wrong:
+1,373 -> 1,317 of 1,374 notes, 249 -> 244 of 251 bars. The bars the proofreader
+passed were passed as the file had them. In 25, 27, 28 and 270 that was under
+the wrong clef (56 notes; the page draws a percussion clef at the end of 23 and
+has a treble one from 268), and in 218 the page has sixteen heads and the file
+had fifteen. All five were looked at on the page.
+
+### The second set, and what it found
+
+Tuned on the part and dev45 alone, this had no bar worse on either. On the
+second set (`work/h4-new3`, 38 pieces) **nine bars were worse**, and on the
+generated round trip seven notes of 4,831 were lost. All of one cause: a sign
+is known by what the detector calls that character across the piece, and an
+eighth rest, a dot or a flag that occurs once or twice has no name. "Rest,
+eighth" without its rest and without its flag is one quarter, which fills the
+metre exactly and in one way. The sum cannot see what was left out of it.
+
+So `stems._unnamed`: a character of the fonts the piece's notes, rests and flags
+are drawn in, with no name, on the staff or against a stem, leaves the bar
+unread. The two numbers of a time signature that was read are not such a sign.
+On the part the file is byte for byte what it was.
+
+The round trip kept six of its seven wrong notes with that guard, for the signs
+were not there to be named: `vector.read` dropped any character that is white
+space, and a font cut down to its used characters is numbered from 0. Codes 9
+to 13 of LilyPond's are rests, flags and dots, 60 of them on one generated case
+of two pages. They are kept now (`vector._blank`): every step that reads a drawn page
+sees them, and the only file here that could change by it is an engraved one
+(the part's own font has no such codes).
+
+The guard was written after looking at that set, so h4-new3 is tuned on now.
+The three older held-out sets had never been through this code; they were run
+afterwards, and again when the lost characters were kept: no bar worse either time.
+
+### Rejected
+
+- **Taking a beam's shape for any solid shape.** The strokes of a roll are four
+  corners too. A beam has an end on a stem; one drawn out over rests on both
+  sides has none, and is longer than a roll's stroke (2.2 staff spaces).
+- **The stem nearest a head.** In a run the heads touch, and one's left edge is
+  the next one's right: 33 bars were unread, and 19 once a stem had to go up
+  from the right edge or down from the left one.
+- **Reading a bar past a sign nobody has named.** See "The second set" above.
+
+### Left
+
+Two voices on one staff; a clef between two notes of a bar; a 2 or a 4 over a
+tuplet in compound time; the accent over a note written here; a slash on a
+grace note written here.
