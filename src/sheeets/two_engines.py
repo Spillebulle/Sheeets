@@ -2466,27 +2466,26 @@ def staff_text_of(tree: ET.ElementTree, spans, source, dpi: float, first: Path,
                   front: dict | None, warnings: list[str], say) -> tuple[list[Doubt], dict | None]:
     """The words above and below the staff, written at their bars
     (`staff_text`, which has the rules): what they say from the PDF's own
-    text, which bar from the first engine's boxes in `first`.  A scan, or a
-    page the first engine left no boxes for, gets nothing.  No note is
-    touched, and a failure here costs only the words."""
+    text or, where the page is a picture, read off it (`scan_text`); which
+    bar from the first engine's boxes in `first`.  A page the first engine
+    left no boxes for gets nothing.  No note is touched, and a failure here
+    costs only the words."""
     try:
         import json
 
         from PIL import Image
 
-        from . import front_read, rhythm, staff_text
+        from . import front_read, rhythm, scan_text, staff_text
         from .pipeline import analyse
         from .recognize.engines import page_file
         from .sources import PageSource, open_source
 
         src = source if isinstance(source, PageSource) else open_source(source)
         document = getattr(src, "_doc", None)
-        if document is None:
-            return [], None
         lines, readings, staves = {}, {}, {}
         for span in spans:
             path = page_file(first / "xml", span.page, ".reading.json")
-            if path is None or not 0 < span.page <= len(document):
+            if path is None or not 0 < span.page <= src.page_count():
                 continue
             stem = path.name[:-len(".reading.json")]
             found = sorted((first / "pages").glob(f"{stem}.dets_*.json"),
@@ -2498,13 +2497,21 @@ def staff_text_of(tree: ET.ElementTree, spans, source, dpi: float, first: Path,
             # words are put on the same scale by that picture's own width.
             with Image.open(picture) as image:
                 width = image.width
-            scale = width / document[span.page - 1].rect.width
-            lines[span.page] = staff_text.read_pdf(src, span.page - 1, 72.0 * scale)
+            lines[span.page] = None
+            if document is not None:
+                scale = width / document[span.page - 1].rect.width
+                lines[span.page] = staff_text.read_pdf(src, span.page - 1, 72.0 * scale)
+            if lines[span.page] is None:
+                lines[span.page], staves[span.page] = scan_text.page(
+                    picture, json.loads(found[-1].read_text(encoding="utf-8")),
+                    front, span.page)
             if lines[span.page] is None:
                 continue
             readings[span.page] = rhythm.boxed(
                 json.loads(path.read_text(encoding="utf-8")),
                 json.loads(found[-1].read_text(encoding="utf-8")))
+            if staves.get(span.page):
+                continue
             try:  # where the staves are, from the page and not from the engine
                 _src, seen, _dpi = analyse(src, pages=[span.page - 1], dpi=72.0 * scale)
                 staves[span.page] = [(staff.top, staff.bottom) for system in seen[0].systems
@@ -2519,6 +2526,8 @@ def staff_text_of(tree: ET.ElementTree, spans, source, dpi: float, first: Path,
         known += [entry.get("text", "") for entry in (front or {}).get("others") or []]
         known += [entry.get("title", "") for entry in (front or {}).get("movements") or []]
         known += [entry.get("part", "") for entry in (front or {}).get("pages") or []]
+        if any(line.scanned for read in lines.values() for line in read or []):
+            known = scan_text.claimed(known, front or {})
         found, block = staff_text.write(tree, spans, readings, lines, known,
                                         front_read.instrument_in, staves)
     except Exception as exc:
@@ -2526,9 +2535,13 @@ def staff_text_of(tree: ET.ElementTree, spans, source, dpi: float, first: Path,
         return [], None
     written = sum(page["written"] for page in block["pages"])
     lost = sum(page["not_written"] for page in block["pages"])
-    if written or lost:
-        say(f"words beside the staff: {written} written at their bars from the file's own "
-            f"text" + (f"; {lost} over a bar that is not known, listed" if lost else ""))
+    offered = sum(page.get("offered", 0) for page in block["pages"])
+    if written or lost or offered:
+        off = any(page["source"] == "ocr" for page in block["pages"])
+        say(f"words beside the staff: {written} written at their bars "
+            + ("as read off the scan" if off else "from the file's own text")
+            + (f"; {offered} not read surely, listed" if offered else "")
+            + (f"; {lost} over a bar that is not known, listed" if lost else ""))
     return [Doubt(**fields) for fields in found], block
 
 
