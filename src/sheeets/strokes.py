@@ -389,7 +389,8 @@ def _bars_in(window: np.ndarray, space: float, dark: float, apart: float) -> int
         bars = [(a, b) for a, b in zip(edges[::2], edges[1::2])
                 if 0.15 * space <= b - a <= 0.65 * space]
         if slope == 0.0:
-            level = sum(b - a for a, b in bars)
+            level = sum(b - a for a, b in bars
+                        if held[a:b, outer].mean() < 0.6)       # not a staff line's own rows
             continue
         bars = [(a, b) for a, b in bars if held[a:b, outer].mean() < 0.25]
         thick = [b - a for a, b in bars]
