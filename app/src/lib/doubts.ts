@@ -67,6 +67,7 @@ export const KINDS: Record<string, string> = {
   "repeat-sign-unread": "This bar is empty in the file and may be a repeat sign.",
   "two-bar-repeat": "A two-bar repeat sign was written as one bar.",
   "multi-bar-repeat": "The page prints one sign for several bars played again; they are not written out.",
+  "drawing-differs": "The page's own drawing has something else in this bar than the file.",
   "head-not-read": "The page draws more notes in this bar than were read.",
   "repeat-sign-in-notes": "A repeat sign was seen among this bar's notes: it may print a beat repeat.",
   "bar-put-in": "This bar was missing from the first engine's file and was put in from the second engine.",

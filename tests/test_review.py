@@ -195,3 +195,16 @@ def test_the_sidecar_says_the_order():
 def test_two_engines_review_order_is_the_same_order():
     doubts = [Doubt(transcribe.TEXT, "titles", resolved="listed"), Doubt(DIFFER, "a", measure=4)]
     assert two.review_order(doubts) == review.order(doubts) == [1, 0]
+
+
+def test_a_bar_the_page_s_own_drawing_contradicts_comes_before_one_read_two_ways():
+    """Engraved percussion in clean PDFs, 44 pieces with keys: of 261 wrong
+    bars (a rest, a grace note or a roll that is not the key's counted too)
+    the first five doubts of each piece name 98 with the contradicted bars
+    first and 88 with them left in their groups, the first ten 158 and 149.
+    Bars the file lacks still come before: they move every number after."""
+    doubts = [Doubt(DIFFER, "a", measure=1, reread_differs=True, confidence=0.1),
+              Doubt(DIFFER, "b", measure=2, drawing_differs=True, confidence=0.9),
+              Doubt(missing_bars.KIND, "c", measure=9),
+              Doubt(DIFFER, "d", measure=3, drawing_differs=True, resolved="taken")]
+    assert review.order(doubts) == [2, 1, 0, 3]

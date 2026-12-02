@@ -1,0 +1,1573 @@
+"""Each bar of the file held against what a drawn page draws in it.
+
+The list of doubts is only worth having if it is read, and on a page where
+the second engine reads badly most of what the two differ on is right in the
+file.  Where the page is drawn and not scanned (`vector`) there is a better
+witness than either engine: the drawing itself says where every notehead,
+stem, beam, flag, dot, accidental and rest stands.  This module reads a bar
+from that alone and says one of three things of the file's bar:
+
+- **confirmed** (`AGREES`): every sign drawn in the bar is a sign of the
+  file's bar and every note and rest of the file is drawn: the same heads on
+  the same lines in the same order, over the same stems, with the same
+  values, accidentals and clef, and they fill the metre;
+- **differs** (`DIFFERS`): the drawing was read whole and the file's bar is
+  another, and what is different is said;
+- **not checked** (`UNCHECKED`): something in the bar is not certain.  This is
+  the answer wherever there is any doubt at all, because a wrong bar that is
+  confirmed is a wrong bar nobody looks at again.
+
+What is not assumed.  No table of fonts is kept: a character is what the
+first engine's detector calls its sightings over the whole piece (`learn`),
+never what it called the one in this bar, so a head the engine misread here
+is still the head its character is elsewhere.  Nothing in a bar may be left
+over: a character without a name, a stem with no head, an accidental with no
+note, a number over the notes that counts no tuplet, each makes the bar not
+checked.
+
+What is not looked at at all: ties, slurs, articulations, dynamics, words,
+and the shape of a head (`drawn` writes that).  So only doubts about which
+notes a bar holds and how long they are can be answered from here
+(`settle`).
+
+Pure functions over a tree, the pages' layers and the detector's boxes.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field, replace
+from fractions import Fraction
+from typing import Mapping, Sequence
+from xml.etree import ElementTree as ET
+
+from . import drawn, frame, rhythm, ruled, vector, witness
+
+AGREES, DIFFERS, UNCHECKED = "agrees", "differs", "unchecked"
+RESOLVED = "the page's own drawing agrees with the file"
+
+Key = tuple[str, int]
+_LETTERS = "CDEFGAB"
+_SHARPS, _FLATS = "FCGDAEB", "BEADGCF"
+# The height (an octave is seven) of the middle line under a clef.
+_MIDDLE = {"G2": 4 * 7 + 6, "percussion": 4 * 7 + 6, "F4": 3 * 7 + 1, "F3": 3 * 7 + 3,
+           "C3": 4 * 7, "C4": 3 * 7 + 5, "C1": 4 * 7 + 4, "C2": 4 * 7 + 2, "G1": 5 * 7 + 1}
+_ONE_LINE = 4 * 7 + 2                       # E4, where `one_line` writes the one line
+_ALTER = {"sharp": 1, "flat": -1, "natural": 0, "dsharp": 2, "dflat": -2}
+_VALUES = ("quarter", "eighth", "16th", "32nd", "64th", "128th")
+# Signs that change what a bar sounds and are not read here.
+_CHANGES = ("octave", "mRpt", "multiRpt", "fTrem", "gliss")
+# Signs that say nothing of a bar's notes or values.
+_HARMLESS = ("artic", "dynam", "fermata", "hairpin", "trill", "mordent", "turn", "breath",
+             "caesura", "arpeg", "pedal", "ending", "repeatMark", "curve", "spanEnd", "beam",
+             "barLine", "multiRest", "tuplet")
+
+
+# ------------------------------------------------------- what a character is
+
+@dataclass
+class Signs:
+    """`names` says what each character is: `black`, `half`, `whole`,
+    `rest_...`, `accid_...`, `clef_...`, `flag`, `dot`, `stroke` (one of a roll's
+    strokes), `time`, `number`, `changes` or `harmless`.  `flags` is how many times a flag halves the
+    value.  `fonts` are the fonts whose heads stand on the staves; `size` the
+    height of an ordinary head's font."""
+
+    names: dict[Key, str] = field(default_factory=dict)
+    flags: dict[Key, int] = field(default_factory=dict)
+    fonts: set[str] = field(default_factory=set)
+    size: float = 0.0
+    digits: dict[Key, int] = field(default_factory=dict)
+
+
+def _sort(name: str) -> str:
+    """The sort of sign a detection's class is, for the vote."""
+    if name.startswith("note_"):
+        return "head"
+    if name == "mRest_measure":
+        return "rest_whole"
+    if re.match(r"keySig_\d+[fs]$", name):
+        return "accid_flat" if name.endswith("f") else "accid_sharp"
+    if name.startswith("dots") or name == "artic_stacc":
+        return "dot"
+    if name.startswith("meterSig"):
+        return "time"
+    if name == "tupletNum" or re.match(r"tuplet_\d+$", name):
+        return "number"
+    if name.startswith(("rest_", "accid_", "clef_")) or name == "flag":
+        return name
+    if name.startswith(_CHANGES):
+        return "changes"
+    if name.startswith(_HARMLESS):
+        return "harmless"
+    return name
+
+
+def _over(mark: vector.Glyph, boxes, wide: bool = False) -> str | None:
+    """The class of the smallest box a character's pen stands in; with
+    `wide`, where it is in none, of the one its middle stands in (a percussion
+    clef is drawn well right of its pen) or that hangs under it (a bar's
+    rest)."""
+    import numpy as np
+
+    names, array, areas = boxes
+    slack = 0.08 * mark.size
+    level = (array[:, 1] - slack <= mark.y) & (mark.y <= array[:, 3] + slack)
+    beside = (array[:, 0] - slack <= mark.x) & (mark.x <= array[:, 2])
+    inside = np.nonzero(beside & level)[0]
+    if wide and not len(inside):
+        middle = (mark.x + mark.right) / 2
+        over = (array[:, 0] <= middle) & (middle <= array[:, 2])
+        inside = np.nonzero(over & level)[0]
+        if not len(inside):
+            hanging = (beside | over) & (array[:, 1] - 0.25 * mark.size <= mark.y) \
+                & (mark.y <= array[:, 3] + 0.25 * mark.size)
+            inside = [k for k in np.nonzero(hanging)[0]
+                      if names[k].startswith(("mRest", "rest"))]
+    return names[min(inside, key=lambda k: areas[k])] if len(inside) else None
+
+
+def _arrays(found: Sequence[tuple[str, Sequence[float]]]):
+    import numpy as np
+
+    kept = [(name, box) for name, box in found if not name.startswith(vector.HOLDERS)]
+    if not kept:
+        return None
+    array = np.array([list(box) for _name, box in kept], dtype=float).reshape(-1, 4)
+    return ([name for name, _box in kept], array,
+            (array[:, 2] - array[:, 0]) * (array[:, 3] - array[:, 1]))
+
+
+LEAST, PURE, SEEN = 3, 0.8, 0.2
+
+
+def _digits_of_time(layers: Mapping[int, vector.Layer], known: Mapping[Key, int],
+                    signs: Signs) -> None:
+    """Name the characters that are digits of time signatures (`ruled.digits`,
+    which names them by their code as text) where the vote did not."""
+    for layer in layers.values():
+        at = {(round(g.x, 1), round(g.y, 1)): g.key for g in layer.glyphs if g.key in known}
+        for mark in layer.marks:
+            if mark.key not in signs.names and (round(mark.x, 1), round(mark.y, 1)) in at:
+                signs.names[mark.key] = "time"
+
+
+def _strokes(layers: Mapping[int, vector.Layer], signs: Signs) -> None:
+    """Name the character of a roll's stroke: the detector has no word for
+    one, and nearly every one of them lies across a stem or over a whole
+    note's head."""
+    seen: dict[Key, list[int]] = defaultdict(lambda: [0, 0])
+    for layer in layers.values():
+        upright = ruled._upright(layer)
+        wholes = [m for m in layer.marks if signs.names.get(m.key) == "whole"]
+        for mark in layer.marks:
+            if mark.key in signs.names or mark.font not in signs.fonts:
+                continue
+            middle, near = (mark.x + mark.right) / 2, 0.05 * mark.size
+            on = any(abs(s.x0 - middle) <= near and s.length <= 2 * mark.size
+                     and s.y0 - near <= mark.y <= s.y1 + near for s in upright) \
+                or any(h.x <= middle <= h.right and abs(h.y - mark.y) <= 1.5 * mark.size
+                       for h in wholes)
+            seen[mark.key][0] += on
+            seen[mark.key][1] += 1
+    for key, (on, total) in seen.items():
+        if total >= LEAST and on >= 0.9 * total:
+            signs.names[key] = "stroke"
+
+
+def learn(layers: Mapping[int, vector.Layer],
+          boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]],
+          known: Mapping[Key, int] | None = None) -> Signs:
+    """What each character of the piece is, by what the detector called it
+    everywhere it stands: at least three sightings, four in five of one sort."""
+    known = ruled.digits(layers, boxes) if known is None else known
+    votes: dict[Key, Counter] = {}
+    for wide in (False, True):              # the wider look only for what the first did not see
+        round_: dict[Key, Counter] = defaultdict(Counter)
+        for page, layer in layers.items():
+            arrays = _arrays(boxes.get(page) or ())
+            if arrays is None:
+                continue
+            for mark in layer.marks:
+                if mark.key not in votes:
+                    round_[mark.key][_over(mark, arrays, wide)] += 1
+        votes.update({key: counted for key, counted in round_.items()
+                      if wide or sum(counted.values()) - counted[None] >= SEEN * sum(
+                          counted.values())})
+    signs = Signs()
+    for key, counted in votes.items():
+        unseen = counted.pop(None, 0)
+        sorts: Counter = Counter()
+        for name, n in counted.items():
+            sorts[_sort(name)] += n
+        total = sum(sorts.values())
+        if sorts.get("dot") and sorts["dot"] + sorts["harmless"] >= PURE * total:
+            sorts = Counter({"dot": total})        # the dots of a repeat sign, a staccato
+        if not total:
+            continue
+        sort, n = sorts.most_common(1)[0]
+        if n < LEAST or n < PURE * total or n < SEEN * (total + unseen):
+            continue
+        if sort == "head":
+            heads = sum(v for name, v in counted.items() if name.startswith("note_"))
+            half, whole = counted["note_half"], counted["note_whole"]
+            if half >= PURE * heads:
+                sort = "half"
+            elif whole >= PURE * heads:
+                sort = "whole"
+            elif half + whole <= 0.1 * heads:
+                sort = "black"
+            else:
+                continue
+        signs.names[key] = sort
+    sizes: Counter = Counter()
+    by_font: Counter = Counter()
+    for layer in layers.values():
+        for mark in layer.marks:
+            if signs.names.get(mark.key) in ("black", "half", "whole"):
+                sizes[round(mark.size, 1)] += 1
+                by_font[mark.font] += 1
+    if sizes:
+        signs.size = sizes.most_common(1)[0][0]
+        most = max(by_font.values())
+        signs.fonts = {font for font, n in by_font.items() if n >= 0.05 * most}
+        signs.fonts |= {key[0] for key, name in signs.names.items()
+                        if name.startswith(("rest_", "accid_", "flag", "dot"))}
+    _digits_of_time(layers, known, signs)
+    _strokes(layers, signs)
+    # A number printed in a font of text is its own code.
+    for key, name in signs.names.items():
+        if name == "number" and 48 <= key[1] <= 57:
+            signs.digits[key] = key[1] - 48
+    return signs
+
+
+# ------------------------------------------------------------- a bar as drawn
+
+class Unsure(Exception):
+    """Something in the bar is not certain; the message says what."""
+
+
+@dataclass
+class Head:
+    mark: vector.Glyph
+    place: int                              # steps above the middle line
+    kind: str                               # black, half, whole
+    small: bool
+    accidental: int | None = None
+    alter: int | None = None                # what it sounds, with the key and the bar's accidentals
+    dots: int = 0
+    clef: str = ""
+
+    @property
+    def x(self) -> float:
+        return (self.mark.x + self.mark.right) / 2
+
+
+@dataclass
+class Stem:
+    x: float
+    top: float
+    bottom: float
+    heads: list[Head] = field(default_factory=list)
+    up: bool = True
+    beams: int = 0
+    strokes: int = 0
+
+    @property
+    def tip(self) -> float:
+        return self.top if self.up else self.bottom
+
+
+@dataclass
+class Event:
+    """What stands at one place: the heads of one stem, or a rest."""
+
+    x: float
+    rest: bool
+    value: str
+    dots: int = 0
+    heads: list[Head] = field(default_factory=list)
+    strokes: int = 0
+    small: bool = False
+    at: float = 0.0                         # its stem, or its own middle
+
+    @property
+    def length(self) -> Fraction:
+        return frame._QUARTERS[self.value] * (2 - Fraction(1, 2 ** self.dots))
+
+
+@dataclass
+class State:
+    """What is in force on a line of the page as it is read: the clef drawn
+    and the key drawn, None where it is not certain."""
+
+    clef: str | None = None
+    key: int | None = None
+
+
+@dataclass
+class DrawnBar:
+    events: list[Event] = field(default_factory=list)      # left to right, small heads among them
+    numbers: list[tuple[int, float]] = field(default_factory=list)      # tuplet numbers and their x
+    key: int | None = None
+    space: float = 0.0
+
+
+def _heads(bar: ruled.Bar, line: ruled.Line, marks: Sequence[vector.Glyph], signs: Signs
+           ) -> list[Head]:
+    out = []
+    for mark in marks:
+        kind = signs.names.get(mark.key)
+        if kind not in ("black", "half", "whole"):
+            continue
+        steps = (line.y - mark.y) / (line.space / 2)
+        place = round(steps)
+        if abs(steps - place) > 0.3:
+            raise Unsure("a head stands between a line and a space")
+        out.append(Head(mark, place, kind, mark.size < 0.85 * signs.size))
+    return out
+
+
+def _stems(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer, heads: Sequence[Head]
+           ) -> list[Stem]:
+    """The stems of the bar with their heads.  Every black or half head has
+    one, and every upright line that is not a barline has a head."""
+    space = line.space
+    stems: list[Stem] = []
+    for s in sorted(ruled._upright(layer), key=lambda s: (s.x0, s.y0)):
+        if not bar.x0 + 0.3 * space < s.x0 < bar.x1 - 0.3 * space or s.length < space \
+                or s.width > 0.3 * space \
+                or s.y1 < line.top - 9 * space or s.y0 > line.bottom + 9 * space:
+            continue
+        twin = next((t for t in stems if abs(t.x - s.x0) <= 0.1 * space
+                     and s.y0 <= t.bottom + 0.05 * space and t.top <= s.y1 + 0.05 * space), None)
+        if twin is not None:                # drawn in two pieces, or twice
+            twin.top, twin.bottom = min(twin.top, s.y0), max(twin.bottom, s.y1)
+            continue
+        stems.append(Stem(s.x0, s.y0, s.y1))
+    waiting: list[tuple[Head, list[Stem]]] = []
+    for head in heads:
+        if head.kind == "whole":
+            continue
+        near = [s for s in stems
+                if head.mark.x - 0.25 * space <= s.x <= head.mark.right + 0.25 * space
+                and s.top - 0.6 * space <= head.mark.y <= s.bottom + 0.6 * space]
+        if not near:
+            raise Unsure("a head has no stem")
+        if len(near) == 1:
+            near[0].heads.append(head)
+        else:
+            waiting.append((head, near))
+    ways = {id(s): (min(h.mark.y for h in s.heads) - s.top, s.bottom - max(
+        h.mark.y for h in s.heads)) for s in stems if s.heads}
+    for head, near in waiting:
+        # Notes side by side: the stem at a head's left goes down from it and
+        # the one at its right goes up.  (The other way round is the head of
+        # a second in a chord, and then no other stem is at it.)
+        usual = []
+        for s in near:
+            above, below = ways.get(id(s), (head.mark.y - s.top, s.bottom - head.mark.y))
+            if abs(s.x - head.x) >= 0.3 * space and (
+                    below >= 1.2 * space and above <= 0.7 * space if s.x < head.x
+                    else above >= 1.2 * space and below <= 0.7 * space):
+                usual.append(s)
+        if len(usual) != 1:
+            raise Unsure("a head stands at two stems")
+        usual[0].heads.append(head)
+    for stem in stems:
+        if not stem.heads:
+            if stem.bottom - stem.top >= 1.8 * space and stem.top <= line.bottom + space \
+                    and stem.bottom >= line.top - space:
+                raise Unsure("a line stands in the bar that is no stem")
+            continue
+        ys = [h.mark.y for h in stem.heads]
+        above, below = min(ys) - stem.top, stem.bottom - max(ys)
+        if max(above, below) < 1.2 * space or min(above, below) > 0.7 * space:
+            raise Unsure("which way a stem goes is not certain")
+        stem.up = above > below
+        if len({h.small for h in stem.heads}) > 1 or len({h.kind for h in stem.heads}) > 1:
+            raise Unsure("heads of two kinds share a stem")
+    return [s for s in stems if s.heads]
+
+
+def _beams(line: ruled.Line, layer: vector.Layer, stems: Sequence[Stem]) -> None:
+    """Count the beams at the end of each stem, and the strokes across it."""
+    space = line.space
+    slabs = [b for b in layer.slabs
+             if b.x1 - b.x0 >= 0.5 * space and 0.2 * space <= b.thick <= 0.8 * space
+             and min(b.left, b.right) <= line.bottom + 9 * space
+             and max(b.left, b.right) >= line.top - 9 * space]
+    used: set[int] = set()
+    for stem in stems:
+        small = all(h.small for h in stem.heads)
+        ys = [h.mark.y for h in stem.heads]
+        near, far = (min(ys), max(ys)) if stem.up else (max(ys), min(ys))
+        here = []
+        for k, slab in enumerate(slabs):
+            if not slab.x0 - 0.15 * space <= stem.x <= slab.x1 + 0.15 * space:
+                continue
+            y = slab.at(min(max(stem.x, slab.x0), slab.x1))
+            # How far in from the stem's end, towards its heads.
+            inward = y - stem.top if stem.up else stem.bottom - y
+            length = near - stem.top if stem.up else stem.bottom - near
+            if inward < -0.7 * space or inward > length + 0.3 * space:
+                continue
+            here.append((inward, k, slab, length))
+        here.sort(key=lambda one: one[0])
+        stack: list[float] = []
+        for inward, k, slab, length in here:
+            others = [s for s in stems if s is not stem
+                      and slab.x0 - 0.15 * space <= s.x <= slab.x1 + 0.15 * space]
+            across = slab.x0 < stem.x - 0.25 * space and slab.x1 > stem.x + 0.25 * space \
+                and slab.x1 - slab.x0 <= 2.6 * space and not others
+            used.add(k)
+            if across:
+                stem.strokes += 1
+                continue
+            if stem.strokes:
+                raise Unsure("a beam under the strokes of a roll")
+            step = inward - stack[-1] if stack else inward
+            if stack and step < 0.12 * space:
+                continue                    # one beam drawn in two pieces that meet here
+            if step > (0.7 if not stack else 1.15) * space or stack and step < 0.4 * space * (
+                    0.6 if small else 1.0):
+                raise Unsure("a beam that is not at the end of its stem")
+            stack.append(inward)
+        stem.beams = len(stack)
+    for k, slab in enumerate(slabs):        # a beam no stem of the bar reaches
+        if k in used or not stems:
+            continue
+        if any(slab.x0 <= s.x <= slab.x1 and s.top - space <= slab.at(s.x) <= s.bottom + space
+               for s in stems):
+            raise Unsure("a beam that is not at the end of its stem")
+
+
+def _flags(stems: Sequence[Stem], marks: Sequence[vector.Glyph], signs: Signs, space: float
+           ) -> dict[int, list[vector.Glyph]]:
+    out: dict[int, list[vector.Glyph]] = defaultdict(list)
+    for mark in marks:
+        if signs.names.get(mark.key) != "flag":
+            continue
+        near = [s for s in stems if abs(mark.x - s.x) <= 0.4 * space
+                and min(abs(mark.y - s.tip), 9e9) <= 2.5 * space
+                and s.top - space <= mark.y <= s.bottom + space]
+        if len(near) != 1:
+            raise Unsure("a flag at no stem")
+        out[id(near[0])].append(mark)
+    return out
+
+
+def _dots(marks: Sequence[vector.Glyph], signs: Signs, heads: Sequence[Head],
+          rests: Sequence[Event], bar: ruled.Bar, line: ruled.Line,
+          layer: vector.Layer) -> None:
+    """Give each dot to the head or rest it lengthens; a dot over or under a
+    head is a staccato, and the dots of a repeat sign stand at a barline."""
+    space = line.space
+    thick = [x for x, top, bottom in drawn._thick_uprights(layer)
+             if top <= line.y <= bottom and min(abs(x - bar.x0), abs(x - bar.x1)) <= 2.5 * space]
+    dots = sorted((m for m in marks if signs.names.get(m.key) == "dot"), key=lambda m: m.x)
+    for dot in dots:
+        x, y = (dot.x + dot.right) / 2, dot.y
+        pair = [o for o in dots if o is not dot and abs(o.x - dot.x) <= 0.2 * space
+                and abs(abs(o.y - dot.y) - space) <= 0.2 * space]
+        if pair and abs((pair[0].y + dot.y) / 2 - line.y) <= 0.2 * space \
+                and any(abs(x - other) <= 2.5 * space for other in thick):
+            continue
+        lengthens = []
+        for head in heads:
+            away = dot.x - head.mark.right
+            if -0.2 * space <= away <= 3.2 * space and abs(y - head.mark.y) <= 0.62 * space:
+                lengthens.append((away, abs(y - head.mark.y), head))
+        for rest in rests:
+            away = x - rest.x
+            if 0.4 * space <= away <= 3.2 * space and abs(y - line.y) <= 1.6 * space:
+                lengthens.append((away - 0.6 * space, 0.0, rest))
+        stacc = [h for h in heads if h.mark.x - 0.3 * space <= x <= h.mark.right + 0.3 * space
+                 and abs(y - h.mark.y) >= 0.8 * space]
+        if stacc and any(away <= 0.9 * space for away, _level, _what in lengthens):
+            stacc = []                      # close behind a head and level with it
+        if stacc and lengthens or not stacc and not lengthens:
+            raise Unsure("a dot that may belong to more than one sign")
+        if stacc:
+            continue
+        lengthens.sort(key=lambda one: (round(one[0] / space, 1), one[1]))
+        # On one stem a dot stands level with its head, or half a space up.
+        lengthens[0][2].dots += 1
+        others = [o for o in lengthens[1:] if abs(o[0] - lengthens[0][0]) <= 0.4 * space
+                  and not (isinstance(o[2], Head) and isinstance(lengthens[0][2], Head))]
+        if others or isinstance(lengthens[0][2], Event) and any(
+                isinstance(o[2], Head) and o[0] <= 1.5 * space for o in lengthens):
+            raise Unsure("a dot that may belong to more than one sign")
+
+
+def _signature(row: Sequence[vector.Glyph], clefs: Sequence[str], signs: Signs,
+               line: ruled.Line) -> int:
+    """The sharps (or minus the flats) that these characters, left to right,
+    are the key signature of, under one of `clefs`: naturals that take an old
+    one back, then sharps or flats on the lines a signature has them on.
+    Raises where they are no signature."""
+    kinds = [signs.names[m.key] for m in row]
+    while kinds and kinds[0] == "accid_natural":
+        kinds, row = kinds[1:], row[1:]
+    if not row:
+        return 0
+    if len(row) > 7 or len(set(kinds)) != 1 or kinds[0] not in ("accid_sharp", "accid_flat"):
+        raise Unsure("the key signature could not be read")
+    sharp = kinds[0] == "accid_sharp"
+    steps = [(line.y - m.y) / (line.space / 2) for m in row]
+    for clef in clefs:
+        if all(abs(step - round(step)) <= 0.3
+               and _LETTERS[(_MIDDLE[clef] + round(step)) % 7] == letter
+               for step, letter in zip(steps, _SHARPS if sharp else _FLATS)):
+            return len(row) if sharp else -len(row)
+    raise Unsure("the key signature could not be read")
+
+
+def _at_head(accidentals: Sequence[vector.Glyph], after: float, first: float, space: float,
+             heads: Sequence[Head]) -> list[vector.Glyph]:
+    """The accidentals that follow a clef closely and are no note's own."""
+    taken, at = [], after
+    for mark in sorted((m for m in accidentals if after < m.x < first), key=lambda m: m.x):
+        if mark.x - at > (1.0 if taken else 3.5) * space \
+                or any(-0.4 * space <= h.mark.x - mark.right <= 0.8 * space
+                       and abs(h.mark.y - mark.y) <= 0.3 * space for h in heads):
+            break
+        taken.append(mark)
+        at = mark.right
+    return taken
+
+
+def _alters(heads: list[Head], accidentals: list[vector.Glyph], signs: Signs, key: int | None,
+            space: float) -> None:
+    """Give each accidental to its note, and each head what it sounds."""
+    for mark in sorted(accidentals, key=lambda m: m.x):
+        near = [(h.mark.x - mark.right, k) for k, h in enumerate(heads)
+                if -0.3 * space <= h.mark.x - mark.right <= 4.5 * space
+                and abs(h.mark.y - mark.y) <= 0.3 * space]
+        if not near:
+            raise Unsure("an accidental with no note")
+        head = heads[min(near)[1]]
+        if head.accidental is not None:
+            raise Unsure("a note with two accidentals")
+        head.accidental = _ALTER[signs.names[mark.key].split("_", 1)[1]]
+    held: dict[tuple[str, int], int] = {}
+    for head in sorted(heads, key=lambda h: h.x):
+        if head.clef == "percussion":
+            if head.accidental is not None:
+                raise Unsure("an accidental under a percussion clef")
+            head.alter = 0
+            continue
+        if head.accidental is not None:
+            held[(head.clef, head.place)] = head.accidental
+        if (head.clef, head.place) in held:
+            head.alter = held[(head.clef, head.place)]
+            continue
+        if key is None:
+            raise Unsure("the key signature is not certain")
+        letter = _LETTERS[(_MIDDLE[head.clef] + head.place) % 7]
+        head.alter = 1 if letter in _SHARPS[:max(key, 0)] else \
+            -1 if letter in _FLATS[:max(-key, 0)] else 0
+
+
+def _octave_figure(clef: vector.Glyph, line: ruled.Line, layer: vector.Layer) -> bool:
+    """An 8 or a 15 stands over or under a clef.  The number of the line's
+    first bar, which may stand there too, is not one."""
+    space = line.space
+    words: list[list[vector.Glyph]] = []
+    for g in sorted((g for g in layer.glyphs if g.text in "0123456789"
+                     and line.top - 3.5 * space <= g.y <= line.bottom + 3.5 * space
+                     and not line.top <= g.y <= line.bottom
+                     and clef.x - 8 * space <= g.x <= clef.right + 2 * space),
+                    key=lambda g: (round(g.y, 1), g.x)):
+        if words and abs(words[-1][-1].y - g.y) < 0.2 and g.x - words[-1][-1].right <= 0.3 * space:
+            words[-1].append(g)
+        else:
+            words.append([g])
+    return any("".join(g.text for g in word) != str(line.number)
+               and word[-1].right >= clef.x - 0.3 * space and word[0].x <= clef.right
+               for word in words)
+
+
+def _metronome(head: Head, layer: vector.Layer, space: float) -> bool:
+    """The note of a tempo mark: an equals sign stands right of it."""
+    return any(g.text == "=" and 0 < g.x - head.mark.x <= 6 * space
+               and abs(g.y - head.mark.y) <= 2 * space for g in layer.glyphs)
+
+
+def _may_sound(mark: vector.Glyph, line: ruled.Line, layer: vector.Layer) -> bool:
+    """A character nobody has named may be a head or lie on one: it stands on
+    the staff, at a stem, or on a ledger line.  (A word's letters and the
+    small circle a hairpin starts from do none of these.)"""
+    space = line.space
+    if line.top - 0.6 * space <= mark.y <= line.bottom + 0.6 * space:
+        return True
+    left, right = mark.x - 0.2 * space, mark.right + 0.2 * space
+    if any(left <= s.x0 <= right and s.length >= 1.5 * space and s.width <= 0.3 * space
+           and s.y0 - 0.3 * space <= mark.y <= s.y1 + 0.3 * space
+           and s.y0 <= line.bottom + 4 * space and s.y1 >= line.top - 4 * space
+           for s in ruled._upright(layer)):
+        return True
+    return any(abs(s.y1 - s.y0) < 0.05 * space and space <= s.length <= 3.5 * space
+               and s.x0 <= (mark.x + mark.right) / 2 <= s.x1 and abs(s.y0 - mark.y) <= 0.6 * space
+               for s in layer.strokes)
+
+
+def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
+             marks: Sequence[vector.Glyph], signs: Signs, state: State, opens: bool
+             ) -> DrawnBar:
+    """One printed bar from its drawing.  `marks` are the characters over,
+    on and under it; `state` is what the line has in force and is moved on;
+    `opens` says it is the first of its line.  Raises `Unsure`."""
+    space = line.space
+    named = [(m, signs.names.get(m.key)) for m in marks]
+    # The clef and the key first: what is wrong there is wrong for the bars after.
+    clefs = sorted((m for m, name in named if name and name.startswith("clef_")),
+                   key=lambda m: m.x)
+    accidentals = [m for m, name in named if name and name.startswith("accid_")]
+    if opens:
+        state.clef = state.key = None
+    changes = [(bar.x0 - space, state.clef)]
+    for mark in clefs:
+        name = signs.names[mark.key].split("_", 1)[1]
+        name = "percussion" if name == "perc" else name
+        changes.append((mark.x, name if name in _MIDDLE
+                        and not _octave_figure(mark, line, layer) else None))
+    changes.sort(key=lambda one: one[0])
+    if clefs:
+        state.clef = changes[-1][1]
+    nameless = [m for m, name in named if name is None and m.key not in signs.digits
+                and m.size >= 0.75 * signs.size     # not words
+                and line.top - 1.2 * space <= m.y <= line.bottom + 1.2 * space]
+    held_key, state.key = state.key, None if accidentals else state.key    # until it is read
+    heads = [h for h in _heads(bar, line, [
+        m for m, name in named if name in ("black", "half", "whole") and m.font in signs.fonts],
+        signs) if not _metronome(h, layer, space)]
+    first = min([h.mark.x for h in heads]
+                + [m.x for m, name in named if name and name.startswith("rest_")], default=bar.x1)
+    last = max([h.mark.x for h in heads]
+               + [m.x for m, name in named if name and name.startswith("rest_")], default=bar.x0)
+    if any(m.x > last or m.x < first and not any(
+            -0.4 * space <= h.mark.x - m.right <= 0.8 * space
+            and abs(h.mark.y - m.y) <= 0.3 * space for h in heads) for m in nameless):
+        # A clef or a signature the detector never named: not only this bar is
+        # unsure but every one after it on the line.  (A lone natural took the
+        # key back in one bar, and the next was held against the old key.)
+        state.clef = state.key = None
+        raise Unsure("a character that has no name")
+    for head in heads:
+        clef = [name for x, name in changes if x < head.mark.x][-1]
+        if clef is None:
+            raise Unsure("the clef is not certain")
+        head.clef = clef
+    key_marks: list = []
+    if opens:
+        if changes[-1][1] is None or not clefs:
+            raise Unsure("the clef is not certain")
+        key_marks = _at_head(accidentals, clefs[0].right, first, space, heads)
+        held_key = _signature(key_marks, ["G2"] if changes[1][1] == "percussion"
+                              else [changes[1][1]], signs, line)
+    own = [m for m in accidentals if not any(m is k for k in key_marks)]
+    lone = sorted((m for m in own if not any(
+        -0.3 * space <= h.mark.x - m.right <= 4.5 * space
+        and abs(h.mark.y - m.y) <= 0.3 * space for h in heads)), key=lambda m: m.x)
+    if lone:                                # a change of key in the middle of a line
+        if opens or lone[-1].right > first or lone[0].x - bar.x0 > 4 * space \
+                or any(b.x - a.right > space for a, b in zip(lone, lone[1:])) \
+                or any(m.x < lone[-1].x for m in own if not any(m is k for k in lone)):
+            raise Unsure("a change of key is drawn here")
+        # A clef on its way to the bar after is drawn behind the signature.
+        under = {name for _x, name in changes if name} - {"percussion"} or {"G2"}
+        held_key = _signature(lone, sorted(under), signs, line)
+        own = [m for m in own if not any(m is k for k in lone)]
+    key = state.key = held_key
+    for mark, name in named:                # nothing may be left over
+        if name == "changes":
+            raise Unsure("a sign that changes what is played")
+        if name is None and mark.key not in signs.digits and _may_sound(mark, line, layer):
+                raise Unsure("a character that has no name")
+    stems = _stems(bar, line, layer, heads)
+    _beams(line, layer, stems)
+    over_wholes = []
+    for mark in (m for m, name in named if name == "stroke"):
+        middle = (mark.x + mark.right) / 2
+        on = [s for s in stems if abs(s.x - middle) <= 0.25 * space
+              and s.top - 0.3 * space <= mark.y <= s.bottom + 0.3 * space]
+        if len(on) == 1:
+            on[0].strokes += 1
+        elif not on and any(h.kind == "whole" and h.mark.x <= middle <= h.mark.right
+                            for h in heads):
+            over_wholes.append(middle)
+        else:
+            raise Unsure("a stroke of a roll at no stem")
+    flags = _flags(stems, marks, signs, space)
+    out = DrawnBar(key=key, space=space)
+    rests = []
+    for mark, name in named:
+        if not name or not name.startswith("rest_"):
+            continue
+        value = name.split("_", 1)[1]
+        if value not in frame._QUARTERS:
+            raise Unsure("a rest of unknown length")
+        rests.append(Event((mark.x + mark.right) / 2, True, value,
+                           at=(mark.x + mark.right) / 2))
+    _dots(marks, signs, heads, rests, bar, line, layer)
+    _alters(heads, own, signs, key, space)
+    for stem in stems:
+        kind = stem.heads[0].kind
+        halved = stem.beams
+        for mark in () if stem.heads[0].small else flags.get(id(stem), ()):
+            if mark.key not in signs.flags:
+                raise Unsure("a flag that has no name")
+            halved += signs.flags[mark.key]
+        if kind == "half":
+            if halved:
+                raise Unsure("a hollow head with a beam")
+            value = "half"
+        elif halved < len(_VALUES):
+            value = _VALUES[halved]
+        else:
+            raise Unsure("more beams than a note has")
+        dots = {h.dots for h in stem.heads}
+        if len(dots) != 1:
+            raise Unsure("a dot that may belong to more than one sign")
+        xs = sorted(h.x for h in stem.heads)
+        out.events.append(Event(xs[len(xs) // 2], False, value, dots.pop(), list(stem.heads),
+                                stem.strokes, stem.heads[0].small, stem.x))
+    wholes = sorted((h for h in heads if h.kind == "whole"), key=lambda h: h.x)
+    groups: list[list[Head]] = []
+    for head in wholes:
+        if groups and head.x - groups[-1][0].x <= 1.6 * space:
+            groups[-1].append(head)
+        else:
+            groups.append([head])
+    for group in groups:
+        dots = {h.dots for h in group}
+        if len(dots) != 1:
+            raise Unsure("a dot that may belong to more than one sign")
+        out.events.append(Event(group[0].x, False, "whole", dots.pop(), group,
+                                sum(1 for x in over_wholes if abs(x - group[0].x) <= space),
+                                group[0].small, group[0].x))
+    out.events += rests
+    out.events.sort(key=lambda e: e.x)
+    number_row: list[list] = []
+    for mark in sorted((m for m, name in named if name == "number" or m.key in signs.digits),
+                       key=lambda m: m.x):
+        if any(mark is m for m in bar.over):
+            continue
+        if mark.key not in signs.digits:
+            raise Unsure("a number that could not be read")
+        if number_row and abs(number_row[-1][3] - mark.y) < 0.1 * space \
+                and mark.x - number_row[-1][2] <= 0.4 * space:
+            number_row[-1][0] = number_row[-1][0] * 10 + signs.digits[mark.key]
+            number_row[-1][2] = mark.right
+        else:
+            number_row.append([signs.digits[mark.key], mark.x, mark.right, mark.y])
+    out.numbers = [(n, (a + b) / 2) for n, a, b, _y in number_row]
+    return out
+
+
+def learn_flags(pages: Sequence, signs: Signs, boxes) -> None:
+    """How many beams a flag stands for, by the value the detector gave the
+    heads of the stems that have that one flag and no beam."""
+    votes: dict[Key, Counter] = defaultdict(Counter)
+    for line, layer, marks_of in pages:
+        arrays = _arrays(boxes.get(line.page) or ())
+        if arrays is None:
+            continue
+        for bar, marks in marks_of:
+            if not any(signs.names.get(m.key) == "flag" for m in marks):
+                continue
+            try:
+                heads = _heads(bar, line, [m for m in marks if m.font in signs.fonts], signs)
+                stems = _stems(bar, line, layer, heads)
+                _beams(line, layer, stems)
+                flags = _flags(stems, marks, signs, line.space)
+            except Unsure:
+                continue
+            for stem in stems:
+                mine = flags.get(id(stem), [])
+                if len(mine) != 1 or stem.beams:
+                    continue
+                for head in stem.heads:
+                    name = (_over(head.mark, arrays) or "").split("_", 1)[-1]
+                    if name in _VALUES:
+                        votes[mine[0].key][_VALUES.index(name)] += 1
+    for key, counted in votes.items():
+        count, n = counted.most_common(1)[0]
+        if count and n >= LEAST and n >= PURE * sum(counted.values()):
+            signs.flags[key] = count
+
+
+# ----------------------------------------------------------- the file's bar
+
+@dataclass
+class Note:
+    """A chord or a rest of the file."""
+
+    onset: Fraction
+    length: Fraction
+    rest: bool
+    value: str
+    dots: int
+    ratio: Fraction                         # played over printed: 2/3 in a triplet
+    actual: int                             # the number a tuplet prints, 1 outside one
+    heads: list[tuple[int | None, int, str]]        # (place, alter, clef)
+    stream: int
+    whole_bar: bool = False
+    small: bool = False
+    roll: int = 0
+    held: bool = False                      # tied to the note before
+
+
+@dataclass
+class FileBar:
+    notes: list[Note] = field(default_factory=list)
+    length: Fraction = Fraction(0)          # of the metre in force
+    metre: tuple[int, int] | None = None
+    keys: set[int] = field(default_factory=set)
+    rests: int = 1                          # the N of a multi-bar rest that starts here
+    streams: list[tuple[Fraction, Fraction]] = field(default_factory=list)
+    unsure: str = ""
+
+
+def file_bars(part: ET.Element, staff: int = 1) -> list[FileBar]:
+    """Every measure of one staff of the file, with what is in force in it."""
+    divisions, clef, key, metre, lines = 1, None, 0, None, 5
+    tied: dict[int | None, int] = {}        # place of a note a tie starts at -> what it sounds
+    out = []
+    for measure in part.findall("measure"):
+        bar = FileBar()
+        cursor = Fraction(0)
+        stream, start, unsure = 0, Fraction(0), ""
+        last: Note | None = None
+        for child in measure:
+            if child.tag == "attributes":
+                text = (child.findtext("divisions") or "").strip()
+                divisions = int(text) if text.isdigit() and int(text) else divisions
+                for node in child.findall("key"):
+                    if node.get("number") in (None, str(staff)):
+                        text = (node.findtext("fifths") or "").strip()
+                        key = int(text) if text.lstrip("-").isdigit() else key
+                for node in child.findall("clef"):
+                    if (node.get("number") or "1") != str(staff):
+                        continue
+                    sign = (node.findtext("sign") or "").strip()
+                    shift = (node.findtext("clef-octave-change") or "0").strip()
+                    clef = sign if sign == "percussion" else \
+                        sign + (node.findtext("line") or "").strip()
+                    if shift not in ("0", ""):
+                        clef += shift
+                node = child.find("time")
+                if node is not None:
+                    _n, metre = frame._stated(measure)
+                for node in child.findall("staff-details"):
+                    text = (node.findtext("staff-lines") or "").strip()
+                    if node.get("number") in (None, str(staff)) and text.isdigit():
+                        lines = int(text)
+                text = (child.findtext("measure-style/multiple-rest") or "").strip()
+                if text.isdigit():
+                    bar.rests = max(int(text), 1)
+                continue
+            if child.tag == "backup":
+                bar.streams.append((start, cursor))
+                cursor = max(cursor - Fraction(frame._ticks(child), divisions), Fraction(0))
+                stream, start = stream + 1, cursor
+                continue
+            if child.tag == "forward":
+                bar.streams.append((start, cursor))
+                cursor += Fraction(frame._ticks(child), divisions)
+                stream, start = stream + 1, cursor
+                continue
+            if child.tag != "note":
+                continue
+            length = Fraction(frame._ticks(child), divisions)
+            if (child.findtext("staff") or "1").strip() != str(staff):
+                cursor += length if frame._counts(child) else 0
+                continue
+            small = child.find("grace") is not None
+            rest = child.find("rest")
+            roll = sum(int(t.text or 3) for t in child.findall("notations/ornaments/tremolo")
+                       if t.get("type", "single") == "single" and (t.text or "3").strip().isdigit())
+            height = rhythm._height(child)
+            place = None
+            if rest is None:
+                middle = _ONE_LINE if lines == 1 else _MIDDLE.get(clef or "")
+                if height is None or middle is None:
+                    unsure = unsure or "the file's clef is not one that is read here"
+                else:
+                    place = height - middle
+            text = (child.findtext("pitch/alter") or "0").strip()
+            alter = int(text) if text.lstrip("-").isdigit() else 99
+            head = (place, alter, clef or "")
+            ties = {t.get("type") for t in child.findall("tie")}
+            if "stop" in ties and tied.get(place, alter) != alter:
+                unsure = unsure or "a tied note changes what it sounds"
+            if "start" in ties:
+                tied[place] = alter
+            else:
+                tied.pop(place, None)
+            value = (child.findtext("type") or "").strip()
+            dots = len(child.findall("dot"))
+            if child.find("chord") is not None and last is not None and rest is None:
+                last.heads.append(head)
+                last.held = last.held or "stop" in ties
+                if (value, dots) != (last.value, last.dots) or not small and \
+                        length != last.length:
+                    unsure = unsure or "the file has a chord of two values"
+                continue
+            actual = int(child.findtext("time-modification/actual-notes") or 1)
+            normal = int(child.findtext("time-modification/normal-notes") or 1)
+            ratio = Fraction(normal, actual)
+            last = Note(cursor, length, rest is not None, value, dots, ratio, actual,
+                        [] if rest is not None else [head], stream,
+                        rest is not None and rest.get("measure") == "yes", small, roll,
+                        "stop" in ties)
+            bar.notes.append(last)
+            bar.keys.add(key)
+            if small:
+                last.length = Fraction(0)
+                continue
+            cursor += length
+        bar.streams.append((start, cursor))
+        bar.metre = metre
+        if metre:
+            bar.length = Fraction(metre[0] * 4, metre[1])
+        bar.keys.add(key)
+        bar.unsure = unsure
+        out.append(bar)
+    return out
+
+
+# --------------------------------------------------------------- the two held
+
+def _say(event: Event) -> str:
+    what = ("dotted " if event.dots == 1 else "double-dotted " if event.dots == 2 else "") \
+        + event.value
+    return f"a {what} rest" if event.rest else f"a {what}"
+
+
+def _named(note: Note) -> str:
+    what = ("dotted " if note.dots == 1 else "double-dotted " if note.dots == 2 else "") \
+        + (note.value or "note of no value")
+    return f"a {what} rest" if note.rest else f"a {what}"
+
+
+def _beat(onset: Fraction) -> str:
+    return f"beat {float(onset) + 1:g}"
+
+
+_ACCIDENTAL = {0: "natural", 1: "sharp", -1: "flat", 2: "double sharp", -2: "double flat"}
+
+
+def _one(event: Event, note: Note) -> list[str]:
+    """What is different between a thing drawn and a thing in the file."""
+    where = _beat(note.onset)
+    if event.rest != note.rest:
+        return [f"at {where} the page draws {_say(event)} and the file has {_named(note)}"]
+    out = []
+    if note.rest and note.whole_bar:
+        if event.value != "whole" or event.dots:
+            out.append(f"at {where} the page draws {_say(event)} and the file a bar's rest")
+        return out
+    if (event.value, event.dots) != (note.value, note.dots) and not note.small:
+        out.append(f"at {where} the page draws {_say(event)} and the file has {_named(note)}")
+    if note.rest:
+        return out
+    drawn = sorted((h.place, h.alter, h.clef) for h in event.heads)
+    held = sorted(note.heads, key=lambda h: (h[0] if h[0] is not None else 99, h[1]))
+    if len(drawn) != len(held):
+        out.append(f"at {where} the page draws {len(drawn)} head(s) on one stem and the file "
+                   f"has {len(held)}")
+    elif [h[0] for h in drawn] != [h[0] for h in held]:
+        steps = [a[0] - b[0] for a, b in zip(drawn, held) if a[0] != b[0]]
+        how = "; ".join(f"{abs(s)} step(s) {'higher' if s > 0 else 'lower'}" for s in steps)
+        out.append(f"at {where} a head is drawn {how} than the file's note")
+    elif [h[2] for h in drawn] != [h[2] for h in held]:
+        out.append(f"at {where} the page has a {drawn[0][2]} clef in force and the file "
+                   f"{held[0][2]}")
+    elif [h[1] for h in drawn] != [h[1] for h in held]:
+        if note.held:                       # an accidental goes on over a barline with its tie
+            raise Unsure("a tied note that no sign in its own bar explains")
+        a, b = next((a, b) for a, b in zip(drawn, held) if a[1] != b[1])
+        out.append(f"at {where} the note sounds {_ACCIDENTAL.get(a[1], a[1])} by the signs drawn "
+                   f"and the file has it {_ACCIDENTAL.get(b[1], b[1])}")
+    return out
+
+
+# What a number over a group of notes makes of their length.
+_PLAYED = {3: Fraction(2, 3), 5: Fraction(4, 5), 6: Fraction(2, 3), 7: Fraction(4, 7),
+           9: Fraction(8, 9), 10: Fraction(4, 5), 12: Fraction(2, 3)}
+
+
+def _power_of_two(value: Fraction) -> bool:
+    return value > 0 and 1 in (value.numerator, value.denominator) \
+        and not value.numerator & (value.numerator - 1) \
+        and not value.denominator & (value.denominator - 1)
+
+
+def _tuplets(events: Sequence[tuple[Event, Note]], numbers: Sequence[tuple[int, float]],
+             space: float) -> None:
+    """Every tuplet of the file has its number drawn over its middle, and
+    every number drawn counts one.  `events` are those of one voice after the
+    other.  Raises `Unsure`: a tuplet the page does not number is not settled
+    here."""
+    left = list(numbers)
+    at = 0
+    while at < len(events):
+        note = events[at][1]
+        if note.actual == 1:
+            if note.ratio != 1:
+                raise Unsure("a tuplet that could not be read")
+            at += 1
+            continue
+        found = None
+        total = Fraction(0)
+        for end in range(at, len(events)):
+            mine = events[end][1]
+            if mine.ratio != note.ratio or mine.stream != note.stream:
+                break
+            total += events[end][0].length
+            a, b = events[at][0], events[end][0]
+            middles = ((a.x + b.x) / 2, (a.at + b.at) / 2)      # of the heads, of the stems
+            hit = [n for n in left if _PLAYED.get(n[0]) == note.ratio
+                   and _power_of_two(total / n[0])
+                   and min(abs(n[1] - m) for m in middles) <= 0.8 * space]
+            if hit and end > at:
+                found = end, hit[0]
+                break
+        if found is None:
+            raise Unsure("a tuplet the page does not number")
+        left.remove(found[1])
+        at = found[0] + 1
+    if left:
+        raise Unsure("a number is drawn that counts no tuplet of the file")
+
+
+def hold(page: DrawnBar, held: FileBar, metre: tuple[int, int] | None) -> list[str]:
+    """What is different between a bar as drawn and as the file has it; []
+    where nothing is.  Raises `Unsure` where that cannot be said."""
+    space = page.space
+    if held.unsure:
+        raise Unsure(held.unsure)
+    if held.metre is None:
+        raise Unsure("the file has no metre here")
+    if metre is not None and metre != held.metre:
+        return [f"the page draws {metre[0]}/{metre[1]} and the file has "
+                f"{held.metre[0]}/{held.metre[1]}"]
+    big = [e for e in page.events if not e.small]
+    notes = _as_stemless([n for n in held.notes if not n.small])
+    played = sum(len(e.heads) for e in big)
+    written = sum(len(n.heads) for n in notes)
+    if played != written:
+        return [f"the page draws {played} head(s) in this bar and the file has {written} note(s)"]
+    rests = [sum(1 for e in big if e.rest), sum(1 for n in notes if n.rest)]
+    if rests[0] != rests[1]:
+        if played and rests[0] - rests[1] == sum(
+                1 for e in big if e.rest and e.value == "whole" and not e.dots):
+            # The rest of a voice that is silent all through the bar, left out
+            # of the file: no note is wrong, and it is the same bar after bar.
+            raise Unsure("a voice of rest beside another")
+        return [f"the page draws {rests[0]} rest(s) in this bar and the file has {rests[1]}"]
+    if len(big) != len(notes):
+        raise Unsure("the page's stems and the file's chords are not the same")
+
+    # One stream of notes after the other: each thing drawn is the file's next.
+    streams = sorted({n.stream for n in notes})
+    if len(streams) == 1:
+        pairs = list(zip(big, sorted(notes, key=lambda n: n.onset)))
+        out = [said for event, note in pairs for said in _one(event, note)]
+        if out:
+            return out
+    else:
+        said = _other_heads(big, notes)
+        if said:
+            return said
+        pairs = _several(big, notes, space)
+    for note in notes:
+        printed = None if note.value not in frame._QUARTERS else \
+            frame._QUARTERS[note.value] * (2 - Fraction(1, 2 ** note.dots)) * note.ratio
+        if printed != note.length and not note.whole_bar:
+            raise Unsure("a note of the file is not as long as its own value")
+    if held.keys != {page.key} and any(h[2] != "percussion" for n in notes for h in n.heads):
+        raise Unsure("the key signature drawn is not the file's")
+    if len(streams) == 1:
+        (start, end), = [s for k, s in enumerate(held.streams) if k == streams[0]]
+        if start != 0 or end != held.length:
+            raise Unsure("the bar does not fill its metre")
+    else:
+        _fill(held, notes, pairs, space)
+    order = sorted(pairs, key=lambda p: (p[1].stream, p[1].onset))
+    _tuplets(order, page.numbers, space)
+    small = [sum(1 for e in page.events if e.small), sum(1 for n in held.notes if n.small)]
+    if small[0] != small[1]:
+        return [f"the page draws {small[0]} small head(s) in this bar and the file has "
+                f"{small[1]} grace note(s)"]
+    _graces(page, held, pairs)
+    return [f"at {_beat(note.onset)} the page draws {event.strokes or 'no'} stroke(s) of a roll "
+            f"and the file has {note.roll or 'none'}"
+            for event, note in pairs if not note.rest and event.strokes != note.roll]
+
+
+def _as_stemless(notes: Sequence[Note]) -> list[Note]:
+    """Whole notes that start together as one: they have no stem, and which
+    voice each is in is nowhere on the page."""
+    out: list[Note] = []
+    for note in notes:
+        host = None if note.rest or note.value != "whole" else next(
+            (k for k, n in enumerate(out) if n.value == "whole" and not n.rest
+             and (n.onset, n.length, n.dots) == (note.onset, note.length, note.dots)), None)
+        if host is None:
+            out.append(note)
+        else:
+            out[host] = replace(out[host], heads=out[host].heads + note.heads)
+    return out
+
+
+def _other_heads(big: Sequence[Event], notes: Sequence[Note]) -> list[str]:
+    """Where the file has several voices: the heads drawn that it has not,
+    and its own that are not drawn, whatever time each has."""
+    def name(place: int, alter: int, clef: str, value: str, dots: int) -> str:
+        middle = _MIDDLE.get(clef)
+        sign = {0: "", 1: "#", -1: "b", 2: "##", -2: "bb"}.get(alter, "?")
+        where = "?" if middle is None else \
+            f"{_LETTERS[(middle + place) % 7]}{sign}{(middle + place) // 7}"
+        return f"{'dotted ' * dots}{value} {where}"
+
+    page = Counter((h.place, h.alter, h.clef, e.value, e.dots) for e in big for h in e.heads)
+    file = Counter((*h, n.value, n.dots) for n in notes for h in n.heads)
+    if page == file:
+        return []
+    lost = ", ".join(name(*one) for one in sorted((page - file).elements(), key=str)[:4])
+    more = ", ".join(name(*one) for one in sorted((file - page).elements(), key=str)[:4])
+    return [f"the page draws {lost} where the file has {more}"]
+
+
+def _several(big: Sequence[Event], notes: Sequence[Note], space: float
+             ) -> list[tuple[Event, Note]]:
+    """Pair what is drawn with the file's notes where the file has them in
+    more than one voice: the same things at each time, the times from left to
+    right.  Raises `Unsure` where they do not pair off."""
+    whole = [n for n in notes if n.whole_bar]
+    if whole:
+        raise Unsure("a voice of rest beside another")
+    times: dict[Fraction, list[Note]] = defaultdict(list)
+    for note in notes:
+        times[note.onset].append(note)
+    left, pairs = sorted(big, key=lambda e: e.x), []
+    edge = None
+    for onset in sorted(times):
+        mine, left = left[:len(times[onset])], left[len(times[onset]):]
+        free = list(mine)
+        for note in times[onset]:
+            hit = [e for e in free if not _one(e, note)]
+            if not hit:
+                raise Unsure("the voices could not be told apart")
+            pairs.append((hit[0], note))
+            free = [e for e in free if e is not hit[0]]
+        heads = [e.x for e in mine]
+        if max(heads) - min(heads) > 1.5 * space or edge is not None \
+                and min(heads) - edge < 0.9 * space:
+            raise Unsure("what is drawn under what is not certain")
+        edge = max(heads)
+    return pairs
+
+
+def _fill(held: FileBar, notes: Sequence[Note], pairs: Sequence[tuple[Event, Note]],
+          space: float) -> None:
+    """Every note's time is forced by what is drawn: it follows the notes
+    before it in a voice that starts at the bar's start, or stands under a
+    note that does."""
+    sure: set[Fraction] = set()
+    streams = {k: s for k, s in enumerate(held.streams) if any(n.stream == k for n in notes)}
+    if not any(s == (0, held.length) for s in streams.values()):
+        raise Unsure("no voice fills the metre")
+    for k, (start, end) in streams.items():
+        if end > held.length:
+            raise Unsure("the bar does not fill its metre")
+        if start == 0 and end == held.length:
+            sure.update(n.onset for n in notes if n.stream == k)
+    for k, (start, end) in streams.items():
+        if (start, end) != (0, held.length) and (
+                start != 0 and start not in sure or end != held.length and end not in sure):
+            raise Unsure("a voice starts or ends where nothing else stands")
+
+
+def _graces(page: DrawnBar, held: FileBar, pairs: Sequence[tuple[Event, Note]]) -> None:
+    """The small heads stand before the notes the file has them before."""
+    small = [e for e in page.events if e.small]
+    graces = [n for n in held.notes if n.small]
+    if not small:
+        return
+    if len({n.stream for n in held.notes}) > 1:
+        raise Unsure("grace notes in a bar of two voices")
+    for event, note in zip(small, graces):
+        if _one(event, note):
+            raise Unsure("the small heads are not the file's grace notes")
+    where = {id(n): e for e, n in pairs}
+    after = None
+    row = iter(small)
+    for note in held.notes:
+        if note.small:
+            event = next(row)
+            if after is not None and event.x <= after:
+                raise Unsure("the small heads are not the file's grace notes")
+            after = event.x
+        else:
+            x = where[id(note)].x
+            if after is not None and x <= after:
+                raise Unsure("the small heads are not the file's grace notes")
+            after = x
+
+
+# ----------------------------------------------------------- the whole piece
+
+@dataclass
+class Verdict:
+    """What the drawing says of one measure of the file."""
+
+    part: str
+    staff: int
+    measure: int
+    page: int
+    what: str
+    why: list[str] = field(default_factory=list)
+
+
+def _ottava(line: ruled.Line, layer: vector.Layer,
+            seen: Sequence[tuple[str, Sequence[float]]]) -> bool:
+    """Something over or under the line says it is played an octave off."""
+    space = line.space
+    top, bottom = line.top - 8 * space, line.bottom + 8 * space
+    if any(name.startswith("octave") and top <= (box[1] + box[3]) / 2 <= bottom
+           for name, box in seen):
+        return True
+    near = sorted((g for g in layer.glyphs if top <= g.y <= bottom), key=lambda g: (g.y, g.x))
+    for a, b in zip(near, near[1:]):
+        if a.text in "85" and b.text in "vmb" and abs(a.y - b.y) < space \
+                and 0 <= b.x - a.x <= 2.5 * space:
+            return True
+    return False
+
+
+def _file_lines(part: ET.Element, first: int, measures: int) -> list[list[int]]:
+    """A page's measures as the file breaks them into lines."""
+    out: list[list[int]] = []
+    found = part.findall("measure")
+    for index in range(first, first + measures):
+        node = found[index].find("print")
+        if not out or node is not None and "yes" in (node.get("new-system"),
+                                                     node.get("new-page")):
+            out.append([])
+        out[-1].append(index)
+    return out
+
+
+def _given(lines: Sequence[ruled.Line], held: Sequence[FileBar], part: ET.Element, span
+           ) -> dict[int, tuple[int, ...]]:
+    """id(printed bar) -> the file's measures it is, where the page and the
+    file hold as many: line by line where the file's lines are the page's,
+    over the whole page otherwise.  A rest of N bars has to be one in both."""
+    def lay(bars: Sequence[ruled.Bar], indices: Sequence[int]) -> dict[int, tuple[int, ...]]:
+        if any(bar.count is None for bar in bars) \
+                or sum(bar.count for bar in bars) != len(indices):
+            return {}
+        out, at = {}, 0
+        for bar in bars:
+            mine = tuple(indices[at:at + bar.count])
+            if bar.count != held[mine[0]].rests and (bar.count > 1 or held[mine[0]].rests > 1):
+                return {}
+            out[id(bar)] = mine
+            at += bar.count
+        return out
+
+    whole = lay([bar for line in lines for bar in line.bars],
+                range(span.first_measure, span.first_measure + span.measures))
+    if whole:
+        return whole
+    rows = _file_lines(part, span.first_measure, span.measures)
+    if len(rows) != len(lines):
+        return {}
+    out = {}
+    for line, row in zip(lines, rows):
+        out.update(lay(line.bars, row))
+    return out
+
+
+@dataclass
+class Printed:
+    """A printed bar with the file's measures it is: read (`page`), a rest of
+    several bars (`count`), or not read and why."""
+
+    indices: tuple[int, ...]
+    number: int                             # of the page
+    count: int = 1
+    page: DrawnBar | None = None
+    metre: tuple[int, int] | None = None    # the one the page has in force, where it is known
+    why: str = ""
+
+
+def _apart(layer: vector.Layer, count: int) -> vector.Layer:
+    """The layer with each barline that runs through all `count` staves of a
+    system drawn once on every one of them, as a part of one staff draws it
+    and `ruled` counts it."""
+    found = ruled.staves(layer)
+    if count == 1 or not found or len(found) % count:
+        return layer
+    runs: list[vector.Stroke] = []
+    for s in sorted(ruled._upright(layer), key=lambda s: (round(s.x0, 0), s.y0)):
+        last = runs[-1] if runs else None
+        if last is not None and abs(last.x0 - s.x0) <= 0.15 * layer.scale \
+                and s.y0 <= last.y1 + 0.5 * layer.scale:
+            runs[-1] = vector.Stroke(last.x0, last.y0, last.x1, max(last.y1, s.y1), last.width)
+        else:
+            runs.append(s)
+    strokes = list(layer.strokes)
+    for at in range(0, len(found), count):
+        system = found[at:at + count]
+        slack = 0.3 * system[0].space
+        for s in runs:
+            if abs(s.y0 - system[0].top) <= slack and abs(s.y1 - system[-1].bottom) <= slack:
+                strokes += [vector.Stroke(s.x0, line.top, s.x0, line.bottom, s.width)
+                            for line in system]
+    return replace(layer, strokes=strokes)
+
+
+def _lines(page: int, layer: vector.Layer, count: int, known: Mapping[Key, int],
+           classes: Mapping[Key, str]) -> list[ruled.Line]:
+    """The staves of a page with their bars; [] where they are no systems of
+    `count` staves with as many bars on each."""
+    out = ruled.read(page, _apart(layer, count), known, classes)
+    if len(out) % count or any(
+            len({len(line.bars) for line in out[at:at + count]}) > 1
+            for at in range(0, len(out), count)):
+        return []
+    return out
+
+
+def _share(layer: vector.Layer, lines: Sequence[ruled.Line], count: int, signs: Signs
+           ) -> dict[int, list[vector.Glyph]]:
+    """id(line) -> the characters that are its own: those nearest it, but a
+    head between two staves of a system belongs to the one its ledger lines
+    lead to, and what stands level with such a head goes with it.  A dot goes
+    with the head before it: that of a note six spaces over its staff was
+    nearer the line above."""
+    out: dict[int, list[vector.Glyph]] = defaultdict(list)
+    moved: list[tuple[vector.Glyph, ruled.Line]] = []
+    rest: list[vector.Glyph] = []
+    ledgers = [s for s in layer.strokes if abs(s.y1 - s.y0) < 0.05 * layer.scale]
+
+    def between(mark: vector.Glyph) -> tuple[ruled.Line, ruled.Line] | None:
+        for k, (a, b) in enumerate(zip(lines, lines[1:])):
+            if (k + 1) % count and a.bottom + 0.7 * a.space < mark.y < b.top - 0.7 * b.space:
+                return a, b
+        return None
+
+    for mark in layer.marks if lines else ():
+        pair = between(mark) if count > 1 else None
+        if pair is None or signs.names.get(mark.key) not in ("black", "half", "whole"):
+            rest.append(mark)
+            continue
+        middle = (mark.x + mark.right) / 2
+        leads = [line for line, y in ((pair[0], pair[0].bottom + pair[0].space),
+                                      (pair[1], pair[1].top - pair[1].space))
+                 if any(s.x0 <= middle <= s.x1 and s.length <= 5 * line.space
+                        and abs(s.y0 - y) <= 0.15 * line.space for s in ledgers)]
+        for line in leads if len(leads) == 1 else pair:      # on both: neither bar will agree
+            moved.append((mark, line))
+            out[id(line)].append(mark)
+    def nearest(mark: vector.Glyph) -> ruled.Line:
+        return min(lines, key=lambda one: abs(one.y - mark.y))
+
+    heads = [h for h in rest if signs.names.get(h.key) in ("black", "half", "whole")]
+    for mark in rest:
+        if signs.names.get(mark.key) == "dot" and not between(mark):
+            line = nearest(mark)
+            before = [h for h in heads if abs(h.y - mark.y) <= 0.7 * line.space
+                      and 0 <= mark.x - h.right <= 1.5 * line.space]
+            line = nearest(max(before, key=lambda h: h.x)) if before else line
+            if abs(line.y - mark.y) <= 9 * line.space:
+                out[id(line)].append(mark)
+            continue
+        level = [(abs(mark.x - head.x), k) for k, (head, line) in enumerate(moved)
+                 if abs(head.y - mark.y) <= 0.7 * line.space
+                 and abs(head.x - mark.x) <= 4 * line.space] if between(mark) else []
+        line = moved[min(level)[1]][1] if level else \
+            nearest(mark)
+        if abs(line.y - mark.y) <= 9 * line.space:
+            out[id(line)].append(mark)
+    return out
+
+
+def read(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.Layer],
+         boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]]) -> dict[int, list[Printed]]:
+    """Staff of the file (from 0) -> every bar the drawn pages print on it
+    that is given to a measure of the file."""
+    staves = witness._staves(tree)
+    if not staves or not layers:
+        return {}
+    known, classes = ruled.digits(layers, boxes), ruled.classes_of(layers, boxes)
+    signs = learn(layers, boxes, known)
+    if not signs.fonts:
+        return {}
+    pages: list[tuple[ruled.Line, vector.Layer, list]] = []
+    of_page: dict[int, list] = {}
+    for number, layer in layers.items():
+        lines = _lines(number, layer, len(staves), known, classes)
+        near = _share(layer, lines, len(staves), signs)
+        of_page[number] = [(line, layer, [(bar, [
+            m for m in near[id(line)]
+            if bar.x0 - 0.3 * line.space <= m.x < bar.x1 - 0.3 * line.space])
+            for bar in line.bars]) for line in lines]
+        pages += of_page[number]
+    learn_flags(pages, signs, boxes)
+    out: dict[int, list[Printed]] = {}
+    for row, (part, staff) in enumerate(staves):
+        held = file_bars(part, staff)
+        out[row] = []
+        metre: tuple[int, int] | None = None
+        for span in spans:
+            if span.page not in of_page:
+                metre = None
+                continue
+            rows = of_page[span.page][row::len(staves)]
+            given = _given([line for line, _layer, _bars in rows], held, part, span)
+            for line, layer, bars in rows:
+                state = State()
+                octave = _ottava(line, layer, boxes.get(span.page) or ())
+                for k, (bar, marks) in enumerate(bars):
+                    metre = None if bar.unread else bar.metre or metre
+                    one = Printed(given.get(id(bar), ()), span.page, bar.count or 0, metre=metre)
+                    try:
+                        one.page = read_bar(bar, line, layer, marks, signs, state, k == 0)
+                        if octave:
+                            raise Unsure("the line is played an octave from where it is written")
+                    except Unsure as unsure:
+                        one.why = str(unsure)
+                    if one.count != 1 and any(
+                            signs.names.get(m.key) in ("black", "half", "whole")
+                            and m.font in signs.fonts for m in marks):
+                        one.count = 0
+                        one.why = "notes are drawn under the count of a rest"
+                    if one.indices:
+                        out[row].append(one)
+    return out
+
+
+def judge(one: Printed, held: Sequence[FileBar]) -> tuple[str, list[str]]:
+    """(what, why) the drawing says of the file's measures for a printed bar."""
+    if one.count != 1:
+        if not one.count:
+            return UNCHECKED, [one.why or "a number over the bar is not read"]
+        if all(note.rest for index in one.indices for note in held[index].notes):
+            return AGREES, []
+        return UNCHECKED, ["the file has notes in a rest of several bars"]
+    if one.why or one.page is None:
+        return UNCHECKED, [one.why]
+    if not one.page.events:
+        return UNCHECKED, ["nothing is drawn in the bar"]
+    try:
+        found = hold(one.page, held[one.indices[0]], one.metre)
+    except Unsure as unsure:
+        return UNCHECKED, [str(unsure)]
+    return (DIFFERS, found) if found else (AGREES, [])
+
+
+def check(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.Layer],
+          boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]]) -> list[Verdict]:
+    """What the drawing says of every measure of the file that stands on a
+    drawn page, where the page and the file hold as many bars."""
+    out = []
+    staves = witness._staves(tree)
+    for row, printed in read(tree, spans, layers, boxes).items():
+        part, staff = staves[row]
+        held = file_bars(part, staff)
+        for one in printed:
+            what, why = judge(one, held)
+            out += [Verdict(part.get("id") or "", staff, index, one.number, what, why)
+                    for index in one.indices]
+    return out
+
+
+# -------------------------------------------------------- what it answers
+
+# The doubts about which notes a bar holds and how long they are.  Held
+# against the names of the modules that make them in `tests/test_confirm.py`.
+DIFFERING = ("engines-differ", "second-reading-differs", "readings-disagree")
+RHYTHM = "rhythm-as-printed"
+SAW = "detections-differ"
+VOICES = ("voice-rests-alone", "rest-and-notes")
+HEADS = "head-not-read"
+DRAWN = "drawing-differs"                   # a bar the drawing contradicts and nothing else doubts
+# What the detector saw that this reads again; a fermata or a clef's octave
+# figure is the same kind of doubt and is not about notes.
+_OF_NOTES = re.compile(r"different notes here|writes a tuplet in this bar|saw a tuplet")
+_BARS = re.compile(r"this file has (\d+) bars of rest here")
+_BEFORE = re.compile(r" has \d+ bar\(s\) just before this one")
+
+
+def _answers(kind: str, detail: str) -> bool:
+    return kind in (*DIFFERING, RHYTHM, *VOICES) or kind == SAW and bool(_OF_NOTES.search(detail))
+
+
+def _bars_of(doubt) -> list[int]:
+    """The measures a doubt speaks of: its own, all of a rest it calls N bars
+    long, and the one before where it says bars are missing between them."""
+    many = _BARS.search(doubt.detail)
+    last = doubt.measure + (int(many.group(1)) if many else 1)
+    first = doubt.measure - (1 if _BEFORE.search(doubt.detail) and doubt.measure else 0)
+    return list(range(first, last))
+
+
+def settle(doubts: Sequence, verdicts: Sequence[Verdict], numbers: Mapping[str, Sequence[str]]
+           ) -> tuple[list[dict], set[tuple[str, int]]]:
+    """Answer the doubts the drawing answers, in place.
+
+    Resolved: an open doubt about a bar's notes whose every bar, on every
+    staff it may mean, is confirmed.  What it offers stays in it.  Left open:
+    everything else, and where the drawing contradicts the file the first
+    open doubt on the bar says what is different and is marked for the top of
+    the review order (`review`).  Returns (a doubt for each contradicted bar
+    that had none, the measures confirmed on every staff)."""
+    of: dict[tuple[str, int], dict[int, Verdict]] = defaultdict(dict)
+    staves: dict[str, set[int]] = defaultdict(set)
+    for one in verdicts:
+        of[one.part, one.measure][one.staff] = one
+        staves[one.part].add(one.staff)
+
+    def agrees(part: str, measure: int, staff: int | None) -> bool:
+        mine = of.get((part, measure), {})
+        wanted = [staff] if staff is not None else staves.get(part, ())
+        return bool(wanted) and all(s in mine and mine[s].what == AGREES for s in wanted)
+
+    for doubt in doubts:
+        if not doubt.resolved and doubt.part is not None and doubt.measure is not None \
+                and _answers(doubt.kind, doubt.detail) \
+                and all(agrees(doubt.part, m, doubt.staff) for m in _bars_of(doubt)):
+            doubt.resolved = RESOLVED
+    fresh = []
+    rank = (*DIFFERING, HEADS, RHYTHM, SAW, *VOICES)
+    for one in verdicts:
+        if one.what != DIFFERS:
+            continue
+        mine = [d for d in doubts if not d.resolved and d.kind in rank and d.part == one.part
+                and d.measure == one.measure and d.staff in (None, one.staff)]
+        said = "; ".join(one.why[:3]) + (f"; and {len(one.why) - 3} more" if len(one.why) > 3
+                                         else "")
+        if mine:
+            first = min(mine, key=lambda d: rank.index(d.kind))
+            first.drawing_differs = True
+            if first.kind != HEADS:
+                first.detail += f"; the page's own drawing differs from the file: {said}"
+            continue
+        names = numbers.get(one.part) or ()
+        fresh.append({
+            "kind": DRAWN,
+            "detail": "this bar was read from the page's own drawing and the file has another: "
+                      + said,
+            "page": one.page, "part": one.part,
+            "staff": one.staff if len(staves[one.part]) > 1 else None, "measure": one.measure,
+            "number": names[one.measure] if one.measure < len(names) else None,
+            "suggestions": ["compare this bar with the page"], "drawing_differs": True})
+    return fresh, {key for key in of if agrees(*key, None)}

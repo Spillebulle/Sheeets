@@ -132,6 +132,11 @@ class Slab:
         """Its height at `x`, its own line carried on past its ends."""
         return self.left + (self.right - self.left) * (x - self.x0) / (self.x1 - self.x0)
 
+        """The height of its middle at `x`."""
+        wide = self.x1 - self.x0
+        return self.left if wide <= 0 else \
+            self.left + (self.right - self.left) * (x - self.x0) / wide
+
 
 def slab(points: Sequence[tuple[float, float]]) -> Slab | None:
     """The four corners of a filled shape as a `Slab`, or None where it is
@@ -148,7 +153,8 @@ def slab(points: Sequence[tuple[float, float]]) -> Slab | None:
     if abs(ax - bx) <= 0.05 * width and abs(cx - dx) <= 0.05 * width:
         return Slab(ax, cx, (a0 + a1) / 2, (b0 + b1) / 2, (left + right) / 2)
     lean = bx - ax
-    if lean > 0.5 * left or abs(lean - (dx - cx)) > 0.1 * left or (a1 > a0) != (b1 > b0)             or cx <= bx:
+    if lean > 0.5 * left or abs(lean - (dx - cx)) > 0.1 * left or (a1 > a0) != (b1 > b0) \
+            or cx <= bx:
         return None
     start, end = (a0 + a1) / 2, (b0 + b1) / 2
     slope = (end - start) / width
@@ -157,6 +163,12 @@ def slab(points: Sequence[tuple[float, float]]) -> Slab | None:
 
 @dataclass
 class Layer:
+    """`glyphs` are the characters as text (a code that means a space in text
+    is left out, and one program numbers its signs from 0 up, so that a sign
+    there can have the code of a tab); `marks` are every character drawn,
+    with the same fields, its code the file's own number for the shape where
+    the file says no better."""
+
     glyphs: list[Glyph] = field(default_factory=list)
     strokes: list[Stroke] = field(default_factory=list)
     boxes: list[Box] = field(default_factory=list)
@@ -164,6 +176,11 @@ class Layer:
     slabs: list[Slab] = field(default_factory=list)
     curves: list[Curve] = field(default_factory=list)
     shapes: list[Box] = field(default_factory=list)    # round each other filled shape
+
+    marks: list[Glyph] = field(default_factory=list)
+
+
+NUMBERED = 0x110000        # added to a shape's number where it has no code of its own
 
 
 def family(name: str) -> str:
@@ -277,6 +294,14 @@ def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
                         layer.glyphs.append(Glyph(
                             name, ord(text[0]), (x - left) * scale, (y - top) * scale,
                             size * scale, (char["bbox"][2] - left) * scale))
+        for span in sheet.get_texttrace():
+            name, size = family(span.get("font", "")), float(span.get("size", 0))
+            for code, shape, (x, y), box in span.get("chars", ()):
+                if code == 0x20:
+                    continue
+                layer.marks.append(Glyph(
+                    name, code if code != 0xFFFD else NUMBERED + shape, (x - left) * scale,
+                    (y - top) * scale, size * scale, (box[2] - left) * scale))
         for path_drawn in sheet.get_drawings():
             filled = path_drawn.get("type") == "f"
             thick = float(path_drawn.get("width") or 0) * scale

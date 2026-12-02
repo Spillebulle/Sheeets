@@ -95,6 +95,9 @@ class Doubt:
     # exactly the bar this file holds, though the reading it settled on does
     # not (`two_engines.checker_marks`); None where that was not looked at.
     checker_agrees: int | None = None
+    # True where the page is drawn and what it draws in this bar is not what
+    # the file has (`confirm`); the detail says what.  None: not known.
+    drawing_differs: bool | None = None
 
 
 @dataclass
@@ -131,11 +134,22 @@ class TranscribeResult:
     # The words above and below the staff (`staff_text`): each with its page,
     # box, the bar it was written at or why it was not.
     staff_text: dict | None = None
+    # On a drawn page: how many bars its own drawing agrees with, differs from
+    # and could not be held against (`confirm`), and the (part id, measure)
+    # that agree on every staff.  None on a scan.
+    drawing: dict | None = None
+    confirmed: set[tuple[str, int]] = field(default_factory=set)
+
+    def settled(self) -> set[tuple[str, int]]:
+        """Bars no one need look at: the page's own drawing agrees with the
+        file and no doubt on them is open."""
+        return self.confirmed - {(d.part, d.measure) for d in self.doubts if not d.resolved}
 
     def flagged(self) -> set[tuple[str, int]]:
-        """(part id, measure index) of every bar some doubt points at."""
+        """(part id, measure index) of every bar some doubt points at, but for
+        those `settled`."""
         return {(d.part, d.measure) for d in self.doubts
-                if d.part is not None and d.measure is not None}
+                if d.part is not None and d.measure is not None} - self.settled()
 
     def flagged_bars(self) -> set[tuple[int, int]]:
         """The same, as (staff index, bar index) in `notes.staves` order.
@@ -146,11 +160,11 @@ class TranscribeResult:
         unless it names one.
         """
         tree = ET.parse(self.musicxml)
-        flagged = {(d.part, d.measure): d for d in self.doubts
-                   if d.part is not None and d.measure is not None}
+        settled = self.settled()
         by_staff: dict[tuple[str, int], set[int | None]] = {}
         for d in self.doubts:
-            if d.part is not None and d.measure is not None:
+            if d.part is not None and d.measure is not None \
+                    and (d.part, d.measure) not in settled:
                 by_staff.setdefault((d.part, d.measure), set()).add(d.staff)
         out: set[tuple[int, int]] = set()
         for index, staff in enumerate(notes_mod.staves(tree)):
@@ -158,7 +172,6 @@ class TranscribeResult:
                 wanted = by_staff.get((staff.part, bar.source))
                 if wanted and (None in wanted or staff.number in wanted):
                     out.add((index, bar_index))
-        del flagged
         return out
 
     def summary(self) -> str:
@@ -177,6 +190,9 @@ class TranscribeResult:
             line += f"; two readings agree on {self.agreed} of {self.compared}"
         if self.unchecked:
             line += f"; {self.unchecked} bar(s) not checked by a second engine"
+        if self.drawing:
+            line += (f"; the page's own drawing agrees with {self.drawing['agrees']} bar(s) and "
+                     f"differs from {self.drawing['differs']}")
         return line
 
     def as_dict(self) -> dict:
@@ -195,6 +211,7 @@ class TranscribeResult:
                                 if d.measure is None and not d.resolved),
             "front_matter": self.front_matter,
             "staff_text": self.staff_text,
+            **({"drawing": self.drawing} if self.drawing else {}),
             "doubts": [asdict(d) for d in self.doubts],
             # The doubts stay as they were found (a review is kept by a doubt's
             # place in that list); this is the order to read them in.
