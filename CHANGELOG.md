@@ -8,6 +8,7 @@ are the releases of the apps; what changed in the reading itself is in
 
 - The app says when there is a newer version and updates itself. On Windows, and with the AppImage, Update downloads it, puts it in and starts the app again. On Android it downloads it and opens Android's installer, which asks you to confirm; the first time it also asks whether Sheeets may install apps. For a `.deb` or an `.rpm` it names the file and links to it.
 - The notice never shows over a piece on the stand or in the editor, and nothing is installed while one is open. Not now puts it off for a week.
+- On Android the page stays clear of the status bar, the navigation bar and the keyboard. The clock and the battery used to be drawn over the top bar and its buttons.
 - A piece already opened on a device is shown as the server draws it now. A better drawing, or a new name for the piece, used to stay unseen there.
 - Settings, About has a button that looks for a new version, and a switch for looking when the app starts.
 - This version still has to be installed by hand, over the one you have. Later ones come through the app.

@@ -2,7 +2,11 @@ package io.github.spillebulle.sheeets.update
 
 import android.app.Activity
 import android.content.Intent
+import android.view.View
+import android.webkit.WebView
 import androidx.core.content.FileProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
@@ -31,6 +35,28 @@ class InstallArgs {
 
 @TauriPlugin
 class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
+    /**
+     * Keep the page out from under the status bar, the navigation bar, a
+     * camera hole and the keyboard.  Tauri's activity draws to the edges of
+     * the screen, and the WebView does not tell the page how much of that is
+     * covered: the clock stood on the interface's own top bar, and on its
+     * buttons (2026-12-02, in the pictures of the update test).  Not about
+     * updating; it is here because this is the one piece of Kotlin there is.
+     */
+    override fun load(webView: WebView) {
+        val around = activity.findViewById<View>(android.R.id.content) ?: return
+        ViewCompat.setOnApplyWindowInsetsListener(around) { view, insets ->
+            val covered = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(covered.left, covered.top, covered.right, covered.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        ViewCompat.requestApplyInsets(around)
+    }
+
     private val folder get() = File(activity.cacheDir, "updates")
 
     /** Only ever a plain name inside the folder, whatever is asked for. */

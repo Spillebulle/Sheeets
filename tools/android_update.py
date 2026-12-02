@@ -88,28 +88,43 @@ print("the notice:", said)
 shot("offered")
 tap(find(r"^Update$")[1])
 
-# Downloading; then Android asks whether Sheeets may install apps at all.
-said, where = find(r"^(Settings|SETTINGS)$|Do you want to (install|update)", 180)
-shot("after-the-download")
-if said.lower() == "settings":
-    tap(where)
-    said, where = find(r"Allow from this source")
-    shot("may-it-install")
-    tap(where)
+# From here the order is Android's own: it asks whether Sheeets may install apps
+# and then to install this one, and it may close the app in between, which is
+# then opened again and starts over.  So each screen is answered as it comes.
+ANSWERS = [                         # what it says, the button, a name for its picture
+    (r"Do you want to (install|update)", r"^(Install|INSTALL|Update|UPDATE)$", "the-installer"),
+    (r"Allow from this source", r"^Allow from this source$", "may-it-install"),
+    (r"allowed to install unknown apps", r"^(Settings|SETTINGS)$", "android-asks"),
+    (r"is downloaded$", r"^Install$", "downloaded"),
+    (r"is available$", r"^Update$", "offered-again"),
+]
+end, allowed, before = time.time() + 240, False, ""
+while version() in (old, ""):
+    seen = screen()
+    if time.time() > end:
+        find("the update to be installed", 1)
+    for says, button, name in ANSWERS:
+        if not any(re.search(says, said) for said, _ in seen):
+            continue
+        if name != before:
+            print("then:", name)
+            shot(name)
+            before = name
+        if name == "may-it-install" and allowed:
+            button = r"^Navigate up$"
+        where = next((where for said, where in seen if re.search(button, said)), None)
+        if where:
+            tap(where)
+            allowed = allowed or name == "may-it-install"
+        if name == "the-installer":
+            time.sleep(20)          # it is installing; a second press would be on something else
+        break
     time.sleep(2)
-    adb("shell", "input", "keyevent", "BACK")
-    find(r"Do you want to (install|update)", 60)
-    shot("the-installer")
-tap(find(r"^(Install|INSTALL|Update|UPDATE)$")[1])
 
-end = time.time() + 120
-while version() == old and time.time() < end:
-    time.sleep(2)
-shot("installed")
 new = version()
 print("updated to:", new)
-if new == old or not new:
-    sys.exit("the version did not change")
+if not new:
+    sys.exit("the app is gone")
 
 adb("shell", "input", "keyevent", "HOME")
 adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
