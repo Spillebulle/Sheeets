@@ -33,6 +33,7 @@ export type Prefs = {
   // What is printed round the music on the engraving, and where a movement starts.
   showTitle: boolean; showSubtitle: boolean; showComposer: boolean; showArranger: boolean;
   showPart: boolean;                        // the instrument's or part's name, top left
+  instruments: "lines" | "comma";           // a player's several instruments: one on each line, or on one line
   showMovement: boolean;                    // movement titles
   movements: "source" | "page" | "run";     // a movement starts as the file says, on a new page, or runs on
   // The words over and under the staff.
@@ -85,6 +86,7 @@ export const CHOICES = {
   showArranger: "bool",
   showPart: "bool",
   showMovement: "bool",
+  instruments: ["lines", "comma"],
   movements: ["source", "page", "run"],
   showTempo: "bool",
   showExpression: "bool",
@@ -117,7 +119,7 @@ export const BUILT_IN: Prefs = {
   surround: "theme", surroundColour: "#202124", paper: "white", margin: "none", surface: "last",
   two: true, fit: "page", profile: "page", doubts: true, card: true, keys: "all", keysSwap: false, awake: true,
   showTitle: true, showSubtitle: true, showComposer: true, showArranger: true, showPart: true, showMovement: true,
-  movements: "source", showTempo: true, showExpression: true, showInstrument: true, texts: "printed",
+  instruments: "lines", movements: "source", showTempo: true, showExpression: true, showInstrument: true, texts: "printed",
   atTitle: "printed", rowTitle: "printed", sizeTitle: "normal", atSubtitle: "printed", rowSubtitle: "printed", sizeSubtitle: "normal", atComposer: "printed", rowComposer: "printed", sizeComposer: "normal", atArranger: "printed", rowArranger: "printed", sizeArranger: "normal", atPart: "printed", rowPart: "printed", sizePart: "normal", atMovement: "printed", rowMovement: "printed", sizeMovement: "normal",
 };
 
@@ -259,7 +261,9 @@ export function printOf(prefs: Prefs): string {
     return word === "p.p.n" ? "" : `${kind}.${word}`;
   }).filter(Boolean);
   const query = [hide.length ? `hide=${hide.join(",")}` : "", prefs.movements !== "source" ? `movements=${prefs.movements}` : "",
-    head.length ? `head=${head.join(",")}` : "", prefs.texts !== "printed" ? `texts=${prefs.texts}` : ""].filter(Boolean);
+    head.length ? `head=${head.join(",")}` : "", prefs.texts !== "printed" ? `texts=${prefs.texts}` : "",
+    // The default is the one that is said: pages kept from before there was a choice have the bare address.
+    prefs.showPart && prefs.instruments === "lines" ? "instruments=lines" : ""].filter(Boolean);
   return prefs.profile + (query.length ? `?${query.join("&")}` : "");
 }
 

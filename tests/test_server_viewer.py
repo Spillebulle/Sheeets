@@ -971,6 +971,39 @@ def test_a_parts_name_that_heads_the_page_is_not_drawn_again_beside_the_first_st
     assert "<part-name>Part 1</part-name>" in kept and "print-object" not in kept
 
 
+SEVERAL = ('<credit page="1"><credit-type>title</credit-type>'
+           '<credit-words justify="center" valign="top">A Title</credit-words></credit>'
+           '<credit page="1"><credit-type>part name</credit-type>'
+           '<credit-words justify="left" valign="top">Glockenspiel, Tam-tam, Bass Drum'
+           '</credit-words></credit>')
+
+
+def test_a_part_name_is_cut_only_where_every_piece_names_an_instrument():
+    assert viewer.instruments_of("Glockenspiel, Tam-tam; Bass  Drum,") == [
+        "Glockenspiel", "Tam-tam", "Bass Drum"]
+    for one in ["Timpani", "Flute 1, 2", "Horn in F, 1", "Percussion (Triangle, Tambourine)", ""]:
+        assert viewer.instruments_of(one) == [one]
+
+
+def test_several_instruments_stand_under_each_other_where_the_player_wants_them_to(
+        signed_in, worker):
+    upload(signed_in, title="")
+    version = finish(signed_in, worker, two_movements(head=SEVERAL), [])
+    get = lambda how="": signed_in.get(f"/api/versions/{version}/view/page/1.svg{how}")  # noqa: E731
+    whole = "Glockenspiel, Tam-tam, Bass Drum"
+    assert whole in words(get().text) and whole in words(get("?instruments=comma").text)
+    apart = words(get("?instruments=lines").text)
+    assert whole not in apart
+    assert apart.index("Glockenspiel") < apart.index("Tam-tam") < apart.index("Bass Drum")
+    # hidden, all of them are; placed, they are stacked where the name was put
+    assert "Tam-tam" not in words(get("?instruments=lines&hide=part").text)
+    placed = viewer.with_head(two_movements(head=SEVERAL), viewer.head_plan("part.r.1.n"), "lines")[1]
+    assert [(i["text"], i["column"], i["top"]) for i in placed[0] if i["kind"] == "part"] == [
+        ("Glockenspiel", "right", 0.0), ("Tam-tam", "right", 1.0), ("Bass Drum", "right", 2.0)]
+    assert get("?instruments=both").status_code == 422
+    assert whole in signed_in.get(f"/api/versions/{version}/files/score.musicxml").text
+
+
 def test_a_label_is_kept_where_the_head_prints_another_name_or_there_are_several_parts():
     other = viewer.one_name(two_movements())               # headed "Timpani in D"
     assert other.getroot().find("part-list/score-part/part-name").get("print-object") is None

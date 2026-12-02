@@ -106,30 +106,36 @@ it("the colour round the page is black, the paper's, one chosen, or the app's ow
 
 describe("how the engraving is asked for", () => {
   it("is the page size alone where nothing is left off, so those pages are shared", () => {
-    expect(printOf(BUILT_IN)).toBe("page");
-    expect(printOf({ ...BUILT_IN, profile: "wide" })).toBe("wide");
+    expect(printOf(BUILT_IN)).toBe("page?instruments=lines");
+    expect(printOf({ ...BUILT_IN, profile: "wide" })).toBe("wide?instruments=lines");
   });
 
   it("names what is left off in one order, and where a movement starts", () => {
-    expect(printOf({ ...BUILT_IN, showComposer: false, showTitle: false })).toBe("page?hide=composer,title");
+    expect(printOf({ ...BUILT_IN, showComposer: false, showTitle: false })).toBe("page?hide=composer,title&instruments=lines");
     expect(printOf({ ...BUILT_IN, showPart: false, movements: "page", profile: "large" })).toBe("large?hide=part&movements=page");
-    expect(printOf({ ...BUILT_IN, movements: "run" })).toBe("page?movements=run");
+    expect(printOf({ ...BUILT_IN, movements: "run" })).toBe("page?movements=run&instruments=lines");
   });
 
   it("names where each text of the head is put, and nothing for a text left as printed", () => {
-    expect(printOf({ ...BUILT_IN, atTitle: "left", sizeComposer: "small" })).toBe("page?head=title.l.p.n,composer.p.p.s");
+    expect(printOf({ ...BUILT_IN, atTitle: "left", sizeComposer: "small" })).toBe("page?head=title.l.p.n,composer.p.p.s&instruments=lines");
     expect(printOf({ ...BUILT_IN, showPart: false, rowPart: "1", atPart: "centre", sizePart: "large" })).toBe("page?hide=part&head=part.c.1.l");
-    expect(printOf({ ...BUILT_IN, ...presetValues("printed") })).toBe("page");
+    expect(printOf({ ...BUILT_IN, ...presetValues("printed") })).toBe("page?instruments=lines");
     expect(printOf({ ...BUILT_IN, ...presetValues("compact") })).toBe(
-      "page?head=title.c.1.s,subtitle.c.1.s,composer.r.1.s,arranger.r.1.s,part.l.1.s,movement.c.1.s");
+      "page?head=title.c.1.s,subtitle.c.1.s,composer.r.1.s,arranger.r.1.s,part.l.1.s,movement.c.1.s&instruments=lines");
   });
 
   it("names the kinds of words left off, and the side the others stand on", () => {
-    expect(printOf({ ...BUILT_IN, ...allWords(false) })).toBe("page?hide=expression,instrument,tempo");
-    expect(printOf({ ...BUILT_IN, ...allWords(false), ...allWords(true) })).toBe("page");
-    expect(printOf({ ...BUILT_IN, showTempo: false, showTitle: false, texts: "above" })).toBe("page?hide=tempo,title&texts=above");
+    expect(printOf({ ...BUILT_IN, ...allWords(false) })).toBe("page?hide=expression,instrument,tempo&instruments=lines");
+    expect(printOf({ ...BUILT_IN, ...allWords(false), ...allWords(true) })).toBe("page?instruments=lines");
+    expect(printOf({ ...BUILT_IN, showTempo: false, showTitle: false, texts: "above" })).toBe("page?hide=tempo,title&texts=above&instruments=lines");
     // a kind of words is not a text of the head: it has no place there
     expect(headRows({ ...BUILT_IN, showTempo: false })).toEqual(headRows(BUILT_IN));
+  });
+
+  it("asks for several instruments under each other, and for one line with the address from before", () => {
+    expect(BUILT_IN.instruments).toBe("lines");
+    expect(printOf({ ...BUILT_IN, instruments: "comma" })).toBe("page");
+    expect(printOf({ ...BUILT_IN, showPart: false })).toBe("page?hide=part");
   });
 
   it("is the address of the index and of a page", async () => {

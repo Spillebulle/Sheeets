@@ -11491,3 +11491,10 @@ confirmed by the page's drawing. Against the owner's key 1,317 of 1,374, down
 from 1,373: 56 notes in bars 25, 27, 28 and 270 were marked right under the
 wrong clef, and bar 218 as marked has one head too few. The percussion clef
 at the end of bar 23 is on the page.
+
+**Several instruments under each other** (2 December, `viewer.instruments_of`).
+A credit each, which Verovio stacks 361 units apart, so a list of six takes
+six lines of head; the owner's part stays at 8 pages, and with the long line
+gone the title no longer needs a row of its own. The interface asks for it by
+name although it is the default: a device keeps a page for a year under its
+address, and the bare address is the page from before.

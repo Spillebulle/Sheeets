@@ -107,6 +107,12 @@ TEXTS = staff_text.KINDS
 HIDEABLE = HEAD + TEXTS
 # Where the words that are not tempos stand: as the file says, or all on one side.
 SIDES = ("printed", "above", "below")
+# A player's several instruments in the head: each on its own line, or as the
+# file has them, on one.  An address that does not say gets the one line: a
+# page is kept by the device for good under its address, so the interface says
+# `lines`, its default, and is not answered with a page from before there was
+# a choice.
+INSTRUMENTS = ("lines", "comma")
 _CREDIT = {"title": "title", "subtitle": "subtitle", "composer": "composer",
            "arranger": "arranger", "part": "part name", "movement": "movement title"}
 # Where a movement starts on the page: as the file says, always on a new
@@ -297,6 +303,52 @@ def with_title(tree: ET.ElementTree, title: str) -> ET.ElementTree:
     return tree
 
 
+def instruments_of(name: str) -> list[str]:
+    """The instruments a part's name lists, or the name alone where it is one.
+
+    Cut at a comma or a semicolon outside brackets, and only where every piece
+    has a word in it: "Flute 1, 2" and "Horn in F, 1" are one name."""
+    pieces, depth, start = [], 0, 0
+    for at, letter in enumerate(name):
+        if letter in "([":
+            depth += 1
+        elif letter in ")]":
+            depth = max(0, depth - 1)
+        elif letter in ",;" and not depth:
+            pieces.append(name[start:at])
+            start = at + 1
+    pieces = [" ".join(p.split()) for p in [*pieces, name[start:]]]
+    if len(pieces) > 1 and not pieces[-1]:
+        pieces.pop()                       # a comma after the last one
+    if len(pieces) > 1 and all(re.search(r"[^\W\d_]{3}", p) for p in pieces):
+        return pieces
+    return [" ".join(name.split())]
+
+
+def instruments_apart(tree: ET.ElementTree) -> ET.ElementTree:
+    """The file with each of the player's instruments a credit of its own,
+    which the engraver prints under each other.  The copy, never the file;
+    after `one_name`, which knows the name by its whole text."""
+    root = tree.getroot()
+    for credit in root.findall("credit"):
+        words = credit.findall("credit-words")
+        if (credit.findtext("credit-type") or "").strip().lower() != _CREDIT["part"] or not words:
+            continue
+        names = instruments_of(" ".join(w.text or "" for w in words))
+        if len(names) < 2:
+            continue
+        at = list(root).index(credit)
+        root.remove(credit)
+        for n, name in enumerate(names):
+            one = copy.deepcopy(credit)
+            kept, *rest = one.findall("credit-words")
+            kept.text = name
+            for extra in rest:
+                one.remove(extra)
+            root.insert(at + n, one)
+    return tree
+
+
 # Verovio sets a head's line at 405 units on a page 21000 wide and nothing
 # wraps; a letter of its text font is about 0.45 of that wide on average.
 _HEAD_LETTER = 0.45 * 405 / 21000
@@ -435,13 +487,17 @@ def head_rows(texts: list[dict], plan: dict) -> list[list[dict]]:
     return out
 
 
-def with_head(tree: ET.ElementTree, plan: dict) -> tuple[ET.ElementTree, list[list[dict]]]:
+def with_head(tree: ET.ElementTree, plan: dict,
+              instruments: str = "comma") -> tuple[ET.ElementTree, list[list[dict]]]:
     """The file with its head taken out and room for the planned one held
     open, and the planned head.  With nothing planned, or nothing to print,
     the file as it is and no rows: Verovio prints the head its own way."""
     texts = head_texts(tree, "part" in plan) if plan else []
     if not texts:
         return tree, []
+    if instruments == "lines":             # a name that is no credit is not cut yet
+        texts = [{**t, "text": name} for t in texts
+                 for name in (instruments_of(t["text"]) if t["kind"] == "part" else [t["text"]])]
     rows = head_rows(texts, plan)
     high = max(i["top"] + i["lines"] for row in rows for i in row)
     root = tree.getroot()
@@ -708,6 +764,7 @@ SETTINGS: dict[str, object] = {
     "showArranger": bool,
     "showPart": bool,
     "showMovement": bool,
+    "instruments": INSTRUMENTS,
     "movements": MOVEMENTS,
     "showTempo": bool,
     "showExpression": bool,
@@ -851,17 +908,17 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         return None
 
     def drawn(row, profile: str, hide: str = "", movements: str = "source", head: str = "",
-              texts: str = "printed") -> str:
+              texts: str = "printed", instruments: str = "comma") -> str:
         """Draw a version at a profile, once: every page and the index are
         kept from the one layout.  `hide` (kinds of heading and of words,
-        comma between), `movements` and `texts` are how the player wants it
-        printed, and are part of what the layout is kept under.  Returns the
+        comma between), `movements`, `texts` and `instruments` are how the player
+        wants it printed, and are part of what the layout is kept under.  Returns the
         cache kind."""
         if profile not in PROFILES:
             raise HTTPException(404, "There is no such page size.")
         hidden = sorted({h for h in hide.split(",") if h})
         if (any(h not in HIDEABLE for h in hidden) or movements not in MOVEMENTS
-                or texts not in SIDES):
+                or texts not in SIDES or instruments not in INSTRUMENTS):
             raise HTTPException(422, "A page cannot be drawn that way.")
         try:
             plan = head_plan(head)
@@ -883,18 +940,22 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             kind += f"-m.{movements}"
         if texts != "printed":
             kind += f"-s.{texts}"
+        if instruments != "comma":
+            kind += f"-i.{instruments}"
         if plan:
             kind += "-p." + "_".join(k + "".join(plan[k]) for k in sorted(plan))
         if kept(row["id"], kind, 0) is None:
             tree = with_bar_ids(ET.parse(store.blob_path(row["musicxml_sha"])))
             tree = with_title(one_name(tree, plan), fallback)
+            if instruments == "lines":
+                tree = instruments_apart(tree)
             breaks = page_breaks(tree, movement_starts(tree), movements)
             width, height = PROFILES[profile]
             pages: list[str] = []
             try:
                 for piece in in_movements(on_side(without(tree, hidden), texts), breaks):
                     before = len(pages)
-                    piece, rows = with_head(piece, {} if before else plan)
+                    piece, rows = with_head(piece, {} if before else plan, instruments)
                     if not rows:
                         piece = head_apart(piece)
                     made = render.draw_pages(ET.tostring(piece.getroot(), encoding="unicode"),
@@ -928,22 +989,24 @@ def install(app: FastAPI, store: Store, require_device) -> None:
 
     @app.get("/api/versions/{version_id}/view/{profile}")
     def view_index(version_id: str, profile: str, hide: str = "", movements: str = "source",
-                   head: str = "", texts: str = "printed",
+                   head: str = "", texts: str = "printed", instruments: str = "comma",
                    device: auth.Device = Depends(require_device)):
         """A version's pages at one page size: how many, and where every
         bar's staff is on its page (`index_of`).  `hide` leaves headings and
         words off the page (`HIDEABLE`), `movements` says where a movement
-        starts, `texts` on which side of the staff the words stand."""
+        starts, `texts` on which side of the staff the words stand,
+        `instruments` whether a player's several stand under each other."""
         row = version_row(device, version_id)
-        kind = drawn(row, profile, hide, movements, head, texts)
+        kind = drawn(row, profile, hide, movements, head, texts, instruments)
         return Response(kept(version_id, kind, 0), media_type="application/json", headers=forever)
 
     @app.get("/api/versions/{version_id}/view/{profile}/{page}.svg")
     def view_page(version_id: str, profile: str, page: int, hide: str = "",
                   movements: str = "source", head: str = "", texts: str = "printed",
+                  instruments: str = "comma",
                   device: auth.Device = Depends(require_device)):
         row = version_row(device, version_id)
-        kind = drawn(row, profile, hide, movements, head, texts)
+        kind = drawn(row, profile, hide, movements, head, texts, instruments)
         data = kept(version_id, kind, page) if page >= 1 else None
         if data is None:
             raise HTTPException(404, "There is no such page.")
