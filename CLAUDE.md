@@ -350,6 +350,27 @@ read differently, while all 90 bars they agreed on were right. So:
   false doubts). Held-out 3's five one-line pieces: 1 -> 849 of 1,333 notes
   clean, 1 -> 858 photocopied; the other 15 pieces byte-identical; no false
   page among 584. Engraved only: no real one-line staff has been read.
+- **One-line stretches on a page that has five-line staves too** (2026-12-01;
+  `NOTES.md`, "One-line staves on a real part"). A real part changes between
+  five lines and one between systems and inside one, and `single.find` takes
+  only a page with no five-line staff: 13 stretches on 4 of the first
+  proofread part's 6 pages were read as nothing and the file was 57 bars
+  short (353 of 410; now 403). `single.stretches` finds them, and **the guard
+  is the percussion clef on the line**: without it 310 lone lines on 1,032
+  cached pages passed (pedal lines, ending brackets), with it 0. The page is
+  drawn round each stretch (barlines drawn tall, the clef's bars and the
+  count over a rest left alone), the bars on a stretch are found by the
+  first engine's own boxes and written per staff (`one_line.stretch_bars`,
+  `write`), a page that does not line up is an open `one-line-staff` doubt.
+  **Drawing changes five-line bars elsewhere on the page** (11 bars, 6 worse),
+  so the page is also read plain and every bar not on a stretch is that
+  reading's (`one_line.keep_as_printed`; folder `plain/`): do not drop it,
+  and do not drop its guard against a plain bar the drawn page has as two.
+  `one_line.no_key_when_unpitched` ends a key carried onto a percussion clef
+  whose notes are all unpitched. Tuned on that one part; the fleet's 79
+  pages hold no one-line staff, so there is no unseen real page. The
+  tambourine bars there (crosses, a time signature a bar) are in the file
+  and poor inside: that is the first engine's.
 - **Rolls and multi-bar rests, from the owner's own parts** (2026-11-30;
   `NOTES.md`, "Rolls and multi-bar rests on real parts"). Both were quiet
   and in no figure: `notes.compare` counts neither a tremolo nor a rest's
@@ -959,6 +980,8 @@ actually writes one.
 | `test_tupletnum.py` | 4 | The number printed over a tuplet figure, read for a suggestion only. |
 | `test_single_lines.py` | 10 | One-line staves found on a page (`detect.single`): staff-wide thin lines in no five-line staff, with heads on them, and no partner line; piano scans' thick lines not taken for one. |
 | `test_one_line.py` | 8 | A staff read with four lines drawn round it written back as one line: unpitched on E4, a percussion clef, `<staff-lines>1</staff-lines>`, five lines back after it. |
+| `test_stretches.py` | 12 | A stretch of one-line staff among five-line staves: found by its percussion clef, a lone line without one left, staff lines cut up by stems not taken for one, four lines drawn round it, barlines drawn tall, the count over a rest not struck through. |
+| `test_one_line_stretches.py` | 20 | The bars of a stretch written on one line and five lines back after; no key carried onto an unpitched percussion clef; a five-line bar of such a page taken from the page read plain, and each case where it is left. |
 | `test_front_read.py` | 70 | Which line at the head of a page is which, from lines as tesseract and a PDF's own text returned them: title by size and place, names by the words that introduce them, a part by a known instrument, a tempo by a list, movements by numbered headings in order (rehearsal letters are not), and everything unsure offered. |
 | `test_front_matter.py` | 40 | Front matter in the file: one credit and one element per field, movements marked in their first bar in every part, set, moved and removed without a note changing, and a reading applied (written where sure, a doubt where not). |
 | `test_server_details.py` | 11 | A piece's details on the server: filled from the reading, a person's entry never overwritten by a later one, the read title offered and not applied, an edit made as a version. |

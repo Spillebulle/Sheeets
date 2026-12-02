@@ -9577,3 +9577,165 @@ the rest was compared with Brokey's workflow line by line. `actionlint` was
 not available. On Android nothing is known: the origin, the file chooser,
 downloads through a blob link, the pen, the pedal. The first
 `workflow_dispatch` run is the test, and the tablet is the second.
+
+## One-line staves on a real part (2026-12-01)
+
+The first part a person proofread (born digital, six pages, a percussionist's
+part with six instruments; which piece is in `tests.md`) came back with the
+remark that its one-line staves were wrong, or at the end missing. The file
+held 353 measures and the page prints 410.
+
+**Why the one-line path of 2026-11-14 never fired.** `detect.single.find`
+accepts a page only when it has *no* five-line staff. This part is mixed: it
+changes between five lines and one between systems and inside a system (the
+middle line runs on alone and the other four stop). Thirteen stretches on
+four of the six pages; `find` said "8 staves, 0 lines" on page 2 and
+"8 staves, 2 lines, not a one-line page" on page 6. Copisteria read the
+stretches as nothing, or as five lines with every note on B4, and whole
+lines went missing with their bars.
+
+**Finding a stretch** (`single.stretches`). For each wide thin line: how many
+of the four places a space and two spaces above and below it carry thin
+level ink. Two or more for a space and a half is staff; the rest is a
+candidate if it is at least 6 spaces long and the line is the middle line of
+a staff (by the comb of the page's staves) or belongs to none. What it took,
+in the order it went wrong:
+
+- The line fitted through the median slope of its fragments tilted on a line
+  broken by stems: the slope is now the widest fragment's.
+- Ledger lines gave line 2 of a staff four "neighbours": the comb decides
+  which line is the middle one, not the count.
+- A run of 32nds under slanted beams cut every staff line to pieces shorter
+  than a ledger line and the middle line came out as a stretch 7 spaces
+  long. Veto: any ink along 60% of a 6-space window at two neighbour rows.
+- Everything above passed on **310** lone lines over 1,032 cached pages
+  (engraved percussion tuning and four held-out sets, the generated cases,
+  repeats, four hundreds of real piano systems, the lab, the fleet): pedal
+  and octave lines, first-ending brackets, a system's edge at the top of a
+  cropped image. Alignment with the staves, a count of crossings and the
+  other guards tried did not separate them. **A percussion clef on the line
+  does**: its two thick bars, a space each way, at or before the stretch.
+  With it: 0 false on the 1,032 pages, 13 of 13 on the part. `find`'s
+  one-line pages on the same caches unchanged (4 / 0 / 4 / 14 / 16).
+- Every page of the nine fleet PDFs (79 pages): 0 one-line pages, 0
+  stretches. So the part above is the only real paper with a one-line staff
+  that has been read, and it is the paper the rule was tuned on. Nothing
+  here is a held-out real-paper figure.
+
+**Drawing** (`render.staff_round_single_lines`, `whole_pages=False` for the
+staff finder). Four lines at one and two of the page's own staff spaces
+along each stretch.
+
+- Lines alone: the last two lines of page 6 came back as 3 bars of 5 and 2
+  of 3. A one-line barline is printed a space each way, half a barline once
+  the lines are drawn. Strokes through the line no wider than 0.3 space are
+  drawn on to the outer lines: 5 of 5 and 3 of 3, page 1 line 10 6 → 7. It
+  cost one bar elsewhere: page 2 line 6, 6 bars read without, 5 with (a
+  barline detected at 0.22). The clef's bars are as tall and three times as
+  thick; drawn taller they read as a heavy double bar, so they are not.
+- The count over a multi-bar rest stands with its foot where the top drawn
+  line goes. Struck through, a 2 and a 3 were read by nothing and one came
+  back as a 3/4. The two upper lines are not drawn across it
+  (`_over_a_long_rest`), and `rest_counts` reads the count on a stretch from
+  the page as printed, a space lower: page 6's 2, 3, 2 written, 11 bars.
+- The staff finder (`_page_evidence`) sees the drawn page too
+  (`transcribe._StretchesDrawn`): 8 → 11 systems on page 2 and 8 → 10 on
+  page 6, so those pages' printed bar numbers are used again.
+
+**Which bars** (`one_line.stretch_bars`, `write`). By where the first
+engine's own boxes for the bar's notes and rests are; a bar with no box is
+as its neighbour on its line; a multi-bar rest is all its measures. Written
+per staff: percussion clef and `<staff-lines>1` at the stretch's first bar,
+the clef and five lines back at the bar after. A page whose reading does not
+line up gets an open `one-line-staff` doubt and stays on five lines.
+
+**Drawing changes bars nowhere near it.** On pages 2 and 6 Copisteria picks
+another inference scale for the drawn page (2720 and 2688 → 2656); on page 4
+the scale is the same and a bar still changed. Eleven five-line bars on the
+four pages read differently: 5 better (a bar that now adds up, an empty bar
+written as a rest, a 4/4 + 2/4 the plain page ran together, two crosses), 6
+worse (two triplets invented, a first note dropped, a rest dropped, a cross
+lost, a sextuplet half undone), and 5 of the 6 were bars the proofreader
+had marked right. So the pages are read a third time, as printed, and a bar
+not on a stretch is that reading's (`one_line.keep_as_printed`,
+`two_engines.five_lines_as_printed`): same place on the page, the same
+clef, key and time in force, and no other bar of the file overlapping it
+(without that last guard a bar the drawn page had as two got its end
+twice). Three things found doing it:
+
+- The two joined files state durations in different divisions (240 and 24):
+  the first version compared them and did nothing at all, silently.
+- The later checks hold a bar against the *drawn* page's detections. The
+  notehead rule then missed crosses in the taken bars (858 → 853 of the
+  printed heads); it is run on the plain reading first, with Audiveris as
+  its witness, and its records travel with the bar: 863 of 863.
+- `page_file` takes the newest reading of a page in a folder. A work folder
+  copied without its file times read page 6 from the plain file's
+  detections under the drawn file's bars. The plain reading has its own
+  folder (`plain/`), as the second reading has (`again/`).
+
+It costs a third pass of the first engine over a piece with stretches, and
+nothing otherwise. Of the five bars drawing had made better, the taking
+keeps four (the rest bar, the split 4/4 + 2/4, which the guard leaves as
+drawn, and the two crosses, which the notehead rule finds either way) and
+gives back one bar that adds up.
+
+**No key under a percussion clef** (`one_line.no_key_when_unpitched`). Seven
+of the part's remarks were two flats on untuned lines, carried from the
+glockenspiel's line before. Where the file changes to a percussion clef
+with a key in force and every note under the clef is unpitched, key 0 is
+stated there, and the old key again where a pitched clef returns without
+one. A resolved `written-as-printed`. Fires on none of the eight fleet
+files and changed no benchmark file.
+
+**The part, before and after** (printed measures counted by hand):
+
+| page | printed | before | after |
+|---|---|---|---|
+| 1 | 65 | 62 | 65 |
+| 2 | 79 | 49 | 78 |
+| 3 | 62 | 62 | 62 |
+| 4 | 57 | 53 | 57 |
+| 5 | 78 | 72 | 72 |
+| 6 | 69 | 55 | 69 |
+| all | 410 | 353 | 403 |
+
+The seven missing: one on page 2 line 6 (the one-line system at bar 102,
+5 of 6; a `missing-bars` doubt names the line), six on page 5, which has no
+one-line staff (two 2-bar rests and a repeat sign the first engine has no
+sign for; `rest-count-unread` and `missing-bars` name lines 2, 3, 7, 10).
+
+Against the proofreader's marks (251 bars marked right, 91 wrong; the key is
+the reading as sent with the wrong bars left wrong):
+
+| | before | after |
+|---|---|---|
+| notes right in the right-marked bars | 1,374 of 1,374 | 1,373 of 1,374 |
+| bars right | 251 of 251 | 249 of 251 |
+| printed heads other than normal, right | n/a | 863 of 863 |
+| wrong-marked bars changed | n/a | 14 of 91 |
+
+Both bars no longer "right" are bars on one line that the key spells B4 on
+five lines (it is the old reading) and the file now has on E4 of one line,
+as the page prints. One more right-marked bar differs from the key: an empty
+bar now holds its bar's rest. The 14 wrong-marked bars: 12 are the bars on
+one line (tam-tam, bass drum), now on one line; 2 gained the cross the page
+prints. Looked at beside the scan, pages 2 and 6: the last two lines of the
+piece (nine bars, tam-tam roll, the tied whole note, the 2-bar rest) are
+there and as printed; the bass drum's nine whole notes are nine bars where
+the old file had five bars holding eleven notes.
+
+**Still wrong, and it needs the first engine.** The tambourine's 27 bars
+on page 2 (crosses on the line, grace notes, a time signature in nearly
+every bar: 4/8, 3/8, 3/16, 2/8) are all but one in the file and on the
+line, and their insides are poor: the heads are written normal (no second
+witness has a cross there; each is a `notehead-differs` offer), 3/16 is
+never read and a 3/8 came back as 3/4, and several bars carry a stray
+whole-bar rest. The same bars were one bar of 26 notes before. Rolls on
+these staves: the stroke count is as before (0 of 2 in the marked bars).
+Verovio draws five lines for the whole staff whatever `<staff-details>`
+says mid-piece, so the viewer does not yet show the change.
+
+**Rejected.** Lines without the barlines drawn tall; drawing through the
+rest counts; any guard but the clef; taking the drawn reading whole; the
+plain bar by position alone (the doubled bar end); comparing divisions.
