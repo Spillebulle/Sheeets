@@ -582,7 +582,7 @@ def test_a_thick_second_line_is_a_final_barline_and_a_repeat_is_left_alone():
     tree = _score(QUARTERS, QUARTERS + repeat, QUARTERS)
     drawn.write_barlines(tree, _spans(3), {1: _reading([3])}, {1: layer},
                          {1: [_double_box(LEFT + 2 * BAR), _double_box(LEFT + 3 * BAR)]})
-    assert _styles(tree) == [None, "light-heavy", "light-light"]
+    assert _styles(tree) == ["light-heavy", "light-heavy", "light-light"]
 
 
 def test_a_double_barline_after_a_rest_of_several_bars_ends_its_last_bar():

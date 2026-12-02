@@ -958,6 +958,19 @@ def test_each_head_with_a_stroke_gets_a_tremolo_on_its_note():
     assert notes.staves(tree)[0].bars[0].notes[2].roll == 1
 
 
+def test_a_rolled_chord_gets_one_tremolo_on_its_first_note():
+    """Every head of a chord of whole notes is seen with the chord's strokes.
+    On one engraved marimba part 13 rolled chords came out with 25 marks."""
+    tokens = [_head(100, "whole", pos=0), _head(100, "whole", pos=2)]
+    for token in tokens:
+        token["roll"] = [3, 0]
+    tree = _score(_note("C", duration=4 * DIVISIONS, value="whole")
+                  + _note("E", duration=4 * DIVISIONS, value="whole", chord=True))
+    (doubt,) = rhythm.mark_rolls(tree, _page(1), {1: _reading([tokens])})
+    marks = [n.findtext("notations/ornaments/tremolo") for n in tree.getroot().iter("note")]
+    assert marks == ["3", None] and doubt["resolved"] == rhythm.ROLLS
+
+
 def _one_note_short():
     tokens = _run(8, group=4)
     heads = [t for t in tokens if t["cls"]["v"] != "beam"]

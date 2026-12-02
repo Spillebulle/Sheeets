@@ -116,15 +116,17 @@ these has a section in `NOTES.md` with the measurement:
    offered where not. Contract for anything that draws it:
    `docs/front-matter.md`. Benchmark: `tools/frontmatter.py`. Figures and the
    real pages read by eye: `NOTES.md`, "Front matter".
-15. **The words above and below the staff are written at their bars, from a
-   PDF's own text only** (`staff_text.py`; `staff_text_of` in
-   `two_engines.py` is the one hook, after front matter, two engines only):
-   tempo words and metronome marks, "rit.", how to play, changes of
-   instrument, as `<direction id="text-<kind>-<n>">`. What a text says comes
-   from the PDF's text layer and nothing is read off a picture; which bar
-   comes from the first engine's boxes. A scan gets nothing. Contract:
-   `docs/staff-text.md`. Figures: `NOTES.md`, "Words above and below the
-   staff".
+15. **The words above and below the staff are written at their bars**
+   (`staff_text.py`; `staff_text_of` in `two_engines.py` is the one hook,
+   after front matter, two engines only): tempo words and metronome marks,
+   "rit.", how to play, changes of instrument, as
+   `<direction id="text-<kind>-<n>">`. What a text says comes from the PDF's
+   own text where it has any; off a picture it is read (`scan_text.py`), and
+   only words from a closed list and metronome marks, read the same way more
+   than once, are written. Everything else that reads as words is offered: an
+   open doubt with the words and their bar. Which bar comes from the first
+   engine's boxes either way. Contract: `docs/staff-text.md`. Figures:
+   `NOTES.md`, "Words above and below the staff" and "Words off a scan".
 
 Rules for working on it, each learned by getting it wrong the same day:
 
@@ -283,6 +285,21 @@ read differently, while all 90 bars they agreed on were right. So:
   renamed and taken out. The real part: 112 -> 132 of 132 right, 3 invented
   -> 0. Do not add moves to later notes, or moves over half a space where the
   alignment is unknown: each made a wrong one on real paper.
+- **Words off a scan** (`scan_text.py`, 2026-12-02; benchmark
+  `tools/stafftext.py`, with the first engine on the GPU). The list is the
+  rule: a line is written only if every word of it is in `LEXICON`, one of
+  them says something alone (`TELLING`), and two readings at two sizes are
+  the same words. Do not write a line for being read confidently, and do not
+  write part of one: a sure line with an unread one close over, under or
+  beside it is an offer (`_whole`). A metronome mark is found by its equals
+  sign and never by reading; its note is told by shape, its number by three
+  sizes and by the holes in the figures (`holes_agree`: "90" was read "20" at
+  three sizes of five). A word added to the list is added because a page
+  printed it and never to a benchmark's words. Where the page's staves were
+  not found, the engine's boxes are the staves (`all_staves`); without that
+  texts went to the next staff's bars. How bold a word is off a picture is
+  measured and not trusted alone: where it and the words do not agree and it
+  would change the staff, the text is an offer.
 - **The key signature is set to what the page prints** (`frame.keys_as_printed`,
   `two_engines.set_keys`, 2026-11-13; after the second engine is read, before
   the comparison): only where every staff of the line opens with the same
@@ -351,8 +368,7 @@ read differently, while all 90 bars they agreed on were right. So:
   part's figure. A text over a bar the file cannot name, or at no staff that
   was found, is one open doubt a page and never written: a text in the wrong
   bar is worse than none. Do not widen `REACH`, `REACH_TEMPO`, `NUDGE` or
-  `HEAD` without the hand count, and do not read a text off a picture into
-  this path. It writes no `<sound tempo>` and no dashes. The engraver's
+  `HEAD` without the hand count. It writes no `<sound tempo>` and no dashes. The engraver's
   habits are worked round on the drawn copy only (`render.for_verovio`):
   Verovio stops reading a bar at `<multiple-rest>`, slants words not said to
   be upright, and draws a direction's words before its metronome mark.
@@ -496,6 +512,22 @@ read differently, while all 90 bars they agreed on were right. So:
   rest counts and the ends of ties: 7 of 8 looked at, the one at 0.51 not).
   Faintness alone
   never removes a repeat (3 faint ones on the engraved sets are the key's).
+- **Rolls, final barlines and hairpins off a drawn page, and whole-note
+  rolls off a scan** (2026-12-02; `drawn_rolls.py`, `drawn_lines.py`,
+  `drawn_heads.py` for a circle with a cross in it,
+  `strokes.over_whole`; `NOTES.md`, "Rolls on whole notes"). A stroke
+  character is one whose ink is slanted bars and which stands stacked, a
+  buzz roll's z one with a z's ink on a stem; each goes on the note it
+  stands over, under or across (owner's part 7 -> 22 of 22, the z as
+  `unmeasured`). A tremolo between two notes is written only where the bar
+  is too long by exactly one of them. A thin line and a thick one are a
+  final barline and need no detector box; two thin ones still do (57 of 57,
+  three invented ones made plain). A hairpin close after a dynamic starts at
+  the dynamic's note; a ring at its tip is `niente` (53 of 53, 5 rings). On
+  a scan only two to four strokes over or under a whole note are read, seen
+  at one setting and counted at a looser one: 0 false of 357 whole notes
+  without one, and one stroke is never read. Do not search between the
+  heads of a chord, and do not loosen `SEEN`.
 - `--engine audiveris` (or any engine) still runs one engine as before.
 
 Where it stands at the end of 2026-11-10 (figures in `NOTES.md`, per-file
@@ -1072,7 +1104,7 @@ actually writes one.
 | `test_witness.py` | 13 | Copisteria's reading held against its own file: a tuplet bracket set aside, a tuplet with no sign seen, note values that differ, and a page whose reading does not line up left unchecked. |
 | `test_decisions.py` | 6 | Taking the second engine's bar on a person's choice: notes replaced, number and line break kept, durations restated in common divisions, refused under a stated different clef, key or time, and unknown is not different. |
 | `test_dropped_bars.py` | 20 | A bar the page shows and Audiveris read, put into Copisteria's file: only where the barlines count Audiveris's bars, the place is certain and the frame is the same; later bars renumbered, doubts following their bar; otherwise a suggestion. |
-| `test_rhythm.py` | 65 | A bar laid out again from its heads, beams and tuplet figures: chords by position, voices by stem, a triplet group on its own grid, each voice filling the bar in one way only, heads paired one for one with the file's notes, and nothing done when any of that fails. |
+| `test_rhythm.py` | 66 | A bar laid out again from its heads, beams and tuplet figures: chords by position, voices by stem, a triplet group on its own grid, each voice filling the bar in one way only, heads paired one for one with the file's notes, and nothing done when any of that fails. |
 | `test_lineup.py` | 18 | Lining up part of a page: one staff dealt out in order, the one choice of clef marks that fits, a short system left out and never placed, a page with fewer parts, and refusal where a rival arrangement fits the notes too. |
 | `test_chosen_bars.py` | 13 | A bar put in, taken out or written as the bar before on a person's choice, every doubt following its bar, and each refused where the file is no longer as the doubt found it. |
 | `test_server_actions.py` | 16 | The five offers taken through the API (`take`): a new version each, reviews carried, a second press refused, a settled difference offering nothing. |
@@ -1083,10 +1115,11 @@ actually writes one.
 | `test_engrave.py` | 5 | A repeat or ending opened and never closed taken out of the copy that is engraved, and a PDF that lacks bars of the file saying so. |
 | `test_doubt_kinds.py` | 1 | Every kind of doubt the source can make is in `doubt_kinds.json`, which the app's sentences are held to. |
 | `test_review.py` | 15 | One review order over every doubt: bars the file lacks, bars read two ways, other open bars by confidence, bar-less doubts, checker-agrees bars, then records and text; nothing dropped; the sidecar and `two_engines.review_order` saying the same order. |
-| `test_staff_text.py` | 30 | The words above and below the staff: a PDF's spans gathered into lines (a metronome's note put back, a frame's lines one text), what is and is not staff text (digits, chord symbols, a staff's name), a text written over the bar its left edge stands at with its weight and slant, a metronome mark with its words kept, a text whose bar is not known or that stands at no staff listed and not written, rehearsal letters set to the page's text, an engine's misreading of the same words taken out, and no note touched. |
+| `test_scan_text.py` | 30 | The words beside the staff read off a drawn page: the closed list and what may stand alone in it, letters tesseract cannot tell apart, lines that are one text joined and two tempos kept apart, half a text never sure, a metronome mark as a note, an equals sign and a number, the holes in the figures, a staff only the first engine saw, and front matter's words not read twice. |
+| `test_staff_text.py` | 36 | The words above and below the staff: a PDF's spans gathered into lines (a metronome's note put back, a frame's lines one text), what is and is not staff text (digits, chord symbols, a staff's name), a text written over the bar its left edge stands at with its weight and slant, a metronome mark with its words kept, a text whose bar is not known or that stands at no staff listed and not written, rehearsal letters set to the page's text, an engine's misreading of the same words taken out, and no note touched. Off a scan: sure words written with their doubt saying so, unsure ones offered with their bar, words the bar nearly says already left, no rehearsal letter changed. |
 | `test_repeat_signs.py` | 38 | Bar-repeat signs: a bar written out from a seen sign un-listed and named once per page, an empty bar filled only where Audiveris read a one-bar sign, any other empty bar on such a page a doubt, two-bar and beat repeats listed, and `<measure-repeat>` opened and closed. |
 | `test_noteheads.py` | 17 | Noteheads read off the page from the first engine's own boxes: a cross (thick or thin strokes) or a triangle point down written only with a second witness on that line, anything else listed and offered, a head the file has as a cross never called another shape. |
-| `test_strokes.py` | 15 | Tremolo strokes on a stem counted from the image: close together inside the staff, on a broken stem, and not a ledger line, a short beam or a word over a beam. |
+| `test_strokes.py` | 19 | Tremolo strokes counted from the image, on a stem and over or under a whole note: close together inside the staff, on a broken stem, and not a ledger line, a short beam or a word over a beam. |
 | `test_rest_counts.py` | 14 | The number over a multi-bar rest read and written in, a bar number not taken for one, a thick line with no number or no sign said. |
 | `test_labels.py`, `test_labels_verovio.py` | 12 | Training labels for the evidence model made from LilyPond's and Verovio's own output. |
 | `test_tupletnum.py` | 4 | The number printed over a tuplet figure, read for a suggestion only. |
@@ -1095,6 +1128,9 @@ actually writes one.
 | `test_vector.py` | 9 | A page's own drawing (`vector`): a drawn page told from a scan with OCR under it, characters and lines scaled to the picture, a beam's outline not taken for lines, and a character named by the detector's boxes where it stands. |
 | `test_dynamics.py` | 24 | A dynamic at the note it is printed at: the page's own way of lining them up, only ever to an earlier note, back under the line above, letters learned from the detector's boxes on a drawn page, what is put in, renamed and taken out there, and the counter. |
 | `test_drawn.py` | 42 | Where a bar is on the page (`places`) and what a drawn page prints (`drawn`): a rehearsal mark on the bar under it or refused, a hairpin joined over a line end, heads by their character, a fermata over a rest, a double barline, a repeat that is a clef; and on a scan a boxed letter moved to the bar under it, kept, refused or taken off, and a fermata that is only a doubt. |
+| `test_drawn_rolls.py` | 15 | Rolls as a drawn page draws them: strokes told by their own ink, a whole note's strokes over or under it, a z, a mark no stroke is drawn for, and a tremolo between two notes written only where it makes the bar add up. |
+| `test_drawn_heads.py` | 16 | A circle with a cross in it told from a plain hollow head, a stroke, a bare cross and a diamond, with a staff line through it or not, and written. |
+| `test_drawn_lines.py` | 16 | Final, double and short double barlines, a false double made plain, a ring at a hairpin's tip, a hairpin starting with the dynamic before it, and a line's first bar with no barline. |
 | `test_stretches.py` | 12 | A stretch of one-line staff among five-line staves: found by its percussion clef, a lone line without one left, staff lines cut up by stems not taken for one, four lines drawn round it, barlines drawn tall, the count over a rest not struck through. |
 | `test_ruled.py` | 11 | The bars of a drawn page's lines: stretches between barlines, a thick line under a number as that many, believed only where the printed bar numbers add up; digits learned from the detector's boxes; a stem, a rest's end stroke and a repeat behind the clef not taken for barlines. |
 | `test_drawn_bars.py` | 19 | The file held against those bars: a count set, a rest put in, two bars cut apart, metres and printed values written, a head nothing read said and never written, a four-bar sign marked; every doubt, text and movement following its bar; a scan untouched. The page is drawn by `drawn_page.py`. |
