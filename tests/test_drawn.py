@@ -470,3 +470,63 @@ def test_a_character_that_is_a_hollow_diamond_is_written_as_one():
     assert "hollow diamond" in found[0]["detail"]
 
 
+# ------------------------------------------------------------ fermatas
+
+REST = "<note><rest measure=\"yes\"/><duration>16</duration><voice>1</voice></note>"
+
+
+def _fermatas(tree):
+    return [sum(1 for _ in measure.iter("fermata"))
+            for measure in tree.getroot().find("part").findall("measure")]
+
+
+def _fermata_page(bars=3):
+    """A line of `bars` bars of one rest each, a fermata drawn over each: the
+    reading, the layer, the detector's boxes."""
+    reading = _reading([bars], notes=1)
+    for token in reading["tokens"].values():
+        if token["cls"]["v"].startswith("note_"):
+            token["cls"] = {"v": "rest_whole", "det": "rest_whole"}
+    boxes = [[LEFT + n * BAR + 180, TOP - 50, LEFT + n * BAR + 220, TOP - 20] for n in range(bars)]
+    layer = _layer()
+    layer.glyphs.extend(vector.Glyph("Opus", 0x55, box[0] + 2, box[3] - 2, 20.0) for box in boxes)
+    return reading, layer, [("fermata", box) for box in boxes]
+
+
+def test_a_drawn_fermata_over_a_rest_is_written_on_the_rest():
+    """The first engine boxes a fermata wherever it stands and writes only
+    those over a note: on a drawn part 8 boxed, 1 written.  Where a character
+    of the drawing is a fermata by the detector's own boxes, it is written."""
+    reading, layer, boxes = _fermata_page()
+    tree = _score(REST, REST, REST)
+    found = drawn.fermatas(tree, _spans(3), {1: reading}, {1: layer}, {1: boxes})
+    assert _fermatas(tree) == [1, 1, 1]
+    assert [(d["kind"], d["measure"], d["resolved"]) for d in found] == [
+        (drawn.KIND, n, drawn.FERMATA_DRAWN) for n in range(3)]
+    note = tree.getroot().find("part/measure/note")
+    assert [child.tag for child in note] == ["rest", "duration", "voice", "notations"]
+
+
+def test_a_fermata_the_file_has_is_not_written_twice():
+    reading, layer, boxes = _fermata_page()
+    held = REST.replace("</note>", "<notations><fermata/></notations></note>")
+    tree = _score(REST, held, REST)
+    found = drawn.fermatas(tree, _spans(3), {1: reading}, {1: layer}, {1: boxes})
+    assert _fermatas(tree) == [1, 1, 1]
+    assert [d["measure"] for d in found] == [0, 2]
+
+
+def test_a_fermata_only_the_detector_saw_on_a_scan_is_a_doubt_and_not_written():
+    """One reader's box is not a witness: on the engraved pieces 22 boxes
+    for 20 fermatas printed."""
+    reading, _layer_, boxes = _fermata_page()
+    tree = _score(REST, REST, REST)
+    found = drawn.fermatas(tree, _spans(3), {1: reading}, {}, {1: boxes[:1]})
+    assert _fermatas(tree) == [0, 0, 0]
+    assert [(d["kind"], d["measure"], d["resolved"], d["suggestions"]) for d in found] == [
+        (drawn.SEEN_NOT_WRITTEN, 0, "", ["a fermata in this bar"])]
+    again = drawn.as_printed(_score(REST, REST, REST), _spans(3), {1: reading}, {},
+                             {1: boxes[:1]})
+    assert again == (found, set())
+
+

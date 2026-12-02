@@ -782,6 +782,117 @@ def write_heads(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, di
                                       "there; written as drawn"})
     return out, settled
 
+# ---------------------------------------------------------------- fermatas
+
+FERMATA_DRAWN = "fermata written as the page draws it"
+SEEN_NOT_WRITTEN = "detections-differ"     # `witness.KIND`: the reader saw what its file lacks
+# What stands before <notations> in a <note>, in the order MusicXML requires.
+_BEFORE_NOTATIONS = {"grace", "cue", "chord", "pitch", "rest", "unpitched", "duration", "tie",
+                     "instrument", "footnote", "level", "voice", "type", "dot", "accidental",
+                     "time-modification", "stem", "notehead", "notehead-text", "staff", "beam"}
+
+
+def _under(measure: ET.Element, number: int, bar: places.Bar, x: float) -> ET.Element | None:
+    """The note or rest of `measure` whose sign stands nearest `x`: the only
+    one a bar has, or by the page's signs paired with the file's in order
+    (as `slot` pairs them); None where they cannot be paired."""
+    sounds = _sounds(measure, number)
+    if len(sounds) == 1:
+        return sounds[0]
+    first_voice = []
+    for child in measure:
+        if child.tag == "backup":
+            break
+        if any(child is note for note in sounds):
+            first_voice.append(child)
+    signs = _signs(bar)
+    for voice in (sounds, first_voice):
+        if signs and len(signs) == len(voice):
+            return min(zip(signs, voice), key=lambda pair: abs(pair[0] - x))[1]
+    return None
+
+
+def _has_fermata(note: ET.Element) -> bool:
+    return note.find("notations/fermata") is not None
+
+
+def _add_fermata(note: ET.Element) -> None:
+    notations = note.find("notations")
+    if notations is None:
+        notations = ET.Element("notations")
+        note.insert(sum(1 for child in note if child.tag in _BEFORE_NOTATIONS), notations)
+    ET.SubElement(notations, "fermata", {"type": "upright"})
+
+
+def fermatas(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+             drawn: Mapping[int, vector.Layer],
+             seen: Mapping[int, Sequence[tuple[str, Sequence[float]]]]) -> list[dict]:
+    """Fermatas the page prints and the file lacks.  The first engine's
+    detector boxes a fermata wherever it stands, and its file has only those
+    over a note: on a drawn part 8 boxed, 1 written, the other 7 over rests.
+
+    On a drawn page a fermata is written (changes `tree`: a `<fermata>` on
+    the note or rest it stands over) where a character of the drawing stands
+    there that the detector's boxes make a fermata (`vector.glyph_classes`):
+    a resolved doubt on its bar.  Anywhere else -- a scan, or a character
+    the boxes do not name -- the detector's box alone is one reader's word,
+    and is an open doubt on the bar that offers it.  (On 44 engraved pieces
+    its fermata boxes at 0.5 or more were 22 clean for 20 printed, and 20 of
+    20 photocopied; the file already had all 20, over notes.)
+    """
+    staves = witness._staves(tree)
+    if not staves:
+        return []
+    classes = vector.glyph_classes(drawn, seen) if drawn else {}
+    signs = {key: offsets for key, (name, offsets) in classes.items() if name == "fermata"}
+    out: list[dict] = []
+    for span in spans:
+        boxes = [(list(box), False) for name, box in seen.get(span.page) or ()
+                 if name == "fermata"]
+        layer = drawn.get(span.page)
+        for glyph in (layer.glyphs if layer is not None else ()):
+            if glyph.key not in signs:
+                continue
+            mine = _box_of(glyph, signs[glyph.key])
+            middle = ((mine[0] + mine[2]) / 2, (mine[1] + mine[3]) / 2)
+            boxes = [(box, certain) for box, certain in boxes
+                     if not (box[0] <= middle[0] <= box[2] and box[1] <= middle[1] <= box[3])]
+            boxes.append((mine, True))
+        if not boxes:
+            continue
+        bars = places.on_page(tree, span, readings.get(span.page))
+        for box, certain in sorted(boxes, key=lambda item: (item[0][1], item[0][0])):
+            x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+            row = places.line_at(bars, y)
+            bar = places.bar_at(row, x) if row else None
+            if bar is None:
+                continue
+            part, number = staves[bar.row]
+            measure = part.findall("measure")[bar.index]
+            if any(_has_fermata(note) for note in measure.findall("note")) \
+                    or measure.find("barline/fermata") is not None:
+                continue
+            note = _under(measure, number, bar, x)
+            several = sum(1 for p, _n in staves if p is part) > 1
+            where = {"page": span.page, "part": part.get("id"),
+                     "staff": number if several else None, "measure": bar.index,
+                     "number": measure.get("number")}
+            if certain and note is not None:
+                _add_fermata(note)
+                what = "rest" if note.find("rest") is not None else "note"
+                out.append({**where, "kind": KIND, "resolved": FERMATA_DRAWN, "suggestions": [],
+                            "detail": f"the page draws a fermata over a {what} of this bar and "
+                                      "the file had none: written on it"})
+            else:
+                why = ("the page draws a fermata in this bar" if certain else
+                       "copisteria's detector saw a fermata in this bar")
+                out.append({**where, "kind": SEEN_NOT_WRITTEN, "resolved": "",
+                            "detail": f"{why} and its file has none; not written"
+                                      + ("" if note is not None else
+                                         ": the note it stands over could not be told"),
+                            "suggestions": ["a fermata in this bar"]})
+    return out
+
 # ---------------------------------------------------------------- all of it
 
 def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
@@ -795,7 +906,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     were made on.  For a piece none of whose pages is drawn only the
     fermatas the detector saw are looked at, and they are doubts."""
     if not drawn:
-        return [], set()
+        return fermatas(tree, spans, readings, drawn, seen), set()
     heads, settled = write_heads(tree, spans, readings, drawn, seen, images or {})
     return [*place_rehearsal_marks(tree, spans, readings, drawn),
-            *write_hairpins(tree, spans, readings, drawn, seen), *heads], settled
+            *write_hairpins(tree, spans, readings, drawn, seen), *heads,
+            *fermatas(tree, spans, readings, drawn, seen)], settled
