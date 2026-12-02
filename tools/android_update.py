@@ -61,9 +61,8 @@ def find(pattern: str, wait: float = 60):
         time.sleep(1)
     shot("not-found")
     log = adb("logcat", "-d", "-v", "brief")
-    print("
-".join([row for row in log.splitlines() if re.search(
-        r"chromium|Tauri|RustStdout|AndroidRuntime|sheeets", row)][-60:]))
+    print(*[row for row in log.splitlines() if re.search(
+        r"chromium|Tauri|RustStdout|AndroidRuntime|sheeets", row)][-60:], sep="\n")
     sys.exit(f"nothing on the screen matches {pattern!r}; there is: {[s for s, _ in seen]}")
 
 
