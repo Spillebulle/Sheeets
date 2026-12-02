@@ -157,8 +157,8 @@ class Layer:
     strokes: list[Stroke] = field(default_factory=list)
     boxes: list[Box] = field(default_factory=list)
     scale: float = 1.0
-    marks: list[Glyph] = field(default_factory=list)
     slabs: list[Slab] = field(default_factory=list)
+    marks: list[Glyph] = field(default_factory=list)
 
 
 NUMBERED = 0x110000        # added to a shape's number where it has no code of its own
