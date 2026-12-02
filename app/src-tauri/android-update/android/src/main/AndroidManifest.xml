@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- To open the system's installer. The user still allows this app to
+         install, once, and still says yes to each update. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application>
+        <!-- The installer is another app: it reads the APK through this. A
+             class of its own, so that it is not the same provider as the one
+             Tauri's template declares. -->
+        <provider
+            android:name=".UpdateFiles"
+            android:authorities="${applicationId}.updatefiles"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/sheeets_update_paths" />
+        </provider>
+    </application>
+</manifest>

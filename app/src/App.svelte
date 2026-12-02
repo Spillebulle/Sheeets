@@ -1,9 +1,12 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { api, leaveServer, route, server, session, shell } from "./lib/client.svelte";
   import { applyTheme, loadTheme } from "./lib/theme";
+  import { watch } from "./lib/updater.svelte";
   import TopBar from "./components/TopBar.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import BottomBar from "./components/BottomBar.svelte";
+  import UpdateNotice from "./components/UpdateNotice.svelte";
   import Server from "./routes/Server.svelte";
   import Setup from "./routes/Setup.svelte";
   import SignIn from "./routes/SignIn.svelte";
@@ -17,6 +20,7 @@
   import Setlists from "./routes/Setlists.svelte";
 
   applyTheme(loadTheme());
+  onMount(watch);
 
   let setupNeeded: boolean | null = $state(null);
   let unreachable = $state("");
@@ -37,6 +41,12 @@
       .catch((e) => { if (asked === server.base) unreachable = e.message; });
   });
 </script>
+
+<!-- Before there is a library too: an app too old for its server is the one
+     that needs it most. -->
+{#if waiting || unreachable || setupNeeded || (setupNeeded === false && !session.token)}
+  <div class="over"><UpdateNotice /></div>
+{/if}
 
 {#if waiting}
   <Server />
@@ -66,6 +76,7 @@
 {:else}
   <div class="shell">
     <TopBar />
+    {#if route.parts[0] !== "edit" && route.parts[0] !== "proof" && route.parts[0] !== "settings"}<UpdateNotice />{/if}
     <div class="body">
       {#if route.parts[0] !== "edit"}<Sidebar />{/if}
       <main class="content">
@@ -95,6 +106,7 @@
   .stuck { display: flex; flex-direction: column; align-items: center; gap: var(--s3); text-align: center; }
   .hint { margin: 0; font-size: var(--text-small); color: var(--text-dim); overflow-wrap: anywhere; }
   .actions { display: flex; gap: var(--s2); }
+  .over { position: fixed; inset: 0 0 auto 0; z-index: 5; padding-top: env(safe-area-inset-top); }
   .shell { height: 100%; display: flex; flex-direction: column; }
   .body { flex: 1; display: flex; min-height: 0; }
   .content { flex: 1; overflow: auto; padding: var(--s5); min-width: 0; }

@@ -36,3 +36,9 @@ src/sheeets/server/web/
 # release workflow and is not kept.
 app/src-tauri/target/
 app/src-tauri/gen/
+
+# What Tauri writes into its own Android plugin at a build.
+app/src-tauri/android-update/android/.tauri/
+app/src-tauri/android-update/permissions/
+app/src-tauri/android-update/Cargo.lock
+app/src-tauri/android-update/target/

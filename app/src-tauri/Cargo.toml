@@ -38,6 +38,22 @@ tauri-build = { version = "2.6", features = [] }
 [dependencies]
 tauri = { version = "2.11", features = [] }
 tauri-plugin-opener = "2.5"
+serde = { version = "1", features = ["derive"] }
+
+# Fetching a newer release (`src/update.rs`). Windows brings its own TLS, which
+# also spares the ARM64 build a C compiler for another processor; Linux has
+# rustls, so that the packages depend on no OpenSSL. Android fetches in Kotlin.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+sha2 = "0.11"
+
+[target.'cfg(windows)'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "native-tls"] }
+
+[target.'cfg(all(not(windows), not(target_os = "android")))'.dependencies]
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-sheeets-update = { path = "android-update" }
 
 [profile.release]
 codegen-units = 1

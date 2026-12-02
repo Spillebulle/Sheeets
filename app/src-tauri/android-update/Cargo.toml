@@ -1,0 +1,16 @@
+[package]
+name = "tauri-plugin-sheeets-update"
+version = "0.0.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "The Android half of the app updating itself: fetch the APK, hand it to the system's installer"
+publish = false
+# What makes tauri-build put `android/` into the generated Gradle project.
+links = "tauri-plugin-sheeets-update"
+
+[build-dependencies]
+tauri-plugin = { version = "2.8", features = ["build"] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2.11", default-features = false }
