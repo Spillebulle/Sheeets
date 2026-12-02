@@ -14,14 +14,15 @@
   import { tick, untrack } from "svelte";
   import { api, go, shell } from "../lib/client.svelte";
   import { isFull, onFull, setFull } from "../lib/fullscreen";
+  import { shapeSeen } from "../lib/offline/link.svelte";
   import { describe, ordered, position, type Action, type ActionKind, type Hint } from "../lib/history";
   import { flat, simplify, strokePath, type Pt } from "../lib/ink";
   import {
     anchorAt, barNumbered, barRect, bounds, clampSize, firstBarOn, foldAt, laidOut, movedTo, newId, pageOfBar, place, scaledBy,
     spanBetween, topAt, unitOf, type Marking, type PageIndex, type Placed, type Rect, type Text, type View,
   } from "../lib/marks";
-  import { Markings, markingsFor, type Op, type Pulled } from "../lib/markstore";
-  import { indexPath, picture, pictureNow, remembered, scanPath, scanWidth, scorePath, type Live, type Picked } from "../lib/pages";
+  import { Markings, markingsFor, marksSender, type Op, type Pulled } from "../lib/markstore";
+  import { indexPath, picture, pictureNow, remembered, SCAN_WIDTH, scanPath, scanWidth, scorePath, type Live, type Picked } from "../lib/pages";
   import {
     ANIMATION_MS, BUILT_IN, inForce, levelOf, MARGINS, NOTHING, placeOf, printOf, surroundOf, withLevel, withValues,
     type AllPrefs, type Key, type Overrides, type Prefs, type Scope,
@@ -159,7 +160,7 @@
     if (l.kind !== "page") return null;
     const e = entries[l.entry];
     if (!e) return null;
-    if (e.surface === "scan") return scanPath(e.pieceId, l.page, scanWidth(Math.max(screen_.width, screen_.height), devicePixelRatio));
+    if (e.surface === "scan") return scanPath(e.pieceId, l.page, shell ? SCAN_WIDTH : scanWidth(Math.max(screen_.width, screen_.height), devicePixelRatio));
     return e.versionId ? scorePath(e.versionId, prof(e), l.page, e.indexes[prof(e)]?.drawn) : null;
   }
   const screen_ = window.screen;
@@ -204,12 +205,7 @@
   function indexOfEntry(key: string): number { return entries.findIndex((e) => e.key === key); }
 
   function sender(e: { pieceId: string; versionId: string | null }) {
-    return (ops: Op[], after: number, history: number): Promise<Pulled> => {
-      const version = e.versionId ?? undefined;
-      return ops.length
-        ? api.post<Pulled>(`/api/pieces/${e.pieceId}/annotations`, { ops, after, version, history })
-        : api.get<Pulled>(`/api/pieces/${e.pieceId}/annotations?after=${after}&history=${history}${version ? `&version=${version}` : ""}`);
-    };
+    return marksSender(api, e.pieceId, e.versionId);
   }
 
   const syncTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -255,10 +251,11 @@
       const marks = markingsFor(piece.id, () => {
         entries = entries.map((e) => (e.pieceId === piece.id ? { ...e, rev: e.rev + 1 } : e));
       });
+      await marks.recalled();
       patch(i, {
         piece, versionId, title: blank.title || piece.title, scanPages, doubts, surface, marks,
         indexes: index ? { [prof(blank)]: index } : {}, hidden: bookmark?.hidden ?? [],
-        problem: !index && !scanPages ? (problem || "This piece has not been read yet and has no scan to show.") : "",
+        problem: !index && !scanPages ? (problem || (piece.unsent && "This piece is on this device only. It can be opened when it has been sent to the server.") || "This piece has not been read yet and has no scan to show.") : "",
       });
       marks.sync(sender({ pieceId: piece.id, versionId }));
     } catch (e) {
@@ -274,6 +271,7 @@
       if (settings.full && !full) await setFull(true);
       await settled();
       sheet = measure();
+      shapeSeen(sheet);
       // The settings first: what a piece opens on and how it is printed are among them.
       try { prefsAll = await loadPrefs(api); }
       catch (e) { notice = `The viewer's settings could not be fetched (${(e as Error).message}); the built-in ones are in use.`; }
@@ -350,6 +348,7 @@
     await remap(() => {
       entries = entries.map((e, i) => (loaded[i] ? { ...e, indexes: { ...e.indexes, [prints[i]]: loaded[i] as PageIndex } } : e));
       sheet = next;
+      shapeSeen(next);
     });
   }
 

@@ -11,6 +11,7 @@ import {
   jumpPlan, ordered, redoTarget, replay, reversal, taken, undoTarget,
   type Action, type ActionKind, type ActionRecord, type ActionState,
 } from "./history";
+import type { Api } from "./api";
 import { newId, type Marking } from "./marks";
 
 export type Op =
@@ -26,10 +27,18 @@ export type Pulled = {
 };
 
 export type Kept = { pending: Op[]; refused: Op[] };
+/** A piece's markings as last seen, for opening it with no network. */
+export type Seen = {
+  live: Marking[]; gone: Marking[]; actions: Action[]; more: boolean; cursor: number; past: number;
+  maps: Record<string, (number | null)[]>;
+};
 
 export interface Keeper {
   load(piece: string): Kept;
   save(piece: string, kept: Kept): void;
+  /** The app keeps what it has seen too; a browser tab does not. */
+  keep?(piece: string, seen: Seen | null): void;
+  recall?(piece: string): Promise<Seen | undefined>;
 }
 
 const KEY = "sheeets.marks.";
@@ -79,6 +88,24 @@ export class Markings {
     this.refused = kept.refused;
     // What was drawn and not yet sent is on the page from the start.
     for (const op of this.pending) this.fold(op);
+  }
+
+  private recalling: Promise<void> | null = null;
+  /** What this device saw the last time is on the page, and only what is new
+   *  since then is asked for.  Before the first `sync`. */
+  recalled(): Promise<void> {
+    this.recalling ??= (async () => {
+      const seen = await this.keeper.recall?.(this.piece).catch(() => undefined);
+      if (!seen || this.cursor || this.past) return;
+      for (const m of seen.live) if (!this.live.has(m.id)) this.live.set(m.id, m);
+      for (const m of seen.gone) if (!this.live.has(m.id)) this.gone.set(m.id, m);
+      const mine = this.actions.filter((a) => !seen.actions.some((s) => s.id === a.id));
+      this.actions = ordered([...seen.actions, ...mine]);
+      Object.assign(this, { more: seen.more, cursor: seen.cursor, past: seen.past, maps: seen.maps });
+      for (const op of this.pending) this.fold(op);
+      this.onChange();
+    })();
+    return this.recalling;
   }
 
   private fold(op: Op): void {
@@ -183,6 +210,10 @@ export class Markings {
     for (const op of this.pending) this.fold(op);
     this.cursor = Math.max(this.cursor, pulled.cursor);
     if (pulled.maps) this.maps = pulled.maps;
+    this.keeper.keep?.(this.piece, {
+      live: [...this.live.values()], gone: [...this.gone.values()], actions: this.actions, more: this.more,
+      cursor: this.cursor, past: this.past, maps: this.maps,
+    });
     this.onChange();
   }
 
@@ -218,6 +249,7 @@ export class Markings {
         this.refused.push(...lot);
         this.pending = this.pending.slice(lot.length);
         this.keeper.save(this.piece, { pending: this.pending, refused: this.refused });
+        this.keeper.keep?.(this.piece, null);       // it has what was refused in it
         this.trouble = `${lot.length} change${lot.length === 1 ? " was" : "s were"} refused by the server and kept on this device: ${error?.message ?? ""}`;
       } else {
         this.trouble = this.pending.length
@@ -231,12 +263,30 @@ export class Markings {
 }
 
 const opened = new Map<string, Markings>();
+let keeper = browserKeeper;
+/** The app keeps its markings in its own copy (`offline/link.svelte.ts`). */
+export function keepMarkingsIn(other: Keeper): void { keeper = other; opened.clear(); }
+
+export function marksSender(api: Pick<Api, "get" | "post">, piece: string, version: string | null): Sender {
+  return (ops, after, history) => (ops.length
+    ? api.post<Pulled>(`/api/pieces/${piece}/annotations`, { ops, after, version: version ?? undefined, history })
+    : api.get<Pulled>(`/api/pieces/${piece}/annotations?after=${after}&history=${history}${version ? `&version=${version}` : ""}`));
+}
+
+/** Send what was drawn on a piece and take in what others drew, without
+ *  opening it.  It is the same object the viewer has, if it has it. */
+export async function markingsKept(api: Pick<Api, "get" | "post">, piece: string, version: string | null): Promise<void> {
+  const marks = opened.get(piece) ?? new Markings(piece, keeper);
+  opened.set(piece, marks);
+  await marks.recalled();
+  await marks.sync(marksSender(api, piece, version));
+}
 
 /** The markings of a piece for as long as the tab lives: opened again (with
  *  or without a network) they are what they were, history included. */
 export function markingsFor(piece: string, onChange: () => void): Markings {
   let found = opened.get(piece);
-  if (!found) { found = new Markings(piece); opened.set(piece, found); }
+  if (!found) { found = new Markings(piece, keeper); opened.set(piece, found); }
   found.onChange = onChange;
   return found;
 }

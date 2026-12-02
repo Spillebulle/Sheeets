@@ -1,0 +1,154 @@
+// The app with its network cut, closed and opened again, used, and connected
+// again. The browser is told it is the app and only `/api` is cut: the app's
+// own files are on the device.
+// node tools/offline-walk.mjs <base-url> <token-file> <piece-with-scan-and-reading> <out-dir> <a.pdf>
+// It renames the piece, draws on it, answers a doubt and makes a set list.
+import { chromium } from "playwright-core";
+import { mkdirSync, readFileSync } from "node:fs";
+
+const [base, tokenFile, piece, out, pdf] = process.argv.slice(2);
+const token = readFileSync(tokenFile, "utf8").trim();
+mkdirSync(out, { recursive: true });
+const browser = await chromium.launch({ channel: "msedge" });
+let bad = 0, n = 0;
+const check = (what, ok, more = "") => { if (!ok) bad++; console.log(`${ok ? "ok " : "BAD"} ${what}${more !== "" ? ` (${more})` : ""}`); };
+const server = async (path) => (await fetch(base + path, { headers: { Authorization: `Bearer ${token}` } })).json();
+
+const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+await context.addInitScript(([t, b]) => {
+  window.__TAURI_INTERNALS__ = { invoke: async () => null, transformCallback: () => 0 };
+  localStorage.setItem("sheeets.token", t);
+  localStorage.setItem("sheeets.server", b);
+}, [token, base]);
+const page = await context.newPage();
+page.on("pageerror", (e) => { bad++; console.log("pageerror", e.message); });
+page.on("dialog", (d) => d.accept());
+const shot = (what) => page.screenshot({ path: `${out}/${String(++n).padStart(2, "0")}-${what}.png` });
+const at = async (hash, what) => { await page.goto(`${base}/#/${hash}`); await page.reload(); await page.locator(what).first().waitFor({ timeout: 15000 }); };
+
+// ------------------------------------------------------- everything comes here
+await at("settings", "text=Keep the whole library");
+let t0 = Date.now();
+await page.locator("text=Everything was here").waitFor({ timeout: 300000 });
+console.log(`   ${((Date.now() - t0) / 1000).toFixed(1)} s to fetch it: ${(await page.locator("text=Everything was here").textContent()).trim()}`);
+await shot("settings");
+
+// --------------------------------------------------------------- the cut
+let cut = true, asked = 0;
+await context.route("**/api/**", (route) => { if (cut) { asked++; return route.abort("internetdisconnected"); } return route.continue(); });
+const old = await server(`/api/pieces/${piece}`);
+
+t0 = Date.now();
+await at("library", ".piece .title");
+check("the library opens with no network", (await page.locator(".piece").count()) === (await server("/api/pieces")).length, `${Date.now() - t0} ms`);
+await page.locator(".topbar .badge", { hasText: "Offline" }).waitFor();
+check("and says so", true);
+await shot("library");
+
+t0 = Date.now();
+await at(`view/${piece}`, ".screen.shown canvas");
+check("a piece never opened on this device opens", true, `${Date.now() - t0} ms, ${await page.locator(".viewer").getAttribute("data-where")}`);
+await page.waitForTimeout(700);
+await shot("stand");
+await page.setViewportSize({ width: 1280, height: 800 });
+const print = await page.locator(".viewer").getAttribute("data-print");
+await page.waitForFunction((p) => document.querySelector(".viewer").dataset.print !== p, print, { timeout: 10000 }).catch(() => {});
+check("and lying down", (await page.locator(".screen.shown canvas").count()) === 2, await page.locator(".viewer").getAttribute("data-where"));
+await shot("stand-lying");
+await page.setViewportSize({ width: 800, height: 1280 });
+await page.waitForTimeout(1500);
+
+const bar = async () => { if (!(await page.locator(".bar").count())) await page.touchscreen.tap(400, 640); await page.locator(".bar").waitFor(); };
+await bar();
+await page.locator(".bar .seg button", { hasText: "Scan" }).tap();
+await page.locator(".screen.shown .paper img, .screen.shown canvas").first().waitFor();
+await page.waitForTimeout(600);
+await shot("scan");
+check("and its scan", /Page 1 of/.test(await page.locator(".viewer").getAttribute("data-where")));
+await bar();
+await page.locator(".bar .seg button", { hasText: "Engraved" }).tap();
+await page.waitForTimeout(600);
+await bar();
+
+await page.getByRole("button", { name: "Write on the page" }).tap();
+await page.waitForTimeout(800);
+const marks = () => page.locator(".screen.shown svg.marks path").count();
+const drawn = await marks();
+const cdp = await context.newCDPSession(page);
+const touch = (type, points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y]) => ({ x, y })) });
+await touch("touchStart", [[300, 400]]);
+for (let k = 1; k <= 8; k++) await touch("touchMove", [[300 + k * 15, 400 + (k % 2) * 8]]);
+await touch("touchEnd", []);
+await page.waitForTimeout(800);
+check("a stroke is drawn", (await marks()) === drawn + 1);
+
+// ------------------------------------------------- what is said meanwhile
+await at("library", ".piece .title");
+const row = page.locator(".piece", { hasText: old.title }).first();
+await row.getByRole("button", { name: /^Rename/ }).tap();
+await page.getByLabel("Title").fill("Renamed offline");
+await page.keyboard.press("Enter");
+await page.locator(".piece .title", { hasText: "Renamed offline" }).waitFor();
+check("a piece is renamed", true);
+
+await at("setlists", "input");
+await page.getByPlaceholder(/name/i).first().fill("Made offline");
+await page.keyboard.press("Enter");
+await page.waitForFunction(() => /setlists\/.+/.test(location.hash));
+const list = (await page.evaluate(() => location.hash)).split("/").pop();
+await page.getByRole("button", { name: /Add pieces/i }).first().tap();
+await page.getByRole("button", { name: /Renamed offline/ }).first().tap();
+await page.waitForTimeout(1200);
+await shot("set-list");
+
+await at(`review/${piece}`, "text=Right");
+await page.waitForTimeout(800);
+await shot("review");
+const open = (await server(`/api/versions/${old.current_version_id}`)).doubts.filter((d) => d.state === "open").length;
+await page.getByRole("button", { name: "Right", exact: true }).first().tap();
+await page.waitForTimeout(600);
+
+await at("upload", ".drop");
+await page.locator("input[type=file]").setInputFiles(pdf);
+await page.getByRole("button", { name: "Keep as scan only" }).tap();
+await page.getByRole("button", { name: "Upload 1 piece" }).tap();
+await page.locator("text=On this device only").waitFor();
+check("an upload waits on the device", true);
+await shot("upload");
+
+await at(`edit/${piece}`, ".editor, .error");
+await page.waitForTimeout(1500);
+await shot("editor");
+check("the editor says it needs the server", (await page.locator(".error", { hasText: /offline|server/i }).count()) > 0, (await page.locator(".error").allTextContents()).join("; "));
+
+// --------------------------------------------------- closed, opened, the same
+await at(`view/${piece}`, ".screen.shown canvas");
+await page.waitForTimeout(800);
+check("closed and opened again, the stroke is still there", (await marks()) === drawn + 1, `${await marks()} of ${drawn + 1}`);
+await at("settings", "text=Keep the whole library");
+const waiting = Number(/(\d+) changes? (?:is|are) waiting/.exec(await page.locator("body").innerText())?.[1] ?? 0);
+check("and everything said is waiting", waiting >= 6, waiting);
+await shot("waiting");
+check("the server knows nothing of it", (await server(`/api/pieces/${piece}`)).title === old.title);
+
+// ------------------------------------------------------------ connected again
+cut = false;
+t0 = Date.now();
+await page.waitForFunction(() => !/waiting now/.test(document.body.innerText) && !document.querySelector(".topbar .badge"), null, { timeout: 60000 });
+console.log(`   ${((Date.now() - t0) / 1000).toFixed(1)} s from the network being back to everything sent`);
+check("nothing was refused", (await page.locator(".refused").count()) === 0, (await page.locator(".refused").allTextContents()).join("; "));
+const now = await server(`/api/pieces/${piece}`);
+check("the server has the name", now.title === "Renamed offline", now.title);
+const made = await server(`/api/setlists/${list}`);
+check("and the set list with its piece", made.name === "Made offline" && made.items?.[0]?.piece_id === piece, JSON.stringify(made).slice(0, 120));
+check("and the answer", (await server(`/api/versions/${old.current_version_id}`)).doubts.filter((d) => d.state === "open").length === open - 1);
+const annotations = await server(`/api/pieces/${piece}/annotations?after=0&history=0`);
+check("and the stroke", annotations.added.filter((m) => m.kind === "ink").length >= 1, annotations.added.length);
+check("and the upload", (await server("/api/pieces")).some((p) => p.uploads.length && !p.job && !p.current_version_id));
+await at("library", ".piece .title");
+check("and the library shows it as any piece", (await page.locator("text=On this device only").count()) === 0);
+await shot("after");
+console.log(`   ${asked} requests met the cut`);
+await browser.close();
+console.log(bad ? `${bad} wrong` : "all right");
+process.exit(bad ? 1 : 0);

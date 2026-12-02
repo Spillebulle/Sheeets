@@ -11599,3 +11599,23 @@ coarse, and passed in a browser pretending to be a tablet. On Android 14's
 emulator the old two columns came back: the app was told of a mouse. A tablet
 with a pen or a keyboard cover may be too. `app/src/lib/touch.ts` goes by the
 system instead, and `tools/android_stand.py` takes the pictures.
+
+## Everything on the device (2026-12-02)
+
+The owner, with the tablet's network off: everything says it cannot reach the
+server. The design is in `docs/apps.md`, "The copy on the device". Measured on
+this PC in Edge, told it is the app, against a server of 21 made-up pieces and
+one of real size:
+
+- the whole library is 6 MB there (engraving packed to a fifth; a real scan at
+  2200 pixels is 0.2 to 0.4 MB a page, so a real piece is several MB). The
+  first time took 44 s, nearly all of it the server drawing each piece in two
+  shapes; with them drawn, 8 s;
+- cold start with the network cut to the library: 0.2 s; a piece never opened
+  on the device: 0.4 s;
+- eight changes made offline, the page reloaded between them, all on the
+  server 5 s after the network was back.
+
+A page laid out in the screen's own shape is drawn when it is first asked for:
+4 s for the owner's part on the live server. The server now remembers the last
+four ways it was asked (in memory) and draws a new version that way ahead.

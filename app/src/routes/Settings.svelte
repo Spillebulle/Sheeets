@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ArrowLeft } from "@lucide/svelte";
-  import { api, leaveServer, server, shell } from "../lib/client.svelte";
+  import { api, leaveServer, server, shell, signOut, way } from "../lib/client.svelte";
+  import { bytes, leaving, link, lookNow, refusalsSeen, setKeeping } from "../lib/offline/link.svelte";
   import { external } from "../lib/external";
   import UpdateNotice from "../components/UpdateNotice.svelte";
   import { check, setLook, update } from "../lib/updater.svelte";
@@ -74,6 +75,7 @@
   // The app only.  This device's token is the old server's: it is signed out
   // there if the server can be reached, and forgotten here either way.
   async function changeServer() {
+    if (!leaving()) return;
     const mine = devices.find((d) => d.this);
     if (mine) await api.del(`/api/devices/${mine.id}`).catch(() => {});
     leaveServer();
@@ -81,8 +83,10 @@
 
   async function revoke(device: Device) {
     error = "";
+    if (device.this && !leaving()) return;
     try {
       await api.del(`/api/devices/${device.id}`);
+      if (device.this) { signOut(); await way.forget(); return; }
       await load();
     } catch (e) {
       error = (e as Error).message;
@@ -133,6 +137,37 @@
     </div>
   </div>
 </section>
+
+{#if link.here}
+<section>
+  <div class="eyebrow">Without a network</div>
+  <div class="setting">
+    <div class="grow">
+      <div class="title">Keep the whole library on this device</div>
+      <div class="hint">{#if !link.on}Off. Pieces open only while the server can be reached.
+        {:else if link.busy}Fetching{link.total ? `: ${link.done} of ${link.total} pieces here, ${bytes(link.size)}` : ""}.
+        {:else if link.checked}{link.pieces} {link.pieces === 1 ? "piece" : "pieces"}, {bytes(link.size)}. Everything was here <span title={full(link.checked / 1000)}>{relative(link.checked / 1000)}</span>.
+        {:else}Not everything is here yet.{/if}</div>
+      {#if link.trouble}<div class="hint">{link.trouble}</div>{/if}
+    </div>
+    <div class="seg" role="group" aria-label="Keep the whole library on this device">
+      <button class:on={link.on} aria-pressed={link.on} onclick={() => setKeeping(true)}>Yes</button>
+      <button class:on={!link.on} aria-pressed={!link.on} onclick={() => setKeeping(false)}>No</button>
+    </div>
+    <button class="btn outline" disabled={!link.on || link.busy || !link.online} onclick={lookNow}>Fetch now</button>
+  </div>
+  <p class="hint">With no network you can play, write on a page, change set lists, rename pieces, answer doubts, proofread and add uploads.
+    All of it is sent when the server can be reached again{link.waiting ? `: ${link.waiting} ${link.waiting === 1 ? "change is" : "changes are"} waiting now` : ""}.
+    The editor, taking a suggested bar and reading a scan need the server.</p>
+  {#if link.refused.length}
+    <div class="card refused">
+      <div class="title">The server did not accept {link.refused.length === 1 ? "one change" : `${link.refused.length} changes`} made here</div>
+      {#each link.refused as r}<div class="hint">{r.what}: {r.why}</div>{/each}
+      <button class="btn outline" onclick={refusalsSeen}>Remove this notice</button>
+    </div>
+  {/if}
+</section>
+{/if}
 
 {#if shell}
 <section>
@@ -228,6 +263,7 @@
 
 <style>
   .address { overflow-wrap: anywhere; font-family: var(--font-figure); font-size: var(--text-small); }
+  .refused { padding: var(--s3); display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
   .maker { display: flex; gap: var(--s2); }
   .maker .field { flex: 1; }
   .token { display: block; padding: var(--s2) var(--s3); background: var(--field); border: 1px solid var(--line); border-radius: var(--r-ctl); font-family: var(--font-figure); font-size: var(--text-small); color: var(--text-strong); overflow-wrap: anywhere; user-select: all; }

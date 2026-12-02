@@ -103,3 +103,19 @@ def test_what_a_device_named_is_one_thing_however_often_it_is_sent(signed_in, wo
 def test_an_id_that_could_not_be_one_is_refused(signed_in):
     assert put(signed_in, id="../x").status_code == 422
     assert signed_in.post("/api/setlists", json={"id": "a b", "name": "x"}).status_code == 422
+
+
+def test_a_new_version_is_drawn_for_the_screens_that_asked_before(signed_in, worker):
+    put(signed_in)
+    first = finish(signed_in, worker, plain(A, B), [])
+    assert signed_in.get(f"/api/versions/{first}/view/s2100x3350?instruments=lines").status_code == 200
+    put(signed_in)
+    second = finish(signed_in, worker, plain(A, B), [])
+    store = signed_in.app.state.store
+    with store.db() as db:
+        db.execute("DELETE FROM renders WHERE version_id = ?", (second,))
+        row = db.execute("SELECT * FROM versions WHERE id = ?", (second,)).fetchone()
+    signed_in.app.state.view_ready(row)
+    with store.db(write=False) as db:
+        kinds = {r["kind"] for r in db.execute("SELECT kind FROM renders WHERE version_id = ?", (second,))}
+    assert any("s2100x3350" in kind and "i.lines" in kind for kind in kinds)

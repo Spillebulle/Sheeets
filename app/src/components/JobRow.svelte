@@ -19,7 +19,7 @@
     class:caution={state === "running"}></span>
   <div class="grow">
     <div class="title">{piece.title}</div>
-    <div class="meta"><span title={full(piece.created)}>{relative(piece.created)}</span> · {pages}{#if state === "kept" && !piece.current_version_id}{" · Scan only, not read"}{/if}</div>
+    <div class="meta"><span title={full(piece.created)}>{relative(piece.created)}</span> · {pages}{#if piece.unsent}{" · On this device only, sent when the server can be reached"}{:else if state === "kept" && !piece.current_version_id}{" · Scan only, not read"}{/if}</div>
     {#if state === "running" || state === "queued"}
       <div class="progress">
         <div class="track" role="progressbar" aria-label={shown.label}
@@ -37,14 +37,14 @@
       <button class="btn ghost icon" onclick={onrescan} title="Read again with the engines as they are now"
         aria-label={`Read ${piece.title} again`}><RotateCw size={16} strokeWidth={1.5} /></button>
     {/if}
-    {#if onrescan && !piece.job && !piece.current_version_id}
+    {#if onrescan && !piece.job && !piece.current_version_id && !piece.unsent}
       <button class="btn outline" onclick={onrescan} title="Turn the scan into notation">Read the music</button>
     {/if}
     {#if ondelete}
       <button class="btn ghost icon" onclick={ondelete} title="Delete this piece"
         aria-label={`Delete ${piece.title}`}><Trash2 size={16} strokeWidth={1.5} /></button>
     {/if}
-    {#if !piece.current_version_id && piece.uploads.length}
+    {#if !piece.current_version_id && piece.uploads.length && !piece.unsent}
       <a class="btn outline" href={`#/view/${piece.id}`} title="Open the scan on the stand"><BookOpen size={16} strokeWidth={1.5} />Open</a>
     {:else if piece.current_version_id}
       <a class="btn outline" href={`#/review/${piece.id}`}>Review<ChevronRight size={16} strokeWidth={1.5} /></a>

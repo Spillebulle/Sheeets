@@ -4,6 +4,16 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.1.4
+
+- The app keeps the whole library on the device: the engraving and the scan of every piece, your markings, set lists, doubts and feedback. With no network it starts and everything opens, also pieces never opened on that device before.
+- With no network you can play, write on a page, make and change set lists, rename and delete pieces, answer doubts, proofread, and add uploads. It is kept on the device, also if the app is closed, and sent in order when the server can be reached again. The top bar says Offline and how much is waiting.
+- If the server does not accept something you did offline, Settings says what and why. Nothing is dropped without a word.
+- The editor, taking a suggested bar and having a scan read need the server, and say so.
+- Settings, Without a network, shows how much is on the device and when it was last brought up to date, and turns it off. Signing out removes it.
+- Markings not yet sent are kept in a larger place than before and are sent for every piece, not only the one that is open.
+- A new version of a piece is drawn ahead for the screens you use, so it opens at once.
+
 ## 0.1.3
 
 - In the apps, the staff lines, stems and barlines were missing from the music in the editor, Review and Proofread. This came with 0.1.2 and is fixed. The browser was never affected.

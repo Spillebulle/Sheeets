@@ -14,12 +14,21 @@ export const session = $state({
   notice: "" as string,
 });
 
-export const api = new Api(() => server.base, () => session.token, (why) => signOut(why));
+/** How a request goes out.  In the app its own copy stands between
+ *  (`offline/link.svelte.ts`), and is forgotten when somebody signs out. */
+export const way = {
+  fetch: (input: string, init?: RequestInit): Promise<Response> => fetch(input, init),
+  forget: async (): Promise<void> => {},
+  entered: (): void => {},
+};
+
+export const api = new Api(() => server.base, () => session.token, (why) => signOut(why), (input, init) => way.fetch(input, init));
 
 export function signIn(token: string): void {
   saveToken(token);
   session.token = token;
   session.notice = "";
+  way.entered();
 }
 
 export function signOut(why = ""): void {
@@ -32,7 +41,7 @@ export function signOut(why = ""): void {
  *  server that made it, so a different address starts signed out.  False
  *  when the address could not be kept and will be asked for again. */
 export function useServer(url: string): boolean {
-  if (url !== server.base) signOut();
+  if (url !== server.base) { signOut(); way.forget(); }
   const kept = saveServer(url);
   server.base = url;
   return kept;
@@ -40,7 +49,8 @@ export function useServer(url: string): boolean {
 
 /** Forget the server and start again at the address screen.  The page is
  *  loaded afresh: pictures and answers held in memory are that server's. */
-export function leaveServer(): void {
+export async function leaveServer(): Promise<void> {
+  await way.forget().catch(() => {});
   clearToken();
   clearServer();
   location.hash = "";

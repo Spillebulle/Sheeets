@@ -23,6 +23,9 @@ def adb(*words: str, binary: bool = False):
     return done.stdout if binary else (done.stdout + done.stderr).decode(errors="replace")
 
 
+shots = Path("shots")
+
+
 def shot(name: str) -> None:
     shots.mkdir(parents=True, exist_ok=True)
     (shots / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p", binary=True))

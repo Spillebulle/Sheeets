@@ -257,11 +257,10 @@ the background, and pages already fetched turn with no network. Markings
 drawn meanwhile wait and are sent later. Going back into a piece that was
 open earlier in the same tab works from what the tab remembers.
 
-Not covered: starting the app, or reloading the page, with no network (the
-app itself is not kept offline; that is the Tauri shell's job in the first
-design's milestone 3). A piece never opened in this tab. A print size, or a shape of screen, not
-shown before. Set-list changes made offline are not queued: the editor says
-"Not saved".
+In a browser that is all: starting or reloading the page needs the server, and
+so do a piece never opened in this tab, a print size or a shape of screen not
+shown before, and changes to a set list. The app keeps the whole library and
+does all of these (`docs/apps.md`, "The copy on the device").
 
 ## For developers
 

@@ -22,11 +22,6 @@ exe>` before a release.
 
 Not in it:
 
-- **No offline cache and no sync.** Every page comes from the server. Pages
-  already fetched stay in memory until the app is closed, as in a browser
-  tab; a cold start with no network shows "The server could not be reached",
-  Try again and Change server. The design's milestone 3 has the cache; this
-  is the shell without it.
 - **No reading of pages** on any device. Local processing on the desktop is
   milestone 5.
 - **No macOS or iOS build**, no Windows `.msi`, no Arch package, and the
@@ -35,6 +30,54 @@ Not in it:
   first release could leave out.
 - **Nothing native for the stand**: no keep-awake beyond what the page's own
   wake lock gets, no low-latency ink, no window size remembered.
+
+## The copy on the device
+
+`app/src/lib/offline/`. Every request of the interface goes through one
+fetcher, and in the app that is `Local` (`local.ts`). No screen knows whether
+the server answered or the device did.
+
+| file | what it is |
+|---|---|
+| `shelf.ts` | the WebView's own database (IndexedDB), and one in memory for the tests. Text is kept packed |
+| `local.ts` | what the server answers is kept as it passes; with no network it is answered from there. Says when the server is there again |
+| `changes.ts` | what can be said with no network, and what each does to the kept answers |
+| `keep.ts` | the whole look at the library: what a screen would ask for, for every piece |
+| `link.svelte.ts` | when: at the start, when the network is back, every quarter of an hour, and 20 seconds after a change |
+
+The rules:
+
+- **What can wait can be sent twice.** Each change in `changes.ts` either says
+  how something is to be, or makes something under an id the device chose, and
+  the server takes such an id again as the same thing
+  (`tests/test_server_device.py`). A request whose answer was lost is sent
+  again. A new write is added there with its effect, or it needs the server.
+- **While anything waits, the server is not asked how things are.** Its answer
+  would lack what was said here. The queue goes first.
+- **The server has the last word.** A change it refuses is set aside and named
+  in Settings, and what is behind it goes. One it fails at (a 500) is tried
+  five times first. Two devices that change one set list offline: the whole
+  list sent last stands, as it does online.
+- **A screen waits four seconds** for the server when there is a copy. The
+  answer is kept when it does come.
+- Engraved pages are kept in the shapes this device has shown them in, upright
+  and lying; before the viewer has been opened the whole screen is guessed. An
+  other shape with no network shows the nearest there is.
+- Markings and the viewer's settings have their own queues (`markstore.ts`,
+  `prefstore.ts`); the app keeps the first in the same database.
+- Signing out empties it, and asks first if something is unsent. A token the
+  server no longer takes does not: what waits is sent when somebody signs in.
+
+Not possible with no network, because the server makes a new version of the
+music: the editor, taking what a doubt offers, reading a scan, importing,
+exporting. An upload made offline can be opened when it has been sent.
+
+In a browser there is no copy: the page itself comes from the server.
+
+`node app/tools/offline-walk.mjs <url> <token-file> <piece> <out> <a.pdf>` goes
+through all of it in a browser told it is the app, and
+`tools/android_offline.py` through the main part on an Android device. Run the
+first after a change to a screen that writes, the second before a release.
 
 ## Which server
 

@@ -1026,6 +1026,17 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                            (row["id"], kind, 0, 0, store.put_blob(index)))
         return kind
 
+    # How pages were last asked for, the newest last: each device has its own
+    # shape of screen, and a version made from now on is drawn for them before
+    # it is opened.
+    asked: dict[tuple, None] = {}
+
+    def ready(row) -> None:
+        for how in list(asked):
+            drawn(row, *how)
+
+    app.state.view_ready = ready
+
     forever = {"Cache-Control": "private, max-age=31536000, immutable"}
 
     @app.get("/api/versions/{version_id}/view/{profile}")
@@ -1038,7 +1049,12 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         starts, `texts` on which side of the staff the words stand,
         `instruments` whether a player's several stand under each other."""
         row = version_row(device, version_id)
-        kind = drawn(row, profile, hide, movements, head, texts, instruments)
+        how = (profile, hide, movements, head, texts, instruments)
+        kind = drawn(row, *how)
+        asked.pop(how, None)
+        asked[how] = None
+        while len(asked) > 4:
+            asked.pop(next(iter(asked)))
         # `drawn` changes whenever the pictures would: the interface puts it in
         # their addresses, which are kept for good, and asks for this anew.
         index = {**json.loads(kept(version_id, kind, 0)),

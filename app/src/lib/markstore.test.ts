@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Action } from "./history";
-import { Markings, type Keeper, type Kept, type Op, type Pulled, type Said } from "./markstore";
+import { Markings, type Keeper, type Kept, type Op, type Pulled, type Said, type Seen } from "./markstore";
 import type { Marking, Stamp } from "./marks";
 
 const mark = (id: string): Stamp => ({ id, kind: "stamp", layer: "mine", colour: "red", stamp: "breath", size: 1,
@@ -388,5 +388,29 @@ describe("two devices and one history", () => {
     const moveRow = laptop.undo();                  // the laptop takes its move back: x2 off, x back
     expect(moveRow?.missed).toBe(0);
     expect(ids(laptop)).toEqual(["x"]);
+  });
+});
+
+describe("the app, which keeps what it has seen", () => {
+  const keeper = () => {
+    const inner = memory(), seen: Record<string, Seen> = {};
+    return { ...inner, seen, keep: (p: string, s: Seen | null) => { if (s) seen[p] = structuredClone(s); else delete seen[p]; }, recall: async (p: string) => structuredClone(seen[p]) };
+  };
+
+  it("opens a piece with no network as it was, with what was drawn since on it, and then asks only for what is new", async () => {
+    const k = keeper();
+    const first = new Markings("p", k);
+    first.act({ added: [mark("one")], removed: [] }, said());
+    await first.sync(async (ops, after) => ({ cursor: after + ops.length, added: [mark("other")], removed: [] }));
+    first.act({ added: [mark("two")], removed: [mark("other")] }, said());
+
+    const later = new Markings("p", k);               // the app was closed
+    await later.recalled();
+    expect([...later.live.keys()].sort()).toEqual(["one", "two"]);
+    expect(later.canUndo).toBe(true);
+    const asked: number[] = [];
+    await later.sync(async (_, after) => { asked.push(after); return { cursor: after, added: [], removed: [] }; });
+    expect(asked[0]).toBe(first.cursor);
+    expect([...new Markings("p", k).pending]).toEqual([]);
   });
 });

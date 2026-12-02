@@ -4,6 +4,7 @@
   import { byline, offeredTitle } from "../lib/details";
   import { bare, entryFor, type Setlist } from "../lib/setlists";
   import { api } from "../lib/client.svelte";
+  import { link } from "../lib/offline/link.svelte";
   import { canRescan, deleteQuestion, removePiece, rescan } from "../lib/pieces";
   import { accepts, arrange, doubtsLine, fileName, source, type Formats, type Order, type VersionRow } from "../lib/library";
   import { describe } from "../lib/progress";
@@ -37,7 +38,7 @@
       setlists = await api.get<Setlist[]>("/api/setlists");
     } catch (e) { error = (e as Error).message; }
   }
-  $effect(() => { load(); });
+  $effect(() => { void link.sent; load(); });
 
   async function toggle(piece: Piece) {
     open = open === piece.id ? null : piece.id;
@@ -208,17 +209,18 @@
               <span title={full(piece.created)}>{relative(piece.created)}</span> · {source(piece)}
               {#if state === "queued" || state === "running"}<span class="badge caution">{describe(piece.job!).label}</span>
               {:else if state === "failed" && !piece.current_version_id}<span class="badge critical">Could not be read</span>
+              {:else if piece.unsent}<span class="badge caution">On this device only, not sent yet</span>
               {:else if !state && !piece.current_version_id}<span class="badge">Scan only</span>{/if}
             </div>
           </div>
           <div class="acts">
-            {#if piece.current_version_id || piece.uploads.length}
+            {#if (piece.current_version_id || piece.uploads.length) && !piece.unsent}
               <a class="btn primary" href={`#/view/${piece.id}`} title="Open on the stand: play from it and write on it"><BookOpen size={16} strokeWidth={1.5} />Open</a>
             {/if}
             {#if piece.current_version_id}
               <a class="btn outline" href={`#/review/${piece.id}`}>Review</a>
               <a class="btn outline" href={`#/edit/${piece.id}`}><Pencil size={16} strokeWidth={1.5} />Edit</a>
-            {:else if piece.uploads.length && canRescan(piece)}
+            {:else if piece.uploads.length && canRescan(piece) && !piece.unsent}
               <button class="btn outline" onclick={() => readIt(piece)} title="Turn the scan into notation you can correct">Read the music</button>
             {/if}
             <button class="btn ghost icon" onclick={() => (details = piece)} title="Details: composer, arranger, instrument" aria-label={`Details of ${piece.title}`}><Info size={16} strokeWidth={1.5} /></button>

@@ -8,6 +8,7 @@ export type Piece = {
   versions: { id: string; created: number; parent_id: string | null }[];
   job: Job | null;
   scan_pages?: number;
+  unsent?: boolean;        // uploaded with no network: it is on this device only
   // The piece's details (lib/details.ts).  `read` is what the page was read
   // as saying, by the file's names for the fields; `edited` the fields a
   // person has set, which no later reading overwrites.

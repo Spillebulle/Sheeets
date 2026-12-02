@@ -1,0 +1,218 @@
+// The app's copy of the library, running: when it is brought up to date, when
+// what was said with no network is sent, and what the screens say about it.
+// In a browser none of this starts and every request goes straight out.
+import { api, server, session, shell, way } from "../client.svelte";
+import { keepMarkingsIn, markingsKept, type Kept, type Seen } from "../markstore";
+import { loadPrefs } from "../prefstore";
+import { keepAll, lookAgain, type Shape } from "./keep";
+import { Local, type Refusal } from "./local";
+import { memoryShelf, openShelf, type Shelf } from "./shelf";
+
+const ON = "sheeets.offline";
+const SHAPES = "sheeets.shapes";
+const OLD_MARKS = "sheeets.marks.";
+const CHECK = 15_000;
+const LOOK = 15 * 60 * 1000;
+
+export const link = $state({
+  here: false,                       // there is a copy (the app), or could be
+  on: true,                          // the person wants one
+  online: true,
+  waiting: 0,                        // things said here that the server does not know
+  refused: [] as Refusal[],
+  sent: 0,                           // goes up when what waited has been sent
+  size: 0, pieces: 0,
+  busy: false, done: 0, total: 0,
+  checked: 0,                        // when everything was last here, ms
+  trouble: "",
+});
+
+let local: Local | null = null, shelf: Shelf | null = null;
+const marks = new Map<string, Kept>();          // drawn here and not sent, by piece
+
+function tally(): void {
+  if (!local) return;
+  link.online = local.online;
+  link.waiting = local.waiting + [...marks.values()].reduce((n, k) => n + k.pending.length, 0);
+  link.refused = local.refused;
+  link.size = local.size;
+}
+
+async function openMarks(from: Shelf): Promise<void> {
+  for (const [piece, kept] of await from.all<Kept>("pending")) marks.set(String(piece), kept);
+  // Those of the version before, which kept them in a smaller place.
+  for (const key of Object.keys(localStorage).filter((k) => k.startsWith(OLD_MARKS))) {
+    const piece = key.slice(OLD_MARKS.length);
+    try {
+      const kept = JSON.parse(localStorage.getItem(key) ?? "null") as Kept | null;
+      if (kept && Array.isArray(kept.pending) && !marks.has(piece)) {
+        marks.set(piece, { pending: kept.pending, refused: kept.refused ?? [] });
+        await from.put("pending", piece, marks.get(piece));
+      }
+      localStorage.removeItem(key);
+    } catch { /* left where it is */ }
+  }
+  keepMarkingsIn({
+    load: (piece) => marks.get(piece) ?? { pending: [], refused: [] },
+    save: (piece, kept) => {
+      const plain = JSON.parse(JSON.stringify(kept)) as Kept;
+      const none = !kept.pending.length && !kept.refused.length;
+      if (none) marks.delete(piece); else marks.set(piece, plain);
+      (none ? from.del("pending", piece) : from.put("pending", piece, plain)).catch((e) => { link.trouble = (e as Error).message; });
+      tally();
+    },
+    keep: (piece, seen) => {
+      (seen ? from.put("marks", piece, JSON.parse(JSON.stringify(seen))) : from.del("marks", piece)).catch(() => {});
+    },
+    recall: (piece) => from.get<Seen>("marks", piece),
+  });
+}
+
+/** Before the first screen.  Never in its way for long. */
+export async function startCopy(): Promise<void> {
+  if (!shell) return;
+  try { link.on = localStorage.getItem(ON) !== "0"; } catch { /* on */ }
+  const start = (async () => {
+    shelf = await openShelf().catch(() => memoryShelf());
+    const made = new Local(shelf, (input, init) => fetch(input, init), () => server.base, () => session.token, {
+      changed: tally,
+      back: () => { sendMarks().finally(() => soon(1000)); },
+      written: () => { link.sent++; soon(20_000); },
+    });
+    await made.open();
+    await openMarks(shelf);
+    made.keeping = link.on;
+    local = made;
+    way.fetch = made.fetch;
+    way.forget = forget;
+    way.entered = () => soon(500);       // the first look is not at a quarter past
+    link.here = true;
+    link.checked = (await made.fact<number>("checked")) ?? 0;
+    link.pieces = (await made.fact<number>("pieces")) ?? 0;
+    tally();
+  })();
+  await Promise.race([start, new Promise((r) => setTimeout(r, 3000))]).catch(() => {});
+  navigator.storage?.persist?.().catch(() => {});       // not to be thrown away for room
+  addEventListener("online", () => { local?.check(); });
+  addEventListener("offline", () => { local?.check(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    local?.check();
+    if (Date.now() - link.checked > LOOK) soon(3000);
+  });
+  setInterval(() => {
+    if (!local || !session.token) return;
+    if (!local.online) local.check();
+    else if (local.waiting) local.flush();
+    else if (marks.size) sendMarks();
+  }, CHECK);
+  setInterval(() => soon(0), LOOK);
+  soon(4000);
+}
+
+/** The markings of every piece, whichever is open, and the viewer's settings. */
+async function sendMarks(): Promise<void> {
+  for (const [piece, kept] of [...marks]) {
+    if (!local?.online) return;
+    if (kept.pending.length) await markingsKept(api, piece, null).catch(() => {});
+  }
+  await loadPrefs(api).catch(() => {});
+}
+
+// ------------------------------------------------------- the shapes of pages
+
+/** The viewer tells which screens it is drawn on, so that those are the ones
+ *  kept.  Before it has been opened a tablet's whole screen is guessed. */
+export function shapeSeen(size: Shape): void {
+  if (!shell || !(size.width > 0 && size.height > 0)) return;
+  const all = shapesSeen(), lie = size.width > size.height ? "lying" : "upright";
+  const was = all[lie];
+  if (was && was.width === size.width && was.height === size.height) return;
+  try { localStorage.setItem(SHAPES, JSON.stringify({ ...all, [lie]: { width: size.width, height: size.height } })); } catch { /* guessed again */ }
+  soon(60_000);
+}
+
+function shapesSeen(): { upright?: Shape; lying?: Shape } {
+  try { return JSON.parse(localStorage.getItem(SHAPES) ?? "{}") ?? {}; } catch { return {}; }
+}
+
+function shapes(): Shape[] {
+  const seen = shapesSeen();
+  const short = Math.min(screen.width, screen.height), long = Math.max(screen.width, screen.height);
+  return [seen.upright ?? { width: short, height: long }, seen.lying ?? { width: long, height: short }];
+}
+
+// --------------------------------------------------------- bringing it here
+
+let timer: ReturnType<typeof setTimeout> | undefined, due = Infinity, again = false;
+
+/** Look at the library, not later than this from now. */
+export function soon(ms: number): void {
+  if (!local) return;
+  const at = Date.now() + ms;
+  if (timer && due <= at) return;
+  clearTimeout(timer);
+  due = at;
+  timer = setTimeout(() => { timer = undefined; due = Infinity; look(); }, ms);
+}
+
+async function look(): Promise<void> {
+  if (!local || !link.on || !session.token || !server.base) return;
+  if (link.busy) { again = true; return; }
+  if (!local.online && !(await local.check())) return;
+  const here = local, token = session.token;
+  link.busy = true; link.trouble = ""; link.done = 0; link.total = 0;
+  try {
+    await here.flush();
+    const whole = await keepAll(api, here, shapes(), (p) => { link.done = p.done; link.total = p.total; tally(); },
+      () => !link.on || session.token !== token);
+    if (session.token !== token) return;
+    link.pieces = link.total;
+    if (whole) link.checked = Date.now();
+    else if (link.on) link.trouble = "Some of it could not be fetched. It is tried again later.";
+    await here.setFact("checked", link.checked);
+    await here.setFact("pieces", link.pieces);
+  } catch (error) {
+    if (local.online) link.trouble = (error as Error).message;
+  } finally {
+    link.busy = false;
+    tally();
+    if (again) { again = false; soon(5000); }
+  }
+}
+
+/** Asked for in Settings. */
+export function lookNow(): void { lookAgain(); soon(0); }
+
+export async function setKeeping(on: boolean): Promise<void> {
+  link.on = on;
+  try { localStorage.setItem(ON, on ? "1" : "0"); } catch { /* this visit only */ }
+  if (!local) return;
+  local.keeping = on;
+  if (on) { lookNow(); return; }
+  lookAgain();
+  await local.clear(false);
+  link.checked = 0; link.pieces = 0;
+}
+
+export async function refusalsSeen(): Promise<void> { await local?.seen(); }
+
+/** Somebody signed out: nothing of theirs stays on the device. */
+async function forget(): Promise<void> {
+  lookAgain();
+  marks.clear();
+  await local?.clear(true);
+  link.checked = 0; link.pieces = 0;
+  tally();
+}
+
+/** What is asked before signing out, where something would be lost by it. */
+export function leaving(): boolean {
+  return !link.waiting || confirm(`${link.waiting === 1 ? "One change" : `${link.waiting} changes`} made on this device `
+    + `${link.waiting === 1 ? "has" : "have"} not been sent to the server. Signing out throws ${link.waiting === 1 ? "it" : "them"} away.`);
+}
+
+export function bytes(n: number): string {
+  if (n < 1e6) return `${Math.max(1, Math.round(n / 1e3))} KB`;
+  return n < 1e9 ? `${Math.round(n / 1e6)} MB` : `${(n / 1e9).toFixed(1)} GB`;
+}

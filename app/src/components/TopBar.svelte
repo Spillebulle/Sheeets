@@ -1,6 +1,13 @@
 <script lang="ts">
   import { LogOut } from "@lucide/svelte";
-  import { api, signOut } from "../lib/client.svelte";
+  import { api, signOut, way } from "../lib/client.svelte";
+  import { leaving, link } from "../lib/offline/link.svelte";
+
+  async function out() {
+    if (!leaving()) return;
+    signOut();
+    await way.forget().catch(() => {});
+  }
 
   let status = $state("");
   $effect(() => {
@@ -10,7 +17,7 @@
         const waiting = h.queued ? `${h.queued} queued` : "";
         status = [busy, waiting].filter(Boolean).join(" · ") || "Idle";
       })
-      .catch(() => { status = "Server not reachable"; });
+      .catch(() => { status = link.here ? "" : "Server not reachable"; });
     read();
     const timer = setInterval(read, 15000);
     return () => clearInterval(timer);
@@ -21,8 +28,14 @@
   <span class="mark" aria-hidden="true"></span>
   <span class="name">Sheeets</span>
   <span class="spacer"></span>
-  <span class="status">{status}</span>
-  <button class="btn ghost" title="Sign out of this device" onclick={() => signOut()}>
+  {#if link.here && !link.online}
+    <span class="badge caution" role="status" aria-label={`Offline${link.waiting ? ` · ${link.waiting} to send` : ""}`} title="The copy on this device is shown. What you change is sent when the server can be reached.">Offline{link.waiting ? ` · ${link.waiting} to send` : ""}</span>
+  {:else if link.waiting}
+    <span class="status">Sending {link.waiting}</span>
+  {:else}
+    <span class="status">{status}</span>
+  {/if}
+  <button class="btn ghost" title="Sign out of this device" onclick={out}>
     <LogOut size={18} strokeWidth={1.5} /><span class="label">Sign out</span>
   </button>
 </header>

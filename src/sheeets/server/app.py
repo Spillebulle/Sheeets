@@ -901,6 +901,7 @@ def create_app(settings: Settings) -> FastAPI:
     editing.install(app, store, settings, require_device, drawings)
     feedback_routes.install(app, store, require_device)
     viewer_routes.install(app, store, require_device)
+    drawings.also.append(app.state.view_ready)
 
     # --------------------------------------------------------- web UI
 

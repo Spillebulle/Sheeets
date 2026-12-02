@@ -1,6 +1,8 @@
 // The one way the interface talks to the server: the same public routes a
 // desktop or Android client uses.  Every error carries a sentence to show.
 
+import { Unreachable } from "./offline/unreachable";
+
 export class ApiError extends Error {
   /** `detail` is what the server sent where that was more than a sentence. */
   constructor(message: string, readonly status: number, readonly detail?: unknown) { super(message); }
@@ -45,8 +47,9 @@ export class Api {
     let response: Response;
     try {
       response = await this.fetcher(this.url(path), init);
-    } catch {
-      throw new ApiError("The server could not be reached.", 0);
+    } catch (error) {
+      // The app's own copy says it its own way (`offline/local.ts`).
+      throw new ApiError(error instanceof Unreachable ? error.message : "The server could not be reached.", 0);
     }
     if (response.status === 401 && this.token()) {
       this.onSignedOut(SIGNED_OUT);

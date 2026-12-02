@@ -27,7 +27,7 @@ MuseScore, Sibelius, Dorico and Finale all open.
 
 ## Download the app
 
-**Sheeets 0.1.3.** Sheeets also runs as a server (`sheeets serve`, or the image
+**Sheeets 0.1.4.** Sheeets also runs as a server (`sheeets serve`, or the image
 in [`docker/`](docker/README.md)) with an interface for uploading scans,
 reviewing the doubts, editing, and playing from the result on a music stand.
 Any browser can open it. The app is that same interface in a window of its
@@ -37,17 +37,19 @@ for the notes.
 
 | Your system | x86-64 | ARM64 |
 |---|---|---|
-| Android 7 and later | not built | [`.apk`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/sheeets-0.1.3.apk), also for 32-bit ARM |
-| Windows 11, Windows 10 | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/sheeets-setup-0.1.3-x64.exe) | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/sheeets-setup-0.1.3-arm64.exe) |
-| Debian, Ubuntu, Mint, Pop!_OS | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/sheeets_0.1.3_amd64.deb) | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/sheeets_0.1.3_arm64.deb) |
-| Fedora, RHEL, openSUSE | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/sheeets-0.1.3-1.x86_64.rpm) | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/sheeets-0.1.3-1.aarch64.rpm) |
-| Any other Linux | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/Sheeets-0.1.3-x86_64.AppImage), one file with nothing to install | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.3/Sheeets-0.1.3-aarch64.AppImage) |
+| Android 7 and later | not built | [`.apk`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.4/sheeets-0.1.4.apk), also for 32-bit ARM |
+| Windows 11, Windows 10 | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.4/sheeets-setup-0.1.4-x64.exe) | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.4/sheeets-setup-0.1.4-arm64.exe) |
+| Debian, Ubuntu, Mint, Pop!_OS | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.4/sheeets_0.1.4_amd64.deb) | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.4/sheeets_0.1.4_arm64.deb) |
+| Fedora, RHEL, openSUSE | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.4/sheeets-0.1.4-1.x86_64.rpm) | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.4/sheeets-0.1.4-1.aarch64.rpm) |
+| Any other Linux | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.4/Sheeets-0.1.4-x86_64.AppImage), one file with nothing to install | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.4/Sheeets-0.1.4-aarch64.AppImage) |
 
-The app needs a Sheeets server to talk to: it reads no page itself and keeps
-nothing offline yet. It asks for the server's address the first time it
-starts. A server on another machine has to be reached over `https://`, and
-has to be 0.1.0 or newer; an older one answers a browser and not the
-app, and the app says so.
+The app needs a Sheeets server: it reads no scan itself. It asks for the
+server's address the first time it starts. After that it keeps the whole
+library on the device, so every piece opens with no network, and what you
+change is sent when the server can be reached again. The editor and reading a
+scan need the server. A server on another machine has to be reached over
+`https://`. Keep it at the app's version or newer: one before 0.1.3 cannot lay
+the engraving out for the app's screen.
 
 On Android the app is drawn by Android System WebView, which has to be version
 111 (2023) or newer; the Play Store keeps it so on most devices.
@@ -581,7 +583,7 @@ repository, and the tests draw their own synthetic pages (`tools/make_fixture.py
 ## Tests
 
 ```console
-python -m pytest          # 1,692 tests, no score and no OMR engine required
+python -m pytest          # 1,693 tests, no score and no OMR engine required
 ```
 
 ## Licence

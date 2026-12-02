@@ -1,6 +1,7 @@
 <script lang="ts">
   import { FileUp, X } from "@lucide/svelte";
   import { api } from "../lib/client.svelte";
+  import { link } from "../lib/offline/link.svelte";
   import type { Job } from "../lib/progress";
   import type { Piece } from "../lib/types";
   import JobRow from "../components/JobRow.svelte";
@@ -33,6 +34,7 @@
   }
 
   $effect(() => {
+    void link.sent;
     load();
     return () => { for (const stop of following.values()) stop(); following.clear(); };
   });
