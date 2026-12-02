@@ -57,6 +57,11 @@ from .store import Store
 # Page sizes a version is drawn at, in Verovio's units (a tenth of a
 # millimetre at scale 100).  The staff is the same size in each, so a smaller
 # page is larger print on the same screen.
+# Pages to play from are not held beside the scan, so a line break of the
+# page read is kept only where the line is this full.  Kept always, a line too
+# wide for the sheet left its last bar alone on the next: 10 of 81 systems of a
+# 403-bar part held one bar, 1 of 68 with this, and it takes 8 pages for 9.
+LINES = {"breaksSmartSb": 0.6}
 PROFILES = {
     "page": (2100, 2970),    # an upright sheet
     "large": (1500, 2121),   # the same sheet, print 1.4 times the size
@@ -64,7 +69,7 @@ PROFILES = {
 }
 # Part of the cache key, with `render.LAYOUT`: change it when the index or
 # the ids change.
-VIEW = "4"
+VIEW = "5"
 
 SURFACES = ("scan", "score")
 KINDS = ("ink", "stamp", "span", "text")
@@ -892,7 +897,7 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                     if not rows:
                         piece = head_apart(piece)
                     made = render.draw_pages(ET.tostring(piece.getroot(), encoding="unicode"),
-                                             width, height)
+                                             width, height, LINES)
                     if rows and made:
                         made[0] = set_head(made[0], rows)
                     # Verovio's own page header ("– 2 –" from the second page

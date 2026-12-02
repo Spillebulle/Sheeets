@@ -40,6 +40,10 @@ REAL = 0.5
 # A detector box worth calling "seen".
 SEEN = 0.5
 
+# The `id` of a measure the file has and the first engine's reading of the page
+# has no bar for (`drawn_bars`): put in, or the second half of one cut in two.
+PUT_IN = "not-read-"
+
 _TUPLET = re.compile(r"tuplet_(\d+)$")
 # What is said of a tuplet the file writes where no figure was seen.
 UNPRINTED = ("the file writes a tuplet in this bar and copisteria saw no tuplet number or "
@@ -82,14 +86,16 @@ def printed_bars(part: ET.Element, first: int, measures: int) -> list[int]:
     """The measure index of each bar the page prints, in a page's measures.
 
     MusicXML writes a rest of N bars as N measures, the first carrying
-    `<multiple-rest>`; the page prints one bar, and so does the reading.
+    `<multiple-rest>`; the page prints one bar, and so does the reading.  A
+    measure the reading has no bar for (`PUT_IN`) is not one of them.
     """
     out, skip = [], 0
     for index, measure in enumerate(part.findall("measure")[first:first + measures], first):
         if skip:
             skip -= 1
             continue
-        out.append(index)
+        if not (measure.get("id") or "").startswith(PUT_IN):
+            out.append(index)
         count = measure.findtext("attributes/measure-style/multiple-rest")
         if count and count.strip().isdigit():
             skip = max(int(count) - 1, 0)

@@ -10384,3 +10384,277 @@ key pressed while it runs waits for it. It is one call into the browser and
 cannot be cut up from here. What is left to try is handing it a bitmap the
 server made. The 120 and 168 ms measured on 2026-11-30 were not seen again at
 four times, before or after, on the script as it was.
+
+## Lines to play from (2026-12-02)
+
+The viewer kept every line break of the page read (`breaksSmartSb` 0, which
+the review screen needs to stand beside the scan). A printed line too wide for
+the sheet then left its last bar alone, stretched, on the next. The owner's
+403-bar part, systems holding one bar, by how full a line must be for its
+printed break to be kept:
+
+| threshold | page | large | wide |
+|---|---|---|---|
+| 0 (before) | 10 of 81, 9 pages | 11 of 104, 16 pages | 10 of 81, 21 pages |
+| 0.4 | 1 of 70, 8 | 8 of 100, 15 | 1 of 70, 19 |
+| **0.6** | 1 of 68, 8 | 8 of 96, 14 | 1 of 68, 19 |
+| 0.8 | 1 of 66, 8 | 7 of 95, 14 | 1 of 66, 19 |
+
+0.6 is used in the viewer only (`viewer.LINES`). One part was measured.
+
+## Dynamics (2026-12-02)
+
+A real part (born-digital, six pages, 132 dynamics) came back with a `p` in
+bar 1 that is not printed, an `mf` that ends a crescendo drawn in the bar
+after it, and others a note late. `dynamics.py` puts them right;
+`tools/dynamics.py` counts them against a key: right (bar, beat and mark),
+wrong beat, wrong mark, wrong bar, missing, invented. The counts of marks
+made before looked at the bar only, and could not see any of this.
+
+**Where they went wrong.** In the first engine's own file, before anything
+here touches it. Not in the rests written out, and not in our chain. Its
+detector boxes dynamics well; its writer places them by two fixed rules:
+
+1. *The nearest staff.* Where the lines of a page are close and a low note,
+   an accent or a word hangs under the staff, the nearest staff is the next
+   line. The dynamic is written over a bar there, five to seven bars late in
+   a photocopied march.
+2. *In the bar, before the first note whose middle is right of the dynamic's
+   middle (less half a staff space).* The real part lines every dynamic up by
+   its left edge. An `mf` is wide, so its middle is a whole space right of its
+   note and it is written at the next one, or, under the last note, after it,
+   where a viewer draws it at the head of the next bar.
+
+The invented ones are the detector's: twice the P of the word "Percussion",
+once the `mp` inside a boxed sentence.
+
+**What is done.**
+
+- *Where the page lines its dynamics up* is learned from the piece: left edge
+  or middle, and the shift, whichever makes the dynamics stand nearest their
+  notes. It takes 12 dynamics, half of them within 0.4 of a space; with less,
+  middles over each other is assumed and only a dynamic within half a space of
+  its new note is moved.
+- *Within a bar*, a dynamic goes to an **earlier** note that is clearly nearer
+  (half a space). A hairpin's end that stood between goes along.
+- *Between lines*, a dynamic read over a staff goes back under the one above
+  where the piece prints them under their staff, every part has one staff, it
+  hangs at most 7 spaces under, and it is in line with a note there. Where the
+  bar it was read into has since come from the second engine and the dynamic
+  is lost, it is put in.
+- *On a drawn page only*: which characters are letters of dynamics is learned
+  from the detector's boxes (no font table; a browser's reprint had moved them
+  into private codes). Then one the page draws and the file lacks is put in,
+  one it does not draw is taken out, one read as another is set right. Four in
+  five of the detector's dynamics must agree with the drawing first. In a file
+  of several parts none is put in or renamed.
+
+Each changed page is one resolved `written-as-printed` doubt naming every
+change. A dynamic drawn over no known bar is an open doubt.
+
+**The real part**, all 132 looked at on the page (tuned on):
+
+| | right | a note late | wrong mark | missing | invented |
+|---|---|---|---|---|---|
+| before | 112 | 18 | 1 | 1 | 3 |
+| after | 132 | 0 | 0 | 0 | 0 |
+| read as a scan (boxes only) | 129 | 1 | 1 | 1 | 3 |
+
+The last line is the same part with its drawing kept from the code, and is
+what the rule by position does alone: 17 of the 18. The 51 hairpins have all
+102 ends where they were; notes 1,373 of 1,374, bars 249 of 251 and heads 863
+of 863 against the proofreader's marks, as before.
+
+**Engraved percussion.** 44 pieces of `dev45-rr5` (tuned on) and 38 of
+`h4-new3` (not looked at until the rules were fixed):
+
+| | key | right | beat | mark | bar | missing | invented |
+|---|---|---|---|---|---|---|---|
+| tuned, clean | 232 | 206 -> 209 | 8 -> 9 | 3 -> 2 | 6 -> 6 | 9 -> 6 | 15 -> 5 |
+| tuned, photocopy | 232 | 205 -> 209 | 8 -> 6 | 5 -> 5 | 5 -> 5 | 9 -> 7 | 12 -> 10 |
+| unseen, clean | 97 | 87 -> 88 | 4 -> 4 | 0 | 0 | 6 -> 5 | 14 -> 11 |
+| unseen, photocopy | 97 | 87 -> 88 | 4 -> 4 | 1 -> 1 | 0 | 5 -> 4 | 8 -> 7 |
+
+Small, because this engraver centres its dynamics, which is what the first
+engine's rule expects. Nothing on the unseen set got worse; it changed two
+pieces clean and one photocopied, so it is thin evidence. The one more on a
+wrong beat on the tuned set was missing before. Most of what is left is in
+bars whose notes are wrong, or a fault in the key (vibraphone-06).
+
+**Real scans and parts** (the fleet; no key, so every change was looked at
+beside the page): 28 dynamics moved or put in on four cases, all 28 in the bar
+the page prints them in. 11 on the photocopied march (8 had stood over the
+next line, a ninth was lost), 10 on another part, 5 on a drawn one, 2 on
+three parts written by hand. In one bar of the march the beat could not be
+told and is by proportion. Two further cases had nothing changed. The two
+whose file is Audiveris's do not go through this.
+
+**Generated music** (`tools/roundtrip.py --two`, 16 cases; not looked at until
+the rules were fixed). Notes are as before: 4,827 of 4,831 clean, 4,824
+photocopied, 46 and 74 bars flagged. Dynamics, of the three cases that have
+any: the band score 67 -> 72 of 72 and 5 -> 0 invented, clean and
+photocopied alike (five had been given to the part below); the other two
+unchanged (8 of 8, and 7 of 8 with one on a wrong beat).
+
+**Rejected.**
+- *Moves to a later note.* One was made on real paper, in the handwritten
+  part, and it was wrong. The engine's rule only errs late.
+- *Moving wherever nearer when the alignment is not known.* An `sf` printed a
+  space left of its note went to the rest before.
+- *Learning the alignment from 6 dynamics, with a wider range of shifts.* It
+  learned a wrong shift from 7.
+- *Lifting to the line above by distance alone.* A smudge read as `f` went
+  along. In line with a note is the guard.
+- *The bar box instead of the bar the engine gave it.* A box that ran past its
+  barline put an `f` a bar early.
+- *The nearest staff for a dynamic only the drawing has.* Wrong for the same
+  reason as the engine's.
+- *Cutting letters into dynamics at a gap in the pen alone.* One program
+  leaves 0.1 of the font's height inside `mp`: 206 right became 196.
+
+**Left.** On a scan a wrong mark (`f` for `p`), an invented one and a missing
+one cannot be seen from the boxes the file came from. Parts of two staves are
+not lifted. The engine gives hairpins to the nearest staff by the same rule;
+on scans that is not touched. The viewer says of three short hairpins
+of the real part that their start is not before their end, and leaves them
+out; it said so before, and the file's hairpins were not changed here. Where a bar lacks a
+note the page prints, the file has a gap there; a dynamic written at the gap
+is at its right beat and the viewer draws it at the next rest (one `sfz` of
+the real part).
+
+## The last bars: a drawn page counted from its own barlines (2026-12-02)
+
+After the one-line work the same six-page part (born digital) came back with
+403 of its 410 bars, a four-bar repeat sign written as one bar, and a page-2
+passage of 27 bars on one line, a new time signature in nearly every bar,
+whose insides were poor. The first engine read none of it and the second read
+nothing there, so no comparison of readings could help. The PDF's drawing
+holds all of it. Modules `ruled.py` and `drawn_bars.py`, hook
+`two_engines.bars_as_drawn`.
+
+### The witness
+
+`ruled` lists each line's bars from the drawing alone: the stretches between
+its barlines, a thick line on the middle of the staff under a number being
+that many. That is still a belief about somebody's drawing, so it is held to
+the bar numbers the page prints at the head of its lines, which are plain
+text: from one number to the next there must be exactly the bars counted, and
+only the lines where that holds are believed. Nothing that was recognised is
+on either side of that sum.
+
+| | lines | believed |
+|---|---|---|
+| the part | 61 | 61, 410 bars |
+| the fleet's other drawn PDF (a drum-kit part) | 21 | 21 |
+| engraved percussion, one staff (LilyPond's numbers) | most pieces | all their lines |
+| engraved percussion, two staves | | none, and nothing is done |
+
+Digits are learned from the detector's time-signature boxes, as characters
+are everywhere in this half. A 1 is hardly ever sighted (the detector has no
+class for 3/16 or 9/16), but the only lower number that ends in a 6 is 16, so
+the character before that 6 is a 1; and a font whose learned digits all have
+the digits' own codes has the others' too.
+
+### What is written
+
+Each printed bar is given the file's bar whose heads and rests stand in it.
+Then, each a resolved `written-as-printed` with what was there before:
+
+| | on the part |
+|---|---|
+| the count of a multi-bar rest the file held as one bar | 2 rests, 2 bars |
+| a multi-bar rest the file had no bar for | 1 rest, 3 bars |
+| two printed bars run into one, cut at the barline drawn | 1 |
+| the time signatures drawn | 22 bars were in another metre, 19 of them on page 2; one printed again unchanged is in the file again (3) |
+| a bar's notes at their printed values where the bar did not fill the metre drawn and those values do | 31 (25 of them on page 2) |
+| a rest at the end of a bar that is not drawn, the bar too long by exactly it | counted in those 31 |
+| a note drawn with a small head | grace notes, and its head has the shape of the big heads of its character |
+| a repeat opened where no thick line is drawn | 1 |
+| a sign that repeats the last N bars | marked with `<measure-repeat>` over as many bars as it is drawn over: the sign with a 4 stands over 4 bars, of which the file had 3 |
+
+**Nothing is invented.** A printed bar with heads in it that no reading has a
+bar for is an open `missing-bars` doubt naming its place. A head drawn in a
+bar the file has and no reading holds is an open `head-not-read` doubt with
+which head it is and, where only one value fills the bar, that value and its
+beat; the bar then has a gap there (10 on the part: bars 37, 90, 91, 94, 99,
+100, 218, 219, 258, 380). One of those is a whole bar's only note.
+
+**The sign that repeats four bars** is not written out (the project lists
+signs for two bars and more). The four bars are in the file, three empty, the
+fourth still holding the first engine's copy of the bar it repeats: the
+proofreader passed that bar, and taking the copy out cost it in the feedback
+score (4 notes, 1 bar). The open `multi-bar-repeat` doubt offers writing the
+four bars out. MusicXML's `<measure-repeat>` is what a notation program reads;
+**Verovio has no sign for more than one bar** and draws three empty bars and a
+one-bar sign, so the viewer does not show this one as printed.
+
+### Order
+
+Last of all, after the words beside the staff. Every step before it lines the
+file's bars up with the first engine's tokens, and a bar put in has none. The
+doubts (with the bars they name in words), the pages' spans, the movements and
+the texts are moved along; the bars are added up again; and what earlier steps
+said of missing bars, unread counts and time signatures on a page that now
+holds everything it draws is marked answered. The server lines the file up
+with the reading *afterwards*, to show a bar on its scan: a bar put in, and
+the second half of one cut, carries `id="not-read-N"` and
+`witness.printed_bars` steps over it.
+
+### Figures
+
+| page | printed | before | after |
+|---|---|---|---|
+| 1 | 65 | 65 | 65 |
+| 2 | 79 | 78 | 79 |
+| 3 | 62 | 62 | 62 |
+| 4 | 57 | 57 | 57 |
+| 5 | 78 | 72 | 78 |
+| 6 | 69 | 69 | 69 |
+| all | 410 | 403 | 410 |
+
+The file's number is the page's at all 61 printed numbers. All 189 texts are
+at their bar. Feedback score unchanged: 1,373 of 1,374 notes, 249 of 251
+bars, 863 of 863 heads (the two bars are ones the page prints on one line and
+the key has on five). Open doubts 280 -> 231; `bar-length` 17 -> 1,
+`printed-signature` 31 -> 1.
+
+Looked at beside the PDF, pages 1, 2 and 5: the one-line passage is the
+page's bar for bar (metres, grace notes, crosses, accents) but for the five
+heads listed there, two accents that stand on the grace note before the head
+nobody read, and Verovio's five lines. Page 5 has its rests of 2, 8, 2 and 3.
+Seen there and *not* touched: a treble clef drawn in the middle of the first
+line reaches the file three bars late, so two bars of glockenspiel are
+unpitched (a proofreader's "wrong" bar; a `key-change-late` names it).
+
+**The engraved percussion set has a key** (39 pieces, clean; the hook run
+alone over the finished readings): bars right 2,112 -> 2,119, bars missing
+152 -> 146, notes 17,314 -> 17,316 of 18,303 read, rests right 1,594 ->
+1,600, time signatures right 2,286 -> 2,292; no piece lost anything. It
+changes 10 of the 39 pieces: rests of 2 bars put in (3), bars whose printed
+values fill the metre. Its `head-not-read` doubts are right: in the 10 pieces
+whose bars are numbered as the key's, 19 bars are said to draw more heads
+than the file has, and in 19 the key has exactly the number drawn. In a
+bar like that nothing else here knew that a note was missing.
+
+Round trip, two engines: clean 4,827 of 4,831, photocopy 4,824, as before.
+The drum-kit part: one bar, a small head the file counted as an eighth now a
+grace note, and the bar adds up. A scan has no drawing and the hook returns
+at once.
+
+### Rejected
+
+- **Believing the barlines without the numbers.** On an engraved two-staff
+  piece every upright between the staves counts; the sum says no to all of
+  them and nothing else would.
+- **Finding barlines by height alone.** A stem can be exactly the staff high
+  (left out by its thickness), the strokes that end a thick rest line are as
+  high as a barline of a one-line staff, and a ledger line or the dashes
+  after "rall." look like a piece of staff.
+- **Taking the first engine's copy out of the four-bar sign**, above.
+- **Inserting before the words are placed.** It saves moving the texts and
+  breaks `tokens_by_bar` for every page with a bar put in.
+- **Giving a head nobody read the note of its neighbours.** Right in the
+  one-line passage, where every head is on the one line, and a guess
+  everywhere else; its accent and shape would be a guess there too.
+- **A slash on a grace note made here.** None is looked for, so none is
+  written.

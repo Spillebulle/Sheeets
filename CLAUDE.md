@@ -272,6 +272,17 @@ read differently, while all 90 bars they agreed on were right. So:
   identity check in `NOTES.md`, "Systems nothing was compared on". The taking
   rules, `repeat_signs.forgive` and `fill` pair staves by position and must
   not run across differing stave counts.
+- **Dynamics stand at the note they are printed at** (`dynamics.py`, hook
+  `two_engines.dynamics_as_printed`, 2026-12-02; counter `tools/dynamics.py`).
+  The first engine reads them well and places them by two fixed rules that are
+  wrong on real parts: the nearest staff (so five to seven bars late where
+  lines are close) and the next note right of the middle (so a wide one is a
+  note late, or after the last). The page's own way of lining them up is
+  learned from all of them. On a scan they are only moved, to an *earlier*
+  note or back under the line above; on a drawn page they are also put in,
+  renamed and taken out. The real part: 112 -> 132 of 132 right, 3 invented
+  -> 0. Do not add moves to later notes, or moves over half a space where the
+  alignment is unknown: each made a wrong one on real paper.
 - **The key signature is set to what the page prints** (`frame.keys_as_printed`,
   `two_engines.set_keys`, 2026-11-13; after the second engine is read, before
   the comparison): only where every staff of the line opens with the same
@@ -456,6 +467,20 @@ read differently, while all 90 bars they agreed on were right. So:
   notes against a key, which no other tool does. Tuplets, the four-bar
   repeat sign and time signatures on merged bars are lost in the first
   engine's sequence, not in anything a drawing supplies.
+- **A drawn page's bars are counted from its barlines** (2026-12-02;
+  `ruled.py`, `drawn_bars.py`, hook `two_engines.bars_as_drawn`; `NOTES.md`,
+  "The last bars"). Believed only on lines where the bars counted come to
+  the difference between the bar numbers the page prints; do not drop that
+  sum. Written there, each a resolved doubt: multi-bar rest counts and rests
+  the file has no bar for, two bars run into one, the time signatures drawn,
+  a bar's printed values where they fill the metre drawn, small heads as
+  grace notes. A head drawn that no reading holds is an open `head-not-read`
+  (19 of 19 right against the key) and a gap, never a note. The owner's part
+  403 -> 410 bars, the page's. A sign over four bars is marked with
+  `<measure-repeat>` over four bars and not written out; Verovio cannot draw
+  it. The hook runs **last**: a bar put in has no token, so it carries
+  `id="not-read-N"` and `witness.printed_bars` steps over it. A new step that
+  lines the file up with the reading goes before it or uses `printed_bars`.
 - **On a scan, two things from the same code** (`drawn.place_letters`,
   `drawn.fermatas`). A boxed rehearsal letter `marks.py` finds is put on the
   bar that starts under its box (`places`) instead of a count of barlines:
@@ -1083,10 +1108,13 @@ actually writes one.
 | `test_single_lines.py` | 10 | One-line staves found on a page (`detect.single`): staff-wide thin lines in no five-line staff, with heads on them, and no partner line; piano scans' thick lines not taken for one. |
 | `test_one_line.py` | 8 | A staff read with four lines drawn round it written back as one line: unpitched on E4, a percussion clef, `<staff-lines>1</staff-lines>`, five lines back after it. |
 | `test_vector.py` | 9 | A page's own drawing (`vector`): a drawn page told from a scan with OCR under it, characters and lines scaled to the picture, a beam's outline not taken for lines, and a character named by the detector's boxes where it stands. |
+| `test_dynamics.py` | 24 | A dynamic at the note it is printed at: the page's own way of lining them up, only ever to an earlier note, back under the line above, letters learned from the detector's boxes on a drawn page, what is put in, renamed and taken out there, and the counter. |
 | `test_drawn.py` | 42 | Where a bar is on the page (`places`) and what a drawn page prints (`drawn`): a rehearsal mark on the bar under it or refused, a hairpin joined over a line end, heads by their character, a fermata over a rest, a double barline, a repeat that is a clef; and on a scan a boxed letter moved to the bar under it, kept, refused or taken off, and a fermata that is only a doubt. |
 | `test_drawn_rolls.py` | 15 | Rolls as a drawn page draws them: strokes told by their own ink, a whole note's strokes over or under it, a z, a mark no stroke is drawn for, and a tremolo between two notes written only where it makes the bar add up. |
 | `test_drawn_lines.py` | 15 | Final, double and short double barlines, a false double made plain, a ring at a hairpin's tip, a hairpin starting with the dynamic before it, and a line's first bar with no barline. |
 | `test_stretches.py` | 12 | A stretch of one-line staff among five-line staves: found by its percussion clef, a lone line without one left, staff lines cut up by stems not taken for one, four lines drawn round it, barlines drawn tall, the count over a rest not struck through. |
+| `test_ruled.py` | 11 | The bars of a drawn page's lines: stretches between barlines, a thick line under a number as that many, believed only where the printed bar numbers add up; digits learned from the detector's boxes; a stem, a rest's end stroke and a repeat behind the clef not taken for barlines. |
+| `test_drawn_bars.py` | 19 | The file held against those bars: a count set, a rest put in, two bars cut apart, metres and printed values written, a head nothing read said and never written, a four-bar sign marked; every doubt, text and movement following its bar; a scan untouched. The page is drawn by `drawn_page.py`. |
 | `test_one_line_stretches.py` | 20 | The bars of a stretch written on one line and five lines back after; no key carried onto an unpitched percussion clef; a five-line bar of such a page taken from the page read plain, and each case where it is left. |
 | `test_front_read.py` | 70 | Which line at the head of a page is which, from lines as tesseract and a PDF's own text returned them: title by size and place, names by the words that introduce them, a part by a known instrument, a tempo by a list, movements by numbered headings in order (rehearsal letters are not), and everything unsure offered. |
 | `test_front_matter.py` | 40 | Front matter in the file: one credit and one element per field, movements marked in their first bar in every part, set, moved and removed without a note changing, and a reading applied (written where sure, a doubt where not). |

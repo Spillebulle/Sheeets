@@ -60,7 +60,7 @@ SECOND = "audiveris"
 PUT_IN = f"put in the bar {SECOND} read"
 ENGINES_DIFFER = "engines-differ"
 TWO_BAR = "two-bar-repeat"
-_BARS = re.compile(r"\b(bars? )(\d+(?:(?:, | and |-)\d+)*)")
+_BARS = re.compile(r"\b(bars? |bar\(s\) )(\d+(?:(?:, | and | to |-)\d+(?![\d/]))*)")
 _NOT_COPIED = ("print", "attributes", "direction", "harmony", "barline", "sound")
 
 

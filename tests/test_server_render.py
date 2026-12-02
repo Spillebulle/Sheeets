@@ -368,3 +368,25 @@ def test_a_file_whose_staves_never_change_their_lines_is_drawn_as_it_is():
     assert [len(b[0]) for b in _staves(render.draw_pages(always)[0])] == [1, 1]
     five = _percussion((5, "F4"), (None, "F4"))
     assert render.five_for_one(five) == (five, {})
+
+
+def test_a_sign_that_repeats_four_bars_is_said_in_words_and_a_one_bar_sign_is_left():
+    """The engraver drew the owner's four-bar sign as three empty bars and a
+    one-bar sign, which is other music (2026-12-02)."""
+    from xml.etree import ElementTree as ET
+
+    from sheeets.server import render
+
+    def music(count):
+        sign = lambda inner: ("<attributes><measure-style>" + inner  # noqa: E731
+                              + "</measure-style></attributes>")
+        bars = [sign(f'<measure-repeat type="start">{count}</measure-repeat>'), "", "", "",
+                sign('<measure-repeat type="stop"/>')]
+        return ("<score-partwise><part-list/><part id='P1'>"
+                + "".join(f"<measure number='{n}'>{b}</measure>" for n, b in enumerate(bars, 1))
+                + "</part></score-partwise>")
+
+    four = ET.fromstring(render.for_verovio(music(4)))
+    assert [w.text for w in four.find("part/measure").iter("words")] == ["Repeat the last 4 bars"]
+    assert not list(four.iter("measure-repeat"))
+    assert len(list(ET.fromstring(render.for_verovio(music(1))).iter("measure-repeat"))) == 2

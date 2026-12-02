@@ -1,0 +1,480 @@
+"""The bars of each line of a drawn page, counted and measured from its drawing.
+
+A page exported from a notation program draws its staff lines, its barlines,
+the thick line of a multi-bar rest and every digit exactly (`vector`).  So the
+bars of a line can be listed without recognising anything: each stretch
+between two barlines is one printed bar, and a thick line under a number is
+that many.
+
+That would still be a belief about somebody's drawing.  What makes it a
+witness is the number the page prints at the head of its lines: from one
+number to the next there must be exactly as many bars as were counted, and
+only the lines where that holds are believed (`Line.checked`).  The numbers
+are plain text and the bars are lines; nothing that was recognised is on
+either side of the sum.
+
+What a character *is* is not looked up (`vector` has why).  A digit of a time
+signature is learned from the first engine's own boxes: it called the stack
+at this place 3/8, so the upper character is a 3 and the lower an 8, and a
+character most of its sightings call one digit is that digit (`digits`).
+
+Pure functions over `vector.Layer`s and the detector's boxes; knows nothing
+of the file.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from typing import Mapping, Sequence
+
+from . import vector
+
+_TIME = re.compile(r"meterSig_(\d+)_(\d+)$")
+Key = tuple[str, int]                      # a character: its font and code
+
+
+@dataclass
+class Bar:
+    """One printed bar.  `count` is how many bars it stands for: 1 for an
+    ordinary one, more under the number over a multi-bar rest, None where
+    there is such a number and it is not known."""
+
+    x0: float
+    x1: float
+    count: int | None = 1
+    line: bool = False                     # the thick line of a multi-bar rest
+    over: list[vector.Glyph] = field(default_factory=list)     # the count's characters
+    metre: tuple[int, int] | None = None   # the time signature drawn at its head
+    unread: bool = False                   # one is drawn there and is not known
+    glyphs: list[vector.Glyph] = field(default_factory=list)   # on and round its staff
+
+
+@dataclass
+class Line:
+    """One staff across the page.  `y` is its middle line, `number` the bar
+    number printed at its head, `first` the number its first bar has by the
+    sum, and `checked` whether that sum was proved by a printed number after
+    it."""
+
+    page: int
+    y: float
+    space: float
+    x0: float
+    x1: float
+    bars: list[Bar] = field(default_factory=list)
+    number: int | None = None
+    first: int | None = None
+    checked: bool = False
+
+    @property
+    def top(self) -> float:
+        return self.y - 2 * self.space
+
+    @property
+    def bottom(self) -> float:
+        return self.y + 2 * self.space
+
+
+# ------------------------------------------------------------------- the staff
+
+def _level(layer: vector.Layer) -> list[vector.Stroke]:
+    """Level lines a sixth of an inch long or more, drawn as lines or as thin
+    filled boxes."""
+    pt = layer.scale
+    out = [s for s in layer.strokes if abs(s.y1 - s.y0) < 0.1 * pt and s.length >= 12 * pt]
+    out += [vector.Stroke(b.x0, (b.y0 + b.y1) / 2, b.x1, (b.y0 + b.y1) / 2, b.y1 - b.y0)
+            for b in layer.boxes
+            if b.filled and b.x1 - b.x0 >= 12 * pt and b.y1 - b.y0 <= 1.2 * pt]
+    return out
+
+
+def _upright(layer: vector.Layer) -> list[vector.Stroke]:
+    """Upright lines, top end first, with their thickness."""
+    out = [vector.Stroke(s.x0, min(s.y0, s.y1), s.x1, max(s.y0, s.y1), s.width)
+           for s in layer.strokes if abs(s.x1 - s.x0) < 0.1 * layer.scale]
+    out += [vector.Stroke((b.x0 + b.x1) / 2, b.y0, (b.x0 + b.x1) / 2, b.y1, b.x1 - b.x0)
+            for b in layer.boxes if b.filled and b.y1 - b.y0 > 3 * (b.x1 - b.x0)]
+    return out
+
+
+def staves(layer: vector.Layer, page: int = 0) -> list[Line]:
+    """The staves a page draws, top to bottom: five level lines evenly spaced,
+    with whatever runs on alone at the height of the middle one (a staff that
+    changes to one line), or one line most of the page wide with no others
+    near it."""
+    rows: list[list] = []                          # [y, left, right, drawn length]
+    level = _level(layer)
+    least = 0.05 * max((s.length for s in level), default=0)     # a ledger line is shorter
+    for s in sorted((s for s in level if s.length >= least), key=lambda s: s.y0):
+        if rows and s.y0 - rows[-1][0] <= 0.15 * layer.scale:
+            rows[-1][1:] = [min(rows[-1][1], s.x0), max(rows[-1][2], s.x1),
+                            rows[-1][3] + s.length]
+        else:
+            rows.append([s.y0, s.x0, s.x1, s.length])
+    if not rows:
+        return []
+    widest = max(length for _y, _a, _b, length in rows)
+    out: list[Line] = []
+    used: set[int] = set()
+    for i in range(len(rows) - 4):
+        if i in used:
+            continue
+        five = rows[i:i + 5]
+        steps = [b[0] - a[0] for a, b in zip(five, five[1:])]
+        space = sum(steps) / 4
+        if space > 12 * layer.scale or max(steps) - min(steps) > 0.12 * space \
+                or max(r[1] for r in five) >= min(r[2] for r in five):
+            continue
+        used.update(range(i, i + 5))
+        out.append(Line(page, five[2][0], space, min(r[1] for r in five),
+                        max(r[2] for r in five)))
+    if not out:
+        return []
+    usual = sorted(line.space for line in out)[len(out) // 2]
+    out += [Line(page, y, usual, a, b) for i, (y, a, b, length) in enumerate(rows)
+            if i not in used and length >= 0.5 * widest
+            and all(abs(y - line.y) > 4 * usual for line in out)]
+    for line in out:                       # a short stretch of one line at either end
+        for s in sorted((s for s in level if abs(s.y0 - line.y) <= 0.15 * layer.scale),
+                        key=lambda s: s.x0, reverse=True):
+            if line.x0 - 3 * line.space <= s.x1 and s.x0 < line.x0:
+                line.x0 = s.x0
+        for s in sorted((s for s in level if abs(s.y0 - line.y) <= 0.15 * layer.scale),
+                        key=lambda s: s.x0):
+            if s.x0 <= line.x1 + 3 * line.space and s.x1 > line.x1:
+                line.x1 = s.x1
+    return sorted(out, key=lambda line: line.y)
+
+
+def _thick(layer: vector.Layer, line: Line) -> list[vector.Box]:
+    """The solid level bars on the middle of a staff: the line of a multi-bar
+    rest, or a beam that happens to lie there."""
+    return [b for b in layer.boxes if b.filled and b.x1 - b.x0 >= 2.5 * line.space
+            and 0.35 * line.space <= b.y1 - b.y0 <= 1.3 * line.space
+            and abs((b.y0 + b.y1) / 2 - line.y) <= 0.3 * line.space]
+
+
+def barlines(layer: vector.Layer, line: Line) -> list[tuple[float, float]]:
+    """(left, right) of each barline of a staff: an upright line from its top
+    line to its bottom one, or a space either side of the middle where one
+    line is drawn; two or three close together are one.  A stem can stand
+    exactly so high: where the page's other uprights are nearly all of one
+    thickness and some of these have another, the ones as thick as a stem are
+    left out."""
+    slack = 0.12 * line.space
+    here, stems = [], Counter()
+    for s in _upright(layer):
+        tall = abs(s.y0 - line.top) <= slack and abs(s.y1 - line.bottom) <= slack
+        short = abs(s.y0 - line.y + line.space) <= slack \
+            and abs(s.y1 - line.y - line.space) <= slack
+        if (tall or short) and line.x0 - line.space <= s.x0 <= line.x1 + line.space:
+            here.append((s, tall))
+        else:
+            stems[round(s.width / layer.scale, 2)] += 1
+    if stems:
+        stem = stems.most_common(1)[0][0]
+        others = [p for p in here if abs(p[0].width / layer.scale - stem) > 0.015]
+        here = others or here
+    # Half as tall is a barline only where the staff is one line there.
+    five = [(s.x0, s.x1) for s in _level(layer) if abs(s.y0 - line.top) <= slack]
+    inside = 0.2 * line.space
+    kept = [s for s, tall in here
+            if tall or not any(a + inside < s.x0 < b - inside for a, b in five)]
+    # The short strokes that end a thick rest line are as high as a barline
+    # of one line.
+    thick = _thick(layer, line)
+    kept = [s for s in kept if not any(min(abs(s.x0 - b.x0), abs(s.x0 - b.x1)) <= 0.4 * line.space
+                                       for b in thick)]
+    out: list[list[float]] = []
+    for s in sorted(kept, key=lambda s: s.x0):
+        if out and s.x0 - out[-1][1] <= 1.2 * line.space:
+            out[-1][1] = s.x0
+        else:
+            out.append([s.x0, s.x0])
+    return [(a, b) for a, b in out]
+
+
+# ------------------------------------------------------------------ the digits
+
+def digits(layers: Mapping[int, vector.Layer],
+           boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]],
+           least: int = 2, pure: float = 0.6) -> dict[Key, int]:
+    """(font, code) -> the digit that character is, from the time signatures
+    the first engine's detector boxed: the characters in the upper half of
+    the box spell the upper number and those in the lower half the lower,
+    where there are as many of them as it has digits.  A character is a digit
+    that `pure` of its sightings, and at least `least`, call it; two
+    characters of one font are never the same digit (the one seen as it more
+    often is).
+
+    A 1 is hardly ever sighted: the detector has no class for 3/16.  But the
+    only lower number that ends in a 6 is 16, so a character that stands
+    before a 6 under a known digit is a 1, and each place votes for it."""
+    votes: dict[Key, Counter] = defaultdict(Counter)
+    for page, layer in layers.items():
+        for name, box in boxes.get(page) or ():
+            match = _TIME.match(name)
+            if not match:
+                continue
+            tall = box[3] - box[1]
+            inside = [g for g in layer.glyphs
+                      if box[0] - 0.15 * tall <= (g.x + g.right) / 2 <= box[2] + 0.15 * tall
+                      and box[1] - 0.1 * tall <= g.y <= box[3] + 0.1 * tall]
+            heights = sorted({round(g.y, 1) for g in inside})
+            if len(heights) != 2 or heights[1] - heights[0] < 0.3 * tall:
+                continue
+            for y, text in zip(heights, match.groups()):
+                row = sorted((g for g in inside if abs(g.y - y) < 0.2), key=lambda g: g.x)
+                if len(row) == len(text):
+                    for glyph, digit in zip(row, text):
+                        votes[glyph.key][int(digit)] += 1
+    sure = _elected(votes, least, pure)
+    six = {key for key, digit in sure.items() if digit == 6}
+    for layer in layers.values():
+        for g in layer.glyphs:
+            if g.key not in six:
+                continue
+            before = [o for o in layer.glyphs if o.font == g.font and o.key not in sure
+                      and abs(o.y - g.y) < 0.2 and 0 < g.x - o.x and abs(g.x - o.right) < 0.1 * g.size]
+            above = [o for o in layer.glyphs if o.key in sure
+                     and abs(g.y - o.y - 0.5 * g.size) < 0.05 * g.size
+                     and abs(g.x - (o.x + o.right) / 2) < 0.15 * g.size]
+            if len(before) == 1 and len(above) == 1:
+                votes[before[0].key][1] += 1
+    found = _elected(votes, least, pure)
+    # A font whose learned digits all have the digits' own codes has not been
+    # renumbered, and its other digits are theirs too.
+    for font in {font for font, _code in found}:
+        if all(key[1] == ord("0") + digit for key, digit in found.items() if key[0] == font):
+            found.update({(font, ord("0") + digit): digit for digit in range(10)})
+    return found
+
+
+def _elected(votes: Mapping[Key, Counter], least: int, pure: float) -> dict[Key, int]:
+    best: dict[tuple[str, int], tuple[int, Key]] = {}
+    for key, counted in votes.items():
+        digit, n = counted.most_common(1)[0]
+        if n < least or n < pure * sum(counted.values()):
+            continue
+        if best.get((key[0], digit), (0, None))[0] < n:
+            best[(key[0], digit)] = (n, key)
+    return {key: digit for (_font, digit), (_n, key) in best.items()}
+
+
+def classes_of(layers: Mapping[int, vector.Layer],
+               boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]]) -> dict[Key, str]:
+    """What the detector calls each character (`vector.glyph_classes`).  The
+    sign of a whole bar's rest is one character with two names there, and
+    with its votes split between them it would have neither."""
+    plain = {page: [("rest_whole" if name == "mRest_measure" else name, box)
+                    for name, box in found] for page, found in boxes.items()}
+    return {key: name for key, (name, _box) in vector.glyph_classes(layers, plain).items()}
+
+
+def _numbers(glyphs: Sequence[vector.Glyph], known: Mapping[Key, int], gap: float
+             ) -> list[tuple[int, float, float, float]]:
+    """(number, left, right, pen height) of each run of known digits side by
+    side on one height."""
+    out: list[list] = []
+    for g in sorted((g for g in glyphs if g.key in known), key=lambda g: (round(g.y, 1), g.x)):
+        if out and abs(out[-1][3] - g.y) < 0.2 and 0 <= g.x - out[-1][1] and \
+                g.x - out[-1][2] <= gap:
+            out[-1][0] = out[-1][0] * 10 + known[g.key]
+            out[-1][2] = g.right
+        else:
+            out.append([known[g.key], g.x, g.right, g.y])
+    return [tuple(run) for run in out]
+
+
+# -------------------------------------------------------------------- the bars
+
+def _head_number(layer: vector.Layer, line: Line) -> int | None:
+    """The bar number at the head of a line: a word of plain digits over the
+    start of the staff, nearest to it."""
+    space = line.space
+    words: list[list[vector.Glyph]] = []
+    for g in sorted(layer.glyphs, key=lambda g: (g.font, round(g.y, 1), g.x)):
+        last = words[-1][-1] if words else None
+        if last is not None and last.font == g.font and abs(last.y - g.y) < 0.2 \
+                and -0.2 * g.size <= g.x - last.right <= 0.2 * g.size:
+            words[-1].append(g)
+        else:
+            words.append([g])
+    found = []
+    for word in words:
+        text = "".join(g.text for g in word)
+        if text.isascii() and text.isdigit() and len(text) <= 4 \
+                and line.x0 - 8 * space <= word[0].x <= line.x0 + 3 * space \
+                and line.top - 8 * space <= word[0].y <= line.top - 0.2 * space:
+            found.append((word[0].y, int(text)))
+    return max(found)[1] if found else None
+
+
+def _on(line: Line, glyphs: Sequence[vector.Glyph]) -> list[vector.Glyph]:
+    """The characters whose pen stands on the staff itself."""
+    return [g for g in glyphs
+            if line.top - 0.6 * line.space <= g.y <= line.bottom + 0.6 * line.space]
+
+
+def _metre(bar: Bar, line: Line, known: Mapping[Key, int],
+           sounds: Sequence[str], classes: Mapping[Key, str]) -> None:
+    """Set the time signature drawn at the head of a bar: two numbers of known
+    digits, one over the other, two spaces apart on the staff, left of any
+    note or rest.  `unread` where the detector's word for a character is
+    that it is (part of) a time signature and no such pair is there."""
+    first = min((g.x for g in bar.glyphs if classes.get(g.key, "").startswith(tuple(sounds))),
+                default=bar.x1)
+    here = [g for g in _on(line, bar.glyphs) if g not in bar.over]   # nor the count
+    runs = [r for r in _numbers(here, known, 0.6 * line.space) if r[1] < first]
+    space = line.space
+    pairs = [(a, b) for a in runs for b in runs
+             if abs(b[3] - a[3] - 2 * space) <= 0.3 * space
+             and abs((a[1] + a[2]) / 2 - (b[1] + b[2]) / 2) <= space]
+    if len(pairs) == 1:
+        upper, lower = pairs[0][0][0], pairs[0][1][0]
+        if upper and lower in (1, 2, 4, 8, 16, 32):
+            bar.metre = (upper, lower)
+            return
+    # One character for a whole signature: the C of common time.
+    whole = [_TIME.match(classes.get(g.key, "")) for g in here if g.key not in known]
+    whole = [found for found in whole if found]
+    if not pairs and len(whole) == 1:
+        bar.metre = (int(whole[0][1]), int(whole[0][2]))
+        return
+    bar.unread = bool(pairs) or any(
+        (g.key in known or classes.get(g.key, "").startswith("meterSig"))
+        and g.x < first for g in here)
+
+
+def _count(bar: Bar, line: Line, layer: vector.Layer, known: Mapping[Key, int],
+           classes: Mapping[Key, str]) -> None:
+    """Set how many bars a printed bar stands for, where it is a rest with a
+    count over it: the thick line across the staff, or nothing on the staff
+    but rests, under a number over its middle that is no text."""
+    space, middle = line.space, (bar.x0 + bar.x1) / 2
+    solid = [b for b in _thick(layer, line)
+             if bar.x0 - space <= b.x0 and b.x1 <= bar.x1 + space]
+    notes = any(classes.get(g.key, "").startswith("note") for g in bar.glyphs)
+    bar.line = bool(solid) and not notes
+    if notes:
+        return
+    if bar.line:
+        middle = (min(b.x0 for b in solid) + max(b.x1 for b in solid)) / 2
+    fonts = {key[0] for key in known}
+    over = sorted((g for g in bar.glyphs if g.font in fonts
+                   and (g.key in known or classes.get(g.key, "meterSig").startswith("meterSig"))
+                   and abs((g.x + g.right) / 2 - middle) <= 2 * space
+                   and line.y - 7 * space <= g.y <= line.y - 2.3 * space), key=lambda g: g.x)
+    near = [r for r in _numbers(over, known, 0.6 * space)
+            if abs((r[1] + r[2]) / 2 - middle) <= 1.2 * space]
+    if len(near) == 1:
+        bar.count = near[0][0] or None
+        bar.over = [g for g in over if abs(g.y - near[0][3]) < 0.2]
+    elif bar.line or over:
+        bar.count = None
+        bar.over = over
+
+
+def read(page: int, layer: vector.Layer, known: Mapping[Key, int],
+         classes: Mapping[Key, str]) -> list[Line]:
+    """The lines of a page with their bars.  `known` is `digits`, `classes`
+    the detector's word for each character (`vector.glyph_classes`)."""
+    sounds = ("note", "rest", "mRest", "multiRest")
+    out = []
+    ends = {line.y: barlines(layer, line) for line in staves(layer, page)}
+    rows = [line for line in staves(layer, page) if ends[line.y]]
+    fonts = {font for font, _code in known}
+    round_ = defaultdict(list)             # each character with the staff nearest it
+    for g in layer.glyphs:
+        if fonts and g.font not in fonts and classes.get(g.key, "").startswith("note"):
+            continue                       # the note of a metronome mark
+        if rows:
+            nearest = min(rows, key=lambda line: abs(line.y - g.y))
+            if abs(nearest.y - g.y) <= 9 * nearest.space:
+                round_[id(nearest)].append(g)
+    for line in rows:
+        left = line.x0
+        for a, b in ends[line.y]:
+            if a - left > 2 * line.space:
+                bar = Bar(left, a)
+                bar.glyphs = [g for g in round_[id(line)]
+                              if left - 0.3 * line.space <= g.x < a - 0.3 * line.space]
+                _count(bar, line, layer, known, classes)
+                # A line that opens with a repeat sign has an upright behind
+                # its clef, and that is no bar.
+                named = [classes.get(g.key, "") for g in bar.glyphs]
+                if not line.bars and not bar.line and a - left < 12 * line.space \
+                        and any(name.startswith("clef") for name in named) \
+                        and not any(name.startswith(sounds) for name in named):
+                    left = b
+                    continue
+                _metre(bar, line, known, sounds, classes)
+                line.bars.append(bar)
+            left = b
+        line.number = _head_number(layer, line)
+        if line.bars:
+            out.append(line)
+    return out
+
+
+def check(lines: Sequence[Line], opens: bool = True) -> None:
+    """Prove the lines' bars by the numbers the page prints, in place.
+
+    `lines` are the piece's, in reading order.  From one line with a number
+    to the next the counts must come to the difference; a single count that
+    is not known is then what is missing, if it is spelled with as many
+    characters.  The lines between are `checked` and know the number of their
+    first bar.  `opens` says they start the piece.  The last stretch has no number after it: it is checked only
+    where everything before it was, and its counts are all known.
+    """
+    at = [k for k, line in enumerate(lines) if line.number is not None]
+    if opens and lines and (not at or at[0] != 0):
+        lines[0].number = 1                # the first line prints none: it is bar 1
+        at.insert(0, 0)
+    whole = True
+    for i, start in enumerate(at):
+        stop = at[i + 1] if i + 1 < len(at) else len(lines)
+        stretch = lines[start:stop]
+        bars = [bar for line in stretch for bar in line.bars]
+        unknown = [bar for bar in bars if bar.count is None]
+        total = sum(bar.count for bar in bars if bar.count is not None)
+        if i + 1 < len(at):
+            left = lines[stop].number - lines[start].number - total
+            if len(unknown) == 1 and left >= 1 and (
+                    left == 1 and not unknown[0].line
+                    or left > 1 and len(str(left)) == len(unknown[0].over)):
+                unknown[0].count = left
+            elif unknown or left:
+                whole = False
+                continue
+        elif unknown or not whole or len(at) < 3:
+            continue
+        number = lines[start].number
+        for line in stretch:
+            line.checked, line.first = True, number
+            number += sum(bar.count for bar in line.bars)
+
+
+def lines_of(layers: Mapping[int, vector.Layer],
+             boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]],
+             pages: Sequence[int] | None = None) -> list[Line]:
+    """Every line of a piece's drawn pages, in order, with its bars, checked
+    against the printed numbers.  `boxes` is each page's detections as
+    (class, box); `pages` all the piece's pages in order, so that a page with
+    no drawing between two others breaks the sum."""
+    known = digits(layers, boxes)
+    classes = classes_of(layers, boxes)
+    out: list[Line] = []
+    stretch: list[Line] = []
+    opens = True
+    for page in pages if pages is not None else sorted(layers):
+        if page in layers:
+            stretch += read(page, layers[page], known, classes)
+            continue
+        check(stretch, opens)
+        out += stretch
+        stretch, opens = [], False
+    check(stretch, opens)
+    return out + stretch

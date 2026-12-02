@@ -2568,6 +2568,10 @@ def read_with_two_engines(
                                           front_block, warnings, say)
         doubts.extend(texts)
         close_letters(tree, doubts)
+        # After everything that lines the file up with a reading of the page:
+        # a bar put in here is one no reading has.
+        main, doubts = bars_as_drawn(tree, holder, main, source, doubts, front_block,
+                                     text_block, warnings, say)
         tree.write(out, encoding="UTF-8", xml_declaration=True)
         result = replace(main, musicxml=out, report=out.with_suffix(".doubts.json"),
                          front_matter=front_block, staff_text=text_block,
@@ -2675,13 +2679,32 @@ def staff_text_of(tree: ET.ElementTree, spans, source, dpi: float, first: Path,
     return [Doubt(**fields) for fields in found], block
 
 
+def dynamics_as_printed(tree: ET.ElementTree, spans: Sequence[PageRead], readings, layers, seen,
+                        warnings: list[str]) -> list[dict]:
+    """`dynamics.as_printed`; a fault in it leaves the dynamics as they were
+    and the rest of the drawing to be written."""
+    import copy
+
+    from . import dynamics
+
+    root = tree.getroot()
+    was = copy.deepcopy(root)
+    try:
+        return dynamics.as_printed(tree, spans, readings, layers, seen)
+    except Exception as exc:
+        root[:] = list(was)
+        warnings.append(f"the dynamics were not put on the notes they are printed at ({exc})")
+        return []
+
+
 def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], source,
                      doubts: list[Doubt], warnings: list[str], say) -> list[Doubt]:
-    """What the PDF itself draws on a page that is not a scan: rehearsal
-    marks, hairpins, noteheads, fermatas, double and final barlines, a clef
-    where the file opened a repeat (`drawn.as_printed`, which has the rules)
-    and the rolls, on whole notes too (`drawn_rolls`;
-    `vector` says what a drawn page is).  On a scan: the boxed rehearsal
+    """What the PDF itself draws on a page that is not a scan: dynamics
+    (`dynamics`, on a scan too), rehearsal marks, hairpins, noteheads,
+    fermatas, double and final barlines, a clef where the file opened a
+    repeat (`drawn.as_printed`, which has the rules), and the rolls, on whole
+    notes too (`drawn_rolls`; `vector` says what a drawn page is).  On a
+    scan: the boxed rehearsal
     letters put on the bars under them, and the fermatas the first engine
     saw and did not write, as doubts.  After
     `rests_as_printed`, which adds bars: the bars a doubt here names in
@@ -2702,17 +2725,20 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
                             for d in _detections(pages, span.page) or ()
                             if float(d.get("conf", 0)) >= drawn.sure_of(d.get("cls", ""))]
                 for span in spans}
-        boxed = rhythm.load(readings, pages, spans)
+        read = rhythm.load(readings, pages, spans)
+        # First, so that a hairpin written next stops before the dynamic it leads to.
+        placed_dynamics = dynamics_as_printed(tree, spans, read, layers, seen, warnings)
         look = vector.closer(source, next(iter(layers.values())).scale) if layers else None
         try:
-            found, settled = drawn.as_printed(tree, spans, boxed, layers, seen, images, look)
+            found, settled = drawn.as_printed(tree, spans, read, layers, seen, images, look)
             if layers:
-                rolls = drawn_rolls.as_printed(tree, spans, boxed, layers, look)
+                rolls = drawn_rolls.as_printed(tree, spans, read, layers, look)
                 doubts = [d for d in doubts if not drawn_rolls.answered(d, rolls)]
                 found += rolls
         finally:
             if look is not None:
                 look.close()
+        found = [*placed_dynamics, *found]
     except Exception as exc:
         warnings.append(f"the page's own drawing and its boxed letters were not read ({exc})")
         return doubts
@@ -2730,6 +2756,68 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
         say(f"{len(layers)} page(s) are drawn, not scanned: rehearsal marks, hairpins, "
             "noteheads, fermatas, rolls and barlines written as the file draws them")
     return doubts
+
+
+def bars_as_drawn(tree: ET.ElementTree, holder: Path, main: TranscribeResult, source,
+                  doubts: list[Doubt], front: dict | None, text: dict | None,
+                  warnings: list[str], say) -> tuple[TranscribeResult, list[Doubt]]:
+    """On a page that is drawn, not scanned: the bars, rest counts and time
+    signatures the page draws and the file has not (`drawn_bars`, which has
+    the rules).  Last of all, because every step before it lines the file's
+    bars up with the first engine's reading, and a bar put in has none.  So
+    whatever names a bar moves here: each doubt, with the bars it names in
+    words, the pages' spans, the movements and the words beside the staff.
+    The bars are added up again where anything changed.  On a copy: a failure
+    leaves the file and the doubts as they were."""
+    from . import drawn, drawn_bars, dropped_bars, noteheads, rhythm
+    from .transcribe import REST_AND_NOTES, VOICE_RESTS, arithmetic_doubts
+
+    try:
+        readings, pages = holder / "first" / "xml", holder / "first" / "pages"
+        layers = drawn.layers(source, main.pages,
+                              noteheads.page_images(readings, pages, main.pages))
+        if not layers:
+            return main, doubts
+        seen = {span.page: [(d.get("cls", ""), d["xyxy"])
+                            for d in _detections(pages, span.page) or ()
+                            if float(d.get("conf", 0)) >= drawn.sure_of(d.get("cls", ""))]
+                for span in main.pages}
+        trial = copy.deepcopy(tree)
+        written = drawn_bars.as_printed(trial, main.pages,
+                                        rhythm.load(readings, pages, main.pages), layers, seen)
+        spans, before = [], 0
+        for span in main.pages:
+            more = sum(count for _at, count, page in written.put_in if page == span.page)
+            spans.append(replace(span, first_measure=span.first_measure + before,
+                                 measures=span.measures + more))
+            before += more
+        sums = arithmetic_doubts(trial, spans) if written.doubts else []
+    except Exception as exc:
+        warnings.append(f"the file's bars were not held against the bars the page draws ({exc})")
+        return main, doubts
+    if written.put_in:
+        was = [m.get("number") or "" for m in tree.getroot().find("part").findall("measure")]
+        now = [m.get("number") or "" for m in trial.getroot().find("part").findall("measure")]
+        drawn_bars.move(doubts, written.put_in, was, now)
+        for entry in [*((front or {}).get("movements") or []), *((text or {}).get("items") or [])]:
+            if isinstance(entry.get("measure"), int):
+                entry["measure"] = drawn_bars.shifted(entry["measure"], written.put_in)
+        main = replace(main, pages=spans, measures=main.measures + before,
+                       parts=[{**entry, "measures": len(now)} for entry in main.parts])
+    if written.doubts:
+        kinds = (BAR_LENGTH, REST_AND_NOTES, VOICE_RESTS)
+        kept = [d for d in doubts if d.kind not in kinds]
+        at = next((k for k, d in enumerate(doubts) if d.kind in kinds), len(kept))
+        at = len([d for d in doubts[:at] if d.kind not in kinds])
+        doubts = [*kept[:at], *sums, *kept[at:]]
+        tree._setroot(trial.getroot())
+    drawn_bars.settle(doubts, written)
+    doubts.extend(Doubt(**fields) for fields in written.doubts)
+    if written.doubts:
+        say(f"the bars the page draws: {before} put in, "
+            f"{sum(1 for d in written.doubts if d['resolved'])} change(s) written, "
+            f"{sum(1 for d in written.doubts if not d['resolved'])} left as doubts")
+    return main, doubts
 
 
 def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
