@@ -118,15 +118,24 @@ class Slab:
 
 def slab(points: Sequence[tuple[float, float]]) -> Slab | None:
     """The four corners of a filled shape as a `Slab`, or None where it is
-    not one: two upright sides of the same length."""
+    not one: two upright sides of the same length, or two that lean the same
+    way by no more than half their length (a stroke turned with the beam of
+    its group, as LilyPond draws one)."""
     corners = sorted(set((round(x, 2), round(y, 2)) for x, y in points))
     if len(corners) != 4:
         return None
     (ax, a0), (bx, a1), (cx, b0), (dx, b1) = corners
     width, left, right = cx - ax, abs(a1 - a0), abs(b1 - b0)
-    if width <= 0 or abs(ax - bx) > 0.05 * width or abs(cx - dx) > 0.05 * width             or not left or abs(left - right) > 0.2 * max(left, right):
+    if width <= 0 or not left or abs(left - right) > 0.2 * max(left, right):
         return None
-    return Slab(ax, cx, (a0 + a1) / 2, (b0 + b1) / 2, (left + right) / 2)
+    if abs(ax - bx) <= 0.05 * width and abs(cx - dx) <= 0.05 * width:
+        return Slab(ax, cx, (a0 + a1) / 2, (b0 + b1) / 2, (left + right) / 2)
+    lean = bx - ax
+    if lean > 0.5 * left or abs(lean - (dx - cx)) > 0.1 * left or (a1 > a0) != (b1 > b0)             or cx <= bx:
+        return None
+    start, end = (a0 + a1) / 2, (b0 + b1) / 2
+    slope = (end - start) / width
+    return Slab((ax + bx) / 2, (cx + dx) / 2, start, end, abs((a1 - a0) - slope * lean))
 
 
 @dataclass

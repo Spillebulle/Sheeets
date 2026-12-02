@@ -252,6 +252,15 @@ def test_a_z_is_two_bars_with_a_slant_between_them_and_two_strokes_have_none():
     assert not drawn_rolls.buzz(two, 15 * ZOOM, SPACE * ZOOM)
 
 
+def test_a_stroke_turned_with_its_groups_beam_is_a_slab():
+    """LilyPond turns the strokes on a beamed note with the beam, ends and
+    all.  Not seen as one, a real roll was taken out of an engraved bar."""
+    bar = vector.slab([(8, 0), (62, 12), (54, 38), (0, 26)])
+    assert (bar.x0, bar.x1, bar.left, bar.right) == (4, 58, 13, 25)
+    assert 25 < bar.thick < 30
+    assert vector.slab([(20, 0), (62, 12), (42, 38), (0, 26)]) is None      # leans too far
+
+
 def test_four_corners_with_upright_ends_are_a_slab_and_others_are_not():
     bar = vector.slab([(0, 10), (12, 7), (12, 11), (0, 14)])
     assert (bar.x0, bar.x1, bar.left, bar.right, bar.thick) == (0, 12, 12, 9, 4)
