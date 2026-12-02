@@ -92,3 +92,17 @@ def test_the_words_over_a_bar_stay_when_the_other_engines_notes_are_taken():
     bar = mine.getroot().find("part").findall("measure")[1]
     assert _steps(mine, 1) == ["G", "A", "B", "C"]
     assert [d.get("id") for d in bar.findall("direction")] == ["text-tempo-1"]
+
+
+def test_a_dashed_line_that_ends_in_the_bar_still_ends_after_the_notes_taken():
+    mine = page([BAR, BAR])
+    bars = mine.getroot().find("part").findall("measure")
+    for bar, at, kind, words in ((bars[0], 0, "start", "<words>rit.</words>"), (bars[1], 99, "stop", "")):
+        bar.insert(at, ET.fromstring(
+            '<direction placement="above" id="text-tempo-1"><direction-type>' + (
+                words + "</direction-type><direction-type>" if words else "")
+            + f'<dashes type="{kind}" number="1"/></direction-type></direction>'))
+    decisions.take_bar(mine, page([BAR, note("G") + note("A") + note("B") + note("C")]), "P1", 1)
+    bar = mine.getroot().find("part").findall("measure")[1]
+    assert [child.tag for child in bar if child.tag in ("note", "direction")] == ["note"] * 4 + ["direction"]
+    assert bar.find("direction/direction-type/dashes").get("type") == "stop"

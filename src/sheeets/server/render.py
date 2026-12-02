@@ -16,6 +16,8 @@ from xml.etree import ElementTree as ET
 import fitz
 from PIL import Image
 
+from .. import staff_text
+
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
@@ -192,7 +194,8 @@ def in_order(measure: ET.Element) -> bool:
         if node.tag != "direction" or node.get("placement") != "above":
             continue
         words = node.findall("direction-type/words")
-        if not words or len(words) != len(node.findall("direction-type")):
+        lines = node.findall("direction-type/dashes")      # the one after a "rit."
+        if not words or len(words) + len(lines) != len(node.findall("direction-type")):
             continue
         staff = node.findtext("staff") or "1"
         wide = sum(_width(w.text or "") for w in words)
@@ -253,6 +256,70 @@ def broken_rests(root: ET.Element) -> bool:
     return changed
 
 
+def lines_over_rests(root: ET.Element) -> bool:
+    """The dashed line after a "rall." over a multi-bar rest, ended in the
+    first bar of the rest.
+
+    The file ends it at the head of the bar after the rest, and Verovio counts
+    the bars between by the file's, where it draws the rest as one: the line
+    was looked for two bars further on and not drawn.  The end of the one bar
+    it draws is the same place.  A line that goes on past such a rest into
+    later bars is not drawn; its words are."""
+    changed = False
+    for part in root.findall("part"):
+        measures = part.findall("measure")
+        begun = False
+        for at, measure in enumerate(measures):
+            said = (measure.findtext("attributes/measure-style/multiple-rest") or "").strip()
+            lines = [mark.get("type") for mark in measure.iter("dashes")]
+            begun = begun or "start" in lines
+            after = measures[at + int(said)] if said.isdigit()                 and at + int(said) < len(measures) else None
+            if begun and after is not None and int(said) > 1 and "stop" not in lines:
+                for child in list(after):
+                    if child.tag in ("note", "backup", "forward"):
+                        break
+                    if child.tag == "direction" and staff_text.is_end(child):
+                        after.remove(child)
+                        measure.insert(next((k for k, c in enumerate(measure) if c.tag == "barline"
+                                             and c.get("location", "right") == "right"),
+                                            len(measure)), child)
+                        begun, changed = False, True
+            if "stop" in lines and lines[-1] == "stop":
+                begun = False
+    return changed
+
+
+def without_lines_undrawn(made, music: str, pages: list[str]) -> str | None:
+    """The score without the dashed lines Verovio had no room for, or None
+    where each was drawn.
+
+    A line with no room after its words takes their place from them as well:
+    "poco rall." over one bar of rest was drawn through the new tempo in the
+    next bar, where without its line it stands under it."""
+    if '<dashes' not in music:
+        return None
+    ids = [found.group(1) for found in re.finditer(
+        r'<(?:dir|tempo)\b[^>]*?xml:id="([^"]+)"[^>]*?extender="true"', made.getMEI())]
+    drawn = "".join(pages)
+    tree = ET.ElementTree(ET.fromstring(music))
+    starts = [(at, group, node) for part in tree.getroot().findall("part")
+              for at, measure in enumerate(part.findall("measure"))
+              for node in measure.findall("direction") for group in node.findall("direction-type")
+              if any(mark.get("type") == "start" for mark in group.findall("dashes"))]
+    starts.sort(key=lambda one: one[0])             # as Verovio holds them, bar by bar
+    if len(ids) != len(starts):
+        return None
+    undrawn = [one for one, name in zip(starts, ids) if not any(
+        "<rect" in drawn[found.end():drawn.find("<g", found.end())]
+        for found in re.finditer(rf'<g [^>]*id="{re.escape(name)}"', drawn))]
+    if not undrawn:
+        return None
+    for _at, group, node in undrawn:
+        node.remove(group)
+    staff_text.mend_lines(tree)
+    return ET.tostring(tree.getroot(), encoding="unicode")
+
+
 def said_repeats(root: ET.Element) -> bool:
     """A sign that repeats several bars, said in words over its first bar.
 
@@ -300,6 +367,7 @@ def for_verovio(musicxml: str) -> str:
         `<measure-style>` is given an `<attributes>` of its own after the
         bar's directions.
     *   **What stands inside one**: `broken_rests`.
+    *   **A dashed line over one**: `lines_over_rests`.
     *   **Words round a metronome mark.**  It draws a direction's words
         first and its metronome mark after them whatever their order, with
         no space between: "c. (note) = 34 (in 8)" came out "c.(in 8)(note) =
@@ -316,10 +384,12 @@ def for_verovio(musicxml: str) -> str:
         return musicxml
     root = ET.fromstring(musicxml)
     changed = said_repeats(root)
+    changed = lines_over_rests(root) or changed
     changed = broken_rests(root) or changed
     for measure in root.iter("measure"):
         for node in measure.findall("direction"):
-            kinds = node.findall("direction-type")
+            kinds = [kind for kind in node.findall("direction-type")
+                     if kind.find("dashes") is None]
             marks = [k for k, kind in enumerate(kinds) if kind.find("metronome") is not None]
             under = len(marks) == 1 and _words_over(measure, node)
             if len(marks) != 1 or (len(kinds) == 1 and not under):
@@ -544,4 +614,7 @@ def draw_pages(musicxml: str, page_width_px: int = 2100,
     if not made.loadData(music):
         raise ValueError("The reading could not be drawn.")
     pages = [made.renderToSVG(n) for n in range(1, made.getPageCount() + 1)]
+    fewer = without_lines_undrawn(made, music, pages)
+    if fewer is not None and made.loadData(fewer):
+        pages = [made.renderToSVG(n) for n in range(1, made.getPageCount() + 1)]
     return [off_the_page(svg, one_line) for svg in pages] if one_line else pages

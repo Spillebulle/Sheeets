@@ -950,3 +950,44 @@ def test_the_record_says_a_text_and_a_fermata_as_they_were_and_are():
     one = made["bars"][0]
     assert set(one["after"]) - set(one["before"]) == {"F4 quarter fermata"}
     assert set(one["stated"]) - set(one["stated_before"]) == {"tempo above: rit."}
+
+
+LASTS = ('<direction placement="above" id="text-tempo-1"><direction-type><words>rit.</words>'
+         '</direction-type><direction-type><dashes type="start" number="1"/></direction-type>'
+         "</direction>")
+ENDS = ('<direction placement="above" id="text-tempo-2"><direction-type>'
+        '<dashes type="stop" number="1"/></direction-type></direction>')
+
+
+def lines(tree):
+    return [(m.get("number"), mark.get("type")) for m in tree.getroot().iter("measure")
+            for mark in m.iter("dashes")]
+
+
+def test_the_dashed_line_after_a_text_is_no_text_and_stays_when_it_is_said_differently():
+    tree = score(LASTS + FOUR, FOUR + ENDS, FOUR)
+    assert said(tree) == [("tempo", "above", "rit.", None)] and said(tree, 1) == []
+    do(tree, "text", index=0, text="rall.")
+    do(tree, "text", index=0, text="rall. 1/4 = 50")
+    assert lines(tree) == [("1", "start"), ("2", "stop")]
+    do(tree, "text", index=0, text="R", kind="rehearsal")
+    assert lines(tree) == []
+
+
+def test_a_dashed_line_goes_with_its_text_and_not_behind_where_it_ends():
+    tree = score(LASTS + FOUR, FOUR, FOUR + ENDS, FOUR)
+    do(tree, "text", index=0, to=1)
+    assert lines(tree) == [("2", "start"), ("3", "stop")]
+    other = copy.deepcopy(tree)
+    do(tree, "text", measure=1, index=0, to=3)
+    assert lines(tree) == [] and said(tree, 3) == [("tempo", "above", "rit.", None)]
+    do(other, "text", measure=1, index=0, remove=True)
+    assert lines(other) == []
+
+
+def test_a_bar_taken_out_gives_the_end_of_a_dashed_line_to_the_bar_before():
+    tree = score(LASTS + FOUR, FOUR, ENDS + FOUR, FOUR)
+    edits.apply(tree, {"op": "delete-bar", "part": "P1", "measure": 2})
+    assert lines(tree) == [("1", "start"), ("2", "stop")]
+    edits.apply(tree, {"op": "delete-bar", "part": "P1", "measure": 0})
+    assert lines(tree) == []

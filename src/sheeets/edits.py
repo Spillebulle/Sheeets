@@ -825,6 +825,7 @@ def _op_text(tree, op) -> Done:
     name, where = part.get("id"), _bar_name(measure, index)
     if old is not None and op.get("remove"):
         measure.remove(old)
+        staff_text.mend_lines(tree)
         staff_text.renumber(tree)
         return Done(f"\u201c{texts.spelled(old)}\u201d taken out of {where}", [(name, index)], [])
     if old is not None and "to" in op:
@@ -834,6 +835,7 @@ def _op_text(tree, op) -> Done:
             raise Refused("The text is in that bar already.")
         measure.remove(old)
         texts.put(target, old)
+        staff_text.mend_lines(tree)        # moved behind the end of its dashed line
         staff_text.renumber(tree)
         return Done(f"\u201c{texts.spelled(old)}\u201d moved from {where} to {_bar_name(target, to)}",
                     [(name, index), (name, to)], [])
@@ -854,6 +856,7 @@ def _op_text(tree, op) -> Done:
         was, fresh = texts.spelled(old), texts.rewritten(old, text, kind, placement)
         if fresh is not old:
             measure[list(measure).index(old)] = fresh
+            staff_text.mend_lines(tree)    # a rehearsal mark has none
         now = texts.spelled(fresh)
         said = (f"\u201c{was}\u201d changed to \u201c{now}\u201d in {where}" if now != was else
                 f"\u201c{was}\u201d put {placement} the staff in {where}"
@@ -1166,7 +1169,14 @@ def _op_delete_bar(tree, op) -> Done:
                 break
             node.set("number", str(value - 1))
             last = value
+        # A dashed line that ended in the bar ends with the bar before it.
+        if index:
+            for end in [d for d in old.findall("direction") if staff_text.is_end(d)]:
+                before = measures[index - 1]
+                before.insert(next((k for k, c in enumerate(before) if c.tag == "barline" and c.get(
+                    "location", "right") == "right"), len(before)), end)
         part.remove(old)
+    staff_text.mend_lines(tree)
     return Done(f"bar {name} taken out", [], [])
 
 

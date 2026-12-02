@@ -117,8 +117,10 @@ def judge(key: list[list[tuple[Fraction, str]]], read: list[list[tuple[Fraction,
     return out
 
 
-def held_against(key: ET.ElementTree, read: ET.ElementTree) -> list[tuple[str, str]]:
-    """(sort, where and what) for every dynamic of the two files."""
+def held_against(key: ET.ElementTree, read: ET.ElementTree, signs=None) -> list[tuple[str, str]]:
+    """(sort, where and what) for every dynamic of the two files, or for
+    whatever else `signs` finds in a part (`tools/signs.py`)."""
+    signs = signs or dynamics
     out = []
     key_parts, read_parts = key.getroot().findall("part"), read.getroot().findall("part")
     key_staves, read_staves = notes_mod.staves(key), notes_mod.staves(read)
@@ -132,8 +134,8 @@ def held_against(key: ET.ElementTree, read: ET.ElementTree) -> list[tuple[str, s
                 for mark in every[k]]
 
     for at in range(max(len(key_parts), len(read_parts))):
-        mine = dynamics(key_parts[at]) if at < len(key_parts) else []
-        theirs = dynamics(read_parts[at]) if at < len(read_parts) else []
+        mine = signs(key_parts[at]) if at < len(key_parts) else []
+        theirs = signs(read_parts[at]) if at < len(read_parts) else []
         k_staff = next((s for s in key_staves if mine and s.part == key_parts[at].get("id")), None)
         r_staff = next((s for s in read_staves
                         if theirs and s.part == read_parts[at].get("id")), None)

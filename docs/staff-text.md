@@ -44,7 +44,20 @@ the staff it stands at:
 - A metronome mark is a `<metronome>`; words before and after it ("c.",
   "(in 8)") are `<words>` in the same direction, in their order. A tempo
   word set directly over its mark is in the same direction. There is no
-  `<sound tempo>` and there are no `<dashes>`.
+  `<sound tempo>`.
+- **How long a "rit." lasts.** Where a drawn page has a dashed line after a
+  text (`drawn_signs.lasting`), the text's direction ends with a group
+  `<dashes type="start" number="1"/>`, and the line's end is a `<direction>`
+  of its own that holds nothing but `<dashes type="stop" number="1"/>`. The
+  end has an `id` of the text's kind (and a count of its own), so whatever
+  hides or keeps texts by `id` treats both alike; it is no text, and no
+  listing of a bar's texts has it (`texts.kind_of` is None for it,
+  `staff_text.is_end` is true). It stands before the first note right of the
+  line's end, or at the end of the bar; for a line over a multi-bar rest, at
+  the head of the bar after it, because an engraver breaks such a rest where
+  something stands inside it. Whatever takes out or moves a text calls
+  `staff_text.mend_lines`, which takes out an end that has lost its other
+  one: a line with one end is drawn to the end of the piece.
 - A direction stands before the note it is printed at, or at the head of the
   bar. The bar is what is promised; the place within it is a hint.
 - Rehearsal letters are `marks.py`'s and carry no `id`. Where a page's own
@@ -122,6 +135,11 @@ the editor lists a bar's texts; a tap on a text on the page opens its bar.
 | change one | `index` (its place among the bar's `texts`), and any of `text`, `kind`, `placement` |
 | move it to another bar | `index`, `to` (a bar); it goes to the head of that bar |
 | take it out | `index`, `remove` |
+
+A dashed line stays with its text when the text is said differently, goes when
+it is taken out or made a rehearsal mark, and stays through a move unless the
+text then stands behind where the line ends. A bar taken out gives the end of a
+line that stopped in it to the bar before.
 
 A text is one line. A metronome mark in it is typed `1/4 = 120`, `1/8. = 60`
 (the lengths as the palette labels them) or with the characters ♩ and ♪, and is

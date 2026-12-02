@@ -11,7 +11,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from sheeets.engrave import Engraved, LilyPondEngraver, close_repeats
+from sheeets.engrave import Engraved, LilyPondEngraver, close_repeats, without_dashes
 
 FORWARD = '<barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>'
 BACKWARD = '<barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>'
@@ -87,3 +87,15 @@ def test_every_bar_of_a_file_with_open_repeats_is_engraved_and_a_lost_one_is_cou
     monkeypatch.setattr("sheeets.engrave.close_repeats", lambda root: [])
     short = LilyPondEngraver().engrave(tmp_path / "a.musicxml", tmp_path / "b.pdf")
     assert short.bars < 25 and "are on the paper" in short.complaints()[0]
+
+
+LINE = ('<direction>{}<direction-type><dashes type="{}" number="1"/></direction-type></direction>')
+
+
+def test_the_dashed_line_after_a_rall_is_no_trill_and_its_words_stay():
+    """The converter made a trill sign with a wavy line of each."""
+    root = part(4, {2: LINE.format("<direction-type><words>rall.</words></direction-type>", "start"),
+                    4: LINE.format("", "stop")})
+    assert without_dashes(root) == ["1 dashed line(s) after a change of tempo are not drawn"]
+    assert [w.text for w in root.iter("words")] == ["rall."] and len(list(root.iter("direction"))) == 1
+    assert without_dashes(root) == []

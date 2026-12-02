@@ -24,6 +24,7 @@ import copy
 from xml.etree import ElementTree as ET
 
 from . import notes as notes_mod
+from . import staff_text
 from .recognize.movements import _common_divisions, _rescale
 
 
@@ -133,6 +134,10 @@ def move_bar(tree: ET.ElementTree, other: ET.ElementTree, part_id: str,
     # (`staff_text`): they are the place's and stay when its notes change.
     for direction in old.findall("direction"):
         if (direction.get("id") or "").startswith("text-"):
+            if staff_text.is_end(direction):       # of a line that ran over the bar
+                fresh.insert(next((k for k, c in enumerate(fresh) if c.tag == "barline" and c.get(
+                    "location", "right") == "right"), len(fresh)), copy.deepcopy(direction))
+                continue
             fresh.insert(at, copy.deepcopy(direction))
             at += 1
     for name in ("number", "implicit", "width"):
