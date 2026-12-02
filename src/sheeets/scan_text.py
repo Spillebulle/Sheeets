@@ -796,10 +796,12 @@ CARRIED = frozenset("con ma e ed di and with non al alla".split())
 
 def _one_text(a: str, b: str) -> bool:
     """Two lines of known words that are one set wide: "Susp." and "Cym.",
-    "Allegro" and "con fuoco"."""
+    "Allegro" and "con fuoco", "tamb." and "on h/h"."""
     first, second = match(a) or [], match(b) or []
-    return bool(first and second) and (second[0][1] in CARRIED or all(
-        word in INSTRUMENT for _as, word in first + second))
+    if not first or not second:
+        return False
+    return second[0][1] in CARRIED or first[-1][1] in INSTRUMENT and (
+        second[0][1] in ("on", "off") or all(word in INSTRUMENT for _as, word in first + second))
 
 
 def _joined(found: list[Found]) -> list[Found]:

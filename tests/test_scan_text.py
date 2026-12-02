@@ -120,6 +120,9 @@ def test_an_instrument_in_two_words_set_wide_is_one_text():
 def test_a_line_that_begins_with_con_began_in_the_one_before_it():
     (one,) = st._joined([_found("Allegro", 100), _found("con fuoco.", 260)])
     assert one.printed.text == "Allegro con fuoco."
+    (one,) = st._joined([_found("tamb.", 100), _found("on h/h", 220)])
+    assert one.printed.text == "tamb. on h/h"
+    assert len(st._joined([_found("Allegro", 100), _found("on the rim", 260)])) == 2
 
 
 def test_two_words_whose_letters_do_not_say_the_same_line_are_joined_by_what_they_say():
