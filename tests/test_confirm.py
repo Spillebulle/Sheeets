@@ -180,7 +180,7 @@ def change(bar, at, **to):
     (MIXED[:-1], "head(s) in this bar"),
 ])
 def test_a_bar_wrong_in_one_thing_is_not_confirmed_and_the_thing_is_said(page, wrong, says):
-    """`tools/plant.py` plants twenty-two kinds of error in every confirmed
+    """`tools/plant.py` plants twenty-four kinds of error in every confirmed
     bar of real drawn pages; `NOTES.md` has how many are still confirmed."""
     found = held(page, file(wrong))
     assert found[0].what == confirm.DIFFERS
@@ -427,3 +427,27 @@ def test_a_dot_far_over_its_staff_goes_with_its_head_and_not_with_the_line_above
                    vector.Glyph(MUSIC, DOT, 522, at - 0.5 * SPACE, 56, 526)]
     signs = confirm.Signs(names={(MUSIC, 207): "black", (MUSIC, DOT): "dot"}, fonts={MUSIC})
     assert len(confirm._share(layer, lines, 1, signs)[id(lines[1])]) == 2
+
+
+def test_the_strokes_of_a_roll_drawn_as_shapes_under_a_whole_note_are_counted():
+    """LilyPond draws them so.  Not counted, a whole note that the page rolls
+    agreed with a file that had no roll (and, once the roll was written, was
+    said to have none on the page)."""
+    page = Drawn()
+
+    def whole(p, x, y):
+        p.glyph(MUSIC, 400, x, y + SPACE)
+        p.boxes.append(("note_whole", [x, y + SPACE - 7, x + 16, y + SPACE + 7]))
+
+    page.staff_of(whole, fours, known)
+    page.staff_of(whole, whole, known)
+    page.staff_of(fours, known, fours)
+    note = [("G4", "whole", {})]
+    tree = score(note, FOURS, KNOWN, note, note, KNOWN, FOURS, KNOWN, FOURS)
+    assert held(page, tree)[0].what == confirm.AGREES
+    for k in (2, 3):
+        at = TOP + (1 + k) * SPACE
+        page.layer.slabs.append(vector.Slab(LEFT + 84, LEFT + 112, at + 4, at - 4, 0.4 * SPACE))
+    found = held(page, tree)
+    assert found[0].what == confirm.DIFFERS and "2 stroke(s) of a roll" in found[0].why[0]
+    assert all(v.what == confirm.AGREES for v in found[1:])
