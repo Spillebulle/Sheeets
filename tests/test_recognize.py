@@ -672,6 +672,45 @@ def _copisteria_that_writes(monkeypatch, calls):
     monkeypatch.setattr("sheeets.recognize.engines.subprocess.run", run)
 
 
+def test_a_page_that_stops_with_an_error_is_read_again_and_at_last_on_the_processor(
+        tmp_path, monkeypatch):
+    """2026-12-02: the GPU worker lost page 3 of 6 of the owner's part to one
+    exit status 1, and the reading came back with 348 bars for 410 and nothing
+    of why.  The page is read again, then on the processor; where that fails
+    too, the error says what the engine said."""
+    import subprocess
+
+    import pytest
+
+    from sheeets.recognize import engines
+
+    ran: list = []
+    good = 3
+
+    def run(argv, env=None, **_kwargs):
+        ran.append((env or {}).get("COPISTERIA_DEVICE"))
+        if len(ran) < good:
+            raise subprocess.CalledProcessError(1, argv, "", "Traceback" + chr(10) + "CUDA out of memory")
+        (Path(argv[argv.index("--out") + 1]) / "page001.musicxml").write_text(
+            '<score-partwise><part id="P1"><measure number="1"/></part></score-partwise>')
+        return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(engines.subprocess, "run", run)
+    monkeypatch.setattr(engines, "RETRY_AFTER", 0)
+    monkeypatch.setenv("COPISTERIA_DEVICE", "cuda")
+    image = tmp_path / "page001.png"
+    image.write_bytes(b"")
+    assert engines.CopisteriaRecognizer().recognize_page(image, tmp_path / "a").exists()
+    assert ran == [None, None, "cpu"]
+
+    monkeypatch.delenv("COPISTERIA_DEVICE")
+    ran.clear()
+    good = 9
+    with pytest.raises(RuntimeError, match="2 times: CUDA out of memory"):
+        engines.CopisteriaRecognizer().recognize_page(image, tmp_path / "b")
+    assert len(ran) == 2
+
+
 def test_another_evidence_model_is_asked_for_by_name_and_only_then(tmp_path, monkeypatch):
     """`SHEEETS_COPISTERIA_MODEL` hands Copisteria's `--model` a checkpoint;
     unset, nothing is passed and it reads with the weights it ships with, as

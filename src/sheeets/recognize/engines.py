@@ -21,6 +21,7 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
@@ -199,6 +200,7 @@ class AudiverisRecognizer:
 
 
 _STAMP = threading.Lock()
+RETRY_AFTER = 5.0      # seconds before a page that stopped with an error is read again
 
 
 class CopisteriaRecognizer:
@@ -278,18 +280,44 @@ class CopisteriaRecognizer:
                     stamp.unlink()
         return True
 
+    def _run(self, command: Sequence[str], timeout: int) -> None:
+        """Run it, and again where it stops with an error: a page is never
+        lost to a passing one.
+
+        On 2026-12-02 the GPU worker lost one page of six on the owner's part
+        (348 bars for 410) to an exit status 1, where the same image and the
+        same page read without fault elsewhere; the card is shared with other
+        programs.  So: once more as it was, then, where it runs on a GPU, on
+        the processor.  What it said is kept in the error, because nothing
+        else keeps it.
+        """
+        gpu = os.environ.get("COPISTERIA_DEVICE", "").strip().lower() == "cuda"
+        tries = [None, None, *(["cpu"] if gpu else [])]
+        for turn, device in enumerate(tries):
+            try:
+                subprocess.run(
+                    command, check=True, capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=timeout,
+                    env={**os.environ, "COPISTERIA_DEVICE": device} if device else None)
+                return
+            except subprocess.CalledProcessError as exc:
+                if turn + 1 < len(tries):
+                    time.sleep(RETRY_AFTER)
+                    continue
+                said = [line.strip() for line in (exc.stderr or exc.stdout or "").splitlines()
+                        if line.strip()]
+                raise RuntimeError(f"copisteria stopped with exit status {exc.returncode} "
+                                   f"{len(tries)} times: {said[-1] if said else 'it said nothing'}"
+                                   ) from exc
+
     def recognize_page(self, image: Path, out_dir: Path, timeout: int = 1800) -> Path:
         out_dir = Path(out_dir).resolve()
         out_dir.mkdir(parents=True, exist_ok=True)
         self._same_model(out_dir, claim=True)
         produced = out_dir / f"{Path(image).stem}.musicxml"
-        subprocess.run(
-            [shutil.which(self.command) or self.command, str(Path(image).resolve()),
-             "--out", str(out_dir), *(["--detector", self.detector] if self.detector else []),
-             *(["--model", str(Path(self.model).resolve())] if self.model else [])],
-            check=True, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=timeout,
-        )
+        self._run([shutil.which(self.command) or self.command, str(Path(image).resolve()),
+                   "--out", str(out_dir), *(["--detector", self.detector] if self.detector else []),
+                   *(["--model", str(Path(self.model).resolve())] if self.model else [])], timeout)
         if not produced.exists():
             raise RuntimeError(f"copisteria wrote no MusicXML for {Path(image).name}")
         # It can write a file that holds no music, and a page with no parts
