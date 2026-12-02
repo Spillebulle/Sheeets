@@ -343,13 +343,18 @@ mod desktop {
 
     #[cfg(not(windows))]
     pub fn install(app: &AppHandle, at: &Path) -> Result<(), String> {
-        use std::os::unix::fs::PermissionsExt;
         let image = appimage().ok_or("The AppImage is no longer where it was.")?;
+        put_in_place(at, &image)?;
+        app.restart()
+    }
+
+    #[cfg(not(windows))]
+    pub(super) fn put_in_place(at: &Path, image: &Path) -> Result<(), String> {
+        use std::os::unix::fs::PermissionsExt;
         let unplaced =
             |e: std::io::Error| format!("The new AppImage could not be put in place: {e}");
         std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).map_err(unplaced)?;
-        std::fs::rename(at, &image).map_err(unplaced)?;
-        app.restart()
+        std::fs::rename(at, image).map_err(unplaced)
     }
 }
 
@@ -450,5 +455,39 @@ mod tests {
         assert_eq!(std::fs::read(&at).unwrap(), b"abc");
         assert!(desktop::copy(&b"abcd"[..], &at, 3, &told).is_err());
         std::fs::remove_file(&at).unwrap();
+    }
+
+    /// Needs the network: `cargo test -- --ignored`, which
+    /// `.github/workflows/android-update.yml` runs on Linux.
+    #[cfg(desktop)]
+    #[test]
+    #[ignore]
+    fn a_published_release_is_fetched_whole_and_put_in_the_old_ones_place() {
+        let version = "0.1.1";
+        let told = Channel::new(|_| Ok(()));
+        #[cfg(windows)]
+        let package = Package::Setup;
+        #[cfg(not(windows))]
+        let package = {
+            let image = std::env::temp_dir().join("Sheeets-old.AppImage");
+            std::fs::write(&image, b"old").unwrap();
+            std::env::set_var("APPIMAGE", &image);
+            assert_eq!(installed(), Package::AppImage);
+            installed()
+        };
+        let found = means(package, std::env::consts::ARCH, version);
+        let file = found.file.unwrap();
+        let at = desktop::fetch(version, &found.url, &file, &told).unwrap();
+        assert!(std::fs::metadata(&at).unwrap().len() > 1_000_000);
+        #[cfg(not(windows))]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let image = appimage().unwrap();
+            desktop::put_in_place(&at, &image).unwrap();
+            let now = std::fs::metadata(&image).unwrap();
+            assert!(now.len() > 1_000_000 && now.permissions().mode() & 0o111 != 0 && !at.exists());
+        }
+        // a file the release does not have is said, and nothing is left behind
+        assert!(desktop::fetch(version, &found.url, "no-such-file", &told).is_err());
     }
 }

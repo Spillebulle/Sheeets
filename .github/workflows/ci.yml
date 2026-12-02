@@ -22,7 +22,7 @@ jobs:
           python3 - <<'PY'
           import json, sys, yaml
           bad = False
-          for f in ['.github/workflows/ci.yml', '.github/workflows/release.yml']:
+          for f in ['.github/workflows/ci.yml', '.github/workflows/release.yml', '.github/workflows/android-update.yml']:
               try:
                   yaml.safe_load(open(f, encoding='utf-8'))
               except Exception as e:
