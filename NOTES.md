@@ -9792,7 +9792,15 @@ barline was written and it is the key's. The first run of this raised two
 fermata doubts on these pages, in pieces whose keys have no fermata; the
 one looked at is the 2 over a two-bar rest. That is where the 0.9 comes
 from, and at 0.9 there is none.
-Photocopied the pages are pictures: PHOTOCOPY.
+
+Photocopied, the pages are pictures and only the scan's two things can
+happen: no letter was placed and no fermata doubt raised. Notes exact
+17,394 before and after, heads and every count of `marks.py` the same.
+43 of the 44 files hold the baseline's notes bar for bar. The 44th is a
+bar short (2,105 bars exact against 2,106: a `bar-put-in` that no longer
+fires) and is, note for note and doubt for doubt, the file the branch's
+base code writes without any of this: the baseline was made before the
+branch point.
 
 **`roundtrip.py --two`**, my copy of the cached readings: clean 4,827 of
 4,831 exact and 1,132 of 1,136 bars; photocopy 4,824 and 1,129: the
