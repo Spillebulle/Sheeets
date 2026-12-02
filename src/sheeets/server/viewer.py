@@ -69,7 +69,7 @@ PROFILES = {
 }
 # Part of the cache key, with `render.LAYOUT`: change it when the index or
 # the ids change.
-VIEW = "5"
+VIEW = "6"
 
 SURFACES = ("scan", "score")
 KINDS = ("ink", "stamp", "span", "text")

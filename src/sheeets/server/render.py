@@ -21,7 +21,7 @@ from .. import staff_text
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
-LAYOUT = "10"
+LAYOUT = "11"
 
 
 class UnreadableUpload(ValueError):

@@ -129,7 +129,6 @@ class Slab:
         return (self.left + self.right) / 2
 
     def at(self, x: float) -> float:
-
         """The height of its middle at `x`, its own line carried on past its ends."""
         wide = self.x1 - self.x0
         return self.left if wide <= 0 else \
@@ -174,7 +173,6 @@ class Layer:
     slabs: list[Slab] = field(default_factory=list)
     curves: list[Curve] = field(default_factory=list)
     shapes: list[Box] = field(default_factory=list)    # round each other filled shape
-
     marks: list[Glyph] = field(default_factory=list)
 
 
