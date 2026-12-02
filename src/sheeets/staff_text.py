@@ -64,6 +64,7 @@ REACH = 5.5
 # heading stands as near (7.0) and is known by front matter having taken it,
 # not by where it is.
 REACH_TEMPO = 8.5
+BETWEEN = 14.0                  # further from the staff under it than words between two stand
 ALIKE = 0.7                     # an engine's reading of the same words: 0.75 the one seen
 STACK = 4                       # lines one over the other
 # A text's own left edge stands a little left of what it is over.
@@ -796,7 +797,7 @@ def place(lines: Sequence[Printed], staves: Sequence[tuple[float, float]],
             # over or under: where that makes it another staff's, it is not
             # known which.
             over, under = staff_near(line, staves, True), staff_near(line, staves, False)
-            if over[0] != under[0] and over[2] <= REACH_TEMPO:
+            if over[0] not in (None, under[0]) and over[2] <= BETWEEN:
                 line.unsure = line.unsure or "it could stand at the staff over it or under it"
             kind = "tempo" if line.bold or is_tempo(line) else kind
         staff, above, gap = staff_near(line, staves, kind in ("rehearsal", "tempo"))

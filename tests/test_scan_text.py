@@ -89,6 +89,12 @@ def test_a_line_that_goes_on_in_the_next_is_not_known():
     assert st.known("Snares off")
 
 
+def test_an_instrument_s_number_is_part_of_its_name():
+    """Seven of "tom 2" and "tom 3" off a photocopy were written as "tom"."""
+    assert st.spelled("tom 2") == "tom 2" and st.known("Perc. 1")
+    assert not st.known("2 tom") and not st.known("rit. 2")
+
+
 def test_small_words_that_join_others_say_nothing_alone():
     assert not st.known("on") and not st.known("poco") and not st.known("2")
 

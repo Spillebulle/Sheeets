@@ -154,6 +154,8 @@ def match(text: str) -> list[tuple[str, str]] | None:
             k += 1
         elif key == "l" and out and out[-1][1] == "tempo":
             out.append(("I", "i"))
+        elif out and out[-1][1] in INSTRUMENT and re.fullmatch(r"[1-4]\.?", word):
+            out.append((word, plain(word)))       # "tom 2"
         elif _FOLDED.get(key):
             out.append((word, _FOLDED[key]))
         else:
@@ -738,7 +740,9 @@ def metronome(ink: Ink, row: Row, sizes: Sequence[int] = HEIGHTS) -> Found | Non
         words = crop_of(ink, rest + stops(number[-1].x1, 10 ** 6))
         reads = [ocr(words, h)[0] for h in sizes]
         tail = reads[0].strip()
-        if not (plain(reads[0]) == plain(reads[1]) and (_AFTER.match(tail) or known(tail))):
+        if known(tail):                       # "crash", over the note beside the mark
+            after, tail = row_of(ink, rest), ""
+        elif not (plain(reads[0]) == plain(reads[1]) and _AFTER.match(tail)):
             sure, why = False, "the words after it were not read surely"
     text = " ".join(t for t in (said, NOTE, "=", count, tail) if t)
     printed = _printed(ink, row, text)
@@ -915,9 +919,9 @@ def read_row(ink: Ink, row: Row, sizes: Sequence[int] = HEIGHTS) -> Found | None
         sure = _vote(reads)
     if sure is not None:
         return Found(_printed(ink, row, spelled(sure)), True, reads)
-    # A rehearsal letter, a tuplet's figure or a rest's count level with the
-    # words and close before or after them is not one of them, and is of
-    # another size: "HI HAT" is all one, and so is "2 mallets".
+    # A rehearsal letter level with the words and close before or after them is
+    # not one of them, and is of another size: "HI HAT" is all one.  A figure
+    # is left where it is: "tom 2" was cut to "tom", whose letters are small.
     parts = _words(row)
     if len(parts) > 1:
         for rest, alone in ((parts[1:], parts[0]), (parts[:-1], parts[-1])):
@@ -926,7 +930,7 @@ def read_row(ink: Ink, row: Row, sizes: Sequence[int] = HEIGHTS) -> Found | None
                     letters, 85) < 1.15:
                 continue
             lone = ocr(crop_of(ink, alone), HEIGHTS[0])[0]
-            if re.fullmatch(r"[A-Z]{1,2}|\d{1,2}", lone) and text.split() and \
+            if re.fullmatch(r"[A-Z]{1,2}", lone) and text.split() and \
                     plain(text.split()[0 if alone is parts[0] else -1]) == plain(lone):
                 return read_row(ink, row_of(ink, [p for word in rest for p in word]), sizes)
     agree = len({fold(plain(t)) for t, _ in reads}) == 1
