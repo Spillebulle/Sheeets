@@ -53,6 +53,85 @@ def four_lines(page, last=4):
             page.line(2, [4], number=6)]
 
 
+# ------------------------------------------------------------ articulation
+
+def test_an_accent_drawn_over_a_note_is_written_on_it():
+    """Two bars of a real part had eight dots drawn and none in the file."""
+    page = Page()
+    y = four_lines(page)[0]
+    for n in range(4):
+        accent(page, head_x(0, n), y - 4 * SPACE, boxed=n < 3)
+    marked = with_signs("accent")
+    tree = score([marked * 3 + note(), FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    found = write(page, tree)
+    assert held(measures(tree)[0]) == [["accent"]] * 4
+    assert [d["resolved"] for d in found] == [drawn_signs.ARTICULATED]
+    assert "accent on note 4 of bar 1" in found[0]["detail"]
+
+
+def test_an_accent_on_the_grace_note_goes_to_the_note_after_it():
+    page = Page()
+    y = page.line(0, [["~eighth", "quarter", "quarter", "quarter", "quarter"], 4, 4], first=(4, 4))
+    page.line(1, [4, 4], number=4)
+    page.line(2, [4], number=6)
+    accent(page, head_x(0, 1, 5), y - 4 * SPACE)
+    for n in range(3):
+        accent(page, head_x(1, n), y - 4 * SPACE)
+    tree = score([with_signs("accent", of=note("eighth", grace=True)) + FOUR,
+                  with_signs("accent") * 3 + note(), FOUR], [FOUR, FOUR], [FOUR])
+    write(page, tree)
+    assert held(measures(tree)[0]) == [[], ["accent"], [], [], []]
+
+
+def test_an_accent_over_a_head_no_reading_holds_is_taken_off_its_neighbour():
+    """Its own note is an open doubt of `drawn_bars`; the grace note before it
+    never had the accent."""
+    page = Page()
+    y = page.line(0, [["~eighth", "?quarter", "quarter", "quarter", "quarter"], 4, 4], first=(4, 4))
+    page.line(1, [4, 4], number=4)
+    page.line(2, [4], number=6)
+    accent(page, head_x(0, 1, 5), y - 4 * SPACE)
+    for n in range(3):
+        accent(page, head_x(1, n), y - 4 * SPACE)
+    gap = "<forward><duration>4</duration></forward>"
+    tree = score([with_signs("accent", of=note("eighth", grace=True)) + gap + note() * 3,
+                  with_signs("accent") * 3 + note(), FOUR], [FOUR, FOUR], [FOUR])
+    found = write(page, tree)
+    assert held(measures(tree)[0]) == [[], [], [], []]
+    assert "the file has no note for" in found[0]["detail"]
+
+
+def test_a_sign_with_no_name_by_a_note_keeps_what_the_file_has_there():
+    """A character seen too seldom to be named may be that very accent."""
+    page = Page()
+    y = four_lines(page)[0]
+    for n in range(3):
+        accent(page, head_x(0, n), y - 4 * SPACE)
+    page.glyph(MUSIC, 99, head_x(0, 3), y + 4 * SPACE)
+    tree = score([with_signs("accent") * 4, FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    assert write(page, tree) == []
+    assert held(measures(tree)[0]) == [["accent"]] * 4
+
+
+def test_a_dot_beside_a_head_is_no_staccato():
+    page = Page()
+    y = four_lines(page)[0]
+    for n in range(3):
+        sign(page, DOT, "artic_stacc", head_x(0, n), y + 2 * SPACE)
+    sign(page, DOT, "artic_stacc", head_x(0, 3) + 22, y - 7, boxed=False)
+    tree = score([with_signs("staccato") * 3 + note(), FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    assert write(page, tree) == []
+
+
+def test_a_bar_whose_notes_are_not_the_heads_drawn_is_left_alone():
+    page = Page()
+    y = four_lines(page)[0]
+    for n in range(4):
+        accent(page, head_x(0, n), y - 4 * SPACE)
+    tree = score([note() + rest(3), FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    assert write(page, tree) == []
+
+
 # ------------------------------------------------------------ the words
 
 def text(words, x0, y, measure, x1=None, kind="tempo"):

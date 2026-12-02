@@ -37,6 +37,7 @@ from xml.etree import ElementTree as ET
 from . import drawn, drawn_bars, frame, rhythm, ruled, staff_text, vector, witness
 
 KIND = frame.KIND
+ARTICULATED = "articulation written as the page draws it"
 DASHED = "how long a change of tempo lasts written as the page draws it"
 MOVED = "words put in the bar the page draws them over"
 
@@ -333,6 +334,104 @@ def _lying(drawn_pages: Mapping[int, vector.Layer], seen: Mapping[int, Sequence]
     return boxes > 0 and lying >= CONFIRMED * boxes
 
 
+# ---------------------------------------------------------------- articulation
+
+def _signs_at(bar: Bar, names: Mapping[ruled.Key, str],
+              offsets: Mapping[ruled.Key, Sequence[float]]
+              ) -> tuple[list[tuple[str, Column, float]], set[str]]:
+    """(tag, column, height) of each articulation a bar draws, and the tags of
+    those that could be over either of two columns."""
+    space, out, unsure = bar.line.space, [], set()
+    for g in bar.bar.glyphs:
+        tag = names.get(g.key)
+        if tag is None:
+            continue
+        box = drawn._box_of(g, offsets[g.key])
+        x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+        near = sorted(bar.columns, key=lambda c: abs(c.x - x))
+        if not near or abs(near[0].x - x) > OVER * space:
+            # a dot right of a head is the note's, or a rest's: no articulation
+            if tag != "staccato":
+                unsure.add(tag)
+            continue
+        heads = [g2.y for g2 in near[0].glyphs]
+        if min(heads) - 0.6 * space < y < max(heads) + 0.6 * space:
+            if tag != "staccato":
+                unsure.add(tag)
+            continue
+        if len(near) > 1 and abs(near[1].x - x) - abs(near[0].x - x) < CLEARLY * space:
+            unsure.add(tag)
+            continue
+        out.append((tag, near[0], y))
+    return out, unsure
+
+
+def _voice(column: Column, y: float) -> list[ET.Element]:
+    """The notes a sign at height `y` belongs to: of two voices, the upper
+    one's over the heads and the lower one's under them."""
+    over = y < min(g.y for g in column.glyphs)
+    return (max if over else min)(column.voices, key=lambda notes: max(
+        rhythm._height(n) or 0 for n in notes))
+
+
+def _unnamed(bar: Bar, column: Column, classes: Mapping[ruled.Key, str],
+             fonts: set[str]) -> bool:
+    """Whether a character with no name stands over or under a column."""
+    return any(g.key not in classes and g.font in fonts
+               and abs((g.x + g.right) / 2 - column.x) <= 1.2 * bar.line.space
+               for g in bar.bar.glyphs)
+
+
+def articulations(part: ET.Element, rows: Sequence[Sequence[Bar]],
+                  layers: Mapping[int, vector.Layer], seen: Mapping[int, Sequence],
+                  classes: Mapping[ruled.Key, str],
+                  offsets: Mapping[ruled.Key, Sequence[float]]) -> list[dict]:
+    """Every accent, strong accent, dot and line on the note it is drawn at."""
+    names = {key: ARTICULATIONS[name] for key, name in classes.items()
+             if name in ARTICULATIONS and key in offsets}
+    fonts = {key[0] for key in names} | {key[0] for key, name in classes.items()
+                                         if name.startswith("note")}
+    sure = {tag for cls, tag in ARTICULATIONS.items()
+            if _lying(layers, seen, {k for k, t in names.items() if t == tag}, cls)}
+    said: dict[int, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+    for row in rows:
+        for bar in row:
+            if bar.measure is None or not any(column.voices for column in bar.columns):
+                continue
+            signs, unsure = _signs_at(bar, names, offsets)
+            want: dict[int, set[str]] = defaultdict(set)      # id(first note) -> tags
+            alone = [s for s in signs if not s[1].voices]     # over a head with no note
+            for tag, column, y in signs:
+                if column.voices:
+                    want[id(_voice(column, y)[0])].add(tag)
+            for at, column in enumerate(bar.columns):
+                for notes in column.voices:
+                    held = {child.tag: (note, child) for note in notes
+                            for child in note.findall("notations/articulations/*")}
+                    for tag in sorted(want[id(notes[0])] - set(held)):
+                        mine = _notations(notes[0])
+                        box = mine.find("articulations")
+                        if box is None:
+                            box = ET.SubElement(mine, "articulations")
+                        ET.SubElement(box, tag)
+                        said[bar.page]["written"].append(
+                            f"{_SAID[tag]} on note {at + 1} of bar {_name(bar)}")
+                    for tag in sorted(set(held) & sure - want[id(notes[0])] - unsure):
+                        if _unnamed(bar, column, classes, fonts):
+                            continue
+                        note, child = held[tag]
+                        note.find("notations/articulations").remove(child)
+                        _tidy(note, "articulations")
+                        lost = any(t == tag for t, _c, _y in alone)
+                        said[bar.page]["taken out"].append(
+                            f"{_SAID[tag]} on note {at + 1} of bar {_name(bar)}"
+                            + (" (it is drawn at a head the file has no note for)" if lost else ""))
+    return [_fields(page, part, ARTICULATED,
+                    "accents and dots set to the notes the page draws them at: "
+                    + "; ".join(f"{what}: {', '.join(held)}" for what, held in sorted(
+                        found.items(), reverse=True))) for page, found in sorted(said.items())]
+
+
 # ---------------------------------------------------------------- the words
 
 def _letters(text: str) -> str:
@@ -553,4 +652,5 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     offsets = {key: box for key, (_name, box) in vector.glyph_classes(layers, seen).items()}
     rows = bars_of(tree, spans, readings, lines, classes)
     return [*words_in_their_bars(part, rows, items),
-            *lasting(part, rows, layers, items)]
+            *lasting(part, rows, layers, items),
+            *articulations(part, rows, layers, seen, classes, offsets)]
