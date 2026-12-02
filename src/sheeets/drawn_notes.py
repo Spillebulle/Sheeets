@@ -450,13 +450,6 @@ def _ratio(note: ET.Element) -> Fraction:
         return Fraction(1)
 
 
-def _between(note: ET.Element) -> tuple[str, int] | None:
-    for mark in note.findall("notations/ornaments/tremolo"):
-        if mark.get("type") in ("start", "stop"):
-            return mark.get("type"), int(mark.text or 0)
-    return None
-
-
 def _as_drawn(items: Sequence[Item], read: stems.Bar, match: Mapping[int, int], divisions: int
               ) -> bool:
     """The file's bar already is the bar drawn."""
@@ -470,7 +463,7 @@ def _as_drawn(items: Sequence[Item], read: stems.Bar, match: Mapping[int, int], 
         if item.onset != at or (first.find("grace") is not None) != c.grace:
             return False
         marks = [t.get("type") for t in first.findall("notations/tuplet")]
-        if marks != ([ends[k]] if k in ends else []) or _between(first) != c.tremolo:
+        if marks != ([ends[k]] if k in ends else []):
             return False
         if not c.grace:
             for note in item.notes:
@@ -512,20 +505,14 @@ def _dress(note: ET.Element, c: stems.Column, bar: stems.Bar, k: int, divisions:
     for notations in note.findall("notations"):
         for mark in notations.findall("tuplet"):
             notations.remove(mark)
-        for ornaments in notations.findall("ornaments"):
-            for mark in ornaments.findall("tremolo"):
-                if mark.get("type") in ("start", "stop"):
-                    ornaments.remove(mark)
-            if not len(ornaments):
-                notations.remove(ornaments)
         if not len(notations):
             note.remove(notations)
     group = bar.groups[c.group] if c.group is not None else None
-    if c.ratio != 1:
+    if group is not None:
         node = ET.Element("time-modification")
-        ET.SubElement(node, "actual-notes").text = str(group.number if group else 2)
-        ET.SubElement(node, "normal-notes").text = str(group.normal if group else 1)
-        if group and group.unit != c.value:
+        ET.SubElement(node, "actual-notes").text = str(group.number)
+        ET.SubElement(node, "normal-notes").text = str(group.normal)
+        if group.unit != c.value:
             ET.SubElement(node, "normal-type").text = group.unit
         at = max([i + 1 for i, child in enumerate(note) if child.tag in _TIME] or [0])
         note.insert(at, node)
@@ -537,12 +524,6 @@ def _dress(note: ET.Element, c: stems.Column, bar: stems.Bar, k: int, divisions:
             mark.set("bracket", "yes" if group.bracket else "no")
             mark.set("placement", "above" if group.above else "below")
         _notations(note).insert(0, mark)
-    if c.tremolo is not None:
-        notations = _notations(note)
-        ornaments = notations.find("ornaments")
-        if ornaments is None:
-            ornaments = ET.SubElement(notations, "ornaments")
-        ET.SubElement(ornaments, "tremolo", {"type": c.tremolo[0]}).text = str(c.tremolo[1])
 
 
 def _fresh(c: stems.Column, shift: int, pitched: bool, fifths: int,
@@ -639,10 +620,6 @@ def _told(read: stems.Bar, measure: ET.Element, missing: Sequence[int]) -> str:
     for g in read.groups:
         said.append(f"{g.number} in the time of {g.normal}"
                     + (" in a bracket" if g.bracket else " under a beam"))
-    if any(c.tremolo for c in read.columns):
-        strokes = next(c.tremolo[1] for c in read.columns if c.tremolo)
-        said.append(f"a tremolo between two half notes ({strokes} strokes between their stems; "
-                    "each sounds half of what is written)")
     rests = [c.value for c in read.columns if c.rest is not None]
     if rests:
         said.append(f"rest(s): {', '.join(rests)}")
@@ -810,7 +787,8 @@ def _values(tree: ET.ElementTree, part: ET.Element, rows: Sequence[Sequence[Here
     keys, unpitched = _in_force(measures)
     for here in (here for row in rows for here in row if here.read is not None):
         found = _items(measures[here.index], divisions[here.index])
-        if found is None:
+        if found is None or any(mark.get("type") in ("start", "stop")
+                                for mark in measures[here.index].iter("tremolo")):
             continue
         items, after = found
         matched = _match(here, items, here.read.columns)

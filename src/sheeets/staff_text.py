@@ -10,10 +10,10 @@ Two things have to be known of each text, and they come from two witnesses:
 
 *   **What it says** comes from the file itself where the scan is a PDF made
     by a notation program: the PDF carries every word with its place, its
-    font and its size, exactly.  Nothing is read off a picture here.  A scan
-    has no such layer and this module writes nothing for it (`read_pdf`
-    returns None): reading small italics off a photocopy is the half that
-    guesses, and it is not built.
+    font and its size, exactly.  A scan has no such layer (`read_pdf` returns
+    None) and its words are read off the picture by `scan_text`, which says of
+    each whether it may be written; what may not is offered here, at its bar,
+    as a doubt, and is not put in the file.
 *   **Which bar it stands over** comes from the first engine's own reading
     of the page: the box of every bar it saw, lined up with the bars of the
     file it wrote (`witness.tokens_by_bar`, in part where the page does not
@@ -32,7 +32,7 @@ dynamics and every other sign set in a music font, lyrics, chord symbols.
 Rehearsal letters are `marks.py`'s; one it could not place and the PDF
 carries is put in here, under the same rule.
 
-Pure functions over a tree, the PDF's lines and the readings; `read_pdf` is
+Pure functions over a tree, the page's lines and the readings; `read_pdf` is
 the one that touches the file.
 """
 
@@ -64,6 +64,8 @@ REACH = 5.5
 # heading stands as near (7.0) and is known by front matter having taken it,
 # not by where it is.
 REACH_TEMPO = 8.5
+BETWEEN = 14.0                  # further from the staff under it than words between two stand
+MIDWAY = 0.7                    # off a picture, one staff is nearer only by more than this
 ALIKE = 0.7                     # an engine's reading of the same words: 0.75 the one seen
 STACK = 4                       # lines one over the other
 # A text's own left edge stands a little left of what it is over.
@@ -126,6 +128,9 @@ class Printed:
     unit: str = ""                        # the metronome's note: "quarter", ...
     dotted: bool = False
     under: "Printed | None" = None        # a metronome mark set under these words
+    scanned: bool = False                 # read off a picture (`scan_text`)
+    unsure: str = ""                      # why it is only offered; "" for what may be written
+    plain_words: bool = False             # surely read, and no word of it is a tempo's
 
 
 @dataclass
@@ -726,6 +731,12 @@ def renumber(tree: ET.ElementTree) -> None:
             node.set("id", f"{ID}{ident[len(ID):].split('-')[0]}-{count}")
 
 
+def _one_weight(a: Printed, b: Printed) -> bool:
+    """Both bold or both not.  Off a picture a short line's weight is not
+    known, and is not asked."""
+    return a.bold == b.bold or (a.scanned and b.scanned)
+
+
 def stack(lines: Sequence[Printed]) -> list[Printed]:
     """The lines with a metronome mark joined to the words set directly over
     it ("Più mosso" over "♩ = 48"): one marking, as a notation program
@@ -737,9 +748,10 @@ def stack(lines: Sequence[Printed]) -> list[Printed]:
         over = next((l for l in out if l is not mark and not l.unit and l.under is None
                      and abs(l.box[0] - mark.box[0]) < 0.4 * mark.size
                      and -0.3 * mark.size < mark.box[1] - l.box[3] < 0.6 * mark.size
-                     and l.bold == mark.bold), None)
+                     and _one_weight(l, mark) and bool(l.unsure) == bool(mark.unsure)), None)
         if over is not None:
             over.under = mark
+            over.unsure = over.unsure or mark.unsure
             over.box = (min(over.box[0], mark.box[0]), over.box[1],
                         max(over.box[2], mark.box[2]), mark.box[3])
             out.remove(mark)
@@ -778,12 +790,27 @@ def place(lines: Sequence[Printed], staves: Sequence[tuple[float, float]],
         kind = kind_of(line, instrument, bold)
         if kind is None or named_staff(line):
             continue
+        if line.scanned and line.plain_words:
+            kind = kind if kind != "tempo" else "expression"
+            gaps = sorted(gap for at in staves for _k, _above, gap in [
+                staff_near(line, [at])])
+            if len(gaps) > 1 and gaps[1] - gaps[0] < MIDWAY:
+                line.unsure = "it stands midway between two staves"
+        elif line.scanned and len({line.bold, is_tempo(line), not line.plain_words}) > 1:
+            # How thick the type is and what the words are do not say the
+            # same of it, and a tempo stands over its staff and other words
+            # over or under: where that makes it another staff's, it is not
+            # known which.
+            over, under = staff_near(line, staves, True), staff_near(line, staves, False)
+            if over[0] not in (None, under[0]) and over[2] <= BETWEEN:
+                line.unsure = line.unsure or "it could stand at the staff over it or under it"
+            kind = "tempo" if line.bold or is_tempo(line) else kind
         staff, above, gap = staff_near(line, staves, kind in ("rehearsal", "tempo"))
         if staff is None:       # a tempo with no staff under it
             staff, above, gap = -1, True, 99.0
         found.append((line, kind, staff, above, gap))
-    near = [f for f in found if -4.5 <= f[4] <= (REACH_TEMPO if f[1] == "tempo" and f[0].bold
-                                                 else REACH)]
+    near = [f for f in found if -4.5 <= f[4] <= (REACH_TEMPO if f[1] == "tempo" and (
+        f[0].bold or f[0].scanned and not f[0].unsure) else REACH)]
     for _ in range(STACK):
         grown = False
         for f in found:
@@ -796,7 +823,7 @@ def place(lines: Sequence[Printed], staves: Sequence[tuple[float, float]],
             if any(n[3] and n[2] == f[2] and (
                    (-0.35 * line.size <= n[0].box[1] - line.box[3] < 0.9 * line.size
                     and min(n[0].box[2], line.box[2]) > max(n[0].box[0], line.box[0]))
-                   or (f[1] == "tempo" and n[1] == "tempo" and line.bold == n[0].bold
+                   or (f[1] == "tempo" and n[1] == "tempo" and _one_weight(line, n[0])
                        and min(abs(n[0].box[3] - line.box[3]),
                                abs(n[0].box[1] - line.box[1])) < 0.3 * line.size))
                    for n in near):
@@ -816,7 +843,7 @@ def place(lines: Sequence[Printed], staves: Sequence[tuple[float, float]],
                               why="it stands at no staff that was found on the page"))
     for line, kind, staff, above, _far in sorted(near, key=lambda f: (f[0].box[1], f[0].box[0])):
         marks = [n[0] for n in near if n[2] == staff and (n[0].unit or n[0].under is not None)]
-        flush = any(abs(m.box[0] - line.box[0]) < 0.3 * line.size and m.bold == line.bold
+        flush = any(abs(m.box[0] - line.box[0]) < 0.3 * line.size and _one_weight(m, line)
                     and abs(m.box[1] - line.box[1]) < 4 * line.size for m in marks)
         bar = bar_at(line, staves[staff], bars, kind == "rehearsal", flush)
         known = bar is not None and bar.measure is not None
@@ -879,8 +906,12 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
     for span in spans:
         lines = pages.get(span.page)
         reading = readings.get(span.page)
-        seen = {"page": span.page, "source": "pdf-text" if lines is not None else None,
+        scanned = any(line.scanned for line in lines or [])
+        seen = {"page": span.page,
+                "source": None if lines is None else "ocr" if scanned else "pdf-text",
                 "written": 0, "not_written": 0, "already": 0, "lyrics": 0}
+        if scanned:
+            seen["offered"] = 0
         block["pages"].append(seen)
         if lines is None or reading is None:
             continue
@@ -897,6 +928,7 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
         on = witness.staves_on(staves, span)
         said: list[tuple[int, str]] = []
         lost: list[str] = []
+        offered: list[tuple[int, str]] = []
         replaced: list[tuple[int, str, str]] = []
         moved = letters_as_printed(tree, span, placed, on)
         # Nearest the staff first: that is the order an engraver stacks them in.
@@ -921,6 +953,16 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
             measure = measures[item.measure]
             entry["part"] = part.get("id", "")
             already = _stated(measure)
+            if line.scanned and _said_already(line, already):
+                entry["why"] = "already in the file"
+                seen["already"] += 1
+                continue
+            if line.unsure:
+                # What it seems to say, and where: a person's to confirm.
+                entry["why"], entry["offered"] = line.unsure, True
+                seen["offered"] += 1
+                offered.append((item.measure, shown(line)))
+                continue
             if item.kind == "rehearsal" and "rehearsal:" + line.text.strip() in already:
                 entry["why"] = "already in the file"
                 seen["already"] += 1
@@ -988,8 +1030,17 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
             doubts.append({
                 "kind": KIND, "page": span.page, "part": None, "measure": None,
                 "detail": f"{len(said)} text(s) above and below the staff written at their "
-                          f"bars as the file's own text has them: {bars_said}",
+                          f"bars as " + ("read off the scan" if scanned else
+                                         "the file's own text has them") + f": {bars_said}",
                 "suggestions": [], "resolved": "written as the page prints them"})
+        if offered:
+            each = "; ".join(f"bar {measures_number(tree, on, m)} {text!r}"
+                             for m, text in offered)
+            doubts.append({
+                "kind": KIND, "page": span.page, "part": None, "measure": None,
+                "detail": f"{len(offered)} text(s) beside the staff were read off the scan but "
+                          f"not surely enough to write: {each}",
+                "suggestions": [f"write in {each}"], "resolved": ""})
         if lost:
             doubts.append({
                 "kind": KIND, "page": span.page, "part": None, "measure": None,
@@ -1048,6 +1099,16 @@ def letters_as_printed(tree: ET.ElementTree, span, placed: Sequence[Placed],
                 to = measures[mine.measure].get("number") or str(mine.measure + 1)
                 said.append(f"{letter!r} moved from bar {number} to bar {to}")
     return said
+
+
+def _said_already(line: Printed, already: set[str]) -> bool:
+    """A bar says nearly these words already: an engine's reading of them, or
+    the tempo front matter put over a movement.  Asked only of a line read off
+    a picture, whose spelling is a reading too."""
+    own = _letters(line.text.replace(NOTE, ""))
+    return len(own) >= 3 and not line.unit and any(
+        difflib.SequenceMatcher(None, own, _letters(text), autojunk=False).ratio() >= ALIKE
+        for text in already if not text.startswith("rehearsal:"))
 
 
 def measures_number(tree: ET.ElementTree, on: Sequence, index: int) -> str:

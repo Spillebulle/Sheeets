@@ -220,3 +220,49 @@ def test_a_word_printed_over_the_beam_is_not_a_roll_stroke():
     _bar(plain, x, x + 120, 100, 9)
     _bar(plain, x - 9, x + 12, 140, 9, slope=-0.15)
     assert strokes.across(plain, box, "up")[0] == 1
+
+
+# ------------------------------------------------------------ a whole note, which has no stem
+
+
+def _rolled_whole(count, y=200, over=True, step=16, thick=8, slope=-0.3):
+    """A whole note at (100, y) with `count` strokes over or under it."""
+    ink = _page()
+    _lines(ink, 156)
+    box = _head(ink, 100, y)
+    for k in range(count):
+        at = y - 30 - step * k if over else y + 24 + step * k
+        _bar(ink, 86, 115, at, thick, slope)
+    return ink, box
+
+
+def test_strokes_over_or_under_a_whole_note_are_counted():
+    """Of 17 whole notes with a roll of three on real parts 12 are found and
+    each is three; none of 441 without one is given one."""
+    for count in (2, 3):
+        for over in (True, False):
+            ink, box = _rolled_whole(count, over=over)
+            assert strokes.over_whole(ink, box, SPACE) == count
+
+
+def test_one_mark_over_a_whole_note_is_not_a_roll():
+    ink, box = _rolled_whole(1)
+    assert strokes.over_whole(ink, box, SPACE) == 0
+
+
+def test_level_lines_and_lines_that_run_on_are_not_strokes_over_a_whole_note():
+    ink, box = _rolled_whole(3, slope=0.0)            # ledger lines, however thick
+    assert strokes.over_whole(ink, box, SPACE) == 0
+    ink, box = _rolled_whole(0)
+    for k in range(2):                                 # a slanted pair of beams over it
+        _bar(ink, 40, 160, 168 - 16 * k, 8, -0.3)
+    assert strokes.over_whole(ink, box, SPACE) == 0
+
+
+def test_a_chords_strokes_are_looked_for_outside_it_and_not_between_its_heads():
+    """Slanted ledger lines between two heads of a handwritten chord were
+    read as a roll of two, the one false roll on eight real parts."""
+    ink, box = _rolled_whole(2)
+    other = _head(ink, 100, 135)
+    assert strokes.over_whole(ink, box, SPACE, [other]) == 0
+    assert strokes.over_whole(ink, box, SPACE) == 2

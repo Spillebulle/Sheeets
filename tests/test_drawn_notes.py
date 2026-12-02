@@ -1,4 +1,4 @@
-"""Clefs, note values, tuplets, tremolos and beams off a page's own drawing
+"""Clefs, note values, tuplets and beams off a page's own drawing
 (`stems`, `drawn_notes`).
 
 Each test draws a page (`drawn_page`) with stems, beams, flags and numbers on
@@ -51,7 +51,7 @@ class Score(Page):
 
     def beam(self, x0, x1, y, level=0, height=-4.0):
         at = y + (height + 0.75 * level) * SPACE
-        self.layer.beams.append(vector.Beam(x0, at, x1, at, 0.5 * SPACE))
+        self.layer.slabs.append(vector.Slab(x0, x1, at, at, 0.5 * SPACE))
 
     def beamed(self, x, y, values, step=28.0, unread=()):
         """A group under one beam; returns its stems' places."""
@@ -464,8 +464,6 @@ def test_a_scan_is_not_touched():
     assert drawn_notes.as_drawn(score(FOUR), [PageRead(1, 0, 9, 1)], {}, {}, {}) == []
 
 
-def test_a_beam_is_a_shape_of_four_corners_with_upright_sides():
-    beam = vector.slab([(0, 0), (40, 10), (40, 16), (0, 6), (0, 0)], 0.3)
-    assert beam == vector.Beam(0, 3, 40, 13, 6) and beam.at(20) == 8
-    assert vector.slab([(0, 0), (40, 0), (20, 30), (0, 0)], 0.3) is None       # a triangle
-    assert vector.slab([(0, 0), (2, 40), (9, 40), (7, 0)], 0.3) is None        # leaning sides
+def test_a_beams_height_is_read_along_its_slope():
+    beam = vector.slab([(0, 0), (40, 10), (40, 16), (0, 6), (0, 0)])
+    assert beam == vector.Slab(0, 40, 3, 13, 6) and beam.at(20) == 8

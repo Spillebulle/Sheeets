@@ -54,10 +54,9 @@ class Column:
     dots: int = 0
     grace: bool = False
     stem: vector.Stroke | None = None
-    slabs: list[vector.Beam] = field(default_factory=list)      # the beams on its stem
+    slabs: list[vector.Slab] = field(default_factory=list)      # the beams on its stem
     group: int | None = None               # which tuplet of the bar
-    ratio: Fraction = Fraction(1)          # what a tuplet or a tremolo makes of its length
-    tremolo: tuple[str, int] | None = None     # ("start" or "stop", strokes)
+    ratio: Fraction = Fraction(1)          # what a tuplet makes of its length
     joined: list[str] = field(default_factory=list)     # each beam, outermost first
 
     @property
@@ -127,25 +126,25 @@ def _stem_of(head: vector.Glyph, stems: Sequence[vector.Stroke], space: float
 
 
 def beams(layer: vector.Layer, line: ruled.Line, stems: Sequence[vector.Stroke]
-          ) -> tuple[list[vector.Beam], list[vector.Beam]]:
+          ) -> tuple[list[vector.Slab], list[vector.Slab]]:
     """(the beams round a staff, the other solid shapes of their thickness):
     a beam has an end on a stem or runs on over rests either side of one, the
     stroke of a roll stands short across one and those of a tremolo between
     two."""
     space = line.space
-    slabs = [b for b in layer.beams if 0.25 * space <= b.thick <= 0.75 * space
-             and line.top - 9 * space <= min(b.y0, b.y1)
-             and max(b.y0, b.y1) <= line.bottom + 9 * space]
+    slabs = [b for b in layer.slabs if 0.25 * space <= b.thick <= 0.75 * space
+             and line.top - 9 * space <= min(b.left, b.right)
+             and max(b.left, b.right) <= line.bottom + 9 * space]
     own, other = [], []
     for b in slabs:
         on = [any(abs(s.x0 - x) <= 0.2 * space and s.y0 - 0.6 * space <= y <= s.y1 + 0.6 * space
-                  for s in stems) for x, y in ((b.x0, b.y0), (b.x1, b.y1))]
+                  for s in stems) for x, y in ((b.x0, b.left), (b.x1, b.right))]
         long = b.x1 - b.x0 > 2.2 * space and any(_crosses(b, s, space) for s in stems)
         (own if any(on) or long else other).append(b)
     return own, other
 
 
-def _crosses(b: vector.Beam, stem: vector.Stroke, space: float) -> bool:
+def _crosses(b: vector.Slab, stem: vector.Stroke, space: float) -> bool:
     return b.x0 - 0.2 * space <= stem.x0 <= b.x1 + 0.2 * space \
         and stem.y0 - 0.6 * space <= b.at(stem.x0) <= stem.y1 + 0.6 * space
 
@@ -159,8 +158,8 @@ class Staff:
     layer: vector.Layer
     line: ruled.Line
     stems: list[vector.Stroke]
-    beams: list[vector.Beam]
-    strokes: list[vector.Beam]             # of rolls and tremolos
+    beams: list[vector.Slab]
+    strokes: list[vector.Slab]             # of rolls
 
 
 def staff(layer: vector.Layer, line: ruled.Line) -> Staff:
@@ -296,14 +295,14 @@ def columns(st: Staff, bar: ruled.Bar, signs: Signs, read: Callable[[vector.Glyp
         place = round((st.line.y - g.y) / (space / 2))
         small = g.size < SMALL * usual
         key: object = (stem, small) if stem is not None else ("at", round(near(g) / space), g.key)
-        mine = [] if stem is None else [
+        name = signs.of(g).split("_", 1)[-1]
+        hollow = name in ("half", "whole")     # what touches its stem is a roll's stroke
+        mine = [] if stem is None or hollow else [
             b for b in st.beams if any(b is o for o in of_small) == small
             and _crosses(b, stem, space)]
         count = len(mine)
         worn = () if count else _flags(st, stem, glyphs, signs)
-        name = signs.of(g).split("_", 1)[-1]
-        hollow = name in ("half", "whole")
-        if count and not hollow:
+        if count:
             value = VALUES[min(4 + count, len(VALUES) - 1)]
         elif worn:
             value = signs.flags.get(worn) or read(g)
@@ -406,8 +405,6 @@ def _spans(st: Staff, cols: Sequence[Column], number: int, middle: float, y: flo
     out = []
     for i, j in itertools.combinations(range(len(at)), 2):
         run = [cols[k] for k in at[i:j + 1]]
-        if any(c.tremolo for c in run):
-            continue
         unit = _unit(number, run)
         if unit is None:
             continue

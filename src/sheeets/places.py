@@ -72,6 +72,7 @@ def bars(reading: Mapping, by_bar: Mapping[tuple[int, int], Sequence[dict]]) -> 
                     list(by_bar[key]))
            for key, (at, _n) in taken.items()}
     _between_barlines(out, by_bar)
+    _before_the_next(out, by_bar)
     return sorted(out.values(),
                   key=lambda bar: (round(bar.top / max(bar.bottom - bar.top, 1.0)), bar.x0))
 
@@ -119,6 +120,36 @@ def _between_barlines(known: dict, by_bar: Mapping[tuple[int, int], Sequence[dic
             left = min(inked)
         if end - left > 4:
             known[key] = Bar(key[0], key[1], float(left), float(end), top, bottom,
+                             list(by_bar[key]))
+
+
+def _before_the_next(known: dict, by_bar: Mapping[tuple[int, int], Sequence[dict]]) -> None:
+    """Add to `known` a bar with no box and no barline of its own (a line
+    that goes from five lines to one closes its first bar with a short
+    double barline the detector missed) where the bar after it in the file
+    is known and all its signs stand on that line, before that bar starts
+    and after the bar before it ends: it runs from there, or from its own
+    first sign where it opens the line, to the start of the next."""
+    for key in sorted(by_bar, key=lambda k: (k[0], -k[1])):
+        after = known.get((key[0], key[1] + 1))
+        if key in known or after is None:
+            continue
+        height = after.bottom - after.top
+        boxes = [t["box"] for t in by_bar[key] if "box" in t and witness._real(t) >= witness.REAL
+                 and str(witness._value(t, "cls") or "").startswith(("note_", "rest_", "clef_"))]
+        if not boxes or any(_centre(box)[0] >= after.x0 or not after.top - height
+                            <= _centre(box)[1] <= after.bottom + height for box in boxes):
+            continue
+        left = min(box[0] for box in boxes)
+        line = [bar for bar in known.values() if bar.row == key[0]
+                and abs(bar.top - after.top) < 0.5 * height and bar.x0 < after.x0]
+        if line:
+            before = max(line, key=lambda bar: bar.x1)
+            if before.index >= key[1] or before.x1 > left + 0.2 * height:
+                continue
+            left = before.x1
+        if after.x0 - left > 4:
+            known[key] = Bar(key[0], key[1], float(left), after.x0, after.top, after.bottom,
                              list(by_bar[key]))
 
 
