@@ -198,10 +198,10 @@ def test_two_engines_review_order_is_the_same_order():
 
 
 def test_a_bar_the_page_s_own_drawing_contradicts_comes_before_one_read_two_ways():
-    """Engraved percussion in clean PDFs, 44 pieces with keys: of 261 wrong
+    """Engraved percussion in clean PDFs, 44 pieces with keys: of 259 wrong
     bars (a rest, a grace note or a roll that is not the key's counted too)
     the first five doubts of each piece name 98 with the contradicted bars
-    first and 88 with them left in their groups, the first ten 158 and 149.
+    first and 88 with them left in their groups, the first ten 156 and 149.
     Bars the file lacks still come before: they move every number after."""
     doubts = [Doubt(DIFFER, "a", measure=1, reread_differs=True, confidence=0.1),
               Doubt(DIFFER, "b", measure=2, drawing_differs=True, confidence=0.9),
