@@ -2714,7 +2714,7 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
     that may be another shape in a bar whose heads are all drawn.  On a
     scan, a doubt that letters could not be placed by counting is resolved
     where every letter it names is now in the file or in a doubt of its own."""
-    from . import drawn, drawn_rolls, noteheads, rhythm, vector
+    from . import drawn, drawn_heads, drawn_rolls, noteheads, rhythm, vector
 
     try:
         readings = holder / "first" / "xml"
@@ -2734,7 +2734,7 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
             if layers:
                 rolls = drawn_rolls.as_printed(tree, spans, read, layers, look)
                 doubts = [d for d in doubts if not drawn_rolls.answered(d, rolls)]
-                found += rolls
+                found += rolls + drawn_heads.as_printed(tree, spans, read, layers, look)
         finally:
             if look is not None:
                 look.close()
