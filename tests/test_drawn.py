@@ -658,3 +658,23 @@ def test_a_faintly_seen_repeat_on_a_scan_is_left_alone():
     tree = _score(*[QUARTERS] * 4, OPENS + QUARTERS, QUARTERS)
     assert drawn.as_printed(tree, _spans(6), {1: reading}, {}, seen) == ([], set())
     assert _repeats(tree)[4] == ["forward"]
+
+
+# ------------------------------------------------------------ the hook
+
+
+def test_a_scan_with_nothing_seen_keeps_its_file_and_its_doubts(tmp_path):
+    """`two_engines.drawn_as_printed` on a piece that is a picture: no
+    drawing, no fermata box, so the file and the doubts are as they were and
+    nothing is said."""
+    from sheeets import two_engines
+
+    tree = _score(QUARTERS)
+    tree.getroot().find("part").find("measure").insert(0, drawn._rehearsal("A"))
+    before = ET.tostring(tree.getroot())
+    held = [two_engines.Doubt(kind=drawn.MARKS, detail="read off the picture", page=1)]
+    warnings, said = [], []
+    out = two_engines.drawn_as_printed(tree, tmp_path, _spans(1), tmp_path / "scan.png",
+                                       list(held), warnings, said.append)
+    assert (out, warnings, said) == (held, [], [])
+    assert ET.tostring(tree.getroot()) == before

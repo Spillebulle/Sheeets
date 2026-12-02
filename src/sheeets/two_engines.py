@@ -2436,8 +2436,8 @@ def read_with_two_engines(
                     tree, main.pages, sign_bars, marked, forgiven))
             except Exception as exc:
                 warnings.append(f"the bar-repeat signs were not marked in the file ({exc})")
-        doubts = drawn_as_printed(tree, holder, main.pages, source, doubts, warnings, say)
         main = rests_as_printed(tree, holder, main, doubts, warnings, say)
+        doubts = drawn_as_printed(tree, holder, main.pages, source, doubts, warnings, say)
         if drawn:  # last: every check above was made on the staff as drawn
             from . import one_line
             doubts.extend(Doubt(**found) for found in one_line.write(tree, main.pages, drawn))
@@ -2463,8 +2463,9 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
     marks, hairpins, noteheads, fermatas, double barlines, and a clef where
     the file opened a repeat (`drawn.as_printed`, which has the rules;
     `vector` says what a drawn page is).  On a scan, only the fermatas the
-    first engine saw and did not write, as doubts.  Before
-    `rests_as_printed`: bars are held by their index here.  Returns the
+    first engine saw and did not write, as doubts.  After
+    `rests_as_printed`, which adds bars: the bars a doubt here names in
+    words are the file's as it is written.  Returns the
     doubts, without the ones the drawing answers: rehearsal letters read off
     the picture on a page whose drawn marks replace them, and a notehead
     that may be another shape in a bar whose heads are all drawn."""
