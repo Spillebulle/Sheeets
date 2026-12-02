@@ -272,6 +272,17 @@ read differently, while all 90 bars they agreed on were right. So:
   identity check in `NOTES.md`, "Systems nothing was compared on". The taking
   rules, `repeat_signs.forgive` and `fill` pair staves by position and must
   not run across differing stave counts.
+- **Dynamics stand at the note they are printed at** (`dynamics.py`, hook
+  `two_engines.dynamics_as_printed`, 2026-12-02; counter `tools/dynamics.py`).
+  The first engine reads them well and places them by two fixed rules that are
+  wrong on real parts: the nearest staff (so five to seven bars late where
+  lines are close) and the next note right of the middle (so a wide one is a
+  note late, or after the last). The page's own way of lining them up is
+  learned from all of them. On a scan they are only moved, to an *earlier*
+  note or back under the line above; on a drawn page they are also put in,
+  renamed and taken out. The real part: 112 -> 132 of 132 right, 3 invented
+  -> 0. Do not add moves to later notes, or moves over half a space where the
+  alignment is unknown: each made a wrong one on real paper.
 - **The key signature is set to what the page prints** (`frame.keys_as_printed`,
   `two_engines.set_keys`, 2026-11-13; after the second engine is read, before
   the comparison): only where every staff of the line opens with the same
@@ -1043,6 +1054,7 @@ actually writes one.
 | `test_single_lines.py` | 10 | One-line staves found on a page (`detect.single`): staff-wide thin lines in no five-line staff, with heads on them, and no partner line; piano scans' thick lines not taken for one. |
 | `test_one_line.py` | 8 | A staff read with four lines drawn round it written back as one line: unpitched on E4, a percussion clef, `<staff-lines>1</staff-lines>`, five lines back after it. |
 | `test_vector.py` | 9 | A page's own drawing (`vector`): a drawn page told from a scan with OCR under it, characters and lines scaled to the picture, a beam's outline not taken for lines, and a character named by the detector's boxes where it stands. |
+| `test_dynamics.py` | 24 | A dynamic at the note it is printed at: the page's own way of lining them up, only ever to an earlier note, back under the line above, letters learned from the detector's boxes on a drawn page, what is put in, renamed and taken out there, and the counter. |
 | `test_drawn.py` | 42 | Where a bar is on the page (`places`) and what a drawn page prints (`drawn`): a rehearsal mark on the bar under it or refused, a hairpin joined over a line end, heads by their character, a fermata over a rest, a double barline, a repeat that is a clef; and on a scan a boxed letter moved to the bar under it, kept, refused or taken off, and a fermata that is only a doubt. |
 | `test_stretches.py` | 12 | A stretch of one-line staff among five-line staves: found by its percussion clef, a lone line without one left, staff lines cut up by stems not taken for one, four lines drawn round it, barlines drawn tall, the count over a rest not struck through. |
 | `test_one_line_stretches.py` | 20 | The bars of a stretch written on one line and five lines back after; no key carried onto an unpitched percussion clef; a five-line bar of such a page taken from the page read plain, and each case where it is left. |
