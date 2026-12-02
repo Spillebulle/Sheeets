@@ -95,17 +95,68 @@ class Box:
     filled: bool = False
 
 
+@dataclass(frozen=True)
+class Beam:
+    """A solid shape of four corners with two upright sides, as a beam is
+    drawn, level or sloping: where the middles of its sides are and how
+    thick it is."""
+
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    thick: float
+
+    def at(self, x: float) -> float:
+        """Its height at `x`, its own line carried on past its ends."""
+        return self.y0 + (self.y1 - self.y0) * (x - self.x0) / (self.x1 - self.x0)
+
+
 @dataclass
 class Layer:
     glyphs: list[Glyph] = field(default_factory=list)
     strokes: list[Stroke] = field(default_factory=list)
     boxes: list[Box] = field(default_factory=list)
     scale: float = 1.0
+    beams: list[Beam] = field(default_factory=list)
+
+
+def slab(points: Sequence[tuple[float, float]], slack: float) -> Beam | None:
+    """The four-cornered shape with two upright sides these corners are."""
+    corners: list[tuple[float, float]] = []
+    for x, y in points:
+        if not any(abs(x - a) <= slack and abs(y - b) <= slack for a, b in corners):
+            corners.append((x, y))
+    if len(corners) != 4:
+        return None
+    corners.sort()
+    left, right = corners[:2], corners[2:]
+    if abs(left[0][0] - left[1][0]) > slack or abs(right[0][0] - right[1][0]) > slack:
+        return None
+    thick = abs(left[0][1] - left[1][1])
+    if abs(thick - abs(right[0][1] - right[1][1])) > 2 * slack \
+            or right[0][0] - left[0][0] <= max(slack, 0.5 * thick):
+        return None
+    return Beam(left[0][0], (left[0][1] + left[1][1]) / 2,
+                right[0][0], (right[0][1] + right[1][1]) / 2, thick)
 
 
 def family(name: str) -> str:
     """A font's name without the tag a subset carries (`ABCDEF+Name`)."""
     return _SUBSET.sub("", name or "")
+
+
+def _corners(path_drawn: Mapping) -> list[tuple[float, float]]:
+    """The corners of a filled shape of straight sides, in points; [] of any other."""
+    items = path_drawn.get("items") or []
+    if "f" not in path_drawn.get("type", ""):
+        return []
+    if len(items) == 1 and items[0][0] == "re":
+        r = items[0][1]
+        return [(r.x0, r.y0), (r.x1, r.y0), (r.x0, r.y1), (r.x1, r.y1)]
+    if 3 <= len(items) <= 4 and all(item[0] == "l" for item in items):
+        return [(p.x, p.y) for item in items for p in item[1:3]]
+    return []
 
 
 def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
@@ -153,6 +204,12 @@ def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
         for path_drawn in sheet.get_drawings():
             filled = path_drawn.get("type") == "f"
             thick = float(path_drawn.get("width") or 0) * scale
+            corners = _corners(path_drawn)
+            if corners:
+                shape = slab([((x - left) * scale, (y - top) * scale) for x, y in corners],
+                             0.1 * scale)
+                if shape is not None and shape.thick >= 0.6 * scale:
+                    layer.beams.append(shape)
             for item in path_drawn.get("items", []):
                 if item[0] == "l":
                     if filled:      # an edge of a filled shape (a beam), not a line
