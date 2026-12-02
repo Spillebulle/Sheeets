@@ -10948,3 +10948,211 @@ scan is not read. A final barline on a scan is left as the engine had it. A
 ring is found only where it is a character. `musicxml2ly` drops the z and the
 ring, so the preview lacks both; the app (Verovio) draws both, and its editor
 shows a z as three strokes.
+
+## The page's own drawing against the file: doubts settled on a drawn page (2026-12-02)
+
+`confirm.py`, hook `two_engines.held_against_drawing`, `tools/plant.py`.
+
+The owner's part, a PDF the notation program drew, is read with 249 of the 251
+bars they marked right, and its sidecar asked them to check 246 of 410 bars.
+Of the open `engines-differ` doubts on bars the owner has judged, 113 were on
+a right bar and 51 on a wrong one: the second engine reads this page badly.
+The page itself says what it prints, so each bar of the finished file is held
+against the drawing, and the drawing answers the doubt or says what is
+different.
+
+### The rule
+
+A bar gets one of three verdicts. It **agrees** only where every sign drawn in
+it is a sign of the file's bar and the other way round:
+
+- the page and the file hold as many bars (the whole page, or line by line;
+  a rest of N bars in both), so which bar is which is not a guess;
+- the same heads on the same lines, over the same stems, left to right; with
+  two voices, the same things at each time and the times in order;
+- each note's value from its head, its beams or its flag, its dots and the
+  strokes of a roll; each rest's from its character;
+- what each head sounds, from the clef and the signature *drawn* at the head
+  of its line (or where they change) and the accidentals drawn before it in
+  the bar;
+- every tuplet of the file numbered over its middle, and every number drawn
+  counting one;
+- the grace notes before the same notes;
+- the metre drawn is the file's, and one voice fills it, with every other
+  voice starting and ending under a note of that one.
+
+It **differs** where the bar was read whole and is another bar; what differs
+is said. It is **not checked** wherever anything is uncertain: a character
+nobody has named, a stem with no head, a dot that could lengthen two things, a
+number that counts no tuplet, an octave line, a repeat sign. That is the
+answer to every doubt, because a wrong bar confirmed is a wrong bar nobody
+looks at again.
+
+**A character is named by the whole piece, never by the bar in question.** At
+least three sightings by the first engine's detector, four in five of one
+sort. So a head the engine misread here is still the head its character is
+elsewhere, and the drawing is a witness the file did not come from. No table
+of fonts is kept. LilyPond's characters have no codes a PDF reader can use (it
+numbers its signs from 0, and the tenth has the code of a tab, so
+`Layer.glyphs` had dropped them): `Layer.marks` holds every character by
+its place in the font. `Layer.slabs` holds the filled four-cornered shapes:
+beams and strokes.
+
+Settled, where every bar and staff the doubt speaks of agrees:
+`engines-differ`, `second-reading-differs`, `rhythm-as-printed`,
+`voice-rests-alone`, `rest-and-notes`, and the `detections-differ` about notes
+and tuplets. The reason is "the page's own drawing agrees with the file" and
+what the doubt offers stays in it. A rest of N bars needs all N; a doubt that
+says bars are missing before this one needs the one before too. Not settled:
+heads' shapes, fermatas, keys and clefs over a line, missing bars.
+
+Where it differs, the doubt stays open and says what is different; a bar with
+no open doubt gets one, `drawing-differs`. **No note is written from the
+drawing here.**
+
+### Wrong bars confirmed: the figure the rule was chosen by
+
+| | bars | agree | of those wrong | differ | not checked |
+|---|---|---|---|---|---|
+| the owner's part | 410 | 382 | 0 of the 13 known wrong | 18 | 10 |
+| engraved percussion, 44 pieces (tuned on) | 2,385 | 1,267 | 4 | 101 | 490 |
+| engraved percussion, 38 pieces (second set) | 1,951 | 789 | 0 | 71 | 338 |
+
+(All on readings made with the rolls, barlines and heads of `wholerolls` in.
+The other bars of the two sets, 527 and 753, are on pages where the page's bars
+and the file's do not line up: nothing is said of them.)
+
+The four are bars 34 to 37 of kit-02, where the fault is the key's and was
+known ("Percussion, measured out"): the page prints eighths and the key has
+quarters. Of the 101 that differ, 74 are wrong by their notes. The other 27
+were held against the *key's* bar in the same way: 24 times the key is exactly
+what is drawn and the file lacks a rest, a grace note or a dot, which the
+comparison of notes does not count; twice a roll has five strokes on the page,
+three in the key and four in the file; one could not be said. Of the 8 such
+bars in the second set the key is what is drawn in 7.
+
+On the owner's part the
+drawing also found what nobody had: bar 7 has a natural where a flat
+earlier in the bar still holds. Both engines had agreed on it.
+
+**Errors planted** (`tools/plant.py`): in every confirmed, right bar each of
+twenty-four errors is made once, alone, in a copy.
+
+| error | the part: planted | still confirmed | engraved: planted | still confirmed | second set: planted | still confirmed |
+|---|---|---|---|---|---|---|
+| a step down | 267 | 0 | 1,023 | 0 | 630 | 0 |
+| a step up | 267 | 0 | 1,026 | 0 | 626 | 0 |
+| a third up | 267 | 0 | 1,032 | 0 | 625 | 0 |
+| accidental | 45 | 0 | 679 | 0 | 252 | 0 |
+| an octave | 267 | 0 | 1,013 | 0 | 621 | 0 |
+| chord's head added | 267 | 0 | 1,023 | 0 | 627 | 0 |
+| chord's head dropped | 38 | 0 | 444 | 0 | 430 | 0 |
+| chord's head on another | 28 | 0 | 365 | 0 | 343 | 0 |
+| dot added | 276 | 0 | 1,068 | 0 | 573 | 0 |
+| dot taken | 5 | 0 | 308 | 0 | 51 | 0 |
+| dotted for even | 252 | 0 | 770 | 0 | 485 | 0 |
+| grace note dropped | 26 | 0 | 28 | 0 | 4 | 0 |
+| note and rest changed over | 68 | 0 | 191 | 0 | 179 | 0 |
+| note dropped | 267 | 0 | 1,034 | 0 | 629 | 0 |
+| rest for a note | 267 | 0 | 1,024 | 0 | 632 | 0 |
+| rest swallowed by a note | 58 | 0 | 153 | 0 | 178 | 0 |
+| roll given | 252 | 0 | 999 | 0 | 623 | 0 |
+| roll taken | 18 | 0 | 33 | 0 | 13 | 0 |
+| tuplet gone | 25 | 0 | 39 | 0 | 12 | 0 |
+| tuplet's value | 25 | 0 | 39 | 0 | 12 | 0 |
+| two notes changed over | 94 | 0 | 679 | 0 | 398 | 0 |
+| value halved | 276 | 0 | 996 | 0 | 568 | 0 |
+| values of two changed over | 147 | 0 | 735 | 0 | 390 | 0 |
+| voice turned | 2 | 0 | 299 | 0 | 256 | 0 |
+| **all** | 3,504 | 0 | 15,000 | 0 | 9,157 | 0 |
+
+The first run had 16 still confirmed on the part, all a whole bar's rest given
+half its length or a dot (`measure="yes"`, and the sum was not asked of it); it
+is asked now. And 4 on the engraved set that were no errors: two whole notes
+that start together have no stems, so which voice a head is in is neither
+drawn nor heard. Nearly all the rest are contradicted in words, not only left
+unchecked.
+
+### Doubts before and after
+
+| | open doubts | bars to check |
+|---|---|---|
+| the owner's part | 230 -> 44 | 246 -> 34 |
+| engraved percussion, 44 pieces | 869 -> 686 | 771 -> 504 |
+| engraved percussion, 38 pieces (second set) | 862 -> 802 | 671 -> 574 |
+
+(The owner's part read before `wholerolls` was in: 231 -> 57 and 246 -> 46, the
+difference being the rolls it now writes.) The second set gives less because
+in nine of its pieces, most of them short snare parts, no line of bars could
+be read, and because more of its bars are wrong.
+
+On the engraved set no wrong bar lost its open doubt: 197 of the 235 had one
+before and the same 197 have one now. The 24 doubts that are new
+(`drawing-differs`) are on 2 bars with wrong notes and 22 with a rest, a grace
+note or a roll that is not the page's. In the second set 7 are new.
+
+`bars_to_check` used to count every bar
+any doubt names, settled or not. A bar the drawing agrees with on every staff
+and that has no open doubt is now not counted (`TranscribeResult.settled`);
+everything else is counted as before, and a scan, which has no drawing, gives
+the same file and the same doubts. The sidecar's `drawing` says how many bars
+got which verdict.
+
+No note of any file changes: the owner's part is byte for byte the file made
+without the hook, its feedback score is 1,373 of 1,374 notes, and the round trip is
+4,827 of 4,831 clean and 4,824 photocopied, as before. (Two bars the score calls wrong
+for their rolls are confirmed: the page draws three strokes, the key, an
+older reading, has two.)
+
+**Review order.** Contradicted bars are a group of their own, after bars the
+file lacks and before bars the first engine read two ways: 98 of 101 such
+doubts are on a wrong bar, against 101 of 140. With them first, five doubts
+into each of the 44 pieces name 98 of 259 wrong bars, and 88 with them left
+where their kind put them (69 before any of this); ten doubts 156 and 149
+(129 before). On the second set 76 and 66 (65), 125 and 121 (119), of 244.
+Here a rest, a grace note or a roll that is not the key's counts as wrong. Counting notes only the
+two orders are the same.
+
+### What cannot be checked, and why
+
+On the owner's part, 10 bars: a tremolo between two notes, four bars under a
+repeat sign, three with a "Z" on the stem (a buzz roll; seen too seldom for a
+name), one with a line that is no stem and one where no voice fills the metre.
+On the engraved set the commonest reasons are a character seen fewer than three times (short
+pieces use each of LilyPond's signs once or twice), voices that do not fill
+the metre (the file leaves rests out of a second voice), octave lines, and
+four pieces whose staves or barlines `ruled` does not read.
+Ties, slurs, articulations, dynamics, words and the shape of a head are not
+looked at.
+
+### Rejected, or wrong the first time
+
+- **Naming a character by its font's code.** Right for one publisher's fonts
+  and meaningless in LilyPond's, whose codes are the order of first use.
+- **Letting the detection in this bar name this bar's head.** It is the
+  witness the file was written from; a misread head would confirm itself.
+- **A rest drawn for a silent voice as a contradiction.** The second set was
+  to be run once. It confirmed no wrong bar (785 of 785 right), and 49 of the
+  57 bars it contradicted with every note right were no use to anyone: one
+  drum-kit part draws a whole rest over the hands in 46 bars and the file
+  leaves it out, and in three the dot of a high note was nearer the staff
+  above or was given to such a rest. Both were put right after that run, so
+  the 71 and the 338 in the table are tuned; the figure that matters, 0 wrong
+  bars confirmed, stood before and after.
+- **Giving a head between two lines of a part to its ledger lines.** Right
+  between the staves of a system and wrong between systems: 27 bars of one
+  marimba part got heads of the line beside them.
+- **Rolls as characters only.** LilyPond draws a roll's strokes as shapes, and
+  at a whole note they cross no stem; such a bar agreed with a file that had no
+  roll. Found when the rolls were written and the page was said to have none.
+- **Going on past a sign with no name.** A lone natural, seen twice in a
+  piece and so without a name, took a key back; the bar it stood in was not
+  checked and the next was held against the old key. Now a nameless sign of
+  the music's size before the first note or after the last leaves the rest of
+  its line unchecked. With words counted too it cost 11 bars of the owner's part
+  for nothing.
+- **Dots by distance alone.** A staccato over a head, the dot of the head
+  beside it and the dots of a repeat all stand within two spaces of a note.
+- **A tied note's accidental.** It holds over the barline without being
+  drawn, so a tied note that no sign in its bar explains is not checked; it
+  was "contradicted" at first.

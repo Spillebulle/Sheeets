@@ -497,6 +497,22 @@ read differently, while all 90 bars they agreed on were right. So:
   it. The hook runs **last**: a bar put in has no token, so it carries
   `id="not-read-N"` and `witness.printed_bars` steps over it. A new step that
   lines the file up with the reading goes before it or uses `printed_bars`.
+- **A drawn page answers for its own bars** (2026-12-02; `confirm.py`, hook
+  `two_engines.held_against_drawing`, the very last step; `NOTES.md`, "The
+  page's own drawing against the file"). Each bar of the finished file is read
+  again from the PDF's heads, stems, beams, dots, rests, accidentals and
+  tuplet numbers: it agrees, differs (and what is said) or is not checked.
+  Agreeing settles the doubts about its notes ("the page's own drawing agrees
+  with the file"); differing marks the doubt for the top of the review order,
+  or makes one (`drawing-differs`). No note is written. The owner's part: open
+  doubts 230 -> 44, bars to check 246 -> 34, none of 13 known wrong bars
+  confirmed; engraved percussion, two sets: 2,056 bars confirmed, 4 of them wrong
+  by a key that is itself at fault, none other. **Keep the hook last**: a step that
+  changes the file goes before it. **A wrong bar confirmed is the one serious failure here**:
+  before loosening anything run `tools/plant.py`, which plants twenty-four
+  kinds of error in confirmed bars (27,661 planted, 0 still confirmed). A
+  character is named by the detector over the whole piece, never in the bar
+  it is used on, and anything left over in a bar makes it not checked.
 - **On a scan, two things from the same code** (`drawn.place_letters`,
   `drawn.fermatas`). A boxed rehearsal letter `marks.py` finds is put on the
   bar that starts under its box (`places`) instead of a count of barlines:
@@ -1134,6 +1150,7 @@ actually writes one.
 | `test_stretches.py` | 12 | A stretch of one-line staff among five-line staves: found by its percussion clef, a lone line without one left, staff lines cut up by stems not taken for one, four lines drawn round it, barlines drawn tall, the count over a rest not struck through. |
 | `test_ruled.py` | 11 | The bars of a drawn page's lines: stretches between barlines, a thick line under a number as that many, believed only where the printed bar numbers add up; digits learned from the detector's boxes; a stem, a rest's end stroke and a repeat behind the clef not taken for barlines. |
 | `test_drawn_bars.py` | 19 | The file held against those bars: a count set, a rest put in, two bars cut apart, metres and printed values written, a head nothing read said and never written, a four-bar sign marked; every doubt, text and movement following its bar; a scan untouched. The page is drawn by `drawn_page.py`. |
+| `test_confirm.py` | 36 | A bar held against its drawing: confirmed only when every sign is accounted for, each single error contradicted in words, a nameless sign or a headless stem not checked; which doubts that settles, over every staff and bar they mean, and the bars no longer counted as ones to check. |
 | `test_one_line_stretches.py` | 20 | The bars of a stretch written on one line and five lines back after; no key carried onto an unpitched percussion clef; a five-line bar of such a page taken from the page read plain, and each case where it is left. |
 | `test_front_read.py` | 70 | Which line at the head of a page is which, from lines as tesseract and a PDF's own text returned them: title by size and place, names by the words that introduce them, a part by a known instrument, a tempo by a list, movements by numbered headings in order (rehearsal letters are not), and everything unsure offered. |
 | `test_front_matter.py` | 40 | Front matter in the file: one credit and one element per field, movements marked in their first bar in every part, set, moved and removed without a note changing, and a reading applied (written where sure, a doubt where not). |
