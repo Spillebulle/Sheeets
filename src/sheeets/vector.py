@@ -96,17 +96,50 @@ class Box:
     filled: bool = False
 
 
+@dataclass(frozen=True)
+class Curve:
+    """A bow from one place to another (a tie, a slur), left end first; `y` is
+    the height its middle reaches."""
+
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    y: float
+
+
 @dataclass
 class Layer:
     glyphs: list[Glyph] = field(default_factory=list)
     strokes: list[Stroke] = field(default_factory=list)
     boxes: list[Box] = field(default_factory=list)
+    curves: list[Curve] = field(default_factory=list)
     scale: float = 1.0
 
 
 def family(name: str) -> str:
     """A font's name without the tag a subset carries (`ABCDEF+Name`)."""
     return _SUBSET.sub("", name or "")
+
+
+def _curve(items: Sequence) -> Curve | None:
+    """The bow a path is, in its own units: one curve, or the outline of a bow
+    with a thick middle (curves there and back, which may be joined by short
+    lines).  Wider than it is high, and its ends are the furthest left and
+    right it goes; anything else made of curves is another thing."""
+    if not any(item[0] == "c" for item in items) or len(items) > 6             or any(item[0] not in "cl" for item in items):
+        return None
+    on = [point for item in items for point in (item[1], item[-1])]
+    left, right = min(on, key=lambda p: p.x), max(on, key=lambda p: p.x)
+    middle = [(item[1].y + 3 * item[2].y + 3 * item[3].y + item[4].y) / 8
+              for item in items if item[0] == "c"
+              and abs(item[4].x - item[1].x) >= 0.7 * (right.x - left.x)]
+    if not middle:
+        return None
+    reach = sum(middle) / len(middle)
+    if abs(reach - (left.y + right.y) / 2) > 0.7 * (right.x - left.x):
+        return None
+    return Curve(left.x, left.y, right.x, right.y, reach)
 
 
 def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
@@ -156,6 +189,17 @@ def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
             thick = float(path_drawn.get("width") or 0) * scale
             # "[ 1.7 9.2 ] 0": so much drawn, so much left out.
             dashed = bool(re.search(r"\[\s*[\d.]", path_drawn.get("dashes") or ""))
+            items = path_drawn.get("items", [])
+            bow = _curve(items)
+            if bow is not None:
+                bow = Curve(*(v for x, y in ((bow.x0, bow.y0), (bow.x1, bow.y1))
+                              for v in ((x - left) * scale, (y - top) * scale)),
+                            (bow.y - top) * scale)
+                # (drawn twice, once for the line and once for the middle filled in)
+                if not any(abs(bow.x0 - c.x0) + abs(bow.x1 - c.x1) < 0.5 * scale
+                           and abs(bow.y0 - c.y0) + abs(bow.y - c.y) < 1.5 * scale
+                           for c in layer.curves):
+                    layer.curves.append(bow)
             for item in path_drawn.get("items", []):
                 if item[0] == "l":
                     if filled:      # an edge of a filled shape (a beam), not a line

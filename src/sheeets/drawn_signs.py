@@ -38,6 +38,7 @@ from . import drawn, drawn_bars, frame, rhythm, ruled, staff_text, vector, witne
 
 KIND = frame.KIND
 ARTICULATED = "articulation written as the page draws it"
+TIED = "ties written as the page draws them"
 DASHED = "how long a change of tempo lasts written as the page draws it"
 MOVED = "words put in the bar the page draws them over"
 
@@ -432,6 +433,182 @@ def articulations(part: ET.Element, rows: Sequence[Sequence[Bar]],
                         found.items(), reverse=True))) for page, found in sorted(said.items())]
 
 
+# ---------------------------------------------------------------- ties
+
+def _line_at(rows: Sequence[Sequence[Bar]], page: int, y: float) -> int | None:
+    found = [k for k, row in enumerate(rows) if row and row[0].page == page]
+    if not found:
+        return None
+    best = min(found, key=lambda k: abs(rows[k][0].line.y - y))
+    line = rows[best][0].line
+    return best if abs(line.y - y) <= 9 * line.space else None
+
+
+def _head(column: Column, y: float, line: ruled.Line) -> int | None:
+    """The place of the head of a column a curve's end at height `y` is at."""
+    best = min(column.glyphs, key=lambda g: abs(g.y - y))
+    return round((line.y - best.y) / (line.space / 2)) \
+        if abs(best.y - y) <= 1.6 * line.space else None
+
+
+def _note_at(column: Column, place: int) -> ET.Element | None:
+    """The file's note at a place of a column."""
+    if not column.notes:
+        return None
+    shift = min(rhythm._height(n) for n in column.notes) - round(min(column.places))
+    return next((n for n in column.notes if rhythm._height(n) == place + shift), None)
+
+
+def _joins(rows: Sequence[Sequence[Bar]], layers: Mapping[int, vector.Layer]
+           ) -> tuple[list[tuple[Bar, Column, Bar, Column, int]], list[list], int]:
+    """(bar, column, next bar, next column, place) of each tie drawn: a curve
+    from one head to the next head of the same line, of full size, at the
+    same place of the staff, with both ends by it.  One broken over a line end
+    is two curves, the second from before the first head of the next line.
+    Also the curves that are no tie, as (row, curve), and how many were drawn."""
+    flat = [[(bar, column) for bar in row for column in bar.columns if not column.small]
+            for row in rows]
+    out, other = [], []
+    opened: dict[int, list[tuple[Bar, Column, int]]] = defaultdict(list)
+    closing: dict[int, list[tuple[Bar, Column, int]]] = defaultdict(list)
+    drawn_count = 0
+    for page, layer in layers.items():
+        for curve in layer.curves:
+            at = _line_at(rows, page, (curve.y0 + curve.y1) / 2)
+            if at is None or not flat[at]:
+                continue
+            drawn_count += 1
+            line, heads = rows[at][0].line, flat[at]
+            space = line.space
+            level = abs(curve.y0 - curve.y1) <= 0.6 * space
+            before = [k for k, (_b, c) in enumerate(heads) if c.x <= curve.x0 + 0.4 * space]
+            after = [k for k, (_b, c) in enumerate(heads) if c.x >= curve.x1 - 0.4 * space]
+            a = before[-1] if before and curve.x0 - heads[before[-1]][1].x <= 2 * space else None
+            b = after[0] if after and heads[after[0]][1].x - curve.x1 <= 2 * space else None
+            pa = _head(heads[a][1], curve.y0, line) if a is not None else None
+            pb = _head(heads[b][1], curve.y1, line) if b is not None else None
+            # A tie is as far from the one head as from the other; a slur from a
+            # grace note whose head has no name starts short of the note before.
+            even = a is not None and b is not None and not heads[b][1].led and abs(
+                (curve.x0 - heads[a][1].x) - (heads[b][1].x - curve.x1)) <= 0.8 * space
+            if level and even and b == a + 1 and pa is not None and pa == pb:
+                out.append((*heads[a], *heads[b], pa))
+            elif level and a == len(heads) - 1 and b is None and pa is not None \
+                    and curve.x1 >= line.x1 - 4 * space:
+                opened[at].append((*heads[a], pa))
+            elif level and b == 0 and a is None and pb is not None:
+                closing[at].append((*heads[b], pb))
+            else:
+                other.append((at, curve))
+    for at, found in opened.items():
+        follows = closing.get(at + 1, []) if at + 1 < len(rows) and _follows(
+            rows[at], rows[at + 1]) else []
+        for bar, column, place in found:
+            for bar2, column2, place2 in follows:
+                if place2 == place:
+                    out.append((bar, column, bar2, column2, place))
+    return out, other, drawn_count
+
+
+def _tie(note: ET.Element, kind: str) -> bool:
+    """Mark a note tied (`kind` start or stop); whether it was not."""
+    if any(t.get("type") == kind for t in note.findall("notations/tied")):
+        return False
+    if not any(t.get("type") == kind for t in note.findall("tie")):
+        tie = ET.Element("tie", {"type": kind})
+        at = max(k for k, c in enumerate(note) if c.tag in (
+            "grace", "cue", "chord", "pitch", "unpitched", "duration")
+            or c.tag == "tie" and kind == "start") + 1
+        note.insert(at, tie)
+    tied = ET.Element("tied", {"type": kind})
+    notations = _notations(note)
+    notations.insert(sum(1 for t in notations if t.tag == "tied" and kind == "start"), tied)
+    return True
+
+
+def _untie(note: ET.Element, kind: str) -> None:
+    for tie in note.findall("tie"):
+        if tie.get("type") == kind:
+            note.remove(tie)
+    notations = note.find("notations")
+    if notations is not None:
+        for tied in notations.findall("tied"):
+            if tied.get("type") == kind:
+                notations.remove(tied)
+        _tidy(note)
+
+
+def _pitch(note: ET.Element) -> tuple:
+    return (rhythm._height(note), (note.findtext("pitch/alter") or "0").strip())
+
+
+def ties(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int, vector.Layer],
+         seen: Mapping[int, Sequence]) -> list[dict]:
+    """Every tie drawn is in the file; one the file has between two heads next
+    to each other that no curve joins is taken out, where four in five of the
+    detector's curves lie on drawn ones."""
+    joined, _other, _count = _joins(rows, layers)
+    said: dict[int, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+    held: set[tuple[int, int]] = set()
+    for bar, column, bar2, column2, place in joined:
+        first, second = _note_at(column, place), _note_at(column2, place)
+        if first is None or second is None:
+            continue
+        held.add((id(first), id(second)))
+        if _pitch(first) != _pitch(second):
+            continue
+        changed = _tie(first, "start")
+        changed = _tie(second, "stop") or changed
+        if changed:
+            said[bar.page]["written"].append(f"bar {_name(bar)} to {_name(bar2)}"
+                                             if bar is not bar2 else f"in bar {_name(bar)}")
+    boxes = lying = 0
+    for page, layer in layers.items():
+        for cls, box in seen.get(page) or ():
+            if cls != "curve":
+                continue
+            boxes += 1
+            lying += any(min(box[2], c.x1) - max(box[0], c.x0) >= 0.5 * min(
+                box[2] - box[0], c.x1 - c.x0) and box[1] - 8 <= c.y <= box[3] + 8
+                for c in layer.curves)
+    if boxes and lying >= CONFIRMED * boxes:
+        for row, after in zip(rows, [*rows[1:], []]):
+            flat = [(bar, c) for bar in row for c in bar.columns if not c.small]
+            if after and _follows(row, after):
+                flat += [(bar, c) for bar in after for c in bar.columns if not c.small][:1]
+            for (bar, column), (bar2, column2) in zip(flat, flat[1:]):
+                for note in column.notes:
+                    other = next((n for n in column2.notes if _pitch(n)[0] == _pitch(note)[0]),
+                                 None)
+                    if other is None or (id(note), id(other)) in held or not any(
+                            t.get("type") == "start" for t in note.findall("notations/tied")) \
+                            or not any(t.get("type") == "stop"
+                                       for t in other.findall("notations/tied")) \
+                            or _near_curve(column, column2, bar, bar2, layers):
+                        continue
+                    _untie(note, "start")
+                    _untie(other, "stop")
+                    said[bar.page]["taken out"].append(
+                        f"bar {_name(bar)} to {_name(bar2)}" if bar is not bar2
+                        else f"in bar {_name(bar)}")
+    return [_fields(page, part, TIED, "ties set to the curves the page draws: " + "; ".join(
+        f"{what}: {', '.join(found)}" for what, found in sorted(sorts.items(), reverse=True)))
+        for page, sorts in sorted(said.items())]
+
+
+def _near_curve(column: Column, column2: Column, bar: Bar, bar2: Bar,
+                layers: Mapping[int, vector.Layer]) -> bool:
+    """Whether any curve at all is drawn between two heads, or after the one
+    and before the other where a line ends between them."""
+    def any_at(page, line, left, right):
+        return any(abs(c.y - line.y) <= 9 * line.space and min(c.x1, right) > max(c.x0, left)
+                   for c in layers[page].curves)
+    if bar.line is bar2.line:
+        return any_at(bar.page, bar.line, column.x, column2.x)
+    return any_at(bar.page, bar.line, column.x, bar.line.x1 + bar.line.space) \
+        or any_at(bar2.page, bar2.line, bar2.line.x0, column2.x)
+
+
 # ---------------------------------------------------------------- the words
 
 def _letters(text: str) -> str:
@@ -653,4 +830,5 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     rows = bars_of(tree, spans, readings, lines, classes)
     return [*words_in_their_bars(part, rows, items),
             *lasting(part, rows, layers, items),
-            *articulations(part, rows, layers, seen, classes, offsets)]
+            *articulations(part, rows, layers, seen, classes, offsets),
+            *ties(part, rows, layers, seen)]

@@ -132,6 +132,62 @@ def test_a_bar_whose_notes_are_not_the_heads_drawn_is_left_alone():
     assert write(page, tree) == []
 
 
+# ------------------------------------------------------------ ties
+
+def curve(page, x0, x1, y):
+    page.layer.curves.append(vector.Curve(x0, y, x1, y, y - 8))
+
+
+def tied(measure):
+    return [[t.get("type") for t in n.findall("notations/tied")] for n in measure.findall("note")]
+
+
+def test_a_curve_between_two_heads_level_with_each_other_is_a_tie():
+    page = Page()
+    y = four_lines(page)[0]
+    curve(page, head_x(0, 3) + 14, head_x(1, 0) + 2, y - 8)
+    tree = score([FOUR, FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    found = write(page, tree)
+    assert tied(measures(tree)[0])[3] == ["start"] and tied(measures(tree)[1])[0] == ["stop"]
+    assert [t.get("type") for t in measures(tree)[0].findall("note")[3].findall("tie")] == ["start"]
+    assert "bar 1 to 2" in found[0]["detail"]
+
+
+def test_a_tie_broken_over_a_line_end_is_two_curves():
+    """One of a real part's eight ties, and the one the file lacked."""
+    page = Page()
+    lines = four_lines(page)
+    curve(page, head_x(2, 3) + 14, LEFT + 3 * WIDE - 4, lines[0] - 8)
+    curve(page, head_x(0, 0) - 30, head_x(0, 0) + 2, lines[1] - 8)
+    tree = score([FOUR, FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    write(page, tree)
+    assert tied(measures(tree)[2])[3] == ["start"] and tied(measures(tree)[3])[0] == ["stop"]
+
+
+def test_a_curve_from_a_grace_note_is_no_tie():
+    page = Page()
+    y = page.line(0, [["~eighth", "quarter", "quarter", "quarter", "quarter"], 4, 4], first=(4, 4))
+    page.line(1, [4, 4], number=4)
+    page.line(2, [4], number=6)
+    curve(page, head_x(0, 0, 5) + 14, head_x(0, 1, 5) + 2, y - 8)
+    tree = score([note("eighth", grace=True) + FOUR, FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    assert write(page, tree) == []
+
+
+def test_a_tie_no_curve_is_drawn_for_is_taken_out():
+    page = Page()
+    y = four_lines(page)[0]
+    curve(page, head_x(0, 0) + 14, head_x(0, 1) + 2, y - 8)
+    page.boxes.append(("curve", [head_x(0, 0) + 14, y - 18, head_x(0, 1) + 2, y - 6]))
+    start = note().replace("<voice>", '<tie type="start"/><voice>').replace(
+        "</note>", '<notations><tied type="start"/></notations></note>')
+    stop = start.replace("start", "stop")
+    tree = score([(start + stop) * 2, FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    found = write(page, tree)
+    assert tied(measures(tree)[0]) == [["start"], ["stop"], [], []]
+    assert "taken out: in bar 1" in found[0]["detail"]
+
+
 # ------------------------------------------------------------ the words
 
 def text(words, x0, y, measure, x1=None, kind="tempo"):
