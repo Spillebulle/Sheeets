@@ -10047,3 +10047,173 @@ engraved page is the 2 over a two-bar rest (the 0.9 above).
   after it, so the six written here are on the last bar; the ones the
   file already had are where they were (another piece of work owns that
   file).
+
+## Words off a scan (2026-12-02)
+
+`staff_text.py` wrote the words beside the staff from a PDF's own text and
+nothing from a picture. `scan_text.py` is the other half: the same words read
+off the page the first engine read, with the same bars. What it may write is
+decided by a list of words; the rest is offered.
+
+### The answer keys
+
+- **The first real part**, six pages, whose PDF carries its words (193 of
+  them beside the staff): made into pictures four ways (clean at 300 dpi and
+  `roundtrip.py`'s simulated scan, photocopy and phone), each read by the
+  first engine, and scored against the PDF's own text put through the same
+  bars. It is the part everything was tuned on.
+- **Engraved pages** (`tools/stafftext.py`): the roundtrip music with words at
+  known bars from a seed, set by LilyPond and by Verovio in five fonts. The
+  line-up is scored too: which bar a text is in is held against where it was
+  put. Seed 1 was looked at while building; seed 7 was held out, found three
+  faults, and is spent; seed 11 was held out, found one, and is spent; seed 23
+  was run once, with the code as it is.
+- **Engraved percussion people wrote** (the 44 tuning pieces and the 97
+  held-out ones), words only, not bars.
+- **Real paper with no key**, every written text looked at beside the scan:
+  a photocopied part (1 page), a printed timpani part (2), a printed
+  percussion part (1), a hand-lettered part (7).
+
+Readings for the first two were made with the first engine on the GPU, in
+their own folders, and mixed into no benchmark.
+
+### How a line is found and read
+
+The first engine boxes the music and leaves words alone: over six pages it
+put one box on a word, a dynamic inside a sentence. So the words are what is
+left when the staves, what touches them and what is boxed are taken out.
+Letters become words and lines by baseline, size and distance. Each line is
+cut out on its own ink and read by tesseract twice, at 60 and 44 px; a third
+time at 90 where only one of the two is known words.
+
+**Written** is a line where two readings are the same words, none is other
+known words, every word is in the list (496: tempos, how to play,
+instruments, the small words between them), and at least one of them says
+something alone. `fold` makes i, l, 1 and | one letter ("rail." is "rall.");
+"più" is known by what follows it.
+
+**A metronome mark** is never read as a line. The equals sign is looked for:
+two level strokes, or one block with a lighter middle where the strokes have
+run together. The note left of it is told by its shape in the greys (its stem
+on a photocopy is a sixth as dark as its head and is no mark at all): filled,
+hollow or in between, which is not called; a flag; a dot. The number is read
+as digits at three sizes, which have to agree, and then its figures have to
+have the closed loops of that number in them. Blurred "90" was "20" at three
+sizes of five; "20" has one loop and the print had two.
+
+**Which staff** is where a picture gives less than a PDF. A tempo stands over
+its staff and other words over or under; a PDF says what is bold and a picture
+is measured for it (`weight`: plain 0.08-0.12 of the type's size, bold
+0.13-0.22). Where the words and the weight do not say the same, and it would
+change the staff, the text is an offer. So is one that stands midway.
+
+### What came out
+
+The first real part, words and bars, texts whose bar the key knows:
+
+| input | written, right | written, wrong | offered (right words) | no bar or not read |
+|---|---|---|---|---|
+| clean, 300 dpi | 119 | 0 | 21 (17) | 11 |
+| simulated scan | 105 | 0 | 20 (16) | 10 |
+| simulated photocopy | 100 | 0 | 17 (15) | 18 |
+| simulated phone (9 px between lines) | 56 | 8, see below | 22 (9) | 35 |
+
+The 8 on the phone are half a text: a tempo word without the metronome mark
+under it, or without its second word. Seven are in their bar and one is a bar
+early. Nothing was
+written on any of the four that the page does not print (four the key does
+not list are there on the page: front matter had taken the same words).
+
+Reading alone, by kind (right of all; nothing sure was wrong on any of the
+four):
+
+| | tempo words | metronome marks | how to play | instruments |
+|---|---|---|---|---|
+| clean | 58 of 78 | 37 of 37 | 35 of 46 | 32 of 37 |
+| scan | 56 of 78 | 36 of 37 | 33 of 46 | 32 of 37 |
+| photocopy | 58 of 78 | 36 of 37 | 32 of 46 | 30 of 37 |
+| phone | 51 of 78 | 15 of 37 | 26 of 46 | 24 of 37 |
+
+What is not written is mostly words nobody has a list of ("Like a ...").
+
+Engraved, with bars:
+
+| set | clean | photocopy | phone |
+|---|---|---|---|
+| LilyPond seed 1 | 144 of 144 | 140 of 140 | 116 of 118 |
+| LilyPond seed 11, held out | 129 of 130 | 140 of 141 | 120 of 121 |
+| Verovio seed 11, held out, no metronome marks | 118 of 118 | 115 of 115 | 113 of 113 |
+| LilyPond seed 23, run once, the code as it is | 143 of 143 | 136 of 136 | 103 of 103 |
+
+(written right, of written; seed 1 as it stood before the two wrong on the
+phone were mended). The one wrong of seed 11 is one mark: an eighth written as
+a quarter, its flag half a letter from its stem. Seed 7 had found the dot of a
+dotted quarter lost on a photocopy (2 marks), "poco a poco" without its middle
+(2, phone) and an instrument exactly between two staves written at the upper
+(1, phone). All are mended and have tests; over the 85 marks of the LilyPond
+pages 80, 79 and 31 are now sure and none is wrong.
+
+Engraved percussion, held out (97 pieces): 82 sure clean and 78 photocopied,
+all right. These pages print few words from the list and much sticking
+("R L R R"), which is not offered.
+
+Real paper, by eye: **26 written, 26 right, every one over its bar** (8 on the
+photocopied part, 8 on the timpani part, 1 on the printed percussion part, 9
+on the hand-lettered one). Before the last rule there was also "Sus." of a
+hand-lettered "Sus. cym.". A page of the photocopied part has about ten more
+that were neither written nor offered: abbreviations set against a dynamic or
+a stem, and words written in by hand.
+
+No words at all were found on the sixteen engraved roundtrip files that print
+none, clean or photocopied, and their notes are what they were
+(4,827 of 4,831 clean, 4,824 photocopied). The eight fleet cases hold the same notes before and after the
+words go in. The first real part as the PDF it is: the same 195 words and
+numbers, in the same bars, as before.
+
+### Offers
+
+A line that reads as words and is not known is one doubt a page, with each
+text, its bar, and "write in ..." as the suggestion. Both readings the same
+and at least 0.85 sure is right 90% of the time on the real part (77 of 85,
+four inputs) and 93% on the engraved percussion (631 of 681): the wrong ones
+are a rehearsal letter's neighbour, a verse number lost, letters with no tail
+("Pla er"). That is why confidence writes nothing. Hand lettering does worse:
+"molfo rif." is what both readings say of "molto rit.".
+
+### Tried, and not kept
+
+- **Writing what is read confidently**, list or no list: the 90% above.
+- **One reading.** "90" as "20", "solo" as "soli", and every garbled line
+  that happened to be known words came from one size; none came from two.
+- **The words of a list wherever they stand.** "mosso" is the end of a "Poco
+  più mosso" whose start was not read, "Suspended cymbal with" the first line
+  of three. Some words need company, and a line may not end in "with".
+- **Cutting a figure off the end of a line** as a tuplet's: "tom 2" and "tom
+  3" became "tom", six times, surely. Only a rehearsal letter of another size
+  is cut.
+- **How bold a line is, alone, as what makes it a tempo.** Italics in one font
+  measure as bold, and the text went to the staff under it; so did the reverse
+  with a word that is a tempo's on one page and a title on another.
+- **The staves this program finds, alone.** At 9 px between lines it lost 14
+  of 56, and the words beside a lost staff went to the next one's bars (3 of
+  46). The first engine had bars on all 14; its boxes are the staves there.
+- **Front matter's words taken out by what they say.** "Allegro" read as a
+  subtitle took every later "Allegro" with it. They are taken out by where
+  they stand, and what front matter read and put nowhere ("a tempo" over the
+  first line) is the music's.
+
+### Left, and why
+
+- **Italic** is not told off a picture.
+- **An offered mark whose note was not told says a quarter.** On seed 23's clean
+  pages three eighths after "(" were offered as "♩ = 190 )". A mark without its
+  note is never written, but the offer should be looked at before it is taken.
+- **A page whose file is the second engine's** (two fleet cases) gets no words:
+  the bars are known from the first engine's boxes.
+- **Small print from a phone.** A metronome mark there is 15 of 37; a tempo
+  word is written without it.
+- **Verovio's metronome marks** are not in the benchmark: the pictures it is
+  drawn with here have no font for the note and print boxes.
+- **Time.** 90 to 180 calls of tesseract a page, four at a time: 20 to 35 s a
+  page on this machine with everything else it was doing (each call is one
+  thread, `OMP_THREAD_LIMIT`).
