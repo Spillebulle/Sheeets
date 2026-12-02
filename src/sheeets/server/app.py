@@ -515,7 +515,7 @@ def create_app(settings: Settings) -> FastAPI:
         data = cached(version_id, svg_kind, page, 0, lambda: draw_all()[page - 1].encode())
         return Response(data, media_type="image/svg+xml",
                         headers={"X-Pages": str(total),
-                                 "Cache-Control": "private, max-age=31536000, immutable"})
+                                 "Cache-Control": "private, no-cache"})
 
     files = {"score.musicxml": ("musicxml_sha", "application/vnd.recordare.musicxml+xml"),
              "doubts.json": ("doubts_sha", "application/json"),

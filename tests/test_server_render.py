@@ -392,6 +392,60 @@ def test_a_sign_that_repeats_four_bars_is_said_in_words_and_a_one_bar_sign_is_le
     assert len(list(ET.fromstring(render.for_verovio(music(1))).iter("measure-repeat"))) == 2
 
 
+def _again(count=4, inside=("", "", "", "C"), breaks=()):
+    """Four bars, then a sign that repeats `count` over the next four."""
+    note = lambda step: (f"<note><pitch><step>{step}</step><octave>5</octave></pitch>"  # noqa: E731
+                         "<duration>4</duration><type>whole</type></note>")
+    style = lambda inner: f"<attributes><measure-style>{inner}</measure-style></attributes>"  # noqa: E731
+    bars = [note(s) for s in "FGAC"]
+    bars += [note(s) if s else "<forward><duration>4</duration></forward>" for s in inside]
+    bars.append(note("D"))
+    bars[0] = ("<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type>"
+               "</time><clef><sign>G</sign><line>2</line></clef></attributes>") + bars[0]
+    bars[4] = style(f'<measure-repeat type="start" slashes="{count}">{count}</measure-repeat>') + bars[4]
+    bars[8] = style('<measure-repeat type="stop"/>') + bars[8]
+    return ("<score-partwise><part-list><score-part id='P1'><part-name/></score-part></part-list>"
+            "<part id='P1'>" + "".join(
+                f"<measure number='{n}'>{'<print new-system=%syes%s/>' % (chr(34), chr(34)) if n in breaks else ''}{b}</measure>"
+                for n, b in enumerate(bars, 1)) + "</part></score-partwise>")
+
+
+def _measures(svg):
+    return [m for m in ET.fromstring(svg).iter("{http://www.w3.org/2000/svg}g")
+            if (m.get("class") or "") == "measure"]
+
+
+def _drawn_notes(measure):
+    return sum(1 for g in measure.iter() if g.get("class") == "note")
+
+
+def test_a_sign_that_repeats_four_bars_is_drawn_in_the_middle_of_four_empty_bars():
+    """As the owner's part prints bars 288-291: one sign, a 4 over it, and no
+    notes, though the file holds the first engine's copy of the last bar."""
+    svg = render.draw_pages(_again())[0]
+    assert "Repeat the last" not in svg
+    bars = _measures(svg)
+    assert [_drawn_notes(m) for m in bars] == [1, 1, 1, 1, 0, 0, 0, 0, 1]
+    signs = [[g for g in m.iter() if g.get("class") == "multiRpt"] for m in bars]
+    assert [len(s) for s in signs] == [0, 0, 0, 0, 0, 1, 0, 0, 0]
+    assert len(signs[5][0]) == 2                     # the sign and its number
+    # two bars' sign, twice over the same four bars
+    twice = _measures(render.draw_pages(_again(2, ("", "", "", "")))[0])
+    assert [sum(g.get("class") == "multiRpt" for g in m.iter()) for m in twice] == [
+        0, 0, 0, 0, 1, 0, 1, 0, 0]
+
+
+def test_a_repeat_whose_bars_hold_other_music_hides_none_of_it():
+    svg = render.draw_pages(_again(inside=("", "", "", "E")))[0]
+    assert "multiRpt" not in svg and "Repeat the last 4 bars" in svg.replace("\u00a0", " ")
+    assert _drawn_notes(_measures(svg)[7]) == 1
+
+
+def test_a_repeat_whose_bars_come_on_two_lines_is_said_in_words():
+    svg = render.draw_pages(_again(breaks=(7,)), options={"breaks": "line"})[0]
+    assert "multiRpt" not in svg and "Repeat the last 4 bars" in svg.replace("\u00a0", " ")
+
+
 def test_the_dashed_line_after_a_rit_is_drawn_and_one_over_a_rest_leaves_the_rest_whole():
     line = '<direction-type><dashes type="{}" number="1"/></direction-type>'
     words = re.search(r"<words[^>]*>Grave</words></direction-type>", REST).group(0)

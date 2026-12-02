@@ -60,6 +60,10 @@ def find(pattern: str, wait: float = 60):
                 return said, where
         time.sleep(1)
     shot("not-found")
+    log = adb("logcat", "-d", "-v", "brief")
+    print("
+".join([row for row in log.splitlines() if re.search(
+        r"chromium|Tauri|RustStdout|AndroidRuntime|sheeets", row)][-60:]))
     sys.exit(f"nothing on the screen matches {pattern!r}; there is: {[s for s, _ in seen]}")
 
 
@@ -73,6 +77,8 @@ def version() -> str:
 
 
 print(adb("install", "-r", APK).strip())
+print("WebView:", re.findall(r"Current WebView package.*", adb("shell", "dumpsys", "webviewupdate")),
+      "runs:", adb("shell", "getprop", "ro.product.cpu.abilist").strip())
 old = version()
 print("installed:", old)
 assert old

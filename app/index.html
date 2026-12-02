@@ -5,9 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="dark light" />
     <title>Sheeets</title>
+    <!-- A browser too old to run the interface runs none of it, and showed a
+         white page.  Seen only if nothing has started after six seconds. -->
+    <style>
+      #unstarted { max-width: 30em; margin: 20vh auto 0; padding: 0 16px; font: 16px/1.5 sans-serif; opacity: 0; animation: unstarted 0s 6s forwards; }
+      @keyframes unstarted { to { opacity: 1; } }
+    </style>
   </head>
   <body>
     <div id="app"></div>
+    <p id="unstarted">Sheeets could not start. The browser here may be too old for it. In the Android app, update Android System WebView (and Chrome) in the Play Store, then open Sheeets again. In a browser, update the browser.</p>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

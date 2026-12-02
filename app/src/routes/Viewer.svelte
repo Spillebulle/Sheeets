@@ -148,7 +148,7 @@
     const e = entries[l.entry];
     if (!e) return null;
     if (e.surface === "scan") return scanPath(e.pieceId, l.page, scanWidth(Math.max(screen_.width, screen_.height), devicePixelRatio));
-    return e.versionId ? scorePath(e.versionId, prof(e), l.page) : null;
+    return e.versionId ? scorePath(e.versionId, prof(e), l.page, e.indexes[prof(e)]?.drawn) : null;
   }
   const screen_ = window.screen;
 

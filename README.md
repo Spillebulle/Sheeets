@@ -49,6 +49,8 @@ starts. A server on another machine has to be reached over `https://`, and
 has to be 0.1.0 or newer; an older one answers a browser and not the
 app, and the app says so.
 
+On Android the app is drawn by Android System WebView, which has to be version
+111 (2023) or newer; the Play Store keeps it so on most devices.
 On Android, open the `.apk` and allow your browser or file manager to install
 apps when asked. On Windows the setup program installs for you alone and asks
 for no Administrator; it is not signed, so SmartScreen shows "Windows
@@ -579,7 +581,7 @@ repository, and the tests draw their own synthetic pages (`tools/make_fixture.py
 ## Tests
 
 ```console
-python -m pytest          # 1,669 tests, no score and no OMR engine required
+python -m pytest          # 1,673 tests, no score and no OMR engine required
 ```
 
 ## Licence

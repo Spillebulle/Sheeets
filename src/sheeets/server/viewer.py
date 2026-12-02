@@ -69,7 +69,7 @@ PROFILES = {
 }
 # Part of the cache key, with `render.LAYOUT`: change it when the index or
 # the ids change.
-VIEW = "6"
+VIEW = "7"
 
 SURFACES = ("scan", "score")
 KINDS = ("ink", "stamp", "span", "text")
@@ -998,7 +998,12 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         `instruments` whether a player's several stand under each other."""
         row = version_row(device, version_id)
         kind = drawn(row, profile, hide, movements, head, texts, instruments)
-        return Response(kept(version_id, kind, 0), media_type="application/json", headers=forever)
+        # `drawn` changes whenever the pictures would: the interface puts it in
+        # their addresses, which are kept for good, and asks for this anew.
+        index = {**json.loads(kept(version_id, kind, 0)),
+                 "drawn": hashlib.sha256(kind.encode()).hexdigest()[:12]}
+        return Response(json.dumps(index), media_type="application/json",
+                        headers={"Cache-Control": "private, no-cache"})
 
     @app.get("/api/versions/{version_id}/view/{profile}/{page}.svg")
     def view_page(version_id: str, profile: str, page: int, hide: str = "",

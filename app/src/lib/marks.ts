@@ -35,6 +35,7 @@ export type PageIndex = {
   pages: number; width: number; height: number; unit: number;
   boxes: [number, number, number, number, number, number, number][];   // page, bar, staff, left, right, top, bottom
   numbers: string[];
+  drawn?: string;       // how these pages were drawn (`pages.scorePath`); an older server does not say
 };
 
 export type ScoreView = { surface: "score"; version: string; index: PageIndex; maps: Record<string, (number | null)[]> };

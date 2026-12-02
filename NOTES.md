@@ -11498,3 +11498,18 @@ six lines of head; the owner's part stays at 8 pages, and with the long line
 gone the title no longer needs a row of its own. The interface asks for it by
 name although it is the default: a device keeps a page for a year under its
 address, and the bare address is the page from before.
+
+**The sign that repeats four bars, drawn** (2 December, `render.repeats_apart`,
+`with_repeat_signs`). The owner read the live part through again: every other
+doubt was fine and this was the one thing wrong. Verovio has no such sign, so
+its bars are handed over empty and the music font's own character (E501 for
+two bars, E502 for four) is put on the middle barline with the number over it,
+as the page has it. Notes in those bars are left off the picture only where
+they are the repeated bars' own (the file still holds the first engine's copy
+of bar 291); other notes are shown, and then, as where the bars come on two
+lines, the sign is said in words as before. The doubt is now a settled one.
+
+Drawing a version better did not reach a device that had opened it: pages are
+kept for a year under an address that did not change, and nor did it when a
+piece was renamed. The index carries `drawn`, a word for how its pages were
+drawn, which goes into their addresses, and is itself asked for every time.

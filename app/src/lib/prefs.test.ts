@@ -142,6 +142,9 @@ describe("how the engraving is asked for", () => {
     const { indexPath, scorePath } = await import("./pages");
     expect(indexPath("v1", "page")).toBe("/api/versions/v1/view/page");
     expect(scorePath("v1", "page", 2)).toBe("/api/versions/v1/view/page/2.svg");
+    // another address where the server draws the same page another way
+    expect(scorePath("v1", "page", 2, "a1")).toBe("/api/versions/v1/view/page/2.svg?drawn=a1");
+    expect(scorePath("v1", "wide?hide=part", 2, "a1")).toBe("/api/versions/v1/view/wide/2.svg?hide=part&drawn=a1");
     expect(indexPath("v1", "large?hide=part&movements=page")).toBe("/api/versions/v1/view/large?hide=part&movements=page");
     expect(scorePath("v1", "large?hide=part&movements=page", 3)).toBe("/api/versions/v1/view/large/3.svg?hide=part&movements=page");
   });

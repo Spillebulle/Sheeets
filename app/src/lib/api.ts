@@ -32,8 +32,11 @@ export class Api {
     return headers;
   }
 
-  async request(method: string, path: string, body?: unknown): Promise<Response> {
+  /** `fresh` asks the server even where the browser holds an answer it was
+   *  once told to keep. */
+  async request(method: string, path: string, body?: unknown, fresh = false): Promise<Response> {
     const init: RequestInit = { method, headers: this.headers() };
+    if (fresh) init.cache = "no-cache";
     if (body instanceof FormData) init.body = body;
     else if (body !== undefined) {
       (init.headers as Headers).set("Content-Type", "application/json");
@@ -66,7 +69,7 @@ export class Api {
     return response.status === 204 ? (undefined as T) : response.json();
   }
 
-  async get<T>(path: string): Promise<T> { return this.json<T>(await this.request("GET", path)); }
+  async get<T>(path: string, fresh = false): Promise<T> { return this.json<T>(await this.request("GET", path, undefined, fresh)); }
   async post<T>(path: string, body?: unknown): Promise<T> { return this.json<T>(await this.request("POST", path, body)); }
   async put<T>(path: string, body?: unknown): Promise<T> { return this.json<T>(await this.request("PUT", path, body)); }
   async del(path: string): Promise<void> { await this.request("DELETE", path); }

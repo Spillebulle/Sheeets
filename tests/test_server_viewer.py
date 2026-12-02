@@ -1038,6 +1038,26 @@ def test_a_file_with_no_title_is_drawn_under_the_pieces_name_and_keeps_none(sign
     assert "Night Music" in words(signed_in.get(f"/api/versions/{current}/view/page/1.svg").text)
 
 
+def test_the_index_says_when_the_same_pages_are_drawn_another_way(signed_in, worker, monkeypatch):
+    """A page is kept by the device for a year under its address.  A better
+    drawing of a version already opened was never seen on that device, and
+    nor was the new name of a renamed piece (2026-12-02)."""
+    from sheeets.server import render
+
+    piece = upload(signed_in, title="").json()["piece"]["id"]
+    version = finish(signed_in, worker, plain(A, B), [])
+    index = lambda: signed_in.get(f"/api/versions/{version}/view/page")  # noqa: E731
+    first = index().json()["drawn"]
+    assert first and index().json()["drawn"] == first
+    assert "immutable" not in index().headers["cache-control"]
+    page = signed_in.get(f"/api/versions/{version}/view/page/1.svg?drawn={first}")
+    assert page.status_code == 200 and "immutable" in page.headers["cache-control"]
+    signed_in.put(f"/api/pieces/{piece}", json={"title": "Night Music"})
+    renamed = index().json()["drawn"]
+    monkeypatch.setattr(render, "LAYOUT", "later")
+    assert len({first, renamed, index().json()["drawn"]}) == 3
+
+
 def test_a_file_that_states_its_title_is_not_given_the_pieces_name():
     stated = viewer.with_title(two_movements(), "scan")
     assert [c.findtext("credit-words") for c in stated.getroot().findall("credit")

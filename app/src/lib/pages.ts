@@ -57,10 +57,13 @@ export function scanPath(piece: string, page: number, width: number): string {
 }
 
 /** A page of the engraving.  `print` is a page size, with what is left off
- *  the page after a "?" (`prefs.printOf`). */
-export function scorePath(version: string, print: string, page: number): string {
+ *  the page after a "?" (`prefs.printOf`).  `drawn` is the index's word for
+ *  how its pages were drawn: a page is kept for good under its address, so
+ *  one the server draws better now has to have another. */
+export function scorePath(version: string, print: string, page: number, drawn = ""): string {
   const [profile, query] = print.split("?");
-  return `/api/versions/${version}/view/${profile}/${page}.svg${query ? `?${query}` : ""}`;
+  const asked = [query, drawn && `drawn=${drawn}`].filter(Boolean).join("&");
+  return `/api/versions/${version}/view/${profile}/${page}.svg${asked ? `?${asked}` : ""}`;
 }
 
 /** Where the pages of a print are listed: how many, and where every bar is. */
@@ -86,7 +89,7 @@ const answers = new Map<string, unknown>();
  *  that going back into it with no network still works in this tab. */
 export async function remembered<T>(api: Api, path: string): Promise<T> {
   try {
-    const answer = await api.get<T>(path);
+    const answer = await api.get<T>(path, true);
     answers.set(path, answer);
     return answer;
   } catch (error) {

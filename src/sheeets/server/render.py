@@ -21,7 +21,7 @@ from .. import staff_text
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
-LAYOUT = "11"
+LAYOUT = "12"
 
 
 class UnreadableUpload(ValueError):
@@ -321,7 +321,8 @@ def without_lines_undrawn(made, music: str, pages: list[str]) -> str | None:
 
 
 def said_repeats(root: ET.Element) -> bool:
-    """A sign that repeats several bars, said in words over its first bar.
+    """A sign that repeats several bars, said in words over its first bar:
+    what is left where the sign itself cannot be drawn (`repeats_apart`).
 
     Verovio has a sign for one bar and for two, and drew the owner's four-bar
     sign as three empty bars and a one-bar sign, which is other music."""
@@ -602,6 +603,140 @@ def off_the_page(svg: str, bars: dict[str, set[int]]) -> str:
     return ET.tostring(root, encoding="unicode")
 
 
+# The signs that repeat several bars, by how many: the music font's characters
+# for them, dots and all.
+_REPEAT_SIGNS = {2: "E501", 4: "E502"}
+
+
+def _sounds(measure: ET.Element) -> list[tuple]:
+    """What a bar plays, for saying whether two are the same: every note's
+    place in its chord, pitch and printed length.  A bar of nothing but rests,
+    or of nothing, is empty."""
+    out = []
+    for note in measure.findall("note"):
+        pitch = next((tuple((n.text or "").strip() for n in node)
+                      for tag in ("pitch", "unpitched") if (node := note.find(tag)) is not None), None)
+        out.append((note.find("chord") is not None, pitch, note.findtext("type"),
+                    len(note.findall("dot")), note.findtext("staff") or "1"))
+    return out if any(one[1] for one in out) else []
+
+
+def repeats_apart(musicxml: str, said: frozenset = frozenset()
+                  ) -> tuple[str, list[tuple[int, list[str], range]]]:
+    """The file with the bars under each sign that repeats two or four bars
+    left empty, and what is to be drawn over them: (how many bars, the ids of
+    the bars, the staves of the system from 0).
+
+    The page prints such bars empty with the one sign in their middle, whether
+    the file has their notes or not, so notes that are the repeated bars' own
+    are not drawn.  Where one of the bars has other notes (somebody wrote them
+    there) nothing is hidden: that sign, like one of `said` and one of a
+    number the font has no sign for, is left for `said_repeats`."""
+    if "<measure-repeat" not in musicxml:
+        return musicxml, []
+    root = ET.fromstring(musicxml)
+    parts = root.findall("part")
+    drawn = parts[0].findall("measure") if parts else []
+    signs, above = [], 0
+    for part in parts:
+        measures = part.findall("measure")
+        staves = max([int(n.text) for n in part.iter("staves") if (n.text or "").isdigit()] or [1])
+        found = [(at, attributes, style, style.find("measure-repeat"))
+                 for at, measure in enumerate(measures)
+                 for attributes in measure.findall("attributes")
+                 for style in attributes.findall("measure-style")
+                 if style.find("measure-repeat") is not None]
+        for k, (at, attributes, style, sign) in enumerate(found):
+            text = (sign.text or "").strip()
+            count = int(text) if text.isdigit() else 0
+            stop = found[k + 1] if k + 1 < len(found) else None
+            end = stop[0] if stop else len(measures)
+            runs = range(at, end, count) if count in _REPEAT_SIGNS else ()
+            if (sign.get("type") != "start" or style.get("number") or not runs
+                    or (end - at) % count or at < count or end > len(drawn)
+                    or (above, at) in said or (stop and stop[3].get("type") != "stop")
+                    or any(_sounds(measures[b]) not in ([], _sounds(measures[at - count + (b - at) % count]))
+                           for b in range(at, end))):
+                continue
+            for one in (found[k], *([stop] if stop else [])):
+                one[2].remove(one[3])
+                if not len(one[2]):
+                    one[1].remove(one[2])
+            for measure in measures[at:end]:
+                for node in [n for n in measure if n.tag in ("note", "backup")]:
+                    measure.remove(node)
+            for first in runs:
+                names = []
+                for bar in range(first, first + count):
+                    if not drawn[bar].get("id"):
+                        drawn[bar].set("id", f"repeated-{bar}")
+                    names.append(drawn[bar].get("id"))
+                signs.append((count, names, range(above, above + staves), (above, at)))
+        above += staves
+    return (ET.tostring(root, encoding="unicode"), signs) if signs else (musicxml, [])
+
+
+def _glyph(code: str) -> tuple[str, float]:
+    """A character of the engraver's music font: its outline and its width, in
+    the font's units, 250 to a space of the staff."""
+    import os
+
+    import verovio
+
+    data = Path(os.path.dirname(verovio.__file__)) / "data"
+    path = ET.parse(data / "Leipzig" / f"{code}.xml").getroot().find(".//{*}path")
+    width = next(float(g.get("w")) + 2 * float(g.get("x")) for g in
+                 ET.parse(data / "Leipzig.xml").getroot().iter("g") if g.get("c") == code)
+    return path.get("d"), width
+
+
+def with_repeat_signs(pages: list[str], signs: list) -> tuple[list[str], frozenset]:
+    """The pages with each sign in the middle of its bars and its number over
+    it, as they are printed, and the signs that could not be: their bars are
+    not on one line."""
+    ET.register_namespace("", "http://www.w3.org/2000/svg")
+    ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
+    out, undone = list(pages), {key for *_, key in signs}
+    wrong = set()
+    for number, svg in enumerate(pages):
+        mine = [sign for sign in signs if any(f'id="{name}"' in svg for name in sign[1])]
+        if not mine:
+            continue
+        root = ET.fromstring(svg)
+        lines = [{m.get("id"): m for m in system.iter(f"{_SVG}g")
+                  if "measure" in (m.get("class") or "").split()}
+                 for system in root.iter(f"{_SVG}g") if "system" in (system.get("class") or "").split()]
+        for count, names, staves, key in mine:
+            line = next((held for held in lines if all(name in held for name in names)), None)
+            if line is None:
+                wrong.add(key)
+                continue
+            undone.discard(key)
+            # Between the two bars in the middle, which is where the first of them ends.
+            before = [c for c in line[names[count // 2 - 1]] if "staff" in (c.get("class") or "").split()]
+            for at in staves:
+                if at >= len(before):
+                    continue
+                rows = [row for p in before[at].findall(f"{_SVG}path")
+                        if (row := _line(p)) and row[1] == row[3]]
+                if not rows:
+                    continue
+                ys = sorted(row[1] for row in rows)
+                space = (ys[-1] - ys[0]) / (len(ys) - 1) if len(ys) > 1 else 180.0
+                middle = (ys[0] + ys[-1]) / 2
+                x, scale = max(row[2] for row in rows), space / 250
+                group = ET.SubElement(before[at], f"{_SVG}g", {"class": "multiRpt"})
+                for code, y in ((_REPEAT_SIGNS[count], middle),
+                                (f"E08{count}", middle - 3.4 * space)):
+                    outline, width = _glyph(code)
+                    ET.SubElement(group, f"{_SVG}path", {
+                        "d": outline, "style": "stroke:none",
+                        "transform": f"translate({x - width * scale / 2:g} {y:g}) "
+                                     f"scale({scale:g} {-scale:g})"})
+        out[number] = ET.tostring(root, encoding="unicode")
+    return out, frozenset(wrong | undone)
+
+
 def draw_pages(musicxml: str, page_width_px: int = 2100,
                page_height_px: int = 2970, options: dict | None = None) -> list[str]:
     """MusicXML text as SVG pages.  An `id` on a measure or a note in the
@@ -610,11 +745,20 @@ def draw_pages(musicxml: str, page_width_px: int = 2100,
     made = toolkit(page_width_px, page_height_px)
     if options:
         made.setOptions(options)
-    music, one_line = five_for_one(for_verovio(musicxml))
+    pages, missed = _drawn(made, musicxml, frozenset())
+    # A sign whose bars came on two lines is said in words instead.
+    return _drawn(made, musicxml, missed)[0] if missed else pages
+
+
+def _drawn(made, musicxml: str, said: frozenset) -> tuple[list[str], frozenset]:
+    """The pages, and the signs for several bars that could not be drawn."""
+    music, signs = repeats_apart(musicxml, said)
+    music, one_line = five_for_one(for_verovio(music))
     if not made.loadData(music):
         raise ValueError("The reading could not be drawn.")
     pages = [made.renderToSVG(n) for n in range(1, made.getPageCount() + 1)]
     fewer = without_lines_undrawn(made, music, pages)
     if fewer is not None and made.loadData(fewer):
         pages = [made.renderToSVG(n) for n in range(1, made.getPageCount() + 1)]
-    return [off_the_page(svg, one_line) for svg in pages] if one_line else pages
+    pages, missed = with_repeat_signs(pages, signs) if signs else (pages, frozenset())
+    return ([off_the_page(svg, one_line) for svg in pages] if one_line else pages), missed

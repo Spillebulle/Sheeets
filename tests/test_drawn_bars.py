@@ -269,7 +269,7 @@ def test_a_sign_over_four_bars_is_marked_on_four_and_not_written_out():
     assert now[12].find("attributes/measure-style/measure-repeat").get("type") == "stop"
     assert [bool(values(m)) for m in now[8:12]] == [False, False, False, True]
     (doubt,) = [d for d in written.doubts if d["kind"] == drawn_bars.REPEAT]
-    assert not doubt["resolved"] and "5" in doubt["suggestions"][0]
+    assert "as the page prints it" in doubt["resolved"] and "5" in doubt["suggestions"][0]
 
 
 def test_a_repeat_the_page_draws_no_thick_line_for_is_taken_out():

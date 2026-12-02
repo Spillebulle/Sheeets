@@ -1177,6 +1177,7 @@ def _mark_repeats(part: ET.Element, repeats: Sequence[tuple[int, list[Placed]]],
             + (f"; {len(bars) - len(held)} of them hold nothing and the other what the first "
                "engine wrote there" if held else " and hold nothing")
             + ".  They are not written out",
+            resolved="the sign is marked as the page prints it",
             suggestions=["write @bars out again in them"])
         fields["bars"], fields["again"] = bars, repeated
         doubts.append(fields)

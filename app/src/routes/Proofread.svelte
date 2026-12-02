@@ -53,7 +53,7 @@
       svgs = []; before = [];
       let pages = 1, drawn = 0;
       for (let page = 1; page <= pages; page++) {
-        const response = await api.request("GET", `/api/versions/${version.id}/score/${page}.svg`);
+        const response = await api.request("GET", `/api/versions/${version.id}/score/${page}.svg`, undefined, true);
         pages = Number(response.headers.get("X-Pages") ?? "1");
         const svg = await response.text();
         svgs.push(svg); before.push(drawn);

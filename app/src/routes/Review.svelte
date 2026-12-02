@@ -124,7 +124,7 @@
     if (!version) return "";
     const cached = svgCache.get(page);
     if (cached) return cached;
-    const response = await api.request("GET", `/api/versions/${version.id}/score/${page}.svg`);
+    const response = await api.request("GET", `/api/versions/${version.id}/score/${page}.svg`, undefined, true);
     scorePages = Number(response.headers.get("X-Pages") ?? "0");
     const svg = await response.text();
     svgCache.set(page, svg);
