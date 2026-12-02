@@ -47,6 +47,16 @@ def screen() -> list[tuple[str, tuple[int, int]]]:
         box = [int(n) for n in re.findall(r"\d+", node.get("bounds", ""))]
         for said in {node.get("text", ""), node.get("content-desc", "")} - {""}:
             out.append((said, ((box[0] + box[2]) // 2, (box[1] + box[3]) // 2)))
+    # A slow emulator's own home screen stops answering, and Android says so
+    # on top of everything.
+    if any("isn't responding" in said for said, _ in out):
+        print("Android:", [said for said, _ in out])
+        for said, where in out:
+            if said == "Wait":
+                tap(where)
+        time.sleep(5)
+        start()                     # it may not have come up behind that
+        return []
     return out
 
 
@@ -62,8 +72,12 @@ def find(pattern: str, wait: float = 60):
     shot("not-found")
     log = adb("logcat", "-d", "-v", "brief")
     print(*[row for row in log.splitlines() if re.search(
-        r"chromium|Tauri|RustStdout|AndroidRuntime|sheeets", row)][-60:], sep="\n")
+        r"chromium|Tauri|RustStdout|^E/AndroidRuntime|sheeets", row)][-60:], sep="\n")
     sys.exit(f"nothing on the screen matches {pattern!r}; there is: {[s for s, _ in seen]}")
+
+
+def start() -> None:
+    adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
 
 
 def tap(where) -> None:
@@ -81,9 +95,9 @@ print("WebView:", re.findall(r"Current WebView package.*", adb("shell", "dumpsys
 old = version()
 print("installed:", old)
 assert old
-adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
+start()
 
-said, _ = find(r"is available", 120)
+said, _ = find(r"is available", 300)
 print("the notice:", said)
 shot("offered")
 tap(find(r"^Update$")[1])
@@ -127,6 +141,6 @@ if not new:
     sys.exit("the app is gone")
 
 adb("shell", "input", "keyevent", "HOME")
-adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
+start()
 print("the new one says:", find(r"[Ss]erver|Sheeets", 120)[0])
 shot("the-new-one")

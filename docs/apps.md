@@ -184,18 +184,26 @@ token kept across a restart; Change server signing the device out. Against
 `https://sheeets.blarrowtv.com`, which did not yet have the change above, the
 app said the server does not let it in, which is right.
 
+The update inside the app, 2026-12-02, each time with this code built under
+the number 0.1.0:
+
+- **Windows**, on this PC: it offered the released 0.1.1, downloaded it,
+  installed it and started again as 0.1.1.
+- **The AppImage**, on a GitHub runner: downloaded, checked and put in the old
+  file's place. Its starting again has not been seen.
+- **Android**, on GitHub's emulator (Android 14, tablet): `Update test`
+  (`.github/workflows/android-update.yml`), run by hand, presses its way
+  through and keeps a picture of every step. Run it before a release that
+  touches any of this; it signs with the release key. Read the pictures too:
+  they showed the clock standing on the top bar, which no check was for. An
+  emulator of Android 11 drew nothing, having a WebView from 2020.
+
 Not run anywhere:
 
-- **Every Linux bundle and the ARM64 Windows installer.** Their build steps
-  are Brokey's (runners, packages, AppImage) with Tauri's bundler making the
-  `.deb` and `.rpm` where Brokey has its own scripts.
-- **The whole Android job**: the SDK and NDK the runner carries, `tauri
-  android init --ci`, the path of the unsigned APK, `zipalign` and
-  `apksigner`. And on a device: that the WebView at `http://tauri.localhost`
-  reaches an `https://` server, the file chooser for an upload, downloads
-  (the interface saves a file through a blob link, which an Android WebView
-  may not act on), the pen, the pedal, full screen.
-- **The CI workflow.** Its Python job is the first time the suite runs on a
-  bare Ubuntu runner and not in the image.
+- **The installed `.deb`, `.rpm` and ARM64 Windows installer.** They are built
+  by every release.
+- On an Android device in somebody's hands: the file chooser for an upload,
+  downloads (the interface saves a file through a blob link, which an Android
+  WebView may not act on), the pen, the pedal, full screen.
 - The workflows were parsed and their shell steps for the version, the
   staging and the notes were run here; `actionlint` was not available.
