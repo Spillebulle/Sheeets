@@ -381,3 +381,14 @@ def test_a_page_that_cannot_be_held_against_costs_only_that(tmp_path, monkeypatc
     assert two_engines.held_against_drawing(file(), tmp_path, [], "x.pdf", doubts, warnings,
                                             print) == (None, set())
     assert not doubts[0].resolved and len(warnings) == 1
+
+
+def test_after_a_sign_nobody_has_named_before_the_notes_the_rest_of_the_line_is_not_checked(page):
+    """It may be a clef or a key signature.  On an engraved vibraphone part a
+    lone natural, seen twice in the piece and so without a name, took the one
+    sharp back, and the next bar's F was said to be drawn sharp: the file was
+    right.  The other way round it would have been a wrong bar confirmed."""
+    page.glyph(MUSIC, 999, LEFT + WIDE + 20, TOP)
+    found = held(page, file())
+    assert [v.what for v in found[:4]] == [confirm.AGREES, confirm.UNCHECKED, confirm.UNCHECKED,
+                                           confirm.AGREES]

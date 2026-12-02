@@ -636,12 +636,25 @@ def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
     changes.sort(key=lambda one: one[0])
     if clefs:
         state.clef = changes[-1][1]
+    nameless = [m for m, name in named if name is None and m.key not in signs.digits
+                and m.size >= 0.75 * signs.size     # not words
+                and line.top - 1.2 * space <= m.y <= line.bottom + 1.2 * space]
     held_key, state.key = state.key, None if accidentals else state.key    # until it is read
     heads = [h for h in _heads(bar, line, [
         m for m, name in named if name in ("black", "half", "whole") and m.font in signs.fonts],
         signs) if not _metronome(h, layer, space)]
     first = min([h.mark.x for h in heads]
                 + [m.x for m, name in named if name and name.startswith("rest_")], default=bar.x1)
+    last = max([h.mark.x for h in heads]
+               + [m.x for m, name in named if name and name.startswith("rest_")], default=bar.x0)
+    if any(m.x > last or m.x < first and not any(
+            -0.4 * space <= h.mark.x - m.right <= 0.8 * space
+            and abs(h.mark.y - m.y) <= 0.3 * space for h in heads) for m in nameless):
+        # A clef or a signature the detector never named: not only this bar is
+        # unsure but every one after it on the line.  (A lone natural took the
+        # key back in one bar, and the next was held against the old key.)
+        state.clef = state.key = None
+        raise Unsure("a character that has no name")
     for head in heads:
         clef = [name for x, name in changes if x < head.mark.x][-1]
         if clef is None:
