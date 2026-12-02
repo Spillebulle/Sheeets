@@ -114,9 +114,8 @@ RUN python3 -m venv /opt/sheeets \
 COPY tests/ /src/tests/
 # One test holds the app's list of viewer settings against the server's.
 COPY app/src/lib/prefs.ts /src/app/src/lib/prefs.ts
-COPY tools/make_fixture.py /src/tools/make_fixture.py
-# Two test files hold the label tools; they import nothing outside the standard library until run.
-COPY tools/labels.py tools/labels_verovio.py tools/percussion_parts.py tools/percussion_pick.py /src/tools/
+# Whole: a test that reads a tool the image had not was three failed builds.
+COPY tools/ /src/tools/
 COPY docker/smoke.sh /usr/local/bin/sheeets-smoke
 RUN sed -i 's/\r$//' /usr/local/bin/sheeets-smoke && chmod +x /usr/local/bin/sheeets-smoke
 
