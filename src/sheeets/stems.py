@@ -12,6 +12,11 @@ what each character is (`ruled.classes_of`).
 - **A value** is the head's, with one halving for each beam that crosses the
   stem, or what the flags on it are worth (`Signs.flags`, learned from the
   first engine's values of the notes that carry them).
+- **A tuplet** is a number drawn in the characters of a tuplet's number, and
+  the notes it stands over the middle of: those inside its bracket, or under
+  one beam.  The number and the notes have to agree: as many notes as it says,
+  all of one value; under a 3, notes that come to three of one value.  A
+  number with no such notes leaves the bar unread.
 
 One voice: two heads or a head and a rest side by side that are not one
 column are not taken apart, and the bar is left unread.
@@ -21,6 +26,7 @@ Pure functions over `vector.Layer` and `ruled.Line`; knows nothing of the file.
 
 from __future__ import annotations
 
+import itertools
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -66,9 +72,22 @@ class Column:
 
 
 @dataclass
+class Group:
+    """A tuplet: its first and last column, what is printed, its shape."""
+
+    first: int
+    last: int
+    number: int
+    normal: int
+    unit: str
+    bracket: bool
+    above: bool
+
+
+@dataclass
 class Bar:
     columns: list[Column]
-    groups: list = field(default_factory=list)
+    groups: list[Group] = field(default_factory=list)
 
 
 def near(g: vector.Glyph) -> float:
@@ -350,6 +369,66 @@ def _runs(st: Staff, bar: ruled.Bar, signs: Signs) -> list[tuple[int, float, flo
     return out
 
 
+def _bracket(st: Staff, middle: float, y: float, size: float) -> tuple[float, float] | None:
+    """The ends of the bracket a number stands in: a line from each side of
+    it, nearly level, at its height."""
+    space = st.line.space
+    centre = y - 0.35 * size
+    level = [s for s in st.layer.strokes if abs(s.y1 - s.y0) <= 0.5 * (s.x1 - s.x0)
+             and s.x1 - s.x0 >= 0.3 * space and s.x1 - s.x0 <= 60 * space]
+    left = [s for s in level if 0 < middle - s.x1 <= 2.5 * space and abs(s.y1 - centre) <= 0.8 * space]
+    right = [s for s in level if 0 < s.x0 - middle <= 2.5 * space
+             and abs(s.y0 - centre) <= 0.8 * space]
+    # A staff line runs past the number, a bracket stops at it.
+    if len({round(s.x0) for s in left}) != 1 or len({round(s.x1) for s in right}) != 1:
+        return None
+    return left[0].x0, right[0].x1
+
+
+def _unit(number: int, run: Sequence[Column]) -> str | None:
+    """The value a tuplet of this number has `number` of, where these are its
+    notes: one of each, or under a 3 notes that come to three of one."""
+    whole = sum((LENGTH[c.value] * (2 - Fraction(1, 2 ** c.dots)) for c in run), Fraction(0))
+    if len(run) == number and len({(c.value, c.dots) for c in run}) == 1 and not run[0].dots:
+        return run[0].value
+    if number != 3 or len(run) < 2:
+        return None
+    return next((name for name, length in LENGTH.items() if 3 * length == whole), None)
+
+
+def _spans(st: Staff, cols: Sequence[Column], number: int, middle: float, y: float, size: float
+           ) -> tuple[list[tuple[int, int, str]], bool]:
+    """(the runs of columns a tuplet number can stand for, whether it has a
+    bracket)."""
+    space = st.line.space
+    at = [k for k, c in enumerate(cols) if not c.grace]
+    ends = _bracket(st, middle, y, size)
+    out = []
+    for i, j in itertools.combinations(range(len(at)), 2):
+        run = [cols[k] for k in at[i:j + 1]]
+        if any(c.tremolo for c in run):
+            continue
+        unit = _unit(number, run)
+        if unit is None:
+            continue
+        a, b = run[0], run[-1]
+        if ends is not None:
+            inside = [c for c in (cols[k] for k in at)
+                      if ends[0] - 0.8 * space <= c.x <= ends[1] + 0.8 * space]
+            if inside != run:
+                continue
+        else:
+            sounding = [c for c in run if c.rest is None]
+            if len(sounding) < 2 or any(not _joined(p, q)
+                                        for p, q in zip(sounding, sounding[1:])):
+                continue
+            stems = [c.stem.x0 if c.stem is not None else c.x for c in (a, b)]
+            if min(abs(middle - (a.x + b.x) / 2), abs(middle - sum(stems) / 2)) > 0.9 * space:
+                continue
+        out.append((at[i], at[j], unit))
+    return out, ends is not None
+
+
 def bar_of(st: Staff, bar: ruled.Bar, signs: Signs, metre: tuple[int, int],
            read: Callable[[vector.Glyph], str | None]) -> Bar | None:
     """A printed bar as its columns at their played lengths; None where it is
@@ -357,6 +436,31 @@ def bar_of(st: Staff, bar: ruled.Bar, signs: Signs, metre: tuple[int, int],
     cols = columns(st, bar, signs, read)
     if not cols:
         return None
-    if _runs(st, bar, signs) or sum(c.length for c in cols) != Fraction(metre[0] * 4, metre[1]):
-        return None                        # a tuplet's number: its notes are not told yet
-    return Bar(cols)
+    want = Fraction(metre[0] * 4, metre[1])
+    ways: list[list[tuple[int, int, str, int, bool, bool]]] = [[]]
+    for number, middle, y, tight in _runs(st, bar, signs):
+        if tight or number not in NORMAL:
+            return None
+        found, bracket = _spans(st, cols, number, middle, y, signs.size)
+        ways = [[*way, (i, j, unit, number, bracket, y < st.line.y)]
+                for way in ways for i, j, unit in found
+                if all(j < a or i > b for a, b, *_rest in way)]
+        if not 0 < len(ways) <= 64:
+            return None
+
+    def length(way) -> Fraction:
+        ratio = {k: Fraction(NORMAL[number], number)
+                 for i, j, _u, number, _b, _a in way for k in range(i, j + 1)}
+        return sum((c.length * ratio.get(k, 1) for k, c in enumerate(cols)), Fraction(0))
+
+    ways = [way for way in ways if length(way) == want]
+    if len(ways) != 1:
+        return None
+    out = Bar(cols)
+    for i, j, unit, number, bracket, above in sorted(ways[0]):
+        for k in range(i, j + 1):
+            if not cols[k].grace:
+                cols[k].group = len(out.groups)
+                cols[k].ratio = Fraction(NORMAL[number], number)
+        out.groups.append(Group(i, j, number, NORMAL[number], unit, bracket, above))
+    return out

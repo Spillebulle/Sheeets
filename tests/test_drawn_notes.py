@@ -9,11 +9,12 @@ in `NOTES.md`, "The notes a drawn page draws".
 
 from xml.etree import ElementTree as ET
 
+import pytest
 from drawn_page import DOWN, HEAD, LEFT, MUSIC, SPACE, TOP, WIDE, Page
 
-from sheeets import drawn, drawn_notes, vector
+from sheeets import drawn, drawn_bars, drawn_notes, vector
 from sheeets import notes as notes_mod
-from sheeets.transcribe import PageRead
+from sheeets.transcribe import Doubt, PageRead
 
 FIGURES = "Figures"
 HOLLOW, FLAG, TREBLE, PERC, SHARP, FERMATA = 300, 301, 302, 47, 303, 304
@@ -255,6 +256,57 @@ def test_a_bar_with_a_sign_nobody_has_named_on_it_is_left_alone():
     assert ET.tostring(tree.getroot()) == before
 
 
+def group(page, number, notes=5, unread=()):
+    def bar(x, y):
+        stems = page.beamed(x + 60, y, ["16th"] * notes, 22.0, unread)
+        page.figure((stems[0] + stems[-1]) / 2, y, number)
+        page.silent(x + 200, y, "quarter")
+        page.silent(x + 250, y, "half")
+    return bar
+
+
+def test_five_notes_under_a_drawn_5_are_five_in_the_time_of_four():
+    """The file had them as sixes with a hole: the first engine has no 5."""
+    page = Score()
+    page.build(group(page, 5))
+    tree = score(note("16th", length=8) * 3 + gap(8) + note("16th", length=8) * 2
+                 + rest("quarter") + rest("half"))
+    write(page, tree)
+    now = measure(tree, 2).findall("note")
+    assert [(round(at, 3), length) for at, length in events(tree, 2)] == [
+        (0, 0.2), (0.2, 0.2), (0.4, 0.2), (0.6, 0.2), (0.8, 0.2)]
+    assert {(n.findtext("time-modification/actual-notes"),
+             n.findtext("time-modification/normal-notes")) for n in now[:5]} == {("5", "4")}
+    assert [[t.get("type") for t in n.iter("tuplet")] for n in now[:5]] == [
+        ["start"], [], [], [], ["stop"]]
+
+
+@pytest.mark.parametrize("number, notes", [(5, 6), (6, 5), (7, 5)])
+def test_a_number_that_does_not_count_the_notes_under_it_changes_nothing(number, notes):
+    """Quintuplets were invented once: the digit printed and the heads under
+    it have to agree."""
+    page = Score()
+    page.build(group(page, number, notes))
+    tree = score(note("16th", length=8) * notes + rest("quarter") + rest("half"))
+    before = ET.tostring(measure(tree, 2))
+    write(page, tree)
+    assert ET.tostring(measure(tree, 2)) == before
+
+
+def test_a_head_no_reading_holds_is_written_where_the_bar_is_whole_with_it():
+    page = Score()
+    page.build(group(page, 5, unread=(3,)))
+    tree = score(note("16th", length=8) * 3 + gap(8) + note("16th", length=8)
+                 + rest("quarter") + rest("half"))
+    found = write(page, tree)
+    assert len(events(tree, 2)) == 5 and len(told(found, drawn_notes.NOTE_PUT_IN)) == 1
+    fourth = measure(tree, 2).findall("note")[3]
+    assert fourth.findtext("unpitched/display-step") == "B" and fourth.findtext("type") == "16th"
+    doubts = [Doubt(drawn_bars.HEAD_UNREAD, "a head", page=1, part="P1", measure=1)]
+    drawn_notes.settle(doubts, found)
+    assert doubts[0].resolved
+
+
 def test_a_head_no_reading_holds_is_not_written_where_the_bar_is_not_whole():
     page = Score()
 
@@ -267,6 +319,27 @@ def test_a_head_no_reading_holds_is_not_written_where_the_bar_is_not_whole():
     assert not told(write(page, tree), drawn_notes.NOTE_PUT_IN)
     assert len(measure(tree, 2).findall("note")) == 2
 
+
+def test_two_brackets_of_three_are_two_tuplets():
+    """A quarter and an eighth in one bracket, three quarters in the next; the
+    file had one tuplet from the first note to the fifth."""
+    page = Score()
+
+    def bar(x, y):
+        page.note(x + 60, y)
+        page.note(x + 90, y, "eighth", flag=True)
+        page.bracket(x + 60, x + 106, y)
+        for k in range(3):
+            page.note(x + 130 + 35 * k, y)
+        page.bracket(x + 130, x + 216, y)
+        page.silent(x + 250, y, "quarter")
+
+    page.build(bar)
+    tree = score(note(length=32) + note("eighth", length=16) + note(length=32) * 3
+                 + rest("quarter"))
+    write(page, tree)
+    marks = [[t.get("type") for t in n.iter("tuplet")] for n in measure(tree, 2).findall("note")]
+    assert marks == [["start"], ["stop"], ["start"], [], ["stop"], []]
 
 
 
