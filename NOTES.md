@@ -11453,3 +11453,41 @@ looked at.
 - **A tied note's accidental.** It holds over the barline without being
   drawn, so a tied note that no sign in its bar explains is not checked; it
   was "contradicted" at first.
+
+## What went onto the servers, 1 and 2 December 2026
+
+The same two images, each smoke-tested inside itself before its stack was
+updated. The last three of the second day:
+
+| what | in-image tests | the owner's part, read again on the server |
+|---|---|---|
+| dynamics, the last bars, lines filled in the viewer | 1,489 | 410 bars, 246 to check; 58 min |
+| words off a scan, rolls, notes, small signs, the page's own drawing | 1,666 | **348 bars: page 3 lost**; 25 min |
+| a page that fails is read again | 1,667 | 410 bars, 19 to check, 17 open doubts, note for note the PC's reading; 26 min |
+
+**One page of six was lost on fridge, and only looking found it.** Copisteria
+stopped with exit status 1 on page 3, a `page-failed` doubt said so, and the
+job was "done". The same page read without fault on this PC with the same
+code. The card is shared with InvokeAI, Immich and Viseron, so it may have been
+full for a moment; that is a guess, because `CopisteriaRecognizer` kept the
+command line and threw away what the engine had said. Now a page that stops
+with an error is read once more, then on the processor where it runs on a GPU,
+and the error holds the engine's last line
+(`engines.CopisteriaRecognizer._run`).
+
+After a deploy, count the bars of a piece read again, not only that it is done.
+
+**Which worker takes a job is whichever asks first.** 58 minutes is the older
+machine, 25 the one with the card. To re-read one piece on the fast one, stop
+`sheeets-worker-1` on pancake until it is done.
+
+**The benchmarks on everything merged** (2 December, HEAD of the second row):
+`roundtrip.py --two` clean 4,827 and photocopied 4,824 of 4,831, unchanged.
+Engraved percussion, the 44 tuning pieces, clean: 17,437 of 18,357 (17,361 that
+morning). `tools/plant.py`: 3,710 errors planted in the owner's part and 15,232
+in the tuning pieces, none still confirmed. The owner's part on this PC:
+410 bars, 19 to check, 17 open doubts (246 and 230 that morning), 398 bars
+confirmed by the page's drawing. Against the owner's key 1,317 of 1,374, down
+from 1,373: 56 notes in bars 25, 27, 28 and 270 were marked right under the
+wrong clef, and bar 218 as marked has one head too few. The percussion clef
+at the end of bar 23 is on the page.
