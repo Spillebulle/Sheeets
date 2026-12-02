@@ -115,6 +115,10 @@ class Slab:
     def y(self) -> float:
         return (self.left + self.right) / 2
 
+    def at(self, x: float) -> float:
+        """Its height at `x`, its own line carried on past its ends."""
+        return self.left + (self.right - self.left) * (x - self.x0) / (self.x1 - self.x0)
+
 
 def slab(points: Sequence[tuple[float, float]]) -> Slab | None:
     """The four corners of a filled shape as a `Slab`, or None where it is
@@ -164,6 +168,13 @@ def _corners(items: Sequence) -> list:
     if 3 <= len(items) <= 5 and all(item[0] == "l" for item in items):
         return [p for item in items for p in (item[1], item[2])]
     return []
+
+
+def _blank(text: str) -> bool:
+    """Whether a character puts nothing on the paper.  A font cut down to the
+    characters used can number them from 0, and what would be a tab or a line
+    feed is then a flag or a rest."""
+    return not text or text.isspace() and ord(text[0]) >= 32
 
 
 def closer(pdf: str | Path, scale: float, zoom: float = 4.0):
@@ -224,7 +235,7 @@ def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
                     name, size = family(span.get("font", "")), float(span.get("size", 0))
                     for char in span.get("chars", []):
                         text = char.get("c", "")
-                        if not text or text.isspace():
+                        if _blank(text):
                             continue
                         x, y = char["origin"]
                         layer.glyphs.append(Glyph(

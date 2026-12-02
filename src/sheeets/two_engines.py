@@ -2796,8 +2796,8 @@ def bars_as_drawn(tree: ET.ElementTree, holder: Path, main: TranscribeResult, so
                             if float(d.get("conf", 0)) >= drawn.sure_of(d.get("cls", ""))]
                 for span in main.pages}
         trial = copy.deepcopy(tree)
-        written = drawn_bars.as_printed(trial, main.pages,
-                                        rhythm.load(readings, pages, main.pages), layers, seen)
+        read = rhythm.load(readings, pages, main.pages)
+        written = drawn_bars.as_printed(trial, main.pages, read, layers, seen)
         spans, before = [], 0
         for span in main.pages:
             more = sum(count for _at, count, page in written.put_in if page == span.page)
@@ -2830,7 +2830,35 @@ def bars_as_drawn(tree: ET.ElementTree, holder: Path, main: TranscribeResult, so
         say(f"the bars the page draws: {before} put in, "
             f"{sum(1 for d in written.doubts if d['resolved'])} change(s) written, "
             f"{sum(1 for d in written.doubts if not d['resolved'])} left as doubts")
-    return main, doubts
+    return main, notes_as_drawn(tree, main.pages, read, layers, seen, doubts, warnings, say)
+
+
+def notes_as_drawn(tree: ET.ElementTree, spans: Sequence[PageRead], readings, layers, seen,
+                   doubts: list[Doubt], warnings: list[str], say) -> list[Doubt]:
+    """The clefs, note values, rests, tuplets and beams a drawn page draws
+    (`drawn_notes`, which has the rules), once the file holds its bars.  The
+    bars are added up again where anything changed.  On a copy, as
+    `bars_as_drawn`."""
+    from . import drawn_notes
+    from .transcribe import REST_AND_NOTES, VOICE_RESTS, arithmetic_doubts
+
+    try:
+        trial = copy.deepcopy(tree)
+        found = drawn_notes.as_drawn(trial, spans, readings, layers, seen)
+        sums = arithmetic_doubts(trial, spans) if found else []
+    except Exception as exc:
+        warnings.append(f"the file's notes were not held against the ones the page draws ({exc})")
+        return doubts
+    if not found:
+        return doubts
+    tree._setroot(trial.getroot())
+    kinds = (BAR_LENGTH, REST_AND_NOTES, VOICE_RESTS)
+    at = next((k for k, d in enumerate(doubts) if d.kind in kinds), len(doubts))
+    doubts = [*doubts[:at], *sums, *(d for d in doubts[at:] if d.kind not in kinds)]
+    drawn_notes.settle(doubts, found)
+    doubts.extend(Doubt(**fields) for fields in found)
+    say(f"the notes the page draws: {sum(1 for d in found if d['resolved'])} change(s) written")
+    return doubts
 
 
 def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,

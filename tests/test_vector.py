@@ -56,6 +56,14 @@ def test_a_scan_has_no_layer_even_with_recognised_text_over_it(tmp_path):
     assert vector.read(_pdf(tmp_path, draw), 1, 600, 300) is None
 
 
+def test_a_character_numbered_as_a_tab_is_a_sign_and_a_space_is_not():
+    """LilyPond's music font, cut down, numbers its characters from 0: on one
+    generated page 60 rests and flags were numbered 9 to 13 and dropped as
+    blanks, and bars were added up without them."""
+    assert not any(vector._blank(chr(code)) for code in (0, 9, 10, 11, 12, 13, ord("q")))
+    assert all(vector._blank(text) for text in ("", " ", chr(0xA0)))
+
+
 def test_a_page_with_hardly_anything_drawn_has_no_layer(tmp_path):
     def draw(page):
         page.insert_text((20, 20), "Page 1", fontsize=10)
