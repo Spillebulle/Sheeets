@@ -2572,7 +2572,8 @@ def read_with_two_engines(
         # a bar put in here is one no reading has.
         main, doubts = bars_as_drawn(tree, holder, main, source, doubts, front_block,
                                      text_block, warnings, say)
-        # After every step that changes the file: each bar held against the page.
+        # Keep this last: each bar of the file as it is written held against the page.
+        # A step that changes the file goes before it, or a bar is confirmed that is gone.
         drawing, confirmed = held_against_drawing(tree, holder, main.pages, source, doubts,
                                                   warnings, say)
         tree.write(out, encoding="UTF-8", xml_declaration=True)

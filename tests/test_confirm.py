@@ -373,6 +373,17 @@ def test_the_hook_reads_the_file_and_touches_no_note_of_it(page, tmp_path, monke
     assert [bool(d.resolved) for d in doubts] == [False, True]
 
 
+def test_the_bars_are_held_against_the_page_after_every_step_that_writes():
+    """A step put after it would change bars already confirmed.  A new step
+    goes before `held_against_drawing`; only the file itself is written after."""
+    import inspect
+
+    body = inspect.getsource(two_engines.read_with_two_engines)
+    after = body.split("held_against_drawing(", 1)[1].split("
+", 2)[2]
+    assert after.strip().startswith("tree.write(out")
+
+
 def test_a_page_that_cannot_be_held_against_costs_only_that(tmp_path, monkeypatch):
     from sheeets import drawn
 
