@@ -121,7 +121,7 @@ def _over(mark: vector.Glyph, boxes, wide: bool = False) -> str | None:
         over = (array[:, 0] <= middle) & (middle <= array[:, 2])
         inside = np.nonzero(over & level)[0]
         if not len(inside):
-            hanging = (beside | over) & (array[:, 1] - 0.25 * mark.size <= mark.y)                 & (mark.y <= array[:, 3] + 0.25 * mark.size)
+            hanging = (beside | over) & (array[:, 1] - 0.25 * mark.size <= mark.y) \n                & (mark.y <= array[:, 3] + 0.25 * mark.size)
             inside = [k for k in np.nonzero(hanging)[0]
                       if names[k].startswith(("mRest", "rest"))]
     return names[min(inside, key=lambda k: areas[k])] if len(inside) else None
@@ -165,7 +165,8 @@ def _strokes(layers: Mapping[int, vector.Layer], signs: Signs) -> None:
                 continue
             middle, near = (mark.x + mark.right) / 2, 0.05 * mark.size
             on = any(abs(s.x0 - middle) <= near and s.length <= 2 * mark.size
-                     and s.y0 - near <= mark.y <= s.y1 + near for s in upright)                 or any(h.x <= middle <= h.right and abs(h.y - mark.y) <= 1.5 * mark.size
+                     and s.y0 - near <= mark.y <= s.y1 + near for s in upright) \
+                or any(h.x <= middle <= h.right and abs(h.y - mark.y) <= 1.5 * mark.size
                        for h in wholes)
             seen[mark.key][0] += on
             seen[mark.key][1] += 1
@@ -527,7 +528,8 @@ def _at_head(accidentals: Sequence[vector.Glyph], after: float, first: float, sp
     """The accidentals that follow a clef closely and are no note's own."""
     taken, at = [], after
     for mark in sorted((m for m in accidentals if after < m.x < first), key=lambda m: m.x):
-        if mark.x - at > (1.0 if taken else 3.5) * space                 or any(-0.4 * space <= h.mark.x - mark.right <= 0.8 * space
+        if mark.x - at > (1.0 if taken else 3.5) * space \
+                or any(-0.4 * space <= h.mark.x - mark.right <= 0.8 * space
                        and abs(h.mark.y - mark.y) <= 0.3 * space for h in heads):
             break
         taken.append(mark)
@@ -656,7 +658,8 @@ def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
         -0.3 * space <= h.mark.x - m.right <= 4.5 * space
         and abs(h.mark.y - m.y) <= 0.3 * space for h in heads)), key=lambda m: m.x)
     if lone:                                # a change of key in the middle of a line
-        if opens or lone[-1].right > first or lone[0].x - bar.x0 > 4 * space                 or any(b.x - a.right > space for a, b in zip(lone, lone[1:]))                 or any(m.x < lone[-1].x for m in own if not any(m is k for k in lone)):
+        if opens or lone[-1].right > first or lone[0].x - bar.x0 > 4 * space \
+                or any(b.x - a.right > space for a, b in zip(lone, lone[1:])) \n                or any(m.x < lone[-1].x for m in own if not any(m is k for k in lone)):
             raise Unsure("a change of key is drawn here")
         # A clef on its way to the bar after is drawn behind the signature.
         under = {name for _x, name in changes if name} - {"percussion"} or {"G2"}
@@ -799,6 +802,7 @@ class Note:
     whole_bar: bool = False
     small: bool = False
     roll: int = 0
+    held: bool = False                      # tied to the note before
 
 
 @dataclass
@@ -815,6 +819,7 @@ class FileBar:
 def file_bars(part: ET.Element, staff: int = 1) -> list[FileBar]:
     """Every measure of one staff of the file, with what is in force in it."""
     divisions, clef, key, metre, lines = 1, None, 0, None, 5
+    tied: dict[int | None, int] = {}        # place of a note a tie starts at -> what it sounds
     out = []
     for measure in part.findall("measure"):
         bar = FileBar()
@@ -880,10 +885,18 @@ def file_bars(part: ET.Element, staff: int = 1) -> list[FileBar]:
             text = (child.findtext("pitch/alter") or "0").strip()
             alter = int(text) if text.lstrip("-").isdigit() else 99
             head = (place, alter, clef or "")
+            ties = {t.get("type") for t in child.findall("tie")}
+            if "stop" in ties and tied.get(place, alter) != alter:
+                unsure = unsure or "a tied note changes what it sounds"
+            if "start" in ties:
+                tied[place] = alter
+            else:
+                tied.pop(place, None)
             value = (child.findtext("type") or "").strip()
             dots = len(child.findall("dot"))
             if child.find("chord") is not None and last is not None and rest is None:
                 last.heads.append(head)
+                last.held = last.held or "stop" in ties
                 if (value, dots) != (last.value, last.dots) or not small and \
                         length != last.length:
                     unsure = unsure or "the file has a chord of two values"
@@ -893,7 +906,8 @@ def file_bars(part: ET.Element, staff: int = 1) -> list[FileBar]:
             ratio = Fraction(normal, actual)
             last = Note(cursor, length, rest is not None, value, dots, ratio, actual,
                         [] if rest is not None else [head], stream,
-                        rest is not None and rest.get("measure") == "yes", small, roll)
+                        rest is not None and rest.get("measure") == "yes", small, roll,
+                        "stop" in ties)
             bar.notes.append(last)
             bar.keys.add(key)
             if small:
@@ -958,6 +972,8 @@ def _one(event: Event, note: Note) -> list[str]:
         out.append(f"at {where} the page has a {drawn[0][2]} clef in force and the file "
                    f"{held[0][2]}")
     elif [h[1] for h in drawn] != [h[1] for h in held]:
+        if note.held:                       # an accidental goes on over a barline with its tie
+            raise Unsure("a tied note that no sign in its own bar explains")
         a, b = next((a, b) for a, b in zip(drawn, held) if a[1] != b[1])
         out.append(f"at {where} the note sounds {_ACCIDENTAL.get(a[1], a[1])} by the signs drawn "
                    f"and the file has it {_ACCIDENTAL.get(b[1], b[1])}")
@@ -1057,7 +1073,7 @@ def hold(page: DrawnBar, held: FileBar, metre: tuple[int, int] | None) -> list[s
         raise Unsure("the key signature drawn is not the file's")
     if len(streams) == 1:
         (start, end), = [s for k, s in enumerate(held.streams) if k == streams[0]]
-        if start != 0 or end != held.length and not all(n.whole_bar for n in notes):
+        if start != 0 or end != held.length:
             raise Unsure("the bar does not fill its metre")
     else:
         _fill(held, notes, pairs, space)
@@ -1094,7 +1110,8 @@ def _other_heads(big: Sequence[Event], notes: Sequence[Note]) -> list[str]:
     def name(place: int, alter: int, clef: str, value: str, dots: int) -> str:
         middle = _MIDDLE.get(clef)
         sign = {0: "", 1: "#", -1: "b", 2: "##", -2: "bb"}.get(alter, "?")
-        where = "?" if middle is None else             f"{_LETTERS[(middle + place) % 7]}{sign}{(middle + place) // 7}"
+        where = "?" if middle is None else \
+            f"{_LETTERS[(middle + place) % 7]}{sign}{(middle + place) // 7}"
         return f"{'dotted ' * dots}{value} {where}"
 
     page = Counter((h.place, h.alter, h.clef, e.value, e.dots) for e in big for h in e.heads)
@@ -1341,7 +1358,7 @@ def _share(layer: vector.Layer, lines: Sequence[ruled.Line], count: int, signs: 
         level = [(abs(mark.x - head.x), k) for k, (head, line) in enumerate(moved)
                  if abs(head.y - mark.y) <= 0.7 * line.space
                  and abs(head.x - mark.x) <= 4 * line.space] if between(mark) else []
-        line = moved[min(level)[1]][1] if level else             min(lines, key=lambda one: abs(one.y - mark.y)) if lines else None
+        line = moved[min(level)[1]][1] if level else \n            min(lines, key=lambda one: abs(one.y - mark.y)) if lines else None
         if line is not None and abs(line.y - mark.y) <= 9 * line.space:
             out[id(line)].append(mark)
     return out
@@ -1435,3 +1452,86 @@ def check(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.Lay
             out += [Verdict(part.get("id") or "", staff, index, one.number, what, why)
                     for index in one.indices]
     return out
+
+
+# -------------------------------------------------------- what it answers
+
+# The doubts about which notes a bar holds and how long they are.  Held
+# against the names of the modules that make them in `tests/test_confirm.py`.
+DIFFERING = ("engines-differ", "second-reading-differs", "readings-disagree")
+RHYTHM = "rhythm-as-printed"
+SAW = "detections-differ"
+VOICES = ("voice-rests-alone", "rest-and-notes")
+HEADS = "head-not-read"
+DRAWN = "drawing-differs"                   # a bar the drawing contradicts and nothing else doubts
+# What the detector saw that this reads again; a fermata or a clef's octave
+# figure is the same kind of doubt and is not about notes.
+_OF_NOTES = re.compile(r"different notes here|writes a tuplet in this bar|saw a tuplet")
+_BARS = re.compile(r"this file has (\d+) bars of rest here")
+_BEFORE = re.compile(r" has \d+ bar\(s\) just before this one")
+
+
+def _answers(kind: str, detail: str) -> bool:
+    return kind in (*DIFFERING, RHYTHM, *VOICES) or kind == SAW and bool(_OF_NOTES.search(detail))
+
+
+def _bars_of(doubt) -> list[int]:
+    """The measures a doubt speaks of: its own, all of a rest it calls N bars
+    long, and the one before where it says bars are missing between them."""
+    many = _BARS.search(doubt.detail)
+    last = doubt.measure + (int(many.group(1)) if many else 1)
+    first = doubt.measure - (1 if _BEFORE.search(doubt.detail) and doubt.measure else 0)
+    return list(range(first, last))
+
+
+def settle(doubts: Sequence, verdicts: Sequence[Verdict], numbers: Mapping[str, Sequence[str]]
+           ) -> tuple[list[dict], set[tuple[str, int]]]:
+    """Answer the doubts the drawing answers, in place.
+
+    Resolved: an open doubt about a bar's notes whose every bar, on every
+    staff it may mean, is confirmed.  What it offers stays in it.  Left open:
+    everything else, and where the drawing contradicts the file the first
+    open doubt on the bar says what is different and is marked for the top of
+    the review order (`review`).  Returns (a doubt for each contradicted bar
+    that had none, the measures confirmed on every staff)."""
+    of: dict[tuple[str, int], dict[int, Verdict]] = defaultdict(dict)
+    staves: dict[str, set[int]] = defaultdict(set)
+    for one in verdicts:
+        of[one.part, one.measure][one.staff] = one
+        staves[one.part].add(one.staff)
+
+    def agrees(part: str, measure: int, staff: int | None) -> bool:
+        mine = of.get((part, measure), {})
+        wanted = [staff] if staff is not None else staves.get(part, ())
+        return bool(wanted) and all(s in mine and mine[s].what == AGREES for s in wanted)
+
+    for doubt in doubts:
+        if not doubt.resolved and doubt.part is not None and doubt.measure is not None \
+                and _answers(doubt.kind, doubt.detail) \
+                and all(agrees(doubt.part, m, doubt.staff) for m in _bars_of(doubt)):
+            doubt.resolved = RESOLVED
+    fresh = []
+    rank = (*DIFFERING, HEADS, RHYTHM, SAW, *VOICES)
+    for one in verdicts:
+        if one.what != DIFFERS:
+            continue
+        mine = [d for d in doubts if not d.resolved and d.kind in rank and d.part == one.part
+                and d.measure == one.measure and d.staff in (None, one.staff)]
+        said = "; ".join(one.why[:3]) + (f"; and {len(one.why) - 3} more" if len(one.why) > 3
+                                         else "")
+        if mine:
+            first = min(mine, key=lambda d: rank.index(d.kind))
+            first.drawing_differs = True
+            if first.kind != HEADS:
+                first.detail += f"; the page's own drawing differs from the file: {said}"
+            continue
+        names = numbers.get(one.part) or ()
+        fresh.append({
+            "kind": DRAWN,
+            "detail": "this bar was read from the page's own drawing and the file has another: "
+                      + said,
+            "page": one.page, "part": one.part,
+            "staff": one.staff if len(staves[one.part]) > 1 else None, "measure": one.measure,
+            "number": names[one.measure] if one.measure < len(names) else None,
+            "suggestions": ["compare this bar with the page"], "drawing_differs": True})
+    return fresh, {key for key in of if agrees(*key, None)}

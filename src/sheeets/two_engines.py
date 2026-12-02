@@ -2572,11 +2572,14 @@ def read_with_two_engines(
         # a bar put in here is one no reading has.
         main, doubts = bars_as_drawn(tree, holder, main, source, doubts, front_block,
                                      text_block, warnings, say)
+        # After every step that changes the file: each bar held against the page.
+        drawing, confirmed = held_against_drawing(tree, holder, main.pages, source, doubts,
+                                                  warnings, say)
         tree.write(out, encoding="UTF-8", xml_declaration=True)
         result = replace(main, musicxml=out, report=out.with_suffix(".doubts.json"),
                          front_matter=front_block, staff_text=text_block,
                          doubts=doubts, warnings=warnings, compared=compared, agreed=agreed,
-                         unchecked=len(unchecked),
+                         unchecked=len(unchecked), drawing=drawing, confirmed=confirmed,
                          engine=f"{getattr(first, 'name', first)}, "
                                 f"checked by {getattr(second, 'name', second)}")
         return _finish(result, tree, out, preview, say)
@@ -2755,6 +2758,39 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
         say(f"{len(layers)} page(s) are drawn, not scanned: rehearsal marks, hairpins, "
             "noteheads, fermatas and barlines written as the file draws them")
     return doubts
+
+
+def held_against_drawing(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], source,
+                         doubts: list[Doubt], warnings: list[str], say
+                         ) -> tuple[dict | None, set[tuple[str, int]]]:
+    """On a page that is drawn, not scanned: every bar of the finished file
+    held against what the page draws in it (`confirm`, which has the rule and
+    what it was measured on).  A doubt about a bar the drawing agrees with is
+    settled, one about a bar it contradicts says what is different.  The file
+    is only read.  Returns (how many bars of each, the bars that agree)."""
+    from . import confirm, drawn, noteheads
+
+    try:
+        readings, pages = holder / "first" / "xml", holder / "first" / "pages"
+        layers = drawn.layers(source, spans, noteheads.page_images(readings, pages, spans))
+        verdicts = confirm.check(tree, spans, layers, seen_boxes(pages, spans)) if layers else []
+        if not verdicts:
+            return None, set()
+        open_before = sum(1 for d in doubts if not d.resolved)
+        fresh, confirmed = confirm.settle(doubts, verdicts, {
+            part.get("id") or "": [m.get("number") or "" for m in part.findall("measure")]
+            for part in tree.getroot().findall("part")})
+    except Exception as exc:
+        warnings.append(f"the file's bars were not held against the page's own drawing ({exc})")
+        return None, set()
+    settled = open_before - sum(1 for d in doubts if not d.resolved)
+    doubts.extend(Doubt(**fields) for fields in fresh)
+    count = {what: sum(1 for v in verdicts if v.what == what)
+             for what in (confirm.AGREES, confirm.DIFFERS, confirm.UNCHECKED)}
+    say(f"the page's own drawing agrees with {count[confirm.AGREES]} bar(s), differs from "
+        f"{count[confirm.DIFFERS]} and could not be held against {count[confirm.UNCHECKED]}; "
+        f"{settled} doubt(s) settled by it")
+    return count, confirmed
 
 
 def bars_as_drawn(tree: ET.ElementTree, holder: Path, main: TranscribeResult, source,

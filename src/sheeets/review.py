@@ -5,19 +5,20 @@ list is what a review and an offer are kept by, so the list itself does not
 move.  This says which to look at first.  It is an order and nothing else: no
 doubt is left out, none is settled, no note changes.
 
-Seven groups, in this order; within a group the bars the first engine was
+Eight groups, in this order; within a group the bars the first engine was
 least sure of come first, those with no confidence after, in bar order:
 
 0. bars or a page the file lacks (`missing-bars`, `bar-count`, `page-failed`,
    and a multi-bar rest of another length on the page: every bar after one of
    these has the wrong number);
-1. a bar the first engine read two ways;
-2. any other open doubt on a bar;
-3. any other open doubt: one that names no bar, or a line not checked;
-4. a differing bar that one of the checker's own other readings holds as the
+1. a bar a drawn page contradicts (`confirm`);
+2. a bar the first engine read two ways;
+3. any other open doubt on a bar;
+4. any other open doubt: one that names no bar, or a line not checked;
+5. a differing bar that one of the checker's own other readings holds as the
    file does;
-5. a record of a change already made, or words, on a bar;
-6. the same, naming no bar.
+6. a record of a change already made, or words, on a bar;
+7. the same, naming no bar.
 
 Measured against answer keys on 2026-11-13 (`NOTES.md`, "One review order
 over every doubt"), on 100 real piano systems: wrong bars of the files (of
@@ -45,7 +46,7 @@ READ_TWO_WAYS = "second-reading-differs"
 LINE = "not-checked"
 WORDS = "text"
 
-LACKING, TWO_WAYS, ON_A_BAR, WIDER, CHECKER_AGREES, RECORD, RECORD_NO_BAR = range(7)
+LACKING, DRAWING, TWO_WAYS, ON_A_BAR, WIDER, CHECKER_AGREES, RECORD, RECORD_NO_BAR = range(8)
 
 
 def _field(doubt: Any, name: str) -> Any:
@@ -53,7 +54,7 @@ def _field(doubt: Any, name: str) -> Any:
 
 
 def group(doubt: Any) -> int:
-    """Which of the seven groups a doubt is read in."""
+    """Which of the eight groups a doubt is read in."""
     kind, on_a_bar = _field(doubt, "kind"), _field(doubt, "measure") is not None
     if _field(doubt, "resolved") or kind == WORDS:
         return RECORD if on_a_bar else RECORD_NO_BAR
@@ -61,6 +62,8 @@ def group(doubt: Any) -> int:
         return LACKING
     if not on_a_bar or kind == LINE:
         return WIDER
+    if _field(doubt, "drawing_differs"):
+        return DRAWING
     if _field(doubt, "checker_agrees"):
         return CHECKER_AGREES
     if _field(doubt, "reread_differs") is True or kind == READ_TWO_WAYS:
