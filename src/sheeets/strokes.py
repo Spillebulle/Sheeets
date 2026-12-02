@@ -321,3 +321,81 @@ def across(ink: np.ndarray, box: Sequence[float], stem: str | None,
                 and _short(ink, rows, ys, m.start(), m.end(), left, right, w, space):
             count += 1
     return max(count, _crossings(ink, box, stem, others, sx, left, right, run, w, space)), _beams(text, space)
+
+
+# ---------------------------------------------------------------- a note with no stem
+
+WHOLE_REACH = 3.2        # how far from a whole note its strokes are looked for, in spaces
+CHORD = 2.6              # heads no further apart than this are one chord
+# (a row dark in this much of its width, strokes this far apart at least):
+# what says there is a roll, and what counts its strokes.
+SEEN, COUNTED = (0.9, 0.4), (0.8, 0.35)
+
+
+def over_whole(ink: np.ndarray, box: Sequence[float], space: float,
+               others: Sequence[Sequence[float]] = ()) -> int:
+    """The strokes of a roll on a whole note, whose head is in `box`: they
+    stand over it or under it (over or under the chord, where `others`, the
+    heads near it, are in one), two to four bars of one thickness, evenly
+    spaced, rising to the right, about a head wide and with nothing at their
+    ends.  0 where there are none, and where there is only one (an accent, a
+    tie's end and a ledger line are one mark too).  `space` is a staff space.
+
+    Read twice (`NOTES.md`, "Rolls on whole notes").  At the first setting no
+    whole note without a roll was given one: 279 on real piano systems, 78 on
+    generated pages, 84 on real parts.  It counts thin strokes short, where
+    they lie close or on a staff line: of 12 real rolls of three found, 7 were
+    counted three.  At the second the strokes are counted right in all 12,
+    and three whole notes with none have two; so it only counts."""
+    height, width = ink.shape
+    middle = (box[0] + box[2]) / 2
+    left, right = int(round(middle - 1.5 * space)), int(round(middle + 1.5 * space)) + 1
+    if left < 0 or right > width or space < 6:
+        return 0
+    chord, more = [box], True
+    while more:
+        more = [o for o in others if not any(o is c for c in chord)
+                and any(min(abs(o[1] - c[3]), abs(o[3] - c[1]), abs(o[1] - c[1]))
+                        <= CHORD * space for c in chord)]
+        chord += more
+    top, bottom = min(c[1] for c in chord), max(c[3] for c in chord)
+    best = 0
+    for y0, y1 in ((top - WHOLE_REACH * space, top - 1), (bottom + 1, bottom + WHOLE_REACH * space)):
+        y0, y1 = max(0, int(round(y0))), min(height, int(round(y1)))
+        if y1 - y0 < space:
+            continue
+        window = ink[y0:y1, left:right]
+        seen = _bars_in(window, space, *SEEN)
+        if seen:
+            best = max(best, seen, _bars_in(window, space, *COUNTED))
+    return best
+
+
+def _bars_in(window: np.ndarray, space: float, dark: float, apart: float) -> int:
+    """The most bars of one slant, rising to the right, the picture shows over
+    one another, two to four; 0 for any other number, where they are not alike, and where they are
+    a good deal thicker read level (ledger lines)."""
+    rows, columns = window.shape
+    xs = np.arange(columns) - columns // 2
+    inner, outer = abs(xs) <= int(round(0.4 * space)), abs(xs) >= 1.15 * space
+    best = level = 0
+    for slope in (0.0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7):
+        pad = int(np.ceil(slope * columns / 2)) + 1
+        held = np.zeros((rows + 2 * pad, columns), dtype=bool)
+        for c, shift in enumerate(np.round(slope * xs).astype(int)):
+            held[pad + shift:pad + shift + rows, c] = window[:, c]
+        full = (held[:, inner].mean(axis=1) >= dark).astype(int)
+        edges = np.flatnonzero(np.diff(np.concatenate([[0], full, [0]])))
+        bars = [(a, b) for a, b in zip(edges[::2], edges[1::2])
+                if 0.15 * space <= b - a <= 0.65 * space]
+        if slope == 0.0:
+            level = sum(b - a for a, b in bars)
+            continue
+        bars = [(a, b) for a, b in bars if held[a:b, outer].mean() < 0.25]
+        thick = [b - a for a, b in bars]
+        if not 2 <= len(bars) <= 4 or sum(thick) <= level                 or max(thick) - min(thick) > 0.2 * space:
+            continue
+        steps = [(c + d - a - b) / 2 for (a, b), (c, d) in zip(bars, bars[1:])]
+        if max(steps) - min(steps) <= 0.2 * space                 and all(apart * space <= step <= 1.1 * space for step in steps):
+            best = max(best, len(bars))
+    return best
