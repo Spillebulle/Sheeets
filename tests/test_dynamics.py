@@ -224,6 +224,85 @@ def test_on_a_scan_nothing_is_put_in_or_taken_out():
     assert (13, 0, "p") in _held(tree) and not [h for h in _held(tree) if h[2] == "sfz"]
 
 
+def test_a_dynamic_is_never_moved_to_a_later_note():
+    """The first engine's rule only ever writes one late.  In a part written
+    by hand, the one move to a later note was wrong."""
+    read, bars, count = _page(("mf", 12, 2, 1))
+    tree = _score(*bars)
+    assert _run(tree, count, read) == []
+    assert (12, 1, "mf") in _held(tree)
+
+
+def test_where_the_page_does_not_say_how_it_aligns_a_dynamic_a_space_off_stays():
+    """A photocopied part with few dynamics prints them a space left of their
+    notes, and an sf was moved off its note to the rest before."""
+    for off, moves in ((SPACE, False), (0.3 * SPACE, True)):
+        box = _ink("f", 0, 1, left=off)
+        tree = _score(_bar((2, _dyn("f"))))
+        _run(tree, 1, [("f", 0, box)])
+        assert ((0, 1, "f") in _held(tree)) is moves
+
+
+def test_a_dynamic_with_an_offset_stands_where_the_offset_puts_it():
+    """A bar taken from the second engine holds its directions before the
+    first note with the distance to theirs."""
+    read, bars, count = _page()
+    read.append(("mf", 12, _ink("mf", 12, 2)))
+    late = _dyn("mf").replace("</direction>", "<offset>{}</offset></direction>")
+    for ticks, moves in ((8, False), (12, True)):
+        tree = _score(*bars, _bar((0, late.format(ticks))))
+        assert bool(_run(tree, count + 1, read)) is moves
+        assert ((12, 2, "mf") in _held(tree)) is moves       # moved: no offset left on it
+        assert bool(list(tree.iter("offset"))) is not moves
+
+
+# ------------------------------------------------------------ the line below
+
+
+DROP = 150.0        # from one line of the page to the next
+
+
+def _two_lines(box, bars=12):
+    """The reading of two lines of `bars` bars, with the usual dynamics under
+    the upper one and an sfz at `box` the reader gave the lower one's bar."""
+    read = [(name, bar, _ink(name, bar, n)) for name, bar, n in USUAL]
+    tokens = list(_reading(bars, read)["tokens"].values())
+    lower = [dict(t, box=[t["box"][0], t["box"][1] + DROP, t["box"][2], t["box"][3] + DROP])
+             for t in _reading(bars)["tokens"].values()]
+    at = [k for k, t in enumerate(lower) if t["cls"]["v"] == "measure"][3]
+    lower.insert(at + 1, _token("dynam_sfz", box))
+    every = [*tokens, *lower]
+    return {"tokens": {str(i): t for i, t in enumerate(every)}, "staves": 2, "systems": 2}
+
+
+def _run_lines(box, *below):
+    """The dynamics of bars 3 (upper line) and 15 (lower line) afterwards."""
+    tree = _score(*[_bar((0, _dyn(name))) for name, _bar_, _n in USUAL],
+                  *[_bar(*(below if k == 3 else ())) for k in range(12)])
+    found = dynamics.as_printed(tree, _spans(24), {1: _two_lines(box)}, {}, {})
+    return [h for h in _held(tree) if h[2] == "sfz"], found
+
+
+def test_a_dynamic_read_over_the_next_line_goes_back_under_its_own():
+    """On a photocopied march with its lines close together eight dynamics
+    stood five to seven bars late, over bars that print none, and a ninth was
+    in no bar at all: the bar below had been taken from the second engine."""
+    box = _ink("sfz", 3, 2)
+    held, found = _run_lines(box, (2, _dyn("sfz")))
+    assert held == [(3, 2, "sfz")]
+    assert "sfz from over bar 16 to under bar 4" in found[0]["detail"]
+    held, found = _run_lines(box)
+    assert held == [(3, 2, "sfz")]
+    assert "sfz put in under bar 4" in found[0]["detail"]
+
+
+def test_a_dynamic_over_the_next_line_and_in_line_with_no_note_above_it_stays():
+    """A smudge between two lines was read as an f.  In line with no note of
+    the line over it, nothing says it is that line's."""
+    held, found = _run_lines(_ink("sfz", 3, 2, left=-8 + STEP / 2 - 6), (2, _dyn("sfz")))
+    assert held == [(15, 2, "sfz")] and found == []
+
+
 # ------------------------------------------------------------ on a drawn page
 
 
@@ -279,8 +358,8 @@ def test_a_dynamic_read_as_another_is_what_the_page_draws():
 
 
 def test_a_dynamic_in_the_middle_of_a_sentence_is_not_one_to_play():
-    """"accents of no more than mp, not with the tuba", in a box over the
-    staff, was an mp at the end of its bar."""
+    """A boxed instruction over the staff that names an mp among its words
+    was an mp at the end of its bar."""
     read, bars, count = _page()
     box = _ink("mp", 12, 2)
     bars.append(_bar((2, _dyn("mp"))))
@@ -302,6 +381,17 @@ def test_touching_letters_are_one_dynamic_and_two_dynamics_side_by_side_are_two(
             x = glyphs[-1].right + 4
         words, said = dynamics.drawn_words(vector.Layer(glyphs=glyphs), named)
         assert [w.name for w in words] == names and not said
+
+
+def test_an_m_set_apart_from_its_p_is_still_an_mp():
+    """One program leaves a tenth of the font's height between the m and the
+    p, as much as another leaves between two dynamics.  But an m alone is
+    none.  Splitting at the gap made 10 mp of 44 engraved pieces into p."""
+    named = {(FONT, ord(c)): c for c in "pmfsz"}
+    m = _characters("m", [100.0, 0, 0, 200.0])
+    glyphs = m + _characters("p", [m[-1].right + 4, 0, 0, 200.0])
+    words, _said = dynamics.drawn_words(vector.Layer(glyphs=glyphs), named)
+    assert [w.name for w in words] == ["mp"]
 
 
 def test_a_drawing_the_detector_does_not_agree_with_is_only_used_as_a_scan_is():

@@ -1,19 +1,21 @@
 """Dynamics (p, mf, sfz) on the note or rest the page prints them at.
 
-The first engine reads a dynamic well and places it by two fixed rules.  It
-goes to the nearest staff, which on a page with its lines close together is
-often the next one (`_lift`).  And in its bar it goes before
-the first note whose middle stands right of a point half a staff space right
-of the dynamic's middle, and after every note where there is none.  A program
-that lines a dynamic up by its left edge prints a wide one (`mp`, `mf`) with
-its middle a whole space right of the note it belongs to, so it was written
-at the next note; under the last note of a bar it was written after it, and
-drawn at the head of the next bar.
+The first engine reads a dynamic well and places it by two fixed rules:
+
+* It goes to the nearest staff.  On a page with its lines close together that
+  is often the next one, and the dynamic stands a line of bars late.
+* In its bar it goes before the first note whose middle stands right of a
+  point half a staff space right of the dynamic's middle, and after every note
+  where there is none.  A program that lines a dynamic up by its left edge
+  prints a wide one (`mp`, `mf`) with its middle a whole space right of the
+  note it belongs to, so it was written at the next note; under the last note
+  of a bar it was written after it, and drawn at the head of the next bar.
 
 Here a dynamic stands at the note or rest it is printed at (`nearest`), by how
 the page itself lines its dynamics up (`alignment`: one program draws every
-dynamic the same way, so the rule is read off all of them).  That needs only
-boxes, so it is the same on a scan and on a drawn page.
+dynamic the same way, so the rule is read off all of them), and under the
+staff it is printed under (`_lift`).  Both need only boxes, so they are the
+same on a scan and on a drawn page.
 
 **A drawn page** (`vector`) also says *which* dynamics there are.  Its
 letters are characters of a music font; which font and which characters is
@@ -24,7 +26,8 @@ is put in, one the file has and the page does not draw (the P of a word, a
 set right.
 
 **A scan** has the detector's boxes alone, which is where the file's dynamics
-came from: there a dynamic is only moved, never put in, renamed or taken out.
+came from: there a dynamic is moved, never renamed or taken out, and put in
+only where it was read over the staff below and lost with the bar there.
 
 Every change is a resolved `written-as-printed` doubt, one per page, that
 names each dynamic with the bar and place it had.  Pure functions over a
@@ -74,10 +77,10 @@ REACH, NEARER, LEVEL = 1.5, 0.5, 0.5
 ENOUGH, TOGETHER = 12, 0.4
 # A dynamic read over the staff below belongs to the one above where it stands no
 # further under it than this and in line with one of its notes, both in staff spaces.
-# (Nineteen such on seven pieces stood 3.6 to 6.3 under their staff and 0.8 from
-# their note at most; those printed over their own staff 6.2 and more, or 1.0.)
-# Or where it is as far from a note of either to this much (two lines that begin alike,
-# with the dynamic before their first note), and no further than that.
+# (Those looked at stood 3.6 to 6.3 under their staff and 0.8 from their note at
+# most; those printed over their own staff 6.2 and more, or 1.0 from any note.)
+# Or where it is as far from a note of the one as of the other to within `ALIKE` (two
+# lines that begin alike, the dynamic before their first note), and `APART` at most.
 HANGS, IN_LINE, ALIKE, APART = 7.0, 0.8, 0.3, 2.5
 
 
@@ -548,7 +551,7 @@ def _lift(staves, span, standing: list, way, under: bool | None,
     The first engine gives a dynamic to the nearest staff.  Under a staff with
     low notes, accents or a word below it, and on a page with its lines close
     together, that is the next line: eight dynamics of a photocopied march
-    stood six to eight bars late, over bars that print none.  Only where the
+    stood five to seven bars late, over bars that print none.  Only where the
     piece prints its dynamics under their staff, and the dynamic is in line
     with a note there as well as with any of the staff below.  Not in a part
     of two staves, where between them is where its dynamics are."""

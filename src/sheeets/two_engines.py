@@ -2696,9 +2696,10 @@ def dynamics_as_printed(tree: ET.ElementTree, spans: Sequence[PageRead], reading
 def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], source,
                      doubts: list[Doubt], warnings: list[str], say) -> list[Doubt]:
     """What the PDF itself draws on a page that is not a scan: dynamics
-    (`dynamics`, on a scan too), rehearsal marks, hairpins, noteheads, fermatas, double barlines, and a clef where
-    the file opened a repeat (`drawn.as_printed`, which has the rules;
-    `vector` says what a drawn page is).  On a scan: the boxed rehearsal
+    (`dynamics`, on a scan too), rehearsal marks, hairpins, noteheads,
+    fermatas, double barlines, and a clef where the file opened a repeat
+    (`drawn.as_printed`, which has the rules; `vector` says what a drawn page
+    is).  On a scan: the boxed rehearsal
     letters put on the bars under them, and the fermatas the first engine
     saw and did not write, as doubts.  After
     `rests_as_printed`, which adds bars: the bars a doubt here names in
