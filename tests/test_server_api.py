@@ -526,3 +526,17 @@ def test_more_origins_can_be_named_and_a_wildcard_cannot(monkeypatch, settings):
     monkeypatch.setenv("SHEEETS_APP_ORIGINS", "*")
     with pytest.raises(ValueError):
         app_origins()
+
+
+def test_a_browser_asks_for_the_interface_again_and_keeps_its_named_files(client, monkeypatch, tmp_path):
+    """After a deploy the owner's browser went on with the interface from
+    before it, and drew the old pages (2026-12-02)."""
+    from sheeets.server import app as server
+
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("<p>here</p>")
+    (tmp_path / "assets" / "index-abc.js").write_text("1")
+    monkeypatch.setattr(server, "WEB", tmp_path)
+    for path in ("/", "/index.html"):
+        assert client.get(path).headers["cache-control"] == "no-cache"
+    assert "immutable" in client.get("/assets/index-abc.js").headers["cache-control"]

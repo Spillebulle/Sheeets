@@ -884,7 +884,12 @@ def create_app(settings: Settings) -> FastAPI:
                                 "Run <code>npm run build</code> in <code>app/</code>.</p>")
         target = (WEB / path).resolve()
         if path and target.is_file() and WEB.resolve() in target.parents:
-            return FileResponse(target)
-        return FileResponse(WEB / "index.html")
+            # The built files have their content in their names; the page that
+            # names them has not, and a browser told nothing about it went on
+            # with the interface it had after a deploy.
+            keep = ("public, max-age=31536000, immutable" if target.parent.name == "assets"
+                    else "no-cache")
+            return FileResponse(target, headers={"Cache-Control": keep})
+        return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app

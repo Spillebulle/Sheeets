@@ -581,7 +581,7 @@ repository, and the tests draw their own synthetic pages (`tools/make_fixture.py
 ## Tests
 
 ```console
-python -m pytest          # 1,673 tests, no score and no OMR engine required
+python -m pytest          # 1,674 tests, no score and no OMR engine required
 ```
 
 ## Licence
