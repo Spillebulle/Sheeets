@@ -39,6 +39,7 @@ from . import drawn, drawn_bars, frame, rhythm, ruled, staff_text, vector, witne
 KIND = frame.KIND
 ARTICULATED = "articulation written as the page draws it"
 TIED = "ties written as the page draws them"
+GRACED = "grace notes written as the page draws them"
 DASHED = "how long a change of tempo lasts written as the page draws it"
 MOVED = "words put in the bar the page draws them over"
 
@@ -609,6 +610,101 @@ def _near_curve(column: Column, column2: Column, bar: Bar, bar2: Bar,
         or any_at(bar2.page, bar2.line, bar2.line.x0, column2.x)
 
 
+# ---------------------------------------------------------------- grace notes
+
+@dataclass
+class _Stem:
+    x: float
+    top: float
+    bottom: float
+    flags: tuple                           # the characters of its flags
+    beams: int
+
+
+def _stem(bar: Bar, column: Column, uprights: Sequence[vector.Stroke],
+          beams: Sequence[vector.Box], classes: Mapping[ruled.Key, str]) -> _Stem | None:
+    """The stem of a column with what hangs on it, None where there is not
+    exactly one.  A stem with a flag is in no beam, though the beam of the
+    notes round a grace note runs close over it."""
+    space = bar.line.space
+    left = min(g.x for g in column.glyphs)
+    right = max(g.right for g in column.glyphs)
+    ys = [g.y for g in column.glyphs]
+    found = [s for s in uprights if left - 0.2 * space <= s.x0 <= right + 0.2 * space
+             and s.y0 - 0.5 * space <= min(ys) and max(ys) <= s.y1 + 0.5 * space
+             and 1.2 * space <= s.y1 - s.y0 <= 12 * space]
+    if len({round(s.x0) for s in found}) != 1:
+        return None
+    stem = found[0]
+    flags = sorted(g.key for g in bar.bar.glyphs if classes.get(g.key, "").startswith("flag")
+                   and abs(g.x - stem.x0) <= 0.3 * space
+                   and stem.y0 - space <= g.y <= stem.y1 + space)
+    on = 0 if flags else sum(
+        1 for b in beams if b.x0 - 0.2 * space <= stem.x0 <= b.x1 + 0.2 * space
+        and b.y0 <= stem.y1 + 0.2 * space and stem.y0 - 0.2 * space <= b.y1)
+    return _Stem(stem.x0, stem.y0, stem.y1, tuple(flags), on)
+
+
+def graces(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int, vector.Layer],
+           classes: Mapping[ruled.Key, str]) -> list[dict]:
+    """A grace note's slash and value as drawn.  The value of a flag is what
+    the piece's other notes with that flag have; a slash is taken out where
+    its stem carries flags of that sort or a beam and nothing else crosses
+    it: no slanted line, and no character that has no name."""
+    uprights = {page: ruled._upright(layer) for page, layer in layers.items()}
+    beams = {page: [b for b in [*layer.boxes, *layer.shapes] if b.filled and b.x1 - b.x0
+                    >= 1.5 * (b.y1 - b.y0)] for page, layer in layers.items()}
+    slanted = {page: [s for s in layer.strokes
+                      if abs(s.x1 - s.x0) > 0.4 * layer.scale and abs(s.y1 - s.y0)
+                      > 0.4 * layer.scale] for page, layer in layers.items()}
+    votes: dict[tuple, Counter] = defaultdict(Counter)
+    found: list[tuple[Bar, int, Column, _Stem]] = []
+    for row in rows:
+        for bar in row:
+            for at, column in enumerate(bar.columns):
+                if len(column.voices) != 1:
+                    continue
+                page = bar.page
+                stem = _stem(bar, column, uprights[page], beams[page], classes)
+                if stem is None:
+                    continue
+                if column.small:
+                    found.append((bar, at, column, stem))
+                elif stem.flags and not stem.beams:
+                    votes[stem.flags][(column.notes[0].findtext("type") or "").strip()] += 1
+    value = {flags: counted.most_common(1)[0][0] for flags, counted in votes.items()
+             if sum(counted.values()) >= 3
+             and counted.most_common(1)[0][1] >= 0.9 * sum(counted.values())}
+    said: dict[int, list[str]] = defaultdict(list)
+    for bar, at, column, stem in found:
+        space, notes, words = bar.line.space, column.notes, []
+        plain = stem.flags in value or stem.beams and not stem.flags
+        if plain and any(n.find("grace").get("slash") == "yes" for n in notes):
+            def by(x0, y0, x1, y1):
+                return x0 <= stem.x + 1.2 * space and x1 >= stem.x - 1.2 * space \
+                    and y0 <= stem.bottom + 0.3 * space and y1 >= stem.top - 0.3 * space
+            crossed = any(by(s.x0, min(s.y0, s.y1), s.x1, max(s.y0, s.y1))
+                          and s.length <= 4 * space for s in slanted[bar.page]) \
+                or any(g.key not in classes and by(g.x, g.y, g.right, g.y)
+                       for g in bar.bar.glyphs)
+            if not crossed:
+                for note in notes:
+                    note.find("grace").attrib.pop("slash", None)
+                words.append("no slash")
+        want = value.get(stem.flags) if not stem.beams else None
+        have = (notes[0].findtext("type") or "").strip()
+        if want and want != have and have:
+            for note in notes:
+                note.find("type").text = want
+                for beam in note.findall("beam"):
+                    note.remove(beam)
+            words.append(f"{want}, not {have}")
+        if words:
+            said[bar.page].append(f"note {at + 1} of bar {_name(bar)} ({', '.join(words)})")
+    return [_fields(page, part, GRACED, "grace notes set to the stem and flag the page draws: "
+                    + "; ".join(held)) for page, held in sorted(said.items())]
+
+
 # ---------------------------------------------------------------- the words
 
 def _letters(text: str) -> str:
@@ -831,4 +927,5 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     return [*words_in_their_bars(part, rows, items),
             *lasting(part, rows, layers, items),
             *articulations(part, rows, layers, seen, classes, offsets),
-            *ties(part, rows, layers, seen)]
+            *ties(part, rows, layers, seen),
+            *graces(part, rows, layers, classes)]

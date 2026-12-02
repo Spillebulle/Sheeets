@@ -188,6 +188,43 @@ def test_a_tie_no_curve_is_drawn_for_is_taken_out():
     assert "taken out: in bar 1" in found[0]["detail"]
 
 
+# ------------------------------------------------------------ grace notes
+
+def flagged(page, x, y, size=56.0, crossed=False):
+    """A flag on the stem `Page.head` draws, and a slash through it."""
+    page.glyph(MUSIC, FLAG, x + 16, y - 3 * SPACE, size)
+    page.boxes.append(("flag", [x + 16, y - 3 * SPACE - 6, x + 30, y - 3 * SPACE + 10]))
+    if crossed:
+        page.layer.strokes.append(vector.Stroke(x + 8, y - 1.5 * SPACE, x + 26, y - 2.5 * SPACE, 1))
+
+
+def graced(crossed):
+    page = Page()
+    y = page.line(0, [["~16th", "quarter", "quarter", "quarter", "quarter"],
+                      ["eighth"] * 8, 4], first=(4, 4))
+    page.line(1, [4, 4], number=4)
+    page.line(2, [4], number=6)
+    flagged(page, head_x(0, 0, 5), y, 36.0, crossed)
+    for n in range(8):
+        flagged(page, head_x(1, n, 8), y)
+    slashed = note("16th", grace=True).replace("<grace/>", '<grace slash="yes"/>')
+    tree = score([slashed + FOUR, note("eighth") * 8, FOUR], [FOUR, FOUR], [FOUR])
+    return write(page, tree), measures(tree)[0].find("note")
+
+
+def test_a_grace_note_has_the_value_of_its_flag_and_no_slash_where_none_is_drawn():
+    """14 of a real part's 49 grace notes had a slash the page does not print,
+    and 6 were sixteenths under the flag of an eighth."""
+    found, grace = graced(False)
+    assert grace.find("grace").get("slash") is None and grace.findtext("type") == "eighth"
+    assert "no slash, eighth, not 16th" in found[0]["detail"]
+
+
+def test_a_slash_drawn_through_the_stem_is_kept():
+    _found, grace = graced(True)
+    assert grace.find("grace").get("slash") == "yes"
+
+
 # ------------------------------------------------------------ the words
 
 def text(words, x0, y, measure, x1=None, kind="tempo"):

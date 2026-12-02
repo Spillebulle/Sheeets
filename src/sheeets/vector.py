@@ -114,6 +114,7 @@ class Layer:
     strokes: list[Stroke] = field(default_factory=list)
     boxes: list[Box] = field(default_factory=list)
     curves: list[Curve] = field(default_factory=list)
+    shapes: list[Box] = field(default_factory=list)    # round each other filled shape
     scale: float = 1.0
 
 
@@ -200,6 +201,11 @@ def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
                            and abs(bow.y0 - c.y0) + abs(bow.y - c.y) < 1.5 * scale
                            for c in layer.curves):
                     layer.curves.append(bow)
+            elif "f" in (path_drawn.get("type") or "") and items and all(
+                    item[0] == "l" for item in items):
+                r = path_drawn["rect"]
+                layer.shapes.append(Box((r.x0 - left) * scale, (r.y0 - top) * scale,
+                                        (r.x1 - left) * scale, (r.y1 - top) * scale, True))
             for item in path_drawn.get("items", []):
                 if item[0] == "l":
                     if filled:      # an edge of a filled shape (a beam), not a line
