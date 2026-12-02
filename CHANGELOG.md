@@ -4,6 +4,15 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.1.1
+
+- The viewer can show or hide the words beside the music: tempos, how to play, and changes of instrument, each on its own or all at once. Words that are not tempos can stand as in the piece, or all above or all below the staff.
+- The editor writes, changes, moves and takes out the words over and under the staff and the rehearsal marks. Tap a word on the page to come to its bar.
+- The editor has a button for a fermata.
+- A doubt says what was changed in its bar, where it used to say only that something was. The new kinds of doubt have their own sentences.
+- A page with many pen marks takes less work at the moment it is turned.
+- The words and the editor need a server from this release. With an older one the rest works as before.
+
 ## 0.1.0
 
 - Sheeets has an app for Windows, Linux and Android. It is the same interface the server gives a browser, in a window of its own: the library, upload, review, the editor, set lists and the viewer on the stand.

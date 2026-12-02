@@ -112,8 +112,7 @@ Files a release carries: `sheeets-setup-<v>-x64.exe`, `-arm64.exe`,
 
 ### Signing the APK
 
-Four repository secrets. No sibling builds for Android, so none of them
-exists anywhere yet.
+Four repository secrets, set since 0.1.0.
 
 | secret | what |
 |---|---|
