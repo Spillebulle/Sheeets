@@ -325,3 +325,148 @@ def test_nothing_is_done_to_a_piece_no_page_of_which_is_drawn():
     assert _marks(tree) == {0: "A"}
 
 
+# ------------------------------------------------------------ noteheads
+
+HEAD_W, HEAD_H = 28.0, 24.0       # a head's box, as the detector draws one
+
+
+def _picture(height=700, width=2000):
+    return np.full((height, width), 255, np.uint8)
+
+
+def _draw_cross(page, box, thick=3.5):
+    x1, y1, x2, y2 = box
+    x, y = (x1 + x2) / 2, (y1 + y2) / 2
+    yy, xx = np.mgrid[0:page.shape[0], 0:page.shape[1]]
+    inside = (xx >= x1 + 1) & (xx <= x2 - 1) & (yy >= y1 + 1) & (yy <= y2 - 1)
+    u, v = (xx - x) / (HEAD_W / 2 - 2), (yy - y) / (HEAD_H / 2 - 2)
+    scale = HEAD_W / 2 - 2
+    page[inside & ((abs(u - v) * scale < thick) | (abs(u + v) * scale < thick))] = 0
+
+
+def _draw_round(page, box):
+    x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    yy, xx = np.mgrid[0:page.shape[0], 0:page.shape[1]]
+    page[((xx - x) / (HEAD_W / 2)) ** 2 + ((yy - y) / (HEAD_H / 2.2)) ** 2 <= 1] = 0
+
+
+def _draw_diamond(page, box, hollow=True):
+    x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    yy, xx = np.mgrid[0:page.shape[0], 0:page.shape[1]]
+    away = abs(xx - x) / (HEAD_W / 2) + abs(yy - y) / (HEAD_H / 2)
+    page[(away <= 1.0) & ((away >= 0.7) | (not hollow))] = 0
+
+
+def _heads(reading):
+    """The reading's heads given a head's box; the boxes in order."""
+    boxes = []
+    for token in reading["tokens"].values():
+        if token["cls"]["v"].startswith("note_"):
+            x, y = (token["box"][0] + token["box"][2]) / 2, (token["box"][1] + token["box"][3]) / 2
+            token["box"] = [x - HEAD_W / 2, y - HEAD_H / 2, x + HEAD_W / 2, y + HEAD_H / 2]
+            boxes.append(token["box"])
+    return boxes
+
+
+def _characters(boxes, code=0xBF):
+    """One character of a music font at each box, its pen at the box's left."""
+    return [vector.Glyph("Opus", code, box[0] + 1, (box[1] + box[3]) / 2, 20.0) for box in boxes]
+
+
+def _shapes(tree):
+    return [[(note.findtext("notehead") or "normal", note.find("notehead").get("filled")
+              if note.find("notehead") is not None else None) for note in measure.iter("note")]
+            for measure in tree.getroot().find("part").findall("measure")]
+
+
+def _crossed(bar, but=()):
+    """`bar` with a cross on every note but those numbered in `but`."""
+    out, parts = "", bar.split("</type>")
+    for n, piece in enumerate(parts[:-1]):
+        out += piece + "</type>" + ("" if n in but else "<notehead>x</notehead>")
+    return out + parts[-1]
+
+
+def test_a_character_that_is_a_cross_makes_every_head_drawn_with_it_a_cross():
+    """One character of the music font is one head.  On a drawn part the
+    character of a cross stands 1,257 times and 43 of its heads were ordinary
+    in the file; read together they are a cross, and the 43 are written as
+    one.  The bars whose heads are all named characters are handed back."""
+    reading = _reading([2])
+    boxes = _heads(reading)
+    page = _picture()
+    for box in boxes:
+        _draw_cross(page, box)
+    layer = _layer()
+    layer.glyphs.extend(_characters(boxes))
+    seen = {1: [("note_quarter", box) for box in boxes]}
+    tree = _score(_crossed(QUARTERS), _crossed(QUARTERS, but=(1, 2)))
+    found, settled = drawn.write_heads(tree, _spans(2), {1: reading}, {1: layer}, seen, {1: page})
+    assert _shapes(tree) == [[("x", None)] * 4] * 2
+    assert [(d["kind"], d["measure"], d["resolved"]) for d in found] == [
+        (drawn.HEADS, 1, drawn.HEADS_DRAWN)]
+    assert "2 head(s)" in found[0]["detail"] and "8 times" in found[0]["detail"]
+    assert settled == {("P1", 0), ("P1", 1)}
+
+
+def test_a_head_the_file_calls_a_cross_is_ordinary_where_its_character_is():
+    reading = _reading([1])
+    boxes = _heads(reading)
+    page = _picture()
+    for box in boxes:
+        _draw_round(page, box)
+    layer = _layer()
+    layer.glyphs.extend(_characters(boxes, code=0xCF))
+    tree = _score(_crossed(QUARTERS, but=(0, 1, 2)))
+    found, _settled = drawn.write_heads(tree, _spans(1), {1: reading}, {1: layer},
+                                        {1: [("note_quarter", box) for box in boxes]}, {1: page})
+    assert _shapes(tree) == [[("normal", None)] * 4]
+    assert len(found) == 1
+
+
+def test_a_character_drawn_twice_names_no_head():
+    """Fewer than three glyphs are not enough to say what a character is: a
+    thin cross under a beam is misjudged one at a time."""
+    reading = _reading([1], notes=2)
+    boxes = _heads(reading)
+    page = _picture()
+    for box in boxes:
+        _draw_cross(page, box)
+    layer = _layer()
+    layer.glyphs.extend(_characters(boxes))
+    two = QUARTERS.split("</note>")
+    tree = _score("</note>".join(two[:2]) + "</note>")
+    found, settled = drawn.write_heads(tree, _spans(1), {1: reading}, {1: layer},
+                                       {1: [("note_quarter", box) for box in boxes]}, {1: page})
+    assert (found, settled) == ([], set())
+    assert _shapes(tree) == [[("normal", None)] * 2]
+
+
+def test_a_hollow_diamond_is_told_from_a_round_head_by_its_empty_corners():
+    """Ink in the corners of the box: 0.00 for each of a drawn part's seven
+    hollow diamonds, 0.17 at least for a half note's head."""
+    page = _picture(200, 400)
+    hollow, black, round_ = [50, 50, 78, 74], [150, 50, 178, 74], [250, 50, 278, 74]
+    _draw_diamond(page, hollow)
+    _draw_diamond(page, black, hollow=False)
+    _draw_round(page, round_)
+    assert drawn.diamond(page, hollow) == "hollow"
+    assert drawn.diamond(page, black) == "filled"
+    assert drawn.diamond(page, round_) is None
+
+
+def test_a_character_that_is_a_hollow_diamond_is_written_as_one():
+    reading = _reading([1])
+    boxes = _heads(reading)
+    page = _picture()
+    for box in boxes:
+        _draw_diamond(page, box)
+    layer = _layer()
+    layer.glyphs.extend(_characters(boxes, code=0x4F))
+    tree = _score(QUARTERS)
+    found, _settled = drawn.write_heads(tree, _spans(1), {1: reading}, {1: layer},
+                                        {1: [("note_quarter", box) for box in boxes]}, {1: page})
+    assert _shapes(tree) == [[("diamond", "no")] * 4]
+    assert "hollow diamond" in found[0]["detail"]
+
+

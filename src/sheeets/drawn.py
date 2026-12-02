@@ -594,6 +594,194 @@ def write_hairpins(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int,
                         "suggestions": ["write the hairpin(s) in from the scan"]})
     return out
 
+# ---------------------------------------------------------------- noteheads
+
+HEADS = "noteheads-as-printed"        # `noteheads.WRITTEN`: the kind heads are listed under
+HEADS_DRAWN = "noteheads written as the page draws them"
+DIAMOND = "diamond"
+# A character is given a shape when this much of its heads have it, of at least this many.
+SAME_SHAPE, FEWEST_HEADS = 0.8, 3
+
+
+def diamond(page, box: Sequence[float]) -> str | None:
+    """"hollow" or "filled" for a head that is a diamond, None for any other.
+
+    A diamond has ink along the four slanted edges of its box and none in
+    the box's corners; an ellipse reaches into them.  With the staff lines
+    looked through and the box's left and right tenths left out (a stem
+    stands there), on one drawn part: ink in the corners (further than 1.3
+    from the middle, counted along both axes together) 0.00 for every hollow
+    diamond, 0.17 at least for a half note's head, 0.31 for 95 % of black
+    heads; ink along the edges 0.59 at least for a diamond.
+    """
+    import numpy as np
+
+    x1, y1, x2, y2 = (int(round(v)) for v in box)
+    height, width = page.shape[:2]
+    if x1 < 2 or y1 < 0 or x2 > width - 2 or y2 > height or x2 - x1 < 6 or y2 - y1 < 6:
+        return None
+    ink = page < 128
+    core = ink[y1:y2, x1:x2]
+    margin = max(2, (x2 - x1) // 2)
+    before, after = ink[y1:y2, max(0, x1 - margin):x1 - 2], ink[y1:y2, x2 + 2:x2 + margin]
+    if not before.size or not after.size:
+        return None
+    line = (before.mean(axis=1) > 0.8) & (after.mean(axis=1) > 0.8)
+    rows, columns = core.shape
+    v = ((np.arange(rows) + .5) / rows * 2 - 1)[:, None] * np.ones((1, columns))
+    u = np.ones((rows, 1)) * ((np.arange(columns) + .5) / columns * 2 - 1)[None, :]
+    kept = ~line[:, None] & (abs(u) < 0.8)
+    away = abs(u) + abs(v)
+
+    def part(mask) -> float:
+        mask = mask & kept
+        return float(core[mask].mean()) if mask.any() else 1.0
+
+    if part(away > 1.3) > 0.05 or part((away > 0.75) & (away < 1.15)) < 0.4:
+        return None
+    centre = part(away < 0.35)
+    return "hollow" if centre <= 0.1 else "filled" if centre >= 0.8 else None
+
+
+def _picture(image):
+    import numpy as np
+
+    if isinstance(image, np.ndarray):
+        return image
+    from PIL import Image
+
+    with Image.open(image) as picture:
+        return np.asarray(picture.convert("L"))
+
+
+def _box_of(glyph: vector.Glyph, offsets: Sequence[float]) -> list[float]:
+    return [glyph.x + offsets[0], glyph.y + offsets[1], glyph.x + offsets[2], glyph.y + offsets[3]]
+
+
+def head_characters(drawn: Mapping[int, vector.Layer],
+                    seen: Mapping[int, Sequence[tuple[str, Sequence[float]]]],
+                    images: Mapping[int, object]) -> dict[tuple[str, int], tuple[str, str | None]]:
+    """What head each notehead character of the drawing is: character ->
+    (MusicXML's name for it, "no" where it is hollow on purpose).
+
+    A character is a notehead where the detector boxed its glyphs as notes
+    (`vector.glyph_classes`).  Its shape is read off every one of its glyphs
+    together (`noteheads.shape`, `diamond`), each in the box the detector
+    draws round such a head, and it is given a name when four in five of at
+    least three agree: an ordinary head, a cross, a triangle point down, a
+    diamond.  One glyph alone can be misjudged -- a thin cross under a beam,
+    a head on a staff line; the same character 1,257 times cannot be 43 times
+    another head.  A character none of that names (a circle with a cross in
+    it) is left out."""
+    from collections import Counter
+
+    from . import noteheads
+
+    classes = vector.glyph_classes(drawn, seen)
+    heads = {key: offsets for key, (name, offsets) in classes.items()
+             if vector.kind(name) == "note"}
+    votes: dict[tuple[str, int], Counter] = {key: Counter() for key in heads}
+    for page, layer in drawn.items():
+        image = images.get(page)
+        if image is None:
+            continue
+        picture = _picture(image)
+        for glyph in layer.glyphs:
+            if glyph.key not in heads:
+                continue
+            box = _box_of(glyph, heads[glyph.key])
+            found = diamond(picture, box)
+            if found:
+                votes[glyph.key][(DIAMOND, "no" if found == "hollow" else None)] += 1
+                continue
+            votes[glyph.key][(noteheads.shape(picture, box, "quarter"), None)] += 1
+    out = {}
+    for key, counted in votes.items():
+        total = sum(counted.values())
+        if total < FEWEST_HEADS:
+            continue
+        (shape, filled), n = counted.most_common(1)[0]
+        if n >= SAME_SHAPE * total and shape in (noteheads.ROUND, noteheads.CROSS,
+                                                  noteheads.TRIANGLE, DIAMOND):
+            out[key] = (shape, filled)
+    return out
+
+
+def write_heads(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+                drawn: Mapping[int, vector.Layer],
+                seen: Mapping[int, Sequence[tuple[str, Sequence[float]]]],
+                images: Mapping[int, object]) -> tuple[list[dict], set[tuple[str, int]]]:
+    """Give each note the head its character is (`head_characters`), where
+    the file has another.  Changes `tree` (`<notehead>` only); returns the
+    fields of a resolved doubt for each bar changed, and the bars (part id,
+    measure index) every head of which is now a named character -- an
+    earlier doubt that a head there may be another shape is answered.
+
+    Only a black-valued note is touched (a half note's ordinary head is
+    another character than a quarter's, and says nothing), and only one
+    whose head the reader boxed and paired with it (`noteheads.pair`).
+    """
+    from . import noteheads
+
+    names = head_characters(drawn, seen, images)
+    if not names:
+        return [], set()
+    staves = witness._staves(tree)
+    divisions = {id(part): noteheads._divisions(part) for part, _n in staves}
+    out: list[dict] = []
+    settled: set[tuple[str, int]] = set()
+    counts = {key: sum(1 for layer in drawn.values() for g in layer.glyphs if g.key == key)
+              for key in names}
+    for span in spans:
+        layer = drawn.get(span.page)
+        if layer is None:
+            continue
+        glyphs = [g for g in layer.glyphs if g.key in names]
+        for bar in places.on_page(tree, span, readings.get(span.page)):
+            part, number = staves[bar.row]
+            measure = part.findall("measure")[bar.index]
+            paired = noteheads.pair(bar.tokens, noteheads._staff_notes(
+                measure, number, divisions[id(part)][bar.index]))
+            if not paired:
+                continue
+            changed: dict[str, list] = {}
+            every = True
+            for token, (onset, note) in paired:
+                box = token["box"]
+                inside = [g for g in glyphs if box[0] - 3 <= g.x <= box[2]
+                          and box[1] <= g.y <= box[3]]
+                if len(inside) != 1:
+                    every = False
+                    continue
+                if (note.findtext("type") or "").strip() not in noteheads.BLACK:
+                    continue
+                name, filled = names[inside[0].key]
+                if noteheads._head(note) == name:
+                    continue
+                noteheads._set_head(note, name)
+                head = note.find("notehead")
+                head.attrib.pop("filled", None)
+                if filled:
+                    head.set("filled", filled)
+                said = ("hollow " if filled == "no" else "") + \
+                    {noteheads.CROSS: "cross", noteheads.ROUND: "ordinary",
+                     noteheads.TRIANGLE: "triangle (point down)"}.get(name, name)
+                changed.setdefault(f"{said}, drawn {counts[inside[0].key]} times in the piece",
+                                   []).append((onset, noteheads._line(note)))
+            if every:
+                settled.add((part.get("id"), bar.index))
+            if changed:
+                several = sum(1 for p, _n in staves if p is part) > 1
+                what = "; ".join(f"{len(at)} head(s) at {noteheads._say(at)} with the "
+                                 f"character of a {said}" for said, at in changed.items())
+                out.append({"kind": HEADS, "page": span.page, "part": part.get("id"),
+                            "staff": number if several else None, "measure": bar.index,
+                            "number": measure.get("number"), "suggestions": [],
+                            "resolved": HEADS_DRAWN,
+                            "detail": f"the page draws {what}, and the file had another head "
+                                      "there; written as drawn"})
+    return out, settled
+
 # ---------------------------------------------------------------- all of it
 
 def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
@@ -608,5 +796,6 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     fermatas the detector saw are looked at, and they are doubts."""
     if not drawn:
         return [], set()
+    heads, settled = write_heads(tree, spans, readings, drawn, seen, images or {})
     return [*place_rehearsal_marks(tree, spans, readings, drawn),
-            *write_hairpins(tree, spans, readings, drawn, seen)], set()
+            *write_hairpins(tree, spans, readings, drawn, seen), *heads], settled
