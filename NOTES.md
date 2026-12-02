@@ -11048,7 +11048,8 @@ Engraved and drawn by one engraver: a ceiling. No mid-line clef was in any of
 them, so the clefs rest on the part's three places and the tests.
 
 The round trip with two engines: clean 4,827 of 4,831 and 1,132 of 1,136 bars,
-photocopied 4,824, as before. A drum-kit part: bars 65, 66 and 68
+photocopied 4,824, as before. dev45 through the whole pipeline on the merged code:
+17,361 -> 17,437 notes and 2,143 bars, no piece with fewer. A drum-kit part: bars 65, 66 and 68
 written at their printed values, checked beside the PDF; 57 of its 64 bars with
 notes are two voices and are left.
 
