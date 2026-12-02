@@ -184,3 +184,19 @@ def test_a_bar_whose_signs_are_on_another_line_is_not_placed_before_the_next():
                                 "box": [LEFT + BAR, TOP, LEFT + 2 * BAR, BOTTOM]}}}
     found = places.bars(reading, {(0, n): bar.tokens for n, bar in enumerate(bars)})
     assert [bar.index for bar in found] == [1]
+
+
+def test_a_double_barline_on_the_first_measure_of_a_rest_is_made_plain(monkeypatch):
+    """A rest of several bars was written as one bar whose barline the
+    detector boxed as a double one (the rest's end and the line after it);
+    made several measures, the double barline stood inside the rest."""
+    bars = _bars(3)
+    bars[1].x1 = bars[2].x1
+    monkeypatch.setattr(places, "on_page", lambda *_args: bars[:2])
+    rest = ("<attributes><measure-style><multiple-rest>2</multiple-rest></measure-style></attributes>"
+            '<barline location="right"><bar-style>light-light</bar-style></barline>')
+    layer = _layer(_line(LEFT + BAR - 8), _line(LEFT + BAR), _line(LEFT + 3 * BAR))
+    box = ("barLine_double", [LEFT + BAR - 12, TOP, LEFT + BAR + 4, BOTTOM])
+    tree = _score(QUARTERS, rest, "")
+    drawn.write_barlines(tree, _spans(3), {}, {1: layer}, {1: [box]})
+    assert _written(tree) == ["light-light", "regular", None]

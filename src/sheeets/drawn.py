@@ -984,13 +984,18 @@ def _right_barline(measure: ET.Element) -> ET.Element | None:
 PLAIN = "regular"
 
 
+def _style(measure: ET.Element) -> str:
+    barline = _right_barline(measure)
+    return ((barline.findtext("bar-style") if barline is not None else None) or PLAIN).strip()
+
+
 def _set_style(measure: ET.Element, style: str) -> str | None:
     """Give a bar's right barline `style`; what it had, or None where it had
     that already or holds a repeat, whose sign is not this rule's."""
     barline = _right_barline(measure)
     if barline is not None and barline.find("repeat") is not None:
         return None
-    was = ((barline.findtext("bar-style") if barline is not None else None) or PLAIN).strip()
+    was = _style(measure)
     if was == style:
         return None
     if barline is None:
@@ -1045,8 +1050,7 @@ def write_barlines(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int,
 
         def give(index: int, style: str) -> None:
             for part in parts:
-                measures = part.findall("measure")
-                measure = measures[_last_of_rest(measures, index)]
+                measure = part.findall("measure")[index]
                 was = _set_style(measure, style)
                 said = f"bar {measure.get('number')} (was {was})"
                 if was is not None and said not in changed.setdefault(style, []):
@@ -1062,16 +1066,18 @@ def write_barlines(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int,
             if abs(bar.x1 - x) > reach * places.space(row):
                 continue
             ended.add(bar.index)
-            give(bar.index, style)
+            give(_last_of_rest(staves[bar.row][0].findall("measure"), bar.index), style)
         for bar in bars if boxes else ():
-            if bar.index in ended:
-                continue
             measures = staves[bar.row][0].findall("measure")
-            barline = _right_barline(measures[_last_of_rest(measures, bar.index)])
-            style = (barline.findtext("bar-style") if barline is not None else None) or ""
-            if style.strip() in (drawn_lines.LIGHT_LIGHT, drawn_lines.LIGHT_HEAVY) \
-                    and drawn_lines.plain_at(drawn[span.page], bar.x1, bar.top, bar.bottom, bar.space):
-                give(bar.index, PLAIN)
+            last = _last_of_rest(measures, bar.index)
+            # a barline on the first of a rest's measures stands inside it
+            wrong = [index for index in range(bar.index, last + (bar.index not in ended))
+                     if _style(measures[index]) in (drawn_lines.LIGHT_LIGHT,
+                                                    drawn_lines.LIGHT_HEAVY)]
+            if wrong and (bar.index in ended or drawn_lines.plain_at(
+                    drawn[span.page], bar.x1, bar.top, bar.bottom, places.space([bar]))):
+                for index in wrong:
+                    give(index, PLAIN)
         names = {drawn_lines.LIGHT_LIGHT: "a double barline", drawn_lines.LIGHT_HEAVY:
                  "a final barline", PLAIN: "a plain barline"}
         said = [f"{names[style]} at the end of {', '.join(at)}"
