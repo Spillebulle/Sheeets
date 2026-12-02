@@ -133,8 +133,11 @@ def _head(note: ET.Element) -> str:
 
 
 def _roll(note: ET.Element) -> int:
-    """The strokes of a single tremolo on the note's stem; 0 where none."""
+    """The strokes of a single tremolo on the note's stem; 0 where none, -1
+    for a z across the stem (a buzz roll, which has no number of strokes)."""
     for mark in note.findall("notations/ornaments/tremolo"):
+        if mark.get("type") == "unmeasured":
+            return -1
         if mark.get("type", "single") == "single":
             return _int(mark.text, 3) or 3
     return 0
