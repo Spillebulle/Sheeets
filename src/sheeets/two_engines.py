@@ -2478,7 +2478,8 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
         layers = drawn.layers(source, spans, images)
         seen = {span.page: [(d.get("cls", ""), d["xyxy"])
                             for d in _detections(pages, span.page) or ()
-                            if float(d.get("conf", 0)) >= 0.5] for span in spans}
+                            if float(d.get("conf", 0)) >= drawn.sure_of(d.get("cls", ""))]
+                for span in spans}
         found, settled = drawn.as_printed(tree, spans, rhythm.load(readings, pages, spans),
                                           layers, seen, images)
     except Exception as exc:

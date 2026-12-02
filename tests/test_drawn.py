@@ -517,8 +517,10 @@ def test_a_fermata_the_file_has_is_not_written_twice():
 
 
 def test_a_fermata_only_the_detector_saw_on_a_scan_is_a_doubt_and_not_written():
-    """One reader's box is not a witness: on the engraved pieces 22 boxes
-    for 20 fermatas printed."""
+    """One reader's box is not a witness, and below nine in ten is not a
+    sighting either: on the engraved pieces 22 boxes for 20 fermatas
+    printed, the two others (0.51, 0.69) the 2 over a rest of two bars."""
+    assert drawn.sure_of("fermata") == 0.9 and drawn.sure_of("hairpin_cres") == 0.5
     reading, _layer_, boxes = _fermata_page()
     tree = _score(REST, REST, REST)
     found = drawn.fermatas(tree, _spans(3), {1: reading}, {}, {1: boxes[:1]})

@@ -785,6 +785,22 @@ def write_heads(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, di
 # ---------------------------------------------------------------- fermatas
 
 FERMATA_DRAWN = "fermata written as the page draws it"
+# How sure the detector has to be of a box for it to count as seen: a half,
+# and nine in ten for a fermata.
+SEEN, FERMATA_SEEN = 0.5, 0.9
+
+
+def sure_of(name: str) -> float:
+    """The least confidence at which a detection of class `name` is one of
+    the boxes this module is given as seen.
+
+    A fermata is held to 0.9: the detector also calls the count over a
+    multi-bar rest one.  On the 44 engraved pieces its fermata boxes were
+    0.96 and more for the 20 printed, and 0.51 and 0.69 (clean), 0.36 and
+    0.39 (photocopied) for two that are a rest's 2; on eight real parts 0.98
+    to 1.0 for three, and of fourteen lower ones the six at a half or more
+    (0.56 to 0.84) are rest counts and the ends of ties."""
+    return FERMATA_SEEN if name == "fermata" else SEEN
 SEEN_NOT_WRITTEN = "detections-differ"     # `witness.KIND`: the reader saw what its file lacks
 # What stands before <notations> in a <note>, in the order MusicXML requires.
 _BEFORE_NOTATIONS = {"grace", "cue", "chord", "pitch", "rest", "unpitched", "duration", "tie",
@@ -836,9 +852,10 @@ def fermatas(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict]
     there that the detector's boxes make a fermata (`vector.glyph_classes`):
     a resolved doubt on its bar.  Anywhere else -- a scan, or a character
     the boxes do not name -- the detector's box alone is one reader's word,
-    and is an open doubt on the bar that offers it.  (On 44 engraved pieces
-    its fermata boxes at 0.5 or more were 22 clean for 20 printed, and 20 of
-    20 photocopied; the file already had all 20, over notes.)
+    and is an open doubt on the bar that offers it, if the detector was
+    nine in ten sure (`sure_of`).  On 44 engraved pieces that is 20 boxes
+    for 20 printed, and the file already had all 20, over notes; on eight
+    real parts one doubt, a fermata over a double barline that is there.
     """
     staves = witness._staves(tree)
     if not staves:
