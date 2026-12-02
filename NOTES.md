@@ -10658,3 +10658,123 @@ at once.
   everywhere else; its accent and shape would be a guess there too.
 - **A slash on a grace note made here.** None is looked for, so none is
   written.
+
+## Rolls on whole notes, final barlines and hairpins off the drawing (2026-12-02)
+
+The owner's drawn part, every sign counted by looking at its six pages and
+again in the PDF's own drawing. Before is the file of the day before, after is
+a reading made from the start.
+
+| | printed, per page | before | after |
+|---|---|---|---|
+| rolls of three strokes | 2, 1, 1, 9, 0, 6 (19) | 7 right, 12 missing | 19 right |
+| buzz rolls (a z on the stem) | 0, 0, 0, 2, 0, 1 (3) | 3 wrong (two strokes) | 3 right |
+| a tremolo between two notes | 1, 0, 0, 0, 0, 0 (1) | missing, its bar too long | 1 right, the bar adds up |
+| hairpins | 18, 4, 5, 6, 6, 14 (53) | 49 right, 2 wrong, 2 missing | 53 right |
+| rings at a hairpin's tip (niente) | 1, 0, 0, 0, 0, 4 (5) | 5 missing | 5 right |
+| heads that are a circle with a cross in it | 0, 0, 0, 9, 0, 1 (10) | 10 plain | 10 right |
+| double and final barlines | 8, 8, 8, 9, 11, 13 (57) | 53 right, 1 wrong, 3 missing, 3 invented | 57 right |
+
+No roll was invented before or after. Page 5 draws none. The final barline is one; the
+movements before the last end in double ones. `feedback score` is what it was
+(1,373 of 1,374 notes, 249 of 251 bars, 863 of 863 heads). Its "rolls 0 right
+of 2" is the key's: the two bars were proofread before the z could be written.
+
+**Where they were lost.** `strokes.py` follows a stem, and a whole note has
+none. A z has two level bars, so it was counted as two strokes. The barline
+rule wanted a detector's box on every pair of lines and a line on all five
+staff lines, and eight doubles of this part stand on a one-line staff.
+
+**What is written, on what witness** (`drawn_rolls.py`, `drawn_lines.py`; each
+a resolved `written-as-printed` doubt):
+
+- A roll's stroke is a filled bar across a stem or over a head (LilyPond), or a
+  character that stands in stacks and whose ink, drawn again four times as
+  large, is as many slanted bars as there are in the stack (Sibelius). No
+  font's code is used. The note is the head at the stem's end, or the whole
+  note under or over the strokes; anything less is an open `roll-not-written`.
+- A z is a bar, a slant from right to left, and a bar, across a stem, in four of
+  five of that character's places. `<tremolo type="unmeasured">0`.
+- A mark the page does not draw is taken out only where four in five of the
+  file's marks are drawn.
+- A tremolo between two notes: bars between two hollow notes that stand next
+  to each other, *and* the bar too long by exactly one of them. Both are drawn
+  with the length of the pair. Otherwise an open doubt.
+- A thin line and a thick one close together end the piece or a section, and
+  nothing else is drawn so, so they need no box. Two thin ones still do. A
+  double the file has where one line is drawn is made plain.
+- A hollow head that is a circle with a cross in it (`drawn_heads`): a ring, an
+  arm in each quarter and white straight above and below the middle, in four of
+  five of that character's places. 10 of 10 here, and none of the part's 11 other
+  hollow heads. On three engraved sets one piece was given any: a held-out kit part whose
+  key has 83, all shorter notes the first engine read as halves; 61 got the head.
+  Black heads with the sign are not looked at.
+- A hairpin that starts close after a dynamic starts at the dynamic's note (18
+  of 53 had started one note late). In a bar of two voices it goes by the
+  signs under it (one drew nothing), and one that runs to the bar's end stops
+  after the voice that goes furthest (one stopped before it began). Short stubs open at both ends are the
+  ends of hairpins broken over a line (two of 3 points).
+
+**Engraved percussion, 44 pieces, clean** (`tools/rolls.py`; these PDFs are
+drawn too): 143 rolls in the key, 88 on a note read right; marked 72 -> 88,
+with the key's strokes 68 -> 84, marked where the key has none 1 -> 0. On twenty held-out
+pieces, whose old files hold no roll: 75 on a note read right, 71 marked, 67 with
+the key's strokes, none where the key has none (there the drawing's rolls were
+put into finished files, not read from the start).
+Thirteen of the 88 are one marimba piece whose strokes had never been read. One
+mark was wrongly taken out on the way: LilyPond turns the strokes of a beamed
+note with the beam, ends and all, and only bars with upright ends were seen.
+`vector.slab` takes both now. And the scan reader gave every note of a rolled
+chord a mark (13 chords, 25 marks); `rhythm.mark_rolls` writes one, on the
+chord's first note. The seven pieces these two touched were read again. Barlines
+other than plain in the bar the key has them in: 67 -> 86 of 95. One quarter has five strokes drawn where the key
+says three (the converter's); it is written with four, which is all the editor
+offers.
+
+**Scans** (`strokes.over_whole`). Whole notes' strokes can be read off a
+picture: two to four bars, one thickness, evenly spaced, rising to the right,
+nothing at their ends, over or under the chord. It looks twice. At the first
+setting it says whether there is a roll:
+
+| whole notes without a roll | given one |
+|---|---|
+| 279 on real piano systems | 0 |
+| 78 on generated pages | 0 |
+
+On the fleet 117 whole notes were looked at on a contact sheet: 13 were
+given a roll, all real (8 of 9 on one part, about 2 of 6 on another, 2 of
+2, and 1). It finds all 7 of the engraved set, clean and photocopied, 22
+on the two held-out sets, and all 11 of the owner's part as a picture. That
+setting counts thin strokes short (4 to 7 of 12 came out three), so a looser
+one counts: all right. In the files: 3, 2 and 2 new marks on three parts,
+every note the same, the rest named in a `roll-not-written` doubt because
+their page's reading does not line up with the file.
+
+Tried and not used:
+
+- One stroke: an accent, a tie's end and a ledger line are one mark too.
+- A looser first setting (bars 0.10 of a space thick, dark in three quarters):
+  75 false of 357.
+- Looking between the heads of a chord: a handwritten chord's heads are bars.
+- The staff space from the detector's boxes: 14.5 where the lines are 13.9
+  apart, and heads a third apart became stacks. The drawing's own lines are
+  used.
+
+**Totals.** `roundtrip.py --two` clean 4,827 of 4,831 and photocopied 4,824;
+engraved percussion clean 17,361 and photocopied 17,394 of 18,357: the same as
+before. Photocopied, where there is no drawing, the engraved rolls went from 75 to 82
+marked of 92 on a note read right, 70 to 77 with the key's strokes, none
+invented: the seven are the marimba piece's whole notes. Six fleet parts were
+read again: no note, barline or hairpin differs.
+
+**Against a proofreading of all 410 bars** that reads the PDF on its own
+(2026-12-02): every roll, z, circled head, hairpin and barline it listed is now as
+printed. It listed no double barline at the end of a four-bar repeat sign; the
+page was looked at and prints one, as the file has.
+
+**Left.** A hairpin between two dynamics a beat apart (two bars) is in the file
+and drawn with almost no width by Verovio. A z on a scan is still two strokes. One stroke over a whole note on a
+scan is not read. A final barline on a scan is left as the engine had it. A
+ring is found only where it is a character. `musicxml2ly` drops the z and the
+ring, so the preview lacks both; the app (Verovio) draws both, and its editor
+shows a z as three strokes.

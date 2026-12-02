@@ -498,6 +498,7 @@ read differently, while all 90 bars they agreed on were right. So:
   never removes a repeat (3 faint ones on the engraved sets are the key's).
 - **Rolls, final barlines and hairpins off a drawn page, and whole-note
   rolls off a scan** (2026-12-02; `drawn_rolls.py`, `drawn_lines.py`,
+  `drawn_heads.py` for a circle with a cross in it,
   `strokes.over_whole`; `NOTES.md`, "Rolls on whole notes"). A stroke
   character is one whose ink is slanted bars and which stands stacked, a
   buzz roll's z one with a z's ink on a stem; each goes on the note it
@@ -1111,7 +1112,8 @@ actually writes one.
 | `test_dynamics.py` | 24 | A dynamic at the note it is printed at: the page's own way of lining them up, only ever to an earlier note, back under the line above, letters learned from the detector's boxes on a drawn page, what is put in, renamed and taken out there, and the counter. |
 | `test_drawn.py` | 42 | Where a bar is on the page (`places`) and what a drawn page prints (`drawn`): a rehearsal mark on the bar under it or refused, a hairpin joined over a line end, heads by their character, a fermata over a rest, a double barline, a repeat that is a clef; and on a scan a boxed letter moved to the bar under it, kept, refused or taken off, and a fermata that is only a doubt. |
 | `test_drawn_rolls.py` | 15 | Rolls as a drawn page draws them: strokes told by their own ink, a whole note's strokes over or under it, a z, a mark no stroke is drawn for, and a tremolo between two notes written only where it makes the bar add up. |
-| `test_drawn_lines.py` | 15 | Final, double and short double barlines, a false double made plain, a ring at a hairpin's tip, a hairpin starting with the dynamic before it, and a line's first bar with no barline. |
+| `test_drawn_heads.py` | 16 | A circle with a cross in it told from a plain hollow head, a stroke, a bare cross and a diamond, with a staff line through it or not, and written. |
+| `test_drawn_lines.py` | 16 | Final, double and short double barlines, a false double made plain, a ring at a hairpin's tip, a hairpin starting with the dynamic before it, and a line's first bar with no barline. |
 | `test_stretches.py` | 12 | A stretch of one-line staff among five-line staves: found by its percussion clef, a lone line without one left, staff lines cut up by stems not taken for one, four lines drawn round it, barlines drawn tall, the count over a rest not struck through. |
 | `test_ruled.py` | 11 | The bars of a drawn page's lines: stretches between barlines, a thick line under a number as that many, believed only where the printed bar numbers add up; digits learned from the detector's boxes; a stem, a rest's end stroke and a repeat behind the clef not taken for barlines. |
 | `test_drawn_bars.py` | 19 | The file held against those bars: a count set, a rest put in, two bars cut apart, metres and printed values written, a head nothing read said and never written, a four-bar sign marked; every doubt, text and movement following its bar; a scan untouched. The page is drawn by `drawn_page.py`. |
