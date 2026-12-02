@@ -268,8 +268,10 @@ def wrong_bars(tree, key: Path | None) -> set[tuple[int, int]]:
 
 
 def said(bar: confirm.FileBar) -> list[str]:
+    """What the bar says; which voice a whole note is in is not drawn and not
+    heard, and is no error."""
     return sorted(str((n.onset, n.length, n.rest, n.value, n.dots, n.ratio, n.small,
-                       sorted(n.heads, key=str))) for n in bar.notes)
+                       sorted(n.heads, key=str))) for n in confirm._as_stemless(bar.notes))
 
 
 def plant(tree, spans, layers, boxes, wrong, tally, left, name) -> None:

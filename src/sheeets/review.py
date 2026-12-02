@@ -11,7 +11,9 @@ least sure of come first, those with no confidence after, in bar order:
 0. bars or a page the file lacks (`missing-bars`, `bar-count`, `page-failed`,
    and a multi-bar rest of another length on the page: every bar after one of
    these has the wrong number);
-1. a bar a drawn page contradicts (`confirm`);
+1. a bar a drawn page contradicts (`confirm`): 101 of 104 such doubts on the
+   engraved percussion set are on a bar that is wrong, where a bar the first
+   engine read two ways is 101 of 140;
 2. a bar the first engine read two ways;
 3. any other open doubt on a bar;
 4. any other open doubt: one that names no bar, or a line not checked;
