@@ -390,3 +390,40 @@ def test_a_sign_that_repeats_four_bars_is_said_in_words_and_a_one_bar_sign_is_le
     assert [w.text for w in four.find("part/measure").iter("words")] == ["Repeat the last 4 bars"]
     assert not list(four.iter("measure-repeat"))
     assert len(list(ET.fromstring(render.for_verovio(music(1))).iter("measure-repeat"))) == 2
+
+
+def test_the_dashed_line_after_a_rit_is_drawn_and_one_over_a_rest_leaves_the_rest_whole():
+    line = '<direction-type><dashes type="{}" number="1"/></direction-type>'
+    words = re.search(r"<words[^>]*>Grave</words></direction-type>", REST).group(0)
+    end = '<direction placement="above" id="text-tempo-9">' + line.format("stop") + "</direction>"
+    file = REST.replace(words, words + line.format("start"), 1).replace(
+        '<measure number="3">', '<measure number="3">' + end)
+    svg = render.draw_pages(file)[0]
+    def dashes(drawn):
+        return drawn[drawn.index('class="dir"'):drawn.index('class="reh"')].count("<rect")
+
+    assert "Grave" in svg and dashes(svg) and not dashes(render.draw_pages(REST)[0])
+    assert render.for_verovio(file).count("<multiple-rest>") == 1
+
+
+def test_a_dashed_line_with_no_room_does_not_push_its_words_into_the_next_bars():
+    """"poco rall." over one bar of rest was drawn through the new tempo after it."""
+    words = ('<direction placement="above"><direction-type><words>{}</words></direction-type>{}'
+             '</direction>')
+    line = '<direction-type><dashes type="{}" number="1"/></direction-type>'
+    bar = '<note><rest measure="yes"/><duration>4</duration></note>'
+    file = ('<score-partwise version="4.0"><part-list><score-part id="P1"><part-name/></score-part>'
+            '</part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time>'
+            "<beats>4</beats><beat-type>4</beat-type></time></attributes>"
+            + words.format("molto rallentando", line.format("start")) + bar
+            + '<direction placement="above">' + line.format("stop") + "</direction></measure>"
+            '<measure number="2">' + words.format("Meno mosso", "") + bar + "</measure>"
+            '<measure number="3">' + bar + "</measure></part></score-partwise>")
+
+    def heights(svg):
+        return [int(y) for y in re.findall(r'class="dir">\s*<text x="\d+" y="(\d+)"', svg)]
+
+    drawn, plain = render.draw_pages(file)[0], render.draw_pages(
+        file.replace(line.format("start"), ""))[0]
+    assert "<rect" not in drawn[drawn.index('class="dir"'):]
+    assert len(heights(drawn)) == 2 and heights(drawn) == heights(plain)

@@ -145,7 +145,7 @@ class LilyPondEngraver:
         tree = ET.parse(musicxml)
         measures = max((len(p.findall("measure")) for p in tree.getroot().findall("part")),
                        default=0)
-        left_out, given = close_repeats(tree.getroot()), musicxml
+        left_out, given = [*close_repeats(tree.getroot()), *without_dashes(tree.getroot())], musicxml
         if left_out:
             given = out_pdf.with_suffix(".closed.musicxml")
             tree.write(given, encoding="utf-8", xml_declaration=True)
@@ -224,6 +224,24 @@ def close_repeats(root: ET.Element) -> list[str]:
     if endings:
         out.append(f"{endings} ending bracket(s) the file opens and never closes are not drawn")
     return out
+
+
+def without_dashes(root: ET.Element) -> list[str]:
+    """Take the dashed lines after "rall." out of a copy; the words stay.
+    Returns what to say about it.
+
+    `musicxml2ly` (2.24.4) makes a trill sign with a wavy line of each."""
+    lines = 0
+    for measure in root.iter("measure"):
+        for direction in measure.findall("direction"):
+            for group in direction.findall("direction-type"):
+                marks = group.findall("dashes")
+                lines += sum(mark.get("type") == "start" for mark in marks)
+                if marks and len(marks) == len(group):
+                    direction.remove(group)
+            if direction.find("direction-type") is None:
+                measure.remove(direction)
+    return [f"{lines} dashed line(s) after a change of tempo are not drawn"] if lines else []
 
 
 def _systems_for(musicxml: Path, target_events: int = 20) -> int | None:

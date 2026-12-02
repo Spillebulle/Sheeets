@@ -1061,6 +1061,39 @@ def measures_number(tree: ET.ElementTree, on: Sequence, index: int) -> str:
     return (bars[index].get("number") or str(index + 1)) if index < len(bars) else str(index + 1)
 
 
+def is_end(direction: ET.Element) -> bool:
+    """Whether a direction is only the end of the dashed line after a text
+    ("rall. - - -"): `drawn_signs.lasting` writes it, with the text's kind in
+    its id, so that what hides or keeps the one does the other."""
+    held = [child for group in direction.findall("direction-type") for child in group]
+    return bool(held) and all(child.tag == "dashes" and child.get("type") == "stop"
+                              for child in held)
+
+
+def mend_lines(tree: ET.ElementTree) -> None:
+    """Take out every end of a dashed line that has lost its other end: the
+    text it followed was taken out, or moved behind where it stopped.  A line
+    with one end is drawn to the end of the piece."""
+    for part in tree.getroot().iter("part"):
+        started: dict[str, tuple] = {}
+        lone: list[tuple] = []
+        for measure in part.findall("measure"):
+            for node in measure.findall("direction"):
+                for group in node.findall("direction-type"):
+                    for mark in group.findall("dashes"):
+                        number = mark.get("number", "1")
+                        if mark.get("type") == "start":
+                            if number in started:
+                                lone.append(started[number])
+                            started[number] = (measure, node, group)
+                        elif mark.get("type") == "stop" and started.pop(number, None) is None:
+                            lone.append((measure, node, group))
+        for measure, node, group in [*lone, *started.values()]:
+            node.remove(group)
+            if node.find("direction-type") is None:
+                measure.remove(node)
+
+
 def without(tree: ET.ElementTree, kinds: Sequence[str]) -> ET.ElementTree:
     """The file with the texts of these kinds (of `KINDS`) taken out: what a
     viewer does to the copy it draws from when a player hides them."""

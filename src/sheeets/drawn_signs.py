@@ -37,6 +37,7 @@ from xml.etree import ElementTree as ET
 from . import drawn, drawn_bars, frame, rhythm, ruled, staff_text, vector, witness
 
 KIND = frame.KIND
+DASHED = "how long a change of tempo lasts written as the page draws it"
 MOVED = "words put in the bar the page draws them over"
 
 SMALL = drawn_bars.SMALL
@@ -417,6 +418,124 @@ def words_in_their_bars(part: ET.Element, rows: Sequence[Sequence[Bar]],
                     + "; ".join(found)) for page, found in sorted(said.items())]
 
 
+# ---------------------------------------------------------------- how long a change lasts
+
+def _dashes(kind: str) -> ET.Element:
+    group = ET.Element("direction-type")
+    ET.SubElement(group, "dashes", {"type": kind, "number": "1"})
+    return group
+
+
+def _end_of(rows: Sequence[Sequence[Bar]], measures: Sequence[ET.Element], at: int, x: float
+            ) -> tuple[ET.Element, int, Bar] | None:
+    """(measure, where in it a line that ends at `x` stops, the last bar it is
+    over): before the first note drawn right of it, else at the end of its
+    bar.  A line over a multi-bar rest stops where the next bar starts:
+    nothing can stand inside one and leave it whole.  A line that reaches into
+    a bar and not to its first note ends with the bar before: some run on to
+    the words of the next tempo, which stand past the barline."""
+    row = rows[at]
+    space = row[0].line.space
+    bar = next((b for b in row if x < b.bar.x1 - 0.5 * space), row[-1])
+    k = next(k for k, b in enumerate(row) if b is bar)
+    sounds = [*(c.x for c in bar.columns), *bar.rests] or [bar.bar.x0 + 3 * space]
+    if k and x - 0.5 * space <= min(sounds):   # nothing of this bar is under it
+        bar = row[k - 1]
+    if bar.measure is None:
+        return None
+    if bar.bar.count != 1:
+        if not bar.bar.count or bar.index + bar.bar.count >= len(measures):
+            return None
+        after = measures[bar.index + bar.bar.count]
+        return after, next((k for k, c in enumerate(after) if c.tag not in (
+            "print", "attributes", "barline")), len(after)), bar
+    children = list(bar.measure)
+    for column in bar.columns:
+        if column.x >= x - 0.5 * space and column.voices and not column.small:
+            k = children.index(column.notes[0])
+            while k and (children[k - 1].tag == "direction"
+                         or children[k - 1].find("grace") is not None):
+                k -= 1
+            return bar.measure, k, bar
+    return bar.measure, next((k for k, c in enumerate(children) if c.tag == "backup"
+                              or c.tag == "barline" and c.get("location", "right") == "right"),
+                             len(children)), bar
+
+
+def lasting(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int, vector.Layer],
+            items: Sequence[dict]) -> list[dict]:
+    """The dashed line after "rit." as `<dashes>` from the text's direction to
+    where it ends.  A level line drawn with gaps that starts just right of a
+    text written from this page, level with it, is that text's; one that
+    starts the next line of music, with no text before it, carries on the one
+    that ran to the end of the line before."""
+    measures = part.findall("measure")
+    said: dict[int, list[str]] = defaultdict(list)
+    lost: Counter = Counter()
+    found: list[dict] = []
+    for page, layer in layers.items():
+        for stroke in sorted((s for s in layer.strokes if s.dashed
+                              and abs(s.y1 - s.y0) < 0.2 * layer.scale),
+                             key=lambda s: (s.y0, s.x0)):
+            near = [i for i in items if i["page"] == page and i.get("written")
+                    and i["box"][1] - 0.2 * _height(i) <= stroke.y0 <= i["box"][3] + 0.2 * _height(i)
+                    and -0.5 * _height(i) <= stroke.x0 - i["box"][2] <= 2.5 * _height(i)]
+            if near:
+                item = max(near, key=lambda i: i["box"][2])
+                at = next((k for k, row in enumerate(rows) if row[0].page == page
+                           and any(bar.index == item["measure"] for bar in row)), None)
+                node = _direction_of(measures[item["measure"]], item)
+                if at is not None and node is not None:
+                    found.append({"page": page, "node": node, "item": item, "row": at,
+                                  "right": stroke.x1})
+                    continue
+            else:
+                under = [k for k, row in enumerate(rows) if row[0].page == page
+                         and row[0].line.y > stroke.y0]
+                at = min(under, key=lambda k: rows[k][0].line.y) if under else None
+                if at:
+                    line = rows[at][0].line
+                    before = next((f for f in found if f["row"] == at - 1 and f["right"]
+                                   >= rows[at - 1][0].line.x1 - 4 * line.space), None)
+                    first = min([c.x for c in rows[at][0].columns], default=line.x0)
+                    if before is not None and _follows(rows[at - 1], rows[at]) \
+                            and stroke.x0 <= max(first, line.x0 + 8 * line.space):
+                        before.update(row=at, right=stroke.x1)
+                        continue
+            lost[page] += 1
+    for one in found:
+        node, item = one["node"], one["item"]
+        if node.find("direction-type/dashes") is not None:
+            continue
+        end = _end_of(rows, measures, one["row"], one["right"])
+        if end is None:
+            lost[one["page"]] += 1
+            continue
+        measure, k, bar = end
+        opens = measures[item["measure"]]
+        last = [n for n, child in enumerate(node) if child.tag == "direction-type"][-1]
+        node.insert(last + 1, _dashes("start"))
+        stop = ET.Element("direction", {"placement": item["placement"],
+                                        "id": f"{staff_text.ID}{item['kind']}-0"})
+        stop.append(_dashes("stop"))
+        if measure is opens:
+            k = max(k, list(opens).index(node) + 1)
+        measure.insert(k, stop)
+        first, to = opens.get("number"), _name(bar)
+        if to.isdigit():
+            to = str(int(to) + bar.bar.count - 1)
+        said[one["page"]].append(f"“{item['text']}” bar {first}" + (f" to {to}" if to != first else ""))
+    if said:
+        staff_text.renumber(ET.ElementTree(part))
+    out = [_fields(page, part, DASHED, "the page draws a dashed line after these words, and it is "
+                   "written from each to where it ends: " + "; ".join(held))
+           for page, held in sorted(said.items())]
+    return out + [_fields(page, part, "", f"{n} dashed line(s) drawn on this page, not written: the "
+                          "words they follow or the bar they end in are not known",
+                          ["write the dashed line(s) in from the page"])
+                  for page, n in sorted(lost.items())]
+
+
 # ---------------------------------------------------------------- the whole of it
 
 def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
@@ -433,4 +552,5 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     classes = ruled.classes_of(layers, seen)
     offsets = {key: box for key, (_name, box) in vector.glyph_classes(layers, seen).items()}
     rows = bars_of(tree, spans, readings, lines, classes)
-    return [*words_in_their_bars(part, rows, items)]
+    return [*words_in_their_bars(part, rows, items),
+            *lasting(part, rows, layers, items)]

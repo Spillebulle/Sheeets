@@ -78,6 +78,7 @@ class Stroke:
     x1: float
     y1: float
     width: float = 0.0
+    dashed: bool = False
 
     @property
     def length(self) -> float:
@@ -153,6 +154,8 @@ def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
         for path_drawn in sheet.get_drawings():
             filled = path_drawn.get("type") == "f"
             thick = float(path_drawn.get("width") or 0) * scale
+            # "[ 1.7 9.2 ] 0": so much drawn, so much left out.
+            dashed = bool(re.search(r"\[\s*[\d.]", path_drawn.get("dashes") or ""))
             for item in path_drawn.get("items", []):
                 if item[0] == "l":
                     if filled:      # an edge of a filled shape (a beam), not a line
@@ -160,7 +163,7 @@ def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
                     a, b = item[1], item[2]
                     ends = sorted([((a.x - left) * scale, (a.y - top) * scale),
                                    ((b.x - left) * scale, (b.y - top) * scale)])
-                    layer.strokes.append(Stroke(*ends[0], *ends[1], thick))
+                    layer.strokes.append(Stroke(*ends[0], *ends[1], thick, dashed))
                 elif item[0] == "re":
                     r = item[1]
                     layer.boxes.append(Box((r.x0 - left) * scale, (r.y0 - top) * scale,

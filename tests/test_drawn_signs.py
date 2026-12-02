@@ -65,6 +65,62 @@ def said(words, kind="tempo"):
             "</words></direction-type></direction>")
 
 
+def dashes(tree):
+    return [(m.get("number"), d.get("type"), list(m).index(node))
+            for m in measures(tree) for node in m.findall("direction")
+            for d in node.iter("dashes")]
+
+
+def test_a_dashed_line_after_rit_is_written_to_where_it_ends():
+    page = Page()
+    y = four_lines(page)[0]
+    page.layer.strokes.append(vector.Stroke(head_x(0, 1) + 54, y - 80, LEFT + 2 * WIDE - 6,
+                                            y - 80, 1, True))
+    tree = score([note() + said("rit.") + note() * 3, FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    items = [text("rit.", head_x(0, 1), y - 80, 0)]
+    found = write(page, tree, items)
+    assert dashes(tree) == [("1", "start", 2), ("2", "stop", 4)]
+    assert [d["resolved"] for d in found] == [drawn_signs.DASHED]
+    assert "bar 1 to 2" in found[0]["detail"]
+
+
+def test_a_dashed_line_goes_on_over_the_end_of_a_line_of_music():
+    page = Page()
+    lines = four_lines(page)
+    page.layer.strokes += [
+        vector.Stroke(head_x(2, 1) + 54, lines[0] - 80, LEFT + 3 * WIDE, lines[0] - 80, 1, True),
+        vector.Stroke(LEFT + 10, lines[1] - 80, head_x(0, 2) - 6, lines[1] - 80, 1, True)]
+    tree = score([FOUR, FOUR, note() + said("rall.") + note() * 3], [FOUR, FOUR], [FOUR])
+    write(page, tree, [text("rall.", head_x(2, 1), lines[0] - 80, 2)])
+    assert [(n, kind) for n, kind, _at in dashes(tree)] == [("3", "start"), ("4", "stop")]
+    assert [c.tag for c in measures(tree)[3]][:4] == ["print", "note", "note", "direction"]
+
+
+def test_a_dashed_line_over_a_multi_bar_rest_stops_where_the_next_bar_starts():
+    """Nothing can stand inside such a rest: an engraver breaks it there."""
+    page = Page()
+    y = page.line(0, [4, ("thick", 2), 4], first=(4, 4))
+    page.line(1, [4, 4], number=5)
+    page.line(2, [4], number=7)
+    page.layer.strokes.append(vector.Stroke(LEFT + WIDE + 60, y - 80, LEFT + 2 * WIDE - 4,
+                                            y - 80, 1, True))
+    first = ('<attributes><measure-style><multiple-rest>2</multiple-rest></measure-style>'
+             "</attributes>" + said("rall."))
+    tree = score([FOUR, first + rest(), rest(), FOUR], [FOUR, FOUR], [FOUR])
+    found = write(page, tree, [text("rall.", LEFT + WIDE + 5, y - 80, 1)])
+    assert [(n, kind) for n, kind, _at in dashes(tree)] == [("2", "start"), ("4", "stop")]
+    assert "bar 2 to 3" in found[0]["detail"]
+
+
+def test_a_dashed_line_after_no_words_is_an_open_doubt():
+    page = Page()
+    y = four_lines(page)[0]
+    page.layer.strokes.append(vector.Stroke(head_x(1, 1), y - 80, head_x(1, 3), y - 80, 1, True))
+    tree = score([FOUR, FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    found = write(page, tree)
+    assert dashes(tree) == [] and [d["resolved"] for d in found] == [""]
+
+
 def test_words_that_start_just_before_a_barline_are_the_next_bars():
     """The first engine's box of the bar ended past the barline drawn."""
     page = Page()
@@ -75,3 +131,34 @@ def test_words_that_start_just_before_a_barline_are_the_next_bars():
     assert measures(tree)[0].find("direction") is None
     assert measures(tree)[1].findtext("direction/direction-type/words") == "sempre piano"
     assert items[0]["measure"] == 1 and found[0]["resolved"] == drawn_signs.MOVED
+
+
+# ------------------------------------------------------------ a line and its text
+
+LINE = ('<direction placement="above" id="text-tempo-1"><direction-type><words>rit.</words>'
+        '</direction-type><direction-type><dashes type="start" number="1"/></direction-type>'
+        "</direction>")
+END = ('<direction placement="above" id="text-tempo-2"><direction-type>'
+       '<dashes type="stop" number="1"/></direction-type></direction>')
+
+
+def test_the_end_of_a_dashed_line_is_no_text_and_goes_with_its_text():
+    tree = score([LINE + FOUR, FOUR + END, FOUR])
+    assert texts.of_bar(measures(tree)[1]) == []
+    assert texts.spelled(texts.of_bar(measures(tree)[0])[0]) == "rit."
+    staff_text.without(tree, ["tempo"])
+    assert dashes(tree) == []
+
+
+def test_an_end_that_has_lost_its_other_end_is_taken_out():
+    tree = score([FOUR + END, LINE + FOUR, LINE + FOUR, FOUR + END])
+    staff_text.mend_lines(tree)
+    assert [(n, kind) for n, kind, _at in dashes(tree)] == [("3", "start"), ("4", "stop")]
+    assert measures(tree)[1].findtext("direction/direction-type/words") == "rit."
+
+
+def test_words_written_anew_keep_their_dashed_line():
+    old = ET.fromstring(LINE)
+    fresh = texts.rewritten(old, "rall. 1/4 = 60", "tempo", "above")
+    assert [c[0].tag for c in fresh.findall("direction-type")][-1] == "dashes"
+    assert texts.spelled(fresh) == "rall. ♩ = 60"

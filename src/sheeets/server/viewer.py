@@ -190,6 +190,7 @@ def without(tree: ET.ElementTree, hide) -> ET.ElementTree:
             for direction in list(measure.findall("direction")):
                 if text_kind(direction) in gone:
                     measure.remove(direction)
+        staff_text.mend_lines(tree)        # the dashed line after a hidden "rit."
     return tree
 
 

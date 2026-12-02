@@ -45,7 +45,9 @@ def kind_of(direction: ET.Element) -> str | None:
     name = direction.get("id") or ""
     if name.startswith(front_matter.TITLE_ID):
         return None
-    held = {child.tag for found in direction.findall("direction-type") for child in found}
+    # (the dashed line after a "rit." is the text's; its end is no text)
+    held = {child.tag for found in direction.findall("direction-type") for child in found
+            } - {"dashes"}
     if held == {"rehearsal"}:
         return REHEARSAL
     if not held or not held <= {"words", "metronome"}:
@@ -67,7 +69,7 @@ def spelled(direction: ET.Element) -> str:
                 unit = (child.findtext("beat-unit") or "").strip()
                 dot = "." * len(child.findall("beat-unit-dot"))
                 said.append(f"{UNITS.get(unit, unit)}{dot} = {(child.findtext('per-minute') or '').strip()}")
-            else:
+            elif child.tag != "dashes":
                 said.append(" ".join((child.text or "").split()))
     return " ".join(filter(None, said))
 
@@ -120,7 +122,9 @@ def rewritten(old: ET.Element, text: str, kind: str, placement: str) -> ET.Eleme
     if was == kind and spelled(old) == text:
         old.set("placement", placement)
         return old
-    held = [child for found in old.findall("direction-type") for child in found]
+    lines = [found for found in old.findall("direction-type") if found.find("dashes") is not None]
+    held = [child for found in old.findall("direction-type") if found not in lines
+            for child in found]
     plain = len(held) == 1 and held[0].tag in ("words", "rehearsal")
     if was == kind and plain and (kind == REHEARSAL or _MARK.match(text) is None):
         held[0].text = text
@@ -130,6 +134,9 @@ def rewritten(old: ET.Element, text: str, kind: str, placement: str) -> ET.Eleme
     fresh = made(text, kind, placement, int(staff) if staff.isdigit() else None)
     if was == kind and (old.get("id") or "").startswith(front_matter.TEMPO_ID):
         fresh.set("id", old.get("id"))
+    if kind != REHEARSAL:                  # how long it lasts is not what it says
+        for found in lines:
+            fresh.insert(len(fresh.findall("direction-type")), found)
     return fresh
 
 

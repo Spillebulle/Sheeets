@@ -1065,3 +1065,16 @@ def test_a_bar_that_did_not_fit_its_printed_line_is_not_left_alone_on_the_next()
     as_printed, to_play = lines(None), lines(viewer.LINES)
     assert sum(as_printed) == sum(to_play) == 20
     assert as_printed.count(1) == 2 and to_play.count(1) == 0
+
+
+def test_the_dashed_line_after_a_hidden_tempo_is_hidden_with_it():
+    """An end left alone is drawn from or to the end of the piece."""
+    tree = _texts()
+    bars = tree.getroot().find("part").findall("measure")
+    line = next(d for d in bars[0].findall("direction") if d.get("id") == "text-tempo-1")
+    ET.SubElement(ET.SubElement(line, "direction-type"), "dashes", type="start", number="1")
+    end = ET.SubElement(bars[1], "direction", id="text-tempo-9", placement="above")
+    ET.SubElement(ET.SubElement(end, "direction-type"), "dashes", type="stop", number="1")
+    assert len(list(viewer.without(copy.deepcopy(tree), ["expression"]).iter("dashes"))) == 2
+    assert list(viewer.without(tree, ["tempo"]).iter("dashes")) == []
+    assert "text-tempo-9" not in ET.tostring(tree.getroot(), encoding="unicode")
