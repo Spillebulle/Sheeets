@@ -110,7 +110,8 @@ class Slab:
     def at(self, x: float) -> float:
         """The height of its middle at `x`."""
         wide = self.x1 - self.x0
-        return self.left if wide <= 0 else             self.left + (self.right - self.left) * (x - self.x0) / wide
+        return self.left if wide <= 0 else \
+            self.left + (self.right - self.left) * (x - self.x0) / wide
 
 
 @dataclass

@@ -1,0 +1,383 @@
+"""Each bar of the file held against what a drawn page draws in it (`confirm`).
+
+Each test draws a page (`drawn_page`) with its stems, beams, dots, rests and
+accidentals, and writes the file that goes with it or one that is wrong in one
+way.  No PDF and no score.  The figures are in `NOTES.md`, "The page's own
+drawing against the file"; `tools/plant.py` is the same on real pages.
+"""
+
+from xml.etree import ElementTree as ET
+
+import pytest
+from drawn_page import DOWN, LEFT, MUSIC, SPACE, TOP, WIDE, Page
+
+from sheeets import (confirm, drawn_bars, review, rhythm, transcribe, two_engines,
+                     vector, witness)
+from sheeets.transcribe import Doubt, PageRead, TranscribeResult
+
+HALF, DOT, SHARP, FLAT, EIGHTH_REST, QUARTER_REST, GCLEF, FLAG, THREE = range(300, 309)
+LETTERS = "CDEFGAB"
+QUARTERS = {"16th": 0.25, "eighth": 0.5, "quarter": 1, "half": 2, "whole": 4}
+DIVISIONS = 24
+
+
+def height(name):
+    """How many steps a note stands over the middle line under a G clef."""
+    return LETTERS.index(name[0]) + 7 * int(name[-1]) - (6 + 7 * 4)
+
+
+class Drawn(Page):
+    """A page with its characters as the PDF draws them, in G."""
+
+    def __init__(self):
+        super().__init__()
+        # Enough of every character elsewhere on the page for it to be known.
+        self.rows = 0
+
+    def glyph(self, font, code, x, y, size=56.0, wide=16.0):
+        super().glyph(font, code, x, y, size, wide)
+        self.layer.marks.append(self.layer.glyphs[-1])
+
+    def sign(self, code, name, x, y, wide=10.0, tall=12.0):
+        self.glyph(MUSIC, code, x, y, wide=wide)
+        self.boxes.append((name, [x, y - tall, x + wide, y + tall]))
+
+    def chord(self, x, y, names, value="quarter", beams=0, dot=False, sharp=False):
+        """Heads on one stem going up; returns the stem's (x, top)."""
+        ys = [y - height(n) * SPACE / 2 for n in names]
+        for at in ys:
+            self.glyph(MUSIC, HALF if value == "half" else 207, x, at)
+            self.boxes.append((f"note_{value}", [x, at - 7, x + 16, at + 7]))
+            if dot:
+                self.sign(DOT, "dots_1", x + 22, at - (SPACE / 2 if height(names[0]) % 2 == 0
+                                                       else 0), 4.0, 4.0)
+        if sharp:
+            self.sign(SHARP, "accid_sharp", x - 14, ys[0])
+        top = min(ys) - 3.2 * SPACE
+        self.layer.strokes.append(vector.Stroke(x + 15, top, x + 15, max(ys), 1.0))
+        return x + 15, top
+
+    def beam(self, a, b, level=0):
+        at = level * 0.75 * SPACE + 0.25 * SPACE
+        self.layer.slabs.append(vector.Slab(a[0], b[0], a[1] + at, b[1] + at, 0.5 * SPACE))
+
+    def rested(self, x, y, value="quarter"):
+        self.sign({"quarter": QUARTER_REST, "eighth": EIGHTH_REST}[value], f"rest_{value}", x, y)
+
+    def staff_of(self, *bars):
+        """One line of `bars`, each a function that draws from (x, y)."""
+        y = TOP + self.rows * DOWN
+        self.rows += 1
+        self.staff(y, LEFT, LEFT + WIDE * len(bars))
+        self.sign(GCLEF, "clef_G2", LEFT + 4, y + SPACE, 20.0, 30.0)
+        if self.rows == 1:
+            self.metre(LEFT + 40, y, 4, 4)
+        for k, bar in enumerate(bars):
+            x = LEFT + WIDE * k
+            self.upright(x + WIDE, y - 2 * SPACE, y + 2 * SPACE)
+            bar(self, x + 90, y)
+        return y
+
+
+def known(page, x, y):
+    """A bar with the signs the others use: a quarter with a dot, a sharp, a
+    half note, an eighth rest.  3/8 + ... = 4/4."""
+    page.chord(x, y, ["G4"], dot=True, sharp=True)
+    page.rested(x + 50, y, "eighth")
+    page.chord(x + 100, y, ["A4"], "half")
+
+
+KNOWN = [("G4", "quarter", dict(dot=1, alter=1)), (None, "eighth", {}), ("A4", "half", {})]
+
+
+def fours(page, x, y):
+    for k, name in enumerate(("G4", "A4", "B4", "C5")):
+        page.chord(x + 50 * k, y, [name])
+
+
+FOURS = [("G4", "quarter", {}), ("A4", "quarter", {}), ("B4", "quarter", {}), ("C5", "quarter", {})]
+
+
+def mixed(page, x, y):
+    """Two beamed eighths, a chord, a quarter rest, a quarter with a sharp."""
+    a, b = page.chord(x, y, ["G4"], "eighth"), page.chord(x + 35, y, ["G4"], "eighth")
+    page.beam(a, b)
+    page.chord(x + 75, y, ["G4", "B4"])
+    page.rested(x + 110, y)
+    page.chord(x + 165, y, ["F4"], sharp=True)
+
+
+MIXED = [("G4", "eighth", {}), ("G4", "eighth", {}), ("G4 B4", "quarter", {}), (None, "quarter", {}),
+         ("F4", "quarter", dict(alter=1))]
+
+
+def bar_of(notes):
+    out = ""
+    for names, value, more in notes:
+        ticks = int(QUARTERS[value] * DIVISIONS * (1.5 if more.get("dot") else 1))
+        for k, name in enumerate((names or "-").split()):
+            alter = f"<alter>{more['alter']}</alter>" if more.get("alter") else ""
+            what = "<rest/>" if names is None else \
+                f"<pitch><step>{name[0]}</step>{alter}<octave>{name[-1]}</octave></pitch>"
+            out += ("<note>" + ("<chord/>" if k else "") + what
+                    + f"<duration>{ticks}</duration><voice>1</voice><type>{value}</type>"
+                    + "<dot/>" * more.get("dot", 0) + "</note>")
+    return out
+
+
+def score(*bars):
+    head = (f"<attributes><divisions>{DIVISIONS}</divisions><key><fifths>0</fifths></key>"
+            "<time><beats>4</beats><beat-type>4</beat-type></time>"
+            "<clef><sign>G</sign><line>2</line></clef></attributes>")
+    body = "".join(f'<measure number="{k + 1}">{"" if k else head}{bar_of(bar)}</measure>'
+                   for k, bar in enumerate(bars))
+    return ET.ElementTree(ET.fromstring(
+        '<score-partwise><part-list><score-part id="P1"/></part-list>'
+        f'<part id="P1">{body}</part></score-partwise>'))
+
+
+def held(page, tree):
+    bars = len(tree.getroot().find("part").findall("measure"))
+    return confirm.check(tree, [PageRead(page=1, first_measure=0, measures=bars, parts=1)],
+                         {1: page.layer}, {1: page.boxes})
+
+
+@pytest.fixture
+def page():
+    """Two bars to look at, on a page whose signs are all known."""
+    out = Drawn()
+    out.staff_of(mixed, fours, known)
+    out.staff_of(known, known, known)
+    out.staff_of(mixed, mixed, fours)
+    return out
+
+
+def file(first=MIXED, second=FOURS):
+    return score(first, second, KNOWN, KNOWN, KNOWN, KNOWN, MIXED, MIXED, FOURS)
+
+
+def test_a_bar_that_is_what_the_page_draws_is_confirmed(page):
+    found = held(page, file())
+    assert [(v.measure, v.what, v.why) for v in found] \
+        == [(k, confirm.AGREES, []) for k in range(9)]
+
+
+def change(bar, at, **to):
+    out = [list(one) for one in bar]
+    for name, value in to.items():
+        out[at][{"names": 0, "value": 1, "more": 2}[name]] = value
+    return [tuple(one) for one in out]
+
+
+@pytest.mark.parametrize("wrong, says", [
+    (change(MIXED, 0, names="A4"), "1 step(s) lower"),
+    (change(MIXED, 4, more={}), "sharp by the signs drawn"),
+    (change(MIXED, 2, names="G4"), "5 head(s) in this bar and the file has 4"),
+    (change(change(MIXED, 0, value="quarter"), 2, value="eighth"), "at beat 1 the page draws"),
+    (change(change(MIXED, 0, more=dict(dot=1)), 1, value="16th"), "a dotted eighth"),
+    (change(MIXED, 3, names="B4"), "head(s) in this bar"),
+    ([MIXED[0], MIXED[1], MIXED[3], MIXED[2], MIXED[4]], "a quarter rest"),
+    (MIXED[:-1], "head(s) in this bar"),
+])
+def test_a_bar_wrong_in_one_thing_is_not_confirmed_and_the_thing_is_said(page, wrong, says):
+    """`tools/plant.py` plants twenty-two kinds of error in every confirmed
+    bar of real drawn pages; `NOTES.md` has how many are still confirmed."""
+    found = held(page, file(wrong))
+    assert found[0].what == confirm.DIFFERS
+    assert says in "; ".join(found[0].why)
+    assert all(v.what == confirm.AGREES for v in found[1:])
+
+
+def test_a_bar_with_a_sign_nobody_has_named_is_not_checked(page):
+    """A character the detector saw nowhere may be a note in a font of its
+    own."""
+    page.glyph("Other", 77, LEFT + 110, TOP)
+    found = held(page, file())
+    assert found[0].what == confirm.UNCHECKED and "no name" in found[0].why[0]
+    assert found[1].what == confirm.AGREES
+
+
+def test_a_stem_without_a_head_is_not_checked(page):
+    """Otherwise a note whose head is drawn as a shape, not a character,
+    would be missing from the page and from the file alike."""
+    page.layer.strokes.append(vector.Stroke(LEFT + 250, TOP - 40, LEFT + 250, TOP + 5, 1.0))
+    assert held(page, file())[0].what == confirm.UNCHECKED
+
+
+def test_a_head_the_engine_misread_is_still_the_head_its_character_is(page):
+    """A character is what the detector calls it over the whole piece, so one
+    black head it boxed as a half note stays a black head."""
+    for k, (name, box) in enumerate(page.boxes):
+        if name == "note_quarter":
+            page.boxes[k] = ("note_half", box)
+            break
+    assert held(page, file())[0].what == confirm.AGREES
+
+
+def test_a_page_with_another_number_of_bars_confirms_nothing_it_cannot_place(page):
+    """Four quarters could be any bar of four quarters: a bar is held against
+    a bar only where the counts say which one it is."""
+    short = file()
+    part = short.getroot().find("part")
+    part.remove(part.findall("measure")[4])
+    assert all(v.what != confirm.AGREES for v in held(page, short))
+
+
+def test_a_scan_has_no_drawing_and_nothing_is_said():
+    tree = file()
+    assert confirm.check(tree, [PageRead(page=1, first_measure=0, measures=9, parts=1)], {}, {}) == []
+
+
+def test_a_note_tied_over_the_barline_keeps_an_accidental_its_bar_does_not_draw(page):
+    """The signs of the bar alone say F natural.  With a tie from a sharp one
+    the file is right, so the bar is not checked, not contradicted."""
+    tree = file(second=change(FOURS, 0, more=dict(alter=1)))
+    assert held(page, tree)[1].what == confirm.DIFFERS
+    tree.getroot().find("part").findall("measure")[1].find("note").append(
+        ET.Element("tie", type="stop"))
+    assert held(page, tree)[1].what == confirm.UNCHECKED
+
+
+def test_a_bar_s_rest_of_another_length_than_the_metre_is_not_confirmed():
+    """The one planted error that stood on the owner's part before this was
+    asked: 16 of 3,114, every one a whole bar's rest given half the length."""
+    page = Drawn()
+    page.staff_of(lambda p, x, y: p.rest(x + 60, y), fours, known)
+    page.staff_of(*[lambda p, x, y: p.rest(x + 60, y)] * 2, known)
+    page.staff_of(lambda p, x, y: p.rest(x + 60, y), known, fours)
+    rest = [(None, "whole", {})]
+    tree = score(rest, FOURS, KNOWN, rest, rest, KNOWN, rest, KNOWN, FOURS)
+    assert held(page, tree)[0].what == confirm.AGREES
+    note = tree.getroot().find("part").find("measure").find("note")
+    note.find("rest").set("measure", "yes")
+    assert held(page, tree)[0].what == confirm.AGREES
+    note.find("duration").text = str(2 * DIVISIONS)
+    assert held(page, tree)[0].what == confirm.UNCHECKED
+
+
+# ------------------------------------------------------ the doubts it answers
+
+def verdict(measure, what=confirm.AGREES, why=(), staff=1):
+    return confirm.Verdict("P1", staff, measure, 1, what, list(why))
+
+
+def doubt(kind=confirm.DIFFERING[0], detail="read twice", measure=3, **more):
+    return Doubt(kind, detail, page=1, part="P1", measure=measure, **more)
+
+
+NUMBERS = {"P1": [str(k + 1) for k in range(9)]}
+
+
+def test_the_kinds_answered_are_the_names_the_readers_use():
+    assert confirm.DIFFERING == (two_engines.ENGINES_DIFFER, two_engines.REREAD_DIFFERS,
+                                 transcribe.READINGS_DISAGREE)
+    assert confirm.RHYTHM == rhythm.KIND and confirm.SAW == witness.KIND
+    assert confirm.VOICES == (transcribe.VOICE_RESTS, transcribe.REST_AND_NOTES)
+    assert confirm.HEADS == drawn_bars.HEAD_UNREAD
+
+
+def test_a_confirmed_bar_s_doubt_is_settled_and_keeps_what_it_offers():
+    """Of 199 open `engines-differ` bars on the owner's part 165 are confirmed
+    by the drawing, and none of the 13 bars known wrong is."""
+    one = doubt(suggestions=["the second engine's bar: C5@0/1"], staff=1)
+    fresh, sure = confirm.settle([one], [verdict(3)], NUMBERS)
+    assert one.resolved == "the page's own drawing agrees with the file"
+    assert one.suggestions == ["the second engine's bar: C5@0/1"]
+    assert fresh == [] and sure == {("P1", 3)}
+
+
+@pytest.mark.parametrize("one", [
+    doubt(witness.KIND, "the page draws a fermata in this bar and its file has none"),
+    doubt("notehead-differs", "the page prints a cross notehead"),
+    doubt("key-change-late", "the key signature changes"),
+    doubt("text", "words"), doubt("missing-bars", "the page draws 4 bars in line 2"),
+])
+def test_a_doubt_about_what_the_drawing_was_not_read_for_stays_open(one):
+    confirm.settle([one], [verdict(3)], NUMBERS)
+    assert one.resolved == ""
+
+
+def test_a_doubt_on_both_staves_needs_both_confirmed():
+    both = doubt()
+    confirm.settle([both], [verdict(3), verdict(3, confirm.UNCHECKED, ["x"], staff=2)], NUMBERS)
+    assert both.resolved == ""
+    confirm.settle([both], [verdict(3), verdict(3, staff=2)], NUMBERS)
+    assert both.resolved
+
+
+def test_a_rest_of_several_bars_needs_every_one_of_them_confirmed():
+    many = doubt(detail="this file has 3 bars of rest here where the reading at x has no bar at all")
+    confirm.settle([many], [verdict(3), verdict(4)], NUMBERS)
+    assert many.resolved == ""
+    confirm.settle([many], [verdict(3), verdict(4), verdict(5)], NUMBERS)
+    assert many.resolved
+
+
+def test_bars_missing_before_this_one_need_the_one_before_confirmed_too():
+    gone = doubt(detail="the reading at x has 2 bar(s) just before this one that this file does not")
+    confirm.settle([gone], [verdict(3)], NUMBERS)
+    assert gone.resolved == ""
+    confirm.settle([gone], [verdict(2), verdict(3)], NUMBERS)
+    assert gone.resolved
+
+
+def test_a_contradicted_bar_s_doubt_stays_and_says_what_is_different():
+    one, lower = doubt(), doubt(rhythm.KIND, "the heads fill it")
+    fresh, sure = confirm.settle([lower, one], [verdict(3, confirm.DIFFERS, ["a head more"])], NUMBERS)
+    assert not one.resolved and one.drawing_differs and one.detail.endswith("a head more")
+    assert lower.drawing_differs is None and fresh == [] and sure == set()
+
+
+def test_a_contradicted_bar_nothing_doubted_gets_a_doubt_of_its_own():
+    """Bar 7 of the owner's part: a flat drawn three notes earlier, a natural
+    in the file, and both engines agreed on it."""
+    done = doubt(resolved="taken")
+    fresh, _sure = confirm.settle([done], [verdict(3, confirm.DIFFERS, ["sounds flat"])], NUMBERS)
+    (one,) = [Doubt(**fields) for fields in fresh]
+    assert one.kind == confirm.DRAWN and one.number == "4" and "sounds flat" in one.detail
+    assert review.group(one) == review.DRAWING
+
+
+def result(tmp_path, doubts, confirmed):
+    out = tmp_path / "x.musicxml"
+    file().write(out)
+    return TranscribeResult("x.pdf", "e", out, out, None, [{"id": "P1"}], 9, [], doubts, [],
+                            confirmed=confirmed)
+
+
+def test_a_confirmed_bar_is_not_among_the_bars_to_check_unless_a_doubt_on_it_is_open(tmp_path):
+    """A settled doubt counts a bar as one to check everywhere else, because
+    it records a change somebody should see."""
+    doubts = [doubt(measure=1, resolved=confirm.RESOLVED), doubt(measure=2, resolved="taken"),
+              doubt(measure=3), doubt(measure=3, resolved=confirm.RESOLVED)]
+    assert result(tmp_path, doubts, set()).flagged() == {("P1", 1), ("P1", 2), ("P1", 3)}
+    sure = result(tmp_path, doubts, {("P1", 1), ("P1", 3)})
+    assert sure.flagged() == {("P1", 2), ("P1", 3)}
+    assert sure.flagged_bars() == {(0, 2), (0, 3)}
+
+
+def test_the_hook_reads_the_file_and_touches_no_note_of_it(page, tmp_path, monkeypatch):
+    from sheeets import drawn, noteheads
+
+    monkeypatch.setattr(drawn, "layers", lambda *a: {1: page.layer})
+    monkeypatch.setattr(noteheads, "page_images", lambda *a: {})
+    monkeypatch.setattr(two_engines, "seen_boxes", lambda *a: {1: page.boxes})
+    tree = file(change(MIXED, 0, names="A4"))
+    before = ET.tostring(tree.getroot())
+    spans = [PageRead(page=1, first_measure=0, measures=9, parts=1)]
+    doubts, warnings, said = [doubt(measure=0), doubt(measure=1)], [], []
+    count, sure = two_engines.held_against_drawing(tree, tmp_path, spans, "x.pdf", doubts,
+                                                   warnings, said.append)
+    assert ET.tostring(tree.getroot()) == before and warnings == []
+    assert count == {"agrees": 8, "differs": 1, "unchecked": 0} and len(sure) == 8
+    assert [bool(d.resolved) for d in doubts] == [False, True]
+
+
+def test_a_page_that_cannot_be_held_against_costs_only_that(tmp_path, monkeypatch):
+    from sheeets import drawn
+
+    monkeypatch.setattr(drawn, "layers", lambda *a: 1 / 0)
+    doubts, warnings = [doubt()], []
+    assert two_engines.held_against_drawing(file(), tmp_path, [], "x.pdf", doubts, warnings,
+                                            print) == (None, set())
+    assert not doubts[0].resolved and len(warnings) == 1

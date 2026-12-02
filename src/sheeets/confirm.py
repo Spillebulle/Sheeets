@@ -121,7 +121,8 @@ def _over(mark: vector.Glyph, boxes, wide: bool = False) -> str | None:
         over = (array[:, 0] <= middle) & (middle <= array[:, 2])
         inside = np.nonzero(over & level)[0]
         if not len(inside):
-            hanging = (beside | over) & (array[:, 1] - 0.25 * mark.size <= mark.y) \n                & (mark.y <= array[:, 3] + 0.25 * mark.size)
+            hanging = (beside | over) & (array[:, 1] - 0.25 * mark.size <= mark.y) \
+                & (mark.y <= array[:, 3] + 0.25 * mark.size)
             inside = [k for k in np.nonzero(hanging)[0]
                       if names[k].startswith(("mRest", "rest"))]
     return names[min(inside, key=lambda k: areas[k])] if len(inside) else None
@@ -659,7 +660,8 @@ def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
         and abs(h.mark.y - m.y) <= 0.3 * space for h in heads)), key=lambda m: m.x)
     if lone:                                # a change of key in the middle of a line
         if opens or lone[-1].right > first or lone[0].x - bar.x0 > 4 * space \
-                or any(b.x - a.right > space for a, b in zip(lone, lone[1:])) \n                or any(m.x < lone[-1].x for m in own if not any(m is k for k in lone)):
+                or any(b.x - a.right > space for a, b in zip(lone, lone[1:])) \
+                or any(m.x < lone[-1].x for m in own if not any(m is k for k in lone)):
             raise Unsure("a change of key is drawn here")
         # A clef on its way to the bar after is drawn behind the signature.
         under = {name for _x, name in changes if name} - {"percussion"} or {"G2"}
@@ -1358,7 +1360,8 @@ def _share(layer: vector.Layer, lines: Sequence[ruled.Line], count: int, signs: 
         level = [(abs(mark.x - head.x), k) for k, (head, line) in enumerate(moved)
                  if abs(head.y - mark.y) <= 0.7 * line.space
                  and abs(head.x - mark.x) <= 4 * line.space] if between(mark) else []
-        line = moved[min(level)[1]][1] if level else \n            min(lines, key=lambda one: abs(one.y - mark.y)) if lines else None
+        line = moved[min(level)[1]][1] if level else \
+            min(lines, key=lambda one: abs(one.y - mark.y)) if lines else None
         if line is not None and abs(line.y - mark.y) <= 9 * line.space:
             out[id(line)].append(mark)
     return out
