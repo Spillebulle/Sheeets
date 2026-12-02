@@ -1,6 +1,8 @@
 """Dynamics (p, mf, sfz) on the note or rest the page prints them at.
 
-The first engine reads a dynamic well and places it by a fixed rule: before
+The first engine reads a dynamic well and places it by two fixed rules.  It
+goes to the nearest staff, which on a page with its lines close together is
+often the next one (`_lift`).  And in its bar it goes before
 the first note whose middle stands right of a point half a staff space right
 of the dynamic's middle, and after every note where there is none.  A program
 that lines a dynamic up by its left edge prints a wide one (`mp`, `mf`) with
@@ -50,16 +52,37 @@ NAMES = frozenset(
 # Letters of one dynamic touch: the widest gap between two was 0.00 of the
 # font's height in a drawn part, and the least between two dynamics 0.09.
 TOUCH = 0.05
+# An m, an s or a z is no dynamic alone: it is part of the one this near it.  (One
+# program sets an m 0.1 and more from the p of its mp; its ps touch.)
+NEAR = 0.4
 # A word of a sentence stands no further than this from a dynamic, in font heights.
 BESIDE = 1.0
 # How much of what the detector calls a dynamic the drawing must agree with.
 CONFIRMED = 0.8
 FEWEST = 3
 # A dynamic's anchor stands this near its note, in staff spaces; a move from
-# one note to another wants the new one this much nearer.
-REACH, NEARER = 1.5, 0.5
-# Dynamics needed before the page's own way of lining them up is believed.
-ENOUGH = 8
+# one note to another wants the new one this much nearer.  Where the page does not
+# say how it lines its dynamics up, the new one has to be right over it (`LEVEL`): on
+# a photocopied part that prints them a space left of their notes, an sf was moved
+# off its note to the rest before.
+REACH, NEARER, LEVEL = 1.5, 0.5, 0.5
+# (And only to an earlier one: what the first engine's rule gets wrong is late.
+# In a part written by hand a move to a later note was wrong, and no other
+# page asked for one.)
+# Dynamics needed before the page's own way of lining them up is believed, and
+# half of them have to be this near it.
+ENOUGH, TOGETHER = 12, 0.4
+# A dynamic read over the staff below belongs to the one above where it stands no
+# further under it than this and in line with one of its notes, both in staff spaces.
+# (Nineteen such on seven pieces stood 3.6 to 6.3 under their staff and 0.8 from
+# their note at most; those printed over their own staff 6.2 and more, or 1.0.)
+# Or where it is as far from a note of either to this much (two lines that begin alike,
+# with the dynamic before their first note), and no further than that.
+HANGS, IN_LINE, ALIKE, APART = 7.0, 0.8, 0.3, 2.5
+
+
+# What `alignment` says where it cannot tell: the middles over each other.
+LEVELLED = ("middle", 0.0)
 
 
 @dataclass(frozen=True)
@@ -88,6 +111,15 @@ def _dynamic(name: str) -> str | None:
     return rest if sort == "dynam" and rest in NAMES else None
 
 
+def _in_a_word(held: Sequence[vector.Glyph], every: Sequence[vector.Glyph]) -> bool:
+    """Whether another character of the same font stands close by on the line."""
+    first, last = held[0], held[-1]
+    near = 0.25 * first.size
+    return any(g.font == first.font and abs(g.y - first.y) <= 0.1 * first.size
+               and (-near <= first.x - g.right <= near or -near <= g.x - last.right <= near)
+               for g in every if not any(g is h for h in held))
+
+
 def letters(drawn: Mapping[int, vector.Layer],
             seen: Mapping[int, Sequence[tuple[str, Sequence[float]]]]
             ) -> dict[tuple[str, int], str]:
@@ -102,6 +134,8 @@ def letters(drawn: Mapping[int, vector.Layer],
     A font at least three boxes agree on is a font of dynamics.  Where its
     characters are the letters themselves, its other letters of dynamics are
     believed as well: the one `sfz` of a piece has an s nothing else has.
+
+    A box whose characters are part of a longer word says nothing.
     """
     votes: dict[tuple[str, int], Counter] = defaultdict(Counter)
     boxed: Counter = Counter()
@@ -111,6 +145,8 @@ def letters(drawn: Mapping[int, vector.Layer],
             if name is None:
                 continue
             held = sorted((g for g in layer.glyphs if _inside(g, box)), key=lambda g: g.x)
+            if not held or _in_a_word(held, layer.glyphs):
+                continue
             for font in {g.font for g in held}:
                 mine = [g for g in held if g.font == font]
                 if len(mine) == 1:
@@ -155,7 +191,8 @@ def drawn_words(layer: vector.Layer, named: Mapping[tuple[str, int], str]
     """(the dynamics a page draws, the ones that are a word of a sentence).
 
     A dynamic is a run of touching characters that `named` makes the name of
-    one, with no other character touching it.  With words on both sides of it
+    one (or several, each the name of one); a run that is none is joined with
+    the next where the two are one.  With words on both sides of it
     on its own line it is part of what they say ("of no more than mp, not
     with the tuba"), and not an instruction at that place."""
     found = sorted((g for g in layer.glyphs if g.key in named), key=lambda g: (g.y, g.x))
@@ -173,6 +210,16 @@ def drawn_words(layer: vector.Layer, named: Mapping[tuple[str, int], str]
                 runs[-1].append(glyph)
             else:
                 runs.append([glyph])
+        at = 0
+        while at + 1 < len(runs):
+            one, two = runs[at], runs[at + 1]
+            if two[0].x - one[-1].right <= NEAR * one[0].size \
+                    and (_split([(named[g.key], g) for g in one]) is None
+                         or _split([(named[g.key], g) for g in two]) is None) \
+                    and "".join(named[g.key] for g in [*one, *two]) in NAMES:
+                runs[at:at + 2] = [[*one, *two]]
+            else:
+                at += 1
         for run in runs:
             parts = _split([(named[g.key], g) for g in run])
             if parts is None:
@@ -217,9 +264,9 @@ def alignment(found: Sequence[tuple[Word, places.Bar]]) -> tuple[str, float]:
     are spread out, the notes meant are not.  Too few of them (`ENOUGH`), and
     it is the middles, level."""
     if len(found) < ENOUGH:
-        return "middle", 0.0
+        return LEVELLED
     best = ("middle", 0.0)
-    least = None
+    least, together = None, 0
     for which in ("middle", "left"):
         apart = []
         for word, bar in found:
@@ -234,7 +281,8 @@ def alignment(found: Sequence[tuple[Word, places.Bar]]) -> tuple[str, float]:
             cost += 0.02 * len(apart) * abs(shift if which == "middle" else shift + 0.5)
             if least is None or cost < least - 1e-9:
                 best, least = (which, shift), cost
-    return best
+                together = sum(any(abs(a - shift) <= TOGETHER for a in each) for each in apart)
+    return best if 2 * together >= len(apart) else LEVELLED
 
 
 def nearest(word: Word, bar: places.Bar, way: tuple[str, float]
@@ -336,19 +384,24 @@ class Held:
 
 
 def _stands_at(measure: ET.Element, direction: ET.Element, staff: int) -> int | None:
-    at, after = 0, False
+    """The start of the first note or rest of a staff at or after the place
+    the file gives a direction (`<offset>` counted); None past the last."""
+    at, place, later = 0, None, []
+    voice = True            # still the voice the direction stands in
     for child in measure:
         if child is direction:
-            after = True
-        elif child.tag in ("backup", "forward"):
-            if after:
-                return None
-            at += drawn_mod._ticks(child) * (1 if child.tag == "forward" else -1)
-        elif child.tag == "note" and child.find("grace") is None and child.find("chord") is None:
-            if after and (child.findtext("staff") or "1").strip() == str(staff):
-                return at
+            text = (child.findtext("offset") or "0").strip()
+            place = at + (int(text) if text.lstrip("-").isdigit() else 0)
+        elif child.tag == "backup":
+            voice = voice and place is None
+            at -= drawn_mod._ticks(child)
+        elif child.tag == "forward":
             at += drawn_mod._ticks(child)
-    return None
+        elif child.tag == "note" and child.find("grace") is None and child.find("chord") is None:
+            if voice and (child.findtext("staff") or "1").strip() == str(staff):
+                later.append(at)
+            at += drawn_mod._ticks(child)
+    return min((start for start in later if start >= place), default=None)
 
 
 def held(part: ET.Element, span) -> list[Held]:
@@ -357,8 +410,7 @@ def held(part: ET.Element, span) -> list[Held]:
     for index, measure in enumerate(drawn_mod._page_measures(part, span), span.first_measure):
         for direction in measure.findall("direction"):
             marks = [mark for group in direction.iter("dynamics") for mark in group]
-            if len(marks) != 1 or not drawn_mod._only(direction, "dynamics") \
-                    or direction.find("offset") is not None:
+            if len(marks) != 1 or not drawn_mod._only(direction, "dynamics"):
                 continue
             text = (direction.findtext("staff") or "1").strip()
             staff = int(text) if text.isdigit() else 1
@@ -382,6 +434,11 @@ def _put(measure: ET.Element, note: ET.Element, direction: ET.Element) -> None:
     measure.insert(at, direction)
 
 
+def _no_offset(direction: ET.Element) -> None:
+    for offset in direction.findall("offset"):
+        direction.remove(offset)
+
+
 def _move(measure: ET.Element, direction: ET.Element, note: ET.Element) -> None:
     """Move a dynamic to a note.  A hairpin that stopped before it still does:
     the first engine writes the signs of a bar left to right, so a stop the
@@ -392,6 +449,7 @@ def _move(measure: ET.Element, direction: ET.Element, note: ET.Element) -> None:
     was = next(k for k, child in enumerate(children) if child is direction)
     between = [c for c in children[to:was] if c.tag == "direction"]
     measure.remove(direction)
+    _no_offset(direction)
     if not any(_starts_hairpin(c) for c in between):
         for stop in between:
             if drawn_mod._only(stop, "wedge"):
@@ -426,8 +484,9 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     `seen` is each page's detections as (class, box).  The drawing is
     believed about which dynamics there are only where at least three of the
     detector's, and four in five of them that lie on any character of a
-    dynamic, are the dynamic the drawing has there; and only in a file of one
-    staff, where a dynamic cannot be another staff's.
+    dynamic, are the dynamic the drawing has there.  In a file of several
+    parts, where a dynamic between two staves may be either's, none is put in
+    or renamed; one is taken out where no staff has it drawn in that bar.
     """
     staves = witness._staves(tree)
     if not staves:
@@ -451,7 +510,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             if not on:
                 unread.setdefault(page, []).append(Word(name, box[0], box[2],
                                                         (box[1] + box[3]) / 2))
-    trusted = len(staves) == 1 and lying >= FEWEST and lying >= CONFIRMED * boxes
+    trusted = lying >= FEWEST and lying >= CONFIRMED * boxes
     if not trusted:
         words = {}
     by_page = {span.page: places.on_page(tree, span, readings.get(span.page)) for span in spans}
@@ -459,9 +518,10 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
         if span.page not in words:
             words[span.page] = _boxes(by_page[span.page])
 
+    under = _under(by_page)
+
     def bar_of(page: int, word: Word) -> places.Bar | None:
-        row = places.line_at(by_page[page], word.y)
-        return places.bar_at(row, word.middle) if row else None
+        return _bar_of(word, by_page[page], under)
 
     standing = {span.page: [(word, bar_of(span.page, word)) for word in words[span.page]]
                 for span in spans}
@@ -473,30 +533,120 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     out: list[dict] = []
     for span in spans:
         certain = trusted and span.page in drawn
+        lifted = _lift(staves, span, standing[span.page], ways[certain], under,
+                       by_page[span.page])
         out += _page(staves, span, standing[span.page], ways[certain], certain,
-                     unread.get(span.page, []), by_page[span.page])
+                     unread.get(span.page, []), by_page[span.page], lifted)
     return out
+
+
+def _lift(staves, span, standing: list, way, under: bool | None,
+          bars: Sequence[places.Bar]) -> list[str]:
+    """Put each dynamic the reader gave the staff below back on the one it is
+    printed under, in the file and in `standing`; what was moved, in words.
+
+    The first engine gives a dynamic to the nearest staff.  Under a staff with
+    low notes, accents or a word below it, and on a page with its lines close
+    together, that is the next line: eight dynamics of a photocopied march
+    stood six to eight bars late, over bars that print none.  Only where the
+    piece prints its dynamics under their staff, and the dynamic is in line
+    with a note there as well as with any of the staff below.  Not in a part
+    of two staves, where between them is where its dynamics are."""
+    if not under or any(number > 1 for _part, number in staves):
+        return []
+    said = []
+    rows = places.lines(bars)
+    for k, (word, bar) in enumerate(standing):
+        if bar is None or word.y > (bar.top + bar.bottom) / 2:
+            continue
+        at = next(n for n, row in enumerate(rows) if any(b is bar for b in row))
+        above = places.bar_at(rows[at - 1], word.middle) if at else None
+        if above is None or above.row == bar.row and above.index == bar.index:
+            continue
+        mine, its = nearest(word, above, way), nearest(word, bar, way)
+        alike = mine is not None and its is not None and abs(mine[1] - its[1]) <= ALIKE
+        if mine is None or abs(mine[1]) > (APART if alike else IN_LINE) \
+                or word.y - max(b.bottom for b in rows[at - 1]) > HANGS * above.space \
+                or its is not None and not alike and abs(mine[1]) > abs(its[1]):
+            continue
+        standing[k] = (word, above)
+        if any(h.index == above.index and h.name == word.name
+               for h in held(staves[above.row][0], span)):
+            continue
+        old, new = (staves[b.row][0].findall("measure")[b.index] for b in (bar, above))
+        match = next((h for h in held(staves[bar.row][0], span)
+                      if h.index == bar.index and h.name == word.name), None)
+        start = starts(new, 1, above)[mine[0]]
+        if match is None:       # nothing of the bar below was kept, or only its notes
+            direction = _new(word.name, False, None)
+            said.append(f"{word.name} put in under bar {new.get('number')}; it was read over bar "
+                        f"{old.get('number')}, on the staff below, and is not in the file")
+        else:
+            direction = match.direction
+            old.remove(direction)
+            _no_offset(direction)
+            direction.set("placement", "below")
+            said.append(f"{word.name} from over bar {old.get('number')} to under bar "
+                        f"{new.get('number')}, on the staff above it")
+        if start is not None:
+            _put(new, _onsets(new, 1)[0][start], direction)
+        else:
+            drawn_mod._put(new, drawn_mod.slot(new, 1, above, word.middle, 0.5 * above.space),
+                           direction)
+    return said
+
+
+def _read(bars: Sequence[places.Bar]) -> list[tuple[str, Sequence[float], places.Bar]]:
+    """(name, box, bar) of each dynamic the first engine's reading kept."""
+    return [(_dynamic(str(witness._value(token, "cls") or "")), token["box"], bar)
+            for bar in bars for token in bar.tokens
+            if "box" in token and witness._real(token) >= witness.REAL
+            and _dynamic(str(witness._value(token, "cls") or ""))]
+
+
+def _under(by_page: Mapping[int, Sequence[places.Bar]]) -> bool | None:
+    """Whether a piece prints its dynamics under their staff (True) or over
+    it, by the staff the reader gave each; None where it read none, or fewer than
+    four in seven on one side."""
+    sides = Counter(box[1] + box[3] > bar.top + bar.bottom
+                    for bars in by_page.values() for _name, box, bar in _read(bars))
+    side, n = sides.most_common(1)[0] if sides else (None, 0)
+    return side if 7 * n >= 4 * sum(sides.values()) else None
+
+
+def _bar_of(word: Word, bars: Sequence[places.Bar], under: bool | None) -> places.Bar | None:
+    """The bar a dynamic is in: the one the reader gave it, if it read it
+    (right for every dynamic of the part it was checked on; a bar box that
+    runs past its barline is not); else the bar that holds its place on the
+    nearest staff with the dynamic on the side they are printed on.  (The
+    nearest staff alone is wrong where lines are close: an mf under a low
+    note stands nearer the staff below.)"""
+    for _name, box, bar in _read(bars):
+        if _over(word, box):
+            return bar
+    row = places.line_at(bars, word.y, above=None if under is None else not under)
+    return places.bar_at(row, word.middle) if row else None
 
 
 def _boxes(bars: Sequence[places.Bar]) -> list[Word]:
     """The dynamics the first engine's reading kept, by their boxes."""
-    out = []
-    for bar in bars:
-        for token in bar.tokens:
-            name = _dynamic(str(witness._value(token, "cls") or ""))
-            if name and "box" in token and witness._real(token) >= witness.REAL:
-                box = token["box"]
-                out.append(Word(name, box[0], box[2], (box[1] + box[3]) / 2))
-    return out
+    return [Word(name, box[0], box[2], (box[1] + box[3]) / 2) for name, box, _bar in _read(bars)]
 
 
 def _page(staves, span, standing, way, certain: bool, unread: Sequence[Word],
-          bars: Sequence[places.Bar]) -> list[dict]:
-    moved, fresh, renamed, taken, lost = [], [], [], [], []
+          bars: Sequence[places.Bar], lifted: Sequence[str] = ()) -> list[dict]:
+    moved = list(lifted)
+    fresh, renamed, taken, lost = [], [], [], []
+    single = len({id(part) for part, _n in staves}) == 1
+    drawn_here = {(bar.index, word.name) for word, bar in standing if bar is not None}
     for part in {id(p): p for p, _n in staves}.values():
         measures = part.findall("measure")
-        several = sum(1 for p, _n in staves if p is part) > 1
         file = held(part, span)
+        # Written in a direction with something else in it: the file has those.
+        mixed = Counter((index, mark.tag) for index, measure in enumerate(
+            drawn_mod._page_measures(part, span), span.first_measure)
+            for group in measure.iter("dynamics") for mark in group)
+        mixed.subtract((h.index, h.name) for h in file)
         here = [(word, bar) for word, bar in standing
                 if bar is not None and staves[bar.row][0] is part]
         # Which dynamic of the file each printed one is: same bar, same name,
@@ -514,13 +664,16 @@ def _page(staves, span, standing, way, certain: bool, unread: Sequence[Word],
                     left = [h for h in left if h is not match]
                     paired.append((word, bar, match))
                 else:
-                    over.append((word, bar))
+                    if mixed[(index, word.name)] > 0:
+                        mixed[(index, word.name)] -= 1
+                    else:
+                        over.append((word, bar))
             for word, bar in over:
                 # one for one and no other way round: it was read as another
-                match = mine[0] if certain and len(mine) == len(over) == 1 else None
+                match = mine[0] if certain and single and len(mine) == len(over) == 1 else None
                 if match is not None:
                     left = [h for h in left if h is not match]
-                if match is not None or certain:
+                if match is not None or certain and single:
                     paired.append((word, bar, match))
         targets: Counter = Counter()
         wanted = []
@@ -541,7 +694,11 @@ def _page(staves, span, standing, way, certain: bool, unread: Sequence[Word],
                     match.mark.tag = word.name
                 if start is None or targets[(bar.index, start)] > 1 or start == match.start:
                     continue
+                if match.start is not None and match.start < start:
+                    continue               # its rule only ever writes one late
                 if match.start is not None:
+                    if way == LEVELLED and abs(near[1]) > LEVEL:
+                        continue
                     later = sorted(s for s in every if s > start)
                     at = begins.index(match.start) if match.start in begins else \
                         near[0] + 1 if later[:1] == [match.start] else len(begins)
@@ -551,7 +708,8 @@ def _page(staves, span, standing, way, certain: bool, unread: Sequence[Word],
                 moved.append(f"{word.name} in bar {number} to {_where(start, every)} "
                              f"(was {_where(match.start, every)})")
                 continue
-            direction = _new(word.name, word.y < bar.top, None)
+            direction = _new(word.name, word.y < bar.top,
+                             staves[bar.row][1] if len(staves) > 1 else None)
             if start is not None:
                 _put(measure, every[start], direction)
             else:
@@ -559,7 +717,7 @@ def _page(staves, span, standing, way, certain: bool, unread: Sequence[Word],
                     measure, staves[bar.row][1], bar, word.middle, 0.5 * bar.space), direction)
             fresh.append(f"{word.name} in bar {number}"
                          + (f" at {_where(start, every)}" if start is not None else ""))
-        if not certain or several:
+        if not certain:
             continue
         # What is left of the file's is not drawn in any bar known -- unless
         # it is one of the drawn that stand over no known bar.
@@ -567,13 +725,15 @@ def _page(staves, span, standing, way, certain: bool, unread: Sequence[Word],
         known = {bar.index for bar in bars}
         for other in left:
             match = next((w for w in [*loose, *unread] if w.name == other.name), None)
+            if not single and (other.index, other.name) in drawn_here:
+                continue
             if match is not None:
                 loose = [w for w in loose if w is not match]
                 unread = [w for w in unread if w is not match]
             elif other.index in known or not loose:
                 measures[other.index].remove(other.direction)
                 taken.append(f"{other.name} in bar {measures[other.index].get('number')}")
-        lost = [word.name for word in loose]
+        lost = [word.name for word in loose] if single else []
     out = []
     if moved or fresh or renamed or taken:
         said = [f"{len(found)} {what}: {', '.join(found)}" for found, what in (

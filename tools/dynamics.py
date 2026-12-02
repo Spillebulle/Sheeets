@@ -63,6 +63,8 @@ def dynamics(part: ET.Element) -> list[list[tuple[Fraction, str]]]:
             elif child.tag == "forward":
                 at += _number(child, "duration") / divisions
             elif child.tag == "note":
+                found += [(at, mark.tag) for held in child.findall("notations/dynamics")
+                          for mark in held]
                 if child.find("chord") is None and child.find("grace") is None:
                     starts.add(at)
                     at += _number(child, "duration") / divisions

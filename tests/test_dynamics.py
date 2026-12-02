@@ -112,13 +112,13 @@ def _held(tree):
     return out
 
 
-# Ten dynamics, all with their left edge 8 px left of their head's: enough to
+# Twelve dynamics, all with their left edge 8 px left of their head's: enough to
 # see how the page lines them up.
-USUAL = [("mf" if bar % 2 else "p", bar, 0) for bar in range(10)]
+USUAL = [("mf" if bar % 2 else "p", bar, 0) for bar in range(12)]
 
 
 def _page(*more, usual=USUAL):
-    """(what the reader kept, the file it writes of it) for the usual ten and
+    """(what the reader kept, the file it writes of it) for the usual twelve and
     `more` as (name, bar, the note it is printed at, the note the file has it at)."""
     read = [(name, bar, _ink(name, bar, n)) for name, bar, n in usual]
     at = {bar: [(n, _dyn(name))] for name, bar, n in usual}
@@ -137,21 +137,21 @@ def test_a_dynamic_under_the_last_note_of_a_bar_is_written_at_that_note():
     a bar.  The first engine wrote it after that rest, and a player saw it
     in the next bar.  Eighteen of the part's 132 dynamics stood one note late
     so, or after the last one."""
-    read, bars, count = _page(("mf", 10, 3, 4))
+    read, bars, count = _page(("mf", 12, 3, 4))
     tree = _score(*bars)
     found = _run(tree, count, read)
-    assert (10, 3, "mf") in _held(tree) and (10, 4, "mf") not in _held(tree)
+    assert (12, 3, "mf") in _held(tree) and (12, 4, "mf") not in _held(tree)
     assert found[0]["resolved"] == dynamics.PLACED
-    assert "mf in bar 11 to note or rest 4 (was after the last note)" in found[0]["detail"]
+    assert "mf in bar 13 to note or rest 4 (was after the last note)" in found[0]["detail"]
 
 
 def test_a_dynamic_written_one_note_late_goes_back_and_the_others_stay():
-    read, bars, count = _page(("mf", 10, 1, 2))
+    read, bars, count = _page(("mf", 12, 1, 2))
     tree = _score(*bars)
     before = _held(_score(*bars))
     _run(tree, count, read)
-    assert [h for h in _held(tree) if h[0] != 10] == [h for h in before if h[0] != 10]
-    assert [h for h in _held(tree) if h[0] == 10] == [(10, 1, "mf")]
+    assert [h for h in _held(tree) if h[0] != 12] == [h for h in before if h[0] != 12]
+    assert [h for h in _held(tree) if h[0] == 12] == [(12, 1, "mf")]
 
 
 def test_a_file_whose_dynamics_stand_where_they_are_printed_is_not_touched():
@@ -168,9 +168,9 @@ def test_the_page_says_whether_it_lines_dynamics_up_by_their_left_or_their_middl
     each other.  A wide dynamic between two close notes is the nearer one's
     only once that is known."""
     from sheeets import places
-    tree = _score(*[_bar()] * 10)
-    bars = {b.index: b for b in places.on_page(tree, _spans(10)[0], _reading(10))}
-    names = ["p", "mf", "pp", "sfz", "ppp", "f", "mp", "ff", "mf", "ppp"]
+    tree = _score(*[_bar()] * 12)
+    bars = {b.index: b for b in places.on_page(tree, _spans(12)[0], _reading(12))}
+    names = ["p", "mf", "pp", "sfz", "ppp", "f", "mp", "ff", "mf", "ppp", "p", "mf"]
     left = [(dynamics.Word(name, *_ink(name, k, 1)[::2], 200.0), bars[k])
             for k, name in enumerate(names)]
     which, shift = dynamics.alignment(left)
@@ -186,7 +186,7 @@ def test_the_page_says_whether_it_lines_dynamics_up_by_their_left_or_their_middl
 
 def test_a_dynamic_halfway_between_two_notes_is_left_where_it_was():
     read, bars, count = _page()
-    read.append(("f", 10, _ink("f", 10, 1, left=-8 + STEP / 2)))
+    read.append(("f", 12, _ink("f", 12, 1, left=-8 + STEP / 2)))
     bars.append(_bar((2, _dyn("f"))))
     tree = _score(*bars)
     assert _run(tree, count + 1, read) == []
@@ -196,7 +196,7 @@ def test_two_dynamics_over_one_long_note_are_not_put_on_top_of_each_other():
     """"f" and then "p" under one held note: both are nearest that note, and
     only one of them begins with it."""
     read, bars, count = _page()
-    read += [("f", 10, _ink("f", 10, 3)), ("p", 10, _ink("p", 10, 3, left=12.0))]
+    read += [("f", 12, _ink("f", 12, 3)), ("p", 12, _ink("p", 12, 3, left=12.0))]
     bars.append(_bar((3, _dyn("f")), (4, _dyn("p"))))
     tree = _score(*bars)
     assert _run(tree, count + 1, read) == []
@@ -204,12 +204,12 @@ def test_two_dynamics_over_one_long_note_are_not_put_on_top_of_each_other():
 
 def test_a_hairpin_that_led_to_a_dynamic_still_stops_before_it():
     read, bars, count = _page()
-    read.append(("mf", 10, _ink("mf", 10, 3)))
+    read.append(("mf", 12, _ink("mf", 12, 3)))
     bars.append(_bar((1, _wedge("crescendo")), (4, _wedge("stop")), (4, _dyn("mf"))))
     tree = _score(*bars)
     _run(tree, count + 1, read)
-    assert [h for h in _held(tree) if h[0] == 10] == [
-        (10, 1, "crescendo"), (10, 3, "stop"), (10, 3, "mf")]
+    assert [h for h in _held(tree) if h[0] == 12] == [
+        (12, 1, "crescendo"), (12, 3, "stop"), (12, 3, "mf")]
 
 
 def test_on_a_scan_nothing_is_put_in_or_taken_out():
@@ -217,11 +217,11 @@ def test_on_a_scan_nothing_is_put_in_or_taken_out():
     box with none in the file and one in the file with no box are one
     reader's two opinions."""
     read, bars, count = _page()
-    read.append(("sfz", 10, _ink("sfz", 10, 2)))
+    read.append(("sfz", 12, _ink("sfz", 12, 2)))
     bars += [_bar(), _bar((0, _dyn("p")))]
     tree = _score(*bars)
     assert _run(tree, count + 2, read) == []
-    assert (11, 0, "p") in _held(tree) and not [h for h in _held(tree) if h[2] == "sfz"]
+    assert (13, 0, "p") in _held(tree) and not [h for h in _held(tree) if h[2] == "sfz"]
 
 
 # ------------------------------------------------------------ on a drawn page
@@ -234,7 +234,7 @@ def _drawn(read, code=ord):
 def test_the_letters_of_dynamics_are_learned_from_the_detectors_boxes_not_a_table():
     """A browser that printed a part to PDF again had moved most of its music
     characters into private codes."""
-    read, _bars, _count = _page(("sfz", 10, 1, 1))
+    read, _bars, _count = _page(("sfz", 12, 1, 1))
     moved = {c: 0xE100 + k for k, c in enumerate("mpfsz")}
     layer = vector.Layer(glyphs=_drawn(read, code=moved.get))
     named = dynamics.letters({1: layer}, {1: [(f"dynam_{n}", b) for n, _at, b in read]})
@@ -256,41 +256,41 @@ def test_the_p_of_a_word_is_not_a_dynamic_however_often_the_detector_says_so():
 
 def test_a_dynamic_the_page_does_not_draw_is_taken_out_and_one_it_draws_is_put_in():
     read, bars, count = _page()
-    missed = ("sfz", 10, _ink("sfz", 10, 2))
-    ghost = [200.0 + 11 * BAR, 40.0, 216.0 + 11 * BAR, 60.0]
+    missed = ("sfz", 12, _ink("sfz", 12, 2))
+    ghost = [200.0 + 13 * BAR, 40.0, 216.0 + 13 * BAR, 60.0]
     bars += [_bar(), _bar((0, _dyn("p")))]
     tree = _score(*bars)
-    found = _run(tree, count + 2, [*read, ("p", 11, ghost)], drawn=_drawn([*read, missed]))
+    found = _run(tree, count + 2, [*read, ("p", 13, ghost)], drawn=_drawn([*read, missed]))
     held = _held(tree)
-    assert (10, 2, "sfz") in held and not [h for h in held if h[0] == 11]
+    assert (12, 2, "sfz") in held and not [h for h in held if h[0] == 13]
     assert [f["resolved"] for f in found] == [dynamics.DRAWN]
-    assert "put in: sfz in bar 11 at note or rest 3" in found[0]["detail"]
-    assert "does not draw there: p in bar 12" in found[0]["detail"]
+    assert "put in: sfz in bar 13 at note or rest 3" in found[0]["detail"]
+    assert "does not draw there: p in bar 14" in found[0]["detail"]
 
 
 def test_a_dynamic_read_as_another_is_what_the_page_draws():
     read, bars, count = _page()
     bars.append(_bar((0, _dyn("f"))))
-    printed = ("p", 10, _ink("p", 10, 0))
+    printed = ("p", 12, _ink("p", 12, 0))
     tree = _score(*bars)
-    found = _run(tree, count + 1, [*read, ("f", 10, printed[2])], drawn=_drawn([*read, printed]))
-    assert (10, 0, "p") in _held(tree) and (10, 0, "f") not in _held(tree)
-    assert "p in bar 11 (was f)" in found[0]["detail"]
+    found = _run(tree, count + 1, [*read, ("f", 12, printed[2])], drawn=_drawn([*read, printed]))
+    assert (12, 0, "p") in _held(tree) and (12, 0, "f") not in _held(tree)
+    assert "p in bar 13 (was f)" in found[0]["detail"]
 
 
 def test_a_dynamic_in_the_middle_of_a_sentence_is_not_one_to_play():
     """"accents of no more than mp, not with the tuba", in a box over the
     staff, was an mp at the end of its bar."""
     read, bars, count = _page()
-    box = _ink("mp", 10, 2)
+    box = _ink("mp", 12, 2)
     bars.append(_bar((2, _dyn("mp"))))
     words = _characters("than", [box[0] - 62, 0, 0, box[3]], font="Text") \
         + _characters("not", [box[2] + 6, 0, 0, box[3]], font="Text")
     for word, stays in ((words, False), (words[4:], True)):     # "mp dolce" is one to play
         tree = _score(*bars)
-        _run(tree, count + 1, [*read, ("mp", 10, box)],
-             drawn=_drawn([*read, ("mp", 10, box)]) + word)
-        assert ((10, 2, "mp") in _held(tree)) is stays
+        _run(tree, count + 1, [*read, ("mp", 12, box)],
+             drawn=_drawn([*read, ("mp", 12, box)]) + word)
+        assert ((12, 2, "mp") in _held(tree)) is stays
 
 
 def test_touching_letters_are_one_dynamic_and_two_dynamics_side_by_side_are_two():
@@ -319,7 +319,7 @@ def test_a_drawing_the_detector_does_not_agree_with_is_only_used_as_a_scan_is():
 
 def test_a_drawn_dynamic_over_no_known_bar_keeps_the_files_and_is_said_where_it_has_none():
     read, bars, count = _page()
-    off = _ink("sfz", 12, 0)                       # right of every bar the reading has
+    off = _ink("sfz", 14, 0)                       # right of every bar the reading has
     for kept in (True, False):
         tree = _score(*bars[:-1], _bar((0, _dyn("mf")), *([(3, _dyn("sfz"))] if kept else [])))
         found = _run(tree, count, read, drawn=_drawn([*read, ("sfz", 12, off)]))
