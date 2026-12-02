@@ -170,6 +170,12 @@ def engraved(name: str, holder: Path, engraver: str, how: str, seed: int) -> Cou
     tree = roundtrip.to_musicxml(case)
     texts = texts_for(len(tree.getroot().find("part").findall("measure")),
                       random.Random(f"{seed}-{name}"))
+    if engraver == "verovio":
+        # The note of a metronome mark comes out of this renderer as boxes (no
+        # font it has holds the sign), which is no test of anything.
+        texts = [(bar, "tempo", words.split("|")[0], above) if kind == "mark" else
+                 (bar, kind, words, above) for bar, kind, words, above in texts
+                 if kind != "mark" or not words.startswith("|")]
     put(tree, texts)
     holder.mkdir(parents=True, exist_ok=True)
     truth = holder / "truth.musicxml"
@@ -317,8 +323,8 @@ def main() -> int:
                     continue
                 print(f"  {name} {args.engraver} {how}", flush=True)
                 try:
-                    total += engraved(name, args.workdir / f"{name}-{args.seed}", args.engraver,
-                                      how, args.seed)
+                    holder = args.workdir / f"{name}-{args.engraver}-{args.seed}"
+                    total += engraved(name, holder, args.engraver, how, args.seed)
                 except Exception as exc:  # a piece that cannot be read is a result too
                     total["-", "not read"] += 1
                     print(f"    not read: {str(exc).strip().splitlines()[-1][:200]}")

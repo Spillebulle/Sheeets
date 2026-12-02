@@ -116,6 +116,14 @@ def test_a_line_that_begins_with_con_began_in_the_one_before_it():
     assert one.printed.text == "Allegro con fuoco."
 
 
+def test_two_words_whose_letters_do_not_say_the_same_line_are_joined_by_what_they_say():
+    """"snares" is all small letters and an italic "off" goes under the line:
+    half the size of each other, and 10 px apart."""
+    (one,) = st._joined([_found("snares", 100, 395, size=30.0),
+                         _found("off", 205, 405, sure=False, size=60.0)])
+    assert one.printed.text == "snares off" and one.sure
+
+
 def test_a_sure_start_and_an_unsure_end_are_one_text_that_is_not_sure():
     """What is written of a line is all of it or none."""
     (one,) = st._joined([_found("China cym.", 100), _found("if pxss.", 320, sure=False)])
@@ -130,6 +138,9 @@ def test_a_sure_line_set_against_one_that_was_not_read_is_half_a_text():
     far = _found("rall.", 100, 240)
     st._whole([over, far])
     assert far.sure
+    first, beside = _found("Sus.", 100), _found("CdM", 190, 112, sure=False)
+    st._whole([first, beside])
+    assert not first.sure and "beside" in first.why
 
 
 def test_two_readings_that_differ_need_a_third_and_none_against_them():

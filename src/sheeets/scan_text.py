@@ -102,7 +102,7 @@ COMPANY = frozenset("mosso tempo fuoco moto brio anima spirito grazia forza brav
                     "espressione movimento".split())
 # A line that ends in one of these goes on in the next line.
 UNFINISHED = frozenset("with on off the and as at of to take by for from without di con al alla "
-                       "all e ed un il la in into piu".split())
+                       "all e ed un il la in into piu ma con non".split())
 
 # What tesseract's English cannot spell.
 ACCENTED = {"piu": "più", "massig": "mässig", "bouche": "bouché"}
@@ -421,7 +421,10 @@ def note_before(ink: Ink, eq: Piece, foot: float, size: float
     dotted, dot = False, (0, 0)
     if runs and runs[-1][1] - runs[-1][0] < 0.22 * size:
         dot = runs.pop()
-        dotted = bool(runs) and dot[0] - runs[-1][1] < 0.3 * size
+        # the end of an eighth's flag hangs down there too, from the stem
+        hung = ink.image[int(foot - 0.6 * size):int(foot - 0.4 * size), a + dot[0]:a + dot[1]]
+        dotted = bool(runs) and dot[0] - runs[-1][1] < 0.3 * size and not (
+            hung.size and float((ink.paper - hung).mean()) > 0.15 * ink.dark)
     if not runs:
         return None
     x0, x1 = runs[-1][0] + a, runs[-1][1] + a
@@ -807,10 +810,16 @@ def _joined(found: list[Found]) -> list[Found]:
             if a.unit or b.unit or g.sure and f.sure and not _one_text(a.text, b.text):
                 continue                      # "Vivace" beside "Vivo": two texts
             large = max(a.size, size)
-            if abs(a.box[3] - 0.2 * a.size - b.box[3] + 0.2 * b.size) <= max(2.0, 0.07 * large) \
-                    and -0.2 * large < b.box[0] - a.box[2] < (
-                        1.7 if g.sure and f.sure else 0.95) * large \
-                    and min(a.size, size) > 0.65 * large:
+            apart = b.box[0] - a.box[2]
+            level = abs(a.box[3] - 0.2 * a.size - b.box[3] + 0.2 * b.size) \
+                <= max(2.0, 0.07 * large) and min(a.size, size) > 0.65 * large \
+                and -0.2 * large < apart < (1.7 if g.sure and f.sure else 0.95) * large
+            # "snares" has no tall letter and "off" in italics two that go under
+            # the line: neither says where the line is, and the words do.
+            said = g.agree and f.agree and known(f"{a.text} {b.text}") \
+                and 0 < apart < 0.6 * large \
+                and min(a.box[3], b.box[3]) - max(a.box[1], b.box[1]) > 0.5 * min(a.size, size)
+            if level or said:
                 a.text = f"{a.text} {b.text}"
                 a.box = (a.box[0], min(a.box[1], b.box[1]), b.box[2], max(a.box[3], b.box[3]))
                 a.size, a.bold = large, a.bold or b.bold
@@ -829,19 +838,23 @@ def _joined(found: list[Found]) -> list[Found]:
 def _whole(found: list[Found]) -> list[Found]:
     """A sure line set close over or under one of its size that was not read
     surely is half a text, and is not sure: a hand-lettered "molto" over
-    "rall." came back as "rall."."""
+    "rall." came back as "rall.".  So is one with an unread word close beside
+    it ("Sus." and a "cym." no reading could make out)."""
     for f in [f for f in found if f.sure and not f.printed.unit]:
         a = f.printed
         for g in found:
             b = g.printed
             if g.sure or b.unit or sum(c.isalpha() for c in b.text) < LETTERS:
                 continue
-            large = max(a.size, b.size)
+            large, small = max(a.size, b.size), min(a.size, b.size)
             apart = abs((a.box[3] - 0.2 * a.size) - (b.box[3] - 0.2 * b.size))
-            if 0.6 * large < apart < 1.4 * large and min(a.size, b.size) > 0.75 * large \
-                    and min(a.box[2], b.box[2]) - max(a.box[0], b.box[0]) > 0.3 * min(
-                        a.box[2] - a.box[0], b.box[2] - b.box[0]):
+            shared = min(a.box[2], b.box[2]) - max(a.box[0], b.box[0])
+            if 0.6 * large < apart < 1.4 * large and small > 0.75 * large \
+                    and shared > 0.3 * min(a.box[2] - a.box[0], b.box[2] - b.box[0]):
                 f.sure, f.why = False, "the line over or under it was not read surely"
+                break
+            if apart <= 0.6 * large and -0.8 * large < shared <= 0.2 * large:
+                f.sure, f.why = False, "the word beside it was not read surely"
                 break
     return found
 
