@@ -497,7 +497,8 @@ def _dots(marks: Sequence[vector.Glyph], signs: Signs, heads: Sequence[Head],
         lengthens[0][2].dots += 1
         others = [o for o in lengthens[1:] if abs(o[0] - lengthens[0][0]) <= 0.4 * space
                   and not (isinstance(o[2], Head) and isinstance(lengthens[0][2], Head))]
-        if others:
+        if others or isinstance(lengthens[0][2], Event) and any(
+                isinstance(o[2], Head) and o[0] <= 1.5 * space for o in lengthens):
             raise Unsure("a dot that may belong to more than one sign")
 
 
@@ -627,7 +628,7 @@ def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
     accidentals = [m for m, name in named if name and name.startswith("accid_")]
     if opens:
         state.clef = state.key = None
-    changes = [(bar.x0 - 1.0, state.clef)]
+    changes = [(bar.x0 - space, state.clef)]
     for mark in clefs:
         name = signs.names[mark.key].split("_", 1)[1]
         name = "percussion" if name == "perc" else name
@@ -1063,6 +1064,11 @@ def hold(page: DrawnBar, held: FileBar, metre: tuple[int, int] | None) -> list[s
         return [f"the page draws {played} head(s) in this bar and the file has {written} note(s)"]
     rests = [sum(1 for e in big if e.rest), sum(1 for n in notes if n.rest)]
     if rests[0] != rests[1]:
+        if played and rests[0] - rests[1] == sum(
+                1 for e in big if e.rest and e.value == "whole" and not e.dots):
+            # The rest of a voice that is silent all through the bar, left out
+            # of the file: no note is wrong, and it is the same bar after bar.
+            raise Unsure("a voice of rest beside another")
         return [f"the page draws {rests[0]} rest(s) in this bar and the file has {rests[1]}"]
     if len(big) != len(notes):
         raise Unsure("the page's stems and the file's chords are not the same")
@@ -1344,7 +1350,9 @@ def _share(layer: vector.Layer, lines: Sequence[ruled.Line], count: int, signs: 
            ) -> dict[int, list[vector.Glyph]]:
     """id(line) -> the characters that are its own: those nearest it, but a
     head between two staves of a system belongs to the one its ledger lines
-    lead to, and what stands level with such a head goes with it."""
+    lead to, and what stands level with such a head goes with it.  A dot goes
+    with the head before it: that of a note six spaces over its staff was
+    nearer the line above."""
     out: dict[int, list[vector.Glyph]] = defaultdict(list)
     moved: list[tuple[vector.Glyph, ruled.Line]] = []
     rest: list[vector.Glyph] = []
@@ -1369,13 +1377,25 @@ def _share(layer: vector.Layer, lines: Sequence[ruled.Line], count: int, signs: 
         for line in leads if len(leads) == 1 else pair:      # on both: neither bar will agree
             moved.append((mark, line))
             out[id(line)].append(mark)
+    def nearest(mark: vector.Glyph) -> ruled.Line:
+        return min(lines, key=lambda one: abs(one.y - mark.y))
+
+    heads = [h for h in rest if signs.names.get(h.key) in ("black", "half", "whole")]
     for mark in rest:
+        if signs.names.get(mark.key) == "dot" and not between(mark):
+            line = nearest(mark)
+            before = [h for h in heads if abs(h.y - mark.y) <= 0.7 * line.space
+                      and 0 <= mark.x - h.right <= 1.5 * line.space]
+            line = nearest(max(before, key=lambda h: h.x)) if before else line
+            if abs(line.y - mark.y) <= 9 * line.space:
+                out[id(line)].append(mark)
+            continue
         level = [(abs(mark.x - head.x), k) for k, (head, line) in enumerate(moved)
                  if abs(head.y - mark.y) <= 0.7 * line.space
                  and abs(head.x - mark.x) <= 4 * line.space] if between(mark) else []
         line = moved[min(level)[1]][1] if level else \
-            min(lines, key=lambda one: abs(one.y - mark.y)) if lines else None
-        if line is not None and abs(line.y - mark.y) <= 9 * line.space:
+            nearest(mark)
+        if abs(line.y - mark.y) <= 9 * line.space:
             out[id(line)].append(mark)
     return out
 

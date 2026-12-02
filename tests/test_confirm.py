@@ -392,3 +392,28 @@ def test_after_a_sign_nobody_has_named_before_the_notes_the_rest_of_the_line_is_
     found = held(page, file())
     assert [v.what for v in found[:4]] == [confirm.AGREES, confirm.UNCHECKED, confirm.UNCHECKED,
                                            confirm.AGREES]
+
+
+def test_the_rest_of_a_silent_voice_that_the_file_leaves_out_contradicts_nothing(page):
+    """One drum-kit part of the second engraved set draws a whole rest over
+    the hands in 46 bars whose every note is right; each was a doubt, and they
+    stood first in the review order.  The bar is not checked instead."""
+    for x, y in ((LEFT, TOP), (LEFT + WIDE, TOP), (LEFT, TOP + 2 * DOWN)):
+        page.rest(x + 170, y - 3 * SPACE)
+    found = held(page, file())
+    assert [v.what == confirm.UNCHECKED for v in found] == [k in (0, 1, 6) for k in range(9)]
+    assert "voice of rest" in found[1].why[0]
+
+
+def test_a_dot_far_over_its_staff_goes_with_its_head_and_not_with_the_line_above(page):
+    """On an engraved vibraphone part the dot of a note six spaces over its
+    staff was nearer the staff above, and the page was said to draw none."""
+    layer = page.layer
+    lines = [type("Line", (), dict(y=TOP, top=TOP - 2 * SPACE, bottom=TOP + 2 * SPACE, space=SPACE)),
+             type("Line", (), dict(y=TOP + 10.8 * SPACE, top=TOP + 8.8 * SPACE,
+                                   bottom=TOP + 12.8 * SPACE, space=SPACE))]
+    at = TOP + 5.6 * SPACE                      # nearer the line below, and its dot the line above
+    layer.marks = [vector.Glyph(MUSIC, 207, 500, at, 56, 516),
+                   vector.Glyph(MUSIC, DOT, 522, at - 0.5 * SPACE, 56, 526)]
+    signs = confirm.Signs(names={(MUSIC, 207): "black", (MUSIC, DOT): "dot"}, fonts={MUSIC})
+    assert len(confirm._share(layer, lines, 1, signs)[id(lines[1])]) == 2
