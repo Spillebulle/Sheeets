@@ -105,9 +105,11 @@ def _between_barlines(known: dict, by_bar: Mapping[tuple[int, int], Sequence[dic
         if before:
             last = max(before, key=lambda k: k[1])
             shut = _barline([t for t in by_bar[last] if "box" in t])
-            if last in known and abs(known[last].top - top) < 0.5 * (bottom - top)                     and known[last].x1 < end:
+            if last in known and abs(known[last].top - top) < 0.5 * (bottom - top) \
+                    and known[last].x1 < end:
                 left = known[last].x1
-            elif shut is not None and abs(shut[1] - top) < 0.5 * (bottom - top)                     and shut[0] < end:
+            elif shut is not None and abs(shut[1] - top) < 0.5 * (bottom - top) \
+                    and shut[0] < end:
                 left = (shut[0] + shut[2]) / 2
         if left is None:   # the line's first bar: from its first sign
             inked = [t["box"][0] for t in tokens if t["box"][0] < end
@@ -116,7 +118,8 @@ def _between_barlines(known: dict, by_bar: Mapping[tuple[int, int], Sequence[dic
                 continue
             left = min(inked)
         if end - left > 4:
-            known[key] = Bar(key[0], key[1], float(left), float(end), top, bottom, list(by_bar[key]))
+            known[key] = Bar(key[0], key[1], float(left), float(end), top, bottom,
+                             list(by_bar[key]))
 
 
 def on_page(tree: ET.ElementTree, span, reading: Mapping | None) -> list[Bar]:
@@ -135,7 +138,8 @@ def lines(found: Sequence[Bar]) -> list[list[Bar]]:
     rows: list[list[Bar]] = []
     for bar in sorted(found, key=lambda b: (b.top, b.x0)):
         for row in rows:
-            if abs((row[0].top + row[0].bottom) - (bar.top + bar.bottom)) / 2                     < 0.5 * max(bar.bottom - bar.top, row[0].bottom - row[0].top):
+            if abs((row[0].top + row[0].bottom) - (bar.top + bar.bottom)) / 2 \
+                    < 0.5 * max(bar.bottom - bar.top, row[0].bottom - row[0].top):
                 row.append(bar)
                 break
         else:
