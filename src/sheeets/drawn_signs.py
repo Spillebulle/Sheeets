@@ -40,6 +40,7 @@ KIND = frame.KIND
 ARTICULATED = "articulation written as the page draws it"
 TIED = "ties written as the page draws them"
 GRACED = "grace notes written as the page draws them"
+ROLLED = "rolled chords written as the page draws them"
 DASHED = "how long a change of tempo lasts written as the page draws it"
 MOVED = "words put in the bar the page draws them over"
 
@@ -705,6 +706,55 @@ def graces(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int,
                     + "; ".join(held)) for page, held in sorted(said.items())]
 
 
+# ---------------------------------------------------------------- rolled chords
+
+def arpeggios(part: ET.Element, rows: Sequence[Sequence[Bar]],
+              layers: Mapping[int, vector.Layer], classes: Mapping[ruled.Key, str]) -> list[dict]:
+    """A chord with a wavy line before it is rolled, and an arrowhead on an
+    end of that line says which way: the line is one character over and over
+    (`arpeg` to the detector), the arrowhead a filled shape."""
+    said: dict[int, list[str]] = defaultdict(list)
+    for row in rows:
+        for bar in row:
+            waves: dict[int, list[vector.Glyph]] = defaultdict(list)
+            for g in bar.bar.glyphs:
+                if classes.get(g.key) == "arpeg":
+                    waves[round(g.x)].append(g)
+            space = bar.line.space
+            for x, run in waves.items():
+                top, bottom = min(g.y for g in run), max(g.y for g in run)
+                right = [c for c in bar.columns if -0.5 * space <= min(
+                    g.x for g in c.glyphs) - x <= 4 * space]
+                column = min(right, key=lambda c: c.x) if right else None
+                if column is None or len(column.notes) < 2 or not all(
+                        top - 2 * space <= g.y <= bottom + 2 * space for g in column.glyphs):
+                    continue
+                way = None
+                for shape in layers[bar.page].shapes:
+                    middle = ((shape.x0 + shape.x1) / 2, (shape.y0 + shape.y1) / 2)
+                    if abs(middle[0] - x) > 0.8 * space or shape.x1 - shape.x0 > 2 * space \
+                            or shape.y1 - shape.y0 > 2 * space:
+                        continue
+                    if -2.5 * space <= middle[1] - top <= 0.3 * space:
+                        way = "up"
+                    elif -0.3 * space <= middle[1] - bottom <= 2.5 * space:
+                        way = "down"
+                changed = False
+                for note in column.notes:
+                    notations = _notations(note)
+                    mark = notations.find("arpeggiate")
+                    if mark is None:
+                        mark = ET.SubElement(notations, "arpeggiate")
+                        changed = True
+                    if way and mark.get("direction") != way:
+                        mark.set("direction", way)
+                        changed = True
+                if changed:
+                    said[bar.page].append(f"bar {_name(bar)}" + (f" ({way}wards)" if way else ""))
+    return [_fields(page, part, ROLLED, "chords the page draws a wavy line before, written "
+                    "rolled: " + ", ".join(held)) for page, held in sorted(said.items())]
+
+
 # ---------------------------------------------------------------- the words
 
 def _letters(text: str) -> str:
@@ -928,4 +978,5 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             *lasting(part, rows, layers, items),
             *articulations(part, rows, layers, seen, classes, offsets),
             *ties(part, rows, layers, seen),
-            *graces(part, rows, layers, classes)]
+            *graces(part, rows, layers, classes),
+            *arpeggios(part, rows, layers, classes)]

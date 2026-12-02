@@ -225,6 +225,27 @@ def test_a_slash_drawn_through_the_stem_is_kept():
     assert grace.find("grace").get("slash") == "yes"
 
 
+# ------------------------------------------------------------ rolled chords
+
+def test_a_wavy_line_with_an_arrowhead_rolls_the_chord_after_it_upwards():
+    page = Page()
+    y = four_lines(page)[0]
+    x = head_x(0, 2)
+    page.head(x, y + 2 * SPACE)
+    page.tokens.insert(4, page.tokens.pop())
+    for k in range(5):
+        page.glyph(MUSIC, WAVE, x - 24, y + (2 - 0.9 * k) * SPACE)
+        page.boxes.append(("arpeg", [x - 28, y - 30, x - 16, y + 30]))
+    page.layer.shapes.append(vector.Box(x - 30, y - 2.6 * SPACE, x - 18, y - 1.8 * SPACE, True))
+    low = note().replace("<unpitched>", "<chord/><unpitched>").replace(
+        "<display-step>C", "<display-step>F").replace("octave>5", "octave>4")
+    tree = score([note() * 3 + low + note(), FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    write(page, tree)
+    assert [n.find("notations/arpeggiate") is not None and
+            n.find("notations/arpeggiate").get("direction")
+            for n in measures(tree)[0].findall("note")] == [False, False, "up", "up", False]
+
+
 # ------------------------------------------------------------ the words
 
 def text(words, x0, y, measure, x1=None, kind="tempo"):
