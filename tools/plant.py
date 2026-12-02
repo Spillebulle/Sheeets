@@ -274,9 +274,10 @@ def said(bar: confirm.FileBar) -> list[str]:
 
 def plant(tree, spans, layers, boxes, wrong, tally, left, name) -> None:
     rng = random.Random(7)
+    printed = confirm.read(tree, spans, layers, boxes)
     for row, (part, staff) in enumerate(witness._staves(tree)):
         held = confirm.file_bars(part, staff)
-        for one in confirm.read(tree, spans, layers, boxes).get(row, ()):
+        for one in printed.get(row, ()):
             index = one.indices[0]
             if one.count != 1 or (row, index) in wrong \
                     or confirm.judge(one, held)[0] != confirm.AGREES:

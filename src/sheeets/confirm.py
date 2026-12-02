@@ -139,7 +139,6 @@ def _arrays(found: Sequence[tuple[str, Sequence[float]]]):
 
 
 LEAST, PURE, SEEN = 3, 0.8, 0.2
-DEBUG = lambda m: f" {m.key[0]} {m.key[1]:x}"
 
 
 def _digits_of_time(layers: Mapping[int, vector.Layer], known: Mapping[Key, int],
@@ -668,7 +667,7 @@ def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
         if name == "changes":
             raise Unsure("a sign that changes what is played")
         if name is None and mark.key not in signs.digits and _may_sound(mark, line, layer):
-                raise Unsure("a character that has no name" + DEBUG(mark))
+                raise Unsure("a character that has no name")
     stems = _stems(bar, line, layer, heads)
     _beams(line, layer, stems)
     over_wholes = []
