@@ -11102,3 +11102,146 @@ afterwards, and again when the lost characters were kept: no bar worse either ti
 Two voices on one staff; a clef between two notes of a bar; a 2 or a 4 over a
 tuplet in compound time; the accent over a note written here; a slash on a
 grace note written here.
+
+## Small signs from the page's own drawing (2026-12-02)
+
+A proofreader went through the owner's drawn part bar by bar and listed what
+was left: a text in the wrong bar, no dashed line after "rall.", dots and
+accents missing or on the wrong note, a tie missing, slashes on grace notes
+that print none, grace notes of the wrong value, rolled chords with no arrow.
+All of it is in the PDF's drawing to a hair. `drawn_signs.py`, hook
+`two_engines.signs_as_drawn`, after `bars_as_drawn`; one part of one staff; a
+scan has no drawing and the hook returns at once.
+
+### Which note a head drawn is
+
+Nothing here is written by counting along a bar. `ruled` proves the page's
+bars by the bar numbers it prints and `drawn_bars.place` says which of the
+file's each is. In a bar the heads drawn are gathered into columns, and they
+are the file's notes only where there are as many, each small where the note
+is a grace note, and each as far above the one before as the notes are. Where
+the file lacks a note (a `head-not-read` gap), the rest are known if they can
+stand under only one head each. Otherwise the bar is left alone.
+
+What a character is comes from the detector's boxes standing on it, as in
+`drawn`: no table of fonts.
+
+### The rules, and the count on the owner's part
+
+| what | rule | printed and wrong before | after |
+|---|---|---|---|
+| words in the wrong bar | `staff_text.bar_at` with the barlines drawn instead of the first engine's boxes, which end off the barline; only on to the next bar; a double barline belongs to the bar it opens | 1 | 0, and the only one of 189 moved |
+| words at the end of a multi-bar rest's first bar | a bar with no note holds its time as a `<forward>`; the words now go before it | 1 | 0 |
+| dashed lines | a level line drawn with gaps that starts just right of a text written from the page and level with it; a piece at the start of the next line carries on one that ran to the line's end | 22 missing (23 strokes) | 0; every one ends in the bar the proofreader named |
+| dots and accents | the character the detector's accents (dots) stand on, over or under one column | 12 missing, 2 on the grace note before their head | 0 missing; the 2 taken off the grace note, their head is in no reading |
+| ties | a filled bow from a full-size head to the next head of that line, at the same place on the staff, as far from the one as from the other; two halves over a line end; not where the voice rests between the two; a slur the file has there instead is taken out | 1 missing | 0 |
+| slash on a grace note | taken out where nothing slanted, and no character without a name, crosses the stem | 14 | 0 |
+| a grace note's value | what the piece's other notes with that flag have (3 at least, 9 in 10 the same) | 6 | 0 |
+| rolled chords | the wavy line before the chord, and a filled shape on one end of it for the arrow | 3 | 0 |
+
+Two of the proofreader's accents cannot be written yet: the head each stands
+at (bars 91 and 100) is one no reading holds. It is an open `head-not-read`
+doubt; the accent comes as soon as the note does.
+
+A sign is **taken out** only where the drawing has its whole say: every
+character near the note has a name, and the detector's own signs of that sort
+(for a tie, its curves) lie on drawn ones four times in five.
+
+### The dashed line in the file, and in everything that reads it
+
+`<dashes type="start">` is a second `<direction-type>` of the text's own
+direction, and the stop is a direction of its own with the text's kind in its
+id (`text-tempo-12`), before the first note drawn right of the line's end. An
+end that has lost its other end is drawn to the end of the piece, so
+`staff_text.mend_lines` runs after everything that can part them: a text
+taken out, moved or made a rehearsal mark, a bar taken out, a hidden kind in
+the viewer. The end is no text: the editor neither lists nor counts it. A
+line over a multi-bar rest stops at the head of the next bar; a direction
+inside the rest makes an engraver break it.
+
+A line that does not reach the first note or rest of a bar ended with the bar
+before. Without that a "rit." of one bar ran four bars on over the rest that
+follows it, its line being drawn a hair past the barline.
+
+**Verovio** draws `<dashes>` (6.4.1), and counts a multi-bar rest as one
+measure when it looks for the end: a line that ends at the head of the bar
+after the rest was not drawn. `render.lines_over_rests` puts the end where it
+looks, on the copy it draws from only. A line with **no room** after its words
+(a tempo word over one bar of rest) is not drawn, and takes the words' own
+place from them with it: "poco rall." was drawn through the new tempo of the
+next bar, where before there was a line it stood under it. `draw_pages` looks
+for lines that came out with no dash and draws the score again without those
+(2 of 22 on the part, 66 and 148; the file keeps them).
+
+**LilyPond's converter** (`musicxml2ly` 2.24.4) makes a *trill sign with a
+wavy line* of each, 22 trills on a part with none. Seen only by opening the
+preview: no log says it. `engrave.without_dashes` takes them out of the copy it
+is given and says how many are not drawn. Writing the line into the `.ly`
+instead was not tried.
+
+### On music with a key
+
+`tools/signs.py` is new: articulations, ties, slurs, grace notes and rolled
+chords of a reading against its key, note by note. The engraved percussion set
+(44 pieces, clean, drawn pages), the last steps replayed with and without
+this:
+
+| | in the key | right | on the wrong note | missing | invented |
+|---|---|---|---|---|---|
+| accents, dots | 798 | 705 -> 705 | 72 -> 72 | 21 -> 21 | 7 -> 5 |
+| ties (each end) | 750 | 640 -> 672 | 40 -> 44 | 70 -> 34 | 60 -> 60 |
+| slurs | 12 | 2 -> 2 | 2 -> 2 | 8 -> 8 | 458 -> 432 |
+| grace notes | 219 | 141 -> 141 | 60 -> 60 | 18 -> 18 | 1 -> 1 |
+| rolled, upwards | 16 | 8 -> 8 | 0 | 8 -> 8 | 4 -> 4 |
+
+No note, bar or length changed in any file, and nothing got worse in any
+piece. The 4 tie ends new on the wrong note are two ties, their notes read an octave
+off.
+13 of the ties were in the file as slurs: the engine's name for the same bow,
+which is drawn once, and the slur is taken out as the tie goes in. The
+"invented" slurs that are left are the grace notes' own (below).
+
+**The set nothing was tuned on** (38 pieces, `work/h4-new3`), run at the end:
+accents and dots 767 -> 775 right of 859, 54 -> 46 missing, 5 -> 4 invented;
+grace notes the same; no note changed. It also showed two slurs written as
+ties: a marimba piece slurs a note over a rest to the same note in the next
+bar. The condition on rests is from there, and with it the ties are the same
+as without this (86 of 100). That set has been looked at now. A second
+condition made with it, no tie where the file has a slur, was wrong: it lost
+22 of the 32 tie ends on the first set.
+
+Round trip, two engines: clean 4,827 of 4,831, photocopy 4,824, as before,
+and nothing here fires on any of the sixteen. The proofread part: 1,373 of
+1,374 notes, 249 of 251 bars, 863 of 863 heads, as before. On a scan one thing
+differs: words over a bar in which nothing was read stand at its head, not
+behind its gap (`staff_text.write`).
+
+The drum-kit part, the other real drawn page: no change. It draws no curve
+and no accent.
+
+### Looked at
+
+The changed bars as the server draws them, beside the PDF: pages 1
+and 2 whole, and bars 66, 81-83, 91, 97-106, 148, 206, 240, 254-256, 273, 342, 350-353, 371-372,
+382 and 403-405. Every dashed line starts and ends where the page's does but
+the two with no room (Verovio's dashes are sparser); dots, accents, slashes,
+the tie and the arrows are the page's. Seen there and not touched: a beam
+that is opened at the end of bar 83 and never closed, drawn over the two bars
+after it (it is in the file without this too).
+
+### Rejected, and left
+
+- **Slurs.** None of the owner's part's curves is one. On the engraved set
+  400 and more of the slurs drawn are LilyPond's own from grace notes, which
+  the keys do not state, so a rule cannot be measured there. They are not
+  touched, but for one that is a tie (above). The first version wrote two of them as ties, where the grace note's
+  small head had no name; a tie is now as far from the one head as from the
+  other, and never to a head with a nameless small one before it.
+- **Writing a slash in.** 14 were to come out and none to go in, so the rule
+  for one has nothing to be measured on.
+- **Counting a beam on a stem that has a flag.** The beam of the notes round
+  a grace note runs close over it; 5 of the 6 wrong values were hidden by it.
+- **An accent over a head no reading holds**, given to the nearest note. That
+  is the fault being mended.
+- **More than one staff.** The lines of two staves are not told apart by the
+  bar numbers alone.

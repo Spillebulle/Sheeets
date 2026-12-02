@@ -545,17 +545,24 @@ def _pitch(note: ET.Element) -> tuple:
 
 
 def _parted(bar: Bar, first: ET.Element, bar2: Bar, second: ET.Element) -> bool:
-    """Whether their voice rests between two notes, or a slur already joins
-    them in the file: a bow between them is a slur."""
-    said = [{(s.get("type"), s.get("number", "1")) for s in note.findall("notations/slur")}
-            for note in (first, second)]
-    if any(kind == "start" and ("stop", number) in said[1] for kind, number in said[0]):
-        return True
+    """Whether their voice rests between two notes: a bow over a rest is a slur."""
     voice = first.findtext("voice")
     notes = bar.measure.findall("note") + (bar2.measure.findall("note") if bar2 is not bar else [])
     between = notes[next(k for k, n in enumerate(notes) if n is first) + 1:
                     next(k for k, n in enumerate(notes) if n is second)]
     return any(n.find("rest") is not None and n.findtext("voice") == voice for n in between)
+
+
+def _unslur(first: ET.Element, second: ET.Element) -> bool:
+    """Take out the slur from the one note to the other, if the file has one."""
+    ends = {s.get("number", "1"): s for s in second.findall("notations/slur")
+            if s.get("type") == "stop"}
+    for slur in first.findall("notations/slur"):
+        if slur.get("type") == "start" and slur.get("number", "1") in ends:
+            first.find("notations").remove(slur)
+            second.find("notations").remove(ends[slur.get("number", "1")])
+            return True
+    return False
 
 
 def ties(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int, vector.Layer],
@@ -575,6 +582,8 @@ def ties(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int, v
             continue
         changed = _tie(first, "start")
         changed = _tie(second, "stop") or changed
+        if _bows(column, column2, bar, bar2, layers) == 1:     # the engine's name for this bow
+            changed = _unslur(first, second) or changed
         if changed:
             said[bar.page]["written"].append(f"bar {_name(bar)} to {_name(bar2)}"
                                              if bar is not bar2 else f"in bar {_name(bar)}")
@@ -600,7 +609,7 @@ def ties(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int, v
                             t.get("type") == "start" for t in note.findall("notations/tied")) \
                             or not any(t.get("type") == "stop"
                                        for t in other.findall("notations/tied")) \
-                            or _near_curve(column, column2, bar, bar2, layers):
+                            or _bows(column, column2, bar, bar2, layers):
                         continue
                     _untie(note, "start")
                     _untie(other, "stop")
@@ -612,17 +621,17 @@ def ties(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int, v
         for page, sorts in sorted(said.items())]
 
 
-def _near_curve(column: Column, column2: Column, bar: Bar, bar2: Bar,
-                layers: Mapping[int, vector.Layer]) -> bool:
-    """Whether any curve at all is drawn between two heads, or after the one
-    and before the other where a line ends between them."""
-    def any_at(page, line, left, right):
-        return any(abs(c.y - line.y) <= 9 * line.space and min(c.x1, right) > max(c.x0, left)
+def _bows(column: Column, column2: Column, bar: Bar, bar2: Bar,
+          layers: Mapping[int, vector.Layer]) -> int:
+    """How many curves of any sort are drawn between two heads, or, where a
+    line ends between them, after the one or before the other (the more)."""
+    def count(page, line, left, right):
+        return sum(abs(c.y - line.y) <= 9 * line.space and min(c.x1, right) > max(c.x0, left)
                    for c in layers[page].curves)
     if bar.line is bar2.line:
-        return any_at(bar.page, bar.line, column.x, column2.x)
-    return any_at(bar.page, bar.line, column.x, bar.line.x1 + bar.line.space) \
-        or any_at(bar2.page, bar2.line, bar2.line.x0, column2.x)
+        return count(bar.page, bar.line, column.x, column2.x)
+    return max(count(bar.page, bar.line, column.x, bar.line.x1 + bar.line.space),
+               count(bar2.page, bar2.line, bar2.line.x0, column2.x))
 
 
 # ---------------------------------------------------------------- grace notes

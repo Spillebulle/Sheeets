@@ -174,20 +174,28 @@ def test_a_curve_from_a_grace_note_is_no_tie():
     assert write(page, tree) == []
 
 
-def test_a_bow_over_a_rest_or_where_the_file_has_a_slur_is_no_tie():
+def test_a_bow_over_a_rest_is_no_tie():
     """Two notes of one pitch with a rest between, slurred on an engraved page."""
     page = Page()
-    y = page.line(0, [4, 4, 4], first=(4, 4))
-    page.line(1, [4, 4], number=4)
-    page.line(2, [4], number=6)
-    curve(page, head_x(0, 3) + 10, head_x(1, 0) + 10, y + 16)
+    y = four_lines(page)[0]
+    curve(page, head_x(0, 3) + 14, head_x(1, 0) + 2, y - 8)
+    tree = score([FOUR + rest(1), FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    write(page, tree)
+    assert not any(tied(measures(tree)[0]))
+
+
+def test_a_tie_the_engine_called_a_slur_is_the_tie_alone():
+    """13 of an engraved vibraphone piece's ties."""
+    page = Page()
+    y = four_lines(page)[0]
+    curve(page, head_x(0, 3) + 14, head_x(1, 0) + 2, y - 8)
     slur = '<notations><slur number="1" type="{}"/></notations></note>'
-    for bars in ([FOUR + rest(1), FOUR, FOUR],
-                 [3 * note() + note().replace("</note>", slur.format("start")),
-                  note().replace("</note>", slur.format("stop")) + 3 * note(), FOUR]):
-        tree = score(bars, [FOUR, FOUR], [FOUR])
-        write(page, tree)
-        assert not any(tied(measures(tree)[0]))
+    tree = score([3 * note() + note().replace("</note>", slur.format("start")),
+                  note().replace("</note>", slur.format("stop")) + 3 * note(), FOUR],
+                 [FOUR, FOUR], [FOUR])
+    write(page, tree)
+    assert tied(measures(tree)[0])[3] == ["start"] and tied(measures(tree)[1])[0] == ["stop"]
+    assert not list(tree.iter("slur"))
 
 
 def test_a_tie_no_curve_is_drawn_for_is_taken_out():
