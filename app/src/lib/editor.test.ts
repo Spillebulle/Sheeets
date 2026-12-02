@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  between, chordEnd, draftIndex, dropFrom, emptyHistory, flagLine, flat, keyAction, lengthLine,
+  TEXT_KINDS, textOp, between, chordEnd, draftIndex, dropFrom, emptyHistory, flagLine, flat, keyAction, lengthLine,
   loadDraft, nearest, neighbour, noteOps, parseId, pitchOf, placeAt, positionAt, positionOf, push,
   quarters, redo, saveDraft, shared, undo, type Bar, type Ev, type Op,
 } from "./editor";
@@ -9,13 +9,13 @@ const ev = (p: number, measure: number, i: number, more: Partial<Ev> = {}): Ev =
   id: `n-${p}-${measure}-${i}`, i, rest: false, chord: false, grace: false, whole_bar: false,
   voice: "1", staff: 1, position: 35, spelled: "C5", unpitched: false, alter: 0, accidental: null,
   type: "quarter", dots: 0, head: "normal", tie_start: false, tie_stop: false, tuplet: null,
-  tremolo: 0, onset: "0", length: "1", ...more,
+  tremolo: 0, fermata: false, onset: "0", length: "1", ...more,
 });
 
 const bar = (p: number, measure: number, events: Ev[], more: Partial<Bar> = {}): Bar => ({
   id: `m-${p}-${measure}`, part: `P${p + 1}`, p, measure, was: measure, edited: false,
   number: String(measure + 1), time: [4, 4], keys: {}, clefs: {}, tops: { "1": 38 }, lines: { "1": 5 },
-  staves: 1, expected: "4", length: "4", adds_up: true, voices: [], events, ...more,
+  staves: 1, expected: "4", length: "4", adds_up: true, voices: [], events, texts: [], ...more,
 });
 
 const page = [
@@ -25,6 +25,17 @@ const page = [
 ];
 
 const op = (name: string, measure = 0): Op => ({ op: name, part: "P1", measure, notes: [0] });
+
+describe("an edit of the words beside the staff", () => {
+  it("names the bar, and the text by its place among the bar's texts", () => {
+    expect(textOp(page[1], { text: "rit.", kind: "tempo", placement: "above" }))
+      .toEqual({ op: "text", part: "P1", measure: 1, text: "rit.", kind: "tempo", placement: "above" });
+    expect(textOp(page[2], { index: 1, to: 3 })).toEqual({ op: "text", part: "P2", measure: 0, index: 1, to: 3 });
+  });
+  it("offers the four kinds the server knows", () => {
+    expect(TEXT_KINDS.map((k) => k.kind)).toEqual(["tempo", "expression", "instrument", "rehearsal"]);
+  });
+});
 
 describe("the list of edits", () => {
   it("undoes and redoes a whole step, however many bars it reached into", () => {

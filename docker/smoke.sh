@@ -19,5 +19,13 @@ echo "== unit tests"
 # without running a single test.
 cd /src
 /opt/sheeets/bin/pip install --quiet --target /tmp/pytest "pytest>=8.0"
-PYTHONPATH=/tmp/pytest /opt/sheeets/bin/python -m pytest -q -p no:cacheprovider
+# Nothing may be skipped either: everything a test can want is in the image, so
+# a skip is something missing from it.  Five tests that drew with arial.ttf were
+# skipped in every image until 2026-12-02 and the count was read past.
+PYTHONPATH=/tmp/pytest /opt/sheeets/bin/python -m pytest -q -rs -p no:cacheprovider > /tmp/tests.txt 2>&1     || { cat /tmp/tests.txt; echo "FAILED: unit tests"; exit 1; }
+cat /tmp/tests.txt
+if grep -q "^SKIPPED" /tmp/tests.txt; then
+  echo "FAILED: tests were skipped (the SKIPPED lines above say why); the image lacks something they need"
+  exit 1
+fi
 echo "smoke: all checks passed"

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  BUILT_IN, CHOICES, clean, headPlaced, headRows, inForce, KEYS, levelOf, presetValues, printOf, resolve, rowAt, surroundOf, withLevel,
+  allWords, BUILT_IN, CHOICES, clean, headPlaced, headRows, inForce, KEYS, levelOf, presetValues, printOf, resolve, rowAt, surroundOf, withLevel,
   withValue, withValues, type AllPrefs,
 } from "./prefs";
 import { loadPrefs, savePrefs, type Keeper } from "./prefstore";
@@ -122,6 +122,14 @@ describe("how the engraving is asked for", () => {
     expect(printOf({ ...BUILT_IN, ...presetValues("printed") })).toBe("page");
     expect(printOf({ ...BUILT_IN, ...presetValues("compact") })).toBe(
       "page?head=title.c.1.s,subtitle.c.1.s,composer.r.1.s,arranger.r.1.s,part.l.1.s,movement.c.1.s");
+  });
+
+  it("names the kinds of words left off, and the side the others stand on", () => {
+    expect(printOf({ ...BUILT_IN, ...allWords(false) })).toBe("page?hide=expression,instrument,tempo");
+    expect(printOf({ ...BUILT_IN, ...allWords(false), ...allWords(true) })).toBe("page");
+    expect(printOf({ ...BUILT_IN, showTempo: false, showTitle: false, texts: "above" })).toBe("page?hide=tempo,title&texts=above");
+    // a kind of words is not a text of the head: it has no place there
+    expect(headRows({ ...BUILT_IN, showTempo: false })).toEqual(headRows(BUILT_IN));
   });
 
   it("is the address of the index and of a page", async () => {

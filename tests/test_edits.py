@@ -5,12 +5,13 @@ most are the ones about what an edit does *not* do: it does not make a bar
 add up, it does not touch a bar nobody named, and it says what it did.
 """
 
+import copy
 from fractions import Fraction as F
 from xml.etree import ElementTree as ET
 
 import pytest
 
-from sheeets import edits, notes
+from sheeets import edits, front_matter, notes, texts
 from sheeets.edits import Refused
 
 
@@ -824,3 +825,128 @@ def test_a_bar_written_again_does_not_say_the_words_over_it_again():
     do(tree, "duplicate-bar", measure=0)
     assert len(bar(tree, 0).findall("direction")) == 1
     assert bar(tree, 1).findall("direction") == []
+
+
+# ------------------------------------------------- texts and fermatas
+
+
+def direction(inner, **how):
+    """One `<direction>` with these direction types in it."""
+    how = {"placement": "above", **how}
+    return ("<direction " + " ".join(f'{k}="{v}"' for k, v in how.items()) + ">"
+            + "".join(f"<direction-type>{i}</direction-type>" for i in inner) + "</direction>")
+
+
+def said(tree, index=0):
+    return [(t["kind"], t["placement"], t["text"], t["note"]) for t in texts.listing(bar(tree, index))]
+
+
+def test_a_text_is_written_at_the_head_of_the_bar_or_at_a_note_of_it():
+    tree = score(FOUR, FOUR)
+    done = do(tree, "text", text="  soft   mallets ", kind="expression", placement="below")
+    assert done.said == "a text, \u201csoft mallets\u201d, written at bar 1"
+    do(tree, "text", text="rit.", kind="tempo", note=2)
+    do(tree, "text", text="B", kind="rehearsal")
+    assert said(tree) == [("expression", "below", "soft mallets", None),
+                          ("rehearsal", "above", "B", None), ("tempo", "above", "rit.", 2)]
+    assert said(tree, 1) == []
+    # the first note's place is the bar's head, and the attributes stay first
+    do(tree, "text", text="dolce", note=0)
+    assert said(tree)[2] == ("expression", "above", "dolce", None)
+    assert bar(tree)[0].tag == "attributes"
+    names = [d.get("id") for d in bar(tree).findall("direction") if d.get("id")]
+    assert len(names) == len(set(names)) == 3
+
+
+@pytest.mark.parametrize("typed, unit, dots, count, back", [
+    ("Allegro 1/4 = 120", "quarter", 0, "120", "Allegro \u2669 = 120"),
+    ("1/8. = 60", "eighth", 1, "60", "\u266a. = 60"),
+    ("1/2=80-84 (in 2)", "half", 0, "80-84", "1/2 = 80-84 (in 2)"),
+])
+def test_a_metronome_mark_is_typed_in_the_line_and_read_back_the_same(typed, unit, dots, count, back):
+    tree = score(FOUR)
+    do(tree, "text", text=typed, kind="tempo")
+    mark = bar(tree).find("direction/direction-type/metronome")
+    assert (mark.findtext("beat-unit"), len(mark.findall("beat-unit-dot")),
+            mark.findtext("per-minute")) == (unit, dots, count)
+    assert said(tree) == [("tempo", "above", back, None)]
+    with pytest.raises(Refused):        # typing what it says is no change
+        do(tree, "text", index=0, text=back)
+
+
+def test_a_bar_number_or_a_metre_in_words_is_no_metronome_mark():
+    tree = score(FOUR)
+    do(tree, "text", text="3/4 = 1 bar", kind="expression")
+    do(tree, "text", text="11/4 = 120", kind="expression")
+    assert bar(tree).find(".//metronome") is None
+
+
+def test_a_text_said_differently_keeps_how_it_is_set():
+    tree = score(direction(['<words font-style="italic" font-size="9">cresc. moto</words>'],
+                           id="text-expression-1") + FOUR)
+    do(tree, "text", index=0, text="cresc. molto")
+    words = bar(tree).find("direction/direction-type/words")
+    assert (words.text, words.get("font-style"), words.get("font-size")) == (
+        "cresc. molto", "italic", "9")
+    done = do(tree, "text", index=0, placement="below")
+    assert done.said == "\u201ccresc. molto\u201d put below the staff in bar 1"
+    assert bar(tree).find("direction/direction-type/words") is words
+    assert "made a tempo" in do(tree, "text", index=0, kind="tempo").said
+    assert said(tree) == [("tempo", "below", "cresc. molto", None)]
+
+
+def test_a_text_is_moved_to_another_bar_and_taken_out():
+    tree = score(FOUR, FOUR + "", FOUR)
+    do(tree, "text", text="C", kind="rehearsal")
+    done = do(tree, "text", index=0, to=2)
+    assert done.said == "\u201cC\u201d moved from bar 1 to bar 3"
+    assert done.bars == [("P1", 0), ("P1", 2)]
+    assert said(tree) == [] and said(tree, 2) == [("rehearsal", "above", "C", None)]
+    assert "taken out of bar 3" in do(tree, "text", measure=2, index=0, remove=True).said
+    assert said(tree, 2) == []
+
+
+def test_a_new_text_stands_under_a_movements_heading_and_a_dynamic_is_no_text():
+    heading = direction(["<words>II. Adagio</words>"], id="movement-title-1")
+    tree = score(heading + direction(["<dynamics><p/></dynamics>"], placement="below") + FOUR)
+    title = front_matter.TITLE_ID
+    bar(tree).find("direction").set("id", f"{title}1")
+    assert said(tree) == []
+    do(tree, "text", text="Slow", kind="tempo")
+    order = [(d.get("id") or "") for d in bar(tree).findall("direction")]
+    assert order[0].startswith("text-tempo-") and order[1].startswith(title)
+
+
+@pytest.mark.parametrize("fields", [
+    {"text": "   "}, {"text": "x" * 201}, {"text": "x", "kind": "lyric"},
+    {"text": "x", "placement": "left"}, {"text": "x", "note": 9}, {"text": "x", "staff": 2},
+    {"index": 0, "text": "x"}, {"index": 0, "remove": True}, {"text": 5}, {"text": "x", "measure": 7},
+])
+def test_a_text_that_cannot_be_written_is_refused(fields):
+    with pytest.raises(Refused):
+        do(score(FOUR), "text", **fields)
+
+
+def test_a_fermata_is_set_over_a_note_a_chord_or_a_rest_once_and_cleared():
+    tree = score(note("C4", "half", 8) + note("E4", "half", 8, chord=True) + note("rest", "half", 8),
+                 note("bar", ticks=16))
+    assert do(tree, "fermata", notes=[1, 2]).said == "2 fermatas written in bar 1"
+    do(tree, "fermata", notes=[0, 1])                          # again: still one
+    assert len(bar(tree).findall(".//fermata")) == 2
+    assert bar(tree).find("note/notations/fermata") is not None
+    do(tree, "fermata", measure=1, notes=[0])
+    assert edits.model(tree)[1]["events"][0]["fermata"] is True
+    do(tree, "fermata", notes=[0, 2], on=False)
+    assert bar(tree).findall(".//fermata") == [] and bar(tree).findall(".//notations") == []
+    assert [e["fermata"] for e in edits.model(tree)[0]["events"]] == [False] * 3
+
+
+def test_the_record_says_a_text_and_a_fermata_as_they_were_and_are():
+    parent = edits.finish(score(FOUR))
+    tree = edits.begin(copy.deepcopy(parent))
+    ops = [{"op": "text", "part": "P1", "measure": 0, "text": "rit.", "kind": "tempo"},
+           {"op": "fermata", "part": "P1", "measure": 0, "notes": [3]}]
+    made = edits.record(parent, tree, ops, [edits.apply(tree, op).said for op in ops])
+    one = made["bars"][0]
+    assert set(one["after"]) - set(one["before"]) == {"F4 quarter fermata"}
+    assert set(one["stated"]) - set(one["stated_before"]) == {"tempo above: rit."}

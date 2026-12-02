@@ -35,6 +35,11 @@ export type Prefs = {
   showPart: boolean;                        // the instrument's or part's name, top left
   showMovement: boolean;                    // movement titles
   movements: "source" | "page" | "run";     // a movement starts as the file says, on a new page, or runs on
+  // The words over and under the staff.
+  showTempo: boolean;                       // tempo words and metronome marks
+  showExpression: boolean;                  // how to play
+  showInstrument: boolean;                  // which instrument to change to
+  texts: "printed" | "above" | "below";     // the words that are not tempos: as printed, or all on one side
 } & HeadPrefs;
 /** The texts of the head of the first page, and for each: its column, its
  *  line and its size.  "printed" is where the file (or Verovio) puts it. */
@@ -81,6 +86,10 @@ export const CHOICES = {
   showPart: "bool",
   showMovement: "bool",
   movements: ["source", "page", "run"],
+  showTempo: "bool",
+  showExpression: "bool",
+  showInstrument: "bool",
+  texts: ["printed", "above", "below"],
   atTitle: ["printed", "left", "centre", "right"],
   rowTitle: ["printed", "1", "2"],
   sizeTitle: ["small", "normal", "large"],
@@ -108,7 +117,7 @@ export const BUILT_IN: Prefs = {
   surround: "theme", surroundColour: "#202124", paper: "white", margin: "none", surface: "last",
   two: true, fit: "page", profile: "page", doubts: true, card: true, keys: "all", keysSwap: false, awake: true,
   showTitle: true, showSubtitle: true, showComposer: true, showArranger: true, showPart: true, showMovement: true,
-  movements: "source",
+  movements: "source", showTempo: true, showExpression: true, showInstrument: true, texts: "printed",
   atTitle: "printed", rowTitle: "printed", sizeTitle: "normal", atSubtitle: "printed", rowSubtitle: "printed", sizeSubtitle: "normal", atComposer: "printed", rowComposer: "printed", sizeComposer: "normal", atArranger: "printed", rowArranger: "printed", sizeArranger: "normal", atPart: "printed", rowPart: "printed", sizePart: "normal", atMovement: "printed", rowMovement: "printed", sizeMovement: "normal",
 };
 
@@ -241,7 +250,8 @@ export function surroundOf(prefs: Pick<Prefs, "surround" | "surroundColour" | "p
  */
 export function printOf(prefs: Prefs): string {
   const hide = ([["title", prefs.showTitle], ["subtitle", prefs.showSubtitle], ["composer", prefs.showComposer],
-    ["arranger", prefs.showArranger], ["part", prefs.showPart], ["movement", prefs.showMovement]] as const)
+    ["arranger", prefs.showArranger], ["part", prefs.showPart], ["movement", prefs.showMovement],
+    ["tempo", prefs.showTempo], ["expression", prefs.showExpression], ["instrument", prefs.showInstrument]] as const)
     .filter(([, shown]) => !shown).map(([name]) => name).sort();
   const head = HEAD_KINDS.map((kind) => {
     const k = headKeys(kind);
@@ -249,7 +259,7 @@ export function printOf(prefs: Prefs): string {
     return word === "p.p.n" ? "" : `${kind}.${word}`;
   }).filter(Boolean);
   const query = [hide.length ? `hide=${hide.join(",")}` : "", prefs.movements !== "source" ? `movements=${prefs.movements}` : "",
-    head.length ? `head=${head.join(",")}` : ""].filter(Boolean);
+    head.length ? `head=${head.join(",")}` : "", prefs.texts !== "printed" ? `texts=${prefs.texts}` : ""].filter(Boolean);
   return prefs.profile + (query.length ? `?${query.join("&")}` : "");
 }
 
@@ -284,6 +294,9 @@ export function headRows(prefs: Prefs): HeadItem[][] {
   }
   return [...rows.keys()].sort().map((n) => rows.get(n)!);
 }
+
+/** Every kind of words beside the staff shown, or every kind left off. */
+export const allWords = (shown: boolean): Overrides => ({ showTempo: shown, showExpression: shown, showInstrument: shown });
 
 type HeadPlace = [HeadAt, HeadRow, HeadSize];
 /** Arrangements to start from.  A preset sets every text's three settings at

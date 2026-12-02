@@ -8,7 +8,14 @@ export type Ev = {
   voice: string; staff: number; position: number | null; spelled: string; unpitched: boolean;
   alter: number | null; accidental: string | null; type: string | null; dots: number;
   head: string; tie_start: boolean; tie_stop: boolean; tuplet: [number, number] | null;
-  tremolo: number; onset: string; length: string;
+  tremolo: number; fermata: boolean; onset: string; length: string;
+};
+
+/** Words beside the staff or a rehearsal mark, in one line (sheeets.texts).
+ *  `i` is its place among the bar's texts, which is how an edit names it. */
+export type TextKind = "tempo" | "expression" | "instrument" | "rehearsal";
+export type Said = {
+  i: number; kind: TextKind; text: string; placement: "above" | "below"; note: number | null; staff: number;
 };
 
 export type Bar = {
@@ -17,6 +24,7 @@ export type Bar = {
   clefs: Record<string, [string, number, number]>; tops: Record<string, number>;
   lines: Record<string, number>; staves: number; expected: string; length: string;
   adds_up: boolean; voices: { voice: string; length: string }[]; events: Ev[];
+  texts: Said[];
 };
 
 export type Flag = {
@@ -235,6 +243,17 @@ export const HEADS = [
   { head: "square", label: "Square" }, { head: "cross", label: "Plus" },
   { head: "none", label: "No head" },
 ] as const;
+
+export const TEXT_KINDS: readonly { kind: TextKind; label: string; like: string }[] = [
+  { kind: "tempo", label: "Tempo", like: "Allegro 1/4 = 120" },
+  { kind: "expression", label: "How to play", like: "soft mallets" },
+  { kind: "instrument", label: "Change of instrument", like: "To Tam-tam" },
+  { kind: "rehearsal", label: "Rehearsal mark", like: "A" },
+];
+
+/** An edit of a bar's texts: a new one, or (with `index`) one that is there. */
+export const textOp = (bar: Pick<Bar, "part" | "measure">, fields: Record<string, unknown>): Op =>
+  ({ op: "text", part: bar.part, measure: bar.measure, ...fields });
 
 export const CLEFS = [
   { sign: "percussion", label: "Percussion" }, { sign: "G", label: "Treble" },

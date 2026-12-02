@@ -800,10 +800,12 @@ def sure_of(name: str) -> float:
 
     A fermata is held to 0.9: the detector also calls the count over a
     multi-bar rest one.  On the 44 engraved pieces its fermata boxes were
-    0.96 and more for the 20 printed, and 0.51 and 0.69 (clean), 0.36 and
-    0.39 (photocopied) for two that are a rest's 2; on eight real parts 0.98
-    to 1.0 for three, and of fourteen lower ones the six at a half or more
-    (0.56 to 0.84) are rest counts and the ends of ties."""
+    0.96 and more for the 20 printed; two lower ones (0.69 and 0.51 clean,
+    0.39 and 0.36 photocopied) are where nothing is printed as one: the 0.69
+    was looked at and is the 2 over a rest, the 0.51 was not looked at.  On
+    eight real parts 0.98 to 1.0 for three, and of fourteen lower ones the
+    six at a half or more (0.56 to 0.84), looked at one by one, are rest
+    counts and the ends of ties."""
     return FERMATA_SEEN if name == "fermata" else SEEN
 SEEN_NOT_WRITTEN = "detections-differ"     # `witness.KIND`: the reader saw what its file lacks
 # What stands before <notations> in a <note>, in the order MusicXML requires.

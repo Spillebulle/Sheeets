@@ -18,6 +18,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 
 def _spawn(command: str) -> list[str]:
@@ -50,6 +51,16 @@ class Engraved:
     pdf: Path
     lilypond: Path
     log: str
+    # How many bars the MusicXML has (its longest part); 0 where nobody counted.
+    measures: int = 0
+    # What was left out of the copy the converter was given, in plain words.
+    left_out: tuple[str, ...] = ()
+
+    @property
+    def bars(self) -> int | None:
+        """How many bars LilyPond counted to the end of the score."""
+        said = re.findall(rf"{_COUNTED} (\d+)", self.log)
+        return max(map(int, said)) - 1 if said else None      # it has stepped past the last
 
     def complaints(self) -> list[str]:
         """What LilyPond said about the music, in the app's own words.
@@ -67,7 +78,12 @@ class Engraved:
         mean the music is wrong are kept; LilyPond is talkative about
         typography and none of that belongs in a warning list.
         """
-        out: list[str] = []
+        out: list[str] = list(self.left_out)
+        # A bar or two fewer is a pickup, or bars that do not add up running
+        # together; music that was dropped is a great deal more.
+        if self.bars is not None and self.bars < self.measures - max(2, self.measures // 50):
+            out.insert(0, f"LilyPond: only {self.bars} of the file's {self.measures} bars are "
+                          "on the paper; the rest is missing from it")
         checks = sorted({m for m in re.findall(r"barcheck failed at: (\S+)", self.log)})
         if checks:
             out.append(f"LilyPond: the barline grid is off — {len(checks)} bar check(s) "
@@ -126,11 +142,22 @@ class LilyPondEngraver:
         out_pdf.parent.mkdir(parents=True, exist_ok=True)
         ly = out_pdf.with_suffix(".ly")
 
-        first = subprocess.run(
-            [*_spawn(self.musicxml2ly), "--output", str(ly), str(musicxml)],
-            capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=timeout,
-        )
+        tree = ET.parse(musicxml)
+        measures = max((len(p.findall("measure")) for p in tree.getroot().findall("part")),
+                       default=0)
+        left_out, given = close_repeats(tree.getroot()), musicxml
+        if left_out:
+            given = out_pdf.with_suffix(".closed.musicxml")
+            tree.write(given, encoding="utf-8", xml_declaration=True)
+        try:
+            first = subprocess.run(
+                [*_spawn(self.musicxml2ly), "--output", str(ly), str(given)],
+                capture_output=True, text=True,
+                encoding="utf-8", errors="replace", timeout=timeout,
+            )
+        finally:
+            if given is not musicxml:
+                given.unlink(missing_ok=True)
         if not ly.exists():
             raise RuntimeError(f"musicxml2ly wrote nothing:\n{first.stderr[-2000:]}")
 
@@ -149,7 +176,54 @@ class LilyPondEngraver:
         )
         if not out_pdf.exists():
             raise RuntimeError(f"lilypond wrote no PDF:\n{second.stderr[-2000:]}")
-        return Engraved(pdf=out_pdf, lilypond=ly, log=first.stderr + second.stderr)
+        return Engraved(pdf=out_pdf, lilypond=ly, log=first.stderr + second.stderr,
+                        measures=measures, left_out=tuple(left_out))
+
+
+def close_repeats(root: ET.Element) -> list[str]:
+    """Take out of a copy the repeats that are opened and never closed, and
+    the endings; the line itself stays.  Returns what to say about it.
+
+    An engine reads the one sign of a pair and misses the other.  MusicXML
+    allows that, and `musicxml2ly` (2.24.4, `group_repeats`) puts everything
+    from such a sign to the end of the part into one repeat *less its last
+    element*; with two of them the last element is the whole repeat made of
+    the second.  On a real part of 353 bars with two opened repeats and none
+    closed, the PDF stopped at bar 154, with no word about it in any log.
+    """
+    signs = endings = 0
+    for part in root.findall("part"):
+        sign: tuple[ET.Element, ET.Element] | None = None
+        ending: tuple[ET.Element, ET.Element] | None = None
+        for barline in part.iter("barline"):
+            for node in list(barline):
+                if node.tag == "repeat" and node.get("direction") == "forward":
+                    if sign is not None:
+                        sign[0].remove(sign[1])
+                        signs += 1
+                    sign = (barline, node)
+                elif node.tag == "repeat":
+                    sign = None
+                elif node.tag == "ending" and node.get("type") == "start":
+                    if ending is not None:
+                        ending[0].remove(ending[1])
+                        endings += 1
+                    ending = (barline, node)
+                elif node.tag == "ending":
+                    ending = None
+        if sign is not None:
+            sign[0].remove(sign[1])
+            signs += 1
+        if ending is not None:
+            ending[0].remove(ending[1])
+            endings += 1
+    out = []
+    if signs:
+        out.append(f"{signs} repeat sign(s) the file opens and never closes are drawn as a "
+                   "plain barline")
+    if endings:
+        out.append(f"{endings} ending bracket(s) the file opens and never closes are not drawn")
+    return out
 
 
 def _systems_for(musicxml: Path, target_events: int = 20) -> int | None:
@@ -280,7 +354,13 @@ def _with_layout(source: str, staff_size: float, paper: str, landscape: bool,
 # bars came out barely wider than a crotchet, with its number pressed onto the
 # staff between two barlines a few millimetres apart.  A player reads that
 # number from a stand.
+#
+# And the score says in the log how many bars it came to, for `Engraved.bars`:
+# what the converter leaves out, it leaves out in silence.
+_COUNTED = "sheeets-bars"
 _REST_SHAPE = """
+        \\consists #(lambda (context) (make-engraver ((finalize engraver)
+          (ly:message "sheeets-bars ~a" (ly:context-property context 'internalBarNumber)))))
         \\override MultiMeasureRest.minimum-length = #16
         \\override MultiMeasureRest.space-increment = #3
         \\override MultiMeasureRestNumber.staff-padding = #1.2

@@ -2,7 +2,7 @@
   // The doubts list beside the editor: for finding the bar a doubt names.
   // Answering a doubt (right, wrong) and taking what it offers stay on the
   // Review screen, which owns them.
-  import { groupLabel, reviewOrder, type Doubt } from "../lib/doubts";
+  import { sentence, reviewOrder, type Doubt } from "../lib/doubts";
   import { draftIndex } from "../lib/editor";
 
   let { doubts, origins, onpick }: {
@@ -29,7 +29,7 @@
         <span class="where">{doubt.number ? `Bar ${doubt.number}` : doubt.page ? `Page ${doubt.page}` : "The whole piece"}
           {#if doubt.resolved}<span class="badge">Handled</span>{/if}
           {#if gone}<span class="badge">Bar taken out</span>{/if}</span>
-        <span class="what">{groupLabel(doubt.kind)}</span>
+        <span class="what">{sentence(doubt)}</span>
         {#if picked === doubt.index}
           <span class="detail">{doubt.detail}</span>
           {#each doubt.suggestions as suggestion}<span class="suggestion">{suggestion}</span>{/each}

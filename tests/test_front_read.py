@@ -252,13 +252,13 @@ def test_noise_read_off_a_slur_is_not_a_line_of_words():
 
 
 def drawn(words, tall=44, frame=False):
-    """A strip of white page with words drawn on it, as an array."""
+    """A strip of white page with words drawn on it, as an array.
+
+    In the font Pillow carries, not one by name: these tests asked for
+    arial.ttf and were skipped in the Docker image, which has none."""
     from PIL import Image, ImageDraw, ImageFont
 
-    try:
-        font = ImageFont.truetype("arial.ttf", tall)
-    except OSError:
-        pytest.skip("no font to draw with")
+    font = ImageFont.load_default(tall)
     image = Image.new("L", (1400, 300), 255)
     pen = ImageDraw.Draw(image)
     pen.text((200, 120), words, font=font, fill=0)
@@ -279,10 +279,7 @@ def test_words_are_gathered_into_one_line_and_a_frame_round_them_is_left_out():
 def test_two_lines_set_close_enough_to_touch_are_two_lines():
     from PIL import Image, ImageDraw, ImageFont
 
-    try:
-        font = ImageFont.truetype("arial.ttf", 40)
-    except OSError:
-        pytest.skip("no font to draw with")
+    font = ImageFont.load_default(40)
     image = Image.new("L", (1400, 300), 255)
     pen = ImageDraw.Draw(image)
     pen.text((300, 100), "Three Northern Dances", font=font, fill=0)
@@ -294,18 +291,15 @@ def test_two_lines_set_close_enough_to_touch_are_two_lines():
 def test_display_type_let_out_wide_is_one_line_and_words_of_two_sizes_are_two():
     from PIL import Image, ImageDraw, ImageFont
 
-    try:
-        big, small = ImageFont.truetype("arialbd.ttf", 48), ImageFont.truetype("arial.ttf", 30)
-    except OSError:
-        pytest.skip("no font to draw with")
+    big, small = ImageFont.load_default(48), ImageFont.load_default(30)
     image = Image.new("L", (1800, 300), 255)
     pen = ImageDraw.Draw(image)
     pen.text((300, 100), "CASTLES", font=big, fill=0)
-    pen.text((590, 100), "GATE", font=big, fill=0)             # two letters' height apart
-    pen.text((900, 112), "QUICK MARCH", font=small, fill=0)    # nearer, and smaller
+    pen.text((566, 100), "GATE", font=big, fill=0)             # two letters' height apart
+    pen.text((740, 112), "QUICK MARCH", font=small, fill=0)    # nearer, and smaller
     found = fr.find_lines(np.asarray(image), 0, 300, SPACE)
     assert len(found) == 2
-    assert found[0][0][0] < 320 and found[0][0][2] > 700
+    assert found[0][0][0] < 320 and 680 < found[0][0][2] < 700
 
 
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="needs tesseract")

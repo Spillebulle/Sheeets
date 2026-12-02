@@ -46,6 +46,19 @@
     return () => clearTimeout(timer);
   });
 
+  // Its markings too are a turn's work when there are many: the page after
+  // the next one is made in the same task as the turn, and twenty pen strokes
+  // are twenty outlines to work out.  So a page that is only waiting gets them
+  // once the turned page has been shown, and at once if it is turned to first.
+  let marked = $state(false);
+  $effect(() => {
+    if (marked) return;
+    if (wait <= 0) { marked = true; return; }
+    let later: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => { later = setTimeout(() => (marked = true), wait); });
+    return () => { cancelAnimationFrame(frame); clearTimeout(later); };
+  });
+
   const aspect = $derived(width > 0 ? height / width : 1.414);
   const night = $derived(paper === "night");
   const handle = $derived(width > 0 ? (11 / width) * K : 10);
@@ -60,7 +73,7 @@
     {#each doubts as r}
       <rect class="doubt" x={r.x0 * K} y={r.y0 * K - 6} width={(r.x1 - r.x0) * K} height={(r.y1 - r.y0) * K + 12} rx="3" />
     {/each}
-    <MarkArt {items} {night} {hide} {K} />
+    {#if marked || wait <= 0}<MarkArt {items} {night} {hide} {K} />{/if}
     {#if ghost.length}<MarkArt items={ghost} {night} {K} faint />{/if}
     {#if live}
       <path class:highlighter={live.highlighter} class:night d={live.d} fill={live.fill ? live.colour : "none"}

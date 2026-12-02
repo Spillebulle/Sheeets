@@ -6,7 +6,7 @@ the first hundred afterwards.  The figures in the docstrings are wrong bars
 of the finished files that a doubt has named once the first tenth, quarter
 and half of each file's doubts have been read, of 246 (fresh) and 203 (first).
 """
-from sheeets import (dropped_bars, extra_bars, frame, missing_bars, repeat_signs, review, rhythm,
+from sheeets import (dropped_bars, extra_bars, frame, missing_bars, repeat_signs, rest_counts, review, rhythm,
                      transcribe, two_engines as two, witness)
 from sheeets.transcribe import Doubt
 
@@ -168,7 +168,8 @@ def test_a_sidecar_s_doubts_are_ordered_as_they_are_read_from_the_file():
 def test_the_kinds_the_order_names_are_the_kinds_the_readers_write():
     """`review` imports nothing of the readers, so that anything may import
     it; its names are held here against theirs."""
-    assert review.MISSING == {missing_bars.KIND, transcribe.BAR_COUNT, transcribe.PAGE_FAILED}
+    assert review.MISSING == {missing_bars.KIND, transcribe.BAR_COUNT, transcribe.PAGE_FAILED,
+                              rest_counts.UNREAD, rest_counts.DIFFERS}
     assert review.READ_TWO_WAYS == two.REREAD_DIFFERS
     assert review.LINE == two.NOT_CHECKED
     assert review.WORDS == transcribe.TEXT

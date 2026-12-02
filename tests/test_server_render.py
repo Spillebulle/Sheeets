@@ -1,6 +1,7 @@
 """Uploads checked by their contents, scan pages as PNG, readings as SVG."""
 
 import io
+import re
 from xml.etree import ElementTree as ET
 
 import fitz
@@ -151,6 +152,67 @@ def test_what_stands_over_a_multi_bar_rest_is_drawn():
     assert "Grave" in svg and 'class="reh"' in svg and 'class="multiRest"' in svg
 
 
+def test_everything_that_can_stand_over_a_multi_bar_rest_is_drawn_at_every_page_size():
+    """Letters, tempos, words, dynamics and a sign of the form, in the pages
+    the viewer asks for.  A letter reported missing was missing from a
+    drawing made of the file as it is (`tools/verovio_pages.py`), not here."""
+    from sheeets.server import viewer
+
+    over = "".join(f'<direction placement="above"><direction-type>{kind}</direction-type></direction>'
+                   for kind in ("<dynamics><mf/></dynamics>", "<segno/>",
+                                "<words font-style='normal'>To Perc.</words>",
+                                "<metronome><beat-unit>quarter</beat-unit><per-minute>152</per-minute>"
+                                "</metronome>"))
+    file = REST.replace('<direction placement="above"><direction-type><rehearsal>', over
+                        + '<direction placement="above"><direction-type><rehearsal>', 1)
+    for width, height in viewer.PROFILES.values():
+        drawn = "".join(render.draw_pages(file, width, height))
+        assert "To Perc." in drawn and "Grave" in drawn and "152" in drawn
+        for kind in ("reh", "dynam", "repeatMark", "tempo", "multiRest"):
+            assert f'class="{kind}' in drawn, kind
+
+
+def test_a_letter_inside_a_multi_bar_rest_breaks_the_rest_where_it_stands():
+    """Moved one bar on in the editor, a letter over a four-bar rest was not
+    on the page at all: the bars inside such a rest are not drawn."""
+    letter = re.search(r"<direction placement=\"above\"><direction-type><rehearsal>.*?</direction>",
+                       REST).group(0)
+    empty = '<measure number="{n}"><note><rest measure="yes"/><duration>4</duration></note></measure>'
+    file = REST.replace(letter, "").replace("<multiple-rest>2", "<multiple-rest>5").replace(
+        "</measure></part>", "</measure>" + empty.format(n=4) + empty.format(n=5) + "</part>")
+    assert render.for_verovio(file).count("<multiple-rest>") == 1
+    inside = file.replace('<measure number="3">', '<measure number="3">' + letter)
+    said = [n.text for n in ET.fromstring(render.for_verovio(inside)).iter("multiple-rest")]
+    assert said == ["2", "3"]
+    drawn = render.draw_pages(inside)[0]
+    assert len(re.findall(r'class="multiRest[ "]', drawn)) == 2 and 'class="reh' in drawn
+    # a bar with a fermata stands alone, and so does what is left before it
+    held = file.replace('<measure number="2"><note><rest measure="yes"/><duration>4</duration>',
+                        '<measure number="2"><note><rest measure="yes"/><duration>4</duration>'
+                        '<notations><fermata/></notations>')
+    held = held.replace("<note><rest", '<note print-object="no"><rest')
+    copy = ET.fromstring(render.for_verovio(held))
+    said = [n.text for n in copy.iter("multiple-rest")]
+    assert [n.get("print-object") for n in copy.iter("note")] == [None, None, "no", "no", "no"]
+    assert said == ["3"] and 'class="fermata' in render.draw_pages(held)[0]
+
+
+def test_a_short_text_does_not_fall_past_the_longer_ones_it_stands_on():
+    """Over a two-bar rest "Grave", printed on top of four lines, was drawn
+    under them beside the figure: Verovio sets each text down as far as it
+    will go.  The file has them from the staff upwards."""
+    words = "".join(f'<direction placement="above"><direction-type><words font-style="normal">{text}'
+                    "</words></direction-type></direction>" for text in ("medium hard mallets.",
+                                                                         "Wind sounds/Emptiness.", "Grave"))
+    file = re.sub(r"<direction .*</direction>", words, REST)
+    heights = {}
+    for node in ET.fromstring(render.draw_pages(file)[0]).iter(f"{render._SVG}g"):
+        if node.get("class") == "dir":
+            heights["".join(node.itertext()).strip()] = float(next(node.iter(f"{render._SVG}text")).get("y"))
+    assert heights["Grave"] < heights["Wind sounds/Emptiness."] < heights["medium hard mallets."]
+    assert "Grave</words>" in file
+
+
 def test_a_file_with_no_multi_bar_rest_is_given_to_the_engraver_as_it_is():
     plain = REST.replace("<measure-style><multiple-rest>2</multiple-rest></measure-style>", "")
     assert render.rests_last(plain) is plain
@@ -189,6 +251,120 @@ def test_words_before_a_metronome_mark_keep_their_mark_and_gain_a_space():
     assert [w.text for w in drawn.iter("words")] == ["Allegro "]
 
 
+def test_a_metronome_mark_printed_under_other_words_is_drawn_under_them():
+    """Verovio stacks tempos outside every other text, so "Allegro" over "Con
+    Fuoco (note) = 130" came out the other way round, and a third movement's
+    mark over the movement's own heading."""
+    def said(*kinds):
+        return ('<direction placement="above">' + "".join(f"<direction-type>{k}</direction-type>"
+                                                          for k in kinds) + "</direction>")
+    over = said("<words>Allegro</words>")
+    for lower in (said("<words>Con Fuoco</words>", METRONOME), said(METRONOME)):
+        file = re.sub(r"<direction .*</direction>", lower + over, REST)
+        heights = {}
+        for node in ET.fromstring(render.draw_pages(file)[0]).iter(f"{render._SVG}g"):
+            if (node.get("class") or "").split()[:1] in (["dir"], ["tempo"]):
+                text = "".join("".join(node.itertext()).split())
+                heights["34" in text] = float(next(node.iter(f"{render._SVG}text")).get("y"))
+        assert heights[False] < heights[True]
+    # at another place of the bar it is a metronome mark as before
+    apart = file.replace(over, "").replace("</measure>", over + "</measure>", 1)
+    assert "<metronome" in render.for_verovio(apart)
+
+
 def test_a_metronome_mark_alone_is_given_to_the_engraver_as_it_is():
     alone = _marked(METRONOME)
     assert render.for_verovio(alone) is alone
+
+
+def _percussion(*bars, parts=1):
+    """Bars of (staff lines stated or None, the notes' displayed pitch)."""
+    made = ""
+    for k, (lines, pitch) in enumerate(bars):
+        attributes = ""
+        if k == 0:
+            attributes += ("<divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type>"
+                           "</time>")
+        if k == 0 or lines:
+            attributes += "<clef><sign>percussion</sign><line>2</line></clef>"
+        if lines:
+            attributes += f"<staff-details><staff-lines>{lines}</staff-lines></staff-details>"
+        note = ("<note><rest measure='yes'/><duration>4</duration></note>" if pitch is None else
+                f"<note><unpitched><display-step>{pitch[0]}</display-step><display-octave>{pitch[1]}"
+                "</display-octave></unpitched><duration>4</duration><type>whole</type></note>")
+        made += (f"<measure number='{k + 1}'>"
+                 + (f"<attributes>{attributes}</attributes>" if attributes else "") + note + "</measure>")
+    names = [f"P{p + 1}" for p in range(parts)]
+    return ("<score-partwise><part-list>"
+            + "".join(f"<score-part id='{n}'><part-name/></score-part>" for n in names) + "</part-list>"
+            + "".join(f"<part id='{n}'>{made if k == 0 else made_plain(len(bars))}</part>"
+                      for k, n in enumerate(names)) + "</score-partwise>")
+
+
+def made_plain(count):
+    return "".join(
+        f"<measure number='{k + 1}'>"
+        + ("<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>"
+           "<clef><sign>G</sign><line>2</line></clef></attributes>" if k == 0 else "")
+        + "<note><rest measure='yes'/><duration>4</duration></note></measure>" for k in range(count))
+
+
+def _staves(svg):
+    """Per measure, per staff: the heights of the staff's own lines."""
+    out = []
+    for measure in ET.fromstring(svg).iter(f"{render._SVG}g"):
+        if measure.get("class") == "measure":
+            out.append([[render._line(p)[1] for p in staff.findall(f"{render._SVG}path")]
+                        for staff in measure if (staff.get("class") or "") == "staff"])
+    return out
+
+
+CHANGES = _percussion((None, "F4"), (1, "E4"), (None, None), (5, "F4"))
+
+
+def test_a_staff_that_changes_to_one_line_is_drawn_on_one_line_there_and_on_five_after():
+    """Verovio 6.4.1 gives every bar of a part the number of lines its first
+    bar has.  The first part an owner proofread changes nine times, inside a
+    line as well as between lines, and was drawn on five lines throughout."""
+    bars = _staves(render.draw_pages(CHANGES)[0])
+    assert [len(bar[0]) for bar in bars] == [5, 1, 1, 5]
+    assert bars[1][0] == [bars[0][0][2]]            # the middle line runs on
+
+
+def test_the_notes_of_a_one_line_bar_stand_on_its_line_and_the_barlines_are_short():
+    svg = render.draw_pages(CHANGES)[0]
+    root = ET.fromstring(svg)
+    measures = [g for g in root.iter(f"{render._SVG}g") if g.get("class") == "measure"]
+    line = _staves(svg)[1][0][0]
+    head = next(g for g in measures[1].iter(f"{render._SVG}g") if g.get("class") == "notehead")
+    assert f",{line:g}" in next(head.iter(f"{render._SVG}use")).get("transform").replace(" ", "").split(
+        ")")[0] + ")"
+    highs = []
+    for measure in measures:
+        barline = next(g for g in measure.iter(f"{render._SVG}g") if g.get("class") == "barLine")
+        at = render._line(next(barline.iter(f"{render._SVG}path")))
+        highs.append(abs(at[3] - at[1]))
+    assert highs[1] == highs[2] == pytest.approx(highs[0] / 2, abs=15)
+
+
+def test_the_height_of_a_bar_for_a_marking_is_the_same_on_one_line_as_on_five():
+    from sheeets.server import viewer
+
+    tree = viewer.with_bar_ids(ET.ElementTree(ET.fromstring(CHANGES)))
+    pages = render.draw_pages(ET.tostring(tree.getroot(), encoding="unicode"))
+    boxes = viewer.index_of(pages, tree)["boxes"]
+    assert [b[1] for b in boxes] == [0, 1, 2, 3]
+    assert {tuple(b[5:]) for b in boxes} == {tuple(boxes[0][5:])}
+
+
+def test_only_the_staff_that_changes_loses_its_lines_in_a_score():
+    bars = _staves(render.draw_pages(_percussion((None, "F4"), (1, "E4"), parts=2))[0])
+    assert [[len(staff) for staff in bar] for bar in bars] == [[5, 5], [1, 5]]
+
+
+def test_a_file_whose_staves_never_change_their_lines_is_drawn_as_it_is():
+    always = _percussion((1, "E4"), (None, "E4"))
+    assert render.five_for_one(always) == (always, {})
+    assert [len(b[0]) for b in _staves(render.draw_pages(always)[0])] == [1, 1]
+    five = _percussion((5, "F4"), (None, "F4"))
+    assert render.five_for_one(five) == (five, {})

@@ -49,8 +49,12 @@ the staff it stands at:
 
 ### To hide them
 
-`staff_text.without(tree, kinds)` takes the directions of those kinds out of
-a copy. The viewer does not offer it yet.
+The viewer does it on the copy it draws (`viewer.without`, by
+`viewer.text_kind`): settings "Words beside the music", `hide=tempo`,
+`expression`, `instrument`. The same function says what words without an `id`
+are, and that D.C., D.S., Fine and Coda are never hidden. `viewer.on_side`
+puts the two kinds that are not tempos all above or all below.
+`staff_text.without(tree, kinds)` takes out only what Sheeets wrote.
 
 ### To draw them
 
@@ -92,5 +96,21 @@ no text of its own or one engine read alone:
 
 A note edit leaves a bar's texts where they are. `duplicate-bar` does not
 copy them and taking the second engine's bar keeps them (both as for a
-rehearsal letter). `delete-bar` takes them with the bar. There is no
-operation that adds, changes or moves one.
+rehearsal letter). `delete-bar` takes them with the bar.
+
+The operation `text` (`edits.py`, with `sheeets/texts.py`) writes, changes,
+moves and takes out one, and a rehearsal mark the same way. The bar panel of
+the editor lists a bar's texts; a tap on a text on the page opens its bar.
+
+| to | fields beside `op`, `part`, `measure` |
+|---|---|
+| write one | `text`, `kind` (`tempo`, `expression`, `instrument`, `rehearsal`), `placement` (`above`, `below`), `note` (stand at this note; the bar's head without it), `staff` |
+| change one | `index` (its place among the bar's `texts`), and any of `text`, `kind`, `placement` |
+| move it to another bar | `index`, `to` (a bar); it goes to the head of that bar |
+| take it out | `index`, `remove` |
+
+A text is one line. A metronome mark in it is typed `1/4 = 120`, `1/8. = 60`
+(the lengths as the palette labels them) or with the characters ♩ and ♪, and is
+written as a `<metronome>`. Text that changes and stays the same kind keeps its
+slant, weight and size. What holds a dynamic, a hairpin or a segno is no text
+here, and a movement's heading belongs to front matter.

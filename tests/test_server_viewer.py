@@ -879,6 +879,74 @@ def test_a_movement_the_ingest_marked_is_where_the_viewer_breaks_and_its_heading
     assert viewer.movement_starts(ET.ElementTree(ET.fromstring(hidden))) == [4]   # the mark stays
 
 
+# ------------------------------------------------- the words beside the staff
+
+
+def _texts():
+    def said(text, ident="", placement="above", kind="<words>{}</words>"):
+        name = f' id="{ident}"' if ident else ""
+        return (f'<direction placement="{placement}"{name}><direction-type>{kind.format(text)}'
+                "</direction-type></direction>")
+    tree = two_movements()
+    bars = tree.getroot().find("part").findall("measure")
+    first = [said("Grave", "movement-tempo-1"), said("II. Polka", "movement-title-1"),
+             said("Con moto", "text-tempo-1"), said("sim.", "text-expression-2", "below"),
+             said("(h/m/l)", "text-instrument-3"), said("To toms.", "text-instrument-4"),
+             said("D.C. al Fine", "text-expression-5"),
+             said("A", kind="<rehearsal>{}</rehearsal>"), said("", kind="<dynamics><pp/></dynamics>")]
+    # what an engine read off the picture, and any file from elsewhere, has no id
+    second = [said("dolce"), said("", kind="<metronome><beat-unit>quarter</beat-unit>"
+                                          "<per-minute>152</per-minute></metronome>")]
+    for bar, made in ((bars[0], first), (bars[1], second)):
+        at = sum(1 for c in bar if c.tag in ("print", "attributes"))
+        for k, text in enumerate(made):
+            bar.insert(at + k, ET.fromstring(text))
+    return tree
+
+
+def _said(tree):
+    return ["".join(d.itertext()) or next(d.iter()).find("direction-type")[0].tag
+            for d in tree.getroot().iter("direction")]
+
+
+def test_the_words_beside_the_staff_are_left_off_one_kind_at_a_time():
+    assert _said(viewer.without(_texts(), ["tempo"])) == [
+        "II. Polka", "sim.", "(h/m/l)", "To toms.", "D.C. al Fine", "A", "dynamics", "dolce"]
+    assert _said(viewer.without(_texts(), ["instrument"])) == [
+        "Grave", "II. Polka", "Con moto", "sim.", "D.C. al Fine", "A", "dynamics", "dolce", "quarter152"]
+    # A player who hides every word still has to know where to go next, and
+    # letters and dynamics are not words.
+    assert _said(viewer.without(_texts(), viewer.TEXTS)) == [
+        "II. Polka", "D.C. al Fine", "A", "dynamics"]
+    assert "II. Polka" not in _said(viewer.without(_texts(), ["movement"]))
+
+
+def test_the_words_that_are_not_tempos_stand_on_the_side_that_is_chosen():
+    below = {("".join(d.itertext())): d.get("placement")
+             for d in viewer.on_side(_texts(), "below").getroot().iter("direction")}
+    assert {below[t] for t in ("sim.", "(h/m/l)", "To toms.", "dolce")} == {"below"}
+    assert {below[t] for t in ("Grave", "Con moto", "A", "II. Polka", "quarter152")} == {"above"}
+    # two lines of one text are read from the top on either side
+    order = _said(viewer.on_side(_texts(), "below"))
+    assert order.index("To toms.") < order.index("(h/m/l)")
+    order = _said(viewer.on_side(_texts(), "printed"))
+    assert order.index("(h/m/l)") < order.index("To toms.")
+
+
+def test_a_page_is_drawn_without_the_words_and_kept_apart_from_the_one_with_them(signed_in, worker):
+    upload(signed_in)
+    version = finish(signed_in, worker, _texts(), [])
+    page = lambda how="": words(signed_in.get(  # noqa: E731
+        f"/api/versions/{version}/view/page/1.svg{how}").text)
+    assert "Con moto" in page() and "To toms." in page()
+    assert "Con moto" not in page("?hide=tempo") and "To toms." in page("?hide=tempo")
+    assert "To toms." in page("?texts=below") and page("?texts=below") != page("?texts=above")
+    assert signed_in.get(f"/api/versions/{version}/view/page?texts=left").status_code == 422
+    # a kind of words has no place in the head of the page
+    assert signed_in.get(f"/api/versions/{version}/view/page?head=tempo.l.1.l").status_code == 422
+    assert "Con moto" in signed_in.get(f"/api/versions/{version}/files/score.musicxml").text
+
+
 # ------------------------------ a name printed once, and a title for the page
 
 

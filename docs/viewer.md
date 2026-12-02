@@ -94,6 +94,7 @@ set list's again", "Built-in again") takes the setting off that level.
 | The page | paper (white, warm, night); round the page (the theme's, black, the paper's colour, a chosen colour); margin (none, small, large) |
 | What is shown | engraving or scan first; one or two pages; fit; print size; doubtful bars marked |
 | Printed round the music | title, subtitle, composer, arranger, the part's name, movement titles: each shown or left off the engraved page; each movement on a new page, run on, or as the file has it |
+| Words beside the music | tempos, how to play, changes of instrument: each shown or left off; the last two as the piece has them, all above the staff or all below |
 | Where the headings are put | for each of title, subtitle, composer, arranger, instrument and movement title: left, middle or right; top line or second line; small, normal or large. Or "as printed" |
 | Set lists | the card between two pieces shown or skipped |
 | Pedal and screen | which keys turn (all, arrows only, PageUp/PageDown only), the two directions swapped, screen kept awake |
@@ -127,6 +128,13 @@ instrument left). Placing the instrument on a piece with no instrument
 heading prints the part's name there. The tempo marking is notation, not a
 heading, and is not placed. Only the first page has a head; a movement title
 is placed only where it is in the head of the first page.
+
+**Words beside the music.** What is a tempo, how to play or a change of
+instrument is what the reading wrote on it (`docs/staff-text.md`). Words an
+engine read off a picture, and a file from another program, do not say: there
+a metronome mark is a tempo and every other word is how to play. Rehearsal
+letters, dynamics, D.C., D.S., Fine and Coda are never left off. "Below the
+staff" moves the words and nothing else; a tempo stays above.
 
 "Printed round the music" changes the picture and not the file. A file with
 no composer or movements is drawn as before whatever is chosen.
@@ -259,7 +267,7 @@ shown before. Set-list changes made offline are not queued: the editor says
 
 | | |
 |---|---|
-| routes | `GET /api/versions/{id}/view/{profile}` (the index: pages, every bar's box, printed numbers; `?hide=title,composer…&movements=source\|page\|run`), `&head=title.l.1.l,composer.r.2.n` (kind, then left/centre/right or p, line 1/2 or p, size s/n/l), `…/view/{profile}/{page}.svg`, `GET`/`POST /api/pieces/{id}/annotations` (`history=<cursor>` asks for the rows too), `GET /api/pieces/{id}/history?before=<seq>`, `GET /api/viewer-settings`, `PUT /api/viewer-settings/common\|setlist/{id}\|piece/{id}` (the whole level each time; empty removes it), `/api/setlists…` (`src/sheeets/server/viewer.py`) |
+| routes | `GET /api/versions/{id}/view/{profile}` (the index: pages, every bar's box, printed numbers; `?hide=title,composer…&movements=source\|page\|run`), `&head=title.l.1.l,composer.r.2.n` (kind, then left/centre/right or p, line 1/2 or p, size s/n/l), `&texts=above\|below`, `hide` also taking `tempo`, `expression`, `instrument`, `…/view/{profile}/{page}.svg`, `GET`/`POST /api/pieces/{id}/annotations` (`history=<cursor>` asks for the rows too), `GET /api/pieces/{id}/history?before=<seq>`, `GET /api/viewer-settings`, `PUT /api/viewer-settings/common\|setlist/{id}\|piece/{id}` (the whole level each time; empty removes it), `/api/setlists…` (`src/sheeets/server/viewer.py`) |
 | tables | `annotations`, `annotation_ops`, `annotation_actions`, `setlists`, `viewer_settings`: new tables only, made with `CREATE TABLE IF NOT EXISTS` |
 | logic | `app/src/lib/`: `marks.ts` (anchors, the part-turn cut), `ink.ts`, `stamps.ts` + `glyphs.ts`, `markstore.ts` (queue, history), `history.ts` (rows, undo, jump), `prefs.ts` (the settings and their three levels), `prefstore.ts`, `viewer.ts` (turns, keys, zones), `pages.ts`, `setlists.ts` |
 | a new setting | one line in `CHOICES` in `prefs.ts` and one in `SETTINGS` in `viewer.py` (a test holds the two lists to each other), a row in `ViewerPrefs.svelte` |

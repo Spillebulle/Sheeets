@@ -49,7 +49,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import front_matter
+from .. import front_matter, staff_text, texts
 from .. import notes as notes_mod
 from . import auth, render
 from .store import Store
@@ -92,9 +92,16 @@ def with_bar_ids(tree: ET.ElementTree) -> ET.ElementTree:
     return tree
 
 
-# What is printed round the music and can be left off a drawn page, and the
-# `credit-type` each is in a file that states its credits.
-HIDEABLE = ("title", "subtitle", "composer", "arranger", "part", "movement")
+# What the head of the first page says, each of which can be placed and left
+# off a drawn page, and the `credit-type` each is in a file that states its
+# credits.
+HEAD = ("title", "subtitle", "composer", "arranger", "part", "movement")
+# The words over and under the staff (`docs/staff-text.md`).  They stand at
+# their bars, so they can be left off and not placed in a head.
+TEXTS = staff_text.KINDS
+HIDEABLE = HEAD + TEXTS
+# Where the words that are not tempos stand: as the file says, or all on one side.
+SIDES = ("printed", "above", "below")
 _CREDIT = {"title": "title", "subtitle": "subtitle", "composer": "composer",
            "arranger": "arranger", "part": "part name", "movement": "movement title"}
 # Where a movement starts on the page: as the file says, always on a new
@@ -155,7 +162,7 @@ def without(tree: ET.ElementTree, hide) -> ET.ElementTree:
     """
     hide = set(hide)
     root = tree.getroot()
-    gone = {_CREDIT[h] for h in hide}
+    gone = {_CREDIT[h] for h in hide if h in HEAD}
     for credit in list(root.findall("credit")):
         if (credit.findtext("credit-type") or "").strip().lower() in gone:
             root.remove(credit)
@@ -172,12 +179,50 @@ def without(tree: ET.ElementTree, hide) -> ET.ElementTree:
         for creator in list(identification.findall("creator")):
             if creator.get("type") in hide:
                 identification.remove(creator)
-    if "movement" in hide:
-        # The headings the ingest wrote over each movement's first bar.
+    gone = {h for h in hide if h in TEXTS or h == "movement"}
+    if gone:
         for measure in root.iter("measure"):
             for direction in list(measure.findall("direction")):
-                if (direction.get("id") or "").startswith(front_matter.TITLE_ID):
+                if text_kind(direction) in gone:
                     measure.remove(direction)
+    return tree
+
+
+# Words that say which bar is played next.  They are never a thing to leave
+# off a page that is played from, whatever kind they were classed as.
+_WAY = re.compile(r"\b(d\. ?[cs]\.|da capo|dal segno|fine|coda|segno|attacca)(?!\w)", re.I)
+
+
+def text_kind(direction: ET.Element) -> str | None:
+    """Which of `TEXTS` a direction is (`texts.kind_of`), or "movement" for a
+    movement's heading; None for anything that is not words to be left off."""
+    if (direction.get("id") or "").startswith(front_matter.TITLE_ID):
+        return "movement"
+    kind = texts.kind_of(direction)
+    said = " ".join(w.text or "" for w in direction.findall("direction-type/words"))
+    return kind if kind in TEXTS and not _WAY.search(said) else None
+
+
+def on_side(tree: ET.ElementTree, side: str) -> ET.ElementTree:
+    """The file with the words that are not tempos all above their staff or
+    all below it.  The copy a page is drawn from, never the file.  Two lines
+    of one text are two directions, the nearer to the staff first, so lines
+    that change sides change their order."""
+    if side == "printed":
+        return tree
+    for measure in tree.getroot().iter("measure"):
+        children, run = list(measure), []
+        for at, child in enumerate([*children, None]):
+            moves = (child is not None and child.tag == "direction"
+                     and text_kind(child) in ("expression", "instrument")
+                     and child.get("placement", "above") != side)
+            if moves:
+                run.append(at)
+                continue
+            for k, one in zip(run, [children[i] for i in reversed(run)]):
+                measure[k] = one
+                one.set("placement", side)
+            run = []
     return tree
 
 
@@ -309,7 +354,7 @@ def head_plan(spec: str) -> dict[str, tuple[str, str, str]]:
     plan = {}
     for word in filter(None, spec.split(",")):
         bits = word.split(".")
-        if (len(bits) != 4 or bits[0] not in HIDEABLE or bits[0] in plan or bits[1] not in HEAD_ALIGN
+        if (len(bits) != 4 or bits[0] not in HEAD or bits[0] in plan or bits[1] not in HEAD_ALIGN
                 or bits[2] not in HEAD_ROW or bits[3] not in HEAD_SIZE):
             raise ValueError(f"A heading cannot be placed as {word!r}.")
         if bits[1:] != ["p", "p", "n"]:
@@ -357,7 +402,7 @@ def head_texts(tree: ET.ElementTree, part_too: bool = False) -> list[dict]:
         if part_too and len(parts) == 1 and (parts[0].findtext("part-name") or "").strip():
             named["part"] = parts[0].findtext("part-name").strip()
         out = [{"kind": k, "text": named[k], "justify": None}
-               for k in HIDEABLE if named.get(k)]
+               for k in HEAD if named.get(k)]
     return out
 
 
@@ -521,6 +566,9 @@ def page_boxes(svg: str, page: int) -> tuple[list[list], float, float]:
             if lines:
                 xs = [float(v) for m in lines for v in (m.group(1), m.group(3))]
                 ys = [float(v) for m in lines for v in (m.group(2), m.group(4))]
+                # A bar on one line on a staff of five elsewhere keeps the five
+                # lines' height (`render.off_the_page`).
+                ys += [float(v) for v in (child.get("data-span") or "").split()]
                 boxes.append([page, int(named.group(2)), staff,
                               round((min(xs) + dx) / width, 5), round((max(xs) + dx) / width, 5),
                               round((min(ys) + dy) / width, 5), round((max(ys) + dy) / width, 5)])
@@ -655,7 +703,11 @@ SETTINGS: dict[str, object] = {
     "showPart": bool,
     "showMovement": bool,
     "movements": MOVEMENTS,
-    **{f"{what}{kind.capitalize()}": allowed for kind in HIDEABLE
+    "showTempo": bool,
+    "showExpression": bool,
+    "showInstrument": bool,
+    "texts": SIDES,
+    **{f"{what}{kind.capitalize()}": allowed for kind in HEAD
        for what, allowed in (("at", ("printed", "left", "centre", "right")),
                              ("row", ("printed", "1", "2")),
                              ("size", ("small", "normal", "large")))},
@@ -792,15 +844,18 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             return store.blob_path(row["sha"]).read_bytes()
         return None
 
-    def drawn(row, profile: str, hide: str = "", movements: str = "source", head: str = "") -> str:
+    def drawn(row, profile: str, hide: str = "", movements: str = "source", head: str = "",
+              texts: str = "printed") -> str:
         """Draw a version at a profile, once: every page and the index are
-        kept from the one layout.  `hide` (kinds of heading, comma between)
-        and `movements` are how the player wants it printed, and are part of
-        what the layout is kept under.  Returns the cache kind."""
+        kept from the one layout.  `hide` (kinds of heading and of words,
+        comma between), `movements` and `texts` are how the player wants it
+        printed, and are part of what the layout is kept under.  Returns the
+        cache kind."""
         if profile not in PROFILES:
             raise HTTPException(404, "There is no such page size.")
         hidden = sorted({h for h in hide.split(",") if h})
-        if any(h not in HIDEABLE for h in hidden) or movements not in MOVEMENTS:
+        if (any(h not in HIDEABLE for h in hidden) or movements not in MOVEMENTS
+                or texts not in SIDES):
             raise HTTPException(422, "A page cannot be drawn that way.")
         try:
             plan = head_plan(head)
@@ -820,6 +875,8 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             kind += "-h." + ".".join(hidden)
         if movements != "source":
             kind += f"-m.{movements}"
+        if texts != "printed":
+            kind += f"-s.{texts}"
         if plan:
             kind += "-p." + "_".join(k + "".join(plan[k]) for k in sorted(plan))
         if kept(row["id"], kind, 0) is None:
@@ -829,7 +886,7 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             width, height = PROFILES[profile]
             pages: list[str] = []
             try:
-                for piece in in_movements(without(tree, hidden), breaks):
+                for piece in in_movements(on_side(without(tree, hidden), texts), breaks):
                     before = len(pages)
                     piece, rows = with_head(piece, {} if before else plan)
                     if not rows:
@@ -865,20 +922,22 @@ def install(app: FastAPI, store: Store, require_device) -> None:
 
     @app.get("/api/versions/{version_id}/view/{profile}")
     def view_index(version_id: str, profile: str, hide: str = "", movements: str = "source",
-                   head: str = "", device: auth.Device = Depends(require_device)):
+                   head: str = "", texts: str = "printed",
+                   device: auth.Device = Depends(require_device)):
         """A version's pages at one page size: how many, and where every
-        bar's staff is on its page (`index_of`).  `hide` leaves headings off
-        the page (`HIDEABLE`), `movements` says where a movement starts."""
+        bar's staff is on its page (`index_of`).  `hide` leaves headings and
+        words off the page (`HIDEABLE`), `movements` says where a movement
+        starts, `texts` on which side of the staff the words stand."""
         row = version_row(device, version_id)
-        kind = drawn(row, profile, hide, movements, head)
+        kind = drawn(row, profile, hide, movements, head, texts)
         return Response(kept(version_id, kind, 0), media_type="application/json", headers=forever)
 
     @app.get("/api/versions/{version_id}/view/{profile}/{page}.svg")
     def view_page(version_id: str, profile: str, page: int, hide: str = "",
-                  movements: str = "source", head: str = "",
+                  movements: str = "source", head: str = "", texts: str = "printed",
                   device: auth.Device = Depends(require_device)):
         row = version_row(device, version_id)
-        kind = drawn(row, profile, hide, movements, head)
+        kind = drawn(row, profile, hide, movements, head, texts)
         data = kept(version_id, kind, page) if page >= 1 else None
         if data is None:
             raise HTTPException(404, "There is no such page.")

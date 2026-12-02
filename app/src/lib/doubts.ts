@@ -1,5 +1,6 @@
-// The doubts a reading carries, in plain words.  The kinds are the closed list
-// in transcribe.py and two_engines.py; each gets one sentence for the owner.
+// The doubts a reading carries, in plain words.  The kinds are those on
+// tests/doubt_kinds.json, which a Python test holds against everything the
+// source makes; each gets one sentence for the owner.
 
 export type Doubt = {
   index: number; kind: string; detail: string; page: number | null; part: string | null;
@@ -46,7 +47,7 @@ export const KINDS: Record<string, string> = {
   "drum-notation": "This percussion page was read again for drum notation.",
   "engines-differ": "The two engines read this bar differently.",
   "noteheads-from-second-engine": "Notehead shapes were taken from the second engine.",
-  "noteheads-as-printed": "Noteheads in this bar were written as the crosses or triangles the page prints, which the second engine or the staff's other notes also show.",
+  "noteheads-as-printed": "Noteheads in this bar were written in the shapes the page prints.",
   "notehead-differs": "The page prints a different notehead shape here from the one in the file.",
   "printed-signature": "The page prints a different time or key signature here from the one in the file.",
   "detections-differ": "What the first engine saw printed in this bar is not what it wrote.",
@@ -55,8 +56,12 @@ export const KINDS: Record<string, string> = {
   "missing-bars": "The first engine saw more bars on this page than it wrote.",
   "engines-write-differently": "The two engines read the same notes here and wrote them under different clefs.",
   "second-engine-wrote": "The second engine wrote this file, because the first one split the parts differently on each page.",
-  "written-as-printed": "This bar was rewritten to what the first engine saw printed: a key signature or a clef it had not written, gaps or a tuplet the page does not print, the rhythm its note heads and beams spell, or a roll stroked across a stem.",
+  "written-as-printed": "The page prints something here that is not in the file.",
   "rhythm-as-printed": "The note heads and beams the first engine saw spell another rhythm for this bar than its file has.",
+  "roll-not-written": "The page marks rolls here that are not in the file.",
+  "rest-count-unread": "The page prints a rest of several bars here and the file has one bar or none.",
+  "rest-count-differs": "The number printed over this rest is not the length it has in the file.",
+  "front-matter": "The title, the names or a movement's heading: what was read, and where it was put.",
   "octave-clef": "This staff has a clef with an 8 or a 15 on it, and the first engine can take one for the other.",
   "repeat-signs": "Bars printed as a repeat sign were written out as the bar before them.",
   "repeat-sign-unread": "This bar is empty in the file and may be a repeat sign.",
@@ -65,11 +70,22 @@ export const KINDS: Record<string, string> = {
   "bar-put-in": "This bar was missing from the first engine's file and was put in from the second engine.",
   "not-checked": "The second engine did not check these bars.",
   "second-reading-differs": "The second engine did not check this bar, and the first engine read it two ways.",
-  "one-line-staff": "This page prints its staves on one line; they were read with four lines drawn round them and written back on the one line.",
+  "one-line-staff": "Staves here are printed on one line. They were read with four lines drawn round them.",
 };
 
 export function groupLabel(kind: string): string {
   return KINDS[kind] ?? "Something to check.";
+}
+
+/**
+ * What a row says of its doubt.  One kind covers everything set to what the
+ * page prints (a key, a clef, a rest's length, a fermata, a double barline),
+ * and the reading names the one it was: that is said, so a list of forty such
+ * rows is not forty times the same line.  With nothing done the kind says so.
+ */
+export function sentence(doubt: Pick<Doubt, "kind" | "resolved">): string {
+  return doubt.kind === "written-as-printed" && doubt.resolved
+    ? `Changed to what the page prints: ${doubt.resolved}.` : groupLabel(doubt.kind);
 }
 
 // What a doubt can offer to put in the file, as the server names it (OFFERS in

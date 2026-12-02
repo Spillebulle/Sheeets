@@ -1,0 +1,177 @@
+"""The words over and under a staff and the rehearsal marks, as a person
+writes them: one line of text each way.
+
+`staff_text` writes the words a page prints; this is the other direction, for
+the editor (`edits`) and for whoever asks what a `<direction>` is.  A text is
+one `<direction>` that holds words, a metronome mark or a rehearsal mark and
+nothing else, and it is said in one line: "Allegro ♩ = 120 (in 8)".  In a line
+that is typed, a note value may also be written as the editor labels lengths:
+"Allegro 1/4 = 120", "1/8. = 60".
+
+Pure functions over elements; nothing here knows why a text changes.
+"""
+
+from __future__ import annotations
+
+import re
+from xml.etree import ElementTree as ET
+
+from . import front_matter, staff_text
+
+REHEARSAL = "rehearsal"
+KINDS = (*staff_text.KINDS, REHEARSAL)
+SIDES = ("above", "below")
+LONGEST = 200
+
+# A note value as a line of text has it.  The characters of the two that every
+# font holds; the others as the editor labels them, because the characters for
+# a half and a sixteenth (U+1D15E, U+1D161) are in few fonts a browser has.
+UNITS = {"quarter": "♩", "eighth": "♪", "whole": "1/1", "half": "1/2", "16th": "1/16"}
+_TYPED = {**{said: unit for unit, said in UNITS.items()}, "1/4": "quarter", "1/8": "eighth"}
+_MARK = re.compile(
+    r"^(?P<before>.*?)\s*(?<![\d/])(?P<unit>♩|♪|1/16|1/8|1/4|1/2|1/1)(?P<dot>\.?)\s*=\s*"
+    r"(?P<count>\d{2,3}(?:\s*[-–—]\s*\d{2,3})?)(?!\d)\s*(?P<after>.*)$")
+
+
+def kind_of(direction: ET.Element) -> str | None:
+    """Which of `KINDS` a direction is; None for one that is no text: a
+    dynamic, a hairpin, a segno, words and a dynamic together, a movement's
+    heading (which `front_matter` keeps).
+
+    Where Sheeets wrote it the `id` says (`text-<kind>-<n>`, and front
+    matter's for a movement's tempo word).  Words an engine read off the
+    picture and a file from another program have no id: a metronome mark is a
+    tempo and other words are how to play."""
+    name = direction.get("id") or ""
+    if name.startswith(front_matter.TITLE_ID):
+        return None
+    held = {child.tag for found in direction.findall("direction-type") for child in found}
+    if held == {"rehearsal"}:
+        return REHEARSAL
+    if not held or not held <= {"words", "metronome"}:
+        return None
+    if name.startswith(front_matter.TEMPO_ID):
+        return "tempo"
+    for kind in staff_text.KINDS:
+        if name.startswith(f"{staff_text.ID}{kind}-"):
+            return kind
+    return "tempo" if "metronome" in held else "expression"
+
+
+def spelled(direction: ET.Element) -> str:
+    """A text in one line, as `made` reads it back."""
+    said = []
+    for found in direction.findall("direction-type"):
+        for child in found:
+            if child.tag == "metronome":
+                unit = (child.findtext("beat-unit") or "").strip()
+                dot = "." * len(child.findall("beat-unit-dot"))
+                said.append(f"{UNITS.get(unit, unit)}{dot} = {(child.findtext('per-minute') or '').strip()}")
+            else:
+                said.append(" ".join((child.text or "").split()))
+    return " ".join(filter(None, said))
+
+
+def _words(text: str, bold: bool) -> ET.Element:
+    kind = ET.Element("direction-type")
+    words = ET.SubElement(kind, "words")
+    if bold:
+        words.set("font-weight", "bold")
+    words.set("font-style", "normal")      # an engraver slants words that do not say
+    words.text = text
+    return kind
+
+
+def made(text: str, kind: str, placement: str, staff: int | None = None) -> ET.Element:
+    """A new text.  A tempo is bold and a rehearsal mark is in a box, as they
+    are printed nearly everywhere; the rest is upright."""
+    out = ET.Element("direction", placement=placement)
+    if kind == REHEARSAL:
+        mark = ET.SubElement(ET.SubElement(out, "direction-type"), "rehearsal", enclosure="rectangle")
+        mark.text = text
+    else:
+        bold = kind == "tempo"
+        found = _MARK.match(text)
+        if found is None:
+            out.append(_words(text, bold))
+        else:
+            if found["before"]:
+                out.append(_words(found["before"], bold))
+            mark = ET.SubElement(ET.SubElement(out, "direction-type"), "metronome")
+            if bold:
+                mark.set("font-weight", "bold")
+            ET.SubElement(mark, "beat-unit").text = _TYPED[found["unit"]]
+            if found["dot"]:
+                ET.SubElement(mark, "beat-unit-dot")
+            ET.SubElement(mark, "per-minute").text = " ".join(found["count"].split())
+            if found["after"]:
+                out.append(_words(found["after"], bold))
+    if staff is not None:
+        ET.SubElement(out, "staff").text = str(staff)
+    if kind != REHEARSAL:
+        out.set("id", f"{staff_text.ID}{kind}-0")     # `staff_text.renumber` counts them
+    return out
+
+
+def rewritten(old: ET.Element, text: str, kind: str, placement: str) -> ET.Element:
+    """A text as it is to read now.  Words that stay words of the same kind
+    keep how they are set (a slant, a box, a size), and the staff is kept."""
+    was = kind_of(old)
+    if was == kind and spelled(old) == text:
+        old.set("placement", placement)
+        return old
+    held = [child for found in old.findall("direction-type") for child in found]
+    plain = len(held) == 1 and held[0].tag in ("words", "rehearsal")
+    if was == kind and plain and (kind == REHEARSAL or _MARK.match(text) is None):
+        held[0].text = text
+        old.set("placement", placement)
+        return old
+    staff = (old.findtext("staff") or "").strip()
+    fresh = made(text, kind, placement, int(staff) if staff.isdigit() else None)
+    if was == kind and (old.get("id") or "").startswith(front_matter.TEMPO_ID):
+        fresh.set("id", old.get("id"))
+    return fresh
+
+
+def of_bar(measure: ET.Element) -> list[ET.Element]:
+    """The texts of a bar in file order.  Their places in this list are how an
+    edit names them."""
+    return [d for d in measure.findall("direction") if kind_of(d) is not None]
+
+
+def stands_at(measure: ET.Element, direction: ET.Element) -> int | None:
+    """The note (its place among the bar's notes) a text stands before; None
+    at the head of the bar."""
+    seen = 0
+    for child in measure:
+        if child is direction:
+            return seen or None
+        if child.tag == "note":
+            seen += 1
+    return None
+
+
+def put(measure: ET.Element, direction: ET.Element, note: int | None = None) -> None:
+    """Put a text before a note of the bar, or at its head after the texts
+    that are there: the last one written stands furthest from the staff.  A
+    movement's heading stays over all of them."""
+    children = list(measure)
+    if note is None:
+        at = 0
+        for k, child in enumerate(children):
+            if child.tag in ("note", "backup", "forward") or (
+                    child.tag == "direction" and (child.get("id") or "").startswith(
+                        (front_matter.TITLE_ID, front_matter.TEMPO_ID))):
+                break
+            if not (child.tag == "barline" and child.get("location", "right") == "right"):
+                at = k + 1
+    else:
+        at = children.index(measure.findall("note")[note])
+    measure.insert(at, direction)
+
+
+def listing(measure: ET.Element) -> list[dict]:
+    """The texts of a bar as a screen needs them."""
+    return [{"i": i, "kind": kind_of(node), "text": spelled(node),
+             "placement": node.get("placement", "above"), "note": stands_at(measure, node),
+             "staff": int(node.findtext("staff") or 1)} for i, node in enumerate(of_bar(measure))]

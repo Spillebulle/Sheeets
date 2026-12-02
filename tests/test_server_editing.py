@@ -378,3 +378,34 @@ def test_a_corrected_file_brought_in_as_the_page_is_marked_proofread_whole(read)
                          xml(plain(FOUR, note("G4") * 4, FOUR)), parent=key).json()["version"]
     later = client.get(f"/api/versions/{with_no_claim}/feedback").json()["proofread"]
     assert all(m["version_id"] == key for m in later)
+
+
+def test_a_text_written_is_in_the_bars_sent_and_in_the_file_saved(read):
+    client, _, version = read
+    write = {"op": "text", "part": "P1", "measure": 1, "text": "Meno 1/4 = 66", "kind": "tempo",
+             "placement": "above"}
+    told = client.post(f"/api/versions/{version}/edit/preview", json={"ops": [write]}).json()
+    assert [t["text"] for t in told["bars"][1]["texts"]] == ["Meno \u2669 = 66"]
+    assert "Meno" in told["svg"]
+    made = client.post(f"/api/versions/{version}/edits", json={"ops": [write]}).json()["version"]
+    assert "<per-minute>66</per-minute>" in client.get(f"/api/versions/{made}/files/score.musicxml").text
+    refused = client.post(f"/api/versions/{version}/edit/preview",
+                          json={"ops": [{**write, "text": " "}]})
+    assert refused.status_code == 409
+
+
+def test_an_edit_that_selects_no_note_is_shown_on_the_page_of_its_bar(signed_in, worker):
+    """Every such press, a text or a time signature, drew page 1 again."""
+    upload(signed_in)
+    version = finish(signed_in, worker, plain(*[FOUR] * 400), [])
+    write = {"op": "text", "part": "P1", "measure": 399, "text": "rit.", "kind": "tempo"}
+    for ops, bar in (([write], 399), ([write, {**write, "index": 0, "to": 0}], 0),
+                     ([{"op": "time", "measure": 399, "beats": 3, "beat_type": 4}], 399)):
+        told = client_post(signed_in, version, ops)
+        assert told["pages"] > 1 and f'id="m-0-{bar}"' in told["svg"]
+
+
+def client_post(client, version, ops):
+    seen = client.post(f"/api/versions/{version}/edit/preview", json={"ops": ops})
+    assert seen.status_code == 200, seen.text
+    return seen.json()

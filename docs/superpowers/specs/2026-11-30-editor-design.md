@@ -76,6 +76,8 @@ elements) in the file **as it stands when the operation runs**.
 | `tuplet` | the selected notes as N in the time of M (3:2, 5:4, 6:4, 7:4, 2:3 by default), or plain again. |
 | `tremolo` | 0 to 4 strokes on the stem (a roll), as `notes._roll` reads them. |
 | `accidental` | pitched notes only. |
+| `fermata` | `notes`, `on`: over the notes or rests, or none. One chord has one. (2026-12-02) |
+| `text` | words beside the staff or a rehearsal mark, in one line: written (`text`, `kind`, `placement`, and `note` to stand at a note), or named by its place among the bar's texts (`index`) and changed, moved to a bar (`to`) or taken out (`remove`). `docs/staff-text.md`, section 3. (2026-12-02) |
 | `insert`, `delete` | a note or rest after another (or first in the bar), or into a chord; deletion removes, it does not leave a rest. |
 | `insert-bar`, `delete-bar`, `duplicate-bar` | in **every part** at that place; later bar numbers move by one as far as they followed on. |
 | `time`, `clef`, `key` | stated at a bar. |

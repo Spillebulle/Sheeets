@@ -33,7 +33,7 @@ from ..recognize.engines import systems_from_reading
 from . import offers, render
 
 # Part of the cache key: change it when what is drawn, or how, changes.
-DRAWN = "1"
+DRAWN = "2"
 
 FILE = "file"
 # The words on each card.  "file" is always the first.

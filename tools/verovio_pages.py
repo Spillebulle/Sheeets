@@ -17,6 +17,10 @@ Verovio's reading of a MusicXML file is not LilyPond's, and it is no more the
 last word on what the file means: where its page is not the key (a tremolo it
 draws as notes, a voice it drops) the score against that key is the page's
 fault.  A figure from here is a second ceiling, not a truer one.
+
+It draws the file as it is, so what Verovio drops is missing: everything over
+the first bar of a multi-bar rest, for one.  To see what the server draws, use
+`sheeets.server.render.draw_pages`.
 """
 from __future__ import annotations
 

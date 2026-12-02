@@ -2,8 +2,10 @@
 
 `decisions.py` is one choice a doubt offers; this is the rest of what a person
 can do to a bar once they have looked at it beside the scan: change, add and
-remove notes and rests, their lengths, heads, ties, tuplets and rolls, put a
-bar in, take one out, and state a time signature, clef or key at a bar.
+remove notes and rests, their lengths, heads, ties, tuplets, rolls and
+fermatas, put a bar in, take one out, state a time signature, clef or key at a
+bar, and write, change, move and take out the words beside the staff and the
+rehearsal marks (`texts`).
 
 The rules it keeps:
 
@@ -38,7 +40,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from xml.etree import ElementTree as ET
 
-from . import front_matter
+from . import front_matter, staff_text, texts
 
 
 class Refused(Exception):
@@ -70,7 +72,7 @@ RHYTHMIC = {"duration", "rest", "note", "insert", "delete", "tuplet"}
 BAR_OPS = {"insert-bar", "delete-bar", "duplicate-bar"}
 OPS = ("pitch", "move", "duration", "rest", "note", "head", "tie", "tuplet", "tremolo",
        "accidental", "insert", "delete", "insert-bar", "delete-bar", "duplicate-bar",
-       "time", "clef", "key", "front", "movement")
+       "time", "clef", "key", "front", "movement", "fermata", "text")
 
 
 # ------------------------------------------------------------------ helpers
@@ -784,6 +786,97 @@ def _op_tremolo(tree, op) -> Done:
                 [(part.get("id"), index)], [(part.get("id"), index, i) for i in picked])
 
 
+def _op_fermata(tree, op) -> Done:
+    """A fermata over notes or rests, or none.  One chord has one."""
+    part, index, measure, notes, picked = _targets(tree, op)
+    on = bool(op.get("on", True))
+    heads = sorted({_group(notes, i)[0] for i in picked})
+    for k in heads:
+        for i in _group(notes, k):
+            for notations in notes[i].findall("notations"):
+                for mark in notations.findall("fermata"):
+                    notations.remove(mark)
+            _tidy(notes[i])
+        if on:
+            ET.SubElement(_notations(notes[k]), "fermata", {"type": "upright"})
+    return Done(f"{_count(len(heads), 'fermata')} {'written' if on else 'taken out'} in "
+                f"{_bar_name(measure, index)}",
+                [(part.get("id"), index)], [(part.get("id"), index, i) for i in picked])
+
+
+_TEXT_NAMES = {"tempo": "tempo", "expression": "text", "instrument": "change of instrument",
+               texts.REHEARSAL: "rehearsal mark"}
+
+
+def _op_text(tree, op) -> Done:
+    """Words beside the staff or a rehearsal mark: write one (`text`, `kind`,
+    `placement`, and `note`, the note it stands before), or name one by its
+    place among the bar's texts (`index`) and say it differently, move it to
+    another bar (`to`) or take it out (`remove`)."""
+    part = _part(tree, op.get("part"))
+    index = op.get("measure")
+    measure = _measure(part, index)
+    here, which = texts.of_bar(measure), op.get("index")
+    old = None
+    if which is not None:
+        if not isinstance(which, int) or not 0 <= which < len(here):
+            raise Refused("The bar has no such text.")
+        old = here[which]
+    name, where = part.get("id"), _bar_name(measure, index)
+    if old is not None and op.get("remove"):
+        measure.remove(old)
+        staff_text.renumber(tree)
+        return Done(f"\u201c{texts.spelled(old)}\u201d taken out of {where}", [(name, index)], [])
+    if old is not None and "to" in op:
+        to = op.get("to")
+        target = _measure(part, to)
+        if to == index:
+            raise Refused("The text is in that bar already.")
+        measure.remove(old)
+        texts.put(target, old)
+        staff_text.renumber(tree)
+        return Done(f"\u201c{texts.spelled(old)}\u201d moved from {where} to {_bar_name(target, to)}",
+                    [(name, index), (name, to)], [])
+    text = op.get("text", texts.spelled(old) if old is not None else "")
+    text = " ".join(text.split()) if isinstance(text, str) else ""
+    if not text:
+        raise Refused("Write something, or take the text out.")
+    if len(text) > texts.LONGEST:
+        raise Refused("That is too long to stand beside a staff.")
+    kind = op.get("kind", texts.kind_of(old) if old is not None else "expression")
+    placement = op.get("placement", old.get("placement", "above") if old is not None else "above")
+    if kind not in texts.KINDS or placement not in texts.SIDES:
+        raise Refused("A text is a tempo, how to play, a change of instrument or a rehearsal mark, "
+                      "above the staff or below it.")
+    if old is not None:
+        if (texts.spelled(old), texts.kind_of(old), old.get("placement", "above")) == (text, kind, placement):
+            raise Refused("The text says that already.")
+        was, fresh = texts.spelled(old), texts.rewritten(old, text, kind, placement)
+        if fresh is not old:
+            measure[list(measure).index(old)] = fresh
+        now = texts.spelled(fresh)
+        said = (f"\u201c{was}\u201d changed to \u201c{now}\u201d in {where}" if now != was else
+                f"\u201c{was}\u201d put {placement} the staff in {where}"
+                if kind == texts.kind_of(old) else
+                f"\u201c{was}\u201d in {where} made a {_TEXT_NAMES[kind]}")
+    else:
+        note = op.get("note")
+        notes = measure.findall("note")
+        if note is not None and (not isinstance(note, int) or not 0 <= note < len(notes)):
+            raise Refused("The bar has no such note.")
+        if note is not None:
+            note = _group(notes, note)[0] or None      # before the first note is the bar's head
+        staves = frames(part)[index].staves
+        staff = op.get("staff") or (_voice(notes[note])[1] if note is not None else 1)
+        if not isinstance(staff, int) or not 1 <= staff <= staves:
+            raise Refused("The part has no such staff.")
+        fresh = texts.made(text, kind, placement, staff if staves > 1 else None)
+        texts.put(measure, fresh, note)
+        said = f"a {_TEXT_NAMES[kind]}, \u201c{texts.spelled(fresh)}\u201d, written at {where}"
+    staff_text.renumber(tree)
+    return Done(said, [(name, index)], [])
+
+
 def _op_accidental(tree, op) -> Done:
     part, index, measure, notes, picked = _targets(tree, op)
     alter = op.get("alter")
@@ -1335,7 +1428,8 @@ _APPLY = {"pitch": _op_pitch, "move": _op_pitch, "duration": _op_duration, "rest
           "tremolo": _op_tremolo, "accidental": _op_accidental, "insert": _op_insert,
           "delete": _op_delete, "insert-bar": _op_insert_bar, "delete-bar": _op_delete_bar,
           "duplicate-bar": _op_duplicate_bar, "time": _op_time, "clef": _op_clef,
-          "key": _op_key, "front": _op_front, "movement": _op_movement}
+          "key": _op_key, "front": _op_front, "movement": _op_movement,
+          "fermata": _op_fermata, "text": _op_text}
 
 
 # ------------------------------------------------------------- a whole edit
@@ -1394,6 +1488,8 @@ def _told(measure: ET.Element, frame: Frame) -> list[str]:
         roll = note.find("notations/ornaments/tremolo")
         if roll is not None:
             bits.append(f" roll={roll.text}")
+        if note.find("notations/fermata") is not None:
+            bits.append(" fermata")
         if any(t.get("type") == "start" for t in note.findall("tie")):
             bits.append(" tied")
         voice, staff = _voice(note)
@@ -1419,6 +1515,8 @@ def _stated(measure: ET.Element) -> list[str]:
         if grouping.get("member-of") == front_matter.MOVEMENT:
             said = {f.get("type"): (f.text or "").strip() for f in grouping.findall("feature")}
             out.append(f"movement {said.get('title') or said.get('number') or ''}".strip())
+    for node in texts.of_bar(measure):
+        out.append(f"{texts.kind_of(node)} {node.get('placement', 'above')}: {texts.spelled(node)}")
     return out
 
 
@@ -1601,6 +1699,7 @@ def model(tree: ET.ElementTree, only: set[str] | None = None) -> list[dict]:
                     "tuplet": [_int(mod.findtext("actual-notes")), _int(mod.findtext("normal-notes"))]
                     if mod is not None else None,
                     "tremolo": (_int(roll.text, 3) or 3) if roll is not None else 0,
+                    "fermata": note.find("notations/fermata") is not None,
                     "onset": str(onset), "length": str(length)})
             out.append({
                 "id": measure_id(p, m), "part": part.get("id"), "p": p, "measure": m,
@@ -1614,5 +1713,5 @@ def model(tree: ET.ElementTree, only: set[str] | None = None) -> list[dict]:
                 "lines": {str(s): frame.lines.get(s, 5) for s in range(1, frame.staves + 1)},
                 "staves": frame.staves, "expected": str(state["expected"]),
                 "length": str(state["length"]), "adds_up": state["adds_up"],
-                "voices": state["voices"], "events": events})
+                "voices": state["voices"], "events": events, "texts": texts.listing(measure)})
     return out

@@ -143,7 +143,7 @@ export function canUndo(done: Done | undefined, version: string | undefined): bo
 
 // ------------------------------------------------------------ the list
 
-const LACKING = new Set(["missing-bars", "bar-count", "page-failed"]);
+const LACKING = new Set(["missing-bars", "bar-count", "page-failed", "rest-count-unread", "rest-count-differs"]);
 
 /**
  * Whether a doubt is one of the bars that one of the second engine's own

@@ -284,6 +284,15 @@ def install(app: FastAPI, store: Store, settings, require_device) -> None:
         if focus is None and body.page is None and select:
             focus = Focus(part=parts.index(select[0][0]) if select[0][0] in parts else 0,
                           measure=select[0][1])
+        if focus is None and body.page is None and body.ops and parts:
+            # An edit that leaves no note to select (a text, a time, a bar
+            # taken out) is still at a bar, and that bar's page is the one
+            # to show: without this every such press went back to page 1.
+            last = body.ops[-1]
+            at = last.get("to", last.get("measure"))
+            if isinstance(at, int):
+                focus = Focus(part=parts.index(last["part"]) if last.get("part") in parts else 0,
+                              measure=min(max(at, 0), len(edits.origins(tree)) - 1))
         if focus is not None and page is None:
             wanted = f'id="{edits.measure_id(focus.part, focus.measure)}"'
             page = next((n for n, svg in enumerate(pages, start=1) if wanted in svg), None)

@@ -5,7 +5,7 @@
   import { ChevronLeft, ChevronRight, X } from "@lucide/svelte";
   import DoubtChoices from "./DoubtChoices.svelte";
   import type { Choice, Look } from "../lib/choices";
-  import { groupLabel, type Doubt } from "../lib/doubts";
+  import { sentence, type Doubt } from "../lib/doubts";
   import type { Answer } from "../lib/feedback";
 
   let { doubt, look, scanUrl, pieceId, busy = false, left, onchoose, onstate, onmove, onclose }: {
@@ -23,7 +23,7 @@
     <header>
       <div class="grow">
         <div class="where">{where}{#if doubt.page && doubt.number}<span class="dim"> · page {doubt.page}</span>{/if}</div>
-        <div class="what">{groupLabel(doubt.kind)}</div>
+        <div class="what">{sentence(doubt)}</div>
       </div>
       <span class="figure left">{left} to answer</span>
       <button class="btn ghost nav" onclick={() => onmove(-1)} title="The doubt before (left arrow)" aria-label="The doubt before"><ChevronLeft size={20} strokeWidth={1.5} /></button>

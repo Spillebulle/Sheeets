@@ -9,6 +9,7 @@
   import type { Doubt } from "../lib/doubts";
   import EditorDoubts from "../components/EditorDoubts.svelte";
   import EditorPiece from "../components/EditorPiece.svelte";
+  import EditorTexts from "../components/EditorTexts.svelte";
   import {
     CLEFS, HEADS, LENGTHS, between, chordEnd, draftIndex, dropFrom, emptyHistory, findEvent, flagLine,
     flat, keyAction, keyName, lengthLine, loadDraft, nearest, neighbour, noteOps, parseId, pitchOf,
@@ -258,6 +259,13 @@
       if (ev?.type) palette = { ...palette, type: ev.type, dots: ev.dots };
       return;
     }
+    // A tap on words or on a rehearsal mark: its bar, with its texts beside it.
+    const of = /^m-\d+-(\d+)$/.exec((event.target as Element).closest?.("g.dir, g.tempo, g.reh")?.closest("g.measure")?.id ?? "");
+    if (of) {
+      selection = []; anchor = null; side = "bar";
+      barAt = { p: where?.bar.measure === Number(of[1]) ? where.bar.p : 0, measure: Number(of[1]) };
+      return;
+    }
     if (where) { selection = []; anchor = null; barAt = { p: where.bar.p, measure: where.bar.measure }; }
   }
 
@@ -313,6 +321,7 @@
   }
   function remove() { if (selection.length) on("delete"); }
   function tie() { if (selection.length) on("tie", { on: !picked.every((e) => e.tie_start) }); }
+  function fermata() { if (selection.length) on("fermata", { on: !picked.every((e) => e.fermata) }); }
   function roll() { if (selection.length) on("tremolo", { strokes: (((shared(picked, "tremolo") ?? 0) as number) + 1) % 4 }); }
   function head(name: string) { if (selection.length) on("head", { head: shared(picked, "head") === name && name !== "normal" ? "normal" : name }); }
 
@@ -333,6 +342,13 @@
   function barOp(op: string, fields: Record<string, unknown> = {}) {
     if (!bar) return;
     act([{ op, measure: bar.measure, ...fields }]);
+  }
+
+  /** A text edit; a text that was moved is followed to its bar. */
+  async function textAct(step: Op[], to?: number) {
+    const before = history;
+    await act(step);
+    if (to !== undefined && barAt && history !== before) { barAt = { ...barAt, measure: to }; selection = []; anchor = null; }
   }
 
   function goBar(by: 1 | -1) {
@@ -414,6 +430,7 @@
     head: (shared(picked, "head") ?? "") as string,
     tie: picked.length > 0 && picked.every((e) => e.tie_start),
     roll: (shared(picked, "tremolo") ?? 0) as number,
+    fermata: picked.length > 0 && picked.every((e) => e.fermata),
     tuplet: (shared(picked, "tuplet") as [number, number] | null | undefined)?.[0] ?? 0,
   });
   const none = $derived(!selection.length);
@@ -486,6 +503,9 @@
               {/if}
               {#if line.warn}<p class="fact dim">It is kept as it is. Nothing is filled in or trimmed for you.</p>{/if}
               <BarFeedback versionId={version.id} part={bar.part} measure={bar.was} number={String(bar.number ?? "")} heading={false} />
+
+              <EditorTexts {bar} measures={preview.measures} note={picked.length === 1 && findEvent([bar], selection[0]) ? picked[0].i : null}
+                onact={textAct} />
 
               <div class="eyebrow group">Bars</div>
               <div class="tools">
@@ -582,6 +602,7 @@
           </div>
           <div class="set">
             <button class="tool text" class:on={pressed.tie} disabled={none} onclick={tie} title="Tie to the same note after it (T)">Tie</button>
+            <button class="tool text" class:on={pressed.fermata} disabled={none} onclick={fermata} title="Fermata over the note or rest, or none">Fermata</button>
             <select class="field pick" disabled={none} value={String(pressed.tuplet)} onchange={(e) => on("tuplet", { actual: Number((e.currentTarget as HTMLSelectElement).value) })} aria-label="Tuplet" title="Tuplet: select its notes first (Alt+3)">
               <option value="0">No tuplet</option>
               <option value="3">Triplet 3:2</option><option value="2">Duplet 2:3</option>
@@ -660,7 +681,7 @@
     flex: none; display: flex; flex-wrap: wrap; gap: 6px var(--s3); padding: var(--s2) var(--s3);
     border-top: 1px solid var(--line); background: var(--dock);
   }
-  .set { display: flex; gap: 4px; align-items: center; }
+  .set { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
   .tool {
     min-width: 40px; height: 40px; padding: 0 8px; border-radius: var(--r-ctl);
     border: 1px solid var(--line); background: transparent; color: var(--text);

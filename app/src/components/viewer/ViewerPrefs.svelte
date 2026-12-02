@@ -4,7 +4,7 @@
   // from; a value set here can be given back to the level above with one tap.
   import { RotateCcw } from "@lucide/svelte";
   import {
-    CHOICES, HEAD_KINDS, HEAD_PRESETS, headKeys, headPlaced, headRows, KEYS, LEVEL_NAMES, presetValues, rowAt,
+    allWords, CHOICES, HEAD_KINDS, HEAD_PRESETS, headKeys, headPlaced, headRows, KEYS, LEVEL_NAMES, presetValues, rowAt,
     type AllPrefs, type HeadKind, type Key, type Level, type Overrides, type Prefs, type Scope,
   } from "../../lib/prefs";
 
@@ -33,7 +33,7 @@
   };
 
   type Row = { key: Key; label: string; hint?: string; options?: [string, string][]; when?: (at: (key: Key) => unknown) => boolean };
-  const groups: { name: string; head?: boolean; rows: Row[] }[] = [
+  const groups: { name: string; head?: boolean; words?: boolean; rows: Row[] }[] = [
     { name: "Turning the page", rows: [
       { key: "turnBy", label: "A page is turned by", options: [["both", "Tap or drag"], ["tap", "Tap"], ["drag", "Drag"]],
         hint: "A pedal and the keys always turn." },
@@ -75,6 +75,16 @@
       { key: "movements", label: "A movement starts", options: [["source", "As in the piece"], ["page", "On a new page"], ["run", "On the same page"]],
         hint: "As in the piece: on a new page where the piece itself turns the page there. A piece that does not say where its movements are is printed the same whichever is chosen." },
     ] },
+    { name: "Words beside the music", words: true, rows: [
+      { key: "showTempo", label: "Tempos", options: [["true", "Shown"], ["false", "Hidden"]],
+        hint: "Tempo words, metronome marks, rit. and accel. On the engraving only, as all of these." },
+      { key: "showExpression", label: "How to play", options: [["true", "Shown"], ["false", "Hidden"]],
+        hint: "Every other word over or under the staff. D.C., D.S., Fine and Coda are always shown, and so are rehearsal letters and dynamics." },
+      { key: "showInstrument", label: "Changes of instrument", options: [["true", "Shown"], ["false", "Hidden"]] },
+      { key: "texts", label: "They stand", options: [["printed", "As in the piece"], ["above", "Above the staff"], ["below", "Below the staff"]],
+        hint: "How to play and changes of instrument. A tempo always stands above.",
+        when: (at) => at("showExpression") === true || at("showInstrument") === true },
+    ] },
     { name: "Where the headings are put", head: true, rows: HEAD_KINDS.flatMap(headRowsOf) },
     { name: "Set lists", rows: [
       { key: "card", label: "A card before each piece", options: [["true", "Yes"], ["false", "No"]],
@@ -100,8 +110,8 @@
   const shownHere = $derived(Object.fromEntries(KEYS.map((key) => [key, rowAt(all, scope, key, context).value])) as unknown as Prefs);
   const preview = $derived(headRows(shownHere));
   const placed = $derived(headPlaced(shownHere));
-  function preset(name: keyof typeof HEAD_PRESETS) {
-    const values = presetValues(name);
+  const preset = (name: keyof typeof HEAD_PRESETS) => many(presetValues(name));
+  function many(values: Overrides) {
     if (onsetmany) onsetmany(values);
     else for (const [key, value] of Object.entries(values)) onset(key as Key, value as Prefs[Key]);
   }
@@ -142,6 +152,12 @@
               <button class:on={headKind === kind} aria-pressed={headKind === kind} data-head-kind={kind} onclick={() => (headKind = kind)}>{HEAD_NAMES[kind]}</button>
             {/each}
           </div>
+        </div>
+      {/if}
+      {#if group.words}
+        <div class="presets">
+          <button class="back" data-words="all" onclick={() => many(allWords(true))}>Show all</button>
+          <button class="back" data-words="none" onclick={() => many(allWords(false))}>Hide all</button>
         </div>
       {/if}
       {#each rows as row (row.key)}
@@ -216,6 +232,7 @@
   .hnone { font: var(--text-small) var(--font-ui); color: #666; }
   .hstaff { height: 22px; margin: 10px 0 8px; background: repeating-linear-gradient(to bottom, #333 0 1px, transparent 1px 5px); background-size: 100% 21px; background-repeat: no-repeat; }
   .presets { display: flex; gap: var(--s2); flex-wrap: wrap; }
+  .eyebrow + .presets { margin-top: var(--s2); }
   .kinds button { padding: 0 10px; }
   .here { color: var(--accent-text, var(--text)); font-weight: 600; }
   .shadow { color: var(--caution); }

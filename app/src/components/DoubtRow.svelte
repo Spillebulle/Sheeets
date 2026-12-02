@@ -1,7 +1,7 @@
 <script lang="ts">
   import DoubtChoices from "./DoubtChoices.svelte";
   import type { Choice, Look } from "../lib/choices";
-  import { groupLabel, taken, type Doubt } from "../lib/doubts";
+  import { sentence, taken, type Doubt } from "../lib/doubts";
   import type { Answer } from "../lib/feedback";
 
   let { doubt, selected, look, scanUrl, pieceId, busy = false, onselect, onstate, onchoose, onlarger }: {
@@ -34,7 +34,7 @@
       {#if doubt.resolved && !taken(doubt)}<span class="badge" title={`What was done: ${doubt.resolved}.`}>Handled</span>{/if}
       {#if said}<span class={`badge ${said[1]} said`}>{said[0]}</span>{/if}
     </div>
-    <div class="what">{groupLabel(doubt.kind)}</div>
+    <div class="what">{sentence(doubt)}</div>
     {#if selected}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div onclick={(e) => e.stopPropagation()}>

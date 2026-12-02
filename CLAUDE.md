@@ -468,7 +468,8 @@ read differently, while all 90 bars they agreed on were right. So:
   it is the bar under the box, and "its bar is known" was a rule about
   counting into a system. A fermata the detector saw and its file lacks is
   an open `detections-differ` doubt only at 0.9 (below that the boxes are
-  rest counts and the ends of ties, 8 of 8 looked at). Faintness alone
+  rest counts and the ends of ties: 7 of 8 looked at, the one at 0.51 not).
+  Faintness alone
   never removes a repeat (3 faint ones on the engraved sets are the key's).
 - `--engine audiveris` (or any engine) still runs one engine as before.
 
@@ -532,6 +533,12 @@ touched only with their OK.
   `node tools/doubts-walk.mjs <url> <token-file> <piece>` (in `app/`, on a
   **copy** of a two-engine piece: it answers doubts) and look at
   `tools/shots-doubts.mjs`'s pictures at all four sizes.
+- **A staff that changes to one line is drawn by taking lines off the
+  picture** (`render.five_for_one`, `off_the_page`): Verovio gives a part one
+  number of lines for the whole piece, whatever MusicXML or MEI says later.
+  Everything is done to the copy; the bar keeps its five-line height
+  (`data-span`) so that markings stay put. Do not write the shifted notes
+  anywhere but into what Verovio is handed.
 - `sheeets serve` prints a **setup code** until the account exists;
   `sheeets add-worker` makes a worker token; `sheeets worker` reads pieces.
 - `SHEEETS_TRUSTED_PROXIES` names the proxy; `*` is refused, because trusting
@@ -544,8 +551,9 @@ touched only with their OK.
   enter it) and the compose file. **Build the web UI on this PC first and never
   inside the image**: pancake's Xeon E5-2450 has no AVX2 and the bundler dies
   there with "Illegal instruction". The image is built on pancake through
-  Portainer's build API from a context tar; `sheeets-smoke` in it runs all 1,245
-  tests (none skip). A smoke script that says "passed" has to have run them:
+  Portainer's build API from a context tar; `sheeets-smoke` in it runs the
+  whole suite and fails if a test is skipped (a test that draws words uses the
+  font Pillow carries, `ImageFont.load_default(size)`, never one by name). A smoke script that says "passed" has to have run them:
   the first version printed it after pytest failed to install.
 - **A GPU worker runs on `lin-fridge-01`** (RTX 2070; Portainer stack
   `sheeets-gpu`, id 61, image `sheeets:gpu`, since 2026-11-30;
@@ -617,6 +625,10 @@ real pedal**; say so wherever it is described.
   placed head is written into the first page's picture over place-holders
   (`viewer.with_head`, `set_head`); look at it with `app/tools/head-look.mjs`
   after touching it.
+- **What can be left off a page and what can be placed in its head are two
+  lists** (`viewer.HEAD`, and `HIDEABLE` = `HEAD` + `TEXTS`). Words beside the
+  staff stand at their bars: hidden by kind (`text_kind`), all on one side
+  (`on_side`), never in a head. D.C., D.S., Fine and Coda are never hidden.
 - **A turn's animation moves two pages that are already drawn and never
   holds the turn back** (`Viewer.svelte`, `settle`): what is on the stand
   changes at the key, a second turn stops the first's animation. Measure
@@ -663,6 +675,17 @@ of a drum-kit part: `docs/formats.md`. Local only; not deployed.
 - **A bar an edit leaves not adding up is kept and flagged, never repaired**:
   marked on the page, said in the bar panel, and a `bar-length` doubt
   (`"from": "edit"`) on the saved version. Do not add padding or trimming.
+- **The preview PDF is checked for being whole** (`engrave.py`, 2026-12-02):
+  LilyPond writes its own bar count in the log and `complaints()` says when
+  bars of the file are missing. `musicxml2ly` drops music after repeats that
+  are opened and never closed; `close_repeats` takes them out of its copy.
+- **A new kind of doubt goes in `tests/doubt_kinds.json` and gets a sentence**
+  in `app/src/lib/doubts.ts`; `tests/test_doubt_kinds.py` finds the kinds in
+  the source and fails otherwise (so does vitest, on the sentence).
+- **Texts, rehearsal marks and fermatas are edits too** (`text` and `fermata`
+  in `edits.py`, `texts.py`, `EditorTexts.svelte`; 2026-12-02). A text is one
+  line both ways, named by its place among the bar's texts. A preview with
+  nothing selected shows the page of the last edit's bar, not page 1.
 - The server draws a copy of the file with ids (`m-<part>-<bar>`,
   `n-<part>-<bar>-<note>`); Verovio keeps them, and a tap is resolved to
   them. Verovio draws all parts' bars as one measure under the first part's
@@ -1032,6 +1055,8 @@ actually writes one.
 | `test_extra_bars.py` | 12 | Bars the page does not print: one printed bar cut in pieces (each piece's music starting where the last stopped) and a line cut by the image's edge — listed, never merged. |
 | `test_missing_bars.py` | 21 | Bars the page shows and the file lacks: Copisteria's file held against its own barlines, per clef line and line by line, so a one-line staff written as one bar is said, and a bar dropped from the empty edge of a line named where it fell, with a faintly seen repeat sign said. |
 | `test_frame.py` | 44 | The frame set to what the page prints, from Copisteria's own detections: a time signature the file stretched bars to avoid, a clef change the file lacks (notes kept on their staff positions), a tuplet with no number or bracket on the page written plain, and an octave-figure clef listed. |
+| `test_engrave.py` | 5 | A repeat or ending opened and never closed taken out of the copy that is engraved, and a PDF that lacks bars of the file saying so. |
+| `test_doubt_kinds.py` | 1 | Every kind of doubt the source can make is in `doubt_kinds.json`, which the app's sentences are held to. |
 | `test_review.py` | 15 | One review order over every doubt: bars the file lacks, bars read two ways, other open bars by confidence, bar-less doubts, checker-agrees bars, then records and text; nothing dropped; the sidecar and `two_engines.review_order` saying the same order. |
 | `test_staff_text.py` | 30 | The words above and below the staff: a PDF's spans gathered into lines (a metronome's note put back, a frame's lines one text), what is and is not staff text (digits, chord symbols, a staff's name), a text written over the bar its left edge stands at with its weight and slant, a metronome mark with its words kept, a text whose bar is not known or that stands at no staff listed and not written, rehearsal letters set to the page's text, an engine's misreading of the same words taken out, and no note touched. |
 | `test_repeat_signs.py` | 38 | Bar-repeat signs: a bar written out from a seen sign un-listed and named once per page, an empty bar filled only where Audiveris read a one-bar sign, any other empty bar on such a page a doubt, two-bar and beat repeats listed, and `<measure-repeat>` opened and closed. |

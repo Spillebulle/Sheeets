@@ -9723,14 +9723,16 @@ PDF whose text is outlines (it has no text and gets nothing), and any scan.
 **LilyPond preview.** `musicxml2ly` writes the words as markup and the
 metronome marks as `\tempo`. On the first real part its output stops at bar
 154 of 353 with or without the texts (the file as it was before stops at
-the same bar); the 107 texts in those bars are all there.
+the same bar); the 107 texts in those bars are all there. (Found and mended:
+"The preview that stopped at bar 154 of 353".)
 
 **Edits.** A note edit leaves the bar's words where they are. A bar written
 again does not repeat them (they are the place's, like a rehearsal letter).
 Taking the second engine's bar used to drop them with the old notes; they
 are now carried over, at the head of the bar. A deleted bar takes its words
 with it. There is no operation to add, change or move a text, and the
-viewer cannot hide them yet (`staff_text.without` is there for it).
+viewer cannot hide them yet (`staff_text.without` is there for it). (Both
+were added the same day; see the end of this file.)
 
 ### The instruments printed twice, and the title
 
@@ -9869,7 +9871,7 @@ rest a fermata.
 
 | fermata boxes | 0.9 and more | 0.5 to 0.9 |
 |---|---|---|
-| the engraved pieces, clean | 20, the 20 printed | 2 (0.51, 0.69): the 2 over a rest |
+| the engraved pieces, clean | 20, the 20 printed | 2 (0.69: the 2 over a rest; 0.51: not looked at) |
 | the same photocopied | 20, the 20 printed | 0 (two at 0.36, 0.39) |
 | eight real parts | 3 (0.98 to 1.0) | 6 (0.56 to 0.84): rest counts and the ends of ties, looked at one by one |
 
@@ -10208,8 +10210,177 @@ never read and a 3/8 came back as 3/4, and several bars carry a stray
 whole-bar rest. The same bars were one bar of 26 notes before. Rolls on
 these staves: the stroke count is as before (0 of 2 in the marked bars).
 Verovio draws five lines for the whole staff whatever `<staff-details>`
-says mid-piece, so the viewer does not yet show the change.
+says mid-piece; the server's drawing takes the four lines off itself (next
+section).
 
 **Rejected.** Lines without the barlines drawn tall; drawing through the
 rest counts; any guard but the clef; taking the drawn reading whole; the
 plain bar by position alone (the doubled bar end); comparing divisions.
+
+## Staves that change to one line, as the server draws them (2026-12-02)
+
+The file says `<staff-lines>1` at the bar where a part goes on one line and
+`5` where it comes back. LilyPond draws that; Verovio 6.4.1 does not. Tried:
+a later `<staff-details>` in MusicXML (the converter reads the first and drops
+the rest; its own MEI holds one `lines=`), and in MEI a later `<scoreDef>`
+with `<staffDef lines="1">` at a system break, the same inside a system, and a
+bare `<staffDef>` in the section ("Unsupported"). Five lines in every bar each
+time. The number of lines is the part's first, for the whole drawing.
+
+So `render.five_for_one` gives Verovio a copy on five lines throughout, the
+notes of the one-line bars on the middle line, and `render.off_the_page` takes
+four lines off those bars in the picture and cuts their barlines to a space
+each way. In the copy only:
+
+- A note on a line alone is E4, which on five lines is the bottom line: it is
+  moved four steps up. Without that the heads stood two spaces under the line
+  that is left.
+- A whole rest is told to hang from B4. Verovio hangs it from the fourth
+  line, which is one of those taken off. Half rests and shorter already sit
+  round the middle line.
+- The clef said again at such a change (percussion after percussion) is not
+  drawn: the page prints none, and Verovio put one before the barline.
+- The staff keeps `data-span`, where its five lines were, and
+  `viewer.page_boxes` reads it, so a bar is as high as it was. A marking is
+  anchored in staff heights; with the height 0 every marking on those bars
+  would have moved.
+
+The editor asks the picture for the staff's lines and the server for the top
+line's pitch (`edits.model`, which counted a one-line staff rightly already):
+on five drawn lines a tap on the top line was written as E4. On one it is
+right; tapped on the line in a one-line bar, it wrote E4 there.
+
+Looked at in Chrome and Edge beside pages 2 and 6 of the part: all five
+stretches, four that start or end inside a line. The short double barline
+before five lines return is printed as it is drawn. Not changed, and not as
+the page: a stem or an accent on a one-line note is where the file or Verovio
+puts it (the page has every accent above), and a rest of two or three bars is
+drawn with the old signs where the page has a bar with a number. Only one line
+is handled; a change to two or three lines is drawn on five, as before.
+
+## What stands over a multi-bar rest, checked again (2026-12-02)
+
+A letter over the first bar of a multi-bar rest was reported as not drawn. It
+is drawn: the drawing it was missing from was made by `tools/verovio_pages.py`,
+which hands Verovio the file as it is. The server's drawing goes through
+`render.for_verovio`, which says the rest after the bar's directions.
+Counted on the part with 30 letters and 176 texts, through the viewer's own
+routes: every letter, text, dynamic and hairpin of the file (371 things) is on
+a page, at each of the three page sizes; a test holds letters, words, tempos,
+dynamics and a segno to that.
+
+One thing beside it was wrong. Verovio sets each text down as far as it will
+go, so at the second movement "Grave", printed on top of four lines, fell past
+them and stood beside the rest's figure. A text that stands on others is given
+spaces that do not show until it is half as wide as the lowest
+(`render.in_order`). Widths are estimated (a table of letters). All of the
+lowest one's width, and six tenths, lifted the next bar's "l.v" over the pile.
+
+A metronome mark was stacked outside every other text, which the section on
+words beside the staff lists as left. Five bars of the same part had it
+("Allegro" under "Con Fuoco (note) = 130"; a movement's mark over the
+movement's own heading). Where other words stand over a mark at the same place
+of the bar, grace notes counted as no distance, the mark is now written out as
+words on the drawn copy, so all of them stack in the file's order. Two
+of the five were held against the heights of the words in the PDF: in order,
+except that a movement's tempo word, put in by front matter, stands over
+"Meditative." where the page has it under.
+
+## Editing the words beside the staff, letters and fermatas (2026-12-02)
+
+`text` and `fermata` are operations like the others (`edits.py`), undone the
+same way. What was decided, none of it measured: a text is one line, so a
+person types "Allegro 1/4 = 120" and `texts` makes the metronome mark; it is
+named by its place among the bar's texts; a moved one goes to the head of the
+other bar; a new one goes outside the ones that are there and under a
+movement's heading.
+
+Found beside it: a preview after an edit that selects no note (a time
+signature, a bar taken out, now a text) drew page 1 whatever page the bar was
+on. It shows the page of the last edit's bar.
+
+A letter over a four-bar rest moved one bar on was on no page: the bars inside
+a multi-bar rest are not drawn, so nothing that stands in them was either. The
+drawn copy breaks such a rest at a bar that has something over or under it and
+round a bar with a fermata (`render.broken_rests`), as a page is engraved. The
+file's `<multiple-rest>` is as it was. A bar that is inside such a rest and has
+nothing in it still cannot be tapped in the editor.
+
+## Every kind of doubt has a sentence (2026-12-02)
+
+Four kinds were shown as "Something to check.": `front-matter`,
+`rest-count-unread`, `rest-count-differs` and `roll-not-written`. The app's own
+test compared its sentences with a list kept by hand beside them, so it passed.
+`tests/test_doubt_kinds.py` now reads the kinds out of the source (every
+`Doubt(...)` and every dict with a "kind" and a "detail", the name followed to
+its constant; a kind it cannot follow fails the test) and holds them against
+`tests/doubt_kinds.json`; the app's test holds its sentences against the same
+file. A new kind needs a line in each.
+
+`written-as-printed` had come to cover thirteen different changes under one
+sentence that named some of them. The row now says which change it was, from
+the doubt's `resolved`. A rest whose printed length the file does not have is
+in the review order's first group with the missing bars: every bar after it has
+the wrong number. That is by what it means; no set measured for the order has
+such a rest.
+
+## The five tests the image skipped (2026-12-02)
+
+1,349 passed and 5 skipped in the Docker image. All five are in
+`tests/test_front_read.py` and asked for `arial.ttf`, which no image has. They
+draw with the font Pillow carries now (`ImageFont.load_default(size)`), so they
+run anywhere and draw the same everywhere; one had its words placed again for
+the narrower letters. `docker/smoke.sh` fails when any test is skipped, and
+prints why it was. Checked here in a copy that holds only what the Dockerfile
+copies in; the image itself was not built.
+
+## The preview that stopped at bar 154 of 353 (2026-12-02)
+
+The file opened a repeat at bar 76 and another at bar 155 and closed neither
+(today's reading of the same part holds one; another it read was
+taken out, `drawn.REPEAT_NOT_DRAWN`). `musicxml2ly` 2.24.4
+(`group_repeats`) puts everything from an open sign to the end in a repeat less
+its last element; with two open signs the last element is the repeat made of
+the second, so all from bar 155 went, and no log says so. One open sign loses
+only the last thing in the part.
+
+`engrave.close_repeats` takes a repeat or an ending that is opened and never
+closed out of the copy the converter is given, keeps the line, and says so in
+the preview's warnings. The MusicXML keeps the sign: it is what was read. All
+353 bars are on the paper now, and the last page was looked at.
+
+The score counts its own bars as well (an engraver that writes the number in
+the log, `Engraved.bars`), and the preview says first if more than two bars, or
+2 %, are not on the paper. Thirteen files of `fleet/out` were engraved: where
+the barline grid is right the count is the file's exactly (402, 102, 54); where
+it is off there are more, up to 189 for 119, never fewer. So this sees music
+that was dropped and not a grid that is off, which the failed bar checks see.
+Left: an older reading of the same part has 24 failed bar checks and lines
+running off the paper; today's has 3, at bars 88 to 90.
+
+## A turn onto a page full of markings (2026-12-02)
+
+The page after the next one is made in the same task as a turn, and its
+markings with it: twenty pen strokes are twenty outlines worked out and twenty
+paths put in the page before the turned one is shown. They are now put in after
+the turn has been shown (`PageLayer`, `marked`), and at once if the page is
+turned to first.
+
+`app/tools/turn-latency.mjs` with its strokes changed to twenty a page on a
+generated part of five pages, four turns on and four back, in Edge, the two
+builds taken alternately; 24 turns a run, milliseconds. The PC was busy with
+other work the whole time, so the worst figures are worth little.
+
+| slowed | before: to the first frame, median / worst | after | before: to the next paint, median / worst | after |
+|---|---|---|---|---|
+| x4, three runs and two | 20 / 36, 20 / 34, 19 / 49 | 11 / 27, 11 / 32 | 32 / 56, 32 / 56, 40 / 64 | 24 / 48, 24 / 40 |
+| x6, two runs each | 32 / 96, 45 / 1103 | 27 / 387, 26 / 449 | 48 / 112, 56 / 1128 | 40 / 400, 48 / 464 |
+
+The app's part of a turn is nearly halved at four times, and at four times no
+turn is near 100 ms. **At six times the worst turn is still over it**, and the
+markings are not why: drawing a page's picture into its canvas the first time
+took about 400 ms there (22 to 31 unslowed, 2 when it is drawn again), and a
+key pressed while it runs waits for it. It is one call into the browser and
+cannot be cut up from here. What is left to try is handing it a bitmap the
+server made. The 120 and 168 ms measured on 2026-11-30 were not seen again at
+four times, before or after, on the script as it was.

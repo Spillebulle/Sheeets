@@ -8,7 +8,9 @@ doubt is left out, none is settled, no note changes.
 Seven groups, in this order; within a group the bars the first engine was
 least sure of come first, those with no confidence after, in bar order:
 
-0. bars or a page the file lacks (`missing-bars`, `bar-count`, `page-failed`);
+0. bars or a page the file lacks (`missing-bars`, `bar-count`, `page-failed`,
+   and a multi-bar rest of another length on the page: every bar after one of
+   these has the wrong number);
 1. a bar the first engine read two ways;
 2. any other open doubt on a bar;
 3. any other open doubt: one that names no bar, or a line not checked;
@@ -37,7 +39,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Sequence
 
-MISSING = frozenset({"missing-bars", "bar-count", "page-failed"})
+MISSING = frozenset({"missing-bars", "bar-count", "page-failed",
+                     "rest-count-unread", "rest-count-differs"})
 READ_TWO_WAYS = "second-reading-differs"
 LINE = "not-checked"
 WORDS = "text"

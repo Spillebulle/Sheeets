@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { KINDS, groupLabel, offer, reviewOrder, summary, taken, target, type Doubt } from "./doubts";
+import { KINDS, groupLabel, offer, reviewOrder, sentence, summary, taken, target, type Doubt } from "./doubts";
 
 const base: Doubt = {
   index: 0, kind: "engines-differ", detail: "", page: null, part: null, staff: null,
@@ -20,23 +21,22 @@ describe("doubts", () => {
   });
 
   it("every kind of doubt has a sentence", () => {
-    // The closed list in transcribe.py and two_engines.py, copied here so a
-    // new kind without a sentence fails this test.
-    const fromEngine = [
-      "bar-length", "readings-disagree", "rest-and-notes", "voice-rests-alone",
-      "signature-flicker", "key-change-late", "parts-changed", "page-failed",
-      "structural-repair", "metre", "bar-count", "rehearsal-marks", "text", "staff-text",
-      "one-instrument", "drum-notation", "engines-differ", "noteheads-from-second-engine",
-      "printed-signature", "detections-differ", "split-bar", "cut-off-line", "missing-bars", "second-engine-wrote",
-      "engines-write-differently", "repeat-signs", "repeat-sign-unread", "two-bar-repeat", "repeat-sign-in-notes", "written-as-printed", "octave-clef",
-      "bar-put-in", "rhythm-as-printed", "not-checked", "second-reading-differs",
-      "noteheads-as-printed", "notehead-differs", "one-line-staff",
-    ];
+    // `tests/test_doubt_kinds.py` reads the kinds out of the source and holds
+    // them against this file, so a new kind without a sentence fails here.
+    const fromEngine: string[] = JSON.parse(readFileSync("../tests/doubt_kinds.json", "utf8"));
+    expect(fromEngine.length).toBeGreaterThan(30);
     expect([...Object.keys(KINDS)].sort()).toEqual([...fromEngine].sort());
     for (const kind of fromEngine) {
       expect(groupLabel(kind)).toMatch(/^[A-Z].*\.$/);
       expect(groupLabel(kind)).not.toContain("—");
     }
+  });
+
+  it("a change to what the page prints says which change it was", () => {
+    expect(sentence({ kind: "written-as-printed", resolved: "fermata written as the page draws it" }))
+      .toBe("Changed to what the page prints: fermata written as the page draws it.");
+    expect(sentence({ kind: "written-as-printed", resolved: "" })).toBe(KINDS["written-as-printed"]);
+    expect(sentence({ kind: "missing-bars", resolved: "x" })).toBe(KINDS["missing-bars"]);
   });
 
   it("an unknown kind still gets a sentence", () => {
