@@ -10,6 +10,7 @@
     canUndo, doneLine, headings, keyMeaning, neighbour, nextToAnswer, request, sameBar, staysPut, toAnswer,
     type Choice, type Done, type Look,
   } from "../lib/choices";
+  import { percussion } from "../lib/percussion";
   import Compare from "../components/Compare.svelte";
   import { relative } from "../lib/time";
   import type { Piece, Version } from "../lib/types";
@@ -236,19 +237,19 @@
   // put in or taken out, the bar before again) goes in as a new version; the
   // reading as it was is kept, which is what Undo goes back to.  The server
   // keeps every doubt on its bar when bars move.
-  async function take(index: number) {
+  async function take(index: number, instrument?: string) {
     if (!version || !piece || busy) return;
     const doubt = version.doubts.find((d) => d.index === index);
     if (!doubt) return;
     error = "";
-    const what = OFFERS[doubt.take ?? "second-engine-bar"]?.done ?? "the suggestion was put in the file";
+    const what = instrument ? `${percussion(instrument)?.name.toLowerCase() ?? "the instrument"} from here on` : OFFERS[doubt.take ?? "second-engine-bar"]?.done ?? "the suggestion was put in the file";
     const from = version.id, mine: Done = { kind: "take", version: from, parent: from, doubt: index, where: whereOf(doubt), what };
     const at = done.length;
     const inPlace = staysPut(doubt.take);
     let refused = false;
     const make = async () => {
       const parent = version!.id;
-      const made = await api.post<{ version: string; said: string }>(`/api/versions/${parent}/doubts/${index}/take`)
+      const made = await api.post<{ version: string; said: string }>(`/api/versions/${parent}/doubts/${index}/take`, instrument ? { instrument } : undefined)
         .catch((e) => { refused = true; throw e; });
       piece = { ...piece!, current_version_id: made.version };
       version = { ...version!, id: made.version };
@@ -431,7 +432,7 @@
               {/if}
               <DoubtRow {doubt} selected={selected === doubt.index} look={selected === doubt.index ? look : null}
                 {scanUrl} {pieceId} {busy} onselect={() => { if (selected !== doubt.index) pick(doubt); }}
-                onstate={(state) => answer(doubt, state)} onchoose={choose} onlarger={() => (larger = true)} onfix={() => leaveAt(doubt.index)} />
+                onstate={(state) => answer(doubt, state)} oninstrument={(key) => take(doubt.index, key)} onchoose={choose} onlarger={() => (larger = true)} onfix={() => leaveAt(doubt.index)} />
             {:else}
               <p class="empty">No doubts. Still put the reading beside the scan before trusting it.</p>
             {/each}
@@ -440,7 +441,7 @@
       </div>
       {#if larger && current}
         <Compare doubt={current} {look} {scanUrl} {pieceId} {busy} {left} onchoose={choose}
-          onstate={(state) => answer(current, state)} onmove={move} onclose={() => (larger = false)} onfix={() => leaveAt(current.index)} />
+          onstate={(state) => answer(current, state)} oninstrument={(key) => take(current.index, key)} onmove={move} onclose={() => (larger = false)} onfix={() => leaveAt(current.index)} />
       {/if}
     {/if}
   </Desk>

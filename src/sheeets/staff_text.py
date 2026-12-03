@@ -45,7 +45,7 @@ from fractions import Fraction
 from typing import Any, Mapping, Sequence
 from xml.etree import ElementTree as ET
 
-from . import witness
+from . import instruments, witness
 from .recognize.engines import systems_from_reading
 
 KIND = "staff-text"
@@ -385,7 +385,7 @@ def kind_of(line: Printed, instrument=None, bold_means_tempo: bool = False) -> s
     # bold, the words themselves have to say.
     if line.unit or line.under is not None or (line.bold if bold_means_tempo else is_tempo(line)):
         return "tempo"
-    if _TO_AN_INSTRUMENT.match(text) or (instrument is not None and len(text.split()) <= 3
+    if _TO_AN_INSTRUMENT.match(text) or instruments.is_change(text) or (instrument is not None and len(text.split()) <= 3
                                          and instrument(text.strip("()[] .:"))):
         return "instrument"
     return "expression"
@@ -885,6 +885,8 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
     dictionaries, the sidecar's `staff_text` block).  One resolved doubt a
     page for what was written, one open doubt a page for what was not.
     """
+    from . import instrument_doubts       # which knows the texts of a file, as this module is known to them
+
     staves = witness._staves(tree)
     taken = {_letters(text) for text in known if _letters(text)}
     # A player's instruments are listed at the head of every page, one under
@@ -961,6 +963,12 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
                 # What it seems to say, and where: a person's to confirm.
                 entry["why"], entry["offered"] = line.unsure, True
                 seen["offered"] += 1
+                if instrument_doubts.names_one(shown(line)) and instrument_doubts.percussion(tree, part):
+                    entry["asked"] = True
+                    doubts.append(instrument_doubts.unread(
+                        span.page, part.get("id", ""), number if len([s for s in staves if s[0] is part]) > 1 else None,
+                        item.measure, measure.get("number"), shown(line), "above" if item.above else "below"))
+                    continue
                 offered.append((item.measure, shown(line)))
                 continue
             if item.kind == "rehearsal" and "rehearsal:" + line.text.strip() in already:
@@ -1062,6 +1070,8 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
                                                             for s in sung[:12]),
                 "suggestions": [], "resolved": ""})
     renumber(tree)
+    doubts += instrument_doubts.written(tree, lambda index: next(
+        (span.page for span in spans if span.first_measure <= index < span.first_measure + span.measures), None))
     return doubts, block
 
 

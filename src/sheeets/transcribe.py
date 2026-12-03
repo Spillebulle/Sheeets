@@ -98,6 +98,13 @@ class Doubt:
     # True where the page is drawn and what it draws in this bar is not what
     # the file has (`confirm`); the detail says what.  None: not known.
     drawing_differs: bool | None = None
+    # Of a doubt about which instrument a text means (`instrument_doubts`): the
+    # words, the instruments it could be (keys of `instruments`), and whether
+    # the words are in the file; `placement` is where they go if they are not.
+    text: str | None = None
+    instruments: list[str] | None = None
+    written: bool | None = None
+    placement: str | None = None
 
 
 @dataclass

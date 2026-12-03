@@ -64,10 +64,14 @@ export function struck(length: number, levels: [number, number][], hand: number)
 
 // What is heard through what: these stop sounding when the other is struck.
 const STOPS: Record<string, string[]> = { hat: ["openhat", "halfhat"], pedal: ["openhat", "halfhat"], openhat: ["openhat", "halfhat"], halfhat: ["openhat", "halfhat"],
-  triangleshut: ["triangle"], congashut: ["congahigh"] };
+  hatsplash: ["openhat", "halfhat"], triangleshut: ["triangle", "trianglehigh"], congashut: ["congahigh", "congalow"], bongoshut: ["bongohigh", "bongolow"],
+  cymbalshut: ["suspended", "cymbalstick", "crash", "splash", "china", "sizzle", "softcrash", "brushcrash", "cymbalbell", "cymbalbow"], clashshut: ["clash"],
+  bassshut: ["bass"], frameshut: ["framedrum", "framesmall"], vibraphoneshut: ["vibraphone", "vibraphonehard", "vibraphonebow"] };
 // Where a thing stands, from left (-1) to right.
 const PLACE: Record<string, number> = { hat: -0.35, pedal: -0.35, halfhat: -0.3, kithigh: -0.15, ride: 0.2, kitlow: 0.15, timpani: 0.1, bass: -0.1, triangle: 0.25, wood: 0.2,
   woodlow: 0.1, cowbell: 0.15, tambourine: 0.2, glockenspiel: -0.3, xylophone: -0.2, marimba: -0.15, chimes: 0.3, harp: -0.35, bongohigh: -0.15, bongolow: 0.1,
+  temple1: 0.25, temple2: 0.15, temple3: 0.05, temple4: -0.05, temple5: -0.15, block1: 0.25, block2: 0.15, block3: 0.05, block4: -0.05, block5: -0.15,
+  crotales: 0.15, crotalesbow: 0.15, splash: -0.1, china: 0.3, stack: -0.2, castanets: 0.2, eggshaker: 0.25, whip: 0.2, ratchet: 0.2, sleigh: 0.2,
   congahigh: -0.1, congalow: 0.15, horn: -0.15, trumpet: 0.1, trombone: 0.2, tuba: 0.3, violins: -0.3, cellos: 0.25, contrabass: 0.35, claves: 0.2, shaker: 0.25 };
 const MOST_VOICES = 72;
 
@@ -117,8 +121,22 @@ const INSTEAD: Record<string, string> = {
   clash: "crash", tamtam: "gong", fingercymbal: "triangle", triangleshut: "triangle", agogohigh: "cowbell", agogolow: "cowbell", anvil: "cowbell", brake: "cowbell",
   belltree: "triangle", marktree: "triangle", sleigh: "tambourine", woodlow: "wood", temple: "wood", logdrum: "wood", claves: "wood", castanets: "wood", whip: "clap",
   ratchet: "shaker", guiro: "shaker", vibraslap: "shaker", cabasa: "shaker", maracas: "shaker", bongohigh: "hightom", bongolow: "midtom", congahigh: "midtom",
-  congalow: "tom", congashut: "cross", timbalehigh: "hightom", timbalelow: "midtom", cajon: "kick",
+  tabor: "tom", fieldhigh: "snare", marching: "snare", brush: "shaker", soft: "tom", framedrum: "floor", framesmall: "tom", bigdrum: "bass", bassshut: "bass",
+  darbuka: "midtom", djembe: "midtom", bongoshut: "cross", cuica: "tom", ocean: "shaker", stack: "crash", sizzle: "cymbal", softcrash: "crash", hatsplash: "crash",
+  windgong: "gong", tunedgong: "gong", thunder: "gong", slit: "wood", block: "wood", stone: "wood", eggshaker: "shaker", rainstick: "shaker", windmachine: "shaker",
+  windchimes: "triangle", slidewhistle: "triangle", fingersnap: "cross", stomp: "kick", thigh: "clap", soloclap: "clap", handchimes: "bell", balafon: "mallet", steelpan: "bell",
+  kalimba: "pluck", glasses: "wind", kitlow: "floor", kithigh: "hightom", flexatone: "triangle", whistle: "triangle", siren: "triangle", frameshut: "cross", piccolosnare: "snare", turtle: "wood", congalow: "tom", congashut: "cross", timbalehigh: "hightom", timbalelow: "midtom", cajon: "kick",
 };
+
+/** The sounds made here and not recorded. */
+export const MADE = [...Object.keys(TIMBRES), ...Object.keys(DRUMS)];
+
+/** What stands in for a recording that is not to be had (no network yet): its
+ *  own line above, or that of the name it begins with, "crotales" for "crotalesbow". */
+export function standIn(what: string): string {
+  const known = [...Object.keys(INSTEAD), ...Object.keys(DRUMS)].filter((k) => what.startsWith(k)).sort((a, b) => b.length - a.length)[0];
+  return known ? INSTEAD[known] ?? known : what;
+}
 
 const loudness = (level: number) => (level / 127) ** 1.7;
 
@@ -326,7 +344,7 @@ export class Player {
   private stroke(what: string, at: number, level: number, part: number, shift: number) {
     for (const v of this.voices) if (v.part === part && STOPS[what]?.includes(v.what)) v.stop(at);
     const r = this.recording(what), of = r ? choose(r.is.clips, false, level, null) : [];
-    if (!r || !of.length) { this.drum(DRUMS[INSTEAD[what] ?? what] ?? DRUMS.snare, at, loudness(level), this.rows[part]); return; }
+    if (!r || !of.length) { this.drum(DRUMS[standIn(what)] ?? DRUMS.snare, at, loudness(level), this.rows[part]); return; }
     // no two strokes are quite alike
     const other = of.length < 2 ? 2 ** ((Math.random() - 0.5) / 30) : 1;
     this.start(what, r, this.next1(`${r.key} ${of[0][2]}`, of), at, 2 ** ((shift + r.off) / 12) * other, loudness(level) * (0.96 + 0.08 * Math.random()), part, null);
@@ -334,7 +352,7 @@ export class Player {
 
   private tone(what: string, at: number, length: number, pitch: number, level: number, part: number) {
     const r = this.recording(what), hit = r ? choose(r.is.clips, false, level, pitch) : [], held = r && !hit.length ? choose(r.is.clips, true, level, pitch) : [];
-    if (!r || !(hit.length || held.length)) { this.note(TIMBRES[INSTEAD[what] ?? what] ?? TIMBRES.piano, at, length, pitch, loudness(level), this.rows[part]); return; }
+    if (!r || !(hit.length || held.length)) { this.note(TIMBRES[standIn(what)] ?? TIMBRES.piano, at, length, pitch, loudness(level), this.rows[part]); return; }
     const key = `${r.key} ${hit[0]?.[2] ?? held[0][2]} ${Math.round(pitch)}`;
     if (hit.length) {
       const also = hit.length < 2 ? beside(r.is.clips, hit[0], pitch) : null;

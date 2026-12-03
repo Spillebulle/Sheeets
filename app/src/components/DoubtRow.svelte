@@ -4,9 +4,9 @@
   import { sentence, taken, type Doubt } from "../lib/doubts";
   import type { Answer } from "../lib/feedback";
 
-  let { doubt, selected, look, scanUrl, pieceId, busy = false, onselect, onstate, onchoose, onlarger, onfix }: {
+  let { doubt, selected, look, scanUrl, pieceId, busy = false, onselect, onstate, oninstrument, onchoose, onlarger, onfix }: {
     doubt: Doubt; selected: boolean; look: Look | null; scanUrl: string; pieceId: string; busy?: boolean;
-    onselect: () => void; onstate: (state: "open" | Answer) => void;
+    onselect: () => void; onstate: (state: "open" | Answer) => void; oninstrument: (key: string) => void;
     onchoose: (choice: Choice) => void; onlarger: () => void; onfix: () => void;
   } = $props();
 
@@ -46,7 +46,7 @@
           {#each doubt.suggestions as suggestion}<p class="suggestion">{suggestion}</p>{/each}
           {#if doubt.resolved}<p class="detail">What was done: {doubt.resolved}.</p>{/if}
         </details>
-        <DoubtChoices {doubt} {look} {scanUrl} {pieceId} {busy} {onchoose} {onstate} {onlarger} {onfix} />
+        <DoubtChoices {doubt} {look} {scanUrl} {pieceId} {busy} {onchoose} {onstate} {oninstrument} {onlarger} {onfix} />
       </div>
     {/if}
   </div>

@@ -6,7 +6,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from sheeets import blank, edits, sounding
+from sheeets import blank, edits, instruments, sounding, texts
 
 from tests.test_edits import FOUR, do, note, score
 
@@ -183,8 +183,8 @@ def test_several_instruments_on_one_staff_are_told_by_place():
 def test_a_set_goes_up_with_the_staff():
     tree = score("".join(note(p, "quarter", 4) for p in ("x:F4", "x:A4", "x:C5", "x:E5")), clef="percussion")
     named(tree, "Temple Blocks")
-    shifts = [s[4] for s in heard(tree, "strokes")]
-    assert shifts == sorted(shifts) and len(set(shifts)) == 4
+    blocks = [s[1] for s in heard(tree, "strokes")]
+    assert blocks == sorted(blocks) and len(set(blocks)) == 4
     named(tree, "Bongos")
     assert [s[1] for s in heard(tree, "strokes")] == ["bongolow", "bongolow", "bongohigh", "bongohigh"]
 
@@ -223,11 +223,75 @@ def test_a_piece_with_nothing_in_it_is_silent():
     assert sounding.sound(score(note("bar", ticks=16)))["notes"] == []
 
 
+def recordings():
+    """The names the app has a recording for.  The server's image has no app."""
+    listed = Path(__file__).parents[1] / "app/src/lib/sounds.json"
+    if not listed.exists():
+        pytest.skip("no app beside this")
+    made = json.loads(listed.read_text(encoding="utf8"))
+    return {*made["sounds"], *made["like"]}
+
+
 def test_every_sound_there_can_be_has_a_recording():
-    made = json.loads((Path(__file__).parents[1] / "app/src/lib/sounds.json").read_text(encoding="utf8"))
-    there = {*made["sounds"], *made["like"]}
+    there = recordings()
     kit = {sounding._kit(at, head) for at in range(-4, 14) for head in ("normal", "x", "circle-x", "diamond")}
-    named = {sounding._stroke((what,), at, "normal", 5, marks)[0] for _, what in sounding._DRUMS if what != "kit"
-             for at in range(-4, 14) for marks in (set(), {"stopped"}, {"open"})}
-    pitched = {what for _, what in sounding._PITCHED} - {"organ", "voice"}          # these are made by the player
-    assert (kit | named | pitched | set(sounding._MIDI.values()) | set(sounding._BAND.values())) <= there
+    ways = [(), *((way,) for way in instruments._WAYS)]
+    named = {sounding._stroke((one.key,), at, "normal", 5, set(), way, used)[0] for one in instruments.ALL if not one.pitched and one.key not in ("kit", "timpani")
+             for at in range(-4, 14) for way in ways for used in ((), (0, 2, 4), (0, 2, 4, 6, 8))}
+    pitched = {sounding._played(sounding._OWN.get(one.key, one.key), way) for one in instruments.ALL if one.pitched for way in ways} | {"timpani"}
+    pitched |= {what for _, what in sounding._PITCHED} - {"organ", "voice"}          # these are made by the player
+    assert (kit | named | pitched | set(sounding._MIDI.values()) | set(sounding._BAND.values())) - there == set()
+
+
+def asked_for(*changes, pitches=("x:C5", "x:C5", "x:C5", "x:C5"), clef="percussion", name="Percussion"):
+    """Four quarter notes with a text before some of them: what each is played with."""
+    tree = score("".join(note(p, "quarter", 4) for p in pitches), clef=clef)
+    named(tree, name)
+    for at, kind, text in reversed(changes):
+        do(tree, "text", kind=kind, text=text, note=at)
+    made = sounding.sound(tree)
+    return [s[1] for s in made["strokes"]] or [n[5] for n in made["notes"]]
+
+
+def test_back_to_the_percussion_is_the_staff_s_own_drums_again():
+    assert asked_for((1, "instrument", "To Triangle"), (2, "instrument", "To Perc.")) == ["snare", "triangle", "snare", "snare"]
+
+
+def test_a_change_of_instrument_holds_from_the_note_it_stands_at():
+    assert asked_for((2, "instrument", "To Tri.")) == ["snare", "snare", "triangle", "triangle"]
+
+
+def test_words_that_say_how_to_play_change_the_sound_until_others_do():
+    assert asked_for((1, "expression", "bowed"), (3, "expression", "ord."), name="Suspended cymbal") == ["suspended", "cymbalbow", "cymbalbow", "suspended"]
+    assert asked_for((2, "expression", "snares off"), name="S. Dr.") == ["snare", "snare", "snareoff", "snareoff"]
+    assert asked_for((2, "instrument", "Sus. Cym. (with sticks)")) == ["snare", "snare", "cymbalstick", "cymbalstick"]
+    assert asked_for((1, "expression", "arco"), pitches=("C5",) * 4, clef="G", name="Vibraphone") == ["vibraphone", *["vibraphonebow"] * 3]
+
+
+def test_how_it_is_played_is_forgotten_with_the_instrument():
+    assert asked_for((0, "expression", "bowed"), (2, "instrument", "Tam-tam"), name="Suspended cymbal") == ["cymbalbow", "cymbalbow", "tamtam", "tamtam"]
+
+
+def test_an_instrument_named_where_an_engine_read_plain_words_changes_the_sound_too():
+    assert asked_for((2, "expression", "Triangle")) == ["snare", "snare", "triangle", "triangle"]
+
+
+def test_another_players_cue_over_a_percussion_staff_is_not_the_percussionists():
+    assert asked_for((2, "instrument", "Solo Cornet")) == ["snare"] * 4
+
+
+def test_what_a_person_said_a_text_means_is_what_sounds():
+    tree = score(note("x:C5", "whole", 16), note("x:C5", "whole", 16), clef="percussion")
+    do(tree, "text", measure=1, kind="instrument", text="Bells")
+    direction = next(d for d in tree.iter("direction"))
+    texts.mean(direction, "sleigh", "P1")
+    assert texts.spelled(direction) == "Bells" and texts.instrument_of(direction) == "Sleigh bells"
+    assert [s[1] for s in heard(tree, "strokes")] == ["snare", "sleigh"]
+    texts.mean(direction, None, "P1")
+    assert texts.instrument_of(direction) is None and direction.find("sound") is None
+
+
+def test_five_temple_blocks_are_five_and_four_wood_blocks_four():
+    five = [sounding._stroke(("temple",), at, "normal", 5, set(), (), (0, 2, 4, 6, 8))[0] for at in (0, 2, 4, 6, 8)]
+    assert five == [f"temple{n}" for n in (1, 2, 3, 4, 5)]
+    assert len({sounding._stroke(("wood",), at, "normal", 5, set(), (), (0, 2, 4, 6))[0] for at in (0, 2, 4, 6)}) == 4

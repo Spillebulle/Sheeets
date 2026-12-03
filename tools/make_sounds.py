@@ -2,8 +2,9 @@
 
     python tools/make_sounds.py <cache folder> [--only snare,gong] [--list]
 
-Three libraries, all given to the public domain (CC0-1.0), each read at the
-commit named in `SOURCES`.  For every sound below, recordings are fetched,
+Libraries given to the public domain or to anybody's use (`TERMS`), each read
+at the commit named in `SOURCES` or held to the hashes in
+`tools/sounds.sums.json`.  For every sound below, recordings are fetched,
 trimmed to where they begin, faded out, evened out in loudness and laid end to
 end in one Opus file; `app/src/lib/sounds.json` says where each lies.  It needs ffmpeg and
 numpy.  What it made is checked in; run it again only to change what is here.
@@ -18,6 +19,7 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import hashlib
+import html
 import json
 import re
 import subprocess
@@ -28,13 +30,34 @@ from pathlib import Path
 
 import numpy as np
 
-APP = Path(__file__).resolve().parents[1] / "app"
+HERE = Path(__file__).resolve().parent
+APP, SUMS = HERE.parent / "app", HERE / "sounds.sums.json"
 OUT, LISTED = APP / "public" / "sounds", APP / "src" / "lib" / "sounds.json"
 RATE = 48000
 SOURCES = {
     "V": ("sgossner/VCSL", "c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e"),
     "O": ("sgossner/VSCO-2-CE", "440300901dfe9275fd84e0b7763af1f8443ae62e"),
     "D": ("sfzinstruments/virtuosity_drums", "9f04cf9a734527edfbb0a4eee1f674e45bbf71bc"),
+    "R": ("sfzinstruments/karoryfer.big-rusty-drums", "f07ce00df34a46b6b08375be56fe116cf15782bc"),
+    "S": ("sfzinstruments/karoryfer.swirly-drums", "c40dafe0011cb2e54c0c220ff0fa308a11fc60f5"),
+    "P": ("freepats/world-percussion", "e54eb2912a0d6d4444ab205d52f778e27da0fc96"),
+    "B": ("sfzinstruments/body_percussion", "4ac9d8966679c648b62fa10a188179e186b97f24"),
+    "E": ("sfzinstruments/EthanWiner.Soundfonts", "173e3f897a922dc9fb9b96ae743f82c9d5ad1e19"),
+    "T": ("sfzinstruments/jlearman.SteelDrum", "dc15a36ad69a43b0d240fcbd0cc78fbc61b2b47e"),
+}
+# Who recorded them, where, and on what terms; shown in the app's settings.
+TERMS = {
+    "V": ("Versilian Community Sample Library", "Versilian Studios", "https://github.com/sgossner/VCSL", "CC0 1.0"),
+    "O": ("VSCO 2 Community Edition", "Versilian Studios", "https://github.com/sgossner/VSCO-2-CE", "CC0 1.0"),
+    "D": ("Virtuosity Drums", "Versilian Studios and Karoryfer Samples", "https://github.com/sfzinstruments/virtuosity_drums", "CC0 1.0"),
+    "R": ("Big Rusty Drums", "Karoryfer Samples", "https://github.com/sfzinstruments/karoryfer.big-rusty-drums", "CC0 1.0"),
+    "S": ("Swirly Drums", "Karoryfer Samples", "https://github.com/sfzinstruments/karoryfer.swirly-drums", "CC0 1.0"),
+    "P": ("World Percussion", "FreePats: Xavimart, Gonzalo and Roberto", "https://github.com/freepats/world-percussion", "CC0 1.0"),
+    "B": ("Body Percussion", "sfzinstruments", "https://github.com/sfzinstruments/body_percussion", "CC0 1.0"),
+    "E": ("Ethan's Original SoundFonts", "Ethan Winer", "https://ethanwiner.com/ewsf2.html", "free for any use"),
+    "T": ("jSteelDrum", "Jeff Learman", "https://github.com/sfzinstruments/jlearman.SteelDrum", "Unlicense (public domain)"),
+    "I": ("Musical Instrument Samples", "University of Iowa Electronic Music Studios", "https://theremin.music.uiowa.edu/MIS.html", "free for any use"),
+    "F": ("Single recordings on Freesound", "cmorris035, jfmcrae, Solar01, cabled_mess and YleArkisto (wind machine, CC BY 4.0)", "https://freesound.org", "CC0 1.0"),
 }
 GAP = 0.1
 STEPS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -49,12 +72,20 @@ class Is:
     much longer than written a note may go on.  `loud`: against the others.
     `thin`: kept at this many samples a second by the player, for a sound with
     nothing high in it.  `pitch`: "bar", "drum", "note" or "chime", how the pitch is
-    found; none for what has none."""
+    found; "named" is as the file says, `up` half tones off; none for what has
+    none.
 
-    def __init__(self, *hits, rolls=(), each=2, long=2.0, held=4.0, release=0.1, loud=1.0, pitch=None, stereo=False, rate=0, ring=0.0, thin=0):
+    `swells`: what goes on is left as it was played, not made even (a bow).
+
+    In a pattern "a | b" is the files of both, and "a@12.5=84" the recording
+    from 12.5 seconds on, at pitch 84."""
+
+    def __init__(self, *hits, rolls=(), each=2, long=2.0, held=4.0, release=0.1, loud=1.0, pitch=None, stereo=False, rate=0, ring=0.0, thin=0, up=0, swells=False):
         self.hits, self.rolls, self.each, self.long, self.held = hits, rolls, each, long, held
         self.release, self.loud, self.pitch, self.stereo, self.ring, self.thin = release, loud, pitch, stereo, ring, thin
-        self.rate = rate or (96 if stereo else 64)
+        self.rate, self.up = rate or (96 if stereo else 64), up
+        # a roll is made as loud all the way: the player does the swelling
+        self.even = not swells and pitch in (None, "drum")
 
 
 def kit(piece: str, stroke: str, levels, close: str | None = None, **more) -> Is:
@@ -65,8 +96,13 @@ def kit(piece: str, stroke: str, levels, close: str | None = None, **more) -> Is
     return Is(*[of(level) for level in levels], **more)
 
 
+def rusty(piece: str, stroke: str, levels, **more) -> Is:
+    """The other kit, made for louder music: over it and close to it, added."""
+    return Is(*[f"R:Samples/{piece}/cl/{stroke}_vl{k}_rr[12].* + R:Samples/{piece}/oh/{stroke}_vl{k}_rr[12].*" for k in levels], **more)
+
+
 VI, VM = "V:Idiophones/Struck Idiophones", "V:Membranophones/Struck Membranophones"
-OP = "O:VSCO 1 Percussion"
+OP, EW = "O:VSCO 1 Percussion", "E:Ethan Winer Collection/Samples"
 DP = "D:Samples/perc/mid"
 
 SOUNDS: dict[str, Is] = {
@@ -108,7 +144,8 @@ SOUNDS: dict[str, Is] = {
                     rolls=[f"{VI}/Suspended Cymbal 2/susCymb2_roll_pp1_nloop.*", f"{VI}/Suspended Cymbal 1/susCymb1_roll_mp1_nloop.*",
                            f"{VI}/Suspended Cymbal 1/susCymb1_roll_f1_nloop.*", f"{VI}/Suspended Cymbal 1/susCymb1_roll_ff2_nloop.*"],
                     each=1, long=6.0, held=6.0, release=0.9, loud=0.85, stereo=True),
-    "cymbalstick": Is(*[f"{VI}/Suspended Cymbal 1/susCymb1_hit_stick_{k}1.*" for k in ("pp", "mp", "f")], each=1, long=4.5, release=0.5, loud=0.75, stereo=True),
+    "cymbalstick": Is(*[f"{VI}/Suspended Cymbal 1/susCymb1_hit_stick_{k}1.*" for k in ("pp", "mp", "f")],
+                      rolls=["I:17crash.stick.roll.stereo.aif", "I:18crash.stick.roll.stereo.aif"], each=1, held=5.0, long=4.5, release=0.5, loud=0.75, stereo=True),
     "clash": Is(*[f"{VI}/Clash Cymbals 1/cymbal_crash1_{k}?.*" for k in ("pp", "mp", "mf", "ff")], long=4.5, release=0.25, loud=0.95, stereo=True),
     "tamtam": Is(*[f"{OP}/varMetal/Gong/gong_hit_{k}.*" for k in ("ppp", "p", "mp", "mf", "f", "ff", "fff")],
                  rolls=[f"{OP}/varMetal/Gong/gong_roll_long_f.*", f"{OP}/varMetal/Gong/gong_roll_long_ff.*"],
@@ -127,7 +164,7 @@ SOUNDS: dict[str, Is] = {
     "belltree": Is(f"{VI}/Bell Tree/Stroke/BellTree_Stroke_[134]_*", long=4.0, release=0.4, loud=0.6, stereo=True),
     "marktree": Is(f"{VI}/Mark Trees/Legacy/windchimes_desc1.*", f"{VI}/Mark Trees/Legacy/windchimes_asc1.*", each=1, long=5.0, release=0.5, loud=0.6, stereo=True),
     "sleigh": Is(f"{DP}/sleighbells/Sleighbells_Hit_rr[1-4]_*", rolls=[f"{VI}/Sleigh Bells/sleighbell1_shake1.*"], each=4, long=0.9, held=2.5, loud=0.6),
-    "flexatone": Is(f"{VI}/Flexatone/flexatone1.*", f"{VI}/Flexatone/flexatone2.*", rolls=[f"{VI}/Flexatone/flexatone_long.*"], each=1, long=2.0, held=2.5, loud=0.6),
+    "flexatone": Is(f"{VI}/Flexatone/flexatone1.*", f"{VI}/Flexatone/flexatone2.*", rolls=[f"{VI}/Flexatone/flexatone_long.*"], each=1, long=2.0, held=2.5, loud=0.6, swells=True),
     "tambourine": Is(f"{VI}/Tambourine 1/Tamb1_Hit_v1_*", f"{VI}/Tambourine 2/Tamb2_Hit_v1_*", f"{VI}/Tambourine 1/Tamb1_Hit_v2_*",
                      rolls=[f"{VI}/Tambourine 1/Tamb1_Roll_v{k}_*" for k in (1, 2, 3)], long=0.8, held=2.5, loud=0.75),
     # ---- small things of wood, and what is shaken
@@ -137,7 +174,7 @@ SOUNDS: dict[str, Is] = {
     "claves": Is(*[f"{DP}/claves/Claves1_Hit_v{k}_rr[12]_*" for k in (1, 2, 3)], long=0.5, loud=0.65),
     "whip": Is(f"{VI}/Slapstick/slapstick_quiet_rr?.*", f"{VI}/Slapstick/slapstick_rr?.*", long=0.6, loud=1.0),
     "ratchet": Is(f"{VI}/Ratchet/Ratchet1_Crank_rr?_*", rolls=[f"{VI}/Ratchet/Ratchet1_Fast_rr1_*"], long=1.0, held=3.0, release=0.03, loud=0.8),
-    "guiro": Is(f"{DP}/guiro/Guiro_Fast_rr[1-3]_*", rolls=[f"{DP}/guiro/Guiro_Med_rr[12]_*"], each=3, long=0.7, held=1.2, loud=0.7),
+    "guiro": Is(f"{DP}/guiro/Guiro_Fast_rr[1-3]_*", rolls=[f"{DP}/guiro/Guiro_Med_rr[12]_*"], each=3, long=0.7, held=1.2, loud=0.7, swells=True),
     "vibraslap": Is(f"{DP}/vibraslap/Vibraslap1_1_Hit_1_70_rr[12]_*", f"{DP}/vibraslap/Vibraslap1_1_Hit_71_127_rr[12]_*", long=2.2, loud=0.7),
     "shaker": Is(f"{DP}/shaker/LShaker_Shake1[DU]_rr[12]_*", each=4, long=0.35, loud=0.5),
     "cabasa": Is(f"{DP}/cabasa/Cabasa1_Rub_v1_rr[123]_*", f"{DP}/cabasa/Cabasa1_Rub_v2_rr[123]_*", each=3, long=0.4, loud=0.55),
@@ -153,8 +190,8 @@ SOUNDS: dict[str, Is] = {
     "cajon": Is(f"{VI}/Cajon/Cajon_hit1_mp_*", f"{VI}/Cajon/Cajon_hit1_f_*", f"{VI}/Cajon/Cajon_hit1_fff_*", long=0.6, loud=0.9),
     "clap": Is(f"{VI}/Claps/Clap_rr[1-4].*", each=4, long=0.5, loud=0.8),
     # ---- blown by a percussionist
-    "whistle": Is(f"{DP}/whistle/Main_BallWhistle_Short-00[1-3].*", rolls=[f"{DP}/whistle/Main_BallWhistle_Long-001.*"], each=3, long=0.5, held=1.5, loud=0.6),
-    "siren": Is(f"V:Aerophones/Free Aerophones/Siren/Main_SirenWhistle-002.*", rolls=["V:Aerophones/Free Aerophones/Siren/Main_SirenWhistle-009.*"], each=1, long=2.5, held=6.0, loud=0.6),
+    "whistle": Is(f"{DP}/whistle/Main_BallWhistle_Short-00[1-3].*", rolls=[f"{DP}/whistle/Main_BallWhistle_Long-001.*"], each=3, long=0.5, held=1.5, loud=0.6, swells=True),
+    "siren": Is(f"V:Aerophones/Free Aerophones/Siren/Main_SirenWhistle-002.*", rolls=["V:Aerophones/Free Aerophones/Siren/Main_SirenWhistle-009.*"], each=1, long=2.5, held=6.0, loud=0.6, swells=True),
     # ---- mallets
     "glockenspiel": Is(*[f"{VI}/Glockenspiel/glock_{k}_*" for k in ("soft", "medium", "loud")], each=1, long=3.5, release=0.6, loud=0.55, ring=2.5, pitch="bar"),
     "xylophone": Is(*[f"{VI}/Xylophone/Hard Mallets/Xylo_Hard_*_{k}_01_far.*" for k in ("pp", "ff")], each=1, long=1.0, release=0.15, loud=0.75, ring=9, pitch="bar"),
@@ -162,8 +199,94 @@ SOUNDS: dict[str, Is] = {
     "vibraphone": Is(f"{VI}/Vibraphone/Soft Mallets/Vibes_soft_*_v1_*", f"{VI}/Vibraphone/Soft Mallets/Vibes_soft_*_v2_*", f"{VI}/Vibraphone/Hard Mallets/Vibes_hard_*_v3_*",
                      each=1, long=5.0, release=0.35, loud=0.8, ring=0.5, thin=32000, pitch="bar"),
     "chimes": Is(f"{VI}/Tubular Bells 1/chimes_*_p*_rr?.*", f"{VI}/Tubular Bells 1/chimes_*_f*_rr?.*", each=1, long=6.0, release=0.9, loud=0.8, ring=1.5, pitch="chime"),
+    # ---- more drums
+    "tabor": Is(*[f"{VM}/Snare Drum, Rope Tension/Low/RopeSnare_low_ns_Main_vl{k}_*" for k in (1, 2, 3)], long=1.1, release=0.1),
+    "fieldhigh": Is(*[f"{VM}/Snare Drum, Rope Tension/Hi/RopeSnare_hi_sn_Main_vl{k}_*" for k in (1, 2, 3)], long=1.0, release=0.1),
+    "marching": Is(*[f"{VM}/Legacy Snares/drum3_marching/snare3_{k}_*" for k in ("pp", "p", "mp", "f", "fff")], long=0.8, release=0.06),
+    "tenorhigh": Is(*[f"{VM}/Legacy Toms/tenor_higher/tenorH_{k}_*" for k in ("pp", "mf", "f", "fff")], long=1.4, release=0.2),
+    "brush": Is(*[f"R:Samples/snare_14/brush/top/sn_b_vl{k}_rr[12].* + R:Samples/snare_14/brush/oh/sn_b_vl{k}_rr[12].*" for k in (2, 4, 6, 8)],
+                rolls=["R:Samples/snare_14/bstir/top/sn_stir_dl2_rr1.*", "R:Samples/snare_14/bstir/top/sn_stir_dl4_rr1.*"], long=0.8, held=4.0, release=0.08, loud=0.8, swells=True),
+    "softsnare": Is(*[f"R:Samples/snare_14/mallet/top/sn_m_vl{k}_rr[12].* + R:Samples/snare_14/mallet/oh/sn_m_vl{k}_rr[12].*" for k in (2, 5, 8)], long=0.9, loud=0.9),
+    "softtomlow": Is(*[f"{VM}/Tom 2/Mallet/TomL_HitM_v{k}_*" for k in (2, 3, 4)], rolls=[f"{VM}/Tom 2/Mallet/TomL_RollM_v{k}_*" for k in (1, 2)], long=1.9, held=3.0, release=0.2),
+    "softtomhigh": Is(*[f"{VM}/Tom 1/Mallet/TomH_HitM_v{k}_*" for k in (2, 3, 4)], rolls=[f"{VM}/Tom 1/Mallet/TomH_RollM_v{k}_*" for k in (1, 2)], long=1.7, held=3.0, release=0.2),
+    "framedrum": Is(*[f"{VM}/Frame Drum/HDrumL_Hit_v{k}_*" for k in (2, 3)], long=1.8, release=0.2),
+    "framesmall": Is(*[f"{VM}/Frame Drum/HDrumS_Hit_v{k}_*" for k in (2, 3)], long=1.4, release=0.2),
+    "frameshut": Is(*[f"{VM}/Frame Drum/HDrumL_HitMuted_v{k}_*" for k in (2, 3)], long=0.8, release=0.1),
+    "bigdrum": Is(*[f"{OP}/drums/other/ethnic/giant/sticks/EthnicLargeSticks_hit_{k}*" for k in ("pp", "mp", "mf", "f", "fff")], long=2.4, release=0.4, loud=1.1),
+    "bassshut": Is(*[f"{VM}/Bass Drum 1/BDrumNew_hit_v{k}_*" for k in (2, 3, 5, 7)], long=0.6, release=0.08, loud=1.1, thin=24000),
+    "darbukalow": Is("P:samples/Darbuka/doom_*", each=4, long=0.9, loud=0.9),
+    "darbukahigh": Is("P:samples/Darbuka/tak_*", "P:samples/Darbuka/pa_*", each=3, long=0.6, loud=0.85),
+    "djembe": Is(*[f"S:Samples/djembe/djembe_vl{k}_rr[12].*" for k in (2, 5, 8, 12)], long=1.0, loud=0.9),
+    "bongoshut": Is(f"{VM}/Bongos/BongoH_HitMuted1_v1_*", f"{VM}/Bongos/BongoH_HitMuted1_v2_*", long=0.4, loud=0.8),
+    "cuica": Is("D:Samples/perc/oh/cuica/Long_p7_Main_*", rolls=["D:Samples/perc/oh/cuica/Long_p2_Main_*"], long=1.0, held=2.0, loud=0.7, swells=True),
+    "ocean": Is(rolls=["V:Membranophones/Other Membranophones/Ocean Drum/OceanDrum_Sus*"], each=2, held=7.0, release=0.8, loud=0.7, stereo=True, swells=True),
+    # ---- more of the kit
+    "splash": Is(*[f"S:Samples/splash/splash_vl{k}_rr[12].*" for k in (2, 5, 8, 12)], long=2.2, release=0.2, loud=0.75),
+    "china": rusty("china_18/cn", "cn", (1, 3, 5), long=3.5, release=0.3, loud=0.85, stereo=True),
+    "stack": rusty("stack_3_layer/ed", "st_ed", (1, 2, 4, 6), long=0.9, release=0.1, loud=0.8, stereo=True),
+    "stackmid": rusty("stack_3_layer/mid", "st_mid", (1, 3, 6), long=0.8, release=0.1, loud=0.75, stereo=True),
+    "sizzle": rusty("crash_sizzle_17/cr", "crs", (1, 3, 6), long=4.5, release=0.3, loud=0.8, stereo=True),
+    "softcrash": rusty("crash_17/mallet", "cr_m", (1, 2, 4), long=4.5, release=0.4, loud=0.8, stereo=True),
+    "brushcrash": rusty("crash_17/brush", "cr_b", (1, 2, 4), long=3.5, release=0.3, loud=0.65, stereo=True),
+    "hatsplash": Is(*[f"S:Samples/hat_footsplash/hh_footsplash_vl{k}_rr[12].*" for k in (2, 4, 7)], long=1.6, loud=0.5),
+    # ---- more cymbals and gongs
+    "cymbalbell": Is(*[f"{VI}/Suspended Cymbal 1/susCymb1_hit_bell_{k}1.*" for k in ("pp", "mf", "fff")], each=1, long=4.0, release=0.5, loud=0.65, stereo=True),
+    "cymbalscrape": Is(f"{OP}/varMetal/Cymbals/susp/susp_FX_scrape_[123].*", each=2, long=3.0, release=0.4, loud=0.55, stereo=True),
+    "cymbalbow": Is(rolls=["I:20crash.bow.stereo.aif", "I:18crash.bow.stereo.aif"], each=1, held=9.0, release=1.2, loud=0.7, stereo=True, swells=True),
+    "cymbalshut": Is("I:17crash.chokecrash.stereo.aif | I:18crash.chokecrash.stereo.aif", each=2, long=1.2, release=0.06, loud=0.85, stereo=True),
+    "clashshut": Is(f"{VI}/Clash Cymbals 1/cymbal_crash1_short*", each=2, long=1.2, release=0.06, loud=0.9, stereo=True),
+    "tamtambow": Is(rolls=["I:28tamtam.bow.stereo.aif", "I:40tamtam.bow.stereo.aif"], each=1, held=12.0, release=1.5, loud=0.7, stereo=True, swells=True),
+    "tamtamscrape": Is(f"{VI}/Gong 1/gong_scrape_mf.*", each=1, long=5.0, release=1.0, loud=0.7, stereo=True),
+    "windgong": Is("I:20windgong.ff.stereo.aif", each=1, long=6.0, release=1.0, loud=0.9, stereo=True),
+    "tunedgong": Is("I:thaigong.ff.*.stereo.aif", each=1, long=5.0, release=1.0, loud=0.9, ring=3, pitch="named"),
+    "thunder": Is("F:512925_11243724", rolls=["F:512925_11243724"], each=1, long=9.0, held=12.0, release=1.5, loud=0.9, swells=True),
+    "trianglehigh": Is("I:6triangle.ff.stereo.aif", rolls=["I:6triangle.roll.ff.stereo.aif"], each=1, long=5.0, held=6.0, release=0.5, loud=0.5, stereo=True),
+    # ---- tambourines: the head struck, the edge, a thumb along it, none at all
+    "tambourineedge": Is("I:tambourine[123].fingerroll.ff.stereo.aif", each=3, long=0.35, loud=0.6),
+    "tambourineshake": Is(f"{VI}/Tambourine 1/Tamb1_Shake_*", rolls=["I:tambourine1.shakeroll.ff.stereo.aif | I:tambourine2.shakeroll.ff.stereo.aif"], long=0.6, held=3.2, loud=0.7),
+    "tambourinethumb": Is("I:tambourine[123].normal.ff.stereo.aif", rolls=["I:tambourine[12].thumbroll.ff.stereo.aif"], each=3, long=0.7, held=2.3, loud=0.7),
+    "tambourinebare": Is("F:352294_5450487 | F:352293_5450487 | F:352292_5450487 | F:352296_5450487 | F:352285_5450487", rolls=["P:samples/Tambourine/fast_0*"],
+                         each=5, long=0.7, held=2.0, loud=0.7),
+    # ---- more of wood, stone and seeds
+    **{f"temple{n}": Is(*[f"{EW}/temple_blocks/Temple Block {n} {k}.*" for k in ("p", "mp", "mf", "f")], each=1, long=0.7, loud=0.8) for n in (1, 2, 3, 4, 5)},
+    **{f"slit{n}": Is(*[f"{EW}/slit_drum/Slt Drum{n} {k}.*" for k in ("Soft", "Medium", "Loud")], each=1, long=0.9, loud=0.85) for n in (1, 3, 5, 7)},
+    **{f"block{n}": Is(f"I:{size}wb.ff.stereo.aif", each=1, long=0.5, loud=0.75) for n, size in enumerate(("10", "8.5", "7", "6.5", "5.5"), 1)},
+    **{f"stone{n}": Is(f"I:graniteblock{n}.ff.stereo.aif", each=1, long=0.5, loud=0.7) for n in (1, 2, 3, 4, 5)},
+    "castanets": Is("P:samples/Castanets/*", each=8, long=0.35, loud=0.65),
+    "eggshaker": Is("P:samples/EggShaker/soft_*", "P:samples/EggShaker/slow_*", "P:samples/EggShaker/fast_*", each=4, long=0.3, loud=0.45),
+    "shakersmall": Is("V:Idiophones/Struck Idiophones/Shaker, Small/Mid_ShakerDouble_*_rr[12]*", rolls=["V:Idiophones/Struck Idiophones/Shaker, Small/Mid_Shaker_Roll_Fast_*"],
+                      each=4, long=0.35, held=2.0, loud=0.45),
+    "cabasahit": Is(f"{VI}/Cabasa/Cabasa1_Hit_*", each=3, long=0.4, loud=0.55),
+    "rainstick": Is(rolls=["F:671913_14490715@4.2"], each=1, held=7.6, release=0.6, loud=0.5, swells=True),
+    "windmachine": Is(rolls=["F:455592_4415905@6"], each=1, held=12.0, release=0.8, loud=0.7, thin=32000, swells=True),
+    "windchimes": Is(f"{EW}/wind_chimes/Wind Chime *", each=3, long=4.0, release=0.5, loud=0.55, stereo=True),
+    "sleighlarge": Is(f"{EW}/sleigh_bells/SBO Hit mp.*", f"{EW}/sleigh_bells/SBO Hit f.*", rolls=[f"{EW}/sleigh_bells/SBO Shake fast.*"], each=1, long=1.2, held=2.0, loud=0.6),
+    "slidewhistle": Is(f"{EW}/slide_whistle/Up fast.*", rolls=[f"{EW}/slide_whistle/Up slow.*"], each=1, long=1.0, held=1.5, loud=0.6, swells=True),
+    # ---- the body
+    "fingersnap": Is("B:Samples/body/snap_[lr]_*", each=6, long=0.4, loud=0.7),
+    "stomp": Is("B:Samples/body/stomp_[lr]_vl1_*", "B:Samples/body/stomp_[lr]_vl2_*", each=4, long=0.6, loud=0.95),
+    "thigh": Is("B:Samples/body/bellyside_[lr]_vl1_*", "B:Samples/body/bellyside_[lr]_vl2_*", each=4, long=0.5, loud=0.8),
+    "soloclap": Is(f"{VI}/Claps/SoloClap_*", each=4, long=0.5, loud=0.8),
+    # ---- more mallets, and other ways of playing them
+    "crotales": Is("I:Crotale.ff.*.stereo.aif", each=1, long=5.0, release=0.8, loud=0.5, ring=4, pitch="named"),
+    "crotalesbow": Is(rolls=[" | ".join(f"F:254346_2727906@{at}={pitch}" for at, pitch in zip(
+        (0, 14.5, 32, 56, 77, 92.5, 108, 125.5, 143, 153, 166, 180, 190), range(84, 97)))], each=1, held=8.0, release=1.2, loud=0.5, ring=3, pitch="named"),
+    "vibraphonebow": Is(rolls=["I:Vibraphone.bow.[CEG][3-6].stereo.aif | I:Vibraphone.bow.Bb[345].stereo.aif"], each=1, held=7.0, release=1.0, loud=0.7, ring=1, thin=32000, pitch="named"),
+    "vibraphonehard": Is(*[f"{VI}/Vibraphone/Hard Mallets/Vibes_hard_*_v{k}_*" for k in (2, 3)], each=1, long=5.0, release=0.35, loud=0.8, ring=0.5, thin=32000, pitch="bar"),
+    "vibraphoneshut": Is("I:Vibraphone.dampen.ff.[CEG][3-6].stereo.aif | I:Vibraphone.dampen.ff.Bb[345].stereo.aif", each=1, long=1.0, release=0.15, loud=0.8, pitch="named"),
+    "marimbasoft": Is("I:Marimba.yarn.ff.[CEG][2-7].stereo.aif | I:Marimba.yarn.ff.Bb[2-6].stereo.aif", each=1, long=2.4, release=0.2, loud=0.95, ring=9, thin=32000, pitch="named"),
+    "marimbahard": Is("I:Marimba.rubber.ff.[CEG][2-7].stereo.aif | I:Marimba.rubber.ff.Bb[2-6].stereo.aif", each=1, long=2.0, release=0.2, loud=0.9, ring=9, thin=32000, pitch="named"),
+    "marimbadead": Is("I:Marimba.deadstroke.ff.[CEG][2-7].stereo.aif | I:Marimba.deadstroke.ff.Bb[2-6].stereo.aif", each=1, long=0.7, release=0.1, loud=0.9, thin=32000, pitch="named"),
+    "xylophonesoft": Is(*[f"{VI}/Xylophone/Soft Mallets/Xylo_Soft_*_{k}_01_far.*" for k in ("pp", "ff")], each=1, long=1.0, release=0.15, loud=0.8, ring=9, pitch="bar"),
+    "xylophonemedium": Is(*[f"{VI}/Xylophone/Medium Mallets/Xylo_Medium_*_{k}_01_far.*" for k in ("pp", "ff")], each=1, long=1.0, release=0.15, loud=0.75, ring=9, pitch="bar"),
+    "glockenspielbrass": Is("I:bells.brass.ff.[CEG][5-8].stereo.aif | I:bells.brass.ff.Bb[5-7].stereo.aif", each=1, long=3.5, release=0.6, loud=0.55, ring=2.5, pitch="named"),
+    "handchimes": Is(f"{VI}/Hand Chimes/sus_*_r01_main.*", each=1, long=5.0, release=0.5, loud=0.75, ring=0.5, thin=32000, pitch="bar"),
+    "balafon": Is(*[f"{VI}/Balafon/Traditional Mallet/EthnicXylo_tradM_*_vl{k}_rr1_*" for k in (1, 2, 3)], each=1, long=1.2, release=0.15, loud=0.85, ring=9, pitch="bar"),
+    "steelpan": Is("T:flac/jsdb_*_1.*", "T:flac/jsdb_*_3.*", "T:flac/SteelDrum_*_4.*", each=1, long=2.0, release=0.25, loud=0.8, ring=0.5, thin=32000, pitch="named"),
+    "kalimba": Is("V:Idiophones/Plucked Idiophones/Kalimba, Tanzania/MBira3_pluck_Main_*", each=1, long=1.8, release=0.25, loud=0.75, ring=2, pitch="named"),
+    "glasses": Is(rolls=["V:Idiophones/Friction Idiophones/Wine Glasses/Sustains/Slow/*"], each=1, held=5.0, release=0.5, loud=0.55, pitch="note"),
     # ---- the others, for hearing a whole score
-    "piano": Is(*[f"V:Chordophones/Zithers/Grand Piano, Steinway B/Sus/JHPiano_Sus_Close_{n}_vl{k}_rr1.*" for k in (2, 4) for n in ("[CE][1-7]", "G#[1-7]")],
+    "piano": Is(*[" | ".join(f"V:Chordophones/Zithers/Grand Piano, Steinway B/Sus/JHPiano_Sus_Close_{n}_vl{k}_rr1.*" for n in ("[CE][1-7]", "G#[1-7]")) for k in (2, 4)],
                 each=1, long=4.5, release=0.15, loud=0.85, thin=32000, pitch="note"),
     "harp": Is("V:Chordophones/Composite Chordophones/Concert Harp/KSHarp_*_m*.*", each=1, long=3.5, release=0.4, loud=0.75, ring=2, thin=32000, pitch="note"),
     "trumpet": Is(rolls=[f"O:Brass/Trumpet/sus/*_v{k}_rr1.*" for k in (1, 3)], held=2.6, release=0.1, loud=0.8, pitch="note"),
@@ -180,16 +303,84 @@ SOUNDS: dict[str, Is] = {
     "contrabass": Is(rolls=["O:Strings/Solo Contrabass/SusNV/*_v3_rr1.*"], held=3.5, release=0.25, loud=0.8, thin=24000, pitch="note"),
 }
 
-# A sound that is another at a different pitch, or with another's roll.
+# A sound that is another at a different pitch.
 LIKE = {
+    "piccolosnare": ("snare", 3), "turtle": ("slit3", 0),
     "floor": ("tomlow", -5), "tom": ("tomlow", 0), "midtom": ("tomhigh", 0), "hightom": ("tomhigh", 4),
+    "softfloor": ("softtomlow", -5), "softtom": ("softtomlow", 0), "softmidtom": ("softtomhigh", 0), "softhightom": ("softtomhigh", 4),
     "kitfloor": ("kitlow", -3), "kittom": ("kitlow", 2), "kitmidtom": ("kithigh", 0), "kithightom": ("kithigh", 4),
-    # no recording of these under a free licence was found: the nearest there is
-    "temple": ("logdrum", 5), "castanets": ("claves", -5), "crotales": ("glockenspiel", 0), "splash": ("crash", 6), "china": ("clash", -3),
+    # no recording of a bow on a glockenspiel was found: the same on crotales
+    "glockenspielbow": ("crotalesbow", 0),
 }
 
 
 # ------------------------------------------------------------------- fetching
+
+
+def _in_order(paths) -> list[str]:
+    return sorted(paths, key=lambda p: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", p)])
+
+
+class Pages:
+    """Files on a web server, which says nothing of what is in them: the hash of
+    each is written down the first time it is fetched, and held to after that."""
+
+    sums: dict[str, str] = json.loads(SUMS.read_text(encoding="utf8")) if SUMS.exists() else {}
+
+    def __init__(self, key: str, cache: Path):
+        self.key, self.cache = key, cache / key
+        self.cache.mkdir(parents=True, exist_ok=True)
+
+    def url(self, path: str) -> str:
+        return path
+
+    def find(self, pattern: str) -> list[str]:
+        return _in_order(p for p in self.listed() if fnmatch.fnmatchcase(p, pattern))
+
+    def get(self, path: str) -> Path:
+        here = self.cache / (hashlib.sha256(path.encode()).hexdigest()[:20] + Path(path).suffix)
+        if not here.exists():
+            here.write_bytes(_get(self.url(path)))
+        got = hashlib.sha256(here.read_bytes()).hexdigest()
+        if self.sums.setdefault(f"{self.key}:{path}", got) != got:
+            raise SystemExit(f"{path} is not the file it was")
+        return here
+
+
+class Iowa(Pages):
+    """The University of Iowa's recordings, by the names on its pages."""
+    HOME = "https://theremin.music.uiowa.edu/"
+    PAGES = ("MISbells", "MIScrotales", "MIScymbals", "MISgongtamtams", "MIShandpercussion", "MIStambourines",
+             *(f"MIS-Pitches-2012/MIS{n}2012" for n in ("Marimba", "Vibraphone", "Bells", "Crotales", "Cymbals", "GongsTamTams", "HandPercussion", "Tambourines")))
+
+    def __init__(self, key: str, cache: Path):
+        super().__init__(key, cache)
+        listed = self.cache / "pages.json"
+        if not listed.exists():
+            at = {}
+            for page in self.PAGES:
+                base = self.HOME + page + ".html"
+                for link in re.findall(r'href="([^"]+\.aiff?)"', _get(base).decode("utf8", "replace"), re.IGNORECASE):
+                    url = urllib.parse.urljoin(base, urllib.parse.quote(urllib.parse.unquote(html.unescape(link))))
+                    at.setdefault(urllib.parse.unquote(url.rsplit("/", 1)[1]), url)
+            listed.write_text(json.dumps(at, indent=1), encoding="utf8")
+        self.at = json.loads(listed.read_text(encoding="utf8"))
+
+    def listed(self):
+        return self.at
+
+    def url(self, path: str) -> str:
+        return self.at[path]
+
+
+class Freesound(Pages):
+    """Single recordings from freesound.org, in the form it plays them."""
+
+    def find(self, pattern: str) -> list[str]:
+        return [pattern]
+
+    def url(self, path: str) -> str:
+        return f"https://cdn.freesound.org/previews/{int(path.split('_')[0]) // 1000}/{path}-hq.ogg"
 
 
 class Library:
@@ -204,7 +395,7 @@ class Library:
                       if e["path"].lower().endswith((".wav", ".flac"))}
 
     def find(self, pattern: str) -> list[str]:
-        return sorted((p for p in self.files if fnmatch.fnmatchcase(p, pattern)), key=lambda p: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", p)])
+        return _in_order(p for p in self.files if fnmatch.fnmatchcase(p, pattern))
 
     def get(self, path: str) -> Path:
         here = self.cache / (self.files[path] + Path(path).suffix)
@@ -269,8 +460,11 @@ def hz(pitch: float) -> float:
 
 def labelled(path: str) -> int | None:
     """The pitch in a file's name; its octave may be counted from anywhere."""
-    found = re.search(r"_([A-G])(#?)(-?\d)(?=[_.])", "_" + path.rsplit("/", 1)[1])
-    return None if not found else 12 * (int(found[3]) + 1) + STEPS[found[1]] + (1 if found[2] else 0)
+    told = re.search(r"@[\d.]+=(\d+)$", path)
+    if told:
+        return int(told[1])
+    found = re.search(r"[_.]([A-G])([#b]?)(-?\d)(?=[_.])", "_" + path.rsplit("/", 1)[-1])
+    return None if not found else 12 * (int(found[3]) + 1) + STEPS[found[1]] + {"#": 1, "b": -1, "": 0}[found[2]]
 
 
 def octave(clip: np.ndarray, label: int, how: str) -> tuple[int, float]:
@@ -315,6 +509,25 @@ def drum_pitch(clip: np.ndarray, named: float) -> float:
 # --------------------------------------------------------------------- making
 
 
+def evened(clip: np.ndarray) -> np.ndarray:
+    """A recorded roll as loud all the way.  It begins with an accent or grows
+    out of nothing, and what the music says of that the player does: a snare's
+    loud roll lay 9 dB under its own first stroke, so that a crescendo through
+    the layers got softer."""
+    loud = weighed(clip)
+    size, hop = int(0.4 * RATE), int(0.1 * RATE)
+    run = np.concatenate([[0], np.cumsum((loud ** 2).mean(axis=1))])
+    at = np.arange(0, len(clip), hop)
+    low, high = np.maximum(at - size // 2, 0), np.minimum(at + size // 2, len(clip))
+    level = np.sqrt((run[high] - run[low]) / np.maximum(high - low, 1))
+    whole = np.median(level[level > 0.1 * level.max()])
+    # where it has not got going yet
+    first = int(np.argmax(level > 0.4 * whole))
+    clip, at, level = clip[at[first]:], at[first:] - at[first], level[first:]
+    gain = np.clip(whole / np.maximum(level, 1e-9), 0.3, 3.0)
+    return clip * np.interp(np.arange(len(clip)), at, gain)[:, None]
+
+
 def trimmed(clip: np.ndarray, sound: Is, held: bool) -> np.ndarray:
     clip = clip[begins(clip, 0.06 if held and sound.pitch else 0.02):]
     if held:
@@ -322,7 +535,9 @@ def trimmed(clip: np.ndarray, sound: Is, held: bool) -> np.ndarray:
         going = power(clip, 0.2)
         going = np.max([np.roll(going, n) for n in range(-3, 4)], axis=0)       # a ratchet is silent between its teeth
         over = np.nonzero(going > 0.2 * np.median(going[going > 0.05 * going.max()]))[0]
-        clip = clip[:min(int((over[-1] * 0.1 + 0.1) * RATE), int(sound.held * RATE))]
+        clip = clip[:min(int((over[-1] * 0.1 + 0.1) * RATE), int((sound.held + sound.even) * RATE))]
+        if sound.even:
+            clip = evened(clip)[:int(sound.held * RATE)]
         tail = 0.03
     else:
         going = power(clip, 0.05)
@@ -338,32 +553,39 @@ def trimmed(clip: np.ndarray, sound: Is, held: bool) -> np.ndarray:
 
 
 def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict:
-    clips, pile, at = [], [], 0.0
+    clips, pile, at, used = [], [], 0.0, set()
     layers = [(k, len(sound.hits), p, False) for k, p in enumerate(sound.hits)] + [(k, len(sound.rolls), p, True) for k, p in enumerate(sound.rolls)]
-    if name == "piano":                     # three patterns a layer
-        layers = [(k // 2, 2, p, False) for k, p in enumerate(sound.hits)]
     off: list[int] = []
     for k, of, pattern, held in layers:
-        close, *others = [p.split(":", 1) for p in pattern.split(" + ")]
-        found = libraries[close[0]].find(close[1])
-        if not found:
-            raise SystemExit(f"{name}: nothing is called {pattern}")
-        rooms = [libraries[key].find(p) for key, p in others]
+        close, *others = pattern.split(" + ")
+        found = []
+        for one in close.split(" | "):
+            library, rest = one.split(":", 1)
+            files = libraries[library].find(rest)
+            if not files:
+                raise SystemExit(f"{name}: nothing is called {one}")
+            found += [(library, path) for path in files]
+        rooms = [(key, libraries[key].find(p)) for key, p in (one.split(":", 1) for one in others)]
         seen: dict = {}
-        for n, path in enumerate(found):
+        for n, (library, path) in enumerate(found):
+            used.add(library)
             key = labelled(path) if sound.pitch and sound.pitch != "drum" else re.search(r"/(Timpani\w\w)", path)[1] if sound.pitch else 0
             if sound.pitch == "drum" and key not in KETTLES:
                 continue
             if seen.setdefault(key, 0) >= sound.each:
                 continue
             seen[key] += 1
-            raw = heard(libraries[close[0]].get(path))
-            for (key_, _), room in zip(others, rooms):
+            raw = heard(libraries[library].get(path.split("@")[0]))
+            if "@" in path:
+                raw = raw[int(float(path.split("@")[1].split("=")[0]) * RATE):]
+            for key_, room in rooms:
                 over = heard(libraries[key_].get(room[n]))
                 raw = raw[:min(len(raw), len(over))] * 0.7 + over[:min(len(raw), len(over))] * 0.7
             pitch = None
             if sound.pitch == "drum":
                 pitch = drum_pitch(raw[begins(raw, 0.05):], KETTLES[key])
+            elif sound.pitch == "named":
+                pitch = (labelled(path) + sound.up, 0)
             elif sound.pitch:
                 octaves, pitch = octave(raw[begins(raw, 0.05):], labelled(path), sound.pitch)
                 off.append(octaves)
@@ -373,13 +595,18 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
                 clip = np.repeat(clip.mean(axis=1, keepdims=True), 2, axis=1)
             peak = np.abs(clip).max()
             clip = clip * (0.8 / peak)
-            loud = np.sqrt(power(weighed(clip), 0.08).max())
+            # a stroke by its loudest moment, what goes on by how it goes on
+            going = power(weighed(clip), 0.3) if held else power(weighed(clip), 0.08)
+            loud = 1.5 * np.sqrt(np.median(going[going > 0.1 * going.max()])) if held else np.sqrt(going.max())
             clips.append([at, len(clip) / RATE, round(127 * (k + 0.5) / of), held, pitch, 0.18 / loud * sound.loud])
             pile += [clip, np.zeros((int(GAP * RATE), 2))]
             at += len(clip) / RATE + GAP
             at = round(at * RATE) / RATE
             if say:
-                print("   ", path.rsplit("/", 1)[1], f"{len(clip) / RATE:.2f} s, gain {clips[-1][5]:.2f}", "" if pitch is None else pitch)
+                print("   ", path.rsplit("/", 1)[-1], f"{len(clip) / RATE:.2f} s, gain {clips[-1][5]:.2f}", "" if pitch is None else pitch)
+    if sound.pitch == "named":
+        for c in clips:
+            c[4] = c[4][0]
     if off:
         whole = max(set(off), key=off.count) * 12
         for c in clips:
@@ -409,12 +636,18 @@ def main() -> None:
     ask.add_argument("--only", default="")
     ask.add_argument("--list", action="store_true", help="say every recording")
     asked = ask.parse_args()
-    libraries = {key: Library(key, asked.cache) for key in SOURCES}
+    libraries = {**{key: Library(key, asked.cache) for key in SOURCES}, "I": Iowa("I", asked.cache), "F": Freesound("F", asked.cache)}
     made = json.loads(LISTED.read_text(encoding="utf8"))["sounds"] if asked.only and LISTED.exists() else {}
     for name, sound in SOUNDS.items():
         if not asked.only or name in asked.only.split(","):
-            made[name] = make(name, sound, libraries, asked.list)
-    whole = {"sources": [f"https://github.com/{repo}/tree/{commit}" for repo, commit in SOURCES.values()], "licence": "CC0-1.0",
+            try:
+                made[name] = make(name, sound, libraries, asked.list)
+            except SystemExit as why:
+                if not asked.only:
+                    raise
+                print("!!", why)
+    SUMS.write_text(json.dumps(Pages.sums, indent=0, sort_keys=True) + "\n", encoding="utf8", newline="\n")
+    whole = {"sources": [dict(zip(("name", "by", "at", "terms"), one)) for one in TERMS.values()],
              "sounds": {name: made[name] for name in SOUNDS if name in made},
              "like": {name: list(of) for name, of in LIKE.items()}}
     LISTED.write_text(json.dumps(whole, separators=(",", ":")) + "\n", encoding="utf8", newline="\n")

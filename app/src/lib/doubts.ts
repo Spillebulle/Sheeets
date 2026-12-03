@@ -26,6 +26,9 @@ export type Doubt = {
   // server worked it out (sheeets.review.order).  Absent from a server from
   // before there was one order.
   rank?: number | null;
+  // Which instrument a text means: the words, and the keys of those it may be
+  // (`lib/percussion.ts`), the likeliest first.  `written`: they are in the file.
+  text?: string | null; instruments?: string[] | null; written?: boolean | null;
 };
 
 export const KINDS: Record<string, string> = {
@@ -34,6 +37,7 @@ export const KINDS: Record<string, string> = {
   "rest-and-notes": "A whole-bar rest sits beside written notes.",
   "voice-rests-alone": "One voice rests the whole bar while another plays.",
   "signature-flicker": "A key or clef changes for one line and changes back.",
+  "instrument": "It is not certain which instrument is played from here.",
   "key-change-late": "A new key appears at the start of a line with no change read before it.",
   "parts-changed": "This page has a different number of parts from the others.",
   "page-failed": "Nothing could be read from this page.",
@@ -124,6 +128,7 @@ export const OFFERS: Record<string, { label: string; title: string; done: string
 };
 
 const DONE: Record<string, string> = {
+  "instrument": "Instrument chosen",
   "engines-differ": "Other bar used",
   "rhythm-as-printed": "Printed rhythm used",
   "missing-bars": "Bar put in",

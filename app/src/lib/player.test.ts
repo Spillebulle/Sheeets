@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { barAt, clicks, firstFrom, startOf, type Sound } from "./player";
+import sounds from "./sounds.json";
+import { barAt, clicks, firstFrom, MADE, standIn, startOf, type Sound } from "./player";
 
 // bars 0 and 1 played twice, then bar 3 (bar 2 is the first ending)
 const sound: Sound = {
@@ -23,5 +24,12 @@ describe("where in a piece it plays", () => {
   });
   it("finds the first note that is not over", () => {
     expect([0, 0.1, 2, 3, 6].map((t) => firstFrom(sound.notes, t))).toEqual([0, 1, 1, 3, 4]);
+  });
+});
+
+describe("a recording that is not to be had", () => {
+  it("has something that is made here in its place, every one", () => {
+    expect([...Object.keys(sounds.sounds), ...Object.keys(sounds.like)].filter((k) => !MADE.includes(standIn(k)))).toEqual([]);
+    expect(["crotalesbow", "bassoon", "tamtamscrape", "cymbalbell", "slit5"].map(standIn)).toEqual(["bell", "wind", "gong", "cymbal", "wood"]);
   });
 });

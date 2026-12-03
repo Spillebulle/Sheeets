@@ -1,6 +1,7 @@
 // What is in the editor's palette: plain data, so that the buttons, the keys
 // and the tests name the same commands (`Command`), and the editor does them
 // in one place (`Editor.svelte`, `run`).
+import { PERCUSSION, search } from "./percussion";
 import { GLYPHS } from "./glyphs";
 import type { Part, StampDef } from "./stamps";
 
@@ -211,7 +212,17 @@ export const INSTRUMENTS: { family: string; list: Instrument[] }[] = [
 /** The instruments whose name or family has these letters in it. */
 export function found(text: string): typeof INSTRUMENTS {
   const word = text.trim().toLowerCase();
-  return INSTRUMENTS.map((f) => ({ ...f, list: f.list.filter((i) => !word || `${i.name} ${f.family}`.toLowerCase().includes(word)) })).filter((f) => f.list.length);
+  const out = INSTRUMENTS.map((f) => ({ ...f, list: f.list.filter((i) => !word || `${i.name} ${f.family}`.toLowerCase().includes(word)) })).filter((f) => f.list.length);
+  // every percussion instrument there is, for who looks for one
+  for (const one of word ? search(text) : []) {
+    const same = (i: Instrument) => i.name.toLowerCase() === one.name.toLowerCase();
+    if (out.some((f) => f.list.some(same))) continue;
+    const group = out.find((f) => f.family === one.family) ?? out[out.push({ family: one.family, list: [] }) - 1], own = INSTRUMENTS.flatMap((f) => f.list).find(same);
+    if (own) { group.list.push(own); continue; }
+    const up = one.written ?? 0;
+    group.list.push({ name: one.name, short: one.short, clefs: one.clefs, ...(one.clefs[0] === "percussion" && !one.heard[1] ? { lines: 1 } : {}), ...(up ? { transpose: [(up / 12) * 7, up] as [number, number] } : {}) });
+  }
+  return out;
 }
 /** What one more of an instrument is called: a second one is numbered, and so
  *  is the first then (`first`: which of `names` that is). */
@@ -224,6 +235,6 @@ export function another(one: Instrument, names: string[]): { name: string; short
 /** The short name of an instrument on the list, "Flute 2" among them. */
 export function abbreviation(name: string): string {
   const [, plain, n] = /^(.*?)( \d+)?$/.exec(name.trim())!;
-  const one = INSTRUMENTS.flatMap((f) => f.list).find((i) => i.name === plain);
+  const one = INSTRUMENTS.flatMap((f) => f.list).find((i) => i.name === plain) ?? PERCUSSION.find((i) => i.name === plain);
   return one ? one.short + (n ?? "") : "";
 }

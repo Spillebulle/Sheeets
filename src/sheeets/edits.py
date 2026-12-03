@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from fractions import Fraction
 from xml.etree import ElementTree as ET
 
-from . import front_matter, staff_text, texts
+from . import front_matter, instruments, staff_text, texts
 
 
 class Refused(Exception):
@@ -889,20 +889,28 @@ def _op_text(tree, op) -> Done:
         raise Refused("Write something, or take the text out.")
     if len(text) > texts.LONGEST:
         raise Refused("That is too long to stand beside a staff.")
-    kind = op.get("kind", texts.kind_of(old) if old is not None else "expression")
+    means = op.get("instrument")           # which one the words mean; "" is as they read
+    if means is not None and means != "" and (not isinstance(means, str) or means not in instruments.BY_KEY):
+        raise Refused("There is no such instrument on the list.")
+    kind = op.get("kind", "instrument" if means else texts.kind_of(old) if old is not None else "expression")
     placement = op.get("placement", old.get("placement", "above") if old is not None else "above")
     if kind not in texts.KINDS or placement not in texts.SIDES:
         raise Refused("A text is a tempo, how to play, a change of instrument or a rehearsal mark, "
                       "above the staff or below it.")
     if old is not None:
-        if (texts.spelled(old), texts.kind_of(old), old.get("placement", "above")) == (text, kind, placement):
+        before = texts.instrument_of(old)
+        same = means is None or (instruments.BY_KEY[means].name if means else None) == before
+        if same and (texts.spelled(old), texts.kind_of(old), old.get("placement", "above")) == (text, kind, placement):
             raise Refused("The text says that already.")
         was, fresh = texts.spelled(old), texts.rewritten(old, text, kind, placement)
         if fresh is not old:
             measure[list(measure).index(old)] = fresh
             staff_text.mend_lines(tree)    # a rehearsal mark has none
+        if means is not None or texts.spelled(fresh) != was:      # other words mean what they say
+            texts.mean(fresh, means or None, name)
         now = texts.spelled(fresh)
-        said = (f"\u201c{was}\u201d changed to \u201c{now}\u201d in {where}" if now != was else
+        said = (f"\u201c{now}\u201d in {where} is the {instruments.BY_KEY[means].name.lower()}" if means and now == was else
+                f"\u201c{was}\u201d changed to \u201c{now}\u201d in {where}" if now != was else
                 f"\u201c{was}\u201d put {placement} the staff in {where}"
                 if kind == texts.kind_of(old) else
                 f"\u201c{was}\u201d in {where} made a {_TEXT_NAMES[kind]}")
@@ -918,6 +926,8 @@ def _op_text(tree, op) -> Done:
         if not isinstance(staff, int) or not 1 <= staff <= staves:
             raise Refused("The part has no such staff.")
         fresh = texts.made(text, kind, placement, staff if staves > 1 else None)
+        if means:
+            texts.mean(fresh, means, name)
         texts.put(measure, fresh, note)
         said = f"a {_TEXT_NAMES[kind]}, \u201c{texts.spelled(fresh)}\u201d, written at {where}"
     staff_text.renumber(tree)

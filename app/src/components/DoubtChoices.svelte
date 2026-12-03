@@ -4,14 +4,15 @@
   // the one that matches the page is the whole answer.  Where a doubt has no
   // other version, it is the plain question: right, wrong, or the page is unclear.
   import { FileMusic, Maximize2 } from "@lucide/svelte";
+  import InstrumentPicker from "./InstrumentPicker.svelte";
   import ScanCrop from "./ScanCrop.svelte";
   import { chosen, differsLine, type Choice, type Look } from "../lib/choices";
   import { taken, type Doubt } from "../lib/doubts";
   import { answers, type Answer } from "../lib/feedback";
 
-  let { doubt, look, scanUrl, pieceId, large = false, busy = false, onchoose, onstate, onlarger, onfix }: {
+  let { doubt, look, scanUrl, pieceId, large = false, busy = false, onchoose, onstate, oninstrument, onlarger, onfix }: {
     doubt: Doubt; look: Look | null; scanUrl: string; pieceId: string; large?: boolean; busy?: boolean;
-    onchoose: (choice: Choice) => void; onstate: (state: "open" | Answer) => void; onlarger?: () => void; onfix?: () => void;
+    onchoose: (choice: Choice) => void; onstate: (state: "open" | Answer) => void; oninstrument: (key: string) => void; onlarger?: () => void; onfix?: () => void;
   } = $props();
 
   const done = $derived(taken(doubt));
@@ -51,6 +52,18 @@
 
   {#if done}
     <p class="hint"><span class="badge good">{done}</span> The file was changed on your choice.</p>
+  {:else if doubt.take === "instrument"}
+    <p class="ask">What is played from here{doubt.text ? `, at “${doubt.text}”` : ""}?</p>
+    <InstrumentPicker likely={doubt.instruments ?? []} {busy} label="Find an instrument by any name" onpick={(one) => oninstrument(one.key)} />
+    <p class="hint">{doubt.written === false ? "Its name is written over the staff here, and it is played back with that sound." : "The words stay as they are printed. From here on it is played back with the sound you choose."}</p>
+    <div class="other" role="group" aria-label="Or">
+      <button class="btn outline" class:on={doubt.state === "right"} aria-pressed={doubt.state === "right"} disabled={busy}
+        title={doubt.written === false ? "Leave it out of the file. (1)" : "Leave it as it was taken. (1)"}
+        onclick={(e) => { e.stopPropagation(); answer("right"); }}><kbd>1</kbd>{doubt.written === false ? "Not an instrument" : "Leave it as it is"}</button>
+      <button class="btn outline" class:on={doubt.state === "unclear"} aria-pressed={doubt.state === "unclear"} disabled={busy}
+        title="The page itself does not settle it: smudged, cut off or ambiguous. Left out of every count. (U)"
+        onclick={(e) => { e.stopPropagation(); answer("unclear"); }}><kbd>U</kbd>Page is unclear</button>
+    </div>
   {:else if cards.length}
     <p class="ask">Which one matches the page?</p>
     <div class="cards" role="group" aria-label="The versions of this bar">

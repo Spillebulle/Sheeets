@@ -73,6 +73,10 @@ class ReviewState(BaseModel):
     state: str
 
 
+class Taken(BaseModel):
+    instrument: str | None = None            # a key of `sheeets.instruments`
+
+
 class Failure(BaseModel):
     error: str
 
@@ -575,7 +579,7 @@ def create_app(settings: Settings) -> FastAPI:
         return {"index": index, "state": state}
 
     @app.post("/api/versions/{version_id}/doubts/{index}/take")
-    def take(version_id: str, index: int, device: auth.Device = Depends(require_device)):
+    def take(version_id: str, index: int, body: Taken | None = None, device: auth.Device = Depends(require_device)):
         """Take what this doubt offers (`OFFERS`): a new version.
 
         The second engine's reading of a bar, the rhythm the page's heads and
@@ -583,7 +587,9 @@ def create_app(settings: Settings) -> FastAPI:
         out again, or an empty bar written out as the bar before.  The person
         has looked at the bar beside the scan and chosen; the old version is
         kept as it was, and every decision made on it carries over.  Where a
-        bar goes in or comes out, every doubt follows its bar.  Refused (409,
+        bar goes in or comes out, every doubt follows its bar.  A doubt about
+        which instrument a text means is sent the one chosen (`instrument`, a
+        key of `sheeets.instruments`).  Refused (409,
         nothing made) where the file is no longer as the doubt found it.
         """
         row = version_row(device, version_id)
@@ -613,7 +619,7 @@ def create_app(settings: Settings) -> FastAPI:
                 action, tree, doubts, index, pages,
                 second=ET.parse(store.blob_path(kept)) if needs == SECOND_READING else None,
                 seen=json.loads(store.blob_path(kept).read_text(encoding="utf-8"))
-                if needs == PAGE_READINGS else None)
+                if needs == PAGE_READINGS else None, instrument=body.instrument if body else None)
         except decisions.Refused as refused:
             raise HTTPException(409, str(refused)) from None
         chose, short = offers.SAID[action]

@@ -151,7 +151,9 @@ def test_a_change_of_instrument_is_known_by_its_to_or_by_the_instrument_named():
     names = lambda text: text.casefold() in ("tam-tam", "glockenspiel")   # noqa: E731
     assert staff_text.kind_of(_line("To Perc.", 0, 0), names) == "instrument"
     assert staff_text.kind_of(_line("Tam-tam", 0, 0), names) == "instrument"
-    assert staff_text.kind_of(_line("(Whip!)", 0, 0), names) == "expression"
+    assert staff_text.kind_of(_line("(Loud!)", 0, 0), names) == "expression"
+    # a catalogue of the percussion there is knows it without being told
+    assert staff_text.kind_of(_line("Sus. Cym. (soft mallets)", 0, 0), None) == "instrument"
 
 
 # --------------------------------------------------------------- where it goes

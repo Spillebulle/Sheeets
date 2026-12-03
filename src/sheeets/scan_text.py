@@ -41,6 +41,7 @@ from typing import Mapping, Sequence
 
 import numpy as np
 
+from . import instruments
 from .staff_text import NOTE, Printed
 
 # ---------------------------------------------------------------- the words
@@ -89,6 +90,14 @@ JOIN = """a al alla all con e ed ma non troppo assai quasi poco piu meno molto u
 di da come prima primo i ii l listesso istesso stesso sempre very much little more less
 bit the and as at of to take change back from for by like or not no too gradually getting
 big small large med low high if poss possible half ds dc both""".split()
+
+# The names there are of percussion instruments, in five languages, and the
+# words for how one is played (`instruments`).  Long words only: a short one is
+# too easily what a misread of another comes out as.
+_NAMES, _WAYS_OF = instruments.lexicon(5)
+_OF_BEFORE = frozenset(TEMPO) | frozenset(HOW) | frozenset(INSTRUMENT) | frozenset(JOIN)
+INSTRUMENT += sorted(_NAMES - _OF_BEFORE)
+HOW += sorted(_WAYS_OF - _NAMES - _OF_BEFORE)
 
 LEXICON = frozenset(TEMPO) | frozenset(HOW) | frozenset(INSTRUMENT) | frozenset(JOIN)
 # What says something standing alone; "on", "with" and their like do not.

@@ -20,6 +20,7 @@ export type Ev = {
 export type TextKind = "tempo" | "expression" | "instrument" | "rehearsal";
 export type Said = {
   i: number; kind: TextKind; text: string; placement: "above" | "below"; note: number | null; staff: number;
+  instrument?: string | null;             // the one a person said it means (`lib/percussion.ts`)
 };
 
 /** A sign beside the staff that is no text: a dynamic, a hairpin, a chord.

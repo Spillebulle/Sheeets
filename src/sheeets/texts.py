@@ -16,12 +16,13 @@ from __future__ import annotations
 import re
 from xml.etree import ElementTree as ET
 
-from . import front_matter, staff_text
+from . import front_matter, instruments, staff_text
 
 REHEARSAL = "rehearsal"
 KINDS = (*staff_text.KINDS, REHEARSAL)
 SIDES = ("above", "below")
 LONGEST = 200
+SOUND = "sheeets."                         # before an instrument's key, in <instrument-sound>
 
 # A note value as a line of text has it.  The characters of the two that every
 # font holds; the others as the editor labels them, because the characters for
@@ -72,6 +73,38 @@ def spelled(direction: ET.Element) -> str:
             elif child.tag != "dashes":
                 said.append(" ".join((child.text or "").split()))
     return " ".join(filter(None, said))
+
+
+def instrument_of(direction: ET.Element) -> str | None:
+    """The instrument a person said a text means, by its name; None where the
+    words speak for themselves.  It stands in `<sound><instrument-change>`, as
+    MusicXML has it, and the words stay as the page has them."""
+    key = means(direction)
+    return instruments.BY_KEY[key].name if key else None
+
+
+def means(direction: ET.Element) -> str | None:
+    """The same, by its key."""
+    said = direction.findtext("sound/instrument-change/instrument-sound") or ""
+    key = said.removeprefix(SOUND)
+    return key if said.startswith(SOUND) and key in instruments.BY_KEY else None
+
+
+def mean(direction: ET.Element, key: str | None, part: str) -> None:
+    """Say which instrument a text means (`instrument_of`); None: as it reads."""
+    sound = direction.find("sound")
+    if sound is not None:
+        for old in sound.findall("instrument-change"):
+            sound.remove(old)
+        if not len(sound) and not sound.attrib:
+            direction.remove(sound)
+    if key is None:
+        return
+    if sound is None or sound not in list(direction):
+        sound = ET.SubElement(direction, "sound")
+    change = ET.Element("instrument-change", id=f"{part}-I1")
+    ET.SubElement(change, "instrument-sound").text = SOUND + key
+    sound.insert(0, change)
 
 
 def _words(text: str, bold: bool) -> ET.Element:
@@ -181,4 +214,4 @@ def listing(measure: ET.Element) -> list[dict]:
     """The texts of a bar as a screen needs them."""
     return [{"i": i, "kind": kind_of(node), "text": spelled(node),
              "placement": node.get("placement", "above"), "note": stands_at(measure, node),
-             "staff": int(node.findtext("staff") or 1)} for i, node in enumerate(of_bar(measure))]
+             "staff": int(node.findtext("staff") or 1), "instrument": means(node)} for i, node in enumerate(of_bar(measure))]

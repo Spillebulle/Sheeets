@@ -11,7 +11,9 @@ describe("instruments put into a score", () => {
   });
   it("finds them by name or family, and their short names", () => {
     expect(found("brass band").map((f) => f.family)).toEqual(["Brass band"]);
-    expect(found("triang").flatMap((f) => f.list.map((i) => i.name))).toEqual(["Triangle"]);
+    expect(found("triang").flatMap((f) => f.list.map((i) => i.name))).toEqual(["Triangle", "Triangle, small"]);
+    expect(found("stortromme").flatMap((f) => f.list.map((i) => [i.name, i.lines]))).toEqual([["Bass drum", 1]]);
+    expect(found("china").flatMap((f) => f.list.map((i) => i.name))).toContain("China cymbal");
     expect([abbreviation("Flute 2"), abbreviation("Flute"), abbreviation("Kazoo")]).toEqual(["Fl. 2", "Fl.", ""]);
   });
 });

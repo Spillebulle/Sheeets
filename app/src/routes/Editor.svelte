@@ -870,17 +870,19 @@
     };
   }
 
+  // Which one a change of instrument means: it is played back with that from there.
+  const WHICH = (value: string) => ({ name: "instrument", label: "Find the instrument", value, kind: "instrument" as const, fills: "text" });
   function askText(b: Bar, here: number, what: "tempo" | "expression" | "instrument" | "rehearsal") {
     const kind = TEXT_KINDS.find((k) => k.kind === what)!, lone = picked.find((e) => !e.grace);
     const score = what === "tempo" || what === "rehearsal";      // for everybody, so over the first instrument
     const before = all.flatMap((x) => x.texts.filter((t) => t.kind === "rehearsal" && x.measure < here).map((t) => ({ m: x.measure, text: t.text }))).sort((x, y) => y.m - x.m)[0]?.text ?? "";
     question = {
       title: kind.label, done: "Write", hint: what === "tempo" ? "A metronome mark is typed as 1/4 = 120, 1/8 = 60 or 1/4. = 72, alone or after the words." : undefined,
-      fields: [{ name: "text", label: lone && !score ? "At the selected note" : `At bar ${b.number ?? b.measure + 1}`, like: kind.like,
+      fields: [...(what === "instrument" ? [WHICH("")] : []), { name: "text", label: lone && !score ? "At the selected note" : `At bar ${b.number ?? b.measure + 1}`, like: kind.like,
           value: what === "rehearsal" && /^[A-Y]$/.test(before) ? String.fromCharCode(before.charCodeAt(0) + 1) : "" },
         ...(score ? [] : [{ name: "placement", label: "Where", value: what === "expression" ? "below" : "above", options: [["above", "Above"], ["below", "Below"]] as [string, string][], short: true }])],
-      go: ({ text, placement }) => {
-        if (text.trim()) answer(() => act([{ op: "text", part: score ? preview!.parts[0] : b.part, measure: here, text: text.trim(), kind: what, placement: placement ?? "above", ...(lone && !score ? { note: lone.i } : {}) }], { keep: true }));
+      go: ({ text, placement, instrument }) => {
+        if (text.trim()) answer(() => act([{ op: "text", part: score ? preview!.parts[0] : b.part, measure: here, text: text.trim(), kind: what, ...(instrument ? { instrument } : {}), placement: placement ?? "above", ...(lone && !score ? { note: lone.i } : {}) }], { keep: true }));
       },
     };
   }
@@ -958,8 +960,11 @@
   function changeSign() {
     if (sign?.what !== "text") return;
     const held = sign;
-    question = { title: TEXT_KINDS.find((k) => k.kind === held.said.kind)?.label ?? "Text", done: "Write", fields: [{ name: "text", label: "Says", value: held.said.text }],
-      go: ({ text }) => { if (text.trim()) answer(() => act([textOp(held, { index: held.said.i, text: text.trim() })], { keep: true })); } };
+    question = { title: TEXT_KINDS.find((k) => k.kind === held.said.kind)?.label ?? "Text", done: "Write", fields: [...(held.said.kind === "instrument" ? [WHICH(held.said.instrument ?? "")] : []), { name: "text", label: "Says", value: held.said.text }],
+      go: ({ text, instrument }) => {
+        const means = instrument !== undefined && instrument !== (held.said.instrument ?? "") ? { instrument } : {};
+        if (text.trim()) answer(() => act([textOp(held, { index: held.said.i, text: text.trim(), ...means })], { keep: true }));
+      } };
   }
 
   function keyed(event: KeyboardEvent) {
