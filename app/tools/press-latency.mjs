@@ -29,21 +29,22 @@ async function timed(what, act, until, most = 400) {
 const check = (what, ok) => { if (!ok) bad++; console.log(`           ${what}: ${ok ? "yes" : "NO"}`); };
 
 // ------------------------------------------------------------- proofread
-await timed("Proofread opened", () => page.goto(`${base}/#/proof/${piece}`), () => page.locator("rect.said").nth(6).waitFor({ state: "attached" }), 4000);
-const badge = page.locator(".lede .badge");
+await timed("Proofread opened", () => page.goto(`${base}/#/proof/${piece}`), () => page.locator("[data-reading] rect[data-bar]").nth(6).waitFor({ state: "attached" }), 4000);
+const badge = page.locator("[data-progress]");
+const tap = async (n) => { const r = await page.locator("[data-reading] rect[data-bar]").nth(n).boundingBox(); await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); };
 for (const bar of [3, 4, 5]) {
-  await page.locator("rect.said").nth(bar).click({ force: true });
+  await tap(bar);
   const before = await badge.textContent();
   await timed(`bar ${bar + 1} marked right`, () => page.getByRole("button", { name: "Right", exact: true }).click(),
-    () => page.waitForFunction((t) => document.querySelector(".lede .badge")?.textContent !== t, before));
+    () => page.waitForFunction((t) => document.querySelector("[data-progress]")?.textContent !== t, before));
 }
-await page.locator("rect.said").nth(6).click({ force: true });
+await tap(6);
 await timed("a bar marked wrong", () => page.getByRole("button", { name: "Wrong", exact: true }).click(),
-  () => page.waitForFunction(() => /1 marked wrong/.test(document.querySelector(".lede .badge")?.textContent ?? "")));
+  () => page.waitForFunction(() => /1 marked wrong/.test(document.querySelector("[data-progress]")?.textContent ?? "")));
 await timed("and taken back at once", () => page.getByRole("button", { name: "Wrong", exact: true }).click(),
-  () => page.waitForFunction(() => !/marked wrong/.test(document.querySelector(".lede .badge")?.textContent ?? "")));
-await timed("the next page of the reading", () => page.locator(".reading .pager button").last().click(),
-  () => page.waitForFunction(() => /page 2/.test(document.querySelector(".reading .pager")?.textContent ?? "")));
+  () => page.waitForFunction(() => !/marked wrong/.test(document.querySelector("[data-progress]")?.textContent ?? "")));
+await timed("the next page of the reading", () => page.getByRole("button", { name: "Next page", exact: true }).click(),
+  () => page.waitForFunction(() => document.querySelector("[data-reading]")?.dataset.page === "2"));
 const shown = await badge.textContent();
 await page.waitForTimeout(Number(held) * 6 + 1500);
 const now = await get(`/api/pieces/${piece}/feedback`);

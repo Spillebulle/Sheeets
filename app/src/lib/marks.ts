@@ -265,6 +265,14 @@ export function pageOfBar(index: PageIndex, measure: number): number | null {
   return boxOf(index, measure, 0)?.[0] ?? null;
 }
 
+/** The bars drawn on a page, in order.  A multi-bar rest is drawn as one and
+ *  stands for the bars up to the next one drawn. */
+export function spansOf(index: PageIndex, page: number): { first: number; last: number }[] {
+  const { first, bars } = lookup(index);
+  return bars.map((bar, k) => ({ first: bar, last: Math.max(bar, (bars[k + 1] ?? index.numbers.length) - 1) }))
+    .filter((span) => first.get(span.first)![0] === page);
+}
+
 /** The first bar drawn on a page, to come back to the same music at another
  *  page size. */
 export function firstBarOn(index: PageIndex, page: number): number | null {

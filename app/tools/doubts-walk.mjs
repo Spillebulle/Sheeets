@@ -74,7 +74,7 @@ try {
   check(await page.locator(".row.selected .crop img").count() === 1, `bar ${A.number}: the bar is cut out of the scan`);
   check(await page.locator(".row.selected .choice").count() >= 2, `bar ${A.number}: the file's bar and another are drawn`);
   check(await page.locator(".row.selected .choice g.differs").count() > 0, `bar ${A.number}: the notes that differ are marked`);
-  check(await page.locator(".paper .mark").count() === 1, `bar ${A.number}: the bar is outlined on the scan`);
+  check(await page.locator("[data-scan] [data-mark]").count() === 1, `bar ${A.number}: the bar is outlined on the scan`);
   await shot("choices");
   await page.locator('.row.selected .choice[data-choice="file"]').click();
   await settled();

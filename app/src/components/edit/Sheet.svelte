@@ -11,6 +11,7 @@
   import { heldBy, measured, signAt, type Drawn, type Held } from "../../lib/drawn";
   import type { Bar } from "../../lib/editor";
   import { boxesOf, cmp, joined, spotSpan, staffAt, xOf, type Frac, type Range, type Rect, type Row } from "../../lib/select";
+  import { pinches } from "../../lib/touch";
   import type { Paper } from "../../lib/viewer";
 
   export type Tap = {
@@ -194,36 +195,14 @@
 
   // Touch: a pen and a held finger select and do not scroll; two fingers make
   // the page larger round the place between them.
-  let pinch: { gap: number; zoom: number; x: number; y: number } | null = null;
   $effect(() => {
     const el = box;
     if (!el) return;
-    const gapOf = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-    const start = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
-        clearTimeout(hold); press = null;
-        const r = page!.getBoundingClientRect();
-        pinch = { gap: gapOf(e.touches), zoom, x: ((e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left) / r.width, y: ((e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top) / r.height };
-        e.preventDefault();
-      } else if (press && press.kind === "pen") e.preventDefault();
-    };
-    const moves = (e: TouchEvent) => {
-      if (pinch && e.touches.length === 2) {
-        e.preventDefault();
-        const next = Math.min(4, Math.max(1, (pinch.zoom * gapOf(e.touches)) / pinch.gap));
-        const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2, cy = (e.touches[0].clientY + e.touches[1].clientY) / 2, at = pinch;
-        zoom = next;
-        requestAnimationFrame(() => {
-          const r = page!.getBoundingClientRect();
-          el.scrollLeft += r.left + at.x * r.width - cx; el.scrollTop += r.top + at.y * r.height - cy;
-        });
-      } else if (press?.ranging || press?.kind === "pen") e.preventDefault();
-    };
-    const end = (e: TouchEvent) => { if (e.touches.length < 2) pinch = null; };
-    el.addEventListener("touchstart", start, { passive: false });
-    el.addEventListener("touchmove", moves, { passive: false });
-    el.addEventListener("touchend", end); el.addEventListener("touchcancel", end);
-    return () => { el.removeEventListener("touchstart", start); el.removeEventListener("touchmove", moves); el.removeEventListener("touchend", end); el.removeEventListener("touchcancel", end); };
+    const still = (e: TouchEvent) => { if (press && (press.ranging || press.kind === "pen")) e.preventDefault(); };
+    const off = pinches(el, () => page, { get: () => zoom, set: (to) => (zoom = to) }, () => { clearTimeout(hold); press = null; });
+    el.addEventListener("touchstart", still, { passive: false });
+    el.addEventListener("touchmove", still, { passive: false });
+    return () => { off(); el.removeEventListener("touchstart", still); el.removeEventListener("touchmove", still); };
   });
 
   /** Bring a bar into sight, with room over and under it. */

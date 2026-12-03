@@ -8,10 +8,10 @@
   import { sentence, type Doubt } from "../lib/doubts";
   import type { Answer } from "../lib/feedback";
 
-  let { doubt, look, scanUrl, pieceId, busy = false, left, onchoose, onstate, onmove, onclose }: {
+  let { doubt, look, scanUrl, pieceId, busy = false, left, onchoose, onstate, onmove, onclose, onfix }: {
     doubt: Doubt; look: Look | null; scanUrl: string; pieceId: string; busy?: boolean; left: number;
     onchoose: (choice: Choice) => void; onstate: (state: "open" | Answer) => void;
-    onmove: (by: 1 | -1) => void; onclose: () => void;
+    onmove: (by: 1 | -1) => void; onclose: () => void; onfix: () => void;
   } = $props();
 
   const where = $derived(doubt.number ? `Bar ${doubt.number}` : doubt.page ? `Page ${doubt.page}` : "The whole piece");
@@ -31,7 +31,7 @@
       <button class="btn ghost nav" onclick={onclose} title="Close (Esc)" aria-label="Close"><X size={20} strokeWidth={1.5} /></button>
     </header>
     <div class="body">
-      <DoubtChoices {doubt} {look} {scanUrl} {pieceId} {busy} {onchoose} {onstate} large />
+      <DoubtChoices {doubt} {look} {scanUrl} {pieceId} {busy} {onchoose} {onstate} {onfix} large />
     </div>
   </div>
 </div>

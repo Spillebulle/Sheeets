@@ -82,6 +82,10 @@
   {#key route.parts.join("/")}<Viewer setlistId={route.parts[1]} start={Number(route.parts[2] ?? 0) || 0} />{/key}
 {:else if route.parts[0] === "edit" && route.parts[1]}
   {#key route.parts[1]}<Editor pieceId={route.parts[1]} doubt={route.parts[2] ?? ""} />{/key}
+{:else if route.parts[0] === "review" && route.parts[1]}
+  {#key route.parts[1]}<Review pieceId={route.parts[1]} />{/key}
+{:else if route.parts[0] === "proof" && route.parts[1]}
+  {#key route.parts[1]}<Proofread pieceId={route.parts[1]} />{/key}
 {:else}
   <div class="shell">
     <TopBar />
@@ -90,9 +94,9 @@
       <Sidebar />
       <main class="content">
         {#if route.parts[0] === "review"}
-          <Review pieceId={route.parts[1] ?? ""} />
+          <Review pieceId="" />
         {:else if route.parts[0] === "proof"}
-          <Proofread pieceId={route.parts[1] ?? ""} />
+          <Proofread pieceId="" />
         {:else if route.parts[0] === "setlists"}
           <Setlists setlistId={route.parts[1] ?? ""} />
         {:else if route.parts[0] === "settings"}

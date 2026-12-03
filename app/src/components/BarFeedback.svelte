@@ -9,11 +9,13 @@
   import { MISSING, barSentence, barState, rangeUpTo, remarkLine, withMark, withRemark, withoutRemark, type PieceFeedback, type Remark } from "../lib/feedback";
   import { Outbox, isNamed, newId, realId } from "../lib/outbox";
 
-  let { versionId, part, measure, number, feedback = null, onsay = null, heading = true }: {
+  let { versionId, part, measure, upTo = measure, number, feedback = null, onsay = null, heading = true }: {
     versionId: string; part: string;
     // The bar's 0-based place in the stored version; null for a bar that is
     // not stored yet (an editor's unsaved draft).
     measure: number | null; number: string;
+    // The last bar of a multi-bar rest, which is answered as one.
+    upTo?: number | null;
     feedback?: PieceFeedback | null;
     // Given with `feedback`: what is now said, to show, and how to send it.
     onsay?: ((next: PieceFeedback, send: () => Promise<unknown>) => void) | null;
@@ -30,7 +32,7 @@
   const said = $derived(known && measure !== null ? barState(known, part, measure) : null);
   const mine = $derived(known && measure !== null
     ? known.remarks.filter((r) => r.version_id === versionId && r.part === part && r.measure === measure) : []);
-  const range = $derived(known && measure !== null ? rangeUpTo(known, part, measure) : null);
+  const range = $derived(known && measure !== null ? rangeUpTo(known, part, upTo ?? measure) : null);
   // A bar called wrong by a doubt's answer, or on an earlier version, is put
   // right where that was said, not here.
   const wrongHere = $derived(mine.some((r) => r.kind === "wrong"));
@@ -76,9 +78,9 @@
   // Each of the three answers is a toggle: pressing the one given takes it back.
   function right() {
     if (measure === null) return;
-    if (said?.state === "right" && said.how === "marked") { mark(measure, measure, "not"); return; }
+    if (said?.state === "right" && said.how === "marked") { mark(measure, upTo ?? measure, "not"); return; }
     withdraw("wrong"); withdraw("unclear");
-    mark(measure, measure);
+    mark(measure, upTo ?? measure);
   }
   function wrong() {
     if (wrongHere) withdraw("wrong"); else { withdraw("unclear"); remark("wrong"); }
@@ -87,7 +89,7 @@
     if (mine.some((r) => r.kind === "unclear")) withdraw("unclear");
     else { withdraw("wrong"); remark("unclear"); }
   }
-  function upTo() { if (range) mark(range.first, range.last); }
+  function allTo() { if (range) mark(range.first, range.last); }
   function lacks(what: string) { remark("missing", { what }); missing = false; }
   function note() { remark("note", { text }); text = ""; }
 </script>
@@ -109,11 +111,10 @@
         disabled={!known || lockedWrong} onclick={unclear}
         title="The page itself does not settle it: smudged, cut off or ambiguous.">Unclear</button>
     </div>
-    {#if range && said?.state !== "right"}
-      <button class="btn outline wide" onclick={upTo}
+    {#if range && measure !== null && range.first < measure && said?.state !== "right"}
+      <button class="btn outline wide" onclick={allTo}
         title="Every bar from the last proofread one to this one is what the page prints. Bars you marked wrong on the way stay wrong.">
-        {range.first === range.last ? "Only this bar is right"
-          : `Bars ${known?.bars.find((b) => b.part === part)?.numbers[range.first] || range.first + 1} to ${number || measure + 1} are all right`}
+        {`Bars ${known?.bars.find((b) => b.part === part)?.numbers[range.first] || range.first + 1} to ${known?.bars.find((b) => b.part === part)?.numbers[range.last] || range.last + 1} are all right`}
       </button>
     {/if}
 

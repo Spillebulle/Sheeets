@@ -3,15 +3,15 @@
   // versions of the bar there are to choose between, each engraved.  A tap on
   // the one that matches the page is the whole answer.  Where a doubt has no
   // other version, it is the plain question: right, wrong, or the page is unclear.
-  import { Maximize2, Pencil } from "@lucide/svelte";
+  import { FileMusic, Maximize2 } from "@lucide/svelte";
   import ScanCrop from "./ScanCrop.svelte";
   import { chosen, differsLine, type Choice, type Look } from "../lib/choices";
   import { taken, type Doubt } from "../lib/doubts";
   import { answers, type Answer } from "../lib/feedback";
 
-  let { doubt, look, scanUrl, pieceId, large = false, busy = false, onchoose, onstate, onlarger }: {
+  let { doubt, look, scanUrl, pieceId, large = false, busy = false, onchoose, onstate, onlarger, onfix }: {
     doubt: Doubt; look: Look | null; scanUrl: string; pieceId: string; large?: boolean; busy?: boolean;
-    onchoose: (choice: Choice) => void; onstate: (state: "open" | Answer) => void; onlarger?: () => void;
+    onchoose: (choice: Choice) => void; onstate: (state: "open" | Answer) => void; onlarger?: () => void; onfix?: () => void;
   } = $props();
 
   const done = $derived(taken(doubt));
@@ -97,9 +97,9 @@
     </div>
   {/if}
 
-  {#if toFix}
-    <a class="btn outline fix" href={`#/edit/${pieceId}/${doubt.index}`} onclick={(e) => e.stopPropagation()}
-      title="Open the editor at this bar and write what the page prints"><Pencil size={16} strokeWidth={1.5} />Fix this bar in the editor</a>
+  {#if doubt.measure !== null && !done}
+    <a class="btn fix" class:primary={toFix} class:outline={!toFix} href={`#/edit/${pieceId}/${doubt.index}`} onclick={(e) => { e.stopPropagation(); onfix?.(); }}
+      title="Write what the page prints. The editor shows this same page, and comes back here."><FileMusic size={16} strokeWidth={1.5} />Correct this bar</a>
   {/if}
 </div>
 

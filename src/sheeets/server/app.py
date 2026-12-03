@@ -746,6 +746,12 @@ def create_app(settings: Settings) -> FastAPI:
             return {"page": found[0], "box": found[1:]}
         return {"page": doubt["page"], "box": None} if doubt.get("page") else None
 
+    @app.get("/api/versions/{version_id}/bars")
+    def bars_on_scan(version_id: str, device: auth.Device = Depends(require_device)):
+        """Where every bar is on the scan (`boxes_of`), for showing the bar a
+        person has chosen in the reading on the page it was read from."""
+        return boxes_of(version_row(device, version_id))
+
     @app.get("/api/versions/{version_id}/doubts/{index}/choices")
     def doubt_choices(version_id: str, index: int,
                       device: auth.Device = Depends(require_device)):

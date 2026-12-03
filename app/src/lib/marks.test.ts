@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  anchorAt, barIn, barNumbered, barRect, bounds, firstBarOn, foldAt, laidOut, movedTo, pageOfBar, place, resolve,
+  anchorAt, barIn, barNumbered, barRect, bounds, firstBarOn, foldAt, laidOut, movedTo, pageOfBar, place, resolve, spansOf,
   scaledBy, SCAN_UNIT, spanBetween, topAt, touches,
   type Ink, type PageIndex, type ScoreAnchor, type ScoreView, type Span, type Stamp, type Text,
 } from "./marks";
@@ -261,6 +261,11 @@ describe("finding a bar", () => {
     expect(pageOfBar(index, 4)).toBe(2);
     expect(firstBarOn(index, 2)).toBe(4);
     expect(firstBarOn(index, 9)).toBeNull();
+  });
+
+  it("as the bars drawn on a page, a multi-bar rest being several", () => {
+    expect(spansOf({ ...index, numbers: Array.from({ length: 12 }, (_, i) => String(i + 1)) }, 2))
+      .toEqual([{ first: 4, last: 4 }, { first: 5, last: 7 }, { first: 8, last: 11 }]);
   });
 
   it("as a rectangle over every staff it has", () => {

@@ -11,6 +11,7 @@
 // `tests/test_server_viewer.py` reads both files and compares them).
 
 import { tablet } from "./touch";
+import { pageSize } from "./viewer";
 
 export type Prefs = {
   turnBy: "both" | "tap" | "drag";          // what turns the page: a tap at a side, a drag across, or both
@@ -270,6 +271,17 @@ type Size = { width: number; height: number };
 export function ownSheet(): Size | null {
   const { width = 0, height = 0 } = globalThis.screen ?? {};
   return tablet && width > 0 && height > 0 ? { width: Math.min(width, height), height: Math.max(width, height) } : null;
+}
+
+/** How wide a page is drawn where there are tools beside it: as wide as in the
+ *  viewer, which has the whole screen, as far as there is room. */
+export function paperWidth(prefs: Prefs, aspect: number, screen: Size, room: number): number {
+  const own = tablet && screen.height >= screen.width ? ownSheet() : null;
+  const height = own ? Math.max(screen.height, (screen.width * own.height) / own.width) : screen.height;
+  const two = prefs.two && screen.width > screen.height && prefs.fit === "page";
+  const margin = MARGINS[prefs.margin];
+  const size = pageSize(aspect, two ? (screen.width - 8) / 2 + margin : screen.width, height, two ? "page" : prefs.fit, margin);
+  return Math.min(size.width || room, Math.max(room, 320));
 }
 
 const SHEETS: Partial<Record<Prefs["profile"], Size>> = {

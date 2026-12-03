@@ -17,14 +17,17 @@
   import type { Doubt } from "../lib/doubts";
   import type { Piece, Version } from "../lib/types";
   import { Scans } from "../lib/pages";
-  import { inForce, MARGINS, NOTHING, ownSheet, placeOf, printOf, surroundOf, viewOf, type AllPrefs } from "../lib/prefs";
+  import { inForce, NOTHING, paperWidth, placeOf, printOf, surroundOf, viewOf, type AllPrefs } from "../lib/prefs";
   import { loadPrefs } from "../lib/prefstore";
-  import { loadBookmark, loadSettings, pageSize, saveBookmark } from "../lib/viewer";
+  import { loadBookmark, loadSettings, saveBookmark } from "../lib/viewer";
   import {
     add, after, barsRange, cmp, frac, joined, lengthOf, parse, rangeFields, rowOf, rowsOf, settledRange, spanOf, str, valueOf, wholeBars, within, writeAt,
     ZERO, type Frac, type Range, type Row,
   } from "../lib/select";
   import type { Asking, Command } from "../lib/tools";
+  import { onScan, type ScanBoxes } from "../lib/feedback";
+  import Modes from "../components/desk/Modes.svelte";
+  import ScanPane from "../components/desk/ScanPane.svelte";
   import BarFeedback from "../components/BarFeedback.svelte";
   import EditorDoubts from "../components/EditorDoubts.svelte";
   import EditorPiece from "../components/EditorPiece.svelte";
@@ -37,8 +40,8 @@
     noteOps, parseId, pitchOf, placeAt, push, redo, saveDraft, shared, TEXT_KINDS, textOp, undo, type Bar, type Ev, type History, type Op, type Preview,
   } from "../lib/editor";
 
-  // `doubt`: the number of a doubt to open at (from Review, on a bar called
-  // wrong), so that the editor starts on the bar there is to fix.
+  // `doubt`: where to open: the number of a doubt (from Review), or a bar and
+  // which instrument's, "b12.0" (from Proofread).
   let { pieceId, doubt = "" }: { pieceId: string; doubt?: string } = $props();
 
   let piece = $state.raw<Piece | null>(null);
@@ -80,9 +83,11 @@
   let side = $state<Side | null>(null);
   let scanPage = $state(1);
   let scanUrl = $state("");
-  let scanZoom = $state(1);
+  let boxes = $state.raw<ScanBoxes>({});          // where each bar of the stored version is on the scan
+  let scanPane: ReturnType<typeof ScanPane> | undefined = $state();
   let wide = $state(innerWidth);
   const compact = $derived(tablet || wide < 1100);
+  const roomy = $derived(!compact && wide >= 1400);       // for the ways to the other tools in the bar
 
   const scanCount = $derived(piece?.scan_pages ?? 0);
   const ops = $derived(flat(history));
@@ -110,16 +115,7 @@
     const box = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(preview?.svg ?? "");
     return box ? Number(box[2]) / Number(box[1]) : 1.414;
   });
-  const pageW = $derived.by(() => {
-    // The viewer has the whole screen, here the tools have some of it: the
-    // page is as wide as there, and scrolls.
-    const own = tablet && screenSize.height >= screenSize.width ? ownSheet() : null;
-    const height = own ? Math.max(screenSize.height, (screenSize.width * own.height) / own.width) : screenSize.height;
-    const two = values.two && screenSize.width > screenSize.height && values.fit === "page";
-    const margin = MARGINS[values.margin];
-    const size = pageSize(aspect, two ? (screenSize.width - 8) / 2 + margin : screenSize.width, height, two ? "page" : values.fit, margin);
-    return Math.min(size.width || stageW, Math.max(stageW, 320));
-  });
+  const pageW = $derived(paperWidth(values, aspect, screenSize, stageW));
   const doubtBars = $derived(!values.doubts || !version || !preview ? [] : version.doubts
     .filter((d) => d.state === "open" && !d.resolved && typeof d.measure === "number")
     .map((d) => draftIndex(preview!.origins, d.measure)).filter((m): m is number => m !== null));
@@ -148,12 +144,20 @@
       const left = loadBookmark(id);
       await refresh(left?.surface === "score" && left.bar !== null ? { focus: { part: 0, measure: left.bar } } : { page: 1 });
       if (!compact && scanned) side = "scan";
-      if (scanned) await showScan(1);
+      if (scanned) {
+        await showScan(1);
+        const of = version.id;
+        api.get<ScanBoxes>(`/api/versions/${of}/bars`).then((found) => { if (version?.id === of) boxes = found; }, () => {});
+      }
       const named = /^\d+$/.test(doubt) ? version.doubts.find((d) => d.index === Number(doubt)) : undefined;
       if (named) {
         await pickDoubt(named);
         if (scanned) side = "scan";              // came here to compare this bar with the page
         if (named.page && named.page !== scanPage) await showScan(named.page);
+      } else if (/^b\d+\.\d+$/.test(doubt)) {
+        const [measure, p] = doubt.slice(1).split(".").map(Number);
+        if (!history.done.length) await jump(Math.min(p, Math.max(0, (preview as Preview | null)?.parts.length ?? 1) - 1), measure);
+        if (scanned) side = "scan";
       } else if (!scanned && version.provenance.written && !history.done.length) start();
     } catch (e) { error = (e as Error).message; }
   }
@@ -260,8 +264,10 @@
       history = emptyHistory();
       version = await api.get<Version>(`/api/versions/${made.version}`);
       piece = { ...piece, current_version_id: made.version };
+      if (back) { leave(); return; }             // came to put this right, and it is
       await refresh({ page: keep }, true);
       mend();
+      if (scanCount) boxes = await api.get<ScanBoxes>(`/api/versions/${made.version}/bars`).catch(() => ({}));
       note = `Saved. The version before is kept.${made.flags.length ? ` ${made.flags.length} edited ${made.flags.length === 1 ? "bar does" : "bars do"} not add up and ${made.flags.length === 1 ? "is" : "are"} listed as doubts.` : ""}`;
     } catch (e) { error = (e as Error).message; }
     finally { saving = false; }
@@ -300,10 +306,12 @@
     } catch (e) { note = (e as Error).message; }
   }
   // The scan follows the bar being worked on.
+  const there = $derived(bar && bar.was !== null ? onScan(boxes, bar.part, bar.was) : null);
+  const scanMark = $derived(there && there.page === scanPage ? there.box : null);
   $effect(() => {
-    const page = barAt && preview ? preview.scan_pages[barAt.measure] : null;
+    const page = there?.page ?? (barAt && preview ? preview.scan_pages[barAt.measure] : null), marked = !!there;
     // Only when the bar changes: turning the scan's pages by hand must stick.
-    if (page && page !== untrack(() => scanPage)) showScan(page);
+    if (page) untrack(async () => { if (page !== scanPage) await showScan(page); if (marked) { await tick(); scanPane?.showMark(); } });
   });
 
   // ------------------------------------------------------------- selecting
@@ -926,6 +934,7 @@
         {:else if version}Version made {relative(version.created)}{/if}
       </div>
     </div>
+    {#if roomy}<Modes {pieceId} now="edit" scanned={scanCount > 0} /><span class="sep"></span>{/if}
     <button class="vbtn" disabled={!history.done.length} onclick={() => run({ do: "undo" })} title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 size={21} strokeWidth={1.75} /></button>
     <button class="vbtn" disabled={!history.undone.length} onclick={() => run({ do: "redo" })} title="Redo (Ctrl+Y)" aria-label="Redo"><Redo2 size={21} strokeWidth={1.75} /></button>
     <span class="sep"></span>
@@ -940,13 +949,15 @@
           <button class:on={side === which} aria-pressed={side === which} data-side-button={which} onclick={() => (side = side === which ? null : which as Side)}>{name}</button>
         {/each}
       </div>
-    {:else}
-      <button class="vbtn" class:on={menu || !!side} onclick={() => (menu = !menu)} title="The scan, this bar, the piece, the doubts" aria-label="More" data-more><MoreHorizontal size={22} strokeWidth={1.75} /></button>
     {/if}
-    <button class="vbtn solid" disabled={!ops.length || saving} onclick={() => run({ do: "save" })} title="Save these changes as a new version; the version before is kept (Ctrl+S)"><Save size={18} strokeWidth={1.75} />{saving ? "Saving…" : "Save"}</button>
+    {#if !roomy}
+      <button class="vbtn" class:on={menu || (compact && !!side)} onclick={() => (menu = !menu)} title="The scan, this bar, the piece, the doubts; playing and proofreading" aria-label="More" data-more><MoreHorizontal size={22} strokeWidth={1.75} /></button>
+    {/if}
+    <button class="vbtn solid" disabled={!ops.length || saving} onclick={() => run({ do: "save" })} title={`Save these changes as a new version${back ? " and go back" : ""}; the version before is kept (Ctrl+S)`}><Save size={18} strokeWidth={1.75} />{saving ? "Saving…" : "Save"}</button>
     {#if menu}
       <div class="menu">
-        {#each Object.entries(SIDES) as [which, name] (which)}
+        {#if !roomy}<Modes {pieceId} now="edit" scanned={scanCount > 0} />{/if}
+        {#each compact ? Object.entries(SIDES) : [] as [which, name] (which)}
           <button class:on={side === which} data-side-button={which} onclick={() => { side = side === which ? null : which as Side; menu = false; }}>{name}
             {#if which === "doubts" && version?.doubts.length}<span class="figure">{version.doubts.length}</span>{:else if which === "changes" && preview?.said.length}<span class="figure">{preview.said.length}</span>{/if}</button>
         {/each}
@@ -957,24 +968,20 @@
   <div class="middle" class:compact data-side={side ?? ""}>
     {#if side && version && preview}
       <section class="side" class:float={compact && side !== "scan"}>
-        <div class="side-head">
+        {#if side !== "scan" || !scanCount}<div class="side-head">
           <span class="eyebrow">{SIDES[side]}</span>
-          {#if side === "scan" && scanCount}
-            <span class="pager">
-              <button class="btn ghost" onclick={() => (scanZoom = Math.max(1, scanZoom - 0.5))} title="Smaller" aria-label="Scan smaller"><ZoomOut size={16} strokeWidth={1.5} /></button>
-              <button class="btn ghost" onclick={() => (scanZoom = Math.min(4, scanZoom + 0.5))} title="Larger" aria-label="Scan larger"><ZoomIn size={16} strokeWidth={1.5} /></button>
-              <button class="btn ghost" disabled={scanPage <= 1} onclick={() => showScan(scanPage - 1)} title="Previous page" aria-label="Previous page of the scan">‹</button>
-              <span class="figure">{scanPage} of {scanCount}</span>
-              <button class="btn ghost" disabled={scanPage >= scanCount} onclick={() => showScan(scanPage + 1)} title="Next page" aria-label="Next page of the scan">›</button>
-            </span>
-          {/if}
           <button class="btn ghost shut" onclick={() => (side = null)} title="Close" aria-label={`Close ${SIDES[side]}`}><X size={18} strokeWidth={1.5} /></button>
-        </div>
+        </div>{/if}
         {#if side === "scan"}
-          <div class="scan">
-            {#if scanUrl}<img src={scanUrl} alt={`Scan, page ${scanPage}`} style:width={`${scanZoom * 100}%`} />
-            {:else}<p class="empty onpaper">This piece has no scan.</p>{/if}
-          </div>
+          {#if scanCount}
+            <ScanPane bind:this={scanPane} url={scanUrl} page={scanPage} count={scanCount} onpage={showScan}>
+              {#snippet tools()}<button class="btn ghost" onclick={() => (side = null)} title="Close" aria-label="Close Scan"><X size={18} strokeWidth={1.5} /></button>{/snippet}
+              {#snippet over()}
+                {#if scanMark}<div class="mark" data-mark style:left={`${scanMark[0] * 100}%`} style:top={`${scanMark[1] * 100}%`}
+                  style:width={`${(scanMark[2] - scanMark[0]) * 100}%`} style:height={`${(scanMark[3] - scanMark[1]) * 100}%`}></div>{/if}
+              {/snippet}
+            </ScanPane>
+          {:else}<p class="empty">This piece has no scan.</p>{/if}
         {:else if side === "bar"}
           <div class="rows pad">
             {#if bar && line}
@@ -1080,14 +1087,9 @@
   .middle.compact .side.float { position: absolute; z-index: 13; top: 8px; right: 8px; width: min(440px, calc(100% - 16px)); max-height: calc(100% - 16px); background: var(--popover);
     border: 1px solid var(--line-popover); border-radius: var(--r-modal); box-shadow: var(--shadow-float); }
   .side-head { flex: none; min-height: 44px; display: flex; align-items: center; gap: var(--s2); padding: 4px var(--s3); border-bottom: 1px solid var(--line); }
-  .pager { display: flex; align-items: center; gap: 2px; color: var(--text-muted); margin-left: auto; }
-  .pager .btn { height: 36px; min-width: 36px; padding: 0 8px; justify-content: center; }
   .shut { margin-left: auto; height: 36px; padding: 0 8px; }
-  .pager + .shut { margin-left: 0; }
-  /* The scan is content, not chrome: paper-white in both themes. */
-  .scan { flex: 1; overflow: auto; background: #ffffff; min-height: 0; }
-  .scan img { display: block; height: auto; max-width: none; }
-  .onpaper { color: #555; }
+  .side :global([data-scan]) { flex: 1; }
+  .mark { position: absolute; pointer-events: none; border-radius: 3px; border: 2px solid var(--accent); background: color-mix(in oklab, var(--accent) 14%, transparent); }
   .rows { overflow: auto; flex: 1; }
   .pad { padding: var(--s3); }
   .empty { color: var(--text-dim); padding: var(--s3); margin: 0; }

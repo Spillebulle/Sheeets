@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  MISSING, answers, barSentence, barState, changeLine, columnState, measureIndex, partOfStaff,
+  MISSING, answers, barSentence, barState, changeLine, columnState, onScan, partOfStaff,
   progress, rangeUpTo, remarkLine, sendState, type PieceFeedback, type Remark,
 } from "./feedback";
 import { summary, type Doubt } from "./doubts";
@@ -69,16 +69,18 @@ describe("everything up to here is right", () => {
   });
 });
 
-describe("which bar a drawn measure is", () => {
-  it("a printed number that only one bar has decides", () => {
-    // A multi-bar rest is drawn as one measure, so the place among the drawn
-    // measures runs behind the file after it; the number does not.
-    expect(measureIndex(["1", "2", "10", "11"], "10", 1)).toBe(2);
+describe("where a bar is", () => {
+  const boxes = { P1: { 0: [1, 0.1, 0.1, 0.3, 0.2], 1: [1, 0.3, 0.12, 0.5, 0.2], 2: [1, 0.1, 0.4, 0.3, 0.5], 4: [2, 0.1, 0.1, 0.3, 0.2] } } as const;
+  const known = boxes as unknown as Parameters<typeof onScan>[0];
+
+  it("is its box on the scan's page, for a part nothing is known of the other part's", () => {
+    expect(onScan(known, "P1", 4)).toEqual({ page: 2, box: [0.1, 0.1, 0.3, 0.2] });
+    expect(onScan(known, "P2", 4)?.page).toBe(2);
+    expect(onScan(known, "P1", 3)).toBeNull();
   });
 
-  it("a number two bars share is settled by its place", () => {
-    expect(measureIndex(["1", "1", "2"], "1", 1)).toBe(1);
-    expect(measureIndex(["1", "2"], null, 5)).toBeNull();
+  it("is all of it for a rest of several bars, and not the next line", () => {
+    expect(onScan(known, "P1", 0, 2)).toEqual({ page: 1, box: [0.1, 0.1, 0.5, 0.2] });
   });
 
   it("a staff belongs to the part whose staves reach it", () => {

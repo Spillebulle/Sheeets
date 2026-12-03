@@ -52,6 +52,13 @@ def test_a_bar_the_engines_read_differently_is_shown_both_ways(signed_in, worker
     assert theirs["differs"] == differing(theirs["svg"]) == 4
 
 
+def test_where_the_bars_are_on_the_scan_is_empty_where_the_reading_does_not_say(signed_in, worker):
+    upload(signed_in)
+    first = finish(signed_in, worker, score([A, B]), [])
+    assert signed_in.get(f"/api/versions/{first}/bars").json() == {}
+    assert signed_in.get("/api/versions/nothing/bars").status_code == 404
+
+
 def test_the_bar_drawn_is_the_bar_that_taking_it_writes(signed_in, worker):
     """The candidate is made by the function that takes it, so the picture
     cannot be of another bar than the new version holds."""

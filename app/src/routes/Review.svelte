@@ -1,6 +1,9 @@
 <script lang="ts">
-  import { Download, Pencil, RotateCw, Trash2, Undo2 } from "@lucide/svelte";
-  import { api, go } from "../lib/client.svelte";
+  // The doubts of a reading, beside the page as it is played from
+  // (`components/desk/Reading.svelte`) and its scan: each with the versions of
+  // the bar there are to choose between, or the editor to write what is printed.
+  import { Download, FileMusic, RotateCw, Trash2, Undo2 } from "@lucide/svelte";
+  import { api, before, go } from "../lib/client.svelte";
   import { tick } from "svelte";
   import { OFFERS, reviewOrder, summary, target, type Doubt } from "../lib/doubts";
   import {
@@ -10,6 +13,9 @@
   import Compare from "../components/Compare.svelte";
   import { relative } from "../lib/time";
   import type { Piece, Version } from "../lib/types";
+  import Desk from "../components/desk/Desk.svelte";
+  import Reading, { type Span, type Tone } from "../components/desk/Reading.svelte";
+  import ScanPane from "../components/desk/ScanPane.svelte";
   import DoubtRow from "../components/DoubtRow.svelte";
   import { Outbox } from "../lib/outbox";
   import { Scans } from "../lib/pages";
@@ -25,13 +31,9 @@
   let selected = $state<number | null>(null);
   let scanPage = $state(1);
   let scanUrl = $state("");
-  let scorePage = $state(1);
-  let scorePages = $state(0);
-  let scoreSvg = $state("");
+  let drawn = $state("");                 // the version on the screen: the one before a choice, until it is here
   let note = $state("");
-  let view: "scan" | "reading" | "doubts" = $state("doubts");
-  let scoreBox: HTMLDivElement | undefined = $state();
-  const svgCache = new Map<number, Promise<string>>();
+  let beside: "scan" | "reading" = $state("reading");      // where there is room for one of them
   let scans: Scans | null = null;
   let stopFollowing: (() => void) | null = null;
   // What each doubt offers to choose between, as the server drew it, by the
@@ -43,7 +45,7 @@
   let larger = $state(false);
   let done = $state<Done[]>([]);          // the choices made here, the last one last
   let rowsBox: HTMLDivElement | undefined = $state();
-  let scanBox: HTMLDivElement | undefined = $state();
+  let scanPane: ReturnType<typeof ScanPane> | undefined = $state();
 
   const order = $derived(version ? reviewOrder(version.doubts) : []);
   const heads = $derived(headings(order));
@@ -63,8 +65,9 @@
     } catch (e) { error = (e as Error).message; }
   }
 
+  const LEFT = (id: string) => `sheeets.doubt.${id}`;
   async function loadPiece(id: string) {
-    error = ""; version = null; selected = null; look = null; done = []; svgCache.clear(); looks.clear(); scanUrl = ""; scoreSvg = "";
+    error = ""; version = null; selected = null; look = null; done = []; looks.clear(); scanUrl = "";
     try {
       piece = await api.get<Piece>(`/api/pieces/${id}`);
       if (piece.job && !canRescan(piece) && !stopFollowing) followJob(piece.job);
@@ -72,10 +75,14 @@
       version = await api.get<Version>(`/api/versions/${piece.current_version_id}`);
       scans?.close();
       scans = new Scans(api, id, scanCount);
-      // Open on the first doubt there is to answer, ready to choose.
-      const first = reviewOrder(version.doubts).find(toAnswer);
+      drawn = version.id;
+      // Open on the first doubt there is to answer, ready to choose; back from
+      // the editor, on the one after the bar that was put right there.
+      const inOrder = reviewOrder(version.doubts), was = Number(sessionStorage.getItem(LEFT(id)) ?? NaN);
+      sessionStorage.removeItem(LEFT(id));
+      const first = (before().startsWith("edit/") && inOrder.some((d) => d.index === was) ? nextToAnswer(inOrder, was) : null) ?? inOrder.find(toAnswer);
       if (first && selected === null) await pick(first);
-      await Promise.all([scanUrl ? null : showScan(scanPage), scoreSvg ? null : showScore(1)]);
+      if (!scanUrl) await showScan(scanPage);
     } catch (e) { error = (e as Error).message; }
   }
 
@@ -126,60 +133,20 @@
     } catch (e) { note = (e as Error).message; }
   }
 
-  /** A page of the reading; the first one asked for brings the others along,
-   *  since the page a bar is on is found by looking. */
-  function svgOf(page: number): Promise<string> {
-    if (!version) return Promise.resolve("");
-    const from = version.id;
-    let found = svgCache.get(page);
-    if (!found) {
-      const alone = svgCache.size === 0;
-      found = (async () => {
-        const response = await api.request("GET", `/api/versions/${from}/score/${page}.svg`, undefined, true);
-        const count = Number(response.headers.get("X-Pages") ?? "0");
-        if (version?.id === from) {
-          scorePages = count;
-          if (alone) for (let near = 1; near <= count; near++) if (near !== page) svgOf(near).catch(() => {});
-        }
-        return response.text();
-      })();
-      svgCache.set(page, found);
-      found.catch(() => { if (svgCache.get(page) === found) svgCache.delete(page); });
-    }
-    return found;
+  // The bars with a doubt still to answer, and the ones called wrong.
+  const open = $derived(order.filter((d) => toAnswer(d) && typeof d.measure === "number").map((d) => d.measure as number));
+  const bad = $derived((version?.doubts ?? []).filter((d) => d.state === "wrong" || d.state === "suggestion").map((d) => d.measure).filter((m): m is number => m !== null));
+  function toneOf(bars: Span): { tone: Tone } {
+    const here = (m: number) => bars.first <= m && m <= bars.last;
+    return { tone: bad.some(here) ? "critical" : open.some(here) ? "doubt" : null };
   }
-
-  async function showScore(page: number, measure: string | null = null) {
-    try {
-      scoreSvg = await svgOf(page);
-      scorePage = page;
-      requestAnimationFrame(() => outline(measure));
-    } catch (e) { note = (e as Error).message; }
-  }
-
-  /** Draw the accent outline round the measure a doubt names. */
-  function outline(measure: string | null) {
-    if (!scoreBox) return;
-    scoreBox.querySelectorAll("rect.picked").forEach((r) => r.remove());
-    if (!measure) return;
-    const group = scoreBox.querySelector<SVGGElement>(`g.measure[data-n="${CSS.escape(measure)}"]`);
-    if (!group?.parentNode) return;
-    const box = group.getBBox();
-    const pad = Math.max(box.height, box.width) * 0.08;
-    const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-    rect.setAttribute("class", "picked");
-    // Verovio's own styles colour every stroke in the page black, so the
-    // accent is set on the element itself.
-    const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
-    rect.style.setProperty("stroke", accent, "important");
-    rect.style.setProperty("fill", accent, "important");
-    rect.style.setProperty("fill-opacity", "0.14", "important");
-    rect.setAttribute("x", String(box.x - pad));
-    rect.setAttribute("y", String(box.y - pad));
-    rect.setAttribute("width", String(box.width + 2 * pad));
-    rect.setAttribute("height", String(box.height + 2 * pad));
-    group.parentNode.appendChild(rect);
-    group.scrollIntoView?.({ block: "center", behavior: "auto" });
+  /** A tap on a bar of the reading: its doubt, the next one if it has several. */
+  function tapped(bars: Span) {
+    const mine = order.filter((d) => d.measure !== null && bars.first <= d.measure && d.measure <= bars.last);
+    const at = mine.findIndex((d) => d.index === selected);
+    const next = mine[(at + 1) % mine.length] ?? null;
+    if (next) pick(next);
+    else note = `Nothing was doubted in bar ${version?.doubts.length ? bars.first + 1 : ""}. Proofread is for saying something about it, Edit for changing it.`.replace("bar .", "this bar.");
   }
 
   function lookOf(doubt: Doubt): Promise<Look> {
@@ -211,20 +178,9 @@
       look = found;
       if (found.scan && found.scan.page !== scanPage) await showScan(found.scan.page);
       await tick();
-      scanBox?.querySelector(".mark")?.scrollIntoView?.({ block: "center", inline: "nearest" });
+      scanPane?.showMark();
     });
-    if (!aim.measureNumber) {
-      outline(null);
-      return;
-    }
-    for (let page = 1; page <= Math.max(scorePages, 1); page++) {
-      const svg = await svgOf(page);
-      if (svg.includes(`data-n="${aim.measureNumber}"`)) {
-        if (selected === doubt.index) await showScore(page, aim.measureNumber);
-        return;
-      }
-    }
-    note = `Bar ${aim.measureNumber} is not drawn in the reading.`;
+    if (doubt.measure === null && !aim.measureNumber && aim.scanPage) beside = "scan";
   }
 
   /** Bring a doubt's row to the top of the list, without moving the page. */
@@ -233,6 +189,8 @@
     if (!row || !rowsBox) return;
     rowsBox.scrollTop += row.getBoundingClientRect().top - rowsBox.getBoundingClientRect().top - 4;
   }
+
+  function leaveAt(doubt: number) { try { sessionStorage.setItem(LEFT(pieceId), String(doubt)); } catch { /* opens on the first */ } }
 
   function whereOf(doubt: Doubt): string {
     return doubt.number ? `Bar ${doubt.number}` : doubt.page ? `Page ${doubt.page}` : "The whole piece";
@@ -260,12 +218,7 @@
       version = found;
       if (failed) { looks.clear(); done = []; }     // what was refused is still to answer
     } catch (e) { error ||= (e as Error).message; return; }
-    if (changed) {
-      // The reading as it now is; the old picture stays until the new one is here.
-      svgCache.clear();
-      const measure = current ? target(current).measureNumber : null;
-      await showScore(scorePage, measure);
-    }
+    drawn = version.id;
   });
   let taking: Doubt[] = [];            // taken here and not yet in the version shown
 
@@ -316,7 +269,7 @@
     // The bars after this one move: nothing more is shown until they have.
     busy = true; looks.clear();
     await outbox.idle();
-    try { if (!refused) version = await api.get<Version>(`/api/versions/${version!.id}`); }
+    try { if (!refused) { version = await api.get<Version>(`/api/versions/${version!.id}`); drawn = version.id; } }
     catch (e) { error = (e as Error).message; }
     busy = false;
     if (!refused) await advance(index);
@@ -348,10 +301,10 @@
         version = { ...version, doubts: version.doubts.map((d) => (d.index === top.doubt ? { ...d, state: top.before } : d)) };
       } else {
         await api.put(`/api/pieces/${piece.id}`, { current_version_id: top.parent });
-        svgCache.clear(); looks.clear();
+        looks.clear();
         piece = { ...piece, current_version_id: top.parent };
         version = await api.get<Version>(`/api/versions/${top.parent}`);
-        showScore(scorePage);
+        drawn = version.id;
       }
       done = done.slice(0, -1);
       busy = false;
@@ -417,117 +370,80 @@
     {/each}
   </div>
 {:else}
-  <div class="head">
-    <div class="grow">
-      <h1>{piece?.title ?? ""}</h1>
-      {#if version && shown}
-        <p class="lede">
-          <span class="badge" class:caution={shown.tone === "caution"} class:good={shown.tone === "good"}>{shown.badge}</span>
-          <span class="dim">{shown.engines}</span>
-          {#if reading}<span class="badge">Reading again · {reading}</span>{/if}
-        </p>
-      {/if}
-    </div>
+  <Desk {pieceId} title={piece?.title ?? ""} now="review" {error}>
+    {#snippet sub()}
+      {#if reading}Reading again · {reading}{:else if version && shown}<span class:caution={shown.tone === "caution"} class:good={shown.tone === "good"}>{shown.badge}</span> · {shown.engines}{/if}
+    {/snippet}
+    {#snippet menu()}
+      <button onclick={() => download("score.musicxml")}><Download size={18} strokeWidth={1.5} />Download MusicXML</button>
+      <button disabled={!version?.has_preview} onclick={() => download("preview.pdf")}
+        title={version?.has_preview ? "The engraved preview" : "No preview was made for this reading."}><Download size={18} strokeWidth={1.5} />Download the preview PDF</button>
+      <button onclick={() => download("doubts.json")}><Download size={18} strokeWidth={1.5} />Download the doubts</button>
+      <button disabled={!piece || !canRescan(piece)} onclick={again}
+        title="Read the scan again with the engines as they are now; this reading is kept as an earlier version"><RotateCw size={18} strokeWidth={1.5} />Read the scan again</button>
+      <button class="bad" onclick={remove} title="Delete this piece, its scan and every reading of it"><Trash2 size={18} strokeWidth={1.5} />Delete the piece</button>
+    {/snippet}
     {#if version}
-      <div class="actions">
-        <a class="btn outline" href={`#/edit/${pieceId}`} title="Correct this reading: change notes and bars and save a new version">Edit</a>
-        <a class="btn outline" href={`#/proof/${piece?.id ?? ""}`}
-          title="Mark bars as proofread, say what is wrong or missing, and send it to the developers">Proofread</a>
-        <button class="btn outline" onclick={() => download("score.musicxml")}><Download size={16} strokeWidth={1.5} />MusicXML</button>
-        <button class="btn outline" onclick={() => download("doubts.json")}>Doubts</button>
-        <button class="btn outline" disabled={!version.has_preview} onclick={() => download("preview.pdf")}
-          title={version.has_preview ? "The engraved preview" : "No preview was made for this reading."}>Preview PDF</button>
-        <button class="btn outline" disabled={!piece || !canRescan(piece)} onclick={again}
-          title="Read the scan again with the engines as they are now; this reading is kept as an earlier version">
-          <RotateCw size={16} strokeWidth={1.5} />Read again</button>
-        <button class="btn danger" onclick={remove} title="Delete this piece, its scan and every reading of it">
-          <Trash2 size={16} strokeWidth={1.5} />Delete</button>
-      </div>
-    {/if}
-  </div>
-  {#if error}<p class="error">{error}</p>{/if}
-
-  <div class="seg narrow" role="group" aria-label="Show">
-    <button class:on={view === "scan"} onclick={() => (view = "scan")}>Scan</button>
-    <button class:on={view === "reading"} onclick={() => (view = "reading")}>Reading</button>
-    <button class:on={view === "doubts"} onclick={() => (view = "doubts")}>Doubts</button>
-  </div>
-
-  {#if version}
-    <div class="panes" data-view={view}>
-      <section class="pane scan">
-        <div class="pane-head">
-          <span class="eyebrow">Scan</span>
-          <span class="pager">
-            <button class="btn ghost" disabled={scanPage <= 1} onclick={() => showScan(scanPage - 1)} title="Previous page">‹</button>
-            <span class="figure">page {scanPage} of {scanCount}</span>
-            <button class="btn ghost" disabled={scanPage >= scanCount} onclick={() => showScan(scanPage + 1)} title="Next page">›</button>
-          </span>
-        </div>
-        <div class="paper" bind:this={scanBox}>
-          {#if scanUrl}
-            <div class="sheet">
-              <img src={scanUrl} alt={`Scan, page ${scanPage}`} />
+      <div class="panes" data-beside={beside}>
+        {#if scanCount}
+          <ScanPane bind:this={scanPane} url={scanUrl} page={scanPage} count={scanCount} onpage={showScan}>
+            {#snippet over()}
               {#if mark}
-                <div class="mark" style:left={`${mark[0] * 100}%`} style:top={`${mark[1] * 100}%`}
+                <div class="mark" data-mark style:left={`${mark[0] * 100}%`} style:top={`${mark[1] * 100}%`}
                   style:width={`${(mark[2] - mark[0]) * 100}%`} style:height={`${(mark[3] - mark[1]) * 100}%`}></div>
+              {/if}
+            {/snippet}
+          </ScanPane>
+        {/if}
+        <Reading {pieceId} versionId={drawn || version.id} look={toneOf} chosen={current?.measure ?? null} ontap={tapped} onerror={(said) => (error = said)} />
+        <section class="doubts">
+          <div class="pane-head">
+            {#if scanCount}
+              <span class="seg swap" role="group" aria-label="Shown beside the doubts">
+                <button class:on={beside === "reading"} onclick={() => (beside = "reading")}>Reading</button>
+                <button class:on={beside === "scan"} onclick={() => (beside = "scan")}>Scan</button>
+              </span>
+            {/if}
+            <span class="figure" title="Doubts still to answer, of all that are listed">{left} to answer · {version.doubts.length}</span></div>
+          {#if last}
+            <div class="last">
+              <span class="said">{doneLine(last)}</span>
+              <button class="btn outline undo" onclick={undo} disabled={busy} title="Take the last choice back (Z)">
+                <Undo2 size={16} strokeWidth={1.5} />Undo</button>
+              {#if last.kind === "answer" && (last.after === "wrong" || last.after === "suggestion")}
+                <a class="btn primary" href={`#/edit/${pieceId}/${last.doubt}`} onclick={() => leaveAt(last.doubt)} title="Write what the page prints. The editor shows this same page, and comes back here.">
+                  <FileMusic size={16} strokeWidth={1.5} />Correct it</a>
               {/if}
             </div>
           {/if}
-        </div>
-      </section>
-      <section class="pane reading">
-        <div class="pane-head">
-          <span class="eyebrow">Reading</span>
-          <span class="pager">
-            <button class="btn ghost" disabled={scorePage <= 1} onclick={() => showScore(scorePage - 1)} title="Previous page">‹</button>
-            <span class="figure">page {scorePage} of {scorePages}</span>
-            <button class="btn ghost" disabled={scorePage >= scorePages} onclick={() => showScore(scorePage + 1)} title="Next page">›</button>
-          </span>
-        </div>
-        <div class="paper score" bind:this={scoreBox}>{@html scoreSvg}</div>
-      </section>
-      <section class="pane doubts">
-        <div class="pane-head"><span class="eyebrow">Doubts</span>
-          <span class="figure" title="Doubts still to answer, of all that are listed">{left} to answer · {version.doubts.length}</span></div>
-        {#if version.warnings.length}
-          <details class="warnings">
-            <summary class="warn-title">{version.warnings.length} {version.warnings.length === 1 ? "warning" : "warnings"} from the reading</summary>
-            {#each version.warnings as warning}<p>{warning}</p>{/each}
-          </details>
-        {/if}
-        {#if last}
-          <div class="last">
-            <span class="said">{doneLine(last)}</span>
-            {#if last.kind === "answer" && (last.after === "wrong" || last.after === "suggestion")}
-              <a class="btn outline" href={`#/edit/${pieceId}/${last.doubt}`} title="Open the editor at this bar and write what the page prints">
-                <Pencil size={16} strokeWidth={1.5} />Fix in the editor</a>
+          {#if note}<p class="note">{note}</p>{/if}
+          <div class="rows" bind:this={rowsBox}>
+            {#if version.warnings.length}
+              <details class="warnings">
+                <summary class="warn-title">{version.warnings.length} {version.warnings.length === 1 ? "warning" : "warnings"} from the reading</summary>
+                {#each version.warnings as warning}<p>{warning}</p>{/each}
+              </details>
             {/if}
-            <button class="btn outline undo" onclick={undo} disabled={busy} title="Take the last choice back (Z)">
-              <Undo2 size={16} strokeWidth={1.5} />Undo</button>
+            {#each order as doubt (doubt.index)}
+              {@const head = heads.get(doubt.index)}
+              {#if head}
+                <div class="heading"><div class="heading-title">{head.title}</div><p>{head.text}</p></div>
+              {/if}
+              <DoubtRow {doubt} selected={selected === doubt.index} look={selected === doubt.index ? look : null}
+                {scanUrl} {pieceId} {busy} onselect={() => { if (selected !== doubt.index) pick(doubt); }}
+                onstate={(state) => answer(doubt, state)} onchoose={choose} onlarger={() => (larger = true)} onfix={() => leaveAt(doubt.index)} />
+            {:else}
+              <p class="empty">No doubts. Still put the reading beside the scan before trusting it.</p>
+            {/each}
           </div>
-        {/if}
-        {#if note}<p class="note">{note}</p>{/if}
-        <div class="rows" bind:this={rowsBox}>
-          {#each order as doubt (doubt.index)}
-            {@const head = heads.get(doubt.index)}
-            {#if head}
-              <div class="heading"><div class="heading-title">{head.title}</div><p>{head.text}</p></div>
-            {/if}
-            <DoubtRow {doubt} selected={selected === doubt.index} look={selected === doubt.index ? look : null}
-              {scanUrl} {pieceId} {busy} onselect={() => { if (selected !== doubt.index) pick(doubt); }}
-              onstate={(state) => answer(doubt, state)} onchoose={choose} onlarger={() => (larger = true)} />
-          {:else}
-            <p class="empty">No doubts. Still put the reading beside the scan before trusting it.</p>
-          {/each}
-        </div>
-      </section>
-    </div>
-    {#if larger && current}
-      <Compare doubt={current} {look} {scanUrl} {pieceId} {busy} {left} onchoose={choose}
-        onstate={(state) => answer(current, state)} onmove={move} onclose={() => (larger = false)} />
+        </section>
+      </div>
+      {#if larger && current}
+        <Compare doubt={current} {look} {scanUrl} {pieceId} {busy} {left} onchoose={choose}
+          onstate={(state) => answer(current, state)} onmove={move} onclose={() => (larger = false)} onfix={() => leaveAt(current.index)} />
+      {/if}
     {/if}
-  {/if}
+  </Desk>
 {/if}
 
 <style>
@@ -537,59 +453,42 @@
   .title { color: var(--text-strong); }
   .dim { color: var(--text-dim); font-size: var(--text-small); }
   .empty { color: var(--text-dim); padding: var(--s3); margin: 0; }
-  .head { display: flex; align-items: flex-start; gap: var(--s3); flex-wrap: wrap; }
-  .grow { flex: 1; min-width: 0; }
-  .lede { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
-  .actions { display: flex; gap: var(--s2); flex-wrap: wrap; }
-  .narrow { display: none; margin-top: var(--s3); }
-  .panes {
-    margin-top: var(--s4); display: grid; gap: var(--s3);
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) clamp(360px, 30vw, 460px);
-    height: calc(100vh - var(--h-menubar) - 160px); min-height: 420px;
-  }
-  .pane { display: flex; flex-direction: column; min-height: 0; background: var(--chrome); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; }
-  .pane-head { height: var(--h-panelhead); flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 var(--s3); border-bottom: 1px solid var(--line); }
-  .pager { display: flex; align-items: center; gap: 4px; color: var(--text-muted); }
-  .pager .btn { height: 26px; padding: 0 8px; }
-  /* The scan and the music are content, not chrome: paper-white in both themes. */
-  .paper { flex: 1; overflow: auto; background: #ffffff; }
-  .sheet { position: relative; }
-  .paper img { display: block; width: 100%; height: auto; }
+  .caution { color: var(--caution); }
+  .good { color: var(--good); }
+
+  .panes { flex: 1; min-width: 0; min-height: 0; display: flex; }
+  .panes :global([data-scan]) { flex: 0 0 31%; border-right: 1px solid var(--line); }
+  .doubts { flex: 0 0 clamp(340px, 29vw, 460px); min-height: 0; display: flex; flex-direction: column; background: var(--chrome); border-left: 1px solid var(--line); }
+  .pane-head { min-height: 44px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: 4px var(--s3); border-bottom: 1px solid var(--line); color: var(--text-muted); }
+  .swap { display: none; }
+  .swap button { height: 34px; padding: 0 14px; }
   /* The bar the selected doubt is about, outlined on the scan as it is in the reading. */
   .mark {
     position: absolute; pointer-events: none; border-radius: 3px;
     border: 2px solid var(--accent); background: color-mix(in oklab, var(--accent) 14%, transparent);
   }
-  .score :global(svg) { display: block; width: 100%; height: auto; }
-  .score :global(rect.picked) { stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
-  .rows { overflow: auto; flex: 1; }
-  .warnings { flex: none; max-height: 40%; overflow: auto; padding: 8px var(--s3); border-bottom: 1px solid var(--line-soft); background: var(--caution-bg); }
+  .rows { overflow: auto; flex: 1; min-height: 0; }
+  .warnings { padding: 8px var(--s3); border-bottom: 1px solid var(--line-soft); background: var(--caution-bg); }
   .warn-title { color: var(--caution); font-size: var(--text-small); font-weight: 600; cursor: pointer; }
   .warnings p { margin: 4px 0 0; font-size: var(--text-small); color: var(--text); overflow-wrap: anywhere; }
   .note { margin: 0; padding: 8px var(--s3); font-size: var(--text-small); color: var(--text-muted); border-bottom: 1px solid var(--line-soft); }
   .last { flex: none; display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; padding: 6px var(--s3); border-bottom: 1px solid var(--line-soft); background: var(--window); }
   .last .said { flex: 1; min-width: 140px; font-size: var(--text-small); color: var(--text); }
-  .last .btn { height: 30px; gap: 6px; }
+  .last .btn { height: 36px; gap: 6px; }
   .heading { padding: var(--s3) var(--s3) var(--s2); border-bottom: 1px solid var(--line-soft); background: var(--window); }
   .heading-title { font-size: var(--text-control); font-weight: 600; color: var(--text-strong); }
   .heading p { margin: 4px 0 0; font-size: var(--text-small); color: var(--text-muted); }
-  :global(html.tablet) .last .btn { height: 40px; }
-  /* An upright tablet: the scan and the reading side by side above, the
-     doubts across the full width below, so the versions of a bar lie side by side. */
-  @media (min-width: 1024px) and (orientation: portrait) {
-    .panes {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
-    }
-    .panes .doubts { grid-column: 1 / -1; }
+  :global(html.tablet) .last .btn { height: 44px; }
+
+  /* Room for one page beside the doubts: the reading or the scan.  Every
+     doubt has its own bar of the scan in the list anyway. */
+  @media (max-width: 1279px), (max-height: 820px), (orientation: portrait) {
+    .swap { display: inline-flex; }
+    .panes[data-beside="scan"] :global([data-scan]) { flex: 1 1 0; }
+    .panes[data-beside="reading"] :global([data-scan]), .panes[data-beside="scan"] :global([data-reading]) { display: none; }
   }
-  @media (max-width: 1023px) {
-    .narrow { display: inline-flex; }
-    /* Tall enough that, with the head of the page scrolled away, a doubt's
-       bar and the versions of it are on the screen together. */
-    .panes { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - var(--h-menubar) - var(--h-bottomnav) - 76px); }
-    .panes[data-view="scan"] .reading, .panes[data-view="scan"] .doubts,
-    .panes[data-view="reading"] .scan, .panes[data-view="reading"] .doubts,
-    .panes[data-view="doubts"] .scan, .panes[data-view="doubts"] .reading { display: none; }
+  @media (orientation: portrait) {
+    .panes { flex-direction: column; }
+    .doubts { flex: 0 0 52%; border-left: 0; border-top: 1px solid var(--line); }
   }
 </style>

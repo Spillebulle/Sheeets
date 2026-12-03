@@ -173,17 +173,24 @@ export function rangeUpTo(feedback: PieceFeedback, part: string, measure: number
   return { first, last: measure };
 }
 
-/**
- * Which bar of the file a measure drawn on the page is.  The drawing carries
- * the printed number only, and a number is not always one bar's: where it is
- * unique it decides, otherwise the bar's place among the drawn measures does.
- */
-export function measureIndex(numbers: string[], printed: string | null, ordinal: number): number | null {
-  if (printed !== null) {
-    const first = numbers.indexOf(printed);
-    if (first >= 0 && numbers.indexOf(printed, first + 1) < 0) return first;
+/** Where each bar is on the scan: by part and bar, the page and the box as
+ *  fractions of it.  Empty where the reading does not say. */
+export type ScanBoxes = Record<string, Record<string, [number, number, number, number, number]>>;
+
+/** The place on the scan of the bars from `first` to `last`: the part's own,
+ *  or where only another part's is known, that one's. */
+export function onScan(boxes: ScanBoxes, part: string, first: number, last = first): { page: number; box: [number, number, number, number] } | null {
+  for (const bars of [boxes[part], ...Object.values(boxes)]) {
+    let found: [number, number, number, number, number] | null = null;
+    for (let bar = first; bars && bar <= last; bar++) {
+      const b = bars[bar];
+      if (!b) continue;
+      if (!found) found = [...b];
+      else if (b[0] === found[0] && b[2] < found[4] && found[2] < b[4]) found = [found[0], Math.min(found[1], b[1]), Math.min(found[2], b[2]), Math.max(found[3], b[3]), Math.max(found[4], b[4])];
+    }
+    if (found) return { page: found[0], box: [found[1], found[2], found[3], found[4]] };
   }
-  return ordinal >= 0 && ordinal < numbers.length ? ordinal : null;
+  return null;
 }
 
 /** Which part a staff of a drawn measure belongs to, counted from the top. */

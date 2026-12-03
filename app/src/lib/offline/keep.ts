@@ -46,9 +46,9 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
 
   const ask = async <T>(path: string): Promise<T> => { wanted.add(path); return api.get<T>(path); };
   /** Fetched only where it is not here. */
-  const once = async (path: string, since = 0) => {
+  const once = async (path: string) => {
     wanted.add(path);
-    if (!local.has(path) || local.when(path) < since) await (await api.request("GET", path)).arrayBuffer();
+    if (!local.has(path)) await (await api.request("GET", path)).arrayBuffer();
   };
   const each = async <T>(list: T[], work: (item: T) => Promise<unknown>, lanes = 3) => {
     const left = list.slice();
@@ -65,13 +65,6 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
   await ask("/api/formats");
   const prefs = await loadPrefs(api);
   await each(lists, (l) => ask(`/api/setlists/${l.id}`));
-
-  // A server that draws differently draws the pages of Review and Proofread
-  // again.  The viewer's carry a word for how they were drawn.
-  const { version: draws } = await api.get<{ version: string }>("/api/health");
-  const drawn = await local.fact<{ by: string; since: number }>("drawn");
-  const since = drawn?.by === draws ? drawn.since : Date.now();
-  if (drawn?.by !== draws) await local.setFact("drawn", { by: draws, since });
 
   let done = 0;
   const tell = () => say({ done, total: pieces.length, pieces: pieces.length });
@@ -97,11 +90,7 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
           const index = await ask<PageIndex>(indexPath(current, print));
           for (let p = 1; p <= index.pages; p++) all.push(scorePath(current, print, p, index.drawn));
         }
-        const page = (p: number) => `/api/versions/${current}/score/${p}.svg`;
-        wanted.add(page(1));
-        const first = await api.request("GET", page(1));       // which says how many there are
-        const pages = Number(first.headers.get("X-Pages") ?? 1);
-        for (let p = 2; p <= pages; p++) await once(page(p), since);
+        await ask(`/api/versions/${current}/bars`).catch((e) => { if (gone(e)) throw e; });     // a server from before 0.3 has none
       }
       for (const path of all) { if (stop()) return; await once(path); }
       await markingsKept(api, row.id, current);
