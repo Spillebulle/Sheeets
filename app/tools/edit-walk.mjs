@@ -95,6 +95,23 @@ await shot("sign-selected");
 await press('.bar [aria-label="Delete"]');
 check("and it is taken out", await count("g.dynam"), 0);
 
+// ---- notes picked one by one
+await key("Escape"); await key("Escape");
+if (touch) await tool("gather", "passage"); else await page.keyboard.down("Control");
+for (const k of [0, 2, 5]) { await tap(...await head(1, k)); await idle(); }
+check("three notes picked, with nothing between them", [await page.locator("g.note.sel").count(), await ranges()], [3, 0]);
+await tap(...await head(1, 5)); await idle();
+check("and one left out again", await page.locator("g.note.sel").count(), 2);
+if (touch) await tool("gather", "passage"); else await page.keyboard.up("Control");
+await shot("picked");
+await press('.bar [aria-label="Copy"]');
+const e4 = await staffBox(4);
+await tap(e4.x + e4.w * 0.5, e4.y + e4.h * 0.5); await idle();
+await press('.bar [aria-label="Paste"]');
+check("the two are pasted with a rest between", [await notes(4), (await count("#m-0-4 g.rest")) > 0], [2, true]);
+await shot("picked-pasted");
+await key("Control+z");
+
 // ---- dragged over bars
 const a = await staffBox(0), b = await staffBox(2);
 const from = [a.x + a.w * 0.97, a.y + a.h * 0.5], to = [b.x + b.w * 0.97, b.y + b.h * 0.5];
@@ -121,6 +138,21 @@ await tool("multi-rest", "bars");
 await page.locator('[data-ask="count"]').fill("11"); await page.keyboard.press("Enter"); await idle();
 check("a rest of eleven bars", await count("g.multiRest"), 1);
 await shot("multi-rest");
+const r = await staffBox(5);
+await tap(r.x + r.w * 0.5, r.y + r.h * 0.5); await idle();
+check("the rest says what can be done with it", (await page.locator("[data-resting] b").textContent()).replace(/\s+/g, " "), "A rest of 11 bars, 6 to 16");
+await shot("rest-chosen");
+await press("[data-resting] .primary");
+check("the bar in the middle is offered", await page.locator('[data-ask="bar"]').inputValue(), "11");
+await page.locator('[data-ask="bar"]').fill("9"); await page.keyboard.press("Enter"); await idle();
+check("opened: a rest, a bar, a rest", [await count("g.multiRest"), await page.locator(".editor").getAttribute("data-writing")], [2, "true"]);
+await key("5"); await key("g");
+check("and written in", [await notes(8), await count("g.multiRest")], [1, 2]);
+await shot("rest-opened");
+for (let k = 0; k < 2; k++) await key("Control+z");
+await key("Escape"); await key("Escape");
+check("one rest again", await count("g.multiRest"), 1);
+await tap(r.x + r.w * 0.5, r.y + r.h * 0.5); await idle();
 await tool("rehearsal", "text"); await page.locator('[data-ask="text"]').fill("A"); await page.keyboard.press("Enter"); await idle();
 check("a rehearsal mark", await count("g.reh"), 1);
 await tool("repeat-end", "bars");

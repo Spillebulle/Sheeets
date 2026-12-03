@@ -124,7 +124,7 @@ export const CHOICES = {
 export const BUILT_IN: Prefs = {
   turnBy: "both", zones: "edges", step: "page", part: 50, snap: true, animation: "none",
   surround: "theme", surroundColour: "#202124", paper: "white", margin: "none", surface: "last",
-  two: true, fit: "page", profile: "screen", print: "normal", doubts: true, card: true, keys: "all", keysSwap: false, awake: true,
+  two: true, fit: "page", profile: "10x16", print: "normal", doubts: true, card: true, keys: "all", keysSwap: false, awake: true,
   showTitle: true, showSubtitle: true, showComposer: true, showArranger: true, showPart: true, showMovement: true,
   instruments: "lines", movements: "source", rests: "source", showTempo: true, showExpression: true, showInstrument: true, texts: "printed",
   atTitle: "printed", rowTitle: "printed", sizeTitle: "normal", atSubtitle: "printed", rowSubtitle: "printed", sizeSubtitle: "normal", atComposer: "printed", rowComposer: "printed", sizeComposer: "normal", atArranger: "printed", rowArranger: "printed", sizeArranger: "normal", atPart: "printed", rowPart: "printed", sizePart: "normal", atMovement: "printed", rowMovement: "printed", sizeMovement: "normal",

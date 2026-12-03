@@ -781,7 +781,9 @@ def _op_multi_rest(tree, op) -> Done:
 
     With `count`, the rest at a bar is made that many bars long: bars are put
     in after it or taken out of it.  With `to_measure`, bars that are there
-    and empty are joined.  With `on` false a rest is its bars again."""
+    and empty are joined.  With `on` false a rest is its bars again.  With
+    `open`, some bars of it are, to write in: a rest before them and a rest
+    after them stay."""
     index = op.get("measure")
     parts = edits._even(tree, index)
     lead = parts[0]
@@ -795,6 +797,21 @@ def _op_multi_rest(tree, op) -> Done:
             _join(part, had[0], 1)
         return Done(f"the rest of {had[1]} bars at {name} written as single bars", [(p.get("id"), had[0]) for p in parts],
                     [(first, had[0], 0)])
+    if "open" in op:
+        many, (start, count) = op["open"], had
+        if count < 2:
+            raise Refused("There is no multi-bar rest there.")
+        if not isinstance(many, int) or not 1 <= many <= start + count - index:
+            raise Refused("The rest has not that many bars from there.")
+        for part in parts:
+            _join(part, start, 1)
+            if index - start > 1:
+                _join(part, start, index - start)
+            after = index + many
+            if start + count - after > 1:
+                _join(part, after, start + count - after)
+        bars = edits._bar_name(lead.findall("measure")[index], index)
+        return Done(f"the rest of {count} bars opened at {bars}", [(p.get("id"), start) for p in parts], [(first, index, 0)])
     if "to_measure" in op:
         edits._even(tree, op["to_measure"])
         start, last = sorted((index, op["to_measure"]))

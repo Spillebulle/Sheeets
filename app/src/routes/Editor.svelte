@@ -61,6 +61,7 @@
   let sign = $state.raw<Held | null>(null);
   let anchor = $state<string | null>(null);      // where a run of notes starts
   let extending = $state(false);
+  let gathering = $state(false);                 // a tap adds a note to the picked ones, as with Ctrl held
   // Where the next note goes, while writing.
   let cursor = $state.raw<{ row: number; measure: number; at: Frac } | null>(null);
 
@@ -101,6 +102,9 @@
   const picked = $derived(pickedIds.map((id) => findEvent(all, id)?.ev).filter((e): e is Ev => !!e));
   /** What is selected as a stretch of music. */
   const stretch = $derived<Range | null>(range ?? (ids.length ? spanOf(all, rows, ids) : null));
+  /** Notes picked one by one, with others between them that are not. */
+  const loose = $derived(!range && ids.length > 0 && !!stretch && (within(all, rows, stretch).some((id) => !ids.includes(id))
+    || Array.from({ length: stretch.last - stretch.measure + 1 }, (_, k) => stretch!.measure + k).some((m) => !all.some((b) => b.measure === m))));
   const barAt = $derived(sign ? { p: sign.p, measure: sign.measure } : stretch ? { p: rows[stretch.top]?.p ?? 0, measure: stretch.measure }
     : cursor ? { p: rows[cursor.row]?.p ?? 0, measure: cursor.measure } : null);
   const bar = $derived(barAt ? all.find((b) => b.p === barAt.p && b.measure === barAt.measure) ?? null : null);
@@ -353,6 +357,8 @@
   // ------------------------------------------------------------- selecting
 
   function clear() { ids = []; range = null; sign = null; anchor = null; extending = false; }
+  /** A note more among the picked ones, or one less. */
+  function toggle(id: string) { const now = pickedIds; pick(now.includes(id) ? now.filter((one) => one !== id) : [...now, id], id); }
   function pick(list: string[], from: string | null = list[0] ?? null) {
     ids = list; anchor = from; range = null; sign = null;
     const one = list.length === 1 ? findEvent(all, list[0]) : null;
@@ -369,6 +375,11 @@
   function tapped(tap: Tap) {
     menu = false;
     const { where } = tap;
+    if (tap.ctrl || gathering) {
+      const ev = tap.note ? findEvent(all, tap.note)?.ev : undefined;
+      if (ev && !ev.whole_bar) queue(async () => { await ensure(range); toggle(ev.id); });
+      return;
+    }
     if (write && where && !tap.onHead && !tap.shift && !extending) { place(tap); return; }
     const barHere = () => barsRange(where!.box.row, where!.box.row, where!.box.measure, where!.box.upTo - 1);
     if ((tap.shift || extending) && stretch) {
@@ -380,8 +391,7 @@
     if (tap.sign && !tap.note) { ids = []; range = null; sign = tap.sign; return; }
     if (tap.note) {
       const ev = findEvent(all, tap.note)?.ev;
-      if (tap.ctrl) pick(ids.includes(tap.note) ? ids.filter((s) => s !== tap.note) : [...ids, tap.note], tap.note);
-      else if (ev?.whole_bar && where) pickRange(barHere());
+      if (ev?.whole_bar && where) pickRange(barHere());
       else pick([tap.note]);
       return;
     }
@@ -450,6 +460,8 @@
 
   function place(tap: Tap) {
     const { bar: b, staff, position, box } = tap.where!, pitch = pitchOf(position);
+    const rest = restAt(b.measure, b.p);
+    if (rest?.joined) { askOpen(rest, rest.first + Math.min(rest.count - 1, Math.max(0, Math.floor(((tap.x - box.left) / (box.right - box.left)) * rest.count))), box.row); return; }
     if (!full) return placeBetween(tap);
     const at = writeAt(tap.drawn, bars, b, box, staff, palette.layer, tap.x, chosen);
     const there = b.events.filter((e) => e.staff === staff && e.layer === palette.layer && !e.grace && !e.rest && cmp(parse(e.onset), at) === 0);
@@ -501,6 +513,44 @@
     if (b) await work(b, rows[row].staff, at);
   }
 
+  // ------------------------------------------------- inside a multi-bar rest
+
+  /** A rest of several bars: in the file as one (`joined`), or empty bars. */
+  type Rest = { first: number; count: number; joined: boolean };
+  function restAt(measure: number, p: number): Rest | null {
+    const b = all.find((x) => x.p === p && x.multi_rest > 1 && x.measure <= measure && measure < x.measure + x.multi_rest);
+    return b ? { first: b.measure, count: b.multi_rest, joined: true } : null;
+  }
+  /** What is selected, where that is a rest of several bars and nothing else. */
+  const resting = $derived.by<Rest | null>(() => {
+    if (!range || !wholeBars(range) || range.last < range.measure) return null;
+    const one = restAt(range.measure, rows[range.top]?.p ?? 0);
+    if (one) return range.last < one.first + one.count ? one : null;
+    if (range.last === range.measure) return null;
+    const inside = all.filter((b) => b.measure >= range!.measure && b.measure <= range!.last);
+    return inside.length && inside.every((b) => b.events.every((e) => e.rest)) ? { first: range.measure, count: range.last - range.measure + 1, joined: false } : null;
+  });
+  /** Which bar of a rest to write in: it is opened there, and what is before
+   *  and after it stays a rest. */
+  function askOpen(rest: Rest, at = rest.first + Math.floor(rest.count / 2), row = stretch?.top ?? cursor?.row ?? 0) {
+    const last = rest.first + rest.count - 1;
+    question = { title: "Write inside the rest", done: "Open it there",
+      fields: [{ name: "bar", label: `Bar, ${barName(rest.first)} to ${barName(last)}`, value: barName(at), kind: "number", short: true },
+        { name: "many", label: "How many bars", value: "1", kind: "number", short: true }],
+      hint: "The bars before and after stay a rest.",
+      go: (v) => {
+        let from = -1;
+        for (let m = rest.first; m <= last; m++) if (barName(m) === v.bar.trim()) { from = m; break; }
+        const many = count(v.many);
+        if (from < 0 || !many) { note = `The rest is bars ${barName(rest.first)} to ${barName(last)}.`; return; }
+        const there = () => { write = true; clear(); cursor = { row, measure: from, at: ZERO }; };
+        answer(async () => {
+          if (rest.joined) await act([{ op: "multi-rest", measure: from, open: Math.min(many, last - from + 1) }], { then: there });
+          else { there(); if (!bars.some((b) => b.measure === from)) await refresh({ focus: { part: rows[row]?.p ?? 0, measure: from } }); await settle(); }
+        });
+      } };
+  }
+
   // ------------------------------------------------------------- the tools
 
   /** An edit of the selected notes: one operation for each bar. */
@@ -535,9 +585,19 @@
     // From the last to the first, so that what one lets go of is not counted
     // among the next one's notes.
     const list = pickedIds.map((id) => findEvent(all, id)!).filter((f) => !f.ev.chord && !f.ev.grace).reverse();
-    const held = stretch;
+    const held = stretch, apart = loose, places = list.map(({ bar: b, ev }) => ({ measure: b.measure, p: b.p, ev }));
     return act(list.map(({ bar: b, ev }) => ({ op: "length", ...beside(b), note: ev.i, ...fields })), {
-      then: (got) => { sign = null; if (held && list.length > 1) { range = held; ids = []; } else { range = null; ids = got.select; } } });
+      then: (got) => {
+        sign = null;
+        if (apart) { range = null; ids = again(got, places); }
+        else if (held && list.length > 1) { range = held; ids = []; } else { range = null; ids = got.select; }
+      } });
+  }
+
+  /** Notes found again by where they stand, when their numbers have moved. */
+  function again(got: Preview, places: { measure: number; p: number; ev: Ev }[]): string[] {
+    return places.flatMap(({ measure, p, ev }) => got.bars.find((b) => b.measure === measure && b.p === p)?.events
+      .filter((e) => e.onset === ev.onset && e.staff === ev.staff && e.layer === ev.layer && e.position === ev.position && !e.grace).map((e) => e.id).slice(0, 1) ?? []);
   }
 
   async function remove(): Promise<unknown> {
@@ -573,11 +633,13 @@
 
   async function copy(cut = false) {
     if (!version || !stretch || !piece) return;
-    const of = stretch, n = of.last - of.measure + 1, said = wholeBars(of) ? `${n} bar${n === 1 ? "" : "s"}` : "a passage";
-    const passage = await api.post<Passage>(`/api/versions/${version.id}/edit/copy`, { ops: flat(history), range: rangeFields(of, rows) });
+    const of = stretch, n = of.last - of.measure + 1, apart = loose,
+      said = apart ? `${ids.length} note${ids.length === 1 ? "" : "s"}` : wholeBars(of) ? `${n} bar${n === 1 ? "" : "s"}` : "a passage";
+    const passage = await api.post<Passage>(`/api/versions/${version.id}/edit/copy`, { ops: flat(history), range: { ...rangeFields(of, rows), ...(apart ? { only: ids } : {}) } });
     clip = { passage, from: piece.title, said };
     keepClip(clip);
-    if (cut) await act([{ op: "clear", ...rangeFields(of, rows) }], { keep: true });
+    if (cut && apart) await remove();
+    else if (cut) await act([{ op: "clear", ...rangeFields(of, rows) }], { keep: true });
     note = cut ? `Cut ${said}. It can be pasted here or in another piece.` : `Copied ${said}. It can be pasted here or in another piece.`;
   }
   async function paste(as?: "before" | "after") {
@@ -613,9 +675,10 @@
     if (!preview) return;
     switch (cmd.do) {
       // these ask the server nothing, and need not wait for it
-      case "escape": if (question) question = null; else if (extending) extending = false; else if (write) write = false; else clear(); return;
-      case "write": if (write) write = false; else start(); return;
-      case "extend": extending = !extending; return;
+      case "escape": if (question) question = null; else if (extending || gathering) extending = gathering = false; else if (write) write = false; else clear(); return;
+      case "write": gathering = false; if (write) write = false; else start(); return;
+      case "extend": extending = !extending; gathering = false; return;
+      case "gather": gathering = !gathering; extending = false; write = false; return;
       case "voice": palette = { ...palette, layer: cmd.layer }; if (!write) start(); return;
       case "play": listen?.toggle(); return;
       case "full": full = !full; remember(`sheeets.full.${pieceId}`, full ? "1" : "0"); return;
@@ -643,7 +706,7 @@
         return pick([to]);
       }
       case "move": return none ? undefined : range ? act([{ op: "transpose", ...rangeFields(range, rows), steps: cmd.steps }], { keep: true }) : on("move", { steps: cmd.steps }, true);
-      case "transpose": return stretch ? act([{ op: "transpose", ...rangeFields(stretch, rows), ...(cmd.steps ? { steps: cmd.steps } : { semitones: cmd.semitones }) }], { keep: true }) : undefined;
+      case "transpose": return stretch ? act([{ op: "transpose", ...rangeFields(stretch, rows), ...(loose ? { only: ids } : {}), ...(cmd.steps ? { steps: cmd.steps } : { semitones: cmd.semitones }) }], { keep: true }) : undefined;
       case "length": return setLength(cmd.type, null);
       case "dot": return setLength(null, ((none || (write && full) ? palette.dots : (shared(picked, "dots") as number | undefined) ?? 0) + 1) % 3);
       case "rest":
@@ -714,7 +777,7 @@
       case "repeat": {
         if (!stretch) return;
         const of = stretch, n = of.last - of.measure + 1;
-        return act([{ op: "repeat", ...rangeFields(of, rows) }], wholeBars(of)
+        return act([{ op: "repeat", ...rangeFields(of, rows), ...(loose ? { only: ids } : {}) }], wholeBars(of) && !loose
           ? { then: (got) => { ids = []; sign = null; range = barsRange(of.top, of.bottom, of.last + 1, Math.min(of.last + n, got.measures - 1)); } } : {});
       }
       case "bars-out": {
@@ -854,6 +917,7 @@
           }) };
         return;
       }
+      case "open": if (resting) askOpen(resting); return;
       case "rest":
         question = { title: "Multi-bar rest", done: "Write", fields: [{ name: "count", label: "Bars", value: String(b.multi_rest > 1 ? b.multi_rest : 8), kind: "number", short: true }],
           hint: "The rest at this bar is made that many bars long: bars are put in after it or taken out of it. To join empty bars that are there, select them first.",
@@ -931,6 +995,7 @@
     const tuple = picked.length ? shared(picked, "tuplet") : null;
     if (tuple) out.add(`tuplet-${tuple[0]}`);
     if (extending) out.add("extend");
+    if (gathering) out.add("gather");
     if (bar) {
       const at = picked.length ? parse(picked[0].onset) : ZERO;
       for (const s of bar.signs) if (s.kind === "dynamic" && cmp(parse(s.at), at) === 0) out.add(`dyn-${s.text}`);
@@ -947,6 +1012,7 @@
   const barName = (m: number) => preview?.numbers[m] ?? String(m + 1);
   const hint = $derived.by(() => {
     if (extending) return "Tap where the selection is to end";
+    if (gathering) return `${picked.length ? `${picked.length} picked. ` : ""}Tap notes to pick them, and again to leave them out`;
     if (sign) return "A sign is selected";
     if (write) return full ? "Tap the staff, or type A to G" : "Tap between the notes to put one in";
     if (range) return range.measure === range.last ? `${wholeBars(range) ? "Bar" : "In bar"} ${barName(range.measure)}` : `Bars ${barName(range.measure)} to ${barName(range.last)}`;
@@ -1066,7 +1132,7 @@
     <div class="stage" bind:clientWidth={stageW} style:background={surround}>
       {#if preview}
         <Sheet bind:this={sheet} svg={preview.svg} {bars} {rows} through={preview.through} width={pageW} {aspect} paper={values.paper} bind:zoom
-          selection={pickedIds} range={range ?? (write ? null : stretch)} {sign} caret={write ? cursor : null}
+          selection={pickedIds} range={range ?? (write || loose ? null : stretch)} {sign} caret={write ? cursor : null}
           short={flags.map((f) => f.measure)} doubts={doubtBars} {heard} writing={write} ontap={tapped} onrange={pickRange} />
         <div class="pages">
           <Listen bind:this={listen} from={() => barAt?.measure ?? bars[0]?.measure ?? 0} onbar={playing} onfail={(why) => (note = why)}
@@ -1090,6 +1156,16 @@
       {#if sign.what === "text"}<button class="btn outline" onclick={changeSign}>Change…</button>{/if}
       <button class="btn outline" onclick={() => queue(otherSide)}>{(sign.what === "text" ? sign.said.placement : sign.sign.placement) === "above" ? "Put it below" : "Put it above"}</button>
       <button class="btn danger" onclick={() => run({ do: "delete" })}><Trash2 size={16} strokeWidth={1.5} />Take it out</button>
+    </div>
+  {/if}
+  {#if resting && !question && !write}
+    <div class="signs" data-resting>
+      <b>{resting.joined ? `A rest of ${resting.count} bars` : `${resting.count} empty bars`}, {barName(resting.first)} to {barName(resting.first + resting.count - 1)}</b>
+      <button class="btn primary" onclick={() => run({ do: "ask", what: "open" })} title="Open the rest at one bar; what is before and after stays a rest">Write inside it…</button>
+      {#if resting.joined}
+        <button class="btn outline" onclick={() => run({ do: "ask", what: "rest" })}>Make it longer or shorter…</button>
+        <button class="btn outline" onclick={() => run({ do: "single-rests" })}>Single bars</button>
+      {:else}<button class="btn outline" onclick={() => run({ do: "joined-rest" })}>Join them</button>{/if}
     </div>
   {/if}
   {#if question}<Ask {question} onclose={() => (question = null)} />{/if}

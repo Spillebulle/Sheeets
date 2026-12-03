@@ -6,7 +6,7 @@ The house mark (STYLE-GUIDE section 11, as Brokey and Umber draw theirs): a
 rounded square in the app's accent with one Lucide glyph in it, near black and
 heavy, as Heft, Muster and Windup have theirs.  The
 accent is read out of the interface's own `tokens.css`, so the icon cannot
-drift from the app; the glyph is Lucide's `music`, copied from
+drift from the app; the glyph is Lucide's `file-music`, which the owner chose, copied from
 @lucide/svelte 1.71.0 (ISC).
 
 Android lays its own shape over an icon, so it gets the glyph and the colour
@@ -47,10 +47,8 @@ STROKE = 2.4           # in Lucide's 24 units
 INK = "#111214"
 # Android shows the middle 72 of 108 units and may cut that to a circle.
 ANDROID_SHARE = GLYPH_SHARE * 72 / 108 * 0.88
-GLYPH = ('<path d="M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19"/>'
-         '<circle cx="18" cy="16" r="3"/><circle cx="6" cy="19" r="3"/>')
-# The glyph's own ink is not centred in Lucide's 24-unit box (it spans x 3 to
-# 21 and y 2 to 22), so the box is, and that is how every Lucide icon sits.
+GLYPH = ('<path d="M11.65 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v10.35"/>'
+         '<path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M8 20v-7l3 1.474"/><circle cx="6" cy="20" r="2"/>')
 
 
 def oklch_to_srgb(L: float, C: float, h: float) -> tuple[int, int, int]:

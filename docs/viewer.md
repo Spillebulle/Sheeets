@@ -65,11 +65,12 @@ again or the network comes back; there is no timer, so not at the very moment.
   animation takes about a sixth of a second; the page turned to is drawn
   before the turn either way, and a second turn does not wait for the first
   to finish moving. A device set to reduce motion shows every turn at once.
-- **Paper shape** (the engraving only): as it comes, the shape of this tablet's
-  whole screen held upright; on a computer, A4. Or one by its numbers, which
-  is the same paper on every device: 10:16, 9:16, 3:4, A4, Letter, 16:10 lying
-  down. The pages do not change when the tablet is turned. **Dynamic** lays
-  them out again for the space there is, also when it is turned.
+- **Paper shape** (the engraving only): as it comes 10:16. 10:16, 9:16, 3:4,
+  A4, Letter and 16:10 lying down are the same paper, and so the same pages,
+  on every device, whichever way it is held. **Each device's own screen** is
+  that tablet's whole screen held upright, and A4 on a computer. **Dynamic**
+  lays the pages out again for the space there is, also when the device is
+  turned.
 - **Print size** (the engraving only): Normal or Large (notes 1.4 times the
   size, fewer bars on a page).
 

@@ -16,10 +16,10 @@ export type Command =
   | { do: "barline"; kind: string } | { do: "ending"; number: string } | { do: "jump"; kind: string }
   | { do: "joined-rest" } | { do: "single-rests" }
   | { do: "copy" } | { do: "cut" } | { do: "paste"; new?: "before" | "after" } | { do: "repeat" } | { do: "bars-out" }
-  | { do: "transpose"; steps?: number; semitones?: number } | { do: "extend" }
+  | { do: "transpose"; steps?: number; semitones?: number } | { do: "extend" } | { do: "gather" }
   | { do: "ask"; what: Asking };
 export type Asking = "tempo" | "expression" | "instrument" | "rehearsal" | "lyric" | "chord" | "sticking" | "time" | "key" | "clef"
-  | "rest" | "pickup" | "bars" | "ending" | "repeat-end" | "transpose";
+  | "rest" | "open" | "pickup" | "bars" | "ending" | "repeat-end" | "transpose";
 
 /** What a button needs to have selected before it can be pressed. */
 export type Needs = "notes" | "writing" | "bar" | "range" | "kept" | null;
@@ -180,7 +180,7 @@ export const TABS: Tab[] = [
     { label: "Move", tools: [
       tool("octave-up", "Up an octave (Ctrl+↑)", { do: "transpose", steps: 7 }, "Octave up", "range"), tool("octave-down", "Down an octave (Ctrl+↓)", { do: "transpose", steps: -7 }, "Octave down", "range"),
       tool("transpose", "Move it by half tones", { do: "ask", what: "transpose" }, "Transpose…", "range") ] },
-    { label: "Select", tools: [ tool("extend", "Select up to the next place tapped", { do: "extend" }, "Up to…", "range"), tool("all", "The whole piece (Ctrl+A)", { do: "all" }, "Everything", null) ] } ] },
+    { label: "Select", tools: [ tool("gather", "Pick notes one by one: each tap adds a note or leaves it out (or hold Ctrl)", { do: "gather" }, "One by one", null), tool("extend", "Select up to the next place tapped", { do: "extend" }, "Up to…", "range"), tool("all", "The whole piece (Ctrl+A)", { do: "all" }, "Everything", null) ] } ] },
 ];
 
 /** The staves an instrument of a new piece has (`sheeets.blank`). */

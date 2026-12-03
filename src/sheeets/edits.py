@@ -620,6 +620,16 @@ def _op_duration(tree, op) -> Done:
                 [(part.get("id"), index)], [(part.get("id"), index, i) for i in picked])
 
 
+def silence(note: ET.Element) -> None:
+    """A note made a rest of its length."""
+    head = note.find("pitch") if note.find("pitch") is not None else note.find("unpitched")
+    at = list(note).index(head) if head is not None else 0
+    if head is not None:
+        note.remove(head)
+    note.insert(at, ET.Element("rest"))
+    _drop(note, "chord", "tie", "stem", "notehead", "beam", "accidental", "notations", "lyric")
+
+
 def _op_rest(tree, op) -> Done:
     part, index, measure, notes, picked = _targets(tree, op)
     heads = sorted({_group(notes, i)[0] for i in picked})
@@ -632,12 +642,7 @@ def _op_rest(tree, op) -> Done:
         for k in group[1:]:
             measure.remove(notes[k])
         if not _is_rest(note):
-            head = note.find("pitch") if note.find("pitch") is not None else note.find("unpitched")
-            at = list(note).index(head) if head is not None else 0
-            if head is not None:
-                note.remove(head)
-            note.insert(at, ET.Element("rest"))
-            _drop(note, "tie", "stem", "notehead", "beam", "accidental", "notations", "lyric")
+            silence(note)
         made.append(note)
     rebeam(measure, frames(part)[index])
     after = measure.findall("note")

@@ -293,3 +293,46 @@ def test_a_file_written_back_by_these_edits_is_still_in_order():
         ranks = [edits._ORDER.index(c.tag) for c in node]
         assert ranks == sorted(ranks), ET.tostring(node)
     assert state(tree)["adds_up"]
+
+
+# ------------------------------------------------------------ notes one by one
+
+
+def one_by_one(tree, *picked, **span):
+    return json.loads(json.dumps(passages.copied(tree, {"part": "P1", "measure": 0, **span, "only": [f"n-0-{m}-{i}" for m, i in picked]})))
+
+
+def test_single_notes_are_pasted_with_what_lies_between_them_left_alone():
+    tree = score(FOUR, FOUR.replace(">G<", ">C<"))
+    was = told(tree, 1)
+    held = one_by_one(tree, (0, 0), (0, 2), to_onset="3")
+    assert held["loose"] and not held["whole"]
+    done = do(tree, "paste", measure=1, passage=held)
+    now = told(tree, 1)
+    assert [now[0], now[2]] == [told(tree, 0)[0], told(tree, 0)[2]] and [now[1], now[3]] == [was[1], was[3]]
+    assert len(done.select) == 2 and full(tree) and "2 notes" in done.said
+
+
+def test_one_note_of_a_chord_is_copied_alone():
+    tree = score(note("C4", "half", 8) + note("E4", "half", 8).replace("<note>", "<note><chord/>") + note("G4", "half", 8), FOUR)
+    do(tree, "paste", measure=1, passage=one_by_one(tree, (0, 1), to_onset="2"))
+    assert told(tree, 1)[0] == "E4 half" and full(tree)
+
+
+def test_a_picked_note_of_a_triplet_brings_the_triplet_with_rests():
+    tree = score(FOUR, FOUR)
+    do(tree, "divide", note=0, actual=3)
+    for k in (1, 2):
+        do(tree, "write", onset=f"{k}/3", step="A", octave=4, type="eighth")
+    do(tree, "paste", measure=1, passage=one_by_one(tree, (0, 1), to_onset="1"))
+    assert full(tree)
+    assert [("rest" in t) for t in told(tree, 1)[:3]] == [True, False, True]
+
+
+def test_only_the_picked_notes_are_transposed_and_no_note_is_refused():
+    tree = score(FOUR)
+    was = told(tree)
+    do(tree, "transpose", steps=1, only=["n-0-0-1"])
+    assert [a != b for a, b in zip(was, told(tree))] == [False, True, False, False]
+    with pytest.raises(Refused):
+        passages.copied(tree, {"part": "P1", "measure": 0, "only": []})

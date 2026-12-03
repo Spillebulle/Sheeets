@@ -171,7 +171,7 @@ npm run app:dev                              # the shell on the Vite dev server
 `SHEEETS_APP_ORIGINS=http://localhost:5173`.
 
 The icon is drawn by `python tools/make_icons.py` (the accent out of
-`tokens.css`, Lucide's `music` glyph; Android's glyph and ground apart, and the
+`tokens.css`, Lucide's `file-music` glyph; Android's glyph and ground apart, and the
 favicon) and is checked in; run it again only if
 the accent or the glyph changes.
 

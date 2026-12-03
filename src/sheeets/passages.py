@@ -632,8 +632,15 @@ def _cut(part: ET.Element, gone: list[ET.Element], at: int) -> None:
 
 def copied(tree: ET.ElementTree, op: dict) -> dict:
     """The music of a range as a passage: plain data to be kept anywhere and
-    laid down by `paste`, in this piece or another."""
+    laid down by `paste`, in this piece or another.
+
+    With `only`, notes by name (`edits.note_id`), it is those and nothing
+    between them, and `paste` leaves alone what lies between them there."""
     over, (first, start), (last, end), whole = _range(tree, op)
+    only = op.get("only")
+    if only is not None and (not isinstance(only, list) or not only):
+        raise Refused("There is no note in what is selected.")
+    number = {id(p): k for k, p in enumerate(edits._parts(tree))}
     lead = over[0][0]
     made = {id(p): edits.frames(p) for p, _ in over}
     bars, begins, now = [], {}, -start
@@ -652,6 +659,9 @@ def copied(tree: ET.ElementTree, op: dict) -> dict:
         signs: list[tuple[Fraction, ET.Element]] = []
         for index in range(first, last + 1):
             bar = streams.read(copy.deepcopy(part.findall("measure")[index]), made[id(part)][index])
+            if only is not None:
+                _keep_only(bar, {i for i in range(len(bar.measure.findall("note")))
+                                 if edits.note_id(number[id(part)], index, i) in only})
             a, b = (start if index == first else ZERO), (end if index == last else bar.length)
             for key, slots in bar.voices.items():
                 if key[1] != staff:
@@ -675,7 +685,7 @@ def copied(tree: ET.ElementTree, op: dict) -> dict:
                     if pieces:
                         voices.setdefault(key, []).extend(pieces)
             signs += [(at + begins[index], e) for at, e in _signs(bar, staff, a, b)
-                      if not edits._movement_mark(e)]
+                      if only is None and not edits._movement_mark(e)]
         _balanced(voices, signs)
         clef = frame.clefs.get(staff) or ("G", 2, 0)
 
@@ -689,7 +699,35 @@ def copied(tree: ET.ElementTree, op: dict) -> dict:
                          "graces": [text(n) for n in s.graces]} for s in voices[key]]
                        for key in sorted(voices, key=lambda k: streams._rank(k[0]))],
             "signs": [{"at": str(at), "xml": text(e)} for at, e in signs]})
-    return {"format": 1, "length": str(begins[last] + end), "whole": whole, "bars": bars, "staves": out}
+    return {"format": 1, "length": str(begins[last] + end), "whole": whole and only is None, "bars": bars, "staves": out,
+            **({"loose": True} if only is not None else {})}
+
+
+def _keep_only(bar: streams.Bar, picked: set[int]) -> None:
+    """A bar with nothing but the picked notes in it; the rest of a tuplet one
+    of them is in are rests, as a tuplet is whole or it is nothing."""
+    notes = bar.measure.findall("note")
+    wanted = {id(notes[i]) for i in picked}
+    for key, slots in bar.voices.items():
+        groups = [slots[x:y] for x, y in streams.tuplets(slots)]
+        kept = []
+        for slot in slots:
+            mine = [n for n in slot.notes if id(n) in wanted]
+            slot.graces = [n for n in slot.graces if id(n) in wanted or mine]
+            if mine:
+                if mine[0] is not slot.notes[0]:
+                    edits._drop(mine[0], "chord")
+                slot.notes = mine
+            elif any(slot in g and any(id(n) in wanted for s in g for n in s.notes) for g in groups):
+                slot.graces, slot.notes = [], slot.notes[:1]
+                if slot.notes and not slot.rest:
+                    edits.silence(slot.notes[0])
+            elif not slot.graces:
+                continue
+            elif slot.length:
+                slot = Slot(slot.at, ZERO, [], slot.graces)
+            kept.append(slot)
+        bar.voices[key] = kept
 
 
 def _balanced(voices: dict[tuple, list[Slot]], signs: list[tuple[Fraction, ET.Element]]) -> None:
@@ -736,7 +774,7 @@ def _passage(data) -> dict:
         return made
 
     try:
-        made = {"length": Fraction(str(data["length"])), "whole": bool(data.get("whole")),
+        made = {"length": Fraction(str(data["length"])), "whole": bool(data.get("whole")), "loose": bool(data.get("loose")),
                 "bars": [{"time": b.get("time"), "barlines": [element(x, "barline") for x in b.get("barlines", [])]}
                          for b in data["bars"]],
                 "staves": [{
@@ -776,15 +814,21 @@ def _op_paste(tree, op) -> Done:
         at, index = ZERO, index + (new == "after")
         _new_bars(tree, index, passage)
     touched: set[tuple[str, int]] = set()
-    first = None
+    laid = []
     for (into, staff), held in zip(over, passage["staves"]):
         _as_written(held, edits.frames(into)[index], staff)
         _numbered(into, index, held)
         for layer, slots in enumerate(held["voices"] or [[]], start=1):
             key = voice_key(into, staff, layer)
-            put = lay(tree, into, index, at, key, slots, passage["length"])
-            first = first or ((into, put, key) if put else None)
-            touched |= {(into.get("id"), m) for m, _ in put}
+            runs = _runs(slots) if passage["loose"] else [(ZERO, slots, passage["length"])]
+            for begin, run, length in runs:
+                k, place = _walk(into, index, at, begin)
+                put = lay(tree, into, k, place, key, run, length)
+                if put:
+                    laid.append((into, put, key))
+                touched |= {(into.get("id"), m) for m, _ in put}
+        if passage["loose"]:
+            continue
         _other_voices(into, index, at, passage["length"], staff, max(1, len(held["voices"])))
         touched |= _lay_signs(into, index, at, staff, held["signs"], passage["length"], bool(new))
         last, _ = _walk(into, index, at, passage["length"])
@@ -792,9 +836,26 @@ def _op_paste(tree, op) -> Done:
     staff_text.mend_lines(tree)
     staff_text.renumber(tree)
     name = edits._bar_name(part.findall("measure")[index], index)
+    if passage["loose"]:
+        picked = [one for each in laid for one in _selected(*each)]
+        return Done(f"{edits._count(len(picked), 'note')} pasted at {name}", sorted(touched), picked)
     count = edits._count(len(passage["bars"]), "bar")
     return Done(f"{count} put in at {name}" if new else f"a passage of {count} pasted at {name}",
-                sorted(touched), _selected(*first)[:1] if first else [])
+                sorted(touched), _selected(*laid[0])[:1] if laid else [])
+
+
+def _runs(slots: list[Slot]) -> list[tuple[Fraction, list[Slot], Fraction]]:
+    """Single notes as the runs of them with nothing between: (where it begins,
+    its notes counted from there, how long it is)."""
+    out: list[tuple[Fraction, list[Slot], Fraction]] = []
+    for slot in sorted((s for s in slots if s.length), key=lambda s: s.at):
+        if out and out[-1][0] + out[-1][2] == slot.at:
+            begin, run, length = out.pop()
+        else:
+            begin, run, length = slot.at, [], ZERO
+        run.append(Slot(slot.at - begin, slot.length, slot.notes, slot.graces))
+        out.append((begin, run, length + slot.length))
+    return out
 
 
 def _new_bars(tree, first: int, passage: dict) -> None:
@@ -978,9 +1039,11 @@ def _op_transpose(tree, op) -> Done:
             isinstance(half, int) and 0 < abs(half) <= 48):
         raise Refused("Say how far.")
     moved, touched = 0, []
+    only, number = op.get("only"), {id(p): k for k, p in enumerate(edits._parts(tree))}
     for part, staff in over:
         for k in range(first, last + 1):
             measure = part.findall("measure")[k]
+            names = {id(n): edits.note_id(number[id(part)], k, i) for i, n in enumerate(measure.findall("note"))}
             frame = edits.frames(part)[k]
             bar = streams.read(measure, frame)
             a, b = (start if k == first else ZERO), (end if k == last else bar.length)
@@ -989,7 +1052,7 @@ def _op_transpose(tree, op) -> Done:
             for note in [n for key, slots in bar.voices.items() if key[1] == staff for s in slots
                          if a <= s.at < b for n in [*s.graces, *s.notes]]:
                 where = edits._position(note)
-                if where is None:
+                if where is None or (only is not None and names[id(note)] not in only):
                     continue
                 if steps:
                     to, alter = where + steps, keyed[edits.STEPS[(where + steps) % 7]]

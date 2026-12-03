@@ -215,6 +215,20 @@ def test_a_rest_of_many_bars_is_written_in_one_go_and_made_longer_and_shorter():
         do(tree, "multi-rest", measure=0, count=4)
 
 
+def test_a_rest_is_opened_in_the_middle_and_stays_a_rest_on_both_sides():
+    tree = score(FOUR, EMPTY, FOUR)
+    do(tree, "multi-rest", measure=1, count=12)
+    done = do(tree, "multi-rest", measure=6, open=1)
+    assert joined(tree) == [(1, 5), (7, 6)] and len(numbers(tree)) == 14 and done.select == [("P1", 6, 0)]
+    do(tree, "write", measure=6, onset="0", step="C", octave=4)
+    assert joined(tree) == [(1, 5), (7, 6)]
+    do(tree, "multi-rest", measure=1, open=4)               # one bar left is a bar's rest
+    assert joined(tree) == [(7, 6)]
+    for at, many in ((7, 9), (7, 0), (0, 1)):
+        with pytest.raises(Refused):
+            do(tree, "multi-rest", measure=at, open=many)
+
+
 def test_empty_bars_that_are_there_are_joined():
     tree = score(FOUR, EMPTY, EMPTY, EMPTY, FOUR)
     do(tree, "multi-rest", measure=3, to_measure=1)
