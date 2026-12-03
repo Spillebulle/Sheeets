@@ -145,7 +145,7 @@ def test_a_note_that_does_not_exist_is_refused_and_so_is_a_bar():
     with pytest.raises(Refused, match="no such part"):
         edits.apply(tree, {"op": "move", "part": "P9", "measure": 0, "notes": [0], "steps": 1})
     with pytest.raises(Refused, match="no such edit"):
-        edits.apply(tree, {"op": "transpose"})
+        edits.apply(tree, {"op": "whistle"})
 
 
 # --------------------------------------------------------------- duration

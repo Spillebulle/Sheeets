@@ -71,11 +71,9 @@ WAS, EDITED = "sheeets-was", "sheeets-edited"
 # What `EDITED` says of a bar that may be wider or narrower than it was, and
 # the edits that leave every bar as wide as it is.
 WIDER = "wider"
-_AS_WIDE = {"pitch", "move", "head", "tie", "tremolo", "fermata", "text", "front"}
+_AS_WIDE = {"pitch", "move", "head", "tie", "tremolo", "fermata", "text", "front", "mark", "sticking",
+            "dynamic", "line", "slur", "trill-line", "chord-symbol", "jump", "sign"}
 BAR_OPS = {"insert-bar", "delete-bar", "duplicate-bar"}
-OPS = ("pitch", "move", "duration", "rest", "note", "head", "tie", "tuplet", "tremolo",
-       "accidental", "insert", "delete", "insert-bar", "delete-bar", "duplicate-bar",
-       "time", "clef", "key", "front", "movement", "fermata", "text")
 
 
 # ------------------------------------------------------------------ helpers
@@ -386,6 +384,8 @@ def bar_state(measure: ET.Element, frame: Frame) -> dict:
             reach = max(reach, cursor)
     if expected is None or (any_note and only_bar_rests):
         fine = True
+    elif measure.get("implicit") == "yes":          # a pickup is as long as it is
+        fine = reach <= expected
     else:
         fine = reach == expected and all(end <= expected for end in ends.values())
     return {"expected": expected, "length": reach, "adds_up": fine,
@@ -493,9 +493,43 @@ def _count(n: int, one: str, many: str | None = None) -> str:
     return f"{n} {one if n == 1 else many or one + 's'}"
 
 
+def raised(part: ET.Element, index: int) -> dict[int, int]:
+    """How many octaves the notes of a bar sound above where they are written,
+    by `id` of the note: those under an octave line.  MusicXML has the sound."""
+    if part.find(".//octave-shift") is None:
+        return {}
+    from . import streams
+    now: dict[int, int] = {}
+    measures = part.findall("measure")
+    for measure in measures[:index]:
+        for direction in measure.findall("direction"):
+            _shift(direction, now)
+    bar = streams.read(measures[index], frames(part)[index])
+    changes = [(Fraction(-1) if any(c is d for c in bar.head) else Fraction(0), d) for d in bar.head
+               if d.tag == "direction"] + [(h.at, h.element) for h in bar.hung if h.element.tag == "direction"]
+    out: dict[int, int] = {}
+    for (_voice_, staff), slots in bar.voices.items():
+        for slot in slots:
+            held = dict(now)
+            for at, direction in sorted(changes, key=lambda c: c[0]):
+                if at <= slot.at:
+                    _shift(direction, held)
+            if held.get(staff):
+                out.update({id(n): held[staff] for n in [*slot.graces, *slot.notes]})
+    return out
+
+
+def _shift(direction: ET.Element, now: dict[int, int]) -> None:
+    staff = _int(direction.findtext("staff"), 1) or 1
+    for node in direction.findall("direction-type/octave-shift"):
+        octaves = {"8": 1, "15": 2, "22": 3}.get(node.get("size", "8"), 1)
+        now[staff] = {"down": octaves, "up": -octaves}.get(node.get("type"), 0)
+
+
 def _op_pitch(tree, op) -> Done:
     part, index, measure, notes, picked = _targets(tree, op)
     frame = frames(part)[index]
+    above = raised(part, index)
     moved = 0
     for i in picked:
         note = notes[i]
@@ -509,7 +543,7 @@ def _op_pitch(tree, op) -> Done:
             step, octave = op.get("step"), op.get("octave")
             if step not in STEPS or not isinstance(octave, int):
                 raise Refused("A pitch is a letter from A to G and an octave.")
-            target = octave * 7 + STEPS.index(step)
+            target = (octave + above.get(id(note), 0)) * 7 + STEPS.index(step)
             if _is_rest(note):
                 _rest_to_note(part, index, measure, note, frame, target)
                 moved += 1
@@ -618,10 +652,12 @@ def _op_note(tree, op) -> Done:
     if step not in STEPS or not isinstance(octave, int):
         raise Refused("A pitch is a letter from A to G and an octave.")
     frame = frames(part)[index]
+    above = raised(part, index)
     for i in picked:
         if not _is_rest(notes[i]):
             raise Refused("This is a note already.")
-        _rest_to_note(part, index, measure, notes[i], frame, octave * 7 + STEPS.index(step))
+        _rest_to_note(part, index, measure, notes[i], frame,
+                      (octave + above.get(id(notes[i]), 0)) * 7 + STEPS.index(step))
     rebeam(measure, frames(part)[index])
     return Done(f"{_count(len(picked), 'rest')} made a note in {_bar_name(measure, index)}",
                 [(part.get("id"), index)], [(part.get("id"), index, i) for i in picked])
@@ -921,6 +957,8 @@ def _op_insert(tree, op) -> Done:
     if not is_rest and (step not in STEPS or not isinstance(octave, int)):
         raise Refused("A pitch is a letter from A to G and an octave.")
     base = notes[after] if after >= 0 else (notes[0] if notes else None)
+    if not is_rest and base is not None:
+        octave += raised(part, index).get(id(base), 0)
     voice, staff = _voice(base) if base is not None else ("1", 1)
     if op.get("voice"):
         voice = str(op["voice"])
@@ -1461,7 +1499,10 @@ def apply(tree: ET.ElementTree, op: dict) -> Done:
     `Refused` the tree may be half changed: apply to a copy."""
     if not isinstance(op, dict) or op.get("op") not in _APPLY:
         raise Refused("There is no such edit.")
+    joined = signs.snapshot_rests(tree)
     done = _APPLY[op["op"]](tree, op)
+    if op["op"] != "multi-rest":            # which is about the rest itself
+        signs.kept_rests(joined)
     for part_id, index in done.bars:
         measures = _part(tree, part_id).findall("measure")
         if 0 <= index < len(measures):
@@ -1508,6 +1549,11 @@ def _told(measure: ET.Element, frame: Frame) -> list[str]:
             bits.append(" fermata")
         if any(t.get("type") == "start" for t in note.findall("tie")):
             bits.append(" tied")
+        carries = signs.on_note([note])
+        bits += [f" {m}" for m in carries["marks"]]
+        bits += [" slur begins"] * carries["slur_start"] + [" slur ends"] * carries["slur_stop"]
+        bits += [f" sticking={carries['sticking']}"] if carries["sticking"] else []
+        bits += [f" lyric={t}" for t in carries["lyrics"].values()]
         voice, staff = _voice(note)
         if voice != "1":
             bits.append(f" v{voice}")
@@ -1533,6 +1579,16 @@ def _stated(measure: ET.Element) -> list[str]:
             out.append(f"movement {said.get('title') or said.get('number') or ''}".strip())
     for node in texts.of_bar(measure):
         out.append(f"{texts.kind_of(node)} {node.get('placement', 'above')}: {texts.spelled(node)}")
+    for node in measure.findall("direction") + measure.findall("harmony"):
+        if node.tag == "harmony" or texts.kind_of(node) is None:
+            kind, said = signs.kind_of(node)
+            if kind != "other":
+                out.append(f"{kind} {said}")
+    lines = signs.barlines_of(measure)
+    out += [f"barline {lines['right']}"] if lines["right"] != "normal" else []
+    out += ["repeat begins"] if lines["repeat_start"] else []
+    out += [f"repeat ends, {lines['repeat_end']} times"] if lines["repeat_end"] else []
+    out += [f"ending {lines['ending']}"] if lines["ending"] else []
     return out
 
 
@@ -1669,11 +1725,16 @@ def model(tree: ET.ElementTree, only: set[str] | None = None) -> list[dict]:
     ids (the ones on the page shown)."""
     out = []
     for p, part in enumerate(_parts(tree)):
+        joined = dict(signs.rests_joined(part))
+        octaves = part.find(".//octave-shift") is not None
+        names = passages.layers(part)
         for m, (measure, frame) in enumerate(zip(part.findall("measure"), frames(part))):
             if only is not None and measure_id(p, m) not in only:
                 continue
             state = bar_state(measure, frame)
             events = []
+            above = raised(part, m) if octaves else {}
+            every = measure.findall("note")
             cursor = Fraction(0)
             last = Fraction(0)
             index = -1
@@ -1696,6 +1757,8 @@ def model(tree: ET.ElementTree, only: set[str] | None = None) -> list[dict]:
                     last = cursor
                     cursor += length
                 where = _position(note)
+                if where is not None:       # where it stands, not what it sounds
+                    where -= 7 * above.get(id(note), 0)
                 pitch = note.find("pitch")
                 mod = note.find("time-modification")
                 roll = note.find("notations/ornaments/tremolo")
@@ -1705,6 +1768,7 @@ def model(tree: ET.ElementTree, only: set[str] | None = None) -> list[dict]:
                     "id": note_id(p, m, index), "i": index, "rest": _is_rest(note),
                     "chord": chord, "grace": grace, "whole_bar": _whole_bar(note),
                     "voice": voice, "staff": staff, "position": where,
+                    "layer": names.get((voice, staff), 1),
                     "spelled": _spelled(note), "unpitched": note.find("unpitched") is not None,
                     "alter": (_int(pitch.findtext("alter"), 0) or 0) if pitch is not None else None,
                     "accidental": note.findtext("accidental"),
@@ -1716,7 +1780,8 @@ def model(tree: ET.ElementTree, only: set[str] | None = None) -> list[dict]:
                     if mod is not None else None,
                     "tremolo": (_int(roll.text, 3) or 3) if roll is not None else 0,
                     "fermata": note.find("notations/fermata") is not None,
-                    "onset": str(onset), "length": str(length)})
+                    "onset": str(onset), "length": str(length),
+                    **signs.on_note([every[k] for k in _group(every, index)])})
             out.append({
                 "id": measure_id(p, m), "part": part.get("id"), "p": p, "measure": m,
                 "was": _int(measure.get(WAS)), "edited": measure.get(EDITED) is not None,
@@ -1729,5 +1794,14 @@ def model(tree: ET.ElementTree, only: set[str] | None = None) -> list[dict]:
                 "lines": {str(s): frame.lines.get(s, 5) for s in range(1, frame.staves + 1)},
                 "staves": frame.staves, "expected": str(state["expected"]),
                 "length": str(state["length"]), "adds_up": state["adds_up"],
-                "voices": state["voices"], "events": events, "texts": texts.listing(measure)})
+                "voices": state["voices"], "events": events, "texts": texts.listing(measure),
+                "signs": signs.of_bar(part, m), "barlines": signs.barlines_of(measure),
+                "multi_rest": joined.get(m, 0), "pickup": measure.get("implicit") == "yes"})
     return out
+
+
+# The operations that keep a bar full, the ones over a whole passage and the
+# signs are written with what is above, and put themselves in `_APPLY`.
+from . import passages, signs  # noqa: E402
+
+OPS = tuple(_APPLY)
