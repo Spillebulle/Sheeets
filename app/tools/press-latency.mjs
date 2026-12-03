@@ -73,8 +73,8 @@ check("undo takes the last one back", undone.doubts.filter((d) => d.state === "t
 
 // ---------------------------------------------------------------- editor
 await page.unroute("**/api/**", held_back);
-await timed("the editor opened", () => page.goto(`${base}/#/edit/${piece}`), () => page.locator(".sheet svg g.note").first().waitFor(), 4000);
-await page.locator(".sheet svg g.note").nth(3).click({ force: true });
+await timed("the editor opened", () => page.goto(`${base}/#/edit/${piece}`), () => page.locator("[data-page] g.note").first().waitFor(), 4000);
+await page.locator("[data-page] g.note .notehead").nth(3).click({ force: true });
 for (const step of [1, 2, 3]) {
   const answered = page.waitForResponse((r) => r.url().includes("/edit/preview"));
   await timed(`a note moved (${step})`, () => page.keyboard.press("ArrowUp"), () => answered, 1200);

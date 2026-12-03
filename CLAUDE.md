@@ -762,6 +762,31 @@ real pedal**; say so wherever it is described.
   drawn as "â€“ 2 â€“" and a half-page turn cut through a line of music, and
   no check had failed.
 
+### The notation editor, from 2026-12-03
+
+Design: `docs/superpowers/specs/2026-12-03-full-editor-design.md`; use:
+`docs/editor.md`. Stage 1 of three (2: Proofread and Review on the same
+screen; 3: instruments in and out, parts for each player, playback).
+
+- **One drawing.** The editor's page and the viewer's go through
+  `viewer.Print` and are the same picture; `tests/test_one_page.py` and
+  `tests/test_server_editing.py` hold them against each other. A setting that
+  changes what is printed goes in `viewer.SETTINGS`, `prefs.ts` (`printOf`)
+  and nowhere else.
+- **Operations**: notes in `edits.py`, signs in `signs.py`, ranges in
+  `passages.py`, new pieces and instruments in `blank.py`; each registers in
+  `edits._APPLY`. `streams.py` is a voice as a row of events. A refusal is a
+  sentence the person reads.
+- **Joined rests are printing, not music** (`rests: joined`). `multi-rest`
+  writes `<multiple-rest>` in the file; that one is an edit.
+- **"Keep bars full"** is on for a piece written here and off for one with a
+  scan. Off, the old rule holds: a bar that does not add up stays and is said.
+- **A selection is bars and fractions, not drawn things** (`select.ts`), so it
+  survives the page being drawn again. Commands queue, so fast typing is not
+  lost while the server draws.
+- `node app/tools/edit-walk.mjs <url> <token> <out> [touch]` after any change
+  here, both ways, and look at the pictures.
+
 ### The Library, the editor and the formats, from 2026-11-30
 
 Design and every decision made on the owner's behalf:
@@ -1047,7 +1072,7 @@ checkout; the other two need the fleet, which is real copyright music and is
 ```console
 PY=C:/Users/spill/.venvs/sheeets/Scripts/python.exe        # not the global python
 
-$PY -m pytest                                             # layer 1, 1,694 tests
+$PY -m pytest                                             # layer 1, 1,806 tests
 $PY tools/fleet.py --manifest fleet/fleet.json
 $PY tools/fleet.py --manifest fleet/fleet.json --only castell --retype
 $PY -m sheeets.cli retype fleet/scores/ruslan-timpani-part.pdf \
@@ -1115,7 +1140,7 @@ fleet run is about four minutes.
 
 ## The test suite
 
-**1,694 tests, no score and no OMR engine needed, two to eight minutes** — all 1,245
+**1,806 tests, no score and no OMR engine needed, two to eight minutes** — all 1,806
 pass on this machine; four skip where tesseract or LilyPond is missing. They are
 the fast half of the safety net; the fleet (next section) is the slow half, and
 neither substitutes for the other. Every test here is named as a sentence about
@@ -1204,10 +1229,11 @@ actually writes one.
 | `test_server_details.py` | 11 | A piece's details on the server: filled from the reading, a person's entry never overwritten by a later one, the read title offered and not applied, an edit made as a version. |
 | `test_feedback.py` | 22 | What a person said held against the reading: the diff of two versions lined up bar by bar, which bars are truth (marked, changed, taken, answered) and which never are (untouched, called wrong, unclear), and a score that counts accuracy only over bars a person went through. |
 | `test_server_feedback.py` | 29 | Feedback through the API and back to the repository: the two new answers on a doubt, remarks on a bar or a point on the scan, proofread marks that follow their bars into a corrected version, nothing sent until a piece is sent, a feedback token that reads nothing else, and `sheeets feedback pull` and `score`, including its refusal of a folder git would track. |
+| `test_signs.py`, `test_passages.py`, `test_blank.py`, `test_streams.py` | 104 | The notation editor's operations: every sign put in and taken out again and the rest of the bar untouched, notes written over notes with the bar kept full, a range copied, emptied and pasted in another piece with other divisions, new pieces, instruments in and out. |
 | `test_server_viewer.py` | 59 | The viewer through the API: a version drawn per profile with every bar's box, markings kept as sent, sent twice kept once, removed as a tombstone, pulled from a cursor; a marking following its bar through an edit and a re-read, and kept with no place where its bar is gone; the history kept with the piece, undone and redone under the same ids, on two devices, a page at a time; set lists; the settings' three levels kept whole and held to the app's list; headings hidden and placed and movements on new pages with every bar still found and the stored file untouched; the new tables made beside a database that was there before. |
 
 The interface's own logic is tested with vitest in `app/` (`npx vitest run`,
-205 tests): for the viewer, `marks.test.ts` (anchors, placing, touching, the
+322 tests): for the viewer, `marks.test.ts` (anchors, placing, touching, the
 cut of a part turn), `ink.test.ts`, `stamps.test.ts`, `markstore.test.ts`
 (the queue, the history against a server that behaves like the real one),
 `history.test.ts` (rows named, undo, redo, going to a row), `prefs.test.ts`
@@ -1334,7 +1360,7 @@ is enough for anything in `detect/`, `layout.py`, `crop.py` or `reflow.py`.
 
 ```console
 pip install -e .[dev]
-python -m pytest                                     # 1,694 tests, no score needed
+python -m pytest                                     # 1,806 tests, no score needed
 
 sheeets engines                                      # what is installed here
 sheeets inspect score.pdf --pages 3 --overlay out/   # which staff is which

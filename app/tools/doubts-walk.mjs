@@ -114,7 +114,7 @@ try {
   check(has((await truth()).wrong, C.part, C.measure), `bar ${C.number}: the feedback has the bar as known wrong`);
   await shot("neither");
   await page.locator(".last a").click();
-  await page.waitForFunction((n) => [...document.querySelectorAll(".eyebrow")].some((e) => e.textContent?.trim() === `Bar ${n}`), C.number, { timeout: 60000 });
+  await page.waitForFunction((n) => !!document.querySelector(".editor .hint")?.textContent?.includes(`Bar ${n}`), C.number, { timeout: 60000 });
   check(page.url().endsWith(`#/edit/${piece}/${C.index}`), `bar ${C.number}: the editor opened at this doubt`);
   check(true, `bar ${C.number}: the editor stands on bar ${C.number}`);
   await shot("editor");

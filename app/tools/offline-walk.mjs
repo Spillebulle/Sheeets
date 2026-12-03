@@ -118,7 +118,7 @@ await shot("upload");
 await at(`edit/${piece}`, ".editor, .error");
 await page.waitForTimeout(1500);
 await shot("editor");
-check("the editor says it needs the server", (await page.locator(".error", { hasText: /offline|server/i }).count()) > 0, (await page.locator(".error").allTextContents()).join("; "));
+check("the editor says it needs the server", (await page.locator(".pill.bad", { hasText: /offline|server/i }).count()) > 0, (await page.locator(".pill.bad").allTextContents()).join("; "));
 
 // --------------------------------------------------- closed, opened, the same
 await at(`view/${piece}`, ".screen.shown canvas");

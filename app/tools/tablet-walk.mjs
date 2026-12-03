@@ -21,18 +21,19 @@ for (const [name, width, height] of [["upright", 800, 1280], ["lying", 1280, 800
 
   // ------------------------------------------------------------- the editor
   await page.goto(`${base}/#/edit/${piece}`);
-  await page.locator(".sheet svg g.note").first().waitFor();
-  const paper = await page.locator("div.score").boundingBox();
+  await page.locator("[data-page] g.note").first().waitFor();
+  const paper = await page.locator(".editor .stage").boundingBox();
   check(`${name}: the music has most of the screen`, paper.width > width * 0.95 && paper.height > height * (name === "upright" ? 0.7 : 0.5), `${Math.round(paper.width)}x${Math.round(paper.height)}`);
-  check(`${name}: the staff lines have ink`, (await page.locator(".sheet g.staff > path").first().evaluate((p) => getComputedStyle(p).stroke)) === "rgb(0, 0, 0)");
+  check(`${name}: the staff lines have ink`, (await page.locator("[data-page] g.staff > path").first().evaluate((p) => getComputedStyle(p).stroke)) === "rgb(0, 0, 0)");
   await shot("editor");
   for (const side of ["scan", "bar", "doubts"]) {
+    if (!(await page.locator(`[data-side-button="${side}"]:visible`).count())) await page.locator("[data-more]").tap();
     await page.locator(`[data-side-button="${side}"]:visible`).tap();
-    const pane = await page.locator(".pane.side").boundingBox();
+    const pane = await page.locator("section.side").boundingBox();
     check(`${name}: ${side} opens`, !!pane && pane.height > 100);
     await shot(`editor-${side}`);
-    await page.getByRole("button", { name: /^Close / }).tap();
-    check(`${name}: ${side} closes`, !(await page.locator(".pane.side").isVisible()));
+    await page.locator("section.side .shut").tap();
+    check(`${name}: ${side} closes`, !(await page.locator("section.side").isVisible()));
   }
 
   // ------------------------------------------------------------- the viewer

@@ -27,9 +27,10 @@ MuseScore, Sibelius, Dorico and Finale all open.
 
 ## Download the app
 
-**Sheeets 0.1.5.** Sheeets also runs as a server (`sheeets serve`, or the image
+**Sheeets 0.2.0.** Sheeets also runs as a server (`sheeets serve`, or the image
 in [`docker/`](docker/README.md)) with an interface for uploading scans,
-reviewing the doubts, editing, and playing from the result on a music stand.
+reviewing the doubts, editing, writing pieces of your own, and playing from
+the result on a music stand.
 Any browser can open it. The app is that same interface in a window of its
 own, for a tablet on the stand or a desktop. Take the file for your system, or
 browse the [release itself](https://github.com/Spillebulle/Sheeets/releases/latest)
@@ -37,17 +38,17 @@ for the notes.
 
 | Your system | x86-64 | ARM64 |
 |---|---|---|
-| Android 7 and later | not built | [`.apk`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.5/sheeets-0.1.5.apk), also for 32-bit ARM |
-| Windows 11, Windows 10 | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.5/sheeets-setup-0.1.5-x64.exe) | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.5/sheeets-setup-0.1.5-arm64.exe) |
-| Debian, Ubuntu, Mint, Pop!_OS | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.5/sheeets_0.1.5_amd64.deb) | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.5/sheeets_0.1.5_arm64.deb) |
-| Fedora, RHEL, openSUSE | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.5/sheeets-0.1.5-1.x86_64.rpm) | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.5/sheeets-0.1.5-1.aarch64.rpm) |
-| Any other Linux | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.5/Sheeets-0.1.5-x86_64.AppImage), one file with nothing to install | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.1.5/Sheeets-0.1.5-aarch64.AppImage) |
+| Android 7 and later | not built | [`.apk`](https://github.com/Spillebulle/Sheeets/releases/download/v0.2.0/sheeets-0.2.0.apk), also for 32-bit ARM |
+| Windows 11, Windows 10 | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.2.0/sheeets-setup-0.2.0-x64.exe) | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.2.0/sheeets-setup-0.2.0-arm64.exe) |
+| Debian, Ubuntu, Mint, Pop!_OS | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.2.0/sheeets_0.2.0_amd64.deb) | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.2.0/sheeets_0.2.0_arm64.deb) |
+| Fedora, RHEL, openSUSE | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.2.0/sheeets-0.2.0-1.x86_64.rpm) | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.2.0/sheeets-0.2.0-1.aarch64.rpm) |
+| Any other Linux | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.2.0/Sheeets-0.2.0-x86_64.AppImage), one file with nothing to install | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.2.0/Sheeets-0.2.0-aarch64.AppImage) |
 
 The app needs a Sheeets server: it reads no scan itself. It asks for the
 server's address the first time it starts. After that it keeps the whole
 library on the device, so every piece opens with no network, and what you
-change is sent when the server can be reached again. The editor and reading a
-scan need the server. A server on another machine has to be reached over
+change is sent when the server can be reached again. The editor
+([`docs/editor.md`](docs/editor.md)) and reading a scan need the server. A server on another machine has to be reached over
 `https://`. Keep it at the app's version or newer: one before 0.1.3 cannot lay
 the engraving out for the app's screen.
 
@@ -583,7 +584,7 @@ repository, and the tests draw their own synthetic pages (`tools/make_fixture.py
 ## Tests
 
 ```console
-python -m pytest          # 1,694 tests, no score and no OMR engine required
+python -m pytest          # 1,806 tests, no score and no OMR engine required
 ```
 
 ## Licence

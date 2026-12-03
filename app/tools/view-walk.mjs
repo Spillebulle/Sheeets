@@ -250,19 +250,19 @@ function tools(page) {
   // an edit in the editor: a bar put in before everything marked, then saved
   const old = (await api(`/api/pieces/${piece}`)).current_version_id;
   await page.goto(`${base}/#/edit/${piece}`);
-  await page.waitForSelector(".sheet svg");
+  await page.waitForSelector("[data-page] g.measure");
   await page.locator("#m-0-0 g.note .notehead").first().click();
-  await page.locator(".pane.side .seg button", { hasText: "Bar" }).click();
+  await page.locator('[data-side-button="bar"]').click();
   await page.locator("button", { hasText: "Empty bar after" }).click();
   await page.waitForTimeout(500);
-  await page.locator("button", { hasText: "Save as new version" }).click();
+  await page.locator(".editor .vbtn.solid").click();
   await page.waitForTimeout(1500);
   const fresh = (await api(`/api/pieces/${piece}`)).current_version_id;
   check("the editor saved a new version", fresh !== old);
   const held = await api(`/api/pieces/${piece}/annotations?version=${fresh}`);
   check("no marking was lost by the edit", held.added.length === drawn, `${held.added.length} of ${drawn}`);
   check("the bars after the new one moved by one", held.maps[old]?.[1] === 2 && held.maps[old]?.[10] === 11, JSON.stringify(held.maps[old]?.slice(0, 4)));
-  await page.locator('a[title^="Open this piece in the viewer"]').click();
+  await page.getByRole("button", { name: "Close the editor" }).click();
   await page.waitForSelector(".screen.shown canvas");
   await page.waitForTimeout(700);
   check("the editor opens the viewer, and the markings are on the new version", (await t.marks()) === drawn, `${await t.marks()} of ${drawn}`);

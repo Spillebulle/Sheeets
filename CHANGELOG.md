@@ -4,6 +4,17 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.2.0
+
+- The editor is a notation editor, and it is the viewer with other tools: the same paper, size and titles as when you play. It opens from the viewer and closes to the same page.
+- New piece, in the Library: an empty piece with the instruments, time, key and number of bars you choose.
+- You can write multi-bar rests, crescendos and other lines, dynamics, articulation, ornaments, rolls, slurs, grace notes, sticking, lyrics, chord symbols, tempo and other texts, rehearsal marks, repeats and endings, segno and coda, upbeats, and four voices on a staff.
+- Select a stretch of music by dragging over it. With a finger, hold still for a moment first. The selection can be emptied, copied, moved by octaves or half tones, and given a slur, a crescendo or any other mark. Its bars can be taken out.
+- What you copy can be pasted in another piece, over the music there or as new bars.
+- Empty bars in a row can be drawn as multi-bar rests by themselves. It is in the viewer's settings, for everything, a set list or one piece.
+- A new logo.
+- The server has to be updated to this release too.
+
 ## 0.1.5
 
 - Android: a piece in full screen has all of the screen. The strip beside a camera in the screen was left black, where the status bar had been. The viewer's own buttons stay clear of it.
