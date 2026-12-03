@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Mark from "./Mark.svelte";
   import { LogOut } from "@lucide/svelte";
   import { api, signOut, way } from "../lib/client.svelte";
   import { leaving, link } from "../lib/offline/link.svelte";
@@ -25,7 +26,7 @@
 </script>
 
 <header class="topbar">
-  <span class="mark" aria-hidden="true"></span>
+  <Mark />
   <span class="name">Sheeets</span>
   <span class="spacer"></span>
   {#if link.here && !link.online}
@@ -46,7 +47,6 @@
     border-bottom: 1px solid var(--line); display: flex; align-items: center;
     padding: 0 var(--pad-strip); gap: 10px;
   }
-  .mark { width: var(--mark); height: var(--mark); border-radius: 3px; background: var(--accent); }
   .name { font-size: 15px; font-weight: 700; color: var(--text-strong); }
   .spacer { flex: 1; }
   .status { font-size: var(--text-control); color: var(--text-dim); }

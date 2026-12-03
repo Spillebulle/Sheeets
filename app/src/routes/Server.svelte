@@ -1,6 +1,7 @@
 <script lang="ts">
   // The app's first screen: which server.  A browser never sees it, because
   // there the server is the one that served the page.
+  import Mark from "../components/Mark.svelte";
   import { server, useServer } from "../lib/client.svelte";
   import { probe, tidy } from "../lib/server";
 
@@ -26,7 +27,7 @@
 
 <main class="gate">
   <form class="card panel" onsubmit={submit}>
-    <div class="head"><span class="mark"></span><h1>Connect to your server</h1></div>
+    <div class="head"><Mark /><h1>Connect to your server</h1></div>
     <p class="lede">Sheeets reads and keeps your music on a server of your own. This app shows what is there.</p>
     <label class="stack">Server address
       <input class="field" bind:value={typed} placeholder="https://sheeets.example.com" inputmode="url"
@@ -42,7 +43,6 @@
   .gate { min-height: 100%; display: grid; place-items: center; padding: var(--s4); }
   .panel { width: min(440px, 100%); padding: var(--s5); display: flex; flex-direction: column; gap: var(--s3); }
   .head { display: flex; align-items: center; gap: 10px; }
-  .mark { width: var(--mark); height: var(--mark); border-radius: 3px; background: var(--accent); }
   .hint { margin: 0; font-size: var(--text-small); color: var(--text-dim); }
   .btn { align-self: flex-start; }
 </style>

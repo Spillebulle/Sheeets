@@ -171,7 +171,8 @@ npm run app:dev                              # the shell on the Vite dev server
 `SHEEETS_APP_ORIGINS=http://localhost:5173`.
 
 The icon is drawn by `python tools/make_icons.py` (the accent out of
-`tokens.css`, Lucide's `music` glyph) and is checked in; run it again only if
+`tokens.css`, Lucide's `music` glyph; Android's glyph and ground apart, and the
+favicon) and is checked in; run it again only if
 the accent or the glyph changes.
 
 Android is built only by the release workflow. `app/src-tauri/gen/` is not

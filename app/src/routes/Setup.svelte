@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Mark from "../components/Mark.svelte";
   import { api, signIn } from "../lib/client.svelte";
   import { deviceLabel } from "../lib/device";
 
@@ -28,7 +29,7 @@
 
 <main class="gate">
   <form class="card panel" onsubmit={submit}>
-    <div class="head"><span class="mark"></span><h1>Set up Sheeets</h1></div>
+    <div class="head"><Mark /><h1>Set up Sheeets</h1></div>
     <p class="lede">Create the account for this server. You sign in with it on every device.</p>
     <label class="stack">Setup code
       <input class="field" bind:value={code} autocomplete="off" spellcheck="false" required />
@@ -49,7 +50,6 @@
   .gate { min-height: 100%; display: grid; place-items: center; padding: var(--s4); }
   .panel { width: min(400px, 100%); padding: var(--s5); display: flex; flex-direction: column; gap: var(--s3); }
   .head { display: flex; align-items: center; gap: 10px; }
-  .mark { width: var(--mark); height: var(--mark); border-radius: 3px; background: var(--accent); }
   .hint { margin: 0; font-size: var(--text-small); color: var(--text-dim); }
   .btn { align-self: flex-start; }
 </style>

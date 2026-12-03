@@ -175,7 +175,7 @@ jobs:
         run: |
           set -eu
           npx tauri android init --ci
-          npx tauri icon src-tauri/icons/app-icon.png
+          npx tauri icon src-tauri/icons/app-icon.json
           npx tauri android build --ci --apk --target aarch64 --target armv7
 
       # A release APK comes out of Gradle unsigned, and Android installs
