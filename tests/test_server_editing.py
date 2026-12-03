@@ -468,7 +468,7 @@ def test_what_is_played_back_is_the_file_with_the_edits_not_saved_yet(signed_in)
     assert signed_in.post(route, json={}).json()["notes"] == []
     write = {"op": "write", "part": "P1", "measure": 0, "onset": "0", "step": "A", "octave": 4}
     heard = signed_in.post(route, json={"ops": [write]}).json()
-    assert [n[2] for n in heard["notes"]] == [69] and heard["parts"] == [{"name": "Flute", "sound": "wind"}]
+    assert [n[2] for n in heard["notes"]] == [69] and heard["parts"] == [{"name": "Flute", "sound": "flute"}]
     assert signed_in.post(route, json={"ops": [{"op": "no such"}]}).status_code == 409
 
 

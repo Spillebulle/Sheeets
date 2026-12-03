@@ -928,7 +928,7 @@ def create_app(settings: Settings) -> FastAPI:
             # The built files have their content in their names; the page that
             # names them has not, and a browser told nothing about it went on
             # with the interface it had after a deploy.
-            keep = ("public, max-age=31536000, immutable" if target.parent.name == "assets"
+            keep = ("public, max-age=31536000, immutable" if target.parent.name in ("assets", "sounds")
                     else "no-cache")
             return FileResponse(target, headers={"Cache-Control": keep})
         return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})

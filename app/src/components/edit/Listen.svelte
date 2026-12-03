@@ -29,7 +29,9 @@
     try {
       const got = await load();
       if (mine !== wanted) return;
-      if (!got.notes.length && !got.strokes.length) { onfail("There is nothing to play yet."); return; }
+      if (!got.notes.length && !got.strokes.length && !got.rolls.length) { onfail("There is nothing to play yet."); return; }
+      await player.prepare(got);
+      if (mine !== wanted) return;
       sound = got;
       player.play(got, startOf(got, from()));
       playing = player.playing;

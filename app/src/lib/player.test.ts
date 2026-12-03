@@ -3,7 +3,8 @@ import { barAt, clicks, firstFrom, startOf, type Sound } from "./player";
 
 // bars 0 and 1 played twice, then bar 3 (bar 2 is the first ending)
 const sound: Sound = {
-  seconds: 10, parts: [], strokes: [], notes: [[0, 1, 60, 70, 0], [2, 1, 60, 70, 0], [2, 1, 64, 70, 0], [5, 1, 60, 70, 0]],
+  seconds: 10, parts: [], strokes: [], rolls: [],
+  notes: [[0, 1, 60, 70, 0, "piano"], [2, 1, 60, 70, 0, "piano"], [2, 1, 64, 70, 0, "piano"], [5, 1, 60, 70, 0, "piano"]],
   bars: [[0, 0, 2, 4], [1, 2, 4, 4], [0, 4, 6, 4], [1, 6, 8, 4], [3, 8, 10, 2]],
 };
 
