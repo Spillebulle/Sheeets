@@ -1580,7 +1580,7 @@ def _stated(measure: ET.Element) -> list[str]:
     for node in texts.of_bar(measure):
         out.append(f"{texts.kind_of(node)} {node.get('placement', 'above')}: {texts.spelled(node)}")
     for node in measure.findall("direction") + measure.findall("harmony"):
-        if node.tag == "harmony" or texts.kind_of(node) is None:
+        if node.tag == "harmony" or (texts.kind_of(node) is None and not _movement_mark(node)):
             kind, said = signs.kind_of(node)
             if kind != "other":
                 out.append(f"{kind} {said}")
