@@ -798,22 +798,13 @@ def with_repeat_signs(pages: list[str], signs: list) -> tuple[list[str], frozens
 
 
 def draw_pages(musicxml: str, page_width_px: int = 2100,
-               page_height_px: int = 2970, options: dict | None = None) -> list[str]:
+               page_height_px: int = 2970, options: dict | None = None,
+               most: int | None = None) -> list[str]:
     """MusicXML text as SVG pages.  An `id` on a measure or a note in the
     file is kept on what is drawn, which is how the editor knows which note
-    was touched."""
-    return _elsewhere(_draw_pages, musicxml, page_width_px, page_height_px, options)
-
-
-def draw_first(musicxml: str, options: dict | None = None) -> tuple[str, str]:
-    """The first page and the second ("" where there is none), for a file
-    that is cut to be one page of a score (`one_page`)."""
-    return _elsewhere(_draw_first, musicxml, options)
-
-
-def _draw_first(musicxml: str, options: dict | None) -> tuple[str, str]:
-    pages = _draw_pages(musicxml, 2100, 2970, options, 2)
-    return (pages[0] if pages else ""), (pages[1] if len(pages) > 1 else "")
+    was touched.  `most`: only that many pages, for a file that is cut to be
+    one page of a score (`one_page`)."""
+    return _elsewhere(_draw_pages, musicxml, page_width_px, page_height_px, options, most)
 
 
 def _draw_pages(musicxml: str, page_width_px: int, page_height_px: int,

@@ -43,15 +43,16 @@ import threading
 from xml.sax.saxutils import escape
 import time
 from collections import OrderedDict
+from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
 from fastapi import Body, Depends, FastAPI, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import front_matter, staff_text, texts
+from .. import edits, front_matter, staff_text, texts
 from .. import notes as notes_mod
-from . import auth, render
+from . import auth, one_page, render
 from .store import Store
 
 # Page sizes a version is drawn at, in Verovio's units (a tenth of a
@@ -98,7 +99,7 @@ def page_size(profile: str) -> tuple[int, int] | None:
 
 # Part of the cache key, with `render.LAYOUT`: change it when the index or
 # the ids change.
-VIEW = "8"
+VIEW = "9"
 
 SURFACES = ("scan", "score")
 KINDS = ("ink", "stamp", "span", "text")
@@ -119,10 +120,13 @@ _TRANSLATE = re.compile(r"translate\(\s*(-?[\d.]+)[ ,]+(-?[\d.]+)")
 
 def with_bar_ids(tree: ET.ElementTree) -> ET.ElementTree:
     """The file with `m-<part>-<bar>` on every bar, counted from 0 in file
-    order (the editor's ids, `edits.measure_id`); Verovio keeps them."""
+    order, and the editor's ids on the notes (`edits.note_id`); Verovio keeps
+    them.  A page with nothing edited on it is this drawing in the editor."""
     for p, part in enumerate(tree.getroot().findall("part")):
         for m, measure in enumerate(part.findall("measure")):
-            measure.set("id", f"m-{p}-{m}")
+            measure.set("id", edits.measure_id(p, m))
+            for n, note in enumerate(measure.findall("note")):
+                note.set("id", edits.note_id(p, m, n))
     return tree
 
 
@@ -147,7 +151,6 @@ _CREDIT = {"title": "title", "subtitle": "subtitle", "composer": "composer",
 # Where a movement starts on the page: as the file says, always on a new
 # page, or never.
 MOVEMENTS = ("source", "page", "run")
-_PAGE_NUMBER = re.compile(r"(–\s*)(\d+)(\s*–)")
 
 
 def movement_starts(tree: ET.ElementTree) -> list[int]:
@@ -188,6 +191,67 @@ def page_breaks(tree: ET.ElementTree, starts: list[int], movements: str) -> list
             if any(p.get("new-page") == "yes" for p in measure.findall("print")):
                 asked.add(i)
     return [s for s in starts if s in asked]
+
+
+RESTS = ("source", "joined")
+
+
+def joined_rests(tree: ET.ElementTree) -> ET.ElementTree:
+    """Bars of rest that follow one another drawn as one rest of that many
+    bars, whether or not the file says so.
+
+    A run ends where a player needs to see a bar: where something is stated
+    (a key, a time, a clef), printed over or under the staff, or where a
+    barline is more than a line.  Every part has to rest: the engraver draws
+    their bars together."""
+    parts = [part.findall("measure") for part in tree.getroot().findall("part")]
+    count = min((len(p) for p in parts), default=0)
+
+    def rests(measure: ET.Element) -> bool:
+        notes = measure.findall("note")
+        return bool(notes) and all(n.find("rest") is not None and n.find("notations") is None
+                                   for n in notes)
+
+    def said(measure: ET.Element) -> bool:
+        return any(child.tag in ("direction", "harmony", "grouping", "sound")
+                   or (child.tag == "attributes" and any(
+                       c.tag not in ("divisions", "measure-style") for c in child))
+                   or (child.tag == "barline" and child.get("location") == "left")
+                   for child in measure)
+
+    def closed(measure: ET.Element) -> bool:
+        return any(b.get("location", "right") == "right" and (
+            b.find("repeat") is not None or b.find("ending") is not None
+            or (b.findtext("bar-style") or "regular") not in ("regular", "none"))
+            for b in measure.findall("barline"))
+
+    silent = [all(rests(p[k]) for p in parts) for k in range(count)]
+    for measures in parts:                  # what the file joined is joined anew
+        for k, measure in enumerate(measures):
+            for attributes in measure.findall("attributes"):
+                for style in attributes.findall("measure-style"):
+                    if style.find("multiple-rest") is not None and k < count and silent[k]:
+                        attributes.remove(style)
+                if not len(attributes):
+                    measure.remove(attributes)
+    at = 0
+    while at < count:
+        end = at + 1
+        if silent[at]:
+            while end < count and silent[end] and not any(
+                    said(p[end]) or closed(p[end - 1]) for p in parts):
+                end += 1
+        for measures in parts if silent[at] else ():
+            for measure in measures[at:end]:
+                for note in measure.findall("note"):
+                    note.attrib.pop("print-object", None)
+            if end - at > 1:
+                alone = ET.Element("attributes")
+                ET.SubElement(ET.SubElement(alone, "measure-style"), "multiple-rest").text = str(end - at)
+                into = measures[at]
+                into.insert(next(k for k, c in enumerate(into) if c.tag == "note"), alone)
+        at = end
+    return tree
 
 
 def without(tree: ET.ElementTree, hide) -> ET.ElementTree:
@@ -318,7 +382,7 @@ def with_title(tree: ET.ElementTree, title: str) -> ET.ElementTree:
         return tree
     stated = front_matter.fields(tree).get("title")
     if stated and root.find("credit") is None:
-        return tree          # with no credit at all the engraver prints the stated title itself
+        return tree          # `credited` prints all the file states
     title = " ".join((stated or title or "").split())
     if not title:
         return tree
@@ -504,6 +568,25 @@ def head_texts(tree: ET.ElementTree, part_too: bool = False) -> list[dict]:
     return out
 
 
+def credited(tree: ET.ElementTree) -> ET.ElementTree:
+    """A file that states its title and names and prints them nowhere, with
+    them printed: every piece is headed the same way, whatever wrote it."""
+    root = tree.getroot()
+    if root.find("credit") is not None:
+        return tree
+    at = next((i for i, child in enumerate(root) if child.tag == "part-list"), len(root))
+    for text in head_texts(tree):
+        column, row, _ = _HEAD_DEFAULT[text["kind"]]
+        credit = ET.Element("credit", page="1")
+        if text["kind"] in _CREDIT:
+            ET.SubElement(credit, "credit-type").text = _CREDIT[text["kind"]]
+        ET.SubElement(credit, "credit-words", justify=column, halign=column,
+                      valign="top" if row == 1 else "middle").text = text["text"]
+        root.insert(at, credit)
+        at += 1
+    return tree
+
+
 def head_rows(texts: list[dict], plan: dict) -> list[list[dict]]:
     """The head laid out: rows from the top, each a list of
     {text, kind, column, lines (its height in lines), top (lines from the
@@ -631,6 +714,129 @@ def in_movements(tree: ET.ElementTree, breaks: list[int]) -> list[ET.ElementTree
                 measures[start].insert(0, standing)
         out.append(ET.ElementTree(piece))
     return out
+
+
+def labelled(tree: ET.ElementTree, how: "Print") -> bool:
+    """Whether a name stands beside the staves of a page drawn this way."""
+    bare = ET.Element("score")
+    bare.extend(c for c in tree.getroot() if c.tag != "part")
+    listed = one_name(ET.ElementTree(copy.deepcopy(bare)), head_plan(how.head)).getroot()
+    return any(_said(node.text) and node.get("print-object") != "no"
+               for node in listed.iter("part-name"))
+
+
+@dataclass(frozen=True)
+class Print:
+    """How a page is drawn: the shape of the paper and everything the player
+    set about what is on it.  The viewer's kept pages (`pages`) and the one
+    page the editor draws for every press (`page`) both come from here, so a
+    page being edited is the page that is read."""
+    profile: str = "page"
+    hide: tuple[str, ...] = ()
+    movements: str = "source"
+    head: str = ""
+    texts: str = "printed"
+    instruments: str = "comma"
+    rests: str = "source"
+
+    @classmethod
+    def of(cls, profile: str, hide: str = "", movements: str = "source", head: str = "",
+           texts: str = "printed", instruments: str = "comma", rests: str = "source") -> "Print":
+        """From what a device asks for.  LookupError for a page size there is
+        none of, ValueError for the rest."""
+        if page_size(profile) is None:
+            raise LookupError("There is no such page size.")
+        hidden = tuple(sorted({h for h in hide.split(",") if h}))
+        if (any(h not in HIDEABLE for h in hidden) or movements not in MOVEMENTS
+                or texts not in SIDES or instruments not in INSTRUMENTS or rests not in RESTS):
+            raise ValueError("A page cannot be drawn that way.")
+        head_plan(head)
+        return cls(profile, hidden, movements, head, texts, instruments, rests)
+
+    def kind(self, title: str) -> str:
+        kind = f"view{render.LAYOUT}.{VIEW}-{self.profile}"
+        if title and "title" not in self.hide:
+            kind += "-t." + hashlib.sha256(title.encode()).hexdigest()[:12]
+        if self.hide:
+            kind += "-h." + ".".join(self.hide)
+        for mark, said, usual in (("m", self.movements, "source"), ("s", self.texts, "printed"),
+                                  ("i", self.instruments, "comma"), ("r", self.rests, "source")):
+            if said != usual:
+                kind += f"-{mark}.{said}"
+        plan = head_plan(self.head)
+        if plan:
+            kind += "-p." + "_".join(k + "".join(plan[k]) for k in sorted(plan))
+        return kind
+
+    @property
+    def options(self) -> dict:
+        return dict(LINES) if self.profile in PROFILES else {**LINES, **FILLED}
+
+    def _headed(self, tree: ET.ElementTree, title: str) -> ET.ElementTree:
+        # Where a file says how large its own page was, Verovio leaves out a
+        # credit that does not say where on that page it stands.
+        for defaults in tree.getroot().findall("defaults"):
+            tree.getroot().remove(defaults)
+        tree = one_name(tree, head_plan(self.head))
+        tree = credited(with_title(tree, title if "title" not in self.hide else ""))
+        return instruments_apart(tree) if self.instruments == "lines" else tree
+
+    def _dressed(self, tree: ET.ElementTree) -> ET.ElementTree:
+        tree = on_side(without(tree, self.hide), self.texts)
+        return joined_rests(tree) if self.rests == "joined" else tree
+
+    def _draw(self, tree: ET.ElementTree, first: bool, options: dict, most: int | None = None
+              ) -> list[str]:
+        """Pages of a file that is dressed; the piece's first page is headed."""
+        tree, rows = with_head(tree, head_plan(self.head) if first else {}, self.instruments)
+        if not rows:
+            tree = head_apart(tree)
+        # With no credits the engraver makes a head of its own and numbers
+        # the pages after the first.  A page drawn alone cannot have that
+        # number, and the device says which page it is.
+        if not first or tree.getroot().find("credit") is None:
+            options = {**options, "header": "none"}
+        made = render.draw_pages(ET.tostring(tree.getroot(), encoding="unicode"),
+                                 *page_size(self.profile), options, most)
+        if rows and made:
+            made[0] = set_head(made[0], rows)
+        return made
+
+    def pages(self, tree: ET.ElementTree, title: str) -> list[str]:
+        tree = self._headed(with_bar_ids(tree), title)
+        breaks = page_breaks(tree, movement_starts(tree), self.movements)
+        out: list[str] = []
+        for piece in in_movements(self._dressed(tree), breaks):
+            out += self._draw(piece, not out, self.options)
+        return out
+
+    def page(self, tree: ET.ElementTree, title: str, starts: list[int], at: int,
+             lines: list[int] = (), more: dict | None = None) -> tuple[str, list[int]]:
+        """Page number `at` (from 0) of a file being edited, and the bar each
+        page begins with as that then is (`one_page`).
+
+        `lines` are the bars its lines began with.  Those before the first bar
+        whose rhythm was edited stay as they are, and the engraver breaks the
+        rest of the page as it will when the edit is saved.  Where a name
+        stands beside the staves all lines stay: how much goes on one follows
+        from the width of the first line's name, which a later page does not
+        have."""
+        named = labelled(tree, self)
+        first = starts[min(at, len(starts) - 1)]
+        touched = next((k for part in tree.getroot().findall("part")[:1]
+                        for k, m in enumerate(part.findall("measure"))
+                        if k >= first and m.get(edits.EDITED) == edits.WIDER), None)
+        until = None if named or touched is None else max((b for b in lines if b <= touched), default=first)
+        breaks = page_breaks(tree, movement_starts(tree), self.movements)
+
+        def draw(part: ET.ElementTree, first: bool) -> list[str]:
+            if not first and not named:
+                for node in part.getroot().iter("part-name"):
+                    node.set("print-object", "no")
+            part = self._dressed(self._headed(part, title) if first else part)
+            return self._draw(part, first, {**self.options, **(more or {}), **(
+                {"breaks": "line"} if lines and until is None else {})}, 2)
+        return one_page.draw(tree, starts, at, draw, breaks, lines, until)
 
 
 def page_boxes(svg: str, page: int) -> tuple[list[list], float, float]:
@@ -951,74 +1157,18 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             return store.blob_path(row["sha"]).read_bytes()
         return None
 
-    def drawn(row, profile: str, hide: str = "", movements: str = "source", head: str = "",
-              texts: str = "printed", instruments: str = "comma") -> str:
-        """Draw a version at a profile, once: every page and the index are
-        kept from the one layout.  `hide` (kinds of heading and of words,
-        comma between), `movements`, `texts` and `instruments` are how the player
-        wants it printed, and are part of what the layout is kept under.  Returns the
-        cache kind."""
-        size = page_size(profile)
-        if size is None:
-            raise HTTPException(404, "There is no such page size.")
-        hidden = sorted({h for h in hide.split(",") if h})
-        if (any(h not in HIDEABLE for h in hidden) or movements not in MOVEMENTS
-                or texts not in SIDES or instruments not in INSTRUMENTS):
-            raise HTTPException(422, "A page cannot be drawn that way.")
-        try:
-            plan = head_plan(head)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from None
-        kind = f"view{render.LAYOUT}.{VIEW}-{profile}"
+    def drawn(row, how: Print) -> str:
+        """Draw a version one way, once: every page and the index are kept
+        from the one layout.  Returns what they are kept under."""
         # The piece's name in the library stands in for a title the file
         # does not have (`with_title`), so it is part of what a page is kept
         # under: renaming the piece draws it again.
-        with store.db(write=False) as db:
-            named = db.execute("SELECT title FROM pieces WHERE id = ?",
-                               (row["piece_id"],)).fetchone()
-        fallback = (named["title"] or "").strip() if named and "title" not in hidden else ""
-        if fallback:
-            kind += "-t." + hashlib.sha256(fallback.encode()).hexdigest()[:12]
-        if hidden:
-            kind += "-h." + ".".join(hidden)
-        if movements != "source":
-            kind += f"-m.{movements}"
-        if texts != "printed":
-            kind += f"-s.{texts}"
-        if instruments != "comma":
-            kind += f"-i.{instruments}"
-        if plan:
-            kind += "-p." + "_".join(k + "".join(plan[k]) for k in sorted(plan))
+        title = title_of(row)
+        kind = how.kind(title)
         if kept(row["id"], kind, 0) is None:
-            tree = with_bar_ids(ET.parse(store.blob_path(row["musicxml_sha"])))
-            tree = with_title(one_name(tree, plan), fallback)
-            if instruments == "lines":
-                tree = instruments_apart(tree)
-            breaks = page_breaks(tree, movement_starts(tree), movements)
-            width, height = size
-            options = LINES if profile in PROFILES else {**LINES, **FILLED}
-            pages: list[str] = []
+            tree = ET.parse(store.blob_path(row["musicxml_sha"]))
             try:
-                for piece in in_movements(on_side(without(tree, hidden), texts), breaks):
-                    before = len(pages)
-                    piece, rows = with_head(piece, {} if before else plan, instruments)
-                    if not rows:
-                        piece = head_apart(piece)
-                    made = render.draw_pages(ET.tostring(piece.getroot(), encoding="unicode"),
-                                             width, height, options)
-                    if rows and made:
-                        made[0] = set_head(made[0], rows)
-                    # Verovio's own page header ("– 2 –" from the second page
-                    # on) came back from the Windows build with its dashes
-                    # decoded as cp1252 and drew as "â€“ 2 â€“".  Those three
-                    # characters together are nothing a title holds, so they
-                    # are put right here.  A movement drawn by itself numbers
-                    # its pages from 1: the number is made the piece's.
-                    made = [svg.replace("â€“", "–") for svg in made]
-                    if before:
-                        made = [_PAGE_NUMBER.sub(lambda m: f"{m.group(1)}{before + int(m.group(2))}"
-                                                 f"{m.group(3)}", svg) for svg in made]
-                    pages += made
+                pages = how.pages(tree, title)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from None
             index = json.dumps(index_of(pages, tree)).encode()
@@ -1031,31 +1181,54 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                            (row["id"], kind, 0, 0, store.put_blob(index)))
         return kind
 
+    def title_of(row) -> str:
+        with store.db(write=False) as db:
+            named = db.execute("SELECT title FROM pieces WHERE id = ?",
+                               (row["piece_id"],)).fetchone()
+        return (named["title"] or "").strip() if named else ""
+
+    def asked_for(profile: str, hide: str, movements: str, head: str, texts: str,
+                  instruments: str, rests: str) -> Print:
+        try:
+            return Print.of(profile, hide, movements, head, texts, instruments, rests)
+        except LookupError as exc:
+            raise HTTPException(404, str(exc)) from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
     # How pages were last asked for, the newest last: each device has its own
     # shape of screen, and a version made from now on is drawn for them before
     # it is opened.
-    asked: dict[tuple, None] = {}
+    asked: dict[Print, None] = {}
 
     def ready(row) -> None:
         for how in list(asked):
-            drawn(row, *how)
+            drawn(row, how)
+
+    def view_of(row, how: Print) -> dict:
+        """The index of a version drawn this way, for the editor: where its
+        pages and lines begin."""
+        return json.loads(kept(row["id"], drawn(row, how), 0))
 
     app.state.view_ready = ready
+    app.state.view_of = view_of
+    app.state.view_page = lambda row, how, page: kept(row["id"], drawn(row, how), page).decode()
 
     forever = {"Cache-Control": "private, max-age=31536000, immutable"}
 
     @app.get("/api/versions/{version_id}/view/{profile}")
     def view_index(version_id: str, profile: str, hide: str = "", movements: str = "source",
                    head: str = "", texts: str = "printed", instruments: str = "comma",
-                   device: auth.Device = Depends(require_device)):
+                   rests: str = "source", device: auth.Device = Depends(require_device)):
         """A version's pages at one page size: how many, and where every
         bar's staff is on its page (`index_of`).  `hide` leaves headings and
         words off the page (`HIDEABLE`), `movements` says where a movement
         starts, `texts` on which side of the staff the words stand,
-        `instruments` whether a player's several stand under each other."""
+        `instruments` whether a player's several stand under each other,
+        `rests` whether bars of rest are drawn as one."""
         row = version_row(device, version_id)
-        how = (profile, hide, movements, head, texts, instruments)
-        kind = drawn(row, *how)
+        how = asked_for(profile, hide, movements, head, texts, instruments, rests)
+        kind = drawn(row, how)
         asked.pop(how, None)
         asked[how] = None
         while len(asked) > 4:
@@ -1070,10 +1243,10 @@ def install(app: FastAPI, store: Store, require_device) -> None:
     @app.get("/api/versions/{version_id}/view/{profile}/{page}.svg")
     def view_page(version_id: str, profile: str, page: int, hide: str = "",
                   movements: str = "source", head: str = "", texts: str = "printed",
-                  instruments: str = "comma",
+                  instruments: str = "comma", rests: str = "source",
                   device: auth.Device = Depends(require_device)):
         row = version_row(device, version_id)
-        kind = drawn(row, profile, hide, movements, head, texts, instruments)
+        kind = drawn(row, asked_for(profile, hide, movements, head, texts, instruments, rests))
         data = kept(version_id, kind, page) if page >= 1 else None
         if data is None:
             raise HTTPException(404, "There is no such page.")

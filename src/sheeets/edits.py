@@ -68,7 +68,10 @@ _ORDER = ("grace", "cue", "chord", "pitch", "unpitched", "rest", "duration", "ti
 # the file is written: where each bar was in the version edited, and which
 # bars an edit touched.
 WAS, EDITED = "sheeets-was", "sheeets-edited"
-RHYTHMIC = {"duration", "rest", "note", "insert", "delete", "tuplet"}
+# What `EDITED` says of a bar that may be wider or narrower than it was, and
+# the edits that leave every bar as wide as it is.
+WIDER = "wider"
+_AS_WIDE = {"pitch", "move", "head", "tie", "tremolo", "fermata", "text", "front"}
 BAR_OPS = {"insert-bar", "delete-bar", "duplicate-bar"}
 OPS = ("pitch", "move", "duration", "rest", "note", "head", "tie", "tuplet", "tremolo",
        "accidental", "insert", "delete", "insert-bar", "delete-bar", "duplicate-bar",
@@ -1462,7 +1465,10 @@ def apply(tree: ET.ElementTree, op: dict) -> Done:
     for part_id, index in done.bars:
         measures = _part(tree, part_id).findall("measure")
         if 0 <= index < len(measures):
-            measures[index].set(EDITED, "1")
+            if op["op"] not in _AS_WIDE:
+                measures[index].set(EDITED, WIDER)
+            elif measures[index].get(EDITED) is None:
+                measures[index].set(EDITED, "1")
     return done
 
 

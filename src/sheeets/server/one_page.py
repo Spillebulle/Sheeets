@@ -21,7 +21,6 @@ from typing import Callable
 from xml.etree import ElementTree as ET
 
 from .. import edits
-from . import render
 from .choices import in_force
 from .choices import _ATTRIBUTES, _leading
 
@@ -59,10 +58,12 @@ def page_of(starts: list[int], measure: int) -> int:
     return max(bisect_right(starts, measure) - 1, 0)
 
 
-def window(tree: ET.ElementTree, first: int, end: int) -> str:
+def window(tree: ET.ElementTree, first: int, end: int, opens: bool = False,
+           lines: list[int] = (), until: int | None = None) -> str:
     """Bars `first` to `end` (not included) of every part as a file of their
     own, opening with what is in force there, each bar and note carrying the
-    id it has in the whole file (`edits.with_ids`)."""
+    id it has in the whole file (`edits.with_ids`).  `opens`: it begins a
+    movement on a page of its own, with the names and the time signature."""
     root = tree.getroot()
     out = ET.Element(root.tag, root.attrib)
     for child in root:
@@ -70,7 +71,7 @@ def window(tree: ET.ElementTree, first: int, end: int) -> str:
             break
         if first == 0 or child.tag in ("defaults", "part-list"):
             out.append(copy.deepcopy(child))
-    if first:
+    if first and not opens:
         # A line that is not the piece's first has the short name or none.
         for listed in out.iter("score-part"):
             for name, short in (("part-name", "part-abbreviation"),
@@ -91,12 +92,23 @@ def window(tree: ET.ElementTree, first: int, end: int) -> str:
             for n, note in enumerate(measure.findall("note")):
                 note.set("id", edits.note_id(p, index, n))
             if index == first and first:
-                _open(measure, in_force(measures, first))
+                _open(measure, in_force(measures, first), opens)
+            if lines and (until is None or index <= until):
+                for printing in measure.findall("print"):
+                    measure.remove(printing)
+                if index in lines and index != first:
+                    measure.insert(0, ET.Element("print", {"new-system": "yes"}))
             fresh.append(measure)
     return ET.tostring(out, encoding="unicode")
 
 
-def _open(measure: ET.Element, held: dict) -> None:
+def same(tree: ET.ElementTree, other: ET.ElementTree, first: int, end: int) -> bool:
+    """Whether a page of one file is that page of another: the same bars with
+    the same numbers, under the same clef, key and time, and the same head."""
+    return window(tree, first, end) == window(other, first, end)
+
+
+def _open(measure: ET.Element, held: dict, show: bool = False) -> None:
     """State what is in force at the head of a bar that now comes first.  A
     time signature the bar does not print itself is there for the engraver to
     count by and is not drawn."""
@@ -107,7 +119,7 @@ def _open(measure: ET.Element, held: dict) -> None:
         if key in stated:
             continue
         child = copy.deepcopy(child)
-        if child.tag == "time":
+        if child.tag == "time" and not show:
             child.set("print-object", "no")
         opening.append(child)
     if len(opening):
@@ -115,28 +127,43 @@ def _open(measure: ET.Element, held: dict) -> None:
         measure.insert(at, opening)
 
 
-def draw(tree: ET.ElementTree, starts: list[int], page: int, options: dict,
-         dress: Callable[[ET.ElementTree], ET.ElementTree] = lambda tree: tree
-         ) -> tuple[str, list[int]]:
-    """Page number `page` (from 0) and the starts as they then are.  `dress`
-    is what is done to the head of the first page before it is drawn."""
+def draw(tree: ET.ElementTree, starts: list[int], page: int,
+         pages: Callable[[ET.ElementTree, bool], list[str]], breaks: list[int] = (),
+         lines: list[int] = (), until: int | None = None) -> tuple[str, list[int]]:
+    """Page number `page` (from 0) and the starts as they then are.
+
+    `pages` draws a file's first two pages and is told whether it is the
+    piece's beginning (`viewer.Print.page`).  `breaks` are the bars that
+    begin a page whatever is before them.  `lines` are the bars the lines
+    begin with, kept up to the bar `until` (all of them where it is None)."""
     bars = max((len(part.findall("measure")) for part in tree.getroot().findall("part")), default=0)
+    starts = tidy([*starts, *breaks], bars)
     first = starts[page]
-    expected = starts[page + 1] if page + 1 < len(starts) else bars
+    stop = next((b for b in sorted(breaks) if b > first), bars)
+    expected = min(starts[page + 1] if page + 1 < len(starts) else bars, stop)
     more = _MORE
     while True:
-        end = min(expected + more, bars)
-        music = window(tree, first, end)
-        if first == 0:
-            music = ET.tostring(dress(ET.ElementTree(ET.fromstring(music))).getroot(),
-                                encoding="unicode")
-        svg, after = render.draw_first(music,
-                                       {**options, **({"header": "none"} if first else {})})
-        if after or end >= bars:
+        end = min(_whole_rest(tree, expected + more), stop)
+        made = pages(ET.ElementTree(ET.fromstring(
+            window(tree, first, end, first in breaks, lines, until))), first == 0)
+        svg, after = made[0] if made else "", made[1] if len(made) > 1 else ""
+        if after or end >= stop:
             break
         more *= 4                   # it all went on the one page: there may be room for more
-    following = bar_of(after) if after else bars
+    following = bar_of(after) if after else stop
     if following is None:
         return svg, starts
     return svg, tidy([*starts[:page + 1], following, *(s for s in starts[page + 1:] if s > following)],
                      bars)
+
+
+def _whole_rest(tree: ET.ElementTree, end: int) -> int:
+    """`end`, or the end of the bars of rest it would cut in two: they are
+    drawn as one, with the number of bars that are there."""
+    for part in tree.getroot().findall("part"):
+        measures = part.findall("measure")
+        while 0 < end < len(measures) and all(
+                note.find("rest") is not None for k in (end - 1, end)
+                for note in measures[k].findall("note")):
+            end += 1
+    return end

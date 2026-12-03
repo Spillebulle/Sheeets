@@ -20,7 +20,6 @@ import json
 import re
 import threading
 import time
-from functools import partial
 from collections import OrderedDict
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -65,6 +64,9 @@ class Preview(BaseModel):
     ops: list[dict] = []
     page: int | None = None
     focus: Focus | None = None
+    # How the viewer draws it: {"profile", "hide", "movements", "head",
+    # "texts", "instruments", "rests"} (`viewer.Print.of`).
+    view: dict[str, str] = {}
 
 
 class Edit(BaseModel):
@@ -111,7 +113,8 @@ def replay(sessions: _Sessions | None, version_id: str, source: Path, ops: list[
         state = sessions.get(_Sessions.key(version_id, ops[:-1]))
         start = len(ops) - 1 if state is not None else 0
     if state is None:
-        state = {"tree": edits.begin(ET.parse(source)), "said": [], "select": []}
+        tree = edits.begin(ET.parse(source))
+        state = {"tree": tree, "origin": tree, "said": [], "select": []}
     tree = copy.deepcopy(state["tree"])
     said, select = list(state["said"]), list(state["select"])
     for at in range(start, len(ops)):
@@ -121,10 +124,12 @@ def replay(sessions: _Sessions | None, version_id: str, source: Path, ops: list[
             raise HTTPException(409, {"message": str(refused), "op": at}) from None
         said.append(done.said)
         select = done.select
-    made = {"tree": tree, "said": said, "select": select}
-    if "starts" in state:
-        made["starts"] = one_page.moved(state["starts"], edits.origins(state["tree"]),
-                                        edits.origins(tree))
+    made = {"tree": tree, "origin": state["origin"], "said": said, "select": select}
+    if "views" in state:
+        was, now = edits.origins(state["tree"]), edits.origins(tree)
+        made["views"] = {how: {"starts": one_page.moved(view["starts"], was, now), "pages": {},
+                               "lines": one_page.moved(view["lines"], was, now), "was": view["was"]}
+                         for how, view in state["views"].items()}
     return sessions.put(key, made) if sessions else made
 
 
@@ -259,36 +264,59 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
 
     # ------------------------------------------------------------- editor
 
-    def drawn(row, state: dict, page: int, measure: int | None) -> tuple[int, str]:
+    def laid_out(row, state: dict, how: viewer.Print) -> dict:
+        """Where the pages of the edited file begin, drawn this way, and the
+        pages of it drawn so far."""
+        views = state.setdefault("views", {})
+        if how not in views:
+            index = app.state.view_of(row, how)
+            starts, lines, seen = {}, [], None
+            for page, bar, _staff, left, _right, _top, _bottom in index["boxes"]:
+                starts.setdefault(page, bar)
+                if bar not in lines and (seen is None or page != seen[0] or left < seen[1] - 1e-6):
+                    lines.append(bar)
+                seen = (page, left)
+            was, now = list(range(len(index["numbers"]))), edits.origins(state["tree"])
+            first = sorted(starts.values()) or [0]
+            views[how] = {"starts": one_page.moved(first, was, now), "pages": {},
+                          "lines": one_page.moved(lines, was, now), "was": first}
+        return views[how]
+
+    def drawn(row, state: dict, how: viewer.Print, page: int, measure: int | None
+              ) -> tuple[int, str]:
         """The page asked for, or the one a bar is on: its number from 0 and
         the drawing.  Only that page is drawn (`one_page`)."""
         tree = state["tree"]
-        now = edits.origins(tree)
-        if not now:
+        if not edits.origins(tree):
             return 0, ""
         try:
-            if "starts" not in state:
-                was = ET.parse(store.blob_path(row["musicxml_sha"])).getroot().find("part")
-                state["starts"] = one_page.moved(
-                    drawings.starts(row), list(range(len(was.findall("measure")))), now)
-            held = state.setdefault("pages", {})
+            view = laid_out(row, state, how)
             while True:
-                starts = state["starts"]
+                starts = view["starts"]
                 at = min(max(page if measure is None else one_page.page_of(starts, measure), 0),
                          len(starts) - 1)
                 first = starts[at]
-                if first not in held:
+                if first not in view["pages"]:
+                    bars = len(edits.origins(tree))
+                    end = starts[at + 1] if at + 1 < len(starts) else bars
+                    before = [*view["was"], len(edits.origins(state["origin"]))]
+                    if (first, end) in zip(before, before[1:]) and one_page.same(
+                            tree, state["origin"], first, end):
+                        view["pages"][first] = app.state.view_page(row, how, before.index(first) + 1)
+                        continue
                     # A bar being written into holds one note at first, and
                     # Verovio draws it as narrow as that note: too narrow to
                     # tap the next one in beside it.  The widest minimum
-                    # Verovio allows.
-                    held[first], state["starts"] = one_page.draw(
-                        tree, starts, at, {"measureMinWidth": 30},
-                        partial(viewer.as_on_the_stand, title=drawings.title(row)))
+                    # Verovio allows, and only while there is such a bar.
+                    short = any(first <= f["measure"] < end and f["edited"]
+                                for f in edits.flags(tree, only_edited=True))
+                    view["pages"][first], view["starts"] = how.page(
+                        tree, drawings.title(row), starts, at, view["lines"],
+                        {"measureMinWidth": 30} if short else None)
                 # A page that holds less than it was thought to hands its last
                 # bars on, and the bar wanted may be one of them.
-                if measure is None or one_page.page_of(state["starts"], measure) == at:
-                    return at, held[first]
+                if measure is None or one_page.page_of(view["starts"], measure) == at:
+                    return at, view["pages"][first]
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
 
@@ -317,7 +345,13 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
             if isinstance(at, int):
                 focus = Focus(part=parts.index(last["part"]) if last.get("part") in parts else 0,
                               measure=min(max(at, 0), len(edits.origins(tree)) - 1))
-        at, svg = drawn(row, state, (body.page or 1) - 1,
+        try:
+            how = viewer.Print.of(**{"profile": "page", **body.view})
+        except (LookupError, ValueError) as exc:
+            raise HTTPException(422, str(exc)) from None
+        except TypeError:
+            raise HTTPException(422, "A page cannot be drawn that way.") from None
+        at, svg = drawn(row, state, how, (body.page or 1) - 1,
                         focus.measure if focus is not None and body.page is None else None)
         # Verovio draws the parts' bars as one measure carrying the first
         # part's id; the bars of every part at those places are sent.
@@ -328,7 +362,7 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         spans = pages_of(report_of(row))
         spans = edits.spans(spans, tree) if spans else []
         return {
-            "pages": len(state.get("starts", [])), "page": at + 1, "svg": svg, "bars": bars,
+            "pages": len(state["views"][how]["starts"]) if svg else 0, "page": at + 1, "svg": svg, "bars": bars,
             "measures": len(counted), "parts": parts,
             "origins": counted,
             "numbers": [m.get("number") for m in tree.getroot().find("part").findall("measure")]
@@ -412,9 +446,12 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         # The editor goes on in the version it just made, at the page it was
         # on, without the whole piece being drawn first.
         before = sessions.get(_Sessions.key(version_id, body.ops))
-        if before and "starts" in before:
+        if before and "views" in before:
+            tree = edits.begin(tree)
+            # (no page is "as it was": the new version has not been drawn)
             sessions.put(_Sessions.key(fresh, []), {
-                "tree": edits.begin(tree), "said": [], "select": [], "starts": before["starts"]})
+                "tree": tree, "origin": tree, "said": [], "select": [],
+                "views": {how: {**view, "was": []} for how, view in before["views"].items()}})
         drawings.ahead(fresh)
         return {"version": fresh, "said": state["said"], "flags": made["flags"],
                 "bars": len(made["bars"])}
