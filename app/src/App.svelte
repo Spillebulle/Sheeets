@@ -10,6 +10,7 @@
   import Server from "./routes/Server.svelte";
   import Setup from "./routes/Setup.svelte";
   import SignIn from "./routes/SignIn.svelte";
+  import NewPiece from "./routes/NewPiece.svelte";
   import Upload from "./routes/Upload.svelte";
   import Review from "./routes/Review.svelte";
   import Library from "./routes/Library.svelte";
@@ -79,23 +80,25 @@
   {#key route.parts[1]}<Viewer pieceId={route.parts[1]} />{/key}
 {:else if route.parts[0] === "play" && route.parts[1]}
   {#key route.parts.join("/")}<Viewer setlistId={route.parts[1]} start={Number(route.parts[2] ?? 0) || 0} />{/key}
+{:else if route.parts[0] === "edit" && route.parts[1]}
+  {#key route.parts[1]}<Editor pieceId={route.parts[1]} doubt={route.parts[2] ?? ""} />{/key}
 {:else}
   <div class="shell">
-    {#if route.parts[0] !== "edit"}<TopBar />{/if}
-    {#if route.parts[0] !== "edit" && route.parts[0] !== "proof" && route.parts[0] !== "settings"}<UpdateNotice />{/if}
+    <TopBar />
+    {#if route.parts[0] !== "proof" && route.parts[0] !== "settings"}<UpdateNotice />{/if}
     <div class="body">
-      {#if route.parts[0] !== "edit"}<Sidebar />{/if}
-      <main class="content" class:editing={route.parts[0] === "edit"}>
+      <Sidebar />
+      <main class="content">
         {#if route.parts[0] === "review"}
           <Review pieceId={route.parts[1] ?? ""} />
-        {:else if route.parts[0] === "edit"}
-          <Editor pieceId={route.parts[1] ?? ""} doubt={route.parts[2] ?? ""} />
         {:else if route.parts[0] === "proof"}
           <Proofread pieceId={route.parts[1] ?? ""} />
         {:else if route.parts[0] === "setlists"}
           <Setlists setlistId={route.parts[1] ?? ""} />
         {:else if route.parts[0] === "settings"}
           <Settings kind={route.parts[1] ?? ""} id={route.parts[2] ?? ""} />
+        {:else if route.parts[0] === "new"}
+          <NewPiece />
         {:else if route.parts[0] === "upload"}
           <Upload />
         {:else}
@@ -103,7 +106,7 @@
         {/if}
       </main>
     </div>
-    {#if route.parts[0] !== "edit"}<BottomBar />{/if}
+    <BottomBar />
   </div>
 {/if}
 
@@ -117,8 +120,4 @@
   .body { flex: 1; display: flex; min-height: 0; }
   .content { flex: 1; overflow: auto; padding: var(--s5); min-width: 0; }
   @media (max-width: 1023px) { .content { padding: var(--s4); } }
-  /* The editor has its own way back, and wants the room. */
-  .content.editing { padding: var(--s3) var(--s4); }
-  :global(html.tablet) .content.editing { padding: var(--s2); }
-  @media (max-width: 1099px) { .content.editing { padding: var(--s2); } }
 </style>

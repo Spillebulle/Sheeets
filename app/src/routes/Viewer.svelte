@@ -7,7 +7,7 @@
   // over a page with a pen, a mouse or (until a pen has been seen) a finger;
   // any other touch turns the page.
   import {
-    ArrowLeft, ChevronLeft, ChevronRight, Eraser, Eye, EyeOff, Hand, Highlighter, History, Layers, ListMusic, Maximize, Minimize, Minus,
+    ArrowLeft, ChevronLeft, ChevronRight, Eraser, Eye, EyeOff, FileMusic, Hand, Highlighter, History, Layers, ListMusic, Maximize, Minimize, Minus,
     Palette, PenLine, Pencil, Plus, Redo2, Scaling, Settings2, Spline, Stamp as StampIcon, Trash2, TriangleAlert, Type, Undo2, Hash, X,
     ZoomIn, ZoomOut,
   } from "@lucide/svelte";
@@ -1308,6 +1308,7 @@
         <button class="vbtn" class:on={panel === "list"} onclick={() => (panel = panel === "list" ? null : "list")} title="The set list" aria-label="The set list"><ListMusic size={22} strokeWidth={1.75} /></button>
       {/if}
       <button class="vbtn" class:on={panel === "view"} onclick={() => (panel = panel === "view" ? null : "view")} title="How the page is shown" aria-label="View settings"><Settings2 size={22} strokeWidth={1.75} /></button>
+      {#if entry?.versionId}<a class="vbtn" href={`#/edit/${entry.pieceId}`} title="Edit the music" aria-label="Edit the music"><FileMusic size={22} strokeWidth={1.75} /></a>{/if}
       <button class="vbtn" onclick={() => startAnnotating()} title="Write on the page" aria-label="Write on the page" disabled={leaf?.kind !== "page"}><Pencil size={22} strokeWidth={1.75} /></button>
       <button class="vbtn wideonly" onclick={fullscreen} title={full ? "Leave full screen" : "Full screen"} aria-label={full ? "Leave full screen" : "Full screen"} aria-pressed={full}>
         {#if full}<Minimize size={22} strokeWidth={1.75} />{:else}<Maximize size={22} strokeWidth={1.75} />{/if}</button>

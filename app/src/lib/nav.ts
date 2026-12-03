@@ -13,7 +13,7 @@ export const destinations = [
 /** Which destination a route belongs under: the editor and the viewer are
  *  opened from the library, and a set list is played from Set lists. */
 export function section(first: string | undefined): string {
-  if (first === "edit" || first === "view") return "library";
+  if (first === "edit" || first === "view" || first === "new") return "library";
   if (first === "play") return "setlists";
   return first ?? "library";
 }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BookOpen, ChevronDown, ChevronRight, Download, FileInput, Info, Pencil, Search, Settings2, Trash2, Type } from "@lucide/svelte";
+  import { BookOpen, ChevronDown, ChevronRight, Download, FileInput, FilePlus2, Info, Pencil, Search, Settings2, Trash2, Type } from "@lucide/svelte";
   import PieceDetails from "../components/PieceDetails.svelte";
   import { byline, offeredTitle } from "../lib/details";
   import { bare, entryFor, type Setlist } from "../lib/setlists";
@@ -161,6 +161,7 @@
   </div>
   <div class="actions">
     <a class="btn primary" href="#/upload">Upload a scan</a>
+    <a class="btn outline" href="#/new" title="An empty piece, to write in"><FilePlus2 size={16} strokeWidth={1.5} />New piece</a>
     <button class="btn outline" disabled={busy} onclick={() => choose(null)}
       title="Add a MusicXML file as a piece. A scan or a photo goes through Upload."><FileInput size={16} strokeWidth={1.5} />Import a notation file</button>
   </div>
@@ -271,7 +272,7 @@
     {/each}
   </div>
 {:else if loaded}
-  <p class="empty">{pieces.length ? "No piece matches that search." : "The library is empty. Upload a scan, or import a notation file."}</p>
+  <p class="empty">{pieces.length ? "No piece matches that search." : "The library is empty. Upload a scan, import a notation file, or begin a new piece."}</p>
 {/if}
 {#if details}
   <PieceDetails piece={details} onclose={() => (details = null)} onsaved={saved} />

@@ -9,13 +9,15 @@ const ev = (p: number, measure: number, i: number, more: Partial<Ev> = {}): Ev =
   id: `n-${p}-${measure}-${i}`, i, rest: false, chord: false, grace: false, whole_bar: false,
   voice: "1", staff: 1, position: 35, spelled: "C5", unpitched: false, alter: 0, accidental: null,
   type: "quarter", dots: 0, head: "normal", tie_start: false, tie_stop: false, tuplet: null,
-  tremolo: 0, fermata: false, onset: "0", length: "1", ...more,
+  tremolo: 0, fermata: false, onset: "0", length: "1", layer: 1, marks: [], slur_start: false, slur_stop: false,
+  gliss: false, sticking: "", lyrics: {}, ...more,
 });
 
 const bar = (p: number, measure: number, events: Ev[], more: Partial<Bar> = {}): Bar => ({
   id: `m-${p}-${measure}`, part: `P${p + 1}`, p, measure, was: measure, edited: false,
   number: String(measure + 1), time: [4, 4], keys: {}, clefs: {}, tops: { "1": 38 }, lines: { "1": 5 },
-  staves: 1, expected: "4", length: "4", adds_up: true, voices: [], events, texts: [], ...more,
+  staves: 1, expected: "4", length: "4", adds_up: true, voices: [], events, texts: [], signs: [],
+  barlines: { right: "normal", repeat_start: false, repeat_end: 0, ending: "" }, multi_rest: 0, pickup: false, ...more,
 });
 
 const page = [
@@ -231,7 +233,7 @@ describe("the keys", () => {
   it("walks the selection left and right, extending it with shift, and bar by bar with Ctrl", () => {
     expect(keyAction({ key: "ArrowRight" })).toEqual({ do: "select", by: 1, extend: false });
     expect(keyAction({ key: "ArrowLeft", shiftKey: true })).toEqual({ do: "select", by: -1, extend: true });
-    expect(keyAction({ key: "ArrowRight", ctrlKey: true })).toEqual({ do: "bar", by: 1 });
+    expect(keyAction({ key: "ArrowRight", ctrlKey: true })).toEqual({ do: "bar", by: 1, extend: false });
   });
 
   it("types pitches by letter, and adds to a chord with shift", () => {
@@ -266,10 +268,17 @@ describe("the keys", () => {
     expect(keyAction({ key: "." })).toEqual({ do: "dot" });
   });
 
+  it("copies, pastes and takes out as everywhere else", () => {
+    expect(keyAction({ key: "c", ctrlKey: true })).toEqual({ do: "copy" });
+    expect(keyAction({ key: "V", ctrlKey: true, shiftKey: true })).toEqual({ do: "paste", new: "after" });
+    expect(keyAction({ key: "Delete", ctrlKey: true })).toEqual({ do: "bars-out" });
+    expect(keyAction({ key: "<", shiftKey: true })).toEqual({ do: "line", kind: "crescendo" });
+  });
+
   it("leaves every other key to the browser", () => {
     expect(keyAction({ key: "F5" })).toBeNull();
     expect(keyAction({ key: "q" })).toBeNull();
     expect(keyAction({ key: "Tab" })).toBeNull();
-    expect(keyAction({ key: "r", ctrlKey: true })).toBeNull();
+    expect(keyAction({ key: "f", ctrlKey: true })).toBeNull();
   });
 });

@@ -1013,6 +1013,7 @@ SETTINGS: dict[str, object] = {
     "showMovement": bool,
     "instruments": INSTRUMENTS,
     "movements": MOVEMENTS,
+    "rests": RESTS,
     "showTempo": bool,
     "showExpression": bool,
     "showInstrument": bool,

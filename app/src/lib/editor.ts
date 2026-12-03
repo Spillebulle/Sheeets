@@ -2,6 +2,7 @@
 // what a selection becomes as operations for the server (sheeets.edits),
 // where a tap on a staff falls, and which key does what.  The file itself is
 // only ever changed on the server; this decides what to ask for.
+import type { Command } from "./tools";
 
 export type Ev = {
   id: string; i: number; rest: boolean; chord: boolean; grace: boolean; whole_bar: boolean;
@@ -9,6 +10,9 @@ export type Ev = {
   alter: number | null; accidental: string | null; type: string | null; dots: number;
   head: string; tie_start: boolean; tie_stop: boolean; tuplet: [number, number] | null;
   tremolo: number; fermata: boolean; onset: string; length: string;
+  /** Which voice of its staff: 1 the upper, 2 the lower. */
+  layer: number;
+  marks: string[]; slur_start: boolean; slur_stop: boolean; gliss: boolean; sticking: string; lyrics: Record<string, string>;
 };
 
 /** Words beside the staff or a rehearsal mark, in one line (sheeets.texts).
@@ -18,6 +22,11 @@ export type Said = {
   i: number; kind: TextKind; text: string; placement: "above" | "below"; note: number | null; staff: number;
 };
 
+/** A sign beside the staff that is no text: a dynamic, a hairpin, a chord.
+ *  `i` is its place among the bar's signs, which is how an edit names it. */
+export type Sign = { i: number; kind: string; text: string; at: string; placement: "above" | "below"; staff: number };
+export type Barlines = { right: string; repeat_start: boolean; repeat_end: number; ending: string };
+
 export type Bar = {
   id: string; part: string; p: number; measure: number; was: number | null; edited: boolean;
   number: string | null; time: [number, number] | null; keys: Record<string, number>;
@@ -25,6 +34,7 @@ export type Bar = {
   lines: Record<string, number>; staves: number; expected: string; length: string;
   adds_up: boolean; voices: { voice: string; length: string }[]; events: Ev[];
   texts: Said[];
+  signs: Sign[]; barlines: Barlines; multi_rest: number; pickup: boolean;
 };
 
 export type Flag = {
@@ -35,6 +45,8 @@ export type Flag = {
 export type Preview = {
   pages: number; page: number; svg: string; bars: Bar[]; measures: number; parts: string[];
   numbers: (string | null)[]; origins: (number | null)[]; flags: Flag[]; said: string[];
+  /** The first bar after the page, and what the parts are called. */
+  through: number; names: string[];
   select: string[]; scan_pages: (number | null)[];
   // the piece's details and its movements as the edits leave them (lib/details.ts)
   front?: import("./details").Front;
@@ -292,14 +304,6 @@ export function flagLine(flag: Flag): string {
 
 // --------------------------------------------------------------- the keys
 
-export type Action =
-  | { do: "undo" } | { do: "redo" } | { do: "save" } | { do: "escape" } | { do: "write" }
-  | { do: "select"; by: 1 | -1; extend: boolean } | { do: "bar"; by: 1 | -1 }
-  | { do: "move"; steps: number } | { do: "length"; type: string } | { do: "dot" }
-  | { do: "rest" } | { do: "delete" } | { do: "tie" } | { do: "head"; head: string }
-  | { do: "roll" } | { do: "accidental"; alter: number } | { do: "tuplet"; actual: number }
-  | { do: "letter"; step: string; chord: boolean };
-
 type Pressed = { key: string; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; altKey?: boolean };
 
 /**
@@ -310,15 +314,25 @@ type Pressed = { key: string; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: b
  * a number, because Ctrl and a number changes tab, and Delete takes a note
  * out where 0 makes it a rest.
  */
-export function keyAction(e: Pressed): Action | null {
+export function keyAction(e: Pressed): Command | null {
   const mod = !!(e.ctrlKey || e.metaKey);
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (mod) {
     if (key === "z") return e.shiftKey ? { do: "redo" } : { do: "undo" };
     if (key === "y") return { do: "redo" };
+    if (key === "c") return { do: "copy" };
+    if (key === "x") return { do: "cut" };
+    if (key === "v") return e.shiftKey ? { do: "paste", new: "after" } : { do: "paste" };
+    if (key === "a") return { do: "all" };
+    if (key === "r") return { do: "repeat" };
+    if (key === "m") return { do: "ask", what: "rehearsal" };
+    if (key === "t") return { do: "ask", what: e.altKey ? "tempo" : "expression" };
+    if (key === "l") return { do: "ask", what: "lyric" };
+    if (key === "k") return { do: "ask", what: "chord" };
+    if (key === "Delete" || key === "Backspace") return { do: "bars-out" };
     if (key === "s") return { do: "save" };
-    if (key === "ArrowLeft") return { do: "bar", by: -1 };
-    if (key === "ArrowRight") return { do: "bar", by: 1 };
+    if (key === "ArrowLeft") return { do: "bar", by: -1, extend: !!e.shiftKey };
+    if (key === "ArrowRight") return { do: "bar", by: 1, extend: !!e.shiftKey };
     if (key === "ArrowUp") return { do: "move", steps: 7 };
     if (key === "ArrowDown") return { do: "move", steps: -7 };
     return null;
@@ -329,6 +343,8 @@ export function keyAction(e: Pressed): Action | null {
   switch (key) {
     case "ArrowLeft": return { do: "select", by: -1, extend: !!e.shiftKey };
     case "ArrowRight": return { do: "select", by: 1, extend: !!e.shiftKey };
+    case "PageUp": return { do: "page", by: -1 };
+    case "PageDown": return { do: "page", by: 1 };
     case "ArrowUp": return { do: "move", steps: 1 };
     case "ArrowDown": return { do: "move", steps: -1 };
     case "Escape": return { do: "escape" };
@@ -339,6 +355,9 @@ export function keyAction(e: Pressed): Action | null {
     case "t": return { do: "tie" };
     case "x": return { do: "head", head: "x" };
     case "r": return { do: "roll" };
+    case "s": return { do: "curve", kind: "slur" };
+    case "<": return { do: "line", kind: "crescendo" };
+    case ">": return { do: "line", kind: "diminuendo" };
     case "+": return { do: "accidental", alter: 1 };
     case "-": return { do: "accidental", alter: -1 };
     case "=": return { do: "accidental", alter: 0 };

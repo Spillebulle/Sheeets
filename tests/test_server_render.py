@@ -481,3 +481,16 @@ def test_a_dashed_line_with_no_room_does_not_push_its_words_into_the_next_bars()
         file.replace(line.format("start"), ""))[0]
     assert "<rect" not in drawn[drawn.index('class="dir"'):]
     assert len(heights(drawn)) == 2 and heights(drawn) == heights(plain)
+
+
+def test_a_multi_bar_rest_stands_on_every_staff_of_an_instrument():
+    """Verovio writes it on the first staff and leaves a piano's left hand blank."""
+    from sheeets import blank, edits
+    def drawn(clefs):
+        tree = blank.piece({"instruments": [{"name": "Marimba", "clefs": clefs}], "bars": 8})
+        edits.apply(tree, {"op": "multi-rest", "measure": 0, "to_measure": 7})
+        return render.draw_pages(ET.tostring(tree.getroot(), encoding="unicode"))[0]
+    page = drawn(["treble", "bass"])
+    assert page.count('class="multiRest') == 2 * drawn(["treble"]).count('class="multiRest') > 0
+    ids = re.findall(r' id="([^"]+)"', page)
+    assert len(set(ids)) == len(ids)

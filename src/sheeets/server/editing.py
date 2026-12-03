@@ -373,6 +373,10 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
             "pages": len(state["views"][how]["starts"]) if svg else 0, "page": at + 1, "svg": svg, "bars": bars,
             "measures": len(counted), "parts": parts,
             "origins": counted,
+            # the first bar after the page, and what the parts are called
+            "through": ([*state["views"][how]["starts"], len(counted)][at + 1] if svg else 0),
+            "names": [(tree.getroot().findtext(f"part-list//score-part[@id='{p}']/part-name") or "").strip()
+                      for p in parts],
             "numbers": [m.get("number") for m in tree.getroot().find("part").findall("measure")]
             if parts else [],
             "flags": edits.flags(tree), "said": state["said"],

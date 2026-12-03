@@ -38,6 +38,7 @@ export type Prefs = {
   showPart: boolean;                        // the instrument's or part's name, top left
   instruments: "lines" | "comma";           // a player's several instruments: one on each line, or on one line
   showMovement: boolean;                    // movement titles
+  rests: "source" | "joined";               // empty bars in a row: as the file has them, or one rest with a number
   movements: "source" | "page" | "run";     // a movement starts as the file says, on a new page, or runs on
   // The words over and under the staff.
   showTempo: boolean;                       // tempo words and metronome marks
@@ -92,6 +93,7 @@ export const CHOICES = {
   showMovement: "bool",
   instruments: ["lines", "comma"],
   movements: ["source", "page", "run"],
+  rests: ["source", "joined"],
   showTempo: "bool",
   showExpression: "bool",
   showInstrument: "bool",
@@ -123,7 +125,7 @@ export const BUILT_IN: Prefs = {
   surround: "theme", surroundColour: "#202124", paper: "white", margin: "none", surface: "last",
   two: true, fit: "page", profile: "screen", print: "normal", doubts: true, card: true, keys: "all", keysSwap: false, awake: true,
   showTitle: true, showSubtitle: true, showComposer: true, showArranger: true, showPart: true, showMovement: true,
-  instruments: "lines", movements: "source", showTempo: true, showExpression: true, showInstrument: true, texts: "printed",
+  instruments: "lines", movements: "source", rests: "source", showTempo: true, showExpression: true, showInstrument: true, texts: "printed",
   atTitle: "printed", rowTitle: "printed", sizeTitle: "normal", atSubtitle: "printed", rowSubtitle: "printed", sizeSubtitle: "normal", atComposer: "printed", rowComposer: "printed", sizeComposer: "normal", atArranger: "printed", rowArranger: "printed", sizeArranger: "normal", atPart: "printed", rowPart: "printed", sizePart: "normal", atMovement: "printed", rowMovement: "printed", sizeMovement: "normal",
 };
 
@@ -307,8 +309,16 @@ export function printOf(prefs: Prefs, place?: Size, own?: Size | null): string {
   const query = [hide.length ? `hide=${hide.join(",")}` : "", prefs.movements !== "source" ? `movements=${prefs.movements}` : "",
     head.length ? `head=${head.join(",")}` : "", prefs.texts !== "printed" ? `texts=${prefs.texts}` : "",
     // The default is the one that is said: pages kept from before there was a choice have the bare address.
-    prefs.showPart && prefs.instruments === "lines" ? "instruments=lines" : ""].filter(Boolean);
+    prefs.showPart && prefs.instruments === "lines" ? "instruments=lines" : "",
+    prefs.rests === "joined" ? "rests=joined" : ""].filter(Boolean);
   return profileOf(prefs, place, own) + (query.length ? `?${query.join("&")}` : "");
+}
+
+/** A print as the editor's preview is asked for it: the same page size and the
+ *  same choices, by name (`viewer.Print.of`). */
+export function viewOf(print: string): Record<string, string> {
+  const [profile, query] = print.split("?");
+  return { profile, ...Object.fromEntries((query ?? "").split("&").filter(Boolean).map((one) => one.split("=") as [string, string])) };
 }
 
 /** Where a text of the head goes when it is "as printed" and the file does

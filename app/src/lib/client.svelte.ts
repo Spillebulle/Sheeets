@@ -58,6 +58,9 @@ export async function leaveServer(): Promise<void> {
 }
 
 /** The current location, from the hash: `#/review/<id>` → ["review", "<id>"]. */
+/** Where the screen before this one was, for a way back to it. */
+let cameFrom = "";
+export const before = (): string => cameFrom;
 export const route = $state({ parts: parse() });
 
 function parse(): string[] {
@@ -65,6 +68,6 @@ function parse(): string[] {
   return parts.length ? parts : ["library"];
 }
 
-addEventListener("hashchange", () => { route.parts = parse(); });
+addEventListener("hashchange", () => { cameFrom = route.parts.join("/"); route.parts = parse(); });
 
 export function go(path: string): void { location.hash = `#/${path}`; }

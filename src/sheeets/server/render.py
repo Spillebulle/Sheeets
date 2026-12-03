@@ -7,6 +7,7 @@ what a doubt names, so the screen can outline the bar a doubt is about.
 
 from __future__ import annotations
 
+import copy
 import io
 import math
 import re
@@ -817,6 +818,45 @@ def _draw_pages(musicxml: str, page_width_px: int, page_height_px: int,
     return _drawn(made, musicxml, missed, most)[0] if missed else pages
 
 
+def with_rests_on_every_staff(svg: str) -> str:
+    """A multi-bar rest of an instrument with several staves, on all of them:
+    Verovio writes it on the first and leaves the others blank."""
+    if 'class="multiRest' not in svg:
+        return svg
+    ET.register_namespace("", "http://www.w3.org/2000/svg")
+    ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
+    root = ET.fromstring(svg)
+
+    def kind(node: ET.Element) -> str:
+        return (node.get("class") or "").split(" ")[0]
+
+    def top(staff: ET.Element) -> float | None:
+        line = next((c for c in staff if c.tag.endswith("path")), None)
+        found = re.match(r"M\s*[-\d.]+[ ,]+([-\d.]+)", line.get("d", "")) if line is not None else None
+        return float(found.group(1)) if found else None
+
+    changed = False
+    for measure in [g for g in root.iter() if kind(g) == "measure"]:
+        above = None
+        for staff in [g for g in measure if kind(g) == "staff"]:
+            sign = next((g for g in staff.iter() if kind(g) == "multiRest"), None)
+            at = top(staff)
+            if sign is not None:
+                above = (sign, at)
+                continue
+            into = next((g for g in staff if kind(g) == "layer"), None)
+            if above is None or into is None or at is None or above[1] is None or any(
+                    kind(g) in ("note", "rest", "mRest", "chord") for g in into.iter()):
+                continue
+            again = copy.deepcopy(above[0])
+            for node in again.iter():
+                node.attrib.pop("id", None)
+            moved = ET.SubElement(into, "{http://www.w3.org/2000/svg}g", transform=f"translate(0 {at - above[1]:g})")
+            moved.append(again)
+            changed = True
+    return ET.tostring(root, encoding="unicode") if changed else svg
+
+
 def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
            ) -> tuple[list[str], frozenset]:
     """The pages, and the signs for several bars that could not be drawn."""
@@ -834,4 +874,5 @@ def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
     if fewer is not None and made.loadData(fewer):
         pages = render_all()
     pages, missed = with_repeat_signs(pages, signs) if signs else (pages, frozenset())
-    return ([off_the_page(svg, one_line) for svg in pages] if one_line else pages), missed
+    pages = [off_the_page(svg, one_line) for svg in pages] if one_line else pages
+    return ([with_rests_on_every_staff(svg) for svg in pages] if "<staves" in music else pages), missed

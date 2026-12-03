@@ -1,0 +1,282 @@
+<script lang="ts">
+  // The page being edited, as the viewer shows it: the same drawing, at the
+  // same size on the same paper, in a box that scrolls.  Over it stand the
+  // selection with a handle at each end, the place where the next note is
+  // written, and the bars that do not add up.
+  //
+  // A tap says where it fell.  A drag selects: at once with a mouse or a pen,
+  // with a finger after it has been held still for a moment (a finger that
+  // moves at once scrolls), and by the handles with any of them.
+  import { untrack } from "svelte";
+  import { heldBy, measured, signAt, type Drawn, type Held } from "../../lib/drawn";
+  import type { Bar } from "../../lib/editor";
+  import { boxesOf, cmp, joined, spotSpan, staffAt, xOf, type Frac, type Range, type Rect, type Row } from "../../lib/select";
+  import type { Paper } from "../../lib/viewer";
+
+  export type Tap = {
+    x: number; y: number; shift: boolean; ctrl: boolean; note: string | null; onHead: boolean; sign: Held | null;
+    where: ReturnType<typeof staffAt>; drawn: Drawn;
+  };
+
+  let { svg, bars, rows, through, width, aspect, paper, zoom = $bindable(1), selection, range, sign, caret, short, doubts, writing, ontap, onrange }: {
+    svg: string; bars: Bar[]; rows: Row[]; through: number; width: number; aspect: number; paper: Paper; zoom?: number;
+    selection: string[]; range: Range | null; sign: Held | null;
+    caret: { row: number; measure: number; at: Frac } | null;
+    short: number[]; doubts: number[]; writing: boolean;
+    ontap: (tap: Tap) => void; onrange: (range: Range, done: boolean) => void;
+  } = $props();
+
+  let box: HTMLDivElement | undefined = $state();
+  let page: HTMLDivElement | undefined = $state();
+  let drawn = $state.raw<Drawn | null>(null);
+  const w = $derived(Math.floor(width * zoom));
+  const h = $derived(Math.round(w * aspect));
+
+  $effect(() => {
+    void svg; void w;
+    if (!page) return;
+    const now = page, list = bars, end = through;
+    drawn = untrack(() => measured(now, list, end));
+  });
+
+  $effect(() => {
+    void svg;
+    const ids = selection;
+    if (!page) return;
+    page.querySelectorAll(".sel").forEach((n) => n.classList.remove("sel"));
+    for (const id of ids) page.querySelector(`#${CSS.escape(id)}`)?.classList.add("sel");
+  });
+
+  const boxes = $derived(drawn && range ? boxesOf(drawn, bars, range) : []);
+  const caretAt = $derived.by((): Rect | null => {
+    if (!drawn || !caret) return null;
+    const s = drawn.staves.find((one) => one.row === caret.row && one.measure === caret.measure);
+    if (!s) return null;
+    const x = xOf(drawn, bars, s, caret.at);
+    return { x, y: s.ys[0] - 1.5 * drawn.space, w: 0, h: s.ys[s.ys.length - 1] - s.ys[0] + 3 * drawn.space };
+  });
+  function barBoxes(list: number[]): Rect[] {
+    if (!drawn) return [];
+    const out: Rect[] = [];
+    for (const measure of new Set(list)) {
+      const all = drawn.staves.filter((s) => s.measure <= measure && measure < s.upTo);
+      if (!all.length) continue;
+      const top = Math.min(...all.map((s) => s.ys[0])) - 1.2 * drawn.space, bottom = Math.max(...all.map((s) => s.ys[s.ys.length - 1])) + 1.2 * drawn.space;
+      out.push({ x: all[0].left, y: top, w: all[0].right - all[0].left, h: bottom - top });
+    }
+    return out;
+  }
+  const shortBoxes = $derived(barBoxes(short));
+  const doubtBoxes = $derived(barBoxes(doubts));
+  const signBox = $derived(drawn && sign ? drawn.signs.find((s) => s.measure === sign.measure && same(heldBy(drawn!.signs, s, bars), sign))?.rect ?? null : null);
+  function same(a: Held | null, b: Held): boolean {
+    return !!a && a.what === b.what && a.p === b.p && (a.what === "sign" ? a.sign.i : a.said.i) === (b.what === "sign" ? b.sign.i : b.said.i);
+  }
+
+  // ------------------------------------------------------------- pointers
+
+  type Press = { id: number; x: number; y: number; kind: string; from: Range | null; moved: boolean; ranging: boolean; handle: boolean; shift: boolean; ctrl: boolean };
+  let press: Press | null = null;
+  let hold: ReturnType<typeof setTimeout> | undefined;
+  let slide: { x: number; y: number } | null = null;
+
+  const inPage = (e: { clientX: number; clientY: number }) => { const r = page!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const reach = (kind: string) => (kind === "mouse" ? 6 : 18);
+
+  function spanAt(x: number, y: number): Range | null {
+    if (!drawn) return null;
+    const where = staffAt(drawn, bars, rows, x, y, 40) ?? nearestStaff(x, y);
+    return where ? spotSpan(drawn, bars, rows, where.box, x) : null;
+  }
+  /** Beside the staves: the one that is nearest, so a drag may overshoot. */
+  function nearestStaff(x: number, y: number) {
+    if (!drawn) return null;
+    let best = null as null | (typeof drawn.staves)[number], gap = Infinity;
+    for (const s of drawn.staves) {
+      const dx = Math.max(s.left - x, 0, x - s.right), dy = Math.max(s.ys[0] - y, 0, y - s.ys[s.ys.length - 1]);
+      const d = dx + 3 * dy;
+      if (d < gap) { gap = d; best = s; }
+    }
+    return best ? { box: best } : null;
+  }
+
+  function down(e: PointerEvent) {
+    if (!drawn || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (press) { clearTimeout(hold); if (e.pointerId !== press.id) press = null; return; }
+    const { x, y } = inPage(e);
+    const handle = (e.target as Element).closest<SVGElement>("[data-end]")?.dataset.end;
+    press = { id: e.pointerId, x: e.clientX, y: e.clientY, kind: e.pointerType, from: handle ? null : spanAt(x, y), moved: false, ranging: false, handle: !!handle, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey };
+    if (handle && range) {
+      // The other end stays where it is.
+      press.from = handle === "start" ? { ...range, measure: range.last, at: lastPlace(range), top: range.bottom } : { ...range, last: range.measure, end: firstEnd(range), bottom: range.top };
+      press.ranging = true;
+      box!.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    } else if (e.pointerType === "touch") hold = setTimeout(() => { if (press && !press.moved && press.from) { press.ranging = true; box?.setPointerCapture(press.id); navigator.vibrate?.(12); onrange(press.from, false); } }, 380);
+  }
+  /** The last note's own beginning, and the first one's own end. */
+  function lastPlace(r: Range): Frac {
+    const row = rows[r.bottom], bar = bars.find((b) => b.p === row.p && b.measure === r.last);
+    const all = (bar?.events ?? []).filter((e) => e.staff === row.staff && !e.grace).map((e) => spotOf(e.onset)).filter((at) => !r.end || cmp(at, r.end) < 0).sort(cmp);
+    const at = all[all.length - 1] ?? [0, 1];
+    return r.measure === r.last && cmp(at, r.at) < 0 ? r.at : at;
+  }
+  function firstEnd(r: Range): Frac | null {
+    const row = rows[r.top], bar = bars.find((b) => b.p === row.p && b.measure === r.measure);
+    const next = (bar?.events ?? []).filter((e) => e.staff === row.staff && !e.grace).map((e) => spotOf(e.onset)).filter((at) => cmp(at, r.at) > 0).sort(cmp)[0];
+    return next ?? null;
+  }
+  const spotOf = (text: string): Frac => { const [n, d = "1"] = text.split("/"); return [Number(n), Number(d)]; };
+
+  function move(e: PointerEvent) {
+    if (!press || e.pointerId !== press.id) return;
+    const far = Math.hypot(e.clientX - press.x, e.clientY - press.y);
+    if (!press.moved && far > (press.kind === "mouse" ? 5 : 9)) {
+      press.moved = true;
+      clearTimeout(hold);
+      if (press.kind !== "touch" && press.from) { press.ranging = true; box!.setPointerCapture(e.pointerId); }
+    }
+    if (press.ranging) { slide = { x: e.clientX, y: e.clientY }; reachTo(false); follow(); }
+  }
+  function reachTo(done: boolean) {
+    if (!press?.from || !slide) return;
+    const { x, y } = inPage({ clientX: slide.x, clientY: slide.y });
+    const to = spanAt(x, y);
+    onrange(to ? joined(press.from, to) : press.from, done);
+  }
+  // Near the top or the bottom of the box the page goes along under the drag.
+  let going = 0;
+  function follow() {
+    if (going) return;
+    const step = () => {
+      going = 0;
+      if (!press?.ranging || !slide || !box) return;
+      const r = box.getBoundingClientRect(), edge = 46;
+      const by = slide.y < r.top + edge ? slide.y - r.top - edge : slide.y > r.bottom - edge ? slide.y - r.bottom + edge : 0;
+      const across = zoom > 1 ? (slide.x < r.left + edge ? slide.x - r.left - edge : slide.x > r.right - edge ? slide.x - r.right + edge : 0) : 0;
+      if (!by && !across) return;
+      box.scrollTop += by / 4; box.scrollLeft += across / 4;
+      reachTo(false);
+      going = requestAnimationFrame(step);
+    };
+    going = requestAnimationFrame(step);
+  }
+  function up(e: PointerEvent) {
+    if (!press || e.pointerId !== press.id) return;
+    clearTimeout(hold);
+    const was = press;
+    const pulled = was.ranging && !!slide;
+    if (pulled) reachTo(true); else if (was.ranging && !was.handle && was.from) onrange(was.from, true);
+    press = null; slide = null;
+    if (pulled || was.moved || (was.ranging && !was.handle) || !drawn) return;
+    const { x, y } = inPage(e);
+    const target = (e.target as Element).closest?.("g.note, g.rest, g.mRest");
+    const direct = target && drawn.heads.has(target.id) ? target.id : null;
+    const near = reach(was.kind);
+    const found = direct && was.kind === "mouse" ? null : signAt(drawn, x, y, direct ? 1 : near / 2);
+    ontap({ x, y, shift: was.shift, ctrl: was.ctrl, note: direct ?? (found ? null : nearestNote(x, y, near + 4)), onHead: !!direct && target!.classList.contains("note"),
+      sign: found ? heldBy(drawn.signs, found, bars) : null, where: staffAt(drawn, bars, rows, x, y), drawn });
+  }
+  function cancel(e: PointerEvent) {
+    if (!press || e.pointerId !== press.id) return;
+    clearTimeout(hold);
+    if (press.ranging && slide) reachTo(true);
+    press = null; slide = null;
+  }
+  function nearestNote(x: number, y: number, gap: number): string | null {
+    let best: string | null = null;
+    for (const [id, r] of drawn!.heads) {
+      const d = Math.hypot(r.x + r.w / 2 - x, r.y + r.h / 2 - y);
+      if (d < gap) { gap = d; best = id; }
+    }
+    return best;
+  }
+
+  // Touch: a pen and a held finger select and do not scroll; two fingers make
+  // the page larger round the place between them.
+  let pinch: { gap: number; zoom: number; x: number; y: number } | null = null;
+  $effect(() => {
+    const el = box;
+    if (!el) return;
+    const gapOf = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const start = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        clearTimeout(hold); press = null;
+        const r = page!.getBoundingClientRect();
+        pinch = { gap: gapOf(e.touches), zoom, x: ((e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left) / r.width, y: ((e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top) / r.height };
+        e.preventDefault();
+      } else if (press && press.kind === "pen") e.preventDefault();
+    };
+    const moves = (e: TouchEvent) => {
+      if (pinch && e.touches.length === 2) {
+        e.preventDefault();
+        const next = Math.min(4, Math.max(1, (pinch.zoom * gapOf(e.touches)) / pinch.gap));
+        const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2, cy = (e.touches[0].clientY + e.touches[1].clientY) / 2, at = pinch;
+        zoom = next;
+        requestAnimationFrame(() => {
+          const r = page!.getBoundingClientRect();
+          el.scrollLeft += r.left + at.x * r.width - cx; el.scrollTop += r.top + at.y * r.height - cy;
+        });
+      } else if (press?.ranging || press?.kind === "pen") e.preventDefault();
+    };
+    const end = (e: TouchEvent) => { if (e.touches.length < 2) pinch = null; };
+    el.addEventListener("touchstart", start, { passive: false });
+    el.addEventListener("touchmove", moves, { passive: false });
+    el.addEventListener("touchend", end); el.addEventListener("touchcancel", end);
+    return () => { el.removeEventListener("touchstart", start); el.removeEventListener("touchmove", moves); el.removeEventListener("touchend", end); el.removeEventListener("touchcancel", end); };
+  });
+
+  /** Bring a bar into sight, with room over and under it. */
+  export function show(measure: number) {
+    if (!box || !page || !drawn) return;
+    const all = drawn.staves.filter((s) => s.measure <= measure && measure < s.upTo);
+    if (!all.length) return;
+    const r = page.getBoundingClientRect(), b = box.getBoundingClientRect(), pad = 5 * drawn.space;
+    const top = r.top - b.top + Math.min(...all.map((s) => s.ys[0])) - pad, bottom = r.top - b.top + Math.max(...all.map((s) => s.ys[s.ys.length - 1])) + pad;
+    if (top < 0) box.scrollTop += top;
+    else if (bottom > box.clientHeight) box.scrollTop += Math.min(top, bottom - box.clientHeight);
+    const left = r.left - b.left + all[0].left, right = r.left - b.left + all[0].right;
+    if (left < 0) box.scrollLeft += left - 20; else if (right > box.clientWidth) box.scrollLeft += right - box.clientWidth + 20;
+  }
+</script>
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="box" class:writing bind:this={box} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={cancel} oncontextmenu={(e) => e.preventDefault()}>
+  <div class="paper {paper}" bind:this={page} style:width={`${w}px`} style:height={`${h}px`} data-page>
+    <div class="ink">{@html svg}</div>
+    <svg class="over" viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden="true">
+      {#each doubtBoxes as r}<rect class="doubt" x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
+      {#each shortBoxes as r}<rect class="short" x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
+      {#each boxes as r}<rect class="range" x={r.x} y={r.y} width={Math.max(r.w, 4)} height={r.h} rx="4" />{/each}
+      {#if signBox}<rect class="range" x={signBox.x - 5} y={signBox.y - 5} width={signBox.w + 10} height={signBox.h + 10} rx="4" />{/if}
+      {#if caretAt}<line class="caret" x1={caretAt.x} x2={caretAt.x} y1={caretAt.y} y2={caretAt.y + caretAt.h} />{/if}
+      {#if boxes.length}
+        {@const first = boxes[0]}{@const last = boxes[boxes.length - 1]}
+        <g class="handle" data-end="start" transform={`translate(${first.x} ${first.y})`}><circle r="22" class="hit" /><circle r="7" /><line y2={first.h} /></g>
+        <g class="handle" data-end="end" transform={`translate(${last.x + last.w} ${last.y + last.h})`}><circle r="22" class="hit" /><circle r="7" /><line y2={-last.h} /></g>
+      {/if}
+    </svg>
+  </div>
+</div>
+
+<style>
+  .box { position: absolute; inset: 0; overflow: auto; touch-action: pan-x pan-y; user-select: none; -webkit-user-select: none; display: grid;
+    justify-content: safe center; align-content: start; overscroll-behavior: contain; }
+  .box.writing { cursor: crosshair; }
+  .paper { position: relative; background: #FFFFFF; box-shadow: 0 1px 8px rgba(0, 0, 0, .35); overflow: hidden; margin-bottom: var(--s5); }
+  .paper.warm { background: #F4ECD8; }
+  .paper.night { background: #0E0F12; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08); }
+  .night .ink { filter: invert(1) hue-rotate(180deg); }
+  .ink { position: absolute; inset: 0; color: #000; }
+  .ink :global(svg) { display: block; width: 100%; height: 100%; }
+  .ink :global(g.sel) { color: var(--accent); fill: var(--accent); }
+  .over { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+  .range { fill: var(--accent); fill-opacity: .13; stroke: var(--accent); stroke-opacity: .55; stroke-width: 1; }
+  .short { fill: var(--caution); fill-opacity: .1; stroke: var(--caution); stroke-dasharray: 5 4; }
+  .doubt { fill: oklch(0.693 0.096 38 / .12); stroke: oklch(0.6 0.12 38); stroke-dasharray: 5 4; }
+  .caret { stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; }
+  .handle { pointer-events: all; cursor: ew-resize; touch-action: none; }
+  .handle circle { fill: #FFFFFF; stroke: var(--accent); stroke-width: 2.5; }
+  .handle .hit { fill: transparent; stroke: none; }
+  .handle line { stroke: var(--accent); stroke-width: 2; pointer-events: none; }
+</style>

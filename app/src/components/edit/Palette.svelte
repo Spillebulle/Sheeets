@@ -1,0 +1,97 @@
+<script lang="ts">
+  // The editor's tools: a row of tabs and the buttons of the one that is open.
+  // What they are is `lib/tools.ts`; what they do is the editor's.
+  import { ChevronDown, ChevronUp, MousePointer2, Pencil } from "@lucide/svelte";
+  import { TABS, type Command, type Tool } from "../../lib/tools";
+  import StampArt from "../viewer/StampArt.svelte";
+
+  let { write, full, on, can, run, hint }: {
+    write: boolean; full: boolean;
+    /** The tools that are pressed: what the selected notes are or have. */
+    on: Set<string>;
+    can: { notes: boolean; writing: boolean; bar: boolean; range: boolean; kept: boolean };
+    run: (cmd: Command) => void;
+    hint: string;
+  } = $props();
+
+  const kept = (() => { try { return sessionStorage.getItem("sheeets.palette"); } catch { return null; } })();
+  let tab = $state(TABS.some((t) => t.id === kept) ? kept! : "notes");
+  let open = $state(true);
+  const now = $derived(TABS.find((t) => t.id === tab)!);
+  function pick(id: string) {
+    open = !(open && tab === id);
+    tab = id;
+    try { sessionStorage.setItem("sheeets.palette", id); } catch { /* this visit only */ }
+  }
+  const off = (tool: Tool) => tool.needs !== null && !can[tool.needs];
+  function size(tool: Tool): { width: number; height: number } {
+    const [, , w, h] = tool.art!.box;
+    const k = Math.min(27 / h, (tool.wide ? 44 : 32) / w, 38);
+    return { width: w * k, height: h * k };
+  }
+</script>
+
+<div class="palette" role="toolbar" aria-label="Edit the music">
+  <div class="tabs">
+    <div class="seg big mode" role="group" aria-label="What a tap does">
+      <button class:on={!write} aria-pressed={!write} onclick={() => write && run({ do: "write" })} title="Select: tap a note, a sign or a bar; drag over the music for a stretch of it"><MousePointer2 size={18} strokeWidth={1.75} /><span>Select</span></button>
+      <button class:on={write} aria-pressed={write} onclick={() => !write && run({ do: "write" })} title="Write: tap the staff to put a note there (N)"><Pencil size={18} strokeWidth={1.75} /><span>Write</span></button>
+    </div>
+    <div class="names" role="tablist" aria-label="Tools">
+      {#each TABS as t (t.id)}
+        <button role="tab" class="tab" class:on={open && tab === t.id} aria-selected={open && tab === t.id} data-tab={t.id} onclick={() => pick(t.id)}>{t.label}</button>
+      {/each}
+    </div>
+    <span class="hint">{hint}</span>
+    <button class="fold" onclick={() => (open = !open)} title={open ? "Put the tools away" : "Show the tools"} aria-label={open ? "Put the tools away" : "Show the tools"}>
+      {#if open}<ChevronDown size={20} strokeWidth={1.75} />{:else}<ChevronUp size={20} strokeWidth={1.75} />{/if}</button>
+  </div>
+  {#if open}
+    <div class="tools" data-tools={tab}>
+      {#each now.groups as group (group.label)}
+        <div class="group" role="group" aria-label={group.label}>
+          {#each group.tools as tool (tool.id)}
+            <button class="tool" class:on={on.has(tool.id)} class:word={!!tool.word} data-tool={tool.id} disabled={off(tool)} title={tool.title} aria-label={tool.title}
+              aria-pressed={on.has(tool.id)} onclick={() => run(tool.cmd)}>
+              {#if tool.art}
+                {@const s = size(tool)}
+                <svg viewBox={tool.art.box.join(" ")} width={s.width} height={s.height} aria-hidden="true"><StampArt def={tool.art} /></svg>
+              {:else}{tool.word}{/if}
+            </button>
+          {/each}
+        </div>
+      {/each}
+      {#if tab === "notes"}
+        <label class="keep" title="On: a note written or made longer takes the place of what is there, and a note taken out leaves a rest. Off: notes go in between the others and a bar may come to hold too much or too little, as when putting a misread bar right.">
+          <input type="checkbox" checked={full} onchange={() => run({ do: "full" })} />Keep bars full</label>
+      {/if}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .palette { flex: none; background: var(--chrome); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 11; }
+  .tabs { display: flex; align-items: center; gap: var(--s2); padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); }
+  .mode { flex: none; }
+  .mode button { height: 40px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-control); }
+  .names { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+  .tab { flex: none; height: 42px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-muted); font: 500 var(--text-control) var(--font-ui); cursor: pointer; }
+  .tab:hover { color: var(--text); }
+  .tab.on { color: var(--text-strong); border-bottom-color: var(--accent); }
+  .hint { flex: 1; min-width: 0; text-align: right; color: var(--text-dim); font-size: var(--text-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fold { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border: 0; background: transparent; color: var(--text-muted); cursor: pointer; border-radius: var(--r-ctl); }
+  .fold:hover { background: var(--control-hover); }
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 10px 10px; border-top: 1px solid var(--line-soft); max-height: 40vh; overflow-y: auto; }
+  .group { display: flex; flex-wrap: wrap; gap: 3px; }
+  .tool { min-width: 42px; height: 42px; padding: 0 5px; border-radius: var(--r-ctl); border: 1px solid transparent; background: transparent; color: var(--text);
+    font: var(--text-control) var(--font-ui); display: inline-grid; place-items: center; cursor: pointer; }
+  .tool svg { overflow: visible; display: block; }
+  .tool.word { padding: 0 11px; border-color: var(--line); }
+  .tool:hover:not(:disabled) { background: var(--control-hover); }
+  .tool.on { background: var(--control-active); border-color: var(--accent); color: var(--text-strong); }
+  .tool:disabled { opacity: .32; cursor: not-allowed; }
+  .keep { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; color: var(--text-muted); font-size: var(--text-control); cursor: pointer; }
+  .keep input { width: 20px; height: 20px; accent-color: var(--accent); }
+  @media (max-width: 1100px) { .hint { display: none; } .names { flex: 1; } }
+  @media (max-width: 720px) { .mode span { display: none; } .tab { padding: 0 9px; } }
+</style>

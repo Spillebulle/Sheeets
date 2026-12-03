@@ -79,6 +79,8 @@
       { key: "instruments", label: "Several instruments", options: [["lines", "One on each line"], ["comma", "On one line"]],
         hint: "Where the part's name lists more than one, with commas between.", when: (at) => at("showPart") === true },
       { key: "showMovement", label: "Movement titles", options: [["true", "Shown"], ["false", "Hidden"]] },
+      { key: "rests", label: "Empty bars in a row", options: [["source", "As in the piece"], ["joined", "One multi-bar rest"]],
+        hint: "One multi-bar rest: two or more empty bars after one another are printed as one sign with their number over it. A rehearsal mark, a repeat or another time signature begins a new one." },
       { key: "movements", label: "A movement starts", options: [["source", "As in the piece"], ["page", "On a new page"], ["run", "On the same page"]],
         hint: "As in the piece: on a new page where the piece itself turns the page there. A piece that does not say where its movements are is printed the same whichever is chosen." },
     ] },
