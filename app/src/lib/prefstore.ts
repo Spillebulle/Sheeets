@@ -49,6 +49,7 @@ async function flush(api: Pick<Api, "put">, keeper: Keeper): Promise<Record<stri
 /** Every level, from the server; or, with no network, as last seen here with
  *  what was changed here since laid over it. */
 export async function loadPrefs(api: Pick<Api, "get" | "put">, keeper: Keeper = browserKeeper): Promise<AllPrefs> {
+  await turn;                    // what was chosen a moment ago is on its way there
   let all: AllPrefs;
   const unsent = await flush(api, keeper).catch(() => read<Record<string, Overrides>>(keeper, UNSENT, {}));
   try {
@@ -62,6 +63,10 @@ export async function loadPrefs(api: Pick<Api, "get" | "put">, keeper: Keeper = 
   return all;
 }
 
+/** One at a time, in the order they were chosen: a level is sent whole and the
+ *  last one the server gets stands. */
+let turn: Promise<unknown> = Promise.resolve();
+
 /** Set one level.  The change stands here at once; `sent` says whether the
  *  server has it.  With no network it is kept and sent at the next load. */
 export async function savePrefs(api: Pick<Api, "put">, all: AllPrefs, scope: Scope, set: Overrides,
@@ -69,7 +74,9 @@ export async function savePrefs(api: Pick<Api, "put">, all: AllPrefs, scope: Sco
   const next = withLevel(all, scope, set);
   keeper.set(CACHE, JSON.stringify(next));
   try {
-    await api.put(pathOf(scope), set);
+    const sent = turn.then(() => api.put(pathOf(scope), set));
+    turn = sent.catch(() => {});
+    await sent;
     return { all: next, sent: true };
   } catch (error) {
     if (!offline(error)) { keeper.set(CACHE, JSON.stringify(all)); throw error; }

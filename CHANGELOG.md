@@ -4,6 +4,14 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.1.5
+
+- Android: a piece in full screen has all of the screen. The strip beside a camera in the screen was left black, where the status bar had been. The viewer's own buttons stay clear of it.
+- The paper's shape is a setting: this device's screen, 10:16, 9:16, 3:4, A4, Letter, 16:10 lying down, or Dynamic. As it comes it is the shape of your tablet's screen, and a piece has the same pages whichever way the tablet is held. Dynamic is how it was before: laid out again when the tablet is turned.
+- On a computer the paper is A4 unless another shape is chosen.
+- Large print is a setting of its own and works with every shape. What you had chosen is kept.
+- Two settings changed quickly one after the other on the Settings page are both kept. The second could undo the first.
+
 ## 0.1.4
 
 - The app keeps the whole library on the device: the engraving and the scan of every piece, your markings, set lists, doubts and feedback. With no network it starts and everything opens, also pieces never opened on that device before.

@@ -3,8 +3,10 @@
     python tools/android_stand.py app.apk http://127.0.0.1:8431 name password "Piece title" shots
 
 Installs the app afresh, signs in, opens the piece and asks Android whether its
-two bars are gone; then the editor, and the bars have to be back.  Pictures are
-kept of each.  The server is one on this computer (its port is passed through
+two bars are gone and the page has every edge of the screen; then the editor,
+and the bars have to be back.  The screen is given a camera hole first: without
+one a black band where the status bar had been was seen by nobody here.
+Pictures are kept of each.  The server is one on this computer (its port is passed through
 with `adb reverse`): the app takes plain http only from its own device.
 """
 
@@ -95,6 +97,21 @@ def expect(what: str, shown: bool) -> None:
 expect.bad = 0
 
 
+def whole_screen(what: str) -> None:
+    """The page itself, not only the bars: from edge to edge."""
+    for _ in range(10):
+        wide, high = [int(n) for n in re.findall(r"cur=(\d+)x(\d+)", adb("shell", "dumpsys", "window", "displays"))[0]]
+        adb("shell", "uiautomator", "dump", "/sdcard/w.xml")
+        found = re.search(r'class="android.webkit.WebView"[^>]*bounds="([^"]*)"', adb("exec-out", "cat", "/sdcard/w.xml"))
+        box = [int(n) for n in re.findall(r"\d+", found[1])] if found else None
+        if box == [0, 0, wide, high]:
+            print("ok ", what, box)
+            return
+        time.sleep(0.5)
+    print("BAD", what, box, "of", (wide, high))
+    expect.bad += 1
+
+
 def sign_in(url: str, name: str, password: str) -> None:
     port = url.rsplit(":", 1)[-1].strip("/")
     adb("reverse", f"tcp:{port}", f"tcp:{port}")
@@ -113,6 +130,8 @@ def sign_in(url: str, name: str, password: str) -> None:
 
 if __name__ == "__main__":
     apk, url, name, password, title, shots = *sys.argv[1:6], Path(sys.argv[6])
+    adb("shell", "cmd", "overlay", "enable", "com.android.internal.display.cutout.emulation.tall")
+    time.sleep(5)
     adb("uninstall", APP)
     print(adb("install", "-r", apk).strip())
     sign_in(url, name, password)
@@ -126,11 +145,13 @@ if __name__ == "__main__":
             tap(where)
     shot("stand")
     expect("a piece on the stand has the screen to itself", False)
+    whole_screen("and the page is on all of it")
     adb("shell", "settings", "put", "system", "user_rotation", "1")
     adb("shell", "settings", "put", "system", "accelerometer_rotation", "0")
     time.sleep(6)
     shot("stand-turned")
     expect("turned round, too", False)
+    whole_screen("and all of it again")
     adb("shell", "settings", "put", "system", "user_rotation", "0")
     time.sleep(4)
     adb("shell", "input", "keyevent", "HOME")

@@ -4,7 +4,7 @@
   // from; a value set here can be given back to the level above with one tap.
   import { RotateCcw } from "@lucide/svelte";
   import {
-    allWords, CHOICES, HEAD_KINDS, HEAD_PRESETS, headKeys, headPlaced, headRows, KEYS, LEVEL_NAMES, presetValues, rowAt,
+    allWords, CHOICES, HEAD_KINDS, HEAD_PRESETS, headKeys, headPlaced, headRows, KEYS, LEVEL_NAMES, ownSheet, presetValues, rowAt,
     type AllPrefs, type HeadKind, type Key, type Level, type Overrides, type Prefs, type Scope,
   } from "../../lib/prefs";
 
@@ -14,6 +14,9 @@
     onsetmany?: (values: Overrides) => void;
     onpreview?: (key: Key, value: Prefs[Key] | null) => void; compact?: boolean;
   } = $props();
+
+  const own = ownSheet();
+  const ratio = (s: { width: number; height: number }) => `${Math.round((160 * s.width) / s.height) / 10}:16`;
 
   // The head of the first page: one text is adjusted at a time, and a small
   // picture of the head shows where everything stands at this level.
@@ -32,7 +35,7 @@
     ];
   };
 
-  type Row = { key: Key; label: string; hint?: string; options?: [string, string][]; when?: (at: (key: Key) => unknown) => boolean };
+  type Row = { key: Key; label: string; hint?: string; list?: boolean; options?: [string, string][]; when?: (at: (key: Key) => unknown) => boolean };
   const groups: { name: string; head?: boolean; words?: boolean; rows: Row[] }[] = [
     { name: "Turning the page", rows: [
       { key: "turnBy", label: "A page is turned by", options: [["both", "Tap or drag"], ["tap", "Tap"], ["drag", "Drag"]],
@@ -60,8 +63,10 @@
         hint: "As last time is what this device showed it as. A piece with only one of the two opens on what it has." },
       { key: "two", label: "Lying down", options: [["true", "Two pages"], ["false", "One page"]], hint: "Two pages side by side when the screen is wider than it is tall." },
       { key: "fit", label: "Fit", options: [["page", "Whole page"], ["width", "Page width"]] },
-      { key: "profile", label: "Print", options: [["screen", "Fills the screen"], ["screenlarge", "Fills it, large"], ["page", "A4 sheet"], ["large", "A4, large"], ["wide", "Wide"]],
-        hint: "The engraving only. Fills the screen: each device lays the lines out for its own screen, so a tall one gets more of them. The others are the same page everywhere." },
+      { key: "profile", label: "Paper shape", list: true,
+        options: [["screen", own ? `This device's screen (${ratio(own)})` : "The device's own screen (A4 on a computer)"], ["10x16", "10:16"], ["9x16", "9:16"], ["3x4", "3:4"], ["page", "A4"], ["letter", "Letter"], ["wide", "16:10, lying down"], ["window", "Dynamic"]],
+        hint: "The engraving only. The pages are the same whichever way the device is held. Dynamic lays them out again for the space there is, also when it is turned. To have the same pages on every device, choose a shape by its numbers." },
+      { key: "print", label: "Print size", options: [["normal", "Normal"], ["large", "Large"]], hint: "The engraving only. Large is 1.4 times the size, with fewer bars on a page." },
       { key: "doubts", label: "Mark doubtful bars", options: [["true", "Yes"], ["false", "No"]], hint: "Bars with a doubt still open, on the engraving." },
     ] },
     { name: "Printed round the music", rows: [
@@ -178,6 +183,10 @@
             {:else if row.key === "surroundColour"}
               <input type="color" value={now.value as string} aria-label={row.label} onchange={(e) => onset(row.key, e.currentTarget.value)} />
               <output class="figure">{now.value}</output>
+            {:else if row.options && row.list}
+              <select class="field list" value={String(now.value)} aria-label={row.label} onchange={(e) => pick(row.key, e.currentTarget.value)}>
+                {#each row.options as [value, name] (value)}<option {value}>{name}</option>{/each}
+              </select>
             {:else if row.options}
               <div class="seg" role="group" aria-label={row.label}>
                 {#each row.options as [value, name] (value)}
@@ -215,6 +224,7 @@
   .hint { font-size: var(--text-small); color: var(--text-dim); margin-top: 2px; }
   .ctl { display: flex; align-items: center; gap: var(--s2); min-width: 0; justify-self: end; max-width: 100%; }
   .compact .ctl { justify-self: start; }
+  .list { min-height: 44px; max-width: 100%; }
   .seg { flex-wrap: wrap; max-width: 100%; }
   .seg button { min-height: 44px; padding: 0 14px; font-size: var(--text-control); }
   input[type="range"] { width: min(220px, 50vw); height: 44px; accent-color: var(--accent); }

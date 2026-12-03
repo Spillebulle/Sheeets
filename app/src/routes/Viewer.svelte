@@ -1516,7 +1516,7 @@
   .between .eyebrow { margin: 0; font-size: 12px; }
 
   .bar { position: absolute; top: 0; left: 0; right: 0; z-index: 10; display: flex; align-items: center; gap: 6px;
-    padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); background: var(--chrome);
+    padding: calc(6px + var(--hole, 0px)) max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); background: var(--chrome);
     border-bottom: 1px solid var(--line); min-height: 60px; }
   .names { flex: 1; min-width: 0; padding: 0 6px; }
   .title { color: var(--text-strong); font-size: var(--text-page); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

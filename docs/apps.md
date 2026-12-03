@@ -60,7 +60,8 @@ The rules:
   list sent last stands, as it does online.
 - **A screen waits four seconds** for the server when there is a copy. The
   answer is kept when it does come.
-- Engraved pages are kept in the shapes this device has shown them in, upright
+- Engraved pages are kept in the paper's shape, which is one. With the paper
+  Dynamic, they are kept in the shapes this device has shown them in, upright
   and lying; before the viewer has been opened the whole screen is guessed. An
   other shape with no network shows the nearest there is.
 - Markings and the viewer's settings have their own queues (`markstore.ts`,
@@ -264,8 +265,13 @@ itself to the published 0.1.3 through the app. Full screen hides both system
 bars on the stand, after turning and after leaving and coming back
 (`tools/android_stand.py`). A piece opened and drawn on with no server, the app
 killed, and the stroke sent when the server was back
-(`tools/android_offline.py`). Neither of the last two has been seen on a real
-tablet.
+(`tools/android_offline.py`).
+
+The owner's tablet, 3 December 2026, showed a black band in full screen where
+the status bar had been: the strip beside the camera, which was still kept
+clear. The emulator has no camera hole unless told to, so nothing here had
+shown it; `android_stand.py` now gives it one and asks for every edge of the
+screen.
 
 - The workflows were parsed and their shell steps for the version, the
   staging and the notes were run here; `actionlint` was not available.

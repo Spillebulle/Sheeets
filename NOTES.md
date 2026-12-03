@@ -11619,3 +11619,14 @@ one of real size:
 A page laid out in the screen's own shape is drawn when it is first asked for:
 4 s for the owner's part on the live server. The server now remembers the last
 four ways it was asked (in memory) and draws a new version that way ahead.
+
+## The paper's shape (2026-12-03)
+
+The owner did not want the pages laid out for whatever space there was. Now the
+paper is the tablet's whole screen, upright, and stays so when it is turned: an
+800x1280 screen is `s2100x3350` both ways (7 pages of a real-sized part, page 1
+the same lines lying and upright; it was 7 and 10). The live server's log showed
+the owner's tablet asking for `s2100x3250`: the 25 to 40 dots missing are the
+strip beside the camera. `screen.width` and `screen.height` say the whole screen
+in Android's WebView, also with a camera hole; its `env(safe-area-inset-top)`
+was 0, so the plugin tells the page (`--hole`).

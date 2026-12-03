@@ -661,6 +661,14 @@ def test_a_setting_that_is_not_one_is_refused_and_the_level_stays_as_it_was(read
                       json={"part": 30, "surroundColour": "#1A2b3C", "snap": False}).status_code == 200
 
 
+def test_an_older_app_says_shape_and_large_print_in_one_setting_and_it_is_kept_as_two(read):
+    client, _, _ = read
+    for said, shape in (("large", "page"), ("screenlarge", "screen")):
+        assert client.put("/api/viewer-settings/common", json={"profile": said}).json() == {
+            "profile": shape, "print": "large"}
+    assert client.put("/api/viewer-settings/common", json={"profile": ["large"]}).status_code == 422
+
+
 def test_settings_are_for_a_piece_and_a_set_list_that_exist_and_go_with_them(read):
     client, piece, _ = read
     other = upload(client, title="Encore").json()["piece"]["id"]

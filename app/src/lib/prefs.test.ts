@@ -110,9 +110,26 @@ describe("how the engraving is asked for", () => {
     expect(printOf({ ...BUILT_IN, profile: "wide" })).toBe("wide?instruments=lines");
   });
 
+  it("the paper is a tablet's whole screen, upright, however it is held; only Dynamic follows the window", () => {
+    const own = { width: 800, height: 1280 }, size = (set: object, place?: object) => printOf({ ...BUILT_IN, ...set }, place as never, own).split("?")[0];
+    for (const place of [{ width: 800, height: 1240 }, { width: 636, height: 800 }]) {
+      expect(size({}, place)).toBe("s2100x3350");
+      expect(size({ profile: "page" }, place)).toBe("page");
+      expect(size({ profile: "9x16" }, place)).toBe("s2100x3700");
+    }
+    expect(size({ print: "large" })).toBe("s1500x2400");
+    expect(size({ profile: "window" }, { width: 800, height: 1240 })).toBe("s2100x3250");
+    expect(printOf(BUILT_IN, { width: 1900, height: 900 }, null)).toBe("page?instruments=lines");     // a computer
+  });
+
+  it("a shape chosen when large print was a shape of its own is still that", () => {
+    expect(clean({ profile: "large" })).toEqual({ profile: "page", print: "large" });
+    expect(clean({ profile: "screenlarge" })).toEqual({ profile: "screen", print: "large" });
+  });
+
   it("names what is left off in one order, and where a movement starts", () => {
     expect(printOf({ ...BUILT_IN, showComposer: false, showTitle: false })).toBe("page?hide=composer,title&instruments=lines");
-    expect(printOf({ ...BUILT_IN, showPart: false, movements: "page", profile: "large" })).toBe("large?hide=part&movements=page");
+    expect(printOf({ ...BUILT_IN, showPart: false, movements: "page", print: "large" })).toBe("large?hide=part&movements=page");
     expect(printOf({ ...BUILT_IN, movements: "run" })).toBe("page?movements=run&instruments=lines");
   });
 
@@ -214,6 +231,11 @@ describe("the settings kept on this device for when the server is away", () => {
     const k = keeper();
     const refuses = { put: () => Promise.reject(Object.assign(new Error("There is no such piece."), { status: 404 })) };
     const all = { common: {}, setlists: {}, pieces: {} };
+    const got: unknown[] = [];
+    const slow = { put: async (_: string, set: { paper?: string }) => { await new Promise((r) => setTimeout(r, set.paper === "warm" ? 20 : 0)); got.push(set); return {}; } };
+    await Promise.all([savePrefs(slow as never, all, { level: "common" }, { paper: "warm" }, keeper()), savePrefs(slow as never, all, { level: "common" }, { paper: "white" }, keeper())]);
+    expect(got).toEqual([{ paper: "warm" }, { paper: "white" }]);      // in the order they were chosen
+
     await expect(savePrefs(refuses as never, all, { level: "piece", id: "gone" }, { paper: "night" }, k)).rejects.toThrow("no such piece");
     expect(JSON.parse(k.held.get("sheeets.viewerprefs")!)).toEqual(all);
   });

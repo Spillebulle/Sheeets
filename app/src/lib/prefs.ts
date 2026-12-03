@@ -10,6 +10,8 @@
 // (`server/viewer.py`, `SETTINGS`, which lists the same settings and values:
 // `tests/test_server_viewer.py` reads both files and compares them).
 
+import { tablet } from "./touch";
+
 export type Prefs = {
   turnBy: "both" | "tap" | "drag";          // what turns the page: a tap at a side, a drag across, or both
   zones: "edges" | "right" | "bottom";      // where a tap turns
@@ -24,7 +26,8 @@ export type Prefs = {
   surface: "last" | "score" | "scan";       // what a piece opens on
   two: boolean;                             // two pages side by side when the screen lies down
   fit: "page" | "width";
-  profile: "screen" | "screenlarge" | "page" | "large" | "wide";
+  profile: "screen" | "window" | "page" | "letter" | "3x4" | "10x16" | "9x16" | "wide";   // the paper's shape
+  print: "normal" | "large";
   doubts: boolean;                          // mark the bars with open doubts
   card: boolean;                            // the card between two pieces of a set list
   keys: "all" | "pages" | "sideways" | "updown" | "space";   // which keys (a pedal's) turn
@@ -74,7 +77,8 @@ export const CHOICES = {
   surface: ["last", "score", "scan"],
   two: "bool",
   fit: ["page", "width"],
-  profile: ["screen", "screenlarge", "page", "large", "wide"],
+  profile: ["screen", "window", "page", "letter", "3x4", "10x16", "9x16", "wide"],
+  print: ["normal", "large"],
   doubts: "bool",
   card: "bool",
   keys: ["all", "pages", "sideways", "updown", "space"],
@@ -117,7 +121,7 @@ export const CHOICES = {
 export const BUILT_IN: Prefs = {
   turnBy: "both", zones: "edges", step: "page", part: 50, snap: true, animation: "none",
   surround: "theme", surroundColour: "#202124", paper: "white", margin: "none", surface: "last",
-  two: true, fit: "page", profile: "screen", doubts: true, card: true, keys: "all", keysSwap: false, awake: true,
+  two: true, fit: "page", profile: "screen", print: "normal", doubts: true, card: true, keys: "all", keysSwap: false, awake: true,
   showTitle: true, showSubtitle: true, showComposer: true, showArranger: true, showPart: true, showMovement: true,
   instruments: "lines", movements: "source", showTempo: true, showExpression: true, showInstrument: true, texts: "printed",
   atTitle: "printed", rowTitle: "printed", sizeTitle: "normal", atSubtitle: "printed", rowSubtitle: "printed", sizeSubtitle: "normal", atComposer: "printed", rowComposer: "printed", sizeComposer: "normal", atArranger: "printed", rowArranger: "printed", sizeArranger: "normal", atPart: "printed", rowPart: "printed", sizePart: "normal", atMovement: "printed", rowMovement: "printed", sizeMovement: "normal",
@@ -134,11 +138,16 @@ function valid(key: Key, value: unknown): boolean {
   return typeof value === "string" && list.includes(value);
 }
 
+const LARGE: Record<string, string | undefined> = { screenlarge: "screen", large: "page" };
+
 /** One level as it can be used: what is not a setting, or not a value its
  *  setting takes, is left out (and so inherited). */
 export function clean(values: unknown): Overrides {
   const out: Record<string, unknown> = {};
   if (!values || typeof values !== "object") return out;
+  // Until 0.1.5 the paper's shape and the size of the print were one setting.
+  const old = LARGE[(values as Record<string, unknown>).profile as string];
+  if (old) values = { print: "large", ...values, profile: old };
   for (const key of KEYS) {
     const value = (values as Record<string, unknown>)[key];
     if (value !== undefined && value !== null && valid(key, value)) out[key] = value;
@@ -251,14 +260,31 @@ export function placeOf(prefs: Prefs, width: number, height: number): { width: n
   return { width: two ? (width - 8) / 2 - margin : width - 2 * margin, height: height - 2 * margin };
 }
 
-/** The page size the server is asked for.  "screen" is a page in the shape of
- *  its place: the height goes in steps (`viewer.SCREEN_STEP`), the one below,
- *  so that the page is never too tall for the screen and narrower for it. */
-function profileOf(prefs: Prefs, place?: { width: number; height: number }): string {
-  if (prefs.profile !== "screen" && prefs.profile !== "screenlarge") return prefs.profile;
-  const width = prefs.profile === "screen" ? 2100 : 1500;
-  if (!place || !(place.width > 0) || !(place.height > 0)) return prefs.profile === "screen" ? "page" : "large";
-  const height = Math.floor((width * place.height) / place.width / 50 + 1e-6) * 50;
+type Size = { width: number; height: number };
+
+/** The paper "this device's screen" is: the whole screen of a tablet held
+ *  upright, whichever way it is held and whatever bars are on it, so a piece
+ *  has the same pages always.  Null on a computer, whose screen is no paper. */
+export function ownSheet(): Size | null {
+  const { width = 0, height = 0 } = globalThis.screen ?? {};
+  return tablet && width > 0 && height > 0 ? { width: Math.min(width, height), height: Math.max(width, height) } : null;
+}
+
+const SHEETS: Partial<Record<Prefs["profile"], Size>> = {
+  letter: { width: 8.5, height: 11 }, "3x4": { width: 3, height: 4 }, "10x16": { width: 10, height: 16 }, "9x16": { width: 9, height: 16 },
+  wide: { width: 16, height: 10 },
+};
+
+/** The page size the server is asked for.  Only "window" is laid out for the
+ *  place there is just now (`place`).  The height goes in steps
+ *  (`viewer.SCREEN_STEP`), the one below, so that a page of the screen's own
+ *  shape is never too tall for it and narrower for that. */
+function profileOf(prefs: Prefs, place?: Size, own: Size | null = ownSheet()): string {
+  const large = prefs.print === "large", width = large ? 1500 : 2100;
+  if (prefs.profile === "wide" && !large) return "wide";
+  const sheet = prefs.profile === "screen" ? own : prefs.profile === "window" ? place : SHEETS[prefs.profile];
+  if (!sheet || !(sheet.width > 0) || !(sheet.height > 0)) return large ? "large" : "page";
+  const height = Math.floor((width * sheet.height) / sheet.width / 50 + 1e-6) * 50;
   return `s${width}x${Math.max(900, Math.min(5000, height))}`;
 }
 
@@ -268,7 +294,7 @@ function profileOf(prefs: Prefs, place?: { width: number; height: number }): str
  * and to build their addresses (`pages.scorePath`): the page size, then the
  * query.  Two pieces of settings that print alike share their pages.
  */
-export function printOf(prefs: Prefs, place?: { width: number; height: number }): string {
+export function printOf(prefs: Prefs, place?: Size, own?: Size | null): string {
   const hide = ([["title", prefs.showTitle], ["subtitle", prefs.showSubtitle], ["composer", prefs.showComposer],
     ["arranger", prefs.showArranger], ["part", prefs.showPart], ["movement", prefs.showMovement],
     ["tempo", prefs.showTempo], ["expression", prefs.showExpression], ["instrument", prefs.showInstrument]] as const)
@@ -282,7 +308,7 @@ export function printOf(prefs: Prefs, place?: { width: number; height: number })
     head.length ? `head=${head.join(",")}` : "", prefs.texts !== "printed" ? `texts=${prefs.texts}` : "",
     // The default is the one that is said: pages kept from before there was a choice have the bare address.
     prefs.showPart && prefs.instruments === "lines" ? "instruments=lines" : ""].filter(Boolean);
-  return profileOf(prefs, place) + (query.length ? `?${query.join("&")}` : "");
+  return profileOf(prefs, place, own) + (query.length ? `?${query.join("&")}` : "");
 }
 
 /** Where a text of the head goes when it is "as printed" and the file does

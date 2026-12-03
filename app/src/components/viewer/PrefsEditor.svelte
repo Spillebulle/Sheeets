@@ -2,7 +2,7 @@
   // The viewer's settings at one level, fetched and saved: used for common
   // in Settings, and as a page of its own for one piece or one set list.
   import { api } from "../../lib/client.svelte";
-  import { levelOf, NOTHING, withValues, type AllPrefs, type Key, type Overrides, type Prefs, type Scope } from "../../lib/prefs";
+  import { levelOf, NOTHING, withLevel, withValues, type AllPrefs, type Key, type Overrides, type Prefs, type Scope } from "../../lib/prefs";
   import { loadPrefs, savePrefs } from "../../lib/prefstore";
   import ViewerPrefs from "./ViewerPrefs.svelte";
 
@@ -21,18 +21,22 @@
 
   const set = (key: Key, value: Prefs[Key] | undefined) => setMany({ [key]: value } as Overrides);
   async function setMany(values: Overrides) {
+    await save(withValues(levelOf(all, scope), values));
+  }
+  const clearAll = () => save({});
+  async function save(level: Overrides) {
     error = "";
     const before = all;
-    const level = withValues(levelOf(before, scope), values);
+    // At once: a second choice made before the server has answered the first
+    // is made on top of it.  It used to be made without it, and undid it.
+    all = withLevel(before, scope, level);
     try {
       const done = await savePrefs(api, before, scope, level);
-      all = done.all;
       said = done.sent ? "" : "Kept on this device. It is sent when the server can be reached.";
-    } catch (e) { all = before; error = (e as Error).message; }
-  }
-  async function clearAll() {
-    error = "";
-    try { all = (await savePrefs(api, all, scope, {})).all; } catch (e) { error = (e as Error).message; }
+    } catch (e) {
+      error = (e as Error).message;
+      all = await loadPrefs(api).catch(() => before);
+    }
   }
 </script>
 

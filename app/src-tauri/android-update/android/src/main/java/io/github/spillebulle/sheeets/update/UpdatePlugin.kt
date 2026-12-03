@@ -4,8 +4,10 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.view.WindowManager
 import android.webkit.WebView
 import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
@@ -58,8 +60,10 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
     private var shown = activity
     private var colour: Int? = null
     private var whole = false
+    private var page: WebView? = null
 
     override fun load(webView: WebView) {
+        page = webView
         keepClear(activity)
         activity.application.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
@@ -93,10 +97,27 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
                     WindowInsetsCompat.Type.displayCutout() or
                     WindowInsetsCompat.Type.ime()
             )
+            if (whole) {
+                // A piece has all of the screen, also the strip beside a camera
+                // hole.  That strip was kept clear with the bars gone, and was
+                // the black band the owner saw where the status bar had been
+                // (2026-12-03).  The page is told how far down the hole goes
+                // and keeps its buttons off it, not the music: the WebView's
+                // own `env(safe-area-inset-top)` was 0 here.
+                tellHole(insets.getInsets(WindowInsetsCompat.Type.displayCutout()).top)
+                view.setPadding(0, 0, 0, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
+                return@setOnApplyWindowInsetsListener WindowInsetsCompat.CONSUMED
+            }
+            tellHole(0)
             view.setPadding(covered.left, covered.top, covered.right, covered.bottom)
             WindowInsetsCompat.CONSUMED
         }
         ViewCompat.requestApplyInsets(around)
+    }
+
+    private fun tellHole(pixels: Int) {
+        val high = pixels / shown.resources.displayMetrics.density
+        page?.evaluateJavascript("document.documentElement.style.setProperty('--hole', '${high}px')", null)
     }
 
     private fun paint(colour: Int) {
@@ -126,6 +147,12 @@ class UpdatePlugin(private val activity: Activity) : Plugin(activity) {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (on) hide(bars) else show(bars)
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            shown.window.attributes = shown.window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        }
+        shown.findViewById<View>(android.R.id.content)?.let { ViewCompat.requestApplyInsets(it) }
     }
 
     /** The whole screen for the page: no status bar and no navigation bar. */

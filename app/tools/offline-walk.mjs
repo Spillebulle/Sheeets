@@ -51,8 +51,7 @@ check("a piece never opened on this device opens", true, `${Date.now() - t0} ms,
 await page.waitForTimeout(700);
 await shot("stand");
 await page.setViewportSize({ width: 1280, height: 800 });
-const print = await page.locator(".viewer").getAttribute("data-print");
-await page.waitForFunction((p) => document.querySelector(".viewer").dataset.print !== p, print, { timeout: 10000 }).catch(() => {});
+await page.waitForTimeout(1500);
 check("and lying down", (await page.locator(".screen.shown canvas").count()) === 2, await page.locator(".viewer").getAttribute("data-where"));
 await shot("stand-lying");
 await page.setViewportSize({ width: 800, height: 1280 });

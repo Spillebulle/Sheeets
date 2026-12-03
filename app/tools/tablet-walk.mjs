@@ -82,8 +82,23 @@ for (const [name, width, height] of [["upright", 800, 1280], ["lying", 1280, 800
   if (name === "upright") {
     await page.getByRole("button", { name: "Done" }).tap();
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.waitForFunction((p) => document.querySelector(".viewer").dataset.print !== p, print, { timeout: 15000 }).catch(() => {});
-    check("turned round, the pages are laid out again", (await page.locator(".viewer").getAttribute("data-print")) !== print, await page.locator(".viewer").getAttribute("data-print"));
+    await page.waitForTimeout(1500);
+    check("turned round, the pages are the same ones, two of them", (await page.locator(".viewer").getAttribute("data-print")) === print && (await page.locator(".screen.shown canvas").count()) === 2);
+    if (!(await page.locator(".bar").count())) await page.touchscreen.tap(640, 400);
+    await page.getByRole("button", { name: "View settings" }).tap();
+    const shape = page.getByLabel("Paper shape");
+    await shape.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${out}/paper-shape.png` });
+    check("the paper is this screen's", /10:16/.test(await shape.locator("option:checked").textContent()), await shape.locator("option:checked").textContent());
+    const became = async (value, wanted) => {
+      await shape.selectOption(value);
+      await page.waitForFunction((w) => document.querySelector(".viewer").dataset.print.startsWith(w), wanted, { timeout: 15000 }).catch(() => {});
+      check(`another shape: ${value}`, (await page.locator(".viewer").getAttribute("data-print")).startsWith(wanted), await page.locator(".viewer").getAttribute("data-print"));
+    };
+    await became("3x4", "s2100x2800");
+    await became("page", "page");
+    await became("window", "s2100x2600");
+    await became("screen", print);
   }
   await context.close();
 }

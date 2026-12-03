@@ -87,7 +87,9 @@ function tools(page) {
   // the settings panel inside the viewer: one row a setting, one button a value
   const row = (key) => page.locator(`.sheet [data-setting="${key}"]`);
   const setting = async (key, label) => {
-    await row(key).getByRole("button", { name: label, exact: true }).click();
+    const list = row(key).locator("select");
+    if (await list.count()) await list.selectOption({ label });
+    else await row(key).getByRole("button", { name: label, exact: true }).click();
     await page.waitForTimeout(300);
   };
   const level = async (name) => { await page.locator(".sheet .levels button", { hasText: name }).click(); await page.waitForTimeout(150); };
@@ -132,7 +134,7 @@ function tools(page) {
   // one page, so that what is drawn is easy to find again
   await page.locator('[aria-label="View settings"]').click();
   await t.shot("view-settings");
-  await t.setting("profile", "A4 sheet");     // the same page whatever the window: what is counted below is on it
+  await t.setting("profile", "A4");     // the same page whatever the window: what is counted below is on it
   await t.setting("two", "One page");
   await page.waitForFunction(() => document.querySelector(".viewer").dataset.print.startsWith("page"), null, { timeout: 10000 });
   await page.waitForFunction(() => document.querySelectorAll(".paper").length === 1, null, { timeout: 10000 }).catch(() => {});
@@ -268,11 +270,11 @@ function tools(page) {
 
   // the same markings at another print size
   await t.settings();
-  await t.setting("profile", "A4, large");
+  await t.setting("print", "Large");
   await page.waitForTimeout(900);
   check("large print keeps the markings with their bars", (await t.marks()) > 0, `${await t.marks()} on this page; ${await t.where()}`);
   await t.shot("large-print");
-  await t.setting("profile", "A4 sheet");
+  await t.setting("print", "Normal");
   await page.waitForTimeout(600);
   await t.setting("paper", "Night");
   await t.shot("night-paper");
@@ -477,8 +479,13 @@ function tools(page) {
   await page.goto(`${base}/#/setlists/${setlist}`);
   await page.locator("a", { hasText: "Viewer settings" }).click();
   await page.waitForSelector('[data-setting="paper"]');
+  // The second is chosen before a slow server has answered the first.
+  await page.route("**/api/viewer-settings/**", async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.continue(); });
   await pick("paper", "White");
   await pick("card", "No");
+  await page.waitForTimeout(1200);
+  await page.unroute("**/api/viewer-settings/**");
+  check("two settings chosen quickly are both kept", JSON.stringify((await api("/api/viewer-settings")).setlists[setlist]) === '{"paper":"white","card":false}', JSON.stringify((await api("/api/viewer-settings")).setlists[setlist]));
   await t.shot("settings-set-list");
   await page.goto(`${base}/#/library`);
   await page.locator(`a[href="#/settings/piece/${own}"]`).click();
@@ -597,6 +604,7 @@ function tools(page) {
   await page.locator('[data-preset="compact"]').click();
   await page.waitForFunction(() => document.querySelector("[data-head-preview]")?.getAttribute("data-lines") === "1");
   check("Compact puts every heading on one line", (await head.getAttribute("data-placed")) === "true");
+  await page.waitForTimeout(400);
   check("and the server holds it as eighteen settings of common", Object.keys((await api("/api/viewer-settings")).common).length === 18);
   await head.locator('[data-kind="title"]').click();
   await page.locator('[data-setting="atTitle"] .seg button', { hasText: "Left" }).click();

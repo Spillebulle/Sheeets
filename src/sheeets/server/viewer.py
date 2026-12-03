@@ -78,8 +78,10 @@ PROFILES = {
 _SCREEN = re.compile(r"^s(2100|1500)x(\d{3,4})$")
 SCREEN_STEP = 50
 SCREEN_HEIGHTS = (900, 5000)
-# What can be chosen; the device turns the first two into a shape.
-PRINTS = ("screen", "screenlarge", *PROFILES)
+# The shapes of paper that can be chosen; the device turns them into a size.
+SHEETS = ("screen", "window", "page", "letter", "3x4", "10x16", "9x16", "wide")
+# An app from before 0.1.5 says the shape and the size of the print in one.
+_LARGE = {"screenlarge": "screen", "large": "page"}
 
 
 def page_size(profile: str) -> tuple[int, int] | None:
@@ -790,7 +792,8 @@ SETTINGS: dict[str, object] = {
     "surface": ("last", "score", "scan"),
     "two": bool,
     "fit": ("page", "width"),
-    "profile": PRINTS,
+    "profile": SHEETS,
+    "print": ("normal", "large"),
     "doubts": bool,
     "card": bool,
     "keys": ("all", "pages", "sideways", "updown", "space"),
@@ -822,6 +825,8 @@ def clean_settings(body) -> dict:
     sends a setting this server does not know is told so."""
     if not isinstance(body, dict):
         raise ValueError("Settings are sent as one object.")
+    if body.get("profile") in tuple(_LARGE):
+        body = {"print": "large", **body, "profile": _LARGE[body["profile"]]}
     out = {}
     for key, value in body.items():
         if value is None:
