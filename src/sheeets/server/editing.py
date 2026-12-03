@@ -29,7 +29,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import blank, edits, formats, front_matter, passages
+from .. import blank, edits, formats, front_matter, one_part, passages, sounding
 from .. import notes as notes_mod
 from ..review import order as reading_order
 from . import auth, details, one_page, viewer
@@ -77,6 +77,14 @@ class Copy(BaseModel):
     ops: list[dict] = []
     # {"part", "staff", "to_part", "to_staff", "measure", "onset", "to_measure", "to_onset"}
     range: dict
+
+
+class Sounded(BaseModel):
+    ops: list[dict] = []
+
+
+class PartsWanted(BaseModel):
+    parts: list[str]
 
 
 class _Sessions:
@@ -233,6 +241,8 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
             n, bars = made.get("ops", 0), made.get("bars", 0)
             return "edit", (f"Edited: {n} change{'' if n == 1 else 's'} in "
                             f"{bars} bar{'' if bars == 1 else 's'}")
+        if provenance.get("part_of"):
+            return "part", "Written out from the score"
         if provenance.get("written"):
             return "written", "Begun as an empty piece"
         if provenance.get("decision") and not read:
@@ -377,6 +387,8 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
             "through": ([*state["views"][how]["starts"], len(counted)][at + 1] if svg else 0),
             "names": [(tree.getroot().findtext(f"part-list//score-part[@id='{p}']/part-name") or "").strip()
                       for p in parts],
+            "shorts": [(tree.getroot().findtext(f"part-list//score-part[@id='{p}']/part-abbreviation") or "").strip()
+                       for p in parts],
             "numbers": [m.get("number") for m in tree.getroot().find("part").findall("measure")]
             if parts else [],
             "flags": edits.flags(tree), "said": state["said"],
@@ -398,6 +410,15 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
             return passages.copied(state["tree"], body.range)
         except edits.Refused as refused:
             raise HTTPException(409, str(refused)) from None
+
+    @app.post("/api/versions/{version_id}/edit/sound")
+    def sounds(version_id: str, body: Sounded, device: auth.Device = Depends(require_device)):
+        """The edited file as times, to be played back (`sounding.sound`)."""
+        row = version_row(device, version_id)
+        state = replay(sessions, version_id, store.blob_path(row["musicxml_sha"]), body.ops)
+        if "sound" not in state:
+            state["sound"] = sounding.sound(state["tree"])
+        return state["sound"]
 
     @app.post("/api/versions/{version_id}/edits")
     def save(version_id: str, body: Edit, device: auth.Device = Depends(require_device)):
@@ -561,6 +582,79 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         title = " ".join(str(body.get("title") or "").split())[:300] or "Untitled"
         return keep_piece(device, title, music, [], {"decision": "written here", "written": True,
                                                      "device": device.label}, titled=title != "Untitled")
+
+    def written_out(device, piece_id: str) -> dict[str, tuple[str, str]]:
+        """The pieces made of this score's parts: {part: (piece, the sha of the
+        part as it was last written out)}."""
+        with store.db(write=False) as db:
+            rows = db.execute(
+                "SELECT v.piece_id, v.musicxml_sha, v.provenance_json FROM versions v JOIN pieces p ON "
+                "p.id = v.piece_id WHERE p.account_id = ? AND v.provenance_json LIKE '%\"part_of\"%' "
+                "ORDER BY v.created", (device.account_id,)).fetchall()
+        out = {}
+        for row in rows:
+            said = json.loads(row["provenance_json"])
+            if said.get("part_of") == piece_id and not said.get("edited"):
+                out[said.get("part")] = (row["piece_id"], row["musicxml_sha"])
+        return out
+
+    def score_of(device, piece_id: str):
+        piece = piece_row(device, piece_id)
+        if not piece["current_version_id"]:
+            raise HTTPException(409, "This piece has not been read yet.")
+        row = version_row(device, piece["current_version_id"])
+        return piece, row, ET.parse(store.blob_path(row["musicxml_sha"]))
+
+    @app.get("/api/pieces/{piece_id}/parts")
+    def parts_of(piece_id: str, device: auth.Device = Depends(require_device)):
+        """The instruments of a score, and for each the piece that was made of
+        its part, if one was."""
+        _piece, _row, tree = score_of(device, piece_id)
+        made = written_out(device, piece_id)
+        return [{**one, "piece": made.get(one["part"], (None,))[0]} for one in one_part.listing(tree)]
+
+    @app.post("/api/pieces/{piece_id}/parts")
+    def write_parts(piece_id: str, body: PartsWanted, device: auth.Device = Depends(require_device)):
+        """Each of these instruments' parts as a piece of its own.
+
+        A part written out before gets a new version, so it stays in its set
+        lists and its markings follow their bars; where the score has not
+        changed for that player nothing is done, and what was edited in the
+        part itself stays."""
+        piece, row, tree = score_of(device, piece_id)
+        known = {one["part"] for one in one_part.listing(tree)}
+        if not body.parts or any(p not in known for p in body.parts):
+            raise HTTPException(422, "Choose instruments of this score.")
+        if len(known) < 2:
+            raise HTTPException(409, "This piece has one instrument: it is a part already.")
+        before, out = written_out(device, piece_id), []
+        for part in dict.fromkeys(body.parts):
+            music = ET.tostring(one_part.single(tree, part).getroot(), encoding="UTF-8", xml_declaration=True)
+            name = one_part.name_of(tree, part)
+            provenance = {"decision": f"written out from the score: {name}", "part_of": piece_id, "part": part,
+                          "score": row["id"], "device": device.label}
+            had, sha = before.get(part, (None, None))
+            if had is None:
+                made, what = keep_piece(device, piece["title"], music, [], provenance, titled=False), "new"
+            elif sha == hashlib.sha256(music).hexdigest():
+                made, what = {"piece": had, "version": None}, "same"
+            else:
+                made, what = {"piece": had, "version": add_version(had, music, provenance)}, "changed"
+            out.append({**made, "part": part, "name": name, "done": what})
+        return out
+
+    def add_version(piece_id: str, music: bytes, provenance: dict) -> str:
+        report = {"doubts": [], "warnings": [], "measures": bar_count(music), "pages": []}
+        version = store.new_id()
+        with store.db() as db:
+            parent = db.execute("SELECT current_version_id FROM pieces WHERE id = ?", (piece_id,)).fetchone()[0]
+            db.execute("INSERT INTO versions VALUES (?,?,?,?,?,?,?,?)", (
+                version, piece_id, parent, time.time(), json.dumps(provenance),
+                store.put_blob(music), store.put_blob(json.dumps(report).encode()), None))
+            db.execute("UPDATE pieces SET current_version_id = ? WHERE id = ?", (version, piece_id))
+            details.sync(db, piece_id, music, report)
+        drawings.ahead(version)
+        return version
 
     @app.post("/api/pieces/import")
     async def import_piece(request: Request, device: auth.Device = Depends(require_device)):

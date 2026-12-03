@@ -2,17 +2,19 @@
   // The editor's "Piece" list: what the file says of itself (title, names,
   // instrument, copyright line) and where its movements start.  Every change
   // is an edit like a changed note: listed, undone, saved as a new version.
+  import type { Snippet } from "svelte";
   import { ArrowRight, Plus, Trash2 } from "@lucide/svelte";
   import { FILE_FIELDS, frontOp, howRead, movementName, startsAt, type Front, type FrontMatter } from "../lib/details";
   import type { Op } from "../lib/editor";
 
-  let { front, read, bar, numbers, onact, onjump }: {
+  let { front, read, bar, numbers, onact, onjump, children }: {
     front: Front | null;
     read: FrontMatter | null | undefined;
     bar: { measure: number; number: string | number | null } | null;
     numbers: (string | null)[];
     onact: (ops: Op[]) => void;
     onjump: (measure: number) => void;
+    children?: Snippet;                   // the instruments, under the piece's own lines
   } = $props();
 
   let draft = $state<Record<string, string>>({});
@@ -61,6 +63,8 @@
     <p class="fact dim">Also at the head of the page, not placed: {#each read.others as o, k}{k ? "; " : ""}<q>{o.text}</q>{/each}.</p>
   {/if}
   <p class="fact dim">Kept as written. Nothing here changes a note.</p>
+
+  {@render children?.()}
 
   <div class="eyebrow group">Movements</div>
   {#each movements as m, k (m.measure)}

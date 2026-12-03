@@ -123,6 +123,8 @@ def piece(spec: dict) -> ET.ElementTree:
             front_matter.set_field(tree, role, text)
     if len(instruments) == 1:
         front_matter.set_field(tree, "part", instruments[0]["name"])
+        for node in listed[0].findall("part-abbreviation"):     # it would stand before every line
+            listed[0].remove(node)
     tempo = " ".join(str(spec.get("tempo") or "").split())
     if tempo:
         texts.put(root.find("part")[0], texts.made(tempo[:texts.LONGEST], "tempo", "above"))

@@ -32,7 +32,7 @@ for (const [name, width, height] of [["upright", 800, 1280], ["lying", 1280, 800
     const pane = await page.locator("section.side").boundingBox();
     check(`${name}: ${side} opens`, !!pane && pane.height > 100);
     await shot(`editor-${side}`);
-    await page.locator("section.side .shut").tap();
+    await page.locator("section.side [aria-label^=Close]").first().tap();
     check(`${name}: ${side} closes`, !(await page.locator("section.side").isVisible()));
   }
 

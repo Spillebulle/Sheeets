@@ -26,13 +26,16 @@
   } from "../lib/select";
   import type { Asking, Command } from "../lib/tools";
   import { onScan, type ScanBoxes } from "../lib/feedback";
+  import type { Sound } from "../lib/player";
   import Modes from "../components/desk/Modes.svelte";
   import ScanPane from "../components/desk/ScanPane.svelte";
   import BarFeedback from "../components/BarFeedback.svelte";
   import EditorDoubts from "../components/EditorDoubts.svelte";
+  import EditorInstruments from "../components/EditorInstruments.svelte";
   import EditorPiece from "../components/EditorPiece.svelte";
   import EditorTexts from "../components/EditorTexts.svelte";
   import Ask, { type Question } from "../components/edit/Ask.svelte";
+  import Listen from "../components/edit/Listen.svelte";
   import Palette from "../components/edit/Palette.svelte";
   import Sheet, { type Tap } from "../components/edit/Sheet.svelte";
   import {
@@ -314,6 +317,39 @@
     if (page) untrack(async () => { if (page !== scanPage) await showScan(page); if (marked) { await tick(); scanPane?.showMark(); } });
   });
 
+  // ------------------------------------------------------------- listening
+
+  let listen: ReturnType<typeof Listen> | undefined = $state();
+  let heard = $state<number | null>(null);       // the bar that sounds now
+  let ahead: { measure: number; got: Promise<Preview> } | null = null;
+
+  /** The page goes along with the music; the next one is drawn before it is needed. */
+  function playing(measure: number | null) {
+    heard = measure;
+    if (measure === null || !preview || !version) { ahead = null; return; }
+    if (bars.some((b) => b.measure === measure)) {
+      tick().then(() => sheet?.show(measure));
+      if (measure + 1 === preview.through && measure + 1 < preview.measures && ahead?.measure !== measure + 1) ahead = { measure: measure + 1, got: drawnAt(measure + 1) };
+      return;
+    }
+    const got = ahead?.measure === measure ? ahead.got : drawnAt(measure), of = history;
+    ahead = null;
+    got.then(async (page) => {
+      if (heard === null || history !== of || bars.some((b) => b.measure === heard)) return;
+      known = new Map([...known, ...page.bars.map((b) => [b.id, b] as const)]);
+      preview = page;
+      await tick();
+      if (heard !== null) sheet?.show(heard);
+    }, () => {});
+  }
+  const drawnAt = (measure: number) => {
+    const got = api.post<Preview>(`/api/versions/${version!.id}/edit/preview`, { ops: flat(history), view, focus: { part: 0, measure } });
+    got.catch(() => {});
+    return got;
+  };
+  // What sounds is the file as it was when it began: an edit ends it.
+  $effect(() => { void history; void version?.id; untrack(() => listen?.stop()); });
+
   // ------------------------------------------------------------- selecting
 
   function clear() { ids = []; range = null; sign = null; anchor = null; extending = false; }
@@ -581,6 +617,7 @@
       case "write": if (write) write = false; else start(); return;
       case "extend": extending = !extending; return;
       case "voice": palette = { ...palette, layer: cmd.layer }; if (!write) start(); return;
+      case "play": listen?.toggle(); return;
       case "full": full = !full; remember(`sheeets.full.${pieceId}`, full ? "1" : "0"); return;
       case "ask": ask(cmd.what); return;
     }
@@ -1008,7 +1045,10 @@
         {:else if side === "piece"}
           <EditorPiece front={preview.front ?? null} read={version.front_matter} numbers={preview.numbers}
             bar={bar ? { measure: bar.measure, number: bar.number ?? null } : null}
-            onact={(step) => queue(() => act(step, { keep: true }))} onjump={(measure) => queue(() => jump(barAt?.p ?? 0, measure))} />
+            onact={(step) => queue(() => act(step, { keep: true }))} onjump={(measure) => queue(() => jump(barAt?.p ?? 0, measure))}>
+            <EditorInstruments {pieceId} parts={preview.parts} names={preview.names} shorts={preview.shorts} unsaved={ops.length > 0} saved={version.id}
+              onact={(step) => queue(() => { clear(); cursor = null; return act(step, { keep: true }); })} />
+          </EditorPiece>
         {:else if side === "doubts"}
           <EditorDoubts doubts={version.doubts} origins={preview.origins} onpick={(d) => queue(() => pickDoubt(d))} />
         {:else}
@@ -1027,8 +1067,11 @@
       {#if preview}
         <Sheet bind:this={sheet} svg={preview.svg} {bars} {rows} through={preview.through} width={pageW} {aspect} paper={values.paper} bind:zoom
           selection={pickedIds} range={range ?? (write ? null : stretch)} {sign} caret={write ? cursor : null}
-          short={flags.map((f) => f.measure)} doubts={doubtBars} writing={write} ontap={tapped} onrange={pickRange} />
+          short={flags.map((f) => f.measure)} doubts={doubtBars} {heard} writing={write} ontap={tapped} onrange={pickRange} />
         <div class="pages">
+          <Listen bind:this={listen} from={() => barAt?.measure ?? bars[0]?.measure ?? 0} onbar={playing} onfail={(why) => (note = why)}
+            load={async () => { await waiting; return api.post<Sound>(`/api/versions/${version!.id}/edit/sound`, { ops: flat(history) }); }} />
+          <span class="sep"></span>
           <button class="vbtn small" disabled={preview.page <= 1} onclick={() => run({ do: "page", by: -1 })} title="Previous page (Page Up)" aria-label="Previous page"><ChevronLeft size={20} strokeWidth={1.75} /></button>
           <span class="figure" class:busy>{preview.page} of {preview.pages}</span>
           <button class="vbtn small" disabled={preview.page >= preview.pages} onclick={() => run({ do: "page", by: 1 })} title="Next page (Page Down)" aria-label="Next page"><ChevronRight size={20} strokeWidth={1.75} /></button>

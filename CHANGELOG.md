@@ -4,6 +4,17 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.3.0
+
+- Proofread and the doubts show the same page as when you play: the same paper, size, titles and print, with the scan beside it and the bar you chose outlined on it.
+- Correct it, on a bar in Proofread or on a doubt, opens the editor at that bar. Saving goes back to where you were.
+- The editor plays the music. Play, or Space, starts at the selected bar and the page goes along. You can go slower or faster, have a click, and choose which instruments sound.
+- Instruments can be put into a score, taken out, moved and renamed, under Piece in the editor.
+- A part for each player: every instrument of a score can be written out as a piece of its own, with the score's tempo marks, rehearsal letters and repeats. Write them out again after a change and they stay in their set lists, with their markings.
+- A new piece for one instrument no longer prints the instrument's short name before every line.
+- The Library says which pieces were written here and which are parts of a score.
+- The server has to be updated to this release too.
+
 ## 0.2.0
 
 - The editor is a notation editor, and it is the viewer with other tools: the same paper, size and titles as when you play. It opens from the viewer and closes to the same page.

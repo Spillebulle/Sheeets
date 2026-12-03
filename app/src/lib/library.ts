@@ -49,11 +49,14 @@ export function arrange(pieces: Piece[], query: string, order: Order): Piece[] {
   return found.sort((a, b) => b.created - a.created);
 }
 
+const ORIGINS = { written: "Written here", part: "Part of a score", import: "Imported file" };
+/** Where a piece with no scan is from. */
+export const origin = (piece: Piece) => ORIGINS[piece.origin ?? "import"];
 /** What a piece is made of, in a few words. */
 export function source(piece: Piece): string {
   const n = piece.versions.length;
   const versions = `${n} version${n === 1 ? "" : "s"}`;
-  if (!piece.uploads.length) return `Imported file · ${versions}`;
+  if (!piece.uploads.length) return `${origin(piece)} · ${versions}`;
   const scan = piece.uploads.length === 1 ? piece.uploads[0].filename : `${piece.uploads.length} images`;
   return n ? `${scan} · ${versions}` : scan;
 }

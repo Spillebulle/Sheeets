@@ -1,5 +1,6 @@
 <script lang="ts">
   import { BookOpen, ChevronRight, RotateCw, Trash2 } from "@lucide/svelte";
+  import { origin } from "../lib/library";
   import { canRescan } from "../lib/pieces";
   import { describe } from "../lib/progress";
   import { full, relative } from "../lib/time";
@@ -10,7 +11,7 @@
   } = $props();
   const shown = $derived(piece.job ? describe(piece.job) : { label: "", fraction: null });
   const state = $derived(piece.job?.state ?? "kept");
-  const pages = $derived(!piece.uploads.length ? "Imported file" : piece.uploads.length === 1 ? piece.uploads[0].filename
+  const pages = $derived(!piece.uploads.length ? origin(piece) : piece.uploads.length === 1 ? piece.uploads[0].filename
     : `${piece.uploads.length} images`);
 </script>
 

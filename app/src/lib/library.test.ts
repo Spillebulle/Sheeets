@@ -67,6 +67,7 @@ describe("what a row says", () => {
     expect(source(piece("a", 1, { versions: [] }))).toBe("scan.pdf");
     expect(source(piece("a", 1, { uploads: [], versions: [{ id: "v", created: 1, parent_id: null }, { id: "w", created: 2, parent_id: "v" }] })))
       .toBe("Imported file · 2 versions");
+    expect(source(piece("a", 1, { uploads: [], origin: "written" }))).toMatch(/^Written here · /);
   });
 
   it("never calls a version with open doubts finished", () => {

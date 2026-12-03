@@ -19,11 +19,11 @@
     where: ReturnType<typeof staffAt>; drawn: Drawn;
   };
 
-  let { svg, bars, rows, through, width, aspect, paper, zoom = $bindable(1), selection, range, sign, caret, short, doubts, writing, ontap, onrange }: {
+  let { svg, bars, rows, through, width, aspect, paper, zoom = $bindable(1), selection, range, sign, caret, short, doubts, heard = null, writing, ontap, onrange }: {
     svg: string; bars: Bar[]; rows: Row[]; through: number; width: number; aspect: number; paper: Paper; zoom?: number;
     selection: string[]; range: Range | null; sign: Held | null;
     caret: { row: number; measure: number; at: Frac } | null;
-    short: number[]; doubts: number[]; writing: boolean;
+    short: number[]; doubts: number[]; heard?: number | null; writing: boolean;
     ontap: (tap: Tap) => void; onrange: (range: Range, done: boolean) => void;
   } = $props();
 
@@ -69,6 +69,7 @@
   }
   const shortBoxes = $derived(barBoxes(short));
   const doubtBoxes = $derived(barBoxes(doubts));
+  const heardBoxes = $derived(heard === null ? [] : barBoxes([heard]));
   const signBox = $derived(drawn && sign ? drawn.signs.find((s) => s.measure === sign.measure && same(heldBy(drawn!.signs, s, bars), sign))?.rect ?? null : null);
   function same(a: Held | null, b: Held): boolean {
     return !!a && a.what === b.what && a.p === b.p && (a.what === "sign" ? a.sign.i : a.said.i) === (b.what === "sign" ? b.sign.i : b.said.i);
@@ -226,6 +227,7 @@
     <svg class="over" viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden="true">
       {#each doubtBoxes as r}<rect class="doubt" x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
       {#each shortBoxes as r}<rect class="short" x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
+      {#each heardBoxes as r}<rect class="heard" data-heard={heard} x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
       {#each boxes as r}<rect class="range" x={r.x} y={r.y} width={Math.max(r.w, 4)} height={r.h} rx="4" />{/each}
       {#if signBox}<rect class="range" x={signBox.x - 5} y={signBox.y - 5} width={signBox.w + 10} height={signBox.h + 10} rx="4" />{/if}
       {#if caretAt}<line class="caret" x1={caretAt.x} x2={caretAt.x} y1={caretAt.y} y2={caretAt.y + caretAt.h} />{/if}
@@ -251,6 +253,7 @@
   .ink :global(g.sel) { color: var(--accent); fill: var(--accent); }
   .over { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
   .range { fill: var(--accent); fill-opacity: .13; stroke: var(--accent); stroke-opacity: .55; stroke-width: 1; }
+  .heard { fill: var(--accent); fill-opacity: .2; }
   .short { fill: var(--caution); fill-opacity: .1; stroke: var(--caution); stroke-dasharray: 5 4; }
   .doubt { fill: oklch(0.693 0.096 38 / .12); stroke: oklch(0.6 0.12 38); stroke-dasharray: 5 4; }
   .caret { stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; }

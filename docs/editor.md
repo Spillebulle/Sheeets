@@ -85,10 +85,42 @@ everything, one set list or one piece. It is a way of printing; the file keeps
 its bars. While you write, joined rests are shown bar by bar so there is
 somewhere to write.
 
+## Listening
+
+**Play** (Space) plays from the selected bar, with the changes not yet saved,
+and the page goes along. Beside it are slower and faster, a click on every
+beat, and which instruments sound. Repeats, endings, D.C. and D.S. are played;
+dynamics, hairpins, accents, rolls and grace notes are heard. A text over the
+staff such as "Triangle" changes what the part sounds like. On a five-line
+drum staff the place and the notehead say which drum it is.
+
+It is for hearing what is written, not a performance. The tempo is the last
+metronome mark, or what a word like Allegro usually means, or 100 where there
+is neither. A fermata is not held and a *rit.* does not slow down. The sounds
+are made by the app and are plain.
+
+## Several instruments
+
+**Piece → Instruments** puts an instrument in, takes one out, moves and
+renames it. Each is an edit and can be undone. A new one has the bars, time
+signatures and barlines the score has.
+
+**A part for each player** makes a piece of each instrument you tick, with the
+score's tempo marks, rehearsal letters, headings, repeats and D.S. in it, and
+its empty bars joined to multi-bar rests. Save the score first. Write them out
+again after a change: a part that changed gets a new version, so it stays in
+its set lists and keeps its markings, and one that did not is left alone. What
+you edited in a part itself is in its earlier version when the score's change
+replaces it.
+
+## In Proofread and the doubts
+
+Both show the page as the viewer does. **Correct it** on a bar that is wrong
+opens this editor at that bar with the scan beside it. **Save** goes back to
+where you were.
+
 ## What it does not do
 
-- It does not play the music.
-- It does not write out a part for each player of a score.
 - Lines and pages are broken by the engraver; a break cannot be moved by hand.
 - A first-time bracket over a multi-bar rest is drawn to the end of the next
   bar (Verovio's drawing; the file is right).
@@ -96,7 +128,8 @@ somewhere to write.
 ## For developers
 
 `edits.py` holds the operations (`OPS`), `signs.py` the signs, `passages.py`
-copy and paste, `blank.py` new pieces, `server/editing.py` the API. In the app:
+copy and paste, `blank.py` new pieces and instruments, `sounding.py` what is
+played and when (`lib/player.ts` makes the sound), `one_part.py` a player's part, `server/editing.py` the API. In the app:
 `routes/Editor.svelte`, `components/edit/`, `lib/select.ts` (what is selected),
 `lib/drawn.ts` (what is under the finger), `lib/tools.ts` (the palette).
 
@@ -105,4 +138,7 @@ node app/tools/edit-walk.mjs <url> <token-file> <out-dir> [touch]
 ```
 
 writes a piece in a real browser and checks what the server got. It makes its
-own pieces. Run it with and without `touch`, and look at the pictures.
+own pieces. `score-walk.mjs` does the same for playing, instruments and parts,
+and `proof-walk.mjs <url> <token-file> <piece> <out-dir> [desk|upright|lying]`
+for Proofread and the doubts. Run them with and without `touch`, and look at
+the pictures.

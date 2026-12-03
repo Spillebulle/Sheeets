@@ -5,7 +5,7 @@
   import { api, go } from "../lib/client.svelte";
   import { keyName } from "../lib/editor";
   import { loadPrefs, savePrefs } from "../lib/prefstore";
-  import { INSTRUMENTS, type Instrument } from "../lib/tools";
+  import { another, found, type Instrument } from "../lib/tools";
 
   let title = $state(""), subtitle = $state(""), composer = $state(""), tempo = $state("");
   let chosen = $state<(Instrument & { key: number })[]>([]);
@@ -15,16 +15,11 @@
   let busy = $state(false), error = $state("");
   let next = 0;
 
-  const shown = $derived.by(() => {
-    const word = find.trim().toLowerCase();
-    return INSTRUMENTS.map((f) => ({ ...f, list: f.list.filter((i) => !word || `${i.name} ${f.family}`.toLowerCase().includes(word)) })).filter((f) => f.list.length);
-  });
-  /** A second one of a kind is numbered, and so is the first then. */
+  const shown = $derived(found(find));
   function add(one: Instrument) {
-    const same = chosen.filter((c) => c.name.replace(/ \d+$/, "") === one.name);
-    if (same.length === 1 && same[0].name === one.name) { same[0].name = `${one.name} 1`; same[0].short = `${one.short} 1`; }
-    const n = same.length ? ` ${same.length + 1}` : "";
-    chosen.push({ ...one, key: next++, name: one.name + n, short: one.short + n });
+    const { name, short, first } = another(one, chosen.map((c) => c.name));
+    if (first !== null) { chosen[first].name = `${one.name} 1`; chosen[first].short = `${one.short} 1`; }
+    chosen.push({ ...one, key: next++, name, short });
   }
   function move(k: number, by: 1 | -1) { const [one] = chosen.splice(k, 1); chosen.splice(k + by, 0, one); }
 

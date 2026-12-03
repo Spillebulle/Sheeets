@@ -5,7 +5,7 @@ import { GLYPHS } from "./glyphs";
 import type { Part, StampDef } from "./stamps";
 
 export type Command =
-  | { do: "undo" } | { do: "redo" } | { do: "save" } | { do: "escape" } | { do: "write" }
+  | { do: "undo" } | { do: "redo" } | { do: "play" } | { do: "save" } | { do: "escape" } | { do: "write" }
   | { do: "select"; by: 1 | -1; extend: boolean } | { do: "bar"; by: 1 | -1; extend?: boolean } | { do: "page"; by: 1 | -1 } | { do: "all" }
   | { do: "move"; steps: number } | { do: "length"; type: string } | { do: "dot" }
   | { do: "rest" } | { do: "delete" } | { do: "tie" } | { do: "head"; head: string }
@@ -207,3 +207,23 @@ export const INSTRUMENTS: { family: string; list: Instrument[] }[] = [
     one("Violin", "Vln."), one("Viola", "Vla.", "alto"), one("Cello", "Vc.", "bass"), one("Double bass", "Db.", "bass", [-7, -12]), one("Guitar", "Gtr.", "treble8"), one("Bass guitar", "Bass", "bass", [-7, -12]),
     one("Soprano", "S."), one("Alto", "A."), one("Tenor", "T.", "treble8"), one("Bass voice", "B.", "bass"), one("Voice", "Voice") ] },
 ];
+
+/** The instruments whose name or family has these letters in it. */
+export function found(text: string): typeof INSTRUMENTS {
+  const word = text.trim().toLowerCase();
+  return INSTRUMENTS.map((f) => ({ ...f, list: f.list.filter((i) => !word || `${i.name} ${f.family}`.toLowerCase().includes(word)) })).filter((f) => f.list.length);
+}
+/** What one more of an instrument is called: a second one is numbered, and so
+ *  is the first then (`first`: which of `names` that is). */
+export function another(one: Instrument, names: string[]): { name: string; short: string; first: number | null } {
+  const same = names.filter((n) => n === one.name || (n.startsWith(`${one.name} `) && /^\d+$/.test(n.slice(one.name.length + 1))));
+  if (!same.length) return { name: one.name, short: one.short, first: null };
+  const most = Math.max(1, ...same.map((n) => Number(n.slice(one.name.length)) || 1)), plain = names.indexOf(one.name);
+  return { name: `${one.name} ${most + 1}`, short: `${one.short} ${most + 1}`, first: plain < 0 ? null : plain };
+}
+/** The short name of an instrument on the list, "Flute 2" among them. */
+export function abbreviation(name: string): string {
+  const [, plain, n] = /^(.*?)( \d+)?$/.exec(name.trim())!;
+  const one = INSTRUMENTS.flatMap((f) => f.list).find((i) => i.name === plain);
+  return one ? one.short + (n ?? "") : "";
+}

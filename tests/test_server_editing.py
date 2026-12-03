@@ -455,3 +455,47 @@ def test_the_editor_draws_the_page_the_viewer_shows(read):
     edited = client.post(f"/api/versions/{version}/edit/preview", json={"view": view, "ops": [MOVE]}).json()
     assert page_boxes(edited["svg"], 1) == page_boxes(shown_page, 1)
     assert client.post(f"/api/versions/{version}/edit/preview", json={"view": {"profile": "x"}}).status_code == 422
+
+
+# ------------------------------------------------------ playing it, and a score's parts
+
+FLUTE, SNARE = {"name": "Flute"}, {"name": "Snare drum", "clefs": ["percussion"], "lines": 1}
+
+
+def test_what_is_played_back_is_the_file_with_the_edits_not_saved_yet(signed_in):  # noqa: F811
+    made = signed_in.post("/api/pieces/new", json={"title": "Tune", "instruments": [FLUTE], "bars": 2}).json()
+    route = f"/api/versions/{made['version']}/edit/sound"
+    assert signed_in.post(route, json={}).json()["notes"] == []
+    write = {"op": "write", "part": "P1", "measure": 0, "onset": "0", "step": "A", "octave": 4}
+    heard = signed_in.post(route, json={"ops": [write]}).json()
+    assert [n[2] for n in heard["notes"]] == [69] and heard["parts"] == [{"name": "Flute", "sound": "wind"}]
+    assert signed_in.post(route, json={"ops": [{"op": "no such"}]}).status_code == 409
+
+
+def test_a_scores_parts_are_pieces_that_follow_the_score(signed_in):  # noqa: F811
+    client = signed_in
+    score = client.post("/api/pieces/new", json={"title": "Duo", "instruments": [FLUTE, SNARE], "bars": 3}).json()
+    at = f"/api/pieces/{score['piece']}/parts"
+    assert [(p["name"], p["piece"]) for p in client.get(at).json()] == [("Flute", None), ("Snare drum", None)]
+    made = client.post(at, json={"parts": ["P1", "P2"]}).json()
+    assert [m["done"] for m in made] == ["new", "new"]
+    snare = client.get(f"/api/pieces/{made[1]['piece']}").json()
+    assert (snare["title"], snare["instrument"], snare["origin"]) == ("Duo", "Snare drum", "part")
+    assert client.get(at).json()[1]["piece"] == snare["id"]
+
+    # a note for the flute is no business of the snare drum's
+    note = {"op": "write", "part": "P1", "measure": 0, "onset": "0", "step": "A", "octave": 4}
+    client.post(f"/api/versions/{score['version']}/edits", json={"ops": [note]})
+    again = client.post(at, json={"parts": ["P1", "P2"]}).json()
+    assert [(m["done"], m["piece"]) for m in again] == [("changed", made[0]["piece"]), ("same", made[1]["piece"])]
+    flute = client.get(f"/api/pieces/{made[0]['piece']}").json()
+    assert pitches(music(client, flute["current_version_id"]))[0] == "A4"
+    assert [v["kind"] for v in client.get(f"/api/pieces/{flute['id']}/versions").json()] == ["part", "part"]
+
+    # a part taken out of the library is written out again as a new piece
+    client.delete(f"/api/pieces/{flute['id']}")
+    assert client.post(at, json={"parts": ["P1"]}).json()[0]["done"] == "new"
+    assert client.post(at, json={"parts": ["P7"]}).status_code == 422
+    assert client.post(f"/api/pieces/{flute['id']}/parts", json={"parts": ["P1"]}).status_code == 404
+    alone = f"/api/pieces/{snare['id']}/parts"
+    assert client.post(alone, json={"parts": ["P2"]}).status_code == 409

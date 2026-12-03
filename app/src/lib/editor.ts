@@ -46,7 +46,7 @@ export type Preview = {
   pages: number; page: number; svg: string; bars: Bar[]; measures: number; parts: string[];
   numbers: (string | null)[]; origins: (number | null)[]; flags: Flag[]; said: string[];
   /** The first bar after the page, and what the parts are called. */
-  through: number; names: string[];
+  through: number; names: string[]; shorts: string[];
   select: string[]; scan_pages: (number | null)[];
   // the piece's details and its movements as the edits leave them (lib/details.ts)
   front?: import("./details").Front;
@@ -348,6 +348,7 @@ export function keyAction(e: Pressed): Command | null {
     case "ArrowUp": return { do: "move", steps: 1 };
     case "ArrowDown": return { do: "move", steps: -1 };
     case "Escape": return { do: "escape" };
+    case " ": return { do: "play" };
     case "Delete": case "Backspace": return { do: "delete" };
     case ".": return { do: "dot" };
     case "0": return { do: "rest" };

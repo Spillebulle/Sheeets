@@ -214,6 +214,9 @@ def create_app(settings: Settings) -> FastAPI:
         with store.db(write=False) as db:
             versions = db.execute("SELECT id, created, parent_id FROM versions WHERE piece_id = ? "
                                   "ORDER BY created", (row["id"],)).fetchall()
+            begun = db.execute("SELECT provenance_json FROM versions WHERE piece_id = ? ORDER BY created LIMIT 1",
+                               (row["id"],)).fetchone()
+        begun = json.loads(begun[0]) if begun else {}
         return {
             "id": row["id"], "title": row["title"], "created": row["created"],
             "current_version_id": row["current_version_id"],
@@ -221,6 +224,8 @@ def create_app(settings: Settings) -> FastAPI:
             "uploads": [{"position": u["position"], "filename": u["filename"],
                          "media_type": u["media_type"]} for u in uploads_of(row["id"])],
             "versions": [dict(v) for v in versions],
+            # how a piece with no scan came to be
+            "origin": "part" if begun.get("part_of") else "written" if begun.get("written") else "import",
             "job": job.as_dict() if job else None,
         }
 
