@@ -29,7 +29,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import edits, formats, front_matter
+from .. import blank, edits, formats, front_matter, passages
 from .. import notes as notes_mod
 from ..review import order as reading_order
 from . import auth, details, one_page, viewer
@@ -71,6 +71,12 @@ class Preview(BaseModel):
 
 class Edit(BaseModel):
     ops: list[dict]
+
+
+class Copy(BaseModel):
+    ops: list[dict] = []
+    # {"part", "staff", "to_part", "to_staff", "measure", "onset", "to_measure", "to_onset"}
+    range: dict
 
 
 class _Sessions:
@@ -227,6 +233,8 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
             n, bars = made.get("ops", 0), made.get("bars", 0)
             return "edit", (f"Edited: {n} change{'' if n == 1 else 's'} in "
                             f"{bars} bar{'' if bars == 1 else 's'}")
+        if provenance.get("written"):
+            return "written", "Begun as an empty piece"
         if provenance.get("decision") and not read:
             return "choice", f"A choice on a doubt: {str(provenance['decision']).split(': ')[-1]}"
         return "reading", f"Read by {provenance.get('engines') or 'the engines'}"
@@ -375,6 +383,17 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
                                  < s["measures"]), None)
                            for k in range(len(counted))] if spans else [],
         }
+
+    @app.post("/api/versions/{version_id}/edit/copy")
+    def copied(version_id: str, body: Copy, device: auth.Device = Depends(require_device)):
+        """A range of the edited file as a passage the device keeps and sends
+        back with a `paste`, for this piece or another (`passages.copied`)."""
+        row = version_row(device, version_id)
+        state = replay(sessions, version_id, store.blob_path(row["musicxml_sha"]), body.ops)
+        try:
+            return passages.copied(state["tree"], body.range)
+        except edits.Refused as refused:
+            raise HTTPException(409, str(refused)) from None
 
     @app.post("/api/versions/{version_id}/edits")
     def save(version_id: str, body: Edit, device: auth.Device = Depends(require_device)):
@@ -528,6 +547,17 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         part = ET.fromstring(music).find("part")
         return len(part.findall("measure")) if part is not None else 0
 
+    @app.post("/api/pieces/new")
+    def new_piece(body: dict, device: auth.Device = Depends(require_device)):
+        """An empty piece to write in (`blank.piece`)."""
+        try:
+            music = ET.tostring(blank.piece(body).getroot(), encoding="UTF-8", xml_declaration=True)
+        except edits.Refused as refused:
+            raise HTTPException(422, str(refused)) from None
+        title = " ".join(str(body.get("title") or "").split())[:300] or "Untitled"
+        return keep_piece(device, title, music, [], {"decision": "written here", "written": True,
+                                                     "device": device.label}, titled=title != "Untitled")
+
     @app.post("/api/pieces/import")
     async def import_piece(request: Request, device: auth.Device = Depends(require_device)):
         """A notation file as a new piece: no scan, no engines, no doubts."""
@@ -537,21 +567,25 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
     def store_import(device, name, data, fields) -> dict:
         music, importer = converted(name, data)
         title = (fields.get("title") or "").strip() or Path(name).stem
-        report = {"doubts": [], "warnings": [NOT_READ], "measures": bar_count(music), "pages": []}
+        made = keep_piece(device, title, music, [NOT_READ], provenance_of(name, importer, device),
+                          titled=bool((fields.get("title") or "").strip()))
+        return {**made, "format": importer.name, "lossy": importer.lossy}
+
+    def keep_piece(device, title: str, music: bytes, warnings: list, provenance: dict, titled: bool) -> dict:
+        report = {"doubts": [], "warnings": warnings, "measures": bar_count(music), "pages": []}
         piece, version, now = store.new_id(), store.new_id(), time.time()
         with store.db() as db:
             db.execute("INSERT INTO pieces (id, account_id, title, created) VALUES (?,?,?,?)",
                        (piece, device.account_id, title, now))
             db.execute("INSERT INTO versions VALUES (?,?,?,?,?,?,?,?)", (
-                version, piece, None, now, json.dumps(provenance_of(name, importer, device)),
+                version, piece, None, now, json.dumps(provenance),
                 store.put_blob(music), store.put_blob(json.dumps(report).encode()), None))
             db.execute("UPDATE pieces SET current_version_id = ? WHERE id = ?", (version, piece))
-            if (fields.get("title") or "").strip():
+            if titled:
                 details.mark_edited(db, piece, ["title"])
             details.sync(db, piece, music, report)     # what the file itself states
         drawings.ahead(version)
-        return {"piece": piece, "version": version, "format": importer.name,
-                "lossy": importer.lossy}
+        return {"piece": piece, "version": version}
 
     @app.post("/api/pieces/{piece_id}/versions/import")
     async def import_version(piece_id: str, request: Request,

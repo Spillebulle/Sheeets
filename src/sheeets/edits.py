@@ -1802,6 +1802,6 @@ def model(tree: ET.ElementTree, only: set[str] | None = None) -> list[dict]:
 
 # The operations that keep a bar full, the ones over a whole passage and the
 # signs are written with what is above, and put themselves in `_APPLY`.
-from . import passages, signs  # noqa: E402
+from . import blank, passages, signs  # noqa: E402,F401
 
 OPS = tuple(_APPLY)

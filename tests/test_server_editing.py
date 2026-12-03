@@ -409,3 +409,49 @@ def client_post(client, version, ops):
     seen = client.post(f"/api/versions/{version}/edit/preview", json={"ops": ops})
     assert seen.status_code == 200, seen.text
     return seen.json()
+
+
+# -------------------------------------------------- pieces of one's own, and passages
+
+
+def test_an_empty_piece_is_made_written_in_and_kept(signed_in):  # noqa: F811
+    made = signed_in.post("/api/pieces/new", json={
+        "title": "March", "instruments": [{"name": "Snare drum", "clefs": ["percussion"]}], "bars": 4})
+    assert made.status_code == 200, made.text
+    piece, version = made.json()["piece"], made.json()["version"]
+    assert signed_in.get(f"/api/pieces/{piece}").json()["title"] == "March"
+    saved = signed_in.post(f"/api/versions/{version}/edits", json={"ops": [
+        {"op": "write", "part": "P1", "measure": 0, "onset": "0", "step": "C", "octave": 5}]})
+    assert saved.status_code == 200, saved.text
+    listed = signed_in.get(f"/api/pieces/{piece}/versions").json()
+    assert [v["kind"] for v in listed] == ["written", "edit"]
+    assert pitches(music(signed_in, saved.json()["version"])) == ["x:C5", "rest", "rest"] or         pitches(music(signed_in, saved.json()["version"]))[0] == "x:C5"
+    assert signed_in.post("/api/pieces/new", json={"title": "None"}).status_code == 422
+
+
+def test_bars_are_copied_from_one_piece_into_another(read):
+    client, piece, version = read
+    held = client.post(f"/api/versions/{version}/edit/copy", json={
+        "ops": [MOVE], "range": {"part": "P1", "measure": 0, "to_measure": 1}})
+    assert held.status_code == 200, held.text
+    other = client.post("/api/pieces/new", json={"title": "Mine", "instruments": [{"name": "Flute"}], "bars": 3}).json()
+    paste = {"op": "paste", "part": "P1", "measure": 1, "passage": held.json()}
+    done = client.post(f"/api/versions/{other['version']}/edits", json={"ops": [paste]})
+    assert done.status_code == 200, done.text
+    tree = music(client, done.json()["version"])
+    assert pitches(tree, 1) == ["D4", "D4", "E4", "F4"] and pitches(tree, 2) == ["C4", "D4", "E4", "F4"]
+    assert client.post(f"/api/versions/{version}/edit/copy", json={
+        "range": {"part": "P1", "measure": 9}}).status_code == 409
+
+
+def test_the_editor_draws_the_page_the_viewer_shows(read):
+    pytest.importorskip("verovio")
+    from sheeets.server.viewer import page_boxes
+    client, piece, version = read
+    view = {"profile": "s2100x3350", "rests": "joined"}
+    shown_page = client.get(f"/api/versions/{version}/view/s2100x3350/1.svg?rests=joined").text
+    asked = client.post(f"/api/versions/{version}/edit/preview", json={"view": view}).json()
+    assert asked["svg"] == shown_page and 'id="n-0-0-0"' in shown_page
+    edited = client.post(f"/api/versions/{version}/edit/preview", json={"view": view, "ops": [MOVE]}).json()
+    assert page_boxes(edited["svg"], 1) == page_boxes(shown_page, 1)
+    assert client.post(f"/api/versions/{version}/edit/preview", json={"view": {"profile": "x"}}).status_code == 422
