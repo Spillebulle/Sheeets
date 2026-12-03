@@ -11630,3 +11630,38 @@ the owner's tablet asking for `s2100x3250`: the 25 to 40 dots missing are the
 strip beside the camera. `screen.width` and `screen.height` say the whole screen
 in Android's WebView, also with a camera hole; its `env(safe-area-inset-top)`
 was 0, so the plugin tells the page (`--hole`).
+
+## Playback, and which instrument (2026-12-03)
+
+Nobody has listened to these sounds by ear while they were made: everything
+here is measured, with `app/tools/hear.mjs`, which records what the player puts
+out. The owner's ear is the only check on whether they are the *right* sounds.
+
+- **The recordings' own loudness cannot be used.** Files of one library are each
+  normalised, so a soft layer is as loud as a hard one. Each clip is set to one
+  loudness and the player does the dynamics.
+- **A roll is normalised by its median, not its peak**, and evened out along its
+  length: many begin with an accent, and normalised by that a crescendo on them
+  got no louder.
+- **A hairpin drawn on over the note it arrives at** ended a quarter after the
+  *ff* and was taken to *mf*: a swell from *p* to *ff* was 5 dB. It goes to the
+  next dynamic now, wherever the hairpin is drawn to: 8 to 10 dB on snare, cymbal,
+  tam-tam, timpani, triangle and marimba.
+- **Balance**, loudest 0.2 s of the hardest layer, K-weighted: 173 sounds lay
+  between -12 and -26 dB. Bowed metal and choked cymbals were brought down 3 to
+  6 dB, glockenspiel, crotales, xylophone and triangle up 2 to 3. Egg shakers and a
+  closed hi-hat are still 7 under a snare drum, which is what they are.
+- **No recording was found** of a bowed glockenspiel (bowed crotales stand in) or
+  of a waterphone. One layer only, so no change of colour with loudness: crotales,
+  hard marimba, tuned gongs, harp and some twenty others.
+- **The words a scan may be believed to say** (`scan_text.LEXICON`) took 532 more
+  from the instrument list, of five letters and up: "rail" read for "rall" is why
+  no shorter. Engraved pages, seed 41, not used before, clean and photocopied: of
+  188 texts on each one more is written right and none less, nothing is invented,
+  and "instrument" stays 29 written of 31. Two names are missed both ways.
+- **What is asked about.** The first rule asked seven questions of the owner's
+  kind of part (442 bars) with two names put in to be asked about; the other five
+  were "To Perc.". That is not an instrument and goes back to the staff's own.
+  A line is asked about as a name misread at 0.75 alike as a whole: of 26 names with
+  a letter or two wrong, one was not found ("Vih."); of 50 other lines of a part,
+  "battle", "clock" and "bells up" are asked about.

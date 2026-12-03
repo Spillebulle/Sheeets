@@ -4,6 +4,18 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.4.0
+
+- Listen to a piece where you read it: the headphones in the viewer play it, mark the bar that sounds and turn the page. Tap a bar to go on from there.
+- It plays with recordings of real instruments: about 170 sounds of 90 percussion instruments, with rolls, bows, mallets and brushes where there are recordings of them, and the common others. Who made them is under Settings, About.
+- Changes of instrument over the staff are read in English, Norwegian, Italian, German and French, and it plays the right sound from that beat. So are words like bowed, soft mallets and snares off.
+- Where the page does not settle which instrument is meant, the doubt asks, with a list you can search and listen to. The same list is in the editor, under Text, Change of instrument.
+- The paper is 10:16 unless you choose another, for everything, a set list or a piece, and it is the same on all your devices.
+- Hold Ctrl to pick single notes, anywhere in the piece. On a touch screen, One by one does the same.
+- A multi-bar rest can be broken up to write inside it.
+- A new icon.
+- The server has to be updated to this release too.
+
 ## 0.3.0
 
 - Proofread and the doubts show the same page as when you play: the same paper, size, titles and print, with the scan beside it and the bar you chose outlined on it.

@@ -788,16 +788,30 @@ Design: `docs/superpowers/specs/2026-12-03-full-editor-design.md`; use:
   own, so it also works with no network. `GET /api/versions/{id}/bars` says
   where each bar is on the scan.
 - **Playback**: `sounding.py` (pure) makes times out of the file, the order of
-  bars included; `lib/player.ts` makes sound of them with the browser's
-  oscillators, no samples. An edit ends the playing.
+  bars included; `lib/player.ts` plays them with recordings
+  (`app/public/sounds/`, listed in `lib/sounds.json`), and with the browser's
+  oscillators only where one cannot be had. An edit ends the playing; in the
+  viewer (`GET /api/versions/{id}/sound`) the pages follow.
+- **The recordings are made by `tools/make_sounds.py`**, never by hand: every
+  source is pinned (commit, or sha256 in `tools/sounds.sums.json`) and may be
+  given on. Its terms are shown in Settings; the wind machine is CC BY and has to
+  stay named there. Do not search Freesound by machine: its robots.txt forbids it.
+  `node app/tools/hear.mjs` writes what is heard to a WAV to be measured.
+- **`instruments.py` is the one list of percussion instruments** (90, with
+  their names in five languages): for reading changes off the page, playback,
+  the instrument question and the app's search. After changing it run `python
+  tools/instruments.py`. A name that is two instruments goes in `EITHER`, and
+  is then asked about. A key there must have a recording
+  (`tests/test_sounding.py`).
 - **A player's part** (`one_part.py`): what stands once for everybody (tempo,
   rehearsal marks, headings, segno, coda, D.C.) is copied in. Written out
   again it is a new version of the same piece, and no version where the
   score's part is byte for byte the one written last. Never change a bar
   there: markings follow bars.
 - `node app/tools/edit-walk.mjs <url> <token> <out> [touch]` after any change
-  here, both ways, and look at the pictures; `score-walk.mjs` likewise, and
-  `proof-walk.mjs` for Proofread and Review.
+  here, both ways, and look at the pictures; `score-walk.mjs` likewise,
+  `proof-walk.mjs` for Proofread and Review, `instrument-walk.mjs` for the
+  instrument question and `listen-walk.mjs` for listening in the viewer.
 
 ### The Library, the editor and the formats, from 2026-11-30
 
@@ -1084,7 +1098,7 @@ checkout; the other two need the fleet, which is real copyright music and is
 ```console
 PY=C:/Users/spill/.venvs/sheeets/Scripts/python.exe        # not the global python
 
-$PY -m pytest                                             # layer 1, 1,837 tests
+$PY -m pytest                                             # layer 1, 1,932 tests
 $PY tools/fleet.py --manifest fleet/fleet.json
 $PY tools/fleet.py --manifest fleet/fleet.json --only castell --retype
 $PY -m sheeets.cli retype fleet/scores/ruslan-timpani-part.pdf \
@@ -1152,7 +1166,7 @@ fleet run is about four minutes.
 
 ## The test suite
 
-**1,837 tests, no score and no OMR engine needed, two to eight minutes** — all 1,837
+**1,932 tests, no score and no OMR engine needed, two to eight minutes** — all 1,932
 pass on this machine; four skip where tesseract or LilyPond is missing. They are
 the fast half of the safety net; the fleet (next section) is the slow half, and
 neither substitutes for the other. Every test here is named as a sentence about
@@ -1242,10 +1256,11 @@ actually writes one.
 | `test_feedback.py` | 22 | What a person said held against the reading: the diff of two versions lined up bar by bar, which bars are truth (marked, changed, taken, answered) and which never are (untouched, called wrong, unclear), and a score that counts accuracy only over bars a person went through. |
 | `test_server_feedback.py` | 29 | Feedback through the API and back to the repository: the two new answers on a doubt, remarks on a bar or a point on the scan, proofread marks that follow their bars into a corrected version, nothing sent until a piece is sent, a feedback token that reads nothing else, and `sheeets feedback pull` and `score`, including its refusal of a folder git would track. |
 | `test_signs.py`, `test_passages.py`, `test_blank.py`, `test_streams.py` | 104 | The notation editor's operations: every sign put in and taken out again and the rest of the bar untouched, notes written over notes with the bar kept full, a range copied, emptied and pasted in another piece with other divisions, new pieces, instruments in and out. |
+| `test_sounding.py`, `test_instruments.py`, `test_instrument_doubts.py` | 113 | What is played, when, how loud and with which recording; every name an instrument has and no name two have unsaid; which instrument a text means asked, chosen and played. |
 | `test_server_viewer.py` | 59 | The viewer through the API: a version drawn per profile with every bar's box, markings kept as sent, sent twice kept once, removed as a tombstone, pulled from a cursor; a marking following its bar through an edit and a re-read, and kept with no place where its bar is gone; the history kept with the piece, undone and redone under the same ids, on two devices, a page at a time; set lists; the settings' three levels kept whole and held to the app's list; headings hidden and placed and movements on new pages with every bar still found and the stored file untouched; the new tables made beside a database that was there before. |
 
 The interface's own logic is tested with vitest in `app/` (`npx vitest run`,
-329 tests): for the viewer, `marks.test.ts` (anchors, placing, touching, the
+347 tests): for the viewer, `marks.test.ts` (anchors, placing, touching, the
 cut of a part turn), `ink.test.ts`, `stamps.test.ts`, `markstore.test.ts`
 (the queue, the history against a server that behaves like the real one),
 `history.test.ts` (rows named, undo, redo, going to a row), `prefs.test.ts`
@@ -1372,7 +1387,7 @@ is enough for anything in `detect/`, `layout.py`, `crop.py` or `reflow.py`.
 
 ```console
 pip install -e .[dev]
-python -m pytest                                     # 1,837 tests, no score needed
+python -m pytest                                     # 1,932 tests, no score needed
 
 sheeets engines                                      # what is installed here
 sheeets inspect score.pdf --pages 3 --overlay out/   # which staff is which

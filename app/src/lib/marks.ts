@@ -273,6 +273,26 @@ export function spansOf(index: PageIndex, page: number): { first: number; last: 
     .filter((span) => first.get(span.first)![0] === page);
 }
 
+/** The bar that is drawn for one: itself, or the multi-bar rest it is in. */
+export function drawnFor(index: PageIndex, measure: number): number | null {
+  const { bars } = lookup(index);
+  let best: number | null = null;
+  for (const bar of bars) if (bar <= measure) best = bar; else break;
+  return best;
+}
+/** The bar drawn at a place on a page (in page widths, down too), or the nearest
+ *  over or under it: a finger that falls between two lines means one of them. */
+export function barUnder(index: PageIndex, page: number, x: number, y: number): number | null {
+  let best: number | null = null, near = 0.06;
+  for (const span of spansOf(index, page)) {
+    const r = barRect(index, span.first);
+    if (!r || x < r.x0 || x > r.x1) continue;
+    const off = Math.max(r.y0 - y, y - r.y1, 0);
+    if (off < near) { best = span.first; near = off; }
+  }
+  return best;
+}
+
 /** The first bar drawn on a page, to come back to the same music at another
  *  page size. */
 export function firstBarOn(index: PageIndex, page: number): number | null {

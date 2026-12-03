@@ -16,6 +16,7 @@ in the middle of the screen brings it back.
 | `#` | go to a page, or to a bar by its printed number (key: G) |
 | the list (set lists only) | every piece of the set list; tap one to go to it |
 | the sliders | the viewer's settings, for everything, for this set list or for this piece (see "Settings") |
+| the headphones | listen to it (see "Listening") |
 | the pencil | write on the page |
 | the square | full screen |
 
@@ -73,6 +74,20 @@ again or the network comes back; there is no timer, so not at the very moment.
   turned.
 - **Print size** (the engraving only): Normal or Large (notes 1.4 times the
   size, fewer bars on a page).
+
+## Listening
+
+The headphones play the piece from the first bar of the page shown. The bar
+that sounds is marked, and the page turns when the music gets there. A tap on
+a bar goes on from there, so while you listen a tap does not turn the page; a
+swipe, a key or a pedal does. Slower and faster, a click on every beat and, in
+a score, which instruments sound are beside the button. They fold away to a
+corner with the first turn; the sliders bring them back. It always follows the
+engraving: from the scan it changes to it.
+
+What is heard, and with which sounds: `docs/editor.md`, "Listening". The app
+has the recordings in it and what to play of every piece, so it needs no
+network.
 
 ## Settings
 

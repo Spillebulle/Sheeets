@@ -7,7 +7,7 @@
   // over a page with a pen, a mouse or (until a pen has been seen) a finger;
   // any other touch turns the page.
   import {
-    ArrowLeft, ChevronLeft, ChevronRight, Eraser, Eye, EyeOff, FileMusic, Hand, Highlighter, History, Layers, ListMusic, Maximize, Minimize, Minus,
+    ArrowLeft, ChevronLeft, ChevronRight, Eraser, Eye, EyeOff, FileMusic, Hand, Headphones, Highlighter, History, Layers, ListMusic, Maximize, Minimize, Minus,
     Palette, PenLine, Pencil, Plus, Redo2, Scaling, Settings2, Spline, Stamp as StampIcon, Trash2, TriangleAlert, Type, Undo2, Hash, X,
     ZoomIn, ZoomOut,
   } from "@lucide/svelte";
@@ -18,7 +18,7 @@
   import { describe, ordered, position, type Action, type ActionKind, type Hint } from "../lib/history";
   import { flat, simplify, strokePath, type Pt } from "../lib/ink";
   import {
-    anchorAt, barNumbered, barRect, bounds, clampSize, firstBarOn, foldAt, laidOut, movedTo, newId, pageOfBar, place, scaledBy,
+    anchorAt, barNumbered, barRect, barUnder, bounds, clampSize, drawnFor, firstBarOn, foldAt, laidOut, movedTo, newId, pageOfBar, place, scaledBy,
     spanBetween, topAt, unitOf, type Marking, type PageIndex, type Placed, type Rect, type Text, type View,
   } from "../lib/marks";
   import { Markings, markingsFor, marksSender, type Op, type Pulled } from "../lib/markstore";
@@ -36,6 +36,8 @@
     loadSettings, pageSize, saveBookmark, saveSettings, screenOf, screens, turn, used, WHOLE, WIDTH_UNIT, WIDTHS, zoneAt, zoomed,
     type Leaf, type Zoom,
   } from "../lib/viewer";
+  import type { Sound } from "../lib/player";
+  import Listen from "../components/edit/Listen.svelte";
   import PageLayer from "../components/viewer/PageLayer.svelte";
   import StampArt from "../components/viewer/StampArt.svelte";
   import StampPicker from "../components/viewer/StampPicker.svelte";
@@ -468,6 +470,73 @@
     at = Math.max(0, Math.min(leafIndex, all.length - 1));
     half = false; selected = null; whole();
   }
+
+  // -------------------------------------------------------------- listening
+
+  // The piece on the stand played back: the bar that sounds is marked, and the
+  // pages follow it.  A tap on a bar goes on from there.
+  let listening = $state<{ entry: number; versionId: string } | null>(null);
+  let heard = $state<number | null>(null);      // the bar drawn for the one that sounds
+  let goOn = $state<number | null>(null);       // where to begin: the bar tapped, or the one it was stopped in
+  let listen: ReturnType<typeof Listen> | undefined = $state();
+  let turned = 0;                               // the page it last turned to: who turns on from there is let be
+
+  const indexNow = (i: number): PageIndex | null => (entries[i]?.surface === "score" ? entries[i].indexes[prof(entries[i])] ?? null : null);
+  async function startListening() {
+    if (!entry?.versionId || !leaf) return;
+    listening = { entry: leaf.entry, versionId: entry.versionId };
+    heard = goOn = null; turned = 0; panel = null;
+    if (entry.surface === "scan" && canScore) setSurface("score");
+    await tick();
+    listen?.toggle();
+  }
+  function stopListening() { listening = null; heard = goOn = null; }
+  function firstShown(): number {
+    const index = listening && indexNow(listening.entry), l = all[shown.find((i) => all[i]?.kind === "page") ?? -1];
+    if (!index || l?.kind !== "page") return 0;
+    if (goOn !== null && shown.some((i) => { const s = all[i]; return s.kind === "page" && s.page === pageOfBar(index, goOn!); })) return goOn;
+    return firstBarOn(index, l.page) ?? 0;
+  }
+  async function sounds(measure: number | null) {
+    if (measure === null) { goOn = heard ?? goOn; heard = null; return; }
+    const index = listening && indexNow(listening.entry);
+    if (!index) return;
+    const bar = drawnFor(index, measure), rect = bar === null ? null : barRect(index, bar);
+    heard = bar;
+    if (!rect) return;
+    if (rect.page !== turned) {
+      turned = rect.page;
+      const to = leafOf(all, listening!.entry, rect.page);
+      if (!shown.includes(to)) { jump(to); chrome = false; }
+    }
+    if (cur.fit === "width" && !two) {
+      await tick();
+      const box = scroller(), page = box?.querySelector<HTMLElement>(".paper");
+      if (!box || !page) return;
+      const top = page.offsetTop + rect.y0 * page.clientWidth, foot = page.offsetTop + rect.y1 * page.clientWidth;
+      if (top < box.scrollTop || foot > box.scrollTop + box.clientHeight - 70) box.scrollTo({ top: Math.max(0, top - 40), behavior: "smooth" });
+    }
+  }
+  function heardOn(l: Leaf): Rect | null {
+    if (!listening || l.kind !== "page" || l.entry !== listening.entry) return null;
+    const index = indexNow(l.entry), bar = heard ?? goOn, rect = index && bar !== null ? barRect(index, bar) : null;
+    return rect && rect.page === l.page ? rect : null;
+  }
+  /** A tap while listening: on a bar, it goes on from there. */
+  function tappedBar(x: number, y: number): boolean {
+    const index = listening && indexNow(listening.entry);
+    if (!index) return false;
+    for (const i of shown) {
+      const l = all[i], r = scroller()?.querySelector(`.paper[data-leaf="${i}"]`)?.getBoundingClientRect();
+      if (l.kind !== "page" || l.entry !== listening!.entry || !r) continue;
+      const bar = barUnder(index, l.page, (x - r.left) / r.width, (y - r.top) / r.width);
+      if (bar !== null) { goOn = bar; listen?.seek(bar); return true; }
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) { chrome = !chrome; return true; }      // no tap on the page turns it now
+    }
+    return false;
+  }
+  // Another piece of the set list, or a pen taken up, ends it.
+  $effect(() => { if (listening && (tool !== "none" || (leaf && leaf.entry !== listening.entry))) untrack(stopListening); });
 
   function close() {
     syncAll();
@@ -1037,6 +1106,7 @@
       if (done.scrolled || e.type === "pointercancel") return;
       const what = gesture(e.clientX - done.x0, e.clientY - done.y0, e.timeStamp - done.t0);
       if (what === "next" || what === "previous") { if (cur.turnBy !== "tap") step(what === "next" ? 1 : -1); }
+      else if (what === "tap" && tappedBar(e.clientX, e.clientY)) return;
       else if (what === "tap" && stage) {
         const box = stage.getBoundingClientRect();
         const zone = cur.turnBy === "drag" || zoom.z > 1 ? "middle" : zoneAt(e.clientX - box.left, e.clientY - box.top, box.width, box.height, cur.zones);
@@ -1269,7 +1339,7 @@
               <PageLayer leaf={i} picture={pictureOf(l)} problem={problemOf(l)}
                 width={size.width} height={size.height} paper={paperOf(l)} items={itemsOf(l)}
                 hide={workLeaf === i ? hide : null} ghost={workLeaf === i ? ghost : []} live={workLeaf === i ? live : null}
-                picked={s === screen ? pickedOn(i) : null} doubts={doubtsOf(l)}
+                picked={s === screen ? pickedOn(i) : null} doubts={doubtsOf(l)} heard={heardOn(l)}
                 wait={s === screen || (half && s === screen + 1) ? 0 : s > screen ? 1 : 40} closer={s === screen ? closer : 1} />
             {/if}
           {/each}
@@ -1309,6 +1379,7 @@
       {/if}
       <button class="vbtn" class:on={panel === "view"} onclick={() => (panel = panel === "view" ? null : "view")} title="How the page is shown" aria-label="View settings"><Settings2 size={22} strokeWidth={1.75} /></button>
       {#if entry?.versionId}<a class="vbtn" href={`#/edit/${entry.pieceId}`} title="Edit the music" aria-label="Edit the music"><FileMusic size={22} strokeWidth={1.75} /></a>{/if}
+      {#if entry?.versionId}<button class="vbtn" class:on={!!listening} onclick={() => (listening ? stopListening() : startListening())} title="Listen to it" aria-label="Listen to it" aria-pressed={!!listening} data-listen-start><Headphones size={22} strokeWidth={1.75} /></button>{/if}
       <button class="vbtn" onclick={() => startAnnotating()} title="Write on the page" aria-label="Write on the page" disabled={leaf?.kind !== "page"}><Pencil size={22} strokeWidth={1.75} /></button>
       <button class="vbtn wideonly" onclick={fullscreen} title={full ? "Leave full screen" : "Full screen"} aria-label={full ? "Leave full screen" : "Full screen"} aria-pressed={full}>
         {#if full}<Minimize size={22} strokeWidth={1.75} />{:else}<Maximize size={22} strokeWidth={1.75} />{/if}</button>
@@ -1411,6 +1482,12 @@
 
   {#if tool === "none" && !loading && !fatal && unplaced.length && chrome}
     <button class="pill" onclick={() => (panel = "unplaced")}>{unplaced.length} marking{unplaced.length === 1 ? "" : "s"} could not be placed on this version</button>
+  {/if}
+  {#if listening}
+    {#key listening}
+      <Listen bind:this={listen} load={() => remembered<Sound>(api, `/api/versions/${listening!.versionId}/sound`)} from={firstShown} onbar={sounds} small={!chrome} onmore={() => (chrome = true)}
+        onfail={(why) => { told = why; chrome = true; stopListening(); }} onclose={stopListening} />
+    {/key}
   {/if}
   {#if zoom.z > 1 && tool === "none"}<button class="pill back" onclick={whole}>{Math.round(zoom.z * 100)}% · Whole page</button>{/if}
   {#if (trouble || told) && (chrome || tool !== "none")}<p class="pill quiet" role="status">{trouble || told}</p>{/if}

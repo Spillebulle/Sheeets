@@ -90,14 +90,25 @@ somewhere to write.
 **Play** (Space) plays from the selected bar, with the changes not yet saved,
 and the page goes along. Beside it are slower and faster, a click on every
 beat, and which instruments sound. Repeats, endings, D.C. and D.S. are played;
-dynamics, hairpins, accents, rolls and grace notes are heard. A text over the
-staff such as "Triangle" changes what the part sounds like. On a five-line
-drum staff the place and the notehead say which drum it is.
+dynamics, hairpins, accents, rolls and grace notes are heard. The same player
+is in the viewer, where the page turns by itself (`docs/viewer.md`).
+
+The instruments are recordings: about 170 sounds, of 90 percussion instruments
+and of the common others. **Change of instrument** (under Text) has a search
+over all 90, by any name in English, Norwegian, Italian, German or French, and
+lets you hear one before you choose it. From that beat on the part is played
+with it. A change written by hand or read off the page ("To Vib.", "+ Sus.
+Cym.", "Triangle") does the same where the name is known, and so do words for
+how it is played: *bowed*, *soft mallets*, *with brushes*, *snares off*, *on the
+rim*, *l.v.* and *damped*, until other such words, *ord.*, or another
+instrument. "To Perc." goes back to what the staff's places mean. On a
+five-line drum staff the place and the notehead say which drum it is.
 
 It is for hearing what is written, not a performance. The tempo is the last
 metronome mark, or what a word like Allegro usually means, or 100 where there
-is neither. A fermata is not held and a *rit.* does not slow down. The sounds
-are made by the app and are plain.
+is neither. A fermata is not held and a *rit.* does not slow down. Where a
+recording cannot be fetched the app makes a plain sound in its place. Who made
+the recordings is under Settings, About.
 
 ## Several instruments
 

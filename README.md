@@ -27,7 +27,7 @@ MuseScore, Sibelius, Dorico and Finale all open.
 
 ## Download the app
 
-**Sheeets 0.3.0.** Sheeets also runs as a server (`sheeets serve`, or the image
+**Sheeets 0.4.0.** Sheeets also runs as a server (`sheeets serve`, or the image
 in [`docker/`](docker/README.md)) with an interface for uploading scans,
 reviewing the doubts, editing, writing pieces of your own, and playing from
 the result on a music stand.
@@ -38,11 +38,11 @@ for the notes.
 
 | Your system | x86-64 | ARM64 |
 |---|---|---|
-| Android 7 and later | not built | [`.apk`](https://github.com/Spillebulle/Sheeets/releases/download/v0.3.0/sheeets-0.3.0.apk), also for 32-bit ARM |
-| Windows 11, Windows 10 | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.3.0/sheeets-setup-0.3.0-x64.exe) | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.3.0/sheeets-setup-0.3.0-arm64.exe) |
-| Debian, Ubuntu, Mint, Pop!_OS | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.3.0/sheeets_0.3.0_amd64.deb) | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.3.0/sheeets_0.3.0_arm64.deb) |
-| Fedora, RHEL, openSUSE | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.3.0/sheeets-0.3.0-1.x86_64.rpm) | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.3.0/sheeets-0.3.0-1.aarch64.rpm) |
-| Any other Linux | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.3.0/Sheeets-0.3.0-x86_64.AppImage), one file with nothing to install | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.3.0/Sheeets-0.3.0-aarch64.AppImage) |
+| Android 7 and later | not built | [`.apk`](https://github.com/Spillebulle/Sheeets/releases/download/v0.4.0/sheeets-0.4.0.apk), also for 32-bit ARM |
+| Windows 11, Windows 10 | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.4.0/sheeets-setup-0.4.0-x64.exe) | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.4.0/sheeets-setup-0.4.0-arm64.exe) |
+| Debian, Ubuntu, Mint, Pop!_OS | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.4.0/sheeets_0.4.0_amd64.deb) | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.4.0/sheeets_0.4.0_arm64.deb) |
+| Fedora, RHEL, openSUSE | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.4.0/sheeets-0.4.0-1.x86_64.rpm) | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.4.0/sheeets-0.4.0-1.aarch64.rpm) |
+| Any other Linux | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.4.0/Sheeets-0.4.0-x86_64.AppImage), one file with nothing to install | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.4.0/Sheeets-0.4.0-aarch64.AppImage) |
 
 The app needs a Sheeets server: it reads no scan itself. It asks for the
 server's address the first time it starts. After that it keeps the whole
@@ -581,10 +581,21 @@ you already have the right to use — your own scans, your band's library, publi
 domain editions. It keeps no copy of anything: no score is committed to this
 repository, and the tests draw their own synthetic pages (`tools/make_fixture.py`).
 
+## The sounds it plays with
+
+Playback uses recordings of real instruments that their makers give away: the
+Versilian Community Sample Library, VSCO 2 Community Edition, Virtuosity Drums,
+Big Rusty Drums, Swirly Drums, FreePats World Percussion and Body Percussion
+(all CC0), Ethan Winer's SoundFonts, jSteelDrum, the University of Iowa Musical
+Instrument Samples, and single recordings from Freesound. The wind machine is by
+[YleArkisto](https://freesound.org/people/YleArkisto/sounds/455592/)
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), shortened and evened
+out. `tools/make_sounds.py` says where each one comes from and cuts them to size.
+
 ## Tests
 
 ```console
-python -m pytest          # 1,837 tests, no score and no OMR engine required
+python -m pytest          # 1,932 tests, no score and no OMR engine required
 ```
 
 ## Licence

@@ -43,7 +43,7 @@
         <details class="words" open={!!look && !look.choices.length}>
           <summary>What the reading said</summary>
           <p class="detail">{doubt.detail}</p>
-          {#each doubt.suggestions as suggestion}<p class="suggestion">{suggestion}</p>{/each}
+          {#each doubt.take === "instrument" ? [] : doubt.suggestions as suggestion}<p class="suggestion">{suggestion}</p>{/each}
           {#if doubt.resolved}<p class="detail">What was done: {doubt.resolved}.</p>{/if}
         </details>
         <DoubtChoices {doubt} {look} {scanUrl} {pieceId} {busy} {onchoose} {onstate} {oninstrument} {onlarger} {onfix} />

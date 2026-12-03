@@ -421,7 +421,11 @@ def _levels(part: ET.Element, lengths: list[Fraction]) -> dict[int, list]:
                 now = value
                 line.append((at, now, at, now))
             else:
-                after = next((lv for m, lv in mine if value <= m <= value + 1 and m > at), None)
+                # A hairpin goes to the mark that comes next, also where it is drawn
+                # on past it, over the note it arrives at.
+                mark = next(((m, lv) for m, lv in mine if at < m <= value + 1), None)
+                after = mark[1] if mark else None
+                value = min(value, mark[0]) if mark else value
                 step = 24 if kind == "crescendo" else -24
                 if after is None or (after - now) * step <= 0:
                     after = min(max(now + step, 14), 126)

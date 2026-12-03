@@ -253,6 +253,18 @@ def asked_for(*changes, pitches=("x:C5", "x:C5", "x:C5", "x:C5"), clef="percussi
     return [s[1] for s in made["strokes"]] or [n[5] for n in made["notes"]]
 
 
+def test_a_hairpin_drawn_on_over_the_note_it_arrives_at_is_as_loud_as_that_is_marked():
+    """It stopped a quarter after the ff and went on to mf only: a roll's swell
+    was 5 dB, measured off the player."""
+    tree = score(WHOLE, FOUR)
+    do(tree, "dynamic", measure=0, onset="0", value="p")
+    do(tree, "dynamic", measure=1, onset="0", value="ff")
+    do(tree, "line", kind="crescendo", measure=0, note=0, to_measure=1, to_note=0)
+    (line,) = [sounding._levels(tree.getroot().find("part"), [sounding.Fraction(4)] * 2)[1]]
+    assert sounding._level(line, sounding.Fraction(4)) == sounding.LEVELS["ff"] > 100
+    assert sounding._level(line, sounding.Fraction(2)) == (sounding.LEVELS["p"] + sounding.LEVELS["ff"]) / 2
+
+
 def test_back_to_the_percussion_is_the_staff_s_own_drums_again():
     assert asked_for((1, "instrument", "To Triangle"), (2, "instrument", "To Perc.")) == ["snare", "triangle", "snare", "snare"]
 

@@ -119,6 +119,21 @@ found beside a staff or one engine read alone:
   sing, which is counted and not written, and one open a page for what is
   offered (`"suggestions": ["write in bar 42 'Dark waters'; bar 50 ..."]`).
 
+### Which instrument
+
+Some texts are asked about on their own, as a doubt of kind `instrument` on
+the bar (`instrument_doubts.py`): a name two publishers use for two
+instruments ("Bells", "T.B."), a change to something not on the list, and
+words read off a scan not surely enough to write that look like a name. Only
+on a percussion part. It carries `text`, `instruments` (keys of
+`instruments.py`, the likeliest first, may be empty) and `written` (whether the
+words are in the file). Taking it needs the one chosen:
+`POST /api/versions/{id}/doubts/{index}/take` with `{"instrument": "chimes"}`.
+The words stay as printed; what they mean is written beside them as
+`<sound><instrument-change><instrument-sound>sheeets.chimes</…>`, and the same
+words at the other bars asked about are settled with it. Unread words are
+written as the instrument's short name.
+
 ## 3. Edits
 
 A note edit leaves a bar's texts where they are. `duplicate-bar` does not
@@ -131,6 +146,7 @@ the editor lists a bar's texts; a tap on a text on the page opens its bar.
 
 | to | fields beside `op`, `part`, `measure` |
 |---|---|
+| say which instrument one means | `instrument`, a key of `instruments.py`; `""` is as the words read |
 | write one | `text`, `kind` (`tempo`, `expression`, `instrument`, `rehearsal`), `placement` (`above`, `below`), `note` (stand at this note; the bar's head without it), `staff` |
 | change one | `index` (its place among the bar's `texts`), and any of `text`, `kind`, `placement` |
 | move it to another bar | `index`, `to` (a bar); it goes to the head of that bar |

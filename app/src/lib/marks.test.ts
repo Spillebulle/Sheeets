@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  anchorAt, barIn, barNumbered, barRect, bounds, firstBarOn, foldAt, laidOut, movedTo, pageOfBar, place, resolve, spansOf,
+  anchorAt, barIn, barNumbered, barRect, barUnder, bounds, drawnFor, firstBarOn, foldAt, laidOut, movedTo, pageOfBar, place, resolve, spansOf,
   scaledBy, SCAN_UNIT, spanBetween, topAt, touches,
   type Ink, type PageIndex, type ScoreAnchor, type ScoreView, type Span, type Stamp, type Text,
 } from "./marks";
@@ -272,5 +272,12 @@ describe("finding a bar", () => {
     const two: PageIndex = { ...index, boxes: [[1, 0, 0, 0.1, 0.5, 0.1, 0.14], [1, 0, 1, 0.1, 0.5, 0.2, 0.24]] };
     expect(barRect(two, 0)).toEqual({ page: 1, x0: 0.1, x1: 0.5, y0: 0.1, y1: 0.24 });
     expect(barRect(two, 5)).toBeNull();
+  });
+});
+
+describe("the bar that sounds, and the one a finger falls on", () => {
+  it("is drawn as the multi-bar rest it is in", () => expect([0, 5, 6, 7, 8].map((m) => drawnFor(index, m))).toEqual([0, 5, 5, 5, 8]));
+  it("is the nearest over or under, and none far from every line", () => {
+    expect([barUnder(index, 1, 0.7, 0.12), barUnder(index, 1, 0.7, 0.16), barUnder(index, 1, 0.7, 0.28), barUnder(index, 1, 0.7, 0.22), barUnder(index, 1, 0.02, 0.12)]).toEqual([1, 1, 3, null, null]);
   });
 });

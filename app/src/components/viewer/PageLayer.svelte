@@ -8,10 +8,10 @@
   import MarkArt from "./MarkArt.svelte";
 
   let { leaf, picture, problem = "", width, height, paper, items, hide = null, ghost = [], live = null,
-        picked = null, doubts = [], wait = 0, closer = 1 }:
+        picked = null, doubts = [], heard = null, wait = 0, closer = 1 }:
     { leaf: number; picture: Picture | null; problem?: string; width: number; height: number; paper: Paper;
       items: Placed[]; hide?: Set<string> | null; ghost?: Placed[]; live?: Live | null; picked?: Picked | null;
-      doubts?: Rect[]; wait?: number;
+      doubts?: Rect[]; heard?: Rect | null; wait?: number;
       /** How many times larger than its size the page is shown: it is drawn that much finer. */
       closer?: number } = $props();
 
@@ -75,6 +75,7 @@
     {#each doubts as r}
       <rect class="doubt" x={r.x0 * K} y={r.y0 * K - 6} width={(r.x1 - r.x0) * K} height={(r.y1 - r.y0) * K + 12} rx="3" />
     {/each}
+    {#if heard}<rect class="heard" data-heard x={heard.x0 * K} y={heard.y0 * K - 4} width={(heard.x1 - heard.x0) * K} height={(heard.y1 - heard.y0) * K + 8} rx="4" />{/if}
     {#if marked || wait <= 0}<MarkArt {items} {night} {hide} {K} />{/if}
     {#if ghost.length}<MarkArt items={ghost} {night} {K} faint />{/if}
     {#if live}
@@ -103,6 +104,8 @@
     color: #6B6E73; font-size: 15px; }
   .wait.error { color: #B3261E; }
   .doubt { fill: oklch(0.693 0.096 38 / .16); stroke: oklch(0.6 0.12 38); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+  .heard { fill: var(--accent); opacity: .2; }
+  .night .heard { opacity: .38; }
   .picked { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
   .handle { fill: #FFFFFF; stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
   .highlighter { opacity: 0.4; mix-blend-mode: multiply; }

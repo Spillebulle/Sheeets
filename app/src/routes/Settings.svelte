@@ -5,6 +5,7 @@
   import { external } from "../lib/external";
   import UpdateNotice from "../components/UpdateNotice.svelte";
   import { check, setLook, update } from "../lib/updater.svelte";
+  import sounds from "../lib/sounds.json";
   import { __version__ } from "../lib/version";
   import PrefsEditor from "../components/viewer/PrefsEditor.svelte";
   import { applyTheme, loadTheme, type Theme } from "../lib/theme";
@@ -245,6 +246,14 @@
     <a class="btn outline" href="https://github.com/Spillebulle/Sheeets/releases/latest" target="_blank"
       rel="noreferrer noopener" use:external>{shell ? "Releases" : "Get the app"}</a>
   </div>
+  <details class="setting sounds">
+    <summary><span class="title">The sounds it plays with</span><span class="hint">Recordings of real instruments, given away by those who made them.</span></summary>
+    <ul>
+      {#each sounds.sources as one (one.name)}
+        <li><a href={one.at} target="_blank" rel="noreferrer noopener" use:external>{one.name}</a> <span class="hint">{one.by}. {one.terms}.</span></li>
+      {/each}
+    </ul>
+  </details>
   {#if shell}
     <UpdateNotice kept />
     <div class="setting">
@@ -275,6 +284,10 @@
     display: flex; align-items: center; justify-content: space-between; gap: var(--s4);
     padding: var(--s3) 0; border-bottom: 1px solid var(--line-soft);
   }
+  .sounds { display: block; }
+  .sounds summary { cursor: pointer; min-height: 40px; display: flex; flex-direction: column; justify-content: center; }
+  .sounds ul { margin: var(--s2) 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--s2); }
+  .sounds a { color: var(--text-strong); }
   .title { color: var(--text-strong); font-size: var(--text-control); display: flex; gap: 6px; align-items: center; }
   .hint { font-size: var(--text-small); color: var(--text-dim); }
   .list { overflow: hidden; }

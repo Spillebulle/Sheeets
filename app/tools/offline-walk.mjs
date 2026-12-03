@@ -100,7 +100,9 @@ await page.getByRole("button", { name: /Renamed offline/ }).first().tap();
 await page.waitForTimeout(1200);
 await shot("set-list");
 
-await at(`review/${piece}`, "text=Right");
+await at(`review/${piece}`, ".row.selected");
+await page.locator("[data-doubt]", { hasText: "read this bar differently" }).first().locator(".head").tap();      // one that is answered with Right
+await page.locator("text=Right").first().waitFor();
 await page.waitForTimeout(800);
 await shot("review");
 const open = (await server(`/api/versions/${old.current_version_id}`)).doubts.filter((d) => d.state === "open").length;

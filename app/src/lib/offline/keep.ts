@@ -91,6 +91,7 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
           for (let p = 1; p <= index.pages; p++) all.push(scorePath(current, print, p, index.drawn));
         }
         await ask(`/api/versions/${current}/bars`).catch((e) => { if (gone(e)) throw e; });     // a server from before 0.3 has none
+        await ask(`/api/versions/${current}/sound`).catch((e) => { if (gone(e)) throw e; });    // nor one from before 0.4
       }
       for (const path of all) { if (stop()) return; await once(path); }
       await markingsKept(api, row.id, current);

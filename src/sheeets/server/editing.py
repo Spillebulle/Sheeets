@@ -411,6 +411,12 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         except edits.Refused as refused:
             raise HTTPException(409, str(refused)) from None
 
+    @app.get("/api/versions/{version_id}/sound")
+    def version_sound(version_id: str, device: auth.Device = Depends(require_device)):
+        """A version as times, to be played back (`sounding.sound`)."""
+        row = version_row(device, version_id)
+        return sounding.sound(ET.parse(store.blob_path(row["musicxml_sha"])))
+
     @app.post("/api/versions/{version_id}/edit/sound")
     def sounds(version_id: str, body: Sounded, device: auth.Device = Depends(require_device)):
         """The edited file as times, to be played back (`sounding.sound`)."""
