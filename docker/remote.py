@@ -65,7 +65,7 @@ def build(endpoint: int, tag: str, args: dict[str, str]) -> None:
     failed, tail = False, []
     with client(timeout=None) as http, http.stream(
             "POST", f"/api/endpoints/{endpoint}/docker/build",
-            params={"t": tag, "dockerfile": "docker/Dockerfile", "buildargs": json.dumps(args), "rm": "1"},
+            params={"t": tag, "dockerfile": "docker/Dockerfile", "buildargs": json.dumps(args), "rm": "1", "forcerm": "1"},
             headers={"Content-Type": "application/x-tar"}, content=tar) as reply:
         reply.raise_for_status()
         for line in reply.iter_lines():
@@ -119,7 +119,7 @@ def run(endpoint: int, image: str, command: list[str], gpu: bool = False, env: d
                 fetched.raise_for_status()
                 got.write_bytes(fetched.content)
         finally:
-            http.delete(f"{docker}/containers/{cid}", params={"force": 1})
+            http.delete(f"{docker}/containers/{cid}", params={"force": 1, "v": 1})
     if not quiet:
         print(output)
         print(f"exit {code}")
