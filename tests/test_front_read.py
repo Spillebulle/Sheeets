@@ -558,3 +558,17 @@ def test_a_name_typed_all_in_small_letters_does_not_say_how_a_title_is_cased():
     assert fr.in_name("Nightfll Dnces", "nightfall-dances-trumpet") is None
     assert fr.in_name("NIGHTFLL DNCES", "NIGHTFALL DANCES - HORN") == "NIGHTFALL DANCES"
     assert fr.in_name("Nightfll Dnces", "NIGHTFALL DANCES - HORN") is None
+
+
+def test_a_page_that_lists_the_players_says_what_each_of_them_plays():
+    said = ["Percussion:", "Timpani", "(also Zill (***)", "Percussion 1:", "Tubular Bells, Marimba, Glockenspiel (*), Cabasa", "A2 Cymbals, Bass Drum (G.C.) (*)",
+            "Percussion 2:", "Vibraphone, Saucer/Cup, Bongos (H-L) (**)", "(*) Share instrument", "Dur: ca. 19 min."]
+    lists = fr.player_lists([line(text, 100, 100 + 40 * k, 500, 130 + 40 * k) for k, text in enumerate(said)])
+    assert lists["Percussion 1"] == ["Tubular Bells", "Marimba", "Glockenspiel", "Cabasa", "A2 Cymbals", "Bass Drum (G.C.)"]
+    assert lists["Percussion 2"] == ["Vibraphone", "Saucer/Cup", "Bongos (H-L)"]
+
+
+def test_an_instrument_over_the_first_bar_is_not_a_second_name_for_the_part():
+    found = read([centred("A Piece", 100, 60), line("Percussion 1", 110, 100, 400, 130), line("Tub. Bells", 220, 530, 380, 556)])
+    assert [(i.text, i.sure) for i in found.items if i.role == "part"] == [("Percussion 1", True)]
+    assert not any("Tub" in i.text for i in found.items)

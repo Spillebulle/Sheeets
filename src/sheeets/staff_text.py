@@ -290,7 +290,9 @@ def lines_of(spans: Sequence[Mapping], scale: float = 1.0,
     for p in pieces:
         text = " ".join(p["text"].replace(" ", " ").split())
         if NOTE not in text:
-            # a note already in the words, as a text font's own character
+            # a note already in the words, as a text font's own character; one
+            # publisher's font has the notes where others have these letters
+            text = re.sub(r"[Œ‰Ó](?=\s?\.?\s*=\s*\d)", lambda m: {"Œ": "♩", "‰": "♪", "Ó": "𝅗𝅥"}[m.group()], text)
             found = next((c for c in text if c in _UNITS and not c.isascii()), None)
             if found and re.search(re.escape(found) + r"\.?\s*=", text):
                 p["unit"], text = _UNITS[found], text.replace(found, NOTE, 1)
@@ -364,6 +366,10 @@ def is_tempo(line: Printed) -> bool:
         w in _TEMPO_WORDS for w in words) or "a tempo" in line.text.casefold()
 
 
+def _names_one(line: Printed) -> bool:
+    return instruments.is_change(line.text) and not is_tempo(line)
+
+
 def kind_of(line: Printed, instrument=None, bold_means_tempo: bool = False) -> str | None:
     """What a line of words beside the staff is, or None for what is not
     written here: digits (bar numbers, fingering, a count), a sign, a chord
@@ -383,7 +389,10 @@ def kind_of(line: Printed, instrument=None, bold_means_tempo: bool = False) -> s
     # and the headings over the system and the plain ones how and on what to
     # play: "Fast roll." in plain type is not a tempo.  Where nothing is
     # bold, the words themselves have to say.
-    if line.unit or line.under is not None or (line.bold if bold_means_tempo else is_tempo(line)):
+    # A name in bold type is still a name: a publisher sets "Xylophone" and
+    # "Tub. Bells" over the staff as bold as "Presto", and as tempi nothing
+    # was played on them.
+    if line.unit or line.under is not None or (line.bold if bold_means_tempo else is_tempo(line)) and not _names_one(line):
         return "tempo"
     if _TO_AN_INSTRUMENT.match(text) or instruments.is_change(text) or (instrument is not None and len(text.split()) <= 3
                                          and instrument(text.strip("()[] .:"))):
@@ -804,7 +813,7 @@ def place(lines: Sequence[Printed], staves: Sequence[tuple[float, float]],
             over, under = staff_near(line, staves, True), staff_near(line, staves, False)
             if over[0] not in (None, under[0]) and over[2] <= BETWEEN:
                 line.unsure = line.unsure or "it could stand at the staff over it or under it"
-            kind = "tempo" if line.bold or is_tempo(line) else kind
+            kind = "tempo" if (line.bold or is_tempo(line)) and not _names_one(line) else kind
         staff, above, gap = staff_near(line, staves, kind in ("rehearsal", "tempo"))
         if staff is None:       # a tempo with no staff under it
             staff, above, gap = -1, True, 99.0

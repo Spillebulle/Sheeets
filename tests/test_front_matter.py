@@ -410,3 +410,13 @@ def test_a_title_not_surely_read_is_offered_as_the_file_s_name_spells_it_and_not
     assert doubt["suggestions"][0] == "set the title to 'Nightfall Dances'"
     assert "set the title to 'Nightfll Dnces'" in doubt["suggestions"]
     assert not doubt.get("resolved")
+
+
+def test_the_part_is_given_the_instruments_of_its_own_player():
+    tree = ET.ElementTree(ET.fromstring(
+        '<score-partwise><part-list><score-part id="P1"><part-name>Part 1</part-name></score-part></part-list>'
+        '<part id="P1"><measure number="1"/></part></score-partwise>'))
+    reading = Reading(items=[Item("part", "Percussion 2", 3, (0, 0, 0, 0), 1.0, "pdf-text")],
+                      lists={"Percussion 1": ["Marimba"], "Percussion 2": ["Vibraphone", "Tam-tam"]})
+    _doubts, block = front_matter.apply(tree, [], reading)
+    assert front_matter.plays(tree.getroot().find("part-list/score-part")) == ["Vibraphone", "Tam-tam"] == block["plays"]

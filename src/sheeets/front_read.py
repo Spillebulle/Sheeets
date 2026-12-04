@@ -49,6 +49,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import instruments
 from .front_matter import numbered
 
 ROLES = ("title", "subtitle", "composer", "arranger", "lyricist", "part", "rights",
@@ -207,6 +208,7 @@ class Reading:
     pages: list[PageSeen] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     letters: int = 0                      # capital letters standing alone (rehearsal marks)
+    lists: dict[str, list[str]] = field(default_factory=dict)   # a player's heading: what they play (`player_lists`)
 
     def best(self, role: str) -> Item | None:
         """The sure item of this role, the first where a page prints several."""
@@ -326,6 +328,7 @@ _LIGATURES = {"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl",
 
 def _tidy(text: str) -> str:
     """Runs of spaces as one, and a ligature as the letters it prints."""
+    text = re.sub(r"[Œ‰](?=\s?\.?\s*=\s*\d)", lambda m: {"Œ": "♩", "‰": "♪"}[m.group()], text)    # `staff_text.lines_of`
     for one, letters in _LIGATURES.items():
         text = text.replace(one, letters)
     return " ".join(text.split())
@@ -1013,6 +1016,14 @@ def _first_page(head, lines, detected, left, right, used, item, reading, heading
     # under the title unless nothing else there could be it.
     named = [line for line in free if instrument_in(line.text)
              and line.text.lstrip("'‘’\"“ ")[:1].isupper() | line.text[:1].isdigit()]
+    # "Tub. Bells" close over the first bar is what to play there, beside the
+    # part's own name over it.
+    highest = min(named, key=lambda line: line.box[1], default=None)
+    over = [line for line in named if line is not highest and instruments.is_change(line.text)
+            and staff.top - line.box[3] <= 5 * space and abs(line.box[0] - highest.box[0]) > space]
+    for line in over:
+        take(line)
+    named = [line for line in named if line not in over]
     corner = [line for line in named if _align(line, left, right) != "centre"]
     part = None
     if corner:
@@ -1107,14 +1118,43 @@ def _first_page(head, lines, detected, left, right, used, item, reading, heading
             item("dedication", line, sure=False, why="at the left margin")
         elif line.source == "ocr" and line.confidence < 0.6:
             continue
-        elif staff.top - line.box[3] <= 5 * space and not (
-                name_like(line.text) and line.box[0] <= left + 0.06 * (right - left)):
+        elif staff.top - line.box[3] <= 5 * space and (instruments.is_change(line.text) or not (
+                name_like(line.text) and line.box[0] <= left + 0.06 * (right - left))):
             # On the staff's own ground: a playing instruction, a pencilled
             # note, a dynamic.  A real part had ten of them listed.
             continue
         else:
             item("other", line, sure=False, why="at the left margin, with no word saying "
                  "what it is")
+
+
+def player_lists(lines: list[Line]) -> dict[str, list[str]]:
+    """What each player needs, off a page with no music: {"Percussion 1":
+    ["Tubular Bells", "Marimba", ...]}.
+
+    A heading is a player ("Percussion 1:", "Timpani"); the lines after it are
+    theirs as long as half of what stands between the commas is an instrument."""
+    out: dict[str, list[str]] = {}
+    now: list[str] | None = None
+    for line in sorted(lines, key=lambda l: (l.box[1], l.box[0])):
+        head, colon, after = line.text.partition(":")
+        head = head.strip()
+        if instruments.is_any(head) or instruments.plain(head) == "timpani":
+            now = out.setdefault(head, [])
+            if not after.strip():
+                continue
+            said = after
+        else:
+            said = line.text
+        if now is None:
+            continue
+        names = [re.sub(r"\(\W*\)", "", name).strip(" .*(") for name in re.split(r"[,;](?![^(]*\))", said)]
+        names = [name for name in names if name]
+        if names and 2 * sum(bool(instruments.in_text(name)) for name in names) >= len(names):
+            now += names
+        elif now:
+            now = None
+    return {head: names for head, names in out.items() if names}
 
 
 # -------------------------------------------------------------------- reading
@@ -1143,6 +1183,9 @@ def read(source, pages=None, dpi: float | str = 300.0, progress=None) -> Reading
             first = not begun and bool(page.systems)
             begun = begun or first
             classify(lines, page, first, reading)
+            if not page.systems:
+                for head, names in player_lists(_pdf_lines(src, index, used_dpi, index + 1) or []).items():
+                    reading.lists.setdefault(head, names)
         except Exception as exc:    # the words are a bonus; a page that fails is said
             reading.warnings.append(f"page {index + 1}: the front matter was not read ({exc})")
     _in_order(reading)

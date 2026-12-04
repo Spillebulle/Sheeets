@@ -11687,11 +11687,37 @@ the notes between were changed too early. Checked by listing every place, head
 and recording under each of 39 namings of that part and reading the list.
 
 Not settled: "Sec." and "l.v." hold until another name, where they are often
-for one note. A part whose file names no instrument and has a treble clef over
-its percussion is still played as a piano.
+for one note.
 
 **The sign that repeats the last N bars** was silent: `<measure-repeat>` was
 drawn and not read. `copied` gives each bar under it the bar it is. What the
 bar holds itself is not played, being empty or what an engine made of the
 sign; a dynamic or a change of instrument of its own does hold. The player
 still shows the bars under the sign, not the ones they repeat.
+
+### What the player has, where nothing over the staff says (2026-12-04)
+
+A second real part played 938 of its notes on a piano. Four faults, all in the
+words, none in the notes:
+
+- **Names in bold type were tempi.** Where a page sets some words bold, bold
+  meant tempo, and this publisher sets "Glockensp." and "Xylophone" as bold as
+  "Presto". A line that names an instrument and nothing else is one now
+  (`staff_text._names_one`); `sounding._says` takes the files read before so too.
+- **A name over the first bar was front matter**, and front matter's words are
+  left out wherever they come again: no "Tub. Bells" of the part was written.
+  It also made "Percussion 1" an unsure name for the part.
+- **The page that lists the players was not read.** `front_read.player_lists`
+  reads "Percussion 1: Tubular Bells, Marimba, ..." off a page with no music,
+  from a PDF's own text only (a scanned list is not read), and the part's own
+  player's list goes into the file as `<score-instrument>`s. Right on all four
+  of the parts of one piece that were at hand.
+- **"mallets" after a bow** made a glockenspiel a marimba. It is the same
+  instrument, struck.
+
+What is played: the last name over the staff; where there is none, the first
+instrument with pitches on the part's list, at that instrument's octave.
+"Percussion" in the list still means the staff's own places.
+
+The same font keeps a metronome's quarter, eighth and half note under the
+letters of other alphabets; before "= 54" they are read as the notes.

@@ -427,3 +427,15 @@ def test_the_words_and_the_mark_under_them_are_one_marking_off_a_scan_too():
     over, mark = _line("Presto", 320, 160, bold=True), _line(f"{NOTE} = 160", 320, 182,
                                                              unit="quarter")
     assert len(staff_text.stack([over, mark])) == 2         # a PDF says, and is asked
+
+
+def test_an_instrument_in_bold_type_is_no_tempo():
+    """On a real part every name is as bold as "Presto", and 17 were tempi."""
+    def kind(text):
+        return staff_text.kind_of(staff_text.Printed(text, (0, 0, 50, 10), 10.0, bold=True), None, True)
+    assert [kind(t) for t in ("Glockensp.", "Tub. Bells", "Bass Dr. (G.C.)", "Presto", "Scherzo")] == ["instrument"] * 3 + ["tempo"] * 2
+
+
+def test_a_metronome_note_that_a_font_keeps_under_another_letter_is_the_note():
+    found = staff_text.lines_of([{"text": "(Œ = 54)", "font": "MetTimes-Bold", "size": 10.0, "flags": 16, "bbox": (0, 0, 40, 12)}])
+    assert [staff_text.shown(one) for one in found] == ["(♩ = 54)"]

@@ -2623,7 +2623,7 @@ def staff_text_of(tree: ET.ElementTree, spans, source, dpi: float, first: Path,
 
         from PIL import Image
 
-        from . import front_read, rhythm, scan_text, staff_text
+        from . import front_read, instruments, rhythm, scan_text, staff_text
         from .pipeline import analyse
         from .recognize.engines import page_file
         from .sources import PageSource, open_source
@@ -2676,7 +2676,10 @@ def staff_text_of(tree: ET.ElementTree, spans, source, dpi: float, first: Path,
         known: list[str] = []
         for entry in ((front or {}).get("fields") or {}).values():
             known += [entry.get("text", ""), entry.get("read", "")]
-        known += [entry.get("text", "") for entry in (front or {}).get("others") or []]
+        # (a name over the first bar is no heading: taken for one, "Tub. Bells"
+        # was left out wherever a part had it)
+        known += [entry.get("text", "") for entry in (front or {}).get("others") or []
+                  if not instruments.is_change(entry.get("text", ""))]
         known += [entry.get("title", "") for entry in (front or {}).get("movements") or []]
         known += [entry.get("part", "") for entry in (front or {}).get("pages") or []]
         if any(line.scanned for read in lines.values() for line in read or []):

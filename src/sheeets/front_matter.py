@@ -239,6 +239,31 @@ def set_field(tree: ET.ElementTree, role: str, text: str, as_printed: str | None
             name.attrib.pop("print-object", None)
 
 
+def plays(score_part: ET.Element | None) -> list[str]:
+    """The instruments a player has, as the page lists them, in its order."""
+    if score_part is None:
+        return []
+    return [name for name in (_text(one.find("instrument-name")) for one in score_part.findall("score-instrument"))
+            if name.casefold() not in _NO_NAME]
+
+
+def set_plays(score_part: ET.Element, names: Sequence[str]) -> None:
+    """One `<score-instrument>` each, after any the notes may already name."""
+    had = {name.casefold() for name in plays(score_part)}
+    number = len(score_part.findall("score-instrument"))
+    at = max((k for k, child in enumerate(score_part) if child.tag in (
+        "identification", "part-link", "part-name", "part-name-display", "part-abbreviation",
+        "part-abbreviation-display", "group", "score-instrument")), default=-1) + 1
+    for name in names:
+        if name.casefold() in had:
+            continue
+        number += 1
+        one = ET.Element("score-instrument", id=f"{score_part.get('id')}-I{number}")
+        ET.SubElement(one, "instrument-name").text = name
+        score_part.insert(at, one)
+        at += 1
+
+
 # ---------------------------------------------------------------- movements
 
 
@@ -516,6 +541,15 @@ def apply(tree: ET.ElementTree, spans: Sequence[Any], reading: Any,
                   f"{item.why or 'not surely read'}{was}", page=item.page,
                   suggestions=offers, confidence=item.confidence)
         block["fields"][role] = entry
+    # What this player plays, off the page that lists every player's.
+    player = "".join(c for c in (block["fields"].get("part") or {}).get("text", "").casefold() if c.isalnum())
+    only = _single_part(root)
+    for head, names in (_field(reading, "lists", None) or {}).items():
+        if only is not None and player and player == "".join(c for c in head.casefold() if c.isalnum()):
+            set_plays(only, names)
+            block["plays"] = list(names)
+            doubt(f"{head} plays {', '.join(names)}: the page's own list, used where nothing over the staff says "
+                  "which instrument it is", resolved="written as the page prints it")
     # A name the engine wrote that the page was not read as printing.  An
     # engine names things by where they stand: on a real part the first of
     # the player's instruments, top left, came out as the author of the

@@ -31,7 +31,7 @@ def percussion(tree: ET.ElementTree, part: ET.Element) -> bool:
     name = tree.getroot().findtext(f"part-list/score-part[@id='{part.get('id')}']/part-name") or ""
     if instruments.in_text(name) or any(word in instruments.plain(name) for word in ("perc", "drum", "slagverk", "schlag", "mallet")):
         return True
-    return any(texts.kind_of(d) == "instrument" and instruments.in_text(texts.spelled(d)) for d in part.iterfind("measure/direction"))
+    return any((texts.kind_of(d) == "instrument" or texts.kind_of(d) == "tempo" and instruments.is_change(texts.spelled(d))) and instruments.in_text(texts.spelled(d)) for d in part.iterfind("measure/direction"))
 
 
 def could_be(text: str) -> list[str]:

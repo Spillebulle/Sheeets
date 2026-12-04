@@ -51,7 +51,7 @@ field | Field drum | F. Dr. | military drum, parade drum, long drum, field snare
 marching | Marching snare | M. Sn. | marching snare drum, marching drum, pipe drum, basel drum, basler trommel
 tenor | Tenor drum | T. Dr. | ten dr, ten drum, t d, tenors, tenortrommel, wirbeltrommel, caisse roulante, cassa rullante, tamburo rullante
 tabor | Tabor | Tabor | tambourin provencal, tambour provencal, tambourin de provence, provencal drum, tabour
-bass | Bass drum | B. Dr. | b d, bd, bass dr, concert bass drum, concert b d, grosse caisse, gr c, gr caisse, g c, gc, gran cassa, gr cassa, cassa, grosse trommel, gr tr, stortromme, stor tromme, large bass drum, orchestral bass drum
+bass | Bass drum | B. Dr. | b d, bd, bass dr, bs dr, bs drum, concert bass drum, concert b d, grosse caisse, gr c, gr caisse, g c, gc, gran cassa, gr cassa, cassa, grosse trommel, gr tr, stortromme, stor tromme, large bass drum, orchestral bass drum
 bigdrum | Large drum (taiko) | Taiko | taiko, odaiko, o daiko, daiko, nagado, thunder drum, surdo, large drum, big drum
 timpani | Timpani | Timp. | timps, timpano, timbales d orchestre, timbales orchestre, pauken, pauke, pk, pauker, kettle drums, kettledrums, kettledrum, kettle drum
 tom | Tom-toms | Toms | tom tom, tom toms, tomtom, tomtoms, tom, toms, t t toms, concert toms, concert tom, roto toms, rototoms, rototom, roto tom, melodic toms, tambam, 2 toms, 3 toms, 4 toms
@@ -128,7 +128,7 @@ cajon | Cajon | Cajon | cajons, kajon, cajon box
 cuica | Cuica | Cuica | quica, friction drum, lion s roar, lions roar, string drum, lowengebrull, tambour a corde, rugghio di leone
 """,
     "Mallets and keyboards": """
-glockenspiel | Glockenspiel | Glock. | glock, glocken, glk, glsp, gspl, glockspl, orchestra bells, orch bells, bells, bls, song bells, campanelli, campanette, cmplli, jeu de timbres, j de t, stahlspiel, klokkespill, kl spill, keyed glockenspiel, bell lyre | 24 | treble
+glockenspiel | Glockenspiel | Glock. | glock, glockensp, glocken, glk, glsp, gspl, glockspl, orchestra bells, orch bells, bells, bls, song bells, campanelli, campanette, cmplli, jeu de timbres, j de t, stahlspiel, klokkespill, kl spill, keyed glockenspiel, bell lyre | 24 | treble
 xylophone | Xylophone | Xyl. | xylo, xyl, xylofon, xylophon, xilofono, silofono, xyloph, piccolo xylophone | 12 | treble
 vibraphone | Vibraphone | Vib. | vibes, vib, vibe, vibr, vbf, vibraharp, vibrafon, vibraphon, vibrafono, vbph | 0 | treble
 marimba | Marimba | Mar. | mar, mba, mrb, marimbas, bass marimba, marimbafon, marimbaphone, marb | 0 | treble bass
@@ -185,11 +185,11 @@ _WAYS = {
     "snaresoff": "snares off, snare off, without snares, no snares, senza corde, senza corda, sans timbre, sans timbres, ohne schnarrsaiten, ohne schnarr, uten seider, uten snares, snares released",
     "snareson": "snares on, snare on, with snares, con corde, avec timbre, avec timbres, mit schnarrsaiten, med seider",
     "brush": "with brushes, brushes, w brushes, brush, with brush, wire brushes, wire brush, con spazzole, spazzole, balais, avec balais, mit besen, besen, med visper, visper",
-    "soft": "soft mallets, soft mallet, with soft mallets, w soft mallets, soft sticks, with soft sticks, w soft sticks, soft beaters, soft beater, with soft beaters, yarn mallets, with yarn mallets, yarn, felt mallets, "
+    "soft": "soft st, soft mallets, soft mallet, with soft mallets, w soft mallets, soft sticks, with soft sticks, w soft sticks, soft beaters, soft beater, with soft beaters, yarn mallets, with yarn mallets, yarn, felt mallets, "
             "with felt mallets, felt sticks, timp mallets, timpani mallets, with timp mallets, with timpani mallets, timpani sticks, with timp sticks, with timpani sticks, sponge sticks, sponge mallets, sponge stick, bacchette morbide, bacch morbide, "
             "bacchette di spugna, bacch di spugna, baguettes d eponge, baguettes douces, baguette d eponge, mailloche, schwammschlagel, schwammschl, weiche schlagel, myke koller, myke kolle, med myke koller, soft, with mallets, w mallets, mallets",
-    "medium": "medium mallets, med mallets, with medium mallets, cord mallets, medium rubber mallets, med hard mallets, medium sticks, med sticks, medium hard mallets",
-    "hard": "hard mallets, hard mallet, with hard mallets, w hard mallets, hard sticks, with hard sticks, rubber mallets, hard rubber mallets, plastic mallets, acrylic mallets, hard plastic mallets, wooden mallets, wood mallets, "
+    "medium": "medium st, medium hard st, med hard st, medium mallets, med mallets, with medium mallets, cord mallets, medium rubber mallets, med hard mallets, medium sticks, med sticks, medium hard mallets",
+    "hard": "hard st, hard mallets, hard mallet, with hard mallets, w hard mallets, hard sticks, with hard sticks, rubber mallets, hard rubber mallets, plastic mallets, acrylic mallets, hard plastic mallets, wooden mallets, wood mallets, "
             "harte schlagel, harde koller, bacchette dure, baguettes dures",
     "brass": "brass mallets, metal mallets, with brass mallets, with metal mallets, brass beaters, brass, metal beaters, metal beater",
     "sticks": "with sticks, w sticks, snare sticks, with snare sticks, w snare sticks, s d sticks, wooden sticks, wood sticks, with wooden sticks, with wood sticks, with stick, w stick, drum sticks, drumsticks, with drum sticks, side drum sticks, with side drum sticks, stick, "

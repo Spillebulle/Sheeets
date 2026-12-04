@@ -6,7 +6,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from sheeets import blank, edits, instruments, sounding, texts
+from sheeets import blank, edits, front_matter, instruments, sounding, texts
 
 from tests.test_edits import FOUR, do, note, score
 
@@ -403,3 +403,34 @@ def test_a_repeat_sign_with_nothing_before_it_is_left_alone():
     tree = score(FOUR, FOUR)
     repeat_sign(tree, 0, 1, 1)
     assert len(heard(tree)) == 8
+
+
+def listed(tree, name, *plays):
+    part = tree.getroot().find("part-list/score-part")
+    part.find("part-name").text = name
+    front_matter.set_plays(part, plays)
+    return tree
+
+
+def test_with_nothing_over_the_staff_the_first_instrument_the_page_lists_is_played():
+    """Measured on a real part: 938 notes of a percussionist's were a piano's."""
+    tree = listed(score(FOUR), "Percussion 1", "Tubular Bells", "Marimba", "Glockenspiel", "Bass Drum")
+    made = sounding.sound(tree)
+    assert {n[5] for n in made["notes"]} == {"chimes"} and made["notes"][0][2] == 60
+    assert made["parts"][0]["name"] == "Percussion 1"
+    tree = listed(score(FOUR), "Part 1", "Glockenspiel", "Percussion", "Temple Blocks")
+    assert [(n[5], n[2]) for n in heard(tree)][:1] == [("glockenspiel", 84)]        # two octaves over what is written
+
+
+def test_a_name_over_the_staff_goes_before_the_list_also_in_bold_type():
+    tree = listed(score(FOUR, FOUR, FOUR), "Percussion 1", "Tubular Bells", "Xylophone", "Glockenspiel")
+    do(tree, "text", measure=1, kind="tempo", text="Glockensp.")
+    do(tree, "text", measure=2, kind="tempo", text="Xyloph.")
+    assert [n[5] for n in heard(tree)][::4] == ["chimes", "glockenspiel", "xylophone"]
+
+
+def test_mallets_after_a_bow_is_the_same_instrument_struck():
+    tree = listed(score(FOUR, FOUR), "Percussion 1", "Glockenspiel", "Marimba")
+    do(tree, "text", measure=0, kind="expression", text="con arco")
+    do(tree, "text", measure=1, kind="instrument", text="mallets")
+    assert [n[5] for n in heard(tree)][::4] == ["glockenspielbow", "glockenspiel"]

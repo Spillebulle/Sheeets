@@ -16,7 +16,7 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 from xml.etree import ElementTree as ET
 
-from . import edits, instruments, streams, texts
+from . import edits, front_matter, instruments, streams, texts
 
 ZERO = Fraction(0)
 MOST_BARS = 6000
@@ -599,8 +599,9 @@ def sound(tree: ET.ElementTree) -> dict:
     for p, part in enumerate(parts):
         listed = root.find(f"part-list/score-part[@id='{part.get('id')}']")
         name = " ".join(((listed.findtext("part-name") if listed is not None else "") or "").split())
+        shown, name = name, _player(name, front_matter.plays(listed))
         drums = all(c[0] == "percussion" for f in made[p][:1] for c in (f.clefs or {1: ("G", 2, 0)}).values())
-        out["parts"].append({"name": name, "sound": ((*_drums_of(name), "kit")[0]) if drums else _pitched_of(name) or "piano"})
+        out["parts"].append({"name": shown, "sound": ((*_drums_of(name), "kit")[0]) if drums else _pitched_of(name) or "piano"})
         levels = _levels(part, [music[p][k].length if k < len(music[p]) else Fraction(4) for k in range(count)])
         starts, total = [], ZERO
         for bar in music[p]:
@@ -612,7 +613,7 @@ def sound(tree: ET.ElementTree) -> dict:
         uses = _uses(read[p], asked)
         measures = part.findall("measure")
         louder = _own(measures, signs[p], lambda d: d.find("direction-type/dynamics") is not None or d.find("direction-type/wedge") is not None)
-        other = _own(measures, signs[p], lambda d: texts.kind_of(d) == "instrument" or texts.instrument_of(d) is not None)
+        other = _own(measures, signs[p], lambda d: _says(d) == "instrument" or texts.instrument_of(d) is not None)
         ties: dict[tuple, list] = {}        # what is still sounding, to be made longer
         for k, pieces in spans:
             if k >= len(read[p]):
@@ -647,6 +648,23 @@ class Asked:
     whole: bool = False                   # the part is this one instrument's
 
 
+def _player(name: str, plays: list[str]) -> str:
+    """A part's name with what the page lists its player as having, where the
+    name itself ("Percussion 1") says none."""
+    return name if not plays or instruments.in_text(name) else ", ".join(filter(None, (name, *plays)))
+
+
+def _says(direction: ET.Element) -> str | None:
+    """`texts.kind_of`, and a name that was read as a tempo because it is in
+    bold type is the instrument it names."""
+    kind = texts.kind_of(direction)
+    if kind == "tempo":
+        said = texts.spelled(direction)
+        if instruments.is_change(said) and _speed(said) is None:
+            return "instrument"
+    return kind
+
+
 def _named(name: str) -> tuple[str, ...]:
     """The drums a part's name says its staff is.  "Glockenspiel, Percussion,
     Tam-tam, Temple Blocks" says what the player needs, and "Percussion" among
@@ -661,7 +679,7 @@ def _announced(bars) -> set[int]:
     out, last = set(), None
     for bar in bars:
         for node in [*bar.head, *(h.element for h in bar.hung)]:
-            if node.tag != "direction" or texts.kind_of(node) not in ("instrument", "expression"):
+            if node.tag != "direction" or _says(node) not in ("instrument", "expression"):
                 continue
             said = texts.spelled(node)
             means = instruments.in_text(said) if instruments.is_change(said) else ()
@@ -683,7 +701,9 @@ def _asked(part, frames, bars, name) -> list[list[tuple[Fraction, Asked]]]:
     until another instrument is asked for."""
     says = part.find("measure/attributes/transpose") is not None
     clef = next(iter((frames[0].clefs if frames else {}).values()), ("G", 2, 0))
-    now = Asked(0 if says else _written(name, clef), _pitched_of(name), _named(name), instruments.ways_in(name), whole=len(_named(name)) == 1)
+    first = _pitched_of(name) if instruments.in_text(name) else None       # of a player's several, the first has the pitches
+    own_name = instruments.BY_KEY[first].name if first in instruments.BY_KEY else name
+    now = Asked(0 if says else _written(own_name, clef), _pitched_of(name), _named(name), instruments.ways_in(name), whole=len(_named(name)) == 1)
     own, turn = now, 0
     percussion = bool(instruments.in_text(name)) or "perc" in name.lower() or any(c[0] == "percussion" for f in frames for c in (f.clefs or {}).values())
     out, coming = [], _announced(bars)
@@ -695,7 +715,7 @@ def _asked(part, frames, bars, name) -> list[list[tuple[Fraction, Asked]]]:
         for at, node in [(ZERO, e) for e in bar.head] + [(h.at, h.element) for h in bar.hung]:
             if node.tag != "direction" or id(node) in coming:
                 continue
-            kind, chosen = texts.kind_of(node), texts.instrument_of(node)
+            kind, chosen = _says(node), texts.instrument_of(node)
             if kind not in ("instrument", "expression") and chosen is None:
                 continue
             said = chosen or texts.spelled(node)
@@ -703,6 +723,10 @@ def _asked(part, frames, bars, name) -> list[list[tuple[Fraction, Asked]]]:
             if chosen is None and instruments.is_any(said):      # "To Perc.": as the part began
                 turn += 1
                 now = Asked(now.shift, now.pitched, own.drums, (), (), turn, own.whole)
+                line.append((at, now))
+                continue
+            if chosen is None and now.pitched and instruments.plain(said) == "mallets":   # no longer with a bow
+                now = replace(now, ways=())
                 line.append((at, now))
                 continue
             mallets, drums = _pitched_of(said), _drums_of(said)
