@@ -112,8 +112,8 @@ RUN python3 -m venv /opt/sheeets \
     && ln -s /opt/sheeets/bin/sheeets /usr/local/bin/sheeets \
     && /opt/sheeets/bin/python -c "from sheeets.server.app import WEB; assert (WEB / 'index.html').is_file(), WEB"
 COPY tests/ /src/tests/
-# One test holds the app's list of viewer settings against the server's.
-COPY app/src/lib/prefs.ts /src/app/src/lib/prefs.ts
+# Tests hold the app's viewer settings, instruments and sounds against the server's.
+COPY app/src/lib/prefs.ts app/src/lib/instruments.json app/src/lib/sounds.json /src/app/src/lib/
 # Whole: a test that reads a tool the image had not was three failed builds.
 COPY tools/ /src/tools/
 COPY docker/smoke.sh /usr/local/bin/sheeets-smoke

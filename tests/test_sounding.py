@@ -224,10 +224,8 @@ def test_a_piece_with_nothing_in_it_is_silent():
 
 
 def recordings():
-    """The names the app has a recording for.  The server's image has no app."""
+    """The names the app has a recording for.  The Dockerfile copies the list."""
     listed = Path(__file__).parents[1] / "app/src/lib/sounds.json"
-    if not listed.exists():
-        pytest.skip("no app beside this")
     made = json.loads(listed.read_text(encoding="utf8"))
     return {*made["sounds"], *made["like"]}
 

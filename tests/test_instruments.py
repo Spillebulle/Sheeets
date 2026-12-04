@@ -62,8 +62,6 @@ def test_every_instrument_can_be_heard():
 def test_the_app_has_the_same_list():
     """`python tools/instruments.py` writes it."""
     made = ROOT / "app" / "src" / "lib" / "instruments.json"
-    if not made.exists():
-        pytest.skip("no app beside this")
     spec = importlib.util.spec_from_file_location("make_instruments", ROOT / "tools" / "instruments.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)

@@ -26,7 +26,7 @@ import httpx
 
 ROOT = Path(__file__).resolve().parent.parent
 CONTEXT = ["pyproject.toml", "README.md", "LICENSE", "src", "tests", "tools", "docker",
-           "app/src/lib/prefs.ts", ".dockerignore"]
+           "app/src/lib/prefs.ts", "app/src/lib/instruments.json", "app/src/lib/sounds.json", ".dockerignore"]
 NEVER = (".pdf", ".mxl", ".musicxml", ".pyc")
 
 
