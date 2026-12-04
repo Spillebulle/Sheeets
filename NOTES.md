@@ -11721,3 +11721,43 @@ instrument with pitches on the part's list, at that instrument's octave.
 
 The same font keeps a metronome's quarter, eighth and half note under the
 letters of other alphabets; before "= 54" they are read as the notes.
+
+## Is the second engine worth its time? (2026-12-04)
+
+The owner had not seen one doubt where the second engine was right, and asked.
+Measured on raw readings, before any rule; nothing was changed. A bar is
+"right" when its notes are the key's.
+
+**The owner's first part**, its first reading held against the version they
+read through (398 of 410 bars confirmed by the page's drawing; it descends
+from Copisteria's reading, so it is not a neutral key for the other 12). Of
+the 292 bars with notes: only Audiveris right **0**; Copisteria right and
+Audiveris wrong or without the bar 129. 143 of the bars that could be judged had an `engines-differ`
+doubt: 14 wrong, 129 right. Without Audiveris 2 wrong bars lose their only
+doubt and 94 right bars lose a needless one.
+
+**The owner's second part** (no key): 219 open `engines-differ`, of which 167
+say Audiveris has an *empty* bar and 29 that it has none. 21 hold two readings.
+
+**With keys**: what a difference names, by Audiveris and by Copisteria's own
+second reading (`--detector 2m`), raw `first`, `second`, `again`:
+
+| set | wrong bars | named by Audiveris | named by the second reading | right bars doubted: Audiveris | second reading | wrong bars only Audiveris has right |
+|---|---|---|---|---|---|---|
+| real piano scans, three unseen hundreds | 686 | 639 | 452 | 866 of 1,683 | 262 | 134 |
+| engraved percussion, held-out 3 and 4, clean | 790 | 392 | 585 | 383 of 1,617 | 211 | 87 |
+| the same, photocopied | 837 | 377 | 595 | 424 of 1,616 | 225 | 78 |
+
+(A bar with no partner in a reading counts as different where the whole
+reading was compared. The 134 cannot be picked out: taking them by any rule
+tried is worth about 20 notes in 6,000.)
+
+Cost on a piano system, this PC, median: Copisteria 14.3 s, the small detector
+11.2, Audiveris's three readings 57.7: about 70% of the engines' time.
+
+So on percussion the first engine's own second reading is the better witness
+at a fifth of the time. On scanned piano Audiveris still names 187 more wrong
+bars, at 604 more false alarms. Today the second reading is only made when the
+engines differ, so leaving Audiveris out means making it always, and the rules
+that need Audiveris as a witness (noteheads on a scan, key as printed, the
+fallback when the parts come apart) have to be measured without it first.
