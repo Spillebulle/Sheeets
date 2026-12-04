@@ -24,7 +24,9 @@ from __future__ import annotations
 import shutil
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -193,14 +195,32 @@ def _ocr_digits(
     if inside.size == 0:
         return ""
     inside = _only_what_is_inside(inside, THRESHOLD_FOR_EDGES)
+    return _digits_in(inside.tobytes(), inside.shape, modes)
+
+
+@lru_cache(maxsize=4096)
+def _digits_in(pixels: bytes, shape: tuple[int, int], modes: tuple[str, ...]) -> str:
+    """The digits in one crop, as tesseract reads them.  Kept by what is in
+    the crop: a page is read twice, and its numbers are the same both times
+    (about 500 starts of tesseract on an eight-page part)."""
     from PIL import Image
 
-    answers: list[str] = []
+    inside = np.frombuffer(pixels, dtype=np.uint8).reshape(shape)
     scales: list[int] = []
     for want in TARGET_HEIGHTS:            # nearest the first target first
         scale = max(2, int(round(want / max(1, inside.shape[0]))))
         if scale not in scales:
             scales.append(scale)
+    asked: list[tuple[Path, str]] = []
+
+    def ask(one: tuple[Path, str]) -> str:
+        result = subprocess.run(
+            ["tesseract", str(one[0]), "stdout", "--psm", one[1],
+             "-c", "tessedit_char_whitelist=0123456789"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+        return "".join(c for c in result.stdout if c.isdigit()) if result.returncode == 0 else ""
+
     with tempfile.TemporaryDirectory(prefix="sheeets-barnum-") as tmp:
         for scale in scales:
             picture = Image.fromarray(inside)
@@ -211,14 +231,9 @@ def _ocr_digits(
             canvas = Image.new("L", (picture.width + 60, picture.height + 60), 255)
             canvas.paste(picture, (30, 30))
             canvas.save(path)
-            for mode in modes:
-                result = subprocess.run(
-                    ["tesseract", str(path), "stdout", "--psm", mode,
-                     "-c", "tessedit_char_whitelist=0123456789"],
-                    capture_output=True, text=True, encoding="utf-8", errors="replace",
-                )
-                if result.returncode == 0:
-                    answers.append("".join(c for c in result.stdout if c.isdigit()))
+            asked += [(path, mode) for mode in modes]
+        with ThreadPoolExecutor(max_workers=len(asked)) as pool:
+            answers = list(pool.map(ask, asked))         # in the order asked
     answers = [a for a in answers if a]
     if not answers:
         return ""

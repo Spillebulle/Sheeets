@@ -2,7 +2,7 @@
   // The doubts of a reading, beside the page as it is played from
   // (`components/desk/Reading.svelte`) and its scan: each with the versions of
   // the bar there are to choose between, or the editor to write what is printed.
-  import { Download, FileMusic, RotateCw, Trash2, Undo2 } from "@lucide/svelte";
+  import { Download, FileMusic, RotateCw, ScanSearch, Trash2, Undo2 } from "@lucide/svelte";
   import { api, before, go } from "../lib/client.svelte";
   import { tick } from "svelte";
   import { OFFERS, reviewOrder, summary, target, type Doubt } from "../lib/doubts";
@@ -103,11 +103,11 @@
     });
   }
 
-  async function again() {
+  async function again(thorough = false) {
     if (!piece) return;
     error = "";
     try {
-      const job = await rescan(api, piece.id);
+      const job = await rescan(api, piece.id, thorough);
       piece = { ...piece, job };
       followJob(job);
     } catch (e) { error = (e as Error).message; }
@@ -380,8 +380,10 @@
       <button disabled={!version?.has_preview} onclick={() => download("preview.pdf")}
         title={version?.has_preview ? "The engraved preview" : "No preview was made for this reading."}><Download size={18} strokeWidth={1.5} />Download the preview PDF</button>
       <button onclick={() => download("doubts.json")}><Download size={18} strokeWidth={1.5} />Download the doubts</button>
-      <button disabled={!piece || !canRescan(piece)} onclick={again}
+      <button disabled={!piece || !canRescan(piece)} onclick={() => again()}
         title="Read the scan again with the engines as they are now; this reading is kept as an earlier version"><RotateCw size={18} strokeWidth={1.5} />Read the scan again</button>
+      <button disabled={!piece || !canRescan(piece)} onclick={() => again(true)}
+        title="Let a second engine read the scan as well. It takes about three times as long and lists more bars to check, many of them right. Most useful for scans of piano music."><ScanSearch size={18} strokeWidth={1.5} />Check more thoroughly</button>
       <button class="bad" onclick={remove} title="Delete this piece, its scan and every reading of it"><Trash2 size={18} strokeWidth={1.5} />Delete the piece</button>
     {/snippet}
     {#if version}

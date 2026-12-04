@@ -27,6 +27,14 @@ describe("pieces", () => {
       "Delete “Prismatic” and its scan? This cannot be undone.");
   });
 
+  it("asks for the second engine only when told to", async () => {
+    const fetcher = vi.fn(async () => new Response(JSON.stringify({ job: { id: "j3", state: "queued" } }),
+      { status: 200, headers: { "content-type": "application/json" } }));
+    await rescan(new Api("", () => "t", vi.fn(), fetcher), "p1", true);
+    const [, init] = (fetcher.mock.calls as unknown as [string, RequestInit][])[0];
+    expect(JSON.parse(String(init.body))).toEqual({ thorough: true });
+  });
+
   it("rescans and deletes through the piece's own routes", async () => {
     const fetcher = vi.fn(async () => new Response(JSON.stringify({ job: { id: "j2", state: "queued" } }),
       { status: 200, headers: { "content-type": "application/json" } }));
@@ -36,6 +44,7 @@ describe("pieces", () => {
     fetcher.mockImplementationOnce(async () => new Response(null, { status: 204 }));
     await removePiece(api, "p1");
     const calls = fetcher.mock.calls as unknown as [string, RequestInit][];
+    expect(calls[0][1].body).toBeUndefined();
     expect(calls.map(([url, init]) => `${init.method} ${url}`)).toEqual([
       "POST /api/pieces/p1/rescan", "DELETE /api/pieces/p1"]);
   });

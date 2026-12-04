@@ -83,14 +83,14 @@ def take_bar(tree: ET.ElementTree, other: ET.ElementTree, part_id: str,
     other = copy.deepcopy(other)
     found = other_bar(tree, other, part_id, measure, paired)
     if found is None:
-        raise Refused("The second engine has no bar that lines up with this one.")
+        raise Refused("The other reading has no bar that lines up with this one.")
     index, here, there = found
     # A reading that states no key or time (Audiveris crashed on the page that
     # set them) has not said a different one: only two stated values can differ.
     if any(a is not None and b is not None and a != b
            for a, b in ((here.clef, there.clef), (here.key, there.key),
                         (here.time, there.time))):
-        raise Refused("The second engine read this bar under a different clef, key or "
+        raise Refused("The other reading has this bar under a different clef, key or "
                       "time signature, so its notes cannot be taken on their own.")
     return move_bar(tree, other, part_id, measure, index)
 
@@ -108,14 +108,14 @@ def move_bar(tree: ET.ElementTree, other: ET.ElementTree, part_id: str,
     source = next((p for p in other.getroot().findall("part") if p.get("id") == part_id),
                   None)
     if part is None or source is None:
-        raise Refused("The second engine's reading has no such part.")
+        raise Refused("The other reading has no such part.")
     for p in tree.getroot().findall("part"):
         _rescale(p, target)
     _rescale(source, target)
     mine = part.findall("measure")
     theirs = source.findall("measure")
     if not (0 <= measure < len(mine) and 0 <= index < len(theirs)):
-        raise Refused("The second engine has no bar that lines up with this one.")
+        raise Refused("The other reading has no bar that lines up with this one.")
     old = mine[measure]
     fresh = copy.deepcopy(theirs[index])
     for tag in ("print", "attributes"):
@@ -148,7 +148,7 @@ def move_bar(tree: ET.ElementTree, other: ET.ElementTree, part_id: str,
     position = list(part).index(old)
     part.remove(old)
     part.insert(position, fresh)
-    return f"bar {old.get('number') or measure + 1} now holds the second engine's reading"
+    return f"bar {old.get('number') or measure + 1} now holds the other reading"
 
 
 def remove_bar(tree: ET.ElementTree, part_id: str, measure: int) -> str:

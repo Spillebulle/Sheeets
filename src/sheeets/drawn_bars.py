@@ -5,7 +5,8 @@ list by the bar numbers the page prints.  Here each is given the file's bar
 it is, by where the first engine's own heads and rests for that bar stand,
 and what the page certainly prints and the file has not is written in:
 
-- **the count of a multi-bar rest** the file holds as one bar, or as none;
+- **the count of a multi-bar rest** the file holds as one bar, as none, or as
+  another number of bars, too many of them taken out again;
 - **a bar of rest** the file has not;
 - **two printed bars the file ran into one**, cut where the barline is drawn;
 - **the time signature** at the head of a bar, where the file has another, none,
@@ -77,7 +78,8 @@ class Written:
     """What `as_printed` did.  `doubts` are the fields of each doubt, with
     `measure` an index into the file as it now stands.  `put_in` says where
     bars went in, in order: (index before, how many, page), those bars
-    standing before the measure that had that index.  `whole` are the pages
+    standing before the measure that had that index; a bar taken out is -1 at
+    the index it had.  `whole` are the pages
     every line of which now holds the bars the page draws, `timed` those of
     them where the metre drawn is known at every bar, `silent` the measures
     (as they now stand) the page draws with no note in them, `repeated` those
@@ -255,6 +257,34 @@ def _close_after(first: ET.Element, last: ET.Element) -> None:
         if barline.get("location", "right") == "right":
             first.remove(barline)
             last.append(barline)
+
+
+def _shorten(part: ET.Element, bars: Sequence[ET.Element], count: int) -> bool:
+    """Take the bars after the first `count` out of a rest of several, and say
+    whether that was done: not where one of them holds anything but its rest."""
+    keep, extra = bars[:count], bars[count:]
+    if any(child.tag not in ("note", "barline") for bar in extra for child in bar)             or not all(_silent(bar) for bar in bars):
+        return False
+    closing = [b for b in extra[-1].findall("barline") if b.get("location", "right") == "right"]
+    if closing and not keep[-1].findall("barline"):
+        keep[-1].extend(closing)
+    for style in keep[0].findall("attributes/measure-style/multiple-rest"):
+        if count > 1:
+            style.text = str(count)
+    if count == 1:
+        for attributes in keep[0].findall("attributes"):
+            for style in attributes.findall("measure-style"):
+                if style.find("multiple-rest") is not None:
+                    attributes.remove(style)
+            if not len(attributes):
+                keep[0].remove(attributes)
+    later = part.findall("measure")
+    for measure in later[later.index(extra[-1]) + 1:]:
+        if (measure.get("number") or "").isdigit():
+            measure.set("number", str(int(measure.get("number")) - len(extra)))
+    for bar in extra:
+        part.remove(bar)
+    return True
 
 
 def _silent(measure: ET.Element) -> bool:
@@ -729,6 +759,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     whole = {span.page for span in spans if span.page in layers}
     short: dict[int, list[ET.Element]] = {}               # id of a first bar -> its bars
     of_bar: dict[int, ET.Element] = {}                    # id(printed bar) -> its measure
+    taken_out: list[tuple[int, int, int]] = []            # as `Written.put_in`, of bars gone
     serial = 1 + max([int(text) for m in measures
                       for text in [(m.get("id") or "")[len(witness.PUT_IN):]]
                       if (m.get("id") or "").startswith(witness.PUT_IN) and text.isdigit()] or [0])
@@ -861,6 +892,15 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                     "head stands in, at its printed value; none was added or left out", CUT))
                 continue
             held = int(measure.findtext("attributes/measure-style/multiple-rest") or 1)
+            if held > one.bar.count and not notes and _silent(measure)                     and (empty or one.bar.count > 1)                     and _shorten(part, measures[index:index + held], one.bar.count):
+                taken_out += [(k, -1, line.page) for k in range(index + one.bar.count, index + held)]
+                doubts.append(_bar_fields(
+                    line.page, part, measure, KIND,
+                    (f"a rest of {one.bar.count} bars" if one.bar.count > 1 else "one bar of rest")
+                    + f": the page draws it in {where} and the file held a rest of {held}; "
+                    f"{held - one.bar.count} bar(s) of rest taken out.  The bar numbers the page "
+                    "prints add up with it", COUNTED))
+                held = one.bar.count
             if one.bar.count > 1 and not notes and _silent(measure) and ticks is not None:
                 if held < one.bar.count and (held > 1 or len(measure.findall("note")) <= 1):
                     if held == 1:
@@ -945,7 +985,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     if added:
         dropped_bars._renumber(now, added)
         for k in sorted(added):
-            before = k - len([a for a in added if a < k])
+            last = next((old[id(m)] for m in reversed(now[:k]) if id(m) in old), -1)
+            before = last + 1
             page = page_of[id(now[k])]
             if put_in and put_in[-1][0] == before and put_in[-1][2] == page:
                 put_in[-1] = (before, put_in[-1][1] + 1, page)
@@ -971,7 +1012,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             k = at.get(id(of_bar.get(id(placed.bar))), -1)
             if k >= count and (_silent(now[k]) or _plays(now[k]) == _plays(now[k - count])):
                 repeated.add(k)
-    return Written(doubts, put_in, whole, timed, {at[id(m)] for m in silent}, repeated)
+    return Written(doubts, sorted(put_in + taken_out), whole, timed, {at[id(m)] for m in silent}, repeated)
 
 
 def _plays(measure: ET.Element) -> list[tuple]:
@@ -1014,7 +1055,7 @@ def settle(doubts: Sequence, written: Written) -> None:
         if doubt.resolved:
             continue
         if doubt.page in written.whole and doubt.kind in (
-                "bar-count", "rest-count-unread", missing_bars.KIND):
+                "bar-count", "rest-count-unread", "rest-count-differs", missing_bars.KIND):
             doubt.resolved = "the file now holds every bar the page draws here"
         elif doubt.page in written.timed and doubt.kind == frame.PRINTED \
                 and re.search(r"\d/\d+ time signature|changes the time to", doubt.detail):

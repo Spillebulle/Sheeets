@@ -42,6 +42,7 @@ class Job:
     created: float
     finished: float | None
     attempts: int = 0
+    thorough: int = 0
 
     def as_dict(self, now: float | None = None) -> dict:
         """The job as a client sees it.
@@ -61,11 +62,13 @@ def _job(row) -> Job:
     return Job(**{key: row[key] for key in Job.__dataclass_fields__})
 
 
-def enqueue(store: Store, piece_id: str, now: float | None = None) -> str:
+def enqueue(store: Store, piece_id: str, now: float | None = None,
+            thorough: bool = False) -> str:
     job = store.new_id()
     with store.db() as db:
-        db.execute("INSERT INTO jobs (id, piece_id, state, created) VALUES (?,?, 'queued', ?)",
-                   (job, piece_id, time.time() if now is None else now))
+        db.execute("INSERT INTO jobs (id, piece_id, state, created, thorough) "
+                   "VALUES (?,?, 'queued', ?, ?)",
+                   (job, piece_id, time.time() if now is None else now, int(thorough)))
     return job
 
 

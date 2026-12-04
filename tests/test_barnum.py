@@ -198,3 +198,29 @@ def test_two_unnumbered_systems_between_numbers_are_split_only_when_the_sum_is_e
     assert bars_wanted(facts) == {(0, 5): 11}
     facts[1].written, facts[1].rests = 5, [None]   # a count unread: nothing to vouch
     assert bars_wanted(facts) == {(0, 5): 11}
+
+
+def test_a_number_read_once_is_not_read_again(monkeypatch):
+    """The page is read twice and prints the same numbers both times."""
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    from sheeets import barnum
+
+    asked = []
+
+    def run(command, **_):
+        asked.append(command[4])
+        return SimpleNamespace(returncode=0, stdout="36\n" if command[4] == "8" else "3\n")
+
+    monkeypatch.setattr(barnum.shutil, "which", lambda name: name)
+    monkeypatch.setattr(barnum.subprocess, "run", run)
+    barnum._digits_in.cache_clear()
+    page = np.full((60, 60), 255, dtype=np.uint8)
+    page[20:40, 20:30] = 0
+    first = barnum._ocr_digits(page, (20, 20, 10, 20), 4)
+    n = len(asked)
+    assert first == "36" and n == 4            # a tie: the first setting tried
+    assert barnum._ocr_digits(page.copy(), (20, 20, 10, 20), 4) == "36" and len(asked) == n
+    barnum._digits_in.cache_clear()

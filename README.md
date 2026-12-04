@@ -103,9 +103,13 @@ system that holds fewer bars than the numbers either side of it say is
 reported as short, by how many. On a score the same numbers are compared with
 the bars read and a difference is reported; nothing is changed.
 
-With two engines, a staff or a whole file the second engine did not read is
-listed as not checked and counted (`readings.bars_unchecked` in the sidecar);
-it is never passed as though it had been compared.
+With Copisteria installed the pages are read twice, and each bar the two
+readings hold differently is listed with the other version. `--thorough` lets
+Audiveris read every page as well: about three times as long, more of the wrong
+bars found in scanned piano music, and many more right ones listed. A staff or
+a whole file it did not read is then listed as not checked and counted
+(`readings.bars_unchecked` in the sidecar); it is never passed as though it had
+been compared.
 
 Two things are read off the page separately from the notes. **Rehearsal
 letters** on a single-staff part are found by their boxes and put on the bar
@@ -595,7 +599,7 @@ out. `tools/make_sounds.py` says where each one comes from and cuts them to size
 ## Tests
 
 ```console
-python -m pytest          # 1,950 tests, no score and no OMR engine required
+python -m pytest          # 1,975 tests, no score and no OMR engine required
 ```
 
 ## Licence

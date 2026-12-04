@@ -57,6 +57,14 @@ describe("summary(version)", () => {
     expect(unchecked.engines).toBe("Read by copisteria. Not checked by a second engine.");
   });
 
+  it("says read twice only when bars were", () => {
+    const provenance = { engines: "copisteria, read twice" };
+    expect(summary(version({ provenance })).engines).toBe("Read twice by copisteria");
+    const once = summary(version({ provenance, readings: {}, doubts: [] }));
+    expect(once.engines).toBe("Read by copisteria. No bar was read twice.");
+    expect(once.tone).toBe("caution");
+  });
+
   it("says how many bars the second engine did not check", () => {
     const part = summary(version({ readings: { bars_compared: 40, bars_agreed: 30, bars_unchecked: 12 } }));
     expect(part.engines).toBe("Read by copisteria, checked by audiveris on 40 bars; 12 bars not checked by it");
@@ -152,12 +160,12 @@ describe("summary(version)", () => {
 });
 
 describe("what a doubt offers", () => {
-  const offers = ["second-engine-bar", "rhythm-as-printed", "put-bar-in", "take-bar-out", "repeat-previous-bar"];
+  const offers = ["second-engine-bar", "second-reading-bar", "rhythm-as-printed", "put-bar-in", "take-bar-out", "repeat-previous-bar"];
 
   it("every offer the server names has a button that says what it does", () => {
     const labels = offers.map((take) => offer({ ...base, take, can_take: true })?.label);
     expect(labels).toEqual([
-      "Use the other engine's bar", "Use the rhythm as printed", "Put this bar in",
+      "Use the other engine's bar", "Use the other reading", "Use the rhythm as printed", "Put this bar in",
       "Take this bar out", "Repeat the bar before",
     ]);
     for (const take of offers) {

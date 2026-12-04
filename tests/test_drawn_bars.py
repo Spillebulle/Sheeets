@@ -101,6 +101,43 @@ def test_a_rest_the_file_holds_as_one_bar_is_given_the_count_drawn_over_it():
     assert now[1].find("barline") is None and now[3].find("barline") is not None
 
 
+def _rest_of(count):
+    style = f"<attributes><measure-style><multiple-rest>{count}</multiple-rest></measure-style></attributes>"
+    return [style + rest()] + [rest()] * (count - 1)
+
+
+def test_a_rest_longer_in_the_file_than_the_page_draws_it_loses_the_bars_too_many():
+    """`reconcile` had read 11 over an empty bar and 12 over the rest before
+    it: 25 bars too many in the owner's second part, every number after them
+    wrong, on a page whose own drawing proves the count (2026-12-04)."""
+    page = Page()
+    page.line(0, [4, ("thick", 3), "rest", 4], first=(4, 4))
+    page.line(1, [4], number=7)
+    page.line(2, [4], number=8)
+    tree = score([FOUR, *_rest_of(5)[:-1], rest() + CLOSED, *_rest_of(4), FOUR], [FOUR], [FOUR])
+    written = write(page, tree)
+    now = measures(tree)
+    assert [m.get("number") for m in now] == ["1", "2", "3", "4", "5", "6", "7", "8"]
+    assert [m.findtext("attributes/measure-style/multiple-rest") for m in now[:6]] == [
+        None, "3", None, None, None, None]
+    assert now[3].find("barline") is not None
+    assert len(said(written, drawn_bars.COUNTED)) == 2 and written.whole == {1}
+    # every bar keeps its doubts, and one on a bar taken out goes to the rest's last
+    assert [drawn_bars.shifted(k, written.put_in) for k in range(13)] == [
+        0, 1, 2, 3, 3, 3, 4, 4, 4, 4, 5, 6, 7]
+
+
+def test_a_rest_is_not_shortened_where_a_bar_of_it_holds_something_else():
+    page = Page()
+    page.line(0, [4, ("thick", 2), 4], first=(4, 4))
+    page.line(1, [4], number=5)
+    page.line(2, [4], number=6)
+    words = "<direction><direction-type><words>solo</words></direction-type></direction>"
+    tree = score([FOUR, *_rest_of(3)[:-1], words + rest(), FOUR], [FOUR], [FOUR])
+    written = write(page, tree)
+    assert len(measures(tree)) == 7 and not written.put_in and written.whole == set()
+
+
 def test_a_rest_the_file_has_no_bar_for_is_put_in_and_the_line_break_moves_to_it():
     page = Page()
     page.line(0, [4, 4], first=(4, 4))

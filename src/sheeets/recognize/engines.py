@@ -680,6 +680,89 @@ def _part_staves(part) -> int:
                 if (s.text or "").strip().isdigit()] or [1])
 
 
+WARNED = "warned_bars"          # in a page's reading: the bars `drop_warned_bars` took out
+
+
+def _is_a_warning(bar: list[tuple[str, list[float]]], before: list[tuple[str, list[float]]]) -> bool:
+    """Whether what was read after the last barline of a line is the time
+    signature to come and no bar: nothing but whole notes and time signatures,
+    one over the other, close behind a barline and closed by none."""
+    closing = [box for kind, box in before if kind.startswith("barLine")]
+    if not bar or not closing             or any(not kind.startswith(("note_whole", "meterSig")) for kind, _box in bar):
+        return False
+    barline = max(closing)
+    space = (barline[3] - barline[1]) / 4
+    left, right = min(box[0] for _k, box in bar), max(box[2] for _k, box in bar)
+    return -space <= left - barline[2] <= 1.5 * space and right - left <= 2.1 * space
+
+
+def drop_warned_bars(tree, reading: dict, detections: list[dict], staves: int) -> int:
+    """Take the bars copisteria made of a time signature printed *after* the
+    last barline of a line, as a warning, out of its file and its reading.
+
+    The digits come out as whole notes over each other, and the writer gives
+    them a bar.  On the owner's second part (2026-12-04) that was two bars of
+    503, and they cost more than themselves: the line held a bar more than
+    the page, so the counts of its rests were given to the wrong bars and a
+    bar with a note in it was made a rest.  Over 25,650 lines of cached
+    readings 41 end so, none further than 0.8 of a space from the barline nor
+    wider than 1.9 spaces; the nearest real bar is 2.4 wide and holds
+    quarter notes.
+
+    Both are changed in place; the number of bars taken out is returned, and
+    the reading says which (`WARNED`, the bar's place in the file as it was)."""
+    from xml.etree import ElementTree as ET
+
+    tokens = reading.get("tokens") or {}
+    bars: list[tuple[dict, list[str]]] = []
+    for key, token in tokens.items():
+        if (token.get("cls") or {}).get("v") == "measure":
+            bars.append((token, [key]))
+        elif bars:
+            bars[-1][1].append(key)
+    lines: list[list[list[str]]] = []
+    for token, keys in bars:
+        if (token.get("clef") or {}).get("v") or not lines:
+            lines.append([])
+        lines[-1].append(keys)
+    parts = [part.findall("measure") for part in tree.getroot().findall("part")]
+    systems = [lines[k:k + staves] for k in range(0, len(lines), staves)]
+    if len(lines) % staves or any(len({len(line) for line in system}) != 1 for system in systems)             or any(len(measures) != sum(len(system[0]) for system in systems) for measures in parts):
+        return 0
+
+    def seen(keys: list[str]) -> list[tuple[str, list[float]]]:
+        return [(str((tokens[k].get("cls") or {}).get("v")), detections[int(k)]["xyxy"])
+                for k in keys[1:] if int(k) < len(detections)]
+
+    at, gone = 0, []
+    for system in systems:
+        at += len(system[0])
+        if len(system[0]) > 1 and all(_is_a_warning(seen(line[-1]), seen(line[-2]))
+                                      for line in system):
+            gone.append(at - 1)
+            for line in system:
+                for key in line[-1]:
+                    del tokens[key]
+    for part, measures in zip(tree.getroot().findall("part"), parts):
+        for index in reversed(gone):
+            following = measures[index + 1] if index + 1 < len(measures) else None
+            metre = measures[index].find("attributes/time")
+            # what it warns of holds from the next line, where that does not say
+            if following is not None and metre is not None                     and following.find("attributes/time") is None:
+                stated = following.find("attributes")
+                if stated is None:
+                    stated = ET.Element("attributes")
+                    following.insert(1 if following.find("print") is not None else 0, stated)
+                stated.insert(sum(1 for child in stated if child.tag in ("divisions", "key")), metre)
+            part.remove(measures[index])
+        if gone:
+            for number, measure in enumerate(part.findall("measure"), 1):
+                measure.set("number", str(number))
+    if gone:
+        reading[WARNED] = gone
+    return len(gone)
+
+
 def mark_systems(musicxml: Path, image: Path | None = None) -> bool:
     """Write copisteria's systems into its MusicXML, if they can be trusted.
 
@@ -721,6 +804,10 @@ def mark_systems(musicxml: Path, image: Path | None = None) -> bool:
         # the wrong bars of its file (see `systems_from_reading`).
         try:
             read = json.loads(reading.read_text(encoding="utf-8"))
+            if found and drop_warned_bars(
+                    tree, read, json.loads(found[0].read_text(encoding="utf-8")), staves):
+                tree.write(musicxml, encoding="UTF-8", xml_declaration=True)
+                reading.write_text(json.dumps(read), encoding="utf-8")
             counts = systems_from_reading(read, staves)
             # Where its lines fall short of its own count of systems, the
             # barlines say where the missing ones go -- only together, and

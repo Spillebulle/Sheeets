@@ -160,7 +160,23 @@ Rules for working on it, each learned by getting it wrong the same day:
 
 ### Two engines, from the evening of 2026-11-10
 
-`two_engines.py` is now what `sheeets transcribe` runs when both engines are
+**Since 2026-12-04 Audiveris is left out unless it is asked for** (`thorough`:
+`--thorough`, "Check more thoroughly" in the app, a column of the job; the
+library's own default is still True). Copisteria reads every page twice and
+each bar the two readings hold differently is a `second-reading-differs`
+doubt that offers the other bar (`again/as-compared.musicxml`, kept as
+`again.musicxml`, taken as `second-reading-bar`). Audiveris is then asked only
+where Copisteria reads nothing or its parts come apart from page to page. The
+owner had never seen it be right; `NOTES.md`, "Is the second engine worth its
+time?", has what is lost (34 notes of 17,314 of scanned piano, 41 of
+8,538 of photocopied percussion, and a quarter of the wrong bars named there). With `thorough`, a bar
+Audiveris read nothing in is said to be unchecked, a line at a time, and is
+no `engines-differ` doubt (`nothing_read`; "(empty)" in a doubt's *detail* is
+the notes the file lacks, its bar is the suggestion). Everything below that
+speaks of Audiveris as a witness is about `thorough`; the key as printed has
+the second reading as its witness otherwise.
+
+`two_engines.py` is what `sheeets transcribe` runs when both engines are
 installed: **Copisteria writes the file, Audiveris checks it.** Copisteria is
 an external program (`copisteria` on PATH, a `.cmd` in `C:\Users\spill\tools\bin`
 that runs it from its own venv with checkpoints forced to weights-only loading;
@@ -542,6 +558,24 @@ read differently, while all 90 bars they agreed on were right. So:
   kinds of error in confirmed bars (27,661 planted, 0 still confirmed). A
   character is named by the detector over the whole piece, never in the bar
   it is used on, and anything left over in a bar makes it not checked.
+- **A code is not one sign on every page** (2026-12-04; `vector.same_signs`;
+  `NOTES.md`, "A music font numbered anew on every page"). In a PDF a browser
+  printed, the same code was a flat, a head and a rest on three pages: no bar
+  of 599 could be checked, and digits of rest counts and time signatures were
+  read wrongly and written. Characters of such a font are told apart by their
+  outline. Also there: the publisher's order number set upright in the margin
+  was read as bar numbers, a whole drum passage in small heads was taken for
+  grace notes, and one character can be all three strokes of a roll. A rest
+  longer in the file than drawn is cut (`drawn_bars._shorten`), and the digits 0
+  and 1 are learned from rests the printed bar numbers prove.
+- **Two things that hold for every input, scans too** (same day). A time
+  signature printed after a line's last barline, as a warning, is read as whole
+  notes and given a bar; it is taken out of the page's file *and its
+  `.reading.json`* before anything counts bars (`drop_warned_bars`, called from
+  `mark_systems`, so cached pages are changed once). And where no second engine
+  has read the page, three crosses on one line of a percussion staff are their
+  own witness (`noteheads.REPEATED`); do not take that out while Audiveris is
+  off, or every scanned drum kit has round heads.
 - **On a scan, two things from the same code** (`drawn.place_letters`,
   `drawn.fermatas`). A boxed rehearsal letter `marks.py` finds is put on the
   bar that starts under its box (`places`) instead of a count of barlines:
@@ -1098,7 +1132,7 @@ checkout; the other two need the fleet, which is real copyright music and is
 ```console
 PY=C:/Users/spill/.venvs/sheeets/Scripts/python.exe        # not the global python
 
-$PY -m pytest                                             # layer 1, 1,932 tests
+$PY -m pytest                                             # layer 1, 1,975 tests
 $PY tools/fleet.py --manifest fleet/fleet.json
 $PY tools/fleet.py --manifest fleet/fleet.json --only castell --retype
 $PY -m sheeets.cli retype fleet/scores/ruslan-timpani-part.pdf \
@@ -1166,7 +1200,7 @@ fleet run is about four minutes.
 
 ## The test suite
 
-**1,932 tests, no score and no OMR engine needed, two to eight minutes** — all 1,932
+**1,975 tests, no score and no OMR engine needed, two to eight minutes** — all 1,975
 pass on this machine; four skip where tesseract or LilyPond is missing. They are
 the fast half of the safety net; the fleet (next section) is the slow half, and
 neither substitutes for the other. Every test here is named as a sentence about
@@ -1387,7 +1421,7 @@ is enough for anything in `detect/`, `layout.py`, `crop.py` or `reflow.py`.
 
 ```console
 pip install -e .[dev]
-python -m pytest                                     # 1,932 tests, no score needed
+python -m pytest                                     # 1,975 tests, no score needed
 
 sheeets engines                                      # what is installed here
 sheeets inspect score.pdf --pages 3 --overlay out/   # which staff is which

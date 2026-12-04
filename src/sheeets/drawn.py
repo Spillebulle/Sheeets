@@ -85,6 +85,7 @@ def layers(source, spans: Sequence, images: Mapping[int, object]) -> dict[int, v
         layer = vector.read(source, span.page, image.shape[1], image.shape[0])
         if layer is not None and vector.registered(layer, image < 128):
             out[span.page] = layer
+    vector.same_signs(out)
     return out
 
 

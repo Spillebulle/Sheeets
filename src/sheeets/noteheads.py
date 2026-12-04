@@ -48,6 +48,7 @@ from xml.etree import ElementTree as ET
 import numpy as np
 
 CROSS, ROUND, OTHER = "x", "normal", "other"
+REPEATED = 3   # so many crosses on one line of a percussion staff are their own witness
 TRIANGLE = "inverted triangle"     # MusicXML's name for a triangle with its point down
 
 # The values printed with a black head.
@@ -314,7 +315,11 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     - the second engine read a cross on that line of that staff anywhere in
       the piece, or
     - the staff is a percussion staff and some other note on that line of it
-      is a cross in the file as it stood before this.
+      is a cross in the file as it stood before this, or
+    - no second engine has read the page, the staff is a percussion staff and
+      the page shows `REPEATED` crosses or more on that line of it.  Without
+      this a photocopied drum kit read by the first engine alone, which has
+      no cross of its own, came out with every head round (2026-12-04).
 
     Measured on the 43 tuning pieces (finished files, `NOTES.md`): 58 heads
     clean and 60 photocopied written, every one whose note the key has a
@@ -355,7 +360,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             elif len(staves) == 1 and found:   # one staff the second engine split in parts
                 theirs[head] = {0: set().union(*found.values())}
     divisions = {id(part): _divisions(part) for part, _n in staves}
-    out: list[dict] = []
+    looked: list[tuple] = []
+    repeated: dict[tuple, int] = {}   # crosses seen per staff and line of percussion
     for span in spans:
         reading, image = readings.get(span.page), images.get(span.page)
         if not reading or image is None:
@@ -376,61 +382,75 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             if not paired:
                 continue
             percussion = index < len(clefs[row]) and clefs[row][index] == "percussion"
-            written: dict[str, list] = {CROSS: [], TRIANGLE: []}
-            held = []
-            unsure: dict[str, list] = {CROSS: [], ROUND: [], OTHER: [], TRIANGLE: []}
-            for token, (onset, note) in paired:
-                seen = shape(page, token["box"], str(_value(token, "cls"))[5:])
-                now, line = _head(note), _line(note)
-                if seen in (CROSS, TRIANGLE) and now != seen:
-                    if line in theirs[seen].get(row, ())                             or percussion and line in mine[seen].get(row, ()):
-                        _set_head(note, seen)
-                        written[seen].append((onset, line))
-                        held.append(now)
-                    elif seen == CROSS or percussion:
-                        unsure[seen].append((onset, line))
-                elif seen == ROUND and now == CROSS:
-                    unsure[ROUND].append((onset, line))
-                elif seen == OTHER and percussion and now == ROUND:
-                    unsure[OTHER].append((onset, line))
-            several = sum(1 for p, _n in staves if p is part) > 1
-            where = {"page": span.page, "part": part.get("id"),
-                     "staff": number if several else None, "measure": index,
-                     "number": measure.get("number")}
-            if any(written.values()):
-                was = " and ".join(sorted(set(held)))
-                names = [name for head, name in ((CROSS, "crosses"), (TRIANGLE, "triangles"))
-                         if written[head]]
-                printed = "; and ".join(
-                    f"{len(written[head])} {name} notehead(s)"
-                    + (f" at {_say(written[head])}" if len(names) > 1 else "")
-                    for head, name in ((CROSS, "cross"), (TRIANGLE, "triangle (point down)"))
-                    if written[head])
-                at = "" if len(names) > 1 else f", at {_say(written[CROSS] or written[TRIANGLE])}"
-                out.append({**where, "kind": WRITTEN, "suggestions": [],
-                            "resolved": f"{' and '.join(names)} written as the page prints them",
-                            "detail": f"the page prints {printed} here "
-                                      f"that the file had as {was} heads{at}; "
-                                      f"written as {' and '.join(names)}, the second engine or "
-                                      f"the staff's other notes on that line having "
-                                      f"{' and '.join(names)} too"})
-            said, offered = [], []
-            if unsure[CROSS]:
-                said.append("the page prints a cross notehead that nothing else here "
-                            f"confirms at {_say(unsure[CROSS])}")
-                offered.append(f"x at {_say(unsure[CROSS])}")
-            if unsure[ROUND]:
-                said.append("the page prints an ordinary head where the file has a cross "
-                            f"at {_say(unsure[ROUND])}")
-                offered.append(f"normal at {_say(unsure[ROUND])}")
-            if unsure[TRIANGLE]:
-                said.append("the page prints a triangle notehead, point down, that nothing "
-                            f"else here confirms at {_say(unsure[TRIANGLE])}")
-                offered.append(f"{TRIANGLE} at {_say(unsure[TRIANGLE])}")
-            if unsure[OTHER]:
-                said.append("the page prints a black head that is neither ordinary nor a "
-                            f"cross at {_say(unsure[OTHER])}")
-            if said:
-                out.append({**where, "kind": UNSURE, "suggestions": offered, "resolved": "",
-                            "detail": "; ".join(said) + "; the file was not changed"})
+            heads = [(shape(page, token["box"], str(_value(token, "cls"))[5:]), onset, note)
+                     for token, (onset, note) in paired]
+            looked.append((span, row, index, percussion, heads))
+            for seen, _onset, note in heads:
+                if seen == CROSS and percussion:
+                    repeated[row, _line(note)] = repeated.get((row, _line(note)), 0) + 1
+    out: list[dict] = []
+    for span, row, index, percussion, heads in looked:
+        part, number = staves[row]
+        measure = part.findall("measure")[index]
+        written: dict[str, list] = {CROSS: [], TRIANGLE: []}
+        held = []
+        unsure: dict[str, list] = {CROSS: [], ROUND: [], OTHER: [], TRIANGLE: []}
+        for seen, onset, note in heads:
+            now, line = _head(note), _line(note)
+            if seen in (CROSS, TRIANGLE) and now != seen:
+                if (line in theirs[seen].get(row, ())
+                        or percussion and line in mine[seen].get(row, ())
+                        or percussion and other is None and seen == CROSS
+                        and repeated.get((row, line), 0) >= REPEATED):
+                    _set_head(note, seen)
+                    written[seen].append((onset, line))
+                    held.append(now)
+                elif seen == CROSS or percussion:
+                    unsure[seen].append((onset, line))
+            elif seen == ROUND and now == CROSS:
+                unsure[ROUND].append((onset, line))
+            elif seen == OTHER and percussion and now == ROUND:
+                unsure[OTHER].append((onset, line))
+        several = sum(1 for p, _n in staves if p is part) > 1
+        where = {"page": span.page, "part": part.get("id"),
+                 "staff": number if several else None, "measure": index,
+                 "number": measure.get("number")}
+        if any(written.values()):
+            was = " and ".join(sorted(set(held)))
+            names = [name for head, name in ((CROSS, "crosses"), (TRIANGLE, "triangles"))
+                     if written[head]]
+            printed = "; and ".join(
+                f"{len(written[head])} {name} notehead(s)"
+                + (f" at {_say(written[head])}" if len(names) > 1 else "")
+                for head, name in ((CROSS, "cross"), (TRIANGLE, "triangle (point down)"))
+                if written[head])
+            at = "" if len(names) > 1 else f", at {_say(written[CROSS] or written[TRIANGLE])}"
+            out.append({**where, "kind": WRITTEN, "suggestions": [],
+                        "resolved": f"{' and '.join(names)} written as the page prints them",
+                        "detail": f"the page prints {printed} here "
+                                  f"that the file had as {was} heads{at}; "
+                                  f"written as {' and '.join(names)}, " + (
+                                      "the page showing them on that line again and again"
+                                      if other is None else
+                                      "the second engine or the staff's other notes on that "
+                                      f"line having {' and '.join(names)} too")})
+        said, offered = [], []
+        if unsure[CROSS]:
+            said.append("the page prints a cross notehead that nothing else here "
+                        f"confirms at {_say(unsure[CROSS])}")
+            offered.append(f"x at {_say(unsure[CROSS])}")
+        if unsure[ROUND]:
+            said.append("the page prints an ordinary head where the file has a cross "
+                        f"at {_say(unsure[ROUND])}")
+            offered.append(f"normal at {_say(unsure[ROUND])}")
+        if unsure[TRIANGLE]:
+            said.append("the page prints a triangle notehead, point down, that nothing "
+                        f"else here confirms at {_say(unsure[TRIANGLE])}")
+            offered.append(f"{TRIANGLE} at {_say(unsure[TRIANGLE])}")
+        if unsure[OTHER]:
+            said.append("the page prints a black head that is neither ordinary nor a "
+                        f"cross at {_say(unsure[OTHER])}")
+        if said:
+            out.append({**where, "kind": UNSURE, "suggestions": offered, "resolved": "",
+                        "detail": "; ".join(said) + "; the file was not changed"})
     return out

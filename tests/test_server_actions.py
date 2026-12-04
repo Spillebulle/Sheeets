@@ -23,7 +23,8 @@ def text(tree):
     return ET.tostring(tree.getroot(), encoding="unicode")
 
 
-def finish(client, worker, music, doubts, second=None, readings=None, pages=None):
+def finish(client, worker, music, doubts, second=None, readings=None, pages=None,
+           again=None):
     """A worker's result for the piece waiting: the version's id."""
     job = client.post("/api/worker/claim", headers=worker).json()["job"]["id"]
     report = {"doubts": doubts, "measures": len(list(music.getroot().iter("measure"))),
@@ -35,6 +36,8 @@ def finish(client, worker, music, doubts, second=None, readings=None, pages=None
                             "application/json")}
     if second is not None:
         files["second"] = ("second.musicxml", text(second).encode(), "application/xml")
+    if again is not None:
+        files["again"] = ("again.musicxml", text(again).encode(), "application/xml")
     if readings is not None:
         files["page_readings"] = ("page-readings.json", json.dumps(readings).encode(),
                                   "application/json")
@@ -361,3 +364,32 @@ def test_a_doubt_whose_offer_was_taken_goes_among_the_records_and_the_new_sideca
     fresh = done.json()["version"]
     assert [d["rank"] for d in shown(signed_in, fresh)["doubts"]] == [1, 0]
     assert sidecar(signed_in, fresh)["review_order"] == [1, 0]
+
+
+# ------------------------------------------- the first engine's other reading
+
+
+def test_the_other_reading_of_a_bar_read_two_ways_can_be_taken(signed_in, worker):
+    """A reading made without the second engine (2026-12-04) has only this to
+    offer.  Seen in the choices too, and not offered where it was not kept."""
+    from sheeets import two_engines as two
+    from sheeets.transcribe import PageRead
+
+    tree, again = score([A, B, C]), score([A, D, C])
+    doubts = [asdict(d) for d in two.reread_doubts(
+        tree, again, [("P1", 1, m) for m in range(3)],
+        [PageRead(page=1, first_measure=0, measures=3, parts=1, readings=1)], asked=False)]
+    assert [d["measure"] for d in doubts] == [1]
+    piece = upload(signed_in).json()["piece"]["id"]
+    first = finish(signed_in, worker, tree, doubts, again=again)
+    assert shown(signed_in, first)["doubts"][0]["take"] == "second-reading-bar"
+    drawn = signed_in.get(f"/api/versions/{first}/doubts/0/choices").json()["choices"]
+    assert [(c["id"], c["take"]) for c in drawn] == [("file", False), ("second-reading-bar", True)]
+    taken = signed_in.post(f"/api/versions/{first}/doubts/0/take")
+    assert taken.status_code == 200, taken.text
+    made = current(signed_in, piece)
+    assert made != first and pitches(music(signed_in, made)) == pitches(again)
+    signed_in.post(f"/api/pieces/{piece}/rescan")
+    bare = finish(signed_in, worker, tree, doubts)
+    assert shown(signed_in, bare)["doubts"][0]["take"] is None
+    assert signed_in.post(f"/api/versions/{bare}/doubts/0/take").status_code == 409

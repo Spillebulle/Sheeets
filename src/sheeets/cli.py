@@ -97,14 +97,18 @@ def build_parser() -> argparse.ArgumentParser:
     tr.add_argument("-o", "--out", required=True, help="the MusicXML to write")
     tr.add_argument("--engine", default=None,
                     help="copisteria | audiveris | oemer | external.  Default: copisteria "
-                         "writes the file and audiveris checks it, when both are "
-                         "installed; otherwise the first installed")
+                         "reads the page twice, and audiveris steps in where it cannot, when "
+                         "both are installed; otherwise the first installed")
     tr.add_argument("--readings", default="3",
                     help="how many times to read each page, prepared differently, "
                          "and compare (default 3; 1 is three times faster and "
                          "cannot see a wrong note; 5 is for small print on a poor "
                          "scan).  Or the preparations by name: "
                          "plain,levels-fit30 — see sheeets.render")
+    tr.add_argument("--thorough", action="store_true",
+                    help="let audiveris read every page as well and list where it differs: "
+                         "about three times as long, more wrong bars found in scanned piano "
+                         "music and many more right ones listed")
     tr.add_argument("--title", default="", help="title to put in the file")
     tr.add_argument("--workdir", default=None,
                     help="keep the page images and per-page MusicXML here")
@@ -236,7 +240,8 @@ def _transcribe(args, dpi) -> int:
         name=Path(args.score).stem if Path(args.score).is_file() else "",
     )
     if args.engine is None and two_engines.both_available():
-        result = two_engines.read_with_two_engines(args.score, out=args.out, **options)
+        result = two_engines.read_with_two_engines(args.score, out=args.out,
+                                                   thorough=args.thorough, **options)
     else:
         result = transcribe(args.score, out=args.out, engine=args.engine, **options)
     for warning in result.warnings:

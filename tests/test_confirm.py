@@ -11,7 +11,7 @@ from xml.etree import ElementTree as ET
 import pytest
 from drawn_page import DOWN, LEFT, MUSIC, SPACE, TOP, WIDE, Page
 
-from sheeets import (confirm, drawn_bars, review, rhythm, transcribe, two_engines,
+from sheeets import (confirm, drawn_bars, review, rhythm, ruled, transcribe, two_engines,
                      vector, witness)
 from sheeets.transcribe import Doubt, PageRead, TranscribeResult
 
@@ -451,3 +451,37 @@ def test_the_strokes_of_a_roll_drawn_as_shapes_under_a_whole_note_are_counted():
     found = held(page, tree)
     assert found[0].what == confirm.DIFFERS and "2 stroke(s) of a roll" in found[0].why[0]
     assert all(v.what == confirm.AGREES for v in found[1:])
+
+
+def test_a_bar_all_in_small_heads_is_a_bar_of_notes_and_not_of_grace_notes(page):
+    """One publisher sets the drums smaller than the mallets on the same staff
+    (2026-12-04): 22 bars were said to have no note on the page."""
+    from dataclasses import replace
+
+    in_second = lambda m: LEFT + WIDE < m.x < LEFT + 2 * WIDE and abs(m.y - TOP) < 40  # noqa: E731
+    page.layer.marks[:] = [replace(m, size=0.7 * m.size) if in_second(m) and m.code == 207 else m
+                           for m in page.layer.marks]
+    assert [v.what for v in held(page, file())][:2] == [confirm.AGREES, confirm.AGREES]
+    assert held(page, file(second=FOURS[:-1]))[1].what == confirm.DIFFERS
+
+
+def test_one_character_that_is_all_the_strokes_of_a_roll_counts_as_that_many(page):
+    """Its pen stands on the stem and its outline is in three pieces."""
+    layers = {1: page.layer}
+    stems = [s for s in ruled._upright(page.layer) if s.y1 - s.y0 < 4 * SPACE][:3]
+    for s in stems:
+        page.layer.marks.append(vector.Glyph(MUSIC, 500, s.x0, (s.y0 + s.y1) / 2, 56.0,
+                                             s.x0 + 8, "M0 0Z" * 3))
+    signs = confirm.learn(layers, {1: page.boxes})
+    assert signs.names[(MUSIC, 500)] == "stroke" and signs.strokes[(MUSIC, 500)] == 3
+
+
+def test_the_number_of_a_line_s_first_bar_standing_on_its_clef_is_no_clef(page):
+    """"7", "9" and "0" of a text font stood in the clef's box on enough lines
+    to be named treble clefs, and then no clef on those lines was certain."""
+    for row in range(3):
+        y = TOP + row * DOWN
+        page.boxes.append(("clef_G2", [LEFT + 2, y - 3.5 * SPACE, LEFT + 36, y + 2 * SPACE]))
+        page.glyph("Times", 55, LEFT + 10, y - 2.6 * SPACE, size=30.0, wide=8.0)
+    names = confirm.learn({1: page.layer}, {1: page.boxes}).names
+    assert ("Times", 55) not in names and names[(MUSIC, GCLEF)] == "clef_G2"

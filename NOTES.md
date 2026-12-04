@@ -11757,7 +11757,77 @@ Cost on a piano system, this PC, median: Copisteria 14.3 s, the small detector
 
 So on percussion the first engine's own second reading is the better witness
 at a fifth of the time. On scanned piano Audiveris still names 187 more wrong
-bars, at 604 more false alarms. Today the second reading is only made when the
-engines differ, so leaving Audiveris out means making it always, and the rules
-that need Audiveris as a witness (noteheads on a scan, key as printed, the
-fallback when the parts come apart) have to be measured without it first.
+bars, at 604 more false alarms.
+
+**Left out by default, and what that costs** (the same day, finished files;
+`tools/piano.py --check second|again`, `tools/percussion.py --two [--alone]`).
+Copisteria now always reads twice. "Thorough" is with Audiveris.
+
+| set | notes, thorough | read twice | wrong bars named | right bars named | open doubts |
+|---|---|---|---|---|---|
+| piano, tuning hundred | 5,137 of 5,965 | 5,034 | | | |
+| piano, three unseen hundreds | 14,965 of 17,314 | 14,931 | 661 of 705 / 492 of 723 | 976 / 408 | 2,433 / 1,597 |
+| percussion held-out 3, clean | 7,200 of 8,538 | 7,180 | | | |
+| the same, photocopied | 7,235 of 8,538 | 7,194 | | | |
+
+So 34 notes in 17,314 on piano no rule has seen (the 103 on the tuning hundred
+is what tuning on it looks like), and 24 more of every hundred wrong bars with
+nothing said. On the owner's first part one note of the 410 bars is lost (bar
+347), and the doubt on that bar offers the bar that has it.
+
+**Crosses needed a new witness.** Copisteria has no cross notehead. On a scan
+`noteheads.as_printed` wrote one only where Audiveris had a cross on that line,
+so a photocopied drum kit read alone came out with every head round (465 of
+465 in one piece, 1,300 over the set). Where no second engine has read the
+page, three crosses seen on one line of a percussion staff are now enough
+(`REPEATED`): held-out 3 photocopied 62 heads wrong of 7,194, with Audiveris 56
+of 7,235; clean 27 and 22. One or two on a line are still a doubt.
+
+**A bar Audiveris read nothing in is no difference** (`nothing_read`): with
+`thorough`, "(empty)" as its version, or no bar at all, is now said once a line
+as unchecked. It was 196 of the 219 open differences on the owner's second part.
+
+## A music font numbered anew on every page (2026-12-04)
+
+The check against the page's own drawing confirmed no bar of the owner's second
+part, a PDF printed from a browser. Its music font is embedded once per page
+and numbered by first use: the same code is a flat on one page, a head on the
+next and a rest on the third. Everything that names a character over the whole
+piece was wrong, and not only silent: digits of rest counts and time signatures
+were read wrongly and written. What was found, in the order it was found:
+
+- **Characters are told apart by their outline** in a font whose codes disagree
+  between pages (`vector.same_signs`; `OWN` codes from 0xF0000). The outlines
+  come from `get_svg_image(text_as_path=1)`. Fonts whose codes agree are left.
+- **The publisher's order number, set upright in the margin**, was read as bar
+  numbers (`vector._sideways` leaves it out).
+- **A whole passage in small heads is not grace notes**; one character can be
+  all three strokes of a roll, with the pen on the stem (`Signs.strokes`); bar
+  numbers of the same family are not tuplet numbers (`Signs.number_size`);
+  digits of a text font inside a clef's box are no clef.
+- **Rest counts**: the thick line is one thick stroke, not a filled box; the
+  digits 0 and 1 stand in no time signature, so they are learned from rests
+  whose count the printed bar numbers prove (`ruled._by_the_sum`); a character
+  nobody knows beside a known digit gives no count ("13" had been 3).
+- **A rest too long in the file** is cut to the drawn count
+  (`drawn_bars._shorten`). It was only ever lengthened. `reconcile` had read 11
+  over an empty bar.
+- **A time signature printed after a line's last barline**, as a warning, came
+  back as whole notes over each other with a bar of their own
+  (`recognize.engines.drop_warned_bars`). The line then held a bar more than the page,
+  `reconcile` gave its counts to the wrong bars, and a bar with a note in it
+  became a rest. Over 25,650 lines of cached readings 41 ended so, at most 0.8 of
+  a space from the barline and 1.9 wide; the nearest real bar is 2.4 wide and of
+  quarter notes. It also happens on scanned piano and on engraved sets.
+
+Together: 618 bars written before, 600 now, and every one of the 64 printed line
+numbers is the file's (the page holds 601; the last line is short of one and says
+so). The page's drawing agrees with 487 bars, differs from 63 and cannot be held
+against about 50; it was 0. Open doubts on bars: 219 differences with Audiveris
+before, 43 between the two readings now. The owner's first part: 397 bars confirmed, 398 with Audiveris.
+
+What "differs" names there was looked at on the page and is a fault in the file
+each time. The largest group is not fixed: where a silent second voice's
+whole-bar rest is printed in the middle of a bar, Copisteria leaves out the
+bar's second half (11 bars or more), and it misses heads in dense runs of
+triplets. The drawing holds all of those notes.

@@ -140,3 +140,53 @@ def test_a_character_seen_too_seldom_or_as_two_things_is_given_no_class():
             *[("flag" if n % 2 else "accid_sharp", [100.0 * n, 140.0, 100.0 * n + 12, 160.0])
               for n in range(1, 7)]]
     assert vector.glyph_classes({1: _layer(glyphs)}, {1: seen}) == {}
+
+
+def _mark(code, outline, x=0.0, font="Music"):
+    return vector.Glyph(font, code, x, 0.0, 20.0, x + 5, outline)
+
+
+def test_a_font_numbered_anew_on_every_page_has_one_code_a_sign_again():
+    """A part printed to PDF by a browser (2026-12-04): 0xe01a was a flat on
+    one page, a head on the next and a rest on the third, so no character had a
+    name and none of 599 bars could be held against the page's drawing."""
+    layers = {1: vector.Layer(scale=1.0, marks=[_mark(0xE001, "flat"), _mark(0xE002, "head"), _mark(51, "3")]),
+              2: vector.Layer(scale=1.0, marks=[_mark(0xE001, "head"), _mark(0xE002, "rest"), _mark(51, "3'")])}
+    assert vector.same_signs(layers) == ["Music"]
+    (flat, head, three), (head2, rest, three2) = layers[1].marks, layers[2].marks
+    assert head.key == head2.key and len({flat.key, head.key, rest.key}) == 3
+    assert three.code == three2.code == 51           # what it says is what it is
+
+
+def test_a_font_that_keeps_its_codes_is_left_as_it_is():
+    layers = {page: vector.Layer(scale=1.0, marks=[_mark(0xE001, "flat"), _mark(0xE002, "head")])
+              for page in (1, 2)}
+    assert vector.same_signs(layers) == []
+    assert [m.code for m in layers[2].marks] == [0xE001, 0xE002]
+
+
+def test_a_character_s_outline_is_the_same_wherever_it_stands(tmp_path):
+    def draw(page):
+        _lines(page)
+        page.insert_text((80, 40), "AB A", fontsize=14)
+
+    layer = vector.read(_pdf(tmp_path, draw), 1, 600, 300)
+    by = {}
+    for mark in layer.marks:
+        by.setdefault(mark.text, set()).add(mark.outline)
+    assert len(by["A"]) == len(by["B"]) == 1 and by["A"] != by["B"] and "" not in by["A"]
+
+
+def test_words_set_upright_along_the_edge_are_not_on_the_page(tmp_path):
+    """A publisher's order number, beside the staves: its 8 was bar 78."""
+    def draw(page):
+        _lines(page)
+        page.insert_text((6, 60), "7368", fontsize=8, rotate=90)
+
+    layer = vector.read(_pdf(tmp_path, draw), 1, 600, 300)
+    assert [m.text for m in layer.marks] == [g.text for g in layer.glyphs] == ["A"]
+
+
+def test_a_subset_tag_is_taken_off_however_the_library_writes_it():
+    assert vector.family("ABCDEF+Maestro") == vector.family("ABCDEFå¼«Maestro") == "Maestro"
+    assert vector.family("Maestro") == "Maestro"

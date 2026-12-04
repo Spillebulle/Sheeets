@@ -18,13 +18,17 @@ from .. import decisions, dropped_bars, instrument_doubts, repeat_signs
 # The second engine's reading, kept beside a version so that a person can take
 # its version of a bar the engines read differently.
 SECOND_READING = "second.musicxml"
+# The first engine's own second reading, as it was held against the file: kept
+# for the bars it read two ways.
+OWN_SECOND_READING = "again.musicxml"
 # What the first engine saw on each page (its reading, with the boxes of what
 # it detected), kept so that a bar's rhythm can be read from it again when a
 # person takes that offer: {"<page>": reading}, as `rhythm.load` returns them.
 PAGE_READINGS = "page-readings.json"
 
 # What a person can take, and the file kept beside the version that it needs.
-OFFERS = {"second-engine-bar": SECOND_READING, "rhythm-as-printed": PAGE_READINGS,
+OFFERS = {"second-engine-bar": SECOND_READING, "second-reading-bar": OWN_SECOND_READING,
+          "rhythm-as-printed": PAGE_READINGS,
           "take-bar-out": None, "put-bar-in": SECOND_READING, "repeat-previous-bar": None,
           # not taken as it is: a person says which instrument (`take`'s body)
           "instrument": None}
@@ -32,6 +36,7 @@ _REPEAT = re.compile(r"^repeat the previous bar \(bar (\S+)\)")
 
 # What the person chose, for the doubt's record and for the version's.
 SAID = {"second-engine-bar": ("the second engine's reading", "the second engine's bar"),
+        "second-reading-bar": ("the other reading of this bar", "the other reading of a bar"),
         "rhythm-as-printed": ("the rhythm the page spells", "the rhythm as printed"),
         "take-bar-out": ("to take this bar out again", "a bar taken out again"),
         "put-bar-in": ("to put in the bar the second engine read", "a bar put in"),
@@ -56,6 +61,8 @@ def offered(doubt: dict) -> str | None:
         return "second-engine-bar"
     if doubt.get("measure") is None or not doubt.get("part"):
         return None
+    if doubt.get("kind") == "second-reading-differs":
+        return "second-reading-bar" if doubt.get("suggestions") and not doubt.get("resolved") else None
     if dropped_bars.still_put_in(doubt):
         return "take-bar-out"
     if doubt.get("resolved"):
@@ -82,7 +89,8 @@ def apply(action: str, tree: ET.ElementTree, doubts: list[dict], index: int, pag
           paired: tuple | None = None, instrument: str | None = None) -> tuple[str, tuple[int, int] | None]:
     """Do what `doubts[index]` offers to `tree`, in place.
 
-    `second` is the second engine's reading and `seen` what the first engine
+    `second` is the reading the offer takes its bar from (the second engine's,
+    or the first engine's own other one) and `seen` what the first engine
     saw on each page, for the offers that need them (`OFFERS`); `pages` is the
     sidecar's list of which bars are on which page.  Returns a sentence saying
     what was done and, where a bar went in or came out, (its measure index,
@@ -93,7 +101,7 @@ def apply(action: str, tree: ET.ElementTree, doubts: list[dict], index: int, pag
     """
     doubt = doubts[index]
     part, measure = doubt["part"], int(doubt["measure"])
-    if action == "second-engine-bar":
+    if action in ("second-engine-bar", "second-reading-bar"):
         decisions.bar_of(tree, part, measure, doubt.get("number"))
         return decisions.take_bar(tree, second, part, measure, paired), None
     if action == "rhythm-as-printed":

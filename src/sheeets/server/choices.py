@@ -40,6 +40,7 @@ FILE = "file"
 LABELS = {
     FILE: "As in the file",
     "second-engine-bar": "Second engine",
+    "second-reading-bar": "Read again",
     "rhythm-as-printed": "Rhythm as printed",
     "put-bar-in": "With the bar put in",
     "take-bar-out": "Without this bar",
@@ -219,7 +220,8 @@ def draw(musicxml: str) -> str:
 
 def choices(tree: ET.ElementTree, report: dict, index: int,
             second: ET.ElementTree | None = None, seen: dict | None = None,
-            paired: tuple | None = None) -> list[dict]:
+            paired: tuple | None = None, own: ET.ElementTree | None = None,
+            own_paired: tuple | None = None) -> list[dict]:
     """The versions of a doubt's bar a person can choose between; empty where
     the doubt has no alternative that can be drawn.
 
@@ -234,8 +236,9 @@ def choices(tree: ET.ElementTree, report: dict, index: int,
     spells); each keeps the number of the doubt that offers it.  A doubt that
     is the record of something done is shown no other doubt's offers.
 
-    `paired` is `decisions.pairing(tree, second)`, for a caller that asks
-    about many doubts of one version.
+    `own` is the first engine's own second reading.  `paired` is
+    `decisions.pairing(tree, second)` and `own_paired` the same of `own`, for
+    a caller that asks about many doubts of one version.
     """
     doubts = [dict(d) for d in report.get("doubts", [])]
     if not 0 <= index < len(doubts):
@@ -246,7 +249,8 @@ def choices(tree: ET.ElementTree, report: dict, index: int,
         return []
     at = int(at)
     pages = report.get("pages") if isinstance(report.get("pages"), list) else []
-    have = {offers.SECOND_READING: second, offers.PAGE_READINGS: seen}
+    have = {offers.SECOND_READING: second, offers.PAGE_READINGS: seen,
+            offers.OWN_SECOND_READING: own}
 
     # (doubt index, action): this doubt's own offer first, then its bar's others.
     wanted = []
@@ -269,13 +273,14 @@ def choices(tree: ET.ElementTree, report: dict, index: int,
     window = (at, at)
     for i, action in wanted:
         after, listed = copy.deepcopy(tree), [dict(d) for d in doubts]
+        theirs, lined = (own, own_paired) if action == "second-reading-bar" else (second, paired)
         try:
             _said, moved = offers.apply(action, after, listed, i, pages,
-                                        second=second, seen=seen, paired=paired)
+                                        second=theirs, seen=seen, paired=lined)
         except decisions.Refused as refused:
-            if i == index and action == "second-engine-bar":
-                shown = _seen_only(tree, second, part_id, at, index, str(refused), paired,
-                                   doubt.get("number"))
+            if i == index and action in ("second-engine-bar", "second-reading-bar"):
+                shown = _seen_only(tree, theirs, part_id, at, index, str(refused), lined,
+                                   doubt.get("number"), action)
                 if shown:
                     made.append(shown)
             continue
@@ -338,8 +343,8 @@ def choices(tree: ET.ElementTree, report: dict, index: int,
 
 def _seen_only(tree: ET.ElementTree, second: ET.ElementTree | None, part_id: str, at: int,
                index: int, why: str, paired: tuple | None = None,
-               number: str | None = None) -> tuple | None:
-    """The second engine's bar as its own file has it, for a bar that cannot
+               number: str | None = None, action: str = "second-engine-bar") -> tuple | None:
+    """The other reading's bar as its own file has it, for a bar that cannot
     be taken (it was read under another clef, key or time): to look at."""
     if second is None:
         return None
@@ -349,8 +354,8 @@ def _seen_only(tree: ET.ElementTree, second: ET.ElementTree | None, part_id: str
         found = None
     if found is None or _part(second, part_id) is None:
         return None
-    note = why or "The second engine's bar cannot be put in the file as it is."
-    return ("second-engine-bar", index, False, note, second, found[0], found[0], None, None,
+    note = why or "The other reading's bar cannot be put in the file as it is."
+    return (action, index, False, note, second, found[0], found[0], None, None,
             number)
 
 

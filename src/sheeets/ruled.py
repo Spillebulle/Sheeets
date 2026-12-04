@@ -150,8 +150,11 @@ def staves(layer: vector.Layer, page: int = 0) -> list[Line]:
 
 def _thick(layer: vector.Layer, line: Line) -> list[vector.Box]:
     """The solid level bars on the middle of a staff: the line of a multi-bar
-    rest, or a beam that happens to lie there."""
-    return [b for b in layer.boxes if b.filled and b.x1 - b.x0 >= 2.5 * line.space
+    rest, or a beam that happens to lie there.  Drawn as a filled box, or as
+    one line as thick as that."""
+    drawn = [vector.Box(s.x0, s.y0 - s.width / 2, s.x1, s.y0 + s.width / 2, True)
+             for s in layer.strokes if abs(s.y1 - s.y0) < 0.05 * line.space and not s.dashed]
+    return [b for b in (*layer.boxes, *drawn) if b.filled and b.x1 - b.x0 >= 2.5 * line.space
             and 0.35 * line.space <= b.y1 - b.y0 <= 1.3 * line.space
             and abs((b.y0 + b.y1) / 2 - line.y) <= 0.3 * line.space]
 
@@ -249,7 +252,34 @@ def digits(layers: Mapping[int, vector.Layer],
     for font in {font for font, _code in found}:
         if all(key[1] == ord("0") + digit for key, digit in found.items() if key[0] == font):
             found.update({(font, ord("0") + digit): digit for digit in range(10)})
-    return found
+    return _by_the_sum(found, layers, boxes)
+
+
+def _by_the_sum(known: Mapping[Key, int], layers: Mapping[int, vector.Layer], boxes) -> dict:
+    """The digits no time signature shows, a 0 and most often a 1, from the
+    counts over rests that the printed bar numbers prove (`check`): in "10"
+    between bar 39 and a bar 50 each character is what stands there.  Twice at
+    least, never otherwise, and no digit another character already is."""
+    known = dict(known)
+    missing = {font: set(range(10)) - {d for (f, _c), d in known.items() if f == font}
+               for font in {font for font, _code in known}}
+    if not any(missing.values()):
+        return known
+    classes = classes_of(layers, boxes)
+    lines = [line for page in sorted(layers) for line in read(page, layers[page], known, classes)]
+    check(lines, opens=False)
+    votes: dict[Key, Counter] = defaultdict(Counter)
+    for line in lines:
+        for bar in line.bars if line.checked else ():
+            over = sorted(bar.over, key=lambda g: g.x)
+            if bar.count and len(str(bar.count)) == len(over):
+                for glyph, digit in zip(over, str(bar.count)):
+                    if glyph.key not in known:
+                        votes[glyph.key][int(digit)] += 1
+    for key, digit in _elected(votes, 2, 1.0).items():
+        if digit in missing.get(key[0], ()):
+            known[key] = digit
+    return known
 
 
 def _elected(votes: Mapping[Key, Counter], least: int, pure: float) -> dict[Key, int]:
@@ -364,14 +394,16 @@ def _count(bar: Bar, line: Line, layer: vector.Layer, known: Mapping[Key, int],
         middle = (min(b.x0 for b in solid) + max(b.x1 for b in solid)) / 2
     fonts = {key[0] for key in known}
     over = sorted((g for g in bar.glyphs if g.font in fonts
-                   and (g.key in known or classes.get(g.key, "meterSig").startswith("meterSig"))
+                   and (g.key in known or classes.get(g.key, "meterSig").startswith(
+                       ("meterSig", "multiRest")))
                    and abs((g.x + g.right) / 2 - middle) <= 2 * space
                    and line.y - 7 * space <= g.y <= line.y - 2.3 * space), key=lambda g: g.x)
     near = [r for r in _numbers(over, known, 0.6 * space)
             if abs((r[1] + r[2]) / 2 - middle) <= 1.2 * space]
     if len(near) == 1:
-        bar.count = near[0][0] or None
         bar.over = [g for g in over if abs(g.y - near[0][3]) < 0.2]
+        # A character beside them that is not known may be a digit: 13 was a 3.
+        bar.count = None if any(g.key not in known for g in bar.over) else near[0][0] or None
     elif bar.line or over:
         bar.count = None
         bar.over = over

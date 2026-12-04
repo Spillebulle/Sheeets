@@ -11,6 +11,7 @@ import re
 from dataclasses import dataclass, asdict
 
 _ENGINE = re.compile(r"^(first|second) engine: (.+)$")
+_AGAIN = re.compile(r"^(\S+) once more, another way")
 _READING = re.compile(r"^reading (\d+) page\(s\) with (\S+?)(?:, (\d+) ways each.*)?$")
 _PAGE = re.compile(r"^\s*(?:page \d+ read \(|FAILED page \d+ \()")
 
@@ -32,11 +33,14 @@ class Tracker:
 
     def feed(self, line: str) -> ProgressEvent:
         text = line.strip()
+        line = re.sub(r"^\s*again: ", "", line)    # the second time is counted as the first
         stage, done, total = self.event.stage, self.event.done, self.event.total
         if match := _ENGINE.match(text):
             verb = "Reading with" if match.group(1) == "first" else "Checking with"
             stage, done, total = f"{verb} {match.group(2)}", None, None
-        elif match := _READING.match(text):
+        elif match := _AGAIN.match(text):
+            stage, done, total = f"Reading a second time with {match.group(1)}", None, None
+        elif match := _READING.match(line.strip()):
             total = int(match.group(1)) * int(match.group(3) or 1)
             done = 0
             if stage == "Starting":

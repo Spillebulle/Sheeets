@@ -393,6 +393,18 @@ def test_a_piece_is_read_again_and_the_new_reading_becomes_current(signed_in, wo
     assert shown["versions"][1]["parent_id"] == first["id"]
 
 
+def test_the_second_engine_is_asked_for_only_on_request(signed_in, worker):
+    piece = upload(signed_in).json()["piece"]["id"]
+    assert not signed_in.post("/api/worker/claim", headers=worker).json()["job"]["thorough"]
+    signed_in.post(f"/api/pieces/{piece}/rescan")
+    with_body = {"json": {"thorough": True}}
+    assert signed_in.post(f"/api/pieces/{piece}/rescan", **with_body).status_code == 409
+    other = upload(signed_in).json()["piece"]["id"]
+    _claim_and_finish(signed_in, worker)
+    assert signed_in.post(f"/api/pieces/{other}/rescan", **with_body).status_code == 200
+    assert signed_in.post("/api/worker/claim", headers=worker).json()["job"]["thorough"]
+
+
 def test_a_piece_already_waiting_or_being_read_is_not_queued_twice(signed_in, worker):
     made = upload(signed_in).json()
     piece = made["piece"]["id"]

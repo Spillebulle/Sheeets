@@ -7,6 +7,8 @@ and the first engine's boxes round some of them.  No PDF and no score.  What
 each case was on real paper is in `NOTES.md`, "The last bars".
 """
 
+from dataclasses import replace
+
 from drawn_page import DOWN, LEFT, MUSIC, SPACE, TOP, WIDE, Page
 
 from sheeets import ruled, vector
@@ -126,3 +128,58 @@ def test_a_repeat_sign_behind_the_clef_does_not_make_a_bar():
     page.line(2, [4])
     page.upright(LEFT + 60, y - 2 * SPACE, y + 2 * SPACE)
     assert [len(line.bars) for line in lines(page)] == [2, 1, 1]
+
+
+def _renumbered(page):
+    """The digits of the music font in codes of their own, as a browser's PDF
+    has them; what they are can only be learned."""
+    page.layer.glyphs[:] = [
+        replace(g, code=0xF0000 + g.code) if g.font == MUSIC and 48 <= g.code <= 57 else g
+        for g in page.layer.glyphs]
+    return page
+
+
+def _rested(*counts):
+    """Lines of a 2/4 bar of two notes, a 3/4 bar and a rest of each count,
+    with every line's bar number printed; as many time signatures as a 2, a
+    3 and a 4 are learned from."""
+    page, number = Page(), 1
+    for row, count in enumerate(counts):
+        page.line(row, [2, 3, ("thick", count)], number=number, first=(2, 4))
+        page.metre(LEFT + WIDE + 20, TOP + row * DOWN, 3, 4)
+        number += 2 + count
+    page.line(len(counts), [2, 2], number=number)
+    return _renumbered(page)
+
+
+def test_a_nought_and_a_one_are_learned_from_rests_the_printed_numbers_prove():
+    """No time signature shows a 0.  On the owner's second part 14 rests of
+    ten bars and more had no count or half of one, and the file came to 618
+    bars of 598 (2026-12-04)."""
+    page = _rested(10, 11, 13, 20)
+    lines = ruled.lines_of({1: page.layer}, {1: page.boxes})
+    assert [[bar.count for bar in line.bars] for line in lines] == [
+        [1, 1, 10], [1, 1, 11], [1, 1, 13], [1, 1, 20], [1, 1]]
+
+
+def test_a_digit_beside_a_character_nobody_knows_is_not_the_count():
+    """13 was read as 3, and then the sum proved the rest beside it wrong."""
+    page = _rested(13)
+    layers, boxes = {1: page.layer}, {1: page.boxes}
+    known = {(MUSIC, 0xF0000 + 48 + d): d for d in (2, 3, 4)}
+    line = ruled.read(1, page.layer, known, ruled.classes_of(layers, boxes))[0]
+    assert [bar.count for bar in line.bars] == [1, 1, None]
+
+
+def test_the_line_of_a_rest_can_be_one_stroke_as_thick_as_that():
+    """Then the number stands over its middle, which a clef and a time
+    signature before it push right of the bar's."""
+    page = Page()
+    page.line(0, [("thick", 5), 4], first=(4, 4))
+    box, = page.layer.boxes
+    page.layer.boxes.clear()
+    page.layer.strokes.append(vector.Stroke(box.x0 + 60, TOP, box.x1 + 60, TOP, 10.0))
+    page.layer.glyphs[:] = [replace(g, x=g.x + 60, right=g.right + 60)
+                            if abs(g.y - (TOP - 3 * SPACE)) < 1 else g for g in page.layer.glyphs]
+    found = ruled.read(1, page.layer, {(MUSIC, 48 + d): d for d in range(10)}, {})[0]
+    assert [(bar.count, bar.line) for bar in found.bars] == [(5, True), (1, False)]

@@ -76,7 +76,7 @@ export const KINDS: Record<string, string> = {
   "repeat-sign-in-notes": "A repeat sign was seen among this bar's notes: it may print a beat repeat.",
   "bar-put-in": "This bar was missing from the first engine's file and was put in from the second engine.",
   "not-checked": "The second engine did not check these bars.",
-  "second-reading-differs": "The second engine did not check this bar, and the first engine read it two ways.",
+  "second-reading-differs": "The page was read twice, and the two readings differ in this bar.",
   "one-line-staff": "Staves here are printed on one line. They were read with four lines drawn round them.",
 };
 
@@ -105,6 +105,11 @@ export const OFFERS: Record<string, { label: string; title: string; done: string
     label: "Use the other engine's bar",
     title: `Put the second engine's reading of this bar in the file. ${KEPT}`,
   },
+  "second-reading-bar": {
+    done: "the other reading of the bar was put in the file",
+    label: "Use the other reading",
+    title: `Put the bar as it was read the second time in the file. ${KEPT}`,
+  },
   "rhythm-as-printed": {
     done: "the rhythm as printed was put in the file",
     label: "Use the rhythm as printed",
@@ -130,6 +135,7 @@ export const OFFERS: Record<string, { label: string; title: string; done: string
 const DONE: Record<string, string> = {
   "instrument": "Instrument chosen",
   "engines-differ": "Other bar used",
+  "second-reading-differs": "Other reading used",
   "rhythm-as-printed": "Printed rhythm used",
   "missing-bars": "Bar put in",
   "bar-put-in": "Bar taken out",
@@ -174,13 +180,15 @@ export function summary(version: VersionFacts): { badge: string; tone: "caution"
   const unchecked_bars = version.readings?.bars_unchecked ?? 0;
   const left = unchecked_bars > 0
     ? `; ${unchecked_bars} ${unchecked_bars === 1 ? "bar" : "bars"} not checked by it` : "";
-  const said = checker === undefined ? `Read by ${engines}.`
+  const twice = /^(.+), read twice$/.exec(engines)?.[1];
+  const said = twice ? (compared > 0 ? `Read twice by ${twice}` : `Read by ${twice}. No bar was read twice.`)
+    : checker === undefined ? `Read by ${engines}.`
     : compared > 0 ? `Read by ${first}, checked by ${checker} on ${compared} bars${left}`
     : `Read by ${first}. Not checked by a second engine.`;
   const open = version.doubts.filter((d) => d.state === "open").length;
   // A suggestion called right is a bar still to fix, as a wrong one is.
   const wrong = version.doubts.filter((d) => d.state === "wrong" || d.state === "suggestion").length;
-  const warned = version.warnings.length > 0 || (checker !== undefined && compared === 0);
+  const warned = version.warnings.length > 0 || ((checker !== undefined || !!twice) && compared === 0);
   const unchecked = `${open} ${open === 1 ? "doubt" : "doubts"} not checked`;
   if (open && wrong) return { badge: `${unchecked}, ${wrong} marked wrong`, tone: "caution", engines: said };
   if (open) return { badge: unchecked, tone: "caution", engines: said };

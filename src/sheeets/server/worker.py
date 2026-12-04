@@ -39,8 +39,10 @@ class LostJob(BaseException):
 
 
 def default_read(source: Path, out: Path, workdir: Path, title: str,
-                 progress: Callable[[str], None], jobs: int, name: str = ""):
-    """`name` is the upload's file name without its ending: a second witness
+                 progress: Callable[[str], None], jobs: int, name: str = "",
+                 thorough: bool = False):
+    """`thorough`: the second engine reads the piece too (`two_engines`).  `name`
+    is the upload's file name without its ending: a second witness
     for a title the page's type hides (`front_read.in_name`), never a title."""
     from .. import two_engines
     from ..transcribe import transcribe
@@ -48,7 +50,7 @@ def default_read(source: Path, out: Path, workdir: Path, title: str,
     options = dict(readings=READINGS, workdir=workdir, jobs=jobs, preview=True, title=title,
                    progress=progress, name=name)
     if two_engines.both_available():
-        return two_engines.read_with_two_engines(source, out=out, **options)
+        return two_engines.read_with_two_engines(source, out=out, thorough=thorough, **options)
     return transcribe(source, out=out, **options)
 
 
@@ -160,7 +162,10 @@ def run_once(client: httpx.Client, workdir: Path, read=default_read, jobs: int =
             piece = claimed["piece"]
             uploads = sorted(claimed["uploads"], key=lambda u: u["position"])
             name = Path(uploads[0].get("filename") or "").stem if len(uploads) == 1 else ""
-            more = {"name": name} if name and "name" in inspect.signature(read).parameters else {}
+            takes = inspect.signature(read).parameters
+            more = {"name": name} if name and "name" in takes else {}
+            if "thorough" in takes:
+                more["thorough"] = bool(claimed["job"].get("thorough"))
             result = read(source, out, folder / "reading",
                           piece["title"] if piece.get("named", True) else "", progress, jobs,
                           **more)
@@ -189,6 +194,10 @@ def run_once(client: httpx.Client, workdir: Path, read=default_read, jobs: int =
         second = folder / "reading" / "second" / "score.musicxml"
         if second.exists():
             files["second"] = ("second.musicxml", second.read_bytes(), "application/xml")
+        # The first engine's own second reading, as it was held against the file.
+        again = folder / "reading" / "again" / "as-compared.musicxml"
+        if again.exists():
+            files["again"] = ("again.musicxml", again.read_bytes(), "application/xml")
         # What the first engine saw on each page, so that a person can take
         # a bar's rhythm as the page's heads and beams spell it.
         seen = page_readings(folder / "reading", files["doubts"][1])

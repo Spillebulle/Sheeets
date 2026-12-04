@@ -79,6 +79,8 @@ class Signs:
     fonts: set[str] = field(default_factory=set)
     size: float = 0.0
     digits: dict[Key, int] = field(default_factory=dict)
+    number_size: float = 0.0                                   # the font of a tuplet's number
+    strokes: dict[Key, int] = field(default_factory=dict)      # how many strokes of a roll it is
 
 
 def _sort(name: str) -> str:
@@ -156,7 +158,8 @@ def _digits_of_time(layers: Mapping[int, vector.Layer], known: Mapping[Key, int]
 def _strokes(layers: Mapping[int, vector.Layer], signs: Signs) -> None:
     """Name the character of a roll's stroke: the detector has no word for
     one, and nearly every one of them lies across a stem or over a whole
-    note's head."""
+    note's head.  Its pen stands at its left or on the stem, and one
+    character can be all three strokes: its outline is as many pieces."""
     seen: dict[Key, list[int]] = defaultdict(lambda: [0, 0])
     for layer in layers.values():
         upright = ruled._upright(layer)
@@ -165,15 +168,18 @@ def _strokes(layers: Mapping[int, vector.Layer], signs: Signs) -> None:
             if mark.key in signs.names or mark.font not in signs.fonts:
                 continue
             middle, near = (mark.x + mark.right) / 2, 0.05 * mark.size
-            on = any(abs(s.x0 - middle) <= near and s.length <= 2 * mark.size
+            on = any(min(abs(s.x0 - middle), abs(s.x0 - mark.x)) <= near
+                     and s.length <= 2 * mark.size
                      and s.y0 - near <= mark.y <= s.y1 + near for s in upright) \
                 or any(h.x <= middle <= h.right and abs(h.y - mark.y) <= 1.5 * mark.size
                        for h in wholes)
             seen[mark.key][0] += on
             seen[mark.key][1] += 1
+    pieces = {m.key: m.outline.count("M") for layer in layers.values() for m in layer.marks}
     for key, (on, total) in seen.items():
         if total >= LEAST and on >= 0.9 * total:
             signs.names[key] = "stroke"
+            signs.strokes[key] = min(max(1, pieces.get(key, 1)), 5)
 
 
 def learn(layers: Mapping[int, vector.Layer],
@@ -234,12 +240,23 @@ def learn(layers: Mapping[int, vector.Layer],
         signs.fonts = {font for font, n in by_font.items() if n >= 0.05 * most}
         signs.fonts |= {key[0] for key, name in signs.names.items()
                         if name.startswith(("rest_", "accid_", "flag", "dot"))}
+    # The number of a line's first bar, printed on top of its clef, stands in
+    # the clef's box: 0, 7 and 9 were treble clefs in a whole piece that way.
+    for key in [k for k, name in signs.names.items() if name.startswith("clef_")
+                and k[0] not in by_font and 48 <= k[1] <= 57]:
+        del signs.names[key]
     _digits_of_time(layers, known, signs)
     _strokes(layers, signs)
     # A number printed in a font of text is its own code.
     for key, name in signs.names.items():
         if name == "number" and 48 <= key[1] <= 57:
             signs.digits[key] = key[1] - 48
+    heights = sorted(mark.size for page, layer in layers.items()
+                     for arrays in [_arrays(boxes.get(page) or ())] if arrays is not None
+                     for mark in layer.marks if mark.key in signs.digits
+                     and _sort(_over(mark, arrays) or "") == "number")
+    if heights:
+        signs.number_size = heights[len(heights) // 2]
     return signs
 
 
@@ -327,6 +344,11 @@ def _heads(bar: ruled.Bar, line: ruled.Line, marks: Sequence[vector.Glyph], sign
         if abs(steps - place) > 0.3:
             raise Unsure("a head stands between a line and a space")
         out.append(Head(mark, place, kind, mark.size < 0.85 * signs.size))
+    if out and all(head.small for head in out):
+        # Nothing for them to be grace notes to: a passage set in small heads
+        # (a whole publisher's percussion staff is, 2026-12-04).
+        for head in out:
+            head.small = False
     return out
 
 
@@ -596,13 +618,15 @@ def _metronome(head: Head, layer: vector.Layer, space: float) -> bool:
                and abs(g.y - head.mark.y) <= 2 * space for g in layer.glyphs)
 
 
-def _may_sound(mark: vector.Glyph, line: ruled.Line, layer: vector.Layer) -> bool:
+def _may_sound(mark: vector.Glyph, line: ruled.Line, layer: vector.Layer, signs: Signs) -> bool:
     """A character nobody has named may be a head or lie on one: it stands on
     the staff, at a stem, or on a ledger line.  (A word's letters and the
     small circle a hairpin starts from do none of these.)"""
     space = line.space
     if line.top - 0.6 * space <= mark.y <= line.bottom + 0.6 * space:
         return True
+    if mark.font not in signs.fonts and mark.code < 128 and chr(mark.code).isalnum():
+        return False        # a letter of a word; the side of a rehearsal box was its stem
     left, right = mark.x - 0.2 * space, mark.right + 0.2 * space
     if any(left <= s.x0 <= right and s.length >= 1.5 * space and s.width <= 0.3 * space
            and s.y0 - 0.3 * space <= mark.y <= s.y1 + 0.3 * space
@@ -685,20 +709,20 @@ def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
     for mark, name in named:                # nothing may be left over
         if name == "changes":
             raise Unsure("a sign that changes what is played")
-        if name is None and mark.key not in signs.digits and _may_sound(mark, line, layer):
+        if name is None and mark.key not in signs.digits and _may_sound(mark, line, layer, signs):
                 raise Unsure("a character that has no name")
     stems = _stems(bar, line, layer, heads)
     _beams(line, layer, stems)
     over_wholes = []
     for mark in (m for m, name in named if name == "stroke"):
         middle = (mark.x + mark.right) / 2
-        on = [s for s in stems if abs(s.x - middle) <= 0.25 * space
+        on = [s for s in stems if min(abs(s.x - middle), abs(s.x - mark.x)) <= 0.25 * space
               and s.top - 0.3 * space <= mark.y <= s.bottom + 0.3 * space]
         if len(on) == 1:
-            on[0].strokes += 1
+            on[0].strokes += signs.strokes.get(mark.key, 1)
         elif not on and any(h.kind == "whole" and h.mark.x <= middle <= h.mark.right
                             for h in heads):
-            over_wholes.append(middle)
+            over_wholes += [middle] * signs.strokes.get(mark.key, 1)
         else:
             raise Unsure("a stroke of a roll at no stem")
     for slab in layer.slabs:                # or as shapes: short, over or under a whole note
@@ -765,6 +789,8 @@ def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
                        key=lambda m: m.x):
         if any(mark is m for m in bar.over):
             continue
+        if signs.number_size and mark.size > 1.2 * signs.number_size and mark.font not in signs.fonts:
+            continue                        # the number of a bar, in the same family of letters
         if mark.key not in signs.digits:
             raise Unsure("a number that could not be read")
         if number_row and abs(number_row[-1][3] - mark.y) < 0.1 * space \

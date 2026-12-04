@@ -1,7 +1,9 @@
 # Sheeets in Docker
 
 One image, two services: `api` (accounts, library, job queue, web interface)
-and `worker` (reads queued pieces with Copisteria and Audiveris). The design is
+and `worker` (reads queued pieces with
+Copisteria, twice; Audiveris reads them too where a reading is asked to be more
+thorough, or Copisteria cannot read the piece). The design is
 `docs/superpowers/specs/2026-11-10-apps-design.md`.
 
 ## Build

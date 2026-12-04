@@ -36,7 +36,7 @@ from . import feedback as feedback_routes
 from . import viewer as viewer_routes
 from .config import Settings
 from .drawings import Drawings
-from .offers import OFFERS, PAGE_READINGS, SECOND_READING, offered
+from .offers import OFFERS, OWN_SECOND_READING, PAGE_READINGS, SECOND_READING, offered
 from .progress import ProgressEvent
 from .store import Store
 
@@ -75,6 +75,10 @@ class ReviewState(BaseModel):
 
 class Taken(BaseModel):
     instrument: str | None = None            # a key of `sheeets.instruments`
+
+
+class Rescan(BaseModel):
+    thorough: bool = False                   # let the second engine read it too
 
 
 class Failure(BaseModel):
@@ -397,9 +401,13 @@ def create_app(settings: Settings) -> FastAPI:
         return {**describe_piece(piece_row(device, piece_id)), "scan_pages": scan_count(piece_id)}
 
     @app.post("/api/pieces/{piece_id}/rescan")
-    def rescan(piece_id: str, device: auth.Device = Depends(require_device)):
+    def rescan(piece_id: str, body: Rescan | None = None,
+               device: auth.Device = Depends(require_device)):
         """Read the piece again, with the engines the workers have now.
 
+        `thorough`: the second engine reads it as well.  It takes about three
+        times as long and finds more wrong bars in scanned piano music, at the
+        price of many more doubts on right ones.
         The readings made before are kept as versions; the new one becomes
         current when it arrives.  A piece already waiting or being read is not
         queued twice.
@@ -408,7 +416,7 @@ def create_app(settings: Settings) -> FastAPI:
         latest = jobs.latest_for(store, piece_id)
         if latest is not None and latest.state in ("queued", "running"):
             raise HTTPException(409, "This piece is already waiting to be read, or being read.")
-        job = jobs.enqueue(store, piece_id)
+        job = jobs.enqueue(store, piece_id, thorough=bool(body and body.thorough))
         return {"job": jobs.get(store, job).as_dict()}
 
     @app.delete("/api/pieces/{piece_id}", status_code=204)
@@ -509,7 +517,7 @@ def create_app(settings: Settings) -> FastAPI:
                 (version_id,))}
         report = report_of(row)
         kept = {name: extra_file(version_id, name) is not None
-                for name in (SECOND_READING, PAGE_READINGS)}
+                for name in (SECOND_READING, OWN_SECOND_READING, PAGE_READINGS)}
 
         def take_of(doubt: dict) -> str | None:
             action = offered(doubt)
@@ -601,8 +609,9 @@ def create_app(settings: Settings) -> FastAPI:
         action = offered(doubt)
         needs = OFFERS.get(action or "second-engine-bar")
         kept = extra_file(version_id, needs) if needs else None
-        if needs == SECOND_READING and kept is None:
-            raise HTTPException(409, "This reading was not kept with the second engine's "
+        if needs in (SECOND_READING, OWN_SECOND_READING) and kept is None:
+            whose = "second engine's" if needs == SECOND_READING else "first engine's other"
+            raise HTTPException(409, f"This reading was not kept with the {whose} "
                                      "version, so there is nothing to take the bar from.")
         if action is None:
             raise HTTPException(409, "This doubt offers nothing that can be taken: it is not "
@@ -617,7 +626,8 @@ def create_app(settings: Settings) -> FastAPI:
             # moved: (measure index, bars put in or, negative, taken out), or None
             said, moved = offers.apply(
                 action, tree, doubts, index, pages,
-                second=ET.parse(store.blob_path(kept)) if needs == SECOND_READING else None,
+                second=ET.parse(store.blob_path(kept))
+                if needs in (SECOND_READING, OWN_SECOND_READING) else None,
                 seen=json.loads(store.blob_path(kept).read_text(encoding="utf-8"))
                 if needs == PAGE_READINGS else None, instrument=body.instrument if body else None)
         except decisions.Refused as refused:
@@ -673,15 +683,21 @@ def create_app(settings: Settings) -> FastAPI:
             sha = extra_file(row["id"], name)
             return store.blob_path(sha) if sha else None
 
-        second, seen = kept(SECOND_READING), kept(PAGE_READINGS)
+        seen = kept(PAGE_READINGS)
         tree = ET.parse(store.blob_path(row["musicxml_sha"]))
-        second = ET.parse(second) if second else None
-        try:
-            paired = decisions.pairing(tree, second) if second is not None else None
-        except Exception:
-            paired = None
+
+        def lined(name: str) -> tuple:
+            path = kept(name)
+            other = ET.parse(path) if path else None
+            try:
+                return other, decisions.pairing(tree, other) if other is not None else None
+            except Exception:
+                return other, None
+
+        second, paired = lined(SECOND_READING)
         found = (tree, second,
-                 json.loads(seen.read_text(encoding="utf-8")) if seen else None, paired)
+                 json.loads(seen.read_text(encoding="utf-8")) if seen else None, paired,
+                 *lined(OWN_SECOND_READING))
         with open_lock:
             open_versions[row["id"]] = found
             while len(open_versions) > 2:
@@ -706,7 +722,7 @@ def create_app(settings: Settings) -> FastAPI:
             report = report_of(row)
             pages = report.get("pages") if isinstance(report.get("pages"), list) else []
             try:
-                tree, _second, seen, _paired = opened(row)
+                tree, _second, seen, *_lined = opened(row)
                 found = choices.bar_boxes(tree, pages, seen or {})
             except Exception:
                 found = {}
@@ -790,9 +806,9 @@ def create_app(settings: Settings) -> FastAPI:
                                "scan": scan_of(doubt, boxes_of(row), wide)}).encode()
 
         def make() -> bytes:
-            tree, second, seen, paired = opened(row)
+            tree, second, seen, paired, own, own_paired = opened(row)
             return said(choices.choices(tree, report, index, second=second, seen=seen,
-                                        paired=paired))
+                                        paired=paired, own=own, own_paired=own_paired))
 
         try:
             data = cached(version_id, f"choices{choices.DRAWN}", index, 0, make)
@@ -852,7 +868,7 @@ def create_app(settings: Settings) -> FastAPI:
     @app.post("/api/worker/jobs/{job_id}/result")
     async def result(job_id: str, musicxml: UploadFile, doubts: UploadFile,
                      provenance: UploadFile, preview: UploadFile | None = None,
-                     second: UploadFile | None = None,
+                     second: UploadFile | None = None, again: UploadFile | None = None,
                      page_readings: UploadFile | None = None,
                      worker: auth.Device = Depends(require_worker)):
         # Every part is read before anything touches the database: a write
@@ -862,13 +878,14 @@ def create_app(settings: Settings) -> FastAPI:
         made = await provenance.read()
         drawn = await preview.read() if preview else None
         checked = await second.read() if second else None
+        twice = await again.read() if again else None
         seen = await page_readings.read() if page_readings else None
         return await run_in_threadpool(store_result, job_id, worker, music, report, made, drawn,
-                                       checked, seen)
+                                       checked, seen, twice)
 
     def store_result(job_id: str, worker: auth.Device, music: bytes, report: bytes,
                      made: bytes, drawn: bytes | None, checked: bytes | None = None,
-                     seen: bytes | None = None) -> dict:
+                     seen: bytes | None = None, twice: bytes | None = None) -> dict:
         job = jobs.get(store, job_id)
         if job is None or job.state != "running" or job.worker_id != worker.id:
             raise HTTPException(409, "This job is no longer yours.")
@@ -895,6 +912,9 @@ def create_app(settings: Settings) -> FastAPI:
             if checked:
                 db.execute("INSERT INTO version_files VALUES (?,?,?)",
                            (version, SECOND_READING, store.put_blob(checked)))
+            if twice:
+                db.execute("INSERT INTO version_files VALUES (?,?,?)",
+                           (version, OWN_SECOND_READING, store.put_blob(twice)))
             if seen:
                 db.execute("INSERT INTO version_files VALUES (?,?,?)",
                            (version, PAGE_READINGS, store.put_blob(seen)))

@@ -51,3 +51,13 @@ def test_done_never_passes_the_total():
     track.feed("reading 1 page(s) with audiveris")
     track.feed("  page 1 read (plain)")
     assert track.feed("  page 1 read (plain)").done == 1
+
+
+def test_the_second_time_with_one_engine_is_a_stage_of_its_own():
+    track = Tracker()
+    track.feed("first engine: copisteria")
+    track.feed("reading 2 page(s) with copisteria")
+    track.feed("  page 1 read (plain)")
+    assert track.feed("copisteria once more, another way").stage ==         "Reading a second time with copisteria"
+    assert track.feed("  again: reading 2 page(s) with copisteria").total == 2
+    assert track.feed("  again: page 1 read (deskew)").done == 1

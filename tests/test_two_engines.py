@@ -274,6 +274,72 @@ def test_mark_systems_takes_copisteria_s_lines_where_it_wrote_them(tmp_path):
     assert not mark_systems(fresh, tmp_path / "page001.png")
 
 
+def _line_end(tmp_path, *after):
+    """Two lines of two bars, and `after` read behind the first one's last
+    barline as a bar of its own; returns the file and its reading."""
+    import json
+
+    barline = {"cls": "barLine_single", "xyxy": [480, 100, 484, 140]}     # a space is 10
+    boxes, tokens, bars = [], {}, 0
+
+    def token(kind, box, **more):
+        tokens[str(len(boxes))] = {"cls": {"v": kind}, **more}
+        boxes.append({"cls": kind, "xyxy": box})
+
+    for line, count in enumerate((3 if after else 2, 2)):
+        for bar in range(count):
+            token("measure", [0, 0, 0, 0], clef={"v": "perc" if not bar else None})
+            bars += 1
+            if bar == 2:
+                for kind, box in after:
+                    token(kind, box)
+                continue
+            token("note_quarter", [100 + 200 * bar, 110, 112 + 200 * bar, 120])
+            token("barLine_single", barline["xyxy"] if bar else [280, 100, 284, 140])
+    xml = tmp_path / "page001.musicxml"
+    page([BAR] * bars).write(xml)
+    (tmp_path / "page001.dets_v7_2048.json").write_text(json.dumps(boxes))
+    (tmp_path / "page001.reading.json").write_text(json.dumps(
+        {"tokens": tokens, "staves": 2, "systems": 2}))
+    return xml
+
+
+def test_a_time_signature_printed_as_a_warning_after_a_line_is_no_bar(tmp_path):
+    """Its digits were read as whole notes over each other and given a bar; the
+    line then held one bar more than the page, the counts of its rests went to
+    the wrong bars and a bar with a note in it became a rest (2026-12-04)."""
+    import json
+
+    from sheeets.recognize.engines import mark_systems
+    from sheeets.two_engines import warned_bars
+    from sheeets.transcribe import PageRead
+
+    digits = [("note_whole", [490, 100, 508, 119]), ("meterSig_6_8", [490, 121, 508, 140])]
+    xml = _line_end(tmp_path, *digits)
+    for _again in range(2):                # a cached page is marked on every run
+        assert mark_systems(xml)
+        assert len(ET.parse(xml).getroot().find("part").findall("measure")) == 4
+        assert _breaks(xml) == [[2]]
+    reading = json.loads((tmp_path / "page001.reading.json").read_text())
+    assert reading["warned_bars"] == [2]
+    (doubt,) = warned_bars([PageRead(page=1, first_measure=0, measures=4, parts=1)], tmp_path)
+    assert doubt.resolved and doubt.page == 1
+
+
+def test_a_last_bar_with_music_in_it_is_kept_whatever_closes_it(tmp_path):
+    from sheeets.recognize.engines import mark_systems
+
+    for k, after in enumerate((
+            [("note_whole", [530, 100, 548, 110])],                      # stands out in its bar
+            [("note_quarter", [490, 100, 502, 110])],
+            [("note_whole", [490, 100, 508, 110]), ("note_whole", [540, 100, 558, 110])])):
+        folder = tmp_path / str(k)
+        folder.mkdir()
+        xml = _line_end(folder, *after)
+        mark_systems(xml)
+        assert len(ET.parse(xml).getroot().find("part").findall("measure")) == 5
+
+
 def _breaks(xml):
     """Per part, the measures (from 0) that open a new system."""
     return [[i for i, m in enumerate(part.findall("measure"))
@@ -1290,7 +1356,11 @@ def run_thrice(scan, tmp_path, first, second):
 
 
 def _bars(result):
-    return [[e.pitch for e in bar.notes] for bar in notes.staves(ET.parse(result.musicxml))[0].bars]
+    return _bars_of(ET.parse(result.musicxml))
+
+
+def _bars_of(tree):
+    return [[e.pitch for e in bar.notes] for bar in notes.staves(tree)[0].bars]
 
 
 def test_a_bar_the_second_engine_read_three_times_alike_with_every_note_of_the_first_and_more_is_taken(
@@ -2474,3 +2544,48 @@ def test_a_letter_said_not_to_be_written_is_settled_once_the_pages_text_has_writ
     written, half = said("F"), said("F G")
     two_engines.close_letters(tree, [written, half])
     assert written.resolved and not half.resolved
+
+
+def test_read_twice_the_second_engine_is_not_asked_and_the_two_readings_are_compared(scan, tmp_path):
+    """`thorough=False`, what the server and the command line do: measured on
+    2026-12-04 (`NOTES.md`, "Is the second engine worth its time?")."""
+    first, second = _twice(page([BAR, BAR]), page([BAR, other_bar()]), page([other_bar(), BAR]))
+    result = two.read_with_two_engines(
+        scan, tmp_path / "out.musicxml", first=first, second=second, readings=["plain"],
+        workdir=tmp_path / "work", preview=False, thorough=False)
+    assert second.calls == []
+    assert [(d.kind, d.measure) for d in result.doubts] == [(two.REREAD_DIFFERS, 1)]
+    assert "second engine" not in result.doubts[0].detail
+    assert (result.compared, result.agreed, result.unchecked) == (2, 1, 0)
+    assert result.engine.endswith("read twice")
+    kept = ET.parse(tmp_path / "work" / "again" / two.AS_COMPARED)       # to take the bar from
+    assert _bars_of(kept)[1] == ["C4", "D4", "E4", "G4"]
+
+
+def test_read_twice_the_second_engine_still_writes_what_the_first_cannot_read(scan, tmp_path):
+    second = Canned({"page001": page([BAR])})
+    result = two.read_with_two_engines(
+        scan, tmp_path / "out.musicxml", first=Canned({"page001": None}), second=second,
+        readings=["plain"], workdir=tmp_path / "work", preview=False, thorough=False)
+    assert second.calls and result.measures == 1
+
+
+def test_a_bar_the_second_engine_read_nothing_in_is_unchecked_not_a_difference(scan, tmp_path):
+    """The owner, 2026-12-04: "I have not seen a single case where the doubts
+    page have the second engine be correct."  Most of those bars were empty."""
+    rest = "<note><rest/><duration>4</duration></note>"
+    first, second = _twice(page([BAR, BAR, BAR]), page([BAR, BAR, other_bar()]),
+                           page([BAR, rest, rest]))
+    result = run(scan, tmp_path, first, second)
+    assert not [d for d in result.doubts if d.kind == two.ENGINES_DIFFER]
+    assert [(d.kind, d.measure) for d in result.doubts
+            if d.kind in (two.NOT_CHECKED, two.REREAD_DIFFERS)] == [
+        (two.REREAD_DIFFERS, 2), (two.NOT_CHECKED, 1)]
+    assert result.unchecked == 2
+
+
+def test_a_bar_with_some_of_the_file_s_notes_is_still_a_difference(scan, tmp_path):
+    """Its detail says "(empty)" too: no note the file lacks."""
+    first, second = _twice(page([BAR]), page([BAR]), page([note("C") + note("D")]))
+    result = run(scan, tmp_path, first, second)
+    assert [d.kind for d in result.doubts] == [two.ENGINES_DIFFER]

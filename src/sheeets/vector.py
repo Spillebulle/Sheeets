@@ -19,6 +19,9 @@ What this module does and does not know:
 - **A character's code is not a sign's name.**  The browser that printed one
   of the two real parts moved 21 of its music font's 38 characters into
   private codes, so the code a program wrote is not the code in the file.
+  Another had the same font numbered anew on every page: one code was a flat
+  on one page, a head on the next and a rest on the third (2026-12-04), and
+  there the outline says which characters are one (`same_signs`).
   Nothing here looks a code up in a table.  What a glyph *is* gets decided by
   whoever uses the layer, from what the first engine's detector called the
   ink at the same place (`glyph_classes`): the layer says "these 557 marks
@@ -32,9 +35,10 @@ What this module does and does not know:
 
 from __future__ import annotations
 
+import html
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Mapping, Sequence
 
@@ -44,7 +48,9 @@ import numpy as np
 PICTURE_MOST = 0.2
 # Fewer things drawn than this and the page is not a drawn page of music.
 FEWEST = 40
-_SUBSET = re.compile(r"^[A-Z]{6}\+")
+# The plus sign is there in the file and not always in the name the library
+# gives: one browser's PDF came back as "ZRSCPZ", three odd characters, the name.
+_SUBSET = re.compile(r"^[A-Z]{6}(?:\+|[^\x00-\x7f]{1,3})")
 
 
 @dataclass(frozen=True)
@@ -59,6 +65,7 @@ class Glyph:
     y: float
     size: float
     right: float = 0.0     # where the pen stood after it
+    outline: str = field(default="", compare=False, repr=False)
 
     @property
     def key(self) -> tuple[str, int]:
@@ -226,6 +233,13 @@ def _blank(text: str) -> bool:
     return not text or text.isspace() and ord(text[0]) >= 32
 
 
+def _sideways(direction: Sequence[float], code: int) -> bool:
+    """A letter or a digit of words set upright along the edge of the page: a
+    publisher's order number, whose digits were bar numbers of the lines they
+    ran past (2026-12-04).  A sign of a music font may be turned and is not."""
+    return abs(direction[0]) < 0.1 and 33 <= code <= 126
+
+
 def closer(pdf: str | Path, scale: float, zoom: float = 4.0):
     """A function that draws a piece of a page again, `zoom` times as large
     as the layer's pixels: (page, x0, y0, x1, y1) -> array of greys.  A
@@ -246,6 +260,69 @@ def closer(pdf: str | Path, scale: float, zoom: float = 4.0):
 
     look.close = document.close
     return look
+
+
+_OUTLINE = re.compile(r'<path id="(font_\d+_\d+)" d="([^"]*)"')
+_PLACED = re.compile(r'<use data-text="([^"]*)" xlink:href="#(font_\d+_\d+)" '
+                     r'transform="matrix\(([^)]*)\)"')
+
+
+def _outlines(sheet) -> dict[tuple[float, float], list[tuple[int, str]]]:
+    """Where each character of a page stands, in the page's points -> (its
+    code, its outline in the font's own units).  The library gives outlines
+    only with the page as SVG; 30 ms a page."""
+    svg = sheet.get_svg_image(text_as_path=1)
+    shapes = dict(_OUTLINE.findall(svg))
+    out: dict[tuple[float, float], list[tuple[int, str]]] = defaultdict(list)
+    for text, which, matrix in _PLACED.findall(svg):
+        text = html.unescape(text)
+        numbers = matrix.split(",")
+        if len(numbers) == 6 and shapes.get(which):
+            out[(round(float(numbers[4]), 1), round(float(numbers[5]), 1))].append(
+                (ord(text[0]) if text else 0, shapes[which]))
+    return out
+
+
+def _outline_at(placed: Mapping, x: float, y: float, code: int) -> str:
+    """The outline of the character with its pen at a place; "" where none or
+    more than one stands there."""
+    near = {found for dx in (0, -0.1, 0.1) for dy in (0, -0.1, 0.1)
+            for found in placed.get((round(round(x, 1) + dx, 1), round(round(y, 1) + dy, 1)), ())}
+    same = {shape for other, shape in near if other == code} or {shape for _o, shape in near}
+    return same.pop() if len(same) == 1 else ""
+
+
+OWN = 0xF0000              # a private plane: the codes `same_signs` hands out
+
+
+def same_signs(layers: Mapping[int, Layer]) -> list[str]:
+    """Give each sign one code on every page, in place, in the fonts where one
+    code is different signs on different pages; returns those fonts.
+
+    A font cut down page by page can be numbered from the start on each.
+    What tells the characters apart is then their outline, which is the same
+    wherever the font is.  A code that is a letter or a digit is left: it is
+    what the character says, and two cuts of one text font may differ."""
+    def private(code: int) -> bool:
+        return code <= 32 or 0x7F <= code < 0xA0 or 0xE000 <= code <= 0xF8FF or code >= OWN
+
+    drawn: dict[tuple[str, int], set[str]] = defaultdict(set)
+    for layer in layers.values():
+        for mark in layer.marks:
+            if mark.outline and private(mark.code):
+                drawn[mark.key].add(mark.outline)
+    fonts = sorted({font for (font, _code), shapes in drawn.items() if len(shapes) > 1})
+    given: dict[tuple, int] = {}
+    for page, layer in layers.items():
+        def one(glyph: Glyph) -> Glyph:
+            if glyph.font not in fonts or not private(glyph.code):
+                return glyph
+            sign = (glyph.font, glyph.outline) if glyph.outline else (*glyph.key, page)
+            return replace(glyph, code=given.setdefault(sign, OWN + len(given)))
+
+        layer.marks[:] = [one(mark) for mark in layer.marks]
+        layer.glyphs[:] = [one(glyph) for glyph in layer.glyphs]
+    return fonts
 
 
 def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
@@ -276,6 +353,7 @@ def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
             return None
         layer = Layer(scale=scale)
         left, top = sheet.rect.x0, sheet.rect.y0
+        placed = _outlines(sheet)
         for block in sheet.get_text("rawdict").get("blocks", []):
             if block.get("type") != 0:
                 continue
@@ -284,20 +362,22 @@ def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
                     name, size = family(span.get("font", "")), float(span.get("size", 0))
                     for char in span.get("chars", []):
                         text = char.get("c", "")
-                        if _blank(text):
+                        if _blank(text) or _sideways(line.get("dir", (1, 0)), ord(text[0])):
                             continue
                         x, y = char["origin"]
                         layer.glyphs.append(Glyph(
                             name, ord(text[0]), (x - left) * scale, (y - top) * scale,
-                            size * scale, (char["bbox"][2] - left) * scale))
+                            size * scale, (char["bbox"][2] - left) * scale,
+                            _outline_at(placed, x - left, y - top, ord(text[0]))))
         for span in sheet.get_texttrace():
             name, size = family(span.get("font", "")), float(span.get("size", 0))
             for code, shape, (x, y), box in span.get("chars", ()):
-                if code == 0x20:
+                if code == 0x20 or _sideways(span.get("dir", (1, 0)), code):
                     continue
                 layer.marks.append(Glyph(
                     name, code if code != 0xFFFD else NUMBERED + shape, (x - left) * scale,
-                    (y - top) * scale, size * scale, (box[2] - left) * scale))
+                    (y - top) * scale, size * scale, (box[2] - left) * scale,
+                    _outline_at(placed, x - left, y - top, code)))
         for path_drawn in sheet.get_drawings():
             filled = path_drawn.get("type") == "f"
             thick = float(path_drawn.get("width") or 0) * scale

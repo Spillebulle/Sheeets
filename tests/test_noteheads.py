@@ -276,6 +276,24 @@ def test_a_cross_no_second_witness_confirms_is_a_doubt_and_the_file_keeps_its_he
     assert doubt["suggestions"] and "x" in doubt["suggestions"][0]
 
 
+def test_crosses_the_page_shows_again_and_again_need_no_second_engine():
+    """The first engine has no cross of its own, so with the second engine left
+    out a photocopied drum kit came out with every head round: 465 crosses of
+    465 in one piece (2026-12-04).  Two on a line are still only a doubt, and
+    where a second engine read the page and saw none, it is a doubt too."""
+    bars = [_BAR, _BAR]
+    page = lambda n: ({1: _reading(*_tokens(bars[:n]))}, {1: _drawn(bars[:n])})
+    two, four = _score(_plain_bar()), _score(_plain_bar(), _plain_bar())
+    assert [d["kind"] for d in noteheads.as_printed(two, _spans(1), *page(1), None)] == [
+        noteheads.UNSURE]
+    found = noteheads.as_printed(four, _spans(2), *page(2), None)
+    assert _heads(four) == ["x", "normal", "x", "normal"] * 2
+    assert all(d["kind"] == noteheads.WRITTEN for d in found)
+    denied = _score(_plain_bar(), _plain_bar())
+    noteheads.as_printed(denied, _spans(2), *page(2), _score(_plain_bar(), _plain_bar()))
+    assert _heads(denied) == ["normal"] * 8
+
+
 def test_a_round_head_the_file_has_as_a_cross_is_a_doubt():
     """A cross copied from the second engine where the page prints a round
     head: 1 clean and 4 photocopied, each round in the key.  Said, not

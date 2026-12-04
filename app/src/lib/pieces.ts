@@ -15,8 +15,9 @@ export function deleteQuestion(piece: Piece): string {
   return `Delete “${piece.title}”${what}? This cannot be undone.`;
 }
 
-export async function rescan(api: Api, pieceId: string): Promise<Job> {
-  return (await api.post<{ job: Job }>(`/api/pieces/${pieceId}/rescan`)).job;
+/** `thorough`: the second engine reads it too, which takes about three times as long. */
+export async function rescan(api: Api, pieceId: string, thorough = false): Promise<Job> {
+  return (await api.post<{ job: Job }>(`/api/pieces/${pieceId}/rescan`, thorough ? { thorough } : undefined)).job;
 }
 
 export async function removePiece(api: Api, pieceId: string): Promise<void> {

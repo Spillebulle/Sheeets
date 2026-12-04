@@ -268,3 +268,17 @@ def test_a_single_upload_s_file_name_reaches_a_reader_that_takes_one(server, tmp
     piece(server, [("files", ("Nightfall Dances - Horn 1.pdf", _pdf(), "application/pdf"))])
     assert worker.run_once(server.worker, tmp_path / "work", read=read)
     assert names == ["Nightfall Dances - Horn 1"]
+
+
+def test_a_thorough_job_reaches_a_reader_that_takes_one(server, tmp_path):
+    asked = []
+
+    def read(source, out, workdir, title, progress, jobs, thorough=False):
+        asked.append(thorough)
+        return fake_read()(source, out, workdir, title, progress, jobs)
+
+    made = piece(server, [("files", ("a.pdf", _pdf(), "application/pdf"))])
+    assert worker.run_once(server.worker, tmp_path / "work", read=read)
+    server.device.post(f"/api/pieces/{made['piece']['id']}/rescan", json={"thorough": True})
+    assert worker.run_once(server.worker, tmp_path / "work", read=read)
+    assert asked == [False, True]
