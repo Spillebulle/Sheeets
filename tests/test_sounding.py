@@ -305,3 +305,101 @@ def test_five_temple_blocks_are_five_and_four_wood_blocks_four():
     five = [sounding._stroke(("temple",), at, "normal", 5, set(), (), (0, 2, 4, 6, 8))[0] for at in (0, 2, 4, 6, 8)]
     assert five == [f"temple{n}" for n in (1, 2, 3, 4, 5)]
     assert len({sounding._stroke(("wood",), at, "normal", 5, set(), (), (0, 2, 4, 6))[0] for at in (0, 2, 4, 6)}) == 4
+
+
+KICK, SNARE, HAT, CRASH, TOM = (note("x:F4", "quarter", 4), note("x:C5", "quarter", 4), note("x:G5", "quarter", 4, head="x"),
+                                note("x:C6", "quarter", 4, head="x"), note("x:E5", "quarter", 4))
+
+
+def staff(*measures, texts=(), name="Percussion"):
+    """Bars of a percussion staff and what each note is played with, bar by bar.
+    `texts`: (bar, note, kind, text)."""
+    tree = score(*measures, clef="percussion")
+    named(tree, name)
+    for bar, at, kind, text in reversed(texts):
+        do(tree, "text", measure=bar, note=at, kind=kind, text=text)
+    made = sounding.sound(tree)
+    return [[s[1] for s in made["strokes"] if start - 0.01 <= s[0] < end - 0.01] for _, start, end, _ in made["bars"]]
+
+
+def test_a_name_over_the_staff_is_for_its_own_line_and_the_others_keep_theirs():
+    """On a real part "Snare" over a groove made the bass drum's line a snare
+    drum too (18 strokes), and the hi-hat's crosses a rim."""
+    groove = KICK + HAT + SNARE + CRASH
+    assert staff(groove, groove, texts=[(1, 0, "instrument", "Snare")]) == [["kick", "hat", "kitsnare", "crash"]] * 2
+    assert staff(groove, groove, texts=[(1, 0, "instrument", "Kick drum")]) == [["kick", "hat", "kitsnare", "crash"]] * 2
+
+
+def test_a_staff_with_no_hi_hat_remembers_the_bass_drum_too():
+    beat = KICK + SNARE + KICK + SNARE
+    assert staff(beat, beat, texts=[(1, 0, "instrument", "S. Dr.")]) == [["bass", "snare"] * 2] * 2
+    assert staff(beat, beat, texts=[(0, 0, "instrument", "B. D."), (0, 1, "instrument", "S. Dr."), (1, 1, "instrument", "Field drum")])         == [["bass", "snare"] * 2, ["bass", "field"] * 2]
+
+
+def test_what_a_player_needs_for_a_part_is_not_what_the_percussion_staff_is():
+    """The part's name lists a tam-tam and a tambourine: about 450 strokes of
+    the hi-hat were played on the tam-tam."""
+    groove = KICK + HAT + SNARE + HAT
+    assert staff(groove, name="Glockenspiel, Percussion, Tam-tam, Tambourine, Bass Drum, Temple Blocks") == [["kick", "hat", "kitsnare", "hat"]]
+
+
+def test_toms_in_a_groove_are_not_its_bass_drum_and_four_on_the_spaces_are_toms():
+    groove = KICK + HAT + SNARE + TOM
+    assert staff(groove, groove, texts=[(1, 0, "instrument", "To toms")])[1][:3] == ["kick", "hat", "kitsnare"]
+    four = "".join(note(p, "quarter", 4) for p in ("x:F4", "x:A4", "x:C5", "x:E5"))
+    assert staff(KICK + SNARE + KICK + SNARE, four, texts=[(1, 0, "instrument", "4 Toms")])[1] == ["floor", "tom", "midtom", "hightom"]
+
+
+def test_one_instrument_alone_is_on_whatever_line_it_is_written():
+    beat, middle = KICK + SNARE + KICK + SNARE, SNARE * 4
+    for text, sound in (("B. D.", "bass"), ("Triangle", "triangle"), ("Sus. Cym.", "suspended"), ("Tam-tam", "tamtam")):
+        assert staff(beat, middle, texts=[(1, 0, "instrument", text)])[1] == [sound] * 4
+
+
+def test_a_cymbal_that_is_named_is_the_groove_s_cymbal_from_there():
+    groove = KICK + HAT + SNARE + CRASH
+    assert staff(groove, groove, groove, texts=[(1, 3, "expression", "China cym. if poss."), (2, 0, "instrument", "Snare")])         == [["kick", "hat", "kitsnare", "crash"]] + [["kick", "hat", "kitsnare", "china"]] * 2
+
+
+def test_to_an_instrument_that_is_named_again_where_it_begins_only_says_what_comes():
+    groove, after = KICK + HAT + SNARE + HAT, SNARE * 4
+    assert staff(groove, after, texts=[(0, 2, "instrument", "To Tamb."), (1, 0, "instrument", "Tambourine")]) == [["kick", "hat", "kitsnare", "hat"], ["tambourine"] * 4]
+
+
+def repeat_sign(tree, first, stop, count):
+    for at, kind in ((first, "start"), (stop, "stop")):
+        measures = tree.getroot().findall("part/measure")
+        if at < len(measures):
+            attributes = measures[at].find("attributes")
+            if attributes is None:
+                attributes = ET.Element("attributes")
+                measures[at].insert(0, attributes)
+            node = ET.SubElement(ET.SubElement(attributes, "measure-style"), "measure-repeat", type=kind)
+            node.text = str(count) if kind == "start" else None
+
+
+def test_the_bars_under_a_repeat_sign_are_the_bars_before_again():
+    """A sign that repeats four bars was four silent ones."""
+    one, two, silent = FOUR, note("G4", "whole", 16), note("bar", ticks=16)
+    tree = score(one, two, silent, silent, silent, silent, one)
+    repeat_sign(tree, 2, 6, 2)
+    made = sounding.sound(tree)
+    bars = [[n[2] for n in made["notes"] if b[1] <= n[0] < b[2]] for b in made["bars"]]
+    assert bars[0] != bars[1] and bars == [bars[0], bars[1]] * 3 + [bars[0]]
+    assert [b[0] for b in made["bars"]] == list(range(7))           # and it is those bars the player shows
+
+
+def test_what_an_engine_made_of_a_repeat_sign_is_not_played_and_its_loudness_is():
+    tree = score(FOUR, note("G4", "whole", 16), note("G4", "whole", 16), WHOLE)
+    repeat_sign(tree, 1, 3, 1)
+    do(tree, "dynamic", measure=0, onset="0", value="p")
+    do(tree, "dynamic", measure=2, onset="0", value="ff")
+    notes = heard(tree)
+    assert [n[2] for n in notes[:4]] == [n[2] for n in notes[4:8]] == [n[2] for n in notes[8:12]]
+    assert [notes[k][3] for k in (0, 4, 8)] == [50, 50, 106]
+
+
+def test_a_repeat_sign_with_nothing_before_it_is_left_alone():
+    tree = score(FOUR, FOUR)
+    repeat_sign(tree, 0, 1, 1)
+    assert len(heard(tree)) == 8

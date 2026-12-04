@@ -207,14 +207,14 @@ _WAYS = {
     "dead": "dead stroke, dead strokes, dead sticks, dead stick, deadstroke, dead stroked, press into bar, pressed",
     "motor": "motor on, with motor, w motor, con motore, avec moteur, mit motor, slow motor, fast motor, medium motor, motor slow, motor fast, vibrato on, with vibrato, w vib, motor",
     "nomotor": "motor off, no motor, without motor, senza motore, sans moteur, ohne motor, senza vibrato, no vib, no vibrato",
-    "plain": "ord, ordinario, nat, naturale, normal, norm, normale, as before, come prima, regular, modo ord, modo ordinario, ordinary, naturel, gewohnlich, vanlig, skin, on the skin, on skin, head, on head, on the head, centre, in the centre, center, in the center, snares",
+    "plain": "ord, ordinario, nat, naturale, normal, norm, normale, as before, come prima, regular, modo ord, modo ordinario, ordinary, naturel, gewohnlich, vanlig, skin, on the skin, on skin, head, on head, on the head, centre, in the centre, center, in the center, snares, non rim, no rim, not rim, off rim, off the rim",
 }
 
 # What joins names on a line and names nothing.
 _JOIN = frozenset("""to take change muta in and or then with on off the a an of from back now also same only solo soli tutti player players play plays
 1 2 3 4 5 6 7 8 9 one two three four five six high low large small medium med lg sm big higher lower highest lowest hi lo mid deep dark bright light heavy thin thick
 i ii iii iv as before for both each all set pair mounted opt optional if available ad lib new other same w over under il la le les un une di da en et und mit auf zu nach prendre prendete prende
-prend nehmen nimmt til ta bytt skift og med opt inch inches pitched unpitched indefinite tuned concert orchestral""".split())
+prend nehmen nimmt til ta bytt skift og med opt inch inches pitched unpitched indefinite tuned concert orchestral poss possible""".split())
 
 # One name, two instruments: it is taken as the first of them and asked about.
 EITHER = {"bells": ("glockenspiel", "chimes"), "bls": ("glockenspiel", "chimes"), "t b": ("chimes", "temple"), "tam": ("tamtam", "tambourine"), "blocks": ("wood", "temple"),

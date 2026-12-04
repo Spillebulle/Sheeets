@@ -89,7 +89,8 @@ somewhere to write.
 
 **Play** (Space) plays from the selected bar, with the changes not yet saved,
 and the page goes along. Beside it are slower and faster, a click on every
-beat, and which instruments sound. Repeats, endings, D.C. and D.S. are played;
+beat, and which instruments sound. Repeats, endings, D.C., D.S. and the signs
+that repeat one or more bars are played;
 dynamics, hairpins, accents, rolls and grace notes are heard. The same player
 is in the viewer, where the page turns by itself (`docs/viewer.md`).
 
@@ -102,7 +103,9 @@ Cym.", "Triangle") does the same where the name is known, and so do words for
 how it is played: *bowed*, *soft mallets*, *with brushes*, *snares off*, *on the
 rim*, *l.v.* and *damped*, until other such words, *ord.*, or another
 instrument. "To Perc." goes back to what the staff's places mean. On a
-five-line drum staff the place and the notehead say which drum it is.
+five-line drum staff the place and the notehead say which drum it is, and a
+name over it is for its own line: after "Snare" the bass drum's line is still
+the bass drum.
 
 It is for hearing what is written, not a performance. The tempo is the last
 metronome mark, or what a word like Allegro usually means, or 100 where there

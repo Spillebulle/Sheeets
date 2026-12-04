@@ -140,6 +140,35 @@ def played(tree: ET.ElementTree) -> list[int]:
     return out
 
 
+def copied(measures: list[ET.Element]) -> dict[int, int]:
+    """The bars that stand under a sign that repeats the one, two or four
+    before it, and the bar each of them is: {bar: bar}.
+
+    What such a bar holds itself is not played: it is empty, or what an engine
+    made of the sign."""
+    out: dict[int, int] = {}
+    first = many = 0
+    for k, measure in enumerate(measures):
+        for sign in measure.iterfind("attributes/measure-style/measure-repeat"):
+            many = (edits._int((sign.text or "").strip(), 0) or edits._int(sign.get("slashes"), 1) or 1) if sign.get("type") == "start" else 0
+            first = k
+        if many and first >= many:
+            at = first - many + (k - first) % many
+            out[k] = out.get(at, at)
+    return out
+
+
+def _own(measures: list[ET.Element], like: dict[int, int], tells) -> set[int]:
+    """The bars under a repeat sign from where something of their own stands
+    over them (a dynamic, another instrument): that holds, not the first time's."""
+    out, on = set(), False
+    for k, measure in enumerate(measures):
+        on = k in like and (on and k - 1 in like or any(tells(d) for d in measure.findall("direction")))
+        if on:
+            out.add(k)
+    return out
+
+
 # ------------------------------------------------------------ which instrument
 
 # Percussion is known by `instruments`, whose keys are the recordings' names
@@ -161,6 +190,7 @@ _OWN = {"celesta": "glockenspiel"}        # a name whose recording is another's
 # instrument as it is.  What is not here is played as ever.
 _WAYS = {
     "snare": {"snaresoff": "snareoff", "brush": "brush", "soft": "softsnare", "rim": "cross", "rimshot": "rim"},
+    "kitsnare": {"snaresoff": "snareoff", "brush": "brush", "soft": "softsnare", "rim": "kitcross", "rimshot": "kitrim"},
     "snareoff": {"snareson": "snare", "brush": "brush", "soft": "softsnare", "rim": "cross", "rimshot": "rim"},
     "piccolosnare": {"snaresoff": "snareoff", "brush": "brush", "rim": "cross", "rimshot": "rim"},
     "field": {"snaresoff": "tabor", "rim": "cross"}, "bass": {"shut": "bassshut"}, "tom": {"soft": "softtom", "rim": "cross"}, "framedrum": {"shut": "frameshut"},
@@ -229,6 +259,14 @@ def _kit(position: int, head: str) -> str:
             else "kithightom")
 
 
+# Where on a staff of drums an instrument has its place (`_kit`'s names for
+# them).  One that is not here stands wherever the music puts it.
+_SNARES = ("snare", "snareoff", "piccolosnare", "field", "marching", "tabor")
+_HANGING = ("crash", "suspended", "clash", "splash", "china", "stack", "sizzle")
+_TOMS = frozenset(("kitfloor", "kittom", "kitmidtom", "kithightom"))
+_HOME = {**dict.fromkeys(("bass", "bigdrum", "kick"), frozenset(("kick",))), **dict.fromkeys(_SNARES, frozenset(("kitsnare", "kitcross"))),
+         "tom": _TOMS, **dict.fromkeys(("hat", "openhat", "pedal"), frozenset(("hat", "openhat", "pedal"))),
+         **dict.fromkeys(("ride", "ridebell"), frozenset(("ride", "ridebell"))), **dict.fromkeys(_HANGING, frozenset(("crash",)))}
 _CYMBALS = ("clash", "suspended", "cymbalstick", "crash", "ride", "hat", "tamtam", "gong")
 
 
@@ -245,6 +283,62 @@ def _among(named: tuple[str, ...], position: int, head: str) -> str:
         return "bass"
     middle = [d for d in drums if d != "bass"]
     return middle[0] if middle else named[0]
+
+
+@dataclass
+class Uses:
+    """Where on the staff the notes are, for telling whose a place is."""
+    places: dict                    # {(drums, staff): every place under them}
+    turns: dict                     # {(which naming, staff): {(place, head)}}
+    others: dict                    # {(drums, staff): the kinds of place used where something else is asked for}
+    mostly: dict                    # {(drum, staff): the kind of place it is most at}
+
+
+NOWHERE = Uses({}, {}, {}, {})
+
+
+def _whose(now: "Asked", kit: tuple[str, ...], place: int, head: str, lines: int, staff: int, uses: Uses) -> tuple[str, ...]:
+    """The instrument a place on the staff is, as `_stroke` is told it.
+
+    A name over the staff is for its own place.  "Snare" in the middle of a
+    groove leaves the bass drum line a bass drum and the crosses on top a
+    hi-hat: measured on a real part, 18 strokes on the bass drum's line were
+    played as a snare drum and about 450 on the hi-hat's as a tam-tam, because
+    the last name said was the whole staff's."""
+    drums = tuple(d for d in now.drums if d != "kit")
+    if not drums or now.whole or lines < 5:
+        return now.drums or kit
+    kind, key = _kit(place, head), (now.drums, staff)
+    there = uses.turns.get((now.turn, staff), set())
+    kinds = {_kit(*one) for one in there}
+    mine = next((d for d in drums if kind in _HOME.get(d, ())), None)
+    if mine is not None:
+        # a drum kit's own snare drum, where it is played with the rest of the kit
+        return ("kit",) if kit and mine == "snare" and kinds - _HOME["snare"] else (mine,)
+    kept = next((d for d in reversed(now.before) if kind in _HOME.get(d, ()) or uses.mostly.get((d, staff)) == kind and kind in _TOMS), None)
+    rest = (kept,) if kept and not (kit and kept == "snare") else kit
+    if len(drums) > 1:
+        light = any(d in _CYMBALS for d in drums)
+        return rest if now.turn and kind in ("kick", "kitsnare", "hat", "ride", "crash") and not (head != "normal" and light) else now.drums
+    drum, others = drums[0], uses.others.get(key, set())
+    every = set(uses.places.get(key, ()))
+    if len(kinds) < 2 and not (kind in others and drum in _HOME and (head != "normal" or drum in _SNARES)):
+        return drums                                        # it is all there is
+    if drum in _HANGING:                                    # on the hi-hat's place where there is no hi-hat, or a plain head high up
+        return drums if kind == "kithightom" or kind in ("hat", "openhat", "ride") and kind not in others else rest
+    if drum == "tom":                                       # four toms on the four spaces are toms
+        row = sorted(p for p, h in there if h == "normal")
+        even = len(row) > 3 and len(row) == len(there) and all(b - a == 2 for a, b in zip(row, row[1:]))
+        return drums if even else rest
+    if drum in _HOME:
+        return rest
+    if drum in _SETS or drum == "cowbell":                  # a row of blocks is on every line; the crosses over it are not
+        if head != "normal" and any(h == "normal" for _, h in there):
+            return rest
+        return rest if kind == "kick" and len(_SETS.get(drum, ())) == 2 and all(p >= 4 for p in every if p > 1) else drums
+    if kind == uses.mostly.get((drum, staff)):
+        return drums
+    return rest if kind not in _TOMS or kept else drums
 
 
 # Sets of one instrument on one staff, the lowest first.
@@ -307,8 +401,10 @@ def _given(listed, name: str) -> dict[str, str]:
     return {key: _BAND.get(which, which) for key, which in out.items()}
 
 
-def _is_kit(part) -> bool:
+def _is_kit(part, frames) -> bool:
     """A staff of drums with no name: a kit has its hi-hat or ride on top."""
+    if not any(c[0] == "percussion" for f in frames for c in (f.clefs or {}).values()):
+        return False
     return any((note.findtext("notehead") or "") == "x" and (edits._position(note) or 0) >= 38 for note in part.iterfind("measure/note"))
 
 
@@ -464,7 +560,9 @@ def sound(tree: ET.ElementTree) -> dict:
     count = len(parts[0].findall("measure"))
     made = [edits.frames(p) for p in parts]
     read = [[streams.read(m, f) for m, f in zip(p.findall("measure"), fs)] for p, fs in zip(parts, made)]
-    lengths = [max((bars[k].length for bars in read if k < len(bars)), default=Fraction(4)) or Fraction(4) for k in range(count)]
+    signs = [copied(p.findall("measure")) for p in parts]
+    music = [[bars[like.get(k, k)] for k in range(len(bars))] for bars, like in zip(read, signs)]
+    lengths = [max((bars[k].length for bars in music if k < len(bars)), default=Fraction(4)) or Fraction(4) for k in range(count)]
     tempi: dict[int, list] = {}
     for part in parts:
         for k, found in _tempi(part).items():
@@ -503,32 +601,34 @@ def sound(tree: ET.ElementTree) -> dict:
         name = " ".join(((listed.findtext("part-name") if listed is not None else "") or "").split())
         drums = all(c[0] == "percussion" for f in made[p][:1] for c in (f.clefs or {1: ("G", 2, 0)}).values())
         out["parts"].append({"name": name, "sound": ((*_drums_of(name), "kit")[0]) if drums else _pitched_of(name) or "piano"})
-        levels = _levels(part, [read[p][k].length if k < len(read[p]) else Fraction(4) for k in range(count)])
+        levels = _levels(part, [music[p][k].length if k < len(music[p]) else Fraction(4) for k in range(count)])
         starts, total = [], ZERO
-        for bar in read[p]:
+        for bar in music[p]:
             starts.append(total)
             total += bar.length
         given = _given(listed, name)
-        kit = ("kit",) if not given and drums and not _drums_of(name) and _is_kit(part) else ()
+        kit = ("kit",) if not given and not _named(name) and _is_kit(part, made[p]) else ()
         asked = _asked(part, made[p], read[p], name)
-        used = _places(read[p], asked)
+        uses = _uses(read[p], asked)
+        measures = part.findall("measure")
+        louder = _own(measures, signs[p], lambda d: d.find("direction-type/dynamics") is not None or d.find("direction-type/wedge") is not None)
+        other = _own(measures, signs[p], lambda d: texts.kind_of(d) == "instrument" or texts.instrument_of(d) is not None)
         ties: dict[tuple, list] = {}        # what is still sounding, to be made longer
         for k, pieces in spans:
             if k >= len(read[p]):
                 continue
-            bar = read[p][k]
+            bar, like = music[p][k], signs[p].get(k, k)
             for (voice, staff), slots in bar.voices.items():
                 for slot in slots:
                     if not slot.notes or slot.rest:
                         continue
                     begin, end = when(pieces, slot.at), when(pieces, min(slot.end, lengths[k]))
-                    now = _at(asked[k], slot.at)
+                    now = _at(asked[k if k in other else like], slot.at)
                     line = levels.get(staff) or levels[1]
-                    def loud(share: float, line=line, at=starts[k] + slot.at, long=slot.length) -> float:
+                    def loud(share: float, line=line, at=starts[k if k in louder else like] + slot.at, long=slot.length) -> float:
                         return _level(line, at + long * Fraction(share).limit_denominator(64))
 
-                    _play(out, p, slot, begin, max(end, begin + 0.03), loud, made[p][k], staff, now, kit, given, ties, float(pieces[0][2]),
-                          used.get((now.drums, staff), ()))
+                    _play(out, p, slot, begin, max(end, begin + 0.03), loud, made[p][like], staff, now, kit, given, ties, float(pieces[0][2]), uses)
     out["notes"].sort(key=lambda n: n[0])
     out["strokes"].sort(key=lambda n: n[0])
     out["rolls"].sort(key=lambda n: n[0])
@@ -542,6 +642,37 @@ class Asked:
     pitched: str | None = None
     drums: tuple[str, ...] = ()
     ways: tuple[str, ...] = ()
+    before: tuple[str, ...] = ()          # the drums named before these, the last last: their places are still theirs
+    turn: int = 0                         # which naming this is, 0 the part's own
+    whole: bool = False                   # the part is this one instrument's
+
+
+def _named(name: str) -> tuple[str, ...]:
+    """The drums a part's name says its staff is.  "Glockenspiel, Percussion,
+    Tam-tam, Temple Blocks" says what the player needs, and "Percussion" among
+    them is the staff whose places are the instruments."""
+    return () if any(instruments.is_any(one) for one in re.split(r"[,;/&+]|\band\b", name)) else _drums_of(name)
+
+
+def _announced(bars) -> set[int]:
+    """The texts that only say what comes: "To Tamb." over the last bar of a
+    groove, "Tambourine" where it begins.  The notes between are still the
+    groove's."""
+    out, last = set(), None
+    for bar in bars:
+        for node in [*bar.head, *(h.element for h in bar.hung)]:
+            if node.tag != "direction" or texts.kind_of(node) not in ("instrument", "expression"):
+                continue
+            said = texts.spelled(node)
+            means = instruments.in_text(said) if instruments.is_change(said) else ()
+            means = "any" if instruments.is_any(said) or "kit" in means else means
+            if not means:
+                continue
+            to = instruments.asks_for(said) is not None
+            if last is not None and last[1] == means and not to:
+                out.add(id(last[0]))
+            last = (node, means) if to else None
+    return out
 
 
 def _asked(part, frames, bars, name) -> list[list[tuple[Fraction, Asked]]]:
@@ -552,16 +683,17 @@ def _asked(part, frames, bars, name) -> list[list[tuple[Fraction, Asked]]]:
     until another instrument is asked for."""
     says = part.find("measure/attributes/transpose") is not None
     clef = next(iter((frames[0].clefs if frames else {}).values()), ("G", 2, 0))
-    now = Asked(0 if says else _written(name, clef), _pitched_of(name), _drums_of(name), instruments.ways_in(name))
-    percussion = bool(instruments.in_text(name)) or clef[0] == "percussion" or "perc" in name.lower()
-    out = []
+    now = Asked(0 if says else _written(name, clef), _pitched_of(name), _named(name), instruments.ways_in(name), whole=len(_named(name)) == 1)
+    own, turn = now, 0
+    percussion = bool(instruments.in_text(name)) or "perc" in name.lower() or any(c[0] == "percussion" for f in frames for c in (f.clefs or {}).values())
+    out, coming = [], _announced(bars)
     for bar, frame in zip(bars, frames):
         line = [(ZERO, now)]
         for move in bar.measure.iterfind("attributes/transpose"):
             now = replace(now, shift=(edits._int(move.findtext("chromatic"), 0) or 0) + 12 * (edits._int(move.findtext("octave-change"), 0) or 0))
             line.append((ZERO, now))
         for at, node in [(ZERO, e) for e in bar.head] + [(h.at, h.element) for h in bar.hung]:
-            if node.tag != "direction":
+            if node.tag != "direction" or id(node) in coming:
                 continue
             kind, chosen = texts.kind_of(node), texts.instrument_of(node)
             if kind not in ("instrument", "expression") and chosen is None:
@@ -569,7 +701,8 @@ def _asked(part, frames, bars, name) -> list[list[tuple[Fraction, Asked]]]:
             said = chosen or texts.spelled(node)
             ways = instruments.ways_in(texts.spelled(node))
             if chosen is None and instruments.is_any(said):      # "To Perc.": as the part began
-                now = Asked(now.shift, now.pitched, _drums_of(name), ())
+                turn += 1
+                now = Asked(now.shift, now.pitched, own.drums, (), (), turn, own.whole)
                 line.append((at, now))
                 continue
             mallets, drums = _pitched_of(said), _drums_of(said)
@@ -578,7 +711,11 @@ def _asked(part, frames, bars, name) -> list[list[tuple[Fraction, Asked]]]:
                     continue                # another player's, over a cue
                 if mallets or drums:
                     shift = _written(said, clef) if mallets and not drums and not says else now.shift
-                    now = Asked(shift, mallets or now.pitched, drums or now.drums, ways)
+                    turn += 1
+                    before = now.before
+                    if drums:
+                        before = tuple(d for d in (*before, *now.drums) if d not in drums)
+                    now = Asked(shift, mallets or now.pitched, drums or now.drums, ways, before, turn, now.whole and not drums)
                     line.append((at, now))
                     continue
             if ways and not instruments.rest_of(said):
@@ -596,18 +733,31 @@ def _at(line: list[tuple[Fraction, Asked]], at: Fraction) -> Asked:
     return now
 
 
-def _places(bars, asked) -> dict[tuple, tuple[int, ...]]:
-    """The places on the staff an instrument's notes are at, through the part."""
-    out: dict[tuple, set[int]] = {}
+def _uses(bars, asked) -> Uses:
+    """Where the notes of a part are on the staff, by what is asked for there."""
+    out, under, count = Uses({}, {}, {}, {}), {}, {}
     for bar, line in zip(bars, asked):
         for (_voice, staff), slots in bar.voices.items():
             for slot in slots:
-                if slot.notes and not slot.rest:
-                    now = _at(line, slot.at)
+                if not slot.notes or slot.rest:
+                    continue
+                now = _at(line, slot.at)
+                for note in slot.notes:
+                    place = edits._position(note)
+                    if place is None or note.find("pitch") is not None:
+                        continue
+                    place, head = place - 30, (note.findtext("notehead") or "normal").strip()
+                    kind = _kit(place, head)
+                    out.turns.setdefault((now.turn, staff), set()).add((place, head))
+                    under.setdefault((now.drums, staff), set()).add(kind)
                     if len(now.drums) == 1:
-                        out.setdefault((now.drums, staff), set()).update(
-                            place - 30 for place in (edits._position(note) for note in slot.notes) if place is not None)
-    return {key: tuple(sorted(places)) for key, places in out.items()}
+                        out.places.setdefault((now.drums, staff), set()).add(place)
+                        tally = count.setdefault((now.drums[0], staff), {})
+                        tally[kind] = tally.get(kind, 0) + 1
+    out.places = {key: tuple(sorted(places)) for key, places in out.places.items()}
+    out.mostly = {key: max(tally, key=tally.get) for key, tally in count.items()}
+    out.others = {key: set().union(*(kinds for other, kinds in under.items() if other != key and other[1] == key[1])) for key in under}
+    return out
 
 
 def _written(name: str, clef) -> int:
@@ -628,7 +778,7 @@ def _pitch(note: ET.Element, shift: int) -> int | None:
     return int(12 * (octave + 1) + STEPS[step] + alter + shift)
 
 
-def _play(out, p, slot, begin, end, level, frame, staff, asked, kit, given, ties, speed, used) -> None:
+def _play(out, p, slot, begin, end, level, frame, staff, asked, kit, given, ties, speed, uses) -> None:
     head = slot.notes[0]
     marks = {n.tag for note in slot.notes for group in note.iterfind("notations/articulations") for n in group}
     hand = {n.tag for note in slot.notes for group in note.iterfind("notations/technical") for n in group}
@@ -645,7 +795,6 @@ def _play(out, p, slot, begin, end, level, frame, staff, asked, kit, given, ties
     percussion = (frame.clefs.get(staff) or ("G",))[0] == "percussion"
     ways = asked.ways + (("shut",) if "stopped" in hand else ())
     pitched = _played(asked.pitched or "piano", ways)
-    drum = asked.drums or kit
 
     def what(note) -> tuple[int | None, str, int]:
         """Its pitch, the recording, and how far off that."""
@@ -656,8 +805,12 @@ def _play(out, p, slot, begin, end, level, frame, staff, asked, kit, given, ties
         if named is not None and named.get("id") in given:
             return None, given[named.get("id")], 0
         position = edits._position(note)            # on a percussion staff the bottom line is E4
-        return None, *_stroke(drum, (position if position is not None else 34) - 30, (note.findtext("notehead") or "normal").strip(),
-                              frame.lines.get(staff, 5), hand, asked.ways, used)
+        place, shape, lines = (position if position is not None else 34) - 30, (note.findtext("notehead") or "normal").strip(), frame.lines.get(staff, 5)
+        drum = _whose(asked, kit, place, shape, lines, staff, uses)
+        used = uses.places.get((drum, staff), ())
+        if drum == ("tom",) and not asked.whole:            # what else was played under the name is no tom
+            used = tuple(at for at in used if _kit(at, "normal") in _TOMS)
+        return None, *_stroke(drum, place, shape, lines, hand, asked.ways, used)
 
     def one(note, at, long, loud) -> None:
         pitch, sound, off = what(note)

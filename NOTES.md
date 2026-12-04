@@ -11665,3 +11665,33 @@ out. The owner's ear is the only check on whether they are the *right* sounds.
   A line is asked about as a name misread at 0.75 alike as a whole: of 26 names with
   a letter or two wrong, one was not found ("Vih."); of 50 other lines of a part,
   "battle", "clock" and "bells up" are asked about.
+
+### Whose line it is, and the sign that repeats bars (2026-12-04)
+
+The owner listened to a real part and reported two things. Neither was in any
+figure: every stroke had a recording, and the sound of a wrong drum is as well
+formed as the right one's.
+
+**The last name said was the whole staff's.** "Snare" over a groove made the
+bass drum's line a snare drum, and after "To Perc." the staff was the part's
+*name*, a list of what the player needs ("Glockenspiel, Percussion, Tam-tam,
+..."), so the hi-hat's crosses were a tam-tam (about 450 strokes) and the snare
+drum's line a tambourine. Now a name is for its own place on the staff
+(`sounding._HOME`, `_whose`); the other places keep what was named there
+before, else a drum kit's or an orchestra's. An instrument with no place of its
+own (triangle, tam-tam, whip) has the place it is written at most. One that is
+alone under its name is on whatever line that is, as a bass drum on the middle
+line. Four toms on the four spaces are toms; two toms beside a bass drum are
+not. `_announced`: "To Tamb." followed by "Tambourine" only says what comes;
+the notes between were changed too early. Checked by listing every place, head
+and recording under each of 39 namings of that part and reading the list.
+
+Not settled: "Sec." and "l.v." hold until another name, where they are often
+for one note. A part whose file names no instrument and has a treble clef over
+its percussion is still played as a piano.
+
+**The sign that repeats the last N bars** was silent: `<measure-repeat>` was
+drawn and not read. `copied` gives each bar under it the bar it is. What the
+bar holds itself is not played, being empty or what an engine made of the
+sign; a dynamic or a change of instrument of its own does hold. The player
+still shows the bars under the sign, not the ones they repeat.
