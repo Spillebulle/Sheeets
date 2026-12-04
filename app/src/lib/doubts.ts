@@ -33,66 +33,55 @@ export type Doubt = {
 
 export const KINDS: Record<string, string> = {
   "bar-length": "This bar does not add up to its time signature.",
-  "readings-disagree": "Two readings of the page differ in this bar.",
-  "rest-and-notes": "A whole-bar rest sits beside written notes.",
-  "voice-rests-alone": "One voice rests the whole bar while another plays.",
+  "readings-disagree": "Two readings of this bar differ.",
+  "rest-and-notes": "Notes and a whole-bar rest at the same time.",
+  "voice-rests-alone": "A whole-bar rest beside another voice's notes.",
   "signature-flicker": "A key or clef changes for one line and changes back.",
-  "instrument": "It is not certain which instrument is played from here.",
+  "instrument": "Which instrument is played from here?",
   "key-change-late": "A new key appears at the start of a line with no change read before it.",
   "parts-changed": "This page has a different number of parts from the others.",
-  "page-failed": "Nothing could be read from this page.",
-  "structural-repair": "Something that is not music was fixed so the file opens.",
+  "page-failed": "No music was read from this page.",
+  "structural-repair": "The file was repaired so that it opens.",
   "metre": "The time signature was corrected to what its bars add up to.",
-  "bar-count": "The bar numbers printed on the page say a different number of bars.",
+  "bar-count": "The bars do not fit the bar numbers printed on the page.",
   "rehearsal-marks": "Rehearsal letters on the page: check where they were put.",
-  "text": "Words in the file that nothing checked.",
+  "text": "Words in the file that nothing has checked.",
   "staff-text": "Words printed above and below the staff: tempo, how to play, which instrument.",
   "one-instrument": "One staff per line was read as several parts.",
   "drum-notation": "This percussion page was read again for drum notation.",
-  "engines-differ": "The two engines read this bar differently.",
-  "noteheads-from-second-engine": "Notehead shapes were taken from the second engine.",
-  "noteheads-as-printed": "Noteheads in this bar were written in the shapes the page prints.",
-  "notehead-differs": "The page prints a different notehead shape here from the one in the file.",
-  "printed-signature": "The page prints a different time or key signature here from the one in the file.",
-  "detections-differ": "What the first engine saw printed in this bar is not what it wrote.",
-  "split-bar": "These bars look like one printed bar cut in pieces.",
-  "cut-off-line": "A line at the edge of the image is cut off and may belong to another system.",
-  "missing-bars": "The first engine saw more bars on this page than it wrote.",
-  "engines-write-differently": "The two engines read the same notes here and wrote them under different clefs.",
-  "second-engine-wrote": "The second engine wrote this file, because the first one split the parts differently on each page.",
+  "engines-differ": "Two programs read this bar differently.",
+  "noteheads-from-second-engine": "Notehead shapes were taken from another reading.",
+  "noteheads-as-printed": "Noteheads were set to the shape on the page.",
+  "notehead-differs": "The page may print another notehead shape here.",
+  "printed-signature": "The page may print another time or key signature here.",
+  "detections-differ": "Something seen on the page in this bar is not in the file.",
+  "split-bar": "These bars may be one bar on the page.",
+  "cut-off-line": "A line at the edge of the picture is cut off.",
+  "missing-bars": "Bars on the page may be missing from the file.",
+  "engines-write-differently": "Two readings have different clefs here.",
+  "second-engine-wrote": "This whole file comes from another reader than usual.",
   "written-as-printed": "The page prints something here that is not in the file.",
-  "rhythm-as-printed": "The note heads and beams the first engine saw spell another rhythm for this bar than its file has.",
+  "rhythm-as-printed": "The page may print another rhythm here.",
   "roll-not-written": "The page marks rolls here that are not in the file.",
-  "rest-count-unread": "The page prints a rest of several bars here and the file has one bar or none.",
-  "rest-count-differs": "The number printed over this rest is not the length it has in the file.",
-  "front-matter": "The title, the names or a movement's heading: what was read, and where it was put.",
-  "octave-clef": "This staff has a clef with an 8 or a 15 on it, and the first engine can take one for the other.",
+  "rest-count-unread": "A long rest is too short in the file.",
+  "rest-count-differs": "Is this rest the right length?",
+  "front-matter": "A title, a name or a heading.",
+  "octave-clef": "Is the small number at this clef right?",
   "repeat-signs": "Bars printed as a repeat sign were written out as the bar before them.",
   "repeat-sign-unread": "This bar is empty in the file and may be a repeat sign.",
   "two-bar-repeat": "A two-bar repeat sign was written as one bar.",
   "multi-bar-repeat": "The page prints one sign for several bars played again; they are not written out.",
-  "drawing-differs": "The page's own drawing has something else in this bar than the file.",
-  "head-not-read": "The page draws more notes in this bar than were read.",
-  "repeat-sign-in-notes": "A repeat sign was seen among this bar's notes: it may print a beat repeat.",
-  "bar-put-in": "This bar was missing from the first engine's file and was put in from the second engine.",
-  "not-checked": "The second engine did not check these bars.",
-  "second-reading-differs": "The page was read twice, and the two readings differ in this bar.",
-  "one-line-staff": "Staves here are printed on one line. They were read with four lines drawn round them.",
+  "drawing-differs": "This bar differs from the page.",
+  "head-not-read": "Notes on the page are missing from the file.",
+  "repeat-sign-in-notes": "There may be a repeat sign among these notes.",
+  "bar-put-in": "This bar was put in: only one reading had it.",
+  "not-checked": "These bars were only read once.",
+  "second-reading-differs": "Two readings of this bar differ.",
+  "one-line-staff": "These staves have one line instead of five.",
 };
 
 export function groupLabel(kind: string): string {
   return KINDS[kind] ?? "Something to check.";
-}
-
-/**
- * What a row says of its doubt.  One kind covers everything set to what the
- * page prints (a key, a clef, a rest's length, a fermata, a double barline),
- * and the reading names the one it was: that is said, so a list of forty such
- * rows is not forty times the same line.  With nothing done the kind says so.
- */
-export function sentence(doubt: Pick<Doubt, "kind" | "resolved">): string {
-  return doubt.kind === "written-as-printed" && doubt.resolved
-    ? `Changed to what the page prints: ${doubt.resolved}.` : groupLabel(doubt.kind);
 }
 
 // What a doubt can offer to put in the file, as the server names it (OFFERS in

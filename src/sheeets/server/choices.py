@@ -28,19 +28,19 @@ from fractions import Fraction
 from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
-from .. import decisions, witness
+from .. import decisions, edits, streams, witness
 from ..recognize.engines import systems_from_reading
 from . import offers, render
 
 # Part of the cache key: change it when what is drawn, or how, changes.
-DRAWN = "2"
+DRAWN = "5"
 
 FILE = "file"
 # The words on each card.  "file" is always the first.
 LABELS = {
-    FILE: "As in the file",
+    FILE: "In the file",
     "second-engine-bar": "Second engine",
-    "second-reading-bar": "Read again",
+    "second-reading-bar": "Second reading",
     "rhythm-as-printed": "Rhythm as printed",
     "put-bar-in": "With the bar put in",
     "take-bar-out": "Without this bar",
@@ -179,7 +179,19 @@ def excerpt(tree: ET.ElementTree, part_id: str, first: int, last: int, prefix: s
             note.set("id", name)
             named.append((name, index, what))
         out.append(measure)
+    _as_it_sounds(out)
     return ET.tostring(root, encoding="unicode"), named
+
+
+def _as_it_sounds(part: ET.Element) -> None:
+    """Give every note the sign it needs to be read as what it is.  A note
+    the file has as a flat and prints without one was drawn like the page's
+    natural, and the doubt about it looked like two pictures of one thing."""
+    try:
+        for measure, frame in zip(part.findall("measure"), edits.frames(part)):
+            streams.accidentals(measure, frame)
+    except Exception:            # a bar that cannot be followed is drawn as it is
+        pass
 
 
 def differing(mine: list[tuple], theirs: list[tuple]) -> tuple[set[str], set[str]]:

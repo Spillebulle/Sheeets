@@ -1,0 +1,115 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { about, difference, keySaid, warningsSaid } from "./about";
+
+const of = (kind: string, detail = "", resolved = "", suggestions: string[] = []) => about({ kind, detail, resolved, suggestions });
+const all = (a: { title: string; text: string; ask: string }) => `${a.title} ${a.text} ${a.ask}`;
+
+describe("what a doubt is about, in words", () => {
+  const kinds: string[] = JSON.parse(readFileSync("../tests/doubt_kinds.json", "utf8"));
+
+  it("every kind says something whatever its detail is, and asks a question", () => {
+    for (const kind of [...kinds, "something-new"]) for (const resolved of ["", "done somehow"]) {
+      const said = of(kind, "words of a shape nothing here knows", resolved);
+      expect(said.title, kind).toMatch(/^[A-Z“].*[.?”]$/);
+      expect(said.text, kind).toMatch(/[.”]$/);
+      expect(said.ask, kind).toMatch(/^[A-Z].*\?$/);
+      expect(all(said), kind).not.toMatch(/—|undefined|NaN|engine's own|detector|\(s\)/);
+    }
+  });
+
+  it("the reader's own language is never shown", () => {
+    // Shapes taken from real readings.  Each of them was shown as it stands.
+    const real: [string, string, string?, string[]?][] = [
+      ["bar-length", "adds up to 5/4 of a whole note where the metre asks for 3/4", "", ["voice 1 was 2/3 of a bar too long; 2/3 of rest was taken out"]],
+      ["second-reading-differs", "copisteria read this bar twice, the second time with its other detector, and the two differ: this file has D#5@0+0.5 Bb4@1.5+0.25 where its second reading has D5@0+0.5 B4@1.5+0.25 Bb4@1.75+0.25; the page's own drawing differs from the file: the page draws 15 head(s) in this bar and the file has 14 note(s)"],
+      ["engines-differ", "read twice and the two differ: main reading has Bb4@0+1.33333 where the reading at audiveris has Bb4@0+2 Gb4@2+2; copisteria, reading the page again with its other detector, read this bar differently from its first reading"],
+      ["detections-differ", "copisteria's reading of the page has different notes here from its file: read and not written 1 eighth, 4 16th", "", ["note values as read: 2 eighth, 8 16th"]],
+      ["missing-bars", "copisteria's own barlines count 5 bars in line 4 of page 1 and the file holds 4; audiveris has 5 there, and a bar before bar 27 that the file has not: x:C5@0+0.5.  Not put in: as audiveris read it, it does not add up"],
+      ["notehead-differs", "the page prints a triangle notehead, point down, that nothing else here confirms at B4@0.25, B4@0.75; the file was not changed"],
+      ["bar-count", "page 4 system 8: 4 bar(s) the page has and the recognition does not; nothing was put in, so every bar after this system is numbered 4 too low"],
+      ["two-bar-repeat", "copisteria saw a two-bar repeat sign here (multiRpt 0.96) and wrote one bar"],
+    ];
+    for (const [kind, detail, resolved, suggestions] of real) {
+      expect(all(of(kind, detail, resolved, suggestions)), kind).not.toMatch(/copisteria|audiveris|detector|@\d|\(s\)|whole note|voice 1|multiRpt|system|recognition|head\(/i);
+    }
+  });
+
+  it("a bar that does not add up says how long it is and which way to look", () => {
+    const long = of("bar-length", "adds up to 5/4 of a whole note where the metre asks for 3/4");
+    expect(long.title).toBe("Too many beats in this bar.");
+    expect(long.text).toContain("lasts 5 quarter notes, and the time signature asks for 3 quarter notes");
+    expect(of("bar-length", "adds up to 3/8 of a whole note where the metre asks for 1/2").text).toContain("lasts 1½ quarter notes");
+    expect(of("bar-length", "adds up to 1/4 of a whole note where the metre asks for 1/2").text).toContain("lasts 1 quarter note,");
+    expect(of("bar-length", "adds up to 1/3 of a whole note where the metre asks for 1/2").text).toBe("Look for a note or rest that is missing, or that is too short.");
+    expect(of("bar-length", "adds up to 0 of a whole note where the metre asks for 1/2").ask).toBe("Is this bar empty on the page too?");
+  });
+
+  it("two readings are told apart by what a person would look for", () => {
+    expect(difference("C5@0+1", "D5@0+1")).toBe("The rhythm is the same and the pitch of 1 note differs.");
+    expect(difference("C5@0+1 D5@1+1", "C5@0+0.5 D5@0.5+1")).toBe("The pitches are the same and the rhythm differs.");
+    expect(difference("C5@0+1", "C5@0+2")).toBe("The pitches are the same and the note lengths differ.");
+    expect(difference("(empty)", "C5@0+1 D5@1+1")).toBe("The second reading has 2 notes more than the file.");
+    expect(difference("x:C5@0+1", "C5@0+1")).toBe("The notes are the same, with another notehead.");
+    expect(difference("C5@0+1", "(empty)", "the second engine")).toBe("The file has 1 note more than the second engine.");
+    expect(difference("(empty)", "(empty)")).toBe("");
+  });
+
+  it("what the page's own drawing has is said in words", () => {
+    const one = of("drawing-differs", "this bar was read from the page's own drawing and the file has another: at beat 4 the note sounds natural by the signs drawn and the file has it flat");
+    expect(one.title).toBe("A note is flat in the file and natural on the page.");
+    expect(one.text).toContain("beat 4");
+    const two = of("drawing-differs", "this bar was read from the page's own drawing and the file has another: the page draws 1 rest(s) in this bar and the file has 2");
+    expect(two.text).toBe("The page has 1 rest in this bar and the file has 2.");
+  });
+
+  it("a note that is missing is pointed at", () => {
+    const said = of("head-not-read", "the page draws 12 heads in this bar and the file has 11 notes: head 8 from the left, in the PDF's own drawing, has no note here.  No reading holds it, so nothing was put in", "",
+      ["write the missing note in from the page: 16th at beat 2.75, with which the bar fills 3/4"]);
+    expect(said.title).toBe("A note on the page is missing from the file.");
+    expect(said.text).toContain("number 8 on the page");
+    expect(said.text).toContain("a sixteenth note at beat 2.75");
+    const more = of("head-not-read", "the page draws 9 heads in this bar and the file has 6 notes: head 2, head 5, head 8 from the left, in the PDF's own drawing, has no note here");
+    expect(more.title).toBe("3 notes on the page are missing from the file.");
+    expect(more.text).toContain("number 2, 5 and 8 on the page are not");
+  });
+
+  it("keys and clefs have their names", () => {
+    expect([keySaid("0"), keySaid("-1"), keySaid("3")]).toEqual(["no sharps or flats", "1 flat", "3 sharps"]);
+    expect(of("signature-flicker", "the clef changes for this one system and changes back at the next ('F 4' -> 'G 2' -> 'F 4'); if the page does not print a change, …").title)
+      .toBe("Does this line really have the treble clef?");
+    expect(of("key-change-late", "the key signature changes ('-2' -> '0') at the head of the next system, bar 38, and no change was read on this line").text)
+      .toContain("from 2 flats to no sharps or flats at bar 38");
+  });
+
+  it("words are quoted whole, with an apostrophe in the sentence round them", () => {
+    const said = of("staff-text", "3 text(s) above and below the staff written at their bars as the file's own text has them: bar 63 'Slower'; bar 70 'con l'arco'; bar 71 'To Tri.'", "written as the page prints them");
+    expect(said.text).toContain("“Slower”, “con l'arco” and “To Tri.”.");
+    const title = of("front-matter", "title read as 'Grnad Mrach' (read from the image, 0 % sure) and not written: the words were not read cleanly; the file's name spells those words 'Grand March'");
+    expect(title.title).toBe("Is the title “Grnad Mrach”?");
+    expect(title.text).toContain("suggests “Grand March”");
+  });
+
+  it("every question is answered by yes where the file is right", () => {
+    // "Yes" is stored as right and "No" as wrong, so no question may be the other way round.
+    expect(of("missing-bars", "copisteria's file holds 54 bars from page 1, and its own detections show 56 on the page").ask).toBe("Are all the bars of this page in the file?");
+    expect(of("engines-differ", "the reading at audiveris has 3 bar(s) just before this one that this file does not: a bar's rest").ask).toBe("Are all the bars in the file?");
+    expect(of("split-bar", "bars 34 to 35 look like one printed bar cut in 2 pieces").ask).toBe("Does the page have a barline between them?");
+    expect(of("rest-count-differs", "the file has a rest of 4 bars here and the number over it on the page reads 1; the file is unchanged").ask).toBe("Does the page print 4, as the file has?");
+  });
+
+  it("a doubt the drawing settled says so", () => {
+    const said = of("engines-differ", "the reading at audiveris has no bar here at all", "the page's own drawing agrees with the file");
+    expect(said.text).toContain("nothing to do");
+    expect(said.ask).toBe("Does the file match the page now?");
+  });
+
+  it("a change to what the page prints says which change it was", () => {
+    expect(of("written-as-printed", "", "fermata written as the page draws it").title).toBe("Changed to what the page prints: fermata written as the page draws it.");
+  });
+
+  it("a warning is said once, without engines' names", () => {
+    expect(warningsSaid(["page 1 (deskew reading): copisteria found no music on page001-deskew.png", "page 1 (again reading): copisteria found no music on x.png", "audiveris was not run"]))
+      .toEqual(["No music was found on page 1.", "The second engine was not run"]);
+  });
+});

@@ -599,7 +599,7 @@ out. `tools/make_sounds.py` says where each one comes from and cuts them to size
 ## Tests
 
 ```console
-python -m pytest          # 1,975 tests, no score and no OMR engine required
+python -m pytest          # 1,986 tests, no score and no OMR engine required
 ```
 
 ## Licence

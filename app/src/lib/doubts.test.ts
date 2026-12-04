@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { KINDS, groupLabel, offer, reviewOrder, sentence, summary, taken, target, type Doubt } from "./doubts";
+import { KINDS, groupLabel, offer, reviewOrder, summary, taken, target, type Doubt } from "./doubts";
 
 const base: Doubt = {
   index: 0, kind: "engines-differ", detail: "", page: null, part: null, staff: null,
@@ -27,16 +27,9 @@ describe("doubts", () => {
     expect(fromEngine.length).toBeGreaterThan(30);
     expect([...Object.keys(KINDS)].sort()).toEqual([...fromEngine].sort());
     for (const kind of fromEngine) {
-      expect(groupLabel(kind)).toMatch(/^[A-Z].*\.$/);
+      expect(groupLabel(kind)).toMatch(/^[A-Z].*[.?]$/);
       expect(groupLabel(kind)).not.toContain("—");
     }
-  });
-
-  it("a change to what the page prints says which change it was", () => {
-    expect(sentence({ kind: "written-as-printed", resolved: "fermata written as the page draws it" }))
-      .toBe("Changed to what the page prints: fermata written as the page draws it.");
-    expect(sentence({ kind: "written-as-printed", resolved: "" })).toBe(KINDS["written-as-printed"]);
-    expect(sentence({ kind: "missing-bars", resolved: "x" })).toBe(KINDS["missing-bars"]);
   });
 
   it("an unknown kind still gets a sentence", () => {

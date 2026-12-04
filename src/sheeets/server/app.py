@@ -31,7 +31,7 @@ from pydantic import BaseModel
 
 from .. import __version__, decisions, dropped_bars
 from ..review import order as reading_order
-from . import auth, choices, details, editing, jobs, offers, render
+from . import auth, choices, details, editing, evidence, jobs, offers, render
 from . import feedback as feedback_routes
 from . import viewer as viewer_routes
 from .config import Settings
@@ -785,6 +785,10 @@ def create_app(settings: Settings) -> FastAPI:
         """What this doubt lets a person choose between, each drawn as music,
         and where its bar is on the scan.
 
+        `places` is what the doubt is about, on the page and as both readings
+        have it (`evidence.py`), for every doubt but one about the whole piece;
+        where there are `choices` they show the readings and it is the page only.
+
         `choices` is empty for a doubt with no alternative that can be drawn;
         otherwise the first is the bar as the file has it and the others are
         the bar as each offer would leave it (`choices.py`), the notes that
@@ -801,14 +805,34 @@ def create_app(settings: Settings) -> FastAPI:
         doubt = listed[index]
         wide = doubt.get("kind") in ("missing-bars", dropped_bars.KIND)
 
-        def said(found: list) -> bytes:
-            return json.dumps({"index": index, "choices": found,
-                               "scan": scan_of(doubt, boxes_of(row), wide)}).encode()
+        def said(found: list, places: list) -> bytes:
+            scan = scan_of(doubt, boxes_of(row), wide)
+            if places and (scan is None or scan["box"] is None):
+                scan = {"page": places[0]["page"],
+                        "box": places[0]["box"] if places[0]["box"] != evidence.WHOLE else None}
+            return json.dumps({"index": index, "choices": found, "scan": scan,
+                               "places": places}).encode()
+
+        def size_of(page: int):
+            source, inner = page_source(row["piece_id"], page)
+            try:
+                return render.scan_page_size(store.blob_path(source["sha"]),
+                                             source["media_type"], inner)
+            except Exception:
+                return None
 
         def make() -> bytes:
             tree, second, seen, paired, own, own_paired = opened(row)
-            return said(choices.choices(tree, report, index, second=second, seen=seen,
-                                        paired=paired, own=own, own_paired=own_paired))
+            found = choices.choices(tree, report, index, second=second, seen=seen,
+                                    paired=paired, own=own, own_paired=own_paired)
+            try:
+                places = evidence.Evidence(tree, report, boxes_of(row), size_of,
+                                           own, own_paired).places(doubt)
+            except Exception as exc:       # the choices are worth having without it
+                print(f"evidence: doubt {index} of version {version_id} could not be shown "
+                      f"({type(exc).__name__}: {exc})", file=sys.stderr)
+                places = []
+            return said(found, places)
 
         try:
             data = cached(version_id, f"choices{choices.DRAWN}", index, 0, make)
@@ -817,7 +841,7 @@ def create_app(settings: Settings) -> FastAPI:
             # in the log and not kept, so a repaired server draws it.
             print(f"choices: doubt {index} of version {version_id} could not be drawn "
                   f"({type(exc).__name__}: {exc})", file=sys.stderr)
-            data = said([])
+            data = said([], [])
         return Response(data, media_type="application/json")
 
     # ------------------------------------------------------------ worker

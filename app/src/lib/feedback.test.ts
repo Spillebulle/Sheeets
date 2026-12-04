@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  MISSING, answers, barSentence, barState, changeLine, columnState, onScan, partOfStaff,
+  MISSING, barSentence, barState, changeLine, columnState, onScan, partOfStaff,
   progress, rangeUpTo, remarkLine, sendState, type PieceFeedback, type Remark,
 } from "./feedback";
 import { summary, type Doubt } from "./doubts";
@@ -123,11 +123,6 @@ describe("sending", () => {
 });
 
 describe("the answers on a doubt", () => {
-  it("only a doubt that suggests something can be answered that its suggestion is right", () => {
-    expect(answers(doubt).map((a) => a.state)).toEqual(["unclear"]);
-    expect(answers({ ...doubt, suggestions: ["audiveris: x"] }).map((a) => a.state)).toEqual(["suggestion", "unclear"]);
-    expect(answers({ ...doubt, suggestions: ["x"], resolved: "used it" }).map((a) => a.state)).toEqual(["unclear"]);
-  });
 
   it("a suggestion called right is still a bar to fix in the summary", () => {
     const version = { doubts: [{ ...doubt, state: "suggestion" as const }], warnings: [], readings: {}, provenance: { engines: "copisteria" } };

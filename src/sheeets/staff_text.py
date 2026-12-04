@@ -105,7 +105,8 @@ _TEMPO_WORDS = (
     "sostenuto", "tranquillo", "pesante", "freely", "broadly", "steady", "hold", "back")
 _TO_AN_INSTRUMENT = re.compile(r"^\(?\s*(to|take|change to|muta in|switch to|pick up|"
                                r"prendre|nimmt)\b", re.I)
-_FOOT = re.compile(r"©|\(c\)|copyright|rights reserved|www\.|https?:|@", re.I)
+_FOOT = re.compile(r"©|\(c\)|copyright|rights reserved|www\.|https?:|@"
+                   r"|\bis[mbs]n\b|\border\s*(?:no|num|nr)|\bordren", re.I)
 _ABOUT = re.compile(rf"^\s*(?:(?:c|ca|circa|approx)\.?\s*)?{NOTE}", re.I)
 _REHEARSAL = re.compile(r"^(?:[A-Z]{1,2}|[A-Z]\d)$")
 _CHORD = re.compile(r"^[A-G][#b♯♭]?(?:maj|min|m|M|dim|aug|sus|add|°|ø|\+|-|Δ)?\d{0,2}"
@@ -160,6 +161,13 @@ class Placed:
 
 
 # ------------------------------------------------------------ the PDF's words
+
+
+def _sideways(line: Printed) -> bool:
+    """Whether the words run up the margin, as a shop's line about who bought
+    the copy does: no marking for a player is printed so."""
+    x0, y0, x1, y1 = line.box
+    return len(line.text) > 4 and y1 - y0 > 3 * (x1 - x0)
 
 
 def _is_music(font: str) -> bool:
@@ -847,7 +855,8 @@ def place(lines: Sequence[Printed], staves: Sequence[tuple[float, float]],
     # read, and eight texts over them, three of them tempos, went unsaid.
     head = min((top for top, _bottom in staves), default=0.0)
     for f in found:
-        if f not in near and f[1] != "rehearsal" and f[0].box[1] > head                 and not _FOOT.search(f[0].text) and not (weak and weak(f[0])):
+        if f not in near and f[1] != "rehearsal" and f[0].box[1] > head and not _sideways(f[0]) \
+                and not _FOOT.search(f[0].text) and not (weak and weak(f[0])):
             out.append(Placed(f[0], f[1], f[3], None, None, staff=None,
                               why="it stands at no staff that was found on the page"))
     for line, kind, staff, above, _far in sorted(near, key=lambda f: (f[0].box[1], f[0].box[0])):

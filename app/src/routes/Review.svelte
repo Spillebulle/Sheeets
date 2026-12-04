@@ -7,9 +7,10 @@
   import { tick } from "svelte";
   import { OFFERS, reviewOrder, summary, target, type Doubt } from "../lib/doubts";
   import {
-    canUndo, doneLine, headings, keyMeaning, neighbour, nextToAnswer, request, sameBar, staysPut, toAnswer,
+    canUndo, doneLine, headings, keyMeaning, marksOn, neighbour, placesOf, nextToAnswer, request, sameBar, staysPut, toAnswer,
     type Choice, type Done, type Look,
   } from "../lib/choices";
+  import { warningsSaid } from "../lib/about";
   import { percussion } from "../lib/percussion";
   import Compare from "../components/Compare.svelte";
   import { relative } from "../lib/time";
@@ -52,9 +53,13 @@
   const heads = $derived(headings(order));
   const current = $derived(version?.doubts.find((d) => d.index === selected) ?? null);
   const left = $derived(order.filter(toAnswer).length);
+  const warnings = $derived(warningsSaid(version?.warnings ?? []));
+  const parts = $derived(new Set((version?.doubts ?? []).map((d) => d.part).filter(Boolean)).size);
   const last = $derived(done.at(-1));
-  // Where the selected bar is on the scan page now shown, for the outline.
-  const mark = $derived(look?.scan?.box && look.scan.page === scanPage && look.index === selected ? look.scan.box : null);
+  // Where what the selected doubt is about stands on the scan page now shown.
+  const marks = $derived(look?.index === selected ? marksOn(look, scanPage) : []);
+  // Its own pictures of the page are cut out of this one: none from another page.
+  const placeUrl = $derived((placesOf(look)[0]?.page ?? scanPage) === scanPage ? scanUrl : "");
   const reading = $derived(piece?.job && !canRescan(piece) ? describeJob(piece.job).label : "");
 
   const shown = $derived(version ? summary(version) : null);
@@ -177,7 +182,8 @@
     asked.then(async (found) => {
       if (selected !== doubt.index) return;
       look = found;
-      if (found.scan && found.scan.page !== scanPage) await showScan(found.scan.page);
+      const page = placesOf(found)[0]?.page ?? found.scan?.page;
+      if (page && page !== scanPage) await showScan(page);
       await tick();
       scanPane?.showMark();
     });
@@ -391,10 +397,10 @@
         {#if scanCount}
           <ScanPane bind:this={scanPane} url={scanUrl} page={scanPage} count={scanCount} onpage={showScan}>
             {#snippet over()}
-              {#if mark}
+              {#each marks as mark, i (i)}
                 <div class="mark" data-mark style:left={`${mark[0] * 100}%`} style:top={`${mark[1] * 100}%`}
                   style:width={`${(mark[2] - mark[0]) * 100}%`} style:height={`${(mark[3] - mark[1]) * 100}%`}></div>
-              {/if}
+              {/each}
             {/snippet}
           </ScanPane>
         {/if}
@@ -421,10 +427,10 @@
           {/if}
           {#if note}<p class="note">{note}</p>{/if}
           <div class="rows" bind:this={rowsBox}>
-            {#if version.warnings.length}
+            {#if warnings.length}
               <details class="warnings">
-                <summary class="warn-title">{version.warnings.length} {version.warnings.length === 1 ? "warning" : "warnings"} from the reading</summary>
-                {#each version.warnings as warning}<p>{warning}</p>{/each}
+                <summary class="warn-title">{warnings.length} {warnings.length === 1 ? "warning" : "warnings"} from the reading</summary>
+                {#each warnings as warning}<p>{warning}</p>{/each}
               </details>
             {/if}
             {#each order as doubt (doubt.index)}
@@ -432,8 +438,8 @@
               {#if head}
                 <div class="heading"><div class="heading-title">{head.title}</div><p>{head.text}</p></div>
               {/if}
-              <DoubtRow {doubt} selected={selected === doubt.index} look={selected === doubt.index ? look : null}
-                {scanUrl} {pieceId} {busy} onselect={() => { if (selected !== doubt.index) pick(doubt); }}
+              <DoubtRow {doubt} {parts} selected={selected === doubt.index} look={selected === doubt.index ? look : null}
+                scanUrl={placeUrl} {pieceId} {busy} onselect={() => { if (selected !== doubt.index) pick(doubt); }}
                 onstate={(state) => answer(doubt, state)} oninstrument={(key) => take(doubt.index, key)} onchoose={choose} onlarger={() => (larger = true)} onfix={() => leaveAt(doubt.index)} />
             {:else}
               <p class="empty">No doubts. Still put the reading beside the scan before trusting it.</p>
@@ -442,7 +448,7 @@
         </section>
       </div>
       {#if larger && current}
-        <Compare doubt={current} {look} {scanUrl} {pieceId} {busy} {left} onchoose={choose}
+        <Compare doubt={current} {look} scanUrl={placeUrl} {pieceId} {busy} {left} onchoose={choose}
           onstate={(state) => answer(current, state)} oninstrument={(key) => take(current.index, key)} onmove={move} onclose={() => (larger = false)} onfix={() => leaveAt(current.index)} />
       {/if}
     {/if}

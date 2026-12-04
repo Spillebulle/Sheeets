@@ -1,14 +1,17 @@
 <script lang="ts">
-  // The work on one doubt: the bar as the page prints it, and under it the
-  // versions of the bar there are to choose between, each engraved.  A tap on
-  // the one that matches the page is the whole answer.  Where a doubt has no
-  // other version, it is the plain question: right, wrong, or the page is unclear.
+  // The work on one doubt: the part of the page it is about, whatever that is
+  // (a bar, a line, words, a whole page), and under it the versions of it there
+  // are to choose between, each engraved.  A tap on the one that matches the
+  // page is the whole answer.  Where there is nothing to choose, what the file
+  // has there is shown beside the page, the second reading too where it has
+  // something else, and the question is answered with yes or no.
   import { FileMusic, Maximize2 } from "@lucide/svelte";
   import InstrumentPicker from "./InstrumentPicker.svelte";
   import ScanCrop from "./ScanCrop.svelte";
-  import { chosen, differsLine, type Choice, type Look } from "../lib/choices";
+  import { againBeside, chosen, differsLine, placesOf, type Choice, type Look } from "../lib/choices";
+  import { about } from "../lib/about";
   import { taken, type Doubt } from "../lib/doubts";
-  import { answers, type Answer } from "../lib/feedback";
+  import type { Answer } from "../lib/feedback";
 
   let { doubt, look, scanUrl, pieceId, large = false, busy = false, onchoose, onstate, oninstrument, onlarger, onfix }: {
     doubt: Doubt; look: Look | null; scanUrl: string; pieceId: string; large?: boolean; busy?: boolean;
@@ -18,13 +21,14 @@
   const done = $derived(taken(doubt));
   const cards = $derived(done ? [] : look?.choices ?? []);
   const picked = $derived(chosen(look, doubt));
-  const box = $derived(look?.scan?.box ?? null);
+  const places = $derived(placesOf(look));
+  const said = $derived(about(doubt));
   // Pressing the answer already given takes it back.
   const answer = (state: Answer) => onstate(doubt.state === state ? "open" : state);
   const toFix = $derived((doubt.state === "wrong" || doubt.state === "suggestion") && doubt.measure !== null);
 
   function sub(choice: Choice): string {
-    if (choice.id === "file") return "The file is right";
+    if (choice.id === "file") return "Right as it is";
     return choice.take ? "Put this in the file" : "This is what the page prints";
   }
   function title(choice: Choice): string {
@@ -35,19 +39,37 @@
 </script>
 
 <div class="work" class:large>
-  {#if box}
+  {#if places.length}
     <div class="strip">
-      <span class="eyebrow">The page{look?.scan ? ` · page ${look.scan.page}` : ""}</span>
+      <span class="eyebrow">On the page · page {places[0].page}</span>
       {#if onlarger}
         <button class="btn ghost larger" onclick={(e) => { e.stopPropagation(); onlarger?.(); }}
           title="Look at this larger (Enter)" aria-label="Look at this larger"><Maximize2 size={16} strokeWidth={1.5} /></button>
       {/if}
     </div>
-    <ScanCrop url={scanUrl} {box} tall={large} label={`The scan at bar ${doubt.number ?? ""}`} />
-  {:else if look && doubt.measure !== null}
-    <p class="hint">This bar's place on the scan is not known. It is outlined in the reading{doubt.page ? `; look for it on scan page ${doubt.page}` : ""}.</p>
-  {:else if !look}
-    <p class="hint">Finding the bar…</p>
+    {#each places as place, i (i)}
+      <figure class="place" data-place>
+        {#if places.length > 1}<figcaption class="name">{place.label}{place.text ? `: “${place.text}”` : ""}</figcaption>{/if}
+        <ScanCrop url={scanUrl} box={place.box} mark={place.mark} tall={large} label={`The page at: ${place.label || "this bar"}`} />
+        {#if place.text}<p class="hint words">{places.length > 1 ? "" : `“${place.text}” is `}{places.length > 1 ? `${place.where ?? ""}`.replace(/^./, (c) => c.toUpperCase()) : place.where}.</p>{/if}
+        {#if !cards.length && place.svg}
+          <div class="version" data-version="file"><span class="name">In the file{places.length === 1 && place.label ? ` · ${place.label}` : ""}</span><span class="music">{@html place.svg}</span></div>
+        {/if}
+        {#if place.again && againBeside(look, place) && !done}
+          <div class="version" data-version="again"><span class="name">Second reading</span>
+            {#if place.again.svg}<span class="music">{@html place.again.svg}</span>{:else}<span class="nodraw">This bar could not be drawn.</span>{/if}
+            <span class="diff"><i></i>What differs is coloured.</span></div>
+        {:else if place.agree && !cards.length}
+          <p class="hint">The second reading has the same.</p>
+        {/if}
+      </figure>
+    {/each}
+  {:else if look && (doubt.measure !== null || doubt.page)}
+    <p class="hint">Its place on the page is not known.{doubt.page ? ` Look for it on page ${doubt.page} of the scan.` : ""}</p>
+  {:else if look}
+    <p class="hint">This is about the whole piece, so there is no one place to show.</p>
+  {:else}
+    <p class="hint">Finding the place…</p>
   {/if}
 
   {#if done}
@@ -95,18 +117,17 @@
         onclick={(e) => { e.stopPropagation(); answer("unclear"); }}><kbd>U</kbd>Page is unclear</button>
     </div>
   {:else if look}
-    <div class="other plain" role="group" aria-label="Is the reading right?">
+    <p class="ask">{said.ask}</p>
+    <div class="other plain" role="group" aria-label={said.ask}>
       <button class="btn outline" class:on={doubt.state === "right"} aria-pressed={doubt.state === "right"} disabled={busy}
-        title="The file has what the page prints here. (1)"
-        onclick={(e) => { e.stopPropagation(); answer("right"); }}><kbd>1</kbd>Right</button>
-      <button class="btn outline" class:on={doubt.state === "wrong"} aria-pressed={doubt.state === "wrong"} disabled={busy}
-        title="The file does not match the page here. It stays on the list to fix. (0)"
-        onclick={(e) => { e.stopPropagation(); answer("wrong"); }}><kbd>0</kbd>Wrong</button>
-      {#each answers(doubt) as option (option.state)}
-        <button class="btn outline" class:on={doubt.state === option.state} aria-pressed={doubt.state === option.state}
-          disabled={busy} title={option.title}
-          onclick={(e) => { e.stopPropagation(); answer(option.state); }}>{#if option.state === "unclear"}<kbd>U</kbd>{/if}{option.label}</button>
-      {/each}
+        title="The file is right as it is. (1)"
+        onclick={(e) => { e.stopPropagation(); answer("right"); }}><kbd>1</kbd>Yes, it is right</button>
+      <button class="btn outline" class:on={doubt.state === "wrong" || doubt.state === "suggestion"} aria-pressed={doubt.state === "wrong" || doubt.state === "suggestion"} disabled={busy}
+        title="Something is wrong in the file. It stays on the list to fix. (0)"
+        onclick={(e) => { e.stopPropagation(); answer("wrong"); }}><kbd>0</kbd>No, it is to fix</button>
+      <button class="btn outline" class:on={doubt.state === "unclear"} aria-pressed={doubt.state === "unclear"} disabled={busy}
+        title="The page itself does not settle it: smudged, cut off or ambiguous. Left out of every count. (U)"
+        onclick={(e) => { e.stopPropagation(); answer("unclear"); }}><kbd>U</kbd>Page is unclear</button>
     </div>
   {/if}
 
@@ -119,6 +140,10 @@
 <style>
   .work { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s2); cursor: default; }
   .strip { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
+  .place { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+  .place + .place { padding-top: var(--s2); border-top: 1px solid var(--line-soft); }
+  .words { overflow-wrap: anywhere; }
+  .version { display: flex; flex-direction: column; gap: 4px; }
   .larger { height: 32px; width: 36px; padding: 0; justify-content: center; }
   .hint { margin: 0; font-size: var(--text-small); color: var(--text-muted); }
   .ask { margin: var(--s1) 0 0; font-size: var(--text-control); color: var(--text-strong); font-weight: 600; }

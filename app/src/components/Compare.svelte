@@ -5,7 +5,8 @@
   import { ChevronLeft, ChevronRight, X } from "@lucide/svelte";
   import DoubtChoices from "./DoubtChoices.svelte";
   import type { Choice, Look } from "../lib/choices";
-  import { sentence, type Doubt } from "../lib/doubts";
+  import { about } from "../lib/about";
+  import type { Doubt } from "../lib/doubts";
   import type { Answer } from "../lib/feedback";
 
   let { doubt, look, scanUrl, pieceId, busy = false, left, onchoose, onstate, oninstrument, onmove, onclose, onfix }: {
@@ -14,6 +15,7 @@
     onmove: (by: 1 | -1) => void; onclose: () => void; onfix: () => void;
   } = $props();
 
+  const said = $derived(about(doubt));
   const where = $derived(doubt.number ? `Bar ${doubt.number}` : doubt.page ? `Page ${doubt.page}` : "The whole piece");
 </script>
 
@@ -23,7 +25,7 @@
     <header>
       <div class="grow">
         <div class="where">{where}{#if doubt.page && doubt.number}<span class="dim"> · page {doubt.page}</span>{/if}</div>
-        <div class="what">{sentence(doubt)}</div>
+        <div class="what"><b>{said.title}</b> {said.text}</div>
       </div>
       <span class="figure left">{left} to answer</span>
       <button class="btn ghost nav" onclick={() => onmove(-1)} title="The doubt before (left arrow)" aria-label="The doubt before"><ChevronLeft size={20} strokeWidth={1.5} /></button>
@@ -50,6 +52,7 @@
   .grow { flex: 1; min-width: 0; }
   .where { color: var(--text-strong); font-size: var(--text-heading); font-weight: 600; }
   .what { color: var(--text-muted); font-size: var(--text-small); }
+  .what b { color: var(--text-strong); font-weight: 600; }
   .dim { color: var(--text-dim); font-weight: 400; }
   .left { color: var(--text-dim); white-space: nowrap; }
   .nav { width: 40px; height: 40px; padding: 0; justify-content: center; flex: none; }

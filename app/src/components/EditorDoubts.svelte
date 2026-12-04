@@ -2,7 +2,8 @@
   // The doubts list beside the editor: for finding the bar a doubt names.
   // Answering a doubt (right, wrong) and taking what it offers stay on the
   // Review screen, which owns them.
-  import { sentence, reviewOrder, type Doubt } from "../lib/doubts";
+  import { about } from "../lib/about";
+  import { reviewOrder, type Doubt } from "../lib/doubts";
   import { draftIndex } from "../lib/editor";
 
   let { doubts, origins, onpick }: {
@@ -29,10 +30,9 @@
         <span class="where">{doubt.number ? `Bar ${doubt.number}` : doubt.page ? `Page ${doubt.page}` : "The whole piece"}
           {#if doubt.resolved}<span class="badge">Handled</span>{/if}
           {#if gone}<span class="badge">Bar taken out</span>{/if}</span>
-        <span class="what">{sentence(doubt)}</span>
+        <span class="what">{about(doubt).title}</span>
         {#if picked === doubt.index}
-          <span class="detail">{doubt.detail}</span>
-          {#each doubt.suggestions as suggestion}<span class="suggestion">{suggestion}</span>{/each}
+          <span class="detail">{about(doubt).text}</span>
         {/if}
       </span>
     </button>
@@ -55,7 +55,6 @@
   .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .where { color: var(--text-strong); font-size: var(--text-control); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .what { color: var(--text-muted); font-size: var(--text-small); }
-  .detail, .suggestion { margin-top: 6px; font-size: var(--text-small); overflow-wrap: anywhere; }
-  .suggestion { font-family: var(--font-figure); font-size: var(--text-tiny); color: var(--text-muted); }
+  .detail { margin-top: 6px; font-size: var(--text-small); overflow-wrap: anywhere; }
   .empty { color: var(--text-dim); padding: var(--s3); margin: 0; }
 </style>

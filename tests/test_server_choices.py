@@ -43,7 +43,7 @@ def test_a_bar_the_engines_read_differently_is_shown_both_ways(signed_in, worker
                    second=score([A, C, D]))
     found = offered(signed_in, first, 0)
     assert [(c["id"], c["label"], c["take"], c["answer"], c["doubt"]) for c in found["choices"]] \
-        == [("file", "As in the file", False, "right", 0),
+        == [("file", "In the file", False, "right", 0),
             ("second-engine-bar", "Second engine", True, "taken", 0)]
     mine, theirs = found["choices"]
     assert mine["svg"].startswith("<svg") and theirs["svg"].startswith("<svg")
@@ -92,9 +92,12 @@ def test_a_doubt_with_no_alternative_offers_no_choice(signed_in, worker):
               {"kind": "text", "detail": "words", "page": None, "part": None, "staff": None,
                "measure": None, "number": None, "suggestions": [], "resolved": ""}]
     first = finish(signed_in, worker, score([A, B]), doubts)
-    assert offered(signed_in, first, 0) == {"index": 0, "choices": [],
-                                            "scan": {"page": 1, "box": None}}
-    assert offered(signed_in, first, 1) == {"index": 1, "choices": [], "scan": None}
+    found = offered(signed_in, first, 0)
+    assert found["choices"] == [] and found["scan"] == {"page": 1, "box": None}
+    # the bar is shown all the same: its page, and what the file has in it
+    (place,) = found["places"]
+    assert place["label"] == "Bar 1" and place["page"] == 1 and place["svg"].startswith("<svg")
+    assert offered(signed_in, first, 1) == {"index": 1, "choices": [], "scan": None, "places": []}
     assert signed_in.get(f"/api/versions/{first}/doubts/2/choices").status_code == 404
 
 
@@ -110,6 +113,20 @@ def test_a_difference_already_settled_offers_no_choice(signed_in, worker):
                    [engines_differ(resolved="the second engine's bar was taken")],
                    second=score([A, C, D]))
     assert offered(signed_in, first, 0)["choices"] == []
+
+
+def test_a_note_is_drawn_with_the_sign_it_needs_to_be_read_as_it_sounds():
+    """A flat the file has without printing one looked exactly like the
+    natural on the page it was doubted against (first real part, bar 19)."""
+    tree = score([A, B])
+    pitch = tree.getroot().find("part/measure/note/pitch")
+    ET.SubElement(pitch, "alter").text = "-1"
+    pitch.insert(1, pitch[-1]); del pitch[-1]
+    drawn, _named = choices.excerpt(tree, "P1", 0, 0, "x")
+    assert "<accidental>flat</accidental>" in drawn
+    assert tree.getroot().find("part/measure/note/accidental") is None       # the file is as it was
+    plain, _named = choices.excerpt(score([A, B]), "P1", 0, 0, "x")
+    assert "<accidental>" not in plain
 
 
 def test_a_bar_read_under_another_clef_can_be_seen_and_not_taken(signed_in, worker):
@@ -163,7 +180,7 @@ def test_an_empty_bar_is_shown_as_the_bar_before(signed_in, worker):
     first = finish(signed_in, worker, tree, doubts)
     found = offered(signed_in, first, 0)["choices"]
     assert [(c["id"], c["label"]) for c in found] == [
-        ("file", "As in the file"), ("repeat-previous-bar", "The bar before, again")]
+        ("file", "In the file"), ("repeat-previous-bar", "The bar before, again")]
     assert found[0]["differs"] == 0 and found[1]["differs"] == 4
 
 

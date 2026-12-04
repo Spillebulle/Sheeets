@@ -20,11 +20,46 @@ export type Choice = {
 
 export type Box = [number, number, number, number];   // left, top, right, bottom: fractions of the page
 
+// One place a doubt is about (server/evidence.py): the part of the page to
+// show and the very words in it, what the file has there (music, or words), and
+// the second reading's version where it differs; `agree`: it has the same.
+export type Place = {
+  label: string; page: number; box: Box; mark: Box | null;
+  text: string | null; where?: string; svg: string;
+  again: { svg: string; differs: number } | null; agree: boolean;
+};
+
 export type Look = {
   index: number;
   choices: Choice[];
   scan: { page: number; box: Box | null } | null;
+  places?: Place[];            // absent from a server from before there were any
 };
+
+/** The places to show for a doubt: the server's, or the one bar it outlined. */
+export function placesOf(look: Look | null): Place[] {
+  if (look?.places?.length) return look.places;
+  return look?.scan?.box ? [{ label: "", page: look.scan.page, box: look.scan.box, mark: null, text: null, svg: "", again: null, agree: false }] : [];
+}
+
+/** Whether a box is (nearly) the whole page: shown larger, and not outlined. */
+export const wholePage = (box: Box) => (box[2] - box[0]) * (box[3] - box[1]) > 0.9;
+
+/** What to outline on the scan for a doubt, on the page now shown. */
+export function marksOn(look: Look | null, page: number): Box[] {
+  return placesOf(look).filter((p) => p.page === page && !(wholePage(p.box) && !p.mark)).map((p) => p.mark ?? p.box);
+}
+
+/** Whether the second reading is to be shown beside the cards: it differs, and no card is it. */
+export function againBeside(look: Look | null, place: Place): boolean {
+  return !!place.again && !look?.choices.some((c) => c.id === "second-reading-bar");
+}
+
+/** A box of the page as it stands within another, in fractions of that one. */
+export function within(mark: Box, box: Box): Box {
+  const w = box[2] - box[0] || 1, h = box[3] - box[1] || 1;
+  return [(mark[0] - box[0]) / w, (mark[1] - box[1]) / h, (mark[2] - box[0]) / w, (mark[3] - box[1]) / h];
+}
 
 export type State = Doubt["state"];
 
@@ -189,10 +224,9 @@ export function headings(order: Doubt[]): Map<number, Heading> {
   if (agree.length > 1 && first >= 0 && order.slice(first, first + agree.length).every(checkerAgrees)) {
     const left = agree.filter(toAnswer).length;
     out.set(agree[0].index, {
-      title: `${agree.length} bars the second engine half agrees with`,
-      text: "The engines differ here, but one of the second engine's other readings of the page holds "
-        + "the bar exactly as the file has it. Where that was measured the file was right on 118 of 121 "
-        + "such bars, so most of these are one tap; three were not, so each is still yours to look at."
+      title: `${agree.length} bars that are probably right`,
+      text: "Two readings of these bars differ, but a third has them exactly as the file. Where that was "
+        + "measured the file was right on 118 of 121 such bars. Three were not, so each is still yours to look at."
         + (left ? ` ${left} to go.` : ""),
     });
   }

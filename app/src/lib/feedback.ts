@@ -234,21 +234,10 @@ export function sendState(feedback: PieceFeedback): { label: string; tone: "neut
   return { label: "Sent. The developers have this piece as it is now.", tone: "good", action: "Send again" };
 }
 
-// The answers on a doubt.  Right and Wrong were all there was; a doubt that
-// offers another reading can now be answered "the suggestion is right", and
-// any doubt "the page is unclear".
+// The answers on a doubt.  "suggestion" (the file is wrong and what the doubt
+// offers is right) is given by tapping a card that cannot be taken; where there
+// is no card there is nothing to see of a suggestion, so it is yes, no or unclear.
 export type Answer = "right" | "wrong" | "suggestion" | "unclear";
-
-export function answers(doubt: Doubt): { state: Answer; label: string; title: string }[] {
-  const out: { state: Answer; label: string; title: string }[] = [];
-  if (doubt.suggestions.length && !doubt.resolved) {
-    out.push({ state: "suggestion", label: "Suggestion is right",
-      title: "The file is wrong here and what the doubt suggests is what the page prints." });
-  }
-  out.push({ state: "unclear", label: "Page is unclear",
-    title: "The page itself does not settle it: smudged, cut off or ambiguous. Left out of every count." });
-  return out;
-}
 
 /** Whether an answer counts as looked at (anything but open). */
 export function answered(state: string): boolean { return state !== "open"; }

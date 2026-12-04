@@ -11838,3 +11838,24 @@ each time. The largest group is not fixed: where a silent second voice's
 whole-bar rest is printed in the middle of a bar, Copisteria leaves out the
 bar's second half (11 bars or more), and it misses heads in dense runs of
 triplets. The drawing holds all of those notes.
+
+## What a doubt is about, shown and said (2026-12-04)
+
+The owner could not tell from many doubts what was being doubted. Counted on
+their second part (396 doubts): only those on one bar with another version of it
+had a picture, and the sentence under a doubt was the reader's own ("adds up to
+5/4 of a whole note where the metre asks for 3/4", "D#5@0+0.5 Bb4@1.5+0.25").
+
+- **The place.** Everything needed was already stored with the version: the boxes
+  of bars, of words beside the staff and of the title page. Every doubt of that
+  part now has a place, but for a handful about the whole piece. All 396 take 4 s.
+- **The words.** 192 real details of every kind, from every cached reading, were
+  put through `about.ts` and read through by eye. Questions were turned so that
+  yes always means the file is right; some had asked the opposite.
+- **Looking at the pictures found two faults nothing else could.** The outline
+  round words stood half a line too high: a CSS border is inside `aspect-ratio`,
+  so the picture behind was 1 % taller than its frame thought. And "flat in the
+  file, natural on the page" showed two equal pictures, because the file holds
+  the flat without a sign; the excerpt now prints it.
+- **A shop's line about the buyer up the margin, and an ISMN, are no doubts**
+  (`staff_text._sideways`, `_FOOT`): four of the five unplaced texts of that part.

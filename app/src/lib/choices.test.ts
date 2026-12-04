@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canUndo, checkerAgrees, chosen, cropStyle, differsLine, doneLine, headings, keyMeaning, neighbour,
-  nextToAnswer, request, toAnswer, type Choice, type Look,
-} from "./choices";
+  nextToAnswer, request, toAnswer, type Choice, type Look, againBeside, marksOn, placesOf, wholePage, within, type Place } from "./choices";
 import type { Doubt } from "./doubts";
 
 const base: Doubt = {
@@ -11,7 +10,7 @@ const base: Doubt = {
 };
 const doubt = (index: number, more: Partial<Doubt> = {}): Doubt => ({ ...base, index, measure: index, number: String(index + 1), ...more });
 
-const file: Choice = { id: "file", label: "As in the file", doubt: 3, take: false, answer: "right", svg: "<svg/>", note: "", differs: 2 };
+const file: Choice = { id: "file", label: "In the file", doubt: 3, take: false, answer: "right", svg: "<svg/>", note: "", differs: 2 };
 const second: Choice = { id: "second-engine-bar", label: "Second engine", doubt: 3, take: true, answer: "taken", svg: "<svg/>", note: "", differs: 1 };
 const seenOnly: Choice = { ...second, take: false, answer: "suggestion", note: "another clef" };
 const rhythm: Choice = { id: "rhythm-as-printed", label: "Rhythm as printed", doubt: 9, take: true, answer: "taken", svg: "<svg/>", note: "", differs: 4 };
@@ -143,11 +142,11 @@ describe("undo", () => {
 describe("the headings in the list", () => {
   const agreeing = (index: number, more: Partial<Doubt> = {}) => doubt(index, { checker_agrees: 1, ...more });
 
-  it("one stands before the bars the second engine half agrees with, and says how many are left", () => {
+  it("one stands before the bars a third reading has as the file does, and says how many are left", () => {
     const order = [doubt(1), agreeing(2), agreeing(3, { state: "right" }), agreeing(4), doubt(5, { resolved: "done" })];
     const found = headings(order);
     expect([...found.keys()]).toEqual([2, 5]);
-    expect(found.get(2)?.title).toBe("3 bars the second engine half agrees with");
+    expect(found.get(2)?.title).toBe("3 bars that are probably right");
     expect(found.get(2)?.text).toContain("118 of 121");
     expect(found.get(2)?.text).toContain("2 to go");
     expect(found.get(5)?.title).toBe("1 record");
@@ -202,4 +201,31 @@ it("a card says how many of its notes are coloured, or nothing", () => {
   expect(differsLine(0)).toBe("");
   expect(differsLine(1)).toContain("1 coloured");
   expect(differsLine(3)).toContain("3 coloured");
+});
+
+describe("what a doubt is about, on the page", () => {
+  const place = (over: Partial<Place> = {}): Place => ({ label: "Bar 4", page: 2, box: [0.1, 0.2, 0.5, 0.3], mark: null, text: null, svg: "<svg/>", again: null, agree: false, ...over });
+  const look = (places: Place[], choices: Choice[] = []): Look => ({ index: 0, choices, scan: null, places });
+
+  it("is the server's places, or the bar a server from before them outlined", () => {
+    expect(placesOf(look([place()]))).toHaveLength(1);
+    expect(placesOf({ index: 0, choices: [], scan: { page: 3, box: [0, 0, 0.5, 0.1] } })[0]).toMatchObject({ page: 3, box: [0, 0, 0.5, 0.1] });
+    expect(placesOf({ index: 0, choices: [], scan: { page: 3, box: null } })).toEqual([]);
+    expect(placesOf(null)).toEqual([]);
+  });
+
+  it("outlines the very words where they are known, and never the whole page", () => {
+    const words = place({ mark: [0.2, 0.22, 0.3, 0.24] });
+    expect(marksOn(look([words, place(), place({ page: 9 })]), 2)).toEqual([words.mark, place().box]);
+    expect(marksOn(look([place({ box: [0, 0, 1, 1] })]), 2)).toEqual([]);
+    expect(wholePage([0, 0, 1, 1])).toBe(true);
+    expect(within([0.2, 0.25, 0.3, 0.3], [0.1, 0.2, 0.5, 0.3]).map((v) => Math.round(v * 100))).toEqual([25, 50, 50, 100]);
+  });
+
+  it("shows the second reading only where it differs and no card is it", () => {
+    const differs = place({ again: { svg: "<svg/>", differs: 1 } });
+    expect(againBeside(look([differs], [file]), differs)).toBe(true);
+    expect(againBeside(look([differs], [file, { ...file, id: "second-reading-bar" }]), differs)).toBe(false);
+    expect(againBeside(look([place({ agree: true })]), place({ agree: true }))).toBe(false);
+  });
 });

@@ -669,6 +669,19 @@ touched only with their OK.
   `node tools/doubts-walk.mjs <url> <token-file> <piece>` (in `app/`, on a
   **copy** of a two-engine piece: it answers doubts) and look at
   `tools/shots-doubts.mjs`'s pictures at all four sizes.
+- **Every doubt shows what it is about, and says it in words** (the owner,
+  2026-12-04: "always show the relevant part", "I can't figure out what it's
+  actually doubting"). `server/evidence.py` finds the place (words quoted, the
+  bar, the line or bars named, else the page) and the `/choices` answer carries
+  `places`: the page's part, the file's version, and Copisteria's second reading
+  only where it differs. `app/src/lib/about.ts` turns `detail` into a title, what
+  to look for and a question. Three rules: **"Yes" always means the file is
+  right** (it is stored as `right`); no note lists, engine names or fractions of
+  a whole note outside "Technical details"; and a change to the wording of a
+  `detail` needs its pattern in `about.ts` looked at, or the plain sentence of
+  its kind is all that is shown. A drawn excerpt gives each note the sign it
+  needs (`choices._as_it_sounds`): a flat stored without one looked like the
+  natural it was doubted against.
 - **A staff that changes to one line is drawn by taking lines off the
   picture** (`render.five_for_one`, `off_the_page`): Verovio gives a part one
   number of lines for the whole piece, whatever MusicXML or MEI says later.
@@ -867,7 +880,7 @@ of a drum-kit part: `docs/formats.md`. Local only; not deployed.
   bars of the file are missing. `musicxml2ly` drops music after repeats that
   are opened and never closed; `close_repeats` takes them out of its copy.
 - **A new kind of doubt goes in `tests/doubt_kinds.json` and gets a sentence**
-  in `app/src/lib/doubts.ts`; `tests/test_doubt_kinds.py` finds the kinds in
+  in `app/src/lib/doubts.ts` (and what to look for in `about.ts`); `tests/test_doubt_kinds.py` finds the kinds in
   the source and fails otherwise (so does vitest, on the sentence).
 - **Texts, rehearsal marks and fermatas are edits too** (`text` and `fermata`
   in `edits.py`, `texts.py`, `EditorTexts.svelte`; 2026-12-02). A text is one
@@ -1132,7 +1145,7 @@ checkout; the other two need the fleet, which is real copyright music and is
 ```console
 PY=C:/Users/spill/.venvs/sheeets/Scripts/python.exe        # not the global python
 
-$PY -m pytest                                             # layer 1, 1,975 tests
+$PY -m pytest                                             # layer 1, 1,986 tests
 $PY tools/fleet.py --manifest fleet/fleet.json
 $PY tools/fleet.py --manifest fleet/fleet.json --only castell --retype
 $PY -m sheeets.cli retype fleet/scores/ruslan-timpani-part.pdf \
@@ -1200,7 +1213,7 @@ fleet run is about four minutes.
 
 ## The test suite
 
-**1,975 tests, no score and no OMR engine needed, two to eight minutes** — all 1,975
+**1,986 tests, no score and no OMR engine needed, two to eight minutes** — all 1,986
 pass on this machine; four skip where tesseract or LilyPond is missing. They are
 the fast half of the safety net; the fleet (next section) is the slow half, and
 neither substitutes for the other. Every test here is named as a sentence about
@@ -1254,7 +1267,8 @@ actually writes one.
 | `test_server_device.py` | 9 | What a device asks for its own sake: a page in the shape of its screen and refused outside sane sizes, a system taller than the page made to fit it, a scan kept without being read and read later, and a piece, a set list or a remark sent twice under one id being one. |
 | `test_one_page.py` | 6 | One page of a score drawn without the rest: the same bars as in the whole drawing, its clef and key stated, no bar lost between two pages however wrong the starts were, and the same drawing from a process of its own. |
 | `test_server_actions.py` | 16 | The five offers taken through the API (`take`): a new version each, reviews carried, a second press refused, a settled difference offering nothing. |
-| `test_server_choices.py` | 23 | A doubt's bar drawn each way it could be: the drawn bar is the bar a take writes, the route changes nothing, a bar under another clef shown but not takeable, differing notes marked, the bar's box on the scan (and none where the boxes do not fit the page), and each choice leaving in the feedback what the old buttons left. |
+| `test_server_choices.py` | 25 | A doubt's bar drawn each way it could be: the drawn bar is the bar a take writes, the route changes nothing, a bar under another clef shown but not takeable, differing notes marked, the bar's box on the scan (and none where the boxes do not fit the page), and each choice leaving in the feedback what the old buttons left. |
+| `test_evidence.py` | 9 | What a doubt is about, found on the page and shown from both readings: a bar, a line, bars named, words outlined, a title, a whole page, nothing for the whole piece; the second reading only where it differs. |
 | `test_extra_bars.py` | 12 | Bars the page does not print: one printed bar cut in pieces (each piece's music starting where the last stopped) and a line cut by the image's edge — listed, never merged. |
 | `test_missing_bars.py` | 21 | Bars the page shows and the file lacks: Copisteria's file held against its own barlines, per clef line and line by line, so a one-line staff written as one bar is said, and a bar dropped from the empty edge of a line named where it fell, with a faintly seen repeat sign said. |
 | `test_frame.py` | 44 | The frame set to what the page prints, from Copisteria's own detections: a time signature the file stretched bars to avoid, a clef change the file lacks (notes kept on their staff positions), a tuplet with no number or bracket on the page written plain, and an octave-figure clef listed. |
@@ -1421,7 +1435,7 @@ is enough for anything in `detect/`, `layout.py`, `crop.py` or `reflow.py`.
 
 ```console
 pip install -e .[dev]
-python -m pytest                                     # 1,975 tests, no score needed
+python -m pytest                                     # 1,986 tests, no score needed
 
 sheeets engines                                      # what is installed here
 sheeets inspect score.pdf --pages 3 --overlay out/   # which staff is which

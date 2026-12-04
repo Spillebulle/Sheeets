@@ -230,6 +230,15 @@ def test_a_line_far_from_every_staff_is_not_the_music_s_but_is_said():
     assert doubt["resolved"] == "" and "'Tam-tam'" in doubt["detail"]
 
 
+def test_a_publisher_s_number_and_a_shop_s_line_up_the_margin_are_not_doubts():
+    """A bought copy carries who bought it on every page: four doubts of the
+    first such part's list, none of them about the music."""
+    margin = Printed("Order 0001 Some Band", (8.0, 100.0, 50.0, 420.0), 20.0)
+    sold = [_line("ISMN 979-0-000-00000-0", 100, 420), _line("Order no. 12345", 100, 420), margin]
+    _tree, doubts, block = _write(sold)
+    assert doubts == [] and block["items"] == []
+
+
 def test_a_text_over_a_bar_the_file_cannot_name_is_listed_and_not_written():
     """A text in the wrong bar is worse than none."""
     tree, doubts, block = _write([_line("l.v", 520, 190)], reading=_reading(named=False))
