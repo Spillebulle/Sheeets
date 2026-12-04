@@ -11769,11 +11769,18 @@ Copisteria now always reads twice. "Thorough" is with Audiveris.
 | piano, three unseen hundreds | 14,965 of 17,314 | 14,931 | 661 of 705 / 492 of 723 | 976 / 408 | 2,433 / 1,597 |
 | percussion held-out 3, clean | 7,200 of 8,538 | 7,180 | | | |
 | the same, photocopied | 7,235 of 8,538 | 7,194 | | | |
+| percussion held-out 4, clean | 15,764 of 16,941 | 15,476 | | | |
+| the same, photocopied | 15,781 of 16,941 | 15,516 | | | |
 
 So 34 notes in 17,314 on piano no rule has seen (the 103 on the tuning hundred
 is what tuning on it looks like), and 24 more of every hundred wrong bars with
 nothing said. On the owner's first part one note of the 410 bars is lost (bar
 347), and the doubt on that bar offers the bar that has it.
+
+Held-out 4 is the dear one: 288 and 265 notes of 16,941, most of them one dense
+engraved drum-kit piece (u-kit-05), where the rule that takes Audiveris's fuller
+bar did the work; 135 of its crosses are round there too. If a real drum-kit
+part reads badly, "Check more thoroughly" is the first thing to try.
 
 **Crosses needed a new witness.** Copisteria has no cross notehead. On a scan
 `noteheads.as_printed` wrote one only where Audiveris had a cross on that line,

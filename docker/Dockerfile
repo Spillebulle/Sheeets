@@ -106,9 +106,10 @@ RUN sed -i 's/\r$//' /usr/local/bin/copisteria /opt/copisteria-safe.py \
 # Sheeets itself, with the web UI built above.
 COPY pyproject.toml README.md LICENSE /src/
 COPY src/ /src/src/
+COPY docker/constraints.txt /src/constraints.txt
 RUN test -f /src/src/sheeets/server/web/index.html     || { echo "build the web UI first: cd app && npm run build"; exit 1; }
 RUN python3 -m venv /opt/sheeets \
-    && /opt/sheeets/bin/pip install --no-cache-dir "/src[server]" \
+    && /opt/sheeets/bin/pip install --no-cache-dir -c /src/constraints.txt "/src[server]" \
     && ln -s /opt/sheeets/bin/sheeets /usr/local/bin/sheeets \
     && /opt/sheeets/bin/python -c "from sheeets.server.app import WEB; assert (WEB / 'index.html').is_file(), WEB"
 COPY tests/ /src/tests/

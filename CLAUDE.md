@@ -168,8 +168,8 @@ doubt that offers the other bar (`again/as-compared.musicxml`, kept as
 `again.musicxml`, taken as `second-reading-bar`). Audiveris is then asked only
 where Copisteria reads nothing or its parts come apart from page to page. The
 owner had never seen it be right; `NOTES.md`, "Is the second engine worth its
-time?", has what is lost (34 notes of 17,314 of scanned piano, 41 of
-8,538 of photocopied percussion, and a quarter of the wrong bars named there). With `thorough`, a bar
+time?", has what is lost (34 notes of 17,314 of scanned piano, 0.2 to
+1.7 in a hundred of engraved percussion, and a quarter of the wrong bars named there). With `thorough`, a bar
 Audiveris read nothing in is said to be unchecked, a line at a time, and is
 no `engines-differ` doubt (`nothing_read`; "(empty)" in a doubt's *detail* is
 the notes the file lacks, its bar is the suggestion). Everything below that

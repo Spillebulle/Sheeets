@@ -26,6 +26,7 @@ What is fetched, and how it is pinned:
 | Copisteria | `kobimusic/copisteria` commit `c685f28` | git commit |
 | Copisteria weights | Hugging Face `kobimusic/copista-28m` revision `44464d1` (model card: Apache-2.0) | sha256 of each `.pt`, identical to the development PC |
 | Copisteria's small detector | Hugging Face `kobimusic/copista-2m` revision `c37d89e` (the second reading, `--detector 2m`) | sha256, identical to the development PC |
+| Sheeets' own Python packages | `docker/constraints.txt`, what the live server ran on 2026-12-04 | pip; a new `opentelemetry-api` broke FastAPI the day it came out, and the smoke test stopped the deploy |
 | PyTorch | CPU wheels (`TORCH_INDEX=cpu`); the GPU image pins `torch==2.15.0` from `cu132` | pip |
 | LilyPond | Ubuntu 24.04's package (2.24.3; the development PC has 2.24.4; only the preview PDF uses it) | apt |
 
