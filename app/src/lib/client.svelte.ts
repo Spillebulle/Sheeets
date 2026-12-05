@@ -75,3 +75,10 @@ function parse(): string[] {
 addEventListener("hashchange", () => { cameFrom = route.parts.join("/"); route.parts = parse(); });
 
 export function go(path: string): void { location.hash = `#/${path}`; }
+
+/** Change the address without a history entry (a redirect, or a mode that was
+ *  asked for and is not offered), and follow it. */
+export function replaceRoute(path: string): void {
+  history.replaceState(null, "", `#/${path}`);
+  route.parts = parse();
+}

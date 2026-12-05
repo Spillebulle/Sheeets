@@ -59,7 +59,7 @@ export function putOff(kept: string | null, version: string, now: number): boole
 /** Whether an installer may take the screen here.  Never over a piece on the
  *  stand, and never over work in the editor: the app is closed by an update. */
 export function mayInterrupt(route: string | undefined): boolean {
-  return !["view", "play", "edit", "proof"].includes(route ?? "");
+  return !["view", "play", "edit", "proof", "piece"].includes(route ?? "");
 }
 
 export function percent(done: number, total: number): number | null {
