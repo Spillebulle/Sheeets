@@ -4,6 +4,12 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.6.1
+
+- A rolled cue note is drawn with its roll strokes; before, the small notes lost them in the drawing, though they were in the file and played.
+- A note that sounds sharp, flat or natural is drawn with that sign even where the reading wrote none, so a wrong note can no longer look like the page.
+- After a "note = note" mark the tempo shown counts in the time signature's beat again: 180 a quarter in 3/4, not 360 an eighth.
+
 ## 0.6.0
 
 - A press now shows in the same instant: a note being written stands where it will go before the page is drawn, and the page follows within about a tenth of a second.

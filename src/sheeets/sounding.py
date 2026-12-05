@@ -660,7 +660,7 @@ def sound(tree: ET.ElementTree) -> dict:
 
     for k in order:
         changes = sorted(tempi.get(k, []), key=lambda t: t[0])
-        if not out["tempos"]:
+        if not out["tempos"] or (unit is None and k < len(made[0]) and k and made[0][k].time != made[0][k - 1].time):
             tell(clock, k)
         pieces, at = [], ZERO
         for where, to in [*changes, (lengths[k], None)]:
@@ -671,7 +671,9 @@ def sound(tree: ET.ElementTree) -> dict:
                 at = where
             if to is not None:
                 speed = min(max(speed * to.speed, Fraction(15)), Fraction(400)) if to.times else to.speed
-                unit = to.unit
+                # "(eighth) = (eighth)" names the note the change is in, not what the
+                # music counts in from then on: that is the time signature's beat.
+                unit = None if to.times else to.unit
                 tell(clock, k)
         pieces = pieces or [(ZERO, clock, speed)]
         under = made[0][k].time[1] if k < len(made[0]) and made[0][k].time else 4

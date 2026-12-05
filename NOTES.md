@@ -12048,3 +12048,36 @@ never does is play a cue as the player's own instrument. Cues are written
 **A bar-repeat sign** can be put on bars (`simile`, one-staff parts only, as
 the reading marks them); the bar holds the bar before too. Verovio draws the
 sign with the repeated bar's count over it.
+
+
+## Three faults the owner found on the 0.6.0 re-read (2026-12-05)
+
+**A rolled cue lost its strokes in the drawing.** The file had
+`<tremolo type="single">` on both cue notes of a real part's bars 496-497 and
+playback rolled them; Verovio 6.4.1 draws no stem strokes on any note it draws
+small, whether by `<cue/>` or `<type size="cue">` (checked both: the MEI
+keeps the `bTrem` and `stem.mod`, the SVG has no E22x glyph). `render.cue_rolls`
+gives each rolled cue note an id in the drawn copy and `with_cue_rolls` adds
+the engraver's own tremolo glyph (Leipzig E220-E222, also in the device's
+`glyphs.json`) on the stem, at 0.75 of the note's size, 1.55 spaces from the
+tip as Verovio puts them on a full note, 2.4 on a flagged one to clear the
+flag. Looked at beside the full-size version.
+
+**A wrong note looked right.** Bar 509's sixth note was `E` with
+`<alter>1</alter>` and no `<accidental>`: playback played E sharp, the main
+view drew a plain E (Verovio draws only the `<accidental>` a note has), and the
+doubts' small drawings, which run `streams.accidentals`, drew the sharp. The
+owner checked the main view against the page, found it right, and took the
+doubt drawings for the faulty ones. `render.signs_heard` now runs
+`streams.accidentals` on the drawn copy in `for_verovio` (only where a bar has
+an alter, a printed sign or a key): on the 601-bar part three notes gained a
+sign (37 B flat, 509 E sharp, 574 D natural), 20 ms over the parse
+`for_verovio` already does (the parse and write alone are 38 ms). The file's
+note is still wrong; the reading's fault there is not found.
+
+**The tempo shown after "eighth = eighth".** Presto quarter = 180, then the
+mark over a bar of 3/8 and 3/4 again: `sound()` took the mark's note as what
+the music counts in from then on and showed 360 (eighths) until the next mark.
+The speed was right. An equation now leaves the count to the time signature
+(`_beat`), told again at each change of time: 180 a quarter, 120 a dotted
+quarter in 6/8 and 9/8.

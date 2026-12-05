@@ -18,12 +18,12 @@ from xml.etree import ElementTree as ET
 import fitz
 from PIL import Image
 
-from .. import staff_text
+from .. import edits, staff_text, streams
 
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
-LAYOUT = "13"
+LAYOUT = "14"
 
 
 # ------------------------------------------------------ drawing in processes
@@ -423,6 +423,9 @@ def said_repeats(root: ET.Element) -> bool:
     return changed
 
 
+_KEYED = re.compile(r"<fifths>\s*-?[1-9]")
+
+
 def for_verovio(musicxml: str) -> str:
     """The file as Verovio has to be handed it to draw what it says.  The
     copy that is drawn; never the file.  Measured on Verovio 6.4.1:
@@ -444,16 +447,19 @@ def for_verovio(musicxml: str) -> str:
         34".  Words before the mark are given a space; a mark with words
         after it is written out as words, its note as the character.
     *   **Texts over one another**: `in_order`.
+    *   **A note's sign**: `signs_heard`.
     *   **A metronome mark under other words.**  It stacks tempos outside
         every other text of the bar: "Allegro" over "Con Fuoco (note) = 130"
         came out the other way round.  Such a mark is written out as words
         too, so that the two are the same to it and stack as the file has
         them, the nearer to the staff first.
     """
-    if not any(tag in musicxml for tag in ("<multiple-rest", "<metronome", "<measure-repeat")):
+    signed = "<alter" in musicxml or _KEYED.search(musicxml) is not None
+    if not signed and not any(tag in musicxml for tag in ("<multiple-rest", "<metronome", "<measure-repeat")):
         return musicxml
     root = ET.fromstring(musicxml)
-    changed = said_repeats(root)
+    changed = signed and signs_heard(root)
+    changed = said_repeats(root) or changed
     changed = lines_over_rests(root) or changed
     changed = broken_rests(root) or changed
     for measure in root.iter("measure"):
@@ -759,6 +765,92 @@ def _glyph(code: str) -> tuple[str, float]:
     return path.get("d"), width
 
 
+_STROKES = {1: "E220", 2: "E221", 3: "E222"}       # a roll's strokes on a stem
+_CUE = 0.75                                         # Verovio draws a cue at 0.54 where a note is 0.72
+_PLACED = re.compile(r"translate\(([-\d.]+)[ ,]+([-\d.]+)\)\s*scale\(([-\d.]+)")
+
+
+def signs_heard(root: ET.Element) -> bool:
+    """A sharp, flat or natural drawn on every note that needs one to be
+    read as what it sounds; whether any was.  Verovio draws only the
+    `<accidental>` a note has, so a note the reading made E sharp with no
+    sign of its own looked like the page's E in every drawing and sounded
+    wrong: the owner checked a real part's bar against the page, found it
+    right, and the doubts' small drawings, which did print the sign, looked
+    wrong instead.  Three notes of 601 bars; the drawing has to show them."""
+    changed = False
+    for part in root.iter("part"):
+        for measure, frame in zip(part.findall("measure"), edits.frames(part)):
+            notes = [n for n in measure.iter("note") if n.find("pitch") is not None]
+            if not notes or (not any(frame.keys.values()) and all(
+                    n.find("pitch/alter") is None and n.find("accidental") is None for n in notes)):
+                continue
+            had = sum(n.find("accidental") is not None for n in notes)
+            streams.accidentals(measure, frame)
+            changed = changed or sum(n.find("accidental") is not None for n in notes) != had
+    return changed
+
+
+def cue_rolls(musicxml: str) -> tuple[str, dict[str, int]]:
+    """Each cue note with a roll on its stem, by an id it is drawn with, and
+    how many strokes it has.  Verovio 6.4.1 leaves the strokes off any note
+    it draws small, `<cue/>` or `<type size="cue">`: a real part's rolled cue
+    in a bar of another player's music came out as plain notes."""
+    if "<cue" not in musicxml or "tremolo" not in musicxml:
+        return musicxml, {}
+    root = ET.fromstring(musicxml)
+    found: dict[str, int] = {}
+    for number, note in enumerate(root.iter("note")):
+        roll = note.find("notations/ornaments/tremolo")
+        if note.find("cue") is None or roll is None or roll.get("type", "single") != "single":
+            continue
+        try:
+            strokes = min(3, max(1, int((roll.text or "3").strip())))
+        except ValueError:
+            continue
+        note.set("id", note.get("id") or f"cue-roll-{number}")
+        found[note.get("id")] = strokes
+    return (ET.tostring(root, encoding="unicode"), found) if found else (musicxml, {})
+
+
+def with_cue_rolls(svg: str, rolls: dict[str, int]) -> str:
+    """The strokes of each rolled cue note drawn on its stem, at the size of
+    the cue, where Verovio would put them on a full-size note: about one and a
+    half spaces from the stem's end."""
+    mine = [name for name in rolls if f'id="{name}"' in svg]
+    if not mine:
+        return svg
+    ET.register_namespace("", "http://www.w3.org/2000/svg")
+    ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
+    root = ET.fromstring(svg)
+    notes = {g.get("id"): g for g in root.iter(f"{_SVG}g") if g.get("id") in rolls}
+    changed = False
+    for name in mine:
+        note = notes.get(name)
+        if note is None:
+            continue
+        stem = next((g for g in note.iter(f"{_SVG}g") if "stem" in (g.get("class") or "").split()), None)
+        path = stem.find(f"{_SVG}path") if stem is not None else None
+        line = _line(path) if path is not None else None
+        head = next(note.iter(f"{_SVG}use"), None)
+        place = _PLACED.search(head.get("transform", "")) if head is not None else None
+        if line is None or place is None or line[0] != line[2]:
+            continue
+        space = 180 * float(place.group(3)) / 0.54          # the cue's head is drawn at 0.54 of a space of 180
+        scale = _CUE * space / 250
+        tip = max(line[1], line[3], key=lambda y: abs(y - float(place.group(2))))
+        down = 1 if tip > float(place.group(2)) else -1
+        flagged = any("#E24" in (u.get("{http://www.w3.org/1999/xlink}href") or u.get("href") or "")
+                      for u in note.iter(f"{_SVG}use"))     # clear of an eighth's flag
+        y = tip - down * (2.4 if flagged else 1.55) * space * _CUE
+        outline, _ = _glyph(_STROKES[rolls[name]])
+        ET.SubElement(note, f"{_SVG}path", {
+            "d": outline, "style": "stroke:none", "class": "stemMod",
+            "transform": f"translate({line[0]:g} {y:g}) scale({scale:g} {-scale:g})"})
+        changed = True
+    return ET.tostring(root, encoding="unicode") if changed else svg
+
+
 def with_repeat_signs(pages: list[str], signs: list) -> tuple[list[str], frozenset]:
     """The pages with each sign in the middle of its bars and its number over
     it, as they are printed, and the signs that could not be: their bars are
@@ -874,6 +966,7 @@ def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
     """The pages, and the signs for several bars that could not be drawn."""
     music, signs = repeats_apart(musicxml, said)
     music, one_line = five_for_one(for_verovio(music))
+    music, rolls = cue_rolls(music)
     if not made.loadData(music):
         raise ValueError("The reading could not be drawn.")
 
@@ -893,4 +986,5 @@ def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
         pages = render_all()
     pages, missed = with_repeat_signs(pages, signs) if signs else (pages, frozenset())
     pages = [off_the_page(svg, one_line) for svg in pages] if one_line else pages
+    pages = [with_cue_rolls(svg, rolls) for svg in pages] if rolls else pages
     return ([with_rests_on_every_staff(svg) for svg in pages] if "<staves" in music else pages), missed

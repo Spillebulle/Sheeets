@@ -494,3 +494,56 @@ def test_a_multi_bar_rest_stands_on_every_staff_of_an_instrument():
     assert page.count('class="multiRest') == 2 * drawn(["treble"]).count('class="multiRest') > 0
     ids = re.findall(r' id="([^"]+)"', page)
     assert len(set(ids)) == len(ids)
+
+
+def test_a_rolled_cue_note_is_drawn_with_its_strokes():
+    """Verovio 6.4.1 draws no tremolo strokes on a note it draws small: a real
+    part's rolled cue (an eighth tied to a quarter, two and three strokes)
+    came out as plain cue notes, though the file had the rolls."""
+    pytest.importorskip("verovio")
+    rolled = ('<note><pitch><step>C</step><octave>5</octave></pitch><cue/><duration>{d}</duration>'
+              '<voice>1</voice><type>{t}</type><stem>down</stem><notations><ornaments>'
+              '<tremolo type="single">{n}</tremolo></ornaments></notations></note>')
+    bar = rolled.format(d=8, t="half", n=3) + rolled.format(d=8, t="half", n=2)
+    pages = render.draw_pages(_score_text(_one_bar(bar)))
+    marks = re.findall(r'<path d="([^"]+)"[^>]*class="stemMod"', "".join(pages))
+    assert len(marks) == 2 and [m.count("z") for m in marks] == [3, 2]
+
+
+def test_a_full_size_roll_is_left_to_verovio():
+    pytest.importorskip("verovio")
+    bar = ('<note><pitch><step>C</step><octave>5</octave></pitch><duration>8</duration><voice>1</voice>'
+           '<type>half</type><stem>down</stem><notations><ornaments><tremolo type="single">3</tremolo>'
+           '</ornaments></notations></note>') * 2
+    svg = "".join(render.draw_pages(_score_text(_one_bar(bar))))
+    assert 'class="stemMod"' not in svg and "#E222" in svg
+
+
+def _score_text(measures):
+    return ('<score-partwise><part-list><score-part id="P1"><part-name>Snare</part-name>'
+            f'</score-part></part-list><part id="P1">{measures}</part></score-partwise>')
+
+
+def _one_bar(notes):
+    return ('<measure number="1"><attributes><divisions>4</divisions><time><beats>4</beats>'
+            f'<beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>{notes}</measure>')
+
+
+def test_a_note_that_sounds_sharp_with_no_sign_of_its_own_is_drawn_with_one():
+    """A real part's bar had an E made sharp by the reading with no
+    `<accidental>`: drawn as a plain E, it looked like the page and played
+    E sharp, and the owner took the doubts' drawings, which printed the sign,
+    for the wrong ones."""
+    sharp = ('<note><pitch><step>E</step><alter>1</alter><octave>5</octave></pitch><duration>4</duration>'
+             '<voice>1</voice><type>quarter</type></note>')
+    plain = sharp.replace("<alter>1</alter>", "")
+    drawn = render.for_verovio(_score_text(_one_bar(sharp + sharp + plain + plain)))
+    signs = [n.findtext("accidental") for n in ET.fromstring(drawn).iter("note")]
+    assert signs == ["sharp", None, "natural", None]
+
+
+def test_a_file_with_every_sign_printed_is_drawn_as_it_is():
+    music = _score_text(_one_bar('<note><pitch><step>F</step><alter>1</alter><octave>5</octave></pitch>'
+                                 '<duration>16</duration><voice>1</voice><type>whole</type>'
+                                 '<accidental>sharp</accidental></note>'))
+    assert render.for_verovio(music) == music

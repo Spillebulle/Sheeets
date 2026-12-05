@@ -471,3 +471,18 @@ def test_words_that_say_where_the_speed_is_going_are_no_speed():
     """"rall. poco a poco al lento" was played at once as a lento."""
     assert sounding._speed("rall. poco a poco al lento") is None and sounding._speed("poco rit.") is None
     assert sounding._speed("Lento") == 54
+
+
+def test_after_a_note_equals_note_mark_the_beat_shown_follows_the_time_signature():
+    """A real part: Presto, quarter = 180, then "eighth = eighth" over a bar of
+    3/8 and 3/4 again after it.  The speed stayed right, but the player showed
+    360 a minute in eighths from there to the next mark, over bars of 3/4."""
+    tree = score(note("C4") * 3, note("C4", "eighth", 2) * 3, note("C4") * 3, time=(3, 4))
+    do(tree, "text", kind="tempo", text="1/4 = 180")
+    do(tree, "time", measure=1, beats=3, beat_type=8)
+    do(tree, "text", measure=1, kind="tempo", text="1/8 = 1/8")
+    do(tree, "time", measure=2, beats=3, beat_type=4)
+    made = sounding.sound(tree)
+    assert [t[1:] for t in made["tempos"]][-1] == [180.0, "quarter"]
+    assert made["seconds"] == pytest.approx(2.5)            # the speed was never wrong
+    assert all(t[1] == 180.0 for t in made["tempos"])
