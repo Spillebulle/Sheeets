@@ -94,7 +94,7 @@ def test_it_is_taken_through_the_api_with_the_instrument_chosen(signed_in, worke
     (doubt,) = shown(signed_in, first)["doubts"]
     assert doubt["take"] == "instrument" and doubt["instruments"][:2] == ["glockenspiel", "chimes"]
     url = f"/api/versions/{first}/doubts/0/take"
-    assert signed_in.post(url).status_code == 409 and signed_in.post(url, json={"instrument": "kazoo"}).status_code == 409
+    assert signed_in.post(url).status_code == 422 and signed_in.post(url, json={"instrument": "kazoo"}).status_code == 409
     assert current(signed_in, piece) == first
     made = signed_in.post(url, json={"instrument": "chimes"})
     assert made.status_code == 200, made.text

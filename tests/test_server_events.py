@@ -19,9 +19,11 @@ from sheeets.transcribe import Doubt
 from tests.test_dropped_bars import A, B, C, D, lines as line_set, put_in, score as bars_of
 from tests.test_edits import FOUR
 from tests.test_feedback import doubt, version
+from tests.test_instrument_doubts import part as bells_part
+from sheeets import instrument_doubts
 from tests.test_server_actions import current, finish, music
 from tests.test_server_editing import doubt as bar_doubt
-from tests.test_server_editing import plain
+from tests.test_server_editing import plain, send, xml
 from tests.test_server_api import (client, settings, signed_in, upload,  # noqa: F401
                                    worker)
 
@@ -342,3 +344,58 @@ def test_a_piece_whose_history_is_filled_without_a_store_is_refused(signed_in, w
         except TypeError:
             return
     raise AssertionError("fill without a store was allowed")
+
+
+def test_a_batch_that_repeats_what_was_sent_makes_no_version_and_no_row(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    sent = ops_in_bar(12, 2)
+    v1 = save(signed_in, v0, sent, previous=v0, since=0).json()["version"]
+    before = history(signed_in, piece)
+    again = save(signed_in, v0, sent, previous=v1, since=2)
+    assert again.status_code == 200 and again.json()["version"] == v1
+    assert history(signed_in, piece) == before
+    assert len(signed_in.get(f"/api/pieces/{piece}/versions").json()) == 2
+
+
+def test_a_backfilled_and_a_live_imported_version_say_the_same(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    fixed = xml(plain(*[FOUR] * 24))
+    made = send(signed_in, f"/api/pieces/{piece}/versions/import", "fixed.musicxml", fixed)
+    assert made.status_code == 200, made.text
+    live = [(e["kind"], e["line"]) for e in history(signed_in, piece)
+            if e["version_id"] == made.json()["version"]]
+    forget_events(signed_in)
+    filled = [(e["kind"], e["line"]) for e in history(signed_in, piece)
+              if e["version_id"] == made.json()["version"]]
+    assert live == filled == [("edit", "Imported fixed.musicxml as a new version")]
+    fresh = send(signed_in, "/api/pieces/import", "tune.musicxml", fixed).json()["piece"]
+    liveone = [(e["kind"], e["line"]) for e in history(signed_in, fresh)]
+    forget_events(signed_in)
+    assert liveone == [(e["kind"], e["line"]) for e in history(signed_in, fresh)] == [
+        ("piece", "Imported from tune.musicxml")]
+
+
+def test_a_missing_instrument_is_refused_and_a_chosen_one_is_named(signed_in, worker):
+    piece = upload(signed_in).json()["piece"]["id"]
+    tree = bells_part((1, "To Bells"))
+    first = finish(signed_in, worker, tree, instrument_doubts.written(tree))
+    url = f"/api/versions/{first}/doubts/0/take"
+    assert signed_in.post(url).status_code == 422
+    assert signed_in.post(url, json={}).status_code == 422
+    before = len(history(signed_in, piece))
+    assert signed_in.post(url, json={"instrument": "kazoo"}).status_code == 409
+    assert len(history(signed_in, piece)) == before
+    made = signed_in.post(url, json={"instrument": "chimes"})
+    top = history(signed_in, piece)[0]
+    assert top["version_id"] == made.json()["version"]
+    assert top["line"].endswith(": chose the instrument Tubular bells")
+
+
+def test_a_rename_to_the_same_title_and_the_current_version_again_write_no_row(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    title = signed_in.get(f"/api/pieces/{piece}").json()["title"]
+    before = len(history(signed_in, piece))
+    signed_in.put(f"/api/pieces/{piece}", json={"title": f"  {title} "})
+    now = current(signed_in, piece)
+    signed_in.put(f"/api/pieces/{piece}", json={"current_version_id": now})
+    assert len(history(signed_in, piece)) == before

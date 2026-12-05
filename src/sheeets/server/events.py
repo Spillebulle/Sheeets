@@ -206,9 +206,14 @@ def fill(db, piece_id: str, store: Store) -> None:
         "SELECT version_id FROM jobs WHERE piece_id = ? AND version_id IS NOT NULL", (piece_id,))}
     files, reports = {}, {}
     for row in versions:
-        kind, what = how_made(json.loads(row["provenance_json"]), row["id"] in read)
-        put(f"b-version-{row['id']}", None, _KIND_OF_MADE.get(kind, "piece"), what,
-            row["created"], row["id"])
+        provenance = json.loads(row["provenance_json"])
+        kind, what = how_made(provenance, row["id"] in read)
+        made_kind = _KIND_OF_MADE.get(kind, "piece")
+        if kind == "import" and row["parent_id"]:
+            # as `import_version` says it live: an import over a version is an edit
+            made_kind = "edit"
+            what = f"Imported {provenance['imported'].get('filename') or 'a file'} as a new version"
+        put(f"b-version-{row['id']}", None, made_kind, what, row["created"], row["id"])
         files[row["id"]] = row["musicxml_sha"]
         try:
             reports[row["id"]] = list(numbered(json.loads(

@@ -153,7 +153,7 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         that is downloaded says what the library says, and the correction is
         on record like any other).
         """
-        piece_row(device, piece_id)
+        piece = piece_row(device, piece_id)
         title = body.title.strip() if body.title is not None else None
         if body.title is not None and not title:
             raise HTTPException(422, "A piece needs a title.")
@@ -170,9 +170,11 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
                 wanted[role] = " ".join(value.split())
         said = None
         if wanted:
-            changed = [name for name in details.API_FIELDS if getattr(body, name) is not None]
-            said = (f"Renamed to “{wanted['title']}”" if changed == ["title"]
-                    else f"Changed the details: {', '.join(changed)}")
+            changed = [name for name in details.API_FIELDS if getattr(body, name) is not None
+                       and not (name == "title" and wanted.get("title") == piece["title"])]
+            if changed:
+                said = (f"Renamed to “{wanted['title']}”" if changed == ["title"]
+                        else f"Changed the details: {', '.join(changed)}")
         with store.db() as db:
             events.fill(db, piece_id, store)
             if body.current_version_id is not None:
@@ -180,13 +182,16 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
                                   (body.current_version_id, piece_id)).fetchone()
                 if mine is None:
                     raise HTTPException(404, "This piece has no such version.")
+                already = db.execute("SELECT current_version_id FROM pieces WHERE id = ?",
+                                     (piece_id,)).fetchone()[0] == mine["id"]
                 db.execute("UPDATE pieces SET current_version_id = ? WHERE id = ?",
                            (body.current_version_id, piece_id))
                 details.sync(db, piece_id, store.blob_path(mine["musicxml_sha"]).read_bytes())
                 made = datetime.fromtimestamp(mine["created"])
-                events.record(db, piece_id, device.id, "piece",
-                              f"Made the version of {made.day} {made:%b %Y, %H:%M} current",
-                              mine["id"])
+                if not already:
+                    events.record(db, piece_id, device.id, "piece",
+                                  f"Made the version of {made.day} {made:%b %Y, %H:%M} current",
+                                  mine["id"])
             if wanted:
                 for role, text in wanted.items():
                     column = "title" if role == "title" else details.COLUMNS[role]
@@ -200,7 +205,7 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
             ops = details.ops_for(ET.parse(store.blob_path(row["musicxml_sha"])), wanted)
             if ops:
                 version = store_edit(row, ops, device, kind="piece", line=said)["version"]
-        if wanted and version is None:
+        if said and version is None:
             with store.db() as db:
                 events.record(db, piece_id, device.id, "piece", said)
         with store.db(write=False) as db:
@@ -385,6 +390,10 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         own = shared(ops, previous, since) if previous and previous != version_id else 0
         if kind == "edit":
             undone, saved = max(since - own, 0), len(ops) - own
+            if not undone and not saved:
+                # What was sent again, as it was: a double submit.  No version
+                # and no row; the version the batch follows already is it.
+                return {"version": previous, "said": [], "flags": [], "bars": 0}
         source = store.blob_path(row["musicxml_sha"])
         try:
             state = desk.Desk(keep=0).replay(Shelf(row), body.ops)
@@ -453,8 +462,9 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
                        (fresh, row["piece_id"]))
             # A detail or a movement a person set is the library's from now on.
             details.sync(db, row["piece_id"], music, person=details.touched(body.ops))
-            events.record(db, row["piece_id"], device.id, kind, line, fresh,
-                          {"said": state["said"][own:]} if kind == "edit" else None)
+            if line:
+                events.record(db, row["piece_id"], device.id, kind, line, fresh,
+                              {"said": state["said"][own:]} if kind == "edit" else None)
         # The editor goes on in the version it just made, at the page it was
         # on, without the whole piece being drawn first.
         before = work.kept(version_id, body.ops)

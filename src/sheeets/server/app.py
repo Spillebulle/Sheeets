@@ -648,6 +648,8 @@ def create_app(settings: Settings) -> FastAPI:
             raise HTTPException(409, "This reading was not kept with what the first engine "
                                      "saw on the page, so the bar's rhythm cannot be read "
                                      "from the page again.")
+        if action == "instrument" and not (body and body.instrument):
+            raise HTTPException(422, "Say which instrument it is.")
         tree = ET.parse(store.blob_path(row["musicxml_sha"]))
         pages = report.get("pages") if isinstance(report.get("pages"), list) else []
         try:
@@ -676,7 +678,7 @@ def create_app(settings: Settings) -> FastAPI:
         fresh = store.new_id()
         where = events_routes.place_of(doubt)
         if action == "instrument":
-            chosen = instruments.BY_KEY.get(body.instrument if body else "")
+            chosen = instruments.BY_KEY.get(body.instrument)
             line = f"{where}: chose the instrument {chosen.name if chosen else body.instrument}"
         else:
             line = f"{where}: took {offers.SAID[action][1]}"
