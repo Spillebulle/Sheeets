@@ -915,6 +915,11 @@
           return act([{ op: "multi-rest", measure: stretch.measure, to_measure: stretch.last }], { keep: true });
         }
         return ask("rest");
+      case "simile": {
+        if (!bar) return;
+        const first = stretch?.measure ?? bar.measure, last = stretch?.last ?? bar.measure;
+        return act([{ op: "simile", part: bar.part, measure: first, ...(last > first ? { to_measure: last } : {}) }], { keep: true });
+      }
       case "single-rests": return bar ? act([{ op: "multi-rest", measure: bar.measure, on: false }], { keep: true }) : undefined;
       case "copy": return copy();
       case "cut": return copy(true);
@@ -1022,7 +1027,7 @@
     const score = what === "tempo" || what === "rehearsal";      // for everybody, so over the first instrument
     const before = all.flatMap((x) => x.texts.filter((t) => t.kind === "rehearsal" && x.measure < here).map((t) => ({ m: x.measure, text: t.text }))).sort((x, y) => y.m - x.m)[0]?.text ?? "";
     question = {
-      title: kind.label, done: "Write", hint: what === "tempo" ? "A metronome mark is typed as 1/4 = 120, 1/8 = 60 or 1/4. = 72, alone or after the words." : undefined,
+      title: kind.label, done: "Write", hint: what === "tempo" ? "A metronome mark is typed as 1/4 = 120, 1/8 = 60 or 1/4. = 72, and a new beat as long as the old as 1/2. = 1/4, alone or after the words." : undefined,
       fields: [...(what === "instrument" ? [WHICH("")] : []), { name: "text", label: lone && !score ? "At the selected note" : `At bar ${b.number ?? b.measure + 1}`, like: kind.like,
           value: what === "rehearsal" && /^[A-Y]$/.test(before) ? String.fromCharCode(before.charCodeAt(0) + 1) : "" },
         ...(score ? [] : [{ name: "placement", label: "Where", value: what === "expression" ? "below" : "above", options: [["above", "Above"], ["below", "Below"]] as [string, string][], short: true }])],
