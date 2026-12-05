@@ -10,24 +10,37 @@ import { off } from "../../lib/measure.svelte";
 import type { Drawing } from "../../lib/piece/drawing.svelte";
 import type { Arrangement } from "../../lib/piece/stack";
 import { leaves, screens, WHOLE } from "../../lib/viewer";
-import PageStack from "./PageStack.svelte";
+import PageStack, { type PageExtras } from "./PageStack.svelte";
 
 beforeAll(() => {
   // what jsdom has not: the stage's size is watched, a flat picture is decoded
   globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;
   URL.createObjectURL ??= () => "blob:page";
   URL.revokeObjectURL ??= () => {};
-  HTMLImageElement.prototype.decode = () => new Promise(() => {});
+  HTMLImageElement.prototype.decode = never;
 });
+const never = () => new Promise<void>(() => {});
+
+/** Pictures being decoded, to be finished by hand in the order a test wants. */
+let decodes: (() => void)[] = [];
+const decodedByHand = () => { decodes = []; HTMLImageElement.prototype.decode = () => new Promise<void>((done) => decodes.push(done)); };
+const settled = () => new Promise((done) => setTimeout(done, 0));
+
+// One bar of one staff, which the page can measure (jsdom puts it all at 0,0).
+const oneBar = `<g class="measure" id="m-0-0"><g class="staff"><path d="M0 0 L1 0"/><path d="M0 1 L1 1"/></g></g>`;
+let music = "";
 
 const preview = (page: number): Preview => ({
-  pages: 30, page, svg: `<svg viewBox="0 0 700 990"><g class="music" data-of="${page}"/></svg>`, bars: [], measures: 300, parts: ["P1"],
+  pages: 30, page, svg: `<svg viewBox="0 0 700 990"><g class="music" data-of="${page}"/>${music}</svg>`, bars: [], measures: 300, parts: ["P1"],
   numbers: [], origins: [], flags: [], said: [], through: page * 10, names: [], shorts: [], starts: [], select: [], scan_pages: [],
 });
 
 function fakeDrawing() {
   const asked: number[][] = [];
-  const drawing = { now: (page: number) => preview(page), keepReady: (pages: number[]) => { asked.push(pages); } };
+  // as `Drawing.now`: the page held, the same object every time it is asked
+  const held = new Map<number, Preview>();
+  const now = (page: number) => { if (!held.has(page)) held.set(page, preview(page)); return held.get(page)!; };
+  const drawing = { now, keepReady: (pages: number[]) => { asked.push(pages); } };
   return { drawing: drawing as unknown as Drawing, asked };
 }
 
@@ -35,14 +48,16 @@ const all = leaves([30]);
 const list = screens(all, false);
 let made: ReturnType<typeof mount> | null = null;
 
-function stack(start: { screen?: number; arrangement?: Arrangement } = {}) {
+const plain = (): PageExtras => ({ size: () => ({ width: 700, height: 990 }), paper: "white" as const });
+
+function stack(start: { screen?: number; arrangement?: Arrangement; perPage?: (leaf: number) => PageExtras } = {}) {
   const { drawing, asked } = fakeDrawing();
   const target = document.createElement("div");
   document.body.append(target);
   const props = $state({
     drawing, arrangement: start.arrangement ?? "stand" as Arrangement, leaves: all, list, screen: start.screen ?? 4, half: false,
     fold: null as number | null, zoom: WHOLE,
-    perPage: () => ({ size: () => ({ width: 700, height: 990 }), paper: "white" as const }),
+    perPage: start.perPage ?? plain,
   });
   made = mount(PageStack, { target, props });
   flushSync();
@@ -56,6 +71,8 @@ afterEach(() => {
   made = null;
   document.body.innerHTML = "";
   for (const id of Object.keys(off) as (keyof typeof off)[]) off[id] = false;
+  HTMLImageElement.prototype.decode = never;
+  music = "";
 });
 
 describe("the page stack", () => {
@@ -119,5 +136,60 @@ describe("the page stack", () => {
   it("a page laid out as music holds its drawing", () => {
     const s = stack();
     expect(s.pages()[0].querySelector(".ink svg g.music")?.getAttribute("data-of")).toBe("5");
+  });
+
+  it("a flat picture is drawn at the size last asked for when two sizes are drawn at once", async () => {
+    off["pictures"] = true;
+    decodedByHand();
+    const wide = $state({ px: 700 });
+    const s = stack({ perPage: () => ({ size: () => ({ width: wide.px, height: Math.round(wide.px * 1.414) }), paper: "white" as const }) });
+    for (const done of decodes.splice(0)) done();
+    await settled();
+    const canvas = () => s.pages()[0].querySelector<HTMLCanvasElement>("canvas.ink")!;
+    expect(canvas().width).toBe(700);
+    wide.px = 800; flushSync();
+    const first = decodes.splice(0);
+    wide.px = 900; flushSync();
+    const second = decodes.splice(0);
+    // the second size's pictures are decoded first, the first size's last
+    for (const done of [...second, ...first]) done();
+    await settled();
+    expect(canvas().width).toBe(900);
+  });
+
+  it("a picture decoded after its page is gone draws nothing and says nothing", async () => {
+    off["pictures"] = true;
+    decodedByHand();
+    let told = 0;
+    stack({ perPage: () => ({ ...plain(), onpresented: () => { told += 1; } }) });
+    unmount(made!); made = null;
+    for (const done of decodes.splice(0)) done();
+    await settled();
+    expect(told).toBe(0);
+  });
+
+  it("a turn gives the pages that stay what they had, so nothing on them is worked out again", () => {
+    music = oneBar;
+    const looked = new Map<number, number>(), tones = new Map<number, NonNullable<PageExtras["tones"]>>();
+    const tonesOf = (leaf: number) => {
+      if (!tones.has(leaf)) tones.set(leaf, { bars: [{ first: 0, last: 0 }], chosen: null,
+        look: () => { looked.set(leaf, (looked.get(leaf) ?? 0) + 1); return { tone: "good" as const }; } });
+      return tones.get(leaf)!;
+    };
+    const s = stack({ perPage: (leaf) => ({ ...plain(), tones: tonesOf(leaf) }) });
+    const before = looked.get(4);
+    expect(before).toBeGreaterThan(0);
+    s.props.screen = 5;
+    flushSync();
+    expect(looked.get(4)).toBe(before);
+  });
+
+  it("another drawing in its place is asked for the pages, and the one before lets its pages go", () => {
+    const s = stack();
+    const other = fakeDrawing();
+    s.props.drawing = other.drawing;
+    flushSync();
+    expect(other.asked.at(-1)).toEqual([5, 4, 6]);
+    expect(s.asked.at(-1)).toEqual([]);
   });
 });

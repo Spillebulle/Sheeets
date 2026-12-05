@@ -27,6 +27,17 @@
     /** The drawing this page is of, where it is not the stack's (another piece of a set list). */
     drawing?: Drawing;
   };
+
+  /** Two leaves' extras that say the same, field by field. */
+  function sameExtras(a: PageExtras, b: PageExtras): boolean {
+    const keys = Object.keys(a) as (keyof PageExtras)[];
+    return keys.length === Object.keys(b).length && keys.every((k) => a[k] === b[k]);
+  }
+  const ids = new WeakMap<object, number>();
+  let nextId = 0;
+  const idOf = (o: object): number => { let id = ids.get(o); if (id === undefined) ids.set(o, (id = ++nextId)); return id; };
+  /** Nothing, the same nothing every time. */
+  const NONE: never[] = Object.freeze([]) as never[];
 </script>
 
 <script lang="ts">
@@ -69,27 +80,43 @@
 
   const shown = $derived(list[screen] ?? []);
   const ready = $derived(readyPages(list, leaves, screen, half, off["no-neighbours"]));
-  const extras = $derived(new Map(ready.map((r) => [r.leaf, perPage(r.leaf)])));
+  // A turn must not hand the pages that stay anything new: on the tablet a
+  // turn is 24 ms (2026-12-05), and a new object or array in a page's props
+  // works out its overlays again.  So a leaf's extras that say the same as
+  // last time are last time's object, and each prop is passed through a
+  // `{@const}` of its own below, which stops at an equal value.
+  let lastExtras = new Map<number, PageExtras>();
+  const extras = $derived.by(() => {
+    const out = new Map<number, PageExtras>();
+    for (const r of ready) {
+      const got = perPage(r.leaf), was = lastExtras.get(r.leaf);
+      out.set(r.leaf, was && sameExtras(was, got) ? was : got);
+    }
+    return out;
+  });
+  $effect.pre(() => { lastExtras = extras; });
   const drawingOf = (leaf: number): Drawing => extras.get(leaf)?.drawing ?? drawing;
   const previewOf = (leaf: number) => {
     const r = ready.find((one) => one.leaf === leaf);
     return r?.kind === "page" && !extras.get(leaf)?.scan ? drawingOf(leaf).now(r.page) : null;
   };
 
-  // A page not drawn yet takes the shape of the last one drawn.
-  let lastAspect = 1.414;
+  // A page not drawn yet takes the shape of a ready page that is.
   const sizes = $derived.by(() => {
     const out = new Map<number, { width: number; height: number }>();
+    const own = new Map<number, number | null>();
+    for (const r of ready) {
+      const found = r.kind === "page" && !extras.get(r.leaf)?.scan ? previewOf(r.leaf) : null;
+      own.set(r.leaf, found ? aspectOf(found.svg) : null);
+    }
+    const anyAspect = [...own.values()].find((a) => a !== null) ?? 1.414;
     for (const r of ready) {
       const ex = extras.get(r.leaf);
       if (!ex) continue;
       let aspect = 1.414;
       if (ex.scan) aspect = ex.scan.picture?.aspect ?? 1.414;
       else if (r.kind === "page") {
-        const found = previewOf(r.leaf);
-        const own = found ? aspectOf(found.svg) : null;
-        if (own) lastAspect = own;
-        aspect = own ?? lastAspect;
+        aspect = own.get(r.leaf) ?? anyAspect;
       }
       const s = ex.size(aspect, list[r.screen]?.length ?? 1);
       out.set(r.leaf, desk ? { width: Math.floor(s.width * deskZoom), height: Math.round(s.height * deskZoom) } : s);
@@ -107,7 +134,14 @@
 
   // The drawing asks for the pages a turn can reach and no others, the one
   // shown first; asked again only when which pages those are changes.
-  const readyKey = $derived(ready.map((r) => (r.kind === "page" ? `${r.entry}/${r.page}` : "card")).join());
+  // (which drawing and whether a page of the original are part of it: a set
+  // list moving on to the next piece asks another drawing for the same pages)
+  const readyKey = $derived(ready.map((r) => {
+    const ex = extras.get(r.leaf);
+    return r.kind === "page" ? `${r.entry}/${r.page}/${idOf(ex?.drawing ?? drawing)}/${ex?.scan ? "scan" : ""}` : "card";
+  }).join());
+  /** The drawings last asked for pages: one asked for none now lets its pages go. */
+  let asking = new Set<Drawing>();
   $effect(() => {
     void readyKey;
     untrack(() => {
@@ -118,7 +152,9 @@
         const d = ex.drawing ?? drawing;
         asked.set(d, [...(asked.get(d) ?? []), r.page]);
       }
+      for (const d of asking) if (!asked.has(d)) d.keepReady([]);
       for (const [d, wanted] of asked) d.keepReady(wanted);
+      asking = new Set(asked.keys());
     });
   });
 
@@ -171,6 +207,8 @@
     for (const el of screenEls(screen)) el.style.transform = shift(to === null ? dx * 0.25 : dx);
     if (to !== null) for (const el of screenEls(to)) { el.style.visibility = "visible"; el.style.transform = shift(dx + way * (stageW + 16)); }
   }
+  $effect(() => () => running?.stop());
+
   /** What a drag or a turn left on a screen, taken off. */
   export function release(s: number) { unstyle(screenEls(s)); }
   export function stop() { running?.stop(); }
@@ -194,6 +232,13 @@
     el.addEventListener("touchmove", still, { passive: false });
     return () => { offPinch(); offSwipe(); el.removeEventListener("touchstart", still); el.removeEventListener("touchmove", still); };
   });
+  /** One closure per leaf for its page's `onpresented`, so a turn passes the same one. */
+  const presented = new Map<number, () => void>();
+  const toldOf = (leaf: number) => {
+    let told = presented.get(leaf);
+    if (!told) presented.set(leaf, (told = () => extras.get(leaf)?.onpresented?.()));
+    return told;
+  };
   const handOn = (what: "down" | "move" | "up" | "cancel") => (e: PointerEvent) => { if (desk) page()?.[what](e); };
 
   // ------------------------------------------------------------- reaching in
@@ -226,6 +271,8 @@
     {#each ready as r (r.leaf)}
       {@const at = placed.find((p) => p.leaf === r.leaf)}
       {@const ex = extras.get(r.leaf)}
+      {@const edit = ex?.edit ?? null}{@const marks = ex?.marks ?? null}{@const tones = ex?.tones ?? null}
+      {@const doubts = ex?.doubts ?? NONE}{@const heard = ex?.heard ?? null}{@const ontapbar = ex?.ontapbar}{@const paper = ex?.paper ?? "white"}
       {#if at && ex}
         <div class="spot" class:seen={at.visible} class:over={at.clip !== null} data-leaf={r.leaf} data-screen={r.screen}
           aria-hidden={!at.visible} style:left={`${at.left}px`} style:top={`${at.top}px`} style:width={`${at.width}px`} style:height={`${at.height}px`}
@@ -233,17 +280,16 @@
           {#if r.kind === "card"}
             {#if ex.card}{@render ex.card()}{/if}
           {:else if ex.scan}
-            <PageLayer leaf={r.leaf} picture={ex.scan.picture} problem={ex.scan.problem ?? ""} width={at.width} height={at.height} paper={ex.paper}
-              items={ex.marks?.items ?? []} hide={ex.marks?.hide ?? null} ghost={ex.marks?.ghost ?? []} live={ex.marks?.live ?? null}
-              picked={ex.marks?.picked ?? null} doubts={ex.doubts ?? []} heard={ex.heard ?? null} wait={at.visible ? 0 : r.screen > screen ? 1 : 40} />
+            <PageLayer leaf={r.leaf} picture={ex.scan.picture} problem={ex.scan.problem ?? ""} width={at.width} height={at.height} {paper}
+              items={marks?.items ?? NONE} hide={marks?.hide ?? null} ghost={marks?.ghost ?? NONE} live={marks?.live ?? null}
+              picked={marks?.picked ?? null} {doubts} {heard} wait={at.visible ? 0 : r.screen > screen ? 1 : 40} />
           {:else}
             {@const preview = drawingOf(r.leaf).now(r.page)}
             {#if preview}
-              <Page bind:this={pages[r.leaf]} {preview} width={at.width} paper={ex.paper} presentation={off["pictures"] ? "picture" : "dom"}
-                edit={ex.edit ?? null} marks={ex.marks ?? null} tones={ex.tones ?? null} doubts={ex.doubts ?? []} heard={ex.heard ?? null}
-                onpresented={() => ex.onpresented?.()} ontapbar={ex.ontapbar} />
+              <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["pictures"] ? "picture" : "dom"}
+                {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} />
             {:else}
-              <div class="paper waiting {ex.paper}" data-page={r.page} style:width={`${at.width}px`} style:height={`${at.height}px`}></div>
+              <div class="paper waiting {paper}" data-page={r.page} style:width={`${at.width}px`} style:height={`${at.height}px`}></div>
             {/if}
           {/if}
         </div>

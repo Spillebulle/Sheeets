@@ -79,7 +79,9 @@
 
   // ------------------------------------------------------------- drawings
 
-  type Layer = { svg: string; kind: "dom" | "picture"; el: HTMLElement; geo: Drawn | null; at: number; painted: number };
+  type Layer = { svg: string; kind: "dom" | "picture"; el: HTMLElement; geo: Drawn | null; at: number; painted: number;
+    /** The paint last begun: one begun earlier that finishes later draws nothing. */
+    ticket: number };
   let layers: Layer[] = [];
   let current: Layer | null = null;
   let made = 0;
@@ -89,6 +91,15 @@
   const drawn = $derived(base && w ? scaled(base.geo, w / base.at) : null);
   /** What was done to the drawing shown ahead of its being drawn again. */
   let undos: (() => void)[] = [];
+  /** The page has left the screen: nothing finishing late may draw or call out. */
+  let gone = false;
+  $effect(() => () => {
+    gone = true;
+    clearTimeout(hold);
+    cancelAnimationFrame(going);
+    going = 0;
+    press = null; slide = null;
+  });
 
   // The drawing as a value of its own: a prop is read through the object the
   // drawing holds it in, and every change to that object would wake it.
@@ -116,7 +127,7 @@
       }
       el.className = "ink";
       stack!.append(el);
-      layer = { svg: text, kind, el, geo: null, at: 0, painted: 0 };
+      layer = { svg: text, kind, el, geo: null, at: 0, painted: 0, ticket: 0 };
     }
     layers = [...layers.filter((l) => l !== layer), layer];
     // the page being edited keeps four for undo; any other page, the one shown
@@ -166,18 +177,20 @@
     const size = canvasSize(target, Math.round(target * aspect), window.devicePixelRatio);
     const sized = layer.svg.replace(/<svg\b([^>]*)>/, (_, attrs: string) =>
       `<svg${attrs.replace(/\s(width|height)="[^"]*"/g, "")} width="${size.width}" height="${size.height}">`);
+    const ticket = ++layer.ticket;
     const url = URL.createObjectURL(new Blob([sized], { type: "image/svg+xml" }));
     const image = new Image();
     image.decoding = "async";
     image.src = url;
     image.decode().then(() => {
-      if (current !== layer) return;
+      // (two zooms settled quickly: the first size's picture can come back last)
+      if (gone || current !== layer || ticket !== layer.ticket || target !== w) return;
       canvas.width = size.width; canvas.height = size.height;
       canvas.getContext("2d")?.drawImage(image, 0, 0, size.width, size.height);
       layer.painted = target;
       shown += 1;
       onpresented();
-    }, (error) => console.warn("The page could not be drawn as a picture:", error)).finally(() => URL.revokeObjectURL(url));
+    }, (error) => { if (!gone) console.warn("The page could not be drawn as a picture:", error); }).finally(() => URL.revokeObjectURL(url));
   }
   $effect(() => {
     void w;
@@ -389,6 +402,7 @@
     const step = () => {
       going = 0;
       const box = scroller();
+      if (gone) return;
       if (!press?.ranging || !slide || !box) return;
       const r = box.getBoundingClientRect(), edge = 46;
       const by = slide.y < r.top + edge ? slide.y - r.top - edge : slide.y > r.bottom - edge ? slide.y - r.bottom + edge : 0;
