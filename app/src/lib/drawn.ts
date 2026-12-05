@@ -1,7 +1,7 @@
 // What Verovio drew, as places: the staves of every bar, the notes, and the
 // signs round them.  The only module that reads the drawing.
-import type { Bar, Said, Sign } from "./editor";
-import type { Geo, Rect, StaffBox } from "./select";
+import { positionOf, type Bar, type Said, type Sign } from "./editor";
+import { cmp, parse, xOf, type Geo, type Rect, type Row, type StaffBox } from "./select";
 
 export type DrawnSign = { cls: string; measure: number; text: string; rect: Rect };
 export type Drawn = Geo & { signs: DrawnSign[] };
@@ -58,19 +58,74 @@ export function foretold(page: HTMLElement, ops: { op: string; notes?: number[];
   const back: (() => void)[] = [];
   for (const op of ops) {
     const moves = op.op === "move" && typeof op.steps === "number";
-    if (!moves && op.op !== "delete" && op.op !== "rest") continue;
+    const fades = op.op === "delete" || op.op === "rest";
     for (const n of op.notes ?? (op.note !== undefined ? [op.note] : [])) {
       const el = page.querySelector<SVGGElement>(`[id="${idOf(op as never, n)}"]`);
       if (!el) continue;
+      if (!moves && !fades) {
+        // Changed in a way not drawn here (a length, a mark): shown as
+        // waiting for the page, in the colour of what is selected.
+        el.classList.add("waiting"); back.push(() => el.classList.remove("waiting"));
+        continue;
+      }
       if (!moves) { el.style.opacity = "0.25"; back.push(() => { el.style.opacity = ""; }); continue; }
       const ys = [...(el.closest("g.staff")?.children ?? [])].map((c) => /^M\s*[-\d.]+[ ,]+([-\d.]+)\s*L/.exec(c.getAttribute("d") ?? "")?.[1]).filter(Boolean).map(Number);
-      if (ys.length < 2) continue;
+      if (ys.length < 2) { el.classList.add("waiting"); back.push(() => el.classList.remove("waiting")); continue; }
       const half = (Math.max(...ys) - Math.min(...ys)) / (ys.length - 1) / 2;
       el.setAttribute("transform", `translate(0 ${-(op.steps as number) * half})`);
       back.push(() => el.removeAttribute("transform"));
     }
   }
   return () => back.forEach((undo) => undo());
+}
+
+/** A note or rest an edit will write, drawn over the page until the page is
+ *  drawn again: where, and how it looks. */
+export type Ghost = { x: number; y: number; filled: boolean; rest: boolean; head: string; space: number };
+
+const HOLLOW = new Set(["half", "whole", "breve"]);
+type Placing = { op: string; part?: string; measure?: number; staff?: number; layer?: number; onset?: string; type?: string;
+  step?: string; octave?: number; rest?: boolean; head?: string; after?: number; chord?: boolean; notes?: number[]; note?: number };
+
+/** Where the notes and rests these edits write will stand on the page as it
+ *  is drawn now, and which notes they write over.  Only what can be placed
+ *  for certain is: a note in a bar that is not on the page has no ghost. */
+export function ghostsOf(geo: Geo, bars: Bar[], rows: Row[], ops: Placing[]): { ghosts: Ghost[]; over: string[] } {
+  const ghosts: Ghost[] = [], over: string[] = [];
+  for (const op of ops) {
+    const bar = bars.find((b) => b.part === op.part && b.measure === op.measure);
+    if (!bar) continue;
+    const staff = op.staff ?? (op.op === "insert" || op.op === "note"
+      ? bar.events[op.after ?? op.notes?.[0] ?? -1]?.staff ?? 1 : 1);
+    const row = rows.findIndex((r) => r.p === bar.p && r.staff === staff);
+    const box = geo.staves.find((s) => s.row === row && s.measure <= bar.measure && bar.measure < s.upTo);
+    if (!box) continue;
+    const y = (step?: string, octave?: number) => {
+      const top = bar.tops[String(staff)] ?? 38;
+      if (!step || octave === undefined) return box.ys[Math.floor(box.ys.length / 2)];
+      return box.ys[0] + (top - positionOf(step, octave)) * (geo.space / 2);
+    };
+    const looks = (rest: boolean, type?: string) => ({ filled: !HOLLOW.has(type ?? ""), rest, head: op.head ?? "normal", space: geo.space });
+    if (op.op === "write" && op.onset !== undefined) {
+      const at = parse(op.onset);
+      ghosts.push({ x: xOf(geo, bars, box, at), y: y(op.step, op.octave), ...looks(!!op.rest, op.type) });
+      for (const e of bar.events) {
+        if (e.staff === staff && e.layer === (op.layer ?? 1) && !e.grace && cmp(parse(e.onset), at) === 0) over.push(e.id);
+      }
+    } else if (op.op === "insert") {
+      const before = bar.events[op.after ?? -1], head = before ? geo.heads.get(before.id) : undefined;
+      const x = !before ? (box.inner ?? box.left) + 1.5 * geo.space : head ? head.x + head.w / 2 + (op.chord ? 0 : 2.2 * geo.space) : null;
+      if (x !== null) ghosts.push({ x, y: y(op.step, op.octave), ...looks(!!op.rest, (op.type as string) ?? before?.type ?? "quarter") });
+    } else if (op.op === "note") {
+      for (const n of op.notes ?? []) {
+        const e = bar.events[n], head = e && geo.heads.get(e.id);
+        if (!head) continue;
+        ghosts.push({ x: head.x + head.w / 2, y: y(op.step, op.octave), ...looks(false, e.type ?? undefined) });
+        over.push(e.id);
+      }
+    }
+  }
+  return { ghosts, over };
 }
 
 export type Held = { p: number; part: string; measure: number } & ({ what: "sign"; sign: Sign } | { what: "text"; said: Said });

@@ -4,8 +4,15 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
-## Unreleased
+## 0.6.0
 
+- A press now shows in the same instant: a note being written stands where it will go before the page is drawn, and the page follows within about a tenth of a second.
+- Before a note is written you see where it goes and what it is: "Snare drum · Beat 3", "F♯5 · Beat 2 and". A tap writes when the finger is lifted, and a finger that scrolls writes nothing.
+- Hold a finger still to aim a note up and down the staff, and pull a selected note up or down to change it.
+- On a drum staff each place is its drum, cymbals get a cross by themselves, up and down go drum by drum, and the drums have buttons.
+- The lengths, rest, small note, tie and triplet stay at the bottom while you write.
+- Small notes (cues) can be written and made with Q. They are drawn small and play with the instrument named over them.
+- A bar-repeat sign can be put on bars.
 - Signs a page draws too seldom to be named by vote are named by their shape: a staccato dot, roll strokes drawn as one
   character, a cautionary accidental in brackets. Bars that held one can now be read from the drawing.
 - A fermata over a rest in a bar of rests is written where the page draws it, and so is one drawn in a rarely used font.

@@ -5,6 +5,11 @@
 // so a press is answered here.  The server stays the way round it: it answers
 // until this device is ready, and wherever this device cannot.  Saving is the
 // server's: it makes the edits once more on its own copy.
+//
+// The device has two workers, each with the edits made on its own copy
+// (2026-12-05).  One answers a press with the bars it changed (`quick`, about
+// 10 ms); the other draws the page, which takes ten times as long.  With one
+// worker a press made while a page was being drawn waited for the drawing.
 import { ApiError, type Api } from "./api";
 import { indexPath } from "./pages";
 
@@ -13,7 +18,10 @@ type Body = Record<string, unknown> & { ops: unknown[] };
 type Given = { music: string; title: string; spans: unknown[] };
 type Answer = { id: number; answer?: unknown; failed?: string };
 export type Bench = Pick<Worker, "postMessage" | "terminate"> & { onmessage: ((event: MessageEvent) => void) | null; onerror: ((event: ErrorEvent) => void) | null };
+/** The worker that answers presses, and the one that draws. */
+export type Lane = "edit" | "draw";
 
+const LANES: Record<Work, Lane> = { preview: "draw", sound: "edit", copy: "edit" };
 const CALLS: Record<Work, string> = { preview: "preview", sound: "sound", copy: "copied" };
 const pyodide = "desk/pyodide-314.0.8/";
 
@@ -27,51 +35,70 @@ export function printAddress(view: Record<string, string>): string {
   return asked ? `${profile}?${asked}` : profile;
 }
 
-export class Desk {
-  private bench: Bench | null = null;
+class Worktop {
   private waiting = new Map<number, { done: (answer: unknown) => void; failed: (error: Error) => void }>();
   private next = 1;
+  constructor(readonly bench: Bench, broke: () => void) {
+    bench.onmessage = (event: MessageEvent<Answer>) => {
+      const one = this.waiting.get(event.data.id);
+      this.waiting.delete(event.data.id);
+      if (event.data.failed !== undefined) one?.failed(new Error(event.data.failed));
+      else one?.done(event.data.answer);
+    };
+    bench.onerror = () => broke();
+  }
+  ask<T>(call: string, ...args: unknown[]): Promise<T> {
+    const id = this.next++;
+    return new Promise<T>((done, failed) => {
+      this.waiting.set(id, { done: done as (answer: unknown) => void, failed });
+      this.bench.postMessage({ id, call, args });
+    });
+  }
+  stop(): void {
+    this.bench.terminate();
+    for (const one of this.waiting.values()) one.failed(new Error("The editor on this device stopped."));
+    this.waiting.clear();
+  }
+}
+
+export class Desk {
+  private lanes: Record<Lane, Worktop> | null = null;
   private starting: Promise<boolean> | null = null;
   private broken = false;
   private on = "";                         // the version that lies here
   private laid = new Set<string>();        // and the ways it can be drawn
 
-  constructor(private api: Api, private make: () => Bench | null = workbench) {}
+  constructor(private api: Api, private make: (lane: Lane) => Bench | null = workbench) {}
 
-  private ask<T>(call: string, ...args: unknown[]): Promise<T> {
-    const id = this.next++;
-    return new Promise<T>((done, failed) => {
-      this.waiting.set(id, { done: done as (answer: unknown) => void, failed });
-      this.bench!.postMessage({ id, call, args });
-    });
+  private ask<T>(lane: Lane, call: string, ...args: unknown[]): Promise<T> {
+    return this.lanes![lane].ask<T>(call, ...args);
+  }
+  /** The same call to both workers, which keep the same edits. */
+  private both<T>(call: string, ...args: unknown[]): Promise<[T, T]> {
+    return Promise.all([this.ask<T>("edit", call, ...args), this.ask<T>("draw", call, ...args)]);
   }
 
   private giveUp(): void {
     this.broken = true;
     this.on = "";
-    this.bench?.terminate();
-    this.bench = null;
-    for (const one of this.waiting.values()) one.failed(new Error("The editor on this device stopped."));
-    this.waiting.clear();
+    const lanes = this.lanes;
+    this.lanes = null;
+    if (lanes) { lanes.edit.stop(); lanes.draw.stop(); }
   }
 
   private start(): Promise<boolean> {
     return this.starting ??= (async () => {
       try {
-        this.bench = this.make();
-        if (!this.bench) { this.broken = true; return false; }
-        this.bench.onmessage = (event: MessageEvent<Answer>) => {
-          const one = this.waiting.get(event.data.id);
-          this.waiting.delete(event.data.id);
-          if (event.data.failed !== undefined) one?.failed(new Error(event.data.failed));
-          else one?.done(event.data.answer);
-        };
-        this.bench.onerror = () => this.giveUp();
+        const edit = this.make("edit"), draw = edit && this.make("draw");
+        if (!edit || !draw) { edit?.terminate(); this.broken = true; return false; }
+        const broke = () => this.giveUp();
+        this.lanes = { edit: new Worktop(edit, broke), draw: new Worktop(draw, broke) };
         // The rules are the server's that it will be saved on: an app may be
         // older or newer than its server.
         const code = await (await this.api.request("GET", "/desk/sheeets.zip", undefined, true)).arrayBuffer();
         if (new DataView(code).getUint16(0) !== 0x504b) throw new Error("The server has no editor to run here.");
-        await this.ask("start", new URL(pyodide, document.baseURI).href, code);
+        const runtime = new URL(pyodide, document.baseURI).href;
+        await Promise.all([this.ask("edit", "start", runtime, code.slice(0), false), this.ask("draw", "start", runtime, code, true)]);
         return true;
       } catch (error) {
         console.warn("The editor runs on the server:", error);
@@ -90,7 +117,7 @@ export class Desk {
         // (two pieces opened one after the other: the last one stays)
         const given = await this.api.get<Given>(`/api/versions/${version}/edit/desk`);
         this.on = "";
-        await this.ask("put", version, given.music, given.title, JSON.stringify(given.spans));
+        await this.both("put", version, given.music, given.title, JSON.stringify(given.spans));
         this.on = version;
         this.laid.clear();
       }
@@ -98,7 +125,7 @@ export class Desk {
       if (!this.laid.has(how)) {
         const index = await this.api.text(indexPath(version, printAddress(view)));
         if (this.on !== version) return;
-        await this.ask("laid", how, index);
+        await this.ask("draw", "laid", how, index);
         this.laid.add(how);
       }
     } catch (error) { console.warn("This version is edited on the server:", error); }
@@ -120,11 +147,28 @@ export class Desk {
     const began = performance.now();
     const answer = await work();
     this.took[where] = [...this.took[where], performance.now() - began].slice(-5);
+    performance.measure?.(`desk ${where}`, { start: began });   // for app/tools/edit-speed.mjs
     return answer;
   }
 
   ready(version: string, view?: Record<string, string>): boolean {
     return !this.broken && this.on === version && (view === undefined || this.laid.has(JSON.stringify(view)));
+  }
+
+  /** What one more press changed, before its page is drawn: the bars it
+   *  changed, what is selected, said and flagged (`desk.Desk.quick`).  Null
+   *  where this device is not ready, or the page has to be drawn first. */
+  async quick<T>(version: string, ops: unknown[]): Promise<T | null> {
+    if (!this.ready(version)) return null;
+    const began = performance.now();
+    let got: (T & { refused?: string; op?: number }) | null;
+    try {
+      got = JSON.parse(await this.ask<string>("edit", "quick", JSON.stringify({ ops })));
+    } catch { return null; }
+    performance.measure?.("desk quick", { start: began });
+    this.ask("edit", "ready_for", JSON.stringify({ ops })).catch(() => {});
+    if (got && typeof got.refused === "string") throw new ApiError(got.refused, 409, { message: got.refused, op: got.op });
+    return got;
   }
 
   /** What the server answers at `edit/<work>`, from here where it can be. */
@@ -156,8 +200,9 @@ export class Desk {
   }
 
   private async here<T>(work: Work, body: Body): Promise<T> {
-    const got = JSON.parse(await this.ask<string>(CALLS[work], JSON.stringify(body))) as T & { refused?: string; op?: number };
-    this.ask("ready_for", JSON.stringify({ ops: body.ops })).catch(() => {});
+    const lane = LANES[work];
+    const got = JSON.parse(await this.ask<string>(lane, CALLS[work], JSON.stringify(body))) as T & { refused?: string; op?: number };
+    this.ask(lane, "ready_for", JSON.stringify({ ops: body.ops })).catch(() => {});
     if (typeof got.refused === "string") throw new ApiError(got.refused, 409, { message: got.refused, op: got.op });
     return got;
   }
@@ -166,8 +211,8 @@ export class Desk {
   async saved(from: string, ops: unknown[], to: string): Promise<void> {
     if (!this.ready(from)) return;
     try {
-      if (await this.ask<boolean>("saved", JSON.stringify({ ops, version: to }))) this.on = to;
-      else this.on = "";
+      const [edit, draw] = await this.both<boolean>("saved", JSON.stringify({ ops, version: to }));
+      this.on = edit && draw ? to : "";
     } catch { this.on = ""; }
   }
 }

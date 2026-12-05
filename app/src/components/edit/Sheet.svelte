@@ -8,7 +8,7 @@
   // with a finger after it has been held still for a moment (a finger that
   // moves at once scrolls), and by the handles with any of them.
   import { untrack } from "svelte";
-  import { foretold, heldBy, measured, signAt, type Drawn, type Held } from "../../lib/drawn";
+  import { foretold, ghostsOf, heldBy, measured, signAt, type Drawn, type Ghost, type Held } from "../../lib/drawn";
   import type { Bar, Op } from "../../lib/editor";
   import { boxesOf, cmp, joined, spotSpan, staffAt, xOf, type Frac, type Range, type Rect, type Row } from "../../lib/select";
   import { pinches } from "../../lib/touch";
@@ -18,30 +18,50 @@
     x: number; y: number; shift: boolean; ctrl: boolean; note: string | null; onHead: boolean; sign: Held | null;
     where: ReturnType<typeof staffAt>; drawn: Drawn;
   };
+  /** A note about to be written, shown where it will go, and what is said
+   *  of the place: its name and where in the bar. */
+  export type Aimed = Ghost & { label: string };
 
-  let { svg, bars, rows, through, width, aspect, paper, zoom = $bindable(1), selection, range, sign, caret, short, doubts, heard = null, writing, ontap, onrange }: {
+  let { svg, bars, rows, through, width, aspect, paper, zoom = $bindable(1), selection, range, sign, caret, short, doubts, heard = null, writing, ontap, onrange, aim, pitched, onpitch }: {
     svg: string; bars: Bar[]; rows: Row[]; through: number; width: number; aspect: number; paper: Paper; zoom?: number;
     selection: string[]; range: Range | null; sign: Held | null;
     caret: { row: number; measure: number; at: Frac } | null;
     short: number[]; doubts: number[]; heard?: number | null; writing: boolean;
     ontap: (tap: Tap) => void; onrange: (range: Range, done: boolean) => void;
+    /** Where a note would be written at a point, while writing. */
+    aim?: (x: number, y: number, drawn: Drawn) => Aimed | null;
+    /** A selected note pulled up or down by `steps`: how far it then goes
+     *  (to the next drum, on a drum staff), and what that place is called. */
+    pitched?: (id: string, steps: number) => { steps: number; label: string } | null;
+    onpitch?: (id: string, steps: number) => void;
   } = $props();
 
   let box: HTMLDivElement | undefined = $state();
   let page: HTMLDivElement | undefined = $state();
   let drawn = $state.raw<Drawn | null>(null);
+  // Notes an edit writes, drawn over the page until it is drawn again.
+  let ghosts = $state.raw<Ghost[]>([]);
+  let aimed = $state.raw<Aimed | null>(null);
   const w = $derived(Math.floor(width * zoom));
   const h = $derived(Math.round(w * aspect));
 
+  // The drawing as a value of its own: a prop is read through the object the
+  // editor holds it in, so every change to that object (the bars of a press,
+  // told before the page) woke what read it.
+  const drawing = $derived(svg);
   $effect(() => {
-    void svg; void w;
+    void drawing; void w;
     if (!page) return;
-    const now = page, list = bars, end = through;
-    drawn = untrack(() => measured(now, list, end));
+    // Measured when the drawing changes, not when the bars do: the bars of a
+    // press come before its page (`Editor.quickly`), and until then the page
+    // is the one these places were measured on.
+    const now = page;
+    drawn = untrack(() => measured(now, bars, through));
+    ghosts = [];
   });
 
   $effect(() => {
-    void svg;
+    void drawing;
     const ids = selection;
     if (!page) return;
     page.querySelectorAll(".sel").forEach((n) => n.classList.remove("sel"));
@@ -77,7 +97,11 @@
 
   // ------------------------------------------------------------- pointers
 
-  type Press = { id: number; x: number; y: number; kind: string; from: Range | null; moved: boolean; ranging: boolean; handle: boolean; shift: boolean; ctrl: boolean };
+  type Press = { id: number; x: number; y: number; kind: string; from: Range | null; moved: boolean; ranging: boolean; handle: boolean; shift: boolean; ctrl: boolean;
+    /** Held still while writing: the note follows the finger up and down, and is written where it is let go. */
+    aiming?: boolean;
+    /** A selected note held: pulled up or down to another place. */
+    pull?: { id: string; el: SVGGElement; y0: number; x0: number; steps: number } };
   let press: Press | null = null;
   let hold: ReturnType<typeof setTimeout> | undefined;
   let slide: { x: number; y: number } | null = null;
@@ -108,6 +132,20 @@
     const { x, y } = inPage(e);
     const handle = (e.target as Element).closest<SVGElement>("[data-end]")?.dataset.end;
     press = { id: e.pointerId, x: e.clientX, y: e.clientY, kind: e.pointerType, from: handle ? null : spanAt(x, y), moved: false, ranging: false, handle: !!handle, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey };
+    const head = handle ? null : (e.target as Element).closest?.<SVGGElement>("g.note");
+    if (head && selection.includes(head.id) && drawn.heads.has(head.id) && pitched && !e.shiftKey && !e.ctrlKey) {
+      // A selected note: up or down it goes with the pointer.
+      const r = drawn.heads.get(head.id)!;
+      press.pull = { id: head.id, el: head, y0: y, x0: r.x + r.w / 2, steps: 0 };
+      box!.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (writing && aim) aimed = aim(x, y, drawn);
+    if (writing && e.pointerType === "touch") {
+      // Held still, the finger moves the note up and down; moved at once, it scrolls.
+      hold = setTimeout(() => { if (press && !press.moved) { press.aiming = true; box?.setPointerCapture(press.id); navigator.vibrate?.(12); } }, 380);
+      return;
+    }
     if (handle && range) {
       // The other end stays where it is.
       press.from = handle === "start" ? { ...range, measure: range.last, at: lastPlace(range), top: range.bottom } : { ...range, last: range.measure, end: firstEnd(range), bottom: range.top };
@@ -131,8 +169,29 @@
   const spotOf = (text: string): Frac => { const [n, d = "1"] = text.split("/"); return [Number(n), Number(d)]; };
 
   function move(e: PointerEvent) {
-    if (!press || e.pointerId !== press.id) return;
+    if (!press) {
+      if (writing && aim && drawn && e.pointerType !== "touch") { const { x, y } = inPage(e); aimed = aim(x, y, drawn); }
+      return;
+    }
+    if (e.pointerId !== press.id) return;
     const far = Math.hypot(e.clientX - press.x, e.clientY - press.y);
+    if (press.pull && drawn) {
+      const pull = press.pull, half = drawn.space / 2, { y } = inPage(e);
+      if (far > 3) press.moved = true;
+      const raw = Math.round((pull.y0 - y) / half), got = raw ? pitched!(pull.id, raw) : { steps: 0, label: "" };
+      if (!got) return;
+      pull.steps = got.steps;
+      if (got.steps) pull.el.setAttribute("transform", `translate(0 ${-got.steps * half})`); else pull.el.removeAttribute("transform");
+      const r = drawn.heads.get(pull.id)!;
+      aimed = got.steps ? { x: pull.x0, y: r.y + r.h / 2 - got.steps * half, filled: true, rest: false, head: "none", space: drawn.space, label: got.label } : null;
+      return;
+    }
+    if (press.aiming && drawn && aim) {
+      const r = page!.getBoundingClientRect();
+      aimed = aim(press.x - r.left, e.clientY - r.top, drawn);
+      return;
+    }
+    if (writing && press.kind === "touch" && far > 9) { aimed = null; clearTimeout(hold); }
     if (!press.moved && far > (press.kind === "mouse" ? 5 : 9)) {
       press.moved = true;
       clearTimeout(hold);
@@ -167,6 +226,20 @@
     if (!press || e.pointerId !== press.id) return;
     clearTimeout(hold);
     const was = press;
+    if (was.pull) {
+      press = null; aimed = null;
+      if (was.pull.steps) { onpitch?.(was.pull.id, was.pull.steps); return; }   // (stands moved until the page is drawn again)
+      was.pull.el.removeAttribute("transform");
+      if (was.moved) return;
+    }
+    if (was.aiming && drawn) {
+      // Written where the finger was let go: at the time it was put down on.
+      press = null; aimed = null;
+      const r = page!.getBoundingClientRect(), x = was.x - r.left, y = e.clientY - r.top;
+      ontap({ x, y, shift: false, ctrl: false, note: null, onHead: false, sign: null, where: staffAt(drawn, bars, rows, x, y), drawn });
+      return;
+    }
+    if (writing) aimed = null;
     const pulled = was.ranging && !!slide;
     if (pulled) reachTo(true); else if (was.ranging && !was.handle && was.from) onrange(was.from, true);
     press = null; slide = null;
@@ -182,6 +255,8 @@
   function cancel(e: PointerEvent) {
     if (!press || e.pointerId !== press.id) return;
     clearTimeout(hold);
+    press.pull?.el.removeAttribute("transform");
+    aimed = null;
     if (press.ranging && slide) reachTo(true);
     press = null; slide = null;
   }
@@ -199,7 +274,7 @@
   $effect(() => {
     const el = box;
     if (!el) return;
-    const still = (e: TouchEvent) => { if (press && (press.ranging || press.kind === "pen")) e.preventDefault(); };
+    const still = (e: TouchEvent) => { if (press && (press.ranging || press.aiming || press.pull || press.kind === "pen")) e.preventDefault(); };
     const off = pinches(el, () => page, { get: () => zoom, set: (to) => (zoom = to) }, () => { clearTimeout(hold); press = null; });
     el.addEventListener("touchstart", still, { passive: false });
     el.addEventListener("touchmove", still, { passive: false });
@@ -209,8 +284,15 @@
   /** Bring a bar into sight, with room over and under it. */
   /** Show at once what these edits will do; what is returned takes it back. */
   export function foretell(ops: Op[]): () => void {
+    if (!page) return () => {};
     const p = (op: Op) => rows.find((r) => r.part === op.part)?.p ?? 0;
-    return page ? foretold(page, ops, (op: Op, note) => `n-${p(op)}-${op.measure}-${note}`) : () => {};
+    const undo = foretold(page, ops, (op: Op, note) => `n-${p(op)}-${op.measure}-${note}`);
+    if (!drawn) return undo;
+    const seen = ghostsOf(drawn, bars, rows, ops), had = ghosts;
+    ghosts = [...ghosts, ...seen.ghosts];
+    const faded = seen.over.map((id) => page!.querySelector<SVGGElement>(`#${CSS.escape(id)}`)).filter((el) => !!el);
+    for (const el of faded) el.style.opacity = "0.25";
+    return () => { undo(); ghosts = had; for (const el of faded) el.style.opacity = ""; };
   }
 
   export function show(measure: number) {
@@ -227,15 +309,34 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="box" class:writing bind:this={box} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={cancel} oncontextmenu={(e) => e.preventDefault()}>
+<div class="box" class:writing bind:this={box} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={cancel} onpointerleave={() => { if (!press) aimed = null; }} oncontextmenu={(e) => e.preventDefault()}>
   <div class="paper {paper}" bind:this={page} style:width={`${w}px`} style:height={`${h}px`} data-page>
-    <div class="ink">{@html svg}</div>
+    <div class="ink">{@html drawing}</div>
     <svg class="over" viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden="true">
       {#each doubtBoxes as r}<rect class="doubt" x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
       {#each shortBoxes as r}<rect class="short" x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
       {#each heardBoxes as r}<rect class="heard" data-heard={heard} x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
       {#each boxes as r}<rect class="range" x={r.x} y={r.y} width={Math.max(r.w, 4)} height={r.h} rx="4" />{/each}
       {#if signBox}<rect class="range" x={signBox.x - 5} y={signBox.y - 5} width={signBox.w + 10} height={signBox.h + 10} rx="4" />{/if}
+      {#each ghosts as g}
+        <g class="ghost" transform={`translate(${g.x} ${g.y})`} data-ghost>
+          {#if g.rest}<rect x={-g.space * 0.45} y={-g.space * 0.9} width={g.space * 0.9} height={g.space * 1.8} rx={g.space * 0.3} />
+          {:else if g.head === "x" || g.head === "cross"}<path d={`M${-g.space * 0.5} ${-g.space * 0.5}L${g.space * 0.5} ${g.space * 0.5}M${-g.space * 0.5} ${g.space * 0.5}L${g.space * 0.5} ${-g.space * 0.5}`} class="stroke" />
+          {:else}<ellipse rx={g.space * 0.62} ry={g.space * 0.45} transform="rotate(-20)" class:hollow={!g.filled} style:stroke-width={g.space * 0.18} />{/if}
+        </g>
+      {/each}
+      {#if aimed}
+        {@const a = aimed}
+        <g class="aim" transform={`translate(${a.x} ${a.y})`} data-aim>
+          {#if a.head === "none"}{:else if a.rest}<rect x={-a.space * 0.45} y={-a.space * 0.9} width={a.space * 0.9} height={a.space * 1.8} rx={a.space * 0.3} />
+          {:else if a.head === "x" || a.head === "cross"}<path d={`M${-a.space * 0.5} ${-a.space * 0.5}L${a.space * 0.5} ${a.space * 0.5}M${-a.space * 0.5} ${a.space * 0.5}L${a.space * 0.5} ${-a.space * 0.5}`} class="stroke" />
+          {:else}<ellipse rx={a.space * 0.62} ry={a.space * 0.45} transform="rotate(-20)" class:hollow={!a.filled} style:stroke-width={a.space * 0.18} />{/if}
+          {#if a.label}
+            {@const wide = a.label.length * 7.4 + 18}
+            <g class="aim-label" transform={`translate(0 ${-Math.max(2.6 * a.space, 26)})`}><rect x={-wide / 2} y={-13} width={wide} height={24} rx={12} /><text y={4} text-anchor="middle">{a.label}</text></g>
+          {/if}
+        </g>
+      {/if}
       {#if caretAt}<line class="caret" x1={caretAt.x} x2={caretAt.x} y1={caretAt.y} y2={caretAt.y + caretAt.h} />{/if}
       {#if boxes.length}
         {@const first = boxes[0]}{@const last = boxes[boxes.length - 1]}
@@ -262,6 +363,16 @@
   .heard { fill: var(--accent); fill-opacity: .2; }
   .short { fill: var(--caution); fill-opacity: .1; stroke: var(--caution); stroke-dasharray: 5 4; }
   .doubt { fill: oklch(0.693 0.096 38 / .12); stroke: oklch(0.6 0.12 38); stroke-dasharray: 5 4; }
+  .ghost { fill: var(--accent); stroke: var(--accent); }
+  .aim { fill: var(--accent); stroke: var(--accent); }
+  .aim > :not(.aim-label) { opacity: .5; }
+  .aim .hollow { fill: none; }
+  .aim .stroke { fill: none; stroke-width: 2.5; stroke-linecap: round; }
+  .aim-label rect { fill: var(--accent); stroke: none; }
+  .aim-label text { fill: var(--accent-ink); stroke: none; font: 600 13px/1 var(--font-ui); }
+  .ghost .hollow { fill: none; }
+  .ghost .stroke { fill: none; stroke-width: 2.5; stroke-linecap: round; }
+  .ink :global(g.waiting) { color: var(--accent); fill: var(--accent); opacity: .55; }
   .caret { stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; }
   .handle { pointer-events: all; cursor: ew-resize; touch-action: none; }
   .handle circle { fill: #FFFFFF; stroke: var(--accent); stroke-width: 2.5; }

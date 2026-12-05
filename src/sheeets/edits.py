@@ -691,6 +691,32 @@ def _op_head(tree, op) -> Done:
                 [(part.get("id"), index)], [(part.get("id"), index, i) for i in picked])
 
 
+def set_cue(note: ET.Element, on: bool) -> None:
+    """Make a note a cue, small and not played (another player's music,
+    printed to count by), or a note of the player's own again.  A cue holds
+    no `<tie>` (MusicXML has none for it); a curve drawn tying it stays."""
+    _drop(note, "cue")
+    kind = note.find("type")
+    if on:
+        _place(note, ET.Element("cue"))
+        _drop(note, "tie")
+        if kind is not None:
+            kind.set("size", "cue")
+    elif kind is not None:
+        kind.attrib.pop("size", None)
+
+
+def _op_cue(tree, op) -> Done:
+    """The selected notes as cues (`on`), or as the player's own again."""
+    part, index, measure, notes, picked = _targets(tree, op)
+    on = bool(op.get("on", True))
+    for i in picked:
+        set_cue(notes[i], on)
+    return Done(f"{_count(len(picked), 'note')} in {_bar_name(measure, index)} "
+                + ("made a cue, small and not played" if on else "made the player's own again"),
+                [(part.get("id"), index)], [(part.get("id"), index, i) for i in picked])
+
+
 def _notations(note: ET.Element) -> ET.Element:
     found = note.find("notations")
     return found if found is not None else _place(note, ET.Element("notations"))
@@ -1490,7 +1516,7 @@ def _op_movement(tree, op) -> Done:
 
 
 _APPLY = {"pitch": _op_pitch, "move": _op_pitch, "duration": _op_duration, "rest": _op_rest,
-          "note": _op_note, "head": _op_head, "tie": _op_tie, "tuplet": _op_tuplet,
+          "note": _op_note, "head": _op_head, "cue": _op_cue, "tie": _op_tie, "tuplet": _op_tuplet,
           "tremolo": _op_tremolo, "accidental": _op_accidental, "insert": _op_insert,
           "delete": _op_delete, "insert-bar": _op_insert_bar, "delete-bar": _op_delete_bar,
           "duplicate-bar": _op_duplicate_bar, "time": _op_time, "clef": _op_clef,
@@ -1734,16 +1760,22 @@ def with_ids(tree: ET.ElementTree) -> ET.ElementTree:
     return drawn
 
 
-def model(tree: ET.ElementTree, only: set[str] | None = None, kept: dict | None = None) -> list[dict]:
+def model(tree: ET.ElementTree, only: set[str] | None = None, kept: dict | None = None,
+          known: dict | None = None) -> list[dict]:
     """Bars as the editor needs them: what each is read under, whether it
     adds up, and its notes in file order.  `only` keeps the bars with these
     ids (the ones on the page shown).  `kept` is for the next call: a bar that
-    is, and is read, as it was then is not gone through again."""
+    is, and is read, as it was then is not gone through again.  `known`, by
+    part id, is what a part was counted as already: {"layers", "joined"}."""
     out = []
+    wanted = None if only is None else {int(one.split("-")[1]) for one in only}
     for p, part in enumerate(_parts(tree)):
-        joined = dict(signs.rests_joined(part))
+        if wanted is not None and p not in wanted:
+            continue
+        counted = (known or {}).get(part.get("id"))
+        joined = counted["joined"] if counted else dict(signs.rests_joined(part))
         octaves = part.find(".//octave-shift") is not None
-        names = passages.layers(part)
+        names = counted["layers"] if counted else passages.layers(part)
         for m, (measure, frame) in enumerate(zip(part.findall("measure"), frames(part))):
             if only is not None and measure_id(p, m) not in only:
                 continue
@@ -1797,6 +1829,7 @@ def model(tree: ET.ElementTree, only: set[str] | None = None, kept: dict | None 
                     "type": (note.findtext("type") or "").strip() or None,
                     "dots": len(note.findall("dot")),
                     "head": (note.findtext("notehead") or "").strip() or "normal",
+                    "cue": note.find("cue") is not None,
                     "tie_start": "start" in ties, "tie_stop": "stop" in ties,
                     "tuplet": [_int(mod.findtext("actual-notes")), _int(mod.findtext("normal-notes"))]
                     if mod is not None else None,

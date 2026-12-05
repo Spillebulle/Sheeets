@@ -295,6 +295,7 @@ class Uses:
     mostly: dict                    # {(drum, staff): the kind of place it is most at}
     pitches: dict = field(default_factory=dict)  # {(which naming, staff, a cue): {(place, accidental)} of notes with pitches}
     cued: dict = field(default_factory=dict)     # {(which naming, staff): whether the first note after it is a cue}
+    over_cue: dict = field(default_factory=dict)  # the same of any note, graces left out: the naming is a cue's
 
 
 NOWHERE = Uses({}, {}, {}, {})
@@ -715,6 +716,11 @@ def sound(tree: ET.ElementTree) -> dict:
                         continue
                     begin, end = when(pieces, slot.at), when(pieces, min(slot.end, lengths[k]))
                     now = _at(asked[k if k in other else like], slot.at)
+                    if all(_is_cue(note) for note in slot.notes) and not (
+                            now.turn and uses.over_cue.get((now.turn, staff))):
+                        # Another player's music with no name of theirs over it:
+                        # never played as this player's own instrument.
+                        continue
                     line = levels.get(staff) or levels[1]
                     def loud(share: float, line=line, at=starts[k if k in louder else like] + slot.at, long=slot.length) -> float:
                         return _level(line, at + long * Fraction(share).limit_denominator(64))
@@ -859,6 +865,7 @@ def _uses(bars, asked) -> Uses:
                 if not slot.notes or slot.rest:
                     continue
                 now = _at(line, slot.at)
+                out.over_cue.setdefault((now.turn, staff), all(_is_cue(n) for n in slot.notes))
                 for note in (*slot.graces, *slot.notes):
                     place = edits._position(note)
                     if place is not None and note.find("pitch") is not None:

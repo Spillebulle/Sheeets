@@ -16,13 +16,14 @@
   import { relative } from "../lib/time";
   import { tablet } from "../lib/touch";
   import { barOf, type Doubt } from "../lib/doubts";
+  import { beatName, drumAt, headAt, KIT, nextDrum, overBottom, placeName, staffKind } from "../lib/kit";
   import type { Piece, Version } from "../lib/types";
   import { Scans } from "../lib/pages";
   import { inForce, NOTHING, paperWidth, placeOf, printOf, surroundOf, viewOf, type AllPrefs } from "../lib/prefs";
   import { loadPrefs } from "../lib/prefstore";
   import { loadBookmark, loadSettings, saveBookmark } from "../lib/viewer";
   import {
-    add, after, barsRange, cmp, frac, joined, lengthOf, parse, rangeFields, rowOf, rowsOf, settledRange, spanOf, str, valueOf, wholeBars, within, writeAt,
+    add, after, barsRange, cmp, frac, joined, lengthOf, parse, rangeFields, rowOf, rowsOf, settledRange, spanOf, staffAt, str, valueOf, wholeBars, within, writeAt, xOf,
     ZERO, type Frac, type Range, type Row,
   } from "../lib/select";
   import type { Asking, Command } from "../lib/tools";
@@ -38,10 +39,11 @@
   import Ask, { type Question } from "../components/edit/Ask.svelte";
   import Listen from "../components/edit/Listen.svelte";
   import Palette from "../components/edit/Palette.svelte";
-  import Sheet, { type Tap } from "../components/edit/Sheet.svelte";
+  import Sheet, { type Aimed, type Tap } from "../components/edit/Sheet.svelte";
+  import type { Drawn } from "../lib/drawn";
   import {
     between, chordEnd, draftIndex, dropFrom, emptyHistory, findEvent, flagLine, flat, keyAction, keyName, lengthLine, loadDraft, nearest, neighbour,
-    noteOps, parseId, pitchOf, placeAt, push, redo, saveDraft, shared, TEXT_KINDS, textOp, undo, type Bar, type Ev, type History, type Op, type Preview,
+    noteOps, parseId, pitchOf, placeAt, positionOf, push, redo, saveDraft, shared, TEXT_KINDS, textOp, undo, type Bar, type Ev, type History, type Op, type Preview,
   } from "../lib/editor";
 
   // `doubt`: where to open: the number of a doubt (from Review), or a bar and
@@ -68,12 +70,13 @@
 
   let write = $state(false);
   let full = $state(true);                       // a bar stays as long as its time signature says
-  let palette = $state({ type: "quarter", dots: 0, rest: false, layer: 1, head: "normal" });
+  let palette = $state({ type: "quarter", dots: 0, rest: false, layer: 1, head: "normal", cue: false });
   let question = $state.raw<Question | null>(null);
   let clip = $state.raw(clipNow());
   let error = $state("");
   let note = $state("");
   let busy = $state(false);
+  let drawing = $state(false);                   // the page is being drawn again behind the bars told
   let saving = $state(false);
   let menu = $state(false);
 
@@ -199,10 +202,14 @@
   }
 
   type Where = { page?: number; focus?: { part: number; measure: number } };
+  // Each page asked for counts one up, so that a drawing behind (`drawSoon`)
+  // that comes back after another page was asked for is not shown.
+  let asked = 0;
   /** Ask for the version with the edits so far, drawn. */
   async function refresh(where: Where | null, changed = false): Promise<Preview | null> {
     if (!version) return null;
     busy = true; error = "";
+    asked += 1;
     try {
       drawnAs = JSON.stringify(view);
       const got = await desk.post<Preview>(version.id, "preview", { ops: flat(history), view, ...(where ?? {}) });
@@ -223,13 +230,65 @@
     } finally { busy = false; }
   }
 
+  /** The bars a press changed, told by this device before the page is drawn
+   *  (`desk.quick`): the page on the screen stays, with what the press wrote
+   *  drawn over it, and the page drawn again follows (`drawSoon`).  Null
+   *  where the page has to be drawn first; false where the edit cannot be
+   *  made. */
+  async function quickly(): Promise<Preview | null | false> {
+    if (!version || !preview) return null;
+    try {
+      const got = await desk.quick<Pick<Preview, "bars" | "said" | "select" | "flags" | "measures">>(version.id, flat(history));
+      if (!got || !preview) return null;
+      const fresh = new Map(got.bars.map((b) => [b.id, b] as const));
+      known = new Map([...known, ...fresh]);
+      preview = { ...preview, ...got, bars: preview.bars.map((b) => fresh.get(b.id) ?? b) };
+      saveDraft(localStorage, version.id, history);
+      return preview;
+    } catch (e) {
+      const refused = e instanceof ApiError && e.status === 409 ? (e.detail as { op?: number } | undefined) : undefined;
+      if (!refused || typeof refused.op !== "number") return null;
+      history = dropFrom(history, refused.op);
+      note = (e as Error).message;
+      saveDraft(localStorage, version.id, history);
+      return false;
+    }
+  }
+  /** Draw the page again behind what the screen shows, once for all the
+   *  presses made while it was being drawn. */
+  let pressedAgain = false;
+  function drawSoon() {
+    if (drawing) { pressedAgain = true; return; }
+    drawing = true;
+    void (async () => {
+      try {
+        do {
+          pressedAgain = false;
+          const now = history, at = asked, id = version?.id;
+          if (!id) break;
+          const got = await desk.post<Preview>(id, "preview", { ops: flat(now), view });
+          // Pressed again meanwhile, or another page asked for: not this one.
+          if (pressedAgain || now !== history || at !== asked || id !== version?.id) continue;
+          known = new Map([...known, ...got.bars.map((b) => [b.id, b] as const)]);
+          preview = got;
+        } while (pressedAgain);
+      } catch (e) { if (!(e instanceof ApiError && e.status === 409)) error = (e as Error).message; }
+      finally { drawing = false; }
+    })();
+  }
+
   /** Do a step, and select: what it wrote, or (`keep`) what was selected. */
   async function act(step: Op[], how: { keep?: boolean; then?: (got: Preview) => void } = {}): Promise<boolean> {
     if (!step.length) return false;
     note = "";
     history = push(history, step);
     const undone = sheet?.foretell(step);
-    const got = await refresh(null, true);
+    // The page is drawn by the other worker at the same time as the bars are
+    // told; where the page has to come first it is asked for again, and is
+    // then drawn already (`desk.Desk.drawn` keeps it).
+    if (version && desk.ready(version.id)) drawSoon();
+    const quick = await quickly();
+    const got = quick === false ? null : quick ?? await refresh(null, true);
     if (!got) { undone?.(); return false; }
     if (how.then) how.then(got);
     else if (!how.keep) {
@@ -452,9 +511,11 @@
 
   /** Write the chosen note or rest over what is at a place, and go on. */
   function put(b: Bar, staff: number, at: Frac, pitch: { step: string; octave: number } | null) {
-    const { type, dots, layer, head } = palette;
+    const { type, dots, layer, cue } = palette;
+    // On a drum staff a cymbal's place gets a cross where no head is chosen.
+    const head = pitch ? headAt(b, staff, positionOf(pitch.step, pitch.octave), palette.head) : "normal";
     const what = pitch ? { ...pitch, ...(head === "normal" ? {} : { head }) } : { rest: true };
-    return act([{ op: "write", ...beside(b), staff, layer, onset: str(at), type, dots, ...what }], {
+    return act([{ op: "write", ...beside(b), staff, layer, onset: str(at), type, dots, ...what, ...(cue ? { cue } : {}) }], {
       then: (got) => {
         const made = got.select[0] ? findEvent(got.bars, got.select[0]) : null;
         range = null; sign = null; ids = got.select; anchor = ids[0] ?? null;
@@ -464,6 +525,68 @@
         cursor = { row: rowOf(rows, b.p, staff), ...next };
       },
     });
+  }
+
+  /** The drums of the staff the caret is on, top to bottom, while writing. */
+  const drums = $derived.by(() => {
+    if (!write || !cursor) return null;
+    const row = rows[cursor.row], b = row && (all.find((x) => x.p === row.p && x.measure === cursor!.measure) ?? all.find((x) => x.p === row.p));
+    return b && staffKind(b, row.staff) === "drums" ? [...KIT].reverse() : null;
+  });
+
+  /** What a tap at a point would write, shown before it is made: the note
+   *  where it goes, the name of its place and where in the bar it falls. */
+  function aim(x: number, y: number, at: Drawn): Aimed | null {
+    if (!write) return null;
+    const where = staffAt(at, bars, rows, x, y);
+    if (!where) return null;
+    const { bar: b, staff, position, box } = where;
+    if (restAt(b.measure, b.p)?.joined) return { x, y: box.ys[0], filled: true, rest: false, head: "none", space: at.space, label: "Write inside the rest" };
+    const when = full ? writeAt(at, bars, b, box, staff, palette.layer, x, chosen) : null;
+    const pitch = pitchOf(position), head = headAt(b, staff, position, palette.head);
+    const name = palette.rest ? "Rest" : placeName(b, staff, position, head, preview?.names[b.p] ?? "");
+    return {
+      x: when ? xOf(at, bars, box, when) : x, y: palette.rest ? box.ys[Math.floor(box.ys.length / 2)] : box.ys[0] + ((b.tops[String(staff)] ?? 38) - positionOf(pitch.step, pitch.octave)) * (at.space / 2),
+      filled: !["half", "whole", "breve"].includes(palette.type), rest: palette.rest, head, space: at.space,
+      label: when ? `${name} · ${beatName(b, when)}` : name,
+    };
+  }
+  /** A selected note pulled `by` steps: on a drum staff to the drum nearest
+   *  that place, elsewhere a step at a time. */
+  function pitched(id: string, by: number): { steps: number; label: string } | null {
+    const found = findEvent(all, id);
+    if (!found || found.ev.position === null) return null;
+    const { bar: b, ev } = found, from = ev.position!;
+    if (staffKind(b, ev.staff) === "drums") {
+      const here = overBottom(b, ev.staff, from), want = here + by;
+      const near = KIT.reduce((best, k) => (Math.abs(k.at - want) < Math.abs(best.at - want) ? k : best));
+      const steps = near.at - here, head = ev.head === (KIT.find((k) => k.at === here)?.head ?? "normal") ? near.head : ev.head;
+      return { steps, label: drumAt(near.at, head) };
+    }
+    return { steps: by, label: placeName(b, ev.staff, from + by, ev.head, preview?.names[b.p] ?? "") };
+  }
+  /** The edits that move notes `by` places, drum by drum on a drum staff,
+   *  where a note with its place's own head takes the head of the next. */
+  function moveOps(list: Ev[], by: number): Op[] {
+    const drum = (ev: Ev) => Math.abs(by) === 1 && ev.position !== null && staffKind(findEvent(all, ev.id)!.bar, ev.staff) === "drums";
+    const plain = list.filter((ev) => !drum(ev)).map((ev) => ev.id);
+    return [...(plain.length ? noteOps(all, plain, "move", { steps: by }) : []), ...list.filter(drum).flatMap((ev) => {
+      const b = findEvent(all, ev.id)!.bar;
+      const here = overBottom(b, ev.staff, ev.position!), to = nextDrum(here, by as 1 | -1);
+      if (to === null) return [];
+      const was = KIT.find((k) => k.at === here)?.head ?? "normal", now = KIT.find((k) => k.at === to)!.head;
+      return [{ op: "move", ...beside(b), notes: [ev.i], steps: to - here },
+        ...(ev.head === was && now !== was ? [{ op: "head", ...beside(b), notes: [ev.i], head: now }] : [])];
+    })];
+  }
+  function onpitch(id: string, steps: number) {
+    const found = findEvent(all, id);
+    if (!found) return;
+    const { bar: b, ev } = found;
+    const was = staffKind(b, ev.staff) === "drums" && ev.position !== null ? KIT.find((k) => k.at === overBottom(b, ev.staff, ev.position!)) : undefined;
+    const to = was ? KIT.find((k) => k.at === was.at + steps) : undefined;
+    queue(() => act([{ op: "move", ...beside(b), notes: [ev.i], steps },
+      ...(was && to && ev.head === was.head && to.head !== was.head ? [{ op: "head", ...beside(b), notes: [ev.i], head: to.head }] : [])], { keep: true }));
   }
 
   function place(tap: Tap) {
@@ -713,7 +836,14 @@
         if (cmd.extend && anchor) return pick(between(all, anchor, neighbour(all, ids[0] === anchor ? ids[ids.length - 1] : ids[0], cmd.by)), anchor);
         return pick([to]);
       }
-      case "move": return none ? undefined : range ? act([{ op: "transpose", ...rangeFields(range, rows), steps: cmd.steps }], { keep: true }) : on("move", { steps: cmd.steps }, true);
+      case "move": {
+        if (none) return;
+        if (range) return act([{ op: "transpose", ...rangeFields(range, rows), steps: cmd.steps }], { keep: true });
+        await ensure(range);
+        // Up and down a drum staff go from drum to drum.
+        const sounding = picked.filter((e) => !e.rest);
+        return sounding.length ? act(moveOps(sounding, cmd.steps), { keep: true }) : undefined;
+      }
       case "transpose": return stretch ? act([{ op: "transpose", ...rangeFields(stretch, rows), ...(loose ? { only: ids } : {}), ...(cmd.steps ? { steps: cmd.steps } : { semitones: cmd.semitones }) }], { keep: true }) : undefined;
       case "length": return setLength(cmd.type, null);
       case "dot": return setLength(null, ((none || (write && full) ? palette.dots : (shared(picked, "dots") as number | undefined) ?? 0) + 1) % 3);
@@ -721,6 +851,13 @@
         if (none || (write && full)) { palette = { ...palette, rest: !palette.rest }; return; }
         if (!heard.length) return;
         return range ? act([{ op: "clear", ...rangeFields(range, rows) }], { keep: true }) : on("rest", {}, true);
+      case "cue":
+        if (none || (write && full)) { palette = { ...palette, cue: !palette.cue }; return; }
+        return heard.length ? on("cue", { on: !heard.every((e) => e.cue) }, true) : undefined;
+      case "drum": return atCursor((b, staff, when) => {
+        if (staffKind(b, staff) !== "drums") return;
+        return put(b, staff, when, pitchOf((b.tops[String(staff)] ?? 38) - 8 + cmd.at));
+      });
       case "delete": return remove();
       case "tie": return none ? undefined : on("tie", { on: !heard.every((e) => e.tie_start) }, true);
       case "fermata": return none ? undefined : on("fermata", { on: !picked.every((e) => e.fermata) });
@@ -778,6 +915,11 @@
           return act([{ op: "multi-rest", measure: stretch.measure, to_measure: stretch.last }], { keep: true });
         }
         return ask("rest");
+      case "simile": {
+        if (!bar) return;
+        const first = stretch?.measure ?? bar.measure, last = stretch?.last ?? bar.measure;
+        return act([{ op: "simile", part: bar.part, measure: first, ...(last > first ? { to_measure: last } : {}) }], { keep: true });
+      }
       case "single-rests": return bar ? act([{ op: "multi-rest", measure: bar.measure, on: false }], { keep: true }) : undefined;
       case "copy": return copy();
       case "cut": return copy(true);
@@ -885,7 +1027,7 @@
     const score = what === "tempo" || what === "rehearsal";      // for everybody, so over the first instrument
     const before = all.flatMap((x) => x.texts.filter((t) => t.kind === "rehearsal" && x.measure < here).map((t) => ({ m: x.measure, text: t.text }))).sort((x, y) => y.m - x.m)[0]?.text ?? "";
     question = {
-      title: kind.label, done: "Write", hint: what === "tempo" ? "A metronome mark is typed as 1/4 = 120, 1/8 = 60 or 1/4. = 72, alone or after the words." : undefined,
+      title: kind.label, done: "Write", hint: what === "tempo" ? "A metronome mark is typed as 1/4 = 120, 1/8 = 60 or 1/4. = 72, and a new beat as long as the old as 1/2. = 1/4, alone or after the words." : undefined,
       fields: [...(what === "instrument" ? [WHICH("")] : []), { name: "text", label: lone && !score ? "At the selected note" : `At bar ${b.number ?? b.measure + 1}`, like: kind.like,
           value: what === "rehearsal" && /^[A-Y]$/.test(before) ? String.fromCharCode(before.charCodeAt(0) + 1) : "" },
         ...(score ? [] : [{ name: "placement", label: "Where", value: what === "expression" ? "below" : "above", options: [["above", "Above"], ["below", "Below"]] as [string, string][], short: true }])],
@@ -992,6 +1134,7 @@
     if (type) out.add(type);
     if (dots) out.add("dot");
     if (showing ? picked.every((e) => e.rest) : palette.rest) out.add("rest");
+    if (showing ? heard.length > 0 && heard.every((e) => e.cue) : palette.cue) out.add("cue");
     const head = heard.length && !(write && full) ? shared(heard, "head") : palette.head;
     if (head) out.add(head === "inverted triangle" ? "head-inverted" : `head-${head}`);
     if (write) out.add(`voice-${palette.layer}`);
@@ -1038,7 +1181,7 @@
 
 <svelte:window bind:innerWidth={wide} onkeydown={keyed} onfocus={() => (clip = clipNow())} />
 
-<div class="editor" data-page={preview?.page} data-writing={write} data-busy={busy}>
+<div class="editor" data-page={preview?.page} data-writing={write} data-busy={busy || drawing}>
   <header class="bar">
     <button class="vbtn" onclick={leave} title="Close: back to the page as it is played. Unsaved changes are kept on this device." aria-label="Close the editor"><ArrowLeft size={22} strokeWidth={1.75} /></button>
     <div class="names">
@@ -1146,7 +1289,7 @@
       {#if preview}
         <Sheet bind:this={sheet} svg={preview.svg} {bars} {rows} through={preview.through} width={pageW} {aspect} paper={values.paper} bind:zoom
           selection={pickedIds} range={range ?? (write || loose ? null : stretch)} {sign} caret={write ? cursor : null}
-          short={flags.map((f) => f.measure)} doubts={doubtBars} {heard} writing={write} ontap={tapped} onrange={pickRange} />
+          short={flags.map((f) => f.measure)} doubts={doubtBars} {heard} writing={write} ontap={tapped} onrange={pickRange} {aim} {pitched} {onpitch} />
         <div class="pages">
           <Listen bind:this={listen} from={() => barAt?.measure ?? bars[0]?.measure ?? 0} onbar={playing} onfail={(why) => (note = why)}
             load={async () => { await waiting; return desk.post<Sound>(version!.id, "sound", { ops: flat(history) }); }} />
@@ -1182,7 +1325,7 @@
     </div>
   {/if}
   {#if question}<Ask {question} onclose={() => (question = null)} />{/if}
-  {#if preview}<Palette {write} {full} on={pressed} {can} {run} {hint} />{/if}
+  {#if preview}<Palette {write} {full} on={pressed} {can} {run} {hint} {drums} />{/if}
 </div>
 
 <style>

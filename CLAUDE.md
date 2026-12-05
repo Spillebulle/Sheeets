@@ -1160,7 +1160,7 @@ checkout; the other two need the fleet, which is real copyright music and is
 ```console
 PY=C:/Users/spill/.venvs/sheeets/Scripts/python.exe        # not the global python
 
-$PY -m pytest                                             # layer 1, 2,014 tests
+$PY -m pytest                                             # layer 1, 2,036 tests
 $PY tools/fleet.py --manifest fleet/fleet.json
 $PY tools/fleet.py --manifest fleet/fleet.json --only castell --retype
 $PY -m sheeets.cli retype fleet/scores/ruslan-timpani-part.pdf \
@@ -1228,7 +1228,7 @@ fleet run is about four minutes.
 
 ## The test suite
 
-**2,014 tests, no score and no OMR engine needed, two to eight minutes** — all 2,014
+**2,036 tests, no score and no OMR engine needed, two to eight minutes** — all 2,036
 pass on this machine; four skip where tesseract or LilyPond is missing. They are
 the fast half of the safety net; the fleet (next section) is the slow half, and
 neither substitutes for the other. Every test here is named as a sentence about
@@ -1452,7 +1452,7 @@ is enough for anything in `detect/`, `layout.py`, `crop.py` or `reflow.py`.
 
 ```console
 pip install -e .[dev]
-python -m pytest                                     # 2,014 tests, no score needed
+python -m pytest                                     # 2,036 tests, no score needed
 
 sheeets engines                                      # what is installed here
 sheeets inspect score.pdf --pages 3 --overlay out/   # which staff is which

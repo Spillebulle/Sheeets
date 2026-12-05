@@ -9,13 +9,13 @@ export type Command =
   | { do: "undo" } | { do: "redo" } | { do: "play" } | { do: "save" } | { do: "escape" } | { do: "write" }
   | { do: "select"; by: 1 | -1; extend: boolean } | { do: "bar"; by: 1 | -1; extend?: boolean } | { do: "page"; by: 1 | -1 } | { do: "all" }
   | { do: "move"; steps: number } | { do: "length"; type: string } | { do: "dot" }
-  | { do: "rest" } | { do: "delete" } | { do: "tie" } | { do: "head"; head: string }
+  | { do: "rest" } | { do: "cue" } | { do: "drum"; at: number } | { do: "delete" } | { do: "tie" } | { do: "head"; head: string }
   | { do: "roll"; strokes?: number } | { do: "accidental"; alter: number } | { do: "tuplet"; actual: number; normal?: number }
   | { do: "letter"; step: string; chord: boolean } | { do: "voice"; layer: number } | { do: "grace"; slash: boolean } | { do: "full" }
   | { do: "mark"; mark: string } | { do: "fermata" } | { do: "curve"; kind: "slur" | "glissando" | "slide" } | { do: "trill-line" }
   | { do: "sticking"; text: string } | { do: "dynamic"; value: string } | { do: "line"; kind: string }
   | { do: "barline"; kind: string } | { do: "ending"; number: string } | { do: "jump"; kind: string }
-  | { do: "joined-rest" } | { do: "single-rests" }
+  | { do: "joined-rest" } | { do: "single-rests" } | { do: "simile" }
   | { do: "copy" } | { do: "cut" } | { do: "paste"; new?: "before" | "after" } | { do: "repeat" } | { do: "bars-out" }
   | { do: "transpose"; steps?: number; semitones?: number } | { do: "extend" } | { do: "gather" }
   | { do: "ask"; what: Asking };
@@ -71,7 +71,8 @@ export const TABS: Tab[] = [
       value("eighth", "Eighth note", "E1D7", "4"), value("16th", "Sixteenth note", "E1D9", "3"), value("32nd", "Thirty-second note", "E1DB", "2"),
       value("64th", "Sixty-fourth note", "E1DD", "1"),
       tool("dot", "Dot: none, one, two (.)", { do: "dot" }, art([glyph("E1D5", 0.9), glyph("E1E7", 1.1, 0.36, -0.06)]), null),
-      tool("rest", "Rest (0)", { do: "rest" }, art([glyph("E4E5", 0.9)]), null) ] },
+      tool("rest", "Rest (0)", { do: "rest" }, art([glyph("E4E5", 0.9)]), null),
+      tool("cue", "Small note: another player's part to count by, not played (Q)", { do: "cue" }, art([glyph("E1D5", 0.55), { t: "cue", x: 0.42, y: 0.05, size: 0.32, style: "italic" }]), null, true) ] },
     { label: "Pitch", tools: [
       tool("up", "Up a step (↑)", { do: "move", steps: 1 }, art([line("M0 0.35 L0 -0.35 M-0.2 -0.12 L0 -0.35 M0.2 -0.12 L0 -0.35", 0.07)])),
       tool("down", "Down a step (↓)", { do: "move", steps: -1 }, art([line("M0 -0.35 L0 0.35 M-0.2 0.12 L0 0.35 M0.2 0.12 L0 0.35", 0.07)])),
@@ -157,7 +158,10 @@ export const TABS: Tab[] = [
       tool("repeat-end", "A repeat ends here", { do: "ask", what: "repeat-end" }, staff([V(1, 0.14), V(0.8), dots(0.6)]), "bar"),
       tool("ending-1", "First time", { do: "ending", number: "1" }, art([line("M-0.4 0.2 L-0.4 -0.2 L0.4 -0.2 L0.4 0.2", 0.04), { t: "1.", x: -0.16, y: 0.06, size: 0.4, style: "digit" }]), "bar"),
       tool("ending-2", "Second time", { do: "ending", number: "2" }, art([line("M-0.4 0.2 L-0.4 -0.2 L0.4 -0.2", 0.04), { t: "2.", x: -0.12, y: 0.06, size: 0.4, style: "digit" }]), "bar"),
-      tool("ending", "Another ending, or none", { do: "ask", what: "ending" }, "Ending…", "bar") ] },
+      tool("ending", "Another ending, or none", { do: "ask", what: "ending" }, "Ending…", "bar"),
+      tool("simile", "Play the bar before again: the sign on the selected bars, or off them", { do: "simile" },
+        art([line("M-0.32 0.4 L0.32 -0.4", 0.14), solid("M-0.3 -0.3 m-0.08 0 a0.08 0.08 0 1 0 0.16 0 a0.08 0.08 0 1 0 -0.16 0"),
+          solid("M0.3 0.3 m-0.08 0 a0.08 0.08 0 1 0 0.16 0 a0.08 0.08 0 1 0 -0.16 0")]), "bar") ] },
     { label: "Signs on the way", tools: [
       tool("segno", "Segno", { do: "jump", kind: "segno" }, art([glyph("E047", 0.8)]), "bar"), tool("coda", "Coda", { do: "jump", kind: "coda" }, art([glyph("E048", 0.8)]), "bar"),
       ...([["to-coda", "To Coda"], ["fine", "Fine"], ["dc", "D.C."], ["dc-fine", "D.C. al Fine"], ["dc-coda", "D.C. al Coda"], ["ds", "D.S."], ["ds-fine", "D.S. al Fine"], ["ds-coda", "D.S. al Coda"]] as const)
@@ -183,6 +187,13 @@ export const TABS: Tab[] = [
       tool("transpose", "Move it by half tones", { do: "ask", what: "transpose" }, "Transpose…", "range") ] },
     { label: "Select", tools: [ tool("gather", "Pick notes one by one: each tap adds a note or leaves it out (or hold Ctrl)", { do: "gather" }, "One by one", null), tool("extend", "Select up to the next place tapped", { do: "extend" }, "Up to…", "range"), tool("all", "The whole piece (Ctrl+A)", { do: "all" }, "Everything", null) ] } ] },
 ];
+
+/** What stays under the music while writing, whichever tab is open: the
+ *  lengths, a dot, a rest, a cue, a tie and a triplet. */
+export const WRITING: Tool[] = (() => {
+  const all = TABS.flatMap((t) => t.groups.flatMap((g) => g.tools));
+  return ["whole", "half", "quarter", "eighth", "16th", "32nd", "dot", "rest", "cue", "tie", "tuplet-3"].map((id) => all.find((t) => t.id === id)!);
+})();
 
 /** The staves an instrument of a new piece has (`sheeets.blank`). */
 export type Instrument = { name: string; short: string; clefs: string[]; lines?: number; transpose?: [number, number] };

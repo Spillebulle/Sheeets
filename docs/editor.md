@@ -49,6 +49,28 @@ Press **Write** (N). Choose a length, then tap on the staff, or type the
 notes: `A` to `G`, Shift for another note in the chord, `0` for a rest. Over
 the music is shown where the next note comes.
 
+Before a note is written you see where it goes: under the mouse or pen, and
+under a finger held still, a faint note stands at the place and the beat it
+will take, with a label such as "Snare drum · Beat 3" or "F♯5 · Beat 2 and".
+A tap writes when the finger is lifted. A finger that moves at once scrolls
+the music and writes nothing. Held still for a moment, the note follows the
+finger up and down and is written where it is let go. A selected note can be
+pulled up or down to another pitch or drum; it never moves sideways in time.
+
+On a five-line drum staff every place is a drum, as playback hears it: bass
+drum low, snare drum in the third space, toms around it, ride, hi-hat and
+crash above. A cymbal's place gets a cross unless another head is chosen. Up
+and down go from drum to drum, and each drum has a button. While writing,
+the lengths, dot, rest, small note, tie, triplet and the drums stay at the
+bottom whichever tab is open.
+
+A **small note** (Q, or the button beside the rest) is another player's music
+printed to count by: drawn small and not played. With notes selected, Q makes
+them small notes or the player's own again.
+
+A **bar-repeat sign** (Bars) plays the bar before again; select the bars and
+press it, and again to take it off. In a part of one staff only.
+
 **Keep bars full** is on for pieces written here: a note takes the place of
 what was under it, and rests fill what is left over. It is off for a piece
 read from a scan, where a bar being put right is wrong halfway. A bar that
@@ -69,9 +91,10 @@ does not add up is marked and never repaired by itself.
 |---|---|
 | `1` to `7` | 64th note to whole note; `.` dot; `0` rest |
 | `A` to `G` | the note; with Shift into the chord |
-| arrows | left and right select, up and down move the note; with Ctrl by a bar or an octave |
+| arrows | left and right select, up and down move the note (on drums, to the next drum); with Ctrl by a bar or an octave |
 | `+` `-` `=` | sharp, flat, natural |
 | `T` `S` `R` `X` | tie, slur, roll, cross notehead |
+| `Q` | small note (a cue), for what is written next or what is selected |
 | `<` `>` | crescendo, diminuendo over what is selected |
 | Alt+`3` | triplet, and the other numbers likewise; Alt+`1` plain again |
 | Ctrl+`M` `T` `Alt+T` `L` `K` | rehearsal mark, how to play, tempo, lyrics, chord symbol |
@@ -158,3 +181,15 @@ own pieces. `score-walk.mjs` does the same for playing, instruments and parts,
 and `proof-walk.mjs <url> <token-file> <piece> <out-dir> [desk|upright|lying]`
 for Proofread and the doubts. Run them with and without `touch`, and look at
 the pictures.
+
+`entry-walk.mjs <url> <token-file> <out-dir>` aims and writes notes with a
+mouse and a finger on a drum kit, a one-line snare and a xylophone, at
+desktop, tablet and phone widths in both themes. `edit-speed.mjs <url>
+<token-file> [piece] [cpu-slowdown]` times each press from the key to what is shown
+and to the page drawn (`VERBOSE=1` for each one).
+
+On the device two workers keep a copy of the edits each (`lib/desk.ts`): one
+without Verovio answers `Desk.quick` with only the bars that changed, the
+other draws the page. `quick` answers only where the other bars are read as
+before (`desk._still_read_so`); otherwise the whole preview is asked for.
+`tools/desk_check.py` compares the device and the server, quick answers too.

@@ -26,10 +26,20 @@ import threading
 from collections import OrderedDict
 from xml.etree import ElementTree as ET
 
-from .. import edits, front_matter
+from .. import edits, front_matter, passages, signs
 from . import one_page, viewer
 
 _MEASURE_ID = re.compile(r'id="(m-\d+-\d+)"')
+
+# Edits that change notes inside the bars they name and nothing the other
+# bars are read by.  After one of these the editor is told only the bars it
+# changed, at once, and the page is drawn behind (`Desk.quick`, 2026-12-05):
+# drawing was 110 to 180 ms of every press on a device.  Whether the other
+# bars really are read as before is checked each time (`_frame_of`), not
+# trusted to the list.
+QUICK = frozenset({"pitch", "move", "duration", "rest", "note", "head", "cue", "tie", "tuplet", "tremolo",
+                   "accidental", "insert", "delete", "fermata", "write", "length", "divide", "clear",
+                   "grace", "mark", "sticking"})
 
 
 class Stopped(Exception):
@@ -38,6 +48,16 @@ class Stopped(Exception):
     def __init__(self, why: str, op: int) -> None:
         super().__init__(why)
         self.op = op
+
+
+def _clone(element: ET.Element) -> ET.Element:
+    """A deep copy of an element: `copy.deepcopy` keeps a memo of every
+    object it meets, and took 41 ms of a 963-bar score in the browser where
+    this takes 25 (2026-12-05)."""
+    out = ET.Element(element.tag, element.attrib.copy()) if element.attrib else ET.Element(element.tag)
+    out.text, out.tail = element.text, element.tail
+    out.extend([_clone(child) for child in element])
+    return out
 
 
 def copied(tree: ET.ElementTree) -> ET.ElementTree:
@@ -54,7 +74,7 @@ def copied(tree: ET.ElementTree) -> ET.ElementTree:
             continue
         part = bare(child)
         for measure in child:
-            part.append(copy.deepcopy(measure))
+            part.append(_clone(measure))
         root.append(part)
     return ET.ElementTree(root)
 
@@ -75,10 +95,76 @@ def copy_ahead(state: dict) -> None:
 
 
 def flagged(state: dict) -> list[dict]:
-    """The bars of a state that do not add up, counted once."""
+    """The bars of a state that do not add up, counted once.  After a quick
+    edit only the bars it changed are counted again."""
     if "flags" not in state:
-        state["flags"] = edits.flags(state["tree"])
+        before = state.pop("flags_before", None)
+        if before is not None and state.get("quick") is not None:
+            state["flags"] = _flags_again(state["tree"], before, state["quick"])
+        else:
+            state["flags"] = edits.flags(state["tree"])
     return state["flags"]
+
+
+def _flags_again(tree: ET.ElementTree, before: list[dict], changed: list[tuple[str, int]]) -> list[dict]:
+    """`edits.flags` of a file whose bars are the same as when `before` was
+    counted, but for `changed`; in the same order."""
+    parts = edits._parts(tree)
+    order = {part.get("id"): k for k, part in enumerate(parts)}
+    gone = set(changed)
+    out = [f for f in before if (f["part"], f["measure"]) not in gone]
+    for part_id in {p for p, _m in changed}:
+        part = parts[order[part_id]]
+        measures, every = part.findall("measure"), edits.frames(part)
+        for p, index in changed:
+            if p != part_id or not 0 <= index < len(measures):
+                continue
+            measure = measures[index]
+            state = edits.bar_state(measure, every[index])
+            if not state["adds_up"]:
+                out.append({"part": part_id, "measure": index, "number": measure.get("number"),
+                            "expected": str(state["expected"]), "length": str(state["length"]),
+                            "edited": measure.get(edits.EDITED) is not None})
+    return sorted(out, key=lambda f: (order[f["part"]], f["measure"]))
+
+
+# What reaches from one bar into another: an edit that takes away or puts in
+# one end of these may change the bar at the other end.
+_REACHING = frozenset({"tie", "tied", "slur", "wedge", "octave-shift", "dashes", "bracket", "pedal",
+                       "glissando", "slide", "wavy-line"})
+
+
+def _bar_context(measure: ET.Element) -> tuple:
+    """What of one bar the other bars are read by: what it states (clef, key,
+    time, a multi-bar rest) and the ends of whatever reaches over a barline."""
+    return (tuple(ET.tostring(a) for a in measure.findall("attributes")),
+            tuple((node.tag, node.get("type"), node.get("number")) for node in measure.iter()
+                  if node.tag in _REACHING))
+
+
+def _reaching(part: ET.Element) -> tuple:
+    """Every end of whatever reaches over a barline, in the whole part.  An
+    edit may tidy one away in a bar it does not name: a tie to nothing at the
+    end of the piece went when a rest was written two bars before it."""
+    return tuple(tuple((node.get("type"), node.get("number")) for node in part.iter(tag))
+                 for tag in sorted(_REACHING))
+
+
+def _voices(measure: ET.Element) -> set:
+    return {edits._voice(note) for note in measure.iter("note")}
+
+
+def _part_context(state: dict, part_id: str) -> dict:
+    """Of a state's part, counted once and handed on to the states quick
+    edits make of it: which voice is which, and the bars inside multi-bar
+    rests (`edits.model` reads both)."""
+    held = state.setdefault("context", {})
+    if part_id not in held:
+        part = edits._part(state["tree"], part_id)
+        joined = dict(signs.rests_joined(part))
+        held[part_id] = {"layers": passages.layers(part), "reaching": _reaching(part), "joined": joined,
+                         "resting": {k + n for k, count in joined.items() for n in range(count)}}
+    return held[part_id]
 
 
 class Desk:
@@ -148,7 +234,7 @@ class Desk:
             if ops:
                 self.put(keys[0], state)
         tree = _own_copy(state) if ops[start:] else state["tree"]
-        said, select = list(state["said"]), list(state["select"])
+        said, select, changed = list(state["said"]), list(state["select"]), set()
         for at in range(start, len(ops)):
             try:
                 done = edits.apply(tree, ops[at])
@@ -156,7 +242,15 @@ class Desk:
                 raise Stopped(str(refused), at) from None
             said.append(done.said)
             select = done.select
+            changed.update(done.bars)
         made = {"tree": tree, "origin": state["origin"], "said": said, "select": select}
+        context = self._still_read_so(state, tree, changed) if all(
+            op.get("op") in QUICK for op in ops[start:]) else None
+        if context is not None:
+            made["quick"], made["context"] = sorted(changed), context
+            if "flags" in state:
+                made["flags_before"] = state["flags"]
+
         if "spans" in state:
             made["spans"] = state["spans"]
         if "views" in state:
@@ -165,6 +259,61 @@ class Desk:
                                    "lines": one_page.moved(view["lines"], was, now), "was": view["was"]}
                              for how, view in state["views"].items()}
         return self.put(keys[-1], made)
+
+    @staticmethod
+    def _still_read_so(state: dict, tree: ET.ElementTree, changed: set) -> dict | None:
+        """Whether every bar not in `changed` is read now as it was in
+        `state`, and if so what the new state's parts are counted as.  Only
+        the changed bars are looked at, so a press on a long piece costs no
+        more than on a short one; `tests/test_desk_quick.py` makes three
+        hundred presses at random and holds every bar against a full count."""
+        if not changed:
+            return None
+        context = {}
+        for part_id in {p for p, _m in changed}:
+            was, now = edits._part(state["tree"], part_id), edits._part(tree, part_id)
+            old, new = was.findall("measure"), now.findall("measure")
+            if len(old) != len(new) or _bar_context(old[0]) != _bar_context(new[0]):   # (divisions)
+                return None
+            held = _part_context(state, part_id)
+            lost = set()
+            for p, m in changed:
+                if p != part_id:
+                    continue
+                if m in held["resting"] or not 0 <= m < len(new) or _bar_context(old[m]) != _bar_context(new[m]):
+                    return None
+                before, after = _voices(old[m]), _voices(new[m])
+                if after - set(held["layers"]):
+                    return None             # a voice the part did not have
+                lost |= before - after
+            if lost and passages.layers(now) != held["layers"]:
+                return None
+            if _reaching(now) != held["reaching"]:
+                return None
+            context[part_id] = held
+        if len(edits.origins(tree)) != len(edits.origins(state["tree"])):
+            return None
+        return {**state.get("context", {}), **context}
+
+    def quick(self, shelf, ops: list[dict]) -> dict | None:
+        """What a press changed, without a page drawn: {"bars" it changed as
+        the editor needs them, "said", "select", "flags", "measures"}; the
+        rest of what `preview` tells is as it was.  None where the edit may
+        have changed how other bars are read too: then the page has to be
+        drawn first.  Raises `Stopped` like `replay`."""
+        state = self.replay(shelf, ops)
+        changed = state.get("quick")
+        if changed is None:
+            return None
+        tree = state["tree"]
+        parts = [p.get("id") for p in tree.getroot().findall("part")]
+        bars = edits.model(tree, {edits.measure_id(parts.index(p), m) for p, m in changed}, self.bars,
+                           state["context"])
+        if len(self.bars) > 4000:
+            self.bars.clear()
+        return {"bars": bars, "said": state["said"], "flags": flagged(state),
+                "measures": len(edits.origins(tree)),
+                "select": [edits.note_id(parts.index(p), m, n) for p, m, n in state["select"] if p in parts]}
 
     def laid_out(self, shelf, state: dict, how: viewer.Print) -> dict:
         """Where the pages of the edited file begin, drawn this way, and the
@@ -253,7 +402,7 @@ class Desk:
         # part's id; the bars of every part at those places are sent.
         places = {int(found.split("-")[2]) for found in _MEASURE_ID.findall(svg)}
         bars = edits.model(tree, {edits.measure_id(p, m) for p in range(len(parts)) for m in places},
-                           self.bars)
+                           self.bars, {p: _part_context(state, p) for p in parts})
         if "whole" not in state:
             state["whole"] = self.whole(shelf, state, parts)
         if len(self.bars) > 4000:

@@ -2,11 +2,13 @@
   // The editor's tools: a row of tabs and the buttons of the one that is open.
   // What they are is `lib/tools.ts`; what they do is the editor's.
   import { ChevronDown, ChevronUp, MousePointer2, Pencil } from "@lucide/svelte";
-  import { TABS, type Command, type Tool } from "../../lib/tools";
+  import { TABS, WRITING, type Command, type Tool } from "../../lib/tools";
   import StampArt from "../viewer/StampArt.svelte";
 
-  let { write, full, on, can, run, hint }: {
+  let { write, full, on, can, run, hint, drums = null }: {
     write: boolean; full: boolean;
+    /** The drums of the staff being written on, top to bottom: a tap writes one there. */
+    drums?: { at: number; name: string }[] | null;
     /** The tools that are pressed: what the selected notes are or have. */
     on: Set<string>;
     can: { notes: boolean; writing: boolean; bar: boolean; range: boolean; kept: boolean };
@@ -31,7 +33,27 @@
   }
 </script>
 
+{#snippet button(tool: Tool)}
+  <button class="tool" class:on={on.has(tool.id)} class:word={!!tool.word} data-tool={tool.id} disabled={off(tool)} title={tool.title} aria-label={tool.title}
+    aria-pressed={on.has(tool.id)} onclick={() => run(tool.cmd)}>
+    {#if tool.art}
+      {@const s = size(tool)}
+      <svg viewBox={tool.art.box.join(" ")} width={s.width} height={s.height} aria-hidden="true"><StampArt def={tool.art} /></svg>
+    {:else}{tool.word}{/if}
+  </button>
+{/snippet}
+
 <div class="palette" role="toolbar" aria-label="Edit the music">
+  {#if write && (drums?.length || !(open && tab === "notes"))}
+    <div class="writing" data-writing-strip>
+      {#if !(open && tab === "notes")}<div class="group" role="group" aria-label="Length">{#each WRITING as tool (tool.id)}{@render button(tool)}{/each}</div>{/if}
+      {#if drums?.length}
+        <div class="group drums" role="group" aria-label="Write a drum where the caret is">
+          {#each drums as drum (drum.at)}<button class="tool word" data-drum={drum.at} onclick={() => run({ do: "drum", at: drum.at })} title={`${drum.name}: write it where the caret is`}>{drum.name}</button>{/each}
+        </div>
+      {/if}
+    </div>
+  {/if}
   <div class="tabs">
     <div class="seg big mode" role="group" aria-label="What a tap does">
       <button class:on={!write} aria-pressed={!write} onclick={() => write && run({ do: "write" })} title="Select: tap a note, a sign or a bar; drag over the music for a stretch of it"><MousePointer2 size={18} strokeWidth={1.75} /><span>Select</span></button>
@@ -50,15 +72,7 @@
     <div class="tools" data-tools={tab}>
       {#each now.groups as group (group.label)}
         <div class="group" role="group" aria-label={group.label}>
-          {#each group.tools as tool (tool.id)}
-            <button class="tool" class:on={on.has(tool.id)} class:word={!!tool.word} data-tool={tool.id} disabled={off(tool)} title={tool.title} aria-label={tool.title}
-              aria-pressed={on.has(tool.id)} onclick={() => run(tool.cmd)}>
-              {#if tool.art}
-                {@const s = size(tool)}
-                <svg viewBox={tool.art.box.join(" ")} width={s.width} height={s.height} aria-hidden="true"><StampArt def={tool.art} /></svg>
-              {:else}{tool.word}{/if}
-            </button>
-          {/each}
+          {#each group.tools as tool (tool.id)}{@render button(tool)}{/each}
         </div>
       {/each}
       {#if tab === "notes"}
@@ -71,6 +85,10 @@
 
 <style>
   .palette { flex: none; background: var(--chrome); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); z-index: 11; }
+  /* one row, which scrolls sideways where it does not fit: the music keeps its room */
+  .writing { display: flex; align-items: center; gap: 14px; padding: 6px 10px; border-bottom: 1px solid var(--line-soft); overflow-x: auto; scrollbar-width: thin; }
+  .writing .group { flex: none; flex-wrap: nowrap; }
+  .drums .tool.word { padding: 0 10px; font-size: var(--text-small); white-space: nowrap; }
   .tabs { display: flex; align-items: center; gap: var(--s2); padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); }
   .mode { flex: none; }
   .mode button { height: 40px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-control); }

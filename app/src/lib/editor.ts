@@ -8,7 +8,7 @@ export type Ev = {
   id: string; i: number; rest: boolean; chord: boolean; grace: boolean; whole_bar: boolean;
   voice: string; staff: number; position: number | null; spelled: string; unpitched: boolean;
   alter: number | null; accidental: string | null; type: string | null; dots: number;
-  head: string; tie_start: boolean; tie_stop: boolean; tuplet: [number, number] | null;
+  head: string; cue: boolean; tie_start: boolean; tie_stop: boolean; tuplet: [number, number] | null;
   tremolo: number; fermata: boolean; onset: string; length: string;
   /** Which voice of its staff: 1 the upper, 2 the lower. */
   layer: number;
@@ -353,6 +353,7 @@ export function keyAction(e: Pressed): Command | null {
     case "Delete": case "Backspace": return { do: "delete" };
     case ".": return { do: "dot" };
     case "0": return { do: "rest" };
+    case "q": return { do: "cue" };
     case "n": return { do: "write" };
     case "t": return { do: "tie" };
     case "x": return { do: "head", head: "x" };
