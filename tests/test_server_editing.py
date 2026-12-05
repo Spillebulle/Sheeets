@@ -405,6 +405,20 @@ def test_an_edit_that_selects_no_note_is_shown_on_the_page_of_its_bar(signed_in,
         assert told["pages"] > 1 and f'id="m-0-{bar}"' in told["svg"]
 
 
+def test_a_preview_says_where_each_page_begins(signed_in, worker):
+    """The live drawing finds a bar's page and keeps a later page whose first
+    bar did not move by these (the one-screen plan, Task 7)."""
+    upload(signed_in)
+    version = finish(signed_in, worker, plain(*[FOUR] * 400), [])
+    told = client_post(signed_in, version, [])
+    starts = told["starts"]
+    assert told["pages"] > 1 and len(starts) == told["pages"] and starts[0] == 0
+    assert all(a < b for a, b in zip(starts, starts[1:]))
+    # one page asked by number says the same
+    second = signed_in.post(f"/api/versions/{version}/edit/preview", json={"ops": [], "page": 2}).json()
+    assert second["starts"] == starts and second["through"] == (starts[2] if len(starts) > 2 else 400)
+
+
 def client_post(client, version, ops):
     seen = client.post(f"/api/versions/{version}/edit/preview", json={"ops": ops})
     assert seen.status_code == 200, seen.text

@@ -1,0 +1,207 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Op, Preview } from "../editor";
+import { off } from "../measure.svelte";
+import { Drawing, IN_MEMORY, type DeskLike } from "./drawing.svelte";
+import { memoryStore, pageKey, stateKey, type KeptStore } from "./kept";
+
+// Thirty pages of ten bars each.
+const BARS = 300;
+const evenStarts = Array.from({ length: 30 }, (_, k) => k * 10);
+const identity = Array.from({ length: BARS }, (_, k) => k);
+
+function pageOf(n: number, starts = evenStarts, origins: (number | null)[] = identity): Preview {
+  return {
+    pages: starts.length, page: n, svg: `<svg data-page="${n}" data-first="${starts[n - 1]}"/>`, bars: [],
+    measures: origins.length, parts: ["P1"], numbers: [], origins, flags: [], said: [],
+    through: starts[n] ?? origins.length, names: [], shorts: [], select: [], scan_pages: [], starts,
+  };
+}
+
+type Posted = { version: string; page: number; ops: unknown[]; server: boolean };
+function fakeDesk() {
+  const desk = {
+    isReady: true,
+    posts: [] as Posted[], serverPosts: [] as Posted[], asked: [] as number[], opened: [] as string[],
+    async open(version: string) { desk.opened.push(version); },
+    ready: () => desk.isReady,
+    async quick() { return null; },
+    async saved() {},
+    async post(version: string, _work: string, body: { ops: unknown[]; page?: number }, opts?: { server?: boolean }) {
+      const page = body.page ?? 1;
+      // as `lib/desk.ts`: the server where the device is not ready or where asked
+      const one = { version, page, ops: body.ops, server: !!opts?.server || !desk.isReady };
+      desk.posts.push(one); desk.asked.push(page);
+      if (one.server) desk.serverPosts.push(one);
+      return pageOf(page);
+    },
+  };
+  return desk;
+}
+
+let desk: ReturnType<typeof fakeDesk>;
+let unsent: Op[];
+beforeEach(() => { desk = fakeDesk(); unsent = []; });
+afterEach(() => { off["no-kept"] = false; off["server-draws"] = false; });
+
+function drawing(deps: { kept?: KeptStore; version?: string } = {}) {
+  return new Drawing({ desk: desk as unknown as DeskLike, kept: deps.kept ?? memoryStore(), version: deps.version ?? "v1",
+    unsent: () => unsent, view: {} });
+}
+/** Everything asked has been answered: the fakes answer in microtasks. */
+const settle = () => new Promise((done) => setTimeout(done, 0));
+async function drawingWith(pages: number[], deps: { kept?: KeptStore } = {}) {
+  const d = drawing(deps);
+  d.keepReady(pages);
+  await settle();
+  return d;
+}
+
+describe("the live drawing", () => {
+  it("a page kept from last time is shown before anything is asked", async () => {
+    const kept = memoryStore(); await kept.put(pageKey("v1", "page", 1), pageOf(1));
+    const d = drawing({ kept }); const got = await d.want(1);
+    expect(got.svg).toBe(pageOf(1).svg); expect(desk.posts).toHaveLength(0);
+    expect(d.now(1)?.svg).toBe(pageOf(1).svg);
+  });
+  it("with the device's editor not ready the server is asked at once", async () => {
+    desk.isReady = false; await drawing().want(2); expect(desk.serverPosts).toHaveLength(1);
+  });
+  it("asks for a page with the edits not sent yet, on the version they were made on", async () => {
+    unsent = [{ op: "move", part: "P1", measure: 1, notes: [0], steps: 1 }];
+    const d = drawing();
+    await d.want(2);
+    expect(desk.posts[0]).toMatchObject({ version: "v1", page: 2, ops: unsent });
+    expect(d.state).toBe(stateKey("v1", unsent));
+    expect([d.pages, d.starts]).toEqual([30, evenStarts]);
+  });
+  it("draws a page asked for twice at once only once", async () => {
+    const d = drawing();
+    const [a, b] = await Promise.all([d.want(3), d.want(3)]);
+    expect(a.svg).toBe(b.svg); expect(desk.posts).toHaveLength(1);
+    await d.want(3); expect(desk.posts).toHaveLength(1);       // and not again once it is here
+  });
+  it("only the pages a turn can reach are asked for", async () => {
+    const d = drawing(); d.keepReady([4, 5, 3]); await settle(); expect(desk.asked).toEqual([4, 5, 3]);
+  });
+  it("a newer ready set replaces the pages the last one had still to ask", async () => {
+    const d = drawing();
+    d.keepReady([1, 2, 3]); d.keepReady([7, 8]);
+    await settle();
+    expect(desk.asked).toEqual([1, 7, 8]);                      // page 1 was on its way already
+  });
+  it("no more than sixteen drawings are held in memory", async () => {
+    const d = drawing(); for (let p = 1; p <= 30; p++) await d.want(p);
+    expect(IN_MEMORY).toBe(16); expect(d.shown.size).toBe(16);
+    expect(d.shown.has(30) && !d.shown.has(1)).toBe(true);      // the oldest went
+  });
+  it("keeps the ready pages when others crowd memory", async () => {
+    const d = await drawingWith([1, 2]);
+    for (let p = 3; p <= 30; p++) await d.want(p);
+    expect(d.shown.has(1) && d.shown.has(2)).toBe(true);
+    expect(d.shown.size).toBe(16);
+  });
+  it("finds a bar's page from where the pages begin", async () => {
+    const d = drawing();
+    expect(d.pageOf(55)).toBe(1);                               // nothing drawn yet: the first
+    await d.want(1);
+    expect([d.pageOf(0), d.pageOf(9), d.pageOf(10), d.pageOf(55), d.pageOf(299)]).toEqual([1, 1, 2, 6, 30]);
+  });
+  it("an edit redraws its page and keeps a later page whose bars did not move", async () => {
+    const sameStarts = evenStarts;
+    const shiftedFrom3 = evenStarts.map((s) => (s >= 20 ? s + 1 : s));
+    const inserted = [...identity.slice(0, 15), null, ...identity.slice(15)];   // a bar put in on page 2
+    const d = await drawingWith([1, 2, 3]);
+    d.edited({ ...pageOf(2), svg: "<svg edited/>", starts: sameStarts });
+    expect([...d.shown.keys()].sort()).toEqual([1, 2, 3]);
+    expect(d.now(2)?.svg).toBe("<svg edited/>");
+    d.edited({ ...pageOf(2, shiftedFrom3, inserted), starts: shiftedFrom3 }); expect(d.shown.has(3)).toBe(false);
+    expect(d.shown.has(1)).toBe(true);
+  });
+  it("an edit lets a later page go whose first bar stayed but whose bars are other bars", async () => {
+    // a bar put in on page 2 and one taken out on page 2: page 3 begins at bar 20 still, but bar 20 is another bar
+    const moved = [...identity.slice(0, 12), null, ...identity.slice(12, 18), ...identity.slice(19)];
+    const d = await drawingWith([1, 2, 3]);
+    d.edited(pageOf(2, evenStarts, moved));                     // bars in and out inside page 2: page 3 is as it was
+    expect(d.shown.has(3)).toBe(true);
+    d.edited(pageOf(2, evenStarts, [...identity.slice(0, 15), null, ...identity.slice(15, BARS - 1)]));
+    expect(d.shown.has(3)).toBe(false);
+  });
+  it("an edit takes the edits not sent yet into its state, and asks again only the ready pages it let go", async () => {
+    const d = await drawingWith([2, 3, 4]);
+    desk.asked.length = 0;
+    unsent = [{ op: "insert", part: "P1", measure: 15 }];
+    const shifted = evenStarts.map((s) => (s >= 20 ? s + 1 : s));
+    d.edited({ ...pageOf(2, shifted, [...identity.slice(0, 15), null, ...identity.slice(15)]) });
+    expect(d.state).toBe(stateKey("v1", unsent));
+    await settle();
+    expect(desk.asked).toEqual([3, 4]);
+  });
+  it("a page drawn for a state that has gone is not shown", async () => {
+    const d = drawing();
+    const late = d.want(5);
+    unsent = [{ op: "move", part: "P1", measure: 1, notes: [0], steps: 1 }];
+    d.edited(pageOf(1));
+    await late;
+    expect(d.shown.has(5)).toBe(false);
+  });
+  it("a saved batch renames the drawing instead of drawing it again", async () => {
+    const kept = memoryStore();
+    unsent = [{ op: "move", part: "P1", measure: 1, notes: [0], steps: 1 }];
+    const d = drawing({ kept });
+    await d.want(1);
+    const was = d.state;
+    expect(was).toBe(stateKey("v1", unsent));
+    unsent = [];
+    await d.saved("v2");
+    expect(d.state).toBe("v2");
+    expect((await kept.get(pageKey("v2", "page", 1)))?.svg).toBe(pageOf(1).svg);
+    expect(await kept.get(pageKey(was, "page", 1))).toBeNull();
+    expect(desk.posts).toHaveLength(1);
+    expect(d.now(1)?.svg).toBe(pageOf(1).svg);
+    await d.want(2);
+    expect(desk.posts.at(-1)).toMatchObject({ version: "v2", page: 2, ops: [] });
+  });
+  it("a saved batch keeps the pages an edit drew for next time too", async () => {
+    // (not at the press: a write of the page to the device's store at every press is what the press can least afford)
+    const kept = memoryStore();
+    const d = drawing({ kept });
+    unsent = [{ op: "move", part: "P1", measure: 1, notes: [0], steps: 1 }];
+    d.edited({ ...pageOf(1), svg: "<svg edited/>" });
+    await settle();
+    expect(await kept.size()).toBe(0);
+    unsent = [];
+    await d.saved("v2");
+    expect((await kept.get(pageKey("v2", "page", 1)))?.svg).toBe("<svg edited/>");
+    expect(desk.posts).toHaveLength(0);
+  });
+  it("a choice taken draws the ready pages again on the new version, kept ones first", async () => {
+    const kept = memoryStore(); await kept.put(pageKey("v3", "page", 4), pageOf(4));
+    const d = await drawingWith([4, 5], { kept }); desk.posts.length = 0; await d.reload("v3");
+    expect(d.state).toBe("v3"); expect(desk.posts.map((p) => p.page)).toEqual([5]);
+    expect(desk.posts[0].version).toBe("v3");
+    expect(d.now(4) && d.now(5)).toBeTruthy();
+  });
+  it("another print asks the ready pages again, kept ones first, and lets the old print's go", async () => {
+    const kept = memoryStore(); await kept.put(pageKey("v1", "large", 2), pageOf(2));
+    const d = await drawingWith([1, 2], { kept });
+    desk.asked.length = 0;
+    d.setView({ profile: "large" });
+    expect(d.shown.size).toBe(0);
+    await settle();
+    expect(desk.asked).toEqual([1]);
+    expect(d.shown.has(1) && d.shown.has(2)).toBe(true);
+  });
+  it("with nothing kept switched on, a kept page is drawn again", async () => {
+    const kept = memoryStore(); await kept.put(pageKey("v1", "page", 1), pageOf(1));
+    off["no-kept"] = true; try { await drawing({ kept }).want(1); expect(desk.posts).toHaveLength(1); } finally { off["no-kept"] = false; }
+  });
+  it("with drawn by the server switched on, the server is asked though the device is ready", async () => {
+    off["server-draws"] = true; try { desk.isReady = true; await drawing().want(2); expect(desk.serverPosts).toHaveLength(1); } finally { off["server-draws"] = false; }
+  });
+  it("a drawn page is kept on the device for next time", async () => {
+    const kept = memoryStore();
+    await drawing({ kept }).want(3);
+    await settle();
+    expect((await kept.get(pageKey("v1", "page", 3)))?.svg).toBe(pageOf(3).svg);
+  });
+});

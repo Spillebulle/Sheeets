@@ -1,0 +1,259 @@
+// The one live drawing of a piece: what Play, Edit and Check all show (the
+// one-screen plan, "One drawing").  It is the reading as it stands here, the
+// version and the edits not sent yet, drawn page by page by the device's own
+// editor or the server (`desk.post` chooses), and kept on the device for next
+// time (`kept.ts`).
+//
+// What it costs is the point of it.  On the owner's tablet a written note took
+// 626 ms, about 300 of them markings drawn again, and a mode change 536 ms
+// (2026-12-05).  So: a page is drawn only when it is asked for and not here;
+// only the pages a turn can reach are asked for (`keepReady`); an edit
+// replaces its page and keeps every other page whose bars did not move; a
+// saved batch renames what is drawn instead of drawing it again; at most
+// sixteen drawings are held in memory.
+import { printAddress, type Desk } from "../desk";
+import type { Op, Preview } from "../editor";
+import { off } from "../measure.svelte";
+import { pageKey, stateKey, type KeptStore } from "./kept";
+
+/** Page drawings held in memory at most (the plan's memory rule). */
+export const IN_MEMORY = 16;
+
+/** What the drawing needs of `lib/desk.ts`'s `Desk`. */
+export type DeskLike = Pick<Desk, "open" | "ready" | "quick" | "post" | "saved">;
+
+type Deps = { desk: DeskLike; kept: KeptStore; version: string; unsent: () => Op[]; view: Record<string, string> };
+type Asked = { page: number; kept: boolean };
+
+/** The bars of page `p` (from 1): first, and the first after it. */
+const span = (starts: number[], total: number, p: number): [number, number] | null =>
+  p >= 1 && p <= starts.length ? [starts[p - 1], starts[p] ?? total] : null;
+
+export class Drawing {
+  /** The state drawn: the version, and a hash of the edits not sent yet (`stateKey`). */
+  state = $state("");
+  pages = $state(0);
+  /** The first bar of each page, from 0. */
+  starts = $state.raw<number[]>([]);
+  /** The pages drawn and held, by number from 1. */
+  shown = $state.raw(new Map<number, Preview>());
+
+  private desk: DeskLike;
+  private kept: KeptStore;
+  private unsent: () => Op[];
+  private version: string;
+  private view: Record<string, string>;
+  private print: string;
+  private origins: (number | null)[] = [];
+  private ready: number[] = [];                 // the pages a turn can reach
+  private queue: Asked[] = [];
+  private pumping: Promise<void> | null = null;
+  private asking = new Map<string, Promise<Preview>>();
+  private order: number[] = [];                 // pages held, the one used longest ago first
+  private stale = new Set<number>();            // held from an earlier state, until drawn again
+  private stored = new Set<number>();           // held and in the kept store under this state
+  private writes: Promise<void> = Promise.resolve();
+
+  constructor(deps: Deps) {
+    this.desk = deps.desk;
+    this.kept = deps.kept;
+    this.unsent = deps.unsent;
+    this.version = deps.version;
+    this.view = deps.view;
+    this.print = printAddress(deps.view);
+    this.state = stateKey(this.version, this.unsent());
+    this.open();
+  }
+
+  /** The device's editor laid out for this version and print; nothing waits for it. */
+  private open(): void {
+    Promise.resolve(this.desk.open(this.version, this.view)).catch(() => {});
+  }
+
+  /** What is here for a page without waiting (an earlier state's, while it is drawn again). */
+  now(page: number): Preview | null {
+    return this.shown.get(page) ?? null;
+  }
+
+  /** A page: held, kept on the device, or drawn. */
+  want(page: number): Promise<Preview> {
+    return this.ask(page, true);
+  }
+
+  /** The pages a turn can reach, the one shown first: asked for in order,
+   *  one at a time, and nothing else.  A newer set replaces what is still to ask. */
+  keepReady(pages: number[]): void {
+    this.ready = [...pages];
+    void this.enqueue(pages.map((page) => ({ page, kept: true })));
+  }
+
+  pageOf(measure: number): number {
+    let at = 0;
+    for (let k = 0; k < this.starts.length && this.starts[k] <= measure; k++) at = k;
+    return at + 1;
+  }
+
+  /** A press drew its page: that page replaced, and every other page kept only
+   *  where it begins at the same bar, ends at the same bar and its bars are
+   *  the same bars (their places in the stored version).  The ready pages let
+   *  go are asked again.  Nothing is written to the kept store here: the
+   *  press is what can least afford it (`saved` does). */
+  edited(got: Preview): void {
+    this.state = stateKey(this.version, this.unsent());
+    const was = this.starts, wasOrigins = this.origins;
+    const now = got.starts ?? was, nowOrigins = got.origins;
+    const held = new Map<number, Preview>();
+    for (const [p, page] of this.shown) {
+      if (p === got.page || this.stale.has(p)) continue;
+      const before = span(was, wasOrigins.length, p), after = span(now, nowOrigins.length, p);
+      if (before && after && before[0] === after[0] && before[1] === after[1]
+        && wasOrigins.slice(before[0], before[1]).every((o, k) => o === nowOrigins[before[0] + k])) held.set(p, page);
+    }
+    held.set(got.page, got);
+    this.stale.clear();
+    this.stored.clear();
+    this.order = this.order.filter((p) => held.has(p) && p !== got.page).concat(got.page);
+    this.pages = got.pages;
+    this.starts = now;
+    this.origins = nowOrigins;
+    this.shown = held;
+    const again = this.ready.filter((p) => !held.has(p));
+    if (again.length) void this.enqueue(again.map((page) => ({ page, kept: false })));
+  }
+
+  /** The edits were saved as a new version: the same drawing under the new
+   *  state's name, here and in the kept store.  Nothing is drawn. */
+  saved(newVersion: string): Promise<void> {
+    const from = this.state;
+    this.version = newVersion;
+    const to = stateKey(newVersion, this.unsent());
+    this.state = to;
+    const print = this.print;
+    const unstored = [...this.shown].filter(([p]) => !this.stored.has(p) && !this.stale.has(p));
+    const all = [...this.shown.keys()];
+    this.writes = this.writes.then(async () => {
+      try {
+        if (from !== to) await this.kept.rename(`${from}|`, `${to}|`);
+        for (const [p, page] of unstored) await this.kept.put(pageKey(to, print, p), page);
+        if (this.state === to && this.print === print) this.stored = new Set(all.filter((p) => this.shown.has(p)));
+      } catch (error) { console.warn("The drawing was not kept for next time:", error); }
+    });
+    return this.writes;
+  }
+
+  /** The reading changed under the drawing (a choice taken, a rebase): the
+   *  ready pages drawn again on the new state, those kept on the device
+   *  first.  What was shown stays shown until its page is drawn again. */
+  async reload(versionId: string): Promise<void> {
+    this.version = versionId;
+    this.state = stateKey(versionId, this.unsent());
+    const state = this.state, print = this.print;
+    this.stored.clear();
+    for (const p of this.shown.keys()) this.stale.add(p);
+    this.queue = [];
+    this.open();
+    const ready = [...this.ready];
+    const found = off["no-kept"] ? ready.map(() => null)
+      : await Promise.all(ready.map((p) => this.kept.get(pageKey(state, print, p)).catch(() => null)));
+    if (this.state !== state || this.print !== print) return;
+    found.forEach((got, k) => { if (got) this.hold(ready[k], got, true); });
+    await this.enqueue(ready.filter((_, k) => !found[k]).map((page) => ({ page, kept: false })));
+    if (this.state !== state || this.print !== print || !this.stale.size) return;
+    const left = new Map(this.shown);
+    for (const p of this.stale) left.delete(p);
+    this.stale.clear();
+    this.order = this.order.filter((p) => left.has(p));
+    this.shown = left;
+  }
+
+  /** Another print: nothing held is right any more; the ready pages asked again, kept ones first. */
+  setView(view: Record<string, string>): void {
+    this.view = view;
+    this.print = printAddress(view);
+    this.shown = new Map();
+    this.order = [];
+    this.stale.clear();
+    this.stored.clear();
+    this.starts = [];
+    this.origins = [];
+    this.pages = 0;
+    this.queue = [];
+    this.open();
+    void this.enqueue(this.ready.map((page) => ({ page, kept: true })));
+  }
+
+  // ---------------------------------------------------------------- inside
+
+  private fresh(page: number): boolean {
+    return this.shown.has(page) && !this.stale.has(page);
+  }
+
+  private enqueue(asked: Asked[]): Promise<void> {
+    this.queue = asked;
+    return this.pumping ??= (async () => {
+      try {
+        for (let next = this.queue.shift(); next; next = this.queue.shift()) {
+          if (!this.fresh(next.page)) await this.ask(next.page, next.kept).catch(() => {});
+        }
+      } finally { this.pumping = null; }
+    })();
+  }
+
+  private ask(page: number, fromKept: boolean): Promise<Preview> {
+    const here = this.shown.get(page);
+    if (here && !this.stale.has(page)) { this.touch(page); return Promise.resolve(here); }
+    // The state of the edits as they are now, which may be a press ahead of
+    // `this.state`: what comes back is kept under the state it was drawn from.
+    const version = this.version, view = this.view, print = this.print, ops = this.unsent();
+    const state = stateKey(version, ops), key = pageKey(state, print, page);
+    const asked = this.asking.get(key);
+    if (asked) return asked;
+    const current = () => this.state === state && this.print === print;
+    const work = (async () => {
+      if (fromKept && !off["no-kept"]) {
+        const got = await this.kept.get(key).catch(() => null);
+        if (got) {
+          if (current()) { this.hold(page, got, true); this.stored.add(page); }
+          return got;
+        }
+      }
+      const got = await this.desk.post<Preview>(version, "preview", { ops, view, page },
+        off["server-draws"] ? { server: true } : undefined);
+      if (current()) {
+        this.hold(got.page ?? page, got, false);
+        const at = got.page ?? page;
+        this.writes = this.writes.then(() => this.kept.put(pageKey(state, print, at), got)).then(
+          () => { if (current()) this.stored.add(at); }, () => {});
+      }
+      return got;
+    })().finally(() => this.asking.delete(key));
+    this.asking.set(key, work);
+    return work;
+  }
+
+  /** A page drawn for this state held: the oldest let go past sixteen, never a ready page. */
+  private hold(page: number, got: Preview, fromKept: boolean): void {
+    this.pages = got.pages;
+    // a page kept from last time does not overrule where the pages begin as
+    // drawn now: the editor finds a page holding less than thought as it draws
+    if (got.starts && (!fromKept || !this.starts.length)) this.starts = got.starts;
+    if (!fromKept || !this.origins.length) this.origins = got.origins;
+    const held = new Map(this.shown);
+    held.set(page, got);
+    this.stale.delete(page);
+    this.touch(page);
+    while (held.size > IN_MEMORY) {
+      const gone = this.order.find((p) => p !== page && held.has(p) && !this.ready.includes(p))
+        ?? this.order.find((p) => p !== page && held.has(p));
+      if (gone === undefined) break;
+      held.delete(gone);
+      this.stored.delete(gone);
+      this.order = this.order.filter((p) => p !== gone);
+    }
+    this.shown = held;
+  }
+
+  private touch(page: number): void {
+    this.order = this.order.filter((p) => p !== page).concat(page);
+  }
+}

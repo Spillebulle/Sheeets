@@ -171,10 +171,12 @@ export class Desk {
     return got;
   }
 
-  /** What the server answers at `edit/<work>`, from here where it can be. */
-  async post<T>(version: string, work: Work, body: Body): Promise<T> {
+  /** What the server answers at `edit/<work>`, from here where it can be.
+   *  `server` asks the server alone, as where this device is not ready (the
+   *  measuring page's "Drawn by the server"). */
+  async post<T>(version: string, work: Work, body: Body, opts: { server?: boolean } = {}): Promise<T> {
     const there = () => this.timed("there", () => this.api.post<T>(`/api/versions/${version}/edit/${work}`, body));
-    if (!this.ready(version, work === "preview" ? (body.view as Record<string, string>) ?? {} : undefined)) {
+    if (opts.server || !this.ready(version, work === "preview" ? (body.view as Record<string, string>) ?? {} : undefined)) {
       return this.api.post<T>(`/api/versions/${version}/edit/${work}`, body);
     }
     const here = () => this.timed("here", () => this.here<T>(work, body));

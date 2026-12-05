@@ -412,6 +412,9 @@ class Desk:
             **state["whole"], "pages": len(starts), "page": at + 1, "svg": svg, "bars": bars,
             # the first bar after the page
             "through": [*starts, state["whole"]["measures"]][at + 1] if svg else 0,
+            # the first bar of each page, from 0: the live drawing finds a
+            # bar's page by these and keeps a page whose first bar stayed
+            "starts": list(starts),
             "said": state["said"],
             "select": [edits.note_id(parts.index(p), m, n) for p, m, n in select if p in parts],
         }

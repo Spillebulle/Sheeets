@@ -92,6 +92,14 @@ describe("where the editor's work is done", () => {
     expect(went.length).toBe(before);
     expect(asked.filter((a) => a.endsWith(" saved"))).toEqual(["edit saved", "draw saved"]);
   });
+  it("is the server alone when asked for it, though the device is ready", async () => {
+    // the measuring page's "Drawn by the server" switch (`off["server-draws"]`)
+    const { desk, asked } = made();
+    await desk.open("v", {});
+    const before = asked.length;
+    expect(await desk.post("v", "preview", { ops: [op], view: {} }, { server: true })).toEqual({ by: "there" });
+    expect(asked.length).toBe(before);
+  });
 });
 
 describe("a press answered before its page is drawn", () => {

@@ -48,6 +48,8 @@ export type Preview = {
   numbers: (string | null)[]; origins: (number | null)[]; flags: Flag[]; said: string[];
   /** The first bar after the page, and what the parts are called. */
   through: number; names: string[]; shorts: string[];
+  /** The first bar of each page drawn this way, from 0 (`desk.Desk.preview`). */
+  starts: number[];
   select: string[]; scan_pages: (number | null)[];
   // the piece's details and its movements as the edits leave them (lib/details.ts)
   front?: import("./details").Front;
