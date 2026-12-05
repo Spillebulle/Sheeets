@@ -141,7 +141,7 @@ the old strings change with them. Internal names in code (`scan`, `musicxml`,
 ## The tablet, and what Umber learnt on it
 
 The owner plays from a Lenovo Tab M11: Mali-G52 MC2 graphics, 1920 x 1200 at
-90 Hz, about 4 GB of memory, Android's WebView. Umber (the owner's painting
+90 Hz, 8 GB of memory by its browser's report, Android's WebView. Umber (the owner's painting
 app, `C:/Users/spill/Code/Umber`, `docs/perf/tablet-plan.md` and
 `tablet-frame-loop.md`) was made fast on the same tablet in December 2026, and
 three of its findings bind this work:
@@ -162,7 +162,7 @@ three of its findings bind this work:
   with the newest finger position (`requestAnimationFrame`, coalesced pointer
   events), never one frame per event.
 
-And memory: 4 GB shared with the system means every page kept drawn has to be
+And memory: 8 GB shared with the system means every page kept drawn has to be
 counted. Pages kept ready are the page shown and the ones a turn can reach,
 not the whole piece.
 

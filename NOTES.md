@@ -12205,3 +12205,29 @@ median 0 / worst 7, long tasks 195 ms. The pinch figures sit near the
 Reading these next to the tablet's: the PC has a faster core and a different
 GPU, and a slowed processor does not slow painting. A PC figure is never to be
 quoted as the tablet's.
+
+**The tablet, the owner's run (2026-12-05).** App 0.6.3-beta.2: the 0.6.2
+screens with Task 1's probes. Lenovo Tab M11 (Android 15 WebView, Chrome 158,
+800 x 1280 at 1.5, the browser reports 8 GB, which is its ceiling, and 8
+processors; Mali-G52 MC2). Median / p95 in ms; open n 3, turn and pinch n 12,
+the rest n 6:
+
+| | as it is | no markings | no turn animation |
+|---|---|---|---|
+| open, cold | 425 / 449 | 577 / 599 | 418 / 422 |
+| open, warm | 299 / 306 | 305 / 317 | 300 / 315 |
+| turn | 24 / 27 | 22 / 29 | 26 / 38 |
+| mode | 536 / 637 | 350 / 1,941 | 357 / 411 |
+| write | 626 / 814 | 333 / 624 | 349 / 609 |
+| undo | 109 / 266 | 67 / 100 | 67 / 101 |
+| pinch | 22 / 120 | 22 / 79 | 22 / 55 |
+| empty press (`noop`) | 22 / 23 | 22 / 23 | 22 / 22 |
+
+What it says. The empty press is two frames at 90 Hz (22 ms), and a turn and a
+pinch step are already there: the kept picture works on this tablet. Changing
+mode is half a second, the gap the one screen exists to close (the gate: within
+two frames of `noop`, so about 44 ms). The markings cost about 300 ms of every
+written note and about 190 ms of every mode change (626 against 333, 536
+against 350): the one screen must not draw the markings again when only the
+notes change. Cold open is not slower than with markings off here (425 against
+577 on n 3), so read the open rows as noise at that n.
