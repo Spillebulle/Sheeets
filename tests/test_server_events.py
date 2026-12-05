@@ -394,8 +394,22 @@ def test_a_missing_instrument_is_refused_and_a_chosen_one_is_named(signed_in, wo
 def test_a_rename_to_the_same_title_and_the_current_version_again_write_no_row(signed_in, worker):
     piece, v0 = long_piece(signed_in, worker)
     title = signed_in.get(f"/api/pieces/{piece}").json()["title"]
-    before = len(history(signed_in, piece))
     signed_in.put(f"/api/pieces/{piece}", json={"title": f"  {title} "})
-    now = current(signed_in, piece)
-    signed_in.put(f"/api/pieces/{piece}", json={"current_version_id": now})
+    # the file's title may differ from the library's, and then a version is made and says so
+    assert not [e for e in history(signed_in, piece) if e["line"].startswith("Renamed")]
+    before = len(history(signed_in, piece))
+    signed_in.put(f"/api/pieces/{piece}", json={"current_version_id": current(signed_in, piece)})
     assert len(history(signed_in, piece)) == before
+
+
+def test_a_version_made_from_details_the_reading_lacks_is_in_the_history(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    with sqlite3.connect(signed_in.app.state.store.path) as db:     # stale against the reading
+        db.execute("UPDATE pieces SET title = 'Stale title' WHERE id = ?", (piece,))
+    before = len(signed_in.get(f"/api/pieces/{piece}/versions").json())
+    made = signed_in.put(f"/api/pieces/{piece}", json={"title": "Stale title"}).json()
+    assert made["version"] and made["version"] == current(signed_in, piece)
+    assert len(signed_in.get(f"/api/pieces/{piece}/versions").json()) == before + 1
+    top = history(signed_in, piece)[0]
+    assert (top["kind"], top["line"], top["version_id"]) == (
+        "piece", "Wrote the piece's details into the reading", made["version"])

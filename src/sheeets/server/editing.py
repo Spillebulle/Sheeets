@@ -204,7 +204,8 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
             row = version_row(device, current)
             ops = details.ops_for(ET.parse(store.blob_path(row["musicxml_sha"])), wanted)
             if ops:
-                version = store_edit(row, ops, device, kind="piece", line=said)["version"]
+                version = store_edit(row, ops, device, kind="piece",
+                                    line=said or "Wrote the piece's details into the reading")["version"]
         if said and version is None:
             with store.db() as db:
                 events.record(db, piece_id, device.id, "piece", said)
