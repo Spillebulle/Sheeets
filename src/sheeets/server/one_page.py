@@ -64,6 +64,13 @@ def window(tree: ET.ElementTree, first: int, end: int, opens: bool = False,
     own, opening with what is in force there, each bar and note carrying the
     id it has in the whole file (`edits.with_ids`).  `opens`: it begins a
     movement on a page of its own, with the names and the time signature."""
+    return ET.tostring(window_tree(tree, first, end, opens, lines, until), encoding="unicode")
+
+
+def window_tree(tree: ET.ElementTree, first: int, end: int, opens: bool = False,
+                lines: list[int] = (), until: int | None = None) -> ET.Element:
+    """`window` before it is written out: what is drawn takes it as it is,
+    which spared writing a page out and reading it back on every press."""
     root = tree.getroot()
     out = ET.Element(root.tag, root.attrib)
     for child in root:
@@ -99,7 +106,7 @@ def window(tree: ET.ElementTree, first: int, end: int, opens: bool = False,
                 if index in lines and index != first:
                     measure.insert(0, ET.Element("print", {"new-system": "yes"}))
             fresh.append(measure)
-    return ET.tostring(out, encoding="unicode")
+    return out
 
 
 def same(tree: ET.ElementTree, other: ET.ElementTree, first: int, end: int) -> bool:
@@ -147,8 +154,7 @@ def draw(tree: ET.ElementTree, starts: list[int], page: int,
     more = _MORE
     while True:
         end = min(_whole_rest(tree, expected + more), stop)
-        made = pages(ET.ElementTree(ET.fromstring(
-            window(tree, first, end, first in breaks, lines, until))), first == 0)
+        made = pages(ET.ElementTree(window_tree(tree, first, end, first in breaks, lines, until)), first == 0)
         svg, after = made[0] if made else "", made[1] if len(made) > 1 else ""
         if after or end >= stop:
             break

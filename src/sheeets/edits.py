@@ -1734,16 +1734,22 @@ def with_ids(tree: ET.ElementTree) -> ET.ElementTree:
     return drawn
 
 
-def model(tree: ET.ElementTree, only: set[str] | None = None, kept: dict | None = None) -> list[dict]:
+def model(tree: ET.ElementTree, only: set[str] | None = None, kept: dict | None = None,
+          known: dict | None = None) -> list[dict]:
     """Bars as the editor needs them: what each is read under, whether it
     adds up, and its notes in file order.  `only` keeps the bars with these
     ids (the ones on the page shown).  `kept` is for the next call: a bar that
-    is, and is read, as it was then is not gone through again."""
+    is, and is read, as it was then is not gone through again.  `known`, by
+    part id, is what a part was counted as already: {"layers", "joined"}."""
     out = []
+    wanted = None if only is None else {int(one.split("-")[1]) for one in only}
     for p, part in enumerate(_parts(tree)):
-        joined = dict(signs.rests_joined(part))
+        if wanted is not None and p not in wanted:
+            continue
+        counted = (known or {}).get(part.get("id"))
+        joined = counted["joined"] if counted else dict(signs.rests_joined(part))
         octaves = part.find(".//octave-shift") is not None
-        names = passages.layers(part)
+        names = counted["layers"] if counted else passages.layers(part)
         for m, (measure, frame) in enumerate(zip(part.findall("measure"), frames(part))):
             if only is not None and measure_id(p, m) not in only:
                 continue

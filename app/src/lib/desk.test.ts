@@ -1,25 +1,28 @@
 import { describe, expect, it, vi } from "vitest";
 import { Api, ApiError } from "./api";
 import { foretold } from "./drawn";
-import { Desk, printAddress, type Bench } from "./desk";
+import { Desk, printAddress, type Bench, type Lane } from "./desk";
 
 const zip = new Uint8Array([0x50, 0x4b, 3, 4]);
 type Answers = Record<string, (...args: unknown[]) => unknown>;
 
-/** A desk whose worker answers with these, and a server that says "there". */
+/** A desk whose workers answer with these, and a server that says "there". */
 function made(answers: Answers = {}, server: (path: string) => Response = () => new Response(JSON.stringify({ by: "there" }))) {
   const asked: string[] = [], went: string[] = [];
-  const bench: Bench = {
-    onmessage: null, onerror: null, terminate: vi.fn(),
-    postMessage({ id, call, args }: { id: number; call: string; args: unknown[] }) {
-      asked.push(call);
-      queueMicrotask(() => {
-        let data: unknown;
-        try { data = { id, answer: (answers[call] ?? (() => (call === "preview" ? '{"by":"here"}' : null)))(...args) }; }
-        catch (e) { data = { id, failed: (e as Error).message }; }
-        bench.onmessage?.({ data } as MessageEvent);
-      });
-    },
+  const bench = (lane: Lane): Bench => {
+    const one: Bench = {
+      onmessage: null, onerror: null, terminate: vi.fn(),
+      postMessage({ id, call, args }: { id: number; call: string; args: unknown[] }) {
+        asked.push(`${lane} ${call}`);
+        queueMicrotask(() => {
+          let data: unknown;
+          try { data = { id, answer: (answers[call] ?? (() => (call === "preview" ? '{"by":"here"}' : null)))(...args) }; }
+          catch (e) { data = { id, failed: (e as Error).message }; }
+          one.onmessage?.({ data } as MessageEvent);
+        });
+      },
+    };
+    return one;
   };
   const api = new Api("", () => "t", () => {}, async (path) => {
     went.push(path);
@@ -28,7 +31,7 @@ function made(answers: Answers = {}, server: (path: string) => Response = () => 
     if (path.includes("/view/")) return new Response("{}");
     return server(path);
   });
-  return { desk: new Desk(api, () => bench), asked, went, bench };
+  return { desk: new Desk(api, bench), asked, went };
 }
 const op = { op: "move", part: "P1", measure: 1, notes: [0], steps: 1 };
 
@@ -80,13 +83,52 @@ describe("where the editor's work is done", () => {
     expect(went.length - before).toBeLessThan(2);
   });
   it("goes on in the version it was saved as, with nothing fetched", async () => {
-    const { desk, went } = made({ saved: () => true });
+    const { desk, went, asked } = made({ saved: () => true });
     await desk.open("v", {});
     const before = went.length;
     await desk.saved("v", [op], "w");
     await desk.open("w", {});
     expect(desk.ready("w", {})).toBe(true);
     expect(went.length).toBe(before);
+    expect(asked.filter((a) => a.endsWith(" saved"))).toEqual(["edit saved", "draw saved"]);
+  });
+});
+
+describe("a press answered before its page is drawn", () => {
+  it("is asked of the worker that does not draw, and that one copies ahead after", async () => {
+    const { desk, asked } = made({ quick: () => '{"bars":[],"select":["n-0-1-0"]}' });
+    await desk.open("v", {});
+    asked.length = 0;
+    expect(await desk.quick("v", [op])).toEqual({ bars: [], select: ["n-0-1-0"] });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(asked).toEqual(["edit quick", "edit ready_for"]);
+  });
+  it("is null until the device is ready, and where the page has to be drawn first", async () => {
+    const { desk } = made({ quick: () => "null" });
+    expect(await desk.quick("v", [op])).toBeNull();
+    await desk.open("v", {});
+    expect(await desk.quick("v", [op])).toBeNull();
+  });
+  it("is null where the worker fails, so that the page is drawn instead", async () => {
+    const { desk } = made({ quick: () => { throw new Error("no"); } });
+    await desk.open("v", {});
+    expect(await desk.quick("v", [op])).toBeNull();
+  });
+  it("says an edit that cannot be made as the server would", async () => {
+    const { desk } = made({ quick: () => '{"refused":"There is no such note.","op":0}' });
+    await desk.open("v", {});
+    const error = await desk.quick("v", [op]).catch((e) => e) as ApiError;
+    expect([error.message, error.status]).toEqual(["There is no such note.", 409]);
+  });
+  it("draws in the other worker, and both are started, the drawing one with Verovio", async () => {
+    const { desk, asked } = made();
+    await desk.open("v", {});
+    expect(asked.filter((a) => a.endsWith("start")).sort()).toEqual(["draw start", "edit start"]);
+    expect(asked).toContain("draw laid");
+    expect(asked).not.toContain("edit laid");
+    asked.length = 0;
+    await desk.post("v", "preview", { ops: [], page: 2, view: {} });
+    expect(asked[0]).toBe("draw preview");
   });
 });
 

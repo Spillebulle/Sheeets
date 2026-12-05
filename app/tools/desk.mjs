@@ -26,8 +26,11 @@ boot.engraver({
 const started = performance.now() - began;
 boot.put("v", given.music, given.title, JSON.stringify(given.spans));
 boot.laid("{}", JSON.stringify(given.index));
-const answers = [], took = [];
+const answers = [], took = [], quick = [], quickTook = [];
 for (const ask of given.asks) {
+  const began = performance.now();
+  quick.push(ask.ops.length ? JSON.parse(boot.quick(JSON.stringify(ask))) : null);
+  quickTook.push(performance.now() - began);
   const at = performance.now();
   answers.push(JSON.parse(boot.preview(JSON.stringify(ask))));
   took.push(performance.now() - at);
@@ -35,4 +38,4 @@ for (const ask of given.asks) {
 }
 const at = performance.now();
 const sound = JSON.parse(boot.sound(JSON.stringify(given.asks.at(-1))));
-writeFileSync(to, JSON.stringify({ started, took, answers, sound, sounded: performance.now() - at }));
+writeFileSync(to, JSON.stringify({ started, took, answers, quick, quickTook, sound, sounded: performance.now() - at }));

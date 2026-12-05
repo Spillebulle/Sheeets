@@ -8,7 +8,7 @@
   // with a finger after it has been held still for a moment (a finger that
   // moves at once scrolls), and by the handles with any of them.
   import { untrack } from "svelte";
-  import { foretold, heldBy, measured, signAt, type Drawn, type Held } from "../../lib/drawn";
+  import { foretold, ghostsOf, heldBy, measured, signAt, type Drawn, type Ghost, type Held } from "../../lib/drawn";
   import type { Bar, Op } from "../../lib/editor";
   import { boxesOf, cmp, joined, spotSpan, staffAt, xOf, type Frac, type Range, type Rect, type Row } from "../../lib/select";
   import { pinches } from "../../lib/touch";
@@ -30,18 +30,28 @@
   let box: HTMLDivElement | undefined = $state();
   let page: HTMLDivElement | undefined = $state();
   let drawn = $state.raw<Drawn | null>(null);
+  // Notes an edit writes, drawn over the page until it is drawn again.
+  let ghosts = $state.raw<Ghost[]>([]);
   const w = $derived(Math.floor(width * zoom));
   const h = $derived(Math.round(w * aspect));
 
+  // The drawing as a value of its own: a prop is read through the object the
+  // editor holds it in, so every change to that object (the bars of a press,
+  // told before the page) woke what read it.
+  const drawing = $derived(svg);
   $effect(() => {
-    void svg; void w;
+    void drawing; void w;
     if (!page) return;
-    const now = page, list = bars, end = through;
-    drawn = untrack(() => measured(now, list, end));
+    // Measured when the drawing changes, not when the bars do: the bars of a
+    // press come before its page (`Editor.quickly`), and until then the page
+    // is the one these places were measured on.
+    const now = page;
+    drawn = untrack(() => measured(now, bars, through));
+    ghosts = [];
   });
 
   $effect(() => {
-    void svg;
+    void drawing;
     const ids = selection;
     if (!page) return;
     page.querySelectorAll(".sel").forEach((n) => n.classList.remove("sel"));
@@ -209,8 +219,15 @@
   /** Bring a bar into sight, with room over and under it. */
   /** Show at once what these edits will do; what is returned takes it back. */
   export function foretell(ops: Op[]): () => void {
+    if (!page) return () => {};
     const p = (op: Op) => rows.find((r) => r.part === op.part)?.p ?? 0;
-    return page ? foretold(page, ops, (op: Op, note) => `n-${p(op)}-${op.measure}-${note}`) : () => {};
+    const undo = foretold(page, ops, (op: Op, note) => `n-${p(op)}-${op.measure}-${note}`);
+    if (!drawn) return undo;
+    const seen = ghostsOf(drawn, bars, rows, ops), had = ghosts;
+    ghosts = [...ghosts, ...seen.ghosts];
+    const faded = seen.over.map((id) => page!.querySelector<SVGGElement>(`#${CSS.escape(id)}`)).filter((el) => !!el);
+    for (const el of faded) el.style.opacity = "0.25";
+    return () => { undo(); ghosts = had; for (const el of faded) el.style.opacity = ""; };
   }
 
   export function show(measure: number) {
@@ -229,13 +246,20 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="box" class:writing bind:this={box} onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={cancel} oncontextmenu={(e) => e.preventDefault()}>
   <div class="paper {paper}" bind:this={page} style:width={`${w}px`} style:height={`${h}px`} data-page>
-    <div class="ink">{@html svg}</div>
+    <div class="ink">{@html drawing}</div>
     <svg class="over" viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden="true">
       {#each doubtBoxes as r}<rect class="doubt" x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
       {#each shortBoxes as r}<rect class="short" x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
       {#each heardBoxes as r}<rect class="heard" data-heard={heard} x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
       {#each boxes as r}<rect class="range" x={r.x} y={r.y} width={Math.max(r.w, 4)} height={r.h} rx="4" />{/each}
       {#if signBox}<rect class="range" x={signBox.x - 5} y={signBox.y - 5} width={signBox.w + 10} height={signBox.h + 10} rx="4" />{/if}
+      {#each ghosts as g}
+        <g class="ghost" transform={`translate(${g.x} ${g.y})`} data-ghost>
+          {#if g.rest}<rect x={-g.space * 0.45} y={-g.space * 0.9} width={g.space * 0.9} height={g.space * 1.8} rx={g.space * 0.3} />
+          {:else if g.head === "x" || g.head === "cross"}<path d={`M${-g.space * 0.5} ${-g.space * 0.5}L${g.space * 0.5} ${g.space * 0.5}M${-g.space * 0.5} ${g.space * 0.5}L${g.space * 0.5} ${-g.space * 0.5}`} class="stroke" />
+          {:else}<ellipse rx={g.space * 0.62} ry={g.space * 0.45} transform="rotate(-20)" class:hollow={!g.filled} style:stroke-width={g.space * 0.18} />{/if}
+        </g>
+      {/each}
       {#if caretAt}<line class="caret" x1={caretAt.x} x2={caretAt.x} y1={caretAt.y} y2={caretAt.y + caretAt.h} />{/if}
       {#if boxes.length}
         {@const first = boxes[0]}{@const last = boxes[boxes.length - 1]}
@@ -262,6 +286,10 @@
   .heard { fill: var(--accent); fill-opacity: .2; }
   .short { fill: var(--caution); fill-opacity: .1; stroke: var(--caution); stroke-dasharray: 5 4; }
   .doubt { fill: oklch(0.693 0.096 38 / .12); stroke: oklch(0.6 0.12 38); stroke-dasharray: 5 4; }
+  .ghost { fill: var(--accent); stroke: var(--accent); }
+  .ghost .hollow { fill: none; }
+  .ghost .stroke { fill: none; stroke-width: 2.5; stroke-linecap: round; }
+  .ink :global(g.waiting) { color: var(--accent); fill: var(--accent); opacity: .55; }
   .caret { stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; }
   .handle { pointer-events: all; cursor: ew-resize; touch-action: none; }
   .handle circle { fill: #FFFFFF; stroke: var(--accent); stroke-width: 2.5; }

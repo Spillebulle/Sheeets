@@ -3,7 +3,8 @@
     python tools/desk_bundle.py && python tools/desk_check.py score.musicxml [...]
 
 Makes the same edits on a score in both (`app/tools/desk.mjs` runs the device's
-in node), says where an answer differs and how long each took.  Verovio makes
+in node), says where an answer differs and how long each took: the page drawn
+(`preview`) and the bars told before it (`quick`).  Verovio makes
 up the ids of what has none, so those are left out of a page compared."""
 
 from __future__ import annotations
@@ -69,8 +70,12 @@ def check(path: Path) -> bool:
         spans, title = staticmethod(lambda: []), staticmethod(lambda: TITLE)
         index, page = staticmethod(lambda how: index), staticmethod(lambda how, page: None)
     Shelf.index = staticmethod(lambda _how: index)
-    work, asks, here, took = desk.Desk(), asks_of(tree, index), [], []
+    work, asks, here, took, quick = desk.Desk(), asks_of(tree, index), [], [], []
     for ask in asks:
+        try:
+            quick.append(work.quick(Shelf, ask["ops"]) if ask["ops"] else None)
+        except desk.Stopped as stopped:
+            quick.append({"refused": str(stopped), "op": stopped.op})
         began = time.perf_counter()
         try:
             here.append(work.preview(Shelf, ask["ops"], ask.get("page"), ask.get("focus")))
@@ -100,7 +105,11 @@ def check(path: Path) -> bool:
             a, b = plain(mine["svg"]), plain(its["svg"])
             at = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
             print(f"    here  ...{a[max(0, at - 60):at + 60]!r}\n    there ...{b[max(0, at - 60):at + 60]!r}")
+        if json.loads(json.dumps(quick[k])) != there["quick"][k]:
+            same = False
+            wrong.append("quick")
         print(f"  {k}: here {took[k]:5.0f} ms, device {there['took'][k]:5.0f} ms"
+              + (f", quick {there['quickTook'][k]:4.0f} ms" if quick[k] is not None else "")
               + (f"  DIFFERS: {', '.join(sorted(wrong))}" if wrong else "")
               + (f"  ({mine['refused']})" if "refused" in mine else ""))
     if json.loads(json.dumps(sound)) != there["sound"]:

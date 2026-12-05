@@ -10,6 +10,7 @@ type Boot = {
   laid(view: string, index: string): void;
   has(version: string): boolean;
   preview(asked: string): string;
+  quick(asked: string): string;
   ready_for(asked: string): void;
   sound(asked: string): string;
   copied(asked: string): string;
@@ -18,7 +19,15 @@ type Boot = {
 
 let boot: Boot | null = null;
 
-async function start(runtime: string, code: ArrayBuffer): Promise<void> {
+// `drawing`: this one draws pages, and has Verovio; the other answers presses
+// and has none (`lib/desk.ts`).
+async function start(runtime: string, code: ArrayBuffer, drawing = true): Promise<void> {
+  if (!drawing) {
+    const python = await loadPyodide({ indexURL: runtime });
+    python.unpackArchive(new Uint8Array(code), "zip");
+    boot = python.pyimport("boot") as unknown as Boot;
+    return;
+  }
   const [python, wasm, esm] = await Promise.all([
     loadPyodide({ indexURL: runtime }), import("verovio/wasm"), import("verovio/esm")]);
   const engraver = await wasm.default();
@@ -38,7 +47,7 @@ self.onmessage = async (event: MessageEvent<{ id: number; call: string; args: un
   const { id, call, args } = event.data;
   try {
     let answer: unknown = null;
-    if (call === "start") await start(args[0] as string, args[1] as ArrayBuffer);
+    if (call === "start") await start(args[0] as string, args[1] as ArrayBuffer, args[2] as boolean | undefined);
     else {
       const work = boot![call as keyof Boot] as (...given: unknown[]) => unknown;
       answer = work(...args);

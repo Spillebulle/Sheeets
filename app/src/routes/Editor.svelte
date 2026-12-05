@@ -74,6 +74,7 @@
   let error = $state("");
   let note = $state("");
   let busy = $state(false);
+  let drawing = $state(false);                   // the page is being drawn again behind the bars told
   let saving = $state(false);
   let menu = $state(false);
 
@@ -199,10 +200,14 @@
   }
 
   type Where = { page?: number; focus?: { part: number; measure: number } };
+  // Each page asked for counts one up, so that a drawing behind (`drawSoon`)
+  // that comes back after another page was asked for is not shown.
+  let asked = 0;
   /** Ask for the version with the edits so far, drawn. */
   async function refresh(where: Where | null, changed = false): Promise<Preview | null> {
     if (!version) return null;
     busy = true; error = "";
+    asked += 1;
     try {
       drawnAs = JSON.stringify(view);
       const got = await desk.post<Preview>(version.id, "preview", { ops: flat(history), view, ...(where ?? {}) });
@@ -223,13 +228,65 @@
     } finally { busy = false; }
   }
 
+  /** The bars a press changed, told by this device before the page is drawn
+   *  (`desk.quick`): the page on the screen stays, with what the press wrote
+   *  drawn over it, and the page drawn again follows (`drawSoon`).  Null
+   *  where the page has to be drawn first; false where the edit cannot be
+   *  made. */
+  async function quickly(): Promise<Preview | null | false> {
+    if (!version || !preview) return null;
+    try {
+      const got = await desk.quick<Pick<Preview, "bars" | "said" | "select" | "flags" | "measures">>(version.id, flat(history));
+      if (!got || !preview) return null;
+      const fresh = new Map(got.bars.map((b) => [b.id, b] as const));
+      known = new Map([...known, ...fresh]);
+      preview = { ...preview, ...got, bars: preview.bars.map((b) => fresh.get(b.id) ?? b) };
+      saveDraft(localStorage, version.id, history);
+      return preview;
+    } catch (e) {
+      const refused = e instanceof ApiError && e.status === 409 ? (e.detail as { op?: number } | undefined) : undefined;
+      if (!refused || typeof refused.op !== "number") return null;
+      history = dropFrom(history, refused.op);
+      note = (e as Error).message;
+      saveDraft(localStorage, version.id, history);
+      return false;
+    }
+  }
+  /** Draw the page again behind what the screen shows, once for all the
+   *  presses made while it was being drawn. */
+  let pressedAgain = false;
+  function drawSoon() {
+    if (drawing) { pressedAgain = true; return; }
+    drawing = true;
+    void (async () => {
+      try {
+        do {
+          pressedAgain = false;
+          const now = history, at = asked, id = version?.id;
+          if (!id) break;
+          const got = await desk.post<Preview>(id, "preview", { ops: flat(now), view });
+          // Pressed again meanwhile, or another page asked for: not this one.
+          if (pressedAgain || now !== history || at !== asked || id !== version?.id) continue;
+          known = new Map([...known, ...got.bars.map((b) => [b.id, b] as const)]);
+          preview = got;
+        } while (pressedAgain);
+      } catch (e) { if (!(e instanceof ApiError && e.status === 409)) error = (e as Error).message; }
+      finally { drawing = false; }
+    })();
+  }
+
   /** Do a step, and select: what it wrote, or (`keep`) what was selected. */
   async function act(step: Op[], how: { keep?: boolean; then?: (got: Preview) => void } = {}): Promise<boolean> {
     if (!step.length) return false;
     note = "";
     history = push(history, step);
     const undone = sheet?.foretell(step);
-    const got = await refresh(null, true);
+    // The page is drawn by the other worker at the same time as the bars are
+    // told; where the page has to come first it is asked for again, and is
+    // then drawn already (`desk.Desk.drawn` keeps it).
+    if (version && desk.ready(version.id)) drawSoon();
+    const quick = await quickly();
+    const got = quick === false ? null : quick ?? await refresh(null, true);
     if (!got) { undone?.(); return false; }
     if (how.then) how.then(got);
     else if (!how.keep) {
@@ -1038,7 +1095,7 @@
 
 <svelte:window bind:innerWidth={wide} onkeydown={keyed} onfocus={() => (clip = clipNow())} />
 
-<div class="editor" data-page={preview?.page} data-writing={write} data-busy={busy}>
+<div class="editor" data-page={preview?.page} data-writing={write} data-busy={busy || drawing}>
   <header class="bar">
     <button class="vbtn" onclick={leave} title="Close: back to the page as it is played. Unsaved changes are kept on this device." aria-label="Close the editor"><ArrowLeft size={22} strokeWidth={1.75} /></button>
     <div class="names">

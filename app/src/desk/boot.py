@@ -125,6 +125,17 @@ def preview(asked: str) -> str:
         return json.dumps({"refused": str(stopped), "op": stopped.op})
 
 
+def quick(asked: str) -> str:
+    """{"ops"}: what the last press changed, before its page is drawn
+    (`desk.Desk.quick`); null where the page has to be drawn first, and a
+    refused edit as {"refused", "op"}."""
+    body = json.loads(asked)
+    try:
+        return json.dumps(_desk.quick(_shelf, body["ops"]))
+    except desk.Stopped as stopped:
+        return json.dumps({"refused": str(stopped), "op": stopped.op})
+
+
 def copied(asked: str) -> str:
     """A range of the version with its edits, to be pasted (`passages.copied`)."""
     body = json.loads(asked)
@@ -138,8 +149,9 @@ def saved(asked: str) -> bool:
     """The version with these edits is a version of its own now."""
     global _shelf
     body = json.loads(asked)
-    state = _desk.kept(_shelf.id, body["ops"])
-    if state is None:
+    try:
+        state = _desk.replay(_shelf, body["ops"])
+    except desk.Stopped:
         return False
     fresh = _desk.renamed(state, body["version"])
     music = ET.tostring(edits.finish(desk.copied(fresh["tree"])).getroot(), encoding="unicode")
