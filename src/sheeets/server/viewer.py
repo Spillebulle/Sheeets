@@ -1422,6 +1422,8 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                 anchor = marking["anchor"]
                 if anchor["surface"] == "score" and anchor["version"] not in mine:
                     raise HTTPException(422, "A marking names a version this piece does not have.")
+            events.fill(db, piece_id, store)
+
             def next_rev() -> int:
                 return db.execute("SELECT COALESCE(MAX(rev), 0) + 1 FROM annotation_actions "
                                   "WHERE piece_id = ?", (piece_id,)).fetchone()[0]
@@ -1443,10 +1445,9 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                         "UPDATE annotation_actions SET state = ?, rev = ? WHERE id = ? "
                         "AND piece_id = ? AND state != ? AND state != 'dropped'",
                         (op["state"], next_rev(), op["id"], piece_id, op["state"])).rowcount
-                    if moved and op["state"] != "dropped":
+                    if moved and op["state"] in ("done", "undone"):
                         label = db.execute("SELECT label FROM annotation_actions WHERE id = ?",
                                            (op["id"],)).fetchone()[0]
-                        events.fill(db, piece_id, store)
                         events.record(db, piece_id, device.id, "drawing",
                                       (f"Undid: {label}" if op["state"] == "undone"
                                        else f"Did again: {label}"))

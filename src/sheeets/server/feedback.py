@@ -456,6 +456,19 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                                              body.first, body.last)
         with store.db() as db:
             events.fill(db, row["piece_id"], store)
+            # What each bar of this version is now, from the marks so far: an
+            # act that changes no bar is neither stored nor listed, so a press
+            # sent twice is one line.
+            marked: set = set()
+            for old in db.execute("SELECT part, first, last, state FROM feedback_proofread "
+                                  "WHERE version_id = ? ORDER BY at, rowid", (version_id,)):
+                bars = rules._covered(dict(old), sizes)
+                marked = marked - bars if old["state"] == "not" else marked | bars
+            wanted = rules._covered({"part": body.part, "first": body.first, "last": body.last},
+                                    sizes)
+            if (body.state == "proofread" and wanted <= marked) or (
+                    body.state == "not" and not wanted & marked):
+                return {"id": None, **body.model_dump()}
             mark = mark_proofread(db, version_id, device.id, body.part, body.first, body.last,
                                   body.state)
             events.record(db, row["piece_id"], device.id, "proofread",

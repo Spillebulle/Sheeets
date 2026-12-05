@@ -505,3 +505,28 @@ def test_sending_to_the_developers_is_in_the_history(signed_in, worker):
     signed_in.post(f"/api/pieces/{piece}/feedback/send", json={})
     assert [e["line"] for e in history(signed_in, piece) if e["line"] == events.SENT] == \
         [events.SENT]
+
+
+def test_marking_the_same_bars_twice_is_one_row_and_taking_back_unmarked_bars_is_none(
+        signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    mark = {"part": "P1", "first": 0, "last": 23}
+    never = {"part": "P1", "first": 0, "last": 3, "state": "not"}
+    signed_in.post(f"/api/versions/{v0}/proofread", json=never)
+    signed_in.post(f"/api/versions/{v0}/proofread", json=mark)
+    signed_in.post(f"/api/versions/{v0}/proofread", json=mark)
+    signed_in.post(f"/api/versions/{v0}/proofread", json={**mark, "first": 2, "last": 5})
+    shown = [e["line"] for e in history(signed_in, piece) if e["kind"] == "proofread"]
+    assert shown == ["Marked bars 1-24 proofread"]
+    signed_in.post(f"/api/versions/{v0}/proofread", json=never)
+    signed_in.post(f"/api/versions/{v0}/proofread", json=never)
+    shown = [e["line"] for e in history(signed_in, piece) if e["kind"] == "proofread"]
+    assert shown == ["Took back the proofread mark on bars 1-4", "Marked bars 1-24 proofread"]
+
+
+def test_marking_a_partly_marked_range_is_recorded(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    signed_in.post(f"/api/versions/{v0}/proofread", json={"part": "P1", "first": 0, "last": 3})
+    signed_in.post(f"/api/versions/{v0}/proofread", json={"part": "P1", "first": 2, "last": 7})
+    shown = [e["line"] for e in history(signed_in, piece) if e["kind"] == "proofread"]
+    assert shown == ["Marked bars 3-8 proofread", "Marked bars 1-4 proofread"]
