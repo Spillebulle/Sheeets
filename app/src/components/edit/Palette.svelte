@@ -1,14 +1,18 @@
 <script lang="ts">
   // The editor's tools: a row of tabs and the buttons of the one that is open.
   // What they are is `lib/tools.ts`; what they do is the editor's.
-  import { ChevronDown, ChevronUp, MousePointer2, Pencil } from "@lucide/svelte";
+  import { untrack } from "svelte";
+  import { ChevronDown, ChevronUp } from "@lucide/svelte";
   import { TABS, WRITING, type Command, type Tool } from "../../lib/tools";
   import StampArt from "../viewer/StampArt.svelte";
 
-  let { write, full, on, can, run, hint, drums = null }: {
+  let { write, full, on, can, run, hint, drums = null, follow = null }: {
     write: boolean; full: boolean;
-    /** The drums of the staff being written on, top to bottom: a tap writes one there. */
+    /** The drums of a drum kit, top to bottom: one chosen is what a tap on a
+     *  drum staff writes. */
     drums?: { at: number; name: string }[] | null;
+    /** The tab for what was just selected: opened when that changes. */
+    follow?: string | null;
     /** The tools that are pressed: what the selected notes are or have. */
     on: Set<string>;
     can: { notes: boolean; writing: boolean; bar: boolean; range: boolean; kept: boolean };
@@ -25,6 +29,13 @@
     tab = id;
     try { sessionStorage.setItem("sheeets.palette", id); } catch { /* this visit only */ }
   }
+  // A note selected opens Notes, a dynamic Dynamics, and so on; only when
+  // the kind of thing selected changes, so that accents put on one note after
+  // another stay in Marks.
+  $effect(() => {
+    const to = follow;
+    if (to && TABS.some((t) => t.id === to)) untrack(() => { tab = to; open = true; });
+  });
   const off = (tool: Tool) => tool.needs !== null && !can[tool.needs];
   function size(tool: Tool): { width: number; height: number } {
     const [, , w, h] = tool.art!.box;
@@ -44,21 +55,21 @@
 {/snippet}
 
 <div class="palette" role="toolbar" aria-label="Edit the music">
-  {#if write && (drums?.length || !(open && tab === "notes"))}
+  {#if drums?.length || (write && !(open && tab === "notes"))}
     <div class="writing" data-writing-strip>
-      {#if !(open && tab === "notes")}<div class="group" role="group" aria-label="Length">{#each WRITING as tool (tool.id)}{@render button(tool)}{/each}</div>{/if}
+      {#if write && !(open && tab === "notes")}<div class="group" role="group" aria-label="Length">{#each WRITING as tool (tool.id)}{@render button(tool)}{/each}</div>{/if}
       {#if drums?.length}
-        <div class="group drums" role="group" aria-label="Write a drum where the caret is">
-          {#each drums as drum (drum.at)}<button class="tool word" data-drum={drum.at} onclick={() => run({ do: "drum", at: drum.at })} title={`${drum.name}: write it where the caret is`}>{drum.name}</button>{/each}
+        <div class="group drums" role="group" aria-label="The drum a tap writes">
+          {#if write}<button class="tool word" class:on={on.has("drum-any")} aria-pressed={on.has("drum-any")} data-drum="any" onclick={() => run({ do: "drum", at: null })} title="Write the drum at the height tapped">By height</button>{/if}
+          {#each drums as drum (drum.at)}
+            <button class="tool word" class:on={on.has(`drum-${drum.at}`)} aria-pressed={on.has(`drum-${drum.at}`)} data-drum={drum.at} onclick={() => run({ do: "drum", at: drum.at })}
+              title={write ? `${drum.name}: tap the beat it goes on` : can.notes ? `Make the selected notes the ${drum.name.toLowerCase()}` : `${drum.name}: then tap the beat it goes on`}>{drum.name}</button>
+          {/each}
         </div>
       {/if}
     </div>
   {/if}
   <div class="tabs">
-    <div class="seg big mode" role="group" aria-label="What a tap does">
-      <button class:on={!write} aria-pressed={!write} onclick={() => write && run({ do: "write" })} title="Select: tap a note, a sign or a bar; drag over the music for a stretch of it"><MousePointer2 size={18} strokeWidth={1.75} /><span>Select</span></button>
-      <button class:on={write} aria-pressed={write} onclick={() => !write && run({ do: "write" })} title="Write: tap the staff to put a note there (N)"><Pencil size={18} strokeWidth={1.75} /><span>Write</span></button>
-    </div>
     <div class="names" role="tablist" aria-label="Tools">
       {#each TABS as t (t.id)}
         <button role="tab" class="tab" class:on={open && tab === t.id} aria-selected={open && tab === t.id} data-tab={t.id} onclick={() => pick(t.id)}>{t.label}</button>
@@ -90,8 +101,6 @@
   .writing .group { flex: none; flex-wrap: nowrap; }
   .drums .tool.word { padding: 0 10px; font-size: var(--text-small); white-space: nowrap; }
   .tabs { display: flex; align-items: center; gap: var(--s2); padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); }
-  .mode { flex: none; }
-  .mode button { height: 40px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-control); }
   .names { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
   .tab { flex: none; height: 42px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-muted); font: 500 var(--text-control) var(--font-ui); cursor: pointer; }
   .tab:hover { color: var(--text); }
@@ -111,5 +120,5 @@
   .keep { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; color: var(--text-muted); font-size: var(--text-control); cursor: pointer; }
   .keep input { width: 20px; height: 20px; accent-color: var(--accent); }
   @media (max-width: 1100px) { .hint { display: none; } .names { flex: 1; } }
-  @media (max-width: 720px) { .mode span { display: none; } .tab { padding: 0 9px; } }
+  @media (max-width: 720px) { .tab { padding: 0 9px; } }
 </style>

@@ -42,12 +42,42 @@ export function measured(page: HTMLElement, bars: Bar[], through: number): Drawn
       }
     }
   });
+  // Found by one walk, not one search for each: with the drawings before it
+  // kept hidden beside it the same ids stand more than once in the document,
+  // and the browser then walks the whole drawing for every `#id` asked for
+  // (872 ms of one press with the processor slowed six times, 2026-12-05).
+  const byId = new Map<string, Element>();
+  for (const el of page.querySelectorAll('[id^="n-"]')) byId.set(el.id, el);
   for (const bar of bars) for (const ev of bar.events) {
-    const el = page.querySelector(`#${CSS.escape(ev.id)}`);
+    const el = byId.get(ev.id) ?? null;
     if (el) heads.set(ev.id, of(el.querySelector(".notehead") ?? el));
   }
   if (!space) space = [...heads.values()].find((r) => r.h)?.h ?? 10;
   return { space, staves, heads, signs };
+}
+
+/** The same places on the page drawn `k` times as large.  A page made larger
+ *  or smaller is the same drawing scaled, so its places are worked out, not
+ *  measured again: measuring every head and line of a page took 85 ms of each
+ *  step of a pinch with the processor slowed six times (2026-12-05). */
+export function scaled(drawn: Drawn, k: number): Drawn {
+  if (k === 1) return drawn;
+  const r = (x: Rect): Rect => ({ x: x.x * k, y: x.y * k, w: x.w * k, h: x.h * k });
+  return {
+    space: drawn.space * k,
+    staves: drawn.staves.map((s) => ({ ...s, ys: s.ys.map((y) => y * k), left: s.left * k, right: s.right * k, ...(s.inner === undefined ? {} : { inner: s.inner * k }) })),
+    heads: new Map([...drawn.heads].map(([id, x]) => [id, r(x)])),
+    signs: drawn.signs.map((s) => ({ ...s, rect: r(s.rect) })),
+  };
+}
+
+/** Half a staff space in the drawing's own units, from the lines of the staff
+ *  a note stands on: what a head is moved by for one step.  The drawing's
+ *  units are not the screen's (Verovio draws at ten units to a pixel or so),
+ *  and a head pulled by screen pixels hardly moved until it was let go. */
+export function halfStep(el: Element): number | null {
+  const ys = [...(el.closest("g.staff")?.children ?? [])].map((c) => /^M\s*[-\d.]+[ ,]+([-\d.]+)\s*L/.exec(c.getAttribute("d") ?? "")?.[1]).filter(Boolean).map(Number);
+  return ys.length < 2 ? null : (Math.max(...ys) - Math.min(...ys)) / (ys.length - 1) / 2;
 }
 
 /** What an edit will do to the drawing, done to it at once: notes moved up or
@@ -69,9 +99,8 @@ export function foretold(page: HTMLElement, ops: { op: string; notes?: number[];
         continue;
       }
       if (!moves) { el.style.opacity = "0.25"; back.push(() => { el.style.opacity = ""; }); continue; }
-      const ys = [...(el.closest("g.staff")?.children ?? [])].map((c) => /^M\s*[-\d.]+[ ,]+([-\d.]+)\s*L/.exec(c.getAttribute("d") ?? "")?.[1]).filter(Boolean).map(Number);
-      if (ys.length < 2) { el.classList.add("waiting"); back.push(() => el.classList.remove("waiting")); continue; }
-      const half = (Math.max(...ys) - Math.min(...ys)) / (ys.length - 1) / 2;
+      const half = halfStep(el);
+      if (half === null) { el.classList.add("waiting"); back.push(() => el.classList.remove("waiting")); continue; }
       el.setAttribute("transform", `translate(0 ${-(op.steps as number) * half})`);
       back.push(() => el.removeAttribute("transform"));
     }
@@ -81,7 +110,17 @@ export function foretold(page: HTMLElement, ops: { op: string; notes?: number[];
 
 /** A note or rest an edit will write, drawn over the page until the page is
  *  drawn again: where, and how it looks. */
-export type Ghost = { x: number; y: number; filled: boolean; rest: boolean; head: string; space: number };
+export type Ghost = { x: number; y: number; filled: boolean; rest: boolean; head: string; space: number;
+  /** A stem up (1), down (-1) or none (0): drawn ahead it looks like a note,
+   *  not a mark that something will come. */
+  stem?: number };
+
+/** Which way a note's stem goes: up from the middle line down, else down; a
+ *  whole note has none. */
+export function stemOf(y: number, ys: number[], type?: string): number {
+  if (type === "whole" || type === "breve") return 0;
+  return y >= ys[Math.floor(ys.length / 2)] - 0.5 ? 1 : -1;
+}
 
 const HOLLOW = new Set(["half", "whole", "breve"]);
 type Placing = { op: string; part?: string; measure?: number; staff?: number; layer?: number; onset?: string; type?: string;
@@ -105,22 +144,25 @@ export function ghostsOf(geo: Geo, bars: Bar[], rows: Row[], ops: Placing[]): { 
       if (!step || octave === undefined) return box.ys[Math.floor(box.ys.length / 2)];
       return box.ys[0] + (top - positionOf(step, octave)) * (geo.space / 2);
     };
-    const looks = (rest: boolean, type?: string) => ({ filled: !HOLLOW.has(type ?? ""), rest, head: op.head ?? "normal", space: geo.space });
+    const looks = (rest: boolean, type: string | undefined, at: number) => ({ filled: !HOLLOW.has(type ?? ""), rest, head: op.head ?? "normal", space: geo.space,
+      stem: rest || op.chord ? 0 : stemOf(at, box.ys, type) });
     if (op.op === "write" && op.onset !== undefined) {
-      const at = parse(op.onset);
-      ghosts.push({ x: xOf(geo, bars, box, at), y: y(op.step, op.octave), ...looks(!!op.rest, op.type) });
+      const at = parse(op.onset), high = y(op.step, op.octave);
+      ghosts.push({ x: xOf(geo, bars, box, at), y: high, ...looks(!!op.rest, op.type, high) });
       for (const e of bar.events) {
         if (e.staff === staff && e.layer === (op.layer ?? 1) && !e.grace && cmp(parse(e.onset), at) === 0) over.push(e.id);
       }
     } else if (op.op === "insert") {
       const before = bar.events[op.after ?? -1], head = before ? geo.heads.get(before.id) : undefined;
       const x = !before ? (box.inner ?? box.left) + 1.5 * geo.space : head ? head.x + head.w / 2 + (op.chord ? 0 : 2.2 * geo.space) : null;
-      if (x !== null) ghosts.push({ x, y: y(op.step, op.octave), ...looks(!!op.rest, (op.type as string) ?? before?.type ?? "quarter") });
+      const high = y(op.step, op.octave);
+      if (x !== null) ghosts.push({ x, y: high, ...looks(!!op.rest, (op.type as string) ?? before?.type ?? "quarter", high) });
     } else if (op.op === "note") {
       for (const n of op.notes ?? []) {
         const e = bar.events[n], head = e && geo.heads.get(e.id);
         if (!head) continue;
-        ghosts.push({ x: head.x + head.w / 2, y: y(op.step, op.octave), ...looks(false, e.type ?? undefined) });
+        const high = y(op.step, op.octave);
+        ghosts.push({ x: head.x + head.w / 2, y: high, ...looks(false, e.type ?? undefined, high) });
         over.push(e.id);
       }
     }

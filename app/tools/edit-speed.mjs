@@ -51,7 +51,7 @@ await page.evaluate(() => {
   new MutationObserver((list) => {
     if (!t.press) return;
     const now = performance.now();
-    const swapped = list.some((m) => m.target instanceof Element && m.target.classList.contains("ink") && m.type === "childList");
+    const swapped = list.some((m) => m.attributeName === "data-drawn" || (m.type === "childList" && m.target instanceof Element && m.target.classList.contains("ink")));
     if (swapped) t.swap ||= now;
     if (!t.first) {
       t.first = now;
@@ -59,7 +59,7 @@ await page.evaluate(() => {
       t.what = swapped ? "drawing" : m.type === "childList" ? `${[...m.addedNodes].map((n) => n.getAttribute?.("class")).join(" ") || "removed"}` : `${m.attributeName} ${el.getAttribute?.("class") ?? ""}`;
       requestAnimationFrame(() => { t.frame = performance.now(); });
     }
-  }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "transform", "x1", "x2", "y1"] });
+  }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "transform", "x1", "x2", "y1", "data-drawn"] });
 });
 
 const idle = async () => { await page.waitForSelector('.editor[data-busy="false"]'); await page.waitForTimeout(250); };
@@ -75,8 +75,9 @@ async function press(what, key, repeat = 4) {
   }
 }
 
-// a note in the middle of the first page
-const head = await page.locator("[data-page] g.note").nth(12).boundingBox();
+// a note in the middle of the first page, selected (a piece written here opens writing)
+await page.locator('[data-mode="select"], .palette .mode button:nth-child(1)').click(); await idle();
+const head = await page.locator(".ink:not(.off) g.note .notehead").nth(12).boundingBox();
 await page.mouse.click(head.x + head.width / 2, head.y + head.height / 2);
 await idle();
 await press("pitch up", "ArrowUp");
@@ -85,7 +86,7 @@ await press("length", "4", 1); await press("length", "3", 1); await press("lengt
 await press("select next", "ArrowRight");
 await page.mouse.click(head.x + head.width / 2, head.y + head.height / 2); await idle();
 await press("delete", "Delete", 1);
-await page.keyboard.press("n"); await idle();
+await page.locator('[data-mode="write"], .palette .mode button:nth-child(2)').click(); await idle();
 await press("write note", "c");
 await press("write note", "e");
 

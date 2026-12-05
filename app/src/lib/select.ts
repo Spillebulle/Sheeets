@@ -145,6 +145,27 @@ export function staffAt(geo: Geo, bars: Bar[], rows: Row[], x: number, y: number
   return { box: best, bar, staff: row.staff, position: positionAt(y, best.ys, bar.tops[String(row.staff)] ?? 38, geo.space) };
 }
 
+/**
+ * The note whose head a point is on or near: by the box round the whole head,
+ * its hollow too, grown by `margin` on every side, and of two the one whose
+ * box is nearer (then whose middle is).  Not by the drawing's own pixels: a
+ * tap in the hole of a half note fell through to the paper (the owner,
+ * 2026-12-05: "if I click in the hole of a half note, I don't select it").
+ */
+export function headUnder(geo: Pick<Geo, "heads" | "space">, x: number, y: number, margin: number, skip?: (id: string) => boolean): string | null {
+  let best: string | null = null, gap = Infinity, centre = Infinity;
+  for (const [id, r] of geo.heads) {
+    if ((!r.w && !r.h) || skip?.(id)) continue;
+    // a head is at least a space wide and tall to aim at, however it is drawn
+    const w = Math.max(r.w, geo.space), h = Math.max(r.h, geo.space), left = r.x + r.w / 2 - w / 2, top = r.y + r.h / 2 - h / 2;
+    const d = Math.hypot(Math.max(left - x, 0, x - left - w), Math.max(top - y, 0, y - top - h));
+    if (d > margin) continue;
+    const c = Math.hypot(r.x + r.w / 2 - x, r.y + r.h / 2 - y);
+    if (d < gap - 1e-6 || (Math.abs(d - gap) <= 1e-6 && c < centre)) { best = id; gap = d; centre = c; }
+  }
+  return best;
+}
+
 /** Times of a bar and where they stand across it, every staff's together. */
 function stops(geo: Geo, bars: Bar[], box: StaffBox): { at: Frac; x: number }[] {
   const seen = new Map<string, { at: Frac; x: number }>();

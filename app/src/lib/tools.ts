@@ -9,7 +9,7 @@ export type Command =
   | { do: "undo" } | { do: "redo" } | { do: "play" } | { do: "save" } | { do: "escape" } | { do: "write" }
   | { do: "select"; by: 1 | -1; extend: boolean } | { do: "bar"; by: 1 | -1; extend?: boolean } | { do: "page"; by: 1 | -1 } | { do: "all" }
   | { do: "move"; steps: number } | { do: "length"; type: string } | { do: "dot" }
-  | { do: "rest" } | { do: "cue" } | { do: "drum"; at: number } | { do: "delete" } | { do: "tie" } | { do: "head"; head: string }
+  | { do: "rest" } | { do: "cue" } | { do: "drum"; at: number | null } | { do: "delete" } | { do: "tie" } | { do: "head"; head: string }
   | { do: "roll"; strokes?: number } | { do: "accidental"; alter: number } | { do: "tuplet"; actual: number; normal?: number }
   | { do: "letter"; step: string; chord: boolean } | { do: "voice"; layer: number } | { do: "grace"; slash: boolean } | { do: "full" }
   | { do: "mark"; mark: string } | { do: "fermata" } | { do: "curve"; kind: "slur" | "glissando" | "slide" } | { do: "trill-line" }
@@ -187,6 +187,21 @@ export const TABS: Tab[] = [
       tool("transpose", "Move it by half tones", { do: "ask", what: "transpose" }, "Transpose…", "range") ] },
     { label: "Select", tools: [ tool("gather", "Pick notes one by one: each tap adds a note or leaves it out (or hold Ctrl)", { do: "gather" }, "One by one", null), tool("extend", "Select up to the next place tapped", { do: "extend" }, "Up to…", "range"), tool("all", "The whole piece (Ctrl+A)", { do: "all" }, "Everything", null) ] } ] },
 ];
+
+/** The tab whose tools are for what has just been selected: the owner
+ *  (2026-12-05), "If I select a note, it should go to notes, if I select FF
+ *  it should go to dynamics etc."  Null where nothing is selected. */
+export function tabFor(what: { sign?: { what: "sign" | "text"; kind: string } | null; notes?: number; bars?: boolean; passage?: boolean }): string | null {
+  const { sign } = what;
+  if (sign) {
+    if (sign.what === "text" || sign.kind === "chord") return "text";
+    if (/^(dynamic|crescendo|diminuendo|wedge|pedal|octave-shift|(8|15|22)v[ab]|(8|15|22)m[ab])$/.test(sign.kind)) return "dynamics";
+    return "bars";                       // segno, coda, D.C. and the like
+  }
+  if (what.bars) return "bars";
+  if (what.notes || what.passage) return "notes";
+  return null;
+}
 
 /** What stays under the music while writing, whichever tab is open: the
  *  lengths, a dot, a rest, a cue, a tie and a triplet. */

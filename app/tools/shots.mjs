@@ -11,6 +11,7 @@ const sizes = [
   { name: "wide", width: 1440, height: 900 },
   { name: "tablet", width: 1200, height: 1920, scale: 1, portraitOfM11: true },
   { name: "narrow", width: 800, height: 1280 },
+  { name: "phone", width: 390, height: 844 },
 ];
 for (const scheme of ["dark", "light"]) {
   for (const size of sizes) {

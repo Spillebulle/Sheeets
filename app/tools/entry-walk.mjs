@@ -31,18 +31,18 @@ async function opened(viewport, touch, scheme) {
   await page.goto(`${base}/#/edit/${made.piece}`);
   await page.waitForSelector(".paper[data-page] g.measure");
   await page.waitForTimeout(3500);                       // the device's desk
-  if (!(await page.locator('.editor[data-writing="true"]').count())) await page.locator(".mode button").nth(1).click();
+  if (!(await page.locator('.editor[data-writing="true"]').count())) await page.locator("[data-mode=\"write\"]").click();
   return page;
 }
 const idle = async (page) => { await page.waitForTimeout(60); await page.waitForSelector('.editor[data-busy="false"]'); await page.waitForTimeout(80); };
 const staff = (page, p, m) => page.evaluate(([p, m]) => {
-  const lines = [...document.querySelectorAll(`.paper [id="m-0-${m}"] > g.staff`)][p].querySelectorAll(":scope > path");
+  const lines = [...document.querySelectorAll(`.ink:not(.off) [id="m-0-${m}"] > g.staff`)][p].querySelectorAll(":scope > path");
   const a = lines[0].getBoundingClientRect(), b = lines[lines.length - 1].getBoundingClientRect();
   return { x: a.left, y: a.top + a.height / 2, w: a.width, h: b.top + b.height / 2 - (a.top + a.height / 2) };
 }, [p, m]);
 const label = (page) => page.evaluate(() => document.querySelector("[data-aim] text")?.textContent ?? null);
-const notes = (page, p, m) => page.evaluate(([p, m]) => [...document.querySelectorAll(`.paper [id="m-0-${m}"] > g.staff`)][p].querySelectorAll("g.note").length, [p, m]);
-const heads = (page, p, m) => page.evaluate(([p, m]) => [...[...document.querySelectorAll(`.paper [id="m-0-${m}"] > g.staff`)][p].querySelectorAll("g.note use")]
+const notes = (page, p, m) => page.evaluate(([p, m]) => [...document.querySelectorAll(`.ink:not(.off) [id="m-0-${m}"] > g.staff`)][p].querySelectorAll("g.note").length, [p, m]);
+const heads = (page, p, m) => page.evaluate(([p, m]) => [...[...document.querySelectorAll(`.ink:not(.off) [id="m-0-${m}"] > g.staff`)][p].querySelectorAll("g.note use")]
   .map((u) => (u.getAttribute("xlink:href") ?? u.getAttribute("href") ?? "").slice(1, 5)), [p, m]);
 const shot = async (page, name) => { await idle(page); await page.screenshot({ path: `${out}/${String(++step).padStart(2, "0")}-${name}.png` }); };
 
@@ -59,11 +59,16 @@ const shot = async (page, name) => { await idle(page); await page.screenshot({ p
   await page.mouse.click(kit.x + kit.w * 0.4, kit.y - 0.5 * space); await idle(page);
   check("a hi-hat is written with a cross where no head was chosen", (await heads(page, 0, 1)).includes("E0A9"), true);
   await shot(page, "mouse-kit");
-  // the drums' own buttons, at the caret
-  await page.locator('[data-drum="1"]').click(); await idle(page);
-  check("the bass drum button writes at the caret", await notes(page, 0, 1), 3);
+  // a drum's own button chooses what the next tap writes, at whatever height
+  await page.locator('[data-drum="1"]').click();
+  check("the bass drum button writes nothing by itself", await notes(page, 0, 1), 2);
+  await page.mouse.move(kit.x + kit.w * 0.65, kit.y - 1.5 * space); await page.waitForTimeout(100);
+  check("with the bass drum chosen a place over the staff is named the bass drum", (await label(page))?.split(" · ")[0], "Bass drum");
+  await page.mouse.click(kit.x + kit.w * 0.65, kit.y - 1.5 * space); await idle(page);
+  check("and the tap writes it there, on the bass drum's place", await notes(page, 0, 1), 3);
+  await page.locator('[data-drum="any"]').click();
   // up and down from drum to drum
-  const selectedY = () => page.evaluate(() => { const el = document.querySelector(".paper g.note.sel .notehead") ?? document.querySelector(".paper g.note.sel"), r = el?.getBoundingClientRect(); return r ? r.top + r.height / 2 : null; });
+  const selectedY = () => page.evaluate(() => { const el = document.querySelector(".ink:not(.off) g.note.sel .notehead") ?? document.querySelector(".ink:not(.off) g.note.sel"), r = el?.getBoundingClientRect(); return r ? r.top + r.height / 2 : null; });
   const low = await selectedY();
   await page.keyboard.press("ArrowUp"); await idle(page);
   check("up from the bass drum is the floor tom, a space higher", Math.round(((low ?? 0) - ((await selectedY()) ?? 0)) / space), 1);
@@ -74,7 +79,7 @@ const shot = async (page, name) => { await idle(page); await page.screenshot({ p
   await page.mouse.move(xyl.x + xyl.w * 0.15, xyl.y); await page.waitForTimeout(100);
   check("a place on a pitched staff is named as the key makes it", await label(page), "F♯5 · Beat 1");
   await page.mouse.click(xyl.x + xyl.w * 0.15, xyl.y); await idle(page);
-  const scales = () => page.evaluate(() => [...[...document.querySelectorAll('.paper [id="m-0-2"] > g.staff')][2].querySelectorAll("g.note")]
+  const scales = () => page.evaluate(() => [...[...document.querySelectorAll('.ink:not(.off) [id="m-0-2"] > g.staff')][2].querySelectorAll("g.note")]
     .map((n) => Number(/scale\(([\d.]+)/.exec(n.querySelector(".notehead use")?.getAttribute("transform") ?? "")?.[1] ?? 0)));
   // While writing, Q makes the next notes cues; with notes selected, those.
   await page.keyboard.press("q");
@@ -82,8 +87,8 @@ const shot = async (page, name) => { await idle(page); await page.screenshot({ p
   await page.keyboard.press("q");
   let k = await scales();
   check("a note written as a cue is drawn small, beside a note of the player's own", [k[0] > 0.65, k[1] < 0.65], [true, true]);
-  await page.locator(".mode button").first().click();
-  const first = await page.evaluate(() => { const r = [...document.querySelectorAll('.paper [id="m-0-2"] > g.staff')][2].querySelector("g.note .notehead").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  await page.locator("[data-mode=\"select\"]").click();
+  const first = await page.evaluate(() => { const r = [...document.querySelectorAll('.ink:not(.off) [id="m-0-2"] > g.staff')][2].querySelector("g.note .notehead").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
   await page.mouse.click(first.x, first.y); await idle(page);
   await page.keyboard.press("q"); await idle(page);
   k = await scales();
@@ -115,7 +120,7 @@ for (const scheme of ["dark", "light"]) {
   await touch("touchEnd"); await idle(page);
   check(`${scheme}: and it is written where the finger was let go`, await notes(page, 0, 4), drawn + 1);
   // the note just written, pulled up a drum with the finger
-  const head = await page.evaluate(() => { const r = (document.querySelector(".paper g.note.sel .notehead") ?? document.querySelector(".paper g.note.sel"))?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; });
+  const head = await page.evaluate(() => { const r = (document.querySelector(".ink:not(.off) g.note.sel .notehead") ?? document.querySelector(".ink:not(.off) g.note.sel"))?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; });
   if (head) {
     await touch("touchStart", head.x, head.y); await touch("touchMove", head.x, head.y - space * 0.6); await touch("touchMove", head.x, head.y - space); await page.waitForTimeout(80);
     check(`${scheme}: a selected note pulled up says the drum it will be`, await label(page), "High tom");

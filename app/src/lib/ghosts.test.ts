@@ -26,7 +26,8 @@ describe("a note shown before its page is drawn", () => {
   const bars = [bar(0, FOUR)], rows = rowsOf(bars), at = geo(bars);
   it("stands where the note written at a time will stand, on its line, and dims what it writes over", () => {
     const { ghosts, over } = ghostsOf(at, bars, rows, [{ op: "write", part: "P1", measure: 0, staff: 1, layer: 1, onset: "1", type: "half", step: "E", octave: 5 }]);
-    expect(ghosts).toEqual([{ x: 40, y: 5, filled: false, rest: false, head: "normal", space: 10 }]);
+    // E5 stands over the middle line: its stem goes down, as a note's would
+    expect(ghosts).toEqual([{ x: 40, y: 5, filled: false, rest: false, head: "normal", space: 10, stem: -1 }]);
     expect(over).toEqual(["n-0-0-1"]);
   });
   it("is a rest on the middle line for a rest, and a cross for a cross notehead", () => {
