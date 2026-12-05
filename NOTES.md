@@ -12081,3 +12081,76 @@ the music counts in from then on and showed 360 (eighths) until the next mark.
 The speed was right. An equation now leaves the count to the time signature
 (`_beat`), told again at each change of time: 180 a quarter, 120 a dotted
 quarter in 6/8 and 9/8.
+
+## The editor under a finger, with the processor slowed (2026-12-05)
+
+The owner tried 0.6.0 on the tablet (800 x 1280 upright) and in the browser:
+the hole of a half note did not select it, a pulled head did not move until it
+was let go, the Select/Write switch was hidden and the drum buttons wrote at a
+caret nobody could see, a sideways swipe did nothing when zoomed out, the
+tools' tab did not follow the selection, and writing, undo, redo and zooming
+were slow. No Android device was used here: everything below is Chromium with
+`Emulation.setCPUThrottlingRate`, touch emulated, at 800 x 1280
+(`app/tools/touch-speed.mjs`, `touch-walk.mjs`). The base was 0.6.0 built from
+1b4c62a and served beside this branch, same tools, same 200-bar piece.
+
+| cpu x6, touch, ms after the finger lifts | 0.6.0 | now |
+|---|---|---|
+| write: first change / its frame / page drawn | 9 / 50 / 503 | 12 / 44 / 419 |
+| undo: shown (= drawn) | 287 (450 on a first run) | 21 |
+| redo: shown | 326 (500) | 28 |
+| pinch: each step's wait for a frame, median / worst | 59 / 190 | 1 / 1 |
+| pinch: long tasks over 12 steps | 1,301 | 127 |
+
+Keyboard presses at cpu x4 (`edit-speed.mjs`) are unchanged: shown 1-4 ms, the
+page 280-330 ms; seven notes typed 60 ms apart each shown in 3-6 ms.
+
+Where the time went, from CPU profiles at x6:
+
+- **A pinch** set the zoom at every finger move, so the page was laid out at
+  a new width and every staff line and head measured again
+  (`getBoundingClientRect`, 515 ms of a 1.8 s pinch, the rest layout and
+  paint). Now the page is drawn with a CSS scale while the fingers move and
+  laid out once when they lift (`touch.pinches`), and a page made larger has
+  its places scaled, not measured (`drawn.scaled`).
+- **Undo and redo** asked for the whole page again, 290-500 ms with nothing
+  drawn ahead. The client now keeps the page drawn for each of the last 16
+  states of the history (named by the state's last step, which no other state
+  can have), and `components/edit/Sheet.svelte` keeps the last four drawings
+  laid out and hidden with `content-visibility: hidden`, so a state seen
+  before is shown with no trip, no parse and no measuring. A state never
+  drawn (typed through faster than the page) still asks for its page.
+- **Keeping drawings beside each other duplicated ids**, and the browser then
+  walks the whole drawing for every `querySelector("#id")`: measuring one page
+  went to 872 ms. `drawn.measured` now finds every head in one walk. Each
+  drawing's glyph ids are renamed apart too, or a `<use>` could draw from a
+  hidden page.
+- **A write** was already drawn ahead (the ghost); its frame was held back
+  when the quick answer came back first and was worked through in the same
+  frame (100-150 ms). The editor now waits for the frame with the ghost on it
+  before posting anything. The ghost has a stem now: it is meant to look like
+  the note, so that the press reads as done.
+- **The page drawn after a write** (~400 ms at x6) is the drawing worker plus
+  parsing and laying out a 6,000-element SVG; what is left of it is the
+  browser's layout and paint, not script.
+- A tap at a page edge asked `scrollWidth` on every touchend (a forced layout)
+  for the sweep check; it is asked only once a sweep is seen.
+
+The faults that were not speed:
+
+- **A pulled head** was moved by screen pixels in the drawing's own units,
+  about ten units to a pixel, so it barely moved until let go. It is now moved
+  by half a staff space measured from its staff's lines (`drawn.halfStep`).
+- **A tap** is matched to a head by the box round the whole head (at least a
+  space either way) grown by 3 px for a mouse or 14 px / 1.2 spaces for a
+  finger, nearest box winning (`select.headUnder`), not by the pixel the
+  pointer landed on. While writing only a tap on a note's own head selects it:
+  beside it is a chord note.
+- **Drums**: a drum button chooses what the next tap on a drum staff writes,
+  whatever its height ("By height" goes back to the drum tapped); with drum
+  notes selected it changes them. The caret-writing buttons are gone.
+- **A sweep** sideways (60 px, at least 1.6 times as far across as down, under
+  700 ms) turns the page when the page fits the width; the box then also has
+  `touch-action: pan-y`. Zoomed in, the page pans.
+- **The tab** follows the kind of thing selected (`tools.tabFor`), only when
+  that kind changes, so accents put on one note after another stay in Marks.

@@ -4,6 +4,18 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.6.2
+
+- Select and Write are a switch at the top of the editor, one tap either way.
+- A drum button chooses what your next tap writes: pick the length and the drum, then tap the beat. "By height" writes the drum you tap. With notes selected, a drum button makes them that drum.
+- A tap anywhere on a note's head selects it, the hole of a half note too, and a finger may be a little beside it. One note selected shows no box or handles.
+- A note pulled up or down moves with your finger, place by place, and lands where it was shown.
+- Sweep sideways to turn the page when the page fits the screen; made larger, a sweep moves the page as before.
+- The tools at the bottom open at the tab for what you select: a note opens Notes, a dynamic Dynamics.
+- Undo and redo are immediate: they show the page as it was, without drawing it again.
+- Pinching the page is smooth: it is drawn larger while your fingers move and laid out once when they lift.
+- A note being written is drawn ahead with its stem, as it will look.
+
 ## 0.6.1
 
 - A rolled cue note is drawn with its roll strokes; before, the small notes lost them in the drawing, though they were in the file and played.
