@@ -110,6 +110,47 @@
 <p class="lede">Saved as you change them.</p>
 
 <section>
+  <div class="eyebrow">About</div>
+  <div class="setting">
+    <div class="grow">
+      <div class="title">Sheeets {__version__}</div>
+      <div class="hint">{shell
+        ? update.error && !update.release ? update.error
+          : update.checking ? "Looking for a newer version."
+          : update.release ? "There is a newer version."
+          : update.checked ? "This is the newest version." : "Not looked for a newer version yet."
+        : "There is an app for Windows, Linux and Android. It connects to this server."}</div>
+    </div>
+    {#if shell}<button class="btn outline" disabled={update.checking || update.stage !== "offered"} onclick={() => check(true)}>Look now</button>{/if}
+    <a class="btn outline" href="https://github.com/Spillebulle/Sheeets/releases/latest" target="_blank"
+      rel="noreferrer noopener" use:external>{shell ? "Releases" : "Get the app"}</a>
+    <a class="btn ghost" href="https://github.com/Spillebulle/Sheeets" target="_blank"
+      rel="noreferrer noopener" use:external title="The project's page on GitHub">GitHub</a>
+  </div>
+  <details class="setting sounds">
+    <summary><span class="title">The sounds it plays with</span><span class="hint">Recordings of real instruments, given away by those who made them.</span></summary>
+    <ul>
+      {#each sounds.sources as one (one.name)}
+        <li><a href={one.at} target="_blank" rel="noreferrer noopener" use:external>{one.name}</a> <span class="hint">{one.by}. {one.terms}.</span></li>
+      {/each}
+    </ul>
+  </details>
+  {#if shell}
+    <UpdateNotice kept />
+    <div class="setting">
+      <div class="grow">
+        <div class="title">Look for a new version when the app starts</div>
+        <div class="hint">It asks GitHub, where the app is published, and says nothing about you or your music.</div>
+      </div>
+      <div class="seg" role="group" aria-label="Look for a new version when the app starts">
+        <button class:on={update.look} aria-pressed={update.look} onclick={() => setLook(true)}>Yes</button>
+        <button class:on={!update.look} aria-pressed={!update.look} onclick={() => setLook(false)}>No</button>
+      </div>
+    </div>
+  {/if}
+</section>
+
+<section>
   <div class="eyebrow">Appearance</div>
   <div class="setting">
     <div>
@@ -236,44 +277,6 @@
   {/if}
 </section>
 
-<section>
-  <div class="eyebrow">About</div>
-  <div class="setting">
-    <div class="grow">
-      <div class="title">Sheeets {__version__}</div>
-      <div class="hint">{shell
-        ? update.error && !update.release ? update.error
-          : update.checking ? "Looking for a newer version."
-          : update.release ? "There is a newer version."
-          : update.checked ? "This is the newest version." : "Not looked for a newer version yet."
-        : "There is an app for Windows, Linux and Android. It connects to this server."}</div>
-    </div>
-    {#if shell}<button class="btn outline" disabled={update.checking || update.stage !== "offered"} onclick={() => check(true)}>Look now</button>{/if}
-    <a class="btn outline" href="https://github.com/Spillebulle/Sheeets/releases/latest" target="_blank"
-      rel="noreferrer noopener" use:external>{shell ? "Releases" : "Get the app"}</a>
-  </div>
-  <details class="setting sounds">
-    <summary><span class="title">The sounds it plays with</span><span class="hint">Recordings of real instruments, given away by those who made them.</span></summary>
-    <ul>
-      {#each sounds.sources as one (one.name)}
-        <li><a href={one.at} target="_blank" rel="noreferrer noopener" use:external>{one.name}</a> <span class="hint">{one.by}. {one.terms}.</span></li>
-      {/each}
-    </ul>
-  </details>
-  {#if shell}
-    <UpdateNotice kept />
-    <div class="setting">
-      <div class="grow">
-        <div class="title">Look for a new version when the app starts</div>
-        <div class="hint">It asks GitHub, where the app is published, and says nothing about you or your music.</div>
-      </div>
-      <div class="seg" role="group" aria-label="Look for a new version when the app starts">
-        <button class:on={update.look} aria-pressed={update.look} onclick={() => setLook(true)}>Yes</button>
-        <button class:on={!update.look} aria-pressed={!update.look} onclick={() => setLook(false)}>No</button>
-      </div>
-    </div>
-  {/if}
-</section>
 {/if}
 
 <style>
