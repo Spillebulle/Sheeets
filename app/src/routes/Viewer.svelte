@@ -28,6 +28,7 @@
     type AllPrefs, type Key, type Overrides, type Prefs, type Scope,
   } from "../lib/prefs";
   import { loadPrefs, savePrefs } from "../lib/prefstore";
+  import { off, offer, until } from "../lib/measure.svelte";
   import type { Setlist } from "../lib/setlists";
   import { isSpan, spanDef, stampDef } from "../lib/stamps";
   import type { Piece, Version } from "../lib/types";
@@ -423,7 +424,7 @@
     running?.stop();
     const a = scroller(from), b = to === null ? scroller(from + direction) : scroller(to);
     const wide = stageW + 16;
-    if (calm || !a || !stageW || (kind === "none" && !startX) || (to !== null && !b)) { unstyle(a, b); return; }
+    if (calm || off["no-animation"] || !a || !stageW || (kind === "none" && !startX) || (to !== null && !b)) { unstyle(a, b); return; }
     const timing = { duration: Math.max(60, ANIMATION_MS[kind === "none" ? "slide" : kind] * (1 - Math.min(Math.abs(startX) / wide, 0.7))),
                      easing: "cubic-bezier(.2, .7, .2, 1)" };
     const moves: Animation[] = [];
@@ -1308,6 +1309,30 @@
   const paperOf = (l: Leaf) => effs[l.entry]?.paper ?? cur.paper;
   const colours = $derived(tool === "highlighter" ? HIGHLIGHTS : INKS);
   const colourNow = $derived(tool === "highlighter" ? settings.highlight : settings.colour);
+
+  // What the measuring run (`measure.svelte.ts`) may ask of the stand; each
+  // resolves once the change is on the screen.  A turn that moves settles in
+  // the same moment it marks "sheeets-turn-settled"; one shown at once has
+  // no `running` to wait for.
+  const pageShown = () => !!document.querySelector(".viewer .screen.shown .paper") && !document.querySelector(".viewer .screen.shown .paper .wait");
+  const editorShown = () => Number(document.querySelector<HTMLElement>(".editor .paper[data-drawn]")?.dataset.drawn ?? 0) > 0;
+  // The piece is read while the viewer is here: a prop read after it has gone
+  // is its default.  A set list being played offers no opening.
+  const measured = untrack(() => pieceId);
+  $effect(() => offer({
+    ...(measured ? {
+      open: async () => { go(`view/${measured}`); await until(pageShown, "The first page"); },
+      mode: async (to: "play" | "edit" | "check") => { if (to === "edit") { go(`edit/${measured}`); await until(editorShown, "The editor's page"); } },
+    } : {}),
+    turn: async (by) => { await step(by); await until(() => !running, "The turn"); },
+    pinch: async (scale) => {
+      if (scale <= 1) { whole(); return; }
+      const middle = { x: stageW / 2, y: stageH / 2 };
+      zoom = zoomed(WHOLE, middle, middle, scale, around());
+      await tick();
+    },
+    noop: async () => {},
+  }));
 </script>
 
 <svelte:window {onkeydown} />
@@ -1343,7 +1368,7 @@
             {:else}
               {@const size = sizeOf(l, leafIndexes.length)}
               <PageLayer leaf={i} picture={pictureOf(l)} problem={problemOf(l)}
-                width={size.width} height={size.height} paper={paperOf(l)} items={itemsOf(l)}
+                width={size.width} height={size.height} paper={paperOf(l)} items={off["no-markings"] ? [] : itemsOf(l)}
                 hide={workLeaf === i ? hide : null} ghost={workLeaf === i ? ghost : []} live={workLeaf === i ? live : null}
                 picked={s === screen ? pickedOn(i) : null} doubts={doubtsOf(l)} heard={heardOn(l)}
                 wait={s === screen || (half && s === screen + 1) ? 0 : s > screen ? 1 : 40} closer={s === screen ? closer : 1} />

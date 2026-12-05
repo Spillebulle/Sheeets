@@ -4,6 +4,7 @@
   import { bytes, leaving, link, lookNow, refusalsSeen, setKeeping } from "../lib/offline/link.svelte";
   import { external } from "../lib/external";
   import UpdateNotice from "../components/UpdateNotice.svelte";
+  import Measure from "../components/settings/Measure.svelte";
   import { check, setLook, update } from "../lib/updater.svelte";
   import sounds from "../lib/sounds.json";
   import { __version__ } from "../lib/version";
@@ -188,6 +189,11 @@
   <p class="hint">How a piece on the stand behaves, on every device signed in here. A set list or a piece can have its own
     (from the set list's page, a piece's row in the Library, or the settings inside the viewer); what they do not set follows these.</p>
   <PrefsEditor scope={{ level: "common" }} />
+</section>
+
+<section id="performance">
+  <div class="eyebrow">Performance</div>
+  <Measure />
 </section>
 
 <section>

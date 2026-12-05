@@ -32,6 +32,12 @@ export function pictureNow(path: string): Picture | null {
   return ready.get(path) ?? null;
 }
 
+/** Everything this tab holds of the pages and the pieces, for a measured cold
+ *  open (`measure.svelte.ts`): the next open asks the server again. */
+export function forgetPages(): void {
+  held.clear(); ready.clear(); answers.clear(); coming.clear();
+}
+
 async function load(api: Api, path: string): Promise<Picture> {
   const response = await api.request("GET", path);
   const url = URL.createObjectURL(await response.blob());

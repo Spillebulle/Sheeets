@@ -21,6 +21,7 @@
   import { Scans } from "../lib/pages";
   import { inForce, NOTHING, paperWidth, placeOf, printOf, surroundOf, viewOf, type AllPrefs } from "../lib/prefs";
   import { loadPrefs } from "../lib/prefstore";
+  import { offer, until } from "../lib/measure.svelte";
   import { loadBookmark, loadSettings, saveBookmark } from "../lib/viewer";
   import {
     add, after, barsRange, cmp, frac, joined, lengthOf, parse, rangeFields, rowOf, rowsOf, settledRange, spanOf, staffAt, str, valueOf, wholeBars, within, writeAt, xOf,
@@ -1251,6 +1252,31 @@
   /** A single note shows no box and no handles: there is nothing to drag
    *  them to (the owner, 2026-12-05). */
   const shownRange = $derived(range ?? (write || loose || ids.length <= 1 ? null : stretch));
+
+  // What the measuring run (`measure.svelte.ts`) may ask of the editor; each
+  // resolves once the change is on the screen: a note or an undo when the page
+  // drawn for it is shown (`data-drawn` counts them).
+  const drawnNow = () => Number(document.querySelector<HTMLElement>(".editor .paper[data-drawn]")?.dataset.drawn ?? 0);
+  const viewerShown = () => !!document.querySelector(".viewer .screen.shown .paper") && !document.querySelector(".viewer .screen.shown .paper .wait");
+  let probed = 0;
+  async function landed(change: () => Promise<unknown>, what: string) {
+    // Counted once what was queued before it has been drawn.
+    let was = 0;
+    if ((await queue(() => { was = drawnNow(); return change(); })) === false) throw new Error(`${what} could not be made.`);
+    await until(() => drawnNow() !== was, what);
+  }
+  // Read while the editor is here: a prop read after it has gone is its default.
+  const measured = untrack(() => pieceId);
+  $effect(() => offer({
+    open: async () => { go(`edit/${measured}`); await until(() => drawnNow() > 0, "The editor's page"); },
+    write: () => landed(() => {
+      const first = bars.filter((b) => b.p === 0);
+      return put(first[probed++ % first.length], 1, ZERO, { step: "G", octave: 4 });
+    }, "A note"),
+    undo: () => landed(stepBack, "An undo"),
+    mode: async (to) => { if (to === "play") { go(`view/${measured}`); await until(viewerShown, "The first page"); } },
+    noop: async () => {},
+  }));
 </script>
 
 <svelte:window bind:innerWidth={wide} onkeydown={keyed} onfocus={() => (clip = clipNow())} />
