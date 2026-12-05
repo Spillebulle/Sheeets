@@ -29,7 +29,11 @@ export const SWITCHES: { id: SwitchId; label: string }[] = [
 
 /** The switches something in this build reads.  A task that gives one a
  *  reader adds it here; the others are listed as not in this build. */
-const IN_BUILD: SwitchId[] = ["asis", "no-animation", "no-markings"];
+const IN_BUILD: SwitchId[] = [
+  "asis", "no-animation", "no-markings",
+  "no-kept", "server-draws",            // read by `piece/drawing.svelte.ts` (Task 7)
+  "no-neighbours", "pictures",          // read by `components/piece/PageStack.svelte` (Task 8)
+];
 
 /** What components read: true while a run has that thing switched off. */
 export const off: Record<SwitchId, boolean> = $state({

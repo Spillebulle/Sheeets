@@ -1,0 +1,636 @@
+<script lang="ts">
+  // One page of the reading, in every mode: the one live drawing (`Drawing`)
+  // at the size it is shown on the paper chosen, and over it what the mode
+  // puts there.  Play: markings, doubtful bars and the bar heard.  Edit: the
+  // selection with a handle at each end, the place the next note goes, the
+  // bars that do not add up, and notes about to be written.  Check: a colour
+  // on the bars something is said about.  Made of the editor's `Sheet` and
+  // the viewer's `PageLayer`, which stay until Tasks 9 and 12 take them out.
+  //
+  // The kept-picture rule (the one-screen plan): the page is never laid out
+  // again mid-gesture.  Its width is set from outside once a zoom settles;
+  // where everything is on it is then worked out by scaling, not measured.
+  //
+  // The last few drawings are kept laid out and hidden (`content-visibility`)
+  // while the page is edited, so that undo and redo show a page drawn before
+  // at once instead of reading and laying it out again: on a tablet that was
+  // half a second (2026-12-05).  A page that is not edited keeps one.
+  //
+  // `presentation: "picture"` draws the same drawing once into a canvas at the
+  // page's size (the measuring switch "Pages as flat pictures"): nothing on it
+  // can be measured, so it is for Play alone.
+  import { untrack } from "svelte";
+  import { foretold, ghostsOf, halfStep, heldBy, measured, scaled, signAt, type Drawn, type Ghost, type Held } from "../../lib/drawn";
+  import type { Op, Preview } from "../../lib/editor";
+  import { anchorAt, type Placed, type Rect as PageRect } from "../../lib/marks";
+  import { canvasSize, type Live, type Picked } from "../../lib/pages";
+  import { aspectOf, boxesOf, spanRect } from "../../lib/piece/stack";
+  import { boxesOf as rangeBoxes, cmp, headUnder, joined, rowsOf, spotSpan, staffAt, xOf, type Frac, type Range, type Rect } from "../../lib/select";
+  import type { Paper } from "../../lib/viewer";
+  import type { Span, Tone } from "../desk/Reading.svelte";
+  import MarkArt from "../viewer/MarkArt.svelte";
+
+  export type Tap = {
+    x: number; y: number; shift: boolean; ctrl: boolean; note: string | null; onHead: boolean; sign: Held | null;
+    where: ReturnType<typeof staffAt>; drawn: Drawn;
+  };
+  /** A note about to be written, shown where it will go, and what is said
+   *  of the place: its name and where in the bar. */
+  export type Aimed = Ghost & { label: string };
+  /** What Edit gives the page: `Sheet`'s props from `selection` to `onturn`. */
+  export type SheetEditProps = {
+    selection: string[]; range: Range | null; sign: Held | null;
+    caret: { row: number; measure: number; at: Frac } | null;
+    short: number[]; doubts: number[]; heard?: number | null; writing: boolean;
+    ontap: (tap: Tap) => void; onrange: (range: Range, done: boolean) => void;
+    /** Where a note would be written at a point, while writing. */
+    aim?: (x: number, y: number, drawn: Drawn) => Aimed | null;
+    /** A selected note pulled up or down by `steps`: how far it then goes
+     *  (to the next drum, on a drum staff), and what that place is called. */
+    pitched?: (id: string, steps: number) => { steps: number; label: string } | null;
+    onpitch?: (id: string, steps: number) => void;
+    /** A finger swept sideways over a page that cannot move sideways. */
+    onturn?: (by: 1 | -1) => void;
+  };
+  export type PageMarks = { items: Placed[]; hide: Set<string> | null; ghost: Placed[]; live: Live | null; picked: Picked | null };
+  export type PageTones = { bars: Span[]; look: (b: Span) => { tone: Tone; noted?: boolean }; chosen: number | null };
+
+  let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar }: {
+    preview: Preview; width: number; paper: Paper; presentation: "dom" | "picture";
+    edit: SheetEditProps | null; marks: PageMarks | null; tones: PageTones | null;
+    doubts: PageRect[]; heard: PageRect | null;
+    onpresented: () => void; ontapbar?: (bars: Span, staff: number) => void;
+  } = $props();
+
+  let root: HTMLDivElement | undefined = $state();
+  let stack: HTMLDivElement | undefined = $state();
+  // Notes an edit writes, drawn over the page until it is drawn again.
+  let ghosts = $state.raw<Ghost[]>([]);
+  let aimed = $state.raw<Aimed | null>(null);
+  const w = $derived(Math.max(0, Math.floor(width)));
+  const aspect = $derived(aspectOf(preview.svg) ?? 1.414);
+  const h = $derived(Math.round(w * aspect));
+  const bars = $derived(preview.bars);
+  const rows = $derived(rowsOf(preview.bars));
+  const through = $derived(preview.through);
+  const night = $derived(paper === "night");
+  /** Something on the page needs to know where the bars and notes are. */
+  const needsPlaces = $derived(!!edit || !!tones || !!ontapbar);
+
+  // ------------------------------------------------------------- drawings
+
+  type Layer = { svg: string; kind: "dom" | "picture"; el: HTMLElement; geo: Drawn | null; at: number; painted: number };
+  let layers: Layer[] = [];
+  let current: Layer | null = null;
+  let made = 0;
+  let shown = $state(0);                     // counts the drawings shown, for what reads the one shown
+  let base = $state.raw<{ geo: Drawn; at: number } | null>(null);
+  /** Where everything is on the page shown, at the size it is shown. */
+  const drawn = $derived(base && w ? scaled(base.geo, w / base.at) : null);
+  /** What was done to the drawing shown ahead of its being drawn again. */
+  let undos: (() => void)[] = [];
+
+  // The drawing as a value of its own: a prop is read through the object the
+  // drawing holds it in, and every change to that object would wake it.
+  const svg = $derived(preview.svg);
+  $effect(() => {
+    const text = svg, kind = presentation;
+    if (!stack || !root) return;
+    untrack(() => present(text, kind));
+  });
+
+  function present(text: string, kind: "dom" | "picture") {
+    for (const undo of undos) undo();
+    undos = [];
+    let layer = layers.find((l) => l.svg === text && l.kind === kind);
+    if (!layer) {
+      let el: HTMLElement;
+      if (kind === "picture") el = document.createElement("canvas");
+      else {
+        el = document.createElement("div");
+        // Each drawing names its glyphs after itself, and two pages of a
+        // version have the same name: made unique, or a head would be drawn
+        // from a glyph in a page that is hidden.
+        const id = /<svg[^>]*\sid="([^"]+)"/.exec(text)?.[1];
+        el.innerHTML = id ? text.replaceAll(id, `${id}-${++made}`) : text;
+      }
+      el.className = "ink";
+      stack!.append(el);
+      layer = { svg: text, kind, el, geo: null, at: 0, painted: 0 };
+    }
+    layers = [...layers.filter((l) => l !== layer), layer];
+    // the page being edited keeps four for undo; any other page, the one shown
+    const keep = edit ? 4 : 1;
+    while (layers.length > keep) layers.shift()!.el.remove();
+    for (const l of layers) l.el.classList.toggle("off", l !== layer);
+    current = layer;
+    ghosts = [];
+    if (kind === "picture") { paint(layer); return; }
+    if (needsPlaces) measure(layer);
+    base = layer.geo ? { geo: layer.geo, at: layer.at } : null;
+    shown += 1;
+    onpresented();
+  }
+
+  /** Where the bars and notes are on a drawing, as it stands: mid-pinch the
+   *  page is drawn scaled, so what is measured is scaled back. */
+  function measure(layer: Layer) {
+    if (layer.geo || layer.kind !== "dom" || !root || !w) return;
+    const began = performance.now();
+    const k = root.getBoundingClientRect().width / w || 1;
+    layer.geo = scaled(measured(layer.el, bars, through), 1 / k);
+    layer.at = w;
+    performance.measure?.("page measured", { start: began });
+  }
+
+  // A mode that needs the places came after the page was shown (Play into
+  // Edit): measured after that frame is painted, so the change itself is not
+  // kept waiting for it.
+  $effect(() => {
+    if (!needsPlaces || base) return;
+    let later: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => { later = setTimeout(() => untrack(placesNow), 0); });
+    return () => { cancelAnimationFrame(frame); clearTimeout(later); };
+  });
+  function placesNow() {
+    if (!current || current.kind !== "dom") return;
+    measure(current);
+    if (current.geo && !base) base = { geo: current.geo, at: current.at };
+  }
+
+  /** The drawing as one flat picture, at the page's size in device pixels.
+   *  Drawn again only when the width is set anew (a zoom settled). */
+  function paint(layer: Layer) {
+    const target = w, canvas = layer.el as HTMLCanvasElement;
+    if (!target || layer.painted === target) { if (layer.painted) { shown += 1; onpresented(); } return; }
+    const size = canvasSize(target, Math.round(target * aspect), window.devicePixelRatio);
+    const sized = layer.svg.replace(/<svg\b([^>]*)>/, (_, attrs: string) =>
+      `<svg${attrs.replace(/\s(width|height)="[^"]*"/g, "")} width="${size.width}" height="${size.height}">`);
+    const url = URL.createObjectURL(new Blob([sized], { type: "image/svg+xml" }));
+    const image = new Image();
+    image.decoding = "async";
+    image.src = url;
+    image.decode().then(() => {
+      if (current !== layer) return;
+      canvas.width = size.width; canvas.height = size.height;
+      canvas.getContext("2d")?.drawImage(image, 0, 0, size.width, size.height);
+      layer.painted = target;
+      shown += 1;
+      onpresented();
+    }, (error) => console.warn("The page could not be drawn as a picture:", error)).finally(() => URL.revokeObjectURL(url));
+  }
+  $effect(() => {
+    void w;
+    untrack(() => { if (current?.kind === "picture" && current.painted && current.painted !== w) paint(current); });
+  });
+
+  $effect(() => {
+    void shown;
+    const ids = edit?.selection ?? [], el = current?.kind === "dom" ? current.el : null;
+    if (!el) return;
+    el.querySelectorAll(".sel").forEach((n) => n.classList.remove("sel"));
+    for (const id of ids) el.querySelector(`#${CSS.escape(id)}`)?.classList.add("sel");
+  });
+
+  // ------------------------------------------------------------- overlays
+
+  const boxes = $derived(drawn && edit?.range ? rangeBoxes(drawn, bars, edit.range) : []);
+  const caretAt = $derived.by((): Rect | null => {
+    const caret = edit?.caret;
+    if (!drawn || !caret) return null;
+    const s = drawn.staves.find((one) => one.row === caret.row && one.measure === caret.measure);
+    if (!s) return null;
+    const x = xOf(drawn, bars, s, caret.at);
+    return { x, y: s.ys[0] - 1.5 * drawn.space, w: 0, h: s.ys[s.ys.length - 1] - s.ys[0] + 3 * drawn.space };
+  });
+  function barBoxes(list: number[]): Rect[] {
+    if (!drawn) return [];
+    const out: Rect[] = [];
+    for (const measure of new Set(list)) {
+      const all = drawn.staves.filter((s) => s.measure <= measure && measure < s.upTo);
+      if (!all.length) continue;
+      const top = Math.min(...all.map((s) => s.ys[0])) - 1.2 * drawn.space, bottom = Math.max(...all.map((s) => s.ys[s.ys.length - 1])) + 1.2 * drawn.space;
+      out.push({ x: all[0].left, y: top, w: all[0].right - all[0].left, h: bottom - top });
+    }
+    return out;
+  }
+  const shortBoxes = $derived(edit ? barBoxes(edit.short) : []);
+  const doubtBoxes = $derived(edit ? barBoxes(edit.doubts) : []);
+  const heardBoxes = $derived(edit && edit.heard != null ? barBoxes([edit.heard]) : []);
+  const signBox = $derived.by(() => {
+    const sign = edit?.sign;
+    if (!drawn || !sign) return null;
+    return drawn.signs.find((s) => s.measure === sign.measure && same(heldBy(drawn!.signs, s, bars), sign))?.rect ?? null;
+  });
+  function same(a: Held | null, b: Held): boolean {
+    return !!a && a.what === b.what && a.p === b.p && (a.what === "sign" ? a.sign.i : a.said.i) === (b.what === "sign" ? b.sign.i : b.said.i);
+  }
+  const rests = $derived(new Set(bars.flatMap((b) => b.events.filter((e) => e.rest).map((e) => e.id))));
+
+  /** The page's bars as the server's index has them, at the size shown. */
+  const index = $derived(drawn && w ? { pages: preview.pages, width: w, height: h, unit: (drawn.space * 4) / w,
+    boxes: boxesOf(drawn, preview.page, w), numbers: [] as string[] } : null);
+  const toned = $derived(tones && index ? tones.bars.map((span) => {
+    const r = spanRect(index.boxes, span.first, index.unit);
+    if (!r) return null;
+    return { span, ...tones.look(span), on: tones.chosen !== null && span.first <= tones.chosen && tones.chosen <= span.last,
+      x: r.x0, y: r.y0 - index.unit * 0.45, w: r.x1 - r.x0, h: r.y1 - r.y0 + index.unit * 0.9 };
+  }).filter((t) => t !== null) : []);
+
+  const K = 1000;
+  const handle = $derived(w > 0 ? (11 / w) * K : 10);
+
+  function tapBar(e: MouseEvent) {
+    if (edit || !ontapbar || !index || !root) return;
+    const r = root.getBoundingClientRect();
+    const at = anchorAt({ surface: "score", version: "", index, maps: {} }, preview.page, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.width);
+    if (at?.surface !== "score") return;
+    const span = tones?.bars.find((s) => s.first <= at.measure && at.measure <= s.last) ?? { first: at.measure, last: at.measure };
+    ontapbar(span, at.staff);
+  }
+
+  // ------------------------------------------------------------- pointers
+  //
+  // The box the page scrolls in (`PageStack`) hands its pointers here, so a
+  // drag may begin beside the page and overshoot it, as in the editor.
+
+  type Press = { id: number; x: number; y: number; kind: string; from: Range | null; moved: boolean; ranging: boolean; handle: boolean; shift: boolean; ctrl: boolean;
+    /** Held still while writing: the note follows the finger up and down, and is written where it is let go. */
+    aiming?: boolean;
+    /** A selected note held: pulled up or down to another place. */
+    pull?: { id: string; el: SVGGElement | null; y0: number; x0: number; yh: number; steps: number; half: number } };
+  let press: Press | null = null;
+  let hold: ReturnType<typeof setTimeout> | undefined;
+  let slide: { x: number; y: number } | null = null;
+
+  const scroller = (): HTMLElement | null => root?.closest<HTMLElement>("[data-scroll-box]") ?? null;
+  const capture = (id: number) => { try { (scroller() ?? root)?.setPointerCapture(id); } catch { /* the pointer is gone */ } };
+  const inPage = (e: { clientX: number; clientY: number }) => { const r = root!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const reach = (kind: string) => (kind === "mouse" ? 6 : 18);
+  /** How far round a head a tap still takes it: a finger is wider than a mouse. */
+  const around = (kind: string) => (kind === "mouse" ? Math.max(3, (drawn?.space ?? 10) * 0.3) : Math.max(14, (drawn?.space ?? 10) * 1.2));
+
+  function spanAt(x: number, y: number): Range | null {
+    if (!drawn) return null;
+    const where = staffAt(drawn, bars, rows, x, y, 40) ?? nearestStaff(x, y);
+    return where ? spotSpan(drawn, bars, rows, where.box, x) : null;
+  }
+  /** Beside the staves: the one that is nearest, so a drag may overshoot. */
+  function nearestStaff(x: number, y: number) {
+    if (!drawn) return null;
+    let best = null as null | (typeof drawn.staves)[number], gap = Infinity;
+    for (const s of drawn.staves) {
+      const dx = Math.max(s.left - x, 0, x - s.right), dy = Math.max(s.ys[0] - y, 0, y - s.ys[s.ys.length - 1]);
+      const d = dx + 3 * dy;
+      if (d < gap) { gap = d; best = s; }
+    }
+    return best ? { box: best } : null;
+  }
+
+  /** Half a staff space in the drawing's own units, for a head being pulled. */
+  function unitHalf(el: Element | null): number {
+    const own = el && halfStep(el);
+    if (own) return own;
+    const inner = current?.el.querySelector("svg svg")?.getAttribute("viewBox")?.split(/[ ,]+/).map(Number);
+    return ((drawn?.space ?? 10) / 2) * (inner?.[2] && w ? inner[2] / w : 1);
+  }
+
+  export function down(e: PointerEvent) {
+    if (!edit || !root) return;
+    if (!drawn) placesNow();
+    if (!drawn || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (press) { clearTimeout(hold); if (e.pointerId !== press.id) press = null; return; }
+    const { selection, range, writing, aim, pitched, onrange } = edit;
+    const { x, y } = inPage(e);
+    const end = (e.target as Element).closest<SVGElement>("[data-end]")?.dataset.end;
+    press = { id: e.pointerId, x: e.clientX, y: e.clientY, kind: e.pointerType, from: end ? null : spanAt(x, y), moved: false, ranging: false, handle: !!end, shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey };
+    const held = end ? null : headUnder(drawn, x, y, around(e.pointerType), (id) => !selection.includes(id));
+    if (held && pitched && !e.shiftKey && !e.ctrlKey && !rests.has(held)) {
+      // A selected note: up or down it goes with the pointer.
+      const r = drawn.heads.get(held)!, el = current?.el.querySelector<SVGGElement>(`#${CSS.escape(held)}`) ?? null;
+      press.pull = { id: held, el, y0: y, x0: r.x + r.w / 2, yh: r.y + r.h / 2, steps: 0, half: unitHalf(el) };
+      capture(e.pointerId);
+      return;
+    }
+    if (writing && aim) aimed = aim(x, y, drawn);
+    if (writing && e.pointerType === "touch") {
+      // Held still, the finger moves the note up and down; moved at once, it scrolls.
+      hold = setTimeout(() => { if (press && !press.moved) { press.aiming = true; capture(press.id); navigator.vibrate?.(12); } }, 380);
+      return;
+    }
+    if (end && range) {
+      // The other end stays where it is.
+      press.from = end === "start" ? { ...range, measure: range.last, at: lastPlace(range), top: range.bottom } : { ...range, last: range.measure, end: firstEnd(range), bottom: range.top };
+      press.ranging = true;
+      capture(e.pointerId);
+      e.preventDefault();
+    } else if (e.pointerType === "touch") hold = setTimeout(() => { if (press && !press.moved && press.from) { press.ranging = true; capture(press.id); navigator.vibrate?.(12); onrange(press.from, false); } }, 380);
+  }
+  /** The last note's own beginning, and the first one's own end. */
+  function lastPlace(r: Range): Frac {
+    const row = rows[r.bottom], bar = bars.find((b) => b.p === row.p && b.measure === r.last);
+    const all = (bar?.events ?? []).filter((e) => e.staff === row.staff && !e.grace).map((e) => spotOf(e.onset)).filter((at) => !r.end || cmp(at, r.end) < 0).sort(cmp);
+    const at = all[all.length - 1] ?? [0, 1];
+    return r.measure === r.last && cmp(at, r.at) < 0 ? r.at : at;
+  }
+  function firstEnd(r: Range): Frac | null {
+    const row = rows[r.top], bar = bars.find((b) => b.p === row.p && b.measure === r.measure);
+    const next = (bar?.events ?? []).filter((e) => e.staff === row.staff && !e.grace).map((e) => spotOf(e.onset)).filter((at) => cmp(at, r.at) > 0).sort(cmp)[0];
+    return next ?? null;
+  }
+  const spotOf = (text: string): Frac => { const [n, d = "1"] = text.split("/"); return [Number(n), Number(d)]; };
+
+  export function move(e: PointerEvent) {
+    if (!edit || !root) return;
+    const { writing, aim, pitched } = edit;
+    if (!press) {
+      if (writing && aim && drawn && e.pointerType !== "touch") { const { x, y } = inPage(e); aimed = aim(x, y, drawn); }
+      return;
+    }
+    if (e.pointerId !== press.id) return;
+    const far = Math.hypot(e.clientX - press.x, e.clientY - press.y);
+    if (press.pull && drawn) {
+      // The head follows the pointer from place to place, every move, in the
+      // drawing's own units, and stands where it will be written.
+      const pull = press.pull, half = drawn.space / 2, { y } = inPage(e);
+      if (far > 3) press.moved = true;
+      const raw = Math.round((pull.y0 - y) / half), got = raw ? pitched!(pull.id, raw) : { steps: 0, label: "" };
+      if (!got) return;
+      if (got.steps !== pull.steps) {
+        pull.steps = got.steps;
+        if (got.steps) pull.el?.setAttribute("transform", `translate(0 ${-got.steps * pull.half})`); else pull.el?.removeAttribute("transform");
+      }
+      aimed = got.steps ? { x: pull.x0, y: pull.yh - got.steps * half, filled: true, rest: false, head: "none", space: drawn.space, label: got.label } : null;
+      return;
+    }
+    if (press.aiming && drawn && aim) {
+      const r = root.getBoundingClientRect();
+      aimed = aim(press.x - r.left, e.clientY - r.top, drawn);
+      return;
+    }
+    if (writing && press.kind === "touch" && far > 9) { aimed = null; clearTimeout(hold); }
+    if (!press.moved && far > (press.kind === "mouse" ? 5 : 9)) {
+      press.moved = true;
+      clearTimeout(hold);
+      if (press.kind !== "touch" && press.from) { press.ranging = true; capture(e.pointerId); }
+    }
+    if (press.ranging) { slide = { x: e.clientX, y: e.clientY }; reachTo(false); follow(); }
+  }
+  function reachTo(done: boolean) {
+    if (!edit || !press?.from || !slide) return;
+    const { x, y } = inPage({ clientX: slide.x, clientY: slide.y });
+    const to = spanAt(x, y);
+    edit.onrange(to ? joined(press.from, to) : press.from, done);
+  }
+  // Near the top or the bottom of the box the page goes along under the drag.
+  let going = 0;
+  function follow() {
+    if (going) return;
+    const step = () => {
+      going = 0;
+      const box = scroller();
+      if (!press?.ranging || !slide || !box) return;
+      const r = box.getBoundingClientRect(), edge = 46;
+      const by = slide.y < r.top + edge ? slide.y - r.top - edge : slide.y > r.bottom - edge ? slide.y - r.bottom + edge : 0;
+      const sideways = box.scrollWidth > box.clientWidth + 2;
+      const across = sideways ? (slide.x < r.left + edge ? slide.x - r.left - edge : slide.x > r.right - edge ? slide.x - r.right + edge : 0) : 0;
+      if (!by && !across) return;
+      box.scrollTop += by / 4; box.scrollLeft += across / 4;
+      reachTo(false);
+      going = requestAnimationFrame(step);
+    };
+    going = requestAnimationFrame(step);
+  }
+  export function up(e: PointerEvent) {
+    if (!edit || !press || e.pointerId !== press.id) return;
+    const { writing, ontap, onrange, onpitch } = edit;
+    clearTimeout(hold);
+    const was = press;
+    if (was.pull) {
+      press = null; aimed = null;
+      const { el, steps, id } = was.pull;
+      if (steps) {
+        // (stands moved until the page is drawn again)
+        if (el) undos.push(() => el.removeAttribute("transform"));
+        onpitch?.(id, steps);
+        return;
+      }
+      el?.removeAttribute("transform");
+      if (was.moved) return;
+    }
+    if (was.aiming && drawn) {
+      // Written where the finger was let go: at the time it was put down on.
+      press = null; aimed = null;
+      const r = root!.getBoundingClientRect(), x = was.x - r.left, y = e.clientY - r.top;
+      ontap({ x, y, shift: false, ctrl: false, note: null, onHead: false, sign: null, where: staffAt(drawn, bars, rows, x, y), drawn });
+      return;
+    }
+    if (writing) aimed = null;
+    const pulled = was.ranging && !!slide;
+    if (pulled) reachTo(true); else if (was.ranging && !was.handle && was.from) onrange(was.from, true);
+    press = null; slide = null;
+    if (pulled || was.moved || (was.ranging && !was.handle) || !drawn) return;
+    const { x, y } = inPage(e);
+    // On a head, hollow or not, the head is meant; near one, it is meant
+    // unless a sign is nearer still; a whole-bar rest is meant where it is drawn.
+    const on = headUnder(drawn, x, y, was.kind === "mouse" ? 1 : 3);
+    const target = on ? null : (e.target as Element).closest?.("g.rest, g.mRest");
+    const direct = on ?? (target && drawn.heads.has(target.id) ? target.id : null);
+    const near = reach(was.kind);
+    const found = direct ? null : signAt(drawn, x, y, near / 2);
+    const note = direct ?? (found ? null : headUnder(drawn, x, y, around(was.kind)));
+    // While writing only a tap on a note's own head takes it; beside it, a
+    // note is written (a drum a space above a drum is a chord).
+    const onHead = !!headUnder(drawn, x, y, 0, (id) => rests.has(id));
+    ontap({ x, y, shift: was.shift, ctrl: was.ctrl, note, onHead, sign: found ? heldBy(drawn.signs, found, bars) : null, where: staffAt(drawn, bars, rows, x, y), drawn });
+  }
+  export function cancel(e: PointerEvent) {
+    if (!press || e.pointerId !== press.id) return;
+    clearTimeout(hold);
+    // (a browser that takes the finger back for itself mid-pull: the note goes back)
+    press.pull?.el?.removeAttribute("transform");
+    aimed = null;
+    if (press.ranging && slide) reachTo(true);
+    press = null; slide = null;
+  }
+  export function leave() { if (!press) aimed = null; }
+
+  /** A press that selects, aims or pulls: the box must not scroll or turn under it. */
+  export function busy(): boolean { return !!press && (press.ranging || !!press.aiming || !!press.pull); }
+  /** As `busy`, and a pen on the glass, which never scrolls. */
+  export function holding(): boolean { return !!press && (busy() || press.kind === "pen"); }
+  /** Two fingers came down: whatever one was doing is let go. */
+  export function drop() { clearTimeout(hold); press?.pull?.el?.removeAttribute("transform"); press = null; aimed = null; }
+
+  /** Where the bars and notes are on the page shown, measured now if they
+   *  were not yet; null for a page drawn as a flat picture. */
+  export function geometry(): Drawn | null {
+    if (!drawn) placesNow();
+    return drawn;
+  }
+
+  /** Show at once what these edits will do; what is returned takes it back. */
+  export function foretell(ops: Op[]): () => void {
+    const layer = current;
+    if (!layer || layer.kind !== "dom" || !root) return () => {};
+    const p = (op: Op) => rows.find((r) => r.part === op.part)?.p ?? 0;
+    const undo = foretold(layer.el, ops, (op: Op, note) => `n-${p(op)}-${op.measure}-${note}`);
+    if (!drawn) { undos.push(undo); return () => { if (current === layer) undo(); }; }
+    const seen = ghostsOf(drawn, bars, rows, ops), had = ghosts;
+    ghosts = [...ghosts, ...seen.ghosts];
+    const faded = seen.over.map((id) => layer.el.querySelector<SVGGElement>(`#${CSS.escape(id)}`)).filter((el) => !!el);
+    for (const el of faded) el.style.opacity = "0.25";
+    const back = () => { undo(); for (const el of faded) el.style.opacity = ""; };
+    undos.push(back);
+    return () => { if (current !== layer) return; back(); ghosts = had; };
+  }
+
+  /** Bring a bar into sight in the box the page scrolls in, with room over and under it. */
+  export function show(measure: number) {
+    const box = scroller(), d = geometry();
+    if (!box || !root || !d) return;
+    const all = d.staves.filter((s) => s.measure <= measure && measure < s.upTo);
+    if (!all.length) return;
+    const r = root.getBoundingClientRect(), b = box.getBoundingClientRect(), pad = 5 * d.space;
+    const top = r.top - b.top + Math.min(...all.map((s) => s.ys[0])) - pad, bottom = r.top - b.top + Math.max(...all.map((s) => s.ys[s.ys.length - 1])) + pad;
+    if (top < 0) box.scrollTop += top;
+    else if (bottom > box.clientHeight) box.scrollTop += Math.min(top, bottom - box.clientHeight);
+    const left = r.left - b.left + all[0].left, right = r.left - b.left + all[0].right;
+    if (left < 0) box.scrollLeft += left - 20; else if (right > box.clientWidth) box.scrollLeft += right - box.clientWidth + 20;
+  }
+</script>
+
+{#snippet note(g: Ghost)}
+  {#if g.rest}<rect x={-g.space * 0.45} y={-g.space * 0.9} width={g.space * 0.9} height={g.space * 1.8} rx={g.space * 0.3} />
+  {:else if g.head === "x" || g.head === "cross"}<path d={`M${-g.space * 0.5} ${-g.space * 0.5}L${g.space * 0.5} ${g.space * 0.5}M${-g.space * 0.5} ${g.space * 0.5}L${g.space * 0.5} ${-g.space * 0.5}`} class="stroke" />
+  {:else}<ellipse rx={g.space * 0.62} ry={g.space * 0.45} transform="rotate(-20)" class:hollow={!g.filled} style:stroke-width={g.space * 0.18} />{/if}
+  {#if g.stem && !g.rest}{@const sx = g.stem > 0 ? g.space * 0.56 : -g.space * 0.56}<line class="stem" x1={sx} x2={sx} y1={0} y2={-g.stem * g.space * 3.4} style:stroke-width={Math.max(1.2, g.space * 0.13)} />{/if}
+{/snippet}
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="page paper {paper}" class:writing={!!edit?.writing} class:taps={!edit && !!ontapbar} bind:this={root}
+  style:width={`${w}px`} style:height={`${h}px`} data-page={preview.page} data-drawn={shown} onclick={tapBar}>
+  <div class="stack" bind:this={stack}></div>
+
+  {#if marks || doubts.length || heard}
+    <svg class="marks" viewBox={`0 0 ${K} ${K * aspect}`} preserveAspectRatio="none" aria-hidden="true">
+      {#each doubts as r}
+        <rect class="doubt-mark" x={r.x0 * K} y={r.y0 * K - 6} width={(r.x1 - r.x0) * K} height={(r.y1 - r.y0) * K + 12} rx="3" />
+      {/each}
+      {#if heard}<rect class="heard-mark" data-heard x={heard.x0 * K} y={heard.y0 * K - 4} width={(heard.x1 - heard.x0) * K} height={(heard.y1 - heard.y0) * K + 8} rx="4" />{/if}
+      {#if marks}
+        <MarkArt items={marks.items} {night} hide={marks.hide} {K} />
+        {#if marks.ghost.length}<MarkArt items={marks.ghost} {night} {K} faint />{/if}
+        {#if marks.live}
+          {@const live = marks.live}
+          <path class:highlighter={live.highlighter} class:night d={live.d} fill={live.fill ? live.colour : "none"}
+            stroke={live.fill ? "none" : live.colour} stroke-width={live.width} stroke-linecap="round" stroke-linejoin="round" />
+        {/if}
+        {#if marks.picked}
+          {@const picked = marks.picked}
+          <rect class="picked" x={picked.rect.x0 * K} y={picked.rect.y0 * K} width={(picked.rect.x1 - picked.rect.x0) * K}
+            height={(picked.rect.y1 - picked.rect.y0) * K} rx="2" />
+          {#each picked.handles as hd}
+            <circle class="handle-mark" data-handle={hd.kind} cx={hd.x * K} cy={hd.y * K} r={handle} />
+          {/each}
+        {/if}
+      {/if}
+    </svg>
+  {/if}
+
+  {#if toned.length}
+    <svg class="tones" viewBox={`0 0 1 ${aspect}`} preserveAspectRatio="none" aria-hidden="true">
+      {#each toned as m (m.span.first)}
+        <rect class={`bar ${m.tone ?? ""}`} class:noted={m.noted} class:on={m.on} data-bar={m.span.first} data-upto={m.span.last} data-tone={m.tone ?? ""}
+          x={m.x} y={m.y} width={m.w} height={m.h} rx="0.004" />
+      {/each}
+    </svg>
+  {/if}
+
+  {#if edit}
+    <svg class="over" viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden="true">
+      {#each doubtBoxes as r}<rect class="doubt" x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
+      {#each shortBoxes as r}<rect class="short" x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
+      {#each heardBoxes as r}<rect class="heard" data-heard={edit.heard} x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
+      {#each boxes as r}<rect class="range" x={r.x} y={r.y} width={Math.max(r.w, 4)} height={r.h} rx="4" />{/each}
+      {#if signBox}<rect class="range" x={signBox.x - 5} y={signBox.y - 5} width={signBox.w + 10} height={signBox.h + 10} rx="4" />{/if}
+      {#each ghosts as g}
+        <g class="ghost" transform={`translate(${g.x} ${g.y})`} data-ghost>{@render note(g)}</g>
+      {/each}
+      {#if aimed}
+        {@const a = aimed}
+        <g class="aim" transform={`translate(${a.x} ${a.y})`} data-aim>
+          {#if a.head !== "none"}<g class="aim-head">{@render note(a)}</g>{/if}
+          {#if a.label}
+            {@const wide = a.label.length * 7.4 + 18}
+            <g class="aim-label" transform={`translate(0 ${-Math.max(2.6 * a.space, 26)})`}><rect x={-wide / 2} y={-13} width={wide} height={24} rx={12} /><text y={4} text-anchor="middle">{a.label}</text></g>
+          {/if}
+        </g>
+      {/if}
+      {#if caretAt}<line class="caret" x1={caretAt.x} x2={caretAt.x} y1={caretAt.y} y2={caretAt.y + caretAt.h} />{/if}
+      {#if boxes.length}
+        {@const first = boxes[0]}{@const last = boxes[boxes.length - 1]}
+        <g class="handle" data-end="start" transform={`translate(${first.x} ${first.y})`}><circle r="22" class="hit" /><circle r="7" /><line y2={first.h} /></g>
+        <g class="handle" data-end="end" transform={`translate(${last.x + last.w} ${last.y + last.h})`}><circle r="22" class="hit" /><circle r="7" /><line y2={-last.h} /></g>
+      {/if}
+    </svg>
+  {/if}
+</div>
+
+<style>
+  .paper { position: relative; background: #FFFFFF; box-shadow: 0 1px 8px rgba(0, 0, 0, .35); overflow: hidden; }
+  .paper.warm { background: #F4ECD8; }
+  .paper.night { background: #0E0F12; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08); }
+  .paper.writing { cursor: crosshair; }
+  .paper.taps { cursor: pointer; }
+  .stack { position: absolute; inset: 0; }
+  .night :global(.ink) { filter: invert(1) hue-rotate(180deg); }
+  .warm :global(canvas.ink) { mix-blend-mode: multiply; }
+  .night :global(canvas.ink) { mix-blend-mode: screen; }
+  .stack :global(.ink) { position: absolute; inset: 0; color: #000; }
+  .stack :global(canvas.ink) { width: 100%; height: 100%; display: block; }
+  .stack :global(.ink.off) { content-visibility: hidden; visibility: hidden; pointer-events: none; }
+  .stack :global(.ink svg) { display: block; width: 100%; height: 100%; }
+  .stack :global(.ink g.sel) { color: var(--accent); fill: var(--accent); }
+  .stack :global(.ink g.waiting) { color: var(--accent); fill: var(--accent); opacity: .55; }
+
+  /* Play: markings, doubtful bars and the bar heard, in page fractions */
+  .marks, .tones { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: hidden; pointer-events: none; }
+  .doubt-mark { fill: oklch(0.693 0.096 38 / .16); stroke: oklch(0.6 0.12 38); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+  .heard-mark { fill: var(--accent); opacity: .2; }
+  .night .heard-mark { opacity: .38; }
+  .picked { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+  .handle-mark { fill: #FFFFFF; stroke: var(--accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+  .highlighter { opacity: 0.4; mix-blend-mode: multiply; }
+  .highlighter.night { mix-blend-mode: screen; opacity: 0.45; }
+
+  /* Check: a colour on the bars something is said about */
+  .bar { fill: transparent; stroke: none; vector-effect: non-scaling-stroke; }
+  .bar.good { fill: var(--good); fill-opacity: .2; }
+  .bar.critical { fill: var(--critical); fill-opacity: .24; }
+  .bar.unclear { fill: #6b7280; fill-opacity: .26; }
+  .bar.doubt { fill: oklch(0.693 0.096 38 / .12); stroke: oklch(0.6 0.12 38); stroke-width: 1px; stroke-dasharray: 5 4; }
+  .bar.noted { stroke: #4b5563; stroke-width: 1.5px; stroke-dasharray: 6 4; }
+  .bar.on { stroke: var(--accent); stroke-width: 2.5px; stroke-dasharray: none; }
+  .bar.on:not(.good, .critical, .unclear) { fill: var(--accent); fill-opacity: .13; }
+
+  /* Edit: the selection, the place the next note goes, notes about to be written */
+  .over { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+  .range { fill: var(--accent); fill-opacity: .13; stroke: var(--accent); stroke-opacity: .55; stroke-width: 1; }
+  .heard { fill: var(--accent); fill-opacity: .2; }
+  .short { fill: var(--caution); fill-opacity: .1; stroke: var(--caution); stroke-dasharray: 5 4; }
+  .doubt { fill: oklch(0.693 0.096 38 / .12); stroke: oklch(0.6 0.12 38); stroke-dasharray: 5 4; }
+  .ghost { fill: var(--accent); stroke: var(--accent); }
+  .aim { fill: var(--accent); stroke: var(--accent); }
+  .aim-head { opacity: .5; }
+  .hollow { fill: none; }
+  .stroke { fill: none; stroke-width: 2.5; stroke-linecap: round; }
+  .stem { stroke-linecap: round; }
+  .aim-label rect { fill: var(--accent); stroke: none; }
+  .aim-label text { fill: var(--accent-ink); stroke: none; font: 600 13px/1 var(--font-ui); }
+  .caret { stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; }
+  .handle { pointer-events: all; cursor: ew-resize; touch-action: none; }
+  .handle circle { fill: #FFFFFF; stroke: var(--accent); stroke-width: 2.5; }
+  .handle .hit { fill: transparent; stroke: none; }
+  .handle line { stroke: var(--accent); stroke-width: 2; pointer-events: none; }
+</style>
