@@ -80,7 +80,7 @@ again or the network comes back; there is no timer, so not at the very moment.
 The headphones play the piece from the first bar of the page shown. The bar
 that sounds is marked, and the page turns when the music gets there. A tap on
 a bar goes on from there, so while you listen a tap does not turn the page; a
-swipe, a key or a pedal does. Slower and faster, a click on every beat and, in
+swipe, a key or a pedal does. The tempo in beats a minute, a click on every beat and, in
 a score, which instruments sound are beside the button. They fold away to a
 corner with the first turn; the sliders bring them back. It always follows the
 engraving: from the scan it changes to it.

@@ -14,32 +14,28 @@ operations and every bar a person touched, before and after.
 
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
-import re
-import threading
 import time
-from collections import OrderedDict
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel
 
 from .. import blank, edits, formats, front_matter, one_part, passages, sounding
 from .. import notes as notes_mod
+from ..review import numbered
 from ..review import order as reading_order
-from . import auth, details, one_page, viewer
+from . import auth, desk, details, viewer
 from .drawings import Drawings
 from .store import Store
 
 # The record of an edit, kept beside the version it made and never copied to
 # a version made from that one.
 EDITS = "edits.json"
-_MEASURE_ID = re.compile(r'id="(m-\d+-\d+)"')
 NOT_READ = ("This file was imported, not read from a scan: no engine checked it, so it "
             "has no doubts of its own.")
 
@@ -87,68 +83,8 @@ class PartsWanted(BaseModel):
     parts: list[str]
 
 
-class _Sessions:
-    """The last few lists of edits replayed, so that one more edit, or one
-    undone, does not replay the whole list and lay the score out again."""
-
-    def __init__(self, keep: int = 24) -> None:
-        self.keep = keep
-        self.held: OrderedDict[str, dict] = OrderedDict()
-        self.lock = threading.Lock()
-
-    @staticmethod
-    def key(version_id: str, ops: list[dict]) -> str:
-        return hashlib.sha256((version_id + json.dumps(ops, sort_keys=True)).encode()).hexdigest()
-
-    def get(self, key: str) -> dict | None:
-        with self.lock:
-            found = self.held.get(key)
-            if found is not None:
-                self.held.move_to_end(key)
-            return found
-
-    def put(self, key: str, value: dict) -> dict:
-        with self.lock:
-            self.held[key] = value
-            while len(self.held) > self.keep:
-                self.held.popitem(last=False)
-        return value
-
-
-def replay(sessions: _Sessions | None, version_id: str, source: Path, ops: list[dict]) -> dict:
-    """The version with `ops` applied: {"tree" (marked), "said", "select"}.
-    Raises HTTPException 409 naming the operation that was refused."""
-    key = _Sessions.key(version_id, ops)
-    found = sessions.get(key) if sessions else None
-    if found is not None:
-        return found
-    start, state = 0, None
-    if sessions and ops:
-        state = sessions.get(_Sessions.key(version_id, ops[:-1]))
-        start = len(ops) - 1 if state is not None else 0
-    if state is None:
-        tree = edits.begin(ET.parse(source))
-        state = {"tree": tree, "origin": tree, "said": [], "select": []}
-    tree = copy.deepcopy(state["tree"])
-    said, select = list(state["said"]), list(state["select"])
-    for at in range(start, len(ops)):
-        try:
-            done = edits.apply(tree, ops[at])
-        except edits.Refused as refused:
-            raise HTTPException(409, {"message": str(refused), "op": at}) from None
-        said.append(done.said)
-        select = done.select
-    made = {"tree": tree, "origin": state["origin"], "said": said, "select": select}
-    if "views" in state:
-        was, now = edits.origins(state["tree"]), edits.origins(tree)
-        made["views"] = {how: {"starts": one_page.moved(view["starts"], was, now), "pages": {},
-                               "lines": one_page.moved(view["lines"], was, now), "was": view["was"]}
-                         for how, view in state["views"].items()}
-    return sessions.put(key, made) if sessions else made
-
-
 def install(app: FastAPI, store: Store, settings, require_device, drawings: Drawings) -> None:
-    sessions = _Sessions()
+    work = desk.Desk()
 
     def piece_row(device: auth.Device, piece_id: str):
         with store.db(write=False) as db:
@@ -168,7 +104,7 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         return row
 
     def report_of(row) -> dict:
-        return json.loads(store.blob_path(row["doubts_sha"]).read_text(encoding="utf-8"))
+        return numbered(json.loads(store.blob_path(row["doubts_sha"]).read_text(encoding="utf-8")))
 
     def pages_of(report: dict) -> list[dict]:
         pages = report.get("pages")
@@ -282,130 +218,68 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
 
     # ------------------------------------------------------------- editor
 
-    def laid_out(row, state: dict, how: viewer.Print) -> dict:
-        """Where the pages of the edited file begin, drawn this way, and the
-        pages of it drawn so far."""
-        views = state.setdefault("views", {})
-        if how not in views:
-            index = app.state.view_of(row, how)
-            starts, lines, seen = {}, [], None
-            for page, bar, _staff, left, _right, _top, _bottom in index["boxes"]:
-                starts.setdefault(page, bar)
-                if bar not in lines and (seen is None or page != seen[0] or left < seen[1] - 1e-6):
-                    lines.append(bar)
-                seen = (page, left)
-            was, now = list(range(len(index["numbers"]))), edits.origins(state["tree"])
-            first = sorted(starts.values()) or [0]
-            views[how] = {"starts": one_page.moved(first, was, now), "pages": {},
-                          "lines": one_page.moved(lines, was, now), "was": first}
-        return views[how]
+    class Shelf:
+        """What the editor's desk is handed of the version it works on."""
 
-    def drawn(row, state: dict, how: viewer.Print, page: int, measure: int | None
-              ) -> tuple[int, str]:
-        """The page asked for, or the one a bar is on: its number from 0 and
-        the drawing.  Only that page is drawn (`one_page`)."""
-        tree = state["tree"]
-        if not edits.origins(tree):
-            return 0, ""
+        def __init__(self, row) -> None:
+            self.row, self.id = row, row["id"]
+
+        def source(self) -> ET.ElementTree:
+            return ET.parse(store.blob_path(self.row["musicxml_sha"]))
+
+        def spans(self) -> list[dict]:
+            return pages_of(report_of(self.row))
+
+        def index(self, how: viewer.Print) -> dict:
+            return app.state.view_of(self.row, how)
+
+        def page(self, how: viewer.Print, page: int) -> str:
+            return app.state.view_page(self.row, how, page)
+
+        def title(self) -> str:
+            return drawings.title(self.row)
+
+    def replayed(row, ops: list[dict]) -> dict:
         try:
-            view = laid_out(row, state, how)
-            while True:
-                starts = view["starts"]
-                at = min(max(page if measure is None else one_page.page_of(starts, measure), 0),
-                         len(starts) - 1)
-                first = starts[at]
-                if first not in view["pages"]:
-                    bars = len(edits.origins(tree))
-                    end = starts[at + 1] if at + 1 < len(starts) else bars
-                    before = [*view["was"], len(edits.origins(state["origin"]))]
-                    if (first, end) in zip(before, before[1:]) and one_page.same(
-                            tree, state["origin"], first, end):
-                        view["pages"][first] = app.state.view_page(row, how, before.index(first) + 1)
-                        continue
-                    # A bar being written into holds one note at first, and
-                    # Verovio draws it as narrow as that note: too narrow to
-                    # tap the next one in beside it.  The widest minimum
-                    # Verovio allows, and only while there is such a bar.
-                    short = any(first <= f["measure"] < end and f["edited"]
-                                for f in edits.flags(tree, only_edited=True))
-                    view["pages"][first], view["starts"] = how.page(
-                        tree, drawings.title(row), starts, at, view["lines"],
-                        {"measureMinWidth": 30} if short else None)
-                # A page that holds less than it was thought to hands its last
-                # bars on, and the bar wanted may be one of them.
-                if measure is None or one_page.page_of(view["starts"], measure) == at:
-                    return at, view["pages"][first]
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from None
+            return work.replay(Shelf(row), ops)
+        except desk.Stopped as stopped:
+            raise HTTPException(409, {"message": str(stopped), "op": stopped.op}) from None
 
     @app.post("/api/versions/{version_id}/edit/preview")
-    def preview(version_id: str, body: Preview, device: auth.Device = Depends(require_device)):
+    def preview(version_id: str, body: Preview, background: BackgroundTasks,
+                device: auth.Device = Depends(require_device)):
         """The version with a list of edits applied, drawn: one page of it,
         the bars on that page as the editor needs them, and every bar that
-        does not add up.  Nothing is stored.  An edit that cannot be applied
-        is refused (409, with which one) and the list is to go without it.
+        does not add up (`desk.Desk.preview`).  Nothing is stored.  An edit
+        that cannot be applied is refused (409, with which one) and the list
+        is to go without it.
         """
         row = version_row(device, version_id)
-        state = replay(sessions, version_id, store.blob_path(row["musicxml_sha"]), body.ops)
-        select = state["select"]
-        tree = state["tree"]
-        parts = [p.get("id") for p in tree.getroot().findall("part")]
-        focus = body.focus
-        if focus is None and body.page is None and select:
-            focus = Focus(part=parts.index(select[0][0]) if select[0][0] in parts else 0,
-                          measure=select[0][1])
-        if focus is None and body.page is None and body.ops and parts:
-            # An edit that leaves no note to select (a text, a time, a bar
-            # taken out) is still at a bar, and that bar's page is the one
-            # to show: without this every such press went back to page 1.
-            last = body.ops[-1]
-            at = last.get("to", last.get("measure"))
-            if isinstance(at, int):
-                focus = Focus(part=parts.index(last["part"]) if last.get("part") in parts else 0,
-                              measure=min(max(at, 0), len(edits.origins(tree)) - 1))
+        state = replayed(row, body.ops)
         try:
-            how = viewer.Print.of(**{"profile": "page", **body.view})
-        except (LookupError, ValueError) as exc:
+            made = work.preview(Shelf(row), body.ops, body.page,
+                                body.focus.model_dump() if body.focus else None, body.view)
+        except LookupError as exc:
+            raise HTTPException(422, str(exc.args[0] if exc.args else exc)) from None
+        except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
-        except TypeError:
-            raise HTTPException(422, "A page cannot be drawn that way.") from None
-        at, svg = drawn(row, state, how, (body.page or 1) - 1,
-                        focus.measure if focus is not None and body.page is None else None)
-        # Verovio draws the parts' bars as one measure carrying the first
-        # part's id; the bars of every part at those places are sent.
-        places = {int(found.split("-")[2]) for found in _MEASURE_ID.findall(svg)}
-        bars = edits.model(tree, {edits.measure_id(p, m) for p in range(len(parts))
-                                  for m in places})
-        counted = edits.origins(tree)
-        spans = pages_of(report_of(row))
-        spans = edits.spans(spans, tree) if spans else []
-        return {
-            "pages": len(state["views"][how]["starts"]) if svg else 0, "page": at + 1, "svg": svg, "bars": bars,
-            "measures": len(counted), "parts": parts,
-            "origins": counted,
-            # the first bar after the page, and what the parts are called
-            "through": ([*state["views"][how]["starts"], len(counted)][at + 1] if svg else 0),
-            "names": [(tree.getroot().findtext(f"part-list//score-part[@id='{p}']/part-name") or "").strip()
-                      for p in parts],
-            "shorts": [(tree.getroot().findtext(f"part-list//score-part[@id='{p}']/part-abbreviation") or "").strip()
-                       for p in parts],
-            "numbers": [m.get("number") for m in tree.getroot().find("part").findall("measure")]
-            if parts else [],
-            "flags": edits.flags(tree), "said": state["said"],
-            # the piece's details and its movements as the edits leave them
-            "front": front_matter.describe(tree),
-            "select": [edits.note_id(parts.index(p), m, n) for p, m, n in select if p in parts],
-            "scan_pages": [next((s.get("page") for s in spans if 0 <= k - s["first_measure"]
-                                 < s["measures"]), None)
-                           for k in range(len(counted))] if spans else [],
-        }
+        # The copy the next edit is made on, while the person looks at this one.
+        background.add_task(desk.copy_ahead, state)
+        return made
+
+    @app.get("/api/versions/{version_id}/edit/desk")
+    def given(version_id: str, device: auth.Device = Depends(require_device)):
+        """A version as a device needs it to edit it by itself (`desk`)."""
+        shelf = Shelf(version_row(device, version_id))
+        return {"music": store.blob_path(shelf.row["musicxml_sha"]).read_text(encoding="utf-8"),
+                "title": shelf.title(), "spans": shelf.spans()}
 
     @app.post("/api/versions/{version_id}/edit/copy")
     def copied(version_id: str, body: Copy, device: auth.Device = Depends(require_device)):
         """A range of the edited file as a passage the device keeps and sends
         back with a `paste`, for this piece or another (`passages.copied`)."""
         row = version_row(device, version_id)
-        state = replay(sessions, version_id, store.blob_path(row["musicxml_sha"]), body.ops)
+        state = replayed(row, body.ops)
         try:
             return passages.copied(state["tree"], body.range)
         except edits.Refused as refused:
@@ -421,7 +295,7 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
     def sounds(version_id: str, body: Sounded, device: auth.Device = Depends(require_device)):
         """The edited file as times, to be played back (`sounding.sound`)."""
         row = version_row(device, version_id)
-        state = replay(sessions, version_id, store.blob_path(row["musicxml_sha"]), body.ops)
+        state = replayed(row, body.ops)
         if "sound" not in state:
             state["sound"] = sounding.sound(state["tree"])
         return state["sound"]
@@ -444,7 +318,10 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         version_id = row["id"]
         body = Edit(ops=ops)
         source = store.blob_path(row["musicxml_sha"])
-        state = replay(None, version_id, source, body.ops)
+        try:
+            state = desk.Desk(keep=0).replay(Shelf(row), body.ops)
+        except desk.Stopped as stopped:
+            raise HTTPException(409, {"message": str(stopped), "op": stopped.op}) from None
         tree = state["tree"]
         parent = ET.parse(source)
         made = edits.record(parent, tree, body.ops, state["said"], version_id)
@@ -495,13 +372,9 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
             details.sync(db, row["piece_id"], music, person=details.touched(body.ops))
         # The editor goes on in the version it just made, at the page it was
         # on, without the whole piece being drawn first.
-        before = sessions.get(_Sessions.key(version_id, body.ops))
+        before = work.kept(version_id, body.ops)
         if before and "views" in before:
-            tree = edits.begin(tree)
-            # (no page is "as it was": the new version has not been drawn)
-            sessions.put(_Sessions.key(fresh, []), {
-                "tree": tree, "origin": tree, "said": [], "select": [],
-                "views": {how: {**view, "was": []} for how, view in before["views"].items()}})
+            work.renamed(before, fresh)
         drawings.ahead(fresh)
         return {"version": fresh, "said": state["said"], "flags": made["flags"],
                 "bars": len(made["bars"])}

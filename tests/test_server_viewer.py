@@ -2,6 +2,7 @@
 only ever added or removed and follow their bar into a new version, and set
 lists.  No engine: a worker's result is posted by hand."""
 
+import json
 import re
 import sqlite3
 from pathlib import Path
@@ -1139,3 +1140,13 @@ def test_the_dashed_line_after_a_hidden_tempo_is_hidden_with_it():
     assert len(list(viewer.without(copy.deepcopy(tree), ["expression"]).iter("dashes"))) == 2
     assert list(viewer.without(tree, ["tempo"]).iter("dashes")) == []
     assert "text-tempo-9" not in ET.tostring(tree.getroot(), encoding="unicode")
+
+
+def test_the_shapes_pages_were_asked_for_in_outlive_a_restart(tmp_path):
+    """After a deploy nothing was drawn ahead until each device had asked
+    again, and the first to open a piece waited for all of it (2026-12-05)."""
+    from sheeets.server.app import create_app
+    from sheeets.server.config import Settings
+    (tmp_path / "views.json").write_text(json.dumps([{"profile": "s2100x3350", "hide": "part,title"}]), encoding="utf-8")
+    asked = create_app(Settings(data=tmp_path)).state.view_asked
+    assert [(how.profile, how.hide) for how in asked] == [("s2100x3350", ("part", "title"))]

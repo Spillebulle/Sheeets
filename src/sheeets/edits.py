@@ -1734,10 +1734,11 @@ def with_ids(tree: ET.ElementTree) -> ET.ElementTree:
     return drawn
 
 
-def model(tree: ET.ElementTree, only: set[str] | None = None) -> list[dict]:
+def model(tree: ET.ElementTree, only: set[str] | None = None, kept: dict | None = None) -> list[dict]:
     """Bars as the editor needs them: what each is read under, whether it
     adds up, and its notes in file order.  `only` keeps the bars with these
-    ids (the ones on the page shown)."""
+    ids (the ones on the page shown).  `kept` is for the next call: a bar that
+    is, and is read, as it was then is not gone through again."""
     out = []
     for p, part in enumerate(_parts(tree)):
         joined = dict(signs.rests_joined(part))
@@ -1745,6 +1746,12 @@ def model(tree: ET.ElementTree, only: set[str] | None = None) -> list[dict]:
         names = passages.layers(part)
         for m, (measure, frame) in enumerate(zip(part.findall("measure"), frames(part))):
             if only is not None and measure_id(p, m) not in only:
+                continue
+            # (what stands under an octave line is told by the bars before)
+            key = None if kept is None or octaves else (
+                p, m, joined.get(m, 0), repr(frame), repr(names), ET.tostring(measure))
+            if key is not None and key in kept:
+                out.append(kept[key])
                 continue
             state = bar_state(measure, frame)
             events = []
@@ -1810,8 +1817,10 @@ def model(tree: ET.ElementTree, only: set[str] | None = None) -> list[dict]:
                 "staves": frame.staves, "expected": str(state["expected"]),
                 "length": str(state["length"]), "adds_up": state["adds_up"],
                 "voices": state["voices"], "events": events, "texts": texts.listing(measure),
-                "signs": signs.of_bar(part, m), "barlines": signs.barlines_of(measure),
+                "signs": signs.of_bar(part, m, frame), "barlines": signs.barlines_of(measure),
                 "multi_rest": joined.get(m, 0), "pickup": measure.get("implicit") == "yes"})
+            if key is not None:
+                kept[key] = out[-1]
     return out
 
 

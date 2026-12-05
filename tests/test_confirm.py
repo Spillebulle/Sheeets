@@ -273,7 +273,8 @@ def test_the_kinds_answered_are_the_names_the_readers_use():
                                  transcribe.READINGS_DISAGREE)
     assert confirm.RHYTHM == rhythm.KIND and confirm.SAW == witness.KIND
     assert confirm.VOICES == (transcribe.VOICE_RESTS, transcribe.REST_AND_NOTES)
-    assert confirm.HEADS == drawn_bars.HEAD_UNREAD
+    assert confirm.HEADS == drawn_bars.HEAD_UNREAD and confirm.ROLL == rhythm.ROLL_UNPLACED
+    assert confirm.FLICKER == transcribe.SIGNATURE
 
 
 def test_a_confirmed_bar_s_doubt_is_settled_and_keeps_what_it_offers():

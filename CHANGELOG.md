@@ -4,6 +4,17 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.5.0
+
+- Editing is much faster. The page is drawn on your own device, and a press shows at once. The server is only needed to save. Where a device cannot do it, the server draws as before.
+- Playback has its speed in BPM, the piece's own tempo to begin with, and follows the piece when it changes.
+- Play starts at the bar you marked, every time. Moving the mark while it plays goes on from there, and the button stays right.
+- Names over the staff are followed in more places: wood block, bongos, tambourine and others were missed by their short names. Saucer is a new sound.
+- Small notes that show what another player plays are no longer played as yours.
+- Every doubt has a number that stays the same, so you can write "doubt 12". Pressing Show goes to the right page and bar, also for doubts about a whole page or line.
+- The count on a piece is of the doubts left to answer.
+- The server has to be updated to this release too.
+
 ## 0.4.0
 
 - Listen to a piece where you read it: the headphones in the viewer play it, mark the bar that sounds and turn the page. Tap a bar to go on from there.

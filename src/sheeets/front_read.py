@@ -49,7 +49,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import instruments
+from . import instruments, staff_text
 from .front_matter import numbered
 
 ROLES = ("title", "subtitle", "composer", "arranger", "lyricist", "part", "rights",
@@ -207,6 +207,7 @@ class Reading:
     movements: list[Movement] = field(default_factory=list)
     pages: list[PageSeen] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    opening: Movement | None = None       # a heading over the first tempo: a movement's if others are headed so
     letters: int = 0                      # capital letters standing alone (rehearsal marks)
     lists: dict[str, list[str]] = field(default_factory=dict)   # a player's heading: what they play (`player_lists`)
 
@@ -558,6 +559,8 @@ def _pdf_lines(source, index: int, dpi: float, page: int) -> list[Line] | None:
     out: list[Line] = []
     for block in blocks:
         for row in block.get("lines", []):
+            if staff_text.sideways(row, sheet):
+                continue
             spans = [s for s in row.get("spans", []) if s.get("text", "").strip()
                      and not any(m in s.get("font", "").casefold() for m in _MUSIC_FONTS)]
             # Things set on one baseline at the two margins are one "line" to
@@ -750,11 +753,14 @@ def classify(lines: list[Line], detected, first_page: bool, reading: Reading) ->
     head = [line for line in lines if line.region == "head"]
     used: set[int] = set()
 
+    titled = _over_their_tempi(lines, systems, space)
     # Tempo words: over the start of a system, one of the list.
     tempi: dict[int, Line] = {}
     for line in lines:
         if line.region not in ("head", "gap") or line.system is None:
             continue
+        if any(line is title for title, _tempo in titled.values()):
+            continue                    # "Scherzo" over "Presto" is what the movement is called
         staff = systems[line.system].staves[0]
         # A marking of three lines over a rehearsal letter stands fifteen
         # spaces up (measured on a real part); the list of words is what keeps
@@ -828,6 +834,15 @@ def classify(lines: list[Line], detected, first_page: bool, reading: Reading) ->
             plain = [line for line in plain if staff.top - line.box[3] <= 7 * space
                      and _align(line, left, right) == "centre"]
         chosen = None
+        if k in titled and cues and not strong:
+            chosen = titled[k][0]
+            movement = Movement(page, k, "", chosen.text, sure=_sure(chosen), cues=[OVER_ITS_TEMPO, *cues],
+                                confidence=round(chosen.confidence, 3),
+                                box=_fraction(chosen.box, width, height), source=chosen.source)
+            used.add(id(chosen))
+            headings.append((chosen, movement))
+            reading.movements.append(movement)
+            continue
         numerals = [line for line in over if _numeral_like(line.text)
                     and _align(line, left, right) in ("centre", "left")]
         if not strong and numerals and cues:
@@ -861,6 +876,12 @@ def classify(lines: list[Line], detected, first_page: bool, reading: Reading) ->
             headings.append((chosen, movement))
         reading.movements.append(movement)
 
+    if first_page and 0 in titled:
+        title = titled[0][0]
+        reading.opening = Movement(page, 0, "", title.text, first=True, sure=_sure(title),
+                                   cues=["headed as the later movements are"],
+                                   confidence=round(title.confidence, 3), tempo=titled[0][1].text,
+                                   box=_fraction(title.box, width, height), source=title.source)
     if first_page:
         _first_page(head, lines, detected, left, right, used, item, reading, headings, tempi)
     else:
@@ -907,6 +928,39 @@ def classify(lines: list[Line], detected, first_page: bool, reading: Reading) ->
                               joined.page, "foot", None, joined.height, joined.source)
         if first_page:
             item("rights", joined)
+
+
+OVER_ITS_TEMPO = "a heading in larger type right over the tempo it begins with"
+
+
+def _over_their_tempi(lines: list[Line], systems, space: float) -> dict[int, tuple[Line, Line]]:
+    """system -> (heading, tempo) where a PDF's own text sets a few words in
+    larger type straight over a tempo, at one left edge: "Scherzo" over
+    "Presto (♩ = 180)".  Only from text a file states: a size read off a
+    picture is not sure to a tenth."""
+    out: dict[int, tuple[Line, Line]] = {}
+    for tempo in lines:
+        k = tempo.system
+        if k is None or tempo.source == "ocr" or tempo.region not in ("head", "gap") or not tempo_in(tempo.text):
+            continue
+        staff = systems[k].staves[0]
+        if not staff.x0 - 3 * space <= tempo.box[0] <= staff.x0 + 0.3 * (staff.x1 - staff.x0):
+            continue
+        for line in lines:
+            if line is not tempo and line.system == k and line.source == tempo.source                     and abs(line.box[0] - tempo.box[0]) <= 0.5 * space                     and 1.05 * tempo.height <= line.height <= 2 * tempo.height                     and 0 < tempo.box[3] - line.box[3] <= 3.5 * tempo.height                     and line.text[:1].isupper() and sum(c.isalpha() for c in line.text) >= 4                     and "=" not in line.text and not instrument_in(line.text):
+                out[k] = (line, tempo)
+    return out
+
+
+def _opening(reading: Reading) -> None:
+    """The first movement's heading, known by the later ones': a line over the
+    first tempo of a piece with one movement may be anything."""
+    first = reading.opening
+    if first is None or any(m.first for m in reading.movements)             or not any(OVER_ITS_TEMPO in m.cues for m in reading.movements):
+        return
+    reading.items = [i for i in reading.items if not (
+        i.role == "other" and i.page == first.page and i.text == first.title)]
+    reading.movements.insert(0, first)
 
 
 def _first_page(head, lines, detected, left, right, used, item, reading, headings, tempi) -> None:
@@ -1188,6 +1242,7 @@ def read(source, pages=None, dpi: float | str = 300.0, progress=None) -> Reading
                     reading.lists.setdefault(head, names)
         except Exception as exc:    # the words are a bonus; a page that fails is said
             reading.warnings.append(f"page {index + 1}: the front matter was not read ({exc})")
+    _opening(reading)
     _in_order(reading)
     _book(reading)
     return reading

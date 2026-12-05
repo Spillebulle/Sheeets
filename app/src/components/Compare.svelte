@@ -6,7 +6,7 @@
   import DoubtChoices from "./DoubtChoices.svelte";
   import type { Choice, Look } from "../lib/choices";
   import { about } from "../lib/about";
-  import type { Doubt } from "../lib/doubts";
+  import { numberOf, type Doubt } from "../lib/doubts";
   import type { Answer } from "../lib/feedback";
 
   let { doubt, look, scanUrl, pieceId, busy = false, left, onchoose, onstate, oninstrument, onmove, onclose, onfix }: {
@@ -24,7 +24,7 @@
   <div class="sheet" role="dialog" aria-modal="true" aria-label={`${where}: compare`} tabindex="-1" onclick={(e) => e.stopPropagation()}>
     <header>
       <div class="grow">
-        <div class="where">{where}{#if doubt.page && doubt.number}<span class="dim"> · page {doubt.page}</span>{/if}</div>
+        <div class="where">{#if doubt.no}<span class="dim">{numberOf(doubt)} · </span>{/if}{where}{#if doubt.page && doubt.number}<span class="dim"> · page {doubt.page}</span>{/if}</div>
         <div class="what"><b>{said.title}</b> {said.text}</div>
       </div>
       <span class="figure left">{left} to answer</span>

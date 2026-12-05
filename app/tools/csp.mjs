@@ -25,9 +25,11 @@ const found = await page.evaluate(async () => {
   document.body.append(box);
   const stroke = getComputedStyle(box.querySelector("path")).stroke;
   box.remove();
-  return { style: policy.split(";").find((p) => p.includes("style-src")), stroke };
+  // The editor's Python and its engraver are WebAssembly (`src/desk/`).
+  const wasm = await WebAssembly.compile(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])).then(() => true, () => false);
+  return { wasm, style: policy.split(";").find((p) => p.includes("style-src")), stroke };
 });
 console.log(found);
 await browser.close().catch(() => {});
 app.kill();
-process.exit(found.stroke === "none" ? 1 : 0);
+process.exit(found.stroke === "none" || !found.wasm ? 1 : 0);

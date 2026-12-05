@@ -3,8 +3,9 @@
   // with the edits that are not saved yet.  And while it is read (`onclose`): then
   // the controls stay, and the bar to go on from is the one that was tapped.
   import { onDestroy } from "svelte";
-  import { Metronome, Minus, Play, Plus, SlidersHorizontal, Square, Users, X } from "@lucide/svelte";
-  import { Player, startOf, type Sound } from "../../lib/player";
+  import { Metronome, Minus, Play, Plus, RotateCcw, SlidersHorizontal, Square, Users, X } from "@lucide/svelte";
+  import { GLYPHS } from "../../lib/glyphs";
+  import { Player, startOf, tempoAt, type Sound } from "../../lib/player";
 
   let { load, from, onbar, onfail, onclose, small = false, onmore }: {
     /** `small`: only the button, over the music; `onmore` asks for the rest. */
@@ -14,15 +15,27 @@
 
   let playing = $state(false);
   let opening = $state(false);
-  let percent = $state(100);
+  let rate = $state(1);                 // how fast against what is written; the count shown is made of it
+  let at = $state(0);                   // which second of the piece the tempo is shown for
   let click = $state(false);
   let who = $state(false);
   let sound = $state.raw<Sound | null>(null);
   let muted = $state.raw(new Set<number>());
   let wanted = 0;
 
-  const player = new Player({ bar: (measure) => { if (measure === null) { playing = false; who = false; } onbar(measure); } });
-  onDestroy(() => player.close());
+  const player = new Player({ bar: (measure) => {
+    if (measure === null) { playing = false; who = false; } else at = player.position();
+    onbar(measure);
+  } });
+  onDestroy(() => { player.close(); release(); });
+
+  const written = $derived(sound ? tempoAt(sound, at) : null);
+  const count = $derived(written ? Math.round(written[1] * rate) : null);
+  const NOTES: Record<string, string> = { whole: "E1D2", half: "E1D3", quarter: "E1D5", eighth: "E1D7", "16th": "E1D9" };
+  const SAID: Record<string, string> = { whole: "whole notes", half: "half notes", quarter: "quarter notes", eighth: "eighth notes", "16th": "sixteenth notes" };
+  const note = $derived(GLYPHS[NOTES[(written?.[2] ?? "quarter").replace(".", "")] ?? "E1D5"]);
+  const dotted = $derived(!!written?.[2].endsWith("."));
+  const beats = $derived(`${dotted ? "dotted " : ""}${SAID[(written?.[2] ?? "quarter").replace(".", "")] ?? "beats"} a minute`);
 
   export async function toggle() {
     if (playing || opening) { stop(); return; }
@@ -36,6 +49,7 @@
       await player.prepare(got);
       if (mine !== wanted) return;
       sound = got;
+      at = startOf(got, from());
       player.play(got, startOf(got, from()));
       playing = player.playing;
     } catch (e) { onfail((e as Error).message); }
@@ -44,9 +58,29 @@
   export function stop() { wanted++; opening = false; player.stop(); }
 
   /** On from another bar, if it plays; else from there when it does. */
-  export function seek(measure: number) { if (playing && sound) player.play(sound, startOf(sound, measure)); }
+  export function seek(measure: number) {
+    if (!sound) return;
+    at = startOf(sound, measure);
+    if (playing) { player.play(sound, at); playing = player.playing; }
+  }
 
-  function faster(by: number) { percent = Math.min(200, Math.max(25, percent + by)); player.setRate(percent / 100); }
+  function go(to: number) { rate = Math.min(2, Math.max(0.25, to)); player.setRate(rate); }
+  /** So many a minute from here; the tempos after it change by as much. */
+  function set(to: number) { if (written && to > 0) go(to / written[1]); }
+  function typed(e: Event) {
+    const box = e.currentTarget as HTMLInputElement;
+    set(Number.parseInt(box.value, 10) || 0);
+    box.value = String(count ?? "");
+  }
+  // One step a press, and on while it is held.
+  let timer: ReturnType<typeof setTimeout> | undefined, ran = false;
+  function hold(by: number) {
+    release(); ran = false;
+    const on = () => { ran = true; set(count! + by); timer = setTimeout(on, 70); };
+    timer = setTimeout(on, 450);
+  }
+  function release() { clearTimeout(timer); timer = undefined; }
+  function step(by: number) { release(); if (!ran) set(count! + by); ran = false; }
   function silence(part: number) {
     const next = new Set(muted);
     if (!next.delete(part)) next.add(part);
@@ -72,9 +106,19 @@
     {/if}
     <div class="line">
       {#if onclose}{@render press()}{/if}
-      <button class="vbtn small" onclick={() => faster(-5)} disabled={percent <= 25} title="Slower" aria-label="Slower"><Minus size={17} strokeWidth={1.75} /></button>
-      <button class="figure" onclick={() => faster(100 - percent)} title="How fast, against the tempo written. Press for the tempo written.">{percent} %</button>
-      <button class="vbtn small" onclick={() => faster(5)} disabled={percent >= 200} title="Faster" aria-label="Faster"><Plus size={17} strokeWidth={1.75} /></button>
+      {#snippet pace(by: number, says: string, Icon: typeof Minus)}
+        <button class="vbtn small" disabled={count === null} title={says} aria-label={says} onclick={() => step(by)}
+          onpointerdown={() => hold(by)} onpointerup={release} onpointerleave={release} onpointercancel={release} oncontextmenu={(e) => e.preventDefault()}><Icon size={17} strokeWidth={1.75} /></button>
+      {/snippet}
+      {@render pace(-1, "Slower", Minus)}
+      <label class="figure" title={`How fast: ${beats}.${written && rate !== 1 ? ` Written: ${Math.round(written[1])}.` : ""}`}>
+        <svg viewBox={`-20 -900 ${note.w + (dotted ? 240 : 60)} 1080`} aria-hidden="true"><g transform="scale(1 -1)" fill="currentColor"><path d={note.d} />
+          {#if dotted}<path d={GLYPHS.E1E7.d} transform={`translate(${note.w + 70} 20)`} />{/if}</g></svg>
+        <span aria-hidden="true">=</span>
+        <input class="num" inputmode="numeric" enterkeyhint="done" maxlength="3" value={count ?? "–"} disabled={count === null} aria-label={`How fast, in ${beats}`} data-tempo
+          onfocus={(e) => e.currentTarget.select()} onchange={typed} onkeydown={(e) => { e.stopPropagation(); if (e.key === "Enter") e.currentTarget.blur(); }} /></label>
+      {@render pace(1, "Faster", Plus)}
+      {#if rate !== 1}<button class="vbtn small" onclick={() => go(1)} title="The tempo written" aria-label="The tempo written"><RotateCcw size={17} strokeWidth={1.75} /></button>{/if}
       <button class="vbtn small" class:on={click} aria-pressed={click} onclick={() => { click = !click; player.click = click; }} title="A click on every beat" aria-label="Click"><Metronome size={18} strokeWidth={1.75} /></button>
       {#if (sound?.parts.length ?? 0) > 1}
         <button class="vbtn small" class:on={who} aria-expanded={who} onclick={() => (who = !who)} title="Which instruments sound" aria-label="Instruments"><Users size={18} strokeWidth={1.75} /></button>
@@ -110,7 +154,10 @@
   .docked .vbtn { min-width: 48px; height: 48px; }
   .docked .line { gap: 4px; padding: 4px 6px; }
   .line { display: flex; align-items: center; gap: 2px; padding: 3px 5px; justify-content: flex-end; }
-  .figure { min-width: 58px; height: 40px; padding: 0; text-align: center; color: var(--text); background: none; border: 0; cursor: pointer; }
+  .figure { height: 40px; padding: 0 2px; display: inline-flex; align-items: center; gap: 4px; color: var(--text); cursor: text; }
+  .figure svg { height: 22px; width: auto; }
+  .figure input { width: 4ch; height: 32px; padding: 0; box-sizing: content-box; text-align: center; color: var(--text); background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; font: inherit; }
+  .figure input:focus { outline: none; border-bottom-color: var(--accent); }
   .who { max-height: 45vh; overflow: auto; padding: 10px 8px 6px 14px; border-bottom: 1px solid var(--line); min-width: 230px; }
   .row { display: flex; align-items: center; gap: var(--s2); }
   .name { flex: 1; min-height: 42px; text-align: left; background: none; border: 0; color: var(--text); font: var(--text-control) var(--font-ui); cursor: pointer; }

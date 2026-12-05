@@ -1,5 +1,6 @@
 // The app-wide session: one Api, the token, and why the user was signed out.
 import { Api } from "./api";
+import { Desk } from "./desk";
 import { clearServer, inShell, loadServer, saveServer } from "./server";
 import { clearToken, loadToken, saveToken } from "./session";
 
@@ -23,6 +24,9 @@ export const way = {
 };
 
 export const api = new Api(() => server.base, () => session.token, (why) => signOut(why), (input, init) => way.fetch(input, init));
+
+/** Where the editor's work is done: on this device where it can be. */
+export const desk = new Desk(api);
 
 export function signIn(token: string): void {
   saveToken(token);

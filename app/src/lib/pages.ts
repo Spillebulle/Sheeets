@@ -82,6 +82,17 @@ export function canvasSize(width: number, height: number, density: number, ceili
 }
 
 const answers = new Map<string, unknown>();
+const coming = new Map<string, Promise<unknown>>();
+
+/** Ask for something now that `remembered` will be asked for in a moment, so
+ *  that a piece is not opened one question after another. */
+export function ahead<T>(api: Api, path: string): Promise<T> {
+  const asked = api.get<T>(path, true);
+  coming.set(path, asked);
+  const done = () => setTimeout(() => { if (coming.get(path) === asked) coming.delete(path); }, 2000);
+  asked.then(done, done);
+  return asked;
+}
 
 /** A GET whose last good answer is kept: asked of the server every time, and
  *  answered from memory when the server cannot be reached.  For what a piece
@@ -89,7 +100,9 @@ const answers = new Map<string, unknown>();
  *  that going back into it with no network still works in this tab. */
 export async function remembered<T>(api: Api, path: string): Promise<T> {
   try {
-    const answer = await api.get<T>(path, true);
+    const asked = coming.get(path) as Promise<T> | undefined;
+    coming.delete(path);
+    const answer = await (asked ?? api.get<T>(path, true));
     answers.set(path, answer);
     return answer;
   } catch (error) {

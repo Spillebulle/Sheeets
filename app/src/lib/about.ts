@@ -242,10 +242,10 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
     if (!m) return {};
     const lines = [...d.matchAll(/line (\d+) \(bars? ([\d-]+)\) holds (\d+) and the page shows (\d+)/g)];
     return {
-      title: `${capital(many(Number(m[3]) - Number(m[1]), "bar"))} may be missing from page ${m[2]}.`,
-      text: join(`The page seems to have ${many(m[3], "bar")}, and the file has ${m[1]} from it.`,
+      title: `${capital(many(Number(m[3]) - Number(m[1]), "bar"))} may be missing from page ${m[2]} of the scan.`,
+      text: join(`Page ${m[2]} of the scan seems to have ${many(m[3], "bar")}, and the file has ${m[1]} from it. The bar marked in the reading is where that page begins.`,
         lines.length ? `Look at ${list(lines.map((l) => `line ${l[1]} (bars ${l[2].replace("-", " to ")})`))}.`
-          : "Count the bars of each line on the page and in the file."),
+          : "Compare the bars of each line of the scan with the reading."),
       ask: "Are all the bars of this page in the file?",
     };
   },
@@ -486,6 +486,7 @@ const ASKS: Record<string, string> = {
 
 // What was done by itself about a doubt of any kind, by how its `resolved` begins.
 const DONE: [RegExp, string][] = [
+  [/^there is no staff on this page/, "There is no staff on the page, so it was taken for a cover or a page of text."],
   [/own drawing agrees/, "The notes drawn in the PDF were then compared with the file one by one, and they agree. There should be nothing to do."],
   [/holds every bar the page draws/, "The barlines drawn in the PDF were then counted, and the file now has every bar. There should be nothing to do."],
   [/values the page draws|page draws in this bar is written|note is written as/, "It was then put right from the notes drawn in the PDF."],

@@ -8,7 +8,7 @@ No music font and no score.  The figures in the docstrings are from
 import numpy as np
 import pymupdf
 
-from sheeets import vector
+from sheeets import drawn, vector
 
 
 def _pdf(tmp_path, draw, name="page.pdf"):
@@ -190,3 +190,14 @@ def test_words_set_upright_along_the_edge_are_not_on_the_page(tmp_path):
 def test_a_subset_tag_is_taken_off_however_the_library_writes_it():
     assert vector.family("ABCDEF+Maestro") == vector.family("ABCDEFå¼«Maestro") == "Maestro"
     assert vector.family("Maestro") == "Maestro"
+
+
+def test_a_frame_with_rounded_corners_is_a_box_as_one_with_square_ones_is(tmp_path):
+    """One publisher's rehearsal marks: not one of 63 on a part was read."""
+    def draw(page):
+        _lines(page)
+        page.draw_rect(pymupdf.Rect(100, 2, 116, 14), width=0.5, radius=0.2)
+        page.insert_text((102, 12), "26", fontsize=10)
+
+    layer = vector.read(_pdf(tmp_path, draw), 1, 600, 300)
+    assert [m.text for m in drawn.rehearsal_marks(layer)] == ["A", "26"]

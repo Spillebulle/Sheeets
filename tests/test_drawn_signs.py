@@ -379,3 +379,71 @@ def test_words_written_anew_keep_their_dashed_line():
     fresh = texts.rewritten(old, "rall. 1/4 = 60", "tempo", "above")
     assert [c[0].tag for c in fresh.findall("direction-type")][-1] == "dashes"
     assert texts.spelled(fresh) == "rall. ♩ = 60"
+
+
+# --------------------------------------------- two notes a step apart, let ring, repeats
+
+def seconds(page, row, bar, at):
+    """Two heads a step apart on one stem, the upper beside it."""
+    x, y = head_x(bar, at), TOP + row * 300.0
+    page.head(x + 15, y - SPACE / 2)
+    return x, y
+
+
+def pitched(step):
+    return note().replace("<display-step>C<", f"<display-step>{step}<")
+
+
+def test_both_ties_between_two_notes_a_step_apart_are_written():
+    """The upper head stands beside the stem, so its tie begins a head's width
+    further in and ends where the next two heads begin.  Every such tie of a
+    real part had one of its two curves left out."""
+    page = Page()
+    four_lines(page)
+    for bar, at in ((0, 3), (1, 0)):
+        x, y = seconds(page, 0, bar, at)
+    curve(page, head_x(0, 3) + 14, head_x(1, 0) + 2, y + 8)
+    curve(page, head_x(0, 3) + 29, head_x(1, 0) + 2, y - SPACE / 2 - 8)
+    two = note() + pitched("D").replace("<note>", "<note><chord/>")
+    tree = score([3 * note() + two, two + 3 * note(), FOUR], [FOUR, FOUR], [FOUR])
+    write(page, tree)
+    assert tied(measures(tree)[0])[3:] == [["start"], ["start"]]
+    assert tied(measures(tree)[1])[:2] == [["stop"], ["stop"]]
+
+
+def test_a_short_curve_that_leads_to_no_note_lets_it_ring():
+    page = Page()
+    y = page.line(0, [1, "rest", 4], first=(4, 4))
+    page.line(1, [4, 4], number=4)
+    page.line(2, [4], number=6)
+    curve(page, head_x(0, 0) + 20, head_x(0, 0) + 62, y - 14)
+    tree = score([note("whole"), rest(), FOUR], [FOUR, FOUR], [FOUR])
+    found = write(page, tree)
+    assert tied(measures(tree)[0]) == [["let-ring"]]
+    assert not measures(tree)[0].findall("note/tie")            # nothing is held on to
+    assert "let it ring" in found[0]["detail"]
+    assert write(page, tree) == []                              # and once is enough
+
+
+REPEATED = '<barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>'
+
+
+def ending(page, dots):
+    """The end of the last line: a thin line and a thick one, with or without dots."""
+    x, y = LEFT + WIDE, TOP + 2 * 300.0
+    page.layer.boxes.append(vector.Box(x + 6, y - 2 * SPACE, x + 13, y + 2 * SPACE, True))
+    for k in (-0.5, 0.5) if dots else ():
+        page.glyph(MUSIC, 700, x - 10, y + k * SPACE, wide=5.0)
+
+
+def test_a_repeat_with_no_dots_on_the_page_is_taken_out():
+    """The last barline of a real part was one, and the piece was played twice."""
+    for dots in (False, True):
+        page = Page()
+        four_lines(page)
+        ending(page, dots)
+        tree = score([FOUR, FOUR, FOUR], [FOUR, FOUR], [FOUR + REPEATED])
+        found = write(page, tree)
+        assert bool(list(tree.iter("repeat"))) == dots
+        assert [d["resolved"] for d in found] == ([] if dots else [drawn_signs.UNREPEATED])
+        assert measures(tree)[5].findtext("barline/bar-style") == "light-heavy"

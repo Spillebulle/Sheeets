@@ -8,8 +8,8 @@
   // with a finger after it has been held still for a moment (a finger that
   // moves at once scrolls), and by the handles with any of them.
   import { untrack } from "svelte";
-  import { heldBy, measured, signAt, type Drawn, type Held } from "../../lib/drawn";
-  import type { Bar } from "../../lib/editor";
+  import { foretold, heldBy, measured, signAt, type Drawn, type Held } from "../../lib/drawn";
+  import type { Bar, Op } from "../../lib/editor";
   import { boxesOf, cmp, joined, spotSpan, staffAt, xOf, type Frac, type Range, type Rect, type Row } from "../../lib/select";
   import { pinches } from "../../lib/touch";
   import type { Paper } from "../../lib/viewer";
@@ -207,6 +207,12 @@
   });
 
   /** Bring a bar into sight, with room over and under it. */
+  /** Show at once what these edits will do; what is returned takes it back. */
+  export function foretell(ops: Op[]): () => void {
+    const p = (op: Op) => rows.find((r) => r.part === op.part)?.p ?? 0;
+    return page ? foretold(page, ops, (op: Op, note) => `n-${p(op)}-${op.measure}-${note}`) : () => {};
+  }
+
   export function show(measure: number) {
     if (!box || !page || !drawn) return;
     const all = drawn.staves.filter((s) => s.measure <= measure && measure < s.upTo);

@@ -8,6 +8,9 @@ export type Sound = {
   seconds: number;
   bars: [measure: number, start: number, end: number, beats: number][];      // in the order they are played
   parts: { name: string; sound: string }[];
+  /** How fast it goes from a second on: how many a minute of what is counted,
+   *  and in what ("quarter", "quarter."), as the page says it. */
+  tempos: [start: number, count: number, unit: string][];
   notes: [start: number, length: number, pitch: number, level: number, part: number, what: string][];
   strokes: [start: number, what: string, level: number, part: number, shift: number][];
   /** What goes on: `levels` are [seconds after the start, how loud], `hand`
@@ -33,6 +36,13 @@ export function barAt(sound: Sound, time: number): number {
     if (sound.bars[middle][1] <= time + 1e-6) low = middle; else high = middle - 1;
   }
   return low;
+}
+
+/** The tempo written where a second of the piece is. */
+export function tempoAt(sound: Sound, time: number): Sound["tempos"][number] {
+  let now: Sound["tempos"][number] = [0, 100, "quarter"];
+  for (const one of sound.tempos ?? []) if (one[0] <= time + 1e-6 || one === sound.tempos[0]) now = one;
+  return now;
 }
 
 /** The clicks of a metronome: [when, whether it is a bar's first]. */
@@ -118,7 +128,7 @@ const INSTEAD: Record<string, string> = {
   tuba: "brass", violins: "string", cellos: "string", contrabass: "string",
   snareoff: "tom", kitsnare: "snare", kitcross: "cross", kitrim: "snare", rim: "snare", sticks: "cross", field: "snare", tenor: "floor", kitfloor: "floor", kittom: "tom",
   kitmidtom: "midtom", kithightom: "hightom", halfhat: "hat", openhat: "ride", ridebell: "ride", splash: "crash", china: "crash", suspended: "cymbal", cymbalstick: "cymbal",
-  clash: "crash", tamtam: "gong", fingercymbal: "triangle", triangleshut: "triangle", agogohigh: "cowbell", agogolow: "cowbell", anvil: "cowbell", brake: "cowbell",
+  clash: "crash", tamtam: "gong", fingercymbal: "triangle", triangleshut: "triangle", saucer: "triangle", agogohigh: "cowbell", agogolow: "cowbell", anvil: "cowbell", brake: "cowbell",
   belltree: "triangle", marktree: "triangle", sleigh: "tambourine", woodlow: "wood", temple: "wood", logdrum: "wood", claves: "wood", castanets: "wood", whip: "clap",
   ratchet: "shaker", guiro: "shaker", vibraslap: "shaker", cabasa: "shaker", maracas: "shaker", bongohigh: "hightom", bongolow: "midtom", congahigh: "midtom",
   tabor: "tom", fieldhigh: "snare", marching: "snare", brush: "shaker", soft: "tom", framedrum: "floor", framesmall: "tom", bigdrum: "bass", bassshut: "bass",
@@ -152,6 +162,7 @@ export class Player {
   private sound: Sound | null = null;
   private beats: [number, boolean][] = [];
   private at = { piece: 0, clock: 0 };          // a moment of the piece, and when it sounds
+  private began = 0;
   private done = 0;                             // how far into the piece sounds have been set going
   private next = { note: 0, stroke: 0, roll: 0, click: 0 };
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -197,7 +208,7 @@ export class Player {
   }
 
   play(sound: Sound, from: number) {
-    this.stop();
+    this.hush();                                // gone on elsewhere is not stopped: nobody is told so
     if (!this.context || !sound.bars.length) return;
     const c = this.context;
     this.sound = sound;
@@ -212,7 +223,7 @@ export class Player {
       return row;
     });
     this.at = { piece: from, clock: c.currentTime + 0.12 };
-    this.done = from;
+    this.done = this.began = from;
     this.next = { note: firstFrom(sound.notes, from), stroke: firstFrom(sound.strokes, from), roll: firstFrom(sound.rolls, from), click: firstFrom(this.beats, from) };
     this.playing = true;
     let shown = -1;
@@ -228,20 +239,25 @@ export class Player {
   }
 
   stop() {
+    if (this.hush()) this.told.bar(null);
+  }
+
+  private hush(): boolean {
     clearInterval(this.timer);
-    if (!this.playing) return;
+    if (!this.playing) return false;
     this.playing = false;
     const c = this.context!, rows = this.rows;
     for (const v of this.voices) v.stop(c.currentTime + 0.25);
     this.voices = [];
     for (const row of rows) { row.gain.setTargetAtTime(0, c.currentTime, 0.03); }
     setTimeout(() => rows.forEach((row) => row.disconnect()), 300);
-    this.told.bar(null);
+    return true;
   }
 
-  /** Which second of the piece is sounding now. */
+  /** Which second of the piece is sounding now.  In the moment before the first
+   *  sound it is already where it begins, not in the bar before. */
   position(): number {
-    return this.at.piece + (this.context!.currentTime - this.at.clock) * this.rate;
+    return Math.max(this.began, this.at.piece + (this.context!.currentTime - this.at.clock) * this.rate);
   }
 
   /** Slower or faster from what has not been set going yet. */

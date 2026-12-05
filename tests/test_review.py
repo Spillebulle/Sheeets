@@ -208,3 +208,14 @@ def test_a_bar_the_page_s_own_drawing_contradicts_comes_before_one_read_two_ways
               Doubt(missing_bars.KIND, "c", measure=9),
               Doubt(DIFFER, "d", measure=3, drawing_differs=True, resolved="taken")]
     assert review.order(doubts) == [2, 1, 0, 3]
+
+
+def test_a_doubt_keeps_its_number_when_it_is_answered():
+    """A person says "doubt 2", and it has to be the same one tomorrow."""
+    report = {"doubts": [{"kind": "text", "detail": "titles", "resolved": "listed"},
+                         {"kind": DIFFER, "detail": "a", "measure": 3, "resolved": "", "confidence": 0.9},
+                         {"kind": DIFFER, "detail": "b", "measure": 1, "resolved": "", "confidence": 0.2}]}
+    assert [d["no"] for d in review.numbered(report)["doubts"]] == [3, 2, 1]
+    report["doubts"][2]["resolved"] = "the other version was taken"
+    assert [d["no"] for d in review.numbered(report)["doubts"]] == [3, 2, 1]
+    assert review.numbered({}) == {}

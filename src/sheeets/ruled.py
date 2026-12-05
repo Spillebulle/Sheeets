@@ -164,8 +164,8 @@ def barlines(layer: vector.Layer, line: Line) -> list[tuple[float, float]]:
     line to its bottom one, or a space either side of the middle where one
     line is drawn; two or three close together are one.  A stem can stand
     exactly so high: where the page's other uprights are nearly all of one
-    thickness and some of these have another, the ones as thick as a stem are
-    left out."""
+    thickness and some of these have another thin one, the ones as thick as a
+    stem are left out."""
     slack = 0.12 * line.space
     here, stems = [], Counter()
     for s in _upright(layer):
@@ -179,7 +179,9 @@ def barlines(layer: vector.Layer, line: Line) -> list[tuple[float, float]]:
     if stems:
         stem = stems.most_common(1)[0][0]
         others = [p for p in here if abs(p[0].width / layer.scale - stem) > 0.015]
-        here = others or here
+        # The thick line that ends a piece says nothing of how thin the others are.
+        if any(s.width / layer.scale < 2 * stem for s, _tall in others):
+            here = others
     # Half as tall is a barline only where the staff is one line there.
     five = [(s.x0, s.x1) for s in _level(layer) if abs(s.y0 - line.top) <= slack]
     inside = 0.2 * line.space

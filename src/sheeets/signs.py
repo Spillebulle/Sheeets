@@ -69,12 +69,14 @@ def marks_of(notes: list[ET.Element]) -> list[str]:
     """The marks a chord carries, whichever of its notes they are written on."""
     out = []
     for note in notes:
-        for name, group in MARKS.items():
-            found = (note.find("notations/arpeggiate") if name == "arpeggiate" else
-                     note.find("notations/tied[@type='let-ring']") if name == "let-ring" else
-                     note.find(f"notations/{group}/{name}"))
-            if found is not None and name not in out:
-                out.append(name)
+        there = set()
+        for notations in note.findall("notations"):
+            for node in notations:
+                there.add(("", "let-ring" if node.tag == "tied" and node.get("type") == "let-ring" else node.tag))
+                there.update((node.tag, inner.tag) for inner in node)
+        if there:
+            out += [name for name, group in MARKS.items() if name not in out
+                    and ("" if name in ("arpeggiate", "let-ring") else group, name) in there]
     return out
 
 
@@ -710,15 +712,22 @@ def _silent(measure: ET.Element) -> bool:
     return all(n.find("rest") is not None for n in notes)
 
 
+def _stated_rest(measure: ET.Element) -> int | None:
+    """How many bars the multi-bar rest that begins at a bar is."""
+    out = None
+    for attributes in measure.findall("attributes"):
+        for style in attributes.findall("measure-style"):
+            for node in style.findall("multiple-rest"):
+                count = edits._int(node.text)
+                if count and count > 1:
+                    out = count
+    return out
+
+
 def rests_joined(part: ET.Element) -> list[tuple[int, int]]:
     """The multi-bar rests of a part as (first bar, how many)."""
-    out = []
-    for k, measure in enumerate(part.findall("measure")):
-        for node in measure.findall("attributes/measure-style/multiple-rest"):
-            count = edits._int(node.text)
-            if count and count > 1:
-                out.append((k, count))
-    return out
+    made = ((k, _stated_rest(measure)) for k, measure in enumerate(part.findall("measure")))
+    return [(k, count) for k, count in made if count]
 
 
 def _join(part: ET.Element, index: int, count: int) -> None:
@@ -752,17 +761,20 @@ def kept_rests(before: list[tuple[ET.Element, list[ET.Element]]]) -> None:
     """Every multi-bar rest of a file before an edit, made to say what is so
     after it: a bar of it that is gone is not counted, one put in among them
     is, and it ends before a bar that now has music."""
+    places: dict[int, tuple[list, dict]] = {}
     for part, bars in before:
-        measures = part.findall("measure")
-        where = {id(m): k for k, m in enumerate(measures)}
+        if id(part) not in places:
+            found = part.findall("measure")
+            places[id(part)] = found, {id(m): k for k, m in enumerate(found)}
+        measures, where = places[id(part)]
         left = [where[id(m)] for m in bars if id(m) in where]
-        stated = {k for k, _ in rests_joined(part)}
         if not left:
             continue
         span = range(left[0], left[-1] + 1)
-        if len(span) == len(bars) and all(_silent(measures[k]) for k in span) and span.start in stated and \
-                dict(rests_joined(part))[span.start] == len(span):
+        if len(span) == len(bars) and _stated_rest(measures[span.start]) == len(span) and \
+                all(_silent(measures[k]) for k in span):
             continue
+        stated = {k for k, _ in rests_joined(part)}
         for k in span:
             if k in stated:
                 _join(part, k, 1)
@@ -908,11 +920,14 @@ def _op_pickup(tree, op) -> Done:
 # ------------------------------------------------------------- what a bar has
 
 
-def _listed(part: ET.Element, index: int) -> list[tuple[ET.Element, Fraction]]:
+def _listed(part: ET.Element, index: int, frame: "edits.Frame | None" = None
+            ) -> list[tuple[ET.Element, Fraction]]:
     """The signs beside the staff of a bar that begin in it, in file order:
     their places in this list are how an edit names them."""
     measure = part.findall("measure")[index]
-    bar = streams.read(measure, edits.frames(part)[index])
+    if measure.find("direction") is None and measure.find("harmony") is None:
+        return []
+    bar = streams.read(measure, frame or edits.frames(part)[index])
     times = {id(h.element): h.at for h in bar.hung}
     return [(e, times.get(id(e), ZERO)) for e in measure if e.tag in ("direction", "harmony")
             and (e.tag == "harmony" or (texts.kind_of(e) is None and not edits._movement_mark(e)
@@ -944,9 +959,11 @@ def kind_of(element: ET.Element) -> tuple[str, str]:
     return ("words", words) if words else ("other", "sign")
 
 
-def of_bar(part: ET.Element, index: int) -> list[dict]:
+def of_bar(part: ET.Element, index: int, frame: "edits.Frame | None" = None) -> list[dict]:
+    """A bar's signs for a screen.  `frame` is what the bar is read under,
+    where the caller has it: a whole page of bars asks once, not once each."""
     out = []
-    for i, (element, at) in enumerate(_listed(part, index)):
+    for i, (element, at) in enumerate(_listed(part, index, frame)):
         kind, text = kind_of(element)
         out.append({"i": i, "kind": kind, "text": text, "at": str(at),
                     "placement": element.get("placement", "above" if kind == "chord" else "below"),
@@ -1021,6 +1038,8 @@ def barlines_of(measure: ET.Element) -> dict:
 
 def on_note(group: list[ET.Element]) -> dict:
     """What a chord carries besides its notes, for the screen."""
+    if all(n.find("notations") is None and n.find("lyric") is None for n in group):
+        return {"marks": [], "slur_start": False, "slur_stop": False, "gliss": False, "sticking": "", "lyrics": {}}
     spans = [(t, b) for n in group for t, _, b, _ in passages._spans(n)]
     finger = next((f.text for n in group for f in n.findall("notations/technical/fingering")), None)
     return {"marks": marks_of(group), "slur_start": ("slur", True) in spans, "slur_stop": ("slur", False) in spans,

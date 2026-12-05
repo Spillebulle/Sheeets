@@ -45,7 +45,7 @@ from fractions import Fraction
 from typing import Any, Mapping, Sequence
 from xml.etree import ElementTree as ET
 
-from . import instruments, witness
+from . import front_matter, instruments, witness
 from .recognize.engines import systems_from_reading
 
 KIND = "staff-text"
@@ -114,6 +114,13 @@ _CHORD = re.compile(r"^[A-G][#b♯♭]?(?:maj|min|m|M|dim|aug|sus|add|°|ø|\+|-
 _METRONOME = re.compile(
     rf"^(?P<before>.*?)\s*{NOTE}(?P<dot>\.?)\s*=\s*(?P<about>(?:c|ca|circa|approx)\.?\s*)?"
     r"(?P<count>\d{2,3}(?:\s*[-–—]\s*\d{2,3})?)\s*(?P<after>.*)$", re.I)
+# "(dotted half) = (quarter)": the beat of the old time is so long in the new.
+# The second note stands in the line's text as it is shown.
+_LIKE = re.compile(
+    rf"^(?P<before>.*?)\s*{NOTE}(?P<dot>\.?)\s*=\s*"
+    rf"(?P<like>{'|'.join(_SHOWN.values())})\s?(?P<likedot>\.?)(?P<after>.*)$")
+# One publisher's text font has the notes where others have these letters.
+_AS_LETTERS = {"Œ": "♩", "‰": "♪", "Ó": "\U0001d15e"}
 
 
 @dataclass
@@ -132,6 +139,7 @@ class Printed:
     scanned: bool = False                 # read off a picture (`scan_text`)
     unsure: str = ""                      # why it is only offered; "" for what may be written
     plain_words: bool = False             # surely read, and no word of it is a tempo's
+    mark: bool = False                    # a number that is a rehearsal mark (`numbers_marked`)
 
 
 @dataclass
@@ -232,9 +240,14 @@ def lines_of(spans: Sequence[Mapping], scale: float = 1.0,
         level = lambda p: min(p["y1"], y1) - max(p["y0"], y0) > 0.4 * (y1 - y0)   # noqa: E731
         after = next((p for p in pieces if level(p) and p["text"].lstrip().startswith("=")
                       and -0.3 * size < p["x0"] - x1 < 0.8 * size and not p["unit"]), None)
-        if after is None:
-            continue
         glyph = note["text"].strip()
+        if after is None:           # the second of "(dotted half) = (quarter)"
+            to = next((p for p in pieces if p["unit"] and level(p) and p["text"].rstrip().endswith("=")
+                       and -0.3 * size < x0 - p["x1"] < 0.8 * size), None)
+            if to is not None:
+                to["text"] = f"{to['text'].rstrip()} {_SHOWN[_UNITS[glyph[0]]]}"                     + ("." if len(glyph) > 1 and glyph[1:] in _DOTS else "")
+                to["x1"] = max(to["x1"], x1)
+            continue
         after["unit"], after["dotted"] = _UNITS[glyph[0]], glyph[1:] in _DOTS and len(glyph) > 1
         after["text"] = NOTE + " " + after["text"].lstrip()
         # the words before the note are set with the "=" after it: the same
@@ -298,9 +311,10 @@ def lines_of(spans: Sequence[Mapping], scale: float = 1.0,
     for p in pieces:
         text = " ".join(p["text"].replace(" ", " ").split())
         if NOTE not in text:
-            # a note already in the words, as a text font's own character; one
-            # publisher's font has the notes where others have these letters
-            text = re.sub(r"[Œ‰Ó](?=\s?\.?\s*=\s*\d)", lambda m: {"Œ": "♩", "‰": "♪", "Ó": "𝅗𝅥"}[m.group()], text)
+            # a note already in the words, as a text font's own character
+            text = re.sub(r"[Œ‰Ó](?=\s?\.?\s*=\s*[\dŒ‰Ó♩♪])", lambda m: _AS_LETTERS[m.group()], text)
+            text = re.sub(r"(?<=[♩♪\U0001d15e.=])(\s*=?\s*)([Œ‰Ó])", lambda m: m[1] + _AS_LETTERS[m[2]]
+                          if "=" in text[:m.end(1)] else m[0], text)
             found = next((c for c in text if c in _UNITS and not c.isascii()), None)
             if found and re.search(re.escape(found) + r"\.?\s*=", text):
                 p["unit"], text = _UNITS[found], text.replace(found, NOTE, 1)
@@ -333,7 +347,7 @@ def read_pdf(source, index: int, dpi: float) -> list[Printed] | None:
             if (x1 - x0) * (y1 - y0) > 0.5 * area:
                 return None
         spans = [span for block in sheet.get_text("dict").get("blocks", [])
-                 for row in block.get("lines", []) for span in row.get("spans", [])]
+                 for row in block.get("lines", []) if not sideways(row, sheet) for span in row.get("spans", [])]
         frames = []
         for drawing in sheet.get_drawings():
             rect = drawing.get("rect")
@@ -384,6 +398,8 @@ def kind_of(line: Printed, instrument=None, bold_means_tempo: bool = False) -> s
     symbol.  `instrument` says whether words name an instrument
     (`front_read.instrument_in`)."""
     text = line.text.replace(NOTE, "").strip()
+    if line.mark:
+        return "rehearsal"
     if sum(c.isalpha() for c in text) < 1 and not line.unit:
         return None
     if _REHEARSAL.match(text) and (line.boxed or line.bold):
@@ -685,6 +701,25 @@ def _words(text: str, line: Printed) -> ET.Element:
     return kind
 
 
+def sideways(row: Mapping, sheet) -> bool:
+    """A line of words that runs up or down the edge of an upright page: the
+    shop's order number and who bought it, never the music's."""
+    return not sheet.rotation and abs((row.get("dir") or (1.0, 0.0))[0]) < 0.5
+
+
+def texts_like(unit: str, dotted: bool, like: str, like_dotted: bool, bold: bool = False) -> ET.Element:
+    """"(dotted half) = (quarter)" as the file has it."""
+    kind = ET.Element("direction-type")
+    mark = ET.SubElement(kind, "metronome")
+    if bold:
+        mark.set("font-weight", "bold")
+    for what, dot in ((unit, dotted), (like, like_dotted)):
+        ET.SubElement(mark, "beat-unit").text = what
+        if dot:
+            ET.SubElement(mark, "beat-unit-dot")
+    return kind
+
+
 def direction(line: Printed, kind: str, above: bool, staff: int | None = None,
               without: Sequence[str] = ()) -> ET.Element | None:
     """One line as a `<direction>`: its words, and a metronome mark as a
@@ -699,9 +734,21 @@ def direction(line: Printed, kind: str, above: bool, staff: int | None = None,
     for part in ([line] if kind != "rehearsal" else []) + (
             [line.under] if line.under is not None and kind != "rehearsal" else []):
         found = _METRONOME.match(part.text) if part.unit else None
+        like = _LIKE.match(part.text) if part.unit and found is None else None
+        if like is not None:
+            if like["before"].strip():
+                made.append(_words(like["before"].strip(), part))
+            made.append(texts_like(part.unit, part.dotted or bool(like["dot"]),
+                                   next(u for u, c in _SHOWN.items() if c == like["like"]),
+                                   bool(like["likedot"]), part.bold))
+            if like["after"].strip(" ,;"):
+                made.append(_words(like["after"].strip(" ,;"), part))
+            continue
         if found is None:
             if part.text.strip() and _plain(part.text) not in without and NOTE not in part.text:
                 made.append(_words(part.text, part))
+            continue
+        if _speed_said(part.unit, part.dotted or bool(found["dot"]), found["count"]) in without:
             continue
         if found["before"].strip():
             made.append(_words(found["before"].strip(), part))
@@ -724,6 +771,10 @@ def direction(line: Printed, kind: str, above: bool, staff: int | None = None,
     return made
 
 
+def _speed_said(unit: str, dotted: bool, count: str) -> str:
+    return f"speed:{unit}{'.' if dotted else ''}={''.join(count.split())}"
+
+
 def _stated(measure: ET.Element) -> set[str]:
     """What a bar's directions already say, plain."""
     out = set()
@@ -734,6 +785,10 @@ def _stated(measure: ET.Element) -> set[str]:
         for mark in node.iter("rehearsal"):
             if (mark.text or "").strip():
                 out.add("rehearsal:" + mark.text.strip())
+        for mark in node.iter("metronome"):
+            if (mark.findtext("per-minute") or "").strip():
+                out.add(_speed_said((mark.findtext("beat-unit") or "").strip(),
+                                    mark.find("beat-unit-dot") is not None, mark.findtext("per-minute")))
     return out
 
 
@@ -772,7 +827,70 @@ def stack(lines: Sequence[Printed]) -> list[Printed]:
             over.box = (min(over.box[0], mark.box[0]), over.box[1],
                         max(over.box[2], mark.box[2]), mark.box[3])
             out.remove(mark)
+    # Beside them: "Allegro ma non troppo" in large type and "(note) = 116" in
+    # smaller, level with it and right after it.  On a real part each of five
+    # such marks stood a bar or more late, at the bar it was printed over, and
+    # the tempo is the one its words begin.
+    for mark in [l for l in out if l.unit and l.text.lstrip(" ([").startswith(NOTE)]:
+        high = mark.box[3] - mark.box[1]
+        left = [l for l in out if l is not mark and not l.unit and l.under is None
+                and 0.7 * high < min(l.box[3], mark.box[3]) - max(l.box[1], mark.box[1])
+                and -0.3 * mark.size < mark.box[0] - l.box[2] < 1.5 * max(l.size, mark.size)
+                and (l.bold or is_tempo(l)) and not l.mark and not _REHEARSAL.match(l.text)
+                and not _names_one(l) and bool(l.unsure) == bool(mark.unsure)]
+        if left:
+            words = max(left, key=lambda l: l.box[2])
+            words.under = mark
+            words.box = (words.box[0], min(words.box[1], mark.box[1]),
+                         mark.box[2], max(words.box[3], mark.box[3]))
+            out.remove(mark)
     return out
+
+
+def numbers_marked(tree: ET.ElementTree, pages: Sequence[tuple[Sequence[Printed],
+                   Sequence[tuple[float, float]], Sequence[Bar]]]) -> int:
+    """Find the rehearsal marks that are numbers, and say so on each line
+    (`Printed.mark`).  How many there are.
+
+    Where a part's rehearsal marks are the numbers of their bars they are in
+    larger or bolder type than the bar numbers at the head of each line, or in
+    a frame.  That they are the numbers of the bars they stand at is the proof:
+    most of them have to be, and at least three."""
+    part = tree.getroot().find("part")
+    measures = part.findall("measure") if part is not None else []
+    heads: list[Printed] = []
+    others: list[tuple[Printed, int | None]] = []
+    for lines, staves, bars in pages:
+        for line in lines:
+            if not re.fullmatch(r"\d{1,4}", line.text.strip()) or line.scanned:
+                continue
+            staff, above, gap = staff_near(line, staves, True)
+            if staff is None or not above or not -1 <= gap <= REACH:
+                continue
+            top, bottom = staves[staff]
+            level = [b.box[0] for b in bars if top <= (b.box[1] + b.box[3]) / 2 <= bottom]
+            bar = bar_at(line, staves[staff], bars, True)
+            number = measures[bar.measure].get("number") if bar is not None and bar.measure is not None \
+                and bar.measure < len(measures) else None
+            others.append((line, int(number) if number and number.isdigit() else None))
+            if level and line.box[0] < min(level) + (bottom - top) / 2:
+                heads.append(line)
+    sizes = sorted(h.size for h in heads)
+    if not sizes:
+        return 0
+    # the numbers at the line heads are in one type, and the marks in another
+    usual = min(sizes, key=lambda size: (-sum(abs(size - s) < 0.04 * size for s in sizes), size))
+    plain = not all(h.bold for h in heads if abs(h.size - usual) < 0.04 * usual)
+    marks = [(line, number) for line, number in others
+             if line.boxed or line.size > 1.08 * usual or line.bold and plain and line.size > 0.95 * usual]
+    known = [(int(line.text), number) for line, number in marks if number is not None]
+    right = sum(said == number for said, number in known)
+    if right < 3 or right < 0.6 * len(known):
+        return 0
+    for line, number in marks:
+        # a bar or two out is the file short of bars; further is another number
+        line.mark = number is None or abs(int(line.text) - number) <= 4
+    return sum(line.mark for line, _ in marks)
 
 
 def place(lines: Sequence[Printed], staves: Sequence[tuple[float, float]],
@@ -923,6 +1041,16 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
         first = min((b.box[1] for b in bars), default=0.0)
         return _letters(line.text) in listed and line.box[3] < first
 
+    seen_bars = {span.page: bars_of(tree, span, readings[span.page]) for span in spans
+                 if pages.get(span.page) and readings.get(span.page) is not None}
+
+    def staves_of(page: int) -> list[tuple[float, float]]:
+        if lines_at and lines_at.get(page):
+            return sorted(lines_at[page])
+        return sorted({(round(b.box[1], 1), round(b.box[3], 1)) for b in seen_bars[page]})
+
+    numbers_marked(tree, [(pages[page], staves_of(page), found)
+                          for page, found in seen_bars.items() if found])
     for span in spans:
         lines = pages.get(span.page)
         reading = readings.get(span.page)
@@ -935,12 +1063,10 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
         block["pages"].append(seen)
         if lines is None or reading is None:
             continue
-        bars = bars_of(tree, span, reading)
+        bars = seen_bars.get(span.page)
         if not bars:
             continue
-        where = sorted({(round(b.box[1], 1), round(b.box[3], 1)) for b in bars})
-        if lines_at and lines_at.get(span.page):
-            where = sorted(lines_at[span.page])
+        where = staves_of(span.page)
         placed = place(lines, where, bars, skip, instrument, lambda line: weak(line, bars))
         sung = lyrics(placed, bars)
         seen["lyrics"] = len(sung)
@@ -999,6 +1125,12 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
                 entry["why"] = "already in the file"
                 seen["already"] += 1
                 continue
+            if made.find("direction-type/metronome") is not None:
+                # The front matter's own copy of it, in plain words ("Lento (♩ = 54)").
+                for node in [n for n in measure.findall("direction")
+                             if (n.get("id") or "").startswith(front_matter.TEMPO_ID)]:
+                    if _letters(" ".join(w.text or "" for w in node.iter("words"))) == _letters(shown(line)):
+                        measure.remove(node)
             timed = _timed(measure, number, _divisions(part, item.measure))
             bar = next((b for b in bars if b.measure == item.measure and b.row == item.row), None)
             note = onset_under(line, bar, timed) if bar is not None else None
@@ -1140,7 +1272,7 @@ def _said_already(line: Printed, already: set[str]) -> bool:
     own = _letters(line.text.replace(NOTE, ""))
     return len(own) >= 3 and not line.unit and any(
         difflib.SequenceMatcher(None, own, _letters(text), autojunk=False).ratio() >= ALIKE
-        for text in already if not text.startswith("rehearsal:"))
+        for text in already if not text.startswith(("rehearsal:", "speed:")))
 
 
 def measures_number(tree: ET.ElementTree, on: Sequence, index: int) -> str:

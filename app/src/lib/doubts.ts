@@ -26,6 +26,10 @@ export type Doubt = {
   // server worked it out (sheeets.review.order).  Absent from a server from
   // before there was one order.
   rank?: number | null;
+  // What a person calls it by, 1 first ("doubt 5"), the same however it is answered.
+  no?: number | null;
+  // The bar to go to: its own, or the first bar of the scan page it is about.
+  at?: number | null;
   // Which instrument a text means: the words, and the keys of those it may be
   // (`lib/percussion.ts`), the likeliest first.  `written`: they are in the file.
   text?: string | null; instruments?: string[] | null; written?: boolean | null;
@@ -142,6 +146,12 @@ export function taken(doubt: Doubt): string | null {
   return doubt.state === "taken" ? DONE[doubt.kind] ?? "Suggestion used" : null;
 }
 
+/** "#5", or nothing from a server that numbers none. */
+export const numberOf = (doubt: Doubt): string => (doubt.no ? `#${doubt.no}` : "");
+
+/** The bar to show for a doubt, its own or where its page begins. */
+export const barOf = (doubt: Doubt): number | null => doubt.measure ?? doubt.at ?? null;
+
 export function target(doubt: Doubt): { scanPage: number | null; measureNumber: string | null } {
   return {
     scanPage: doubt.page ?? null,
@@ -174,11 +184,12 @@ export function summary(version: VersionFacts): { badge: string; tone: "caution"
     : checker === undefined ? `Read by ${engines}.`
     : compared > 0 ? `Read by ${first}, checked by ${checker} on ${compared} bars${left}`
     : `Read by ${first}. Not checked by a second engine.`;
-  const open = version.doubts.filter((d) => d.state === "open").length;
+  // What the reading settled by itself is listed, and is not a question.
+  const open = version.doubts.filter((d) => d.state === "open" && !d.resolved).length;
   // A suggestion called right is a bar still to fix, as a wrong one is.
   const wrong = version.doubts.filter((d) => d.state === "wrong" || d.state === "suggestion").length;
   const warned = version.warnings.length > 0 || ((checker !== undefined || !!twice) && compared === 0);
-  const unchecked = `${open} ${open === 1 ? "doubt" : "doubts"} not checked`;
+  const unchecked = `${open} ${open === 1 ? "doubt" : "doubts"} to check`;
   if (open && wrong) return { badge: `${unchecked}, ${wrong} marked wrong`, tone: "caution", engines: said };
   if (open) return { badge: unchecked, tone: "caution", engines: said };
   if (wrong) return { badge: `${wrong} marked wrong, to fix`, tone: "caution", engines: said };

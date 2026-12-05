@@ -713,3 +713,14 @@ def test_copisteria_s_bars_and_rest_places_replace_the_page_s_barline_estimate()
         facts, {0: [(5, []), (5, [2, 4])], 1: [(6, [0, 3])]})
     assert [(f.written, f.rest_bars) for f in facts] == [(5, []), (5, [2, 4]), (10, [2])]
     assert len(lines) == 1 and lines[0].startswith("page 1:")
+
+
+def test_a_cover_is_no_page_that_failed():
+    """A real part's first two pages, a cover and a list of instruments, stood
+    among the doubts to answer.  A page between two pages of music stays."""
+    from sheeets import transcribe as t
+
+    doubts = [t.Doubt(t.PAGE_FAILED, "the engine could not read this page", page=page) for page in (1, 3, 5, 6)]
+    spans = [t.PageRead(page=page, first_measure=0, measures=8, parts=1) for page in (2, 4)]
+    t.covers(doubts, {"pages": [{"page": page, "systems": 0} for page in (1, 3, 5)]}, spans)
+    assert [bool(d.resolved) for d in doubts] == [True, False, True, False]

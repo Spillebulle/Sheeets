@@ -50,6 +50,29 @@ export function measured(page: HTMLElement, bars: Bar[], through: number): Drawn
   return { space, staves, heads, signs };
 }
 
+/** What an edit will do to the drawing, done to it at once: notes moved up or
+ *  down stand where they will stand, what is taken away fades.  The page drawn
+ *  again takes its place a moment later.  Returns the way back, for an edit
+ *  that could not be made. */
+export function foretold(page: HTMLElement, ops: { op: string; notes?: number[]; note?: number; steps?: unknown }[], idOf: (op: never, note: number) => string): () => void {
+  const back: (() => void)[] = [];
+  for (const op of ops) {
+    const moves = op.op === "move" && typeof op.steps === "number";
+    if (!moves && op.op !== "delete" && op.op !== "rest") continue;
+    for (const n of op.notes ?? (op.note !== undefined ? [op.note] : [])) {
+      const el = page.querySelector<SVGGElement>(`[id="${idOf(op as never, n)}"]`);
+      if (!el) continue;
+      if (!moves) { el.style.opacity = "0.25"; back.push(() => { el.style.opacity = ""; }); continue; }
+      const ys = [...(el.closest("g.staff")?.children ?? [])].map((c) => /^M\s*[-\d.]+[ ,]+([-\d.]+)\s*L/.exec(c.getAttribute("d") ?? "")?.[1]).filter(Boolean).map(Number);
+      if (ys.length < 2) continue;
+      const half = (Math.max(...ys) - Math.min(...ys)) / (ys.length - 1) / 2;
+      el.setAttribute("transform", `translate(0 ${-(op.steps as number) * half})`);
+      back.push(() => el.removeAttribute("transform"));
+    }
+  }
+  return () => back.forEach((undo) => undo());
+}
+
 export type Held = { p: number; part: string; measure: number } & ({ what: "sign"; sign: Sign } | { what: "text"; said: Said });
 
 const CLASS: Record<string, (held: Held) => boolean> = {

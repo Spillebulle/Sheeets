@@ -5,7 +5,7 @@
   import { Download, FileMusic, RotateCw, ScanSearch, Trash2, Undo2 } from "@lucide/svelte";
   import { api, before, go } from "../lib/client.svelte";
   import { tick } from "svelte";
-  import { OFFERS, reviewOrder, summary, target, type Doubt } from "../lib/doubts";
+  import { barOf, OFFERS, reviewOrder, summary, target, type Doubt } from "../lib/doubts";
   import {
     canUndo, doneLine, headings, keyMeaning, marksOn, neighbour, placesOf, nextToAnswer, request, sameBar, staysPut, toAnswer,
     type Choice, type Done, type Look,
@@ -404,7 +404,7 @@
             {/snippet}
           </ScanPane>
         {/if}
-        <Reading {pieceId} versionId={drawn || version.id} look={toneOf} chosen={current?.measure ?? null} ontap={tapped} onerror={(said) => (error = said)} />
+        <Reading {pieceId} versionId={drawn || version.id} look={toneOf} chosen={current ? barOf(current) : null} ontap={tapped} onerror={(said) => (error = said)} />
         <section class="doubts">
           <div class="pane-head">
             {#if scanCount}

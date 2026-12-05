@@ -1,0 +1,108 @@
+import { describe, expect, it, vi } from "vitest";
+import { Api, ApiError } from "./api";
+import { foretold } from "./drawn";
+import { Desk, printAddress, type Bench } from "./desk";
+
+const zip = new Uint8Array([0x50, 0x4b, 3, 4]);
+type Answers = Record<string, (...args: unknown[]) => unknown>;
+
+/** A desk whose worker answers with these, and a server that says "there". */
+function made(answers: Answers = {}, server: (path: string) => Response = () => new Response(JSON.stringify({ by: "there" }))) {
+  const asked: string[] = [], went: string[] = [];
+  const bench: Bench = {
+    onmessage: null, onerror: null, terminate: vi.fn(),
+    postMessage({ id, call, args }: { id: number; call: string; args: unknown[] }) {
+      asked.push(call);
+      queueMicrotask(() => {
+        let data: unknown;
+        try { data = { id, answer: (answers[call] ?? (() => (call === "preview" ? '{"by":"here"}' : null)))(...args) }; }
+        catch (e) { data = { id, failed: (e as Error).message }; }
+        bench.onmessage?.({ data } as MessageEvent);
+      });
+    },
+  };
+  const api = new Api("", () => "t", () => {}, async (path) => {
+    went.push(path);
+    if (path.endsWith(".zip")) return new Response(zip);
+    if (path.endsWith("/edit/desk")) return new Response(JSON.stringify({ music: "<x/>", title: "A", spans: [] }));
+    if (path.includes("/view/")) return new Response("{}");
+    return server(path);
+  });
+  return { desk: new Desk(api, () => bench), asked, went, bench };
+}
+const op = { op: "move", part: "P1", measure: 1, notes: [0], steps: 1 };
+
+describe("where the editor's work is done", () => {
+  it("is the server until the device is ready, and the device then", async () => {
+    const { desk, went } = made();
+    expect(await desk.post("v", "preview", { ops: [], view: {} })).toEqual({ by: "there" });
+    await desk.open("v", {});
+    const before = went.length;
+    expect(await desk.post("v", "preview", { ops: [], page: 2, view: {} })).toEqual({ by: "here" });
+    expect(went.length).toBe(before);
+  });
+  it("is the server for another version and for a page drawn another way", async () => {
+    const { desk } = made();
+    await desk.open("v", {});
+    expect(await desk.post("w", "preview", { ops: [], view: {} })).toEqual({ by: "there" });
+    expect(await desk.post("v", "preview", { ops: [], view: { profile: "large" } })).toEqual({ by: "there" });
+  });
+  it("says an edit that cannot be made as the server says it", async () => {
+    const { desk } = made({ preview: () => '{"refused":"There is no such note.","op":0}' }, () => new Response(
+      JSON.stringify({ detail: { message: "There is no such note.", op: 0 } }), { status: 409 }));
+    await desk.open("v", {});
+    const error = await desk.post("v", "preview", { ops: [op], view: {} }).catch((e) => e) as ApiError & { detail: { op: number } };
+    expect(error).toBeInstanceOf(ApiError);
+    expect([error.message, error.status, error.detail.op]).toEqual(["There is no such note.", 409, 0]);
+  });
+  it("is the server where the device fails, and still goes on", async () => {
+    const { desk } = made({ preview: () => { throw new Error("out of memory"); } });
+    await desk.open("v", {});
+    expect(await desk.post("v", "preview", { ops: [op], view: {} })).toEqual({ by: "there" });
+  });
+  it("is the server where the device cannot start", async () => {
+    const { desk } = made({ start: () => { throw new Error("no WebAssembly"); } });
+    await desk.open("v", {});
+    expect(desk.ready("v")).toBe(false);
+    expect(await desk.post("v", "preview", { ops: [op], view: {} })).toEqual({ by: "there" });
+  });
+  it("goes on with an edit when the server is out of reach", async () => {
+    const { desk } = made({}, () => { throw new TypeError("offline"); });
+    await desk.open("v", {});
+    expect(await desk.post("v", "preview", { ops: [op], view: {} })).toEqual({ by: "here" });
+  });
+  it("asks only the quicker one once both have answered a few times", async () => {
+    const { desk, went } = made();
+    await desk.open("v", {});
+    for (let k = 1; k <= 3; k++) { await desk.post("v", "preview", { ops: Array(k).fill(op), view: {} }); await new Promise((r) => setTimeout(r, 2)); }
+    const before = went.length;
+    await desk.post("v", "preview", { ops: Array(4).fill(op), view: {} });
+    expect(went.length - before).toBeLessThan(2);
+  });
+  it("goes on in the version it was saved as, with nothing fetched", async () => {
+    const { desk, went } = made({ saved: () => true });
+    await desk.open("v", {});
+    const before = went.length;
+    await desk.saved("v", [op], "w");
+    await desk.open("w", {});
+    expect(desk.ready("w", {})).toBe(true);
+    expect(went.length).toBe(before);
+  });
+});
+
+it("asks for a page drawn as the editor draws it", () => {
+  expect(printAddress({})).toBe("page");
+  expect(printAddress({ profile: "s2100x3350", hide: "title,part", rests: "joined" })).toBe("s2100x3350?hide=title%2Cpart&rests=joined");
+});
+
+it("moves a note at once by the steps it will move, and back if it cannot", () => {
+  document.body.innerHTML = `<div><svg><g class="staff">${[0, 180, 360, 540, 720].map((y) => `<path d="M10 ${y} L900 ${y}"/>`).join("")}
+    <g class="layer"><g class="note" id="n-0-3-1"><path d="M1 1 C2 2"/></g><g class="note" id="n-0-3-2"/></g></g></svg></div>`;
+  const page = document.querySelector("div")!, note = page.querySelector("#n-0-3-1")!, gone = page.querySelector<SVGGElement>("#n-0-3-2")!;
+  const back = foretold(page, [{ op: "move", notes: [1], steps: 2 }, { op: "delete", notes: [2] }], (_op, n) => `n-0-3-${n}`);
+  expect(note.getAttribute("transform")).toBe("translate(0 -180)");
+  expect(gone.style.opacity).toBe("0.25");
+  back();
+  expect(note.hasAttribute("transform")).toBe(false);
+  expect(gone.style.opacity).toBe("");
+});

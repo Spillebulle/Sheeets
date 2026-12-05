@@ -434,3 +434,38 @@ def test_mallets_after_a_bow_is_the_same_instrument_struck():
     do(tree, "text", measure=0, kind="expression", text="con arco")
     do(tree, "text", measure=1, kind="instrument", text="mallets")
     assert [n[5] for n in heard(tree)][::4] == ["glockenspielbow", "glockenspiel"]
+
+
+def cue(*notes):
+    return "".join(n.replace("<note>", "<note><cue/>") for n in notes)
+
+
+def test_a_drum_named_over_a_treble_clef_is_that_drum():
+    """"W. Bl.", "Bongos" and "Tamb." of a real part stand in the staff of the
+    mallet instrument before them, and sounded as it."""
+    tree = score(note("C5", "whole", 16), note("E5", "half", 8) + note("C5", "half", 8))
+    tree.getroot().find("part-list/score-part/part-name").text = "Marimba"
+    do(tree, "text", measure=1, kind="instrument", text="Bongos")
+    assert [n[5] for n in heard(tree)] == ["marimba"]
+    assert [s[1] for s in heard(tree, "strokes")] == ["bongohigh", "bongolow"]
+
+
+def test_a_mallet_part_that_goes_on_after_a_drum_s_name_is_not_played_on_it():
+    tree = score(note("C5", "whole", 16), "".join(note(f"{p}5", "quarter", 4) for p in "CDEF"), clef="G")
+    tree.getroot().find("part-list/score-part/part-name").text = "Marimba"
+    do(tree, "text", measure=1, kind="instrument", text="Tamb.")
+    assert {n[5] for n in heard(tree)} == {"marimba"} and not heard(tree, "strokes")
+
+
+def test_a_name_over_a_cue_is_the_other_player_s():
+    tree = score(note("C5", "whole", 16), cue(note("C5", "whole", 16)), note("C5", "whole", 16))
+    tree.getroot().find("part-list/score-part/part-name").text = "Marimba"
+    do(tree, "text", measure=1, kind="instrument", text="Tamb.")
+    assert [s[1] for s in heard(tree, "strokes")] == ["tambourine"]
+    assert [n[5] for n in heard(tree)] == ["marimba", "marimba"]
+
+
+def test_words_that_say_where_the_speed_is_going_are_no_speed():
+    """"rall. poco a poco al lento" was played at once as a lento."""
+    assert sounding._speed("rall. poco a poco al lento") is None and sounding._speed("poco rit.") is None
+    assert sounding._speed("Lento") == 54

@@ -14,6 +14,7 @@ app/*
 !app/src/
 app/src/*
 !app/src/lib/
+!app/src/desk/
 app/src/lib/*
 !app/src/lib/prefs.ts
 !app/src/lib/instruments.json

@@ -2,7 +2,7 @@
   import DoubtChoices from "./DoubtChoices.svelte";
   import type { Choice, Look } from "../lib/choices";
   import { about } from "../lib/about";
-  import { taken, type Doubt } from "../lib/doubts";
+  import { numberOf, taken, type Doubt } from "../lib/doubts";
   import type { Answer } from "../lib/feedback";
 
   let { doubt, selected, parts = 1, look, scanUrl, pieceId, busy = false, onselect, onstate, oninstrument, onchoose, onlarger, onfix }: {
@@ -33,6 +33,7 @@
     class:good={doubt.state === "right" || doubt.state === "taken"}></span>
   <div class="grow">
     <div class="head">
+      {#if doubt.no}<span class="figure no" title={`Doubt ${doubt.no}. The number stays the same when it is answered.`}>{numberOf(doubt)}</span>{/if}
       <span class="where">{where}</span>
       {#if doubt.resolved && !taken(doubt)}<span class="badge" title="This was dealt with during the reading.">Handled</span>{/if}
       {#if answered}<span class={`badge ${answered[1]} said`}>{answered[0]}</span>{/if}
@@ -71,6 +72,7 @@
   .grow { flex: 1; min-width: 0; }
   .head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .where { color: var(--text-strong); font-size: var(--text-control); }
+  .no { color: var(--text-dim); font-size: var(--text-small); }
   .said { margin-left: auto; }
   .what { color: var(--text-muted); font-size: var(--text-small); }
   .what.strong { color: var(--text-strong); font-size: var(--text-control); font-weight: 600; margin-top: 2px; }

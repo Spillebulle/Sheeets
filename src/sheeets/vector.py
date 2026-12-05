@@ -226,6 +226,16 @@ def _corners(items: Sequence) -> list:
     return []
 
 
+def _rounded(items: Sequence) -> bool:
+    """Whether a path is one rectangle with rounded corners: four level or
+    upright lines and a curve between each two."""
+    kinds = [item[0] for item in items]
+    return len(kinds) in (8, 9) and kinds.count("c") == 4 and all(
+        a != b for a, b in zip(kinds[:8], kinds[1:8])) and all(
+        min(abs(item[2].x - item[1].x), abs(item[2].y - item[1].y)) < 0.1
+        for item in items if item[0] == "l")
+
+
 def _blank(text: str) -> bool:
     """Whether a character puts nothing on the paper.  A font cut down to the
     characters used can number them from 0, and what would be a tab or a line
@@ -405,6 +415,11 @@ def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
                 bar = slab(corners)
                 if bar is not None:
                     layer.slabs.append(bar)
+            if _rounded(items):     # a frame with rounded corners: one publisher's rehearsal marks
+                r = path_drawn["rect"]
+                layer.boxes.append(Box((r.x0 - left) * scale, (r.y0 - top) * scale,
+                                       (r.x1 - left) * scale, (r.y1 - top) * scale, filled))
+                continue
             for item in path_drawn.get("items", []):
                 if item[0] == "l":
                     if filled:      # an edge of a filled shape (a beam), not a line

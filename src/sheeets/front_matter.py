@@ -275,6 +275,24 @@ def _headings(measure: ET.Element, prefix: str = TITLE_ID) -> list[ET.Element]:
     return [d for d in measure.findall("direction") if (d.get("id") or "").startswith(prefix)]
 
 
+_YEARS = re.compile(r"^\(?(?:ca?\. ?)?(?:1[5-9]|20)\d\d(?: ?[-–/] ?(?:\d{2}|\d{4}))?\)?$")
+
+
+def set_composed(root: ET.Element, text: str) -> None:
+    """When a piece was written, in the place MusicXML has for what it has no
+    name for: `<miscellaneous-field name="composed">`."""
+    identification = root.find("identification")
+    if identification is None:
+        return
+    held = identification.find("miscellaneous")
+    if held is None:
+        held = ET.SubElement(identification, "miscellaneous")
+    for field in held.findall("miscellaneous-field"):
+        if field.get("name") == "composed":
+            held.remove(field)
+    ET.SubElement(held, "miscellaneous-field", {"name": "composed"}).text = text.strip("() ")
+
+
 def starts_movement(measure: ET.Element) -> bool:
     return bool(_groupings(measure))
 
@@ -385,6 +403,52 @@ def move_movement(tree: ET.ElementTree, measure: int, to: int) -> None:
     if tempo is not None:
         _at_head(part.findall("measure")[to], tempo)
     renumber(tree)
+
+
+def _same(text: str) -> str:
+    return "".join(c for c in text.casefold() if c.isalnum())
+
+
+def follow_tempi(tree: ET.ElementTree, front: dict | None, text: dict | None, doubts: Sequence = ()) -> int:
+    """Put each movement where its own tempo stands, once the words over the
+    staff are in their bars (`staff_text`); how many were moved.
+
+    A movement is marked at the first bar of its line, and one can begin after
+    a double bar inside it: two of a real part's four did, each a bar too
+    early.  Its tempo and its heading are then there once and not twice."""
+    part = tree.getroot().find("part")
+    bars = part.findall("measure") if part is not None else []
+    moved = 0
+    for entry in (front or {}).get("movements") or []:
+        was, tempo = entry.get("measure"), _same(entry.get("tempo") or "")
+        if not entry.get("written") or not isinstance(was, int) or not 0 <= was < len(bars):
+            continue
+        here = [item for item in (text or {}).get("items") or [] if item.get("written")
+                and item.get("page") == entry.get("page") and isinstance(item.get("measure"), int)]
+        to = next((item["measure"] for item in here if tempo and _same(item["text"]) == tempo
+                   and was <= item["measure"] <= was + 8), None)
+        if to is None:
+            continue
+        if to != was and any(m["measure"] == was for m in movements(tree)):
+            move_movement(tree, was, to)
+            entry["measure"], moved = to, moved + 1
+            for doubt in doubts:
+                if getattr(doubt, "kind", "") == FRONT and repr(entry.get("title")) in doubt.detail:
+                    doubt.detail = doubt.detail.replace(
+                        f"a movement starts at bar {bars[was].get('number') or was + 1} (",
+                        f"a movement starts at bar {bars[to].get('number') or to + 1} (")
+        for node in _headings(bars[to], TEMPO_ID):
+            if _same(" ".join(w.text or "" for w in node.iter("words"))) == tempo:
+                bars[to].remove(node)
+        title = _same(entry.get("title") or "")
+        for item in here:           # the heading's own words, written as a tempo
+            if item["measure"] == to and title and _same(item["text"]) and _same(item["text"]) in title:
+                for node in bars[to].findall("direction"):
+                    if (node.get("id") or "").startswith("text-") and _same(
+                            " ".join(w.text or "" for w in node.iter("words"))) == _same(item["text"]):
+                        bars[to].remove(node)
+                        item["written"], item["why"] = False, "the movement's heading"
+    return moved
 
 
 def set_tempo(tree: ET.ElementTree, measure: int, text: str) -> bool:
@@ -562,6 +626,13 @@ def apply(tree: ET.ElementTree, spans: Sequence[Any], reading: Any,
                 set_field(tree, role, "")
                 doubt(f"the engine wrote the {role} {had!r}; nothing on the page was read as "
                       f"one, and it was taken out", suggestions=[f"set the {role} to {had!r}"])
+    # "2024-25" under the composer's name is when it was written.
+    for other in [o for o in block["others"] if _YEARS.match(o["text"]) and "composer" in (o.get("why") or "")]:
+        block["others"].remove(other)
+        block["composed"] = other["text"]
+        set_composed(root, other["text"])
+        doubt(f"{other['text']!r} under the composer's name is the year it was written, kept with the piece",
+              page=other["page"], resolved="written as the page prints it")
     if block["others"]:
         said = "; ".join(f"{o['text']!r}" + (f" ({o['why']})" if o.get("why") else "")
                          for o in block["others"])

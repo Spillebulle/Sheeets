@@ -312,6 +312,8 @@ LIKE = {
     "floor": ("tomlow", -5), "tom": ("tomlow", 0), "midtom": ("tomhigh", 0), "hightom": ("tomhigh", 4),
     "softfloor": ("softtomlow", -5), "softtom": ("softtomlow", 0), "softmidtom": ("softtomhigh", 0), "softhightom": ("softtomhigh", 4),
     "kitfloor": ("kitlow", -3), "kittom": ("kitlow", 2), "kitmidtom": ("kithigh", 0), "kithightom": ("kithigh", 4),
+    # no recording of china struck with a stick was found: a small triangle, damped, rings about as short
+    "saucer": ("triangleshut", 5),
     # no recording of a bow on a glockenspiel was found: the same on crotales
     "glockenspielbow": ("crotalesbow", 0),
 }

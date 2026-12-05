@@ -43,7 +43,7 @@ import threading
 from xml.sax.saxutils import escape
 import time
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from xml.etree import ElementTree as ET
 
 from fastapi import Body, Depends, FastAPI, HTTPException
@@ -835,7 +835,7 @@ class Print:
                     node.set("print-object", "no")
             part = self._dressed(self._headed(part, title) if first else part)
             return self._draw(part, first, {**self.options, **(more or {}), **(
-                {"breaks": "line"} if lines and until is None else {})}, 2)
+                {"breaks": "line"} if lines and until is None else {})}, 1)
         return one_page.draw(tree, starts, at, draw, breaks, lines, until)
 
 
@@ -1200,7 +1200,27 @@ def install(app: FastAPI, store: Store, require_device) -> None:
     # How pages were last asked for, the newest last: each device has its own
     # shape of screen, and a version made from now on is drawn for them before
     # it is opened.
+    # Kept over a restart, or nothing would be ready after a deploy.
+    remembered = store.root / "views.json"
     asked: dict[Print, None] = {}
+    try:
+        for how in json.loads(remembered.read_text(encoding="utf-8")):
+            asked[Print.of(**how)] = None
+    except (OSError, ValueError, TypeError, LookupError):
+        asked.clear()
+
+    def ask_for(how: Print) -> None:
+        if next(reversed(asked), None) == how:
+            return
+        asked.pop(how, None)
+        asked[how] = None
+        while len(asked) > 4:
+            asked.pop(next(iter(asked)))
+        try:
+            remembered.write_text(json.dumps([{**asdict(one), "hide": ",".join(one.hide)}
+                                              for one in asked]), encoding="utf-8")
+        except OSError:
+            pass                    # they are drawn when they are opened
 
     def ready(row) -> None:
         for how in list(asked):
@@ -1211,6 +1231,7 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         pages and lines begin."""
         return json.loads(kept(row["id"], drawn(row, how), 0))
 
+    app.state.view_asked = asked
     app.state.view_ready = ready
     app.state.view_of = view_of
     app.state.view_page = lambda row, how, page: kept(row["id"], drawn(row, how), page).decode()
@@ -1230,10 +1251,7 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         row = version_row(device, version_id)
         how = asked_for(profile, hide, movements, head, texts, instruments, rests)
         kind = drawn(row, how)
-        asked.pop(how, None)
-        asked[how] = None
-        while len(asked) > 4:
-            asked.pop(next(iter(asked)))
+        ask_for(how)
         # `drawn` changes whenever the pictures would: the interface puts it in
         # their addresses, which are kept for good, and asks for this anew.
         index = {**json.loads(kept(version_id, kind, 0)),

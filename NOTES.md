@@ -11859,3 +11859,70 @@ had a picture, and the sentence under a doubt was the reader's own ("adds up to
   the flat without a sign; the excerpt now prints it.
 - **A shop's line about the buyer up the margin, and an ISMN, are no doubts**
   (`staff_text._sideways`, `_FOOT`): four of the five unplaced texts of that part.
+
+## The owner's second round on a drawn part (2026-12-05)
+
+The owner played and proofread a part of 601 bars, a PDF with the page drawn in
+it, and wrote down bar by bar what was wrong. What each turned out to be:
+
+- **A bar the drawing contradicts is now written as it is drawn**
+  (`drawn_whole.py`). Until now `confirm` only said so. The sort of fault: an
+  accidental of one note of a chord given to the next note, one of two heads
+  side by side lost. Written only where the drawing was read whole, the notes
+  are one voice that fills the metre in one way, and the bar as written agrees
+  with the drawing when held against it again. Five engraved percussion sets
+  with keys, clean PDFs: 259 bars written, 258 of them the key's; notes right
+  55,456 -> 55,763 of 60,943. The one that is not is a truncated piece lined
+  up wrongly, not a changed bar. Moving the notes along with a corrected clef
+  made two right bars wrong, so where only the clef is wrong the notes stay
+  (`_stand`). On the real part open doubts went from about 60 to 16.
+- **Small notes filling a bar over the player's own whole rest are a cue**:
+  another player's music, printed to count by. Written as `<cue/>`, beside the
+  rest. The name over a cue is the other player's instrument and changes
+  nothing for this one; a cue is not played.
+- **Ties**: a curve belongs to the head both its ends are as far from (`EVEN`,
+  1.1 spaces); two notes a step apart had every curve counted for both. A curve
+  from a head to nothing, 5 spaces at most, lets it ring (`let-ring`), and was
+  a tie to a note that does not exist. Against the keys of the five sets: 626
+  ties of 850 right before, 662 after; wrong ones 166 before, 168 after.
+- **A repeat closed where the page draws no dots is taken out**
+  (`drawn_signs.repeats`). It made the whole piece play twice (about 2,400 s
+  for 1,173 s). None of the 182 repeats in the keys was touched.
+- **Rehearsal marks that are the numbers of their bars, in frames with rounded
+  corners**: the frame is drawn as four curves and four lines and was no box
+  (`vector._rounded`), and a number was never a mark. They are told from the
+  ordinary bar numbers by type or frame, and believed because most of them are
+  the number of the bar they stand at (`staff_text.numbers_marked`). 53 of 53.
+- **The last line had one bar of four**: the thick stroke of the final barline
+  set what a barline is, and the thin ones were stems (`ruled.barlines`).
+- **"(dotted half) = (quarter)"** is a metronome with two notes and no number.
+- **A tempo in smaller type beside its heading** stood at the bar it was
+  printed over, up to three bars late. It is the heading's, and the movement
+  begins there (`front_matter.follow_tempi`), not at the first bar of its line.
+- **Names over the staff**: "Tamb.", "W.B." and "Bongos" were refused for a full
+  stop, or for drum places on the pitched clef the first engine had kept. A
+  saucer has no recording that may be given on; it plays a short triangle.
+- **A cover page is no failed page**, the shop's order number up the edge of
+  each page is no text of the music (`staff_text.sideways`), and "2024-25" in
+  the corner is a year.
+
+Not settled on that part: bar 8, where the page itself prints too few beats,
+and about ten bars the drawing cannot be read whole in.
+
+## Why the editor was slow, and where it runs now (2026-12-05)
+
+One press was 430 to 540 ms on this PC and 1,350 ms on the server, all of it
+work: copying 600 bars, counting every bar for flags, writing both files out to
+see whether a page was the same, and laying a page out. A spare copy is now
+made between presses, flags are counted once for a state, and only bars that
+changed are gone through: about 100 ms here.
+
+The trip and the server's old processor were still in every press, so **the same
+Python runs on the device** (`server/desk.py` is shared; `app/src/desk/` is the
+worker, Pyodide and Verovio's own WebAssembly). It starts in 2 to 3 s; until
+then, and wherever it fails, the server answers. A press shows itself at once
+(10 to 90 ms) and the page follows in about 150 ms. Rewriting the editor in
+TypeScript was not considered for long: it would be a second set of rules for
+what an edit does, and the two would come apart.
+`tools/desk_check.py <musicxml>` makes the same edits in both and compares the
+pages, the answers and the sound.

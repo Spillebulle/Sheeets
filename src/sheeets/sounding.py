@@ -12,7 +12,7 @@ ritardando does not slow down.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from xml.etree import ElementTree as ET
 
@@ -30,6 +30,7 @@ _SPEED = [("prestissimo", 190), ("presto", 176), ("vivacissimo", 166), ("vivace"
           ("allegro molto", 144), ("allegretto", 112), ("allegro", 132), ("con fuoco", 140), ("moderato", 104),
           ("andantino", 88), ("andante", 80), ("adagietto", 72), ("adagio", 66), ("larghetto", 62), ("largo", 50),
           ("lento", 54), ("grave", 42), ("march", 112), ("slow", 60), ("fast", 140)]
+_CHANGING = re.compile(r"\W*(?:poco |molto |un poco |sempre |subito )*(?:rall|rit|accel|string|allarg|slarg|morendo|calando)")
 
 
 # ------------------------------------------------------------ the way through
@@ -292,9 +293,37 @@ class Uses:
     turns: dict                     # {(which naming, staff): {(place, head)}}
     others: dict                    # {(drums, staff): the kinds of place used where something else is asked for}
     mostly: dict                    # {(drum, staff): the kind of place it is most at}
+    pitches: dict = field(default_factory=dict)  # {(which naming, staff, a cue): {(place, accidental)} of notes with pitches}
+    cued: dict = field(default_factory=dict)     # {(which naming, staff): whether the first note after it is a cue}
 
 
 NOWHERE = Uses({}, {}, {}, {})
+
+
+def _is_cue(note: ET.Element) -> bool:
+    return note.find("cue") is not None
+
+
+def _on_drums(asked: "Asked", note: ET.Element, staff: int, uses: Uses) -> bool:
+    """Whether a note that has a pitch is a stroke on the drum last named.
+
+    "W. Bl.", "Bongos" and "Tamb." stand over a staff that keeps the treble
+    clef of the marimba before them, and most often over a cue.  A drum is on
+    one place or, of a set, on as many as it has, and no note of it has an
+    accidental; a marimba that nobody named again soon is on more."""
+    if not asked.only:
+        return False
+    here = uses.pitches.get((asked.turn, staff, _is_cue(note)), set())
+    most = max([3, len(asked.drums), *(len(_SETS.get(drum, ())) for drum in asked.drums)])
+    return 0 < len({place for place, _ in here}) <= most and not any(accidental for _, accidental in here)
+
+
+def _in_hand(asked: "Asked", note: ET.Element, staff: int, uses: Uses) -> "Asked":
+    """A name over a cue is the other player's: what comes after the cue is
+    played on what was in hand before it."""
+    if asked.only and asked.back is not None and uses.cued.get((asked.turn, staff)) and not _is_cue(note) and note.find("pitch") is not None:
+        return asked.back
+    return asked
 
 
 def _whose(now: "Asked", kit: tuple[str, ...], place: int, head: str, lines: int, staff: int, uses: Uses) -> tuple[str, ...]:
@@ -368,6 +397,8 @@ def _one_of(what: str, position: int, middle: int, used: tuple[int, ...]) -> str
         at = (len(own) - 1) / 2 + (used.index(position) - (len(used) - 1) / 2) * step
         return own[min(len(own) - 1, max(0, int(at + 0.5)))]
     if len(own) == 2:
+        if len(used) == 2 and position in used:         # two places are its two, wherever they stand
+            return own[used.index(position)]
         return own[position >= middle]
     up = position - middle
     if len(own) == 4:
@@ -447,26 +478,69 @@ def _speed(text: str) -> Fraction | None:
         counts = [int(n) for n in re.findall(r"\d+", found["count"])]
         return unit * Fraction(sum(counts), len(counts))
     said = text.lower()
+    if _CHANGING.match(said):           # "rall. poco a poco al lento" says where it is going, and no speed yet
+        return None
     return next((Fraction(speed) for word, speed in _SPEED if re.search(rf"\b{word}\b", said)), None)
 
 
-def _tempi(part: ET.Element) -> dict[int, list[tuple[Fraction, Fraction]]]:
-    """{bar: [(where in it, quarter notes a minute)]}."""
-    out: dict[int, list[tuple[Fraction, Fraction]]] = {}
+def _counted(text: str) -> tuple[Fraction, bool] | None:
+    """The note a metronome mark counts in, as (quarters, whether dotted)."""
+    found = texts._MARK.match(text) or texts._LIKE.match(text)
+    if found is None:
+        return None
+    like = "like" in found.groupdict()
+    return _UNIT[found["like" if like else "unit"]], bool(found["likedot" if like else "dot"])
+
+
+def _ratio(text: str) -> Fraction | None:
+    """How many times as fast "(dotted half) = (quarter)" makes a quarter: the
+    old note is as long as the new."""
+    found = texts._LIKE.match(text)
+    if found is None:
+        return None
+    old = _UNIT[found["unit"]] * (Fraction(3, 2) if found["dot"] else 1)
+    new = _UNIT[found["like"]] * (Fraction(3, 2) if found["likedot"] else 1)
+    return new / old
+
+
+@dataclass(frozen=True)
+class Tempo:
+    speed: Fraction                       # quarter notes a minute, or how many times as fast as before
+    times: bool = False
+    unit: tuple[Fraction, bool] | None = None        # what the page counts in
+
+
+def _tempi(part: ET.Element) -> dict[int, list[tuple[Fraction, Tempo]]]:
+    """{bar: [(where in it, how fast from there)]}."""
+    out: dict[int, list[tuple[Fraction, Tempo]]] = {}
     for k, (measure, frame) in enumerate(zip(part.findall("measure"), edits.frames(part))):
         bar = streams.read(measure, frame)
         for at, node in [(ZERO, e) for e in bar.head] + [(h.at, h.element) for h in bar.hung]:
-            speed = None
+            speed, unit, times = None, None, False
             if node.tag == "sound" and node.get("tempo"):
                 speed = _number(node.get("tempo"))
             elif node.tag == "direction":
                 if texts.kind_of(node) == "tempo":
-                    speed = _speed(texts.spelled(node))
+                    said = texts.spelled(node)
+                    speed, unit = _ratio(said), _counted(said)
+                    times = speed is not None
+                    speed = speed if times else _speed(said)
                 if speed is None and node.find("sound") is not None:
                     speed = _number(node.find("sound").get("tempo"))
             if speed:
-                out.setdefault(k, []).append((at, min(max(speed, Fraction(15)), Fraction(400))))
+                out.setdefault(k, []).append((at, Tempo(speed if times else min(max(speed, Fraction(15)), Fraction(400)), times, unit)))
     return out
+
+
+def _beat(time) -> tuple[Fraction, bool]:
+    """What a time signature counts in, where no mark says."""
+    top, under = time if time else (4, 4)
+    if under >= 8 and top % 3 == 0 and top > 3:
+        return Fraction(8, under), True
+    return (Fraction(2) if under == 2 else Fraction(1)), False
+
+
+_BEATS = {Fraction(4): "whole", Fraction(2): "half", Fraction(1): "quarter", Fraction(1, 2): "eighth", Fraction(1, 4): "16th"}
 
 
 def _number(text: str | None) -> Fraction | None:
@@ -544,7 +618,8 @@ def _level(line, at: Fraction) -> float:
 def sound(tree: ET.ElementTree) -> dict:
     """The piece in seconds.
 
-    {"seconds", "bars": [[bar, start, end, beats]], "parts": [{"name", "sound"}],
+    {"seconds", "bars": [[bar, start, end, beats]],
+     "tempos": [[start, how many a minute, of what: "quarter", "quarter."...]], "parts": [{"name", "sound"}],
      "notes": [[start, length, pitch, level, part, what]],
      "strokes": [[start, what, level, part, shift]],
      "rolls": [[start, length, what, pitch or None, [[after, level]], part, shift, hand]]}
@@ -554,7 +629,7 @@ def sound(tree: ET.ElementTree) -> dict:
     root = tree.getroot()
     parts = edits._parts(tree)
     order = played(tree)
-    out = {"seconds": 0.0, "bars": [], "parts": [], "notes": [], "strokes": [], "rolls": []}
+    out = {"seconds": 0.0, "bars": [], "tempos": [], "parts": [], "notes": [], "strokes": [], "rolls": []}
     if not order:
         return out
     count = len(parts[0].findall("measure"))
@@ -570,9 +645,22 @@ def sound(tree: ET.ElementTree) -> dict:
 
     # when each bar played begins, and how fast it goes
     speed, clock = Fraction(100), 0.0
+    unit: tuple[Fraction, bool] | None = None       # what is counted in, where a mark says it
     spans = []
+
+    def tell(at: float, k: int) -> None:
+        note, dotted = unit or _beat(made[0][k].time if k < len(made[0]) else None)
+        count = speed / (note * Fraction(3, 2) if dotted else note)
+        now = [round(at, 4), round(float(count), 2), _BEATS.get(note, "quarter") + ("." if dotted else "")]
+        if out["tempos"] and out["tempos"][-1][0] == now[0]:
+            out["tempos"].pop()
+        if not out["tempos"] or out["tempos"][-1][1:] != now[1:]:
+            out["tempos"].append(now)
+
     for k in order:
-        changes = sorted(tempi.get(k, []))
+        changes = sorted(tempi.get(k, []), key=lambda t: t[0])
+        if not out["tempos"]:
+            tell(clock, k)
         pieces, at = [], ZERO
         for where, to in [*changes, (lengths[k], None)]:
             where = min(where, lengths[k])
@@ -581,7 +669,9 @@ def sound(tree: ET.ElementTree) -> dict:
                 clock += float((where - at) * 60 / speed)
                 at = where
             if to is not None:
-                speed = to
+                speed = min(max(speed * to.speed, Fraction(15)), Fraction(400)) if to.times else to.speed
+                unit = to.unit
+                tell(clock, k)
         pieces = pieces or [(ZERO, clock, speed)]
         under = made[0][k].time[1] if k < len(made[0]) and made[0][k].time else 4
         beats = max(1, round(lengths[k] * under / 4))           # a pickup bar has fewer
@@ -646,6 +736,8 @@ class Asked:
     before: tuple[str, ...] = ()          # the drums named before these, the last last: their places are still theirs
     turn: int = 0                         # which naming this is, 0 the part's own
     whole: bool = False                   # the part is this one instrument's
+    only: bool = False                    # the last naming named drums and nothing with pitches
+    back: "Asked | None" = None           # what was in hand before it
 
 
 def _player(name: str, plays: list[str]) -> str:
@@ -739,7 +831,8 @@ def _asked(part, frames, bars, name) -> list[list[tuple[Fraction, Asked]]]:
                     before = now.before
                     if drums:
                         before = tuple(d for d in (*before, *now.drums) if d not in drums)
-                    now = Asked(shift, mallets or now.pitched, drums or now.drums, ways, before, turn, now.whole and not drums)
+                    now = Asked(shift, mallets or now.pitched, drums or now.drums, ways, before, turn, now.whole and not drums,
+                                bool(drums) and not mallets, now if now.back is None or not now.only else now.back)
                     line.append((at, now))
                     continue
             if ways and not instruments.rest_of(said):
@@ -766,6 +859,11 @@ def _uses(bars, asked) -> Uses:
                 if not slot.notes or slot.rest:
                     continue
                 now = _at(line, slot.at)
+                for note in (*slot.graces, *slot.notes):
+                    place = edits._position(note)
+                    if place is not None and note.find("pitch") is not None:
+                        out.cued.setdefault((now.turn, staff), _is_cue(note))
+                        out.pitches.setdefault((now.turn, staff, _is_cue(note)), set()).add((place, note.find("accidental") is not None))
                 for note in slot.notes:
                     place = edits._position(note)
                     if place is None or note.find("pitch") is not None:
@@ -789,6 +887,12 @@ def _written(name: str, clef) -> int:
     if len(clef) > 2 and clef[2]:               # the clef says the octave
         return 0
     return next((off for word, only, off in _WRITTEN if word.search(said) and only in (None, clef[0])), 0)
+
+
+def _bottom(clef) -> int:
+    """The place of the bottom line under a clef, as `edits._position` counts."""
+    sign, line = clef[0], clef[1] or 2
+    return {"G": 32, "F": 24, "C": 28}.get(sign, 32) - 2 * (line - 1) if sign in "GFC" else 30
 
 
 def _pitch(note: ET.Element, shift: int) -> int | None:
@@ -816,22 +920,29 @@ def _play(out, p, slot, begin, end, level, frame, staff, asked, kit, given, ties
     length = end - begin
     if marks & {"staccato", "staccatissimo", "spiccato"}:
         length *= 0.35 if "staccatissimo" in marks else 0.5
-    percussion = (frame.clefs.get(staff) or ("G",))[0] == "percussion"
+    clef = frame.clefs.get(staff) or ("G", 2, 0)
+    percussion = clef[0] == "percussion"
+    asked = _in_hand(asked, head, staff, uses)
     ways = asked.ways + (("shut",) if "stopped" in hand else ())
     pitched = _played(asked.pitched or "piano", ways)
 
     def what(note) -> tuple[int | None, str, int]:
         """Its pitch, the recording, and how far off that."""
-        pitch = None if percussion or note.find("unpitched") is not None else _pitch(note, asked.shift)
+        struck = not percussion and note.find("pitch") is not None and _on_drums(asked, note, staff, uses)
+        pitch = None if percussion or struck or note.find("unpitched") is not None else _pitch(note, asked.shift)
         if pitch is not None:
             return pitch, pitched, 0
         named = note.find("instrument")
         if named is not None and named.get("id") in given:
             return None, given[named.get("id")], 0
         position = edits._position(note)            # on a percussion staff the bottom line is E4
+        if struck:
+            position += 30 - _bottom(clef)
         place, shape, lines = (position if position is not None else 34) - 30, (note.findtext("notehead") or "normal").strip(), frame.lines.get(staff, 5)
-        drum = _whose(asked, kit, place, shape, lines, staff, uses)
+        drum = asked.drums if struck else _whose(asked, kit, place, shape, lines, staff, uses)
         used = uses.places.get((drum, staff), ())
+        if struck:
+            used = tuple(sorted({at - _bottom(clef) for at, _ in uses.pitches[(asked.turn, staff, _is_cue(note))]}))
         if drum == ("tom",) and not asked.whole:            # what else was played under the name is no tom
             used = tuple(at for at in used if _kit(at, "normal") in _TOMS)
         return None, *_stroke(drum, place, shape, lines, hand, asked.ways, used)

@@ -81,3 +81,16 @@ def order(doubts: Sequence[Any]) -> list[int]:
         return (group(doubt), sure is None, sure or 0.0,
                 measure if measure is not None else -1, _field(doubt, "staff") or 0, index)
     return sorted(range(len(doubts)), key=key)
+
+
+def numbered(report: dict) -> dict:
+    """Give each doubt of a sidecar the number a person calls it by (`no`, 1
+    first), in the order of `order`; in place, and the sidecar again.
+
+    Kept from then on: a doubt that is answered, or taken, moves down the
+    order and is still "doubt 5"."""
+    listed = [d for d in report.get("doubts") or [] if isinstance(d, dict)]
+    if any("no" not in doubt for doubt in listed):
+        for at, index in enumerate(order(listed)):
+            listed[index]["no"] = at + 1
+    return report

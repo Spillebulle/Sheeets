@@ -2,19 +2,20 @@
   // The viewer in edit mode: the same page at the same size on the same paper
   // (`components/edit/Sheet.svelte`), with the tools under it.
   //
-  // A press becomes operations for the server (`sheeets.edits`), which draws
-  // the page again.  They are done in the order they were pressed, so typing
-  // faster than the server draws loses nothing (`queue`).
+  // A press becomes operations (`sheeets.edits`), and the page is drawn again
+  // with them made, on this device where that can be and else by the server
+  // (`lib/desk.ts`).  They are done in the order they were pressed, so typing
+  // faster than the page is drawn loses nothing (`queue`).
   import { tick, untrack } from "svelte";
   import { ArrowLeft, ChevronLeft, ChevronRight, ClipboardPaste, Copy, MoreHorizontal, Plus, Redo2, Save, Scissors, Trash2, Undo2, X, ZoomIn, ZoomOut } from "@lucide/svelte";
-  import { api, before, go } from "../lib/client.svelte";
+  import { api, before, desk, go } from "../lib/client.svelte";
   import { ApiError } from "../lib/api";
   import { clipNow, keepClip, type Passage } from "../lib/clip";
   import type { Held } from "../lib/drawn";
   import { setFull } from "../lib/fullscreen";
   import { relative } from "../lib/time";
   import { tablet } from "../lib/touch";
-  import type { Doubt } from "../lib/doubts";
+  import { barOf, type Doubt } from "../lib/doubts";
   import type { Piece, Version } from "../lib/types";
   import { Scans } from "../lib/pages";
   import { inForce, NOTHING, paperWidth, placeOf, printOf, surroundOf, viewOf, type AllPrefs } from "../lib/prefs";
@@ -180,6 +181,8 @@
     const wait = setTimeout(() => { if (innerWidth !== screenSize.width) screenSize = { width: innerWidth, height: innerHeight }; }, 350);
     return () => clearTimeout(wait);
   });
+  // The version is laid out on this device too, behind what is seen of it.
+  $effect(() => { const id = version?.id, how = view; if (id && preview) untrack(() => { desk.open(id, how); }); });
   let drawnAs = "";
   $effect(() => {
     const now = JSON.stringify(view);
@@ -202,7 +205,7 @@
     busy = true; error = "";
     try {
       drawnAs = JSON.stringify(view);
-      const got = await api.post<Preview>(`/api/versions/${version.id}/edit/preview`, { ops: flat(history), view, ...(where ?? {}) });
+      const got = await desk.post<Preview>(version.id, "preview", { ops: flat(history), view, ...(where ?? {}) });
       known = new Map([...(changed ? [] : known), ...got.bars.map((b) => [b.id, b] as const)]);
       preview = got;
       saveDraft(localStorage, version.id, history);
@@ -210,7 +213,7 @@
     } catch (e) {
       const refused = e instanceof ApiError && e.status === 409 ? (e.detail as { op?: number } | undefined) : undefined;
       if (refused && typeof refused.op === "number") {
-        // The server would not do it: the list goes on without that step.
+        // It cannot be done: the list goes on without that step.
         history = dropFrom(history, refused.op);
         note = (e as Error).message;
         saveDraft(localStorage, version.id, history);
@@ -225,8 +228,9 @@
     if (!step.length) return false;
     note = "";
     history = push(history, step);
+    const undone = sheet?.foretell(step);
     const got = await refresh(null, true);
-    if (!got) return false;
+    if (!got) { undone?.(); return false; }
     if (how.then) how.then(got);
     else if (!how.keep) {
       range = null; sign = null;
@@ -267,6 +271,7 @@
     try {
       const made = await api.post<{ version: string; flags: unknown[]; bars: number }>(`/api/versions/${version.id}/edits`, { ops });
       saveDraft(localStorage, version.id, emptyHistory());
+      await desk.saved(version.id, ops, made.version);
       const keep = preview?.page ?? 1;
       history = emptyHistory();
       version = await api.get<Version>(`/api/versions/${made.version}`);
@@ -299,7 +304,7 @@
     if (!of || !version) return;
     for (let m = of.measure; m <= of.last; m++) {
       if (all.some((b) => b.measure === m)) continue;
-      const got = await api.post<Preview>(`/api/versions/${version.id}/edit/preview`, { ops: flat(history), view, focus: { part: 0, measure: m } });
+      const got = await desk.post<Preview>(version.id, "preview", { ops: flat(history), view, focus: { part: 0, measure: m } });
       known = new Map([...known, ...got.bars.map((b) => [b.id, b] as const)]);
     }
   }
@@ -347,10 +352,12 @@
     }, () => {});
   }
   const drawnAt = (measure: number) => {
-    const got = api.post<Preview>(`/api/versions/${version!.id}/edit/preview`, { ops: flat(history), view, focus: { part: 0, measure } });
+    const got = desk.post<Preview>(version!.id, "preview", { ops: flat(history), view, focus: { part: 0, measure } });
     got.catch(() => {});
     return got;
   };
+  // Another bar taken while it plays: on from there.
+  $effect(() => { const to = barAt?.measure; if (to !== undefined) untrack(() => listen?.seek(to)); });
   // What sounds is the file as it was when it began: an edit ends it.
   $effect(() => { void history; void version?.id; untrack(() => listen?.stop()); });
 
@@ -418,13 +425,14 @@
 
   async function pickDoubt(d: Doubt) {
     if (!preview) return;
-    const at = draftIndex(preview.origins, d.measure);
+    const at = draftIndex(preview.origins, barOf(d));
+    if (d.measure === null) note = "This doubt is about the whole page or piece, not one bar.";
     if (at === null) {
-      note = d.measure === null ? "This doubt is about the whole page or piece, not one bar." : "The bar this doubt was about has been taken out in these edits.";
+      note = d.measure === null ? note : "The bar this doubt was about has been taken out in these edits.";
       if (d.page) showScan(d.page);
       return;
     }
-    note = "";
+    if (d.measure !== null) note = "";
     if (compact && side !== "scan") side = null;   // the bar is under the list it was picked from
     await jump(Math.max(0, preview.parts.indexOf(d.part ?? "")), at);
   }
@@ -635,7 +643,7 @@
     if (!version || !stretch || !piece) return;
     const of = stretch, n = of.last - of.measure + 1, apart = loose,
       said = apart ? `${ids.length} note${ids.length === 1 ? "" : "s"}` : wholeBars(of) ? `${n} bar${n === 1 ? "" : "s"}` : "a passage";
-    const passage = await api.post<Passage>(`/api/versions/${version.id}/edit/copy`, { ops: flat(history), range: { ...rangeFields(of, rows), ...(apart ? { only: ids } : {}) } });
+    const passage = await desk.post<Passage>(version.id, "copy", { ops: flat(history), range: { ...rangeFields(of, rows), ...(apart ? { only: ids } : {}) } });
     clip = { passage, from: piece.title, said };
     keepClip(clip);
     if (cut && apart) await remove();
@@ -1061,7 +1069,7 @@
     {#if !roomy}
       <button class="vbtn" class:on={menu || (compact && !!side)} onclick={() => (menu = !menu)} title="The scan, this bar, the piece, the doubts; playing and proofreading" aria-label="More" data-more><MoreHorizontal size={22} strokeWidth={1.75} /></button>
     {/if}
-    <button class="vbtn solid" disabled={!ops.length || saving} onclick={() => run({ do: "save" })} title={`Save these changes as a new version${back ? " and go back" : ""}; the version before is kept (Ctrl+S)`}><Save size={18} strokeWidth={1.75} />{saving ? "Saving…" : "Save"}</button>
+    <button class="vbtn solid" disabled={!ops.length || saving} onclick={() => run({ do: "save" })} title={`Save these changes as a new version${back ? " and go back" : ""}; the version before is kept (Ctrl+S)`}><Save size={18} strokeWidth={1.75} /><span class="word">{saving ? "Saving…" : "Save"}</span></button>
     {#if menu}
       <div class="menu">
         {#if !roomy}<Modes {pieceId} now="edit" scanned={scanCount > 0} />{/if}
@@ -1141,7 +1149,7 @@
           short={flags.map((f) => f.measure)} doubts={doubtBars} {heard} writing={write} ontap={tapped} onrange={pickRange} />
         <div class="pages">
           <Listen bind:this={listen} from={() => barAt?.measure ?? bars[0]?.measure ?? 0} onbar={playing} onfail={(why) => (note = why)}
-            load={async () => { await waiting; return api.post<Sound>(`/api/versions/${version!.id}/edit/sound`, { ops: flat(history) }); }} />
+            load={async () => { await waiting; return desk.post<Sound>(version!.id, "sound", { ops: flat(history) }); }} />
           <span class="sep"></span>
           <button class="vbtn small" disabled={preview.page <= 1} onclick={() => run({ do: "page", by: -1 })} title="Previous page (Page Up)" aria-label="Previous page"><ChevronLeft size={20} strokeWidth={1.75} /></button>
           <span class="figure" class:busy>{preview.page} of {preview.pages}</span>
@@ -1237,4 +1245,5 @@
   .signs b { margin-right: var(--s2); color: var(--text-strong); font-weight: 600; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .signs .btn { height: 42px; }
   @media (max-width: 820px) { .roomy, .bar > .sep { display: none; } .title { font-size: var(--text-body); } .bar .vbtn { min-width: 42px; padding: 0 8px; } }
+  @media (max-width: 480px) { .bar { gap: 0; } .bar .solid .word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 </style>

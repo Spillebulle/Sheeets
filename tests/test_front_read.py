@@ -330,6 +330,7 @@ def pdf(text, x0, y0, x1, y1, **more):
 
 class _Sheet:
     rect = SimpleNamespace(width=595.0, height=842.0)
+    rotation = 0
 
     def __init__(self, spans):
         self.spans = spans
@@ -572,3 +573,32 @@ def test_an_instrument_over_the_first_bar_is_not_a_second_name_for_the_part():
     found = read([centred("A Piece", 100, 60), line("Percussion 1", 110, 100, 400, 130), line("Tub. Bells", 220, 530, 380, 556)])
     assert [(i.text, i.sure) for i in found.items if i.role == "part"] == [("Percussion 1", True)]
     assert not any("Tub" in i.text for i in found.items)
+
+
+def typed(text, x0, y0, tall, page=1):
+    """A line a PDF states, its letters `tall`."""
+    return Line(text, 1.0, (x0, y0, x0 + 12 * len(text), y0 + tall + 20), page, "head", 0,
+                height=float(tall), source="pdf-text")
+
+
+def headed(first, later):
+    reading = Reading()
+    fr.classify([centred("Nocturne", 165, 80), *first], page((600, 900), 0), True, reading)
+    fr.classify(later, page((600, 900), 1), False, reading)
+    fr._opening(reading)
+    return reading
+
+
+def test_larger_type_right_over_a_tempo_is_what_the_movement_is_called():
+    """"Scherzo" over "Presto" was taken for the tempo, and the first
+    movement's name was listed as words nobody could place."""
+    first = [typed("Aubade", 150, 420, 32), typed("Lento (♩ = 54)", 150, 480, 28)]
+    found = headed(first, [typed("Scherzo", 150, 420, 32, 2), typed("Presto (♩ = 180)", 150, 480, 28, 2)])
+    assert [(m.page, m.title, m.tempo, m.first, m.sure) for m in found.movements] == [
+        (1, "Aubade", "Lento (♩ = 54)", True, True), (2, "Scherzo", "Presto (♩ = 180)", False, True)]
+    assert not [i for i in found.items if i.role == "other"]
+
+
+def test_a_line_over_the_first_tempo_of_a_piece_with_no_other_headings_is_not_a_movement():
+    first = [typed("Aubade", 150, 420, 32), typed("Lento (♩ = 54)", 150, 480, 28)]
+    assert headed(first, [typed("Presto (♩ = 180)", 150, 480, 28, 2)]).movements == []

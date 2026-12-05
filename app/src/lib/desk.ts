@@ -1,0 +1,178 @@
+// The editor's desk: where an edit is made and its page drawn again.
+//
+// Every press used to be a trip to the server, which worked out the page and
+// sent it back.  The same Python now runs on this device (`desk/desk.worker.ts`),
+// so a press is answered here.  The server stays the way round it: it answers
+// until this device is ready, and wherever this device cannot.  Saving is the
+// server's: it makes the edits once more on its own copy.
+import { ApiError, type Api } from "./api";
+import { indexPath } from "./pages";
+
+type Work = "preview" | "sound" | "copy";
+type Body = Record<string, unknown> & { ops: unknown[] };
+type Given = { music: string; title: string; spans: unknown[] };
+type Answer = { id: number; answer?: unknown; failed?: string };
+export type Bench = Pick<Worker, "postMessage" | "terminate"> & { onmessage: ((event: MessageEvent) => void) | null; onerror: ((event: ErrorEvent) => void) | null };
+
+const CALLS: Record<Work, string> = { preview: "preview", sound: "sound", copy: "copied" };
+const pyodide = "desk/pyodide-314.0.8/";
+
+const TRIED = 3;
+const typical = (times: number[]): number => [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)] ?? 0;
+
+/** How `view` (what the editor is drawn as) is asked for in an address. */
+export function printAddress(view: Record<string, string>): string {
+  const { profile = "page", ...rest } = view;
+  const asked = new URLSearchParams(Object.entries(rest).filter(([, value]) => value)).toString();
+  return asked ? `${profile}?${asked}` : profile;
+}
+
+export class Desk {
+  private bench: Bench | null = null;
+  private waiting = new Map<number, { done: (answer: unknown) => void; failed: (error: Error) => void }>();
+  private next = 1;
+  private starting: Promise<boolean> | null = null;
+  private broken = false;
+  private on = "";                         // the version that lies here
+  private laid = new Set<string>();        // and the ways it can be drawn
+
+  constructor(private api: Api, private make: () => Bench | null = workbench) {}
+
+  private ask<T>(call: string, ...args: unknown[]): Promise<T> {
+    const id = this.next++;
+    return new Promise<T>((done, failed) => {
+      this.waiting.set(id, { done: done as (answer: unknown) => void, failed });
+      this.bench!.postMessage({ id, call, args });
+    });
+  }
+
+  private giveUp(): void {
+    this.broken = true;
+    this.on = "";
+    this.bench?.terminate();
+    this.bench = null;
+    for (const one of this.waiting.values()) one.failed(new Error("The editor on this device stopped."));
+    this.waiting.clear();
+  }
+
+  private start(): Promise<boolean> {
+    return this.starting ??= (async () => {
+      try {
+        this.bench = this.make();
+        if (!this.bench) { this.broken = true; return false; }
+        this.bench.onmessage = (event: MessageEvent<Answer>) => {
+          const one = this.waiting.get(event.data.id);
+          this.waiting.delete(event.data.id);
+          if (event.data.failed !== undefined) one?.failed(new Error(event.data.failed));
+          else one?.done(event.data.answer);
+        };
+        this.bench.onerror = () => this.giveUp();
+        // The rules are the server's that it will be saved on: an app may be
+        // older or newer than its server.
+        const code = await (await this.api.request("GET", "/desk/sheeets.zip", undefined, true)).arrayBuffer();
+        if (new DataView(code).getUint16(0) !== 0x504b) throw new Error("The server has no editor to run here.");
+        await this.ask("start", new URL(pyodide, document.baseURI).href, code);
+        return true;
+      } catch (error) {
+        console.warn("The editor runs on the server:", error);
+        this.giveUp();
+        return false;
+      }
+    })();
+  }
+
+  /** Lay a version out, drawn like this.  Takes a while the first time, and
+   *  nothing waits for it. */
+  async open(version: string, view: Record<string, string>): Promise<void> {
+    if (this.broken || !(await this.start())) return;
+    try {
+      if (this.on !== version) {
+        // (two pieces opened one after the other: the last one stays)
+        const given = await this.api.get<Given>(`/api/versions/${version}/edit/desk`);
+        this.on = "";
+        await this.ask("put", version, given.music, given.title, JSON.stringify(given.spans));
+        this.on = version;
+        this.laid.clear();
+      }
+      const how = JSON.stringify(view);
+      if (!this.laid.has(how)) {
+        const index = await this.api.text(indexPath(version, printAddress(view)));
+        if (this.on !== version) return;
+        await this.ask("laid", how, index);
+        this.laid.add(how);
+      }
+    } catch (error) { console.warn("This version is edited on the server:", error); }
+  }
+
+  /** How long an answer takes here and from the server, of the last few. */
+  private took = { here: [] as number[], there: [] as number[] };
+
+  /** Which way is asked: both, until each has answered a few times, and then
+   *  the quicker.  A tablet's processor may be slower than the server and the
+   *  way to it together, and the server may be reading a piece. */
+  private way(): "both" | "here" | "there" {
+    const { here, there } = this.took;
+    if (here.length < TRIED || there.length < TRIED) return "both";
+    return typical(here) <= typical(there) ? "here" : "there";
+  }
+
+  private async timed<T>(where: "here" | "there", work: () => Promise<T>): Promise<T> {
+    const began = performance.now();
+    const answer = await work();
+    this.took[where] = [...this.took[where], performance.now() - began].slice(-5);
+    return answer;
+  }
+
+  ready(version: string, view?: Record<string, string>): boolean {
+    return !this.broken && this.on === version && (view === undefined || this.laid.has(JSON.stringify(view)));
+  }
+
+  /** What the server answers at `edit/<work>`, from here where it can be. */
+  async post<T>(version: string, work: Work, body: Body): Promise<T> {
+    const there = () => this.timed("there", () => this.api.post<T>(`/api/versions/${version}/edit/${work}`, body));
+    if (!this.ready(version, work === "preview" ? (body.view as Record<string, string>) ?? {} : undefined)) {
+      return this.api.post<T>(`/api/versions/${version}/edit/${work}`, body);
+    }
+    const here = () => this.timed("here", () => this.here<T>(work, body));
+    // Only an edit says which is quicker: a page turned is drawn already.
+    const way = work === "preview" && body.ops.length && body.page === undefined ? this.way() : typical(this.took.here) <= typical(this.took.there) ? "here" : "there";
+    const refused = (error: unknown) => error instanceof ApiError && error.status === 409;
+    if (way === "both") {
+      const asked = [here(), there()];
+      return Promise.any(asked.map((one) => one.catch((error) => {
+        if (refused(error)) return { error };       // an answer too, and the same from both
+        throw error;
+      }))).then((got) => {
+        if (got && typeof got === "object" && "error" in got) throw got.error;
+        return got as T;
+      }, (all: AggregateError) => { throw all.errors[1]; });
+    }
+    const [first, second] = way === "here" ? [here, there] : [there, here];
+    try { return await first(); } catch (error) {
+      if (refused(error)) throw error;
+      this.took = { here: [], there: [] };
+      return second();
+    }
+  }
+
+  private async here<T>(work: Work, body: Body): Promise<T> {
+    const got = JSON.parse(await this.ask<string>(CALLS[work], JSON.stringify(body))) as T & { refused?: string; op?: number };
+    this.ask("ready_for", JSON.stringify({ ops: body.ops })).catch(() => {});
+    if (typeof got.refused === "string") throw new ApiError(got.refused, 409, { message: got.refused, op: got.op });
+    return got;
+  }
+
+  /** A version's edits were saved as a new one: what lies here is that one. */
+  async saved(from: string, ops: unknown[], to: string): Promise<void> {
+    if (!this.ready(from)) return;
+    try {
+      if (await this.ask<boolean>("saved", JSON.stringify({ ops, version: to }))) this.on = to;
+      else this.on = "";
+    } catch { this.on = ""; }
+  }
+}
+
+function workbench(): Bench | null {
+  if (typeof Worker === "undefined" || typeof WebAssembly === "undefined") return null;
+  return new Worker(new URL("../desk/desk.worker.ts", import.meta.url), { type: "module" }) as Bench;
+}

@@ -1,11 +1,12 @@
 {
   "name": "sheeets-app",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "desk": "node tools/desk-files.mjs",
+    "build": "npm run desk && vite build",
     "test": "vitest run",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "tauri": "tauri",
@@ -28,6 +29,8 @@
   "dependencies": {
     "@lucide/svelte": "^1.71.0",
     "@tauri-apps/api": "^2.13.0",
-    "@tauri-apps/plugin-opener": "^2.7.3"
+    "@tauri-apps/plugin-opener": "^2.7.3",
+    "pyodide": "314.0.8",
+    "verovio": "6.4.1"
   }
 }

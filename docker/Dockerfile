@@ -115,6 +115,7 @@ RUN python3 -m venv /opt/sheeets \
 COPY tests/ /src/tests/
 # Tests hold the app's viewer settings, instruments and sounds against the server's.
 COPY app/src/lib/prefs.ts app/src/lib/instruments.json app/src/lib/sounds.json /src/app/src/lib/
+COPY app/src/desk/ /src/app/src/desk/
 # Whole: a test that reads a tool the image had not was three failed builds.
 COPY tools/ /src/tools/
 COPY docker/smoke.sh /usr/local/bin/sheeets-smoke

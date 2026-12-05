@@ -105,6 +105,9 @@ def window(tree: ET.ElementTree, first: int, end: int, opens: bool = False,
 def same(tree: ET.ElementTree, other: ET.ElementTree, first: int, end: int) -> bool:
     """Whether a page of one file is that page of another: the same bars with
     the same numbers, under the same clef, key and time, and the same head."""
+    for part in tree.getroot().findall("part"):     # a bar worked on: no need to write both out
+        if any(m.get(edits.EDITED) is not None for m in part.findall("measure")[first:end]):
+            return False
     return window(tree, first, end) == window(other, first, end)
 
 

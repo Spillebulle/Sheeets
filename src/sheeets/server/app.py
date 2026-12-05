@@ -30,6 +30,7 @@ from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingRes
 from pydantic import BaseModel
 
 from .. import __version__, decisions, dropped_bars
+from ..review import numbered
 from ..review import order as reading_order
 from . import auth, choices, details, editing, evidence, jobs, offers, render
 from . import feedback as feedback_routes
@@ -497,7 +498,7 @@ def create_app(settings: Settings) -> FastAPI:
     # ---------------------------------------------------------- versions
 
     def report_of(row) -> dict:
-        return json.loads(store.blob_path(row["doubts_sha"]).read_text(encoding="utf-8"))
+        return numbered(json.loads(store.blob_path(row["doubts_sha"]).read_text(encoding="utf-8")))
 
     def doubts_of(row) -> list[dict]:
         return list(report_of(row).get("doubts", []))
@@ -532,7 +533,11 @@ def create_app(settings: Settings) -> FastAPI:
         # and an offer are kept by.
         listed = report.get("doubts", [])
         rank = {i: at for at, i in enumerate(reading_order(listed))}
-        doubts = [{**d, "index": i, "state": shown_state(reviews.get(i, "open")),
+        # `at` is the bar to go to: a doubt about a whole page names none, and
+        # the page it means is the scan's, not one of the pages the file is set on.
+        opens = {span.get("page"): span.get("first_measure") for span in report.get("pages") or []
+                 if isinstance(span, dict)}
+        doubts = [{**d, "index": i, "at": d["measure"] if isinstance(d.get("measure"), int) else opens.get(d.get("page")), "state": shown_state(reviews.get(i, "open")),
                    "take": take_of(d), "can_take": take_of(d) is not None, "rank": rank[i]}
                   for i, d in enumerate(listed)]
         # The warnings and what was compared go out with the doubts: a reading
@@ -979,6 +984,7 @@ def create_app(settings: Settings) -> FastAPI:
             # names them has not, and a browser told nothing about it went on
             # with the interface it had after a deploy.
             keep = ("public, max-age=31536000, immutable" if target.parent.name in ("assets", "sounds")
+                    or target.parent.name.startswith("pyodide-")
                     else "no-cache")
             return FileResponse(target, headers={"Cache-Control": keep})
         return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})

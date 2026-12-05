@@ -10,8 +10,10 @@ the same titles, and it closes to the page it was opened from.
 - From the Library: **Edit** on a piece, or **New piece** for an empty one.
 - From a doubt or a bar in Proofread.
 
-It needs the server, which draws the page and keeps the versions. Changes not
-yet saved are kept on the device. **Save** makes a new version; the one before
+The page is drawn on the device after each change, by the server's own code
+(`app/src/desk/`). It is ready about two seconds after the editor opens; until
+then, and where a browser cannot do it, the server draws. The server is needed
+to open and to save. Changes not yet saved are kept on the device. **Save** makes a new version; the one before
 is kept, and markings follow their bars.
 
 ## A new piece
@@ -88,7 +90,7 @@ somewhere to write.
 ## Listening
 
 **Play** (Space) plays from the selected bar, with the changes not yet saved,
-and the page goes along. Beside it are slower and faster, a click on every
+and the page goes along. Beside it are the tempo in beats a minute, a click on every
 beat, and which instruments sound. Repeats, endings, D.C., D.S. and the signs
 that repeat one or more bars are played;
 dynamics, hairpins, accents, rolls and grace notes are heard. The same player

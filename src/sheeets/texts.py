@@ -32,6 +32,9 @@ _TYPED = {**{said: unit for unit, said in UNITS.items()}, "1/4": "quarter", "1/8
 _MARK = re.compile(
     r"^(?P<before>.*?)\s*(?<![\d/])(?P<unit>♩|♪|1/16|1/8|1/4|1/2|1/1)(?P<dot>\.?)\s*=\s*"
     r"(?P<count>\d{2,3}(?:\s*[-–—]\s*\d{2,3})?)(?!\d)\s*(?P<after>.*)$")
+_LIKE = re.compile(                        # "1/2. = 1/4": the old beat is so long now
+    r"^(?P<before>.*?)\s*(?<![\d/])(?P<unit>♩|♪|1/16|1/8|1/4|1/2|1/1)(?P<dot>\.?)\s*=\s*"
+    r"(?P<like>♩|♪|1/16|1/8|1/4|1/2|1/1)(?P<likedot>\.?)(?![\d/])\s*(?P<after>.*)$")
 
 
 def kind_of(direction: ET.Element) -> str | None:
@@ -67,9 +70,16 @@ def spelled(direction: ET.Element) -> str:
     for found in direction.findall("direction-type"):
         for child in found:
             if child.tag == "metronome":
-                unit = (child.findtext("beat-unit") or "").strip()
-                dot = "." * len(child.findall("beat-unit-dot"))
-                said.append(f"{UNITS.get(unit, unit)}{dot} = {(child.findtext('per-minute') or '').strip()}")
+                notes = []
+                for piece in child:
+                    if piece.tag == "beat-unit":
+                        unit = (piece.text or "").strip()
+                        notes.append(UNITS.get(unit, unit))
+                    elif piece.tag == "beat-unit-dot" and notes:
+                        notes[-1] += "."
+                    elif piece.tag == "per-minute":
+                        notes.append((piece.text or "").strip())
+                said.append(" = ".join(notes))
             elif child.tag != "dashes":
                 said.append(" ".join((child.text or "").split()))
     return " ".join(filter(None, said))
@@ -126,8 +136,15 @@ def made(text: str, kind: str, placement: str, staff: int | None = None) -> ET.E
         mark.text = text
     else:
         bold = kind == "tempo"
-        found = _MARK.match(text)
-        if found is None:
+        found, like = _MARK.match(text), _LIKE.match(text)
+        if like is not None:
+            if like["before"]:
+                out.append(_words(like["before"], bold))
+            out.append(staff_text.texts_like(_TYPED[like["unit"]], bool(like["dot"]),
+                                             _TYPED[like["like"]], bool(like["likedot"]), bold))
+            if like["after"]:
+                out.append(_words(like["after"], bold))
+        elif found is None:
             out.append(_words(text, bold))
         else:
             if found["before"]:
@@ -159,7 +176,7 @@ def rewritten(old: ET.Element, text: str, kind: str, placement: str) -> ET.Eleme
     held = [child for found in old.findall("direction-type") if found not in lines
             for child in found]
     plain = len(held) == 1 and held[0].tag in ("words", "rehearsal")
-    if was == kind and plain and (kind == REHEARSAL or _MARK.match(text) is None):
+    if was == kind and plain and (kind == REHEARSAL or _MARK.match(text) is None and _LIKE.match(text) is None):
         held[0].text = text
         old.set("placement", placement)
         return old

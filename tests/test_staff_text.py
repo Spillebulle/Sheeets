@@ -448,3 +448,12 @@ def test_an_instrument_in_bold_type_is_no_tempo():
 def test_a_metronome_note_that_a_font_keeps_under_another_letter_is_the_note():
     found = staff_text.lines_of([{"text": "(Œ = 54)", "font": "MetTimes-Bold", "size": 10.0, "flags": 16, "bbox": (0, 0, 40, 12)}])
     assert [staff_text.shown(one) for one in found] == ["(♩ = 54)"]
+
+
+def test_a_line_running_up_the_edge_of_the_page_is_not_the_music_s():
+    """A shop prints its order number up the side of every page it sells."""
+    upright, turned = SimpleNamespace(rotation=0), SimpleNamespace(rotation=90)
+    assert staff_text.sideways({"dir": (0.0, -1.0)}, upright)
+    assert not staff_text.sideways({"dir": (1.0, 0.0)}, upright)
+    assert not staff_text.sideways({}, upright)
+    assert not staff_text.sideways({"dir": (0.0, -1.0)}, turned)     # a page scanned on its side

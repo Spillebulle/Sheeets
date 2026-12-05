@@ -420,3 +420,32 @@ def test_the_part_is_given_the_instruments_of_its_own_player():
                       lists={"Percussion 1": ["Marimba"], "Percussion 2": ["Vibraphone", "Tam-tam"]})
     _doubts, block = front_matter.apply(tree, [], reading)
     assert front_matter.plays(tree.getroot().find("part-list/score-part")) == ["Vibraphone", "Tam-tam"] == block["plays"]
+
+
+def test_years_under_the_composer_s_name_are_when_it_was_written():
+    tree = score(FOUR)
+    other = item("other", "2024-25", sure=False)
+    other.why = "at the right margin under the composer, with no word saying what it is"
+    doubts, block = front_matter.apply(tree, [span(measures=1)], reading(item("composer", "Mikhail Gum"), other))
+    assert block["others"] == [] and block["composed"] == "2024-25"
+    assert tree.getroot().findtext("identification/miscellaneous/miscellaneous-field[@name='composed']") == "2024-25"
+    assert all(d["resolved"] for d in doubts)
+
+
+def test_a_movement_that_begins_inside_a_line_stands_where_its_tempo_does():
+    """Two of a real part's four movements begin after a double bar in the
+    middle of their first line, and were marked a bar too early."""
+    tree = score(FOUR, FOUR, FOUR)
+    doubts, front = front_matter.apply(tree, [span(measures=3)], reading(
+        movements=[Movement(1, 0, "", "Scherzo (for Ida)", sure=True, cues=["the top of a page"], tempo="Presto")],
+        systems=1))
+    bars = tree.getroot().findall("part/measure")
+    for words in ("Presto", "Scherzo"):
+        node = ET.fromstring(f'<direction id="text-tempo-1"><direction-type><words>{words}</words>'
+                             "</direction-type></direction>")
+        bars[1].insert(0, node)
+    text = {"items": [{"text": words, "page": 1, "measure": 1, "written": True} for words in ("Presto", "Scherzo")]}
+    assert front_matter.follow_tempi(tree, front, text) == 1
+    assert [(m["measure"], m["title"]) for m in front_matter.movements(tree)] == [(1, "Scherzo (for Ida)")]
+    words = ["".join(w.text for w in d.iter("words")) for d in bars[1].findall("direction")]
+    assert sorted(words) == ["Presto", "Scherzo (for Ida)"] and not bars[0].findall("direction")

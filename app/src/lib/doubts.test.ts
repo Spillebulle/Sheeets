@@ -74,7 +74,9 @@ describe("summary(version)", () => {
   });
 
   it("open doubts are counted", () => {
-    expect(summary(version({})).badge).toBe("1 doubt not checked");
+    expect(summary(version({})).badge).toBe("1 doubt to check");
+    // "483 doubts not checked" stood over a list with 16 questions in it
+    expect(summary(version({ doubts: [doubt, { ...doubt, resolved: "written as the page prints it" }] })).badge).toBe("1 doubt to check");
     expect(summary(version({})).tone).toBe("caution");
   });
 
@@ -88,7 +90,7 @@ describe("summary(version)", () => {
     expect(wrong.badge).toBe("2 marked wrong, to fix");
     expect(wrong.tone).toBe("caution");
     const both = summary(version({ doubts: [doubt, { ...doubt, state: "wrong" }] }));
-    expect(both.badge).toBe("1 doubt not checked, 1 marked wrong");
+    expect(both.badge).toBe("1 doubt to check, 1 marked wrong");
   });
 
   it("doubts that are right or settled by taking the other bar are all checked", () => {

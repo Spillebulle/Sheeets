@@ -542,6 +542,13 @@ read differently, while all 90 bars they agreed on were right. So:
   or a bar calls `staff_text.mend_lines` after it. Verovio needs its own copy
   of them (`render.lines_over_rests`, `without_lines_undrawn`) and the
   LilyPond converter makes a trill of each, so `engrave.py` leaves them out.
+- **A bar the drawing contradicts is written as drawn** (2026-12-05;
+  `drawn_whole.py`, hook `two_engines.notes_as_drawn`): only read whole, one
+  voice, one way to fill the metre, and agreeing when held against the page
+  again. 258 of 259 bars the key's. Where only the clef is wrong the notes
+  stay. Small notes over the player's own whole rest are a cue (`<cue/>`):
+  another player's, not played, and the name over them changes nothing.
+  Measurements: `NOTES.md`, "The owner's second round on a drawn part".
 - **A drawn page answers for its own bars** (2026-12-02; `confirm.py`, hook
   `two_engines.held_against_drawing`, the very last step; `NOTES.md`, "The
   page's own drawing against the file"). Each bar of the finished file is read
@@ -827,6 +834,14 @@ Design: `docs/superpowers/specs/2026-12-03-full-editor-design.md`; use:
   writes `<multiple-rest>` in the file; that one is an edit.
 - **"Keep bars full"** is on for a piece written here and off for one with a
   scan. Off, the old rule holds: a bar that does not add up stays and is said.
+- **An edit is made and drawn on the device** (2026-12-05): `server/desk.py`
+  is the one copy of that code, run by the server and, in Pyodide, by
+  `app/src/desk/`. It may need nothing but Python's own library. `npm run
+  build` packs it (`tools/desk_bundle.py`, so it needs a Python). After a
+  change to `edits`, `signs`, `viewer` or `one_page` run `tools/desk_check.py
+  <musicxml>`: both must answer the same.
+- **A doubt has a number (`no`) that never changes** (`review.numbered`); the
+  owner writes "doubt 12". Never renumber by order.
 - **A selection is bars and fractions, not drawn things** (`select.ts`), so it
   survives the page being drawn again. Commands queue, so fast typing is not
   lost while the server draws.
@@ -1145,7 +1160,7 @@ checkout; the other two need the fleet, which is real copyright music and is
 ```console
 PY=C:/Users/spill/.venvs/sheeets/Scripts/python.exe        # not the global python
 
-$PY -m pytest                                             # layer 1, 1,986 tests
+$PY -m pytest                                             # layer 1, 2,014 tests
 $PY tools/fleet.py --manifest fleet/fleet.json
 $PY tools/fleet.py --manifest fleet/fleet.json --only castell --retype
 $PY -m sheeets.cli retype fleet/scores/ruslan-timpani-part.pdf \
@@ -1213,7 +1228,7 @@ fleet run is about four minutes.
 
 ## The test suite
 
-**1,986 tests, no score and no OMR engine needed, two to eight minutes** — all 1,986
+**2,014 tests, no score and no OMR engine needed, two to eight minutes** — all 2,014
 pass on this machine; four skip where tesseract or LilyPond is missing. They are
 the fast half of the safety net; the fleet (next section) is the slow half, and
 neither substitutes for the other. Every test here is named as a sentence about
@@ -1256,7 +1271,7 @@ actually writes one.
 | `test_retype.py` | 11 | The retype wiring: a page counted, joined, checked and reported, and the result telling the truth about how much of it to trust. |
 | `test_notes.py` | 19 | MusicXML as notes and the comparison: a wrong pitch, a wrong length, a missing bar and a multi-bar rest each counted as what it is, and a missing bar not shifting every bar after it into an error. |
 | `test_render.py` | 15 | Page preparations: the registry and chained names (`levels-fit25`), a fitted page landing on the staff size asked for, and uneven lighting divided out without the ink going with it. |
-| `test_transcribe.py` | 59 | The transcribe wiring with a canned recogniser: every part kept, pages joined part by part, the vote and its refusal to vote, the metre correction, the per-page fallback when a reading fails, and every doubt reaching the sidecar. |
+| `test_transcribe.py` | 60 | The transcribe wiring with a canned recogniser: every part kept, pages joined part by part, the vote and its refusal to vote, the metre correction, the per-page fallback when a reading fails, and every doubt reaching the sidecar. |
 | `test_two_engines.py` | 139 | One engine writes, the other checks: agreed bars unlisted, differing bars listed with both versions, nothing swapped, either engine failing, noteheads crossing over, Copisteria's system breaks (from its own `.reading.json` first, barlines otherwise; a mid-line clef and a `:||:` are not breaks; stale breaks cleared), where its multi-bar rests sit, a page the second engine could not read said once, time and key signatures held against what the page prints, each differing bar's confidence for the review order, and rests taken together when the two readings count them differently. |
 | `test_witness.py` | 13 | Copisteria's reading held against its own file: a tuplet bracket set aside, a tuplet with no sign seen, note values that differ, and a page whose reading does not line up left unchecked. |
 | `test_decisions.py` | 8 | Taking the second engine's bar on a person's choice: notes replaced, number and line break kept, durations restated in common divisions, refused under a stated different clef, key or time, and unknown is not different. |
@@ -1265,7 +1280,7 @@ actually writes one.
 | `test_lineup.py` | 18 | Lining up part of a page: one staff dealt out in order, the one choice of clef marks that fits, a short system left out and never placed, a page with fewer parts, and refusal where a rival arrangement fits the notes too. |
 | `test_chosen_bars.py` | 13 | A bar put in, taken out or written as the bar before on a person's choice, every doubt following its bar, and each refused where the file is no longer as the doubt found it. |
 | `test_server_device.py` | 9 | What a device asks for its own sake: a page in the shape of its screen and refused outside sane sizes, a system taller than the page made to fit it, a scan kept without being read and read later, and a piece, a set list or a remark sent twice under one id being one. |
-| `test_one_page.py` | 6 | One page of a score drawn without the rest: the same bars as in the whole drawing, its clef and key stated, no bar lost between two pages however wrong the starts were, and the same drawing from a process of its own. |
+| `test_one_page.py` | 10 | One page of a score drawn without the rest: the same bars as in the whole drawing, its clef and key stated, no bar lost between two pages however wrong the starts were, and the same drawing from a process of its own. |
 | `test_server_actions.py` | 16 | The five offers taken through the API (`take`): a new version each, reviews carried, a second press refused, a settled difference offering nothing. |
 | `test_server_choices.py` | 25 | A doubt's bar drawn each way it could be: the drawn bar is the bar a take writes, the route changes nothing, a bar under another clef shown but not takeable, differing notes marked, the bar's box on the scan (and none where the boxes do not fit the page), and each choice leaving in the feedback what the old buttons left. |
 | `test_evidence.py` | 9 | What a doubt is about, found on the page and shown from both readings: a bar, a line, bars named, words outlined, a title, a whole page, nothing for the whole piece; the second reading only where it differs. |
@@ -1274,9 +1289,9 @@ actually writes one.
 | `test_frame.py` | 44 | The frame set to what the page prints, from Copisteria's own detections: a time signature the file stretched bars to avoid, a clef change the file lacks (notes kept on their staff positions), a tuplet with no number or bracket on the page written plain, and an octave-figure clef listed. |
 | `test_engrave.py` | 6 | A repeat or ending opened and never closed, and the dashed line after a "rall.", taken out of the copy that is engraved, and a PDF that lacks bars of the file saying so. |
 | `test_doubt_kinds.py` | 1 | Every kind of doubt the source can make is in `doubt_kinds.json`, which the app's sentences are held to. |
-| `test_review.py` | 15 | One review order over every doubt: bars the file lacks, bars read two ways, other open bars by confidence, bar-less doubts, checker-agrees bars, then records and text; nothing dropped; the sidecar and `two_engines.review_order` saying the same order. |
+| `test_review.py` | 17 | One review order over every doubt: bars the file lacks, bars read two ways, other open bars by confidence, bar-less doubts, checker-agrees bars, then records and text; nothing dropped; the sidecar and `two_engines.review_order` saying the same order. |
 | `test_scan_text.py` | 30 | The words beside the staff read off a drawn page: the closed list and what may stand alone in it, letters tesseract cannot tell apart, lines that are one text joined and two tempos kept apart, half a text never sure, a metronome mark as a note, an equals sign and a number, the holes in the figures, a staff only the first engine saw, and front matter's words not read twice. |
-| `test_staff_text.py` | 36 | The words above and below the staff: a PDF's spans gathered into lines (a metronome's note put back, a frame's lines one text), what is and is not staff text (digits, chord symbols, a staff's name), a text written over the bar its left edge stands at with its weight and slant, a metronome mark with its words kept, a text whose bar is not known or that stands at no staff listed and not written, rehearsal letters set to the page's text, an engine's misreading of the same words taken out, and no note touched. Off a scan: sure words written with their doubt saying so, unsure ones offered with their bar, words the bar nearly says already left, no rehearsal letter changed. |
+| `test_staff_text.py` | 40 | The words above and below the staff: a PDF's spans gathered into lines (a metronome's note put back, a frame's lines one text), what is and is not staff text (digits, chord symbols, a staff's name), a text written over the bar its left edge stands at with its weight and slant, a metronome mark with its words kept, a text whose bar is not known or that stands at no staff listed and not written, rehearsal letters set to the page's text, an engine's misreading of the same words taken out, and no note touched. Off a scan: sure words written with their doubt saying so, unsure ones offered with their bar, words the bar nearly says already left, no rehearsal letter changed. |
 | `test_repeat_signs.py` | 38 | Bar-repeat signs: a bar written out from a seen sign un-listed and named once per page, an empty bar filled only where Audiveris read a one-bar sign, any other empty bar on such a page a doubt, two-bar and beat repeats listed, and `<measure-repeat>` opened and closed. |
 | `test_noteheads.py` | 17 | Noteheads read off the page from the first engine's own boxes: a cross (thick or thin strokes) or a triangle point down written only with a second witness on that line, anything else listed and offered, a head the file has as a cross never called another shape. |
 | `test_strokes.py` | 19 | Tremolo strokes counted from the image, on a stem and over or under a whole note: close together inside the staff, on a broken stem, and not a ledger line, a short beam or a word over a beam. |
@@ -1285,30 +1300,32 @@ actually writes one.
 | `test_tupletnum.py` | 4 | The number printed over a tuplet figure, read for a suggestion only. |
 | `test_single_lines.py` | 10 | One-line staves found on a page (`detect.single`): staff-wide thin lines in no five-line staff, with heads on them, and no partner line; piano scans' thick lines not taken for one. |
 | `test_one_line.py` | 8 | A staff read with four lines drawn round it written back as one line: unpitched on E4, a percussion clef, `<staff-lines>1</staff-lines>`, five lines back after it. |
-| `test_vector.py` | 9 | A page's own drawing (`vector`): a drawn page told from a scan with OCR under it, characters and lines scaled to the picture, a beam's outline not taken for lines, and a character named by the detector's boxes where it stands. |
+| `test_vector.py` | 16 | A page's own drawing (`vector`): a drawn page told from a scan with OCR under it, characters and lines scaled to the picture, a beam's outline not taken for lines, and a character named by the detector's boxes where it stands. |
 | `test_dynamics.py` | 24 | A dynamic at the note it is printed at: the page's own way of lining them up, only ever to an earlier note, back under the line above, letters learned from the detector's boxes on a drawn page, what is put in, renamed and taken out there, and the counter. |
 | `test_drawn.py` | 42 | Where a bar is on the page (`places`) and what a drawn page prints (`drawn`): a rehearsal mark on the bar under it or refused, a hairpin joined over a line end, heads by their character, a fermata over a rest, a double barline, a repeat that is a clef; and on a scan a boxed letter moved to the bar under it, kept, refused or taken off, and a fermata that is only a doubt. |
 | `test_drawn_rolls.py` | 15 | Rolls as a drawn page draws them: strokes told by their own ink, a whole note's strokes over or under it, a z, a mark no stroke is drawn for, and a tremolo between two notes written only where it makes the bar add up. |
 | `test_drawn_heads.py` | 16 | A circle with a cross in it told from a plain hollow head, a stroke, a bare cross and a diamond, with a staff line through it or not, and written. |
 | `test_drawn_lines.py` | 16 | Final, double and short double barlines, a false double made plain, a ring at a hairpin's tip, a hairpin starting with the dynamic before it, and a line's first bar with no barline. |
 | `test_stretches.py` | 12 | A stretch of one-line staff among five-line staves: found by its percussion clef, a lone line without one left, staff lines cut up by stems not taken for one, four lines drawn round it, barlines drawn tall, the count over a rest not struck through. |
-| `test_ruled.py` | 11 | The bars of a drawn page's lines: stretches between barlines, a thick line under a number as that many, believed only where the printed bar numbers add up; digits learned from the detector's boxes; a stem, a rest's end stroke and a repeat behind the clef not taken for barlines. |
+| `test_ruled.py` | 15 | The bars of a drawn page's lines: stretches between barlines, a thick line under a number as that many, believed only where the printed bar numbers add up; digits learned from the detector's boxes; a stem, a rest's end stroke and a repeat behind the clef not taken for barlines. |
 | `test_drawn_bars.py` | 19 | The file held against those bars: a count set, a rest put in, two bars cut apart, metres and printed values written, a head nothing read said and never written, a four-bar sign marked; every doubt, text and movement following its bar; a scan untouched. The page is drawn by `drawn_page.py`. |
 | `test_drawn_notes.py` | 19 | The notes of a drawn page at what its drawing says (`stems`, `drawn_notes`): a rest beside a rest, a fermata over it, five under a 5 and nothing where digit and heads disagree, two brackets, a head no reading holds written only where the bar is whole with it, a beam over a barline, none left open, a bar with an unnamed sign left alone, a clef in the middle of a line with the key and the accidentals. |
-| `test_drawn_signs.py` | 23 | Small signs of a drawn page on the notes they are drawn at: accents, dots, ties (a half over a line end, none from a grace note), a grace note's slash and flag, a rolled chord's arrow, words at a barline, and the dashed line after "rit." to where it ends, with nothing done in a bar whose notes are not the heads drawn. |
-| `test_confirm.py` | 36 | A bar held against its drawing: confirmed only when every sign is accounted for, each single error contradicted in words, a nameless sign or a headless stem not checked; which doubts that settles, over every staff and bar they mean, and the bars no longer counted as ones to check. |
+| `test_drawn_signs.py` | 26 | Small signs of a drawn page on the notes they are drawn at: accents, dots, ties (a half over a line end, none from a grace note), a grace note's slash and flag, a rolled chord's arrow, words at a barline, and the dashed line after "rit." to where it ends, with nothing done in a bar whose notes are not the heads drawn. |
+| `test_confirm.py` | 39 | A bar held against its drawing: confirmed only when every sign is accounted for, each single error contradicted in words, a nameless sign or a headless stem not checked; which doubts that settles, over every staff and bar they mean, and the bars no longer counted as ones to check. |
+| `test_drawn_whole.py` | 4 | A bar the page contradicts written as it is drawn, a file the page agrees with untouched, small notes over the player's own rest a cue, the notes kept where only the clef was wrong. |
+| `test_desk.py` | 7 | The editor's desk, the same on the server and on the device: edits going on from what is kept, a copy made ahead used once, and nothing in it that needs more than Python. |
 | `test_one_line_stretches.py` | 20 | The bars of a stretch written on one line and five lines back after; no key carried onto an unpitched percussion clef; a five-line bar of such a page taken from the page read plain, and each case where it is left. |
-| `test_front_read.py` | 70 | Which line at the head of a page is which, from lines as tesseract and a PDF's own text returned them: title by size and place, names by the words that introduce them, a part by a known instrument, a tempo by a list, movements by numbered headings in order (rehearsal letters are not), and everything unsure offered. |
-| `test_front_matter.py` | 40 | Front matter in the file: one credit and one element per field, movements marked in their first bar in every part, set, moved and removed without a note changing, and a reading applied (written where sure, a doubt where not). |
+| `test_front_read.py` | 78 | Which line at the head of a page is which, from lines as tesseract and a PDF's own text returned them: title by size and place, names by the words that introduce them, a part by a known instrument, a tempo by a list, movements by numbered headings in order (rehearsal letters are not), and everything unsure offered. |
+| `test_front_matter.py` | 44 | Front matter in the file: one credit and one element per field, movements marked in their first bar in every part, set, moved and removed without a note changing, and a reading applied (written where sure, a doubt where not). |
 | `test_server_details.py` | 11 | A piece's details on the server: filled from the reading, a person's entry never overwritten by a later one, the read title offered and not applied, an edit made as a version. |
 | `test_feedback.py` | 22 | What a person said held against the reading: the diff of two versions lined up bar by bar, which bars are truth (marked, changed, taken, answered) and which never are (untouched, called wrong, unclear), and a score that counts accuracy only over bars a person went through. |
 | `test_server_feedback.py` | 29 | Feedback through the API and back to the repository: the two new answers on a doubt, remarks on a bar or a point on the scan, proofread marks that follow their bars into a corrected version, nothing sent until a piece is sent, a feedback token that reads nothing else, and `sheeets feedback pull` and `score`, including its refusal of a folder git would track. |
 | `test_signs.py`, `test_passages.py`, `test_blank.py`, `test_streams.py` | 104 | The notation editor's operations: every sign put in and taken out again and the rest of the bar untouched, notes written over notes with the bar kept full, a range copied, emptied and pasted in another piece with other divisions, new pieces, instruments in and out. |
 | `test_sounding.py`, `test_instruments.py`, `test_instrument_doubts.py` | 113 | What is played, when, how loud and with which recording; every name an instrument has and no name two have unsaid; which instrument a text means asked, chosen and played. |
-| `test_server_viewer.py` | 59 | The viewer through the API: a version drawn per profile with every bar's box, markings kept as sent, sent twice kept once, removed as a tombstone, pulled from a cursor; a marking following its bar through an edit and a re-read, and kept with no place where its bar is gone; the history kept with the piece, undone and redone under the same ids, on two devices, a page at a time; set lists; the settings' three levels kept whole and held to the app's list; headings hidden and placed and movements on new pages with every bar still found and the stored file untouched; the new tables made beside a database that was there before. |
+| `test_server_viewer.py` | 64 | The viewer through the API: a version drawn per profile with every bar's box, markings kept as sent, sent twice kept once, removed as a tombstone, pulled from a cursor; a marking following its bar through an edit and a re-read, and kept with no place where its bar is gone; the history kept with the piece, undone and redone under the same ids, on two devices, a page at a time; set lists; the settings' three levels kept whole and held to the app's list; headings hidden and placed and movements on new pages with every bar still found and the stored file untouched; the new tables made beside a database that was there before. |
 
 The interface's own logic is tested with vitest in `app/` (`npx vitest run`,
-347 tests): for the viewer, `marks.test.ts` (anchors, placing, touching, the
+374 tests): for the viewer, `marks.test.ts` (anchors, placing, touching, the
 cut of a part turn), `ink.test.ts`, `stamps.test.ts`, `markstore.test.ts`
 (the queue, the history against a server that behaves like the real one),
 `history.test.ts` (rows named, undo, redo, going to a row), `prefs.test.ts`
@@ -1435,7 +1452,7 @@ is enough for anything in `detect/`, `layout.py`, `crop.py` or `reflow.py`.
 
 ```console
 pip install -e .[dev]
-python -m pytest                                     # 1,986 tests, no score needed
+python -m pytest                                     # 2,014 tests, no score needed
 
 sheeets engines                                      # what is installed here
 sheeets inspect score.pdf --pages 3 --overlay out/   # which staff is which

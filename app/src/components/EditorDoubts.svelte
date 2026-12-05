@@ -3,7 +3,7 @@
   // Answering a doubt (right, wrong) and taking what it offers stay on the
   // Review screen, which owns them.
   import { about } from "../lib/about";
-  import { reviewOrder, type Doubt } from "../lib/doubts";
+  import { numberOf, reviewOrder, type Doubt } from "../lib/doubts";
   import { draftIndex } from "../lib/editor";
 
   let { doubts, origins, onpick }: {
@@ -27,7 +27,7 @@
       <span class="dot" class:caution={doubt.state === "open"} class:critical={doubt.state === "wrong"}
         class:good={doubt.state === "right" || doubt.state === "taken"}></span>
       <span class="grow">
-        <span class="where">{doubt.number ? `Bar ${doubt.number}` : doubt.page ? `Page ${doubt.page}` : "The whole piece"}
+        <span class="where">{#if doubt.no}<span class="figure no">{numberOf(doubt)}</span>{/if}{doubt.number ? `Bar ${doubt.number}` : doubt.page ? `Page ${doubt.page}` : "The whole piece"}
           {#if doubt.resolved}<span class="badge">Handled</span>{/if}
           {#if gone}<span class="badge">Bar taken out</span>{/if}</span>
         <span class="what">{about(doubt).title}</span>
@@ -54,6 +54,7 @@
   .dot { margin-top: 7px; }
   .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .where { color: var(--text-strong); font-size: var(--text-control); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .no { color: var(--text-dim); font-size: var(--text-small); }
   .what { color: var(--text-muted); font-size: var(--text-small); }
   .detail { margin-top: 6px; font-size: var(--text-small); overflow-wrap: anywhere; }
   .empty { color: var(--text-dim); padding: var(--s3); margin: 0; }

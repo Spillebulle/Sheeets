@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Sequence
 from xml.etree import ElementTree as ET
 
+from . import front_matter
 from . import notes as notes_mod
 from . import review
 from .one_line import ONE_LINE  # noqa: F401  a staff printed on one line, read as five
@@ -2714,6 +2715,7 @@ def read_with_two_engines(
         main, doubts = bars_as_drawn(tree, holder, main, source, doubts, front_block,
                                      text_block, warnings, say)
         signs_as_drawn(tree, holder, main.pages, source, doubts, text_block, warnings, say)
+        front_matter.follow_tempi(tree, front_block, text_block, doubts)
 
         # Keep this last: each bar of the file as it is written held against the page.
         # A step that changes the file goes before it, or a bar is confirmed that is gone.
@@ -2916,7 +2918,9 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
         warnings.append(f"the page's own drawing and its boxed letters were not read ({exc})")
         return doubts
     moved = {fields.get("page") for fields in found if fields["resolved"] == drawn.MARKS_DRAWN}
-    doubts = [d for d in doubts if not (d.kind == drawn.MARKS and d.page in moved)
+    if all(span.page in layers for span in spans):
+        moved.add(None)         # "9 box-like shapes", of the whole file: its marks are read off the drawing
+    doubts = [d for d in doubts if not (d.kind == drawn.MARKS and d.page in moved and moved - {None})
               and not (d.kind == noteheads.UNSURE and (d.part, d.measure) in settled)]
     placed = {fields.get("page") for fields in found
               if fields["resolved"] == drawn.MARKS_PLACED}
@@ -3026,15 +3030,18 @@ def bars_as_drawn(tree: ET.ElementTree, holder: Path, main: TranscribeResult, so
 def notes_as_drawn(tree: ET.ElementTree, spans: Sequence[PageRead], readings, layers, seen,
                    doubts: list[Doubt], warnings: list[str], say) -> list[Doubt]:
     """The clefs, note values, rests, tuplets and beams a drawn page draws
-    (`drawn_notes`, which has the rules), once the file holds its bars.  The
-    bars are added up again where anything changed.  On a copy, as
-    `bars_as_drawn`."""
-    from . import drawn_notes
+    (`drawn_notes`, which has the rules), once the file holds its bars, and
+    then each bar the drawing still contradicts, written whole where the
+    drawing is sure of it (`drawn_whole`).  The bars are added up again where
+    anything changed.  On a copy, as `bars_as_drawn`."""
+    from . import drawn_notes, drawn_whole
     from .transcribe import REST_AND_NOTES, VOICE_RESTS, arithmetic_doubts
 
     try:
         trial = copy.deepcopy(tree)
         found = drawn_notes.as_drawn(trial, spans, readings, layers, seen)
+        whole = drawn_whole.as_drawn(trial, spans, layers, seen)
+        found += whole
         sums = arithmetic_doubts(trial, spans) if found else []
     except Exception as exc:
         warnings.append(f"the file's notes were not held against the ones the page draws ({exc})")
@@ -3047,6 +3054,7 @@ def notes_as_drawn(tree: ET.ElementTree, spans: Sequence[PageRead], readings, la
     doubts = [*doubts[:at], *sums, *(d for d in doubts[at:] if d.kind not in kinds)]
     drawn_notes.settle(doubts, found)
     doubts.extend(Doubt(**fields) for fields in found)
+    drawn_whole.settle(doubts, whole)
     say(f"the notes the page draws: {sum(1 for d in found if d['resolved'])} change(s) written")
     return doubts
 

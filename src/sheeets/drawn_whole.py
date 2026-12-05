@@ -1,0 +1,416 @@
+"""A bar the page's own drawing contradicts, written again as it is drawn.
+
+`confirm` reads every bar of a drawn page from its heads, stems, beams, flags,
+dots, accidentals and rests alone, and says which bars of the finished file
+are another bar.  Until 2026-12-05 that was only said.  On a real part of 600
+bars it was said of sixty and the page was right in every one that was looked
+at: an accidental of one note of a chord given to the next note, one note lost
+of two that are side by side, half the notes of every bar of small notes.
+
+A bar is written here where
+
+*   the drawing was read whole (`confirm.read_bar` raised nothing),
+*   its notes are one voice and fill the metre in exactly one way
+    (`confirm.lay`), beside at most the whole rest of the player who is silent
+    through a cue,
+*   and the bar as written is then held against the drawing again and agrees.
+    One that does not is put back as it was.
+
+What the engines read that the drawing is not asked about stays with the note
+it was on: ties, articulations, fermatas, the shape of a head, a word.  Small
+heads are a cue (`<cue/>`) where they and the rests among them fill the bar.
+
+Also the clef a bar stands under, where it is certain and the file has
+another: a clef in the middle of a line that `drawn_notes` had to leave because
+a head of its first bar was not in the file.
+
+One part of one staff.  Pure functions over a tree, layers and boxes.
+"""
+
+from __future__ import annotations
+
+import copy
+from fractions import Fraction
+from typing import Mapping, Sequence
+from xml.etree import ElementTree as ET
+
+from . import confirm, drawn_notes, edits, frame, rhythm, ruled, streams, vector, witness
+
+KIND = frame.KIND
+WRITTEN = "the bar is written as the page draws it"
+CLEF = drawn_notes.CLEF
+
+MAIN, OTHER = ("1", 1), ("2", 1)
+_CLEFS = {"percussion": drawn_notes.PERCUSSION}
+
+
+def _clef(name: str) -> frame.Clef:
+    return _CLEFS.get(name) or (name[0], int(name[1]), 0)
+
+
+def _height(name: str, place: int) -> int:
+    return confirm._MIDDLE[name] + place
+
+
+# ---------------------------------------------------------------- one bar
+
+def _note(head: confirm.Head, event: confirm.Event, chord: bool, cue: bool, key: tuple[str, int],
+          old: ET.Element | None) -> ET.Element:
+    note = ET.Element("note")
+    if cue:
+        ET.SubElement(note, "cue")
+    if chord:
+        ET.SubElement(note, "chord")
+    drawn_notes._pitch(note, _height(head.clef, head.place),
+                       None if head.clef == "percussion" else head.alter or 0, head.accidental is not None)
+    accidental = note.find("accidental")
+    if accidental is not None:
+        note.remove(accidental)
+    ET.SubElement(note, "duration").text = "0"
+    for tie in old.findall("tie") if old is not None else ():
+        note.append(copy.deepcopy(tie))
+    ET.SubElement(note, "voice").text = key[0]
+    ET.SubElement(note, "type").text = event.value
+    for _dot in range(event.dots):
+        ET.SubElement(note, "dot")
+    if accidental is not None:
+        note.append(accidental)
+    if event.stem is not None:
+        ET.SubElement(note, "stem").text = "up" if event.stem.up else "down"
+    if old is not None:
+        for child in old:
+            if child.tag == "notehead":
+                note.append(copy.deepcopy(child))
+    return note
+
+
+def _grace(event: confirm.Event, old: list[ET.Element]) -> list[ET.Element]:
+    """A small note before another: the file's own where it has it, else one
+    with the slash nearly all have.  (`drawn_signs.graces` looks at the slash
+    and the flag afterwards.)"""
+    out = []
+    for k, head in enumerate(sorted(event.heads, key=lambda h: h.place)):
+        height = _height(head.clef, head.place)
+        mine = next((note for note in old if edits._position(note) == height), None)
+        if mine is not None:
+            old.remove(mine)
+            for child in mine.findall("chord"):
+                mine.remove(child)
+            if k:
+                mine.insert(1, ET.Element("chord"))
+            drawn_notes._pitch(mine, height, None if head.clef == "percussion" else head.alter or 0,
+                               head.accidental is not None)
+            out.append(mine)
+            continue
+        note = _note(head, event, k > 0, False, MAIN, None)
+        note.remove(note.find("duration"))
+        note.insert(0, ET.Element("grace", {"slash": "yes"}))
+        note.find("type").text = "eighth" if event.value == "quarter" else event.value
+        out.append(note)
+    return out
+
+
+def _notations(note: ET.Element, old: ET.Element | None, strokes: int) -> None:
+    """What the old note carried, without its tuplet, and the roll as drawn."""
+    kept = [copy.deepcopy(n) for n in old.findall("notations")] if old is not None else []
+    for notations in kept:
+        for child in list(notations):
+            if child.tag == "tuplet":
+                notations.remove(child)
+            elif child.tag == "ornaments":
+                for mark in child.findall("tremolo"):
+                    if mark.get("type", "single") == "single":
+                        child.remove(mark)
+                if not len(child):
+                    notations.remove(child)
+        if len(notations):
+            note.append(notations)
+    if strokes:
+        held = note.find("notations")
+        held = held if held is not None else ET.SubElement(note, "notations")
+        ornaments = held.find("ornaments")
+        ornaments = ornaments if ornaments is not None else ET.SubElement(held, "ornaments")
+        mark = ET.Element("tremolo", {"type": "single"})
+        mark.text = str(strokes)
+        ornaments.insert(0, mark)
+    if old is not None:
+        for child in old:
+            if child.tag in ("lyric", "play"):
+                note.append(copy.deepcopy(child))
+
+
+def _rest(event: confirm.Event, key: tuple[str, int]) -> ET.Element:
+    note = ET.Element("note")
+    ET.SubElement(note, "rest")
+    ET.SubElement(note, "duration").text = "0"
+    ET.SubElement(note, "voice").text = key[0]
+    ET.SubElement(note, "type").text = event.value
+    for _dot in range(event.dots):
+        ET.SubElement(note, "dot")
+    return note
+
+
+def _beams(row: Sequence[tuple[confirm.Event, list[ET.Element]]]) -> None:
+    """The beams drawn, from which slabs two stems that follow one another share."""
+    sounding = [(e, notes[0]) for e, notes in row if not e.rest]
+
+    def shared(a, b) -> int:
+        return len(set(a.stem.slabs) & set(b.stem.slabs)) if a.stem is not None and b.stem is not None else 0
+
+    for k, (event, note) in enumerate(sounding):
+        count = len(event.stem.slabs) if event.stem is not None else 0
+        left = shared(sounding[k - 1][0], event) if k else 0
+        right = shared(event, sounding[k + 1][0]) if k + 1 < len(sounding) else 0
+        said = []
+        for level in range(1, count + 1):
+            if level <= left and level <= right:
+                said.append("continue")
+            elif level <= left:
+                said.append("end")
+            elif level <= right:
+                said.append("begin")
+            elif left or right:
+                said.append("backward hook" if left >= right else "forward hook")
+            else:
+                said = []
+                break
+        drawn_notes._set_beams(note, said)
+
+
+def _old_of(bar: streams.Bar, wanted: list[tuple[Fraction, int]]) -> list[ET.Element | None]:
+    """The file's note each head drawn is: at the same time and height, else the
+    nearest in time that nothing else is."""
+    old = [(slot.at, edits._position(note), note) for slots in bar.voices.values() for slot in slots
+           if not slot.rest for note in slot.notes]
+    out: list[ET.Element | None] = [None] * len(wanted)
+    for near in (Fraction(0), Fraction(1, 4), Fraction(1)):
+        for k, (at, height) in enumerate(wanted):
+            if out[k] is not None:
+                continue
+            found = [o for o in old if abs(o[0] - at) <= near and o[1] == height]
+            if found:
+                best = min(found, key=lambda o: abs(o[0] - at))
+                out[k] = best[2]
+                old.remove(best)
+    return out
+
+
+def _tuplet(note: ET.Element, kind: str, above: bool, bracket: bool) -> None:
+    mark = ET.Element("tuplet", {"type": kind})
+    if kind == "start":
+        mark.set("bracket", "yes" if bracket else "no")
+        mark.set("placement", "above" if above else "below")
+    drawn_notes._notations(note).insert(0, mark)
+
+
+_UNITS = {length: name for name, length in frame._QUARTERS.items()}
+
+
+def _write(part: ET.Element, measure: ET.Element, held: "edits.Frame", one: confirm.Printed) -> bool:
+    """Write one bar as it is drawn; False, and nothing changed, where it is
+    not one voice that fills the metre in one way."""
+    page = one.page
+    if page is None or one.metre is None:
+        return False
+    length = Fraction(one.metre[0] * 4, one.metre[1])
+    played = [e for e in page.events if e.heads and not e.small]
+    small = sorted((e for e in page.events if e.small), key=lambda e: e.x)
+    if any(e.rest for e in small) or small and (not played or small[-1].x > max(e.x for e in played)):
+        return False
+    silent = [e for e in page.events if confirm._silent(e)] if played else []
+    if len(silent) > 1:
+        return False
+    rest_too = [e for e in page.events if not any(e is s for s in silent)]
+    row = confirm.lay(rest_too, page.numbers, length, page.space)
+    if row is None and silent:                       # it is this voice's after all
+        row, silent = confirm.lay(page.events, page.numbers, length, page.space), []
+    if row is None and not played and len(page.events) == 1 and confirm._silent(page.events[0]):
+        row = [(page.events[0], Fraction(0), length, None)]
+    if row is None:
+        return False
+    bar = streams.read(measure, held)
+    bar.voices = {k: v for k, v in bar.voices.items() if k[1] == 1}
+    places = [(at, _height(h.clef, h.place)) for event, at, _long, _group in row
+              for h in sorted(event.heads, key=lambda h: h.place)]
+    old = iter(_old_of(bar, places))
+    slots, written = [], []
+    graces = [note for slots_ in bar.voices.values() for slot in slots_ for note in slot.graces]
+    for event, at, long, group in row:
+        before = [e for e in small if e.x < event.x]
+        small = small[len(before):]
+        if event.rest:
+            notes = [_rest(event, MAIN)]
+            if not played and len(row) == 1:
+                notes[0].find("rest").set("measure", "yes")
+        else:
+            notes = []
+            for k, head in enumerate(sorted(event.heads, key=lambda h: h.place)):
+                mine = next(old)
+                notes.append(_note(head, event, k > 0, page.cue, MAIN, mine))
+                _notations(notes[-1], mine, event.strokes if k == 0 else 0)
+        slots.append(streams.Slot(at, long, notes, [note for e in before for note in _grace(e, graces)]))
+        written.append((event, notes))
+    for group in sorted({g for *_rest_, g in row if g is not None}):
+        mine = [k for k, r in enumerate(row) if r[3] == group]
+        total = sum((row[k][0].length for k in mine), Fraction(0))
+        ratio = sum((row[k][2] for k in mine), Fraction(0)) / total
+        number = next(n for n, played_at in confirm._PLAYED.items() if played_at == ratio
+                      and confirm._power_of_two(total / n) and _numbered(page, row, mine, n))
+        unit = _UNITS.get(total / number)
+        for k in mine:
+            for note in written[k][1]:
+                node = ET.Element("time-modification")
+                ET.SubElement(node, "actual-notes").text = str(number)
+                ET.SubElement(node, "normal-notes").text = str(int(number * ratio))
+                if unit and unit != row[k][0].value:
+                    ET.SubElement(node, "normal-type").text = unit
+                at = max([i + 1 for i, child in enumerate(note) if child.tag in drawn_notes._TIME] or [0])
+                note.insert(at, node)
+        first, last = row[mine[0]][0], row[mine[-1]][0]
+        joined = first.stem is not None and last.stem is not None and set(first.stem.slabs) & set(last.stem.slabs)
+        above = not any(e.stem is not None and not e.stem.up for e in (first, last))
+        _tuplet(written[mine[0]][1][0], "start", above, not joined)
+        _tuplet(written[mine[-1]][1][0], "stop", above, not joined)
+    _beams(written)
+    bar.voices = {MAIN: slots}
+    if silent:
+        rest = _rest(silent[0], OTHER)
+        rest.find("rest").set("measure", "yes")
+        bar.voices[OTHER] = [streams.Slot(Fraction(0), length, [rest])]
+    for one_ in bar.hung:
+        one_.voice = MAIN
+    streams.write(part, bar)
+    return True
+
+
+def _numbered(page: confirm.DrawnBar, row, mine: Sequence[int], number: int) -> bool:
+    a, b = row[mine[0]][0], row[mine[-1]][0]
+    return any(n == number and min(abs((a.x + b.x) / 2 - x), abs((a.at + b.at) / 2 - x)) <= 0.8 * page.space
+               for n, x in page.numbers)
+
+
+# ---------------------------------------------------------------- the whole of it
+
+def as_drawn(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.Layer],
+             boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]]) -> list[dict]:
+    """Write every bar the drawing contradicts and is sure of, in place;
+    returns the fields of each doubt, all resolved."""
+    parts = tree.getroot().findall("part")
+    if len(parts) != 1 or len(witness._staves(tree)) != 1 or not layers:
+        return []
+    part = parts[0]
+    printed = confirm.read(tree, spans, layers, boxes).get(0) or []
+    if not printed:
+        return []
+    measures = part.findall("measure")
+    of = {one.indices[0]: one for one in printed if len(one.indices) == 1}
+    was = {index: rhythm._say(rhythm._as_written(measure, 1, held.divisions))
+           for index, (measure, held) in enumerate(zip(measures, edits.frames(part)))}
+    out = _clefs(part, measures, printed, ruled.classes_of(layers, boxes))
+    held = confirm.file_bars(part, 1)
+    wrong: dict[int, str] = {}
+    for index, one in sorted(of.items()):
+        if one.count != 1 or one.page is None or one.why or one.turns:
+            continue
+        what, why = confirm.judge(one, held)
+        if what == confirm.DIFFERS or what == confirm.UNCHECKED and why and any(w in why[0] for w in _MAY_BE):
+            wrong[index] = why[0]
+    # Tried on a copy first: only a bar that agrees with the drawing when it is
+    # written is written.
+    trial = copy.deepcopy(part)
+    tried = [index for index in wrong if _one(trial, index, of[index])]
+    held = confirm.file_bars(trial, 1) if tried else []
+    for index in tried:
+        one = of[index]
+        if confirm.judge(one, held)[0] != confirm.AGREES or not _one(part, index, one):
+            continue
+        cue = " (a cue: small notes, with the player's own rest)" if one.page.cue else ""
+        out.append({"page": one.line.page, "part": part.get("id"), "staff": None, "measure": index,
+                    "number": measures[index].get("number"), "kind": KIND, "resolved": WRITTEN, "suggestions": [],
+                    "detail": f"the page's own drawing has another bar here than the file had: {wrong[index]}; "
+                              f"it is written as drawn{cue}.  The file held {was[index]}"})
+    return out
+
+
+# Why a bar could not be held against the drawing, where writing it may settle that.
+_MAY_BE = ("a voice of rest", "the voices could not", "does not fill", "are not the same", "explains",
+           "as long as its own value", "chord of two values", "counts no tuplet", "does not number")
+
+
+def _one(part: ET.Element, index: int, one: confirm.Printed) -> bool:
+    held = edits.frames(part)[index]
+    return held.lines.get(1, 5) == 5 and _write(part, part.findall("measure")[index], held, one)
+
+
+def _clefs(part: ET.Element, measures: Sequence[ET.Element], printed: Sequence[confirm.Printed],
+           classes: Mapping[ruled.Key, str]) -> list[dict]:
+    """The clef drawn, where it is certain and the file is under another: set,
+    and each note moved to the same place on the staff under it.  What it
+    sounds there is then the bar's own to say (`_write`)."""
+    want = {index: one for one in printed if one.clef in confirm._MIDDLE for index in one.indices}
+    keys, _unpitched = drawn_notes._in_force(measures)
+    have, now, out = None, None, []         # what the file says, and what is in force as it is written
+    run: list[int] = []
+
+    def tell() -> None:
+        if not run:
+            return
+        one = want[run[0]]
+        bars = f"bar {measures[run[0]].get('number')}" if len(run) == 1 else \
+            f"bars {measures[run[0]].get('number')}-{measures[run[-1]].get('number')}"
+        name = "percussion" if one.clef == "percussion" else frame._clef_name(_clef(one.clef))
+        out.append({"page": one.line.page, "part": part.get("id"), "staff": None, "measure": run[0],
+                    "number": measures[run[0]].get("number"), "kind": KIND, "resolved": CLEF, "suggestions": [],
+                    "detail": f"the page draws a {name} clef for {bars} and the file had another: the clef is set "
+                              "and each note is at the same place on the staff under it"})
+        run.clear()
+
+    for index, measure in enumerate(measures):
+        node, later = frame._file_clefs(measure, 1, False)
+        if node is not None:
+            have = drawn_notes._clef_written(node)
+        one = want.get(index)
+        to = _clef(one.clef) if one is not None and not one.turns and later is None else have
+        if to is None or have is None:
+            now = have
+            continue
+        if to != have and drawn_notes._middle(have) is not None:
+            steps = drawn_notes._middle(to) - drawn_notes._middle(have)
+            if _stand(measure, one, drawn_notes._middle(to), classes):
+                steps = 0       # only the clef was wrong: the notes are the ones drawn under this one
+            for note in measure.findall("note"):
+                height = rhythm._height(note)
+                if height is not None and steps:
+                    count = height + steps
+                    drawn_notes._pitch(note, count, None if to[0] == "percussion" else frame._key_alter(
+                        drawn_notes._STEPS[count % 7], keys[index]), False)
+            run.append(index)
+        else:
+            tell()
+        if to != now:
+            frame._write_clef(measure, 1, False, to)
+        elif node is not None and to != have:
+            drawn_notes._drop(measure, "clef")
+        now = to
+        if later is not None:
+            have = now = drawn_notes._clef_written(later)
+    tell()
+    return out
+
+
+def _stand(measure: ET.Element, one: confirm.Printed, middle: int, classes: Mapping[ruled.Key, str]) -> bool:
+    """Whether a bar's notes are at the places of the heads drawn, under the
+    clef whose middle line is at a height."""
+    heights = {rhythm._height(note) for note in measure.findall("note")} - {None}
+    places = {round((one.line.y - g.y) / (one.line.space / 2)) for g in one.bar.glyphs
+              if classes.get(g.key, "").startswith("note")}
+    return bool(places) and {height - middle for height in heights} == places
+
+
+def settle(doubts: Sequence, found: Sequence[Mapping]) -> None:
+    """Mark the doubts about a clef that this has answered."""
+    clefs = [d for d in found if d["resolved"] == CLEF]
+    for doubt in doubts:
+        if not doubt.resolved and doubt.kind == witness.KIND and " clef in the middle of the line" in doubt.detail \
+                and any(d["measure"] == doubt.measure for d in clefs):
+            doubt.resolved = CLEF

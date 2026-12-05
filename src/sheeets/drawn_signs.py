@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from typing import Mapping, Sequence
 from xml.etree import ElementTree as ET
 
-from . import drawn, drawn_bars, frame, rhythm, ruled, staff_text, vector, witness
+from . import drawn, drawn_bars, drawn_lines, frame, rhythm, ruled, staff_text, vector, witness
 
 KIND = frame.KIND
 ARTICULATED = "articulation written as the page draws it"
@@ -42,6 +42,7 @@ TIED = "ties written as the page draws them"
 GRACED = "grace notes written as the page draws them"
 ROLLED = "rolled chords written as the page draws them"
 DASHED = "how long a change of tempo lasts written as the page draws it"
+UNREPEATED = "a repeat the page does not draw taken out"
 MOVED = "words put in the bar the page draws them over"
 
 SMALL = drawn_bars.SMALL
@@ -52,6 +53,9 @@ CONFIRMED = 0.8
 # this much nearer than to any other's.
 OVER, CLEARLY = 0.8, 0.4
 # What the detector's articulations are in MusicXML.
+# A tie's two ends are as far from their heads as each other, to this, in
+# staff spaces; and one to nothing (let it ring) is no longer than this.
+EVEN, RING = 1.1, 5.0
 ARTICULATIONS = {"artic_acc": "accent", "artic_marc": "strong-accent",
                  "artic_stacc": "staccato", "artic_ten": "tenuto"}
 _SAID = {"accent": "accent", "strong-accent": "strong accent", "staccato": "staccato",
@@ -453,6 +457,14 @@ def _head(column: Column, y: float, line: ruled.Line) -> int | None:
         if abs(best.y - y) <= 1.6 * line.space else None
 
 
+def _beside(column: Column, place: int | None) -> float:
+    """The middle of the head at a place of the staff."""
+    if place is None:
+        return column.x
+    at = min(range(len(column.places)), key=lambda k: abs(column.places[k] - place))
+    return (column.glyphs[at].x + column.glyphs[at].right) / 2
+
+
 def _note_at(column: Column, place: int) -> ET.Element | None:
     """The file's note at a place of a column."""
     if not column.notes:
@@ -462,15 +474,17 @@ def _note_at(column: Column, place: int) -> ET.Element | None:
 
 
 def _joins(rows: Sequence[Sequence[Bar]], layers: Mapping[int, vector.Layer]
-           ) -> tuple[list[tuple[Bar, Column, Bar, Column, int]], list[list], int]:
+           ) -> tuple[list[tuple[Bar, Column, Bar, Column, int]], list[list], int,
+                      list[tuple[Bar, Column, int]]]:
     """(bar, column, next bar, next column, place) of each tie drawn: a curve
     from one head to the next head of the same line, of full size, at the
     same place of the staff, with both ends by it.  One broken over a line end
     is two curves, the second from before the first head of the next line.
-    Also the curves that are no tie, as (row, curve), and how many were drawn."""
+    Also the curves that are no tie, as (row, curve), how many were drawn, and
+    the heads a short one leaves for nothing: let it ring."""
     flat = [[(bar, column) for bar in row for column in bar.columns if not column.small]
             for row in rows]
-    out, other = [], []
+    out, other, ring = [], [], []
     opened: dict[int, list[tuple[Bar, Column, int]]] = defaultdict(list)
     closing: dict[int, list[tuple[Bar, Column, int]]] = defaultdict(list)
     drawn_count = 0
@@ -484,15 +498,19 @@ def _joins(rows: Sequence[Sequence[Bar]], layers: Mapping[int, vector.Layer]
             space = line.space
             level = abs(curve.y0 - curve.y1) <= 0.6 * space
             before = [k for k, (_b, c) in enumerate(heads) if c.x <= curve.x0 + 0.4 * space]
-            after = [k for k, (_b, c) in enumerate(heads) if c.x >= curve.x1 - 0.4 * space]
+            after = [k for k, (_b, c) in enumerate(heads) if _furthest(c) >= curve.x1 - 0.4 * space]
             a = before[-1] if before and curve.x0 - heads[before[-1]][1].x <= 2 * space else None
             b = after[0] if after and heads[after[0]][1].x - curve.x1 <= 2 * space else None
             pa = _head(heads[a][1], curve.y0, line) if a is not None else None
             pb = _head(heads[b][1], curve.y1, line) if b is not None else None
             # A tie is as far from the one head as from the other; a slur from a
             # grace note whose head has no name starts short of the note before.
-            even = a is not None and b is not None and not heads[b][1].led and abs(
-                (curve.x0 - heads[a][1].x) - (heads[b][1].x - curve.x1)) <= 0.8 * space
+            # Of two notes a step apart one head stands beside the stem: its tie
+            # begins at that head and ends where the next two heads begin.
+            even = a is not None and b is not None and not heads[b][1].led and any(
+                abs((curve.x0 - x0) - (x1 - curve.x1)) <= EVEN * space
+                for x0 in (heads[a][1].x, _beside(heads[a][1], pa))
+                for x1 in (heads[b][1].x, _beside(heads[b][1], pb)))
             if level and even and b == a + 1 and pa is not None and pa == pb:
                 out.append((*heads[a], *heads[b], pa))
             elif level and a == len(heads) - 1 and b is None and pa is not None \
@@ -500,6 +518,9 @@ def _joins(rows: Sequence[Sequence[Bar]], layers: Mapping[int, vector.Layer]
                 opened[at].append((*heads[a], pa))
             elif level and b == 0 and a is None and pb is not None:
                 closing[at].append((*heads[b], pb))
+            elif level and a is not None and b is None                     and (pa := _outside(heads[a][1], curve, line)) is not None                     and curve.x0 - _beside(heads[a][1], pa) <= 1.8 * space                     and 1.5 * space <= curve.x1 - curve.x0 <= RING * space                     and not any(c.small and curve.x0 - space <= c.x <= curve.x1 + 2 * space
+                                for bar in rows[at] for c in bar.columns):
+                ring.append((*heads[a], pa))
             else:
                 other.append((at, curve))
     for at, found in opened.items():
@@ -509,7 +530,20 @@ def _joins(rows: Sequence[Sequence[Bar]], layers: Mapping[int, vector.Layer]
             for bar2, column2, place2 in follows:
                 if place2 == place:
                     out.append((bar, column, bar2, column2, place))
-    return out, other, drawn_count
+    return out, other, drawn_count, ring
+
+
+def _outside(column: Column, curve: vector.Curve, line: ruled.Line) -> int | None:
+    """The place of the highest head under a curve bent up, or the lowest over
+    one bent down; an accent may stand between them."""
+    up = curve.y < (curve.y0 + curve.y1) / 2
+    head = (min if up else max)(column.glyphs, key=lambda g: g.y)
+    away = head.y - curve.y0 if up else curve.y0 - head.y
+    return round((line.y - head.y) / (line.space / 2)) if 0 <= away <= 3.5 * line.space else None
+
+
+def _furthest(column: Column) -> float:
+    return max((g.x + g.right) / 2 for g in column.glyphs)
 
 
 def _tie(note: ET.Element, kind: str) -> bool:
@@ -570,7 +604,7 @@ def ties(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int, v
     """Every tie drawn is in the file; one the file has between two heads next
     to each other that no curve joins is taken out, where four in five of the
     detector's curves lie on drawn ones."""
-    joined, _other, _count = _joins(rows, layers)
+    joined, _other, _count, ring = _joins(rows, layers)
     said: dict[int, dict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
     held: set[tuple[int, int]] = set()
     for bar, column, bar2, column2, place in joined:
@@ -587,6 +621,13 @@ def ties(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int, v
         if changed:
             said[bar.page]["written"].append(f"bar {_name(bar)} to {_name(bar2)}"
                                              if bar is not bar2 else f"in bar {_name(bar)}")
+    for bar, column, place in ring:
+        note = _note_at(column, place)
+        if note is None or any(t.get("type") in ("start", "let-ring")
+                               for t in note.findall("notations/tied")):
+            continue
+        _notations(note).insert(0, ET.Element("tied", {"type": "let-ring"}))
+        said[bar.page]["written to nothing (let it ring)"].append(f"bar {_name(bar)}")
     boxes = lying = 0
     for page, layer in layers.items():
         for cls, box in seen.get(page) or ():
@@ -632,6 +673,45 @@ def _bows(column: Column, column2: Column, bar: Bar, bar2: Bar,
         return count(bar.page, bar.line, column.x, column2.x)
     return max(count(bar.page, bar.line, column.x, bar.line.x1 + bar.line.space),
                count(bar2.page, bar2.line, bar2.line.x0, column2.x))
+
+
+# ---------------------------------------------------------------- repeats
+
+def repeats(part: ET.Element, rows: Sequence[Sequence[Bar]],
+            layers: Mapping[int, vector.Layer]) -> list[dict]:
+    """Take out a repeat the file closes where the page draws a double, a
+    final or a plain barline with no dots before it.  The first engine read
+    one at the end of a piece, and the whole of it was played twice."""
+    measures = part.findall("measure")
+    ends = {page: drawn_lines.endings(layer) for page, layer in layers.items()}
+    out = []
+    for row in rows:
+        for bar in row:
+            if bar.measure is None:         # none of the file's, or past its last
+                continue
+            measure = measures[drawn._last_of_rest(measures, bar.index)]
+            barline = drawn._right_barline(measure)
+            repeat = barline.find("repeat") if barline is not None else None
+            if repeat is None or repeat.get("direction") != "backward":
+                continue
+            line, x = bar.line, bar.bar.x1
+            style = next((style for at, top, bottom, style in ends.get(bar.page, ())
+                          if abs(at - x) <= 1.5 * line.space and top <= line.y <= bottom), None)
+            if drawn_lines._repeat_dots(layers[bar.page], x, line.top, line.bottom) or (
+                    style is None and not drawn_lines.plain_at(
+                        layers[bar.page], x, line.top, line.bottom, line.space)):
+                continue
+            barline.remove(repeat)
+            node = barline.find("bar-style")
+            if node is None:
+                node = ET.Element("bar-style")
+                barline.insert(0, node)
+            node.text = style or drawn.PLAIN
+            out.append({**_fields(bar.page, part, UNREPEATED,
+                                  "the file closed a repeat at the end of this bar and the page draws a "
+                                  "barline with no dots there: the repeat is taken out"),
+                        "measure": measures.index(measure), "number": measure.get("number")})
+    return out
 
 
 # ---------------------------------------------------------------- grace notes
@@ -806,7 +886,8 @@ def _height(item: Mapping) -> float:
 
 def words_in_their_bars(part: ET.Element, rows: Sequence[Sequence[Bar]],
                         items: Sequence[dict]) -> list[dict]:
-    """Move a text that was given the bar before the one it is printed at.
+    """Move a text that was given the bar before the one it is printed at, or,
+    at the end of a line whose bars were put right, the one after.
 
     `staff_text.bar_at` has the rule and was given the first engine's boxes
     for bars, which end some way off the barline; here it has the barlines
@@ -814,6 +895,16 @@ def words_in_their_bars(part: ET.Element, rows: Sequence[Sequence[Bar]],
     what is set flush with one: those have a rule of their own there."""
     said: dict[int, list[str]] = defaultdict(list)
     measures = part.findall("measure")
+    # A bar written out of another's rests took its words along, and the words
+    # are still listed where they were: look one bar either side.
+    for item in items:
+        at = item.get("measure")
+        if item.get("written") and isinstance(at, int) and not (
+                0 <= at < len(measures) and _direction_of(measures[at], item) is not None):
+            near = [k for k in (at + 1, at - 1) if 0 <= k < len(measures)
+                    and _direction_of(measures[k], item) is not None]
+            if len(near) == 1:
+                item["measure"] = near[0]
     for item in items:
         if not item.get("written") or item.get("kind") == "rehearsal" \
                 or not isinstance(item.get("measure"), int):
@@ -835,16 +926,16 @@ def words_in_their_bars(part: ET.Element, rows: Sequence[Sequence[Bar]],
         found = staff_text.bar_at(staff_text.Printed(item["text"], tuple(item["box"]),
                                                      _height(item)),
                                   (line.top, line.bottom), boxes)
-        if found is None or at + 1 == len(row) or found is not boxes[at + 1] \
-                or row[at + 1].measure is None:
+        to = next((k for k in (at + 1, at - 1) if 0 <= k < len(row) and found is boxes[k]), None)
+        if found is None or to is None or row[to].measure is None:
             continue
-        node, target = _direction_of(measures[was], item), row[at + 1].measure
+        node, target = _direction_of(measures[was], item), row[to].measure
         if node is None:
             continue
         # among the bar's other words by how near the staff each stands
         above = item["placement"] == "above"
         further = [_direction_of(target, other) for other in items
-                   if other["page"] == item["page"] and other.get("measure") == row[at + 1].index
+                   if other["page"] == item["page"] and other.get("measure") == row[to].index
                    and other["placement"] == item["placement"]
                    and (other["box"][3] < item["box"][3] if above
                         else other["box"][1] > item["box"][1])]
@@ -854,7 +945,7 @@ def words_in_their_bars(part: ET.Element, rows: Sequence[Sequence[Bar]],
                       if child.tag in ("note", "forward", "backup")), len(target))
         measures[was].remove(node)
         target.insert(min([*places, first]), node)
-        item["measure"] = row[at + 1].index
+        item["measure"] = row[to].index
         said[item["page"]].append(f"“{item['text']}” from bar "
                                   f"{measures[was].get('number')} to {target.get('number')}")
     if said:
@@ -1001,5 +1092,6 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             *lasting(part, rows, layers, items),
             *articulations(part, rows, layers, seen, classes, offsets),
             *ties(part, rows, layers, seen),
+            *repeats(part, rows, layers),
             *graces(part, rows, layers, classes),
             *arpeggios(part, rows, layers, classes)]

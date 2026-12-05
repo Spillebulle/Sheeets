@@ -1,0 +1,90 @@
+"""A bar the drawing contradicts, written as it is drawn (`drawn_whole`).
+
+The page is `test_confirm`'s.  What the rule did to a real part and to 110
+engraved pieces with a key is in `NOTES.md`, "The bars a drawn page draws,
+written whole".
+"""
+
+from dataclasses import replace
+
+from test_confirm import FOURS, KNOWN, LEFT, MIXED, TOP, WIDE, Drawn, fours, held, known, mixed, score
+
+from sheeets import confirm, drawn_whole
+from sheeets.transcribe import PageRead
+
+
+def a_page():
+    out = Drawn()
+    out.staff_of(mixed, fours, known)
+    out.staff_of(known, known, known)
+    out.staff_of(fours, mixed, known)
+    return out
+
+
+def a_file(rests=0, **other):
+    bars = [MIXED, FOURS, KNOWN, KNOWN, KNOWN, KNOWN, FOURS, MIXED, KNOWN]
+    for at, bar in other.items():
+        bars[int(at[1:])] = bar
+    return score(*bars, *[[(None, "whole", {})]] * rests)
+
+
+def write(page, tree):
+    bars = len(tree.getroot().find("part").findall("measure"))
+    return drawn_whole.as_drawn(tree, [PageRead(page=1, first_measure=0, measures=bars, parts=1)],
+                                {1: page.layer}, {1: page.boxes})
+
+
+def pitches(tree, index):
+    notes = tree.getroot().findall("part/measure")[index].findall("note")
+    return [(n.findtext("pitch/step"), n.findtext("pitch/octave"), n.findtext("type")) for n in notes]
+
+
+def test_a_bar_that_has_other_notes_than_the_page_is_written_as_drawn():
+    page, tree = a_page(), a_file(b1=[("G4", "quarter", {}), ("A4", "quarter", {}), ("D5", "half", {})])
+    found = write(page, tree)
+    assert pitches(tree, 1) == [("G", "4", "quarter"), ("A", "4", "quarter"), ("B", "4", "quarter"),
+                                ("C", "5", "quarter")]
+    assert [d["measure"] for d in found] == [1] and found[0]["resolved"]
+    assert "The file held" in found[0]["detail"]            # what was there is not lost
+    assert held(page, tree)[1].what == confirm.AGREES
+
+
+def test_a_file_the_page_agrees_with_is_not_touched():
+    tree = a_file()
+    assert write(a_page(), tree) == []
+
+
+def test_small_notes_over_the_player_s_own_rest_are_a_cue():
+    """Nine bars of a real part show another player's solo, to count by."""
+    page = a_page()
+    page.staff_of(*[lambda p, x, y: p.rest(x + 60, y)] * 3)
+    page.rest(LEFT + WIDE + 170, TOP + 4 * 14.0)
+    inside = lambda m: LEFT + WIDE < m.x < LEFT + 2 * WIDE and abs(m.y - TOP) < 40  # noqa: E731
+    page.layer.marks[:] = [replace(m, size=0.7 * m.size) if inside(m) and m.code == 207 else m
+                           for m in page.layer.marks]
+    tree = a_file(b1=[("G4", "whole", {})], rests=3)
+    found = write(page, tree)
+    notes = tree.getroot().findall("part/measure")[1].findall("note")
+    assert "a cue" in found[0]["detail"]
+    assert [n.find("cue") is not None for n in notes] == [True] * 4 + [False]
+    assert notes[-1].find("rest") is not None and notes[-1].findtext("voice") == "2"
+
+
+def test_where_only_the_clef_was_wrong_the_notes_stay_as_they_are():
+    """Two engraved pieces: the notes were the treble clef's and the file said
+    bass.  Moved with the clef, every one was wrong."""
+    tree = a_file()
+    measures = tree.getroot().findall("part/measure")
+    was = pitches(tree, 3)
+    for index, (sign, line) in ((3, ("F", "4")), (4, ("G", "2"))):
+        node = measures[index].makeelement("attributes", {})
+        clef = node.makeelement("clef", {})
+        for tag, text in (("sign", sign), ("line", line)):
+            one = clef.makeelement(tag, {})
+            one.text = text
+            clef.append(one)
+        node.append(clef)
+        measures[index].insert(0, node)
+    found = write(a_page(), tree)
+    assert pitches(tree, 3) == was
+    assert [d["resolved"] for d in found] == [drawn_whole.CLEF]

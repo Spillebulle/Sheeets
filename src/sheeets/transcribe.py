@@ -1609,7 +1609,23 @@ def front_matter_of(tree: ET.ElementTree, spans, source, pages, dpi: float, titl
     except Exception as exc:
         warnings.append(f"the front matter was not read ({_brief(exc)})")
         return doubts, None
+    covers(doubts, block, spans)
     return [*doubts, *(Doubt(**fields) for fields in found)], block
+
+
+NO_STAVES = "there is no staff on this page"
+
+
+def covers(doubts: Sequence[Doubt], block: dict | None, spans) -> None:
+    """Answer a doubt about a page with no music where the page has no staff
+    and stands before the first page of music or after the last: a cover, a
+    list of who plays what, an empty page.  Between two pages of music it
+    stays open: both readers may have failed on one bad picture."""
+    read = [span.page for span in spans if span.measures]
+    bare = {page["page"] for page in (block or {}).get("pages", ()) if page.get("systems") == 0}
+    for doubt in doubts:
+        if doubt.kind == PAGE_FAILED and not doubt.resolved and doubt.page in bare                 and read and not min(read) < doubt.page < max(read):
+            doubt.resolved = NO_STAVES
 
 
 def take_bars_from_detections(facts, per_page: dict[int, list[tuple[int, list[int]]]]

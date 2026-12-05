@@ -52,5 +52,5 @@ export function taste(one: Percussion): Sound {
   const notes: Sound["notes"] = pitched ? [0, 4, 7, 12].map((up, k) => [k * step, 1.4, base + (one.key === "timpani" ? up / 2 | 0 : up), 88, 0, one.heard[0]]) : [];
   const strokes: Sound["strokes"] = pitched ? [] : (one.heard.length > 1 ? one.heard : [one.heard[0], one.heard[0], one.heard[0]]).map((what, k) => [k * step, what, [84, 64, 100][k % 3], 0, 0]);
   const seconds = (notes.length || strokes.length) * step + 2.4;
-  return { seconds, bars: [[0, 0, seconds, 1]], parts: [{ name: one.name, sound: one.key }], notes, strokes, rolls: [] };
+  return { seconds, bars: [[0, 0, seconds, 1]], parts: [{ name: one.name, sound: one.key }], notes, strokes, tempos: [], rolls: [] };
 }

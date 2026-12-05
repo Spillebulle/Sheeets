@@ -169,18 +169,9 @@ def scan_page_size(path: Path, media_type: str, page: int, dpi: float = 300.0
         return float(source.width), float(source.height)
 
 
-def toolkit(page_width_px: int = 2100, page_height_px: int = 2970):
-    """A Verovio toolkit set up the way every reading is drawn."""
-    import os
-
-    import verovio
-
-    # Off the main thread (every FastAPI request) the toolkit cannot find its
-    # fonts by itself and draws nothing ("font resources are not available"),
-    # so it is created without them and pointed at the package's data.
-    made = verovio.toolkit(False)
-    made.setResourcePath(os.path.join(os.path.dirname(verovio.__file__), "data"))
-    made.setOptions({
+def options(page_width_px: int = 2100, page_height_px: int = 2970) -> dict:
+    """What Verovio is told, the way every reading is drawn."""
+    return {
         "pageWidth": page_width_px,
         "pageHeight": page_height_px,
         "adjustPageHeight": False,
@@ -194,7 +185,24 @@ def toolkit(page_width_px: int = 2100, page_height_px: int = 2970):
         "breaksSmartSb": 0,
         "svgAdditionalAttribute": ["measure@n"],
         "footer": "none",
-    })
+    }
+
+
+def toolkit(page_width_px: int = 2100, page_height_px: int = 2970):
+    """A Verovio toolkit set up that way."""
+    import os
+
+    import verovio
+
+    # Off the main thread (every FastAPI request) the toolkit cannot find its
+    # fonts by itself and draws nothing ("font resources are not available"),
+    # so it is created without them and pointed at the package's data.
+    # Its warnings (a beam with little room, a bar inside a rest that is on no
+    # page) are nothing anybody can act on.
+    verovio.enableLog(verovio.LOG_ERROR)
+    made = verovio.toolkit(False)
+    made.setResourcePath(os.path.join(os.path.dirname(verovio.__file__), "data"))
+    made.setOptions(options(page_width_px, page_height_px))
     return made
 
 
@@ -803,8 +811,9 @@ def draw_pages(musicxml: str, page_width_px: int = 2100,
                most: int | None = None) -> list[str]:
     """MusicXML text as SVG pages.  An `id` on a measure or a note in the
     file is kept on what is drawn, which is how the editor knows which note
-    was touched.  `most`: only that many pages, for a file that is cut to be
-    one page of a score (`one_page`)."""
+    was touched.  `most`: only that many pages are drawn, for a file that is
+    cut to be one page of a score (`one_page`); of the page after them there
+    is the first bar's id and nothing else."""
     return _elsewhere(_draw_pages, musicxml, page_width_px, page_height_px, options, most)
 
 
@@ -857,6 +866,9 @@ def with_rests_on_every_staff(svg: str) -> str:
     return ET.tostring(root, encoding="unicode") if changed else svg
 
 
+_BAR_ID = re.compile(r'<measure\b[^>]*?\bid="(m-\d+-\d+)"')
+
+
 def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
            ) -> tuple[list[str], frozenset]:
     """The pages, and the signs for several bars that could not be drawn."""
@@ -867,7 +879,13 @@ def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
 
     def render_all() -> list[str]:
         count = made.getPageCount()
-        return [made.renderToSVG(n) for n in range(1, min(count, most or count) + 1)]
+        drawn = [made.renderToSVG(n) for n in range(1, min(count, most or count) + 1)]
+        if most and count > most:
+            # A bar inside a multi-bar rest is on no page.
+            following = next((name for name in _BAR_ID.findall(music)
+                              if made.getPageWithElement(name) == most + 1), None)
+            drawn.append(f'<svg><g id="{following}"/></svg>' if following else made.renderToSVG(most + 1))
+        return drawn
 
     pages = render_all()
     fewer = without_lines_undrawn(made, music, pages)

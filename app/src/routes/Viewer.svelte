@@ -22,7 +22,7 @@
     spanBetween, topAt, unitOf, type Marking, type PageIndex, type Placed, type Rect, type Text, type View,
   } from "../lib/marks";
   import { Markings, markingsFor, marksSender, type Op, type Pulled } from "../lib/markstore";
-  import { indexPath, picture, pictureNow, remembered, SCAN_WIDTH, scanPath, scanWidth, scorePath, type Live, type Picked } from "../lib/pages";
+  import { ahead, indexPath, picture, pictureNow, remembered, SCAN_WIDTH, scanPath, scanWidth, scorePath, type Live, type Picked } from "../lib/pages";
   import {
     ANIMATION_MS, BUILT_IN, inForce, levelOf, MARGINS, NOTHING, placeOf, printOf, surroundOf, withLevel, withValues,
     type AllPrefs, type Key, type Overrides, type Prefs, type Scope,
@@ -239,10 +239,12 @@
       if (versionId) {
         try {
           index = await loadIndex({ ...blank, versionId }, prof(blank));
-          const version = await remembered<Version>(api, `/api/versions/${versionId}`);
-          doubts = version.doubts.filter((d) => d.state === "open" && !d.resolved && typeof d.measure === "number")
-            .map((d) => d.measure as number);
         } catch (e) { problem = (e as Error).message; }
+        // The page does not wait for what is marked on it.
+        remembered<Version>(api, `/api/versions/${versionId}`).then((version) => {
+          doubts = version.doubts.filter((d) => d.state === "open" && !d.resolved && typeof d.measure === "number").map((d) => d.measure as number);
+          if (entries[i]?.key === blank.key && entries[i].versionId === versionId) patch(i, { doubts });
+        }, () => {});
       }
       const scanPages = piece.scan_pages ?? 0;
       const opens = effs[blank.n]?.surface ?? "last";
@@ -269,13 +271,17 @@
     loading = true; fatal = "";
     try {
       let wanted: { pieceId: string; title: string; note: string }[];
+      // What does not hang on the screen's shape is asked for while that settles.
+      const prefsCome = loadPrefs(api);
+      prefsCome.catch(() => {});
+      if (!setlistId) ahead<Piece>(api, `/api/pieces/${pieceId}`).then((p) => { if (p.current_version_id) ahead(api, `/api/versions/${p.current_version_id}`).catch(() => {}); }, () => {});
       // The screen first: the pages are drawn in its shape.
       if (settings.full && !full) await setFull(true);
       await settled();
       sheet = measure();
       shapeSeen(sheet);
       // The settings first: what a piece opens on and how it is printed are among them.
-      try { prefsAll = await loadPrefs(api); }
+      try { prefsAll = await prefsCome; }
       catch (e) { notice = `The viewer's settings could not be fetched (${(e as Error).message}); the built-in ones are in use.`; }
       if (setlistId) {
         setlist = await remembered<Setlist>(api, `/api/setlists/${setlistId}`);

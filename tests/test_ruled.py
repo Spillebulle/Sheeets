@@ -183,3 +183,17 @@ def test_the_line_of_a_rest_can_be_one_stroke_as_thick_as_that():
                             if abs(g.y - (TOP - 3 * SPACE)) < 1 else g for g in page.layer.glyphs]
     found = ruled.read(1, page.layer, {(MUSIC, 48 + d): d for d in range(10)}, {})[0]
     assert [(bar.count, bar.line) for bar in found.bars] == [(5, True), (1, False)]
+
+
+def test_the_thick_line_that_ends_a_piece_does_not_hide_the_thin_ones_before_it():
+    """Where the barlines are as thick as the stems, the last line of a part was
+    one bar of four: only the final barline was not a stem."""
+    page = Page()
+    y = TOP
+    page.staff(y, LEFT, LEFT + 3 * WIDE)
+    for k in range(1, 4):
+        page.head(LEFT + WIDE * (k - 1) + 80, y)
+        page.upright(LEFT + WIDE * k, y - 2 * SPACE, y + 2 * SPACE, 0.3)
+    page.upright(LEFT + 3 * WIDE + 8, y - 2 * SPACE, y + 2 * SPACE, 2.0)
+    (line,) = ruled.staves(page.layer)
+    assert [round(a) for a, _b in ruled.barlines(page.layer, line)] == [500, 800, 1100]
