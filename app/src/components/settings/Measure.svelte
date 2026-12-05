@@ -46,7 +46,7 @@
   {#if status.busy}
     <button class="btn outline" disabled={status.cancel} onclick={() => (status.cancel = true)}>Cancel</button>
   {:else}
-    <button class="btn primary" onclick={measure}>Measure this tablet</button>
+    <button class="btn primary" onclick={measure}>Measure this device</button>
   {/if}
 </div>
 {#if status.busy}<p class="hint" role="status" data-measuring>{status.cancel ? "Stopping after this step." : status.line || "Starting."}</p>{/if}
