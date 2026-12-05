@@ -7,13 +7,21 @@ one with a live history, and that the words are the same either way.
 
 import re
 import sqlite3
+from xml.etree import ElementTree as ET
 import time
 from pathlib import Path
 
 from sheeets.server import auth, events
 from sheeets.server.events import bars_named, proofread_line, remark_line, where
+from dataclasses import asdict
+
+from sheeets.transcribe import Doubt
+from tests.test_dropped_bars import A, B, C, D, lines as line_set, put_in, score as bars_of
+from tests.test_edits import FOUR
 from tests.test_feedback import doubt, version
-from tests.test_server_actions import finish
+from tests.test_server_actions import current, finish, music
+from tests.test_server_editing import doubt as bar_doubt
+from tests.test_server_editing import plain
 from tests.test_server_api import (client, settings, signed_in, upload,  # noqa: F401
                                    worker)
 
@@ -156,3 +164,181 @@ def test_another_accounts_piece_has_no_history_to_read(signed_in, worker):
     answer = signed_in.get(f"/api/pieces/{piece}/events",
                            headers={"Authorization": f"Bearer {stranger}"})
     assert answer.status_code == 404
+
+
+# ------------------------------------------- what the routes write as they go
+
+
+def long_piece(client, worker, doubts=None):
+    """A piece read as twenty-four bars of four quarters: (piece, version)."""
+    piece = upload(client).json()["piece"]["id"]
+    return piece, finish(client, worker, plain(*[FOUR] * 24), doubts or [])
+
+
+def ops_in_bar(number, count):
+    """`count` operations on the bar printed `number`."""
+    return [{"op": "move", "part": "P1", "measure": number - 1, "notes": [0], "steps": 1}
+            for _ in range(count)]
+
+
+def history(client, piece):
+    return client.get(f"/api/pieces/{piece}/events", params={"limit": 200}).json()["events"]
+
+
+def save(client, version, ops, **fields):
+    return client.post(f"/api/versions/{version}/edits", json={"ops": ops, **fields})
+
+
+def test_a_batch_names_only_its_own_changes(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    v1 = save(signed_in, v0, ops_in_bar(12, 2), previous=v0, since=0).json()["version"]
+    save(signed_in, v0, ops_in_bar(12, 2) + ops_in_bar(14, 1), previous=v1, since=2)
+    shown = [e["line"] for e in history(signed_in, piece) if e["kind"] == "edit"]
+    assert shown[:2] == ["Saved 1 change in bar 14 as a new version",
+                         "Saved 2 changes in bar 12 as a new version"]
+
+
+def test_a_batch_after_another_devices_save_is_refused_and_stores_nothing(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    other = save(signed_in, v0, ops_in_bar(3, 1)).json()["version"]
+    refused = save(signed_in, v0, ops_in_bar(12, 1), previous=v0, since=0)
+    assert refused.status_code == 409 and refused.json()["detail"]["moved"] == other
+    assert refused.json()["detail"]["message"] == "Another device saved this piece since."
+    assert current(signed_in, piece) == other
+    assert len(signed_in.get(f"/api/pieces/{piece}/versions").json()) == 2
+
+
+def test_a_changed_answer_is_a_second_row_and_names_both_answers(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker, [bar_doubt(8, "9")])
+    for state in ("right", "right", "wrong"):    # the same again makes no row
+        signed_in.put(f"/api/versions/{v0}/doubts/0", json={"state": state})
+    shown = [e["line"] for e in history(signed_in, piece) if e["kind"] == "doubt"]
+    assert shown == ["Bar 9: answer changed from right to wrong", "Bar 9: answered right"]
+
+
+def test_a_choice_taken_names_what_was_taken_and_opens_its_version(signed_in, worker):
+    piece = upload(signed_in).json()["piece"]["id"]
+    tree, other = bars_of([A, B, D], [C, A]), bars_of([A, B, C, D], [C, A])
+    listed = [Doubt("bar-length", "bar 2 is short", part="P1", measure=1, number="2")]
+    put_in(tree, other, line_set(4, 2), settled=set(), doubts=listed)
+    first = finish(signed_in, worker, tree, [asdict(d) for d in listed], second=other)
+    index = next(i for i, d in enumerate(signed_in.get(f"/api/versions/{first}").json()["doubts"])
+                 if d["take"])
+    took = signed_in.post(f"/api/versions/{first}/doubts/{index}/take")
+    assert took.status_code == 200, took.text
+    top = history(signed_in, piece)[0]
+    assert top["kind"] == "doubt" and top["version_id"] == took.json()["version"]
+    assert top["line"].split(": took ")[1] == "a bar put in"
+
+
+def test_a_refused_take_leaves_no_row(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker, [bar_doubt(1, "2")])
+    before = len(history(signed_in, piece))
+    assert signed_in.post(f"/api/versions/{v0}/doubts/0/take").status_code == 409
+    assert len(history(signed_in, piece)) == before
+
+
+def test_undoing_across_a_batch_is_a_version_that_says_so(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    sent = ops_in_bar(12, 1) + ops_in_bar(13, 1) + ops_in_bar(14, 1)
+    v1 = save(signed_in, v0, sent, previous=v0, since=0).json()["version"]
+    assert save(signed_in, v0, sent[:1], previous=v1, since=3).status_code == 200
+    assert history(signed_in, piece)[0]["line"] == "Undid 2 changes as a new version"
+
+
+def test_undoing_everything_sent_is_accepted_as_a_version_like_the_base(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    v1 = save(signed_in, v0, ops_in_bar(12, 2), previous=v0, since=0).json()["version"]
+    undone = save(signed_in, v0, [], previous=v1, since=2)
+    assert undone.status_code == 200, undone.text
+    same = lambda v: ET.tostring(music(signed_in, v).getroot())          # noqa: E731
+    assert same(undone.json()["version"]) == same(v0)
+    top = history(signed_in, piece)[0]
+    assert top["line"] == "Undid 2 changes as a new version"
+    assert top["version_id"] == undone.json()["version"]
+    assert save(signed_in, v0, []).status_code == 422
+    assert save(signed_in, v0, [], previous=v0, since=0).status_code == 422
+
+
+def test_undoing_then_writing_across_a_batch_names_both(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    sent = ops_in_bar(12, 1) + ops_in_bar(13, 1) + ops_in_bar(14, 1)
+    v1 = save(signed_in, v0, sent, previous=v0, since=0).json()["version"]
+    save(signed_in, v0, sent[:1] + ops_in_bar(20, 3), previous=v1, since=3)
+    top = history(signed_in, piece)[0]
+    assert top["line"] == "Undid 2 and saved 3 changes in bar 20 as a new version"
+    assert len(top["detail"]["said"]) == 3
+
+
+def test_a_rebased_batch_says_it_went_on_top_of_another_devices_save(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    moved = save(signed_in, v0, ops_in_bar(3, 1)).json()["version"]
+    done = save(signed_in, v0, ops_in_bar(12, 2), previous=moved, since=0, base=v0)
+    assert done.status_code == 200, done.text
+    assert history(signed_in, piece)[0]["line"] == (
+        "Saved 2 changes in bar 12 on top of a version saved on another device")
+
+
+def test_asking_for_a_reading_again_is_in_the_history(signed_in, worker):
+    piece, _ = long_piece(signed_in, worker)
+    signed_in.post(f"/api/pieces/{piece}/rescan")
+    finish(signed_in, worker, plain(*[FOUR] * 24), [])
+    signed_in.post(f"/api/pieces/{piece}/rescan", json={"thorough": True})
+    shown = [e["line"] for e in history(signed_in, piece) if e["kind"] == "reading"]
+    assert shown[:3] == ["Asked for the original to be read again, more thoroughly",
+                         "Read by copisteria, checked by audiveris",
+                         "Asked for the original to be read again"]
+    assert shown[-1] == "Read by copisteria, checked by audiveris"
+
+
+def test_a_rename_a_detail_and_making_a_version_current_are_in_the_history(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    signed_in.put(f"/api/pieces/{piece}", json={"title": "Radetzky"})
+    signed_in.put(f"/api/pieces/{piece}", json={"composer": "Strauss", "arranger": "Me"})
+    signed_in.put(f"/api/pieces/{piece}", json={"current_version_id": v0})
+    shown = [e["line"] for e in history(signed_in, piece) if e["kind"] == "piece"]
+    assert shown[0].startswith("Made the version of ") and shown[0].endswith(" current")
+    assert shown[1] == "Changed the details: composer, arranger"
+    assert shown[2] == "Renamed to “Radetzky”"
+
+
+def test_a_piece_made_here_has_nothing_filled_in_twice(signed_in):
+    made = signed_in.post("/api/pieces/new", json={
+        "title": "March", "instruments": [{"name": "Snare drum", "clefs": ["percussion"]}],
+        "bars": 4}).json()
+    first = history(signed_in, made["piece"])
+    assert [e["line"] for e in first] == ["Begun as an empty piece"]
+    assert history(signed_in, made["piece"]) == first
+    assert not first[0]["backfilled"]
+
+
+def test_a_piece_that_existed_before_the_history_gets_no_copy_of_a_live_act(signed_in, worker):
+    # `fill` runs before `record`: were it to run after the answer was stored,
+    # the backfill would list that same answer a second time.
+    piece, v0 = long_piece(signed_in, worker, [bar_doubt(8, "9")])
+    forget_events(signed_in)
+    signed_in.put(f"/api/versions/{v0}/doubts/0", json={"state": "wrong"})
+    shown = history(signed_in, piece)
+    assert [e["line"] for e in shown if e["kind"] == "doubt"] == ["Bar 9: answered wrong"]
+    assert [e["backfilled"] for e in shown if e["kind"] == "reading"] == [True]
+    assert signed_in.get(f"/api/pieces/{piece}/events").json()["events"] == shown[:50]
+
+
+def test_a_piece_with_an_earlier_sent_row_backfills_the_line(signed_in, worker):
+    piece, _ = read_piece(signed_in, worker)
+    assert signed_in.post(f"/api/pieces/{piece}/feedback/send", json={}).status_code == 200
+    forget_events(signed_in)
+    sent = [e for e in history(signed_in, piece) if e["line"] == events.SENT]
+    assert len(sent) == 1 and sent[0]["backfilled"] and sent[0]["kind"] == "piece"
+
+
+def test_a_piece_whose_history_is_filled_without_a_store_is_refused(signed_in, worker):
+    piece, v0 = read_piece(signed_in, worker)
+    signed_in.put(f"/api/versions/{v0}/doubts/0", json={"state": "wrong"})
+    forget_events(signed_in)
+    with signed_in.app.state.store.db() as db:
+        try:
+            events.fill(db, piece)
+        except TypeError:
+            return
+    raise AssertionError("fill without a store was allowed")

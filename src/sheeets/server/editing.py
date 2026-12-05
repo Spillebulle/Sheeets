@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from datetime import datetime
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -67,6 +68,9 @@ class Preview(BaseModel):
 
 class Edit(BaseModel):
     ops: list[dict]
+    previous: str | None = None   # the version this batch follows: the last one this session made, or `id` itself for the first batch
+    since: int = 0                # operations the session had already sent into `previous`
+    base: str | None = None       # set by a rebase: the version the edits were first made on, before another device's save
 
 
 class Copy(BaseModel):
@@ -101,7 +105,13 @@ def how_made(provenance: dict, read: bool) -> tuple[str, str]:
     return "reading", f"Read by {provenance.get('engines') or 'the engines'}"
 
 
+def plural(n: int, word: str = "change") -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
 def install(app: FastAPI, store: Store, settings, require_device, drawings: Drawings) -> None:
+    from . import events      # here, not above: `events` reads `how_made` from this module
+
     work = desk.Desk()
 
     def piece_row(device: auth.Device, piece_id: str):
@@ -158,7 +168,13 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
                 if len(value) > 300:
                     raise HTTPException(422, f"That {name} is too long.")
                 wanted[role] = " ".join(value.split())
+        said = None
+        if wanted:
+            changed = [name for name in details.API_FIELDS if getattr(body, name) is not None]
+            said = (f"Renamed to “{wanted['title']}”" if changed == ["title"]
+                    else f"Changed the details: {', '.join(changed)}")
         with store.db() as db:
+            events.fill(db, piece_id, store)
             if body.current_version_id is not None:
                 mine = db.execute("SELECT * FROM versions WHERE id = ? AND piece_id = ?",
                                   (body.current_version_id, piece_id)).fetchone()
@@ -167,6 +183,10 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
                 db.execute("UPDATE pieces SET current_version_id = ? WHERE id = ?",
                            (body.current_version_id, piece_id))
                 details.sync(db, piece_id, store.blob_path(mine["musicxml_sha"]).read_bytes())
+                made = datetime.fromtimestamp(mine["created"])
+                events.record(db, piece_id, device.id, "piece",
+                              f"Made the version of {made.day} {made:%b %Y, %H:%M} current",
+                              mine["id"])
             if wanted:
                 for role, text in wanted.items():
                     column = "title" if role == "title" else details.COLUMNS[role]
@@ -179,7 +199,10 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
             row = version_row(device, current)
             ops = details.ops_for(ET.parse(store.blob_path(row["musicxml_sha"])), wanted)
             if ops:
-                version = store_edit(row, ops, device)["version"]
+                version = store_edit(row, ops, device, kind="piece", line=said)["version"]
+        if wanted and version is None:
+            with store.db() as db:
+                events.record(db, piece_id, device.id, "piece", said)
         with store.db(write=False) as db:
             row = db.execute("SELECT * FROM pieces WHERE id = ?", (piece_id,)).fetchone()
         return {"id": row["id"], "title": row["title"],
@@ -311,13 +334,57 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         follows its bar where bars went in or came out, and every answer
         given to a doubt carries over.
         """
-        if not body.ops:
+        if not body.ops and not (body.previous and body.since > 0):
             raise HTTPException(422, "There are no edits to save.")
-        return store_edit(version_row(device, version_id), body.ops, device)
+        row = version_row(device, version_id)
+        if body.previous:
+            with store.db(write=False) as db:
+                moved(db, row["piece_id"], body.previous)
+        return store_edit(row, body.ops, device, previous=body.previous, since=body.since,
+                          base=body.base)
 
-    def store_edit(row, ops: list[dict], device: auth.Device) -> dict:
+    def moved(db, piece_id: str, previous: str) -> None:
+        """A batch is refused where another device saved since the one it follows."""
+        now = db.execute("SELECT current_version_id FROM pieces WHERE id = ?",
+                         (piece_id,)).fetchone()[0]
+        if now != previous:
+            raise HTTPException(409, {"message": "Another device saved this piece since.",
+                                      "moved": now})
+
+    def shared(ops: list[dict], previous: str, since: int) -> int:
+        """How many of the first `since` operations are the ones `previous` was made from."""
+        with store.db(write=False) as db:
+            found = db.execute("SELECT sha FROM version_files WHERE version_id = ? AND name = ?",
+                               (previous, EDITS)).fetchone()
+        if found is None:
+            return 0
+        kept = json.loads(store.blob_path(found["sha"]).read_text(encoding="utf-8")).get("ops", [])
+        count = 0
+        for sent, was in zip(ops[:since], kept):
+            if sent != {k: v for k, v in was.items() if k != "said"}:
+                break
+            count += 1
+        return count
+
+    def bars_of(ops: list[dict], tree) -> str:
+        """The bars these operations name, by their printed numbers."""
+        found = []
+        for op in ops:
+            if isinstance(op.get("measure"), int) and not isinstance(op.get("measure"), bool):
+                found += events.printed_numbers(tree, op.get("part"), op["measure"], op["measure"])
+        return events.bars_named(found)
+
+    def store_edit(row, ops: list[dict], device: auth.Device, *, kind: str = "edit",
+                   line: str | None = None, previous: str | None = None, since: int = 0,
+                   base: str | None = None) -> dict:
+        """Store `ops` as a new version made from `row`.  `kind` "edit" says what the
+        batch did in the piece's history (`previous` and `since`: the batch's own
+        changes, see `Edit`); another kind is written by the caller, as `line`."""
         version_id = row["id"]
         body = Edit(ops=ops)
+        own = shared(ops, previous, since) if previous and previous != version_id else 0
+        if kind == "edit":
+            undone, saved = max(since - own, 0), len(ops) - own
         source = store.blob_path(row["musicxml_sha"])
         try:
             state = desk.Desk(keep=0).replay(Shelf(row), body.ops)
@@ -356,8 +423,23 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         bars = len({b["measure"] for b in made["bars"]} | {f"-{r}" for r in made["removed"]})
         provenance["edited"] = {"ops": len(body.ops), "bars": bars}
         provenance["decision"] = f"edited: {len(body.ops)} changes in {bars} bars"
+        if kind == "edit":
+            named = bars_of(ops[own:], tree)
+            where = f" in {named}" if named else ""
+            if base and saved:
+                line = (f"Saved {plural(saved)}{where} on top of a version saved on another "
+                        "device")
+            elif undone and saved:
+                line = f"Undid {undone} and saved {plural(saved)}{where} as a new version"
+            elif saved:
+                line = f"Saved {plural(saved)}{where} as a new version"
+            else:
+                line = f"Undid {plural(undone)} as a new version"
         fresh = store.new_id()
         with store.db() as db:
+            events.fill(db, row["piece_id"], store)
+            if previous:
+                moved(db, row["piece_id"], previous)
             db.execute("INSERT INTO versions VALUES (?,?,?,?,?,?,?,?)", (
                 fresh, row["piece_id"], version_id, time.time(), json.dumps(provenance),
                 store.put_blob(music), store.put_blob(json.dumps(fresh_report).encode()), None))
@@ -371,6 +453,8 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
                        (fresh, row["piece_id"]))
             # A detail or a movement a person set is the library's from now on.
             details.sync(db, row["piece_id"], music, person=details.touched(body.ops))
+            events.record(db, row["piece_id"], device.id, kind, line, fresh,
+                          {"said": state["said"][own:]} if kind == "edit" else None)
         # The editor goes on in the version it just made, at the page it was
         # on, without the whole piece being drawn first.
         before = work.kept(version_id, body.ops)
@@ -461,7 +545,8 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
             raise HTTPException(422, str(refused)) from None
         title = " ".join(str(body.get("title") or "").split())[:300] or "Untitled"
         return keep_piece(device, title, music, [], {"decision": "written here", "written": True,
-                                                     "device": device.label}, titled=title != "Untitled")
+                                                     "device": device.label},
+                          titled=title != "Untitled", line="Begun as an empty piece")
 
     def written_out(device, piece_id: str) -> dict[str, tuple[str, str]]:
         """The pieces made of this score's parts: {part: (piece, the sha of the
@@ -515,24 +600,28 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
                           "score": row["id"], "device": device.label}
             had, sha = before.get(part, (None, None))
             if had is None:
-                made, what = keep_piece(device, piece["title"], music, [], provenance, titled=False), "new"
+                made, what = keep_piece(device, piece["title"], music, [], provenance, titled=False,
+                                        line=f"Written out from {piece['title']}"), "new"
             elif sha == hashlib.sha256(music).hexdigest():
                 made, what = {"piece": had, "version": None}, "same"
             else:
-                made, what = {"piece": had, "version": add_version(had, music, provenance)}, "changed"
+                made, what = {"piece": had, "version": add_version(
+                    had, music, provenance, device, f"Written out from {piece['title']}")}, "changed"
             out.append({**made, "part": part, "name": name, "done": what})
         return out
 
-    def add_version(piece_id: str, music: bytes, provenance: dict) -> str:
+    def add_version(piece_id: str, music: bytes, provenance: dict, device, line: str) -> str:
         report = {"doubts": [], "warnings": [], "measures": bar_count(music), "pages": []}
         version = store.new_id()
         with store.db() as db:
+            events.fill(db, piece_id, store)
             parent = db.execute("SELECT current_version_id FROM pieces WHERE id = ?", (piece_id,)).fetchone()[0]
             db.execute("INSERT INTO versions VALUES (?,?,?,?,?,?,?,?)", (
                 version, piece_id, parent, time.time(), json.dumps(provenance),
                 store.put_blob(music), store.put_blob(json.dumps(report).encode()), None))
             db.execute("UPDATE pieces SET current_version_id = ? WHERE id = ?", (version, piece_id))
             details.sync(db, piece_id, music, report)
+            events.record(db, piece_id, device.id, "piece", line, version)
         drawings.ahead(version)
         return version
 
@@ -546,10 +635,12 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         music, importer = converted(name, data)
         title = (fields.get("title") or "").strip() or Path(name).stem
         made = keep_piece(device, title, music, [NOT_READ], provenance_of(name, importer, device),
-                          titled=bool((fields.get("title") or "").strip()))
+                          titled=bool((fields.get("title") or "").strip()),
+                          line=f"Imported from {name}")
         return {**made, "format": importer.name, "lossy": importer.lossy}
 
-    def keep_piece(device, title: str, music: bytes, warnings: list, provenance: dict, titled: bool) -> dict:
+    def keep_piece(device, title: str, music: bytes, warnings: list, provenance: dict, titled: bool,
+                   line: str) -> dict:
         report = {"doubts": [], "warnings": warnings, "measures": bar_count(music), "pages": []}
         piece, version, now = store.new_id(), store.new_id(), time.time()
         with store.db() as db:
@@ -562,6 +653,8 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
             if titled:
                 details.mark_edited(db, piece, ["title"])
             details.sync(db, piece, music, report)     # what the file itself states
+            events.mark_filled(db, piece)              # its history begins here
+            events.record(db, piece, device.id, "piece", line, version)
         drawings.ahead(version)
         return {"piece": piece, "version": version}
 
@@ -594,6 +687,7 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
                        if k not in ("edited", "imported", "decision")}, **made}
         version = store.new_id()
         with store.db() as db:
+            events.fill(db, piece_id, store)
             db.execute("INSERT INTO versions VALUES (?,?,?,?,?,?,?,?)", (
                 version, piece_id, parent_id, time.time(), json.dumps(made),
                 store.put_blob(music), store.put_blob(json.dumps(report).encode()), None))
@@ -609,6 +703,8 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
             db.execute("UPDATE pieces SET current_version_id = ? WHERE id = ?",
                        (version, piece_id))
             details.sync(db, piece_id, music, report)
+            events.record(db, piece_id, device.id, "edit",
+                          f"Imported {name} as a new version", version)
         drawings.ahead(version)
         return {"piece": piece_id, "version": version, "parent": parent_id,
                 "format": importer.name, "lossy": importer.lossy}

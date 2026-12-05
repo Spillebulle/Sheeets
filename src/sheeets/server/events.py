@@ -136,6 +136,13 @@ def printed_numbers(version_dir, part: str | None, first: int, last: int) -> lis
     return out
 
 
+def place_of(doubt: dict) -> str:
+    """Where a doubt says it is."""
+    measure = doubt.get("measure")
+    return where(_as_number(doubt.get("number")), measure if isinstance(measure, int) else None,
+                 doubt.get("page"))
+
+
 def _as_number(text) -> int | None:
     text = str(text or "").strip()
     return int(text) if text.isdigit() else None
@@ -148,7 +155,12 @@ def record(db, piece_id: str, device_id: str | None, kind: str, line: str,
            version_id: str | None = None, detail: dict | None = None) -> str:
     """Append one line to a piece's history."""
     made = Store.new_id()
-    _insert(db, made, piece_id, device_id, kind, line, version_id, detail, time.time(), 0)
+    # Strictly after the piece's last line, so lines made in one tick of the
+    # clock still read in the order they were made.
+    last = db.execute("SELECT MAX(at) FROM piece_events WHERE piece_id = ?",
+                      (piece_id,)).fetchone()[0] or 0.0
+    _insert(db, made, piece_id, device_id, kind, line, version_id, detail,
+            max(time.time(), last + 1e-6), 0)
     return made
 
 
@@ -170,13 +182,17 @@ def forget_piece(db, piece_id: str) -> None:
     db.execute("DELETE FROM piece_events_filled WHERE piece_id = ?", (piece_id,))
 
 
-def fill(db, piece_id: str, store: Store | None = None) -> None:
+def fill(db, piece_id: str, store: Store) -> None:
     """Fill in a piece's history from what the server already holds, once.
-    Runs in a write transaction; a piece already filled is left as it is."""
+    Runs in a write transaction, before the route records anything of its
+    own (a backfill run after it would list that act twice); a piece already
+    filled is left as it is.  The store is required: the doubts' answers
+    are read from the versions' files, and without it they would be lost
+    and the piece marked filled for good."""
     if db.execute("SELECT 1 FROM piece_events_filled WHERE piece_id = ?", (piece_id,)).fetchone():
         return
     mark_filled(db, piece_id)
-    root = store.root if store else None
+    root = store.root
 
     def blob(sha: str) -> Path:
         return Path(root) / "blobs" / sha[:2] / sha[2:]
@@ -207,8 +223,7 @@ def fill(db, piece_id: str, store: Store | None = None) -> None:
             continue
         doubt = listed[answer["doubt_index"]]
         state = "right" if answer["state"] == "checked" else answer["state"]
-        place = where(_as_number(doubt.get("number")), doubt.get("measure")
-                      if isinstance(doubt.get("measure"), int) else None, doubt.get("page"))
+        place = place_of(doubt)
         put(f"b-doubt-{answer['version_id']}-{answer['doubt_index']}", answer["device_id"],
             "doubt", f"{place}: answer as it stands: {WORDS.get(state, state)}", answer["at"],
             answer["version_id"])

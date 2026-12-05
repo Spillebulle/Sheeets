@@ -31,7 +31,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
-from .. import __version__, decisions, dropped_bars
+from .. import __version__, decisions, dropped_bars, instruments
 from ..review import numbered
 from ..review import order as reading_order
 from . import auth, choices, details, editing, evidence, jobs, offers, render
@@ -377,6 +377,7 @@ def create_app(settings: Settings) -> FastAPI:
         with store.db() as db:
             db.execute("INSERT INTO pieces (id, account_id, title, created) VALUES (?,?,?,?)",
                        (piece, device.account_id, title, now))
+            events_routes.mark_filled(db, piece)    # its history begins here
             if chosen:
                 details.mark_edited(db, piece, ["title"])
             for position, (name, data, kind) in enumerate(received):
@@ -420,7 +421,12 @@ def create_app(settings: Settings) -> FastAPI:
         latest = jobs.latest_for(store, piece_id)
         if latest is not None and latest.state in ("queued", "running"):
             raise HTTPException(409, "This piece is already waiting to be read, or being read.")
-        job = jobs.enqueue(store, piece_id, thorough=bool(body and body.thorough))
+        thorough = bool(body and body.thorough)
+        job = jobs.enqueue(store, piece_id, thorough=thorough)
+        with store.db() as db:
+            events_routes.fill(db, piece_id, store)
+            events_routes.record(db, piece_id, device.id, "reading", (
+                "Asked for the original to be read again" + (", more thoroughly" if thorough else "")))
         return {"job": jobs.get(store, job).as_dict()}
 
     @app.delete("/api/pieces/{piece_id}", status_code=204)
@@ -590,9 +596,22 @@ def create_app(settings: Settings) -> FastAPI:
             raise HTTPException(422, "A doubt is open, right, wrong, suggestion or unclear.")
         if not 0 <= index < len(doubts_of(row)):
             raise HTTPException(404, "There is no such doubt.")
+        where = events_routes.place_of(doubts_of(row)[index])
         with store.db() as db:
+            events_routes.fill(db, row["piece_id"], store)
+            found = db.execute("SELECT state FROM doubt_reviews WHERE version_id = ? AND "
+                               "doubt_index = ?", (version_id, index)).fetchone()
+            old = found["state"] if found else "open"
+            if old == "checked":
+                old = "right"
             db.execute("INSERT OR REPLACE INTO doubt_reviews VALUES (?,?,?,?,?)",
                        (version_id, index, state, device.id, time.time()))
+            if old != state:
+                words = events_routes.WORDS
+                events_routes.record(db, row["piece_id"], device.id, "doubt", (
+                    f"{where}: answered {words[state]}" if old == "open" else
+                    f"{where}: answer changed from {words.get(old, old)} to {words[state]}"),
+                    version_id)
         return {"index": index, "state": state}
 
     @app.post("/api/versions/{version_id}/doubts/{index}/take")
@@ -655,7 +674,14 @@ def create_app(settings: Settings) -> FastAPI:
         made = json.loads(row["provenance_json"])
         made["decision"] = f"doubt {index}: {short}"
         fresh = store.new_id()
+        where = events_routes.place_of(doubt)
+        if action == "instrument":
+            chosen = instruments.BY_KEY.get(body.instrument if body else "")
+            line = f"{where}: chose the instrument {chosen.name if chosen else body.instrument}"
+        else:
+            line = f"{where}: took {offers.SAID[action][1]}"
         with store.db() as db:
+            events_routes.fill(db, row["piece_id"], store)
             db.execute("INSERT INTO versions VALUES (?,?,?,?,?,?,?,?)", (
                 fresh, row["piece_id"], version_id, time.time(), json.dumps(made),
                 store.put_blob(music), store.put_blob(json.dumps(report).encode()), None))
@@ -668,6 +694,7 @@ def create_app(settings: Settings) -> FastAPI:
             db.execute("UPDATE pieces SET current_version_id = ? WHERE id = ?",
                        (fresh, row["piece_id"]))
             details.sync(db, row["piece_id"], music)    # a bar in or out moves a movement
+            events_routes.record(db, row["piece_id"], device.id, "doubt", line, fresh)
         drawings.ahead(fresh)
         return {"version": fresh, "said": said}
 
@@ -933,6 +960,7 @@ def create_app(settings: Settings) -> FastAPI:
         facts["worker"] = worker.label
         version = store.new_id()
         with store.db() as db:
+            events_routes.fill(db, job.piece_id, store)
             piece = db.execute("SELECT * FROM pieces WHERE id = ?", (job.piece_id,)).fetchone()
             try:    # what a person set stays, also in the new reading's file
                 music, report = details.keep_persons(piece, music, report)
@@ -959,6 +987,8 @@ def create_app(settings: Settings) -> FastAPI:
                 details.sync(db, job.piece_id, music, json.loads(report))
             except Exception:
                 pass
+            events_routes.record(db, job.piece_id, None, "reading",
+                                 f"Read by {facts.get('engines') or 'the engines'}", version)
         held(lambda: jobs.finish(store, job_id, worker.id, version))
         drawings.ahead(version)
         return {"id": version}
