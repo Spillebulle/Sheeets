@@ -12154,3 +12154,47 @@ The faults that were not speed:
   `touch-action: pan-y`. Zoomed in, the page pans.
 - **The tab** follows the kind of thing selected (`tools.tabFor`), only when
   that kind changes, so accents put on one note after another stay in Marks.
+
+## One screen for a piece: the baseline (2026-12-05)
+
+**PC, Chromium (Edge) with the processor slowed six times: a regression check,
+not the tablet.** The figures that decide are the owner's, from the measuring
+page in Settings (`app/src/lib/measure.svelte.ts`). These are the 0.6.2
+screens (separate `#/view`, `#/edit`, `#/review`), built from this branch
+before any of the one-screen work, a local server, 800 x 1280, touch, scale 2,
+Windows PC. Tools: `app/tools/mode-switch.mjs ... --old`,
+`turn-latency.mjs`, `touch-speed.mjs ... 6`; a piece of 160 bars of eighths
+made by the tool (200 for `touch-speed`).
+
+Changing mode, on page 3 pinched to 150 % (`mode-switch.mjs --old`, four runs,
+one of them through a set list). The `#/…` change is the press; "frame" is the
+first frame after it, "last change" the last thing added or removed in the
+document after it:
+
+| switch | frame ms | last change ms | page drawings that appear | `/api/` requests |
+|---|---|---|---|---|
+| Play -> Edit | 96-287 | 488-1,362 | 0 | 4: viewer settings, piece, version, `edit/preview` |
+| Edit -> Review | 82-159 | 308-1,028 | 1 | 5 to 9: the scan (`scan/1.png`), `view/s…`, `edit/desk` (twice), settings, piece, version |
+| Review -> Play | 29-65 | 451-821 | 2 | 5 to 9: `view/s…` (up to three times), `edit/desk`, annotations, settings, piece, version |
+
+Every switch fetches and most draw again, and Play comes back on the page it
+was left on but is fetched again. The runs vary a lot in the frame (a factor
+of three), so read these as an order of size. The one screen's own checks
+(`mode-switch.mjs` without `--old`) want none of those requests and no
+drawing; the tool exits 1 until Task 12 makes it so.
+
+Page turns (`turn-latency.mjs`, x6, ms from the key): upright, no markings,
+frame median 14 / worst 43, after 19 / 55, first turn 64; lying down two pages
+9 / 18, 13 / 22; upright with 60 strokes over 3 pages 16 / 38, 21 / 51; six
+turns 90 ms apart: median 17-20, worst 29-40. (x1 and x4 rows are in the
+tool's output; at x1 every turn is under 8 ms.)
+
+The editor under a finger (`touch-speed.mjs`, x6, ms after the finger lifts,
+median): write shown 11, frame 26, page drawn 466; undo shown 30, frame 67;
+redo shown 29, frame 55; pinch of 12 steps: each step's wait for its frame
+median 0 / worst 7, long tasks 195 ms. The pinch figures sit near the
+2026-12-05 "editor under a finger" ones above (write 12 / 44 / 419, undo 21).
+
+Reading these next to the tablet's: the PC has a faster core and a different
+GPU, and a slowed processor does not slow painting. A PC figure is never to be
+quoted as the tablet's.
