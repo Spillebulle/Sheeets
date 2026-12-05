@@ -9,6 +9,8 @@ cannot pretend to have read a page.
 
 from __future__ import annotations
 
+import html
+
 import asyncio
 import hmac
 import json
@@ -968,6 +970,31 @@ def create_app(settings: Settings) -> FastAPI:
     feedback_routes.install(app, store, require_device)
     viewer_routes.install(app, store, require_device)
     drawings.also.append(app.state.view_ready)
+
+    # ------------------------------------------------- test downloads
+    # Test builds for the owner's tablet, put in `<data>/downloads` by hand
+    # (temporary, 2026-12-05: an APK is too large to hand over otherwise).
+    # Only a file directly in that folder is served, and only an APK.
+
+    downloads = settings.data / "downloads"
+
+    @app.get("/downloads", include_in_schema=False)
+    def download_list():
+        found = sorted((f for f in downloads.glob("*.apk") if f.is_file()),
+                       key=lambda f: f.stat().st_mtime, reverse=True) if downloads.is_dir() else []
+        rows = "".join(f'<li><a href="/downloads/{html.escape(f.name)}">{html.escape(f.name)}</a> '
+                       f'({f.stat().st_size / 2**20:.0f} MB)</li>' for f in found)
+        return HTMLResponse('<!doctype html><meta name="viewport" content="width=device-width">'
+                            '<title>Sheeets test builds</title><h1>Sheeets test builds</h1>'
+                            + (f"<ul>{rows}</ul>" if rows else "<p>None at the moment.</p>"))
+
+    @app.get("/downloads/{name}", include_in_schema=False)
+    def download_one(name: str):
+        target = downloads / name
+        if "/" in name or "\\" in name or not name.endswith(".apk") or not target.is_file():
+            raise HTTPException(404, "There is no such test build.")
+        return FileResponse(target, media_type="application/vnd.android.package-archive", filename=name,
+                            headers={"Cache-Control": "no-cache"})
 
     # --------------------------------------------------------- web UI
 
