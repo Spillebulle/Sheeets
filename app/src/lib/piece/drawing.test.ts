@@ -13,7 +13,8 @@ function pageOf(n: number, starts = evenStarts, origins: (number | null)[] = ide
   return {
     pages: starts.length, page: n, svg: `<svg data-page="${n}" data-first="${starts[n - 1]}"/>`, bars: [],
     measures: origins.length, parts: ["P1"], numbers: [], origins, flags: [], said: [],
-    through: starts[n] ?? origins.length, names: [], shorts: [], select: [], scan_pages: [], starts,
+    through: starts[n] ?? origins.length, names: [], shorts: [], scan_pages: [], starts,
+    select: [`n-0-${starts[n - 1] + 5}-0`],                     // a note in the middle of the page
   };
 }
 
@@ -111,19 +112,19 @@ describe("the live drawing", () => {
     const shiftedFrom3 = evenStarts.map((s) => (s >= 20 ? s + 1 : s));
     const inserted = [...identity.slice(0, 15), null, ...identity.slice(15)];   // a bar put in on page 2
     const d = await drawingWith([1, 2, 3]);
-    d.edited({ ...pageOf(2), svg: "<svg edited/>", starts: sameStarts });
+    d.edited({ ...pageOf(2), svg: "<svg edited/>", starts: sameStarts }, { local: true });
     expect([...d.shown.keys()].sort()).toEqual([1, 2, 3]);
     expect(d.now(2)?.svg).toBe("<svg edited/>");
-    d.edited({ ...pageOf(2, shiftedFrom3, inserted), starts: shiftedFrom3 }); expect(d.shown.has(3)).toBe(false);
+    d.edited({ ...pageOf(2, shiftedFrom3, inserted), starts: shiftedFrom3 }, { local: true }); expect(d.shown.has(3)).toBe(false);
     expect(d.shown.has(1)).toBe(true);
   });
   it("an edit lets a later page go whose first bar stayed but whose bars are other bars", async () => {
     // a bar put in on page 2 and one taken out on page 2: page 3 begins at bar 20 still, but bar 20 is another bar
     const moved = [...identity.slice(0, 12), null, ...identity.slice(12, 18), ...identity.slice(19)];
     const d = await drawingWith([1, 2, 3]);
-    d.edited(pageOf(2, evenStarts, moved));                     // bars in and out inside page 2: page 3 is as it was
+    d.edited(pageOf(2, evenStarts, moved), { local: true });                     // bars in and out inside page 2: page 3 is as it was
     expect(d.shown.has(3)).toBe(true);
-    d.edited(pageOf(2, evenStarts, [...identity.slice(0, 15), null, ...identity.slice(15, BARS - 1)]));
+    d.edited(pageOf(2, evenStarts, [...identity.slice(0, 15), null, ...identity.slice(15, BARS - 1)]), { local: true });
     expect(d.shown.has(3)).toBe(false);
   });
   it("an edit takes the edits not sent yet into its state, and asks again only the ready pages it let go", async () => {
@@ -203,5 +204,69 @@ describe("the live drawing", () => {
     await drawing({ kept }).want(3);
     await settle();
     expect((await kept.get(pageKey("v1", "page", 3)))?.svg).toBe(pageOf(3).svg);
+  });
+});
+
+describe("what an edit leaves drawn (fix round 1)", () => {
+  const op: Op = { op: "key", part: "P1", measure: 15, fifths: 2 };
+  it("an edit not said to be local lets every later page go, though they begin where they did", async () => {
+    // a key put in at bar 15 changes page 3's music, and nothing in where the pages begin shows it
+    const d = await drawingWith([1, 2, 3, 4]);
+    unsent = [op];
+    d.edited(pageOf(2));
+    expect([...d.shown.keys()].sort()).toEqual([1, 2]);
+  });
+  it("a local edit keeps a later page that begins where it did", async () => {
+    const d = await drawingWith([1, 2, 3]);
+    unsent = [op];
+    d.edited(pageOf(2), { local: true });
+    expect([...d.shown.keys()].sort()).toEqual([1, 2, 3]);
+  });
+  it("an edit to a page's first bar lets the page before go, local or not", async () => {
+    // a tie or a slur reaches back over the barline
+    for (const local of [false, true]) {
+      const d = await drawingWith([1, 2, 3]);
+      unsent = [op];
+      d.edited({ ...pageOf(2), select: ["n-0-10-0"] }, { local });
+      expect(d.shown.has(1)).toBe(false);
+      expect(d.shown.has(2)).toBe(true);
+      unsent = [];
+    }
+  });
+  it("a page kept over an edit carries the edit's starts, and is stored so", async () => {
+    const kept = memoryStore();
+    const d = await drawingWith([1, 2, 3], { kept });
+    const shifted = evenStarts.map((s) => (s >= 20 ? s + 1 : s));
+    const more = [...identity.slice(0, 25), null, ...identity.slice(25)];       // a bar put in on page 3
+    unsent = [op];
+    d.edited({ ...pageOf(3, shifted, more), select: ["n-0-25-0"] });
+    expect(d.now(1)?.starts).toEqual(shifted);
+    expect(d.now(1)?.measures).toBe(301);
+    unsent = [];
+    await d.saved("v2");
+    const back = await kept.get(pageKey("v2", "page", 1));
+    expect(back?.starts).toEqual(shifted);
+    expect(back?.origins).toEqual(more);
+    expect(back?.measures).toBe(301);
+  });
+  it("a choice taken forgets where the old version's pages began, though every page comes from the kept store", async () => {
+    const shifted = evenStarts.map((s) => (s >= 40 ? s + 2 : s));
+    const kept = memoryStore();
+    await kept.put(pageKey("v3", "page", 4), pageOf(4, shifted));
+    await kept.put(pageKey("v3", "page", 5), pageOf(5, shifted));
+    const d = await drawingWith([4, 5], { kept });
+    desk.posts.length = 0;
+    await d.reload("v3");
+    expect(desk.posts).toHaveLength(0);
+    expect(d.starts).toEqual(shifted);
+    expect(d.pageOf(41)).toBe(4);                               // bar 41 was on page 5 before two bars went in
+  });
+  it("an edit never holds more than sixteen drawings, and keeps the ready ones", async () => {
+    const d = await drawingWith([1, 2]);
+    for (let p = 3; p <= 16; p++) await d.want(p);
+    expect(d.shown.size).toBe(16);
+    d.edited(pageOf(20), { local: true });
+    expect(d.shown.size).toBe(16);
+    expect(d.shown.has(20) && d.shown.has(1) && d.shown.has(2)).toBe(true);
   });
 });

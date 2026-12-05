@@ -110,23 +110,43 @@ export class Desk {
 
   /** Lay a version out, drawn like this.  Takes a while the first time, and
    *  nothing waits for it. */
+  // An open on its way, shared with another made meanwhile (the live drawing
+  // and the edit session both open a version): one fetch of it, not two.
+  private putting: { version: string; done: Promise<void> } | null = null;
+  private laying = new Map<string, Promise<void>>();
+
   async open(version: string, view: Record<string, string>): Promise<void> {
     if (this.broken || !(await this.start())) return;
     try {
       if (this.on !== version) {
-        // (two pieces opened one after the other: the last one stays)
-        const given = await this.api.get<Given>(`/api/versions/${version}/edit/desk`);
-        this.on = "";
-        await this.both("put", version, given.music, given.title, JSON.stringify(given.spans));
-        this.on = version;
-        this.laid.clear();
+        if (this.putting?.version !== version) {
+          const done = (async () => {
+            // (two pieces opened one after the other: the last one stays)
+            const given = await this.api.get<Given>(`/api/versions/${version}/edit/desk`);
+            this.on = "";
+            await this.both("put", version, given.music, given.title, JSON.stringify(given.spans));
+            this.on = version;
+            this.laid.clear();
+          })();
+          const mine = { version, done };
+          this.putting = mine;
+          done.finally(() => { if (this.putting === mine) this.putting = null; }).catch(() => {});
+        }
+        await this.putting!.done;
       }
-      const how = JSON.stringify(view);
+      const how = JSON.stringify(view), key = `${version} ${how}`;
       if (!this.laid.has(how)) {
-        const index = await this.api.text(indexPath(version, printAddress(view)));
-        if (this.on !== version) return;
-        await this.ask("draw", "laid", how, index);
-        this.laid.add(how);
+        let laying = this.laying.get(key);
+        if (!laying) {
+          laying = (async () => {
+            const index = await this.api.text(indexPath(version, printAddress(view)));
+            if (this.on !== version) return;
+            await this.ask("draw", "laid", how, index);
+            if (this.on === version) this.laid.add(how);
+          })().finally(() => this.laying.delete(key));
+          this.laying.set(key, laying);
+        }
+        await laying;
       }
     } catch (error) { console.warn("This version is edited on the server:", error); }
   }

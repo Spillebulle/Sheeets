@@ -43,15 +43,16 @@ export function stateKey(versionId: string, unsent: Op[]): string {
 type Meta = { bytes: number; read: number };
 
 /** Where the pages lie: the eviction and the renaming are the same whatever
- *  holds them, and are tested through the memory one. */
-interface Shelf {
+ *  holds them, and are tested through the memory one and a shelf of the
+ *  tests' own. */
+export interface Shelf {
   metas: Map<string, Meta>;            // all of them, read once when opened: small
   page(key: string): Promise<Preview | null>;
   write(key: string, page: Preview | null, meta: Meta): Promise<void>;   // a null page: only the meta
   drop(keys: string[]): Promise<void>;
 }
 
-function onShelf(shelf: Shelf, limit: number): KeptStore {
+export function storeOn(shelf: Shelf, limit: number): KeptStore {
   let tick = Math.max(0, ...[...shelf.metas.values()].map((m) => m.read));
   const total = () => [...shelf.metas.values()].reduce((sum, m) => sum + m.bytes, 0);
   return {
@@ -73,8 +74,14 @@ function onShelf(shelf: Shelf, limit: number): KeptStore {
         if (over <= 0) break;
         gone.push(k); over -= m.bytes; shelf.metas.delete(k);
       }
-      if (!gone.includes(key)) await shelf.write(key, page, meta);
+      // Dropped first: a device out of room refuses the write, and a drop
+      // after it would never run, its keys already gone from `metas`.
       if (gone.length) await shelf.drop(gone);
+      if (gone.includes(key)) return;
+      try { await shelf.write(key, page, meta); } catch (error) {
+        if (shelf.metas.get(key) === meta) shelf.metas.delete(key);
+        throw error;
+      }
     },
     async rename(fromPrefix, toPrefix) {
       const moving = [...shelf.metas.keys()].filter((k) => k.startsWith(fromPrefix));
@@ -94,7 +101,7 @@ function onShelf(shelf: Shelf, limit: number): KeptStore {
 
 export function memoryStore(limit = KEPT_BYTES): KeptStore {
   const pages = new Map<string, Preview>();
-  return onShelf({
+  return storeOn({
     metas: new Map(),
     async page(key) { return pages.get(key) ?? null; },
     async write(key, page) { if (page) pages.set(key, page); },
@@ -124,7 +131,7 @@ export async function keptStore(name = "sheeets-drawings", limit = KEPT_BYTES): 
     const tx = db.transaction("meta", "readonly");
     const [keys, values] = await Promise.all([done(tx.objectStore("meta").getAllKeys()), done(tx.objectStore("meta").getAll())]);
     const metas = new Map<string, Meta>(keys.map((k, i) => [String(k), values[i] as Meta]));
-    return onShelf({
+    return storeOn({
       metas,
       async page(key) { return (await done(db.transaction("pages", "readonly").objectStore("pages").get(key))) ?? null; },
       async write(key, page, meta) {

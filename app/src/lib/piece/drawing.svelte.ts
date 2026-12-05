@@ -12,7 +12,7 @@
 // saved batch renames what is drawn instead of drawing it again; at most
 // sixteen drawings are held in memory.
 import { printAddress, type Desk } from "../desk";
-import type { Op, Preview } from "../editor";
+import { parseId, type Op, type Preview } from "../editor";
 import { off } from "../measure.svelte";
 import { pageKey, stateKey, type KeptStore } from "./kept";
 
@@ -93,23 +93,49 @@ export class Drawing {
     return at + 1;
   }
 
-  /** A press drew its page: that page replaced, and every other page kept only
+  /** A press drew its page: that page replaced, and another page kept only
    *  where it begins at the same bar, ends at the same bar and its bars are
-   *  the same bars (their places in the stored version).  The ready pages let
-   *  go are asked again.  Nothing is written to the kept store here: the
-   *  press is what can least afford it (`saved` does). */
-  edited(got: Preview): void {
+   *  the same bars (their places in the stored version).
+   *
+   *  Where the pages begin cannot show everything an edit reaches: a key put
+   *  in at bar 15 changes page 3's music and leaves page 3 beginning where it
+   *  did.  So only an edit said to be `local` (notes inside their bars) keeps
+   *  a later page; any other keeps only the pages before its own.  An edit to
+   *  a page's first bar lets the page before go too, local or not: a tie or a
+   *  slur reaches back over the barline.  (The coordinator's ruling, fix
+   *  round 1 of Task 7, over the plan's line.)
+   *
+   *  A page kept is given the edit's whole-piece fields (where the pages
+   *  begin, the bars, the flags), so that what is stored of it says what the
+   *  drawing now is.  The ready pages let go are asked again.  Nothing is
+   *  written to the kept store here: the press is what can least afford it
+   *  (`saved` does). */
+  edited(got: Preview, opts: { local?: boolean } = {}): void {
     this.state = stateKey(this.version, this.unsent());
     const was = this.starts, wasOrigins = this.origins;
     const now = got.starts ?? was, nowOrigins = got.origins;
+    const mine = span(now, nowOrigins.length, got.page);
+    const at = this.editedBar(got);
+    // (no bar known: the page before may have been reached)
+    const reachesBack = !mine || at === null || at === mine[0];
     const held = new Map<number, Preview>();
     for (const [p, page] of this.shown) {
       if (p === got.page || this.stale.has(p)) continue;
+      if (p > got.page && !opts.local) continue;
+      if (p === got.page - 1 && reachesBack) continue;
       const before = span(was, wasOrigins.length, p), after = span(now, nowOrigins.length, p);
       if (before && after && before[0] === after[0] && before[1] === after[1]
-        && wasOrigins.slice(before[0], before[1]).every((o, k) => o === nowOrigins[before[0] + k])) held.set(p, page);
+        && wasOrigins.slice(before[0], before[1]).every((o, k) => o === nowOrigins[before[0] + k])) {
+        held.set(p, { ...page, pages: got.pages, starts: now, origins: nowOrigins, measures: got.measures,
+          numbers: got.numbers, flags: got.flags, through: now[p] ?? got.measures });
+      }
     }
     held.set(got.page, got);
+    // past sixteen (the page edited was not held): the oldest go, never it or a ready page
+    for (const p of this.order) {
+      if (held.size <= IN_MEMORY) break;
+      if (p !== got.page && held.has(p) && !this.ready.includes(p)) held.delete(p);
+    }
     this.stale.clear();
     this.stored.clear();
     this.order = this.order.filter((p) => held.has(p) && p !== got.page).concat(got.page);
@@ -150,6 +176,10 @@ export class Drawing {
     const state = this.state, print = this.print;
     this.stored.clear();
     for (const p of this.shown.keys()) this.stale.add(p);
+    // where the old version's pages began is not where the new one's do:
+    // taken again from the first page drawn or kept for it
+    this.starts = [];
+    this.origins = [];
     this.queue = [];
     this.open();
     const ready = [...this.ready];
@@ -183,6 +213,16 @@ export class Drawing {
   }
 
   // ---------------------------------------------------------------- inside
+
+  /** The bar a press was at: its selection's, else its last operation's
+   *  (as `desk.Desk.preview` finds the page to show). */
+  private editedBar(got: Preview): number | null {
+    const id = got.select?.[0] ? parseId(got.select[0]) : null;
+    if (id) return id.measure;
+    const last = this.unsent().at(-1);
+    const bar = last?.to ?? last?.measure;
+    return typeof bar === "number" ? bar : null;
+  }
 
   private fresh(page: number): boolean {
     return this.shown.has(page) && !this.stale.has(page);

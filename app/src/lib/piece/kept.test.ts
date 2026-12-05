@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Preview } from "../editor";
-import { KEPT_BYTES, keptStore, memoryStore, pageKey, stateKey } from "./kept";
+import { KEPT_BYTES, keptStore, memoryStore, pageKey, stateKey, storeOn, type Shelf } from "./kept";
 
 const page = (n: number, svg = `<svg data-page="${n}"/>`): Preview => ({
   pages: 3, page: n, svg, bars: [], measures: 30, parts: ["P1"], numbers: [], origins: [], flags: [], said: [],
@@ -68,5 +68,35 @@ describe("the drawings kept on the device", () => {
     const kept = await keptStore("sheeets-drawings-test");
     await kept.put("v|page|1", page(1));
     expect((await kept.get("v|page|1"))?.page).toBe(1);
+  });
+});
+
+describe("a store that runs out of room (fix round 1)", () => {
+  it("lets the old pages go before it writes the new one, and a write refused leaves it working", async () => {
+    // IndexedDB refuses a write past the device's quota: the drop has to come first, or it never runs
+    const pages = new Map<string, Preview>(), done: string[] = [];
+    const room = 2;
+    const shelf: Shelf = {
+      metas: new Map(),
+      async page(key) { return pages.get(key) ?? null; },
+      async write(key, p) {
+        if (!p) return;
+        if (pages.size >= room) { done.push(`refused ${key}`); throw new DOMException("full", "QuotaExceededError"); }
+        pages.set(key, p); done.push(`wrote ${key}`);
+      },
+      async drop(keys) { for (const k of keys) { pages.delete(k); done.push(`dropped ${k}`); } },
+    };
+    const kept = storeOn(shelf, bytes(page(1)) * 2 + 1);
+    await kept.put("v|page|1", page(1));
+    await kept.put("v|page|2", page(2));
+    await kept.put("v|page|3", page(3));
+    expect(done.slice(-2)).toEqual(["dropped v|page|1", "wrote v|page|3"]);
+    // a write refused all the same: said, and not counted as kept
+    pages.set("x", page(9)); pages.set("y", page(9));
+    await expect(kept.put("v|page|4", page(4))).rejects.toThrow();
+    expect(shelf.metas.has("v|page|4")).toBe(false);
+    pages.delete("x"); pages.delete("y");
+    await kept.put("v|page|5", page(5));
+    expect((await kept.get("v|page|5"))?.page).toBe(5);
   });
 });

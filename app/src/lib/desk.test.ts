@@ -92,6 +92,13 @@ describe("where the editor's work is done", () => {
     expect(went.length).toBe(before);
     expect(asked.filter((a) => a.endsWith(" saved"))).toEqual(["edit saved", "draw saved"]);
   });
+  it("lays a version out once when it is opened twice at once", async () => {
+    // the live drawing and the edit session may both open it
+    const { desk, went } = made();
+    await Promise.all([desk.open("v", {}), desk.open("v", {}), desk.open("v", { profile: "large" })]);
+    expect(went.filter((p) => p.endsWith("/edit/desk"))).toHaveLength(1);
+    expect(desk.ready("v", {}) && desk.ready("v", { profile: "large" })).toBe(true);
+  });
   it("is the server alone when asked for it, though the device is ready", async () => {
     // the measuring page's "Drawn by the server" switch (`off["server-draws"]`)
     const { desk, asked } = made();
