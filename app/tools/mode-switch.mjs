@@ -49,6 +49,9 @@ const piece = made.piece;
 let list = null;
 if (setlist) list = (await call("POST", "/api/setlists", { name: "Mode switch walk", items: [{ piece_id: piece }] })).id;
 
+const tidy = async () => {
+  for (const [path] of [[`/api/pieces/${piece}`], list && [`/api/setlists/${list}`]].filter(Boolean)) await fetch(base + path, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+};
 const browser = await chromium.launch({ channel: "msedge" });
 const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
 await context.addInitScript((t) => { localStorage.setItem("sheeets.token", t); }, token);
@@ -74,13 +77,6 @@ await page.waitForTimeout(3000);              // the first drawing and the devic
 
 if (cpu > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu });
 
-// Drawings that appear: counted from here on, every added .page, canvas and img.
-await page.evaluate(() => {
-  window.__drawn = 0;
-  const count = (n) => { if (!(n instanceof Element)) return 0; return (n.matches(".page, canvas, img") ? 1 : 0) + n.querySelectorAll(".page, canvas, img").length; };
-  new MutationObserver((list) => { for (const m of list) for (const n of m.addedNodes) window.__drawn += count(n); }).observe(document.body, { subtree: true, childList: true });
-});
-
 // To page 3, then 150 %.
 for (let k = 0; k < 2; k++) { await page.keyboard.press("PageDown"); await page.waitForTimeout(700); }
 const mid = await page.evaluate(() => { const r = (document.querySelector(".viewer") ?? document.body).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
@@ -92,6 +88,11 @@ await page.waitForTimeout(1500);
 const before = { page: await attr(old ? ".viewer" : ".piece", old ? "data-leaf" : "data-shown-page"), zoom: await attr(".viewer", "data-zoom") };
 console.log(`before the switches: page/leaf ${before.page}, zoom ${before.zoom} %`);
 await page.screenshot({ path: `${out}/before.png` });
+// The start must be what the figures say it is: page 3 (the old viewer counts leaves from 0) at 150 %.
+if (before.page !== (old ? "2" : "3") || before.zoom !== "150") {
+  console.log(`FAIL the walk did not reach page 3 at 150 % (page/leaf ${before.page}, zoom ${before.zoom})`);
+  await tidy(); await browser.close(); process.exit(1);
+}
 
 // The switches.  Frame ms: from the press to the frame after it; settled ms:
 // to the last drawing or request that followed it.
@@ -100,20 +101,36 @@ const buttonOf = (mode) => page.locator(`[data-piece-mode-button="${mode}"]`).fi
 const switches = [];
 if (!old && (await buttonOf("edit").count()) === 0) {
   check("the piece has its mode buttons", 0, "three");
-  await browser.close();
+  await tidy(); await browser.close();
   console.log("1 check(s) failed (the one screen does not exist yet)");
   process.exit(1);
 }
 for (const mode of modes) {
   requests = [];
-  await page.evaluate(() => { window.__drawn = 0; window.__last = 0; window.__began = performance.now(); });
-  await page.evaluate(() => { new MutationObserver(() => { window.__last = performance.now(); }).observe(document.body, { subtree: true, childList: true }); });
-  if (old) await page.evaluate((hash) => { window.__began = performance.now(); location.hash = hash; }, `/${mode}/${piece}`);
-  else await buttonOf(mode).tap();
-  const frame = await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(performance.now() - window.__began))));
+  // One observer per switch, taken off again after it.  A drawing is a .page,
+  // canvas, img or svg added, or one redrawn in place: data-drawn changed, a
+  // canvas given a size, an svg's content replaced.
+  await page.evaluate(() => {
+    window.__drawn = 0; window.__last = 0;
+    const kinds = ".page, canvas, img, svg";
+    const count = (n) => (n instanceof Element ? (n.matches(kinds) ? 1 : 0) + n.querySelectorAll(kinds).length : 0);
+    window.__observer = new MutationObserver((list) => {
+      window.__last = performance.now();
+      for (const m of list) {
+        if (m.type === "childList") { for (const n of m.addedNodes) window.__drawn += count(n); }
+        else if (m.attributeName === "data-drawn" || (m.target instanceof HTMLCanvasElement && /^(width|height)$/.test(m.attributeName))) window.__drawn++;
+      }
+    });
+    window.__observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-drawn", "width", "height"] });
+  });
+  // The press, the same in both: the clock starts inside the page on the line
+  // before the click or the hash change.
+  const frame = old
+    ? await page.evaluate((hash) => new Promise((done) => { const began = window.__began = performance.now(); location.hash = hash; requestAnimationFrame(() => done(performance.now() - began)); }), `/${mode}/${piece}`)
+    : await page.evaluate((mode) => new Promise((done) => { const button = document.querySelector(`[data-piece-mode-button="${mode}"]`); const began = window.__began = performance.now(); button.click(); requestAnimationFrame(() => done(performance.now() - began)); }), mode);
   await page.waitForTimeout(2500);
-  const s = await page.evaluate(() => ({ drawn: window.__drawn, settled: window.__last ? window.__last - window.__began : 0 }));
-  switches.push({ mode, frame, requests: [...requests], drawn: s.drawn, settled: s.settled });
+  const s = await page.evaluate(() => { window.__observer.disconnect(); return { drawn: window.__drawn, last: window.__last, began: window.__began }; });
+  switches.push({ mode, frame, requests: [...requests], drawn: s.drawn, settled: s.last ? Math.max(0, s.last - s.began) : 0 });
   await page.screenshot({ path: `${out}/${mode}.png` });
 }
 
@@ -130,5 +147,6 @@ if (!old) {
   check("Play comes back on the page and zoom it left", [await attr(".piece", "data-shown-page"), await attr(".viewer", "data-zoom")], ["3", "150"]);
   check("there is no Save button anywhere", await page.getByRole("button", { name: /^Save/ }).count(), 0);
 }
+await tidy();
 await browser.close();
 if (!old && failed) { console.log(`${failed} check(s) failed`); process.exit(1); }
