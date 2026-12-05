@@ -117,6 +117,27 @@ version; a filter by kind (edits, doubts, proofreading, drawings, reading).
 - Works for a piece with years of entries: paged from the server, not loaded
   whole.
 
+## Two names, everywhere
+
+The owner: "add common naming for the original file, and the ingested read
+file? Just decide on naming and make it global everywhere, doubts, buttons
+etc." Decided (Claude's call):
+
+- **Original**: what the owner uploaded, PDF, scan or photo. Replaces "scan",
+  "the page", "the PDF", "the uploaded file" in anything shown.
+- **Reading**: what Sheeets read from it, the music played, edited and
+  checked. Replaces "the file", "the transcription", "the result" in
+  anything shown. Edits make new versions of the reading.
+
+Examples: "Read the original again", "The reading has 4 doubts", "Bar 509:
+the reading has E sharp, the original prints E", Check shows the original
+beside the reading. Every label, button, tooltip, notice and empty state in
+the app, and every doubt text the server writes (`detail`, suggestions'
+words, the review order's wording) is put in these words; tests that pin
+the old strings change with them. Internal names in code (`scan`, `musicxml`,
+`file`) stay. The two words and their examples go into the project
+`CLAUDE.md` beside the icon table.
+
 ## The tablet, and what Umber learnt on it
 
 The owner plays from a Lenovo Tab M11: Mali-G52 MC2 graphics, 1920 x 1200 at
