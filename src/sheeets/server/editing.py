@@ -83,6 +83,24 @@ class PartsWanted(BaseModel):
     parts: list[str]
 
 
+def how_made(provenance: dict, read: bool) -> tuple[str, str]:
+    """What kind of version this is and a few words for it."""
+    if provenance.get("imported"):
+        return "import", f"Imported from {provenance['imported'].get('filename') or 'a file'}"
+    if provenance.get("edited"):
+        made = provenance["edited"]
+        n, bars = made.get("ops", 0), made.get("bars", 0)
+        return "edit", (f"Edited: {n} change{'' if n == 1 else 's'} in "
+                        f"{bars} bar{'' if bars == 1 else 's'}")
+    if provenance.get("part_of"):
+        return "part", "Written out from the score"
+    if provenance.get("written"):
+        return "written", "Begun as an empty piece"
+    if provenance.get("decision") and not read:
+        return "choice", f"A choice on a doubt: {str(provenance['decision']).split(': ')[-1]}"
+    return "reading", f"Read by {provenance.get('engines') or 'the engines'}"
+
+
 def install(app: FastAPI, store: Store, settings, require_device, drawings: Drawings) -> None:
     work = desk.Desk()
 
@@ -167,23 +185,6 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         return {"id": row["id"], "title": row["title"],
                 "current_version_id": row["current_version_id"], **details.of_row(row),
                 "version": version}
-
-    def how_made(provenance: dict, read: bool) -> tuple[str, str]:
-        """What kind of version this is and a few words for it."""
-        if provenance.get("imported"):
-            return "import", f"Imported from {provenance['imported'].get('filename') or 'a file'}"
-        if provenance.get("edited"):
-            made = provenance["edited"]
-            n, bars = made.get("ops", 0), made.get("bars", 0)
-            return "edit", (f"Edited: {n} change{'' if n == 1 else 's'} in "
-                            f"{bars} bar{'' if bars == 1 else 's'}")
-        if provenance.get("part_of"):
-            return "part", "Written out from the score"
-        if provenance.get("written"):
-            return "written", "Begun as an empty piece"
-        if provenance.get("decision") and not read:
-            return "choice", f"A choice on a doubt: {str(provenance['decision']).split(': ')[-1]}"
-        return "reading", f"Read by {provenance.get('engines') or 'the engines'}"
 
     @app.get("/api/pieces/{piece_id}/versions")
     def versions(piece_id: str, device: auth.Device = Depends(require_device)):
