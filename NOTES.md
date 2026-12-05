@@ -11926,3 +11926,49 @@ TypeScript was not considered for long: it would be a second set of rules for
 what an edit does, and the two would come apart.
 `tools/desk_check.py <musicxml>` makes the same edits in both and compares the
 pages, the answers and the sound.
+
+## The owner's answers on the last 13 doubts of a drawn part (2026-12-05)
+
+The owner answered every open doubt of the 601-bar part read by 0.5.0: two
+"the file is right" (a rest the drawing counts otherwise, a natural the second
+reading had sharp), eleven "the file is wrong". What each wrong one was:
+
+- **Bars 496-497, four doubts each.** The first engine missed an eighth rest
+  and a rolled eighth, and two eighths, and filled the bars with hidden rests.
+  The drawing could not rebuild them because two of its characters had no
+  name: a staccato dot and two roll strokes as one character, each seen once
+  or twice. A font cut down page by page gives one sign several characters
+  whose outlines differ only in where they start. `confirm._same_shapes` now
+  moves each outline's pieces to their own box and names an unnamed character
+  that is the same shape as a named one, is made only of pieces of a roll's
+  stroke character (a stroke, of as many strokes as pieces), or holds every
+  piece of a named accidental and two more. Both bars are now the page's,
+  written as drawn; their doubts went.
+- **Cautionary accidentals in brackets**, "(#)" and "(n)", drawn as one
+  character each: two unnamed characters sharing curved pieces three times as
+  tall as wide are a bracketed sign and are harmless (it restates the pitch).
+- **Fermatas, bars 304 and 380.** 304: the fermata stands over the second of
+  two rests of a 9/8 bar and the detector's boxes would not pair with the
+  file's rests, one of which the first engine had added hidden.
+  `drawn._rest_under` pairs the page's own drawn rests with the file's printed
+  ones in a bar of rests only. 380: drawn in a second music font with one
+  character, so never named; `drawn._drawn_alone_in` takes the detector's box
+  where one drawn character alone, not a letter of a word, stands in it.
+  Both now on the rest the page puts them over.
+- **Bar 509: not fixed.** The file has E#5 where the page prints E5 (the sharp
+  printed after it is the next G's). The drawing reader stops on "a character
+  that has no name" in that bar and two guesses at which one (the 0 of the
+  bar number, the bracketed sharp) changed nothing; both were taken out.
+- **"Xyloph." at bar 508: not fixed.** Placed by the first engine's bars, and
+  the last bar of that line is not lined up with the file's.
+- **Not a fault, and nearly made one:** the saucer, wood block, bongos and
+  tambourine are all written as cues, and that is right. This publisher prints
+  another player's cues as small heads under a plain (not bold) name over this
+  player's full-size rest; the player's own instruments have bold names. A
+  change that called a small-drawn staff "the player's own" was made and
+  taken out again. Playback gives each cue the named instrument's sound.
+
+On the part: open doubts 13 -> 4 (509, 554, the unplaced word, bar 8), 601
+bars, 53 of 53 rehearsal marks; the drawing agrees with 595 bars, 5
+unchecked. Held-out percussion 4, clean, two engines, before and after:
+15,831 of 16,941 notes both, one piece one more doubt on a right bar.

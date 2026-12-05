@@ -4,6 +4,12 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## Unreleased
+
+- Signs a page draws too seldom to be named by vote are named by their shape: a staccato dot, roll strokes drawn as one
+  character, a cautionary accidental in brackets. Bars that held one can now be read from the drawing.
+- A fermata over a rest in a bar of rests is written where the page draws it, and so is one drawn in a rarely used font.
+
 ## 0.5.0
 
 - Editing is much faster. The page is drawn on your own device, and a press shows at once. The server is only needed to save. Where a device cannot do it, the server draws as before.

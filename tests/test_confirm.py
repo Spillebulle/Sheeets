@@ -486,3 +486,38 @@ def test_the_number_of_a_line_s_first_bar_standing_on_its_clef_is_no_clef(page):
         page.glyph("Times", 55, LEFT + 10, y - 2.6 * SPACE, size=30.0, wide=8.0)
     names = confirm.learn({1: page.layer}, {1: page.boxes}).names
     assert ("Times", 55) not in names and names[(MUSIC, GCLEF)] == "clef_G2"
+
+
+# ------------------------------------------------- naming a character by its shape
+
+def _shaped(code, outline):
+    from sheeets import vector
+    return vector.Glyph("Music", code, 0.0, 0.0, 20.0, 5.0, outline=outline)
+
+
+SHAPE_DOT = "M0 .05C0 .02 .02 0 .05 0 .08 0 .10 .02 .10 .05 .10 .08 .08 .10 .05 .10 .02 .10 0 .08 0 .05Z"
+SHAPE_DOT_HIGHER = "M0 .55C0 .52 .02 .5 .05 .5 .08 .5 .10 .52 .10 .55 .10 .58 .08 .60 .05 .60 .02 .60 0 .58 0 .55Z"
+SHAPE_STROKE = "M0 0L.28 .16V.28L0 .12Z"
+SHAPE_STROKES = SHAPE_STROKE + "M0 .2L.28 .36V.48L0 .32Z" + "M0 .4L.28 .56V.68L0 .52Z"
+SHAPE_SHARP = "M.1 0H.12V.6H.1ZM.2 0H.22V.6H.2Z"
+SHAPE_BRACKET_L = "M0 0C-.1 .2 -.1 .4 0 .6H.02C-.07 .4 -.07 .2 .02 0Z"
+SHAPE_BRACKET_R = "M.5 0C.6 .2 .6 .4 .5 .6H.48C.57 .4 .57 .2 .48 0Z"
+
+
+def test_a_character_seen_too_seldom_to_vote_on_takes_the_name_of_the_same_shape():
+    """A staccato's dot drawn as its own character, twice in a real part,
+    was never named, and every bar it stood in was left unread."""
+    from types import SimpleNamespace
+    signs = confirm.Signs(names={("Music", 1): "dot", ("Music", 2): "stroke", ("Music", 3): "accid_sharp"},
+                          strokes={("Music", 2): 3})
+    layer = SimpleNamespace(marks=[_shaped(1, SHAPE_DOT), _shaped(2, SHAPE_STROKES), _shaped(3, SHAPE_SHARP),
+                                   _shaped(10, SHAPE_DOT_HIGHER), _shaped(11, SHAPE_STROKE + "M0 .2L.28 .36V.48L0 .32Z"),
+                                   _shaped(12, SHAPE_BRACKET_L + SHAPE_SHARP + SHAPE_BRACKET_R), _shaped(13, SHAPE_BRACKET_L),
+                                   _shaped(14, "M0 0L.3 0L.15 .4Z")])
+    confirm._same_shapes({1: layer}, signs)
+    assert signs.names[("Music", 10)] == "dot"
+    assert signs.names[("Music", 11)] == "stroke" and signs.strokes[("Music", 11)] == 2
+    assert signs.names[("Music", 12)] == "accid_sharp"            # a cautionary sharp
+    assert signs.names[("Music", 13)] == "harmless"                # its bracket alone
+    assert ("Music", 14) not in signs.names                        # a shape nobody named
+

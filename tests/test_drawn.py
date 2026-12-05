@@ -770,3 +770,29 @@ def test_a_scan_with_nothing_seen_keeps_its_file_and_its_doubts(tmp_path):
                                        list(held), warnings, said.append)
     assert (out, warnings, said) == (held, [], [])
     assert ET.tostring(tree.getroot()) == before
+
+
+def test_a_fermata_over_the_second_rest_of_a_bar_of_rests_is_written_on_that_rest():
+    """A real part's 9/8 bar: a dotted half rest, a dotted quarter rest with a
+    fermata over it, and a rest the first engine filled the bar with."""
+    from xml.etree import ElementTree as ET
+    from sheeets import places, vector
+    measure = ET.fromstring(
+        "<measure><note><rest/><duration>6</duration><type>half</type></note>"
+        "<note><rest/><duration>3</duration><type>quarter</type></note>"
+        "<note print-object='no'><rest/><duration>3</duration></note></measure>")
+    bar = places.Bar(row=0, index=0, x0=100, x1=300, top=50, bottom=90)
+    layer = vector.Layer(glyphs=[vector.Glyph("Music", 1, 140, 70, 20, 150), vector.Glyph("Music", 2, 230, 70, 20, 240)])
+    classes = {("Music", 1): ("rest_half", [0, -5, 10, 5]), ("Music", 2): ("rest_quarter", [0, -10, 10, 10])}
+    note = drawn._rest_under(measure, 1, bar, 236, layer, classes)
+    assert note is measure.findall("note")[1]
+
+
+def test_one_drawn_sign_alone_in_a_fermata_box_confirms_it_and_a_word_does_not():
+    from sheeets import vector
+    box = [100, 40, 120, 60]
+    alone = vector.Layer(glyphs=[vector.Glyph("Other", 85, 104, 58, 20, 116)])
+    word = vector.Layer(glyphs=[vector.Glyph("Text", 85, 104, 58, 20, 116),
+                                vector.Glyph("Text", 110, 117, 58, 20, 126)])
+    assert drawn._drawn_alone_in(box, alone)
+    assert not drawn._drawn_alone_in(box, word)

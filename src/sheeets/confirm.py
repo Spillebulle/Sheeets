@@ -248,6 +248,7 @@ def learn(layers: Mapping[int, vector.Layer],
         del signs.names[key]
     _digits_of_time(layers, known, signs)
     _strokes(layers, signs)
+    _same_shapes(layers, signs)
     # A number printed in a font of text is its own code.
     for key, name in signs.names.items():
         if name == "number" and 48 <= key[1] <= 57:
@@ -267,6 +268,124 @@ def learn(layers: Mapping[int, vector.Layer],
     if heights:
         signs.number_size = heights[len(heights) // 2]
     return signs
+
+
+_PATH = re.compile(r"[MLHVCSQTAZmlhvcsqtaz]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+_PAIRS = {"M": 2, "L": 2, "C": 2, "S": 2, "Q": 2, "T": 2}
+
+
+def _pieces(outline: str) -> list[str]:
+    """A character's outline as its pieces (one per `M`), each moved so its
+    own box starts at nought: where on the page and in the font a shape was
+    put no longer counts, only the shape.  Absolute commands only, as the
+    library writes them."""
+    out = []
+    for piece in re.split(r"(?=M)", outline):
+        tokens = _PATH.findall(piece)
+        if not tokens or any(t in "mlhvcsqtaz" for t in tokens if t.isalpha()):
+            continue
+        command, numbers = "", []          # (value, is x)
+        for token in tokens:
+            if token.isalpha():
+                command, at = token, 0
+                numbers.append((token, None))
+                continue
+            x = (at % 2 == 0) if command in _PAIRS else command == "H"
+            numbers.append((float(token), x))
+            at += 1
+        xs = [v for v, x in numbers if x is True]
+        ys = [v for v, x in numbers if x is False]
+        if not xs or not ys:
+            continue
+        dx, dy = min(xs), min(ys)
+        out.append(" ".join(v if x is None else f"{(v - (dx if x else dy)):.2f}"
+                            for v, x in numbers))
+    return out
+
+
+def _same_shapes(layers: Mapping[int, vector.Layer], signs: Signs) -> None:
+    """Name a character nobody named by its shape, where the shape is one
+    already named.  A font cut down page by page draws one sign as several
+    characters whose outlines differ only in where they start: a staccato's
+    dot over a note and under one, seen twice and so never voted on, stopped
+    a real part's bars being read whole (2026-12-05).  Three cases:
+
+    * the whole shape is a named character's: its name;
+    * every piece is a piece of a roll's stroke character: a stroke, of as
+      many strokes as pieces;
+    * it holds every piece of one named accidental and two pieces more (the
+      brackets of a cautionary accidental): that accidental.  A character
+      that is then one of those brackets alone is harmless.
+    """
+    shapes: dict[Key, list[str]] = {}
+    for layer in layers.values():
+        for mark in layer.marks:
+            if mark.outline and mark.key not in shapes:
+                shapes[mark.key] = _pieces(mark.outline)
+    named = {key: shapes[key] for key in signs.names if shapes.get(key)}
+    whole = {}
+    for key, pieces in named.items():
+        whole.setdefault((key[0], tuple(pieces)), key)
+    stroke = {p for key, pieces in named.items() if signs.names[key] == "stroke" for p in pieces}
+    brackets: set[tuple[str, str]] = set()
+    found: dict[Key, Key | str] = {}
+    for key, pieces in shapes.items():
+        if key in signs.names or not pieces:
+            continue
+        same = whole.get((key[0], tuple(pieces)))
+        if same is not None:
+            found[key] = same
+            continue
+        if all(p in stroke for p in pieces):
+            found[key] = "stroke"
+            continue
+        for other, theirs in named.items():
+            if other[0] != key[0] or not signs.names[other].startswith("accid_"):
+                continue
+            rest = list(pieces)
+            if all(p in rest and not rest.remove(p) for p in theirs) and len(rest) == 2:
+                found[key] = other
+                brackets.update((key[0], p) for p in rest)
+                break
+    for key, what in found.items():
+        if what == "stroke":
+            signs.names[key] = "stroke"
+            signs.strokes[key] = min(len(shapes[key]), 5)
+            continue
+        signs.names[key] = signs.names[what]
+        for table in (signs.flags, signs.strokes, signs.digits):
+            if what in table:
+                table[key] = table[what]
+    # A cautionary accidental drawn as one character with its brackets: two
+    # characters nobody named that share the same two tall, thin pieces and
+    # differ in the rest ("(#)" and "(n)" of a real part, 2026-12-05).  It only
+    # says again what the note already is, so it changes nothing read.
+    curved = {key: {p for p in pieces if _thin(p) and " C " in p}
+              for key, pieces in shapes.items() if key not in signs.names}
+    shared = Counter(p for ends in curved.values() for p in ends)
+    for key, ends in curved.items():
+        if len(ends) == 2 and len(shapes[key]) > 2 and any(shared[p] >= 2 for p in ends):
+            brackets.update((key[0], p) for p in ends)
+            signs.names[key] = "harmless"
+    for key, pieces in shapes.items():
+        if key not in signs.names and len(pieces) == 1 and (key[0], pieces[0]) in brackets:
+            signs.names[key] = "harmless"
+
+
+def _thin(piece: str) -> bool:
+    """A piece at least three times as tall as it is wide; curved, a bracket."""
+    tokens = piece.split()
+    numbers, command, at = [], "", 0
+    for token in tokens:
+        if token.isalpha():
+            command, at = token, 0
+            continue
+        x = (at % 2 == 0) if command in _PAIRS else command == "H"
+        numbers.append((float(token), x))
+        at += 1
+    width = max((v for v, x in numbers if x), default=0.0)
+    height = max((v for v, x in numbers if not x), default=0.0)
+    return width > 0 and height >= 3 * width
 
 
 # ------------------------------------------------------------- a bar as drawn

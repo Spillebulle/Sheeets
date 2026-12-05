@@ -939,6 +939,44 @@ def _under(measure: ET.Element, number: int, bar: places.Bar, x: float) -> ET.El
     return None
 
 
+def _drawn_alone_in(box: Sequence[float], layer: vector.Layer) -> bool:
+    """One character of the drawing stands in the middle of a fermata's box
+    and is no letter of a word: the page draws a sign there, in a font too
+    rare for the vote to have named (a real part drew one fermata of its 600
+    bars in a second music font, 2026-12-05)."""
+    w, h = box[2] - box[0], box[3] - box[1]
+    inside = [g for g in layer.glyphs
+              if box[0] + 0.2 * w <= (g.x + g.right) / 2 <= box[2] - 0.2 * w
+              and box[1] - 0.2 * h <= g.y <= box[3] + 0.6 * h]
+    if len(inside) != 1:
+        return False
+    one = inside[0]
+    return not any(o is not one and o.font == one.font and abs(o.y - one.y) < 0.1 * h
+                   and min(abs(o.x - one.right), abs(one.x - o.right)) < 0.5 * w
+                   for o in layer.glyphs)
+
+
+def _rest_under(measure: ET.Element, number: int, bar: places.Bar, x: float,
+                layer: vector.Layer, classes: Mapping) -> ET.Element | None:
+    """In a bar of rests only, the rest under `x` by the page's own drawn
+    rests, paired in order with the file's where there are as many.  A real
+    part held a fermata over the second of two rests in a 9/8 bar, and the
+    detector's boxes for that bar did not pair (2026-12-05).  A rest the file
+    does not print (the first engine fills a bar's end with one) is no rest
+    of the page's."""
+    sounds = [n for n in _sounds(measure, number) if n.get("print-object") != "no"]
+    if not sounds or any(n.find("rest") is None for n in sounds):
+        return None
+    drawn = sorted((g.x + offsets[0] + g.x + offsets[2]) / 2 for g in layer.glyphs
+                   for name, offsets in [classes.get(g.key, ("", None))]
+                   if name.startswith("rest_") and offsets is not None
+                   and bar.x0 <= (g.x + offsets[0] + g.x + offsets[2]) / 2 <= bar.x1
+                   and bar.top - bar.space <= g.y <= bar.bottom + bar.space)
+    if len(drawn) != len(sounds):
+        return None
+    return min(zip(drawn, sounds), key=lambda pair: abs(pair[0] - x))[1]
+
+
 def _has_fermata(note: ET.Element) -> bool:
     return note.find("notations/fermata") is not None
 
@@ -986,6 +1024,8 @@ def fermatas(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict]
             boxes = [(box, certain) for box, certain in boxes
                      if not (box[0] <= middle[0] <= box[2] and box[1] <= middle[1] <= box[3])]
             boxes.append((mine, True))
+        if layer is not None:
+            boxes = [(box, certain or _drawn_alone_in(box, layer)) for box, certain in boxes]
         if not boxes:
             continue
         bars = places.on_page(tree, span, readings.get(span.page))
@@ -1001,6 +1041,8 @@ def fermatas(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict]
                     or measure.find("barline/fermata") is not None:
                 continue
             note = _under(measure, number, bar, x)
+            if note is None and layer is not None:
+                note = _rest_under(measure, number, bar, x, layer, classes)
             several = sum(1 for p, _n in staves if p is part) > 1
             where = {"page": span.page, "part": part.get("id"),
                      "staff": number if several else None, "measure": bar.index,
