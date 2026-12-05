@@ -112,6 +112,13 @@ def remark_line(kind: str, where_: str, what: str = "", text: str = "") -> str:
     return f"{where_}: note “{text[:60]}”"
 
 
+def remark_place(printed: int | None, number, measure: int | None, page: int | None) -> str:
+    """Where a remark is: its bar's printed number in the file, else the
+    number it was given, else its place, else its page.  Live and backfilled
+    rows both say it here."""
+    return where(printed or _as_number(number), measure, page)
+
+
 def withdrawn_line(line: str) -> str:
     return f"Took back: {line}"
 
@@ -250,8 +257,11 @@ def fill(db, piece_id: str, store: Store) -> None:
             mark["at"], mark["version_id"])
     for remark in db.execute("SELECT * FROM feedback_remarks WHERE piece_id = ?",
                              (piece_id,)).fetchall():
-        number = _as_number(remark["number"])
-        line = remark_line(remark["kind"], where(number, remark["measure"], remark["page"]),
+        measure = remark["measure"]
+        printed = numbers_for(remark["version_id"], remark["part"], measure, measure)
+        line = remark_line(remark["kind"],
+                           remark_place(printed[0] if printed else None, remark["number"],
+                                        measure, remark["page"]),
                            remark["what"], remark["text"])
         put(f"b-remark-{remark['id']}", remark["device_id"], "proofread",
             line + (" (since taken back)" if remark["deleted"] else ""),

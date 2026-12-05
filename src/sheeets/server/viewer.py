@@ -1129,6 +1129,7 @@ def clean_items(items: list[dict]) -> list[dict]:
 
 
 def install(app: FastAPI, store: Store, require_device) -> None:
+    from . import events      # here, not above: `events` imports the editor, which imports this
     maps = _Maps()
 
     def piece_row(device: auth.Device, piece_id: str):
@@ -1438,9 +1439,17 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                          next_rev()))
                 elif op["op"] == "state":
                     # A dropped row stays dropped: something was done after it.
-                    db.execute("UPDATE annotation_actions SET state = ?, rev = ? WHERE id = ? "
-                               "AND piece_id = ? AND state != ? AND state != 'dropped'",
-                               (op["state"], next_rev(), op["id"], piece_id, op["state"]))
+                    moved = db.execute(
+                        "UPDATE annotation_actions SET state = ?, rev = ? WHERE id = ? "
+                        "AND piece_id = ? AND state != ? AND state != 'dropped'",
+                        (op["state"], next_rev(), op["id"], piece_id, op["state"])).rowcount
+                    if moved and op["state"] != "dropped":
+                        label = db.execute("SELECT label FROM annotation_actions WHERE id = ?",
+                                           (op["id"],)).fetchone()[0]
+                        events.fill(db, piece_id, store)
+                        events.record(db, piece_id, device.id, "drawing",
+                                      (f"Undid: {label}" if op["state"] == "undone"
+                                       else f"Did again: {label}"))
                 elif op["op"] == "restore":
                     # Put back under its own id: only ever by undoing or
                     # redoing a row of the history.  The marking itself is as

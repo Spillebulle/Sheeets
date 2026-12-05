@@ -413,3 +413,95 @@ def test_a_version_made_from_details_the_reading_lacks_is_in_the_history(signed_
     top = history(signed_in, piece)[0]
     assert (top["kind"], top["line"], top["version_id"]) == (
         "piece", "Wrote the piece's details into the reading", made["version"])
+
+
+def drawn(ident, label, page=2):
+    return {"op": "action", "action": {"id": ident, "kind": "pen", "label": label,
+                                       "surface": "score", "page": page, "added": [],
+                                       "removed": []}}
+
+
+def test_proofreading_marks_and_remarks_each_appear_once_with_their_words(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    signed_in.post(f"/api/versions/{v0}/proofread", json={"part": "P1", "first": 0, "last": 23})
+    remark = signed_in.post(f"/api/versions/{v0}/remarks", json={
+        "kind": "wrong", "part": "P1", "measure": 11}).json()
+    signed_in.delete(f"/api/remarks/{remark['id']}")
+    shown = [e["line"] for e in history(signed_in, piece) if e["kind"] == "proofread"]
+    assert shown == ["Took back: Bar 12: marked wrong", "Bar 12: marked wrong",
+                     "Marked bars 1-24 proofread"]
+    signed_in.delete(f"/api/remarks/{remark['id']}")       # already taken back: no second row
+    assert len([e for e in history(signed_in, piece) if e["kind"] == "proofread"]) == 3
+
+
+def test_a_remark_sent_twice_is_one_row_and_the_whole_piece_is_named(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    body = {"id": "remark-one", "kind": "note", "text": "Check this", "page": 1}
+    for _ in range(2):
+        signed_in.post(f"/api/versions/{v0}/remarks", json=body)
+    signed_in.post(f"/api/versions/{v0}/proofread", json={})
+    shown = [e["line"] for e in history(signed_in, piece) if e["kind"] == "proofread"]
+    assert shown == ["Marked the whole piece proofread", "Page 1: note “Check this”"]
+
+
+def test_a_bar_is_named_by_its_printed_number_in_proofreading_as_in_doubts(signed_in, worker):
+    # a pickup: the printed numbers start at 0, so stored bar 12 is printed 12
+    tree = plain(*[FOUR] * 24)
+    for i, bar in enumerate(tree.getroot().iter("measure")):
+        bar.set("number", str(i))
+    piece = upload(signed_in).json()["piece"]["id"]
+    v0 = finish(signed_in, worker, tree, [bar_doubt(12, "12")])
+    signed_in.put(f"/api/versions/{v0}/doubts/0", json={"state": "wrong"})
+    signed_in.post(f"/api/versions/{v0}/remarks", json={"kind": "wrong", "part": "P1",
+                                                        "measure": 12})
+    signed_in.post(f"/api/versions/{v0}/proofread", json={"part": "P1", "first": 12, "last": 12})
+    shown = [e["line"] for e in history(signed_in, piece)]
+    assert {l.split(":")[0] for l in shown if l.startswith("Bar ")} == {"Bar 12"}
+    assert "Marked bar 12 proofread" in shown
+
+
+def test_a_backfilled_and_a_live_proofread_mark_and_remark_give_the_same_line(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    signed_in.post(f"/api/versions/{v0}/proofread", json={"part": "P1", "first": 2, "last": 5})
+    signed_in.post(f"/api/versions/{v0}/remarks", json={"kind": "missing", "what": "roll",
+                                                        "part": "P1", "measure": 7})
+    live = sorted(e["line"] for e in history(signed_in, piece) if e["kind"] == "proofread")
+    forget_events(signed_in)
+    back = history(signed_in, piece)
+    assert sorted(e["line"] for e in back if e["kind"] == "proofread") == live
+    assert all(e["backfilled"] for e in back if e["kind"] == "proofread")
+
+
+def test_proofreading_on_a_piece_older_than_its_history_lists_each_act_once(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    signed_in.post(f"/api/versions/{v0}/proofread", json={"part": "P1", "first": 0, "last": 1})
+    forget_events(signed_in)
+    signed_in.post(f"/api/versions/{v0}/proofread", json={"part": "P1", "first": 2, "last": 3})
+    shown = [e["line"] for e in history(signed_in, piece) if e["kind"] == "proofread"]
+    assert sorted(shown) == ["Marked bars 1-2 proofread", "Marked bars 3-4 proofread"]
+
+
+def test_undoing_a_marking_is_a_row_of_its_own(signed_in, worker):
+    piece, _ = read_piece(signed_in, worker)
+    url = f"/api/pieces/{piece}/annotations"
+    signed_in.post(url, json={"ops": [drawn("action-one", "Pen stroke")]})
+    for state in ("undone", "undone", "done", "dropped"):
+        signed_in.post(url, json={"ops": [{"op": "state", "id": "action-one", "state": state}]})
+    rows = [e for e in history(signed_in, piece) if e["kind"] == "drawing"
+            and not e["id"].startswith("a-")]
+    assert [e["line"] for e in rows] == ["Did again: Pen stroke", "Undid: Pen stroke"]
+    assert all(not e["backfilled"] for e in rows)
+
+
+def test_sending_to_the_developers_is_in_the_history(signed_in, worker):
+    piece, _ = read_piece(signed_in, worker)
+    sent = signed_in.post(f"/api/pieces/{piece}/feedback/send", json={}).json()
+    signed_in.delete(f"/api/feedback/sent/{sent['id']}")
+    signed_in.delete(f"/api/feedback/sent/{sent['id']}")
+    rows = [e for e in history(signed_in, piece) if e["kind"] == "piece"
+            and e["line"] in (events.SENT, events.UNSENT)]
+    assert [e["line"] for e in rows] == [events.UNSENT, events.SENT]
+    forget_events(signed_in)
+    signed_in.post(f"/api/pieces/{piece}/feedback/send", json={})
+    assert [e["line"] for e in history(signed_in, piece) if e["line"] == events.SENT] == \
+        [events.SENT]

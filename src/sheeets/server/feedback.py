@@ -147,6 +147,7 @@ def mark_proofread(db, version_id: str, device_id: str | None, part: str | None 
 def install(app: FastAPI, store: Store, require_device) -> None:
     """Add the feedback routes to the API.  Called once from `create_app`,
     before the web interface's catch-all route."""
+    from . import events      # here, not above: `events` imports the editor
     create_tables(store)
 
     # ------------------------------------------------------------ helpers
@@ -382,22 +383,52 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             raise HTTPException(422, "That is not an id a remark can have.")
         remark = body.id or store.new_id()
         now = time.time()
+        printed = None
+        if body.measure is not None:
+            printed = events.printed_numbers(store.blob_path(row["musicxml_sha"]), body.part,
+                                             body.measure, body.measure)[0]
         with store.db() as db:
-            db.execute("INSERT OR IGNORE INTO feedback_remarks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
-                       (remark, row["piece_id"], version_id, body.kind,
-                        body.what if body.kind == "missing" else "", text, body.part, body.staff,
-                        body.measure, body.number, body.page, body.x, body.y, device.id, now))
+            events.fill(db, row["piece_id"], store)
+            made = db.execute(
+                "INSERT OR IGNORE INTO feedback_remarks VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
+                (remark, row["piece_id"], version_id, body.kind,
+                 body.what if body.kind == "missing" else "", text, body.part, body.staff,
+                 body.measure, body.number, body.page, body.x, body.y, device.id, now)).rowcount
+            if made:
+                events.record(db, row["piece_id"], device.id, "proofread",
+                              events.remark_line(body.kind, events.remark_place(
+                                  printed, body.number, body.measure, body.page),
+                                  body.what if body.kind == "missing" else "", text),
+                              version_id)
         return {**body.model_dump(), "id": remark, "version_id": version_id, "at": now,
                 "text": text}
 
     @app.delete("/api/remarks/{remark_id}", status_code=204)
     def withdraw_remark(remark_id: str, device: auth.Device = Depends(require_device)):
         with store.db() as db:
-            changed = db.execute(
-                "UPDATE feedback_remarks SET deleted = 1 WHERE id = ? AND piece_id IN "
+            found = db.execute(
+                "SELECT r.*, v.musicxml_sha FROM feedback_remarks r JOIN versions v "
+                "ON v.id = r.version_id WHERE r.id = ? AND r.piece_id IN "
                 "(SELECT id FROM pieces WHERE account_id = ?)",
-                (remark_id, device.account_id)).rowcount
-        if not changed:
+                (remark_id, device.account_id)).fetchone()
+            changed = 0
+            if found is not None:
+                events.fill(db, found["piece_id"], store)
+                changed = db.execute("UPDATE feedback_remarks SET deleted = 1 WHERE id = ? "
+                                     "AND deleted = 0", (remark_id,)).rowcount
+                if changed:
+                    printed = None
+                    if found["measure"] is not None:
+                        printed = events.printed_numbers(
+                            store.blob_path(found["musicxml_sha"]), found["part"],
+                            found["measure"], found["measure"])[0]
+                    events.record(db, found["piece_id"], device.id, "proofread",
+                                  events.withdrawn_line(events.remark_line(
+                                      found["kind"], events.remark_place(
+                                          printed, found["number"], found["measure"],
+                                          found["page"]), found["what"], found["text"])),
+                                  found["version_id"])
+        if found is None:
             raise HTTPException(404, "There is no such remark.")
         return Response(status_code=204)
 
@@ -419,9 +450,16 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             most = sizes[body.part] if body.part else max(sizes.values(), default=0)
             if not 0 <= body.first <= body.last < most:
                 raise HTTPException(422, "There are no such bars in this version.")
+        numbers = None
+        if body.first is not None:
+            numbers = events.printed_numbers(store.blob_path(row["musicxml_sha"]), body.part,
+                                             body.first, body.last)
         with store.db() as db:
+            events.fill(db, row["piece_id"], store)
             mark = mark_proofread(db, version_id, device.id, body.part, body.first, body.last,
                                   body.state)
+            events.record(db, row["piece_id"], device.id, "proofread",
+                          events.proofread_line(numbers, body.state), version_id)
         return {"id": mark, **body.model_dump()}
 
     # ----------------------------------------------- sending it, by choice
@@ -439,16 +477,25 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         content = manifest(piece, known)
         sent, now = store.new_id(), time.time()
         with store.db() as db:
+            events.fill(db, piece_id, store)
             db.execute("INSERT INTO feedback_sent VALUES (?,?,?,?,?,?,?,?)",
                        (sent, piece_id, device.account_id, now, device.id,
                         body.note.strip()[:2000], digest(content), json.dumps(content)))
+            events.record(db, piece_id, device.id, "piece", events.SENT)
         return {"id": sent, "sent": now, "note": body.note.strip()[:2000]}
 
     @app.delete("/api/feedback/sent/{sent_id}", status_code=204)
     def withdraw(sent_id: str, device: auth.Device = Depends(require_device)):
         with store.db() as db:
-            changed = db.execute("DELETE FROM feedback_sent WHERE id = ? AND account_id = ?",
-                                 (sent_id, device.account_id)).rowcount
+            found = db.execute("SELECT piece_id FROM feedback_sent WHERE id = ? AND "
+                               "account_id = ?", (sent_id, device.account_id)).fetchone()
+            changed = 0
+            if found is not None:
+                events.fill(db, found["piece_id"], store)
+                changed = db.execute("DELETE FROM feedback_sent WHERE id = ?",
+                                     (sent_id,)).rowcount
+                if changed:
+                    events.record(db, found["piece_id"], device.id, "piece", events.UNSENT)
         if not changed:
             raise HTTPException(404, "Nothing was sent under that name.")
         return Response(status_code=204)
