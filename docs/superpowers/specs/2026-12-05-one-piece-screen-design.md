@@ -40,17 +40,25 @@ bar" in the doubts and proofreading leaves for the editor and comes back.
    to edit the piece"). The table below, used in the library, the piece
    screen, the review list and everywhere else.
 
-6. **Edits are a draft until saved, and the draft is never lost.** The
-   owner: "Editing should make a draft, if I change back to play it should
-   show the currently saved version. If I then close the app, open the app,
-   go back to play, then go to edit, it should pick back up on the draft
-   where I left off (maybe with a little something showing that it picked
-   back up a draft)". So: Play and Check always show the saved version; the
-   draft is kept on the device (it already is, per version, in
-   `localStorage`) across mode switches, closing the app and restarting the
-   device; entering Edit on a piece with a draft opens the draft and says so
-   in a small notice ("Your unsaved changes from <time> are back", with
-   Discard). Save stays a button.
+6. **Edits save themselves, and Play shows them** (changed by the owner the
+   same day, replacing a draft kept apart from the saved version: "please let
+   play use the draft, then we don't need to worry about double drawing etc.
+   and we can actually have the perfectly same visual in both modes without
+   redrawing, and instead of saving I would just like auto save as I edit in
+   the background. No manual save button necessary"). So:
+   - **One drawing of the music**, the editor's live one, is what every mode
+     shows. Switching mode never redraws it; Play shows exactly what Edit
+     shows, edits included.
+   - **Every edit is saved in the background**, with no Save button. Edits
+     made close together are sent as one batch (a few seconds after the last
+     press, and at once on changing mode, leaving the piece or the app going
+     to the background), each batch a new version as saves are now, older
+     versions kept. Offline, batches wait on the device and are sent when the
+     server can be reached; nothing is lost by closing the app.
+   - **Something small shows the state** ("Saved", "Saving", "Not sent yet:
+     no connection"), never in the way of playing.
+   - The history lists each batch with its operations in words, so every
+     edit is in it even though versions are made per batch.
 7. **A history of everything done to a piece.** The owner: "a clear audit
    log somewhere for every edit done to a piece, this should include doubt
    selections, proofread changes, drawings added, edits made, everything".
@@ -62,12 +70,11 @@ bar" in the doubts and proofreading leaves for the editor and comes back.
 
 ## Non-goals
 
-- No change to how pages are drawn (`viewer.Print`, `one_page`, the desk
-  worker), to the edit operations, to doubts' data, to feedback's data or to
-  the server API, except where a route needs a field it lacks.
+- No change to how a page is laid out (`viewer.Print`, `one_page`), to the
+  edit operations, to doubts' data or to feedback's data. Play's pages come
+  from the same live drawing as Edit's instead of the server's stored
+  pictures; the server API changes only where a route needs a field it lacks.
 - No new features in any mode. What each mode can do now, it can still do.
-- Set lists keep their own player route (`#/play/<setlist>`); only a single
-  piece's screens are merged. A piece opened from a set list plays as now.
 
 ## Anti-goals
 
@@ -75,9 +82,11 @@ bar" in the doubts and proofreading leaves for the editor and comes back.
   the screens before and after still drawn and waiting, markings, offline
   pages, half-page turns, the set list card, full screen, all as now. A
   musician plays from it; a regression here is worse than no merge.
-- No mode may lose work: unsaved edits survive switching to Play or Check and
-  back, and leaving the piece with unsaved edits asks, as the editor does now.
-- No second drawing of the music kept beside the first "for now".
+- No edit may be lost: one not yet sent survives switching mode, closing the
+  app, losing the network and restarting the device.
+- No second drawing of the music kept beside the first "for now". A drawing
+  kept on the device to show at once next time is the same drawing stored,
+  not a second one.
 
 ## The history
 
@@ -100,13 +109,41 @@ version; a filter by kind (edits, doubts, proofreading, drawings, reading).
   version, a re-read asked for, sending to the developers).
 - **Saved edits name what they did.** A saved version's entry lists its
   operations in words (the editor's "Changes" panel already has this wording).
-  An unsaved draft is shown at the top as "Unsaved draft on this device: N
-  changes", not as history.
+  Edits not yet sent are shown at the top as "Not sent yet: N changes", not
+  as history.
 - **What happened before this exists** is filled in once from what the
   server has: versions and their provenance, current doubt answers (marked
   as "answer as it stands"; earlier answers are lost), markings history.
 - Works for a piece with years of entries: paged from the server, not loaded
   whole.
+
+## The tablet, and what Umber learnt on it
+
+The owner plays from a Lenovo Tab M11: Mali-G52 MC2 graphics, 1920 x 1200 at
+90 Hz, about 4 GB of memory, Android's WebView. Umber (the owner's painting
+app, `C:/Users/spill/Code/Umber`, `docs/perf/tablet-plan.md` and
+`tablet-frame-loop.md`) was made fast on the same tablet in December 2026, and
+three of its findings bind this work:
+
+- **Estimates from a fast PC were five to ten times wrong about the graphics
+  chip** and about right about the processor. Slowing the processor six times
+  in Chromium, as the editor's speed work did, says nothing about how long
+  the tablet takes to paint and composite a page. So the decisive figures are
+  measured **on the tablet**: a measuring page in the app (Settings), which
+  times mode switches, page turns, a written note appearing, undo and pinch
+  on the device, can switch one thing off at a time, and shows the results
+  to send. The owner runs it; nobody here has the tablet or a cable.
+- **A kept picture beat drawing again.** Umber went from 6 to 90 frames a
+  second by keeping one flattened picture and redrawing only where something
+  changed. Here: a page is turned, zoomed and pinched as a kept picture
+  (transformed, not laid out again), and an edit redraws only its page.
+- **Frames queued behind each other add delay.** Draw on the display's tick
+  with the newest finger position (`requestAnimationFrame`, coalesced pointer
+  events), never one frame per event.
+
+And memory: 4 GB shared with the system means every page kept drawn has to be
+counted. Pages kept ready are the page shown and the ones a turn can reach,
+not the whole piece.
 
 ## Icons
 
@@ -151,12 +188,15 @@ double meaning the same way, and writes the final table into `app/CLAUDE.md`
   `#/review/<id>`, `#/proof/<id>` redirect to the new one (keep a doubt
   index: `#/piece/<id>/check/<doubt>`), so links, bookmarks and the app's
   saved places keep working.
-- The Viewer's page (`PageLayer`, `pages.ts`, offline pictures) and the
-  Editor's `Sheet` already draw the same picture (`viewer.Print`). The builder
-  decides which becomes the one page, or how one hands over to the other
-  without a visible change; whatever it is, the page must not flash, jump or
-  relayout when the mode changes. Play's speed and offline behaviour decide
-  any conflict.
+- **The one page is the editor's live drawing** (`Sheet`, drawn on the device
+  by the desk worker, or by the server where the device cannot). Play's
+  stored pictures (`PageLayer`, `pages.ts`) go. What Play keeps is its
+  behaviour: the page shown and the pages a turn reaches drawn and waiting,
+  two pages side by side, half-page turns, set list cards, full screen,
+  markings over the page. Opening a piece shows at once the drawing of its
+  current state kept on the device from last time (the same drawing, stored,
+  keyed by the file and the print settings), and offline it is drawn on the
+  device. The page must not flash, jump or relayout when the mode changes.
 - Check's sidebar is today's `BarFeedback` (top) and `EditorDoubts` /
   `DoubtRow` / `DoubtChoices` (list), joined. On a tablet upright, the
   sidebar becomes a panel under the music as Proofread does now; the builder
@@ -182,8 +222,12 @@ double meaning the same way, and writes the final table into `app/CLAUDE.md`
 - Screenshots of all three modes, dark and light, 390, 800 x 1280 upright and
   lying down, 1440 (`app/tools/shots.mjs`), looked at.
 - Offline: a piece opened before plays with the network off, as now.
-- A draft survives: edit, switch to Play (the saved version shows), reload
-  the app, go to Edit: the draft is back with its notice.
+- An edit survives: edit with the network off, switch to Play (the edit
+  shows), close and reopen the app, turn the network on: it is sent and in
+  the history. No Save button anywhere.
+- On the tablet, through the measuring page: mode switch, page turn, a
+  written note appearing, undo, pinch. The owner sends the figures; the
+  release waits for them.
 - The history: each kind of thing done appears once, in order, with the
   right words; a changed doubt answer shows both answers.
 
@@ -193,11 +237,11 @@ double meaning the same way, and writes the final table into `app/CLAUDE.md`
   Play's two-page, half-turn, fit-width and scan-as-page layouts stay Play's;
   going from such a layout into Edit or Check changes to one page once, at the
   page and bar that was shown, and going back restores Play's layout and
-  place. The editor's multi-bar rests opened for writing stay as they are.
+  place. Entering Edit does not open multi-bar rests (that would redraw);
+  a multi-bar rest opens when a note is written into it.
   No mode learns the others' layouts.
-- **Markings show in Play only.** Edit and Check are about the music; the
-  markings are anchored to the saved version and are left out there rather
-  than mapped through a draft.
+- **Markings show in Play only.** Edit and Check are about the music, and an
+  edit can move the bars a marking is anchored to.
 - **Set lists use the same piece screen.** The set-list player becomes the
   piece screen holding a list of entries; Edit and Check on an entry switch in
   place and keep the set list. No second page component survives.
@@ -205,9 +249,11 @@ double meaning the same way, and writes the final table into `app/CLAUDE.md`
   it turns on Edit's tools under the music while the scan and the sidebar
   stay. Edit mode itself has only the music and the note tools; its Scan,
   Bar and Doubts panels move to Check. Its Piece and Changes panels stay.
-- **Taking a doubt's choice with a draft open** is refused with "Save or
-  discard your changes first" and both buttons beside it: taking a choice
-  makes a new version, and the draft belongs to the old one.
+- **Taking a doubt's choice** first sends any edits not yet sent and then
+  makes its version on top of them; offline it waits with the edits.
+- **Another device saved in the meantime**: the edits not yet sent are put on
+  top of the newer version when they still apply, and said in the history;
+  where they no longer apply they are kept and the owner is asked.
 
 ## Left to the builder
 
