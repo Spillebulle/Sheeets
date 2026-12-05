@@ -461,7 +461,9 @@ def test_a_name_over_a_cue_is_the_other_player_s():
     tree = score(note("C5", "whole", 16), cue(note("C5", "whole", 16)), note("C5", "whole", 16))
     tree.getroot().find("part-list/score-part/part-name").text = "Marimba"
     do(tree, "text", measure=1, kind="instrument", text="Tamb.")
-    assert [s[1] for s in heard(tree, "strokes")] == ["tambourine"]
+    # The cue itself is not played (NOTES.md: "a cue is not played"); until
+    # 2026-12-05 it sounded, as the tambourine named over it.
+    assert heard(tree, "strokes") == []
     assert [n[5] for n in heard(tree)] == ["marimba", "marimba"]
 
 

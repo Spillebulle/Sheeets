@@ -37,7 +37,7 @@ _MEASURE_ID = re.compile(r'id="(m-\d+-\d+)"')
 # drawing was 110 to 180 ms of every press on a device.  Whether the other
 # bars really are read as before is checked each time (`_frame_of`), not
 # trusted to the list.
-QUICK = frozenset({"pitch", "move", "duration", "rest", "note", "head", "tie", "tuplet", "tremolo",
+QUICK = frozenset({"pitch", "move", "duration", "rest", "note", "head", "cue", "tie", "tuplet", "tremolo",
                    "accidental", "insert", "delete", "fermata", "write", "length", "divide", "clear",
                    "grace", "mark", "sticking"})
 

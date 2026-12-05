@@ -356,6 +356,8 @@ def _op_write(tree, op) -> Done:
         _pitched(note, (octave + above) * 7 + edits.STEPS.index(step), frame, staff, op.get("alter"))
         if head != "normal":
             edits._place(note, ET.Element("notehead")).text = head
+    if op.get("cue"):
+        edits.set_cue(note, True)
     put = lay(tree, part, index, at, key, [Slot(ZERO, length, [note])], length, ratio)
     return _done(part, f"a {'rest' if op.get('rest') else 'note'} written in "
                  f"{edits._bar_name(measure, index)}", put, key)

@@ -711,7 +711,8 @@ def sound(tree: ET.ElementTree) -> dict:
             bar, like = music[p][k], signs[p].get(k, k)
             for (voice, staff), slots in bar.voices.items():
                 for slot in slots:
-                    if not slot.notes or slot.rest:
+                    # A cue is another player's music, printed to count by.
+                    if not slot.notes or slot.rest or all(_is_cue(note) for note in slot.notes):
                         continue
                     begin, end = when(pieces, slot.at), when(pieces, min(slot.end, lengths[k]))
                     now = _at(asked[k if k in other else like], slot.at)
