@@ -12170,16 +12170,18 @@ Changing mode, on page 3 pinched to 150 % (`mode-switch.mjs --old`, three
 runs; the walk fails if it did not reach page 3 at 150 % first). The clock
 starts inside the page on the line before the hash change (or the button's
 click), so both paths are timed alike; "frame" is the first frame after it,
-"last change" the last mutation after it. "Drawings" counts every `.page`,
-canvas, img or svg element added, plus `data-drawn` changes and canvas
-resizes (icons are svgs, so it is a size and not a count of pages; it is
-the same in every run):
+"last change" the last mutation after it. "Drawings" counts page containers
+(`.page`, `[data-page]`, `.paper`) added and canvases, imgs and svgs added
+inside a page container or a `.screen` (toolbar and icon svgs are outside and
+not counted), plus `data-drawn` changes and canvas resizes. A page holds
+several svgs, so it is a size and not a count of pages; it is the same in
+every run:
 
 | switch | frame ms | last change ms | drawings | `/api/` requests |
 |---|---|---|---|---|
-| Play -> Edit | 92-106 | 449-577 | 59 | 4: viewer settings, piece, version, `edit/preview` |
-| Edit -> Review | 23-80 | 210-319 | 8 | 9: the original (`scan/1.png`), `view/s…` (3), `edit/desk` (2), settings, piece, version |
-| Review -> Play | 23-29 | 829-1,016 | 15 | 5: `view/s…`, annotations, settings, piece, version |
+| Play -> Edit | 2-199 | 754-1,085 | 43 | 4: viewer settings, piece, version, `edit/preview` |
+| Edit -> Review | 57-75 | 274-351 | 4 | 5 to 9: the original (`scan/1.png`), `view/s…` (3), `edit/desk` (2), settings, piece, version |
+| Review -> Play | 15-40 | 609-788 | 10 | 5 to 9: `view/s…`, annotations, settings, piece, version |
 
 Every switch fetches and every one draws again: the first version of this
 table said Play -> Edit drew nothing, and that was the counter missing

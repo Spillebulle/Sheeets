@@ -107,13 +107,18 @@ if (!old && (await buttonOf("edit").count()) === 0) {
 }
 for (const mode of modes) {
   requests = [];
-  // One observer per switch, taken off again after it.  A drawing is a .page,
-  // canvas, img or svg added, or one redrawn in place: data-drawn changed, a
-  // canvas given a size, an svg's content replaced.
+  // One observer per switch, taken off again after it.  A page drawing is a
+  // page container (.page, [data-page], .paper) added, or a canvas, img or svg
+  // added inside one (.page, [data-page], .paper, .screen); toolbar and icon
+  // svgs are outside those and not counted.  Counted in place: a data-drawn
+  // change, and a width or height change on a canvas.  Not counted: an svg
+  // whose content is replaced without a new element.
   await page.evaluate(() => {
     window.__drawn = 0; window.__last = 0;
-    const kinds = ".page, canvas, img, svg";
-    const count = (n) => (n instanceof Element ? (n.matches(kinds) ? 1 : 0) + n.querySelectorAll(kinds).length : 0);
+    const holder = ".page, [data-page], .paper, .screen";
+    const kinds = "canvas, img, svg:not(.lucide)";
+    const all = (n, selector) => [...(n.matches(selector) ? [n] : []), ...n.querySelectorAll(selector)];
+    const count = (n) => (n instanceof Element ? all(n, ".page, [data-page], .paper").length + all(n, kinds).filter((e) => e.closest(holder)).length : 0);
     window.__observer = new MutationObserver((list) => {
       window.__last = performance.now();
       for (const m of list) {
@@ -127,7 +132,8 @@ for (const mode of modes) {
   // before the click or the hash change.
   const frame = old
     ? await page.evaluate((hash) => new Promise((done) => { const began = window.__began = performance.now(); location.hash = hash; requestAnimationFrame(() => done(performance.now() - began)); }), `/${mode}/${piece}`)
-    : await page.evaluate((mode) => new Promise((done) => { const button = document.querySelector(`[data-piece-mode-button="${mode}"]`); const began = window.__began = performance.now(); button.click(); requestAnimationFrame(() => done(performance.now() - began)); }), mode);
+    : await page.evaluate((mode) => new Promise((done) => { const button = document.querySelector(`[data-piece-mode-button="${mode}"]`); if (!button) return done(null); const began = window.__began = performance.now(); button.click(); requestAnimationFrame(() => done(performance.now() - began)); }), mode);
+  if (frame === null) { check(`the ${mode} button exists`, 0, 1); await tidy(); await browser.close(); process.exit(1); }
   await page.waitForTimeout(2500);
   const s = await page.evaluate(() => { window.__observer.disconnect(); return { drawn: window.__drawn, last: window.__last, began: window.__began }; });
   switches.push({ mode, frame, requests: [...requests], drawn: s.drawn, settled: s.last ? Math.max(0, s.last - s.began) : 0 });
