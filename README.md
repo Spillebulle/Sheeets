@@ -27,7 +27,7 @@ MuseScore, Sibelius, Dorico and Finale all open.
 
 ## Download the app
 
-**Sheeets 0.6.1.** Sheeets also runs as a server (`sheeets serve`, or the image
+**Sheeets 0.6.2.** Sheeets also runs as a server (`sheeets serve`, or the image
 in [`docker/`](docker/README.md)) with an interface for uploading scans,
 reviewing the doubts, editing, writing pieces of your own, and playing from
 the result on a music stand.
@@ -38,11 +38,11 @@ for the notes.
 
 | Your system | x86-64 | ARM64 |
 |---|---|---|
-| Android 7 and later | not built | [`.apk`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.1/sheeets-0.6.1.apk), also for 32-bit ARM |
-| Windows 11, Windows 10 | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.1/sheeets-setup-0.6.1-x64.exe) | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.1/sheeets-setup-0.6.1-arm64.exe) |
-| Debian, Ubuntu, Mint, Pop!_OS | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.1/sheeets_0.6.1_amd64.deb) | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.1/sheeets_0.6.1_arm64.deb) |
-| Fedora, RHEL, openSUSE | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.1/sheeets-0.6.1-1.x86_64.rpm) | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.1/sheeets-0.6.1-1.aarch64.rpm) |
-| Any other Linux | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.1/Sheeets-0.6.1-x86_64.AppImage), one file with nothing to install | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.1/Sheeets-0.6.1-aarch64.AppImage) |
+| Android 7 and later | not built | [`.apk`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/sheeets-0.6.2.apk), also for 32-bit ARM |
+| Windows 11, Windows 10 | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/sheeets-setup-0.6.2-x64.exe) | [`setup.exe`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/sheeets-setup-0.6.2-arm64.exe) |
+| Debian, Ubuntu, Mint, Pop!_OS | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/sheeets_0.6.2_amd64.deb) | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/sheeets_0.6.2_arm64.deb) |
+| Fedora, RHEL, openSUSE | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/sheeets-0.6.2-1.x86_64.rpm) | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/sheeets-0.6.2-1.aarch64.rpm) |
+| Any other Linux | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/Sheeets-0.6.2-x86_64.AppImage), one file with nothing to install | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/Sheeets-0.6.2-aarch64.AppImage) |
 
 The app needs a Sheeets server: it reads no scan itself. It asks for the
 server's address the first time it starts. After that it keeps the whole
