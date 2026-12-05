@@ -22,7 +22,11 @@ export function picture(api: Api, path: string): Promise<Picture> {
     found = load(api, path);
     held.set(path, found);
     // A fetch that failed is tried again the next time the page is wanted.
-    found.then((p) => ready.set(path, p), () => held.delete(path));
+    const mine = found;
+    found.then((p) => {
+      // Forgotten while it was on its way: nothing keeps it.
+      if (held.get(path) === mine) ready.set(path, p); else URL.revokeObjectURL(p.image.src);
+    }, () => { if (held.get(path) === mine) held.delete(path); });
   }
   return found;
 }
@@ -33,8 +37,11 @@ export function pictureNow(path: string): Picture | null {
 }
 
 /** Everything this tab holds of the pages and the pieces, for a measured cold
- *  open (`measure.svelte.ts`): the next open asks the server again. */
+ *  open (`measure.svelte.ts`): the next open asks the server again.  The
+ *  pictures' addresses are given back, so that each cold open does not keep
+ *  the last one's pictures alive; it is called with no piece on the screen. */
 export function forgetPages(): void {
+  for (const p of ready.values()) URL.revokeObjectURL(p.image.src);
   held.clear(); ready.clear(); answers.clear(); coming.clear();
 }
 

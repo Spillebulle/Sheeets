@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Api } from "./api";
 import { off, offer, probe, run, summary } from "./measure.svelte";
+import { forgetPages, picture, pictureNow } from "./pages";
 
 /** An api that only counts what it is asked: a run that takes nothing asks nothing. */
 function fakeApi(): Api {
@@ -37,5 +38,33 @@ describe("the measuring run", () => {
     expect([probe()!.turn, probe()!.write, probe()!.noop]).toEqual([stand.turn, edit.write, edit.noop]);
     goneEdit(); expect([probe()!.write, probe()!.noop]).toEqual([undefined, stand.noop]);
     goneStand(); expect(probe()).toBeNull();
+  });
+
+  it("a cold open gives back the pictures it forgets, and one still on its way is not kept", async () => {
+    let made = 0;
+    const revoked: string[] = [];
+    const urls = URL as unknown as { createObjectURL: (b: Blob) => string; revokeObjectURL: (u: string) => void };
+    const was = { create: urls.createObjectURL, revoke: urls.revokeObjectURL };
+    urls.createObjectURL = () => `blob:page-${++made}`;
+    urls.revokeObjectURL = (u) => { revoked.push(u); };
+    vi.stubGlobal("Image", class { src = ""; decoding = ""; naturalWidth = 10; naturalHeight = 14; decode() { return Promise.resolve(); } });
+    let letGo = () => {};
+    const api = { request: async (_m: string, path: string) => {
+      if (path === "/late") await new Promise<void>((done) => { letGo = done; });
+      return { blob: async () => new Blob(["<svg/>"]) };
+    } } as unknown as Api;
+    try {
+      await picture(api, "/one");
+      const late = picture(api, "/late");
+      forgetPages();
+      expect(revoked).toEqual(["blob:page-1"]);
+      expect(pictureNow("/one")).toBeNull();
+      letGo(); await late; await Promise.resolve();
+      expect(pictureNow("/late")).toBeNull();
+      expect(revoked).toEqual(["blob:page-1", "blob:page-2"]);
+    } finally {
+      urls.createObjectURL = was.create; urls.revokeObjectURL = was.revoke;
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -138,6 +138,9 @@ function factsOf(): Record<string, string> {
 }
 
 const NO_PROBE = "No screen offers a probe: open a piece first.";
+/** The server marks page pictures as never changing, and nothing a page can
+ *  do empties the browser's own store of them. */
+export const COLD_CAVEAT = "open-cold: what the app held is cleared first, but the browser can still have the page pictures, so a first open on a new device can be slower.";
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 class Stopped extends Error {}
 
@@ -230,5 +233,5 @@ export async function run(api: Api, say: (line: string) => void, stopped: () => 
   }
 
   const missing = SWITCHES.filter((one) => !IN_BUILD.includes(one.id)).map((one) => `${one.label}: not in this build`);
-  return [summary(facts, samples), "", ...missing, ...(trouble ? ["", trouble] : [])].join("\n");
+  return [summary(facts, samples), "", COLD_CAVEAT, "", ...missing, ...(trouble ? ["", trouble] : [])].join("\n");
 }
