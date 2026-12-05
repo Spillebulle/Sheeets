@@ -8,7 +8,7 @@ import {
 const ev = (p: number, measure: number, i: number, more: Partial<Ev> = {}): Ev => ({
   id: `n-${p}-${measure}-${i}`, i, rest: false, chord: false, grace: false, whole_bar: false,
   voice: "1", staff: 1, position: 35, spelled: "C5", unpitched: false, alter: 0, accidental: null,
-  type: "quarter", dots: 0, head: "normal", tie_start: false, tie_stop: false, tuplet: null,
+  type: "quarter", dots: 0, head: "normal", cue: false, tie_start: false, tie_stop: false, tuplet: null,
   tremolo: 0, fermata: false, onset: "0", length: "1", layer: 1, marks: [], slur_start: false, slur_stop: false,
   gliss: false, sticking: "", lyrics: {}, ...more,
 });
@@ -277,7 +277,8 @@ describe("the keys", () => {
 
   it("leaves every other key to the browser", () => {
     expect(keyAction({ key: "F5" })).toBeNull();
-    expect(keyAction({ key: "q" })).toBeNull();
+    expect(keyAction({ key: "j" })).toBeNull();
+    expect(keyAction({ key: "q" })).toEqual({ do: "cue" });
     expect(keyAction({ key: "Tab" })).toBeNull();
     expect(keyAction({ key: "f", ctrlKey: true })).toBeNull();
   });
