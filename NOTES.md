@@ -11926,3 +11926,76 @@ TypeScript was not considered for long: it would be a second set of rules for
 what an edit does, and the two would come apart.
 `tools/desk_check.py <musicxml>` makes the same edits in both and compares the
 pages, the answers and the sound.
+
+## A press in the frame it is made, and notes aimed before they are written (2026-12-05)
+
+The owner, after the device desk: "Editing is much faster, but can be faster
+still, still a tiny delay, not like typing a letter speed." Measured per stage
+(node Pyodide, the 402-bar timpani part, one page drawn per press):
+
+| stage | before | after |
+|---|---|---|
+| applying the op | 2-8 ms | the same |
+| `model` of the bars sent | 13-30 ms (every part) | only the changed bars, counts kept per state |
+| flags | 6-8 ms (whole part) | the changed bars again (`_flags_again`) |
+| `one_page.window` + `for_verovio` | 10-14 + 14 ms | one tree, not written out and read back |
+| Verovio load / render | 17-22 / 11-13 ms | the same |
+| SVG fixing, `Print.page` | ~11, ~80 ms | the same, but in another worker |
+| answer | ~325 kB (SVG 175 kB) | quick answer: the changed bars only |
+| a part copied (`copy_ahead`) | 41 ms `deepcopy` | 25 ms `_clone` |
+
+What changed is less the numbers than where they are waited for:
+
+- **Two workers**: "edit" without Verovio, which answers `Desk.quick` (the
+  changed bars, said, flags, selection) in 5-17 ms in node and 7-25 ms in the
+  browser; "draw", with Verovio, which draws the page in 80-100 ms (it was
+  100-130). Each keeps its own copy of the edits.
+- **Drawn ahead in the frame of the press** (`drawn.foretold`, `ghostsOf`): a
+  moved head is translated, a written note is a ghost where it will stand, the
+  notes it writes over are dimmed, and anything not drawn ahead is coloured
+  as waiting. Every press shows in 0-1 ms; the page lands 94-134 ms after it
+  and replaces all of it. Seven notes typed one every 60 ms: each ghost after
+  0-1 ms. With the browser's processor throttled four times: shown 2-7 ms,
+  drawn 181-232 ms. Before, the page landed 118-159 ms after a press and a
+  write or a length showed nothing until then.
+- **`Desk.quick` is only an answer where the other bars are read the same**:
+  only ops in `QUICK`; the changed bars' attributes and the ends reaching into
+  them unchanged, bar 0's (divisions) too; no changed bar inside a joined
+  rest; no new voice; the part's reaching things (ties, slurs, wedges, octave
+  lines, dashes, brackets, pedals, glissandi, trills) unchanged; the same
+  number of bars. Otherwise it answers nothing and the whole preview is
+  asked for. A property test (5 seeds of 300 random presses,
+  `tests/test_desk_quick.py`) found two stale bars before the reaching checks:
+  a slur start after a write over the slur's end, and a tie to nothing taken
+  out of a bar not listed.
+- `tools/desk_check.py` compares the quick answers too: the same on the
+  timpani part, a four-minute piece and a piano-and-percussion part. The
+  server's previews are byte-identical to main's.
+- A Svelte 5 trap cost the ghosts: an effect that read the `svg` prop re-ran
+  whenever the parent's `preview` object changed, and cleared them in the same
+  frame. Read it once through `$derived`.
+
+**Note entry** (the owner: "easily navigate in the staff what tune of the note
+you want to place and where in the bar"; the coordinator's proposal after
+MuseScore, Dorico, Sibelius and Flat.io): while writing, the place under the
+mouse or pen is a ghost with a label, "Snare drum · Beat 3", "F♯5 · Beat 2
+and". A tap writes on lift; a finger that moves at once scrolls and writes
+nothing; held still 380 ms it aims and the note follows it up and down. A
+selected head is pulled up or down to change pitch or drum (never sideways).
+On a five-line drum staff the places follow `sounding._kit` (`app/src/lib/kit.ts`),
+a cymbal's place gets a cross where no head is chosen, up and down go drum by
+drum, and each drum is a button in the writing strip. Labels beside each
+staff line were not built: half a staff space is about 4 px
+on the tablet, so the name is in the aim label and on the buttons instead.
+`app/tools/entry-walk.mjs` walks it all in a browser at 1440, 800 x 1280 and
+390 wide in both themes.
+
+**Cues were played.** A note written `<cue/>` sounded in the player's own
+instrument, although this file says a cue is not played (2026-12-05 above);
+the test that pinned it heard the cue as the tambourine named over it.
+`sounding.sound` now skips a slot that is all cues. Cues are written (`cue`
+op, Q, a button) and drawn by Verovio at 0.54 of a head against 0.72.
+
+**A bar-repeat sign** can be put on bars (`simile`, one-staff parts only, as
+the reading marks them); the bar holds the bar before too. Verovio draws the
+sign with the repeated bar's count over it.
