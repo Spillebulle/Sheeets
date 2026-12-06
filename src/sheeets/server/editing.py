@@ -41,9 +41,22 @@ NOT_READ = ("This piece was imported, not read from an original: no engine check
             "has no doubts of its own.")
 
 
+def moved_since(db, piece_id: str, previous: str) -> None:
+    """A write made on the version `previous` is refused (409, saying the
+    version that is current) where another device saved the piece since.
+    The edits route's batches (Task 11), the take route and Make current
+    (Task 22) all ask it, inside the write that would follow."""
+    now = db.execute("SELECT current_version_id FROM pieces WHERE id = ?",
+                     (piece_id,)).fetchone()[0]
+    if now != previous:
+        raise HTTPException(409, {"message": "Another device saved this piece since.",
+                                  "moved": now})
+
+
 class PieceChange(BaseModel):
     title: str | None = None
     current_version_id: str | None = None
+    previous: str | None = None   # with `current_version_id`: the version the app shows as current
     # The piece's other details (`server/details.py`); "" takes one out.
     subtitle: str | None = None
     composer: str | None = None
@@ -178,6 +191,8 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         with store.db() as db:
             events.fill(db, piece_id, store)
             if body.current_version_id is not None:
+                if body.previous:
+                    moved_since(db, piece_id, body.previous)
                 mine = db.execute("SELECT * FROM versions WHERE id = ? AND piece_id = ?",
                                   (body.current_version_id, piece_id)).fetchone()
                 if mine is None:
@@ -355,11 +370,7 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
 
     def moved(db, piece_id: str, previous: str) -> None:
         """A batch is refused where another device saved since the one it follows."""
-        now = db.execute("SELECT current_version_id FROM pieces WHERE id = ?",
-                         (piece_id,)).fetchone()[0]
-        if now != previous:
-            raise HTTPException(409, {"message": "Another device saved this piece since.",
-                                      "moved": now})
+        moved_since(db, piece_id, previous)
 
     def shared(ops: list[dict], previous: str, since: int) -> int:
         """How many of the first `since` operations are the ones `previous` was made from."""

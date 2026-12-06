@@ -26,7 +26,7 @@
 // otherwise the owner is asked, as for edits.
 import { ApiError, type Api } from "../api";
 import { emptyHistory, flat, forgetLegacyDraft, loadLegacyDraft, type History, type Keeper, type Op } from "../editor";
-import type { Piece, Version } from "../types";
+import type { Version } from "../types";
 
 export const QUIET_MS = 3000;
 /** How often what is unsent is tried again while there is no connection, or
@@ -253,9 +253,9 @@ export class Autosave {
    *  unsent is sent first, and nothing is changed while anything is still
    *  unsent, or where the piece's current version is no longer `known`, the
    *  one this device shows: another device's newer version is never put
-   *  aside unseen.  Null when made, else why not, in a sentence.  (The
-   *  server's PUT has no `previous` check, as the take route has none: a
-   *  save on another device between the GET and the PUT is not caught.) */
+   *  aside unseen: the PUT says which version this device shows as current
+   *  (`previous`), and the server refuses it where another device saved
+   *  since (Task 22).  Null when made, else why not, in a sentence. */
   async makeCurrent(versionId: string, known: string): Promise<string | null> {
     const was = this.previous, met = this.metOther;
     await this.flush();
@@ -266,12 +266,10 @@ export class Autosave {
     if (this.changes || this.takes.length || this.asking) return CURRENT_UNSENT;
     // (plain batches posted on the version shown made a version of this device's own: it is not another device's)
     const mine = this.previous !== was && was === known ? this.previous : null;
-    const why = (e: unknown) => (e instanceof ApiError && e.status === 0 ? CURRENT_OFFLINE : (e as Error).message);
+    const why = (e: unknown) => (e instanceof ApiError && e.status === 0 ? CURRENT_OFFLINE
+      : e instanceof ApiError && e.status === 409 ? CURRENT_MOVED : (e as Error).message);
     try {
-      // (asked here, not through `latest`: nothing waits to be sent, so no connection is not a save line)
-      const now = (await this.api.get<Piece>(`/api/pieces/${this.pieceId}`, true)).current_version_id ?? null;
-      if (now !== known && now !== mine) return CURRENT_MOVED;
-      await this.api.put(`/api/pieces/${this.pieceId}`, { current_version_id: versionId });
+      await this.api.put(`/api/pieces/${this.pieceId}`, { current_version_id: versionId, previous: mine ?? known });
     } catch (e) { return why(e); }
     // (a press made during the trip, which the screen does not offer, would
     // meet the version as another device's, through the 409 a batch gets)
@@ -408,22 +406,20 @@ export class Autosave {
 
   private async takeOne(): Promise<boolean> {
     const t = this.takes[0], h = this.history;
-    // Another device can still save between this GET and the take's POST; a
-    // server-side `previous` check on the take route, as the edits route has,
-    // would close that race.
-    const now = await this.latest();
-    if (now === false) return false;
-    if (now && now !== this.previous) {
-      return this.moved(now, h, [t.part !== undefined && t.measure !== undefined ? { op: "take", part: t.part, measure: t.measure } : { op: "take" }]);
-    }
     let got: { version: string };
     try {
+      // The server refuses it (409, the version now current) where another
+      // device saved since `previous`, the version this device shows.
       got = await this.api.post(`/api/versions/${this.previous}/doubts/${t.doubt}/take`,
-        t.instrument ? { instrument: t.instrument } : undefined);
+        { previous: this.previous, ...(t.instrument ? { instrument: t.instrument } : {}) });
     } catch (e) {
       const status = e instanceof ApiError ? e.status : -1;
       if (status === 0) { this.offline(); return false; }
       if (status >= 500 || status === 408 || status === 429) { this.waitForServer(); return false; }
+      const moved = (e instanceof ApiError ? e.detail as { moved?: unknown } | undefined : undefined)?.moved;
+      if (status === 409 && typeof moved === "string") {
+        return this.moved(moved, h, [t.part !== undefined && t.measure !== undefined ? { op: "take", part: t.part, measure: t.measure } : { op: "take" }]);
+      }
       this.takes.shift();
       this.note = (e as Error).message;
       t.done?.(null);
@@ -436,18 +432,6 @@ export class Autosave {
     this.sentOk();
     t.done?.(got.version);
     return true;
-  }
-
-  /** The piece's current version; null where the server does not say,
-   *  false where nothing can be sent now (said). */
-  private async latest(): Promise<string | null | false> {
-    try { return (await this.api.get<Piece>(`/api/pieces/${this.pieceId}`)).current_version_id ?? null; }
-    catch (e) {
-      const status = e instanceof ApiError ? e.status : -1;
-      if (status === 0) { this.offline(); return false; }
-      if (status >= 500 || status === 408 || status === 429) { this.waitForServer(); return false; }
-      return null;           // the take itself is refused, and says why
-    }
   }
 
   // ------------------------------------------------------------ the state

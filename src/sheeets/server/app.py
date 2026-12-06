@@ -79,6 +79,7 @@ class ReviewState(BaseModel):
 
 class Taken(BaseModel):
     instrument: str | None = None            # a key of `sheeets.instruments`
+    previous: str | None = None              # the version the app shows as current (none from an older app)
 
 
 class Rescan(BaseModel):
@@ -626,9 +627,14 @@ def create_app(settings: Settings) -> FastAPI:
         bar goes in or comes out, every doubt follows its bar.  A doubt about
         which instrument a text means is sent the one chosen (`instrument`, a
         key of `sheeets.instruments`).  Refused (409,
-        nothing made) where the file is no longer as the doubt found it.
+        nothing made) where the file is no longer as the doubt found it, and
+        where `previous` is not the piece's current version: another device
+        saved since (the edits route's body, `editing.moved_since`).
         """
         row = version_row(device, version_id)
+        if body and body.previous:
+            with store.db(write=False) as db:
+                editing.moved_since(db, row["piece_id"], body.previous)
         report = report_of(row)
         doubts = [dict(d) for d in report.get("doubts", [])]
         if not 0 <= index < len(doubts):
@@ -683,6 +689,8 @@ def create_app(settings: Settings) -> FastAPI:
         else:
             line = f"{where}: took {offers.SAID[action][1]}"
         with store.db() as db:
+            if body and body.previous:
+                editing.moved_since(db, row["piece_id"], body.previous)   # again, in the write itself
             events_routes.fill(db, row["piece_id"], store)
             db.execute("INSERT INTO versions VALUES (?,?,?,?,?,?,?,?)", (
                 fresh, row["piece_id"], version_id, time.time(), json.dumps(made),

@@ -24,6 +24,9 @@ const version = (id: string): Version => ({ id, piece_id: "p1", parent_id: null,
   warnings: [], readings: {} });
 
 type Post = { path: string; body: unknown; failed?: boolean };
+function moved409(moved: string) {
+  return new ApiError("Another device saved this piece since.", 409, { message: "Another device saved this piece since.", moved });
+}
 type Answer = (path: string, body: unknown) => unknown;
 function fakeApi() {
   let made = 0;
@@ -40,6 +43,10 @@ function fakeApi() {
     },
     async post<T>(path: string, body?: unknown): Promise<T> {
       if (api.offline) { api.posts.push({ path, body, failed: true }); throw new ApiError("The server could not be reached.", 0); }
+      // A take on a piece another device saved since `previous` is refused, as the server does.
+      if (path.endsWith("/take") && api.current !== null && (body as { previous?: string }).previous !== api.current) {
+        api.posts.push({ path, body, failed: true }); throw moved409(api.current);
+      }
       api.posts.push({ path, body });
       const answer = api.answers.shift();
       if (answer) return answer(path, body) as T;
@@ -47,6 +54,8 @@ function fakeApi() {
     },
     async put<T>(path: string, body?: unknown): Promise<T> {
       if (api.offline) throw new ApiError("The server could not be reached.", 0);
+      // Make current is refused where another device saved since `previous`, as the server does.
+      if (api.current !== null && (body as { previous?: string }).previous !== api.current) throw moved409(api.current);
       api.puts.push([path, body]);
       return {} as T;
     },
@@ -86,7 +95,7 @@ function autosave(base = "v0"): Autosave {
 }
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
-const refusedMoved = (moved: string) => () => { throw new ApiError("Another device saved this piece since.", 409, { message: "Another device saved this piece since.", moved }); };
+const refusedMoved = (moved: string) => () => { throw moved409(moved); };
 
 describe("autosave", () => {
   it("a press is on the device at once and sent three seconds after the last", async () => {
@@ -183,7 +192,7 @@ describe("autosave", () => {
     api.offline = false; a.retry(); await settle(); await settle();
     expect(api.posts.filter((p) => !p.failed).map((p) => [p.path, p.body])).toEqual([
       ["/api/versions/v0/edits", { ops: flat(hist(1)), previous: "v0", since: 0 }],
-      ["/api/versions/v1/doubts/3/take", { instrument: "snare" }]]);
+      ["/api/versions/v1/doubts/3/take", { previous: "v1", instrument: "snare" }]]);
     expect(made).toBe("v2");
     expect(storage.getItem("sheeets.unsent.p1")).toBeNull();
   });
@@ -341,11 +350,25 @@ describe("autosave", () => {
     api.diff = { ...api.diff, changes: [{ part: "P1", new: 4, old: 4 }] };
     const made = await a.take(3, undefined, { part: "P1", measure: 4 });
     expect(asked).toEqual([{ changes: 1, at: 1000 }]);
-    expect(api.posts.some((p) => p.path.endsWith("/take"))).toBe(false);
+    expect(api.posts.some((p) => p.path.endsWith("/take") && !p.failed)).toBe(false);
     expect(made).toBeNull();
     expect(seen.at(-1)).toEqual(["v9", emptyHistory(), 0, true]);
     expect(a.note).toBe("The choice waiting to be sent was dropped, and the other device's version kept.");
     expect(storage.getItem("sheeets.unsent.p1")).toBeNull();
+  });
+
+  it("a choice says the version it was made on and asks the server nothing first: its refusal is the conflict", async () => {
+    // Task 22 I: the server checks `previous`, so there is no GET before the
+    // take for another device's save to slip in after.
+    const a = autosave(); a.pressed(hist(1)); await a.flush();          // v1
+    api.current = "v9";
+    api.diff = { ...api.diff, changes: [{ part: "P1", new: 7, old: 7 }] };
+    const made = await a.take(3, undefined, { part: "P1", measure: 4 });
+    expect(api.gets.filter((g) => g.startsWith("/api/pieces/"))).toEqual([]);
+    expect(api.posts.filter((p) => p.path.endsWith("/take")).map((p) => [p.path, p.body, !!p.failed])).toEqual([
+      ["/api/versions/v1/doubts/3/take", { previous: "v1" }, true],
+      ["/api/versions/v9/doubts/3/take", { previous: "v9" }, false]]);
+    expect(made).toBe("v2");
   });
 
   it("a choice on a bar the other device did not change is made on top of its version", async () => {
@@ -388,7 +411,7 @@ describe("autosave", () => {
   it("an older version made current here moves the base to it, as an undone choice does", async () => {
     const a = autosave(); api.current = "v0";
     expect(await a.makeCurrent("v-old", "v0")).toBeNull();
-    expect(api.puts).toEqual([["/api/pieces/p1", { current_version_id: "v-old" }]]);
+    expect(api.puts).toEqual([["/api/pieces/p1", { current_version_id: "v-old", previous: "v0" }]]);
     expect(seen.at(-1)).toEqual(["v-old", emptyHistory(), 0, true]);
     a.pressed(hist(1)); await a.flush();
     expect(api.posts.at(-1)!.path).toBe("/api/versions/v-old/edits");
@@ -400,7 +423,7 @@ describe("autosave", () => {
     // (the screen showed v0: the batch's own version is not another device's)
     expect(await a.makeCurrent("v-old", "v0")).toBeNull();
     expect(api.posts.map((p) => p.path)).toEqual(["/api/versions/v0/edits"]);
-    expect(api.puts).toEqual([["/api/pieces/p1", { current_version_id: "v-old" }]]);
+    expect(api.puts).toEqual([["/api/pieces/p1", { current_version_id: "v-old", previous: "v1" }]]);
   });
 
   it("an older version is not made current when its own flush went on top of another device's version", async () => {

@@ -12980,3 +12980,24 @@ holds it 300 ms, draws across 0.3 to 0.6 of the page's width and checks: the
 pen picked up, the bar shown, one stroke, the page unmoved while the pen was
 down, the stroke from 0.299 to 0.601 of the page's width, and a finger after
 it turning the page and drawing nothing.
+
+### I. A choice or a version made current on another device's save
+
+Before, the app asked for the piece (`GET /api/pieces/<id>`) and then sent
+the take, or the Make current, if the version had not moved. Another
+device's save in the gap between the two went under unseen (the race named
+at `Autosave.takeOne`). Now the server checks: `POST .../doubts/<n>/take`
+and `PUT /api/pieces/<id>` with `current_version_id` take `previous`, the
+version this device shows, and refuse with 409 and the edits route's body
+(`{message, moved}`, `moved` the version now current) where the piece's
+current version is another. The take checks before it reads the page and
+again inside the write, before it makes the version. A request with no
+`previous` is taken as before, so an app from before this keeps working
+until it is reloaded. In the app the take sends `previous` and makes no GET
+first; a 409 goes to the conflict flow the edits already had (asked about
+where the other device changed the choice's bar, made on top otherwise).
+Make current sends `previous` (its own batch's version where its flush made
+one) and a 409 is "Another device saved this piece since". Tests: three in
+`test_server_actions.py` (refused and nothing made; no `previous` as
+before; Make current refused), and `autosave.test.ts` with a fake server
+that refuses as the real one does.

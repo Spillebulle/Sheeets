@@ -326,6 +326,47 @@ def test_the_second_engines_bar_is_refused_where_the_bar_has_moved(signed_in, wo
     assert current(signed_in, piece) == first
 
 
+def test_a_take_after_another_devices_save_is_refused_and_makes_nothing(signed_in, worker):
+    """The take route checks `previous` as the edits route does (Task 22): a
+    save on another device between the app's look and its take was not
+    caught, and the take went on the version the app had shown."""
+    piece = upload(signed_in).json()["piece"]["id"]
+    first = finish(signed_in, worker, score([A, B, D]), [engines_differ()], second=score([A, C, D]))
+    taken = signed_in.post(f"/api/versions/{first}/doubts/0/take", json={"previous": first})
+    assert taken.status_code == 200, taken.text
+    other = taken.json()["version"]
+    # the app still shows `first`; the piece has moved on to `other`
+    refused = signed_in.post(f"/api/versions/{first}/doubts/0/take", json={"previous": first})
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == {"message": "Another device saved this piece since.", "moved": other}
+    assert current(signed_in, piece) == other
+    assert len(signed_in.get(f"/api/pieces/{piece}/versions").json()) == 2
+
+
+def test_a_take_with_no_previous_is_taken_as_before(signed_in, worker):
+    """An app from before Task 22 sends none."""
+    piece = upload(signed_in).json()["piece"]["id"]
+    first = finish(signed_in, worker, score([A, B, D]), [engines_differ()], second=score([A, C, D]))
+    taken = signed_in.post(f"/api/versions/{first}/doubts/0/take")
+    assert taken.status_code == 200 and current(signed_in, piece) == taken.json()["version"]
+
+
+def test_making_a_version_current_after_another_devices_save_is_refused(signed_in, worker):
+    """Make current (the set-back PUT) checks `previous` too (Task 22)."""
+    piece = upload(signed_in).json()["piece"]["id"]
+    first = finish(signed_in, worker, score([A, B, D]), [engines_differ()], second=score([A, C, D]))
+    other = signed_in.post(f"/api/versions/{first}/doubts/0/take").json()["version"]
+    events = len(signed_in.get(f"/api/pieces/{piece}/events").json()["events"])
+    refused = signed_in.put(f"/api/pieces/{piece}", json={"current_version_id": first, "previous": first})
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == {"message": "Another device saved this piece since.", "moved": other}
+    assert current(signed_in, piece) == other
+    assert len(signed_in.get(f"/api/pieces/{piece}/events").json()["events"]) == events
+    made = signed_in.put(f"/api/pieces/{piece}", json={"current_version_id": first, "previous": other})
+    assert made.status_code == 200, made.text
+    assert current(signed_in, piece) == first
+
+
 # ------------------------------------------------------- the order to read in
 
 
