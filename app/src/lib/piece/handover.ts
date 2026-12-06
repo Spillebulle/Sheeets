@@ -3,7 +3,8 @@
 // and Play comes back to the bar Edit left.  Pure functions.
 import type { Zoom } from "../viewer";
 
-export type PlayPlace = { entry: number; page: number; surface: "score" | "scan"; zoom: Zoom; two: boolean };
+/** `card`: a set list's card before the entry is on the stand, not its page. */
+export type PlayPlace = { entry: number; page: number; surface: "score" | "scan"; zoom: Zoom; two: boolean; card?: boolean };
 type Box = { width: number; height: number };
 
 /** The page of the reading Edit opens on.  On the reading, the page Play

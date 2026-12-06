@@ -38,6 +38,14 @@ export function addressOf(r: PieceRoute): string {
   return r.doubt ? `${base}/${r.doubt}` : base;
 }
 
+/** A set list's address in a mode: Edit and Check name the entry on the
+ *  stand; Play stays as the set list was opened (`address`, as it was
+ *  typed), or, opened straight into another mode, its entry in Play. */
+export function setlistAddress(opened: { address: string; route: Extract<PieceRoute, { kind: "setlist" }> }, entry: number, to: Mode): string {
+  if (to !== "play") return addressOf({ ...opened.route, entry, mode: to });
+  return opened.route.mode === "play" ? opened.address : addressOf({ ...opened.route, mode: "play" });
+}
+
 /** Where an old address now lives, or null for one that is not old. */
 export function redirectOf(parts: string[]): string | null {
   const [first, id, doubt] = parts;

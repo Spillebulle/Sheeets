@@ -17,7 +17,8 @@
 //   --old      drive the 0.6.2 screens (#/view, #/edit, #/review, #/view) and
 //              check nothing: the figures to hold the new screen against
 //   --cpu N    slow the processor N times (default 6)
-//   --setlist  enter through a set list holding the piece (#/play/<list>)
+//   --setlist  enter through a set list holding the piece and a second one
+//              (#/play/<list>), and edit the second in place on the stand
 //   --bars N   bars in the made pieces (default 160)
 //
 // Without --old it prints "ok" / "FAIL" per check and exits 1 on a FAIL.
@@ -52,7 +53,8 @@ const scanned = (await scannedPiece(made, "Mode switch walk with a scan", bars))
 const doubted = workerFile && !old ? (await scannedPiece(made, "Mode switch walk with doubts", 12, 3, base, readFileSync(workerFile, "utf8").trim(), { doubts: [0, 2, 4], second: true })).piece : null;
 const big = bars >= 600 ? piece : (await madePiece(made, "Mode switch walk, 600 bars", 600)).piece;
 let list = null;
-if (setlist) list = (await call("POST", "/api/setlists", { name: "Mode switch walk", items: [{ piece_id: scanned }] })).id;
+// The piece with the scan first, then the one written in the editor (Task 15: Edit and Check on an entry).
+if (setlist) list = (await call("POST", "/api/setlists", { name: "Mode switch walk", items: [{ piece_id: scanned }, { piece_id: piece }] })).id;
 // Three pieces in a set list: opening it makes one drawing (Task 9 fix round 1).
 const three = (await call("POST", "/api/setlists", { name: "Mode switch walk, three pieces", items: [piece, scanned, big].map((id) => ({ piece_id: id })) })).id;
 
@@ -192,6 +194,30 @@ if (!old) {
   // Task 9: the old addresses, the kept drawing, Check only with a scan, and
   // how many pages the stand holds.  At full speed: none of these is a time.
   if (cpu > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+
+  // Task 15: Edit and Check rest moved aside, hidden from the keyboard
+  // without `inert`: Tab in Play goes forward past them, never into them,
+  // never thrown back (Task 14's guard sent it back) and never to the body.
+  {
+    // (the stand's bar shown, as a person brings it: the resting layers' bars do not count)
+    if ((await page.locator(".viewer .top [data-piece-mode-button]").count()) === 0) { await touch("touchStart", [[mid.x, mid.y]]); await touch("touchEnd", []); await page.waitForTimeout(600); }
+    const seen = [];
+    for (let k = 0; k < 30; k++) {
+      await page.keyboard.press("Tab");
+      seen.push(await page.evaluate(() => {
+        const a = document.activeElement;
+        if (!a || a === document.body) return "body";
+        if (a.closest("[data-check], .editor")) return "layer";
+        return `${a.tagName}#${[...document.querySelectorAll("*")].indexOf(a)}`;
+      }));
+    }
+    const stuck = seen.some((s, k) => k > 0 && s === seen[k - 1]);
+    console.log(`     Tab in Play: ${new Set(seen).size} places in 30 presses, the bar ${await page.locator(".viewer .top").count() ? "shown" : "away"}: ${seen.slice(0, 12).join(" ")}`);
+    check("Tab in Play moves forward past the resting Edit and Check, never into them and never to the body",
+      { layer: seen.filter((s) => s === "layer").length, body: seen.filter((s) => s === "body").length, stuck }, { layer: 0, body: 0, stuck: false });
+    await page.keyboard.press("Escape").catch(() => {});
+    await page.evaluate(() => (document.activeElement)?.blur?.());
+  }
   const go = async (hash) => {
     await page.goto(`${base}/${hash}`);
     await page.waitForFunction(() => location.hash.startsWith("#/piece/") && !!document.querySelector(".piece"), null, { timeout: 15000 }).catch(() => {});
@@ -429,6 +455,51 @@ if (!old) {
   // still on the device (a browser told it is offline cannot reload at all).
   const cut = async (off) => { if (off) await page.route("**/api/**", (r) => r.abort("internetdisconnected")); else await page.unroute("**/api/**"); };
   const pressNotesFast = async (n) => { await inEdit(); await pickFirst(); for (let k = 0; k < n; k++) await page.keyboard.press("ArrowUp"); };
+
+  // ---- Task 15: a set list's piece edited in place on the stand.  Counts, at full speed.
+  if (setlist) {
+    const settle = (ms = 600) => page.waitForTimeout(ms);
+    const where = async () => (await attr(".viewer", "data-where")) ?? "";
+    // The mode buttons on the screen: the resting layers hold theirs too, moved off it.
+    const onScreen = (m) => page.evaluate((m) => [...document.querySelectorAll(`[data-piece-mode-button="${m}"]`)].map((b) => b.getBoundingClientRect())
+      .filter((r) => r.width && r.bottom > 0 && r.top < innerHeight).map((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 })), m);
+    const barUp = async () => { if ((await onScreen("play")).length) return; const m = await pinchAt(); await page.touchscreen.tap(m.x, m.y); await settle(); };
+    const tapMode = async (m) => { await barUp(); const [b] = await onScreen(m); if (!b) throw new Error(`no ${m} button on the screen`); await page.touchscreen.tap(b.x, b.y); await settle(400); };
+    await page.goto(`${base}/#/play/${list}`);
+    await page.reload();
+    await page.waitForSelector(".piece .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 });
+    await settle(2500);
+    const turnToEntry = async (n) => {
+      for (let t = 0; t < 40 && !new RegExp(`^Page.* ${n + 1} of 2 in `).test(await where()); t++) { await page.keyboard.press("PageDown"); await settle(400); }
+    };
+    await turnToEntry(1);
+    // The second piece played: its drawing given the device's editor, then
+    // the desk's page and Edit's session made ready while Play stands still.
+    const second = (await call("GET", `/api/pieces/${piece}`)).current_version_id;
+    for (let t = 0; t < 120 && !asked.some(([, p]) => p === `/api/versions/${second}/edit/desk`); t++) await settle(250);
+    await settle(3500);
+    await barUp();
+    check("Edit on the set list's second piece draws nothing and fetches nothing", await switchCost("edit"), { drawn: 0, requests: 0 });
+    check("in Edit the address names the set list's entry", page.url().endsWith(`#/play/${list}/1/edit`), true);
+    check("Edit uses the entry's own drawing: no second drawing of a piece", Number(await attr(".piece", "data-drawings")) <= 2, true);
+    await writeOneNote(); await tapMode("play");
+    check("back in Play the set list is on the entry that was edited, with the edit", [/2 of 2/.test(await where()), await noteVisibleInPlay()], [true, true]);
+    check("back in Play the address is the set list's, as it was opened", page.url().endsWith(`#/play/${list}`), true);
+    await page.screenshot({ path: `${out}/setlist-after-edit.png` });
+    await page.keyboard.press("ArrowLeft"); await settle(400); await page.keyboard.press("ArrowLeft"); await settle(400);
+    await tapMode("edit");
+    for (let t = 0; t < 60 && !/^Saved 1 change/.test((await history(piece))[0] ?? ""); t++) await settle(250);
+    check("Edit on another entry opens that entry, and the first one's edit was sent",
+      [await attr(".piece", "data-entry"), /^Saved 1 change/.test((await history(piece))[0] ?? "")], ["0", true]);
+    await tapMode("check"); await settle();
+    check("Check on a set list's entry checks that entry, the address naming it", [await attr(".piece", "data-piece-mode"), page.url().endsWith(`#/play/${list}/0/check`)], ["check", true]);
+    await page.keyboard.press("PageDown"); await settle(400); await page.keyboard.press("PageDown"); await settle(400);
+    check("Check's turns stay inside its piece", [await attr(".piece", "data-piece-mode"), await attr(".piece", "data-entry")], ["check", "0"]);
+    await tapMode("play");
+    await turnToEntry(1); await page.keyboard.press("PageUp"); await settle(400);
+    await barUp();
+    check("a set list's card offers only Play", [/^Next piece/.test(await where()), (await onScreen("edit")).length, (await onScreen("play")).length], [true, 0, 1]);
+  }
 
   // A piece with a stretch of empty bars, which Play prints as one rest.
   const rested = await (async () => {

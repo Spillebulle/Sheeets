@@ -12558,3 +12558,34 @@ where said), not the tablet's:
   opens is followed too (checked against the walk server with a made-up
   worker result).
 
+## One screen for a piece: Edit and Check on a set list's entry (2026-12-06)
+
+PC figures (Edge headless, this PC), not the tablet's.
+
+- On a set list the modes are those of what is on the stand
+  (`modesFor(entry.piece)`): the card before a piece is only played, and
+  Check's pedal keys turn only inside its piece (a turn onto the card would
+  have dropped Check to Play). Edit and Check use the entry's own drawing and
+  session; the address is `play/<list>/<entry>/edit|check`, and back in Play it
+  is the set list's as it was opened.
+- **Edit is made ready for an entry in idle time, never on a turn.** Before,
+  Edit's session and the desk's page followed the entry on the stand at once,
+  so a turn onto the next piece of a set list unmounted Edit and put the next
+  piece's page on the desk (a Verovio page laid out) in the turn's frame. Now
+  the entry Edit is ready for (`edited`) moves with the desk's page, once Play
+  has stood still for 1 s and the device is idle, or at once when Edit is
+  entered sooner. mode-switch `--setlist`: Edit on the second piece after
+  3.5 s still, 0 drawn and 0 requests; at most one drawing a piece.
+- **Resting Edit and Check without `inert` and without a trap**
+  (`lib/piece/pastlayer.ts`). Task 14's guard sent focus back to
+  `relatedTarget`, so forward Tab never got past a resting layer, and with no
+  `relatedTarget` focus fell to the body. Focus that Tab brings into a resting
+  layer (`aria-hidden="true"`) now goes on to the next control after it, or
+  the one before it for Shift+Tab, round the document's ends. The editor's
+  `inert` went the same way (about 15 ms more at x6 at the switch, Task 12).
+  mode-switch: 30 Tabs in Play reach 13 controls, none in a resting layer,
+  none the body.
+- mode-switch `--setlist`, x6, 800 x 1280, touch: -> edit 34 ms frame, ->
+  check 57, -> play 42; 0 drawn, 0 requests. Turn frames by key, Play 29 60
+  11 32 16 39, Check 2 11 11 7 9 7.
+

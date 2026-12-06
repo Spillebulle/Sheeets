@@ -346,7 +346,11 @@
 
   /** Where Play is, for the mode that comes next; and how large a page of the reading is shown alone there. */
   export function place(): PlayPlace {
-    return { entry: leaf?.entry ?? 0, page: leaf?.kind === "page" ? leaf.page : 1, surface: entry ? surfaceOf(entry) : "score", zoom: check ? WHOLE : zoom, two };
+    // (until the stand has turned to the entry it opens on, that entry: not
+    // the first, which a set list's leaves begin with while they are made)
+    if (!placed) return { entry: entries.start, page: 1, surface: "score", zoom: WHOLE, two: false, card: false };
+    return { entry: leaf?.entry ?? 0, page: leaf?.kind === "page" ? leaf.page : 1, surface: entry ? surfaceOf(entry) : "score", zoom: check ? WHOLE : zoom, two,
+      card: leaf?.kind === "card" };
   }
   export function deskSize() { return { size: (aspect: number) => size(aspect, two ? 2 : 1), paper: cur.paper }; }
 
@@ -477,11 +481,11 @@
   }
   // Opened the first time Play is shown: Edit and Check opened straight from
   // a link do not wait for the stand's drawing, nor pay for it (Task 9 fix round 1).
-  let opened = false;
+  let opened = false, placed = $state(false);
   $effect(() => {
     if (opened || !frame || !opens) return;
     opened = true;
-    untrack(() => { entries.open(measure, settled, entries.start).then((got) => { if (!gone) at = leafOf(all, got.entry, got.page); }); });
+    untrack(() => { entries.open(measure, settled, entries.start).then((got) => { if (!gone) { at = leafOf(all, got.entry, got.page); placed = true; } }); });
   });
   let gone = false; $effect(() => () => { gone = true; });     // gone: what is answered late is nobody's
   // A piece of a set list is drawn once a turn can reach it (`Entries.reach`), not at open.

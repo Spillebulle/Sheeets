@@ -37,7 +37,7 @@
   import { Entries } from "../lib/piece/entries.svelte";
   import { centreOf, deskPage, deskZoomOf, scrollFor, storedOf, type PlayPlace } from "../lib/piece/handover";
   import { modeKey, modesFor, settledMode } from "../lib/piece/modes";
-  import { addressOf, type Mode, type PieceRoute } from "../lib/piece/route";
+  import { addressOf, setlistAddress, type Mode, type PieceRoute } from "../lib/piece/route";
   import Ask from "../components/edit/Ask.svelte";
   import CheckLayout, { type Hole } from "../components/piece/CheckLayout.svelte";
   import CheckSidebar from "../components/piece/CheckSidebar.svelte";
@@ -76,16 +76,26 @@
   let hole = $state<Hole | null>(null);
   let editedBar = $state.raw<Bar | null>(null);
 
-  const at = $derived(stand?.place().entry ?? 0);
+  const place = $derived<PlayPlace | null>(stand?.place() ?? null);
+  const at = $derived(place?.entry ?? 0);
   const entry = $derived(entries.list[at] ?? null);
   // A piece's own row is asked for when the screen is made, so that Edit and
   // Check opened from a link mount at once, not after Play's open (Task 9 fix round 1).
   const piece = $derived(entry?.piece ?? (opened.kind === "piece" ? entries.row : null));
-  const modes = $derived<Mode[]>(piece ? modesFor(piece) : ["play"]);
+  // On a set list, what is on the stand: the entry's piece, or the card before it, which is only played.
+  const onStand = $derived(place?.card ? { card: true as const } : piece);
+  const modes = $derived<Mode[]>(onStand ? modesFor(onStand) : ["play"]);
   // The mode shown: the one asked for, or Play where the piece does not offer
   // it.  A piece's mode is taken as asked until its row says otherwise; a set
   // list's entry is Play until it is here.
-  const mode = $derived<Mode>(piece ? settledMode(route.mode, piece) : opened.kind === "piece" ? route.mode : "play");
+  const mode = $derived<Mode>(onStand ? settledMode(route.mode, onStand) : opened.kind === "piece" ? route.mode : "play");
+  // The entry Edit is made ready for: its page on the desk, its session, its
+  // Edit.  It follows the stand in idle time once Play stands still, or at
+  // once when Edit is entered, never on a turn: a set list's turn to another
+  // piece mounts and lays out nothing (Task 15).  -1: the stand's, until then.
+  let editedAt = $state(-1);
+  const edited = $derived(entries.list[editedAt < 0 ? at : editedAt] ?? null);
+  const editedSave = $derived(edited ? editing.saves.get(edited.pieceId) ?? null : null);
   const pieceId = $derived(piece?.id ?? (opened.kind === "piece" ? opened.pieceId : ""));
   const editingInCheck = $derived(mode === "check" && checkEditing);
   // The stand is told it is in Check through state set by an effect, not by
@@ -142,14 +152,16 @@
   });
   $effect(() => () => { stopReading?.(); stopReading = null; readingOf = ""; });
 
+  // A set list's address names its entry in Edit and Check, and is as it was opened in Play.
+  const openedAddress = untrack(() => location.hash.replace(/^#\/?/, ""));
   const addressFor = (to: Mode): string => (route.kind === "piece"
     ? addressOf({ ...route, mode: to, doubt: to === route.mode ? route.doubt : "", version: to === "play" ? route.version : "" })
-    : addressOf({ ...route, entry: at, mode: to }));
+    : opened.kind === "setlist" ? setlistAddress({ address: openedAddress, route: opened }, at, to) : "");
 
   // A mode asked for that the piece does not offer: the address says Play.
   // (A set list's `play/s1` stays as it is: only a change of mode is replaced.)
   $effect(() => {
-    if (piece && mode !== route.mode) untrack(() => replaceRoute(addressFor(mode)));
+    if (onStand && mode !== route.mode) untrack(() => replaceRoute(addressFor(mode)));
   });
 
   /** The bar last seen on the reading, as the drawing numbers its bars. */
@@ -168,7 +180,6 @@
   // Edit entered sooner than that draws its page in the change instead.  On
   // the original, it is the page of the bar last seen.
   const STILL_MS = 1000;
-  const place = $derived<PlayPlace | null>(stand?.place() ?? null);
   let down = 0;
   $effect(() => {
     const press = () => { down++; }, lift = () => { down = Math.max(0, down - 1); };
@@ -184,15 +195,16 @@
   });
   $effect(() => {
     const p = place, d = entry?.drawing;
-    if (!p || !d || ((mode === "edit" || editingInCheck) && session)) return;
+    // (a set list's card: nothing to edit there; the piece before it stays ready)
+    if (!p || !d || p.card || ((mode === "edit" || editingInCheck) && session)) return;
     void d.starts; void d.pages;
     let timer: ReturnType<typeof setTimeout> | undefined, idle = 0;
     const ready = () => untrack(() => {
       const to = Math.min(Math.max(1, deskPage(p, d.starts, bookmarkBar())), Math.max(1, d.pages));
       // as large as Play's, already: a page laid out again at another width at the change was most of it
       const zoom = mode === "play" ? deskZoomOf(p.surface === "score" ? p.zoom : { z: 1, x: 0, y: 0 }) : deskZoom;
-      if (to === deskAt && zoom === deskZoom) return;
-      deskAt = to; deskZoom = zoom;
+      if (to === deskAt && zoom === deskZoom && editedAt === p.entry) return;
+      editedAt = p.entry; deskAt = to; deskZoom = zoom;
       performance.mark?.("sheeets-desk-made-ready");
     });
     const whenIdle = () => {
@@ -206,18 +218,19 @@
   // Edit's session, and Edit itself mounted, resting: at once when Edit is
   // wanted, otherwise once Play has shown its page and the device is idle, so
   // that entering Edit later only shows it.  Another piece of a set list has
-  // its own.
+  // its own, on its own drawing (`Editing.sessionOf`), once it is the one
+  // Edit is ready for (`edited`).
   $effect(() => {
-    const e = entry;
+    const e = edited;
     untrack(() => { if (e && session && session !== editing.session(e.pieceId)) session = editing.session(e.pieceId); });
   });
   $effect(() => {
-    const e = entry;
-    if (!e?.drawing || !e.version || session || !modes.includes("edit")) return;
+    const e = edited;
+    if (!e?.drawing || !e.version || !e.piece || session || !modesFor(e.piece).includes("edit")) return;
     if (mode === "edit") { untrack(() => { session = editing.sessionOf(e); }); return; }
     let idle = 0;
     const later = setTimeout(() => {
-      const make = () => untrack(() => { if (!session && entry === e) session = editing.sessionOf(e); });
+      const make = () => untrack(() => { if (!session && edited === e) session = editing.sessionOf(e); });
       idle = typeof requestIdleCallback === "function" ? requestIdleCallback(make, { timeout: 3000 }) : (make(), 0);
     }, 1500);
     return () => { clearTimeout(later); if (idle) cancelIdleCallback(idle); };
@@ -254,12 +267,15 @@
   });
 
   function toDesk() {
-    const p = stand?.place(), d = entry?.drawing, box = stack?.scrollBox(), rect = stack?.standRect();
+    const p = stand?.place(), box = stack?.scrollBox(), rect = stack?.standRect();
     if (!p) return;
+    // Edit on the entry on the stand, with its own session, now if it was not made ready for it.
+    const e = entries.list[p.entry] ?? null, d = e?.drawing;
+    if (editedAt !== p.entry) editedAt = p.entry;
+    if (e) session = (d && e.version ? editing.sessionOf(e) : null) ?? editing.session(e.pieceId);
     if (d) deskAt = Math.min(Math.max(1, deskPage(p, d.starts, bookmarkBar())), Math.max(1, d.pages || 1));
     const middle = p.surface === "score" && box && rect ? centreOf(p.zoom, { width: box.clientWidth, height: box.clientHeight }, rect) : { fx: 0, fy: 0 };
     deskZoom = deskZoomOf(p.surface === "score" ? p.zoom : { z: 1, x: 0, y: 0 });
-    if (entry?.drawing && entry.version && !session) session = editing.sessionOf(entry);
     // The page drawn and laid out for this is the one shown, in this frame:
     // Edit's own page from last time would be drawn again first.
     if (session && d) {
@@ -304,10 +320,12 @@
     const to = modeKey(e, mode === "edit" || editingInCheck);
     if (to) { e.preventDefault(); onmode(to); return; }
     // Check's pages turn with the keys a pedal sends; its doubts' keys are the sidebar's.
+    // Inside its piece: a set list's next piece is turned to in Play.
     if (mode === "check" && !checkEditing && !e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "PageDown" || e.key === "PageUp")
       && !(e.target as HTMLElement | null)?.closest("input, textarea, select")) {
       e.preventDefault();
-      void stand?.turnBy(e.key === "PageDown" ? 1 : -1);
+      const by = e.key === "PageDown" ? 1 : -1, p = place;
+      if (p && (by > 0 ? p.page < (entry?.drawing?.pages || 1) : p.page > 1)) void stand?.turnBy(by);
     }
   }
 
@@ -317,8 +335,8 @@
   // The desk's page: Edit's own while it edits (in Edit, or in Check with
   // editing on), the drawing's otherwise.
   const editNow = $derived(mode === "edit" || editingInCheck);
-  const desk = $derived(entry?.drawing && stand ? {
-    page: editNow && session?.preview ? session.preview.page : deskAt, drawing: entry.drawing,
+  const desk = $derived(edited?.drawing && stand ? {
+    page: editNow && session?.preview ? session.preview.page : deskAt, drawing: edited.drawing,
     preview: editNow ? session?.preview ?? null : null,
     extras: { ...stand.deskSize(), edit: editNow && surface ? surface.editing() : null },
   } : null);
@@ -689,10 +707,10 @@
   <!-- Edit's room: the screen, or in Check with editing on, the music's room -->
   <div class="edit-room" style:top={editingInCheck && hole ? `${hole.top}px` : null} style:left={editingInCheck && hole ? `${hole.left}px` : null}
     style:right={editingInCheck && hole ? `${hole.right}px` : null} style:bottom={editingInCheck && hole ? `${hole.bottom}px` : null}>
-    {#if session && autosave && piece && entry?.drawing}
-      <EditSurface bind:this={surface} {session} {autosave} {piece} prefs={entries.prefsAll} active={editNow} bind:side drawing={entry.drawing}
-        sheet={() => stack?.deskSheetOf() ?? null} page={deskAt} {doubt} hasCheck={modes.includes("check")} bind:zoom={deskZoom} bind:inset head={editBar} {onmode}
-        onbar={(b) => (editedBar = b)} onsave={() => void editing.flush(pieceId)} />
+    {#if session && editedSave && edited?.piece && edited.drawing}
+      <EditSurface bind:this={surface} {session} autosave={editedSave} piece={edited.piece} prefs={entries.prefsAll} active={editNow} bind:side drawing={edited.drawing}
+        sheet={() => stack?.deskSheetOf() ?? null} page={deskAt} {doubt} hasCheck={modesFor(edited.piece).includes("check")} bind:zoom={deskZoom} bind:inset head={editBar} {onmode}
+        onbar={(b) => (editedBar = b)} onsave={() => void editing.flush(edited?.pieceId ?? pieceId)} />
     {:else if editNow}
       <div class="over">{@render editBar({ tools: noTools, sub: "" })}<p class="gate">Opening…</p></div>
     {/if}

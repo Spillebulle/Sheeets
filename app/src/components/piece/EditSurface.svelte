@@ -43,6 +43,7 @@
   import type { Drawing } from "../../lib/piece/drawing.svelte";
   import type { EditSession, Where } from "../../lib/piece/editsession.svelte";
   import { painted } from "../../lib/piece/editing.svelte";
+  import { keepOut } from "../../lib/piece/pastlayer";
   import { stateKey } from "../../lib/piece/kept";
   import Ask, { type Question } from "../edit/Ask.svelte";
   import Listen from "../edit/Listen.svelte";
@@ -1185,7 +1186,7 @@
   <SaveState line={autosave.line} changes={autosave.changes} />
 {/snippet}
 
-<div class="editor" class:resting={!active} inert={!active} aria-hidden={!active} data-desk-page={preview?.page} data-bar={barAt ? `${barAt.p}.${barAt.measure}` : ""} data-writing={write} data-busy={session.busy || session.redrawing}>
+<div class="editor" class:resting={!active} aria-hidden={!active} onfocusin={(e) => { if (!active) keepOut(e, e.currentTarget); }} data-desk-page={preview?.page} data-bar={barAt ? `${barAt.p}.${barAt.measure}` : ""} data-writing={write} data-busy={session.busy || session.redrawing}>
   <div class="top" bind:this={top}>{@render head({ tools, sub })}</div>
 
   <div class="hole">

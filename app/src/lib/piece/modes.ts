@@ -23,15 +23,18 @@ export function modeKeyName(to: Mode, shown: Mode): string {
 }
 
 type Has = Pick<Piece, "scan_pages" | "current_version_id">;
+/** What is on the stand: a piece, or in a set list the card before one. */
+export type OnStand = Has | { card: true };
 
 /** The modes a piece offers: one not read yet is only played, and Check needs
- *  the original to check against. */
-export function modesFor(piece: Has): Mode[] {
-  if (!piece.current_version_id) return ["play"];
-  return (piece.scan_pages ?? 0) > 0 ? ["play", "edit", "check"] : ["play", "edit"];
+ *  the original to check against.  A set list's card is only played. */
+export function modesFor(entry: OnStand): Mode[] {
+  if ("card" in entry) return ["play"];
+  if (!entry.current_version_id) return ["play"];
+  return (entry.scan_pages ?? 0) > 0 ? ["play", "edit", "check"] : ["play", "edit"];
 }
 
-/** The mode to show when `wanted` is asked for: that, or Play where the piece does not offer it. */
-export function settledMode(wanted: Mode, piece: Has): Mode {
-  return modesFor(piece).includes(wanted) ? wanted : "play";
+/** The mode to show when `wanted` is asked for: that, or Play where what is on the stand does not offer it. */
+export function settledMode(wanted: Mode, entry: OnStand): Mode {
+  return modesFor(entry).includes(wanted) ? wanted : "play";
 }

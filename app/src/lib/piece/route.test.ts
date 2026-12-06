@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addressOf, pieceRoute, redirectOf } from "./route";
+import { addressOf, pieceRoute, redirectOf, setlistAddress, type PieceRoute } from "./route";
 
 describe("piece addresses", () => {
   it("an old link to correct a doubt lands in Edit at that doubt", () => {
@@ -28,5 +28,15 @@ describe("piece addresses", () => {
   });
   it("a set list with no entry starts at the first", () => {
     expect(pieceRoute(["play", "s1"])).toEqual({ kind: "setlist", setlistId: "s1", entry: 0, mode: "play" });
+  });
+  it("a set list names the entry on the stand in Edit and Check, and stays as opened in Play", () => {
+    const opened = { address: "play/s1", route: pieceRoute(["play", "s1"]) as Extract<PieceRoute, { kind: "setlist" }> };
+    expect(setlistAddress(opened, 1, "edit")).toBe("play/s1/1/edit");
+    expect(setlistAddress(opened, 0, "check")).toBe("play/s1/0/check");
+    expect(setlistAddress(opened, 1, "play")).toBe("play/s1");
+  });
+  it("a set list opened straight into Edit goes back to Play on the entry it was opened at", () => {
+    const opened = { address: "play/s1/2/edit", route: pieceRoute(["play", "s1", "2", "edit"]) as Extract<PieceRoute, { kind: "setlist" }> };
+    expect(setlistAddress(opened, 0, "play")).toBe("play/s1/2");
   });
 });

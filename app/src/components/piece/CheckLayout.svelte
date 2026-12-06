@@ -14,8 +14,8 @@
   // nothing inherited changes under it: `inert` is inherited, and turning it
   // off restyled the whole of Check at the entry (1.8 ms at full speed on the
   // PC with 150 doubts, 1,395 elements; review I4), where `aria-hidden` cost
-  // nothing measurable.  So resting it is hidden from screen readers, and a
-  // key that would move into it is sent back out (`keepOut`).
+  // nothing measurable.  So resting it is hidden from screen readers, and
+  // focus that Tab brings into it is moved on past it (`pastlayer.keepOut`).
   //
   // Sizes, from the plan: wider than 1279 and taller than 820 px, the
   // original 31 %, the music, and the sidebar; lying smaller, the original
@@ -30,6 +30,7 @@
   import { ChevronDown, ChevronUp, ZoomIn, ZoomOut } from "@lucide/svelte";
   import type { PageIndex } from "../../lib/marks";
   import type { Span } from "../../lib/piece/stack";
+  import { keepOut } from "../../lib/piece/pastlayer";
   import { pinches } from "../../lib/touch";
 
   let { active, editing = false, head, scan, tools, sidebar, boxes, page, named = "", ontapbar, onplace, hole = $bindable(null) }: {
@@ -100,21 +101,16 @@
     if (b) ontapbar({ first: b[1], last: b[1] }, b[2]);
     else onplace?.({ x, y });
   }
-  /** Resting, a control of Check reached by the keyboard gives the focus back
-   *  to the screen, as `inert` would have kept it out. */
-  function keepOut(e: FocusEvent) {
-    if (active) return;
-    (e.target as HTMLElement | null)?.blur?.();
-    const back = e.relatedTarget as HTMLElement | null;
-    if (back && !root?.contains(back)) back.focus({ preventScroll: true });
-  }
+  /** Resting, a control of Check reached by the keyboard passes the focus on
+   *  past Check, the way it was going, as `inert` would have (`pastlayer.ts`). */
+  function rest(e: FocusEvent) { if (!active && root) keepOut(e, root); }
   /** Bring what is marked on the original into sight. */
   export function showMark() { sheet?.querySelector("[data-mark]")?.scrollIntoView?.({ block: "center", inline: "nearest" }); }
   /** Show the original where it and the reading share one place. */
   export function toOriginal() { swap = "original"; }
 </script>
 
-<div class="check" class:resting={!active} class:folded={folded && !editing} class:editing class:list-open={listOpen} bind:this={root} data-check data-swap={swap} aria-hidden={!active} onfocusin={keepOut}>
+<div class="check" class:resting={!active} class:folded={folded && !editing} class:editing class:list-open={listOpen} bind:this={root} data-check data-swap={swap} aria-hidden={!active} onfocusin={rest}>
   <div class="head">{@render head()}</div>
   <div class="body">
     <div class="swap seg" role="group" aria-label="Shown here">
