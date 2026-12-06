@@ -144,19 +144,30 @@
 </div>
 
 <style>
-  .work { display: flex; flex-direction: column; gap: var(--s2); margin-top: var(--s2); cursor: default; }
+  /* Sized by its own width (a container): the versions side by side where
+     both fit at a readable size, stacked in a narrower place (the owner on
+     beta.5: "the two reading comparisons side by side instead of above each
+     other"). */
+  .work { display: flex; flex-direction: column; gap: var(--s2); margin-top: 6px; cursor: default; container-type: inline-size; }
   .strip { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
-  .place { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+  .place { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .place + .place { padding-top: var(--s2); border-top: 1px solid var(--line-soft); }
   .words { overflow-wrap: anywhere; }
   .version { display: flex; flex-direction: column; gap: 4px; }
-  .larger { height: 32px; width: 36px; padding: 0; justify-content: center; }
+  .larger { height: var(--h-button); width: var(--h-button); padding: 0; justify-content: center; }
   .hint { margin: 0; font-size: var(--text-small); color: var(--text-muted); }
   .ask { margin: var(--s1) 0 0; font-size: var(--text-control); color: var(--text-strong); font-weight: 600; }
-  .cards { display: grid; gap: var(--s2); grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); }
+  .cards { display: grid; gap: var(--s2); grid-template-columns: minmax(0, 1fr); }
+  /* Two bars of music side by side from 320 px: each about 150 px wide, as
+     wide as a bar is drawn in the reading on the tablet upright. */
+  @container (min-width: 320px) {
+    .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .place:has(.version + .version) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .place:has(.version + .version) > :not(.version) { grid-column: 1 / -1; }
+  }
   .choice {
     display: flex; flex-direction: column; gap: 6px; text-align: left; font: inherit; color: var(--text);
-    padding: var(--s2); min-height: 96px; cursor: pointer;
+    padding: 6px; cursor: pointer;
     background: var(--window); border: 1px solid var(--line); border-radius: var(--r-card);
     transition: border-color var(--t-hover), box-shadow var(--t-hover);
   }
@@ -164,9 +175,10 @@
   .choice:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-ring); }
   .choice.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-tint); }
   .choice:disabled { opacity: .6; cursor: progress; }
-  .top { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+  .top { display: flex; align-items: baseline; gap: 4px 6px; flex-wrap: wrap; }
   .name { color: var(--text-strong); font-size: var(--text-control); font-weight: 600; }
-  .sub { color: var(--text-dim); font-size: var(--text-tiny); margin-left: auto; }
+  /* (on a line of its own: two versions side by side keep their music level) */
+  .sub { color: var(--text-dim); font-size: var(--text-tiny); flex-basis: 100%; }
   kbd {
     font-family: var(--font-figure); font-size: var(--text-tiny); line-height: 1; padding: 3px 5px;
     border: 1px solid var(--line); border-radius: var(--r-tight); color: var(--text-muted); background: var(--chrome);
@@ -181,11 +193,12 @@
   .diff { display: flex; align-items: center; gap: 6px; font-size: var(--text-tiny); color: var(--text-muted); }
   .diff i { width: 8px; height: 8px; border-radius: 50%; background: var(--differs); display: inline-block; }
   .other { display: flex; flex-wrap: wrap; gap: var(--s2); }
-  .other .btn { min-height: 40px; padding: 0 var(--s3); gap: 6px; flex: 1 1 auto; justify-content: center; }
+  .other .btn { min-height: var(--h-button); height: auto; padding: 0 var(--s2); gap: 6px; flex: 1 1 auto; justify-content: center; }
   .other.plain .btn { flex: 1 1 96px; }
   .other .btn.on { background: var(--control); color: var(--text-strong); border-color: var(--accent); }
-  .fix { align-self: flex-start; min-height: 36px; gap: 6px; }
-  :global(html.tablet) .other .btn { min-height: 46px; }
-  :global(html.tablet) .larger { height: 40px; width: 44px; }
+  .fix { align-self: flex-start; min-height: var(--h-button); gap: 6px; }
+  /* A finger's size on a touch device: the house's touch row (--h-nav, 38 px at web scale). */
+  :global(html.tablet) .other .btn, :global(html.tablet) .fix { min-height: var(--h-nav); }
+  :global(html.tablet) .larger { height: var(--h-nav); width: var(--h-nav); }
   :global(html.tablet) kbd { display: none; }          /* a touch screen has no keys to hint at */
 </style>

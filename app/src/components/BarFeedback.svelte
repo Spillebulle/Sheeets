@@ -145,14 +145,15 @@
 </div>
 
 <style>
-  .bar-feedback { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3); }
+  .bar-feedback { display: flex; flex-direction: column; gap: 6px; }
   .where { color: var(--text-strong); font-size: var(--text-heading); font-weight: 600; display: flex; gap: var(--s2); align-items: baseline; }
   .dim { color: var(--text-dim); font-size: var(--text-small); font-weight: 400; }
   .hint { margin: 0; color: var(--text-muted); font-size: var(--text-small); }
   .answers { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s2); }
-  /* Sized for a finger at a music stand, not a pointer at a desk. */
+  /* A button's height at a desk, the house's touch row on a touch device
+     (the owner on beta.5: "make the right wrong etc. buttons smaller"). */
   .big {
-    min-height: 48px; border-radius: var(--r-ctl); border: 1px solid var(--line);
+    min-height: var(--h-button); border-radius: var(--r-ctl); border: 1px solid var(--line);
     background: transparent; color: var(--text); font: var(--text-control) var(--font-ui);
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;
   }
@@ -161,11 +162,13 @@
   .big.good { background: var(--good-bg); color: var(--good); border-color: var(--good); }
   .big.critical { background: var(--critical-bg); color: var(--critical); border-color: var(--critical); }
   .big.on { background: var(--caution-bg); color: var(--caution); border-color: var(--caution); }
-  .wide { width: 100%; justify-content: center; min-height: 36px; height: auto; white-space: normal; padding: 6px 12px; }
+  .wide { width: 100%; justify-content: center; min-height: var(--h-button); height: auto; white-space: normal; padding: 4px 12px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chips .btn { min-height: 36px; height: auto; }
+  .chips .btn { min-height: var(--h-button); height: auto; }
   .note { display: flex; gap: var(--s2); }
-  .note .field, .note .btn { height: 36px; }
+  .note .field, .note .btn { height: var(--h-field); }
+  :global(html.tablet) .big, :global(html.tablet) .wide, :global(html.tablet) .chips .btn { min-height: var(--h-nav); }
+  :global(html.tablet) .note .field, :global(html.tablet) .note .btn { height: var(--h-nav); }
   .said { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); font-size: var(--text-small); color: var(--text); border-top: 1px solid var(--line-soft); padding-top: 6px; }
   .said .btn { height: 24px; padding: 0 6px; }
 </style>

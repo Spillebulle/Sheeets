@@ -63,7 +63,7 @@
 <style>
   .row {
     position: relative; display: flex; align-items: flex-start; gap: var(--s2);
-    padding: 10px var(--s3); border-bottom: 1px solid var(--line-soft); cursor: pointer;
+    padding: 6px var(--s3); border-bottom: 1px solid var(--line-soft); cursor: pointer;
   }
   /* (no hover look on a touch device: app.css says why) */
   :global(:where(html:not(.tablet))) .row:hover { background: var(--control-hover); }
@@ -86,5 +86,6 @@
   .words summary { cursor: pointer; font-size: var(--text-tiny); color: var(--text-dim); }
   .detail, .suggestion { margin: 6px 0 0; font-size: var(--text-small); color: var(--text); overflow-wrap: anywhere; }
   .suggestion { font-family: var(--font-figure); font-size: var(--text-tiny); color: var(--text-muted); }
-  :global(html.tablet) .row { padding: 14px var(--s3); }
+  /* (two lines of text and this keep a row above the house's touch row, 38 px) */
+  :global(html.tablet) .row { padding: 8px var(--s3); }
 </style>

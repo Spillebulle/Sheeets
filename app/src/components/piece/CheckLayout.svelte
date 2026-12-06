@@ -114,21 +114,24 @@
 <div class="check" class:resting={!active} class:folded={folded && !editing} class:editing class:list-open={listOpen} bind:this={root} data-check data-swap={swap} aria-hidden={!active} onfocusin={rest}>
   <div class="head">{@render head()}</div>
   <div class="body">
-    <div class="swap seg" role="group" aria-label="Shown here">
-      <button class:on={swap === "original"} aria-pressed={swap === "original"} onclick={() => (swap = "original")} data-swap-to="original">Original</button>
-      <button class:on={swap === "reading"} aria-pressed={swap === "reading"} onclick={() => (swap = "reading")} data-swap-to="reading">Reading</button>
+    <!-- The swap, and the original's own tools beside it while it is shown: one row, where the
+         original had a head of its own under the swap saying "Original" again (Task 22). -->
+    <div class="swap-row">
+      <div class="swap seg" role="group" aria-label="Shown here">
+        <button class:on={swap === "original"} aria-pressed={swap === "original"} onclick={() => (swap = "original")} data-swap-to="original">Original</button>
+        <button class:on={swap === "reading"} aria-pressed={swap === "reading"} onclick={() => (swap = "reading")} data-swap-to="reading">Reading</button>
+      </div>
+      {#if scan}
+        <span class="o-tools" class:off={swap !== "original"} aria-hidden={swap !== "original"}>
+          <button class="btn ghost" disabled={zoom <= 1} onclick={() => (zoom = Math.max(1, zoom - 0.5))} title="Smaller." aria-label="The original smaller"><ZoomOut size={16} strokeWidth={1.5} /></button>
+          <button class="btn ghost" disabled={zoom >= 4} onclick={() => (zoom = Math.min(4, zoom + 0.5))} title="Larger." aria-label="The original larger"><ZoomIn size={16} strokeWidth={1.5} /></button>
+          {@render tools?.()}
+        </span>
+      {/if}
     </div>
     <div class="room" bind:this={room} aria-hidden="true"></div>
     {#if scan}
-      <section class="original" data-scan>
-        <div class="o-head">
-          <span class="eyebrow">Original</span>
-          <span class="o-tools">
-            <button class="btn ghost" disabled={zoom <= 1} onclick={() => (zoom = Math.max(1, zoom - 0.5))} title="Smaller." aria-label="The original smaller"><ZoomOut size={16} strokeWidth={1.5} /></button>
-            <button class="btn ghost" disabled={zoom >= 4} onclick={() => (zoom = Math.min(4, zoom + 0.5))} title="Larger." aria-label="The original larger"><ZoomIn size={16} strokeWidth={1.5} /></button>
-            {@render tools?.()}
-          </span>
-        </div>
+      <section class="original" data-scan aria-label="The original">
         <div class="o-box" bind:this={box}>
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <div class="sheet" bind:this={sheet} style:width={`${zoom * 100}%`} onclick={tap}>{@render scan()}</div>
@@ -162,24 +165,26 @@
   .body { flex: 1; min-height: 0; display: grid; grid-template: "swap" auto "main" 1fr "side" 45% / 1fr; }
   .folded .body { grid-template-rows: auto 1fr auto; }
   .room { grid-area: main; min-height: 0; }
-  .swap { grid-area: swap; pointer-events: auto; justify-self: start; margin: 6px 8px; background: var(--chrome); }
-  .swap button { height: 36px; padding: 0 14px; }
+  .swap-row { grid-area: swap; pointer-events: auto; display: flex; align-items: center; justify-content: space-between; gap: var(--s2);
+    min-height: var(--h-toolbar); padding: 0 var(--s2); background: var(--chrome); border-bottom: 1px solid var(--line); }
+  .swap button { height: var(--h-button); padding: 0 var(--s3); font-size: var(--text-control); }
   .original { grid-area: main; min-width: 0; min-height: 0; display: flex; flex-direction: column; pointer-events: auto; background: var(--chrome); z-index: 1; }
   .check[data-swap="reading"] .original { visibility: hidden; pointer-events: none; }
-  .o-head { flex: none; min-height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 4px var(--s3); border-bottom: 1px solid var(--line); }
-  .o-tools { display: flex; align-items: center; gap: 2px; color: var(--text-muted); }
-  .o-tools :global(.btn) { height: 36px; min-width: 36px; padding: 0 8px; justify-content: center; }
+  .o-tools { display: flex; align-items: center; gap: 2px; color: var(--text-muted); min-width: 0; }
+  .o-tools.off { visibility: hidden; }
+  .o-tools :global(.btn) { height: var(--h-button); min-width: var(--h-button); padding: 0 8px; justify-content: center; }
+  :global(html.tablet) .swap button, :global(html.tablet) .o-tools :global(.btn) { height: var(--h-nav); min-width: var(--h-nav); }
   /* The original is content, not chrome: paper-white in both themes. */
   .o-box { flex: 1; min-height: 0; overflow: auto; background: #FFFFFF; touch-action: pan-x pan-y; overscroll-behavior: contain; }
   .sheet { position: relative; cursor: pointer; }
   .side { grid-area: side; min-width: 0; min-height: 0; display: flex; flex-direction: column; pointer-events: auto; background: var(--chrome); border-top: 1px solid var(--line); }
   .side-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .folded .side-body { display: none; }
-  .fold { flex: none; display: flex; align-items: center; gap: var(--s2); min-height: 44px; padding: 0 var(--s3); border: 0; border-bottom: 1px solid var(--line-soft);
+  .fold { flex: none; display: flex; align-items: center; gap: var(--s2); min-height: var(--h-panelhead); padding: 0 var(--s3); border: 0; border-bottom: 1px solid var(--line-soft);
     background: transparent; color: var(--text-strong); font: 600 var(--text-control) var(--font-ui); cursor: pointer; text-align: left; }
   .fold span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Correcting upright, the list folded: the top part alone, scrolling in
-     what it is given (the swap's row, about 48 px, above the music). */
+     what it is given (the swap's row, 44 px, above the music). */
   @media (orientation: portrait), (max-width: 699px) {
     .check.editing:not(.list-open) .body { grid-template-rows: auto 1fr fit-content(min(42%, calc(100% - 50vh - 50px))); }
     .editing:not(.list-open) .side-body :global(section.list) { display: none; }

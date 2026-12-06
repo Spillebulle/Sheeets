@@ -12921,3 +12921,36 @@ device (`html.tablet`, `lib/touch.ts`): `app.css` and every component's
 `:hover` rule go through `:where(html:not(.tablet))`, which keeps each rule's
 weight as it was. touch-walk checks that after a tap, a scroll and a pointer
 over a row no row but the picked doubt looks different from the rest.
+
+### G. Check's sidebar made compact
+
+The owner: "We can do a lot of work on compressing the doubt and check
+sidebar, for example the two reading comparisons side by side instead of
+above each other, make the right wrong etc. buttons smaller." Done in house
+style (`Design-Principles`, sections 0, 2.4, 5, 6.3-6.5, 7.6, 7.9, 7.16):
+
+- The versions to choose between stand side by side wherever the place they
+  are in is 320 px wide or more (a container query on the doubt's work area,
+  so the sidebar, the phone and the larger view each decide for themselves):
+  each bar then about 150 px wide or more. Stacked below that. The version's
+  line ("Right as it is", "Put this in the reading") is on a line of its own,
+  so the two bars stay level. "In the reading" and "Second reading" of a
+  doubt with nothing to choose go side by side the same way.
+- Every answer button, the field and "Correct this bar" are a button's
+  height (`--h-button`, 32 px at web scale) with a mouse, and the house's
+  touch row (`--h-nav`, 38 px) on a touch device (`html.tablet`); they were
+  40-48 px, and 46 on a tablet.
+- Tighter: padding 8 by 14 px in place of 14 all round, the bar's answers no
+  longer padded twice, list rows 6 px over and under (8 on a tablet: two
+  lines of text keep a row above 38 px), the list's head a panel head
+  (`--h-panelhead`), and the 2 px line under the top part 1 px (the house
+  has no 2 px lines but a selected card's).
+- The original's own head ("ORIGINAL", its zoom and pages) is gone: its
+  tools sit at the right of the swap's row while it is shown, which gives
+  the original 44 px more of the screen.
+
+Screenshots before and after at 800 x 1280, 1280 x 800, 390 x 844 and
+1440 x 900, dark and light, are kept outside the repository for the owner.
+Upright, the top part of the sidebar shows the bar, its answers and the
+doubt's question in about 300 px where it took about 330 for the bar and its
+answers alone.

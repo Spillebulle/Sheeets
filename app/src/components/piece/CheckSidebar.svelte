@@ -210,18 +210,18 @@
 
 <style>
   .sidebar { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .top { flex: 0 1 auto; max-height: 62%; overflow: auto; border-bottom: 2px solid var(--line); }
-  .pad { padding: var(--s3); }
+  .top { flex: 0 1 auto; max-height: 62%; overflow: auto; border-bottom: 1px solid var(--line); }
+  .pad { padding: var(--s2) var(--s3); }
   .row-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); color: var(--text-strong); font-size: var(--text-body); }
   .row-head.pad { padding-bottom: 0; }
   .which { flex: 1; min-width: 0; }
-  .fix { height: 42px; padding: 0 var(--s3); gap: 6px; flex: none; }
-  .shut { height: 36px; padding: 0 8px; flex: none; }
+  .fix { height: var(--h-button); padding: 0 var(--s3); gap: 6px; flex: none; }
+  .shut { height: var(--h-button); padding: 0 8px; flex: none; }
   .facts { padding-bottom: 0; }
   .fact { margin: 4px 0 0; font-size: var(--text-small); color: var(--text-muted); }
   .fact.warn { color: var(--caution); }
   .dim { color: var(--text-dim); }
-  .said { padding-bottom: var(--s2); }
+  .said { padding-top: 6px; }
   .doubt { padding: var(--s2) var(--s3); border-top: 1px solid var(--line-soft); }
   .d-title { color: var(--text-strong); font-size: var(--text-control); font-weight: 600; }
   .why { margin: 4px 0 0; color: var(--text); font-size: var(--text-small); overflow-wrap: anywhere; }
@@ -230,13 +230,13 @@
   .hint { margin: 0; color: var(--text-muted); font-size: var(--text-small); }
   .form { display: flex; flex-direction: column; gap: var(--s2); }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chips .btn, .note .btn, .note .field { min-height: 40px; height: auto; }
+  .chips .btn, .note .btn, .note .field { min-height: var(--h-button); height: auto; }
   form.note { display: flex; gap: var(--s2); }
 
   .list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .list-head { min-height: 44px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: 4px var(--s3);
+  .list-head { min-height: var(--h-panelhead); flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: 0 var(--s3);
     border-bottom: 1px solid var(--line); color: var(--text-muted); }
-  .list-head .btn { height: 36px; padding: 0 8px; }
+  .list-head .btn { height: var(--h-button); padding: 0 8px; }
   .rows { overflow: auto; flex: 1; min-height: 0; }
   .warnings { padding: 8px var(--s3); border-bottom: 1px solid var(--line-soft); background: var(--caution-bg); }
   .warn-title { color: var(--caution); font-size: var(--text-small); font-weight: 600; cursor: pointer; }
@@ -245,10 +245,12 @@
   p.note.bad { color: var(--critical); }
   .last { flex: none; display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; padding: 6px var(--s3); border-bottom: 1px solid var(--line-soft); background: var(--window); }
   .said-line { flex: 1; min-width: 140px; font-size: var(--text-small); color: var(--text); }
-  .last .btn { height: 36px; gap: 6px; }
-  .heading { padding: var(--s3) var(--s3) var(--s2); border-bottom: 1px solid var(--line-soft); background: var(--window); }
+  .last .btn { height: var(--h-button); gap: 6px; }
+  .heading { padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line-soft); background: var(--window); }
   .heading-title { font-size: var(--text-control); font-weight: 600; color: var(--text-strong); }
   .heading p { margin: 4px 0 0; font-size: var(--text-small); color: var(--text-muted); }
   .empty { color: var(--text-dim); padding: var(--s3); margin: 0; }
-  :global(html.tablet) .last .btn { height: 44px; }
+  /* A finger's size on a touch device: the house's touch row (--h-nav, 38 px at web scale). */
+  :global(html.tablet) .last .btn, :global(html.tablet) .fix, :global(html.tablet) .shut, :global(html.tablet) .list-head .btn { height: var(--h-nav); }
+  :global(html.tablet) .chips .btn, :global(html.tablet) .note .btn, :global(html.tablet) .note .field { min-height: var(--h-nav); }
 </style>
