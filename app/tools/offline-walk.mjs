@@ -90,7 +90,7 @@ await shot("stand-lying");
 await page.setViewportSize({ width: 800, height: 1280 });
 await page.waitForTimeout(1500);
 
-const bar = async () => { if (!(await page.locator(".bar").count())) await page.touchscreen.tap(400, 640); await page.locator(".bar").waitFor(); };
+const bar = async () => { if (!(await page.locator(".viewer .bar").count())) await page.touchscreen.tap(400, 640); await page.locator(".viewer .bar").waitFor(); };
 await bar();
 await page.locator(".bar .seg button", { hasText: "Scan" }).tap();
 await page.locator(".spot.seen .paper canvas").first().waitFor();

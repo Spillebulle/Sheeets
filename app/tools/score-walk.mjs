@@ -51,7 +51,7 @@ const loud = () => page.evaluate(async () => {
 });
 const names = () => page.locator("[data-instruments] input.name").evaluateAll((all) => all.map((i) => i.value));
 const pageNow = () => page.locator(".editor").getAttribute("data-desk-page");
-const side = async (which) => { if (await page.locator("[data-more]").count() && !(await page.locator(`[data-side-button="${which}"]`).count())) await press("[data-more]"); await press(`[data-side-button="${which}"]`); };
+const side = async (which) => { if (!(await page.locator(`[data-side-button="${which}"]:visible`).count())) await press("[data-sides-menu]"); await press(`[data-side-button="${which}"]:visible`); };
 
 await page.goto(`${base}/#/piece/${made.piece}/edit`);
 await page.waitForSelector(".spot.desk-row .ink:not(.off) g.measure");
@@ -70,7 +70,16 @@ await press('[aria-label="Instruments"]');
 await shot("playing");
 await press('[aria-label="Click"]');
 for (let k = 0; k < 4; k++) await press('[aria-label="Faster"]');
-await page.waitForFunction((was) => document.querySelector(".editor").dataset.deskPage !== was, await pageNow(), { timeout: 45000 }).then(() => check("the page goes along", true), () => check("the page goes along", false));
+// (Edit draws in Play's print since Task 12: lying down, 54 of the 60 bars
+// are on page 1, so it is begun again from the page's last bar)
+await page.keyboard.press(" "); await page.waitForTimeout(400);
+await press('[data-mode="select"]');
+const lastBar = await page.evaluate(() => { const all = [...document.querySelectorAll(".spot.desk-row .ink:not(.off) g.measure > g.staff")]; all.at(-2).scrollIntoView({ block: "center" }); const r = all.at(-2).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+await (touch ? page.touchscreen.tap(lastBar.x, lastBar.y) : page.mouse.click(lastBar.x, lastBar.y));
+await idle();
+await press('[data-play]');
+await page.waitForSelector("rect.heard");
+await page.waitForFunction((was) => document.querySelector(".editor").dataset.deskPage !== was, await pageNow(), { timeout: 45000 }).then(() => check("the page goes along", true), async () => check("the page goes along", false, `${await pageNow()}, bar heard ${await page.locator("rect.heard").getAttribute("data-heard").catch(() => "none")}`));
 check("and the bar that sounds is on it", await page.waitForSelector("rect.heard", { timeout: 3000 }).then(() => true, () => false));
 await shot("next-page");
 await page.keyboard.press(" ");

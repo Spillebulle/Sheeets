@@ -30,7 +30,8 @@ const page = await context.newPage();
 let failed = 0, step = 0;
 page.on("pageerror", (e) => { if (page.url() === "about:blank") return; failed++; console.log("pageerror", e.message); });
 page.on("console", (m) => { if (m.type() === "error") console.log("console", m.text()); });
-const idle = async () => { await page.waitForTimeout(60); await page.waitForSelector('.editor[data-busy="false"]'); await page.waitForTimeout(60); };
+// (and no note shown ahead of its drawing: presses typed fast are drawn after their frame)
+const idle = async () => { await page.waitForTimeout(60); await page.waitForSelector('.editor[data-busy="false"]'); await page.waitForFunction(() => !document.querySelector(".spot.desk-row [data-ghost]"), null, { timeout: 15000 }).catch(() => {}); await page.waitForTimeout(60); };
 const shot = async (name) => { await idle(); await page.screenshot({ path: `${out}/${String(++step).padStart(2, "0")}-${name}.png` }); };
 const check = (what, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) failed++; console.log(ok ? "ok  " : "FAIL", what, ok ? "" : `${JSON.stringify(got)} is not ${JSON.stringify(want)}`); };
 const tap = async (x, y, options) => (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y, options));

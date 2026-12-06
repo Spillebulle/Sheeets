@@ -18,7 +18,7 @@
   // faster than the page is drawn loses nothing (`queue`).
   import type { Snippet } from "svelte";
   import { tick, untrack } from "svelte";
-  import { ChevronLeft, ChevronRight, ClipboardPaste, Copy, MousePointer2, Pencil, Redo2, Scissors, Trash2, Undo2, ZoomIn, ZoomOut } from "@lucide/svelte";
+  import { ChevronLeft, ChevronRight, ClipboardPaste, Copy, MousePointer2, PanelRight, Pencil, Redo2, Scissors, Trash2, Undo2, ZoomIn, ZoomOut } from "@lucide/svelte";
   import { desk } from "../../lib/client.svelte";
   import { clipNow, keepClip, type Passage } from "../../lib/clip";
   import { stemOf, type Drawn, type Held } from "../../lib/drawn";
@@ -300,7 +300,11 @@
     });
   }
   // Another bar taken while it plays: on from there.
-  $effect(() => { const to = barAt?.measure; if (to !== undefined) untrack(() => listen?.seek(to)); });
+  // (by the bar's number, not the bar: a page turned to while it plays makes
+  // the selection anew, and seeking on that sent it back to the bar it was
+  // on, over and over at the foot of a page — Task 12, score-walk)
+  const takenBar = $derived(barAt?.measure);
+  $effect(() => { const to = takenBar; if (to !== undefined) untrack(() => listen?.seek(to)); });
   // What sounds is the file as it was when it began: an edit ends it.
   $effect(() => { void history; void version?.id; untrack(() => listen?.stop()); });
 
@@ -1099,6 +1103,9 @@
   // Beside the music: Piece and Changes, and Bar where there is no Check to show a bar's facts in (F15).
   const SIDES: Record<Side, string> = { piece: "Piece", changes: "Changes", bar: "Bar" };
   const sides = $derived<Side[]>(hasCheck ? ["piece", "changes"] : ["piece", "changes", "bar"]);
+  /** Narrow (the tablet held upright): what is beside the music is chosen from one button. */
+  let sidesMenu = $state(false);
+  const choose = (which: Side) => { side = side === which ? null : which; sidesMenu = false; };
 
   /** The line under the title: a bar that does not add up. */
   const sub = $derived(line?.warn && bar ? `Bar ${barName(bar.measure)}: ${line.text}`
@@ -1158,16 +1165,25 @@
   <span class="sep"></span>
   <div class="seg big sides" role="group" aria-label="Beside the music">
     {#each sides as which (which)}
-      <button class:on={side === which} aria-pressed={side === which} data-side-button={which} onclick={() => (side = side === which ? null : which)}>{SIDES[which]}</button>
+      <button class:on={side === which} aria-pressed={side === which} data-side-button={which} onclick={() => choose(which)}>{SIDES[which]}</button>
     {/each}
   </div>
+  <button class="vbtn sides-one" class:on={sidesMenu || !!side} onclick={() => (sidesMenu = !sidesMenu)} aria-expanded={sidesMenu}
+    title="Beside the music: the piece, the changes made{hasCheck ? '' : ', the bar'}" aria-label="Beside the music" data-sides-menu><PanelRight size={21} strokeWidth={1.75} /></button>
   <SaveState line={autosave.line} changes={autosave.changes} />
 {/snippet}
 
-<div class="editor" class:resting={!active} data-desk-page={preview?.page} data-writing={write} data-busy={session.busy || session.redrawing}>
+<div class="editor" class:resting={!active} inert={!active} aria-hidden={!active} data-desk-page={preview?.page} data-writing={write} data-busy={session.busy || session.redrawing}>
   <div class="top" bind:this={top}>{@render head({ tools, sub })}</div>
 
   <div class="hole">
+    {#if sidesMenu}
+      <div class="sides-list" role="group" aria-label="Beside the music">
+        {#each sides as which (which)}
+          <button class="btn ghost" class:on={side === which} aria-pressed={side === which} data-side-button={which} onclick={() => choose(which)}>{SIDES[which]}</button>
+        {/each}
+      </div>
+    {/if}
     {#if side && preview}
       <EditPanels {session} {piece} {side} {hasCheck} {bar} {line} note={picked.length === 1 && bar && findEvent([bar], pickedIds[0]) ? picked[0].i : null}
         onclose={() => (side = null)} onact={(step) => queue(() => act(step, { keep: true }))}
@@ -1226,7 +1242,8 @@
   .top, .foot { flex: none; pointer-events: auto; }
   .foot { display: flex; flex-direction: column; }
   .hole { position: relative; flex: 1; min-height: 0; }
-  .hole > * { pointer-events: auto; }
+  /* (a component's root as well: the panels are EditPanels') */
+  .hole > :global(*) { pointer-events: auto; }
   .gate { pointer-events: none !important; }
   .sep { width: 1px; height: 26px; background: var(--line); flex: none; margin: 0 3px; }
   .seg.big { flex: none; }
@@ -1244,6 +1261,13 @@
   .signs b { margin-right: var(--s2); color: var(--text-strong); font-weight: 600; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .signs .btn { height: 42px; }
   @media (max-width: 820px) { .roomy, .top :global(.sep) { display: none; } }
+  /* Held upright the bar has no room for the three names: one button, and a list under it. */
+  .sides-one { display: none; }
+  .sides-list { position: absolute; top: 8px; right: 8px; z-index: 14; display: flex; flex-direction: column; min-width: 180px; padding: 6px;
+    background: var(--popover); border: 1px solid var(--line-popover); border-radius: var(--r-modal); box-shadow: var(--shadow-float); }
+  .sides-list .btn { justify-content: flex-start; height: 44px; }
+  .sides-list .btn.on { background: var(--control-active); color: var(--text-strong); }
+  @media (max-width: 1100px) { .sides { display: none; } .sides-one { display: inline-flex; } }
   @media (max-width: 640px) { .seg.mode span { display: none; } .seg.mode button { padding: 0 11px; } }
   /* (copy and paste are under Selection too) */
   @media (max-width: 520px) { .spare { display: none; } }

@@ -283,6 +283,20 @@ describe("what an edit leaves drawn (fix round 1)", () => {
     expect(d.starts).toEqual(shifted);
     expect(d.pageOf(41)).toBe(4);                               // bar 41 was on page 5 before two bars went in
   });
+  it("after a choice taken with every page kept, the pages turned to next are still drawn", async () => {
+    // Measured (Task 12, view-walk): the pump with nothing to ask finished
+    // inside its own call and was kept anyway, finished, so nothing was asked
+    // again; Play's pages stayed blank from then on, offline and online.
+    const kept = memoryStore();
+    await kept.put(pageKey("v3", "page", 4), pageOf(4));
+    await kept.put(pageKey("v3", "page", 5), pageOf(5));
+    const d = await drawingWith([4, 5], { kept });
+    await d.reload("v3");
+    desk.posts.length = 0;
+    d.keepReady([6, 5, 7]);
+    await settle();
+    expect(desk.posts.map((p) => p.page)).toEqual([6, 7]);
+  });
   it("an edit never holds more than sixteen drawings, and keeps the ready ones", async () => {
     const d = await drawingWith([1, 2]);
     for (let p = 3; p <= 16; p++) await d.want(p);

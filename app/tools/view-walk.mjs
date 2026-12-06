@@ -83,10 +83,10 @@ function tools(page) {
     await page.waitForTimeout(150);
   };
   const bar = async (touch = false) => {
-    if (await page.locator(".bar").count()) return;
+    if (await page.locator(".viewer .bar").count()) return;
     const size = page.viewportSize();
     if (touch) await page.touchscreen.tap(size.width / 2, size.height / 2); else await page.mouse.click(size.width / 2, size.height / 2);
-    await page.waitForSelector(".bar");
+    await page.waitForSelector(".viewer .bar");
   };
   // the settings panel inside the viewer: one row a setting, one button a value
   const row = (key) => page.locator(`.sheet [data-setting="${key}"]`);
@@ -131,9 +131,9 @@ function tools(page) {
   await page.keyboard.press("ArrowRight"); await page.keyboard.press("ArrowLeft"); await page.keyboard.press(" ");
   check("arrows and space turn too", (await t.at()) > 0);
   await page.keyboard.press("Home");
-  check("the bar hides after a turn", (await page.locator(".bar").count()) === 0);
+  check("the bar hides after a turn", (await page.locator(".viewer .bar").count()) === 0);
   await page.mouse.click(720, 450);
-  check("a tap in the middle shows the bar", (await page.locator(".bar").count()) === 1);
+  check("a tap in the middle shows the bar", (await page.locator(".viewer .bar").count()) === 1);
 
   // one page, so that what is drawn is easy to find again
   await page.locator('[aria-label="View settings"]').click();
@@ -268,7 +268,7 @@ function tools(page) {
   const held = await api(`/api/pieces/${piece}/annotations?version=${fresh}`);
   check("no marking was lost by the edit", held.added.length === drawn, `${held.added.length} of ${drawn}`);
   check("the bars after the new one moved by one", held.maps[old]?.[1] === 2 && held.maps[old]?.[10] === 11, JSON.stringify(held.maps[old]?.slice(0, 4)));
-  await page.locator('[data-piece-mode-button="play"]').click();
+  await page.keyboard.press("Alt+1");                // (Edit's bar and the stand's both carry the mode buttons)
   await t.shown();
   await page.waitForTimeout(700);
   check("Play comes back, and the markings are on the new version", (await t.marks()) === drawn, `${await t.marks()} of ${drawn}`);
@@ -578,8 +578,9 @@ function tools(page) {
     await page.waitForTimeout(450);
     const rest = await page.evaluate(() => ({ moving: document.getAnimations().length,
       styled: [...document.querySelectorAll(".spot")].filter((el) => el.style.transform || el.style.visibility || el.style.zIndex || el.style.translate).length,
-      // a page waiting is moved aside (PageStack), not hidden
-      seen: [...document.querySelectorAll(".spot")].filter((el) => getComputedStyle(el).translate === "none" && getComputedStyle(el).visibility === "visible").length }));
+      // a page waiting is moved aside (PageStack), not hidden; the desk's page
+      // (Edit's, made ready) lies transparent under the stand and is not counted
+      seen: [...document.querySelectorAll(".spot:not(.desk-row)")].filter((el) => getComputedStyle(el).translate === "none" && getComputedStyle(el).visibility === "visible").length }));
     check(`${kind}: and then stands still, one page showing`, rest.moving === 0 && rest.styled === 0 && rest.seen === 1, JSON.stringify(rest));
     await page.keyboard.press("PageUp"); await page.keyboard.press("PageDown"); await page.keyboard.press("PageDown");
     await page.waitForTimeout(450);

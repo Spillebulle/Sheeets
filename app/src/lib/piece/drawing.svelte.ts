@@ -276,13 +276,22 @@ export class Drawing {
 
   private enqueue(asked: Asked[]): Promise<void> {
     this.queue = asked;
-    return this.pumping ??= (async () => {
+    if (this.pumping) return this.pumping;
+    // A pump with nothing to wait for finishes inside this call, before it
+    // could be kept: it is kept only if it is still running.  (It used to be
+    // kept regardless, finished, and every later page was asked of it and
+    // never drawn: Play's pages stopped coming after a choice taken found
+    // every page kept, Task 12.)
+    let finished = false, pump: Promise<void> | null = null;
+    pump = (async () => {
       try {
         for (let next = this.queue.shift(); next; next = this.queue.shift()) {
           if (!this.fresh(next.page)) await this.ask(next.page, next.kept).catch(() => {});
         }
-      } finally { this.pumping = null; }
+      } finally { finished = true; if (this.pumping === pump) this.pumping = null; }
     })();
+    if (!finished) this.pumping = pump;
+    return pump;
   }
 
   private ask(page: number, fromKept: boolean): Promise<Preview> {

@@ -12342,3 +12342,61 @@ nothing about an open (no turn animation 299); the switches run after it, so
 part of that may be the first run warming up, and a later run in another
 order should say. Mode, write and undo are already better than 0.6.2's;
 mode is far from the gate (two frames of noop, about 44) until Task 12.
+
+## One screen for a piece: Edit on the piece's screen (2026-12-06)
+
+Task 12 put Edit on the piece's own screen (`components/piece/EditSurface.svelte`,
+`EditPanels.svelte`, `piece/handover.ts`) in place of 0.6.2's editor, and
+made Play turn pictures (the kept-picture rule above). Every figure here is
+**PC figures (Edge, headless, this PC's processor slowed x6 where said), not
+the tablet's**; the owner's run of the measuring page is what decides.
+
+A mode change must draw nothing and ask for nothing. As first wired, Play ->
+Edit at x6 was a 565 ms frame. Three causes, each found by trace:
+
+1. **Mounting the editor in the switch.** It is now mounted ahead, moved
+   aside (`.editor.resting { translate: 0 -300vh }`), its session made 1.5 s
+   after the open when the browser is idle, and the desk's zoom set ahead.
+2. **The desk's page laid out again at the desk's zoom.** Edit's page is
+   now laid out ahead in its own box (`.deskroom`), transparent under the
+   stand, at the size it will have; the stand's pictures are not resized.
+3. **What a class change on an ancestor hands down restyled every element**
+   (5,541 elements, about 110 ms at x6): `pointer-events`, `touch-action`, and
+   `overflow` hidden -> auto on the stage. These are now the same in both
+   modes and set on the boxes that do not change (`.room`, `.deskroom`).
+
+After: Play -> Edit frame 28-32 ms at x6, 0 pages drawn, 0 requests; with
+`inert` on the resting editor (so its controls are not reached by keyboard or
+screen reader twice) 41-54 ms. Edit -> Play 14-15 ms. The measuring page at
+x1: mode 21 ms median against noop 14 (inside the gate of two frames of noop).
+`inert` is kept; it is the first thing to take off if the tablet's mode
+figure is over the gate.
+
+Two faults found by the walks, not by any figure:
+
+- **Play's later pages stopped being drawn** after a reload with every page
+  kept. `Drawing.enqueue` kept its pump with `??=`; a pump with nothing to
+  await finished inside the call, so a finished pump was kept and every later
+  page was handed to it and never drawn. Kept now only while running
+  (`drawing.test.ts`, "after a choice taken with every page kept...").
+- **Playback went back to the same bar at the foot of a page.** An effect
+  that seeked to `barAt?.measure` re-ran on every new selection object; a
+  `$derived` of the bar number fixed it.
+
+PC figures, x6, 800 x 1280, touch (two runs):
+
+| | 0.6.2 | this |
+|---|---|---|
+| write: ghost shown | 9-12 | 6-8 |
+| undo shown | 21 | 23-27 |
+| redo shown | 28 | 19-24 |
+| pinch step's frame | 1 | 0-1 (worst 5) |
+| turn frame, upright | 14 | 15 (worst 134, once) |
+| turn after, upright | 19 | 25 |
+| turn frame / after, scan | | 13 / 22 |
+
+Undo is at the edge of the 10 % gate (23 against 23.1 in one run, 27 in the
+other). The measuring page at x1, "as it is": turn 5 ms (p95 18), open warm
+186, write 109 (58-62 with any switch, so the first run's warm-up is in it),
+undo 17, pinch 14, noop 14; no Svelte warnings, no errors. The 600-bar
+piece keeps at most six stand pages in the document.

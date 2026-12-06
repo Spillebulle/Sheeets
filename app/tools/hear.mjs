@@ -38,7 +38,7 @@ await page.waitForSelector(".spot.desk-row .ink:not(.off) g.measure");
 await page.waitForTimeout(500);
 await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
 const began = Date.now();
-await page.click('[aria-label="Play"]');
+await page.click('.editor [data-play]');
 await page.waitForSelector('[data-play="true"]');
 console.log(`it sounds ${Date.now() - began} ms after the press`);
 await page.waitForSelector('[data-play="false"]', { timeout: 600000 });

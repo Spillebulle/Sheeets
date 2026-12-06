@@ -16,14 +16,18 @@ const call = async (method, path, body) => {
   if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`);
   return r.json();
 };
-const made = await call("POST", "/api/pieces/new", { title: "Entry walk", instruments: [
+// Every change is saved by itself since Task 12, so each pass has a piece of its own.
+const fresh = () => call("POST", "/api/pieces/new", { title: "Entry walk", instruments: [
   { name: "Drum kit", clefs: ["percussion"] }, { name: "Snare drum", clefs: ["percussion"], lines: 1 }, { name: "Xylophone", clefs: ["treble"] }], bars: 8, key: 2 });
+const pieces = [];
 
 const browser = await chromium.launch({ channel: "msedge" });
 let failed = 0, step = 0;
 const check = (what, got, want) => { const ok = JSON.stringify(got) === JSON.stringify(want); if (!ok) failed++; console.log(ok ? "ok  " : "FAIL", what, ok ? "" : `${JSON.stringify(got)} is not ${JSON.stringify(want)}`); };
 
 async function opened(viewport, touch, scheme) {
+  const made = await fresh();
+  pieces.push(made.piece);
   const context = await browser.newContext({ viewport, deviceScaleFactor: touch ? 2 : 1, hasTouch: touch, isMobile: touch, colorScheme: scheme });
   await context.addInitScript((t) => localStorage.setItem("sheeets.token", t), token);
   const page = await context.newPage();
@@ -34,7 +38,8 @@ async function opened(viewport, touch, scheme) {
   if (!(await page.locator('.editor[data-writing="true"]').count())) await page.locator("[data-mode=\"write\"]").click();
   return page;
 }
-const idle = async (page) => { await page.waitForTimeout(60); await page.waitForSelector('.editor[data-busy="false"]'); await page.waitForTimeout(80); };
+// (and no note shown ahead of its drawing, as in edit-walk)
+const idle = async (page) => { await page.waitForTimeout(60); await page.waitForSelector('.editor[data-busy="false"]'); await page.waitForFunction(() => !document.querySelector(".spot.desk-row [data-ghost]"), null, { timeout: 15000 }).catch(() => {}); await page.waitForTimeout(80); };
 const staff = (page, p, m) => page.evaluate(([p, m]) => {
   const lines = [...document.querySelectorAll(`.ink:not(.off) [id="m-0-${m}"] > g.staff`)][p].querySelectorAll(":scope > path");
   const a = lines[0].getBoundingClientRect(), b = lines[lines.length - 1].getBoundingClientRect();
@@ -138,5 +143,6 @@ for (const scheme of ["dark", "light"]) {
   await page.close();
 }
 await browser.close();
+for (const id of pieces) await call("DELETE", `/api/pieces/${id}`).catch(() => {});
 console.log(failed ? `${failed} FAILED` : "all well");
 process.exit(failed ? 1 : 0);

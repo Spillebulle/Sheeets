@@ -69,7 +69,7 @@
     {:else if side === "piece"}
       <EditorPiece front={preview.front ?? null} read={version.front_matter} numbers={preview.numbers}
         bar={bar ? { measure: bar.measure, number: bar.number ?? null } : null} {onact} {onjump}>
-        <EditorInstruments pieceId={piece.id} parts={preview.parts} names={preview.names} shorts={preview.shorts} unsaved={unsent} saved={version.id} onact={oninstruments} />
+        <EditorInstruments pieceId={piece.id} parts={preview.parts} names={preview.names} shorts={preview.shorts} unsaved={unsent} saved={session.savedId || version.id} onact={oninstruments} />
       </EditorPiece>
     {:else}
       <div class="rows pad">

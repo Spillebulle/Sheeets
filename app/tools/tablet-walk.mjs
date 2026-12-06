@@ -28,7 +28,9 @@ for (const [name, width, height] of [["upright", 800, 1280], ["lying", 1280, 800
   await shot("editor");
   // (Edit keeps Piece and Changes, and Bar on a piece with no original: F15)
   for (const side of ["piece", "changes", "bar"]) {
-    if (!(await page.locator(`[data-side-button="${side}"]:visible`).count())) { check(`${name}: ${side} is offered`, side === "bar"); continue; }
+    // (held upright the three are behind one button)
+    if (!(await page.locator(`[data-side-button="${side}"]:visible`).count()) && (await page.locator("[data-sides-menu]:visible").count())) await page.locator("[data-sides-menu]").tap();
+    if (!(await page.locator(`[data-side-button="${side}"]:visible`).count())) { check(`${name}: ${side} is offered`, false); continue; }
     await page.locator(`[data-side-button="${side}"]:visible`).tap();
     const pane = await page.locator("section.side").boundingBox();
     check(`${name}: ${side} opens`, !!pane && pane.height > 100);
@@ -38,11 +40,12 @@ for (const [name, width, height] of [["upright", 800, 1280], ["lying", 1280, 800
   }
 
   // ------------------------------------------------------------- the viewer
-  await page.goto(`${base}/#/view/${piece}`);
-  await page.locator(".screen.shown canvas").first().waitFor();
+  // (Play on the piece screen since Task 9: its pages are `.spot.seen .page`)
+  await page.goto(`${base}/#/piece/${piece}/play`);
+  await page.locator(".spot.seen .page:not([data-drawn='0'])").first().waitFor();
   await page.waitForTimeout(1500);
   await page.touchscreen.tap(width / 2, height / 2);
-  const sheet = await page.locator(".screen.shown .paper").first().boundingBox();
+  const sheet = await page.locator(".spot.seen .paper").first().boundingBox();
   const print = await page.locator(".viewer").getAttribute("data-print");
   check(`${name}: the page fills the height`, sheet.height > height * 0.975, `${print}, ${Math.round(sheet.width)}x${Math.round(sheet.height)}`);
   await shot("viewer");
@@ -60,7 +63,7 @@ for (const [name, width, height] of [["upright", 800, 1280], ["lying", 1280, 800
   await page.touchscreen.tap(width / 2, height / 2).catch(() => {});
   if (!(await page.getByRole("button", { name: "Write on the page" }).isVisible())) await page.touchscreen.tap(width / 2, height / 2);
   await page.getByRole("button", { name: "Write on the page" }).tap();
-  const marks = () => page.locator(".screen.shown svg.marks path").count();
+  const marks = () => page.locator(".spot.seen svg.marks path").count();
   await page.waitForTimeout(800);              // those from before have come
   const before = await marks();
   await spread(width / 2, height / 3, 60, 180);
@@ -72,7 +75,7 @@ for (const [name, width, height] of [["upright", 800, 1280], ["lying", 1280, 800
   for (let k = 1; k <= 8; k++) await touch("touchMove", [[300 + k * 12, 300 + (k % 2) * 6]]);
   await touch("touchEnd", []);
   await page.waitForTimeout(300);
-  const ink = await page.locator(".screen.shown svg.marks path").last().boundingBox();
+  const ink = await page.locator(".spot.seen svg.marks path").last().boundingBox();
   check(`${name}: a stroke on the page held closer is where it was drawn`, (await marks()) === before + 1 && Math.abs(ink.x - 300) < 12 && Math.abs(ink.width - 96) < 24, `${Math.round(ink.x)} +${Math.round(ink.width)}`);
   await shot("written");
   await page.getByRole("button", { name: "Undo" }).tap();
@@ -85,8 +88,8 @@ for (const [name, width, height] of [["upright", 800, 1280], ["lying", 1280, 800
     await page.getByRole("button", { name: "Done" }).tap();
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.waitForTimeout(1500);
-    check("turned round, the pages are the same ones, two of them", (await page.locator(".viewer").getAttribute("data-print")) === print && (await page.locator(".screen.shown canvas").count()) === 2);
-    if (!(await page.locator(".bar").count())) await page.touchscreen.tap(640, 400);
+    check("turned round, the pages are the same ones, two of them", (await page.locator(".viewer").getAttribute("data-print")) === print && (await page.locator(".spot.seen .page").count()) === 2);
+    if (!(await page.locator(".viewer .bar").count())) await page.touchscreen.tap(640, 400);
     await page.getByRole("button", { name: "View settings" }).tap();
     const shape = page.getByLabel("Paper shape");
     await shape.scrollIntoViewIfNeeded();

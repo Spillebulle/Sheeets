@@ -81,9 +81,12 @@ export class EditSession {
   private snaps = new Map<Op[], { preview: Preview; view: string }>();
   // The history the drawing was last given a page of.
   private drawnFor: History;
-  // Saved in batches: the version the last one made, and the operations it holds.
-  private previous = "";
-  private sentOps: Op[] = [];
+  // Saved in batches: the version the last one made, and the operations it
+  // holds (states: what is unsent, and the parts offered, follow a save).
+  private previous = $state("");
+  private sentOps = $state.raw<Op[]>([]);
+  /** The version the last batch made, or the base: what the piece is on the server now. */
+  get savedId(): string { return this.previous; }
 
   constructor(deps: Deps) {
     this.desk = deps.desk;
