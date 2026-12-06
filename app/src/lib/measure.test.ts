@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Api } from "./api";
-import { off, offer, probe, run, summary } from "./measure.svelte";
+import { off, offer, PER_ROUND, probe, ROUNDS, run, schedule, summary, SWITCHES, type SwitchId } from "./measure.svelte";
 import { forgetPages, picture, pictureNow } from "./pages";
 
 /** An api that only counts what it is asked: a run that takes nothing asks nothing. */
@@ -38,6 +38,47 @@ describe("the measuring run", () => {
     expect([probe()!.turn, probe()!.write, probe()!.noop]).toEqual([stand.turn, edit.write, edit.noop]);
     goneEdit(); expect([probe()!.write, probe()!.noop]).toEqual([undefined, stand.noop]);
     goneStand(); expect(probe()).toBeNull();
+  });
+
+  describe("the switches take turns", () => {
+    const ids = SWITCHES.map((s) => s.id);
+    const order = schedule(ids);
+    const rounds = (warm: boolean) => [...new Set(order.filter((b) => b.warm === warm).map((b) => b.round))]
+      .map((r) => order.filter((b) => b.round === r).map((b) => b.switch));
+
+    it("a warm-up round comes first and is the only one thrown away", () => {
+      expect(order.slice(0, ids.length).every((b) => b.warm && b.round === 0)).toBe(true);
+      expect(order.slice(ids.length).some((b) => b.warm)).toBe(false);
+      expect(rounds(true)).toEqual([ids]);
+    });
+
+    it("every round tries every switch once", () => {
+      const measured = rounds(false);
+      expect(measured).toHaveLength(ROUNDS);
+      for (const r of measured) expect([...r].sort()).toEqual([...ids].sort());
+    });
+
+    it("no switch keeps its place from round to round, and none is first in more than one", () => {
+      // On the owner's tablet (0.6.3-beta.5) the switch run first was the
+      // slowest row even where it could change nothing: write 580 ms against
+      // 401 with only the turn animation off.
+      const measured = rounds(false);
+      for (const id of ids) expect(new Set(measured.map((r) => r.indexOf(id))).size).toBe(ROUNDS);
+      const firsts = measured.map((r) => r[0]);
+      expect(new Set(firsts).size).toBe(ROUNDS);
+    });
+
+    it("with the switches of a smaller build it still turns", () => {
+      const few: SwitchId[] = ["asis", "no-markings", "no-animation"];
+      const measured = schedule(few).filter((b) => !b.warm);
+      expect(measured.map((b) => b.switch)).toEqual(["no-markings", "no-animation", "asis", "no-animation", "asis", "no-markings", "asis", "no-markings", "no-animation"]);
+    });
+
+    it("over the rounds each switch gets the samples one long turn each gave before", () => {
+      const n = (k: number) => k * ROUNDS;
+      expect([n(PER_ROUND.cold), n(PER_ROUND.warm), n(PER_ROUND.turns), n(PER_ROUND.modes) * 2, n(PER_ROUND.checks), n(PER_ROUND.checkTurns),
+        n(PER_ROUND.writes), n(PER_ROUND.undos), n(PER_ROUND.pinches), n(PER_ROUND.noops)]).toEqual([3, 3, 12, 6, 3, 12, 6, 6, 12, 6]);
+    });
   });
 
   it("a cold open gives back the pictures it forgets, and one still on its way is not kept", async () => {

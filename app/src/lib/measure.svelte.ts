@@ -104,6 +104,33 @@ export function until(ready: () => boolean, what: string, ms = 20000): Promise<v
 
 const ACTIONS: Action[] = ["open-cold", "open-warm", "turn", "mode", "check", "check-turn", "write", "undo", "pinch", "noop"];
 
+/** Rounds measured, after the warm-up round. */
+export const ROUNDS = 3;
+/** One switch's turn in a round: the probes, each this many times, so that
+ *  over the rounds every switch gets the samples one long turn each gave
+ *  before (open 3, turn 12, mode 6, check 3 and its turns 12, write 6,
+ *  undo 6, pinch 12, noop 6). */
+export const PER_ROUND = { cold: 1, warm: 1, turns: 4, modes: 1, checks: 1, checkTurns: 4, writes: 2, undos: 2, pinches: 4, noops: 2 } as const;
+
+/** The order the switches are tried in: every switch once a round, a first
+ *  round (`warm`) whose samples are thrown away, then `rounds` rounds, each
+ *  in the order turned on so that no switch keeps a place in it.  One switch
+ *  after another put the device's warm-up on the first: on the owner's
+ *  tablet (0.6.3-beta.5) "As it is" was the slowest row for open, write and
+ *  the tails, even against switches that cannot change them (write 580 ms
+ *  against 401 with only the turn animation off). */
+export function schedule(ids: SwitchId[], rounds = ROUNDS): { round: number; warm: boolean; switch: SwitchId }[] {
+  const n = ids.length, by = Math.max(1, Math.round(n / Math.max(1, rounds)));
+  const out: { round: number; warm: boolean; switch: SwitchId }[] = [];
+  for (let r = 0; r <= rounds; r++) {
+    const from = r === 0 ? 0 : ((r * by) % n);
+    for (let k = 0; k < n; k++) out.push({ round: r, warm: r === 0, switch: ids[(from + k) % n] });
+  }
+  return out;
+}
+/** Said with the results, so that a run of this order is not read against one of the old. */
+export const ORDER_NOTE = `order: every switch once a round, ${ROUNDS} rounds in a turned order, after a warm-up round thrown away.`;
+
 function median(sorted: number[]): number {
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
@@ -220,29 +247,46 @@ export async function run(api: Api, say: (line: string) => void, stopped: () => 
     await until(() => !!probe()?.open, "Opening the piece");
     const opener = need("open");
 
-    for (const one of SWITCHES) {
-      if (!IN_BUILD.includes(one.id)) continue;
+    // One list of samples for each switch and action, filled over the rounds;
+    // the warm-up round's go into lists that are thrown away.
+    const kept = new Map<string, number[]>();
+    const take = (id: SwitchId, action: Action, warm: boolean) => {
+      if (warm) return [] as number[];
+      const key = `${id}|${action}`;
+      let ms = kept.get(key);
+      if (!ms) { kept.set(key, ms = []); samples.push({ switch: id, action, ms }); }
+      return ms;
+    };
+    const ids = SWITCHES.filter((one) => IN_BUILD.includes(one.id)).map((one) => one.id);
+    // (listed in the switches' order whatever order they run in, so the results read as before)
+    for (const id of ids) for (const action of ACTIONS) take(id, action, false);
+    const n = PER_ROUND;
+
+    for (const { round, warm: warming, switch: id } of schedule(ids)) {
       check();
-      for (const id of Object.keys(off) as SwitchId[]) off[id] = id === one.id && id !== "asis";
-      const take = (action: Action) => { const ms: number[] = []; samples.push({ switch: one.id, action, ms }); return ms; };
-      const cold = take("open-cold"), warm = take("open-warm"), turns = take("turn"), modes = take("mode");
-      const checks = take("check"), checkTurns = take("check-turn");
-      const writes = take("write"), undos = take("undo"), pinches = take("pinch"), noops = take("noop");
+      const one = SWITCHES.find((s) => s.id === id)!;
+      for (const k of Object.keys(off) as SwitchId[]) off[k] = k === id && k !== "asis";
+      const at = warming ? "warming up" : `round ${round} of ${ROUNDS}`;
+      const cold = take(id, "open-cold", warming), warm = take(id, "open-warm", warming), turns = take(id, "turn", warming), modes = take(id, "mode", warming);
+      const checks = take(id, "check", warming), checkTurns = take(id, "check-turn", warming);
+      const writes = take(id, "write", warming), undos = take(id, "undo", warming), pinches = take(id, "pinch", warming), noops = take(id, "noop", warming);
 
-      say(`${one.label}: opening the piece.`);
-      for (let k = 0; k < 3; k++) { await leave(); forgetPages(); await time(cold, opener); }
-      for (let k = 0; k < 3; k++) { await leave(); await time(warm, opener); }
+      // Every turn begins with the piece opened again under its switch, so
+      // that nothing the last switch drew or kept is still on the screen.
+      say(`${one.label} (${at}): opening the piece.`);
+      for (let k = 0; k < n.cold; k++) { await leave(); forgetPages(); await time(cold, opener); }
+      for (let k = 0; k < n.warm; k++) { await leave(); await time(warm, opener); }
 
-      say(`${one.label}: turning pages.`);
+      say(`${one.label} (${at}): turning pages.`);
       await need("turn")(1); await need("turn")(-1);
-      for (let k = 0; k < 12; k++) {
+      for (let k = 0; k < n.turns; k++) {
         const began = performance.now();
         await time(turns, () => need("turn")(k % 2 ? -1 : 1));
         await wait(Math.max(0, 450 - (performance.now() - began)));
       }
 
-      say(`${one.label}: changing between Play and Edit.`);
-      for (let k = 0; k < 3; k++) {
+      say(`${one.label} (${at}): changing between Play and Edit.`);
+      for (let k = 0; k < n.modes; k++) {
         await time(modes, () => need("mode")("edit"));
         await time(modes, () => need("mode")("play"));
       }
@@ -250,12 +294,12 @@ export async function run(api: Api, say: (line: string) => void, stopped: () => 
       if (checkable) {
         // Entering Check from Play, and its turns (the stand's pages with what
         // is said coloured on them); back to Play untimed.
-        say(`${one.label}: entering Check and turning its pages.`);
-        for (let k = 0; k < 3; k++) {
+        say(`${one.label} (${at}): entering Check and turning its pages.`);
+        for (let k = 0; k < n.checks; k++) {
           await time(checks, () => need("mode")("check"));
           if (k === 0) {
             await need("turn")(1); await need("turn")(-1);
-            for (let j = 0; j < 12; j++) {
+            for (let j = 0; j < n.checkTurns; j++) {
               const began = performance.now();
               await time(checkTurns, () => need("turn")(j % 2 ? -1 : 1));
               await wait(Math.max(0, 450 - (performance.now() - began)));
@@ -265,17 +309,18 @@ export async function run(api: Api, say: (line: string) => void, stopped: () => 
         }
       }
 
-      say(`${one.label}: writing notes and undoing them.`);
+      say(`${one.label} (${at}): writing notes and undoing them.`);
       check();
       await need("mode")("edit");
-      for (let k = 0; k < 6; k++) await time(writes, () => need("write")());
-      for (let k = 0; k < 6; k++) await time(undos, () => need("undo")());
+      for (let k = 0; k < n.writes; k++) await time(writes, () => need("write")());
+      for (let k = 0; k < n.undos; k++) await time(undos, () => need("undo")());
       await need("mode")("play");
 
-      say(`${one.label}: pinching and pressing.`);
-      for (let k = 1; k <= 12; k++) await time(pinches, () => need("pinch")(1 + k / 10));
+      say(`${one.label} (${at}): pinching and pressing.`);
+      // (the same steps from 1.3 to 2.2 in every round, where one long turn went 1.1 to 2.2)
+      for (let k = 1; k <= n.pinches; k++) await time(pinches, () => need("pinch")(1 + (k * 1.2) / n.pinches));
       await need("pinch")(1);
-      for (let k = 0; k < 6; k++) await time(noops, () => need("noop")());
+      for (let k = 0; k < n.noops; k++) await time(noops, () => need("noop")());
     }
   } catch (e) {
     trouble = e instanceof Stopped ? "Cancelled before the end." : `Stopped: ${(e as Error).message}`;
@@ -288,5 +333,5 @@ export async function run(api: Api, say: (line: string) => void, stopped: () => 
   }
 
   const missing = SWITCHES.filter((one) => !IN_BUILD.includes(one.id)).map((one) => `${one.label}: not in this build`);
-  return [summary(facts, samples), "", COLD_CAVEAT, ...(checkable ? [] : [CHECK_CAVEAT]), "", ...missing, ...(trouble ? ["", trouble] : [])].join("\n");
+  return [summary(facts, samples), "", COLD_CAVEAT, ORDER_NOTE, ...(checkable ? [] : [CHECK_CAVEAT]), "", ...missing, ...(trouble ? ["", trouble] : [])].join("\n");
 }

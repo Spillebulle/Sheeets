@@ -12589,3 +12589,48 @@ PC figures (Edge headless, this PC), not the tablet's.
   check 57, -> play 42; 0 drawn, 0 requests. Turn frames by key, Play 29 60
   11 32 16 39, Check 2 11 11 7 9 7.
 
+## One screen for a piece: the owner's beta.5 run and what it led to (2026-12-06)
+
+**The tablet, the owner's run of 0.6.3-beta.5** (3ea079d; Lenovo Tab M11
+TB330XU, Android 15 WebView Chrome 158, 800 x 1280 at 1.5, 8 GB, 8 cores,
+Mali-G52 MC2). Median (p95) ms; the switches still ran one after another,
+"As it is" first:
+
+| probe | As it is | page shown only | laid out | no markings | no animation | nothing kept | server-drawn |
+|---|---|---|---|---|---|---|---|
+| open-cold | 845 (1050) | 397 | 390 | 485 | 417 | 502 | 383 |
+| open-warm | 635 (657) | 394 | 397 | 406 | 397 | 475 | 482 |
+| turn | 25 (139) | 30 (79) | 52 (70) | 29 (94) | 32 (83) | 29 (39) | 29 (51) |
+| mode | 89 (360) | 79 (109) | 109 (129) | 67 (108) | 69 (134) | 86 (148) | 65 (141) |
+| check | 50 (79) | 47 | 103 | 45 | 63 | 53 | 48 |
+| check-turn | 23 (138) | 43 (57) | 51 (135) | 35 (61) | 34 (51) | 26 (75) | 33 (58) |
+| write | 580 (837) | 371 | 362 | 352 | 401 | 339 | 268 (631) |
+| undo | 76 (123) | 71 | 73 | 63 | 69 | 72 | 87 (241) |
+| pinch | 23 (67) | 22 | 22 | 23 | 22 | 22 | 22 |
+| noop | 22 (23) | 22 | 22 | 22 | 22 | 22 | 22 |
+
+Against 0.6.2 (turn 24, open cold 425, warm 299, mode 536, write 626, undo
+109, pinch 22): the turn gate is met (Play 25, Check 23); the mode gate (two
+frames of `noop`, about 44) is not, 89 median and 360 p95, six times better
+than 0.6.2. "As it is" is the slowest row for open, write and the tails even
+where nothing it switches could matter (write 580 against 401 with only the
+turn animation off). The owner, in words: Check slow to open the first time
+from Play and fast after; "Edits still take quite some time to apply".
+
+### A. The measuring run takes turns
+
+The run tried each switch's probes one switch after another, so whatever the
+device warms up (the first layout of each screen, the editor's first answers,
+the browser's caches) fell on the first switch. **The same on this PC** (Edge
+headless, x1, 800 x 1280 at 1.5; PC figures, not the tablet's), run before
+the change: "As it is" write 131 ms against 64-69 for every other switch,
+open cold 226 against 172-217, mode p95 101 against 14-25. Now one round
+tries every switch once, in an order turned by two places each round (no
+switch keeps its place or is first twice), after a warm-up round whose
+samples are thrown away; each switch gets the same samples over three rounds
+as one long turn gave (open 3, turn 12, mode 6, check 3, write 6, undo 6,
+pinch 12, noop 6), and the results read as before, with one line saying the
+order. After, same PC: write 72 against 65-70, open cold 185 against 174-213,
+mode p95 15 against 14-30. So the tablet's "As it is" row was mostly its
+place in the run; the next tablet run is the first whose rows can be read
+against each other. A run is now about 140 s on this PC (106 before).
