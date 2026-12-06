@@ -39,5 +39,5 @@ describe("modes", () => {
   });
   it("a card in a set list is only played", () => expect(modesFor({ card: true })).toEqual(["play"]));
   it("a card shows Play whatever mode is asked for", () => expect(settledMode("edit", { card: true })).toBe("play"));
-  it("the modes are named",() => expect(MODE_NAMES).toEqual({ play: "Play", edit: "Edit", check: "Check" }));
+  it("the modes are named", () => expect(MODE_NAMES).toEqual({ play: "Play", edit: "Edit", check: "Check" }));
 });

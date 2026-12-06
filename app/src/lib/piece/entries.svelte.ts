@@ -30,6 +30,7 @@ import { readUnsent } from "./autosave.svelte";
 import { Drawing } from "./drawing.svelte";
 import { keptStore, type KeptStore } from "./kept";
 import { rowUntil } from "./rows";
+import { drawingToShare, drawingsOf, entriesOf } from "./shared";
 
 export type Entry = {
   key: string; n: number; pieceId: string; title: string; note: string; piece: Piece | null; versionId: string | null;
@@ -140,6 +141,10 @@ export class Entries {
       this.made = this.made.then(async () => {
         const k = this.indexOf(key);
         if (k < 0 || this.closed || this.list[k].drawing || this.list[k].versionId !== versionId) return;
+        // The piece in the set list again: its drawing, which its edit session edits (`shared.ts`).
+        const print = this.prof(this.list[k]);
+        const shared = drawingToShare(this.list, this.list[k], versionId, print, (o) => this.printed.get(o));
+        if (shared) { this.printed.set(key, print); this.patch(k, { drawing: shared }); return; }
         const drawing = await this.drawingFor(this.list[k], versionId, k === this.playing);
         const at = this.indexOf(key);
         if (this.closed || at < 0 || this.list[at].drawing) { drawing.close(); return; }
@@ -147,15 +152,16 @@ export class Entries {
       }).catch(() => {}).finally(() => this.building.delete(key));
     }
     if (playing === this.playing) return;
-    this.list[this.playing]?.drawing?.focus(false);
+    const was = this.list[this.playing]?.drawing, now = this.list[playing]?.drawing;
+    // (the piece again, on its one drawing: it keeps the device's editor)
+    if (was !== now) { was?.focus(false); now?.focus(true); }
     this.playing = playing;
-    this.list[playing]?.drawing?.focus(true);
   }
 
   /** The screen has gone: every drawing lets its pages go. */
   close(): void {
     this.closed = true;
-    for (const e of this.list) e.drawing?.close();
+    for (const d of drawingsOf(this.list)) d.close();
   }
 
   /** A page of a drawing, or its first where that page is not there: the
@@ -283,6 +289,7 @@ export class Entries {
    *  is drawn in the new one.  Says whether any was. */
   reprint(size: Size = this.sheet, prefs: AllPrefs = this.prefsAll): boolean {
     let changed = false;
+    const done = new Set<unknown>();          // a drawing two entries share is set to the print once
     for (const e of this.list) {
       if (!e.drawing) {
         // no drawing yet: only how many pages it has in the new print
@@ -298,6 +305,8 @@ export class Entries {
       const print = this.print(inForce(prefs, this.setlistId || null, e.pieceId).values, size);
       if (this.printed.get(e.key) === print) continue;
       this.printed.set(e.key, print);
+      if (done.has(e.drawing)) continue;
+      done.add(e.drawing);
       e.drawing.setView(viewOf(print));
       changed = true;
     }
@@ -335,39 +344,42 @@ export class Entries {
     const e = this.list[i];
     if (!e) return;
     const version = await this.api.get<Version>(`/api/versions/${versionId}`).catch(() => null);
-    const drawing = e.drawing ?? await this.drawingFor(e, versionId);
-    if (e.drawing) await drawing.reload(versionId); else await this.first(drawing, 1);
-    const k = this.indexOf(e.key);
-    if (k < 0) return;
-    this.patch(k, { versionId, drawing, ...(version ? { version, doubts: this.doubtsOf(version) } : {}), piece: e.piece ? { ...e.piece, current_version_id: versionId } : e.piece });
+    // (a copy of the piece elsewhere in the set list may hold its drawing)
+    const had = e.drawing ?? drawingsOf(entriesOf(this.list, e.pieceId).map((k) => this.list[k]))[0] ?? null;
+    const drawing = had ?? await this.drawingFor(e, versionId);
+    if (had) await drawing.reload(versionId); else await this.first(drawing, 1);
+    if (this.indexOf(e.key) < 0) return;
+    // Every copy of the piece in a set list: the one drawing, the new version.
+    const copies = new Set(entriesOf(this.list, e.pieceId));
+    this.list = this.list.map((x, k) => (!copies.has(k) ? x : { ...x, versionId, drawing: x.key === e.key || x.drawing ? drawing : null,
+      ...(version ? { version, doubts: this.doubtsOf(version) } : {}), piece: x.piece ? { ...x.piece, current_version_id: versionId } : x.piece }));
     // The markings follow their bars into it: the server's maps to this version.
     e.marks.sync(this.sender({ pieceId: e.pieceId, versionId }));
     if (!version) {
       // (its row is waited for after an undo: fetched again until it comes)
       const still = () => !this.closed && this.list[this.indexOf(e.key)]?.versionId === versionId;
-      void rowUntil(() => this.api.get<Version>(`/api/versions/${versionId}`), still).then((row) => {
-        const at = this.indexOf(e.key);
-        if (row && at >= 0 && this.list[at].versionId === versionId) this.patch(at, { version: row, doubts: this.doubtsOf(row) });
-      });
+      void rowUntil(() => this.api.get<Version>(`/api/versions/${versionId}`), still).then((row) => { if (row) this.rowCame(e.pieceId, versionId, row); });
     }
+  }
+
+  /** A version's row has come: every copy of the piece still on that version takes it. */
+  private rowCame(pieceId: string, versionId: string, row: Version): void {
+    this.list = this.list.map((x) => (x.pieceId === pieceId && x.versionId === versionId ? { ...x, version: row, doubts: this.doubtsOf(row) } : x));
   }
 
   /** A batch of edits made a version: the entry is of it, and the drawing,
    *  renamed by the edit session, draws nothing.  Its row and the markings'
    *  bars follow in the background. */
   batchSaved(pieceId: string, versionId: string): void {
-    const k = this.list.findIndex((e) => e.pieceId === pieceId);
-    const e = this.list[k];
+    const e = this.list.find((x) => x.pieceId === pieceId);
     if (!e) return;
-    this.patch(k, { versionId, piece: e.piece ? { ...e.piece, current_version_id: versionId } : e.piece });
+    // (every copy of the piece in a set list: they share its drawing and its session)
+    this.list = this.list.map((x) => (x.pieceId === pieceId ? { ...x, versionId, piece: x.piece ? { ...x.piece, current_version_id: versionId } : x.piece } : x));
     if (this.row?.id === pieceId) this.row = { ...this.row, current_version_id: versionId };
     // Fetched again until it comes (`rowUntil`): Check waits for this row
     // after a choice that moves bars.
     const still = () => !this.closed && this.list[this.indexOf(e.key)]?.versionId === versionId;
-    void rowUntil(() => this.api.get<Version>(`/api/versions/${versionId}`), still).then((version) => {
-      const at = this.indexOf(e.key);
-      if (version && at >= 0 && this.list[at].versionId === versionId) this.patch(at, { version, doubts: this.doubtsOf(version) });
-    });
+    void rowUntil(() => this.api.get<Version>(`/api/versions/${versionId}`), still).then((version) => { if (version) this.rowCame(pieceId, versionId, version); });
     e.marks.sync(this.sender({ pieceId, versionId }));
   }
 }

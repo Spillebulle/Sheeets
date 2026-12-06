@@ -10,22 +10,35 @@ const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]):not([t
 
 const after = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-/** The control focus goes to instead of into `layer`: the next one after it
- *  (Tab, or nowhere known it came from), or the one before it when it came
- *  from after it (Shift+Tab), outside every resting layer, round the
- *  document's ends; null where there is none. */
-export function pastLayer(layer: Element, from: Element | null): HTMLElement | null {
+/** The controls focus may go to instead of into `layer`, best first: those
+ *  after it (Tab, or nowhere known it came from), or before it, nearest first,
+ *  when it came from after it (Shift+Tab); then on round the document's ends.
+ *  Only controls outside every resting layer that are laid out (a control
+ *  under `display: none` has no box and cannot take the focus). */
+export function pastCandidates(layer: Element, from: Element | null): HTMLElement[] {
   const doc = layer.ownerDocument;
-  const open = [...doc.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !el.closest("[aria-hidden='true']") && !layer.contains(el));
-  if (!open.length) return null;
+  const open = [...doc.querySelectorAll<HTMLElement>(FOCUSABLE)]
+    .filter((el) => !el.closest("[aria-hidden='true']") && !layer.contains(el) && el.getClientRects().length > 0);
   const back = !!from && !layer.contains(from) && after(layer, from);
-  if (back) return [...open].reverse().find((el) => after(el, layer)) ?? open[open.length - 1];
-  return open.find((el) => after(layer, el)) ?? open[0];
+  const ordered = back ? [...open].reverse() : open;
+  const k = ordered.findIndex((el) => (back ? after(el, layer) : after(layer, el)));
+  return k < 0 ? ordered : [...ordered.slice(k), ...ordered.slice(0, k)];
 }
 
-/** A `focusin` on a resting layer: the focus moved on past it, or let go where there is nowhere to go. */
+/** The control focus goes to instead of into `layer`; null where there is none. */
+export function pastLayer(layer: Element, from: Element | null): HTMLElement | null {
+  return pastCandidates(layer, from)[0] ?? null;
+}
+
+/** A `focusin` on a resting layer: the focus moved on past it to the first
+ *  control that takes it, or let go where none does (it must never be left
+ *  inside the layer). */
 export function keepOut(e: FocusEvent, layer: HTMLElement): void {
-  const to = pastLayer(layer, e.relatedTarget as Element | null);
-  if (to) to.focus({ preventScroll: true });
-  else (e.target as HTMLElement | null)?.blur?.();
+  const doc = layer.ownerDocument;
+  for (const to of pastCandidates(layer, e.relatedTarget as Element | null)) {
+    to.focus({ preventScroll: true });
+    if (doc.activeElement === to) return;
+  }
+  (e.target as HTMLElement | null)?.blur?.();
+  if (layer.contains(doc.activeElement)) (doc.activeElement as HTMLElement | null)?.blur?.();
 }

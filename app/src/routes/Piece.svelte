@@ -37,6 +37,7 @@
   import { Entries } from "../lib/piece/entries.svelte";
   import { centreOf, deskPage, deskZoomOf, scrollFor, storedOf, type PlayPlace } from "../lib/piece/handover";
   import { modeKey, modesFor, settledMode } from "../lib/piece/modes";
+  import { drawingsOf } from "../lib/piece/shared";
   import { addressOf, setlistAddress, type Mode, type PieceRoute } from "../lib/piece/route";
   import Ask from "../components/edit/Ask.svelte";
   import CheckLayout, { type Hole } from "../components/piece/CheckLayout.svelte";
@@ -695,7 +696,7 @@
 {/snippet}
 
 <div class="piece" data-piece-mode={mode} data-entry={at} data-version={entry?.versionId ?? ""} data-unsent={autosave?.changes ? "1" : "0"} data-save-line={autosave?.line ?? "Saved"}
-  data-drawings={entries.list.filter((e) => e.drawing).length}
+  data-drawings={drawingsOf(entries.list).length}
   data-shown-page={place?.page ?? ""} data-zoom={Math.round((place?.zoom.z ?? 1) * 100)}>
   <Stand bind:this={stand} {entries} {stack} active={mode === "play"} opens check={standCheck} checkPage={deskAt} {checkMarks} {bar}>
     {#if layout}

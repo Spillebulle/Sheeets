@@ -55,11 +55,13 @@ const big = bars >= 600 ? piece : (await madePiece(made, "Mode switch walk, 600 
 let list = null;
 // The piece with the scan first, then the one written in the editor (Task 15: Edit and Check on an entry).
 if (setlist) list = (await call("POST", "/api/setlists", { name: "Mode switch walk", items: [{ piece_id: scanned }, { piece_id: piece }] })).id;
+// (Task 15 fix round 1: one piece twice, which is one drawing and one edit session)
+const twice = setlist ? (await call("POST", "/api/setlists", { name: "Mode switch walk, one piece twice", items: [{ piece_id: piece }, { piece_id: piece }] })).id : null;
 // Three pieces in a set list: opening it makes one drawing (Task 9 fix round 1).
 const three = (await call("POST", "/api/setlists", { name: "Mode switch walk, three pieces", items: [piece, scanned, big].map((id) => ({ piece_id: id })) })).id;
 
 const tidy = async () => {
-  for (const [path] of [[`/api/pieces/${piece}`], [`/api/pieces/${scanned}`], [`/api/pieces/${big}`], doubted && [`/api/pieces/${doubted}`], list && [`/api/setlists/${list}`], [`/api/setlists/${three}`]].filter(Boolean)) await fetch(base + path, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+  for (const [path] of [[`/api/pieces/${piece}`], [`/api/pieces/${scanned}`], [`/api/pieces/${big}`], doubted && [`/api/pieces/${doubted}`], list && [`/api/setlists/${list}`], twice && [`/api/setlists/${twice}`], [`/api/setlists/${three}`]].filter(Boolean)) await fetch(base + path, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
 };
 const browser = await chromium.launch({ channel: "msedge" });
 const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
@@ -481,7 +483,7 @@ if (!old) {
     await barUp();
     check("Edit on the set list's second piece draws nothing and fetches nothing", await switchCost("edit"), { drawn: 0, requests: 0 });
     check("in Edit the address names the set list's entry", page.url().endsWith(`#/play/${list}/1/edit`), true);
-    check("Edit uses the entry's own drawing: no second drawing of a piece", Number(await attr(".piece", "data-drawings")) <= 2, true);
+    check("Edit uses the entry's own drawing: one drawing for each of the two pieces", await attr(".piece", "data-drawings"), "2");
     await writeOneNote(); await tapMode("play");
     check("back in Play the set list is on the entry that was edited, with the edit", [/2 of 2/.test(await where()), await noteVisibleInPlay()], [true, true]);
     check("back in Play the address is the set list's, as it was opened", page.url().endsWith(`#/play/${list}`), true);
@@ -499,6 +501,20 @@ if (!old) {
     await turnToEntry(1); await page.keyboard.press("PageUp"); await settle(400);
     await barUp();
     check("a set list's card offers only Play", [/^Next piece/.test(await where()), (await onScreen("edit")).length, (await onScreen("play")).length], [true, 0, 1]);
+
+    // One piece twice: an edit on the second copy is on the second copy's page, in Edit and back in Play.
+    await page.goto(`${base}/#/play/${twice}`);
+    await page.reload();
+    await page.waitForSelector(".piece .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 });
+    // (long enough on the first copy for Edit's session of the piece to be made there first)
+    await settle(6000);
+    await turnToEntry(1);
+    await settle(3500);
+    await barUp();
+    await switchCost("edit");
+    check("the piece's second copy is edited on the one drawing of the piece", [await attr(".piece", "data-entry"), await attr(".piece", "data-drawings")], ["1", "1"]);
+    await writeOneNote(); await tapMode("play");
+    check("an edit on the second copy shows on the second copy's page back in Play", [/2 of 2/.test(await where()), await noteVisibleInPlay()], [true, true]);
   }
 
   // A piece with a stretch of empty bars, which Play prints as one rest.
