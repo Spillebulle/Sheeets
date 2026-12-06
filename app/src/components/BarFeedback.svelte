@@ -156,7 +156,7 @@
     background: transparent; color: var(--text); font: var(--text-control) var(--font-ui);
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;
   }
-  .big:hover { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) .big:hover { background: var(--control-hover); }
   .big:disabled { opacity: .45; cursor: not-allowed; }
   .big.good { background: var(--good-bg); color: var(--good); border-color: var(--good); }
   .big.critical { background: var(--critical-bg); color: var(--critical); border-color: var(--critical); }

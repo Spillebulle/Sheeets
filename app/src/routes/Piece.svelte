@@ -847,7 +847,7 @@
   .piece :global(.vbtn) { flex: none; min-width: 48px; height: 48px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--r-tool);
     background: transparent; color: var(--text); display: inline-flex; align-items: center; justify-content: center; gap: 8px;
     font: 600 var(--text-body) var(--font-ui); cursor: pointer; text-decoration: none; }
-  .piece :global(.vbtn:hover) { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) .piece :global(.vbtn:hover) { background: var(--control-hover); }
   .piece :global(.vbtn.on) { background: var(--control-active); color: var(--text-strong); border-color: var(--accent-dim); }
   .piece :global(.vbtn.solid) { background: var(--accent); color: var(--accent-ink); padding: 0 18px; }
   .piece :global(.vbtn.text) { padding: 0 14px; border-color: var(--line); font-weight: 500; }

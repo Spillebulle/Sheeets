@@ -127,7 +127,7 @@
   .name { flex: 1; min-width: 0; height: 40px; }
   .short { flex: 0 0 76px; width: 76px; height: 40px; }
   .tool { flex: none; width: 36px; height: 40px; border-radius: var(--r-ctl); border: 1px solid var(--line); background: transparent; color: var(--text); display: grid; place-items: center; cursor: pointer; }
-  .tool:hover:not(:disabled) { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) .tool:hover:not(:disabled) { background: var(--control-hover); }
   .tool:disabled { opacity: .35; }
   .search { position: relative; display: flex; align-items: center; color: var(--text-dim); margin-bottom: var(--s2); }
   .search :global(svg) { position: absolute; left: 12px; pointer-events: none; }

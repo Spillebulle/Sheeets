@@ -114,7 +114,7 @@
   .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 var(--s3) var(--s2); border-bottom: 1px solid var(--line-soft); }
   .chip { min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text-muted);
     font: var(--text-control) var(--font-ui); cursor: pointer; }
-  .chip:hover { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) .chip:hover { background: var(--control-hover); }
   /* Selected is the neutral control fill (house style). */
   .chip.on { background: var(--control); border-color: transparent; color: var(--text-strong); }
   .unsent { margin: 0; padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line-soft); color: var(--caution); font-size: var(--text-small); }
@@ -123,7 +123,7 @@
   .link { width: 100%; text-align: left; background: transparent; border: 0; padding: 8px var(--s3); display: flex; flex-direction: column; gap: 2px;
     font: var(--text-control) var(--font-ui); color: var(--text); }
   button.link { cursor: pointer; }
-  button.link:hover { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) button.link:hover { background: var(--control-hover); }
   .when { color: var(--text-dim); font-size: var(--text-small); }
   .what { color: var(--text-strong); overflow-wrap: anywhere; }
   .current { align-self: flex-start; margin-top: 2px; padding: 1px 8px; border-radius: 999px; background: var(--control); color: var(--text-muted); font-size: var(--text-small); }

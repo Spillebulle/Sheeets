@@ -81,14 +81,15 @@
   .list { max-height: min(300px, 38vh); overflow: auto; overscroll-behavior: contain; padding: 4px; }
   .eyebrow { padding: 10px 8px 4px; }
   .row { display: flex; align-items: stretch; border-radius: var(--r-ctl); }
-  .row:hover, .row.at { background: var(--control-hover); }
+  .row.at { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) .row:hover { background: var(--control-hover); }
   .row.on { background: var(--accent-tint); }
   .name { flex: 1; min-width: 0; min-height: 40px; display: flex; align-items: center; gap: var(--s2); padding: 4px 8px; text-align: left; background: none; border: 0; color: var(--text-strong);
     font: var(--text-control) var(--font-ui); cursor: pointer; }
   .name small { margin-left: auto; color: var(--text-dim); font-size: var(--text-small); text-align: right; }
   .name:disabled { opacity: .6; cursor: progress; }
   .hear { flex: none; width: 44px; display: grid; place-items: center; background: none; border: 0; border-radius: var(--r-ctl); color: var(--text-dim); cursor: pointer; }
-  .hear:hover { color: var(--text-strong); }
+  :global(:where(html:not(.tablet))) .hear:hover { color: var(--text-strong); }
   .hear.on { color: var(--accent); }
   p { margin: 0; padding: var(--s3); color: var(--text-muted); font-size: var(--text-small); }
   :global(html.tablet) .name { min-height: 46px; }

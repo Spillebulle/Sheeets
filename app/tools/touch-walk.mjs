@@ -4,12 +4,16 @@
 // sweep that turns the page, the tools' tab following what is selected, and
 // undo and redo shown from pages drawn before.  Checks what it can count and
 // leaves pictures to look at.  Makes a piece of its own on the server it is
-// pointed at, so point it at a local one.
-// node tools/touch-walk.mjs <base-url> <token-file> <out-dir>
+// pointed at, so point it at a local one.  Given a worker token, also Check's
+// list of doubts under a finger (the owner on beta.5: a row looked hovered
+// and the look followed the scrolling); without one that is said to be
+// skipped.
+// node tools/touch-walk.mjs <base-url> <token-file> <out-dir> [<worker-token-file>]
 import { chromium } from "playwright-core";
 import { readFileSync, mkdirSync } from "node:fs";
+import { boxesWhereNone, caller, scannedPiece } from "./walk-pieces.mjs";
 
-const [base, tokenFile, out] = process.argv.slice(2);
+const [base, tokenFile, out, workerFile] = process.argv.slice(2);
 const token = readFileSync(tokenFile, "utf8").trim();
 mkdirSync(out, { recursive: true });
 const call = async (method, path, body) => {
@@ -105,6 +109,56 @@ for (const scheme of ["light", "dark"]) {
   await page.screenshot({ path: `${out}/${scheme}-writing.png` });
   await context.close();
 }
+// Check's list of doubts upright, under a finger.  The owner (beta.5): "It
+// highlights the bottom visible doubt in the list as if my cursor was
+// hovering over it; if I scroll it moves to whichever doubt is visible latest
+// in the list."  The browser keeps a hover where the last touch was, and
+// moves it to whatever is under that place after a scroll; a pen held over
+// the screen hovers too.  A touch device shows no hover state: after a tap,
+// a scroll, and a pointer over a row the way the browser sends one, no row
+// but the picked doubt looks any different from the rest.
+if (workerFile) {
+  const worker = readFileSync(workerFile, "utf8").trim();
+  const doubts = []; for (let m = 0; m < 60; m += 2) doubts.push(m);
+  const doubted = (await scannedPiece(caller(base, token), "Touch walk with doubts", 80, 3, base, worker, { doubts, second: true })).piece;
+  const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, deviceScaleFactor: 1.5, hasTouch: true, isMobile: true });
+  await context.addInitScript((t) => localStorage.setItem("sheeets.token", t), token);
+  const page = await context.newPage();
+  page.on("pageerror", (e) => { failed++; console.log("pageerror", e.message); });
+  await boxesWhereNone(page, 80);
+  const cdp = await context.newCDPSession(page);
+  const touch = (type, points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+  await page.goto(`${base}/#/piece/${doubted}/check`);
+  await page.waitForSelector("[data-sidebar] .rows .row");
+  await page.waitForTimeout(1500);
+  const list = await page.locator("[data-sidebar] .rows").boundingBox();
+  // Every row in sight that looks other than a plain row, and whether it is the picked doubt.
+  const marked = () => page.evaluate(() => {
+    const rows = [...document.querySelectorAll("[data-sidebar] .rows .row")];
+    const plain = rows.find((r) => !r.classList.contains("selected") && !r.matches(":hover"));
+    const look = plain ? getComputedStyle(plain).backgroundColor : "rgba(0, 0, 0, 0)";
+    return rows.filter((r) => { const b = r.getBoundingClientRect(); return b.bottom > 0 && b.top < innerHeight; })
+      .filter((r) => !r.classList.contains("selected") && getComputedStyle(r).backgroundColor !== look).map((r) => r.dataset.doubt);
+  });
+  const swipe = async () => {
+    const x = list.x + 300, y = list.y + list.height - 12;
+    await touch("touchStart", [[x, y]]);
+    for (let k = 1; k <= 10; k++) { await touch("touchMove", [[x, y - 9 * k]]); await page.waitForTimeout(16); }
+    await touch("touchEnd", []); await page.waitForTimeout(500);
+  };
+  await page.touchscreen.tap(list.x + 300, list.y + list.height - 30); await page.waitForTimeout(600);
+  await swipe();
+  const top = await page.locator("[data-sidebar] .rows").evaluate((r) => r.scrollTop);
+  // (the place the browser keeps a hover at: the bottom row in sight)
+  await page.mouse.move(list.x + 300, list.y + list.height - 20); await page.waitForTimeout(300);
+  check(`the list scrolled under a finger (${top} px)`, top > 0, true);
+  check("after a tap and a scroll, no row in the list looks hovered or picked but the picked doubt", await marked(), []);
+  await swipe();
+  await page.mouse.move(list.x + 300, list.y + list.height - 20); await page.waitForTimeout(300);
+  check("nor after scrolling again", await marked(), []);
+  await page.screenshot({ path: `${out}/doubts-list-scrolled.png` });
+  await context.close();
+} else console.log("     skipped: Check's list of doubts under a finger (needs a worker token)");
 await browser.close();
 console.log(failed ? `${failed} FAILED` : "all well");
 process.exit(failed ? 1 : 0);

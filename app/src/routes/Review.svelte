@@ -31,7 +31,7 @@
 <style>
   .list { max-width: 720px; margin-top: var(--s4); overflow: hidden; }
   .pick { display: flex; justify-content: space-between; padding: 12px var(--s3); border-bottom: 1px solid var(--line-soft); color: var(--text); }
-  .pick:hover { background: var(--control-hover); text-decoration: none; }
+  :global(:where(html:not(.tablet))) .pick:hover { background: var(--control-hover); text-decoration: none; }
   .title { color: var(--text-strong); }
   .dim { color: var(--text-dim); font-size: var(--text-small); }
   .empty { color: var(--text-dim); padding: var(--s3); margin: 0; }

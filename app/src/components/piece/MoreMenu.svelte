@@ -72,7 +72,7 @@
     background: var(--popover); border: 1px solid var(--line-popover); border-radius: var(--r-modal); box-shadow: var(--shadow-float); }
   button { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 12px; border: 0; border-radius: var(--r-ctl); background: transparent;
     color: var(--text); font: var(--text-body) var(--font-ui); cursor: pointer; text-align: left; }
-  button:hover:not(:disabled) { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) button:hover:not(:disabled) { background: var(--control-hover); }
   button:disabled { opacity: .4; cursor: not-allowed; }
   button.bad { color: var(--critical); }
 </style>

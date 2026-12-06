@@ -252,7 +252,7 @@
   .shadow { color: var(--caution); }
   .back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-ctl);
     background: transparent; color: var(--text); font: 500 var(--text-small) var(--font-ui); cursor: pointer; }
-  .back:hover { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) .back:hover { background: var(--control-hover); }
   @media (max-width: 700px) {
     .row { grid-template-columns: minmax(0, 1fr); }
     .ctl { justify-self: start; }

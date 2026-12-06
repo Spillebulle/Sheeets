@@ -65,7 +65,8 @@
     position: relative; display: flex; align-items: flex-start; gap: var(--s2);
     padding: 10px var(--s3); border-bottom: 1px solid var(--line-soft); cursor: pointer;
   }
-  .row:hover { background: var(--control-hover); }
+  /* (no hover look on a touch device: app.css says why) */
+  :global(:where(html:not(.tablet))) .row:hover { background: var(--control-hover); }
   .row.selected, .row.selected:hover { background: var(--control); cursor: default; }
   .row.selected::before {
     content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px;

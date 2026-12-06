@@ -35,7 +35,7 @@
     height: var(--h-nav); padding: 0 14px; border-radius: var(--r-ctl);
     color: var(--text-muted); font-size: var(--text-body); text-decoration: none;
   }
-  .navrow:hover { background: var(--control-hover); color: var(--text); }
+  :global(:where(html:not(.tablet))) .navrow:hover { background: var(--control-hover); color: var(--text); }
   .navrow.on { background: var(--control); color: var(--text-strong); }
   .navrow.on::before {
     content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px;
@@ -49,6 +49,6 @@
     display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
     border-radius: var(--r-ctl); color: var(--text-dim);
   }
-  .foot a:hover { background: var(--control-hover); color: var(--text); }
+  :global(:where(html:not(.tablet))) .foot a:hover { background: var(--control-hover); color: var(--text); }
   @media (max-width: 1023px) { .sidebar { display: none; } }
 </style>

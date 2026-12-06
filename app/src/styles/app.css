@@ -18,7 +18,12 @@ body {
 }
 #app { height: 100%; }
 a { color: var(--accent); text-decoration: none; }
-a:hover { text-decoration: underline; }
+/* No hover look on a touch device (`html.tablet`, lib/touch.ts): the browser
+   keeps a hover where the last touch was and moves it to whatever scrolls
+   under that place, and a pen held over the screen hovers too (the owner on
+   beta.5: a doubt in the list "as if my cursor was hovering over it").
+   `:where` keeps each rule's weight as it was. */
+:where(html:not(.tablet)) a:hover { text-decoration: underline; }
 :focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
 .figure { font-family: var(--font-figure); font-variant-numeric: tabular-nums; font-size: var(--text-tiny); }
 
@@ -35,12 +40,12 @@ h1 { font-size: var(--text-page); font-weight: 600; color: var(--text-strong); m
   gap: 8px; cursor: pointer; white-space: nowrap; text-decoration: none;
   transition: background var(--t-hover) var(--ease);
 }
-.btn:hover { background: var(--control-hover); text-decoration: none; }
+:where(html:not(.tablet)) .btn:hover { background: var(--control-hover); text-decoration: none; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
-.btn.primary:hover { filter: brightness(1.06); }
+:where(html:not(.tablet)) .btn.primary:hover { filter: brightness(1.06); }
 .btn.outline { background: transparent; border-color: var(--line); }
 .btn.ghost { background: transparent; color: var(--text-muted); }
-.btn.ghost:hover { color: var(--text-strong); }
+:where(html:not(.tablet)) .btn.ghost:hover { color: var(--text-strong); }
 .btn.danger { background: var(--critical-bg); color: var(--critical); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 

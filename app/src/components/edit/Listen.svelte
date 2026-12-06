@@ -145,7 +145,7 @@
 <style>
   .vbtn { flex: none; min-width: 40px; height: 40px; padding: 0 6px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--text);
     display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
-  .vbtn:hover:not(:disabled) { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) .vbtn:hover:not(:disabled) { background: var(--control-hover); }
   .vbtn.on { background: var(--control-active); color: var(--accent); }
   .vbtn:disabled { opacity: .35; }
   .listen { position: absolute; right: 0; bottom: calc(100% + 8px); background: var(--popover); border: 1px solid var(--line-popover); border-radius: 24px; box-shadow: var(--shadow-float); }

@@ -328,7 +328,7 @@
   .past { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; max-height: 46vh; }
   .was { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 1px solid transparent;
     border-radius: var(--r-tool); background: transparent; color: var(--text); font: var(--text-body) var(--font-ui); text-align: left; cursor: pointer; }
-  .was:hover { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) .was:hover { background: var(--control-hover); }
   .was.now { background: var(--control-active); border-color: var(--accent-dim); color: var(--text-strong); }
   .was.grey { color: var(--text-dim); }
   .was.grey .t { text-decoration: line-through; text-decoration-color: var(--line); }

@@ -98,7 +98,7 @@
   .row .btn { height: 36px; padding: 0 10px; }
   .link { flex: 1; min-width: 0; text-align: left; background: transparent; border: 0; cursor: pointer; padding: 8px var(--s3); display: flex; flex-direction: column; gap: 2px;
     font: var(--text-control) var(--font-ui); color: var(--text); }
-  .link:hover { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) .link:hover { background: var(--control-hover); }
   .title { color: var(--text-strong); }
   .what { color: var(--text-muted); font-size: var(--text-small); overflow-wrap: anywhere; }
   .mono { font-family: var(--font-figure); font-size: var(--text-tiny); }

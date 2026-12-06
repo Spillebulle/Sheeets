@@ -103,18 +103,18 @@
   .tabs { display: flex; align-items: center; gap: var(--s2); padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); }
   .names { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
   .tab { flex: none; height: 42px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--text-muted); font: 500 var(--text-control) var(--font-ui); cursor: pointer; }
-  .tab:hover { color: var(--text); }
+  :global(:where(html:not(.tablet))) .tab:hover { color: var(--text); }
   .tab.on { color: var(--text-strong); border-bottom-color: var(--accent); }
   .hint { flex: 1; min-width: 0; text-align: right; color: var(--text-dim); font-size: var(--text-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fold { flex: none; width: 42px; height: 42px; display: grid; place-items: center; border: 0; background: transparent; color: var(--text-muted); cursor: pointer; border-radius: var(--r-ctl); }
-  .fold:hover { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) .fold:hover { background: var(--control-hover); }
   .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 10px 10px; border-top: 1px solid var(--line-soft); max-height: 40vh; overflow-y: auto; }
   .group { display: flex; flex-wrap: wrap; gap: 3px; }
   .tool { min-width: 42px; height: 42px; padding: 0 5px; border-radius: var(--r-ctl); border: 1px solid transparent; background: transparent; color: var(--text);
     font: var(--text-control) var(--font-ui); display: inline-grid; place-items: center; cursor: pointer; }
   .tool svg { overflow: visible; display: block; }
   .tool.word { padding: 0 11px; border-color: var(--line); }
-  .tool:hover:not(:disabled) { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) .tool:hover:not(:disabled) { background: var(--control-hover); }
   .tool.on { background: var(--control-active); border-color: var(--accent); color: var(--text-strong); }
   .tool:disabled { opacity: .32; cursor: not-allowed; }
   .keep { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; color: var(--text-muted); font-size: var(--text-control); cursor: pointer; }

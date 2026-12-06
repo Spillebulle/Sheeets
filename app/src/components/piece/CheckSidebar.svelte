@@ -226,7 +226,7 @@
   .d-title { color: var(--text-strong); font-size: var(--text-control); font-weight: 600; }
   .why { margin: 4px 0 0; color: var(--text); font-size: var(--text-small); overflow-wrap: anywhere; }
   .link { background: transparent; border: 0; padding: 4px 0; color: var(--text-muted); font: var(--text-small) var(--font-ui); cursor: pointer; text-align: left; }
-  .link:hover { color: var(--text-strong); }
+  :global(:where(html:not(.tablet))) .link:hover { color: var(--text-strong); }
   .hint { margin: 0; color: var(--text-muted); font-size: var(--text-small); }
   .form { display: flex; flex-direction: column; gap: var(--s2); }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }

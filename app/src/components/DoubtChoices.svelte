@@ -160,7 +160,7 @@
     background: var(--window); border: 1px solid var(--line); border-radius: var(--r-card);
     transition: border-color var(--t-hover), box-shadow var(--t-hover);
   }
-  .choice:hover:not(:disabled) { border-color: var(--accent-dim); }
+  :global(:where(html:not(.tablet))) .choice:hover:not(:disabled) { border-color: var(--accent-dim); }
   .choice:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--accent-ring); }
   .choice.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-tint); }
   .choice:disabled { opacity: .6; cursor: progress; }

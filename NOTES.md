@@ -12905,3 +12905,19 @@ review I3). The walks now check, at desk, upright and lying, that the
 original is not shown beside the music, that the swap shows it in the same
 place with the sidebar right or under it, and that mode-switch shows the
 original before tapping a bar on it.
+
+### F. A doubt that looked hovered on a touch screen
+
+The owner, upright: "It highlights the bottom visible doubt in the list as if
+my cursor was hovering over it; if I scroll it moves to whichever doubt is
+visible latest in the list." The cause is the browser's hover, not the app:
+after a tap the browser keeps a hover where the finger was, and after a scroll
+it puts the hover on whatever is now under that place (a pen held over the
+glass hovers too), and every list row and button here drew `:hover`. Shown in
+touch-walk on this PC (800 x 1280, touch, a pointer sent where the browser
+keeps it): after a tap near the bottom of the list and a scroll, row 3 looked
+hovered; after another scroll, row 4. Now no hover look is drawn on a touch
+device (`html.tablet`, `lib/touch.ts`): `app.css` and every component's
+`:hover` rule go through `:where(html:not(.tablet))`, which keeps each rule's
+weight as it was. touch-walk checks that after a tap, a scroll and a pointer
+over a row no row but the picked doubt looks different from the rest.

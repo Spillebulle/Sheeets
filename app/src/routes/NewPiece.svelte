@@ -115,7 +115,7 @@
   .chosen { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .chosen li { display: flex; gap: 6px; }
   .tool { flex: none; width: 44px; height: 44px; border-radius: var(--r-ctl); border: 1px solid var(--line); background: transparent; color: var(--text); display: grid; place-items: center; cursor: pointer; }
-  .tool:hover:not(:disabled) { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) .tool:hover:not(:disabled) { background: var(--control-hover); }
   .tool:disabled { opacity: .35; }
   .search { position: relative; display: flex; align-items: center; color: var(--text-dim); }
   .search :global(svg) { position: absolute; left: 12px; pointer-events: none; }

@@ -27,7 +27,7 @@
   .modes { flex: none; display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 2px; gap: 2px; }
   button { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px; border: 0; border-radius: calc(var(--r-ctl) - 2px);
     background: transparent; color: var(--text-muted); font: var(--text-control) var(--font-ui); white-space: nowrap; cursor: pointer; }
-  button:hover { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) button:hover { background: var(--control-hover); }
   button.on { background: var(--control); color: var(--text-strong); }
   @media (max-width: 700px) { button span { display: none; } button { padding: 0 10px; } }
 </style>

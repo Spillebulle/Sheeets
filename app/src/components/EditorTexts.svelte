@@ -99,7 +99,7 @@
     width: 40px; height: 40px; border-radius: var(--r-ctl); border: 1px solid var(--line); background: transparent;
     color: var(--text); display: inline-grid; place-items: center; cursor: pointer;
   }
-  .tool:hover:not(:disabled) { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) .tool:hover:not(:disabled) { background: var(--control-hover); }
   .tool:disabled { opacity: .4; cursor: not-allowed; }
   .tool.danger { color: var(--critical); }
   .fact { margin: 4px 0 0; font-size: var(--text-small); }

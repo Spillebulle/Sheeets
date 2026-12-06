@@ -245,7 +245,7 @@
   .found { margin-top: var(--s2); max-height: 50vh; overflow-y: auto; display: flex; flex-direction: column; }
   .pick { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 8px; border: 0; border-bottom: 1px solid var(--line-soft);
     background: transparent; color: var(--text); font: var(--text-body) var(--font-ui); text-align: left; cursor: pointer; }
-  .pick:hover { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) .pick:hover { background: var(--control-hover); }
   .empty { color: var(--text-dim); margin: var(--s3) 0; }
   @media (max-width: 700px) {
     .entry { flex-wrap: wrap; }

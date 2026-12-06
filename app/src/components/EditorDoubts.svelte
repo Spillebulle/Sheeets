@@ -49,7 +49,7 @@
     padding: 10px var(--s3); border: 0; border-bottom: 1px solid var(--line-soft);
     background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer;
   }
-  .row:hover { background: var(--control-hover); }
+  :global(:where(html:not(.tablet))) .row:hover { background: var(--control-hover); }
   .row.selected { background: var(--control); }
   .dot { margin-top: 7px; }
   .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; }
