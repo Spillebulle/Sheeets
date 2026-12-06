@@ -174,6 +174,18 @@ export function draws(pointerType: string, penSeen: boolean, penDown: boolean, f
   return fingerDraws && !penSeen && !penDown;
 }
 
+/**
+ * Whether a press in Play picks up the pen by itself: a pen (a stylus) put on
+ * the page while no tool is in the hand and the page can be drawn on.  The
+ * press then draws from its first point with the pen as it was last set; a
+ * finger and a mouse still turn, scroll and pinch.  (The owner on beta.5:
+ * "if I take out my stylus and start drawing on the page, it should
+ * immediately switch to the drawing mode automatically and start drawing.")
+ */
+export function penPicksUp(pointerType: string, tool: string, canDraw: boolean): boolean {
+  return pointerType === "pen" && tool === "none" && canDraw;
+}
+
 export type Fit = "page" | "width";
 export type Paper = "white" | "warm" | "night";
 

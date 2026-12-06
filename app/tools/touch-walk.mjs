@@ -2,7 +2,8 @@
 // for what the owner found on 2026-12-05: a tap in the hole of a half note,
 // no handles on one note, a pulled head that follows the finger, a sideways
 // sweep that turns the page, the tools' tab following what is selected, and
-// undo and redo shown from pages drawn before.  Checks what it can count and
+// undo and redo shown from pages drawn before, and in Play a pen that draws
+// from its first touch.  Checks what it can count and
 // leaves pictures to look at.  Makes a piece of its own on the server it is
 // pointed at, so point it at a local one.  Given a worker token, also Check's
 // list of doubts under a finger (the owner on beta.5: a row looked hovered
@@ -109,6 +110,58 @@ for (const scheme of ["light", "dark"]) {
   await page.screenshot({ path: `${out}/${scheme}-writing.png` });
   await context.close();
 }
+// Play, a pen taken out (the owner on beta.5: "In play mode, if I take out my
+// stylus and start drawing on the page, it should immediately switch to the
+// drawing mode automatically and start drawing").  A pen's first touch on the
+// page picks up the pen and draws from that very point; the tools' bar shows;
+// a finger still turns the page and draws nothing.
+{
+  const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, deviceScaleFactor: 1.5, hasTouch: true, isMobile: true });
+  await context.addInitScript((t) => localStorage.setItem("sheeets.token", t), token);
+  const page = await context.newPage();
+  page.on("pageerror", (e) => { failed++; console.log("pageerror", e.message); });
+  const cdp = await context.newCDPSession(page);
+  let held = null;                            // the page while the pen is down
+  const pen = async (points) => {
+    const send = (type, [x, y]) => cdp.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, pointerType: "pen", force: 0.5 });
+    await send("mousePressed", points[0]);
+    // (held still a moment first, as a pen set down is: whatever the pick-up moves on the screen has moved by then)
+    await page.waitForTimeout(300);
+    held = await page.locator(".spot.seen .page").first().boundingBox();
+    for (const p of points.slice(1)) await send("mouseMoved", p);
+    await send("mouseReleased", points[points.length - 1]);
+  };
+  await page.goto(`${base}/#/piece/${made.piece}/play`);
+  await page.waitForSelector(".piece .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 });
+  await page.waitForTimeout(1500);
+  const leafOf = () => page.locator(".viewer").getAttribute("data-leaf");
+  const strokes = () => page.locator(".spot.seen .marks path.pen").count();
+  check("Play: no tool in the hand before the pen", await page.locator(".viewer").getAttribute("data-tool"), "none");
+  const box = await page.locator(".spot.seen .page").first().boundingBox();
+  const y = box.y + box.height * 0.45, x0 = box.x + box.width * 0.3, x1 = box.x + box.width * 0.6;
+  const line = []; for (let k = 0; k <= 12; k++) line.push([x0 + ((x1 - x0) * k) / 12, y]);
+  await pen(line); await page.waitForTimeout(400);
+  check("Play: a pen put on the page picks up the pen", await page.locator(".viewer").getAttribute("data-tool"), "pen");
+  check("and the drawing tools' bar shows", await page.locator(".tray").isVisible(), true);
+  check("and its stroke is drawn", await strokes(), 1);
+  // (a person aims each point at the music on the screen: the page must not move under the pen while it is down)
+  check("the page did not move or change size under the pen while it drew", [held.x, held.y, held.width].map(Math.round), [box.x, box.y, box.width].map(Math.round));
+  // Where the stroke is on the page, in page widths, against where the pen went
+  // (0.3 to 0.6): the page may be smaller once the tools' bar takes its room,
+  // and the stroke is drawn on the music, so it is measured by the page.
+  const drawn = (await strokes()) ? await page.locator(".spot.seen .marks path.pen").first().boundingBox() : { x: NaN, width: NaN };
+  const now = await page.locator(".spot.seen .page").first().boundingBox();
+  const from = (drawn.x - now.x) / now.width, to = (drawn.x + drawn.width - now.x) / now.width;
+  console.log(`     the stroke from ${from.toFixed(3)} to ${to.toFixed(3)} of the page's width, drawn from 0.300 to 0.600`);
+  // (its ends are round, half the pen's width past each point: within 0.01 of a page width, 8 px here)
+  check("from the pen's first point to its last, on the music where it was drawn", Math.abs(from - 0.3) < 0.01 && Math.abs(to - 0.6) < 0.01, true);
+  await page.screenshot({ path: `${out}/pen-picked-up.png` });
+  const here = await leafOf();
+  await page.touchscreen.tap(box.x + box.width * 0.94, box.y + box.height * 0.5); await page.waitForTimeout(700);
+  check("a finger then turns the page and draws nothing", [Number(await leafOf()) === Number(here) + 1, await strokes()], [true, 0]);
+  await context.close();
+}
+
 // Check's list of doubts upright, under a finger.  The owner (beta.5): "It
 // highlights the bottom visible doubt in the list as if my cursor was
 // hovering over it; if I scroll it moves to whichever doubt is visible latest

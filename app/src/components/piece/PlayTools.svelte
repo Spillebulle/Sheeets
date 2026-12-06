@@ -20,8 +20,11 @@
   import type { Panel } from "./PlayPanels.svelte";
 
   let { tool = $bindable(), panel = $bindable(), settings = $bindable(), night, picked, entryOf, waiting, zoom, canUndo, canRedo,
-    onundo, onredo, ondone, onact, onselect, onedittext, onzoom, onwhole, onstep }: {
+    onundo, onredo, ondone, onact, onselect, onedittext, onzoom, onwhole, onstep, over = false }: {
     tool: Tool; panel: Panel; settings: Settings; night: boolean;
+    /** Laid over the page instead of taking room from it: while the stroke
+     *  that picked up the pen is drawn, the page must not move under it. */
+    over?: boolean;
     /** The marking picked, and the leaf it is on. */
     picked: { p: Placed; leaf: number } | null;
     entryOf: (leaf: number) => number;
@@ -65,7 +68,7 @@
   const take = (t: Tool) => { tool = t; onselect(null); panel = null; };
 </script>
 
-<div class="tray">
+<div class="tray" class:over>
   {#if panel === "stamps"}
     <div class="stamps"><StampPicker current={settings.stamp} recent={settings.recent} onpick={pickStamp} /></div>
   {/if}
@@ -142,6 +145,7 @@
   @media (max-width: 900px) { .tray .tools .sep, .tray .tools .lbl { display: none; } }
   .tray { flex: none; background: var(--chrome); border-top: 1px solid var(--line); display: flex; flex-direction: column;
     padding-bottom: env(safe-area-inset-bottom); z-index: 11; max-height: 70%; }
+  .tray.over { position: absolute; left: 0; right: 0; bottom: 0; }
   .stamps { padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line-soft); max-height: 44vh; display: flex; min-height: 0; }
   .stamps :global(.picker) { flex: 1; }
   .options, .tools { display: flex; align-items: center; gap: 4px; padding: 6px 8px; overflow-x: auto; scrollbar-width: none; }

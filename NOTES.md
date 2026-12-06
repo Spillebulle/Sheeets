@@ -12956,3 +12956,27 @@ doubt's title 198 px against 249 before.  The two versions stood side by
 side before only upright, where the sidebar is the screen's width (800 px);
 now they do lying (a 435 px sidebar), on the desktop (440 px) and on a 390 px
 phone too.
+
+### H. A pen taken out in Play draws at once
+
+The owner: "In play mode, if I take out my stylus and start drawing on the
+page, it should immediately switch to the drawing mode automatically and
+start drawing." In Play a press whose `pointerType` is `pen`, with no tool in
+the hand and a page that may be drawn on (`viewer.penPicksUp`), picks up the
+pen (the pen as last set) in the same `pointerdown`, and that press goes on
+to draw: its first point is the stroke's first point. A finger still turns,
+scrolls and pinches, and once a pen has been seen it no longer draws (as
+before). The tools' bar shows from that press.
+
+One thing had to change for it: the tools' bar takes room from the page, so
+the page shrank under the pen as it was set down (touch-walk, 800 x 1280:
+800 px wide to 725, 38 px to the right, within 300 ms). Each later point of
+the stroke was then aimed at music that had moved. While the stroke that
+picked up the pen is drawn the bar is laid over the page instead
+(`PlayTools` `over`), and it takes its room once the pen is lifted; the
+stroke, kept by the music it was drawn on, moves with the page. touch-walk
+sets a synthetic pen down (`Input.dispatchMouseEvent`, `pointerType: "pen"`),
+holds it 300 ms, draws across 0.3 to 0.6 of the page's width and checks: the
+pen picked up, the bar shown, one stroke, the page unmoved while the pen was
+down, the stroke from 0.299 to 0.601 of the page's width, and a finger after
+it turning the page and drawing nothing.

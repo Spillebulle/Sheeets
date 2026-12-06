@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draws, dragTurns, gesture, inkColour, keyAction, leafOf, leaves, pageSize, screenOf, screens, turn, used, zoneAt, zoomed } from "./viewer";
+import { draws, dragTurns, penPicksUp, gesture, inkColour, keyAction, leafOf, leaves, pageSize, screenOf, screens, turn, used, zoneAt, zoomed } from "./viewer";
 
 describe("a page held closer", () => {
   const box = { width: 800, height: 1200, tall: 1200, scroll: 0 };
@@ -173,6 +173,30 @@ describe("who draws", () => {
     expect(draws("touch", true, false, true)).toBe(false);      // the hand beside the pen
     expect(draws("touch", false, true, true)).toBe(false);
     expect(draws("touch", false, false, false)).toBe(false);    // finger drawing turned off
+  });
+});
+
+describe("a pen taken out in Play", () => {
+  // The owner on beta.5: "if I take out my stylus and start drawing on the
+  // page, it should immediately switch to the drawing mode automatically and
+  // start drawing."
+  it("picks up the pen from its first touch, where nothing is chosen and the page can be drawn on", () => {
+    expect(penPicksUp("pen", "none", true)).toBe(true);
+  });
+  it("leaves a finger and a mouse to turn, scroll and pinch as before", () => {
+    expect(penPicksUp("touch", "none", true)).toBe(false);
+    expect(penPicksUp("mouse", "none", true)).toBe(false);
+  });
+  it("changes nothing while a tool is already in the hand", () => {
+    expect(penPicksUp("pen", "highlighter", true)).toBe(false);
+    expect(penPicksUp("pen", "eraser", true)).toBe(false);
+  });
+  it("does not where nothing may be drawn (a set list played as it is, a card)", () => {
+    expect(penPicksUp("pen", "none", false)).toBe(false);
+  });
+  it("and then the pen draws and the hand beside it does not", () => {
+    expect(draws("pen", true, false, true)).toBe(true);
+    expect(draws("touch", true, false, true)).toBe(false);
   });
 });
 

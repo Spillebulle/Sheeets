@@ -12,7 +12,7 @@
   // of read from the server's index of pictures it drew.  A bar the edits not
   // sent yet put in has no stored number and carries no marking.
   import type { Snippet } from "svelte";
-  import { tick, untrack } from "svelte";
+  import { flushSync, tick, untrack } from "svelte";
   import { api, go, shell } from "../../lib/client.svelte";
   import { isFull, onFull, setFull, steady } from "../../lib/fullscreen";
   import { shapeSeen } from "../../lib/offline/link.svelte";
@@ -29,7 +29,7 @@
   import type { Preview } from "../../lib/editor";
   import type { Sound } from "../../lib/player";
   import {
-    draws, dragTurns, gesture, HIGHLIGHT_WIDTH, inkColour, keyAction, leafOf, leaves, loadSettings, pageSize, saveBookmark,
+    draws, dragTurns, gesture, penPicksUp, HIGHLIGHT_WIDTH, inkColour, keyAction, leafOf, leaves, loadSettings, pageSize, saveBookmark,
     saveSettings, screenOf, screens, turn, used, WHOLE, WIDTH_UNIT, zoneAt, zoomed, loadBookmark, type Leaf, type Zoom,
   } from "../../lib/viewer";
   import type { Entries, Entry } from "../../lib/piece/entries.svelte";
@@ -618,6 +618,7 @@
     for (const e of entries.list) if (e.piece) e.marks.sync(entries.sender(e));
   }
 
+  const canDraw = $derived(!still && leaf?.kind === "page");
   function startAnnotating(first: Tool = "pen") {
     tool = first; chrome = false; panel = null; half = false;
   }
@@ -680,6 +681,8 @@
     | { kind: "text"; id: number; loc: Loc; x0: number; y0: number };
   let drag: Drag | null = null;
   let penDown = false;
+  /** The tools' bar laid over the page: the stroke that picked up the pen is being drawn. */
+  let overTools = $state(false);
   /** Whether a drag across moves the page with it: only where a turn slides,
    *  and a turn is a whole screen. */
   const follows = () => cur.turnBy !== "tap" && cur.animation === "slide" && !calm && !halves && !half
@@ -730,6 +733,12 @@
     }
     if (drag || (e.pointerType === "mouse" && e.button !== 0)) return;
     if (writing) { commitText(); return; }
+    // A pen put on the page picks itself up and draws from this first point
+    // (`penPicksUp`).  The tools' bar is made first, laid over the page while
+    // this stroke is drawn (`overTools`): taking its room at once shrank the
+    // page under the pen, and the stroke landed 15 px from where it was drawn
+    // on 800 x 1280 (touch-walk).  It takes its room once the pen is lifted.
+    if (penPicksUp(e.pointerType, tool, canDraw)) flushSync(() => { overTools = true; startAnnotating("pen"); });
     const drawing = tool !== "none" && draws(e.pointerType, penSeen, penDown, settings.finger);
     const loc = drawing ? locate(e.clientX, e.clientY) : null;
     box?.setPointerCapture?.(e.pointerId);
@@ -862,6 +871,8 @@
   function onpointerup(e: PointerEvent) {
     touches.delete(e.pointerId);
     if (!active) return;
+    // (the stroke is kept first, by the page as it was drawn on; then the bar takes its room)
+    if (overTools && e.pointerId === drag?.id) queueMicrotask(() => { overTools = false; });
     if (pinch) { if (touches.size < 2) letGo(); return; }
     if (!drag || e.pointerId !== drag.id) return;
     const done = drag;
@@ -1081,7 +1092,7 @@
 {#snippet card(n: number)}<SetCard entry={pieces[n]} {n} count={pieces.length} pages={pieces[n] ? pagesOf(pieces[n]) : 0} />{/snippet}
 {#snippet tools()}
   <PlayBarTools bind:panel doubts={still ? 0 : openDoubts} pieceId={entry?.pieceId ?? ""} surface={entry?.surface} {canScore} {canScan} setlist={!!entries.setlist}
-    canListen={!!entry?.versionId} listening={!!listening} canDraw={!still && leaf?.kind === "page"} {full} onsurface={setSurface}
+    canListen={!!entry?.versionId} listening={!!listening} {canDraw} {full} onsurface={setSurface}
     onlisten={() => (listening ? stopListening() : startListening())} ondraw={() => startAnnotating()} onfull={fullscreen} />
 {/snippet}
 
@@ -1133,7 +1144,7 @@
   {#if tool !== "none"}
     <PlayTools bind:this={tray} bind:tool bind:panel bind:settings {night} {picked} entryOf={(i) => all[i].entry} {waiting} zoom={zoom.z}
       canUndo={panels?.canUndo() ?? false} canRedo={panels?.canRedo() ?? false} onundo={() => panels?.undo()} onredo={() => panels?.redo()}
-      ondone={stopAnnotating} onact={act} onselect={(id) => (selected = id)} onedittext={editSelectedText}
+      ondone={stopAnnotating} onact={act} onselect={(id) => (selected = id)} onedittext={editSelectedText} over={overTools}
       onzoom={zoomBy} onwhole={whole} onstep={step} />
   {/if}
 </div>
