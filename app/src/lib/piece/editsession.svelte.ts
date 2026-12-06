@@ -1,0 +1,305 @@
+// The edits being made to one piece: the history, what was last drawn of it,
+// and the presses waiting their turn.  It lasts as long as the piece's
+// screen, not as long as the tools on it, so that a press made just before
+// Edit is left is still done, and Edit entered again finds everything where
+// it was (the one-screen plan, Task 10).
+//
+// The bodies are the 0.6.2 editor's (`routes/Editor.svelte`), moved: the
+// queue, the snapshots that let undo and redo show a state seen before with
+// no trip (450-500 ms each with the processor slowed six times, 2026-12-05),
+// the page told before it is drawn (`quickly`) and drawn behind (`drawSoon`).
+// Saving is not here, and neither is keeping the edits on the device: every
+// change of the history is handed to `onpush`, whose owner does both.
+//
+// The page a press drew goes to the live drawing (`drawing.edited`), which
+// keeps every other page the press could not have changed.  So the session's
+// `view` must be the drawing's print.
+import { ApiError } from "../api";
+import { dropFrom, emptyHistory, flat, push, redo, undo, type Bar, type History, type Op, type Preview } from "../editor";
+import type { Version } from "../types";
+import type { DeskLike, Drawing } from "./drawing.svelte";
+import { stateKey } from "./kept";
+
+export type Where = { page?: number; focus?: { part: number; measure: number } };
+export const UNREACHABLE = "Editing needs the server or this device's editor, and neither can be reached. Play still works.";
+
+type Deps = {
+  desk: DeskLike;
+  /** Null until the host has one (the 0.6.2 editor, until Task 12, has none). */
+  drawing: Drawing | null;
+  base: Version;
+  history?: History;
+  /** Every change of the history: a press, an undo, a redo, a step refused. */
+  onpush: (h: History) => void;
+};
+
+/** Operations that change notes inside the bar they name and nothing past
+ *  it, where they name one bar (the coordinator's ruling on Task 7: a clef,
+ *  key or time, a tie or a slur reaching across, or bars put in or taken out
+ *  change pages after their own). */
+const INSIDE = new Set(["pitch", "move", "duration", "length", "rest", "note", "head", "cue", "tuplet", "divide", "tremolo", "accidental",
+  "insert", "delete", "write", "grace", "fermata", "mark", "sticking", "dynamic", "lyric", "chord-symbol", "sign", "text", "transpose",
+  "clear", "slur", "line", "trill-line"]);
+const inside = (o: Op): boolean => INSIDE.has(o.op) && (o.to_measure === undefined || o.to_measure === o.measure)
+  && !(o.op === "text" && o.kind === "instrument");
+
+const EMPTY: Op[] = [];
+
+export class EditSession {
+  base = $state.raw<Version>(null as unknown as Version);
+  /** The base's id, which `rebased` sets before its row is here. */
+  baseId = $state("");
+  history = $state.raw<History>(emptyHistory());
+  preview = $state.raw<Preview | null>(null);
+  /** Bars seen since the last edit, on this page and on others: a selection may reach over several pages. */
+  known = $state.raw(new Map<string, Bar>());
+  busy = $state(false);
+  /** The page is being drawn again behind the bars told. */
+  redrawing = $state(false);
+  error = $state("");
+  note = $state("");
+  view = $state.raw<Record<string, string>>({});
+  /** The view the last page asked for was drawn in, as `JSON.stringify` writes it. */
+  drawnAs = "";
+
+  private desk: DeskLike;
+  private drawing: Drawing | null;
+  private onpush: (h: History) => void;
+  private waiting: Promise<unknown> = Promise.resolve();
+  // Each page asked for counts one up, so that a drawing behind (`drawSoon`)
+  // that comes back after another page was asked for is not shown.
+  private asked = 0;
+  private pressedAgain = false;
+
+  // The pages drawn for the last few states of the history.  A state is
+  // named by its last step, which is never the last step of another state: a
+  // step undone and replaced by a new one is gone for good.
+  private snaps = new Map<Op[], { preview: Preview; view: string }>();
+  // The history the drawing was last given a page of.
+  private drawnFor: History;
+  // Saved in batches: the version the last one made, and the operations it holds.
+  private previous = "";
+  private sentOps: Op[] = [];
+
+  constructor(deps: Deps) {
+    this.desk = deps.desk;
+    this.drawing = deps.drawing;
+    this.onpush = deps.onpush;
+    this.base = deps.base;
+    this.baseId = deps.base.id;
+    this.previous = deps.base.id;
+    this.history = deps.history ?? emptyHistory();
+    this.drawnFor = this.history;
+  }
+
+  // ------------------------------------------------------------ the queue
+
+  /** Work done in the order it was asked for, so that typing faster than the page is drawn loses nothing. */
+  queue(work: () => unknown): Promise<unknown> {
+    this.waiting = this.waiting.then(work).catch((e) => { this.error = (e as Error).message; });
+    return this.waiting;
+  }
+
+  /** Every press queued is done. */
+  async idle(): Promise<void> {
+    for (let was = this.waiting; ; was = this.waiting) {
+      await was;
+      if (was === this.waiting) return;
+    }
+  }
+
+  // ------------------------------------------------------------ the history
+
+  /** A press: into the history, and handed on at once. */
+  push(step: Op[]): void {
+    this.setHistory(push(this.history, step));
+  }
+
+  /** The operations not in a version yet: after those the last batch sent,
+   *  where the history still begins with them. */
+  unsent(): Op[] {
+    const all = flat(this.history);
+    return this.onPrevious(all) ? all.slice(this.sentOps.length) : all;
+  }
+
+  /** Where a page is drawn from: the version the last batch made and what
+   *  came after it, or, where an undo has gone back past that batch, the base
+   *  and every operation left. */
+  target(): { version: string; ops: Op[]; from: number } {
+    const all = flat(this.history), from = this.onPrevious(all) ? this.sentOps.length : 0;
+    return { version: from ? this.previous : this.baseId, ops: all.slice(from), from };
+  }
+
+  /** A batch made a version holding the history's first `sent` operations:
+   *  the device's editor and the drawing are moved onto it, the drawing named
+   *  by what is still unsent (Task 7's carried minor: not by every operation). */
+  async saved(versionId: string, sent: number): Promise<void> {
+    const all = flat(this.history), at = this.target();
+    await this.desk.saved(at.version, all.slice(at.from, sent), versionId);
+    this.previous = versionId;
+    this.sentOps = all.slice(0, sent);
+    await this.drawing?.saved(versionId);
+  }
+
+  /** The base moved under the edits (a choice taken, a rebase): the history
+   *  is the one given, on it, and nothing drawn for the old base is shown
+   *  again.  The version's row follows (`setBase`); nothing is fetched here. */
+  rebased(onto: string, history: History): void {
+    this.baseId = onto;
+    this.previous = onto;
+    this.sentOps = [];
+    this.history = history;
+    this.drawnFor = history;
+    this.snaps.clear();
+    this.asked += 1;
+    if (this.drawing && this.drawing.state !== stateKey(onto, this.unsent())) void this.drawing.reload(onto);
+  }
+
+  /** The base's row, once it is here: only the row of the base there is now. */
+  setBase(v: Version): void {
+    if (v.id === this.baseId) this.base = v;
+  }
+
+  async stepBack(where: Where | null = null): Promise<Preview | null> {
+    if (!this.history.done.length) return null;
+    this.setHistory(undo(this.history)); this.note = "";
+    return this.fromSnap() ?? await this.refresh(where ?? { page: this.preview?.page ?? 1 }, true);
+  }
+
+  async stepAgain(): Promise<Preview | null> {
+    if (!this.history.undone.length) return null;
+    this.setHistory(redo(this.history)); this.note = "";
+    return this.fromSnap() ?? await this.refresh(null, true);
+  }
+
+  // ------------------------------------------------------------ the pages
+
+  /** The state the history is in now, from a page drawn for it before. */
+  fromSnap(): Preview | null {
+    const snap = this.snaps.get(this.stateOf(this.history));
+    if (!snap || snap.view !== JSON.stringify(this.view)) return null;
+    this.asked += 1;                               // a drawing on its way for another state is not shown
+    this.known = new Map(snap.preview.bars.map((b) => [b.id, b] as const));
+    this.preview = snap.preview;
+    this.toDrawing(this.history, snap.preview);
+    return snap.preview;
+  }
+
+  /** The version with the edits so far, drawn. */
+  async refresh(where: Where | null, changed = false): Promise<Preview | null> {
+    this.busy = true; this.error = "";
+    this.asked += 1;
+    let skipped = 0;                               // operations in the version drawn from, not posted
+    try {
+      this.drawnAs = JSON.stringify(this.view);
+      const of = this.history, how = this.drawnAs, { version, ops, from } = this.target();
+      skipped = from;
+      const got = await this.desk.post<Preview>(version, "preview", { ops, view: this.view, ...(where ?? {}) });
+      this.keepSnap(of, got, how);
+      this.known = new Map([...(changed ? [] : this.known), ...got.bars.map((b) => [b.id, b] as const)]);
+      this.preview = got;
+      if (of === this.history) this.toDrawing(of, got);
+      return got;
+    } catch (e) {
+      const refused = this.refusedOp(e);
+      if (refused !== null) {
+        // It cannot be done: the list goes on without that step.
+        this.setHistory(dropFrom(this.history, skipped + refused));
+        this.note = (e as Error).message;
+        if (this.preview === null) await this.refresh({ page: 1 });
+      } else this.error = e instanceof ApiError && e.status === 0 ? UNREACHABLE : (e as Error).message;
+      return null;
+    } finally { this.busy = false; }
+  }
+
+  /** The bars a press changed, told by this device before the page is drawn
+   *  (`desk.quick`): the page on the screen stays, with what the press wrote
+   *  drawn over it, and the page drawn again follows (`drawSoon`).  Null
+   *  where the page has to be drawn first; false where the edit cannot be made. */
+  async quickly(): Promise<Preview | null | false> {
+    if (!this.preview) return null;
+    let skipped = 0;
+    try {
+      const { version, ops, from } = this.target();
+      skipped = from;
+      const got = await this.desk.quick<Pick<Preview, "bars" | "said" | "select" | "flags" | "measures">>(version, ops);
+      const now = this.preview;
+      if (!got || !now) return null;
+      const fresh = new Map(got.bars.map((b) => [b.id, b] as const));
+      this.known = new Map([...this.known, ...fresh]);
+      this.preview = { ...now, ...got, bars: now.bars.map((b) => fresh.get(b.id) ?? b) };
+      return this.preview;
+    } catch (e) {
+      const refused = this.refusedOp(e);
+      if (refused === null) return null;
+      this.setHistory(dropFrom(this.history, skipped + refused));
+      this.note = (e as Error).message;
+      return false;
+    }
+  }
+
+  /** Draw the page again behind what the screen shows, once for all the
+   *  presses made while it was being drawn; the page goes to the drawing. */
+  drawSoon(): void {
+    if (this.redrawing) { this.pressedAgain = true; return; }
+    this.redrawing = true;
+    void (async () => {
+      try {
+        do {
+          this.pressedAgain = false;
+          const now = this.history, at = this.asked, base = this.baseId, how = JSON.stringify(this.view), { version, ops } = this.target();
+          const got = await this.desk.post<Preview>(version, "preview", { ops, view: this.view });
+          if (base === this.baseId) this.keepSnap(now, got, how);
+          // Pressed again meanwhile, or another page asked for: not this one.
+          if (this.pressedAgain || now !== this.history || at !== this.asked || base !== this.baseId) continue;
+          this.known = new Map([...this.known, ...got.bars.map((b) => [b.id, b] as const)]);
+          this.preview = got;
+          this.toDrawing(now, got);
+        } while (this.pressedAgain);
+      } catch (e) { if (!(e instanceof ApiError && e.status === 409)) this.error = (e as Error).message; }
+      finally { this.redrawing = false; }
+    })();
+  }
+
+  // ------------------------------------------------------------ inside
+
+  private setHistory(h: History): void {
+    const was = this.onPrevious(flat(this.history));
+    this.history = h;
+    // an undo back past a batch, or a redo forward over it again: the drawing's version is the other one
+    if (this.drawing && this.sentOps.length && was !== this.onPrevious(flat(h))) void this.drawing.reload(this.target().version);
+    this.onpush(h);
+  }
+
+  /** The history still begins with the operations the last batch holds. */
+  private onPrevious(all: Op[]): boolean {
+    return all.length >= this.sentOps.length && this.sentOps.every((o, k) => all[k] === o);
+  }
+
+  private stateOf(h: History): Op[] { return h.done[h.done.length - 1] ?? EMPTY; }
+
+  private keepSnap(of: History, got: Preview, how: string): void {
+    const key = this.stateOf(of);
+    this.snaps.delete(key);
+    this.snaps.set(key, { preview: got, view: how });
+    while (this.snaps.size > 16) this.snaps.delete(this.snaps.keys().next().value!);
+  }
+
+  /** A page drawn for history `of` (the history now) to the drawing, where
+   *  the drawing has a page of another: local where every step between the
+   *  two changed notes inside their own bar. */
+  private toDrawing(of: History, got: Preview): void {
+    if (!this.drawing || of === this.drawnFor) return;
+    const was = this.drawnFor.done, now = of.done;
+    let same = 0;
+    while (same < was.length && same < now.length && was[same] === now[same]) same++;
+    const local = [...was.slice(same), ...now.slice(same)].every((step) => step.every(inside));
+    this.drawnFor = of;
+    this.drawing.edited(got, { local });
+  }
+
+  private refusedOp(e: unknown): number | null {
+    const detail = e instanceof ApiError && e.status === 409 ? (e.detail as { op?: number } | undefined) : undefined;
+    return detail && typeof detail.op === "number" ? detail.op : null;
+  }
+}

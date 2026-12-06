@@ -9,7 +9,6 @@
   import { tick, untrack } from "svelte";
   import { ArrowLeft, ChevronLeft, ChevronRight, ClipboardPaste, Copy, MoreHorizontal, MousePointer2, Pencil, Plus, Redo2, Save, Scissors, Trash2, Undo2, X, ZoomIn, ZoomOut } from "@lucide/svelte";
   import { api, before, desk, go } from "../lib/client.svelte";
-  import { ApiError } from "../lib/api";
   import { clipNow, keepClip, type Passage } from "../lib/clip";
   import { stemOf, type Held } from "../lib/drawn";
   import { setFull } from "../lib/fullscreen";
@@ -43,9 +42,10 @@
   import Sheet, { type Aimed, type Tap } from "../components/edit/Sheet.svelte";
   import type { Drawn } from "../lib/drawn";
   import {
-    between, chordEnd, draftIndex, dropFrom, emptyHistory, findEvent, flagLine, flat, keyAction, keyName, lengthLine, loadDraft, nearest, neighbour,
-    noteOps, parseId, pitchOf, placeAt, positionOf, push, redo, saveDraft, shared, TEXT_KINDS, textOp, undo, type Bar, type Ev, type History, type Op, type Preview,
+    between, chordEnd, draftIndex, emptyHistory, findEvent, flagLine, flat, keyAction, keyName, lengthLine, loadDraft, nearest, neighbour,
+    noteOps, parseId, pitchOf, placeAt, positionOf, saveDraft, shared, TEXT_KINDS, textOp, type Bar, type Ev, type History, type Op, type Preview,
   } from "../lib/editor";
+  import { EditSession, type Where } from "../lib/piece/editsession.svelte";
 
   // `doubt`: where to open: the number of a doubt (from Review), or a bar and
   // which instrument's, "b12.0" (from Proofread).
@@ -56,12 +56,16 @@
   } = $props();
 
   let piece = $state.raw<Piece | null>(null);
-  let version = $state.raw<Version | null>(null);
-  let preview = $state.raw<Preview | null>(null);
-  let history = $state.raw<History>(emptyHistory());
+  // The history, the pages drawn of it and the presses waiting their turn
+  // (`lib/piece/editsession.svelte.ts`): one for each version opened.
+  let session = $state.raw<EditSession | null>(null);
+  const NO_HISTORY: History = emptyHistory(), NO_BARS = new Map<string, Bar>();
+  const version = $derived<Version | null>(session?.base ?? null);
+  const preview = $derived<Preview | null>(session?.preview ?? null);
+  const history = $derived<History>(session?.history ?? NO_HISTORY);
   // Bars seen since the last edit, on this page and on others: a selection
   // may reach over several pages.
-  let known = $state.raw(new Map<string, Bar>());
+  const known = $derived(session?.known ?? NO_BARS);
 
   // What is selected: single notes, a stretch of music, or one sign.
   let ids = $state.raw<string[]>([]);
@@ -82,8 +86,9 @@
   let clip = $state.raw(clipNow());
   let error = $state("");
   let note = $state("");
-  let busy = $state(false);
-  let drawing = $state(false);                   // the page is being drawn again behind the bars told
+  // What the session says too: a step refused, the server not reached.
+  const fault = $derived(error || session?.error || "");
+  const said = $derived(note || session?.note || "");
   let saving = $state(false);
   let menu = $state(false);
 
@@ -144,18 +149,23 @@
   const remember = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* this visit only */ } };
 
   async function load(id: string) {
-    error = ""; note = ""; preview = null; clear(); snaps.clear();
+    error = ""; note = ""; session = null; clear();
     try {
       prefs = await loadPrefs(api).catch(() => NOTHING);
       if (loadSettings().full && tablet) setFull(true);
       const got = await api.get<Piece>(`/api/pieces/${id}`);
       piece = got;
       if (!got.current_version_id) { error = "This piece has not been read yet."; return; }
-      version = await api.get<Version>(`/api/versions/${got.current_version_id}`);
+      const version = await api.get<Version>(`/api/versions/${got.current_version_id}`);
       const scanned = (got.scan_pages ?? 0) > 0;
       full = remembered(`sheeets.full.${id}`, scanned ? "0" : "1") === "1";
       zoom = Math.min(4, Math.max(1, Number(remembered("sheeets.editzoom", "1")) || 1));
-      history = loadDraft(localStorage, version.id);
+      // Every change of the history is kept on this device at once, under the version it is made on.
+      const s: EditSession = new EditSession({ desk, drawing: null, base: version, history: loadDraft(localStorage, version.id),
+        onpush: (h) => saveDraft(localStorage, s.baseId, h) });
+      s.view = view;
+      session = s;
+      const history = s.history;
       if (history.done.length) note = `${history.done.length} unsaved ${history.done.length === 1 ? "change was" : "changes were"} kept on this device and put back.`;
       scans?.close();
       scans = new Scans(api, id, got.scan_pages ?? 0);
@@ -165,7 +175,7 @@
       if (scanned) {
         await showScan(1);
         const of = version.id;
-        api.get<ScanBoxes>(`/api/versions/${of}/bars`).then((found) => { if (version?.id === of) boxes = found; }, () => {});
+        api.get<ScanBoxes>(`/api/versions/${of}/bars`).then((found) => { if (session?.baseId === of) boxes = found; }, () => {});
       }
       const named = /^\d+$/.test(doubt) ? version.doubts.find((d) => d.index === Number(doubt)) : undefined;
       if (named) {
@@ -192,126 +202,33 @@
     return () => clearTimeout(wait);
   });
   // The version is laid out on this device too, behind what is seen of it.
-  $effect(() => { const id = version?.id, how = view; if (id && preview) untrack(() => { desk.open(id, how); }); });
-  let drawnAs = "";
+  $effect(() => { const id = session?.baseId, how = view; if (id && preview) untrack(() => { desk.open(id, how); }); });
+  // Another print (a size, a setting, writing begun or ended): the session
+  // draws in it, and the page is drawn again where it was drawn in another.
   $effect(() => {
-    const now = JSON.stringify(view);
-    if (!preview || now === drawnAs) return;
-    untrack(() => { queue(() => refresh({ focus: { part: 0, measure: barAt?.measure ?? bars[0]?.measure ?? 0 } })); });
+    const how = view, s = session;
+    if (!s) return;
+    untrack(() => {
+      s.view = how;
+      if (s.preview && JSON.stringify(how) !== s.drawnAs) queue(() => refresh({ focus: { part: 0, measure: barAt?.measure ?? bars[0]?.measure ?? 0 } }));
+    });
   });
-
-  // ------------------------------------------------------------- the server
-
-  let waiting: Promise<unknown> = Promise.resolve();
-  function queue(work: () => unknown): Promise<unknown> {
-    waiting = waiting.then(work).catch((e) => { error = (e as Error).message; });
-    return waiting;
+  /** Writing begun or ended: the session draws in the new print from now, not when an effect runs. */
+  function writing(on: boolean) {
+    write = on;
+    if (session) session.view = view;
   }
 
-  // The pages drawn for the last few states of the history, so that undo and
-  // redo show a state seen before at once, on this device, with no trip and
-  // no drawing (2026-12-05: undo and redo were 450-500 ms with the processor
-  // slowed six times, and showed nothing until then).  A state is named by its
-  // last step, which is never the last step of another state: a step undone
-  // and replaced by a new one is gone for good.
-  const EMPTY: Op[] = [];
-  const snaps = new Map<Op[], { preview: Preview; view: string }>();
-  const stateOf = (h: History) => h.done[h.done.length - 1] ?? EMPTY;
-  function keepSnap(of: History, got: Preview, how: string) {
-    const key = stateOf(of);
-    snaps.delete(key);
-    snaps.set(key, { preview: got, view: how });
-    while (snaps.size > 16) snaps.delete(snaps.keys().next().value!);
-  }
-  /** The state the history is in now, from a page drawn for it before. */
-  function fromSnap(): Preview | null {
-    const snap = snaps.get(stateOf(history));
-    if (!snap || snap.view !== JSON.stringify(view) || !version) return null;
-    asked += 1;                                    // a drawing on its way for another state is not shown
-    known = new Map(snap.preview.bars.map((b) => [b.id, b] as const));
-    preview = snap.preview;
-    saveDraft(localStorage, version.id, history);
-    return snap.preview;
-  }
+  // ------------------------------------------------------------- the session
 
-  type Where = { page?: number; focus?: { part: number; measure: number } };
-  // Each page asked for counts one up, so that a drawing behind (`drawSoon`)
-  // that comes back after another page was asked for is not shown.
-  let asked = 0;
-  /** Ask for the version with the edits so far, drawn. */
-  async function refresh(where: Where | null, changed = false): Promise<Preview | null> {
-    if (!version) return null;
-    busy = true; error = "";
-    asked += 1;
-    try {
-      drawnAs = JSON.stringify(view);
-      const of = history;
-      const got = await desk.post<Preview>(version.id, "preview", { ops: flat(of), view, ...(where ?? {}) });
-      keepSnap(of, got, drawnAs);
-      known = new Map([...(changed ? [] : known), ...got.bars.map((b) => [b.id, b] as const)]);
-      preview = got;
-      saveDraft(localStorage, version.id, history);
-      return got;
-    } catch (e) {
-      const refused = e instanceof ApiError && e.status === 409 ? (e.detail as { op?: number } | undefined) : undefined;
-      if (refused && typeof refused.op === "number") {
-        // It cannot be done: the list goes on without that step.
-        history = dropFrom(history, refused.op);
-        note = (e as Error).message;
-        saveDraft(localStorage, version.id, history);
-        if (preview === null) await refresh({ page: 1 });
-      } else error = (e as Error).message;
-      return null;
-    } finally { busy = false; }
-  }
-
-  /** The bars a press changed, told by this device before the page is drawn
-   *  (`desk.quick`): the page on the screen stays, with what the press wrote
-   *  drawn over it, and the page drawn again follows (`drawSoon`).  Null
-   *  where the page has to be drawn first; false where the edit cannot be
-   *  made. */
-  async function quickly(): Promise<Preview | null | false> {
-    if (!version || !preview) return null;
-    try {
-      const got = await desk.quick<Pick<Preview, "bars" | "said" | "select" | "flags" | "measures">>(version.id, flat(history));
-      if (!got || !preview) return null;
-      const fresh = new Map(got.bars.map((b) => [b.id, b] as const));
-      known = new Map([...known, ...fresh]);
-      preview = { ...preview, ...got, bars: preview.bars.map((b) => fresh.get(b.id) ?? b) };
-      saveDraft(localStorage, version.id, history);
-      return preview;
-    } catch (e) {
-      const refused = e instanceof ApiError && e.status === 409 ? (e.detail as { op?: number } | undefined) : undefined;
-      if (!refused || typeof refused.op !== "number") return null;
-      history = dropFrom(history, refused.op);
-      note = (e as Error).message;
-      saveDraft(localStorage, version.id, history);
-      return false;
-    }
-  }
-  /** Draw the page again behind what the screen shows, once for all the
-   *  presses made while it was being drawn. */
-  let pressedAgain = false;
-  function drawSoon() {
-    if (drawing) { pressedAgain = true; return; }
-    drawing = true;
-    void (async () => {
-      try {
-        do {
-          pressedAgain = false;
-          const now = history, at = asked, id = version?.id, how = JSON.stringify(view);
-          if (!id) break;
-          const got = await desk.post<Preview>(id, "preview", { ops: flat(now), view });
-          if (id === version?.id) keepSnap(now, got, how);
-          // Pressed again meanwhile, or another page asked for: not this one.
-          if (pressedAgain || now !== history || at !== asked || id !== version?.id) continue;
-          known = new Map([...known, ...got.bars.map((b) => [b.id, b] as const)]);
-          preview = got;
-        } while (pressedAgain);
-      } catch (e) { if (!(e instanceof ApiError && e.status === 409)) error = (e as Error).message; }
-      finally { drawing = false; }
-    })();
-  }
+  // The press queue, the snapshots that let undo and redo show a state seen
+  // before with no trip, the bars told before the page is drawn and the page
+  // drawn behind them are the session's (`lib/piece/editsession.svelte.ts`).
+  const queue = (work: () => unknown): Promise<unknown> => session ? session.queue(work) : Promise.resolve();
+  const refresh = async (where: Where | null, changed = false): Promise<Preview | null> => session ? session.refresh(where, changed) : null;
+  const quickly = async (): Promise<Preview | null | false> => session ? session.quickly() : null;
+  /** What a page is drawn from now: a version, and the edits on it. */
+  const target = () => session!.target();
 
   /** After the next frame is on the screen (or 50 ms, where none comes). */
   const painted = () => new Promise<void>((done) => {
@@ -320,9 +237,9 @@
   });
   /** Do a step, and select: what it wrote, or (`keep`) what was selected. */
   async function act(step: Op[], how: { keep?: boolean; then?: (got: Preview) => void } = {}): Promise<boolean> {
-    if (!step.length) return false;
-    note = "";
-    history = push(history, step);
+    if (!step.length || !session) return false;
+    note = ""; session.note = "";
+    session.push(step);
     const undone = sheet?.foretell(step);
     // What is drawn ahead is put on the screen before anything else is done:
     // the answer to a press coming back first, and worked through, held its
@@ -331,7 +248,7 @@
     // The page is drawn by the other worker at the same time as the bars are
     // told; where the page has to come first it is asked for again, and is
     // then drawn already (`desk.Desk.drawn` keeps it).
-    if (version && desk.ready(version.id)) drawSoon();
+    if (desk.ready(target().version)) session.drawSoon();
     const quick = await quickly();
     const got = quick === false ? null : quick ?? await refresh(null, true);
     if (!got) { undone?.(); return false; }
@@ -347,17 +264,16 @@
   async function settle() { await tick(); if (barAt) sheet?.show(barAt.measure); }
 
   async function stepBack() {
-    if (!history.done.length) return;
-    history = undo(history); note = "";
-    if (fromSnap()) { mend(); return; }
+    if (!session || !history.done.length) return;
+    note = "";
     const at = barAt;
-    await refresh(at ? { focus: { part: at.p, measure: at.measure } } : { page: preview?.page ?? 1 }, true);
+    await session.stepBack(at ? { focus: { part: at.p, measure: at.measure } } : null);
     mend();
   }
   async function stepAgain() {
-    if (!history.undone.length) return;
-    history = redo(history); note = "";
-    const got = fromSnap() ?? await refresh(null, true);
+    if (!session || !history.undone.length) return;
+    note = "";
+    const got = await session.stepAgain();
     if (got?.select.length) { range = null; sign = null; ids = got.select; }
     mend();
   }
@@ -371,23 +287,25 @@
   }
 
   async function save() {
-    if (!version || !piece || !ops.length || saving) return;
+    const s = session;
+    if (!s || !piece || !ops.length || saving) return;
     saving = true; error = "";
     try {
-      const made = await api.post<{ version: string; flags: unknown[]; bars: number }>(`/api/versions/${version.id}/edits`, { ops });
-      saveDraft(localStorage, version.id, emptyHistory());
-      await desk.saved(version.id, ops, made.version);
+      const sent = ops, from = s.baseId;
+      const made = await api.post<{ version: string; flags: unknown[]; bars: number }>(`/api/versions/${from}/edits`, { ops: sent });
+      saveDraft(localStorage, from, emptyHistory());
+      await s.saved(made.version, sent.length);
       const keep = preview?.page ?? 1;
-      history = emptyHistory();
-      snaps.clear();
-      version = await api.get<Version>(`/api/versions/${made.version}`);
+      // The 0.6.2 Save starts the history again on the version it made.
+      s.rebased(made.version, emptyHistory());
+      s.setBase(await api.get<Version>(`/api/versions/${made.version}`));
       piece = { ...piece, current_version_id: made.version };
       if (back) { leave(); return; }             // came to put this right, and it is
       await refresh({ page: keep }, true);
       mend();
       if (scanCount) boxes = await api.get<ScanBoxes>(`/api/versions/${made.version}/bars`).catch(() => ({}));
       note = `Saved. The version before is kept.${made.flags.length ? ` ${made.flags.length} edited ${made.flags.length === 1 ? "bar does" : "bars do"} not add up and ${made.flags.length === 1 ? "is" : "are"} listed as doubts.` : ""}`;
-    } catch (e) { error = (e as Error).message; }
+    } catch (e) { s.error = (e as Error).message; }
     finally { saving = false; }
   }
 
@@ -407,11 +325,13 @@
 
   /** The bars of a selection that have not been seen since the last edit. */
   async function ensure(of: Range | null) {
-    if (!of || !version) return;
+    const s = session;
+    if (!of || !s) return;
     for (let m = of.measure; m <= of.last; m++) {
       if (all.some((b) => b.measure === m)) continue;
-      const got = await desk.post<Preview>(version.id, "preview", { ops: flat(history), view, focus: { part: 0, measure: m } });
-      known = new Map([...known, ...got.bars.map((b) => [b.id, b] as const)]);
+      const { version: from, ops: edits } = s.target();
+      const got = await desk.post<Preview>(from, "preview", { ops: edits, view, focus: { part: 0, measure: m } });
+      s.known = new Map([...s.known, ...got.bars.map((b) => [b.id, b] as const)]);
     }
   }
 
@@ -441,7 +361,7 @@
   /** The page goes along with the music; the next one is drawn before it is needed. */
   function playing(measure: number | null) {
     heard = measure;
-    if (measure === null || !preview || !version) { ahead = null; return; }
+    if (measure === null || !preview || !session) { ahead = null; return; }
     if (bars.some((b) => b.measure === measure)) {
       tick().then(() => sheet?.show(measure));
       if (measure + 1 === preview.through && measure + 1 < preview.measures && ahead?.measure !== measure + 1) ahead = { measure: measure + 1, got: drawnAt(measure + 1) };
@@ -450,15 +370,16 @@
     const got = ahead?.measure === measure ? ahead.got : drawnAt(measure), of = history;
     ahead = null;
     got.then(async (page) => {
-      if (heard === null || history !== of || bars.some((b) => b.measure === heard)) return;
-      known = new Map([...known, ...page.bars.map((b) => [b.id, b] as const)]);
-      preview = page;
+      if (heard === null || !session || history !== of || bars.some((b) => b.measure === heard)) return;
+      session.known = new Map([...session.known, ...page.bars.map((b) => [b.id, b] as const)]);
+      session.preview = page;
       await tick();
       if (heard !== null) sheet?.show(heard);
     }, () => {});
   }
   const drawnAt = (measure: number) => {
-    const got = desk.post<Preview>(version!.id, "preview", { ops: flat(history), view, focus: { part: 0, measure } });
+    const { version: from, ops: edits } = target();
+    const got = desk.post<Preview>(from, "preview", { ops: edits, view, focus: { part: 0, measure } });
     got.catch(() => {});
     return got;
   };
@@ -550,7 +471,7 @@
 
   /** Start writing where the selection is, or at the first bar shown. */
   function start() {
-    write = true;
+    writing(true);
     if (stretch) cursor = { row: stretch.top, measure: stretch.measure, at: stretch.at };
     else cursor ??= { row: 0, measure: bars[0]?.measure ?? 0, at: ZERO };
     if (range) clear();
@@ -737,7 +658,7 @@
         for (let m = rest.first; m <= last; m++) if (barName(m) === v.bar.trim()) { from = m; break; }
         const many = count(v.many);
         if (from < 0 || !many) { note = `The rest is bars ${barName(rest.first)} to ${barName(last)}.`; return; }
-        const there = () => { write = true; clear(); cursor = { row, measure: from, at: ZERO }; };
+        const there = () => { writing(true); clear(); cursor = { row, measure: from, at: ZERO }; };
         answer(async () => {
           if (rest.joined) await act([{ op: "multi-rest", measure: from, open: Math.min(many, last - from + 1) }], { then: there });
           else { there(); if (!bars.some((b) => b.measure === from)) await refresh({ focus: { part: rows[row]?.p ?? 0, measure: from } }); await settle(); }
@@ -829,7 +750,8 @@
     if (!version || !stretch || !piece) return;
     const of = stretch, n = of.last - of.measure + 1, apart = loose,
       said = apart ? `${ids.length} note${ids.length === 1 ? "" : "s"}` : wholeBars(of) ? `${n} bar${n === 1 ? "" : "s"}` : "a passage";
-    const passage = await desk.post<Passage>(version.id, "copy", { ops: flat(history), range: { ...rangeFields(of, rows), ...(apart ? { only: ids } : {}) } });
+    const { version: from, ops: edits } = target();
+    const passage = await desk.post<Passage>(from, "copy", { ops: edits, range: { ...rangeFields(of, rows), ...(apart ? { only: ids } : {}) } });
     clip = { passage, from: piece.title, said };
     keepClip(clip);
     if (cut && apart) await remove();
@@ -869,10 +791,10 @@
     if (!preview) return;
     switch (cmd.do) {
       // these ask the server nothing, and need not wait for it
-      case "escape": if (question) question = null; else if (extending || gathering) extending = gathering = false; else if (write) write = false; else clear(); return;
-      case "write": gathering = false; if (write) write = false; else start(); return;
+      case "escape": if (question) question = null; else if (extending || gathering) extending = gathering = false; else if (write) writing(false); else clear(); return;
+      case "write": gathering = false; if (write) writing(false); else start(); return;
       case "extend": extending = !extending; gathering = false; return;
-      case "gather": gathering = !gathering; extending = false; write = false; return;
+      case "gather": gathering = !gathering; extending = false; writing(false); return;
       case "voice": palette = { ...palette, layer: cmd.layer }; if (!write) start(); return;
       case "play": listen?.toggle(); return;
       case "full": full = !full; remember(`sheeets.full.${pieceId}`, full ? "1" : "0"); return;
@@ -1285,7 +1207,7 @@
 
 <svelte:window bind:innerWidth={wide} onkeydown={keyed} onfocus={() => (clip = clipNow())} />
 
-<div class="editor" data-page={preview?.page} data-writing={write} data-busy={busy || drawing}>
+<div class="editor" data-page={preview?.page} data-writing={write} data-busy={!!session && (session.busy || session.redrawing)}>
   <header class="bar">
     <button class="vbtn" onclick={leave} title="Close: back to the page as it is played. Unsaved changes are kept on this device." aria-label="Close the editor"><ArrowLeft size={22} strokeWidth={1.75} /></button>
     <div class="names">
@@ -1402,17 +1324,17 @@
           onturn={(by) => run({ do: "page", by })} />
         <div class="pages">
           <Listen bind:this={listen} from={() => barAt?.measure ?? bars[0]?.measure ?? 0} onbar={playing} onfail={(why) => (note = why)}
-            load={async () => { await waiting; return desk.post<Sound>(version!.id, "sound", { ops: flat(history) }); }} />
+            load={async () => { await session?.idle(); const { version: from, ops: edits } = target(); return desk.post<Sound>(from, "sound", { ops: edits }); }} />
           <span class="sep"></span>
           <button class="vbtn small" disabled={preview.page <= 1} onclick={() => run({ do: "page", by: -1 })} title="Previous page (Page Up)" aria-label="Previous page"><ChevronLeft size={20} strokeWidth={1.75} /></button>
-          <span class="figure" class:busy>{preview.page} of {preview.pages}</span>
+          <span class="figure" class:busy={!!session?.busy}>{preview.page} of {preview.pages}</span>
           <button class="vbtn small" disabled={preview.page >= preview.pages} onclick={() => run({ do: "page", by: 1 })} title="Next page (Page Down)" aria-label="Next page"><ChevronRight size={20} strokeWidth={1.75} /></button>
           <span class="sep"></span>
           <button class="vbtn small" disabled={zoom <= 1} onclick={() => (zoom = Math.max(1, zoom - 0.25))} title="Smaller; at its smallest it is the size it is played from" aria-label="Page smaller"><ZoomOut size={18} strokeWidth={1.75} /></button>
           <button class="vbtn small" disabled={zoom >= 4} onclick={() => (zoom = Math.min(4, zoom + 0.25))} title="Larger" aria-label="Page larger"><ZoomIn size={18} strokeWidth={1.75} /></button>
         </div>
       {:else if !error}<p class="gate">Opening…</p>{/if}
-      {#if error}<p class="pill bad" role="alert">{error}</p>{:else if note}<button class="pill" onclick={() => (note = "")}>{note}</button>{/if}
+      {#if fault}<p class="pill bad" role="alert">{fault}</p>{:else if said}<button class="pill" onclick={() => { note = ""; if (session) session.note = ""; }}>{said}</button>{/if}
     </div>
   </div>
 

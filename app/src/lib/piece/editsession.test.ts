@@ -1,0 +1,194 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ApiError } from "../api";
+import { emptyHistory, flat, push, type History, type Op, type Preview } from "../editor";
+import type { Version } from "../types";
+import { Drawing, type DeskLike } from "./drawing.svelte";
+import { EditSession, UNREACHABLE } from "./editsession.svelte";
+import { memoryStore, stateKey } from "./kept";
+
+const op = (what: string, extra: Record<string, unknown> = {}): Op => ({ op: what, part: "P1", measure: 0, ...extra });
+
+function pageOf(n = 1, select: string[] = []): Preview {
+  return {
+    pages: 3, page: n, svg: `<svg data-page="${n}"/>`, bars: [], measures: 30, parts: ["P1"], numbers: [],
+    origins: Array.from({ length: 30 }, (_, k) => k), flags: [], said: [], through: n * 10, names: [], shorts: [],
+    scan_pages: [], starts: [0, 10, 20], select,
+  };
+}
+
+const version = (id: string): Version => ({ id, piece_id: "p1", parent_id: null, created: 0, provenance: {}, doubts: [], has_preview: true,
+  warnings: [], readings: {} });
+
+type Posted = { version: string; ops: unknown[]; body: Record<string, unknown> };
+function fakeDesk() {
+  const desk = {
+    posts: [] as Posted[], saves: [] as { from: string; ops: unknown[]; to: string }[], opened: 0,
+    failPost: null as Error | null, failQuick: null as Error | null, isReady: false,
+    async open() { desk.opened += 1; },
+    ready: () => desk.isReady,
+    async quick() { if (desk.failQuick) throw desk.failQuick; return null; },
+    async saved(from: string, ops: unknown[], to: string) { desk.saves.push({ from, ops, to }); },
+    async post(version: string, _work: string, body: Record<string, unknown>) {
+      desk.posts.push({ version, ops: body.ops as unknown[], body });
+      if (desk.failPost) throw desk.failPost;
+      return pageOf((body.page as number | undefined) ?? 1);
+    },
+  };
+  return desk;
+}
+
+/** What the session tells the drawing, and nothing drawn by it. */
+function fakeDrawing() {
+  const d = {
+    reloaded: [] as string[], edits: [] as { page: number; local: boolean }[], savedAs: [] as string[],
+    edited(got: Preview, opts: { local?: boolean } = {}) { d.edits.push({ page: got.page, local: !!opts.local }); },
+    async reload(id: string) { d.reloaded.push(id); },
+    async saved(id: string) { d.savedAs.push(id); },
+    state: "",
+  };
+  return d;
+}
+
+let desk: ReturnType<typeof fakeDesk>;
+let drawing: ReturnType<typeof fakeDrawing>;
+beforeEach(() => { desk = fakeDesk(); drawing = fakeDrawing(); });
+const made: Drawing[] = [];
+afterEach(() => { made.splice(0).forEach((d) => d.close()); });
+
+function session(deps: { onpush?: (h: History) => void; history?: History; drawing?: unknown } = {}) {
+  return new EditSession({ desk: desk as unknown as DeskLike, drawing: (deps.drawing ?? drawing) as Drawing, base: version("v1"),
+    history: deps.history, onpush: deps.onpush ?? (() => {}) });
+}
+const settle = () => new Promise((done) => setTimeout(done, 0));
+
+describe("the edit session", () => {
+  it("a press is handed on at once with the history it makes", () => {
+    const seen: History[] = [];
+    const s = session({ onpush: (h) => seen.push(h) });
+    s.push([op("write")]);
+    expect(seen[0].done).toEqual([[op("write")]]);
+  });
+
+  it("presses queued before the surface goes are still done", async () => {
+    const s = session();
+    void s.queue(async () => { s.push([op("write")]); await s.quickly(); });
+    // the surface unmounts here: nothing of it is asked again
+    await s.idle();
+    expect(s.history.done).toHaveLength(1);
+  });
+
+  it("undo shows a state drawn before with no trip", async () => {
+    const s = session();
+    s.push([op("write")]); await s.refresh(null, true);
+    s.push([op("move")]); await s.refresh(null, true);
+    const got = await s.stepBack();
+    expect(desk.posts).toHaveLength(2);
+    expect(got).not.toBeNull();
+    expect(s.history.done).toEqual([[op("write")]]);
+  });
+
+  it("an edit the version refuses is dropped and said", async () => {
+    const seen: History[] = [];
+    const s = session({ onpush: (h) => seen.push(h) });
+    await s.refresh({ page: 1 });
+    desk.isReady = true;
+    desk.failQuick = new ApiError("There is no note there.", 409, { op: 0 });
+    s.push([op("write")]);
+    expect(await s.quickly()).toBe(false);
+    expect([s.history.done, s.note, seen.at(-1)?.done]).toEqual([[], "There is no note there.", []]);
+  });
+
+  it("with nothing reachable, entering editing says so and nothing else breaks", async () => {
+    desk.failPost = new ApiError("Failed to fetch", 0);
+    const s = session();
+    expect(await s.refresh({ page: 1 })).toBeNull();
+    expect([s.error, s.busy, s.preview]).toEqual([UNREACHABLE, false, null]);
+    s.push([op("write")]);
+    expect(s.history.done).toHaveLength(1);
+  });
+
+  it("a moved base is taken by its id with no fetch, and the version row only when it lands", async () => {
+    const s = session();
+    s.rebased("v7", emptyHistory());
+    expect([s.baseId, desk.posts.length, drawing.reloaded]).toEqual(["v7", 0, ["v7"]]);
+    s.setBase(version("v6")); expect(s.base.id).not.toBe("v6");
+    s.setBase(version("v7")); expect(s.base.id).toBe("v7");
+  });
+
+  it("after a moved base, undo cannot reach a state of the old one", async () => {
+    const s = session();
+    s.push([op("write")]); await s.refresh(null, true);
+    s.rebased("v7", push(emptyHistory(), [op("move")]));
+    await s.stepBack();
+    // drawn again for the new base: the snapshot of the old base's empty state is not shown
+    expect(desk.posts.at(-1)).toMatchObject({ version: "v7", ops: [] });
+  });
+
+  it("the page a press drew goes to the drawing, local where the press changed notes inside their bar", async () => {
+    const s = session();
+    await s.refresh({ page: 1 });
+    desk.isReady = true;
+    s.push([op("write", { staff: 1, onset: "0" })]);
+    s.drawSoon(); await settle();
+    s.push([op("time", { beats: 3, beat_type: 4 })]);
+    s.drawSoon(); await settle();
+    s.push([op("clear", { measure: 3, to_measure: 12 })]);
+    s.drawSoon(); await settle();
+    expect(drawing.edits.map((e) => e.local)).toEqual([true, false, false]);
+  });
+
+  it("an undo shown from a page drawn before goes to the drawing too, as the step it took away", async () => {
+    const s = session();
+    s.push([op("key", { fifths: 2 })]); await s.refresh(null, true);
+    s.push([op("move", { notes: [0], steps: 1 })]); await s.refresh(null, true);
+    drawing.edits = [];
+    await s.stepBack();
+    s.drawSoon(); await settle();
+    expect(drawing.edits).toEqual([{ page: 1, local: true }]);
+  });
+
+  it("a batch saved renames the drawing to the state of what is still unsent", async () => {
+    // Task 7's carried minor: the drawing's state after `saved` was named with
+    // every operation, the ones the new version already holds among them.
+    let s: EditSession | null = null;
+    const real = new Drawing({ desk: desk as unknown as DeskLike, kept: memoryStore(), version: "v1", unsent: () => s?.unsent() ?? [], view: {}, opens: false });
+    made.push(real);
+    s = session({ drawing: real });
+    s.push([op("write")]); s.push([op("move")]);
+    const inBatch = flat(s.history);
+    s.push([op("dot")]);
+    await s.saved("v2", inBatch.length);
+    expect(s.unsent()).toEqual([op("dot")]);
+    expect(real.state).toBe(stateKey("v2", [op("dot")]));
+    expect(desk.saves).toEqual([{ from: "v1", ops: inBatch, to: "v2" }]);
+  });
+
+  it("after a batch, pages are drawn on the version it made with only what is new", async () => {
+    const s = session();
+    s.push([op("write")]);
+    await s.saved("v2", 1);
+    s.push([op("move")]);
+    await s.refresh(null, true);
+    expect(desk.posts.at(-1)).toMatchObject({ version: "v2", ops: [op("move")] });
+  });
+
+  it("after a batch, the step refused is the one counted from the batch, not from the base", async () => {
+    const s = session();
+    await s.refresh({ page: 1 });
+    s.push([op("write")]);
+    await s.saved("v2", 1);
+    desk.isReady = true;
+    desk.failQuick = new ApiError("There is no note there.", 409, { op: 0 });
+    s.push([op("move")]);
+    expect(await s.quickly()).toBe(false);
+    expect(s.history.done).toEqual([[op("write")]]);
+  });
+
+  it("an undo past a batch draws on the base with every operation left", async () => {
+    const s = session();
+    s.push([op("write")]); s.push([op("move")]);
+    await s.saved("v2", 2);
+    await s.stepBack();
+    expect(desk.posts.at(-1)).toMatchObject({ version: "v1", ops: [op("write")] });
+  });
+});
