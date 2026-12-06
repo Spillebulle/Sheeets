@@ -12951,6 +12951,8 @@ style (`Design-Principles`, sections 0, 2.4, 5, 6.3-6.5, 7.6, 7.9, 7.16):
 
 Screenshots before and after at 800 x 1280, 1280 x 800, 390 x 844 and
 1440 x 900, dark and light, are kept outside the repository for the owner.
-Upright, the top part of the sidebar shows the bar, its answers and the
-doubt's question in about 300 px where it took about 330 for the bar and its
-answers alone.
+Measured off those pictures (upright, dark): from the bar's name to its
+doubt's title 198 px against 249 before.  The two versions stood side by
+side before only upright, where the sidebar is the screen's width (800 px);
+now they do lying (a 435 px sidebar), on the desktop (440 px) and on a 390 px
+phone too.
