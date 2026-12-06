@@ -36,7 +36,7 @@
   import type { Op, Preview } from "../../lib/editor";
   import { anchorAt, type PageIndex, type Placed, type Rect as PageRect } from "../../lib/marks";
   import { canvasSize, type Live, type Picked } from "../../lib/pages";
-  import { aspectOf, boxesOf, pageSpans, spanRect, svgBoxes, type Span, type Tone } from "../../lib/piece/stack";
+  import { aspectOf, boxesOf, spannedOf, svgBoxes, type Span, type Tone } from "../../lib/piece/stack";
   import { boxesOf as rangeBoxes, cmp, headUnder, joined, rowsOf, spotSpan, staffAt, xOf, type Frac, type Range, type Rect } from "../../lib/select";
   import type { Paper } from "../../lib/viewer";
   import { keepPicture, keptPicture } from "../../lib/piece/pictures";
@@ -69,8 +69,11 @@
    *  of a span of them, and the bar chosen.  Laid over a flat picture too. */
   export type PageTones = { look: (b: Span) => { tone: Tone; noted?: boolean }; chosen: number | null };
 
-  let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar }: {
+  let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar, ahead = false }: {
     preview: Preview; width: number; paper: Paper; presentation: "dom" | "picture";
+    /** Laid out ahead of being used (the desk's page under Play): where its
+     *  bars and notes are is measured in idle time, not when Edit is entered. */
+    ahead?: boolean;
     edit: SheetEditProps | null; marks: PageMarks | null; tones: PageTones | null;
     doubts: PageRect[]; heard: PageRect | null;
     onpresented: () => void; ontapbar?: (bars: Span, staff: number) => void;
@@ -180,6 +183,19 @@
     const frame = requestAnimationFrame(() => { later = setTimeout(() => untrack(placesNow), 0); });
     return () => { cancelAnimationFrame(frame); clearTimeout(later); };
   });
+  // Laid out ahead (the desk's page under Play): measured in idle time too,
+  // so that entering Edit finds it measured.  Measured at the first entry,
+  // it was most of what made that entry slower than the next (about 40 ms of
+  // script at x6 on the PC, `measured`; Task 21).
+  $effect(() => {
+    void shown;
+    if (!ahead || needsPlaces || base || !current || current.kind !== "dom") return;
+    const layer = current;
+    const work = () => { if (!gone && current === layer && !layer.geo) measure(layer); };
+    if (typeof requestIdleCallback !== "function") { const t = setTimeout(work, 500); return () => clearTimeout(t); }
+    const id = requestIdleCallback(work, { timeout: 3000 });
+    return () => cancelIdleCallback(id);
+  });
   function placesNow() {
     if (!current || current.kind !== "dom") return;
     measure(current);
@@ -281,9 +297,11 @@
   const index = $derived(drawn && w ? { pages: preview.pages, width: w, height: h, unit: (drawn.space * 4) / w,
     boxes: boxesOf(drawn, preview.page, w), numbers: [] as string[] }
     : pictureBoxes && w ? { pages: preview.pages, width: w, height: h, unit: pictureBoxes.unit, boxes: pictureBoxes.boxes, numbers: [] as string[] } : null);
-  const spans = $derived(index && (tones || ontapbar) ? pageSpans(index.boxes, through) : []);
-  const toned = $derived(tones && index ? spans.map((span) => {
-    const r = spanRect(index.boxes, span.first, index.unit);
+  // (kept for the boxes, worked out ahead for Check's pages: `spannedOf`)
+  const spanned = $derived(index && (tones || ontapbar) ? spannedOf(index.boxes, through, index.unit) : null);
+  const spans = $derived(spanned?.spans ?? []);
+  const toned = $derived(tones && index && spanned ? spans.map((span, k) => {
+    const r = spanned.rects[k];
     if (!r) return null;
     return { span, ...tones.look(span), on: tones.chosen !== null && span.first <= tones.chosen && tones.chosen <= span.last,
       x: r.x0, y: r.y0 - index.unit * 0.45, w: r.x1 - r.x0, h: r.y1 - r.y0 + index.unit * 0.9 };

@@ -12634,3 +12634,47 @@ order. After, same PC: write 72 against 65-70, open cold 185 against 174-213,
 mode p95 15 against 14-30. So the tablet's "As it is" row was mostly its
 place in the run; the next tablet run is the first whose rows can be read
 against each other. A run is now about 140 s on this PC (106 before).
+
+### B. The first entry into Check, and into Edit
+
+The owner: Check slow the first time from Play, fast after. On this PC (Edge
+headless, x6 CPU, a freshly loaded scanned piece, from the press to the mode
+shown and a frame; PC figures) before the change, three loads: the first
+Check 226-284 ms, the second 141-151; the first Edit 149-169, the second
+97-108. A CPU profile and a trace of the first and second entries
+(`--minify false` keeps the names) found four parts in the first Check:
+
+- **Script that runs only the first time, about 40 ms**: each span's tone and
+  rectangle (`pageSpans`, `spanRect`, `toneOf`) for the pages shown, and the
+  bar list Check reads. Now worked out in idle time with the bar boxes
+  (`stack.spannedOf`, kept per page's boxes and end; the idle loop in
+  `Piece.svelte` also tones each span), and the bar list's derived is kept
+  connected by an effect so it is not worked out again at the entry.
+- **A major garbage collection, 45-84 ms, inside the press**, of the kind
+  "external finalize": the script heap was 9 MB, so Blink's own memory (the
+  page pictures, about 9 MB each as bitmaps) started it. It is the first
+  major collection after the open and lands on whatever is pressed next.
+  Script cannot move it. Calling `gc()` before each entry (`--expose-gc`) to
+  see past it made every entry slower, so it is no way to measure either.
+- **After that collection, the SVG documents of the pictures made at the open
+  are taken down**, about 107 ms each at x6 under tracing (`Frame::Detach`,
+  about 5,500 layout objects each). An `Image` made from an SVG keeps its
+  document alive until a major collection; clearing its `src` does not hasten
+  it (tried). This is after the frame, so it costs the next frame, not the
+  entry as timed.
+- **The scan's first decode**, 31 ms on a raster thread.
+
+In Edit the first entry laid the desk page out and measured its geometry
+(`measured`, a forced layout, about 40 ms of script). The desk page is now
+measured in idle time as soon as it is drawn (`Page` `ahead`, on the desk
+only).
+
+After, same PC and method, three loads: the first Check 189-258 against
+140-173; the first Edit 120-123 against 100-105. In `mode-switch.mjs`, which
+now times both on two fresh loads and holds them as checks: Check 194, 228
+then 140, 149; Edit 131, 126 then 107, 115. Edit's gap is gone to the noise
+(the check: within 50 ms of the second). Check's is about halved and what is
+left is mostly the collection, which the check allows for (within 150 ms of
+the second, and nothing fetched). The tablet will say whether the collection
+is as large there; if it is, the next thing to try is making fewer pictures
+at the open (or bitmaps closed as soon as drawn) so there is less to collect.

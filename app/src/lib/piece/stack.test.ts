@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Drawn } from "../drawn";
 import { leaves, screens, type Leaf } from "../viewer";
-import { aspectOf, boxesOf, pageSpans, READY_MOST, readyPages, spanRect, spots, svgBoxes, type Ready } from "./stack";
+import { aspectOf, boxesOf, pageSpans, READY_MOST, readyPages, spannedOf, spanRect, spots, svgBoxes, type Ready } from "./stack";
 
 const single = (n: number) => screens(leaves([n]), false);
 const twos = (n: number) => screens(leaves([n]), true);
@@ -118,4 +118,13 @@ describe("a page's staves from its drawing's text, with nothing laid out", () =>
   it("a drawing with no page view box gives nothing", () => expect(svgBoxes("<svg></svg>", 1)).toBeNull());
   it("a page's bars as spans: a bar drawn alone is one, the last runs to where the page stops", () =>
     expect(pageSpans(svgBoxes(drawnSvg, 2)!.boxes, 5)).toEqual([{ first: 0, last: 0 }, { first: 1, last: 4 }]));
+  it("a page's spans and their rectangles are worked out once for its boxes, ahead of Check's first entry, and again for another end", () => {
+    // (Task 21: worked out at the first entry into Check, they were most of its extra script at x6 on the PC)
+    const { boxes, unit } = svgBoxes(drawnSvg, 2)!;
+    const once = spannedOf(boxes, 5, unit);
+    expect(once.spans).toEqual(pageSpans(boxes, 5));
+    expect(once.rects).toEqual(once.spans.map((s) => spanRect(boxes, s.first, unit)));
+    expect(spannedOf(boxes, 5, unit)).toBe(once);
+    expect(spannedOf(boxes, 3, unit).spans).toEqual(pageSpans(boxes, 3));
+  });
 });

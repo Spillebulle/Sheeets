@@ -31,7 +31,7 @@
   import type { Entry } from "../lib/piece/entries.svelte";
   import { forgetPictures } from "../lib/piece/pictures";
   import { BarBoxes } from "../lib/piece/barboxes.svelte";
-  import { forgetBoxes, keepBoxesFor, spanRect, svgBoxes, type Span, type Tone } from "../lib/piece/stack";
+  import { forgetBoxes, keepBoxesFor, spannedOf, spanRect, svgBoxes, type Span, type Tone } from "../lib/piece/stack";
   import type { Piece as PieceRow, Version } from "../lib/types";
   import type { EditSession } from "../lib/piece/editsession.svelte";
   import { Entries } from "../lib/piece/entries.svelte";
@@ -434,12 +434,21 @@
   $effect(() => {
     const d = entry?.drawing;
     if (!d || !shownCheck || shownCheck.pieceId !== entry?.pieceId) return;
+    // (again once what is said is here, or changes: the bars' tones are worked out of it)
+    void checking?.feedback; void checking?.version.doubts;
     // (nearest the page shown first, the cache as big as the piece)
     const here = untrack(() => place?.page ?? 1);
     const previews = [...d.shown.values()].sort((a, b) => Math.abs(a.page - here) - Math.abs(b.page - here));
     keepBoxesFor(Math.max(previews.length, previews[0]?.pages ?? 0));
     let undo = () => {};
-    const next = (k: number) => { if (k < previews.length) undo = whenIdle(() => { svgBoxes(previews[k].svg, previews[k].page); next(k + 1); }); };
+    // With the boxes, each page's spans and their rectangles, and what is
+    // said of their bars: worked out at the first entry, these were most of
+    // what made it slower than the next (Task 21, PC profile at x6).
+    const next = (k: number) => { if (k < previews.length) undo = whenIdle(() => {
+      const pv = previews[k], b = svgBoxes(pv.svg, pv.page);
+      if (b) for (const span of spannedOf(b.boxes, pv.through, b.unit).spans) toneOf(span);
+      next(k + 1);
+    }); };
     next(0);
     return () => undo();
   });
@@ -552,6 +561,10 @@
     if (f) for (const r of f.remarks) if (r.version_id === f.version_id && r.measure !== null && r.measure !== undefined) at(r.measure).noted = true;
     return out;
   });
+  // Held behind Play from the time Check is made ready, so that what the idle
+  // work above fills in (`toneOf`) is still there at the first entry: a
+  // derived nothing reads is worked out again when it is next read.
+  $effect(() => { if (checking) void barsSaid; });
   function toneOf(span: Span): { tone: Tone; noted: boolean } {
     const c = checking, first = storedOf(origins, span.first);
     if (!c || first === null) return { tone: null, noted: false };

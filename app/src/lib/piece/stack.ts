@@ -204,3 +204,19 @@ export function spanRect(boxes: PageIndex["boxes"], first: number, unit: number)
   }
   return out;
 }
+
+
+const spanned = new WeakMap<PageIndex["boxes"], { through: number; unit: number; spans: Span[]; rects: (Rect | null)[] }>();
+/** A page's spans (`pageSpans`) and each one's rectangle (`spanRect`), kept
+ *  for the boxes they were worked out of.  Check works them out ahead, in
+ *  idle time with the boxes (`svgBoxes`), so that its first entry does not
+ *  (Task 21: worked out at the entry, with the bars' tones, they were most of
+ *  the first entry's extra script at x6 on the PC). */
+export function spannedOf(boxes: PageIndex["boxes"], through: number, unit: number): { spans: Span[]; rects: (Rect | null)[] } {
+  const had = spanned.get(boxes);
+  if (had && had.through === through && had.unit === unit) return had;
+  const spans = pageSpans(boxes, through), rects = spans.map((s) => spanRect(boxes, s.first, unit));
+  const made = { through, unit, spans, rects };
+  spanned.set(boxes, made);
+  return made;
+}

@@ -193,6 +193,59 @@ if (!old) {
     console.log(`     turn frames ms at x${cpu}, Play: ${inPlay.join(" ")}; Check: ${inCheck.join(" ")}`);
   }
 
+  // Task 21: the first entry into Check and into Edit on a freshly loaded
+  // piece, against the second.  On the owner's tablet the first Check was
+  // slow and the later ones fast.  Times at x`cpu` from the press to the
+  // mode shown and a frame after it; each the slower of two loads.  Check
+  // keeps a looser bound: the first garbage collection after the open falls
+  // on whatever comes next (NOTES.md, "the owner's beta.5 run").
+  {
+    const firsts = { check: [], check2: [], edit: [], edit2: [], asked: [] };
+    for (let load = 0; load < 2; load++) {
+      const fresh = await context.newPage();
+      const freshAsked = [];
+      fresh.on("request", (r) => { const u = new URL(r.url()); if (u.pathname.startsWith("/api/")) freshAsked.push(u.pathname); });
+      fresh.on("pageerror", said);
+      await fresh.goto(`${base}/#/piece/${scanned}/play`);
+      await fresh.waitForSelector(".piece .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 });
+      const v = await fresh.locator(".piece").first().getAttribute("data-version");
+      for (let t = 0; t < 120 && !freshAsked.includes(`/api/versions/${v}/edit/desk`); t++) await fresh.waitForTimeout(250);
+      await fresh.waitForTimeout(4000);         // what is made ready in idle time, made
+      const freshCdp = await context.newCDPSession(fresh);
+      if (cpu > 1) await freshCdp.send("Emulation.setCPUThrottlingRate", { rate: cpu });
+      const into = async (mode) => {
+        // (the stand's bar brought by a tap where it is away; the button of the bar on the screen)
+        const onScreen = (m) => fresh.evaluate((m) => [...document.querySelectorAll(`[data-piece-mode-button="${m}"]`)].some((b) => { const r = b.getBoundingClientRect(); return r.width && r.top >= 0 && r.bottom <= innerHeight; }), m);
+        if (!(await onScreen(mode))) { await freshCdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 400, y: 640, id: 0 }] }); await freshCdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await fresh.waitForTimeout(800); }
+        const n = freshAsked.length;
+        const ms = await fresh.evaluate((m) => new Promise((done) => {
+          const button = [...document.querySelectorAll(`[data-piece-mode-button="${m}"]`)].find((b) => { const r = b.getBoundingClientRect(); return r.width && r.top >= 0 && r.bottom <= innerHeight; });
+          if (!button) return done(null);
+          const shown = () => m === "edit" ? !!document.querySelector(".piece[data-piece-mode='edit'] .spot.desk-row .page:not([data-drawn='0'])")
+            : m === "check" ? !!document.querySelector(".piece[data-piece-mode='check'] [data-check]:not(.resting)") && !!document.querySelector(".piece[data-piece-mode='check'] .spot.seen .page:not([data-drawn='0'])")
+            : !!document.querySelector(".piece[data-piece-mode='play'] .spot.seen .page:not([data-drawn='0'])");
+          const began = performance.now();
+          button.click();
+          const look = () => { if (shown()) requestAnimationFrame(() => done(performance.now() - began)); else requestAnimationFrame(look); };
+          requestAnimationFrame(look);
+        }), mode);
+        await fresh.waitForTimeout(1500);
+        firsts.asked.push(...freshAsked.slice(n));
+        return ms;
+      };
+      firsts.check.push(await into("check")); await into("play");
+      firsts.check2.push(await into("check")); await into("play");
+      firsts.edit.push(await into("edit")); await into("play");
+      firsts.edit2.push(await into("edit")); await into("play");
+      await fresh.close();
+    }
+    const mid = (list) => Math.round([...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]);
+    console.log(`     first entries after a fresh load, x${cpu}, ms: Check ${firsts.check.map(Math.round).join(", ")} then ${firsts.check2.map(Math.round).join(", ")}; Edit ${firsts.edit.map(Math.round).join(", ")} then ${firsts.edit2.map(Math.round).join(", ")}`);
+    check("the first entry into Check after a fresh load fetches nothing and is within 150 ms of the second",
+      { requests: firsts.asked.filter((p) => /\/view\/|\/edit\/|\/scan\/|\/doubts|\/feedback|\/bars/.test(p)).length, within: mid(firsts.check) <= mid(firsts.check2) + 150 }, { requests: 0, within: true });
+    check("the first entry into Edit after a fresh load is within 50 ms of the second", mid(firsts.edit) <= mid(firsts.edit2) + 50, true);
+  }
+
   // Task 9: the old addresses, the kept drawing, Check only with a scan, and
   // how many pages the stand holds.  At full speed: none of these is a time.
   if (cpu > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
