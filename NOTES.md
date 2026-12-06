@@ -13028,3 +13028,16 @@ that refuses as the real one does.
    row after it, before the history's wording is checked. Nine runs
    (plain, `--worker`, `--setlist`, three each): all three checks passed
    every time, `data-unsent` 1 each time.
+
+### The first entries after E-I, held against the build before them
+
+mode-switch's two first-entry bounds (Check within 50 ms of the second
+entry, Edit within 25 ms) failed in 7 of 9 runs during this work, Edit
+nearly every time, while the PC was busy (entries 130-200 ms at x6). Held
+against the build before E (8331563) in turns, six builds, two rounds of
+four loads each, once the PC was quiet: the first entry into Edit median
+87 ms before and 87.5 after (12 loads each), first less second median 9.5
+and 13.5 ms; Check's first entry 95-129 before and 95-115 after. No
+change; the failures were the machine. Two earlier A/B runs taken while it
+was busy differed by 30 ms between two builds of the same code, which is
+the size of the noise those bounds meet on a busy PC.
