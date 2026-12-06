@@ -18,7 +18,7 @@
   // faster than the page is drawn loses nothing (`queue`).
   import type { Snippet } from "svelte";
   import { tick, untrack } from "svelte";
-  import { ChevronLeft, ChevronRight, ClipboardPaste, Copy, MousePointer2, PanelRight, Pencil, Redo2, Scissors, Trash2, Undo2, ZoomIn, ZoomOut } from "@lucide/svelte";
+  import { ChevronLeft, ChevronRight, ClipboardPaste, Copy, MousePointer2, PanelRight, Music2, Redo2, Scissors, Trash2, Undo2, ZoomIn, ZoomOut } from "@lucide/svelte";
   import { desk } from "../../lib/client.svelte";
   import { clipNow, keepClip, type Passage } from "../../lib/clip";
   import { stemOf, type Drawn, type Held } from "../../lib/drawn";
@@ -1166,7 +1166,7 @@
   <!-- What a tap on the music does: always in sight, one tap either way. -->
   <div class="seg big mode" role="group" aria-label="What a tap on the music does" data-mode-switch>
     <button class:on={!write} aria-pressed={!write} data-mode="select" onclick={() => write && run({ do: "write" })} title="Select: tap a note, a sign or a bar; hold and drag for a stretch of music" aria-label="Select"><MousePointer2 size={18} strokeWidth={1.75} /><span>Select</span></button>
-    <button class:on={write} aria-pressed={write} data-mode="write" onclick={() => !write && run({ do: "write" })} title="Write: tap the staff where the note goes (N)" aria-label="Write"><Pencil size={18} strokeWidth={1.75} /><span>Write</span></button>
+    <button class:on={write} aria-pressed={write} data-mode="write" onclick={() => !write && run({ do: "write" })} title="Write: tap the staff where the note goes (N)" aria-label="Write"><Music2 size={18} strokeWidth={1.75} /><span>Write</span></button>
   </div>
   <button class="vbtn" disabled={!history.done.length} onclick={() => run({ do: "undo" })} title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 size={21} strokeWidth={1.75} /></button>
   <button class="vbtn" disabled={!history.undone.length} onclick={() => run({ do: "redo" })} title="Redo (Ctrl+Y)" aria-label="Redo"><Redo2 size={21} strokeWidth={1.75} /></button>

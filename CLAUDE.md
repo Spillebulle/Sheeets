@@ -937,6 +937,35 @@ of a drum-kit part: `docs/formats.md`. Local only; not deployed.
   yet. A bar being written into is drawn narrow, which makes the second tap
   fiddly; zoom or the letter keys get round it.
 
+## Icons, one meaning each
+
+Lucide only, in `app/src/lib/icons.ts`, which is the table; `icons.test.ts`
+fails on an icon in use that is not in it, on a row nothing uses, and on the
+plain `Pencil` and `CircleCheck` anywhere. An icon never means two things and a
+thing never has two icons. Change the table first, then the screens.
+
+| icon | meaning |
+|---|---|
+| `BookOpen` | Play: open the piece on the stand (also a set list's "Play") |
+| `FileMusic` | Edit: change the piece itself |
+| `ListChecks` | Check: doubts and review of a reading (nav Review, Library's Check) |
+| `PenLine` | draw on the page |
+| `Music2` | write notes (Edit's Write) |
+| `MousePointer2` / `Hand` | Edit's Select / select a marking |
+| `TextCursorInput` | a text marking changed (markings history) |
+| `ZoomIn` / `ZoomOut` | zoom; `Plus` / `Minus` are only for add one more and larger / smaller, never zoom |
+| `X` | close, or take away |
+| `Check` | chosen, or right |
+| `History` | the piece's and the markings' history |
+| `ClipboardList` | Said and sent |
+| `Play` | sound playback only (the triangle); `Headphones` listen on the stand |
+| `MoreHorizontal` | More |
+| `Undo2` / `Redo2` | undo / redo |
+| `ArrowLeft`, `ChevronLeft` / `ChevronRight` | back, previous / next page |
+
+Every other icon and its meaning is in `icons.ts`. A new icon gets a row there
+with one meaning, or an existing icon is used instead.
+
 ## Feedback, from 2026-11-30
 
 Design: `docs/superpowers/specs/2026-11-30-feedback-design.md`. **How to pull

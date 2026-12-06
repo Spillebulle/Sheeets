@@ -1,6 +1,6 @@
 <script lang="ts">
   // Set lists: every list, and one list being put in order.
-  import { ArrowDown, ArrowLeft, ArrowUp, Copy, GripVertical, Play, Plus, Search, Settings2, Trash2, X } from "@lucide/svelte";
+  import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Copy, GripVertical, Plus, Search, Settings2, Trash2, X } from "@lucide/svelte";
   import { api, go } from "../lib/client.svelte";
   import { arrange } from "../lib/library";
   import { bare, dropIndex, entryFor, moved, summary, type Entry, type Setlist } from "../lib/setlists";
@@ -133,7 +133,7 @@
             <div class="meta">{summary(l)} · <span title={full(l.updated)}>changed {relative(l.updated)}</span></div>
           </a>
           <div class="acts">
-            <a class="btn primary" class:disabled={!l.items.length} href={l.items.length ? `#/play/${l.id}` : undefined} aria-disabled={!l.items.length}><Play size={16} strokeWidth={1.5} />Play</a>
+            <a class="btn primary" class:disabled={!l.items.length} href={l.items.length ? `#/play/${l.id}` : undefined} aria-disabled={!l.items.length}><BookOpen size={16} strokeWidth={1.5} />Play</a>
             <button class="btn ghost icon" onclick={() => duplicate(l)} title="Make a copy" aria-label={`Copy ${l.name}`}><Copy size={16} strokeWidth={1.5} /></button>
             <button class="btn ghost icon" onclick={() => remove(l)} title="Delete this set list" aria-label={`Delete ${l.name}`}><Trash2 size={16} strokeWidth={1.5} /></button>
           </div>
@@ -150,7 +150,7 @@
       oninput={(e) => changed({ name: (e.currentTarget as HTMLInputElement).value })} />
     <span class="state" role="status">{saved === "saving" ? "Saving…" : saved === "saved" ? "Saved" : ""}</span>
     <div class="acts">
-      <a class="btn primary" class:disabled={!list.items.length} href={list.items.length ? `#/play/${list.id}` : undefined}><Play size={16} strokeWidth={1.5} />Play</a>
+      <a class="btn primary" class:disabled={!list.items.length} href={list.items.length ? `#/play/${list.id}` : undefined}><BookOpen size={16} strokeWidth={1.5} />Play</a>
       <a class="btn outline" href={`#/settings/setlist/${list.id}`} title="How the viewer behaves while this set list is played"><Settings2 size={16} strokeWidth={1.5} />Viewer settings</a>
       <button class="btn ghost icon" onclick={() => remove(list!)} title="Delete this set list" aria-label="Delete this set list"><Trash2 size={16} strokeWidth={1.5} /></button>
     </div>
@@ -173,7 +173,7 @@
           <div class="acts">
             <button class="btn ghost icon" disabled={i === 0} onclick={() => shift(i, i - 1)} title="Earlier" aria-label={`Move ${item.title ?? "this entry"} earlier`}><ArrowUp size={18} strokeWidth={1.5} /></button>
             <button class="btn ghost icon" disabled={i === list.items.length - 1} onclick={() => shift(i, i + 1)} title="Later" aria-label={`Move ${item.title ?? "this entry"} later`}><ArrowDown size={18} strokeWidth={1.5} /></button>
-            {#if !item.missing}<a class="btn ghost icon" href={`#/play/${list.id}/${i}`} title="Play from here" aria-label={`Play from ${item.title}`}><Play size={18} strokeWidth={1.5} /></a>{/if}
+            {#if !item.missing}<a class="btn ghost icon" href={`#/play/${list.id}/${i}`} title="Play from here" aria-label={`Play from ${item.title}`}><BookOpen size={18} strokeWidth={1.5} /></a>{/if}
             <button class="btn ghost icon" onclick={() => take(i)} title="Take it out of this list" aria-label={`Take ${item.title ?? "this entry"} out of the list`}><X size={18} strokeWidth={1.5} /></button>
           </div>
         </li>

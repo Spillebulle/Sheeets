@@ -7,7 +7,7 @@
   // chosen), going to a page or a bar, the set list, the layers, the history
   // of the markings, and the markings with no bar.  Moved from the 0.6.2
   // viewer, bodies kept; and the screen kept awake, which the settings say.
-  import { Eraser, Eye, EyeOff, Hand, Highlighter, Layers, Palette, PenLine, Scaling, Spline, Stamp as StampIcon, Trash2, Type, X } from "@lucide/svelte";
+  import { Eraser, Eye, EyeOff, Hand, Highlighter, Layers, Palette, PenLine, Scaling, Spline, Stamp as StampIcon, TextCursorInput, Trash2, Type, X } from "@lucide/svelte";
   import { api, shell } from "../../lib/client.svelte";
   import { setFull } from "../../lib/fullscreen";
   import { ordered, position, type Action, type ActionKind, type Hint } from "../../lib/history";
@@ -196,7 +196,7 @@
   $effect(() => { if (panel === "history" && historyList) { void rows.length; historyList.scrollTop = historyList.scrollHeight; } });
   const ICONS: Record<ActionKind, typeof PenLine> = {
     pen: PenLine, highlight: Highlighter, stamp: StampIcon, line: Spline, text: Type, erase: Eraser, clear: Trash2, move: Hand,
-    size: Scaling, colour: Palette, layer: Layers, edit: Type, remove: Trash2,
+    size: Scaling, colour: Palette, layer: Layers, edit: TextCursorInput, remove: Trash2,
   };
 </script>
 
