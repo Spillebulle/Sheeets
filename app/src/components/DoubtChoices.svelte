@@ -139,7 +139,7 @@
 
   {#if doubt.measure !== null && !done && onfix}
     <button class="btn fix" class:primary={toFix} class:outline={!toFix} onclick={(e) => { e.stopPropagation(); onfix?.(); }} data-fix
-      title="Write what the original prints, here, with the original beside it."><FileMusic size={16} strokeWidth={1.5} />Correct this bar</button>
+      title="Write what the original prints, here. The original is a press away, under Original."><FileMusic size={16} strokeWidth={1.5} />Correct this bar</button>
   {/if}
 </div>
 

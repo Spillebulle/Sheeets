@@ -731,7 +731,7 @@
 {/snippet}
 {#snippet checkTools()}
   <button class="vbtn correct" class:on={checkEditing} aria-pressed={checkEditing} onclick={() => setEditing(!checkEditing)} data-check-editing
-    title={checkEditing ? "Stop correcting: the reading is saved by itself." : "Correct the reading here, with the original beside it."}><FileMusic size={20} strokeWidth={1.75} /><span>Correct</span></button>
+    title={checkEditing ? "Stop correcting: the reading is saved by itself." : "Correct the reading here. The original is a press away, under Original."}><FileMusic size={20} strokeWidth={1.75} /><span>Correct</span></button>
 {/snippet}
 {#snippet checkBar()}
   <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={said || readingLine || (line === "Saved" ? (checking ? `${checking.left} to answer` : "") : line)} {mode} {modes} {onmode} {onback}

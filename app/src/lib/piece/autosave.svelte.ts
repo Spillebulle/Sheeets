@@ -20,10 +20,12 @@
 // version's parent is that version and its changes are kept; the server
 // refuses a rebase posted anywhere else.
 //
-// The server's take route has no such check, so a choice is held against the
-// piece's current version here before it is posted: where another device
-// saved since, it goes on top only where that save left its bar alone, and
-// otherwise the owner is asked, as for edits.
+// A choice (a doubt's take) names the version it was made on as `previous`,
+// as a batch does, and the server refuses it with the same 409 where another
+// device saved since (Task 22).  The refusal goes the way a batch's does: on
+// top of the other device's version where that save left the choice's bar
+// alone, and otherwise the owner is asked.  Make current names `previous`
+// too, and is refused, not asked about.
 import { ApiError, type Api } from "../api";
 import { emptyHistory, flat, forgetLegacyDraft, loadLegacyDraft, type History, type Keeper, type Op } from "../editor";
 import type { Version } from "../types";

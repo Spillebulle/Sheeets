@@ -134,7 +134,7 @@
       <div class="row-head pad">
         <b class="which">{picked ? named : current?.number ? `Bar ${current.number}` : current?.page ? `Page ${current.page}` : "The whole piece"}{partName(picked?.part ?? null)}</b>
         {#if !editing && (picked || current?.measure !== null)}
-          <button class="btn primary fix" onclick={() => onfix(null)} data-fix-bar title="Write what the original prints, here, with the original beside it.">
+          <button class="btn primary fix" onclick={() => onfix(null)} data-fix-bar title="Write what the original prints, here. The original is a press away, under Original.">
             <FileMusic size={18} strokeWidth={1.5} />Correct this bar</button>
         {/if}
       </div>
