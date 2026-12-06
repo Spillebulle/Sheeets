@@ -217,6 +217,34 @@ describe("the page stack", () => {
     expect(ink().querySelectorAll("g.system")[1].querySelectorAll("g.measure")).toHaveLength(2);
   });
 
+  it("a write's mark taken back after its page was patched leaves alone what a later write marked", () => {
+    // Task 21 review: a patch keeps the drawing shown the same object, so a
+    // press that failed after its page was patched ran its take-back a second
+    // time, on the patched page, and undid what the next press had marked.
+    const note = `<g id="n-0-0-0" class="note"><path d="M0 0"/></g>`;
+    const svgs = [
+      vpage("dddddd", [[vbar("m-0-0", 10, note), vbar("m-0-1", 20)]]),
+      vpage("eeeeee", [[vbar("m-0-0", 10, note), vbar("m-0-1", 20, `<g id="n-0-1-0" class="note"><path d="M0 1"/></g>`)]]),
+    ];
+    const drawings = drawingsOf(svgs);
+    const edit = { selection: [], range: null, sign: null, caret: null, short: [], doubts: [], writing: false, ontap: () => {}, onrange: () => {} };
+    const s = stack({ arrangement: "desk", desk: 5, drawing: drawings.drawing, deskExtras: { ...plain(), edit } });
+    const ink = () => s.deskEl()!.querySelector<HTMLElement>(".ink:not(.off)")!;
+    const page = (made as unknown as { deskSheetOf: () => { foretell: (ops: unknown[]) => () => void } }).deskSheetOf();
+    const op = { op: "type", part: "P1", measure: 0, notes: [0] };
+    const layer = ink();
+    const first = page.foretell([op]);
+    const marked = () => ink().querySelector("#n-0-0-0")!.classList.contains("waiting");
+    expect(marked()).toBe(true);
+    drawings.go(1); flushSync();                                  // the first write's page, patched in
+    expect(ink()).toBe(layer);
+    expect(marked()).toBe(false);                                 // what it foretold taken down with it
+    page.foretell([op]);                                          // the next write, still in flight
+    expect(marked()).toBe(true);
+    first();                                                      // the first press failing after all
+    expect(marked()).toBe(true);
+  });
+
   it("the desk's page is laid out as music in both arrangements, and asked for after the stand's on the stand and first on the desk", () => {
     const s = stack({ desk: 9 });
     expect(s.deskEl()?.querySelector(".ink svg g.music")?.getAttribute("data-of")).toBe("9");

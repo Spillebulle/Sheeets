@@ -13001,3 +13001,22 @@ one) and a 409 is "Another device saved this piece since". Tests: three in
 `test_server_actions.py` (refused and nothing made; no `previous` as
 before; Make current refused), and `autosave.test.ts` with a fake server
 that refuses as the real one does.
+
+### Three things carried over from Task 21's review
+
+1. A written note is shown at once (`Page.foretell`) and taken back when the
+   page is drawn again. The take-back asked `current !== layer`, but a patch
+   keeps `current` the same object, so a write's mark taken back after its
+   page was patched could take back what a later write had marked. It now
+   counts the drawings put on the page (`presents`, a patch included) and
+   takes back only while none has come since. Test in
+   `PageStack.svelte.test.ts`.
+2. A page drawn again and not measured yet is placed by its staves as they
+   were (`Places.indexOf`). After a write that puts a bar in or takes one
+   out, those staves placed a doubt, a marking or the bar heard in the bar
+   that used to be there. Stand-in boxes are now used only where the page
+   holds the same bars as the page they were measured on (`barsOn`). With
+   them dropped, `boxOf`'s fallback for a bar under a multi-bar rest took
+   the last bar of the page before, so the index now says where each page
+   ends (`ends`, the first bar after it) and no bar is placed across a
+   page's end. Test in `places.test.ts`.

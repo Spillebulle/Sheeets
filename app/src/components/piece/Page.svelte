@@ -112,6 +112,10 @@
   const drawn = $derived(base && w ? scaled(base.geo, w / base.at) : null);
   /** What was done to the drawing shown ahead of its being drawn again. */
   let undos: (() => void)[] = [];
+  /** Drawings put on the page so far, counting a patch (which keeps `current`
+   *  the same object): what a foretelling takes back is its own only until
+   *  the next (Task 21 review). */
+  let presents = 0;
   /** The page has left the screen: nothing finishing late may draw or call out. */
   let gone = false;
   $effect(() => () => {
@@ -132,6 +136,7 @@
   });
 
   function present(text: string, kind: "dom" | "picture") {
+    presents += 1;
     for (const undo of undos) undo();
     undos = [];
     let layer = layers.find((l) => l.svg === text && l.kind === kind);
@@ -641,18 +646,18 @@
   /** Show at once what these edits will do; what is returned takes it back. */
   export function foretell(ops: Op[]): () => void {
     fresh();
-    const layer = current;
+    const layer = current, at = presents;
     if (!layer || layer.kind !== "dom" || !root) return () => {};
     const p = (op: Op) => rows.find((r) => r.part === op.part)?.p ?? 0;
     const undo = foretold(layer.el, ops, (op: Op, note) => `n-${p(op)}-${op.measure}-${note}`);
-    if (!drawn) { undos.push(undo); return () => { if (current === layer) undo(); }; }
+    if (!drawn) { undos.push(undo); return () => { if (presents === at) undo(); }; }
     const seen = ghostsOf(drawn, bars, rows, ops), had = ghosts;
     ghosts = [...ghosts, ...seen.ghosts];
     const faded = seen.over.map((id) => layer.el.querySelector<SVGGElement>(`#${CSS.escape(id)}`)).filter((el) => !!el);
     for (const el of faded) el.style.opacity = "0.25";
     const back = () => { undo(); for (const el of faded) el.style.opacity = ""; };
     undos.push(back);
-    return () => { if (current !== layer) return; back(); ghosts = had; };
+    return () => { if (presents !== at) return; back(); ghosts = had; };
   }
 
   /** Bring a bar into sight in the box the page scrolls in, with room over and under it. */
