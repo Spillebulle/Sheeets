@@ -45,7 +45,7 @@ from . import drawn as drawn_mod
 from . import places, vector, witness
 
 KIND = "written-as-printed"
-DRAWN = "dynamics written as the page draws them"
+DRAWN = "dynamics written as the original draws them"
 PLACED = "dynamics put on the note each is printed at"
 
 # The dynamics MusicXML has an element for.
@@ -744,13 +744,13 @@ def _page(staves, span, standing, way, certain: bool, unread: Sequence[Word],
             (taken, "taken out, which the page does not draw there")) if found]
         out.append({"kind": KIND, "page": span.page, "resolved": DRAWN if certain else PLACED,
                     "suggestions": [],
-                    "detail": f"the page {'draws' if certain else 'prints'} {len(standing)} "
+                    "detail": f"the original {'draws' if certain else 'prints'} {len(standing)} "
                               "dynamic(s), and each is written at the note or rest it stands "
                               f"at; {'; '.join(said)}"})
     if lost:
         out.append({"kind": KIND, "page": span.page, "resolved": "",
                     "detail": f"dynamic(s) {', '.join(lost)} are drawn on this page over a place "
-                              "the file has no known bar for (a bar may be missing there); not "
+                              "the reading has no known bar for (a bar may be missing there); not "
                               "written",
                     "suggestions": [f"write in the dynamic(s) {', '.join(lost)}"]})
     return out

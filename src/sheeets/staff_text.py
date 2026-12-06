@@ -1175,40 +1175,40 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
         if moved:
             doubts.append({
                 "kind": KIND, "page": span.page, "part": None, "measure": None,
-                "detail": "rehearsal letters set to where the file's own text has them: "
+                "detail": "rehearsal letters set to where the reading's own text has them: "
                           + "; ".join(moved),
-                "suggestions": [], "resolved": "written as the page prints them"})
+                "suggestions": [], "resolved": "written as the original prints them"})
         if replaced:
             doubts.append({
                 "kind": KIND, "page": span.page, "part": None, "measure": None,
                 "detail": "words an engine read off the picture, taken out for the same "
-                          "words as the file's own text has them: " + "; ".join(
+                          "words as the reading's own text has them: " + "; ".join(
                               f"bar {measures_number(tree, on, m)} {old!r} (now {new!r})"
                               for m, old, new in replaced),
-                "suggestions": [], "resolved": "written as the page prints them"})
+                "suggestions": [], "resolved": "written as the original prints them"})
         if said:
             bars_said = "; ".join(
                 f"bar {measures_number(tree, on, m)} {text!r}" for m, text in said)
             doubts.append({
                 "kind": KIND, "page": span.page, "part": None, "measure": None,
                 "detail": f"{len(said)} text(s) above and below the staff written at their "
-                          f"bars as " + ("read off the scan" if scanned else
-                                         "the file's own text has them") + f": {bars_said}",
-                "suggestions": [], "resolved": "written as the page prints them"})
+                          f"bars as " + ("read off the original" if scanned else
+                                         "the reading's own text has them") + f": {bars_said}",
+                "suggestions": [], "resolved": "written as the original prints them"})
         if offered:
             each = "; ".join(f"bar {measures_number(tree, on, m)} {text!r}"
                              for m, text in offered)
             doubts.append({
                 "kind": KIND, "page": span.page, "part": None, "measure": None,
-                "detail": f"{len(offered)} text(s) beside the staff were read off the scan but "
+                "detail": f"{len(offered)} text(s) beside the staff were read off the original but "
                           f"not surely enough to write: {each}",
                 "suggestions": [f"write in {each}"], "resolved": ""})
         if lost:
             doubts.append({
                 "kind": KIND, "page": span.page, "part": None, "measure": None,
-                "detail": f"{len(lost)} text(s) the page prints beside the staff stand where "
-                          f"no bar of the file is known (a staff that was not found or not "
-                          f"read, or bars that could not be lined up with the file's); left "
+                "detail": f"{len(lost)} text(s) the original prints beside the staff stand where "
+                          f"no bar of the reading is known (a staff that was not found or not "
+                          f"read, or bars that could not be lined up with the reading's); left "
                           f"out: " + "; ".join(repr(t) for t in lost),
                 "suggestions": ["write in " + "; ".join(repr(t) for t in lost)],
                 "resolved": ""})

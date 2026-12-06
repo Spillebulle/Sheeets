@@ -373,7 +373,7 @@ def put_in(tree: ET.ElementTree, other: ET.ElementTree, settled: set[tuple[str, 
             empty = not read[j].notes
             detail = (
                 f"{FIRST}'s file had no bar here: its own barlines count {one.shown} bars in "
-                f"line {one.row + 1} of page {one.page} and the file held {one.held}.  "
+                f"line {one.row + 1} of page {one.page} and the reading held {one.held}.  "
                 f"{SECOND} has {one.shown} bars in that line and read this one the same in "
                 f"each of its readings: {_say(read[j])}.  The bar is {SECOND}'s; the bars "
                 "after it were renumbered and nothing else was changed")
@@ -440,8 +440,8 @@ def _candidates(tree: ET.ElementTree, other: ET.ElementTree,
         doubts.append(Doubt(
             missing_bars.KIND,
             f"{FIRST}'s own barlines count {one.shown} bars in line {one.row + 1} of page "
-            f"{one.page} and the file holds {one.held}; {SECOND} has {one.shown} there, and "
-            f"{what} {place} that the file has not: {notes}.  Not put in: {why}",
+            f"{one.page} and the reading holds {one.held}; {SECOND} has {one.shown} there, and "
+            f"{what} {place} that the reading has not: {notes}.  Not put in: {why}",
             page=one.page, part=part.get("id", ""),
             measure=len(measures) - 1 if last else index, number=host.get("number"),
             suggestions=[f"put in the bar{'s' if count != 1 else ''} {SECOND} read {place}: "
@@ -675,7 +675,7 @@ def put_in_chosen(tree: ET.ElementTree, other: ET.ElementTree, doubts: list[dict
     for k, j in enumerate(run):
         doubts.append({
             **{key: None for key in doubt}, "kind": KIND,
-            "detail": (f"{FIRST}'s file had no bar here and the page's barlines show one; "
+            "detail": (f"{FIRST}'s file had no bar here and the original's barlines show one; "
                        f"this one was put in on a person's choice, as {SECOND} read it: "
                        f"{_say(b[j])}{_READ_AS}; the bars after it were renumbered and "
                        "nothing else was changed"),

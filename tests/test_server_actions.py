@@ -263,7 +263,7 @@ def test_a_rhythm_is_not_offered_without_the_pages_reading(signed_in, worker):
     first = finish(signed_in, worker, tree, doubts)
     assert shown(signed_in, first)["doubts"][0]["can_take"] is False
     refused = signed_in.post(f"/api/versions/{first}/doubts/0/take")
-    assert refused.status_code == 409 and "page" in refused.json()["detail"]
+    assert refused.status_code == 409 and "original" in refused.json()["detail"]
 
 
 def test_a_rhythm_the_file_already_has_is_refused(signed_in, worker):

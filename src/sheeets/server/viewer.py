@@ -962,12 +962,12 @@ def checked(body: dict) -> dict:
     anchors = [body.get("anchor")] + ([body["to"]] if body.get("to") is not None else [])
     for anchor in anchors:
         if not isinstance(anchor, dict) or anchor.get("surface") not in SURFACES:
-            raise ValueError("A marking is anchored to a scan page or to a bar of the engraving.")
+            raise ValueError("A marking is anchored to a page of the original or to a bar of the engraving.")
         if anchor["surface"] != anchors[0]["surface"]:
             raise ValueError("A marking's two ends are on the same kind of page.")
         if anchor["surface"] == "scan":
             if not isinstance(anchor.get("page"), int) or anchor["page"] < 1:
-                raise ValueError("A marking on a scan names its page.")
+                raise ValueError("A marking on the original names its page.")
         else:
             if not isinstance(anchor.get("version"), str) or not anchor["version"]:
                 raise ValueError("A marking on the engraving names the version it was drawn on.")
@@ -1068,7 +1068,7 @@ def checked_action(body) -> dict:
     if not isinstance(label, str) or not 0 < len(label) <= 200:
         raise ValueError("A row of the history says what was done, in a few words.")
     if body.get("surface") not in SURFACES:
-        raise ValueError("A row of the history is on a scan or on the engraving.")
+        raise ValueError("A row of the history is on the original or on the engraving.")
     page = body.get("page")
     if page is not None and (not isinstance(page, int) or isinstance(page, bool) or page < 1):
         raise ValueError("A row of the history names its page, or none.")

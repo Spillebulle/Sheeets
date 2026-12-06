@@ -589,13 +589,13 @@ def arithmetic_doubts(tree: ET.ElementTree, spans: list[PageRead]) -> list[Doubt
             if check.rest_and_notes:
                 out.append(Doubt(
                     REST_AND_NOTES,
-                    "a whole-bar rest and written notes in the same voice — the "
-                    "page may print this bar empty", **where))
+                    "a whole-bar rest and written notes in the same voice: the "
+                    "original may print this bar empty", **where))
             elif check.voice_rests_alone:
                 out.append(Doubt(
                     VOICE_RESTS,
-                    "one voice rests right through while another plays — check "
-                    "the page is not simply empty here", **where))
+                    "one voice rests right through while another plays: check "
+                    "the original is not simply empty here", **where))
     return out
 
 
@@ -646,7 +646,7 @@ def signature_doubts(tree: ET.ElementTree, spans: list[PageRead]) -> list[Doubt]
                             SIGNATURE,
                             f"the {label} changes for this one system and changes "
                             f"back at the next ({before!r} -> {here!r} -> {after!r}); "
-                            f"if the page does not print a change, every note on "
+                            f"if the original does not print a change, every note on "
                             f"this line was read against the wrong {label}",
                             page=_page_of(spans, b), part=part_id,
                             staff=int(which) if which.isdigit() else None,
@@ -803,7 +803,7 @@ def late_key_doubts(tree: ET.ElementTree, spans: list[PageRead]) -> list[Doubt]:
                         KEY_LATE,
                         f"the key signature changes ({before!r} -> {after!r}) at the "
                         f"head of the next system, bar {measures[at].get('number', '')}, "
-                        f"and no change was read on this line; if the page prints "
+                        f"and no change was read on this line; if the original prints "
                         f"the change earlier, {reach} read in the old key",
                         page=_page_of(spans, i), part=part_id,
                         staff=int(which) if which.isdigit() else None,
@@ -902,7 +902,7 @@ def metre_doubts(tree: ET.ElementTree, spans: list[PageRead], apply: bool = True
                 measures = part.findall("measure")
                 if a < len(measures):
                     _set_time(measures[a], metre)
-            doubt.resolved = f"the file says {metre[0]}/{metre[1]} from this bar"
+            doubt.resolved = f"the reading says {metre[0]}/{metre[1]} from this bar"
         out.append(doubt)
     return out
 
@@ -1125,7 +1125,7 @@ def combine(tree: ET.ElementTree, spans: list[PageRead],
                 mine[index] = fresh
                 swapped += 1
                 doubts.append(Doubt(
-                    READINGS_DISAGREE, f"{why}; the file holds the {label} reading",
+                    READINGS_DISAGREE, f"{why}; the reading keeps the {label} one",
                     page=span.page, part=part_id, measure=index,
                     resolved=f"used the reading at {label}"))
     return swapped
@@ -1474,7 +1474,7 @@ def transcribe(
                             doubts.append(Doubt(
                                 BAR_COUNT, line, page=index + 1,
                                 suggestions=["find the missing bar(s) of this system "
-                                             "on the scan and enter them"] if missing else [],
+                                             "on the original and enter them"] if missing else [],
                                 resolved="" if missing else "see the detail"))
                             say(line)
 
@@ -1543,7 +1543,7 @@ def transcribe(
     for view in part_views(tree):
         part_id = view.getroot().find("part").get("id", "")
         for line in score_xml.sanitize(view):
-            doubts.append(Doubt(REPAIRED, line, part=part_id, resolved="repaired in the file"))
+            doubts.append(Doubt(REPAIRED, line, part=part_id, resolved="repaired in the reading"))
     for _label, (other, _own) in others.items():
         for view in part_views(other):
             score_xml.sanitize(view)
@@ -1800,7 +1800,7 @@ def _score_numbers(src, indices: list[int], dpi: float,
         if len(mine) != len(spans):
             if any((f.page_index, f.system_index) in wanted for f in mine):
                 out.append(Doubt(
-                    BAR_COUNT, f"the scan shows {len(mine)} system(s) on this page and "
+                    BAR_COUNT, f"the original shows {len(mine)} system(s) on this page and "
                     f"the reading {len(spans)}; its bar count could not be checked "
                     f"against the printed numbers", page=index + 1))
             continue
@@ -1859,14 +1859,14 @@ def _place_letters(tree: ET.ElementTree, found, shaky: set[int], used: list,
         placed, line = 0, f"the rehearsal letters could not be placed: {_brief(exc)}"
     text = " ".join(letter for _system, _bar, letter in found)
     if line:
-        doubts.append(Doubt(MARKS, f"{line} (the page has: {text})", page=index + 1,
+        doubts.append(Doubt(MARKS, f"{line} (the original has: {text})", page=index + 1,
                             suggestions=[f"write in the rehearsal letters {text}"]))
         say(f"page {index + 1}: {line}")
     if placed:
         say(f"page {index + 1}: {placed} rehearsal letter(s) read off the page and put in")
         doubts.append(Doubt(
-            MARKS, f"{placed} rehearsal letter(s) of {len(found)} read off the page "
-                   f"({text}) and put in at the bar the page shows them over",
+            MARKS, f"{placed} rehearsal letter(s) of {len(found)} read off the original "
+                   f"({text}) and put in at the bar the original shows them over",
             page=index + 1, resolved="see the detail"))
 
 

@@ -147,7 +147,7 @@ function factsOf(): Record<string, string> {
 const NO_PROBE = "No screen offers a probe: open a piece first.";
 /** The server marks page pictures as never changing, and nothing a page can
  *  do empties the browser's own store of them. */
-export const COLD_CAVEAT = "open-cold: what the app held is cleared first, but the browser can still have the page pictures, so a first open on a new device can be slower.";
+export const COLD_CAVEAT = "open-cold: what the app held is cleared first, but the browser can still have the pictures of the pages, so a first open on a new device can be slower.";
 /** The run gives its own piece an original (drawn staves) so that Check can
  *  be timed; where that cannot be done, it says so with the results rather
  *  than leaving Check out unsaid. */

@@ -44,8 +44,8 @@ import numpy as np
 from . import places, rhythm, vector, witness
 
 KIND = "written-as-printed"
-ROLLS_DRAWN = "rolls written as the page draws them"
-PAIR_DRAWN = "a tremolo between two notes written as the page draws it"
+ROLLS_DRAWN = "rolls written as the original draws them"
+PAIR_DRAWN = "a tremolo between two notes written as the original draws it"
 NOT_WRITTEN = rhythm.ROLL_UNPLACED
 BUZZ = 0                       # `Sign.strokes` of a z across the stem
 MOST = 5                       # strokes in one stack
@@ -437,11 +437,11 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
             {"page": where[0], "part": None, "staff": None, "measure": None, "number": None}
         if changed.get(where):
             out.append({**fields, "kind": KIND, "resolved": ROLLS_DRAWN, "suggestions": [],
-                        "detail": "the page draws the rolls of this bar, and they are written "
+                        "detail": "the original draws the rolls of this bar, and they are written "
                                   f"as drawn: {'; '.join(changed[where])}"})
         if lost.get(where):
             out.append({**fields, "kind": NOT_WRITTEN, "resolved": "",
-                        "detail": f"the page draws {len(lost[where])} roll(s) here "
+                        "detail": f"the original draws {len(lost[where])} roll(s) here "
                                   f"({', '.join(lost[where])}) and the note could not be told; "
                                   "not written",
                         "suggestions": ["mark the rolled notes by hand"]})
@@ -585,12 +585,12 @@ def write_between(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, 
                     out.append({**_where(staves, bar, span.page), "kind": KIND,
                                 "resolved": PAIR_DRAWN, "suggestions": [],
                                 "detail": f"{said}: each is drawn with the length of the pair, "
-                                          "the file had both at that length and the bar was too "
+                                          "the reading had both at that length and the bar was too "
                                           "long by one of them; written as one tremolo"})
                 else:
                     out.append({**_where(staves, bar, span.page), "kind": NOT_WRITTEN,
                                 "resolved": "",
-                                "detail": f"{said}; the file's bar is not too long by one of "
+                                "detail": f"{said}; the reading's bar is not too long by one of "
                                           "them, or the notes could not be told: not written",
                                 "suggestions": ["write the two notes as one tremolo"]})
     return out

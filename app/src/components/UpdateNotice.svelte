@@ -34,7 +34,7 @@
       {#if how === "install"}
         <button class="btn primary" onclick={start}>Update</button>
       {:else}
-        <a class="btn primary" href={update.means.url} target="_blank" rel="noreferrer noopener" use:external>{how === "file" ? "Download" : "Open the page"}</a>
+        <a class="btn primary" href={update.means.url} target="_blank" rel="noreferrer noopener" use:external>{how === "file" ? "Download" : "Open the download page"}</a>
       {/if}
     {:else if update.stage === "ready"}
       <button class="btn primary" onclick={install}>Install</button>

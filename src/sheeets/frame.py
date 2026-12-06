@@ -53,7 +53,7 @@ PRINTED = "printed-signature"      # the kind `two_engines` lists signatures und
 SET_TIME = "set to the time signature the page prints"
 CLOSED_UP = "gaps taken out"
 PLAIN = "tuplet taken out"
-SET_KEY = "set to the key signature the page prints"
+SET_KEY = "set to the key signature the original prints"
 
 _TIME = re.compile(r"meterSig_(\d+)_(\d+)$")
 _QUARTERS = {"long": Fraction(16), "breve": Fraction(8), "whole": Fraction(4),
@@ -475,8 +475,8 @@ def octave_clef_doubts(tree: ET.ElementTree, spans: Sequence) -> list[dict]:
                     "detail": f"this staff is written under a clef with a {figure} "
                               f"{'over' if clef[2] > 0 else 'under'} it; the first engine can "
                               f"take a {other} for a {figure}, which puts every note of the "
-                              "staff an octave out: check the figure on the page",
-                    "suggestions": [f"clef with a {other}, if that is what the page prints"],
+                              "staff an octave out: check the figure on the original",
+                    "suggestions": [f"clef with a {other}, if that is what the original prints"],
                     "resolved": ""})
     return out
 
@@ -774,8 +774,8 @@ def clefs_as_printed(tree: ET.ElementTree, spans: Sequence,
                     "kind": KIND, "page": page_of.get(i), "part": part.get("id"),
                     "staff": number if several else None, "measure": i,
                     "number": measures[i].get("number"), "suggestions": [],
-                    "detail": f"the page prints a {_clef_name(want)} clef for this bar and the "
-                              f"file had it under the {_clef_name(have)} clef: the clef is set "
+                    "detail": f"the original prints a {_clef_name(want)} clef for this bar and the "
+                              f"reading had it under the {_clef_name(have)} clef: the clef is set "
                               "and each note is at the same place on the staff under it",
                     "resolved": MOVED})
             if end + 1 < count and _file_clefs(measures[end + 1], number, several)[0] is None:
@@ -792,9 +792,9 @@ def clefs_as_printed(tree: ET.ElementTree, spans: Sequence,
                 "detail": f"copisteria's detector saw a {_clef_name(seen)} clef among this "
                           "bar's signs that does not stand level with the staff's notes, so "
                           "it is probably the clef of the staff above or below in the "
-                          f"picture; the file has the bar under the {_clef_name(have)} clef "
+                          f"picture; the reading has the bar under the {_clef_name(have)} clef "
                           "and nothing was changed",
-                "suggestions": [f"if the page prints a {_clef_name(seen)} clef on this staff "
+                "suggestions": [f"if the original prints a {_clef_name(seen)} clef on this staff "
                                 "here, each note of the bar belongs at the same place on the "
                                 "staff under it"]})
     return out
@@ -1002,12 +1002,12 @@ def keys_as_printed(tree: ET.ElementTree, lines: Sequence[Line],
             out.append({
                 "kind": KIND, "page": line.page, "part": part.get("id"), "staff": None,
                 "measure": bars[0], "number": measures[id(part)][bars[0]].get("number"),
-                "detail": f"the file had {had} in the key signature on this line; the page "
+                "detail": f"the reading had {had} in the key signature on this line; the original "
                           f"prints {_key_name(key)} on every staff and {second} read "
                           f"{_key_name(key)} too: the key signature is set for the line's "
                           f"{len(bars)} bar(s), and {notes} note(s) that carry no accidental "
                           "of their own are written under it",
-                "suggestions": [f"key signature {had}, as the file had it"],
+                "suggestions": [f"key signature {had}, as the reading had it"],
                 "resolved": SET_KEY})
     out.sort(key=lambda found: found["measure"])
     return out

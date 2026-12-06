@@ -45,7 +45,7 @@
 <div class="work" class:large>
   {#if places.length}
     <div class="strip">
-      <span class="eyebrow">On the page{places[0].page ? ` · page ${places[0].page}` : ""}</span>
+      <span class="eyebrow">On the original{places[0].page ? ` · page ${places[0].page}` : ""}</span>
       {#if onlarger}
         <button class="btn ghost larger" onclick={(e) => { e.stopPropagation(); onlarger?.(); }}
           title="Look at this larger (Enter)" aria-label="Look at this larger"><Maximize2 size={16} strokeWidth={1.5} /></button>
@@ -54,10 +54,10 @@
     {#each places as place, i (i)}
       <figure class="place" data-place>
         {#if places.length > 1}<figcaption class="name">{place.label}{place.text ? `: “${place.text}”` : ""}</figcaption>{/if}
-        {#if place.box}<ScanCrop url={scanUrl} box={place.box} mark={place.mark} tall={large} label={`The page at: ${place.label || "this bar"}`} />{/if}
+        {#if place.box}<ScanCrop url={scanUrl} box={place.box} mark={place.mark} tall={large} label={`The original at: ${place.label || "this bar"}`} />{/if}
         {#if place.text}<p class="hint words">{places.length > 1 ? "" : `“${place.text}” is `}{places.length > 1 ? `${place.where ?? ""}`.replace(/^./, (c) => c.toUpperCase()) : place.where}.</p>{/if}
         {#if !cards.length && place.svg}
-          <div class="version" data-version="file"><span class="name">In the file{places.length === 1 && place.label ? ` · ${place.label}` : ""}</span><span class="music">{@html place.svg}</span></div>
+          <div class="version" data-version="file"><span class="name">In the reading{places.length === 1 && place.label ? ` · ${place.label}` : ""}</span><span class="music">{@html place.svg}</span></div>
         {/if}
         {#if place.again && againBeside(look, place) && !done}
           <div class="version" data-version="again"><span class="name">Second reading</span>
@@ -69,7 +69,7 @@
       </figure>
     {/each}
   {:else if look && (doubt.measure !== null || doubt.page)}
-    <p class="hint">Its place on the page is not known.{doubt.page ? ` Look for it on page ${doubt.page} of the scan.` : ""}</p>
+    <p class="hint">Its place on the original is not known.{doubt.page ? ` Look for it on page ${doubt.page} of the original.` : ""}</p>
   {:else if look}
     <p class="hint">This is about the whole piece, so there is no one place to show.</p>
   {:else}
@@ -86,14 +86,14 @@
     <p class="hint">{doubt.written === false ? "Its name is written over the staff here, and it is played back with that sound." : "The words stay as they are printed. From here on it is played back with the sound you choose."}</p>
     <div class="other" role="group" aria-label="Or">
       <button class="btn outline" class:on={doubt.state === "right"} aria-pressed={doubt.state === "right"} disabled={busy}
-        title={doubt.written === false ? "Leave it out of the file. (1)" : "Leave it as it was taken. (1)"}
+        title={doubt.written === false ? "Leave it out of the reading. (1)" : "Leave it as it was taken. (1)"}
         onclick={(e) => { e.stopPropagation(); answer("right"); }}><kbd>1</kbd>{doubt.written === false ? "Not an instrument" : "Leave it as it is"}</button>
       <button class="btn outline" class:on={doubt.state === "unclear"} aria-pressed={doubt.state === "unclear"} disabled={busy}
-        title="The page itself does not settle it: smudged, cut off or ambiguous. Left out of every count. (U)"
+        title="The original itself does not settle it: smudged, cut off or ambiguous. Left out of every count. (U)"
         onclick={(e) => { e.stopPropagation(); answer("unclear"); }}><kbd>U</kbd>Page is unclear</button>
     </div>
   {:else if cards.length}
-    <p class="ask">Which one matches the page?</p>
+    <p class="ask">Which one matches the original?</p>
     <div class="cards" role="group" aria-label="The versions of this bar">
       {#each cards as choice, i (choice.id)}
         <button class="choice" class:on={picked === choice.id} aria-pressed={picked === choice.id}
@@ -116,23 +116,23 @@
     </div>
     <div class="other" role="group" aria-label="Or">
       <button class="btn outline" class:on={doubt.state === "wrong"} aria-pressed={doubt.state === "wrong"} disabled={busy}
-        title="None of these is what the page prints. The bar stays on the list to fix. (0)"
+        title="None of these is what the original prints. The bar stays on the list to fix. (0)"
         onclick={(e) => { e.stopPropagation(); answer("wrong"); }}><kbd>0</kbd>Neither</button>
       <button class="btn outline" class:on={doubt.state === "unclear"} aria-pressed={doubt.state === "unclear"} disabled={busy}
-        title="The page itself does not settle it: smudged, cut off or ambiguous. Left out of every count. (U)"
+        title="The original itself does not settle it: smudged, cut off or ambiguous. Left out of every count. (U)"
         onclick={(e) => { e.stopPropagation(); answer("unclear"); }}><kbd>U</kbd>Page is unclear</button>
     </div>
   {:else if look}
     <p class="ask">{said.ask}</p>
     <div class="other plain" role="group" aria-label={said.ask}>
       <button class="btn outline" class:on={doubt.state === "right"} aria-pressed={doubt.state === "right"} disabled={busy}
-        title="The file is right as it is. (1)"
+        title="The reading is right as it is. (1)"
         onclick={(e) => { e.stopPropagation(); answer("right"); }}><kbd>1</kbd>Yes, it is right</button>
       <button class="btn outline" class:on={doubt.state === "wrong" || doubt.state === "suggestion"} aria-pressed={doubt.state === "wrong" || doubt.state === "suggestion"} disabled={busy}
-        title="Something is wrong in the file. It stays on the list to fix. (0)"
+        title="Something is wrong in the reading. It stays on the list to fix. (0)"
         onclick={(e) => { e.stopPropagation(); answer("wrong"); }}><kbd>0</kbd>No, it is to fix</button>
       <button class="btn outline" class:on={doubt.state === "unclear"} aria-pressed={doubt.state === "unclear"} disabled={busy}
-        title="The page itself does not settle it: smudged, cut off or ambiguous. Left out of every count. (U)"
+        title="The original itself does not settle it: smudged, cut off or ambiguous. Left out of every count. (U)"
         onclick={(e) => { e.stopPropagation(); answer("unclear"); }}><kbd>U</kbd>Page is unclear</button>
     </div>
   {/if}

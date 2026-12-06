@@ -284,13 +284,13 @@ def missing_bar_doubts(tree: ET.ElementTree, spans: Sequence, pages: str | Path)
             "kind": KIND,
             "detail": (f"copisteria's file holds {written} bar{'s' if written != 1 else ''} "
                        f"from page {span.page}, and its own detections show {shown} on the "
-                       f"page ({how}): about {short} bar{'s' if short != 1 else ''} of this "
-                       "page may be missing from the file"
+                       f"original ({how}): about {short} bar{'s' if short != 1 else ''} of this "
+                       "page may be missing from the reading"
                        + ("; " + "; ".join(named) if named else "")),
             "page": span.page, "part": None, "staff": None, "measure": at,
             "number": parts[0].findall("measure")[at].get("number") if at is not None else None,
-            "suggestions": fixes + [f"check page {span.page} against the scan for bars that "
-                                    "are not in the file"]})
+            "suggestions": fixes + [f"check page {span.page} against the original for bars that "
+                                    "are not in the reading"]})
     return out
 
 

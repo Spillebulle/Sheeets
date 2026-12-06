@@ -37,7 +37,7 @@ _REPEAT = re.compile(r"^repeat the previous bar \(bar (\S+)\)")
 # What the person chose, for the doubt's record and for the version's.
 SAID = {"second-engine-bar": ("the second engine's reading", "the second engine's bar"),
         "second-reading-bar": ("the other reading of this bar", "the other reading of a bar"),
-        "rhythm-as-printed": ("the rhythm the page spells", "the rhythm as printed"),
+        "rhythm-as-printed": ("the rhythm the original spells", "the rhythm as printed"),
         "take-bar-out": ("to take this bar out again", "a bar taken out again"),
         "put-bar-in": ("to put in the bar the second engine read", "a bar put in"),
         "repeat-previous-bar": ("to repeat the bar before", "the bar before again"),

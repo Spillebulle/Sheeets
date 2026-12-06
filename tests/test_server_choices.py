@@ -43,7 +43,7 @@ def test_a_bar_the_engines_read_differently_is_shown_both_ways(signed_in, worker
                    second=score([A, C, D]))
     found = offered(signed_in, first, 0)
     assert [(c["id"], c["label"], c["take"], c["answer"], c["doubt"]) for c in found["choices"]] \
-        == [("file", "In the file", False, "right", 0),
+        == [("file", "In the reading", False, "right", 0),
             ("second-engine-bar", "Second engine", True, "taken", 0)]
     mine, theirs = found["choices"]
     assert mine["svg"].startswith("<svg") and theirs["svg"].startswith("<svg")
@@ -180,7 +180,7 @@ def test_an_empty_bar_is_shown_as_the_bar_before(signed_in, worker):
     first = finish(signed_in, worker, tree, doubts)
     found = offered(signed_in, first, 0)["choices"]
     assert [(c["id"], c["label"]) for c in found] == [
-        ("file", "In the file"), ("repeat-previous-bar", "The bar before, again")]
+        ("file", "In the reading"), ("repeat-previous-bar", "The bar before, again")]
     assert found[0]["differs"] == 0 and found[1]["differs"] == 4
 
 

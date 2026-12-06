@@ -165,7 +165,7 @@ def test_a_text_is_written_over_the_bar_its_left_edge_stands_at():
     assert number == 3 and made.get("placement") == "above"
     assert made.findtext("direction-type/words") == "l.v"
     assert block["items"][0]["written"] and block["items"][0]["measure"] == 2
-    assert [d["resolved"] for d in doubts] == ["written as the page prints them"]
+    assert [d["resolved"] for d in doubts] == ["written as the original prints them"]
     assert "bar 3 'l.v'" in doubts[0]["detail"]
 
 
@@ -382,7 +382,7 @@ def test_words_read_surely_off_a_scan_are_written_and_the_page_says_so():
     ((bar, made),) = _directions(tree)
     assert bar == 2 and made.findtext("direction-type/words") == "rit."
     assert block["pages"][0]["source"] == "ocr" and block["pages"][0]["written"] == 1
-    assert doubts[0]["resolved"] and "read off the scan" in doubts[0]["detail"]
+    assert doubts[0]["resolved"] and "read off the original" in doubts[0]["detail"]
 
 
 def test_words_not_read_surely_are_a_doubt_with_their_bar_and_are_not_written():

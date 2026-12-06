@@ -426,11 +426,11 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                 if written[head])
             at = "" if len(names) > 1 else f", at {_say(written[CROSS] or written[TRIANGLE])}"
             out.append({**where, "kind": WRITTEN, "suggestions": [],
-                        "resolved": f"{' and '.join(names)} written as the page prints them",
-                        "detail": f"the page prints {printed} here "
-                                  f"that the file had as {was} heads{at}; "
+                        "resolved": f"{' and '.join(names)} written as the original prints them",
+                        "detail": f"the original prints {printed} here "
+                                  f"that the reading had as {was} heads{at}; "
                                   f"written as {' and '.join(names)}, " + (
-                                      "the page showing them on that line again and again"
+                                      "the original showing them on that line again and again"
                                       if other is None else
                                       "the second engine or the staff's other notes on that "
                                       f"line having {' and '.join(names)} too")})
@@ -452,5 +452,5 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                         f"cross at {_say(unsure[OTHER])}")
         if said:
             out.append({**where, "kind": UNSURE, "suggestions": offered, "resolved": "",
-                        "detail": "; ".join(said) + "; the file was not changed"})
+                        "detail": "; ".join(said) + "; the reading was not changed"})
     return out

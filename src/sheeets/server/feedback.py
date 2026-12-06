@@ -374,9 +374,9 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             if not body.part or not 0 <= body.measure < sizes.get(body.part, 0):
                 raise HTTPException(422, "There is no such bar in this version.")
         if (body.x is None) != (body.y is None) or (body.x is not None and body.page is None):
-            raise HTTPException(422, "A place on the scan is a page, x and y.")
+            raise HTTPException(422, "A place on the original is a page, x and y.")
         if body.x is not None and not (0 <= body.x <= 1 and 0 <= body.y <= 1):
-            raise HTTPException(422, "x and y are fractions of the page, 0 to 1.")
+            raise HTTPException(422, "x and y are fractions of a page's width and height, 0 to 1.")
         # Named by the device where it was made with no network; sent twice
         # it is one remark.
         if body.id is not None and not REMARK_ID.match(body.id):

@@ -37,7 +37,7 @@
       </span>
     </button>
   {:else}
-    <p class="empty">{doubts.length ? "Every doubt has been answered or handled." : "This version lists no doubts."} Still put the reading beside the scan.</p>
+    <p class="empty">{doubts.length ? "Every doubt has been answered or handled." : "This version lists no doubts."} Still put the reading beside the original.</p>
   {/each}
 </div>
 

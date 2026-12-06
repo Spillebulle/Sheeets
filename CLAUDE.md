@@ -962,9 +962,40 @@ thing never has two icons. Change the table first, then the screens.
 | `MoreHorizontal` | More |
 | `Undo2` / `Redo2` | undo / redo |
 | `ArrowLeft`, `ChevronLeft` / `ChevronRight` | back, previous / next page |
+| `Type` / `TextCursor` | a text marking / rename |
+| `Copy` / `CopyPlus` | copy what is selected / make another of this (a set list, a bar) |
 
 Every other icon and its meaning is in `icons.ts`. A new icon gets a row there
 with one meaning, or an existing icon is used instead.
+
+## Two names: the original and the reading
+
+Decided 2026-12-05 (spec `2026-12-05-one-piece-screen-design.md`, "Two names,
+everywhere"). Everything shown to a person uses two words:
+
+| word | is | replaces |
+|---|---|---|
+| **the original** | what the owner uploaded: a PDF, a scan or a photo | "scan", "the page" (meaning the upload), "the PDF", "the uploaded file" |
+| **the reading** | what Sheeets read from it: the music played, edited and checked; edits make new versions of it | "the file", "the transcription", "the result" |
+
+Examples: "Read the original again"; "The reading has 4 doubts"; "Bar 509: the
+reading has E sharp, the original prints E"; Check shows the original beside
+the reading. Another engine's version is always qualified ("the second
+engine's reading"), never "the reading" alone. "Page" for a page of music
+stays (a page turn, the page shown, drawing on the page).
+
+Scope: every label, button, tooltip, notice and empty state in the app; every
+doubt text the server writes (`detail`, `resolved`, suggestions, `offers.SAID`,
+`choices.LABELS`) and the server's `HTTPException` and `ValueError` messages.
+Internal names stay: `scan`, `scanPath`, `ScanLeaf`, `musicxml`, `file`, data
+keys, routes, CSS classes. Stored sidecars are not rewritten: a piece read
+before shows its details in the old words until it is read again, so
+`lib/about.ts` parses both wordings and says either in the new ones.
+
+Two guards keep it: `app/src/lib/naming.test.ts` (every string the app can
+show) and `tests/test_naming.py` (doubt texts and server notices). Each has an
+allow-list, every entry a pattern and why; add to it only for a page of music
+or a file the app downloads.
 
 ## Feedback, from 2026-11-30
 

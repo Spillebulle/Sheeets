@@ -4,7 +4,7 @@
   // The page is content, so the frame is paper in both themes.
   import { cropStyle, wholePage, within, type Box } from "../lib/choices";
 
-  let { url, box, mark = null, label = "The bar on the page", tall = false }: {
+  let { url, box, mark = null, label = "The bar on the original", tall = false }: {
     url: string; box: Box; mark?: Box | null; label?: string; tall?: boolean;
   } = $props();
 

@@ -54,8 +54,8 @@ from . import drawn_lines, places, vector, witness
 
 KIND = "written-as-printed"
 MARKS = "rehearsal-marks"
-MARKS_DRAWN = "rehearsal marks put where the page draws them"
-HAIRPINS_DRAWN = "hairpins written as the page draws them"
+MARKS_DRAWN = "rehearsal marks put where the original draws them"
+HAIRPINS_DRAWN = "hairpins written as the original draws them"
 
 POINT = 1.0   # a PDF point, in the layer's own unit before scaling; see `_pt`
 
@@ -325,7 +325,7 @@ def place_rehearsal_marks(tree: ET.ElementTree, spans: Sequence, readings: Mappi
             why = ("would share a bar or come out of order" if tangled
                    else "are drawn over places the file has no known bar for")
             out.append({"kind": MARKS, "page": span.page, "resolved": "",
-                        "detail": f"the page draws {len(marks)} rehearsal mark(s) ({said}) "
+                        "detail": f"the original draws {len(marks)} rehearsal mark(s) ({said}) "
                                   f"and they {why}; none was moved or put in",
                         "suggestions": [f"write in the rehearsal marks {said}"]})
             continue
@@ -349,18 +349,18 @@ def place_rehearsal_marks(tree: ET.ElementTree, spans: Sequence, readings: Mappi
                     at = k + 1
             measure.insert(at, _rehearsal(mark.text))
         before = sum(len(v) for v in had.values())
-        detail = (f"the page draws {len(marks)} rehearsal mark(s) ({said}); {len(known)} put on "
-                  f"the bar each is drawn over.  The file had {before} on this page, placed "
+        detail = (f"the original draws {len(marks)} rehearsal mark(s) ({said}); {len(known)} put on "
+                  f"the bar each is drawn over.  The reading had {before} on this page, placed "
                   f"by counting barlines in the picture, {same} of them on that bar")
         if lost:
-            detail += (f"; {' '.join(lost)} stand(s) over a place the file has no known bar "
+            detail += (f"; {' '.join(lost)} stand(s) over a place the reading has no known bar "
                        "for and is not written")
         out.append({"kind": MARKS, "page": span.page, "resolved": MARKS_DRAWN, "detail": detail,
                     "suggestions": []})
         if lost:
             out.append({"kind": MARKS, "page": span.page, "resolved": "",
                         "detail": f"rehearsal mark(s) {' '.join(lost)} are drawn on this page "
-                                  "over a place the file has no known bar for (a bar may be "
+                                  "over a place the reading has no known bar for (a bar may be "
                                   "missing there); not written",
                         "suggestions": [f"write in the rehearsal mark(s) {' '.join(lost)}"]})
     return out
@@ -686,27 +686,27 @@ def write_hairpins(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int,
         if not written.get(page) and not lost.get(page) and not held.get(page):
             continue
         count = len(written.get(page, [])) + len(lost.get(page, []))
-        detail = (f"the page draws {count} hairpin(s) that start on it; "
+        detail = (f"the original draws {count} hairpin(s) that start on it; "
                   f"{len(written.get(page, []))} written where they are drawn "
                   f"({', '.join(written.get(page, [])) or 'none'}), in place of the "
-                  f"{held.get(page, 0)} the file had on this page")
+                  f"{held.get(page, 0)} the reading had on this page")
         if near.get(page):
             detail += (f"; {near[page]} of them has an end over a stretch of its line the "
-                       "file has no known bar for, and is put at the nearest bar it has")
+                       "reading has no known bar for, and is put at the nearest bar it has")
         out.append({"kind": KIND, "page": page, "resolved": HAIRPINS_DRAWN, "detail": detail,
                     "suggestions": []})
         if lost.get(page):
             out.append({"kind": KIND, "page": page, "resolved": "",
                         "detail": f"{len(lost[page])} hairpin(s) drawn on this page "
-                                  f"({', '.join(lost[page])}) have an end where the file has "
+                                  f"({', '.join(lost[page])}) have an end where the reading has "
                                   "no known bar; not written",
-                        "suggestions": ["write the hairpin(s) in from the scan"]})
+                        "suggestions": ["write the hairpin(s) in from the original"]})
     return out
 
 # ---------------------------------------------------------------- noteheads
 
 HEADS = "noteheads-as-printed"        # `noteheads.WRITTEN`: the kind heads are listed under
-HEADS_DRAWN = "noteheads written as the page draws them"
+HEADS_DRAWN = "noteheads written as the original draws them"
 DIAMOND = "diamond"
 # A character is given a shape when this much of its heads have it, of at least this many.
 SAME_SHAPE, FEWEST_HEADS = 0.8, 3
@@ -887,13 +887,13 @@ def write_heads(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, di
                             "staff": number if several else None, "measure": bar.index,
                             "number": measure.get("number"), "suggestions": [],
                             "resolved": HEADS_DRAWN,
-                            "detail": f"the page draws {what}, and the file had another head "
+                            "detail": f"the original draws {what}, and the reading had another head "
                                       "there; written as drawn"})
     return out, settled
 
 # ---------------------------------------------------------------- fermatas
 
-FERMATA_DRAWN = "fermata written as the page draws it"
+FERMATA_DRAWN = "fermata written as the original draws it"
 # How sure the detector has to be of a box for it to count as seen: a half,
 # and nine in ten for a fermata.
 SEEN, FERMATA_SEEN = 0.5, 0.9
@@ -1051,8 +1051,8 @@ def fermatas(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict]
                 _add_fermata(note)
                 what = "rest" if note.find("rest") is not None else "note"
                 out.append({**where, "kind": KIND, "resolved": FERMATA_DRAWN, "suggestions": [],
-                            "detail": f"the page draws a fermata over a {what} of this bar and "
-                                      "the file had none: written on it"})
+                            "detail": f"the original draws a fermata over a {what} of this bar and "
+                                      "the reading had none: written on it"})
             else:
                 why = ("the page draws a fermata in this bar" if certain else
                        "copisteria's detector saw a fermata in this bar")
@@ -1065,7 +1065,7 @@ def fermatas(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict]
 
 # ---------------------------------------------------------------- double and final barlines
 
-BARLINES_DRAWN = "double and final barlines written as the page draws them"
+BARLINES_DRAWN = "double and final barlines written as the original draws them"
 
 
 def double_barlines(layer: vector.Layer) -> list[tuple[float, float, float]]:
@@ -1186,7 +1186,7 @@ def write_barlines(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int,
         if said:
             out.append({"kind": KIND, "page": span.page, "resolved": BARLINES_DRAWN,
                         "suggestions": [],
-                        "detail": f"the page draws {'; '.join(said)}: written"})
+                        "detail": f"the original draws {'; '.join(said)}: written"})
     return out
 
 
@@ -1199,7 +1199,7 @@ def _last_of_rest(measures: Sequence[ET.Element], index: int) -> int:
 
 # ---------------------------------------------------------------- repeats
 
-REPEAT_NOT_DRAWN = "a repeat the page does not draw taken out"
+REPEAT_NOT_DRAWN = "a repeat the original does not draw taken out"
 FAINT = 0.5         # a detection below this is not in `seen`, and is not a sighting
 
 
@@ -1288,8 +1288,8 @@ def clefs_read_as_repeats(tree: ET.ElementTree, spans: Sequence, readings: Mappi
                             "staff": number if several else None, "measure": bar.index,
                             "number": measure.get("number"), "suggestions": [],
                             "resolved": REPEAT_NOT_DRAWN,
-                            "detail": "the file opened a repeat at this bar from no sign its "
-                                      "detector was half sure of; the page draws a "
+                            "detail": "the reading opened a repeat at this bar from no sign its "
+                                      "detector was half sure of; the original draws a "
                                       "clef at the head of this bar and no thick line of a "
                                       "repeat sign: the repeat is taken out"})
     return out
@@ -1440,7 +1440,7 @@ def place_letters(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, 
         return [{"kind": MARKS, "resolved": "",
                  "detail": f"{len(known) + len(lost)} boxed rehearsal letter(s) were found "
                            f"({said}); on the bars that start under them they would share a "
-                           "bar or come out of order with the letters the file has, so none "
+                           "bar or come out of order with the letters the reading has, so none "
                            "was moved or put in",
                  "suggestions": [f"write in the rehearsal letters {said}"]}]
     out: list[dict] = []
@@ -1482,7 +1482,7 @@ def place_letters(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, 
         if missing:
             out.append({"kind": MARKS, "page": page, "resolved": "",
                         "detail": f"rehearsal letter(s) {' '.join(missing)} stand on this page "
-                                  "over a place the file has no known bar for (a bar may be "
+                                  "over a place the reading has no known bar for (a bar may be "
                                   "missing there); not written",
                         "suggestions": [NOT_WRITTEN + " ".join(missing)]})
     return out

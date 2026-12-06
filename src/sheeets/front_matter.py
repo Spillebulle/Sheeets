@@ -578,15 +578,15 @@ def apply(tree: ET.ElementTree, spans: Sequence[Any], reading: Any,
         if role == "title" and given_title.strip():
             entry["why"] = "the piece was given a title; the page's was not written over it"
             if given_title.strip().casefold() != value.casefold():
-                doubt(f"the page prints the title {item.text!r} ({how(item)}); the file keeps "
+                doubt(f"the original prints the title {item.text!r} ({how(item)}); the reading keeps "
                       f"the title it was given, {given_title.strip()!r}", page=item.page,
                       suggestions=[f"set the title to {item.text!r}"],
                       confidence=item.confidence)
         elif item.sure:
             set_field(tree, role, value, item.text, item.page)
             entry["written"] = True
-            doubt(f"{role} {item.text!r} written as the page prints it ({how(item)}){was}",
-                  page=item.page, resolved="written as the page prints it",
+            doubt(f"{role} {item.text!r} written as the original prints it ({how(item)}){was}",
+                  page=item.page, resolved="written as the original prints it",
                   confidence=item.confidence)
         else:
             # The page says which words, the file's name how they are
@@ -612,8 +612,8 @@ def apply(tree: ET.ElementTree, spans: Sequence[Any], reading: Any,
         if only is not None and player and player == "".join(c for c in head.casefold() if c.isalnum()):
             set_plays(only, names)
             block["plays"] = list(names)
-            doubt(f"{head} plays {', '.join(names)}: the page's own list, used where nothing over the staff says "
-                  "which instrument it is", resolved="written as the page prints it")
+            doubt(f"{head} plays {', '.join(names)}: the original's own list, used where nothing over the staff says "
+                  "which instrument it is", resolved="written as the original prints it")
     # A name the engine wrote that the page was not read as printing.  An
     # engine names things by where they stand: on a real part the first of
     # the player's instruments, top left, came out as the author of the
@@ -624,7 +624,7 @@ def apply(tree: ET.ElementTree, spans: Sequence[Any], reading: Any,
             had = before.get(role, "")
             if had and role not in seen:
                 set_field(tree, role, "")
-                doubt(f"the engine wrote the {role} {had!r}; nothing on the page was read as "
+                doubt(f"the engine wrote the {role} {had!r}; nothing on the original was read as "
                       f"one, and it was taken out", suggestions=[f"set the {role} to {had!r}"])
     # "2024-25" under the composer's name is when it was written.
     for other in [o for o in block["others"] if _YEARS.match(o["text"]) and "composer" in (o.get("why") or "")]:
@@ -632,11 +632,11 @@ def apply(tree: ET.ElementTree, spans: Sequence[Any], reading: Any,
         block["composed"] = other["text"]
         set_composed(root, other["text"])
         doubt(f"{other['text']!r} under the composer's name is the year it was written, kept with the piece",
-              page=other["page"], resolved="written as the page prints it")
+              page=other["page"], resolved="written as the original prints it")
     if block["others"]:
         said = "; ".join(f"{o['text']!r}" + (f" ({o['why']})" if o.get("why") else "")
                          for o in block["others"])
-        doubt(f"words at the head of the page that were not placed: {said}",
+        doubt(f"words at the head of the original that were not placed: {said}",
               page=block["others"][0]["page"],
               suggestions=["say what each is in the piece's details, if it should be kept"])
 
@@ -659,8 +659,8 @@ def apply(tree: ET.ElementTree, spans: Sequence[Any], reading: Any,
         where = f"page {movement.page}, system {movement.system + 1}"
         cues = ", ".join(movement.cues)
         if at is None:
-            doubt(f"a movement starts on {where} ({name}; {cues}), and the file's lines on "
-                  f"that page are not the page's, so its first bar is not known",
+            doubt(f"a movement starts on {where} ({name}; {cues}), and the reading's lines on "
+                  f"that page are not the original's, so its first bar is not known",
                   page=movement.page,
                   suggestions=[f"mark the movement's first bar: {movement.title!r}"
                                if movement.title else "mark the movement's first bar"],
@@ -676,8 +676,8 @@ def apply(tree: ET.ElementTree, spans: Sequence[Any], reading: Any,
             set_movement(tree, at, movement.number, movement.title)
             entry["written"] = True
             doubt(f"a movement starts at bar {number or at + 1} ({name}; {cues}): marked, "
-                  f"and its heading written as the page prints it", page=movement.page,
-                  measure=at, resolved="marked as the page prints it",
+                  f"and its heading written as the original prints it", page=movement.page,
+                  measure=at, resolved="marked as the original prints it",
                   confidence=movement.confidence)
         else:
             doubt(f"a movement may start at bar {number or at + 1} ({name}; {cues}); "
@@ -699,11 +699,11 @@ def apply(tree: ET.ElementTree, spans: Sequence[Any], reading: Any,
                   suggestions=[f"write {item.text!r} over this bar"],
                   confidence=item.confidence)
         elif set_tempo(tree, at, item.text):
-            doubt(f"tempo {item.text!r} written over bar {number or at + 1} as the page "
+            doubt(f"tempo {item.text!r} written over bar {number or at + 1} as the original "
                   f"prints it ({how(item)})", page=item.page, measure=at,
-                  resolved="written as the page prints it", confidence=item.confidence)
+                  resolved="written as the original prints it", confidence=item.confidence)
     for line in block["warnings"]:
         if "more than one part" in line:
-            doubt(line, suggestions=["split the file by part (`sheeets parts`) and read each"])
+            doubt(line, suggestions=["split the original by part (`sheeets parts`) and read each"])
     block["stated"] = describe(tree)
     return doubts, block

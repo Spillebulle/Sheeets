@@ -408,7 +408,7 @@ if (!old) {
     await page.waitForTimeout(2500);                // the desk's page made ready after the turns stop
     await editorStarted();
   };
-  const showOriginal = async () => { await barShown(); await page.getByRole("button", { name: "Scan", exact: true }).tap(); await page.waitForSelector(".piece .spot.seen img, .piece .spot.seen canvas", { timeout: 15000 }).catch(() => {}); await page.waitForTimeout(2500); };
+  const showOriginal = async () => { await barShown(); await page.getByRole("button", { name: "Original", exact: true }).tap(); await page.waitForSelector(".piece .spot.seen img, .piece .spot.seen canvas", { timeout: 15000 }).catch(() => {}); await page.waitForTimeout(2500); };
   const inEdit = async () => {
     if ((await attr(".piece", "data-piece-mode")) !== "edit") await modeButton("edit").tap();
     await page.waitForSelector('.editor[data-busy="false"] .spot.desk-row .page, .spot.desk-row .page g.note', { timeout: 15000 }).catch(() => {});

@@ -130,7 +130,7 @@ async function run(label, options, hash, slow, prepare) {
 const upright = { viewport: { width: 800, height: 1280 }, deviceScaleFactor: 1.5 };   // 1200 x 1920 pixels
 const lying = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1.5 };
 const scan = async (page) => {
-  await page.locator(".bar .seg button", { hasText: "Scan" }).click();
+  await page.locator(".bar .seg button", { hasText: "Original" }).click();
   await page.waitForFunction(() => { const c = document.querySelector(".spot.seen .paper canvas"); return c && c.width > 300 && !document.querySelector(".spot.seen .wait"); });
   await page.waitForTimeout(800);
 };

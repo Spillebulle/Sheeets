@@ -93,7 +93,7 @@ await page.waitForTimeout(1500);
 
 const bar = async () => { if (!(await page.locator(".viewer .bar").count())) await page.touchscreen.tap(400, 640); await page.locator(".viewer .bar").waitFor(); };
 await bar();
-await page.locator(".bar .seg button", { hasText: "Scan" }).tap();
+await page.locator(".bar .seg button", { hasText: "Original" }).tap();
 await page.locator(".spot.seen .paper canvas").first().waitFor();
 await page.waitForTimeout(600);
 await shot("scan");
@@ -147,7 +147,7 @@ await page.waitForTimeout(600);
 
 await at("upload", ".drop");
 await page.locator("input[type=file]").setInputFiles(pdf);
-await page.getByRole("button", { name: "Keep as scan only" }).tap();
+await page.getByRole("button", { name: "Keep the original only" }).tap();
 await page.getByRole("button", { name: "Upload 1 piece" }).tap();
 await page.locator("text=On this device only").waitFor();
 check("an upload waits on the device", true);

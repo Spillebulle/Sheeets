@@ -38,7 +38,7 @@ DRAWN = "5"
 FILE = "file"
 # The words on each card.  "file" is always the first.
 LABELS = {
-    FILE: "In the file",
+    FILE: "In the reading",
     "second-engine-bar": "Second engine",
     "second-reading-bar": "Second reading",
     "rhythm-as-printed": "Rhythm as printed",
@@ -366,7 +366,7 @@ def _seen_only(tree: ET.ElementTree, second: ET.ElementTree | None, part_id: str
         found = None
     if found is None or _part(second, part_id) is None:
         return None
-    note = why or "The other reading's bar cannot be put in the file as it is."
+    note = why or "The other reading's bar cannot be taken as it is."
     return (action, index, False, note, second, found[0], found[0], None, None,
             number)
 

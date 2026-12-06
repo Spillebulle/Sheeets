@@ -223,5 +223,5 @@ def cut_line_doubts(pages: str | Path, spans: Sequence) -> list[dict]:
                 "page": span.page, "part": None, "staff": None, "measure": None,
                 "number": None,
                 "suggestions": [f"check the {where} line of page {span.page} against the "
-                                "scan and remove what does not belong"]})
+                                "original and remove what does not belong"]})
     return out

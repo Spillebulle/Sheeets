@@ -123,20 +123,20 @@ export function withoutRemark(feedback: PieceFeedback, id: string): PieceFeedbac
 }
 
 const HOW: Record<string, string> = {
-  marked: "You marked this bar as what the page prints.",
-  changed: "You corrected this bar, so it counts as what the page prints.",
-  taken: "You chose this bar from a suggestion, so it counts as what the page prints.",
-  verdict: "You answered a doubt on this bar: the file is right.",
+  marked: "You marked this bar as what the original prints.",
+  changed: "You corrected this bar, so it counts as what the original prints.",
+  taken: "You chose this bar from a suggestion, so it counts as what the original prints.",
+  verdict: "You answered a doubt on this bar: the reading is right.",
   "remarked wrong": "You said this bar is wrong. It is still to fix.",
-  "doubt answered wrong": "You answered a doubt on this bar: the file is wrong. It is still to fix.",
+  "doubt answered wrong": "You answered a doubt on this bar: the reading is wrong. It is still to fix.",
   "doubt answered suggestion": "You answered a doubt on this bar: the suggestion is right. It is still to put in.",
 };
 
 /** The sentence under a selected bar. */
 export function barSentence(state: BarState, how: string): string {
   if (state === "open") return "Nothing has been said about this bar.";
-  if (state === "unclear") return "You said the page itself does not settle this bar. It is left out of every count.";
-  return HOW[how] ?? (state === "right" ? "This bar counts as what the page prints." : "This bar is marked wrong.");
+  if (state === "unclear") return "You said the original itself does not settle this bar. It is left out of every count.";
+  return HOW[how] ?? (state === "right" ? "This bar counts as what the original prints." : "This bar is marked wrong.");
 }
 
 /**
@@ -206,11 +206,11 @@ export function partOfStaff(bars: PieceFeedback["bars"], staffIndex: number): st
 /** One remark as a line: where, and what. */
 export function remarkLine(remark: Remark): { where: string; what: string } {
   const where = remark.measure !== null ? `Bar ${remark.number || remark.measure + 1}`
-    : remark.page !== null ? `Scan page ${remark.page}` : "The whole piece";
+    : remark.page !== null ? `Original, page ${remark.page}` : "The whole piece";
   const missing = MISSING.find((m) => m.what === remark.what)?.label.toLowerCase();
   const what = remark.kind === "wrong" ? "Wrong"
     : remark.kind === "missing" ? `Missing: ${missing ?? "something"}`
-    : remark.kind === "unclear" ? "The page is unclear" : "Note";
+    : remark.kind === "unclear" ? "The original is unclear" : "Note";
   return { where, what: remark.text ? `${what}. ${remark.text}` : what };
 }
 

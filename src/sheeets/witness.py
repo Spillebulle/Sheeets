@@ -207,7 +207,7 @@ def _check(written: list[ET.Element], tokens: list[dict]) -> list[tuple[str, lis
                     if n.find("rest") is None)
     if read != wrote:
         lost, added = read - wrote, wrote - read
-        detail = "copisteria's reading of the page has different notes here from its file"
+        detail = "copisteria's reading of the original has different notes here from its file"
         if lost:
             detail += f": read and not written {_say(lost)}"
         if added:

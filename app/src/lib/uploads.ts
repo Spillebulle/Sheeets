@@ -39,7 +39,7 @@ export function apart(list: Staged[], id: string): Staged[] {
 export function warning(count: number, read: boolean): string | null {
   if (!read || count <= MANY) return null;
   return `Reading ${count} pieces takes a while: several minutes each, longer for many pages, and the server reads one or two at a time. `
-    + "You can use Sheeets or close it meanwhile, and a piece can be played from its scan before it has been read.";
+    + "You can use Sheeets or close it meanwhile, and a piece can be played from its original before it has been read.";
 }
 
 export function formFor(item: Staged, read: boolean): FormData {

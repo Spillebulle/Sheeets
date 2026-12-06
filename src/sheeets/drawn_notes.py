@@ -32,7 +32,7 @@ from xml.etree import ElementTree as ET
 from . import drawn, drawn_bars, frame, one_line, rhythm, ruled, stems, vector, witness
 
 KIND = frame.KIND
-CLEF = "clef written as the page draws it"
+CLEF = "clef written as the original draws it"
 VALUED = drawn_bars.VALUED
 NOTE_PUT_IN = "a note written in as the page draws it"
 BEAMED = "beams written as the page draws them"
@@ -308,8 +308,8 @@ def clefs(part: ET.Element, lines: Sequence[Sequence[Here]],
         left = respell(False)
         if left:
             out.append({**fields, "kind": witness.KIND, "resolved": "",
-                        "detail": f"the page draws a {name} clef in the middle of the line, for "
-                                  f"{bars}, and the file has them under the {was} clef; the notes "
+                        "detail": f"the original draws a {name} clef in the middle of the line, for "
+                                  f"{bars}, and the reading has them under the {was} clef; the notes "
                                   f"of bar {measures[left[0]].get('number')} could not be held "
                                   "against the heads drawn, so nothing was changed",
                         "suggestions": [f"the {name} clef from here, each note at the same place "
@@ -331,8 +331,8 @@ def clefs(part: ET.Element, lines: Sequence[Sequence[Here]],
                     and following.find("attributes/staff-details") is None:
                 _drop(following, "clef")       # where the engine saw the clef at last
         out.append({**fields, "kind": KIND, "resolved": CLEF, "suggestions": [],
-                    "detail": f"the page draws a {name} clef in the middle of the line, for "
-                              f"{bars}, and the file had them under the {was} clef: the clef is "
+                    "detail": f"the original draws a {name} clef in the middle of the line, for "
+                              f"{bars}, and the reading had them under the {was} clef: the clef is "
                               "set and each note is at the same place on the staff under it"
                               + (", with the accidentals drawn" if want != PERCUSSION else
                                  ", unpitched")})
@@ -930,9 +930,9 @@ def settle(doubts: Sequence, found: Sequence[Mapping]) -> None:
         if doubt.resolved:
             continue
         if doubt.kind == drawn_bars.HEAD_UNREAD and doubt.measure in put_in:
-            doubt.resolved = "the note is written as the page draws it"
+            doubt.resolved = "the note is written as the original draws it"
         elif doubt.kind == rhythm.KIND and doubt.measure in valued:
-            doubt.resolved = "the bar is written at the values the page draws"
+            doubt.resolved = "the bar is written at the values the original draws"
         elif doubt.kind == drawn.SEEN_NOT_WRITTEN and doubt.measure in held \
                 and "fermata" in doubt.detail:
-            doubt.resolved = "the fermata is written where the page draws it"
+            doubt.resolved = "the fermata is written where the original draws it"

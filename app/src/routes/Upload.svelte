@@ -54,7 +54,7 @@
   function choose(files: FileList | File[] | null | undefined) {
     const { staged, refused } = stage([...(files ?? [])]);
     chosen = [...chosen, ...staged];
-    error = refused.length ? `Not a scan, and left out: ${refused.join(", ")}.` : "";
+    error = refused.length ? `Not an original that can be read, and left out: ${refused.join(", ")}.` : "";
     if (picker) picker.value = "";
   }
 
@@ -109,7 +109,7 @@
 </script>
 
 <h1>Upload</h1>
-<p class="lede">Add scans, photos or PDFs. Have them read into notation, or keep them as they are to play from and write on.</p>
+<p class="lede">Add originals: PDFs, or pictures and photos of the music. Have them read into notation, or keep them as they are to play from and write on.</p>
 
 <div class="drop" class:dragging role="region" aria-label="Drop files here"
   ondragover={(e) => { e.preventDefault(); dragging = true; }}
@@ -122,7 +122,7 @@
     onchange={(e) => choose((e.currentTarget as HTMLInputElement).files)} />
   {#if !chosen.length}
     <p class="hint">A book of several parts is not split yet.
-      A MusicXML or other notation file is not a scan: <a href="#/library">import it from the Library</a>.</p>
+      A MusicXML or other notation file is not an original to read: <a href="#/library">import it from the Library</a>.</p>
   {/if}
 </div>
 
@@ -146,7 +146,7 @@
     <div class="how">
       <div class="seg" role="group" aria-label="What to do with them">
         <button class:on={read} aria-pressed={read} disabled={busy} onclick={() => keepReading(true)}>Read the music</button>
-        <button class:on={!read} aria-pressed={!read} disabled={busy} onclick={() => keepReading(false)}>Keep as scan only</button>
+        <button class:on={!read} aria-pressed={!read} disabled={busy} onclick={() => keepReading(false)}>Keep the original only</button>
       </div>
       <span class="hint grow">{read ? "The server turns the pages into notation you can correct, with a list of doubts." : "Nothing is read. You can have it read later."}</span>
       <button class="btn primary" disabled={busy} onclick={send}>{busy ? "Sending…" : `Upload ${chosen.length === 1 ? "1 piece" : `${chosen.length} pieces`}`}</button>

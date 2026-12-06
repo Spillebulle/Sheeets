@@ -816,7 +816,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                         + (f"{len(notes)} note(s) are drawn in it that no reading holds in a bar "
                            "of its own" if notes else "what stands in it is not known")
                         + ".  Nothing was put in, so the bars after it are numbered too low",
-                        suggestions=["put the bar in by hand from the page"]))
+                        suggestions=["put the bar in by hand from the original"]))
                     continue
                 fresh = [_rest_bar(ticks) for _ in range(count)]
                 if repeated:
@@ -1056,12 +1056,12 @@ def settle(doubts: Sequence, written: Written) -> None:
             continue
         if doubt.page in written.whole and doubt.kind in (
                 "bar-count", "rest-count-unread", "rest-count-differs", missing_bars.KIND):
-            doubt.resolved = "the file now holds every bar the page draws here"
+            doubt.resolved = "the reading now holds every bar the original draws here"
         elif doubt.page in written.timed and doubt.kind == frame.PRINTED \
                 and re.search(r"\d/\d+ time signature|changes the time to", doubt.detail):
-            doubt.resolved = "the file's time signatures are the ones the page draws"
+            doubt.resolved = "the reading's time signatures are the ones the original draws"
         elif doubt.measure in written.silent and doubt.kind == "repeat-sign-unread":
-            doubt.resolved = "what the page draws in this bar is written"
+            doubt.resolved = "what the original draws in this bar is written"
         elif doubt.measure in written.silent and doubt.kind == "two-bar-repeat" and any(
                 fields["kind"] == REPEAT for fields in written.doubts):
             doubt.resolved = "the sign is marked over every bar it is drawn over"
@@ -1240,7 +1240,7 @@ def _mark_repeats(part: ET.Element, repeats: Sequence[tuple[int, list[Placed]]],
             + (f"; {len(bars) - len(held)} of them hold nothing and the other what the first "
                "engine wrote there" if held else " and hold nothing")
             + ".  They are not written out",
-            resolved="the sign is marked as the page prints it",
+            resolved="the sign is marked as the original prints it",
             suggestions=["write @bars out again in them"])
         fields["bars"], fields["again"] = bars, repeated
         doubts.append(fields)

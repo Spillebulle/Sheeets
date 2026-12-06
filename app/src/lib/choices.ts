@@ -175,9 +175,9 @@ export function sameBar(a: Doubt, b: Doubt): boolean {
 export function doneLine(done: Done): string {
   if (done.kind === "take") return `${done.where}: ${done.what}.`;
   const said: Record<string, string> = {
-    right: "the file is right", wrong: "marked wrong, to fix",
+    right: "the reading is right", wrong: "marked wrong, to fix",
     suggestion: "the suggestion is right; the bar is still to fix",
-    unclear: "the page is unclear", open: "answer taken back",
+    unclear: "the original is unclear", open: "answer taken back",
   };
   return `${done.where}: ${said[done.after] ?? done.after}.`;
 }
@@ -227,8 +227,8 @@ export function headings(order: Doubt[]): Map<number, Heading> {
     const left = agree.filter(toAnswer).length;
     out.set(agree[0].index, {
       title: `${agree.length} bars that are probably right`,
-      text: "Two readings of these bars differ, but a third has them exactly as the file. Where that was "
-        + "measured the file was right on 118 of 121 such bars. Three were not, so each is still yours to look at."
+      text: "Two readings of these bars differ, but a third has them exactly as the reading does. Where that was "
+        + "measured the reading was right on 118 of 121 such bars. Three were not, so each is still yours to look at."
         + (left ? ` ${left} to go.` : ""),
     });
   }
@@ -237,7 +237,7 @@ export function headings(order: Doubt[]): Map<number, Heading> {
     out.set(order[records].index, {
       title: order.length - records === 1 ? "1 record" : `${order.length - records} records`,
       text: "What the reading changed or noted by itself, each on the bar it touched. Nothing to answer "
-        + "unless one looks wrong beside the scan.",
+        + "unless one looks wrong beside the original.",
     });
   }
   return out;

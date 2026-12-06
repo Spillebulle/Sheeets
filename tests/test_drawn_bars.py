@@ -306,7 +306,7 @@ def test_a_sign_over_four_bars_is_marked_on_four_and_not_written_out():
     assert now[12].find("attributes/measure-style/measure-repeat").get("type") == "stop"
     assert [bool(values(m)) for m in now[8:12]] == [False, False, False, True]
     (doubt,) = [d for d in written.doubts if d["kind"] == drawn_bars.REPEAT]
-    assert "as the page prints it" in doubt["resolved"] and "5" in doubt["suggestions"][0]
+    assert "as the original prints it" in doubt["resolved"] and "5" in doubt["suggestions"][0]
     # the engines reading one of its bars two ways is no question either
     assert written.repeated == {8, 9, 10, 11}
     from sheeets.transcribe import Doubt

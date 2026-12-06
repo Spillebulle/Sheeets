@@ -45,7 +45,7 @@
     <span>{where.label}{#if last}{" "}<span class="dim" title={full(last.sent)}>Last sent {relative(last.sent)}.</span>{/if}</span>
   </p>
   <p class="hint">
-    Sending gives the developers this piece's scan, every reading and correction of it, your answers,
+    Sending gives the developers this piece's original, every reading and correction of it, your answers,
     remarks and proofread marks, as they are now. It is used to measure and improve the reading.
     Nothing else in your library is sent, and nothing you do later is sent until you send again.
   </p>

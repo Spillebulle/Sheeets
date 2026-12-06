@@ -55,12 +55,12 @@
         onclick={() => write(f.role)}>Write</button>
     </div>
     {#if seen && offered}
-      <p class="fact dim offer">The page: <q>{seen.text}</q> ({howRead(seen)}{seen.why ? `; ${seen.why}` : ""})
+      <p class="fact dim offer">The original: <q>{seen.text}</q> ({howRead(seen)}{seen.why ? `; ${seen.why}` : ""})
         <button class="btn ghost use" onclick={() => write(f.role, offered)}>Use</button></p>
     {/if}
   {/each}
   {#if read?.others?.length}
-    <p class="fact dim">Also at the head of the page, not placed: {#each read.others as o, k}{k ? "; " : ""}<q>{o.text}</q>{/each}.</p>
+    <p class="fact dim">Also at the head of the original, not placed: {#each read.others as o, k}{k ? "; " : ""}<q>{o.text}</q>{/each}.</p>
   {/if}
   <p class="fact dim">Kept as written. Nothing here changes a note.</p>
 
@@ -79,7 +79,7 @@
         title="No movement starts here. The bars and their notes stay." aria-label={`Take away the start of ${movementName(m, k)}`}><Trash2 size={16} strokeWidth={1.5} /></button>
     </div>
   {:else}
-    <p class="fact dim">No movement is marked: the file is one piece from its first bar to its last.</p>
+    <p class="fact dim">No movement is marked: the reading is one piece from its first bar to its last.</p>
   {/each}
   {#if bar}
     <div class="setting">

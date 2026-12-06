@@ -9,7 +9,7 @@
   // selected.  On a piece with an original a bar's facts are Check's (F15:
   // "Edit mode itself has only the music and the note tools; its Scan, Bar
   // and Doubts panels move to Check").  Moved from the 0.6.2 editor's side.
-  import { Copy, Plus, Trash2, X } from "@lucide/svelte";
+  import { CopyPlus, Plus, Trash2, X } from "@lucide/svelte";
   import type { Bar, Op } from "../../lib/editor";
   import type { EditSession } from "../../lib/piece/editsession.svelte";
   import type { Piece } from "../../lib/types";
@@ -58,7 +58,7 @@
           <div class="tools">
             <button class="btn outline" onclick={() => onbarop("insert-bar", { where: "before" })}><Plus size={16} strokeWidth={1.5} />Empty bar before</button>
             <button class="btn outline" onclick={() => onbarop("insert-bar", { where: "after" })}><Plus size={16} strokeWidth={1.5} />Empty bar after</button>
-            <button class="btn outline" onclick={() => onbarop("duplicate-bar")}><Copy size={16} strokeWidth={1.5} />Write this bar again</button>
+            <button class="btn outline" onclick={() => onbarop("duplicate-bar")}><CopyPlus size={16} strokeWidth={1.5} />Write this bar again</button>
             <button class="btn danger" onclick={onbarsout}><Trash2 size={16} strokeWidth={1.5} />Take this bar out</button>
           </div>
           <p class="fact dim">A bar goes into, or comes out of, every part at this place. The bars after it are renumbered.</p>

@@ -65,11 +65,11 @@ def test_words_beside_the_staff_are_outlined_and_said_where_they_are_in_the_file
     (place,) = look({"kind": "staff-text", "page": 1, "detail": "1 text: bar 2 'Tub. Bells'"},
                     report=report)
     assert place["mark"] == [0.1, 0.09, 0.2, 0.1]
-    assert place["text"] == "Tub. Bells" and place["where"] == "in the file, at bar 2"
+    assert place["text"] == "Tub. Bells" and place["where"] == "in the reading, at bar 2"
     box = place["box"]
     assert box[0] < 0.1 and box[2] > 0.2 and box[1] < 0.09 and box[3] > 0.1
     (left,) = look({"kind": "staff-text", "page": 1, "detail": "left out: 'l.v.'"}, report=report)
-    assert left["where"] == "not in the file"
+    assert left["where"] == "not in the reading"
 
 
 def test_a_title_is_outlined_where_it_was_read():

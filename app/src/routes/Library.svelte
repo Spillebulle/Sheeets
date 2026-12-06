@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BookOpen, ChevronDown, ChevronRight, Download, FileInput, FileMusic, FilePlus2, Info, ListChecks, Search, Settings2, Trash2, Type } from "@lucide/svelte";
+  import { BookOpen, ChevronDown, ChevronRight, Download, FileInput, FileMusic, FilePlus2, Info, ListChecks, Search, Settings2, TextCursor, Trash2 } from "@lucide/svelte";
   import PieceDetails from "../components/PieceDetails.svelte";
   import { byline, offeredTitle } from "../lib/details";
   import { bare, entryFor, type Setlist } from "../lib/setlists";
@@ -146,7 +146,7 @@
         await loadVersions(importInto);
       } else {
         await api.post("/api/pieces/import", form);
-        note = `${file.name} was imported as a new piece. It has no scan and no doubts: nothing checked it.`;
+        note = `${file.name} was imported as a new piece. It has no original and no doubts: nothing checked it.`;
         await load();
       }
     } catch (e) { error = (e as Error).message; }
@@ -157,13 +157,13 @@
 <div class="top">
   <div class="grow">
     <h1>Library</h1>
-    <p class="lede">Every piece on this server. Open one to check it against its scan, or to correct it.</p>
+    <p class="lede">Every piece on this server. Open one to check it against its original, or to correct it.</p>
   </div>
   <div class="actions">
-    <a class="btn primary" href="#/upload">Upload a scan</a>
+    <a class="btn primary" href="#/upload">Upload an original</a>
     <a class="btn outline" href="#/new" title="An empty piece, to write in"><FilePlus2 size={16} strokeWidth={1.5} />New piece</a>
     <button class="btn outline" disabled={busy} onclick={() => choose(null)}
-      title="Add a MusicXML file as a piece. A scan or a photo goes through Upload."><FileInput size={16} strokeWidth={1.5} />Import a notation file</button>
+      title="Add a MusicXML file as a piece. An original to be read, a PDF or a picture, goes through Upload."><FileInput size={16} strokeWidth={1.5} />Import a notation file</button>
   </div>
 </div>
 <input bind:this={picker} type="file" hidden accept={accepts(formats)} onchange={(e) => send((e.currentTarget as HTMLInputElement).files)} />
@@ -203,7 +203,7 @@
             {/if}
             {#if who}<div class="who">{who}</div>{/if}
             {#if printed}
-              <div class="meta offer">The page prints <q>{printed}</q>
+              <div class="meta offer">The original prints <q>{printed}</q>
                 <button class="btn ghost use" onclick={() => rename(piece, printed)} title="Call this piece what its page prints">Use as title</button></div>
             {/if}
             <div class="meta">
@@ -211,7 +211,7 @@
               {#if state === "queued" || state === "running"}<span class="badge caution">{describe(piece.job!).label}</span>
               {:else if state === "failed" && !piece.current_version_id}<span class="badge critical">Could not be read</span>
               {:else if piece.unsent}<span class="badge caution">On this device only, not sent yet</span>
-              {:else if !state && !piece.current_version_id}<span class="badge">Scan only</span>{/if}
+              {:else if !state && !piece.current_version_id}<span class="badge">Original only</span>{/if}
             </div>
           </div>
           <div class="acts">
@@ -222,10 +222,10 @@
               {#if piece.uploads.length}<a class="btn outline" href={`#/piece/${piece.id}/check`} title="The reading beside the original, and its doubts"><ListChecks size={16} strokeWidth={1.5} />Check</a>{/if}
               <a class="btn outline" href={`#/piece/${piece.id}/edit`} title="Write and change the notes of the reading"><FileMusic size={16} strokeWidth={1.5} />Edit</a>
             {:else if piece.uploads.length && canRescan(piece) && !piece.unsent}
-              <button class="btn outline" onclick={() => readIt(piece)} title="Turn the scan into notation you can correct">Read the music</button>
+              <button class="btn outline" onclick={() => readIt(piece)} title="Read the original into notation you can correct">Read the music</button>
             {/if}
             <button class="btn ghost icon" onclick={() => (details = piece)} title="Details: composer, arranger, instrument" aria-label={`Details of ${piece.title}`}><Info size={16} strokeWidth={1.5} /></button>
-            <button class="btn ghost icon" onclick={() => startRename(piece)} title="Rename" aria-label={`Rename ${piece.title}`}><Type size={16} strokeWidth={1.5} /></button>
+            <button class="btn ghost icon" onclick={() => startRename(piece)} title="Rename" aria-label={`Rename ${piece.title}`}><TextCursor size={16} strokeWidth={1.5} /></button>
             <a class="btn ghost icon" href={`#/settings/piece/${piece.id}`} title="How the viewer behaves for this piece" aria-label={`Viewer settings for ${piece.title}`}><Settings2 size={16} strokeWidth={1.5} /></a>
             <button class="btn ghost icon" onclick={() => remove(piece)} title="Delete this piece" aria-label={`Delete ${piece.title}`}><Trash2 size={16} strokeWidth={1.5} /></button>
           </div>
@@ -263,7 +263,7 @@
               </select>
             </div>
             <div class="version foot">
-              <span class="meta grow">Corrected this piece in another program? Bring the file back as a new version of it.</span>
+              <span class="meta grow">Corrected this piece in another program? Bring it back as a new version of its reading.</span>
               <button class="btn outline" disabled={busy} onclick={() => choose(piece.id)}><FileInput size={16} strokeWidth={1.5} />Import corrected file</button>
             </div>
           </div>
@@ -272,7 +272,7 @@
     {/each}
   </div>
 {:else if loaded}
-  <p class="empty">{pieces.length ? "No piece matches that search." : "The library is empty. Upload a scan, import a notation file, or begin a new piece."}</p>
+  <p class="empty">{pieces.length ? "No piece matches that search." : "The library is empty. Upload an original, import a notation file, or begin a new piece."}</p>
 {/if}
 {#if details}
   <PieceDetails piece={details} onclose={() => (details = null)} onsaved={saved} />

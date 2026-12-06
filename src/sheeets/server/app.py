@@ -646,8 +646,8 @@ def create_app(settings: Settings) -> FastAPI:
                                      "about one bar with a candidate, or it has been taken.")
         if needs == PAGE_READINGS and kept is None:
             raise HTTPException(409, "This reading was not kept with what the first engine "
-                                     "saw on the page, so the bar's rhythm cannot be read "
-                                     "from the page again.")
+                                     "saw on the original, so the bar's rhythm cannot be read "
+                                     "from the original again.")
         if action == "instrument" and not (body and body.instrument):
             raise HTTPException(422, "Say which instrument it is.")
         tree = ET.parse(store.blob_path(row["musicxml_sha"]))

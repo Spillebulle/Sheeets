@@ -269,7 +269,7 @@ def not_checked_doubts(tree: ET.ElementTree, spans, unchecked, why: str) -> list
                     NOT_CHECKED,
                     f"{where} not been checked against a second engine: {why}",
                     page=span.page, part=name, staff=one, measure=bars[0],
-                    suggestions=["check these bars against the scan"]))
+                    suggestions=["check these bars against the original"]))
     number_doubts(tree, out)
     return out
 
@@ -411,7 +411,7 @@ def compare_staves(tree: ET.ElementTree, other: ET.ElementTree,
                 ENGINES_DIFFER,
                 f"{counts}, so no bar could be compared; nothing in this file has been "
                 "checked against the other engine",
-                suggestions=["check the staves against the scan"]),
+                suggestions=["check the staves against the original"]),
                 *not_checked_doubts(tree, spans, everything,
                                     f"{counts}, and none could be matched with another")
             ], 0, 0, everything
@@ -421,7 +421,7 @@ def compare_staves(tree: ET.ElementTree, other: ET.ElementTree,
             ENGINES_DIFFER,
             f"{counts}; {how}" + (f"; {', '.join(left)} could not be matched and has not "
                                   "been checked against the other engine" if left else ""),
-            suggestions=["check the staves against the scan"]))
+            suggestions=["check the staves against the original"]))
     found, checked = engine_disagreements(a, b)
     for doubt in found:
         page = _page_of(spans, doubt.measure) if doubt.measure is not None else None
@@ -442,7 +442,7 @@ def compare_staves(tree: ET.ElementTree, other: ET.ElementTree,
                 f"{SECOND} could not read page {span.page}, so none of its "
                 f"{span.measures} bar(s) has been checked against a second engine",
                 page=span.page,
-                suggestions=[f"check page {span.page} against the scan bar by bar"]))
+                suggestions=[f"check page {span.page} against the original bar by bar"]))
     matched = {(s.part, s.number) for s in a}
     unmatched = [bar for bar in everything if bar[:2] not in matched]
     out.extend(doubt for doubt in not_checked_doubts(
@@ -627,7 +627,7 @@ def engine_disagreements(mine: list[notes_mod.Staff], theirs: list[notes_mod.Sta
             WRITTEN_DIFFERENTLY,
             f"{count} the same notes on the same lines in both readings, written "
             f"differently: {_how_written(here_bar)} in this file, {_how_written(other_bar)} "
-            f"in the reading at {SECOND}; check the clef against the scan",
+            f"in the second engine's reading at {SECOND}; check the clef against the original",
             part=mine[s].part, staff=mine[s].number, measure=here_bar.source))
     # Bars the file lacks, said at a bar that is a doubt already, go into that
     # doubt: one bar, one thing to look at.
@@ -803,7 +803,7 @@ def second_reading_marks(tree: ET.ElementTree, again: ET.ElementTree,
         marked += 1
         if doubt.reread_differs:
             differing += 1
-            doubt.detail += (f"; {FIRST}, reading the page again with its other detector, "
+            doubt.detail += (f"; {FIRST}, reading the original again with its other detector, "
                              f"{READ_AGAIN} from its first reading")
     return differing, marked
 
@@ -898,7 +898,7 @@ def checker_marks(tree: ET.ElementTree, other: ET.ElementTree, said: Sequence[Do
         marked += 1
         if count:
             agreeing += 1
-            doubt.detail += (f"; {count} of {SECOND}'s other readings of the page "
+            doubt.detail += (f"; {count} of {SECOND}'s other readings of the original "
                              f"{'is' if count == 1 else 'are'} {OWN_READING}")
     return agreeing, marked
 
@@ -1273,21 +1273,21 @@ def _time_doubts(part, spans, read, staves, place, numbers) -> list[Doubt]:
         if want is None:
             return   # nothing printed before it: a page that starts mid-piece
         if op == "replace":
-            detail = (f"the file has a {text(have)} time signature here; "
-                      f"the page prints {text(want)}")
+            detail = (f"the reading has a {text(have)} time signature here; "
+                      f"the original prints {text(want)}")
         elif op == "delete":
-            detail = (f"the file prints a {text(have)} time signature here and the page "
+            detail = (f"the reading writes a {text(have)} time signature here and the original "
                       f"prints no change of time here; {text(want)} is still in force")
         elif op == "page":
-            detail = (f"the file has its {text(have)} time signature on page {page} and the page "
+            detail = (f"the reading has its {text(have)} time signature on page {page} and the original "
                       f"prints it on page {where}: a bar may be on the wrong page")
         else:
-            detail = (f"the page prints a {text(want)} time signature on page {page}"
+            detail = (f"the original prints a {text(want)} time signature on page {page}"
                       + (f", line {where + 1}" if where is not None else "")
-                      + " that the file does not have")
+                      + " that the reading does not have")
         out.append(Doubt(PRINTED, detail, page=page, measure=measure,
                          number=numbers[measure] if measure is not None else None,
-                         suggestions=["check which page this bar is on in the scan"]
+                         suggestions=["check which page this bar is on in the original"]
                          if op == "page" else [f"time signature {text(want)}"]))
 
     paper = _compare(_collapse([m[:3] for m in mine if m[3]], lambda m: m[2]),
@@ -1304,8 +1304,8 @@ def _time_doubts(part, spans, read, staves, place, numbers) -> list[Doubt]:
             held = earlier[-1] if earlier else last
         if held is not None and metre != held:
             out.append(Doubt(
-                PRINTED, f"the file changes the time to {text(metre)} here without printing "
-                f"it, and the page prints no change here; {text(held)} is still in force",
+                PRINTED, f"the reading changes the time to {text(metre)} here without printing "
+                f"it, and the original prints no change here; {text(held)} is still in force",
                 page=page, measure=measure, number=numbers[measure],
                 suggestions=[f"time signature {text(held)}"]))
     return out
@@ -1345,24 +1345,24 @@ def _key_doubts(parts, counts, spans, read, staves, place) -> list[Doubt]:
             if want is None:
                 return   # nothing printed before it
             if op == "replace":
-                detail = (f"the file has {_key_name(have)} in the key signature here; "
-                          f"the page prints {_key_name(want)}")
+                detail = (f"the reading has {_key_name(have)} in the key signature here; "
+                          f"the original prints {_key_name(want)}")
             elif op == "delete":
-                detail = (f"the file changes the key to {_key_name(have)} here and the page "
+                detail = (f"the reading changes the key to {_key_name(have)} here and the original "
                           f"prints no change of key; {_key_name(want)} is still in force")
             elif op == "page":
-                detail = (f"the file changes the key to {_key_name(have)} on page {page} and "
-                          f"the page does on page {where}: a bar may be on the wrong page")
+                detail = (f"the reading changes the key to {_key_name(have)} on page {page} and "
+                          f"the original does on page {where}: a bar may be on the wrong page")
             else:
                 held = next((m[2] for m in reversed(mine[staff])
                              if measure is not None and m[0] <= measure), None)
                 if measure is None or held == want:
                     return   # unplaced, or the file has it there already
-                detail = (f"the page prints a key signature of {_key_name(want)} on page "
-                          f"{page}, line {where + 1}, that the file does not have")
+                detail = (f"the original prints a key signature of {_key_name(want)} on page "
+                          f"{page}, line {where + 1}, that the reading does not have")
             out.append(Doubt(PRINTED, detail, page=page, part=part_id, staff=number,
                              measure=measure,
-                             suggestions=["check which page this bar is on in the scan"]
+                             suggestions=["check which page this bar is on in the original"]
                              if op == "page" else [f"key signature {_key_name(want)}"]))
 
         _compare(_collapse(mine[staff], lambda m: m[2]),
@@ -1705,7 +1705,7 @@ def take_fuller_bars(tree: ET.ElementTree, other: ET.ElementTree,
                         added.append(event)
             detail = (f"{SECOND} read every note {FIRST} wrote in this bar and more "
                       f"({_describe(added)}), the same in each of its readings, and its bar "
-                      f"adds up; the file holds {SECOND}'s bar.  {FIRST} read "
+                      f"adds up; the reading holds {SECOND}'s bar.  {FIRST} read "
                       f"{_describe([e for bar in here for e in bar.notes])}")
             hosts = [d for d in doubts if d.kind == ENGINES_DIFFER and d.part == part
                      and d.measure == at]
@@ -1878,7 +1878,7 @@ def take_second_readings(tree: ET.ElementTree, again: ET.ElementTree, other: ET.
                 taken += 1
                 was = [e for s in staves for e in a[s][i].notes]
                 detail = (f"{FIRST} read this bar two ways, and its second reading (its other "
-                          f"detector) is note for note what {SECOND} read; the file holds "
+                          f"detector) is note for note what {SECOND} read; the reading holds "
                           f"that reading.  Its first reading was {_describe(was)}")
                 hosts = [d for d in doubts if d.kind == ENGINES_DIFFER and d.part == part
                          and d.measure == at]
@@ -2021,7 +2021,7 @@ def take_agreed_rhythms(tree: ET.ElementTree, other: ET.ElementTree,
                    f"{FIRST}'s own second reading read this bar differently from its first")
             detail = (f"the engines read the same notes here in another rhythm; {SECOND} read "
                       f"it the same in each of its readings and its bar adds up, and {why}; "
-                      f"the file holds {SECOND}'s bar.  {FIRST} read "
+                      f"the reading holds {SECOND}'s bar.  {FIRST} read "
                       f"{_describe([e for bar in here for e in bar.notes])}")
             hosts = [d for d in doubts if d.kind == ENGINES_DIFFER and d.part == part
                      and d.measure == at]
@@ -2567,7 +2567,7 @@ def read_with_two_engines(
                     check, musicxml=out, report=out.with_suffix(".doubts.json"),
                     front_matter=front_block,
                     doubts=[Doubt(SECOND_WROTE, why,
-                                  suggestions=["check the parts against the scan"]),
+                                  suggestions=["check the parts against the original"]),
                             *theirs],
                     warnings=[*check.warnings,
                               *(f"{getattr(first, 'name', first)}: {line}"
@@ -2751,7 +2751,7 @@ def close_letters(tree: ET.ElementTree, doubts: Sequence[Doubt]) -> None:
         named = re.search(r"rehearsal mark\(s\) (.+?) are drawn on this page", doubt.detail or "")
         letters = re.findall(r"[^\s,]+", named.group(1)) if named else []
         if letters and all(letter in held for letter in letters):
-            doubt.resolved = "written from the page's own text"
+            doubt.resolved = "written from the original's own text"
 
 
 def staff_text_of(tree: ET.ElementTree, spans, source, dpi: float, first: Path,

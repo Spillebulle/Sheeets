@@ -37,7 +37,7 @@ from .store import Store
 # The record of an edit, kept beside the version it made and never copied to
 # a version made from that one.
 EDITS = "edits.json"
-NOT_READ = ("This file was imported, not read from a scan: no engine checked it, so it "
+NOT_READ = ("This piece was imported, not read from an original: no engine checked it, so it "
             "has no doubts of its own.")
 
 
@@ -533,7 +533,7 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         if importer is None:
             known = ", ".join(sorted({e for i in formats.importers() for e in i.extensions}))
             raise HTTPException(422, f"{name}: this is not a notation file Sheeets can import "
-                                     f"({known}). A scan or a photo goes through Upload.")
+                                     f"({known}). An original to be read, a PDF or a picture, goes through Upload.")
         if not importer.available():
             raise HTTPException(409, f"{importer.label} cannot be read on this server: the "
                                      "program that converts it is not installed.")

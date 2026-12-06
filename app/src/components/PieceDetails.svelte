@@ -41,7 +41,7 @@
       <button type="button" class="btn ghost" onclick={onclose} aria-label="Close"><X size={18} strokeWidth={1.5} /></button>
     </header>
     <p class="lede">What you set here is kept: reading the piece again does not change it.
-      {#if piece.current_version_id}It is also written into the file, as a new version.{/if}</p>
+      {#if piece.current_version_id}It is also written into the reading, as a new version.{/if}</p>
     {#each FIELDS as f (f.api)}
       {@const offer = offered.find((o) => o.api === f.api)}
       <label class="line">
@@ -49,7 +49,7 @@
         <input class="field" bind:value={draft[f.api]} maxlength={f.api === "title" ? 200 : 300} required={f.api === "title"} />
       </label>
       {#if offer}
-        <p class="offer">The page reads <q>{offer.text}</q>
+        <p class="offer">The original reads <q>{offer.text}</q>
           <button type="button" class="btn ghost" onclick={() => (draft[f.api] = offer.text)}>Use</button></p>
       {/if}
     {/each}

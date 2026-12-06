@@ -42,36 +42,36 @@ describe("what a doubt is about, in words", () => {
     expect(of("bar-length", "adds up to 3/8 of a whole note where the metre asks for 1/2").text).toContain("lasts 1½ quarter notes");
     expect(of("bar-length", "adds up to 1/4 of a whole note where the metre asks for 1/2").text).toContain("lasts 1 quarter note,");
     expect(of("bar-length", "adds up to 1/3 of a whole note where the metre asks for 1/2").text).toBe("Look for a note or rest that is missing, or that is too short.");
-    expect(of("bar-length", "adds up to 0 of a whole note where the metre asks for 1/2").ask).toBe("Is this bar empty on the page too?");
+    expect(of("bar-length", "adds up to 0 of a whole note where the metre asks for 1/2").ask).toBe("Is this bar empty on the original too?");
   });
 
   it("two readings are told apart by what a person would look for", () => {
     expect(difference("C5@0+1", "D5@0+1")).toBe("The rhythm is the same and the pitch of 1 note differs.");
     expect(difference("C5@0+1 D5@1+1", "C5@0+0.5 D5@0.5+1")).toBe("The pitches are the same and the rhythm differs.");
     expect(difference("C5@0+1", "C5@0+2")).toBe("The pitches are the same and the note lengths differ.");
-    expect(difference("(empty)", "C5@0+1 D5@1+1")).toBe("The second reading has 2 notes more than the file.");
+    expect(difference("(empty)", "C5@0+1 D5@1+1")).toBe("The second reading has 2 notes more than the reading.");
     expect(difference("x:C5@0+1", "C5@0+1")).toBe("The notes are the same, with another notehead.");
-    expect(difference("C5@0+1", "(empty)", "the second engine")).toBe("The file has 1 note more than the second engine.");
+    expect(difference("C5@0+1", "(empty)", "the second engine")).toBe("The reading has 1 note more than the second engine.");
     expect(difference("(empty)", "(empty)")).toBe("");
   });
 
   it("what the page's own drawing has is said in words", () => {
     const one = of("drawing-differs", "this bar was read from the page's own drawing and the file has another: at beat 4 the note sounds natural by the signs drawn and the file has it flat");
-    expect(one.title).toBe("A note is flat in the file and natural on the page.");
+    expect(one.title).toBe("A note is flat in the reading and natural on the original.");
     expect(one.text).toContain("beat 4");
     const two = of("drawing-differs", "this bar was read from the page's own drawing and the file has another: the page draws 1 rest(s) in this bar and the file has 2");
-    expect(two.text).toBe("The page has 1 rest in this bar and the file has 2.");
+    expect(two.text).toBe("The original has 1 rest in this bar and the reading has 2.");
   });
 
   it("a note that is missing is pointed at", () => {
     const said = of("head-not-read", "the page draws 12 heads in this bar and the file has 11 notes: head 8 from the left, in the PDF's own drawing, has no note here.  No reading holds it, so nothing was put in", "",
       ["write the missing note in from the page: 16th at beat 2.75, with which the bar fills 3/4"]);
-    expect(said.title).toBe("A note on the page is missing from the file.");
-    expect(said.text).toContain("number 8 on the page");
+    expect(said.title).toBe("A note on the original is missing from the reading.");
+    expect(said.text).toContain("number 8 on the original");
     expect(said.text).toContain("a sixteenth note at beat 2.75");
     const more = of("head-not-read", "the page draws 9 heads in this bar and the file has 6 notes: head 2, head 5, head 8 from the left, in the PDF's own drawing, has no note here");
-    expect(more.title).toBe("3 notes on the page are missing from the file.");
-    expect(more.text).toContain("number 2, 5 and 8 on the page are not");
+    expect(more.title).toBe("3 notes on the original are missing from the reading.");
+    expect(more.text).toContain("number 2, 5 and 8 on the original are not");
   });
 
   it("keys and clefs have their names", () => {
@@ -92,20 +92,32 @@ describe("what a doubt is about, in words", () => {
 
   it("every question is answered by yes where the file is right", () => {
     // "Yes" is stored as right and "No" as wrong, so no question may be the other way round.
-    expect(of("missing-bars", "copisteria's file holds 54 bars from page 1, and its own detections show 56 on the page").ask).toBe("Are all the bars of this page in the file?");
-    expect(of("engines-differ", "the reading at audiveris has 3 bar(s) just before this one that this file does not: a bar's rest").ask).toBe("Are all the bars in the file?");
-    expect(of("split-bar", "bars 34 to 35 look like one printed bar cut in 2 pieces").ask).toBe("Does the page have a barline between them?");
-    expect(of("rest-count-differs", "the file has a rest of 4 bars here and the number over it on the page reads 1; the file is unchanged").ask).toBe("Does the page print 4, as the file has?");
+    expect(of("missing-bars", "copisteria's file holds 54 bars from page 1, and its own detections show 56 on the page").ask).toBe("Are all the bars of this page in the reading?");
+    expect(of("engines-differ", "the reading at audiveris has 3 bar(s) just before this one that this file does not: a bar's rest").ask).toBe("Are all the bars in the reading?");
+    expect(of("split-bar", "bars 34 to 35 look like one printed bar cut in 2 pieces").ask).toBe("Does the original print a barline between them?");
+    expect(of("rest-count-differs", "the file has a rest of 4 bars here and the number over it on the page reads 1; the file is unchanged").ask).toBe("Does the original print 4, as the reading has?");
   });
 
   it("a doubt the drawing settled says so", () => {
     const said = of("engines-differ", "the reading at audiveris has no bar here at all", "the page's own drawing agrees with the file");
     expect(said.text).toContain("nothing to do");
-    expect(said.ask).toBe("Does the file match the page now?");
+    expect(said.ask).toBe("Does the reading match the original now?");
   });
 
   it("a change to what the page prints says which change it was", () => {
-    expect(of("written-as-printed", "", "fermata written as the page draws it").title).toBe("Changed to what the page prints: fermata written as the page draws it.");
+    expect(of("written-as-printed", "", "fermata written as the page draws it").title).toBe("Changed to what the original prints: fermata written as the original draws it.");
+  });
+
+  it("a doubt written in the two names is said as one written before them", () => {
+    // The server writes "the original" and "the reading" since Task 17; a piece
+    // read before keeps "the page" and "the file" until it is read again.
+    const old = of("drawing-differs", "this bar was read from the page's own drawing and the file has another: the page draws 1 rest(s) in this bar and the file has 2");
+    const now = of("drawing-differs", "this bar was read from the original's own drawing and the reading has another: the original draws 1 rest(s) in this bar and the reading has 2");
+    expect(now).toEqual(old);
+    expect(now.text).toBe("The original has 1 rest in this bar and the reading has 2.");
+    expect(of("rest-count-differs", "the reading has a rest of 4 bars here and the number over it on the original reads 1; the reading is unchanged").ask)
+      .toBe("Does the original print 4, as the reading has?");
+    expect(of("metre", "", "the reading says 3/4 from this bar").title).toBe("The time signature was set to 3/4.");
   });
 
   it("a warning is said once, without engines' names", () => {

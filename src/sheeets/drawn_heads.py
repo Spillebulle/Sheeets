@@ -107,6 +107,6 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             bars[(page, bar.index, bar.row)] = bar
     return [{**drawn_rolls._where(staves, bars[at], at[0]), "kind": drawn.HEADS,
              "suggestions": [], "resolved": drawn.HEADS_DRAWN,
-             "detail": f"the page draws {n} head(s) here as a circle with a cross in it, and the "
-                       "file had another head there; written as drawn"}
+             "detail": f"the original draws {n} head(s) here as a circle with a cross in it, and the "
+                       "reading had another head there; written as drawn"}
             for at, n in sorted(changed.items())]

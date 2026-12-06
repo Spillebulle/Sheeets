@@ -11,7 +11,7 @@ export function canRescan(piece: Piece): boolean {
 
 export function deleteQuestion(piece: Piece): string {
   const n = piece.versions.length;
-  const what = n ? `, its scan and its ${n} reading${n === 1 ? "" : "s"}` : " and its scan";
+  const what = n ? `, its original and ${n === 1 ? "its reading" : `the ${n} versions of its reading`}` : " and its original";
   return `Delete “${piece.title}”${what}? This cannot be undone.`;
 }
 

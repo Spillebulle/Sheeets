@@ -750,7 +750,7 @@ def test_a_key_signature_every_staff_prints_and_the_second_engine_read_is_set_an
             for d in found] == [(frame.KIND, "P1", 0, "1", 1, True)]
     assert "no sharps or flats" in found[0]["detail"] and "3 sharps" in found[0]["detail"]
     assert "6 note" in found[0]["detail"]
-    assert found[0]["suggestions"] == ["key signature no sharps or flats, as the file had it"]
+    assert found[0]["suggestions"] == ["key signature no sharps or flats, as the reading had it"]
 
 
 def test_a_printed_accidental_and_the_same_line_after_it_in_the_bar_are_not_respelled():

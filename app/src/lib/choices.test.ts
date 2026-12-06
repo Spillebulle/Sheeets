@@ -10,7 +10,7 @@ const base: Doubt = {
 };
 const doubt = (index: number, more: Partial<Doubt> = {}): Doubt => ({ ...base, index, measure: index, number: String(index + 1), ...more });
 
-const file: Choice = { id: "file", label: "In the file", doubt: 3, take: false, answer: "right", svg: "<svg/>", note: "", differs: 2 };
+const file: Choice = { id: "file", label: "In the reading", doubt: 3, take: false, answer: "right", svg: "<svg/>", note: "", differs: 2 };
 const second: Choice = { id: "second-engine-bar", label: "Second engine", doubt: 3, take: true, answer: "taken", svg: "<svg/>", note: "", differs: 1 };
 const seenOnly: Choice = { ...second, take: false, answer: "suggestion", note: "another clef" };
 const rhythm: Choice = { id: "rhythm-as-printed", label: "Rhythm as printed", doubt: 9, take: true, answer: "taken", svg: "<svg/>", note: "", differs: 4 };
@@ -131,9 +131,9 @@ describe("undo", () => {
 
   it("says what the last choice was", () => {
     const at = { kind: "answer" as const, version: "v1", doubt: 3, before: "open" as const, where: "Bar 5" };
-    expect(doneLine({ ...at, after: "right" })).toBe("Bar 5: the file is right.");
+    expect(doneLine({ ...at, after: "right" })).toBe("Bar 5: the reading is right.");
     expect(doneLine({ ...at, after: "wrong" })).toBe("Bar 5: marked wrong, to fix.");
-    expect(doneLine({ ...at, after: "unclear" })).toBe("Bar 5: the page is unclear.");
+    expect(doneLine({ ...at, after: "unclear" })).toBe("Bar 5: the original is unclear.");
     expect(doneLine({ kind: "take", version: "v2", parent: "v1", doubt: 3, where: "Bar 5", what: "the bar was put in" }))
       .toBe("Bar 5: the bar was put in.");
   });

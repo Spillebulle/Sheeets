@@ -124,7 +124,7 @@
     <button class="vbtn" onclick={onundo} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 size={22} strokeWidth={1.75} /></button>
     <button class="vbtn" onclick={onredo} disabled={!canRedo} title="Redo (Ctrl+Y)" aria-label="Redo"><Redo2 size={22} strokeWidth={1.75} /></button>
     <button class="vbtn" class:on={panel === "history"} onclick={() => (panel = panel === "history" ? null : "history")} title="History: everything done, and back to any of it" aria-label="History"><History size={22} strokeWidth={1.75} /></button>
-    <button class="vbtn" class:on={panel === "layers"} onclick={() => (panel = panel === "layers" ? null : "layers")} title="Layers, and clear the page" aria-label="Layers"><Layers size={22} strokeWidth={1.75} /></button>
+    <button class="vbtn" class:on={panel === "layers"} onclick={() => (panel = panel === "layers" ? null : "layers")} title="Layers, and clear a page" aria-label="Layers"><Layers size={22} strokeWidth={1.75} /></button>
     <span class="grow"></span>
     {#if waiting}<span class="lbl figure" title="Changes not yet on the server">{waiting} to send</span>{/if}
     <button class="vbtn mouse" onclick={() => onzoom(1 / 1.5)} disabled={zoom === 1} title="Further away" aria-label="Zoom out"><ZoomOut size={22} strokeWidth={1.75} /></button>

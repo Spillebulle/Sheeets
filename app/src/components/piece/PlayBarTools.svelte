@@ -20,13 +20,13 @@
 {/if}
 <div class="seg big" role="group" aria-label="What is shown">
   <button class:on={surface === "score"} disabled={!canScore} onclick={() => onsurface("score")}>Engraved</button>
-  <button class:on={surface === "scan"} disabled={!canScan} onclick={() => onsurface("scan")}>Scan</button>
+  <button class:on={surface === "scan"} disabled={!canScan} onclick={() => onsurface("scan")}>Original</button>
 </div>
 <button class="vbtn" class:on={panel === "goto"} onclick={() => flip("goto")} title="Go to a page or a bar (G)" aria-label="Go to"><Hash size={22} strokeWidth={1.75} /></button>
 {#if setlist}
   <button class="vbtn" class:on={panel === "list"} onclick={() => flip("list")} title="The set list" aria-label="The set list"><ListMusic size={22} strokeWidth={1.75} /></button>
 {/if}
-<button class="vbtn" class:on={panel === "view"} onclick={() => flip("view")} title="How the page is shown" aria-label="View settings"><Settings2 size={22} strokeWidth={1.75} /></button>
+<button class="vbtn" class:on={panel === "view"} onclick={() => flip("view")} title="How pages are shown" aria-label="View settings"><Settings2 size={22} strokeWidth={1.75} /></button>
 {#if canListen}<button class="vbtn" class:on={listening} onclick={onlisten} title="Listen to it" aria-label="Listen to it" aria-pressed={listening} data-listen-start><Headphones size={22} strokeWidth={1.75} /></button>{/if}
 <button class="vbtn" onclick={ondraw} title="Draw on the page" aria-label="Write on the page" disabled={!canDraw}><PenLine size={22} strokeWidth={1.75} /></button>
 <button class="vbtn wideonly" onclick={onfull} title={full ? "Leave full screen" : "Full screen"} aria-label={full ? "Leave full screen" : "Full screen"} aria-pressed={full}>

@@ -1,6 +1,6 @@
 <script lang="ts">
   // Set lists: every list, and one list being put in order.
-  import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, Copy, GripVertical, Plus, Search, Settings2, Trash2, X } from "@lucide/svelte";
+  import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, CopyPlus, GripVertical, Plus, Search, Settings2, Trash2, X } from "@lucide/svelte";
   import { api, go } from "../lib/client.svelte";
   import { arrange } from "../lib/library";
   import { bare, dropIndex, entryFor, moved, summary, type Entry, type Setlist } from "../lib/setlists";
@@ -134,7 +134,7 @@
           </a>
           <div class="acts">
             <a class="btn primary" class:disabled={!l.items.length} href={l.items.length ? `#/play/${l.id}` : undefined} aria-disabled={!l.items.length}><BookOpen size={16} strokeWidth={1.5} />Play</a>
-            <button class="btn ghost icon" onclick={() => duplicate(l)} title="Make a copy" aria-label={`Copy ${l.name}`}><Copy size={16} strokeWidth={1.5} /></button>
+            <button class="btn ghost icon" onclick={() => duplicate(l)} title="Make another of this set list." aria-label={`Make another of ${l.name}`}><CopyPlus size={16} strokeWidth={1.5} /></button>
             <button class="btn ghost icon" onclick={() => remove(l)} title="Delete this set list" aria-label={`Delete ${l.name}`}><Trash2 size={16} strokeWidth={1.5} /></button>
           </div>
         </div>

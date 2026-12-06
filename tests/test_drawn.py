@@ -171,7 +171,7 @@ def test_a_mark_the_file_had_in_another_bar_is_moved_not_doubled():
     found = drawn.place_rehearsal_marks(tree, _spans(3), {1: _reading([3])},
                                         {1: _layer([_mark("A", 600.0, 50.0)])})
     assert _marks(tree) == {1: "A"}
-    assert "The file had 1" in found[0]["detail"] and "0 of them on that bar" in found[0]["detail"]
+    assert "The reading had 1" in found[0]["detail"] and "0 of them on that bar" in found[0]["detail"]
 
 
 def test_a_mark_at_the_head_of_a_line_is_the_lines_first_bar():
@@ -265,7 +265,7 @@ def test_the_drawn_hairpins_are_written_in_place_of_the_files():
     assert _wedges(tree) == [(0, 1, "crescendo"), (1, 2, "stop")]
     (doubt,) = found
     assert doubt["kind"] == drawn.KIND and doubt["resolved"] == drawn.HAIRPINS_DRAWN
-    assert "in place of the 1 the file had" in doubt["detail"]
+    assert "in place of the 1 the reading had" in doubt["detail"]
 
 
 def test_a_hairpin_over_three_lines_starts_and_stops_in_the_bars_it_is_drawn_under():

@@ -20,7 +20,7 @@
     class:caution={state === "running"}></span>
   <div class="grow">
     <div class="title">{piece.title}</div>
-    <div class="meta"><span title={full(piece.created)}>{relative(piece.created)}</span> · {pages}{#if piece.unsent}{" · On this device only, sent when the server can be reached"}{:else if state === "kept" && !piece.current_version_id}{" · Scan only, not read"}{/if}</div>
+    <div class="meta"><span title={full(piece.created)}>{relative(piece.created)}</span> · {pages}{#if piece.unsent}{" · On this device only, sent when the server can be reached"}{:else if state === "kept" && !piece.current_version_id}{" · Original only, not read"}{/if}</div>
     {#if state === "running" || state === "queued"}
       <div class="progress">
         <div class="track" role="progressbar" aria-label={shown.label}
@@ -39,7 +39,7 @@
         aria-label={`Read ${piece.title} again`}><RotateCw size={16} strokeWidth={1.5} /></button>
     {/if}
     {#if onrescan && !piece.job && !piece.current_version_id && !piece.unsent}
-      <button class="btn outline" onclick={onrescan} title="Turn the scan into notation">Read the music</button>
+      <button class="btn outline" onclick={onrescan} title="Read the original into notation">Read the music</button>
     {/if}
     {#if ondelete}
       <button class="btn ghost icon" onclick={ondelete} title="Delete this piece"

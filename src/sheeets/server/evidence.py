@@ -155,12 +155,12 @@ class Evidence:
         if doubt.get("kind") in ("front-matter", "text"):
             listed = [(_FIELDS.get(name, name.capitalize()), one)
                       for name, one in (front.get("fields") or {}).items()]
-            listed += [("Words on the page", one) for one in front.get("others") or []]
+            listed += [("Words on the original", one) for one in front.get("others") or []]
             for label, one in listed:
                 if isinstance(one, dict) and one.get("box") and _quoted(one.get("text"), detail) \
                         and page in (None, one.get("page")):
                     out.append(self._word(label, one["page"], one["box"], one["text"],
-                                          "in the file" if one.get("written") else "not in the file"))
+                                          "in the reading" if one.get("written") else "not in the reading"))
         for one in ((self.report.get("staff_text") or {}).get("items") or []) if not out else []:
             if not isinstance(one, dict) or not one.get("box") or page not in (None, one.get("page")) \
                     or not (_quoted(one.get("text"), detail) or text and one.get("text") == text):
@@ -178,8 +178,8 @@ class Evidence:
                 measures = part.findall("measure")
                 number = measures[at].get("number") if 0 <= at < len(measures) else None
             out.append(self._word("Words beside the staff", one["page"], box, one["text"],
-                                  "not in the file" if not one.get("written") else
-                                  f"in the file, at bar {number}" if number else "in the file"))
+                                  "not in the reading" if not one.get("written") else
+                                  f"in the reading, at bar {number}" if number else "in the reading"))
         return out
 
     def _named(self, doubt: Mapping) -> list[dict]:

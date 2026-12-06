@@ -67,7 +67,7 @@ def unread(page: int, part: str, staff: int | None, measure: int, number: str | 
     """The doubt for words read off a scan and not written."""
     could = could_be(text)
     made = _doubt(page, part, staff, measure, number, text, could,
-                  f"the page has \u201c{text}\u201d {placement} the staff here, or nearly that: it was not read surely enough to write, and it "
+                  f"the original has \u201c{text}\u201d {placement} the staff here, or nearly that: it was not read surely enough to write, and it "
                   f"looks like the name of an instrument" + (f" ({_called(could[:3])})" if could else ""), False)
     return {**made, "placement": placement}
 

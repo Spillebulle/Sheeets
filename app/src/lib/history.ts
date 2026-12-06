@@ -44,7 +44,7 @@ const short = (text: string) => (text.length > 28 ? `${text.slice(0, 27).trimEnd
 export function describe(added: Marking[], removed: Marking[], hint?: Hint, page?: number | null): { kind: ActionKind; label: string } {
   const one = added[0] ?? removed[0];
   if (!one) return { kind: "remove", label: "Nothing" };
-  if (hint === "clear") return { kind: "clear", label: page ? `Cleared page ${page}` : "Cleared the page" };
+  if (hint === "clear") return { kind: "clear", label: page ? `Cleared page ${page}` : "Cleared a page" };
   if (hint === "unplaced") return { kind: "remove", label: removed.length === 1 ? "Removed a marking with no bar" : `Removed ${removed.length} markings with no bar` };
   if (!added.length) {
     const what = removed.length === 1 ? nameOf(removed[0]) : `${removed.length} markings`;

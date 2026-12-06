@@ -370,22 +370,22 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
         if held is None and (count or 0) >= 2:
             doubts.append({**base, "kind": KIND, "resolved": RESOLVED,
                            "suggestions": ["one bar of rest, as the first engine wrote it"],
-                           "detail": f"a rest of {count} bars: the page prints one bar with "
+                           "detail": f"a rest of {count} bars: the original prints one bar with "
                                      f"{count} over it, the first engine wrote one bar of rest, "
-                                     f"and the count was read off the page and written in "
+                                     f"and the count was read off the original and written in "
                                      f"({count - 1} bars added; the bars after are renumbered).  "
                                      "Nothing else checks the number: look at it"})
         elif held is not None and count is not None and count != held and count >= 1:
             doubts.append({**base, "kind": DIFFERS, "resolved": "",
                            "suggestions": [f"a rest of {count} bars"],
-                           "detail": f"the file has a rest of {held} bars here and the number "
-                                     f"over it on the page reads {count}; the file is unchanged"})
+                           "detail": f"the reading has a rest of {held} bars here and the number "
+                                     f"over it on the original reads {count}; the reading is unchanged"})
         elif held is None and count is None and one["line"]:
             doubts.append({**base, "kind": UNREAD, "resolved": "",
-                           "suggestions": ["set the rest's length to the number the page prints"],
-                           "detail": "the page prints a multi-bar rest here (a thick line across "
+                           "suggestions": ["set the rest's length to the number the original prints"],
+                           "detail": "the original prints a multi-bar rest here (a thick line across "
                                      "the staff) and the number over it could not be read; the "
-                                     "file has one bar of rest, so every bar after this one is "
+                                     "reading has one bar of rest, so every bar after this one is "
                                      "numbered too low by the rest's length less one"})
     for span in spans:
         reading, gray = readings.get(span.page), pictures.get(span.page)
@@ -396,11 +396,11 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             doubts.append({"page": span.page, "part": part_id, "staff": None, "measure": None,
                            "number": None, "kind": UNREAD, "resolved": "",
                            "suggestions": [f"a rest of {count} bars there" if count else
-                                           "a rest of as many bars as the page prints there"],
+                                           "a rest of as many bars as the original prints there"],
                            "detail": f"line {one['line']} of this page shows a multi-bar rest "
                                      "(a thick line across the staff) that the first engine "
                                      "has no sign for"
                                      + (f", with {count} over it" if count else "")
-                                     + "; the file holds one bar there or none, and the bars "
+                                     + "; the reading holds one bar there or none, and the bars "
                                      "after it are numbered too low"})
     return doubts, put

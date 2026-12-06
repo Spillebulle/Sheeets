@@ -264,7 +264,7 @@
         <button class:on={!onlyThisPage} aria-pressed={!onlyThisPage} onclick={() => (onlyThisPage = false)}>The whole piece</button>
         <button class:on={onlyThisPage} aria-pressed={onlyThisPage} onclick={() => (onlyThisPage = true)}>{pagesShown.length > 1 ? "These pages" : "This page"}</button>
       </div>
-      <p class="hint">Everything done to this piece's markings, on any device, the newest last. Tap a row to go back to the page as it was just after it. The rows below it turn grey and can be done again, until something new is done.</p>
+      <p class="hint">Everything done to this piece's markings, on any device, the newest last. Tap a row to go back to the markings as they were just after it. The rows below it turn grey and can be done again, until something new is done.</p>
       <ol class="past" bind:this={historyList}>
         {#if entry?.marks.more}
           <li><button class="vbtn text" onclick={olderHistory}>Show older rows</button></li>

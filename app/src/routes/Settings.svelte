@@ -201,7 +201,7 @@
   </div>
   <p class="hint">With no network you can play, write on a page, change set lists, rename pieces, answer doubts, proofread and add uploads.
     All of it is sent when the server can be reached again{link.waiting ? `: ${link.waiting} ${link.waiting === 1 ? "change is" : "changes are"} waiting now` : ""}.
-    The editor, taking a suggested bar and reading a scan need the server.</p>
+    The editor, taking a suggested bar and reading an original need the server.</p>
   {#if link.refused.length}
     <div class="card refused">
       <div class="title">The server did not accept {link.refused.length === 1 ? "one change" : `${link.refused.length} changes`} made here</div>

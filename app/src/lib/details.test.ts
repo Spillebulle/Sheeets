@@ -73,7 +73,7 @@ describe("movements", () => {
 describe("how a field was read", () => {
   it("says a file's own text apart from words read off an image", () => {
     const base = { text: "x", page: 1, written: true };
-    expect(howRead({ ...base, confidence: 1, source: "pdf-text" })).toBe("from the file's own text");
+    expect(howRead({ ...base, confidence: 1, source: "pdf-text" })).toBe("from the original's own text");
     expect(howRead({ ...base, confidence: 0.914, source: "ocr" })).toBe("read from the image, 91 % sure");
   });
 });

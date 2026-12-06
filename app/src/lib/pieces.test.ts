@@ -22,9 +22,9 @@ describe("pieces", () => {
 
   it("asks before deleting, and says how many readings go with it", () => {
     expect(deleteQuestion(piece("done", 3))).toBe(
-      "Delete “Prismatic”, its scan and its 3 readings? This cannot be undone.");
+      "Delete “Prismatic”, its original and the 3 versions of its reading? This cannot be undone.");
     expect(deleteQuestion(piece("failed", 0))).toBe(
-      "Delete “Prismatic” and its scan? This cannot be undone.");
+      "Delete “Prismatic” and its original? This cannot be undone.");
   });
 
   it("asks for the second engine only when told to", async () => {

@@ -45,7 +45,7 @@ from xml.etree import ElementTree as ET
 from . import drawn, frame, rhythm, ruled, vector, witness
 
 AGREES, DIFFERS, UNCHECKED = "agrees", "differs", "unchecked"
-RESOLVED = "the page's own drawing agrees with the file"
+RESOLVED = "the original's own drawing agrees with the reading"
 
 Key = tuple[str, int]
 _LETTERS = "CDEFGAB"
@@ -1207,7 +1207,7 @@ def file_bars(part: ET.Element, staff: int = 1) -> list[FileBar]:
             if rest is None:
                 middle = _ONE_LINE if lines == 1 else _MIDDLE.get(clef or "")
                 if height is None or middle is None:
-                    unsure = unsure or "the file's clef is not one that is read here"
+                    unsure = unsure or "the reading's clef is not one that is read here"
                 else:
                     place = height - middle
             text = (child.findtext("pitch/alter") or "0").strip()
@@ -1227,7 +1227,7 @@ def file_bars(part: ET.Element, staff: int = 1) -> list[FileBar]:
                 last.held = last.held or "stop" in ties
                 if (value, dots) != (last.value, last.dots) or not small and \
                         length != last.length:
-                    unsure = unsure or "the file has a chord of two values"
+                    unsure = unsure or "the reading has a chord of two values"
                 continue
             actual = int(child.findtext("time-modification/actual-notes") or 1)
             normal = int(child.findtext("time-modification/normal-notes") or 1)
@@ -1277,34 +1277,34 @@ def _one(event: Event, note: Note) -> list[str]:
     """What is different between a thing drawn and a thing in the file."""
     where = _beat(note.onset)
     if event.rest != note.rest:
-        return [f"at {where} the page draws {_say(event)} and the file has {_named(note)}"]
+        return [f"at {where} the original draws {_say(event)} and the reading has {_named(note)}"]
     out = []
     if note.rest and note.whole_bar:
         if event.value != "whole" or event.dots:
-            out.append(f"at {where} the page draws {_say(event)} and the file a bar's rest")
+            out.append(f"at {where} the original draws {_say(event)} and the reading a bar's rest")
         return out
     if (event.value, event.dots) != (note.value, note.dots) and not note.small:
-        out.append(f"at {where} the page draws {_say(event)} and the file has {_named(note)}")
+        out.append(f"at {where} the original draws {_say(event)} and the reading has {_named(note)}")
     if note.rest:
         return out
     drawn = sorted((h.place, h.alter, h.clef) for h in event.heads)
     held = sorted(note.heads, key=lambda h: (h[0] if h[0] is not None else 99, h[1]))
     if len(drawn) != len(held):
-        out.append(f"at {where} the page draws {len(drawn)} head(s) on one stem and the file "
+        out.append(f"at {where} the original draws {len(drawn)} head(s) on one stem and the reading "
                    f"has {len(held)}")
     elif [h[0] for h in drawn] != [h[0] for h in held]:
         steps = [a[0] - b[0] for a, b in zip(drawn, held) if a[0] != b[0]]
         how = "; ".join(f"{abs(s)} step(s) {'higher' if s > 0 else 'lower'}" for s in steps)
-        out.append(f"at {where} a head is drawn {how} than the file's note")
+        out.append(f"at {where} a head is drawn {how} than the reading's note")
     elif [h[2] for h in drawn] != [h[2] for h in held]:
-        out.append(f"at {where} the page has a {drawn[0][2]} clef in force and the file "
+        out.append(f"at {where} the original has a {drawn[0][2]} clef in force and the reading "
                    f"{held[0][2]}")
     elif [h[1] for h in drawn] != [h[1] for h in held]:
         if note.held:                       # an accidental goes on over a barline with its tie
             raise Unsure("a tied note that no sign in its own bar explains")
         a, b = next((a, b) for a, b in zip(drawn, held) if a[1] != b[1])
         out.append(f"at {where} the note sounds {_ACCIDENTAL.get(a[1], a[1])} by the signs drawn "
-                   f"and the file has it {_ACCIDENTAL.get(b[1], b[1])}")
+                   f"and the reading has it {_ACCIDENTAL.get(b[1], b[1])}")
     return out
 
 
@@ -1350,11 +1350,11 @@ def _tuplets(events: Sequence[tuple[Event, Note]], numbers: Sequence[tuple[int, 
                 found = end, hit[0]
                 break
         if found is None:
-            raise Unsure("a tuplet the page does not number")
+            raise Unsure("a tuplet the original does not number")
         left.remove(found[1])
         at = found[0] + 1
     if left:
-        raise Unsure("a number is drawn that counts no tuplet of the file")
+        raise Unsure("a number is drawn that counts no tuplet of the reading")
 
 
 def hold(page: DrawnBar, held: FileBar, metre: tuple[int, int] | None) -> list[str]:
@@ -1364,9 +1364,9 @@ def hold(page: DrawnBar, held: FileBar, metre: tuple[int, int] | None) -> list[s
     if held.unsure:
         raise Unsure(held.unsure)
     if held.metre is None:
-        raise Unsure("the file has no metre here")
+        raise Unsure("the reading has no metre here")
     if metre is not None and metre != held.metre:
-        return [f"the page draws {metre[0]}/{metre[1]} and the file has "
+        return [f"the original draws {metre[0]}/{metre[1]} and the reading has "
                 f"{held.metre[0]}/{held.metre[1]}"]
     big = [e for e in page.events if not e.small]
     notes = _as_stemless([n for n in held.notes if not n.small])
@@ -1380,7 +1380,7 @@ def hold(page: DrawnBar, held: FileBar, metre: tuple[int, int] | None) -> list[s
     played = sum(len(e.heads) for e in big)
     written = sum(len(n.heads) for n in notes)
     if played != written:
-        return [f"the page draws {played} head(s) in this bar and the file has {written} note(s)"]
+        return [f"the original draws {played} head(s) in this bar and the reading has {written} note(s)"]
     rests = [sum(1 for e in big if e.rest), sum(1 for n in notes if n.rest)]
     if rests[0] != rests[1]:
         if played and rests[0] - rests[1] == sum(
@@ -1388,9 +1388,9 @@ def hold(page: DrawnBar, held: FileBar, metre: tuple[int, int] | None) -> list[s
             # The rest of a voice that is silent all through the bar, left out
             # of the file: no note is wrong, and it is the same bar after bar.
             raise Unsure("a voice of rest beside another")
-        return [f"the page draws {rests[0]} rest(s) in this bar and the file has {rests[1]}"]
+        return [f"the original draws {rests[0]} rest(s) in this bar and the reading has {rests[1]}"]
     if len(big) != len(notes):
-        raise Unsure("the page's stems and the file's chords are not the same")
+        raise Unsure("the original's stems and the reading's chords are not the same")
 
     # One stream of notes after the other: each thing drawn is the file's next.
     streams = sorted({n.stream for n in notes})
@@ -1408,9 +1408,9 @@ def hold(page: DrawnBar, held: FileBar, metre: tuple[int, int] | None) -> list[s
         printed = None if note.value not in frame._QUARTERS else \
             frame._QUARTERS[note.value] * (2 - Fraction(1, 2 ** note.dots)) * note.ratio
         if printed != note.length and not note.whole_bar:
-            raise Unsure("a note of the file is not as long as its own value")
+            raise Unsure("a note of the reading is not as long as its own value")
     if held.keys != {page.key} and any(h[2] != "percussion" for n in notes for h in n.heads):
-        raise Unsure("the key signature drawn is not the file's")
+        raise Unsure("the key signature drawn is not the reading's")
     if len(streams) == 1:
         (start, end), = [s for k, s in enumerate(held.streams) if k == streams[0]]
         if start != 0 or end != held.length:
@@ -1421,11 +1421,11 @@ def hold(page: DrawnBar, held: FileBar, metre: tuple[int, int] | None) -> list[s
     _tuplets(order, page.numbers, space)
     small = [sum(1 for e in page.events if e.small), sum(1 for n in held.notes if n.small)]
     if small[0] != small[1]:
-        return [f"the page draws {small[0]} small head(s) in this bar and the file has "
+        return [f"the original draws {small[0]} small head(s) in this bar and the reading has "
                 f"{small[1]} grace note(s)"]
     _graces(page, held, pairs)
-    return [f"at {_beat(note.onset)} the page draws {event.strokes or 'no'} stroke(s) of a roll "
-            f"and the file has {note.roll or 'none'}"
+    return [f"at {_beat(note.onset)} the original draws {event.strokes or 'no'} stroke(s) of a roll "
+            f"and the reading has {note.roll or 'none'}"
             for event, note in pairs if not note.rest and event.strokes != note.roll]
 
 
@@ -1460,7 +1460,7 @@ def _other_heads(big: Sequence[Event], notes: Sequence[Note]) -> list[str]:
         return []
     lost = ", ".join(name(*one) for one in sorted((page - file).elements(), key=str)[:4])
     more = ", ".join(name(*one) for one in sorted((file - page).elements(), key=str)[:4])
-    return [f"the page draws {lost} where the file has {more}"]
+    return [f"the original draws {lost} where the reading has {more}"]
 
 
 def _several(big: Sequence[Event], notes: Sequence[Note], space: float
@@ -1524,7 +1524,7 @@ def _graces(page: DrawnBar, held: FileBar, pairs: Sequence[tuple[Event, Note]]) 
         raise Unsure("grace notes in a bar of two voices")
     for event, note in zip(small, graces):
         if _one(event, note):
-            raise Unsure("the small heads are not the file's grace notes")
+            raise Unsure("the small heads are not the reading's grace notes")
     where = {id(n): e for e, n in pairs}
     after = None
     row = iter(small)
@@ -1532,12 +1532,12 @@ def _graces(page: DrawnBar, held: FileBar, pairs: Sequence[tuple[Event, Note]]) 
         if note.small:
             event = next(row)
             if after is not None and event.x <= after:
-                raise Unsure("the small heads are not the file's grace notes")
+                raise Unsure("the small heads are not the reading's grace notes")
             after = event.x
         else:
             x = where[id(note)].x
             if after is not None and x <= after:
-                raise Unsure("the small heads are not the file's grace notes")
+                raise Unsure("the small heads are not the reading's grace notes")
             after = x
 
 
@@ -1918,15 +1918,15 @@ def settle(doubts: Sequence, verdicts: Sequence[Verdict], numbers: Mapping[str, 
             first = min(mine, key=lambda d: rank.index(d.kind))
             first.drawing_differs = True
             if first.kind != HEADS:
-                first.detail += f"; the page's own drawing differs from the file: {said}"
+                first.detail += f"; the original's own drawing differs from the reading: {said}"
             continue
         names = numbers.get(one.part) or ()
         fresh.append({
             "kind": DRAWN,
-            "detail": "this bar was read from the page's own drawing and the file has another: "
+            "detail": "this bar was read from the original's own drawing and the reading has another: "
                       + said,
             "page": one.page, "part": one.part,
             "staff": one.staff if len(staves[one.part]) > 1 else None, "measure": one.measure,
             "number": names[one.measure] if one.measure < len(names) else None,
-            "suggestions": ["compare this bar with the page"], "drawing_differs": True})
+            "suggestions": ["compare this bar with the original"], "drawing_differs": True})
     return fresh, {key for key in of if agrees(*key, None)}

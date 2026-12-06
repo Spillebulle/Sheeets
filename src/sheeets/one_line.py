@@ -306,7 +306,7 @@ def write(tree: ET.ElementTree, spans: Sequence, prepared: Mapping[int, int],
                                "steps as they sat from the drawn staff's middle line"),
                     "resolved": "read with four lines drawn, written on one line",
                     "suggestions": ["check each note is on the line, or above or below it, "
-                                    "as printed, and that the staff changes where the page's "
+                                    "as printed, and that the staff changes where the original's "
                                     "does"]})
     return out
 
@@ -321,7 +321,7 @@ def unplaced(pages: Sequence[int], stretches: Mapping[int, Sequence]) -> list[di
         out.append({"kind": ONE_LINE, "page": page,
                     "detail": (f"{count} stretch(es) of staff on this page print one line and "
                                "were read with four lines drawn round each, but the reading "
-                               "of the page does not line up with the file's bars, so which "
+                               "of the original does not line up with the reading's bars, so which "
                                "bars they are is not known: they are written on five lines"),
                     "suggestions": ["set those bars to a one-line staff by hand"]})
     return out
@@ -566,15 +566,15 @@ def _all_unpitched(measures: Sequence[ET.Element], first: int) -> bool:
 def _key_doubt(part: ET.Element, measure: ET.Element, index: int, fifths: int,
                back: bool) -> dict:
     was = f"{abs(fifths)} {'flat' if fifths < 0 else 'sharp'}{'s' if abs(fifths) != 1 else ''}"
-    detail = (f"a pitched clef comes back here and the file stated no key: the {was} it had "
+    detail = (f"a pitched clef comes back here and the reading stated no key: the {was} it had "
               "before the percussion clef are stated again" if back else
-              f"a percussion clef is read here and the file carried {was} on from the staff "
+              f"a percussion clef is read here and the reading carried {was} on from the staff "
               "before it; a percussion staff prints no key signature, and every note under "
               "the clef is unpitched, so none is written")
     return {"kind": "written-as-printed", "detail": detail, "part": part.get("id"),
             "measure": index, "number": measure.get("number"),
             "resolved": "key restated" if back else NO_KEY,
-            "suggestions": [f"the file had {was} here"]}
+            "suggestions": [f"the reading had {was} here"]}
 
 
 def _put_lines(attributes: ET.Element, staff: str, staves: int) -> None:

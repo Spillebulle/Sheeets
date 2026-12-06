@@ -393,7 +393,7 @@ function tools(page) {
   check("upright shows one page", (await t.count(".paper")) === 1);
   check("doubtful bars are marked on the engraving", (await t.count(".marks rect.doubt-mark")) === 2, `${await t.count(".marks rect.doubt-mark")}`);
   check("the header says how many doubts are open", /2 open doubts/.test(await page.locator(".bar .doubts").textContent()));
-  await page.locator(".bar .seg button", { hasText: "Scan" }).click();
+  await page.locator(".bar .seg button", { hasText: "Original" }).click();
   await t.shown();
   check("the scan has its own pages", /of 3/.test(await t.where()), await t.where());
   await t.shot("tablet-scan");
@@ -420,7 +420,7 @@ function tools(page) {
   await page.locator(".bar .seg button", { hasText: "Engraved" }).click();
   await page.waitForTimeout(500);
   check("markings on the scan are not drawn on the engraving", (await t.marks()) === 0);
-  await page.locator(".bar .seg button", { hasText: "Scan" }).click();
+  await page.locator(".bar .seg button", { hasText: "Original" }).click();
   await page.waitForTimeout(500);
   check("and are on the scan again", (await t.marks()) === 2);
 

@@ -45,7 +45,7 @@ def test_a_bar_that_has_other_notes_than_the_page_is_written_as_drawn():
     assert pitches(tree, 1) == [("G", "4", "quarter"), ("A", "4", "quarter"), ("B", "4", "quarter"),
                                 ("C", "5", "quarter")]
     assert [d["measure"] for d in found] == [1] and found[0]["resolved"]
-    assert "The file held" in found[0]["detail"]            # what was there is not lost
+    assert "The reading held" in found[0]["detail"]            # what was there is not lost
     assert held(page, tree)[1].what == confirm.AGREES
 
 

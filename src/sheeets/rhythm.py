@@ -110,7 +110,7 @@ PLAIN = "written at the printed note values"
 TRIPLETS = "triplets written in"
 FIGURES = "triplets under the figures seen"
 IMPLIED = "triplets nothing prints, among other notes"
-MARKED = "tuplets the page marks whole"
+MARKED = "tuplets the original marks whole"
 ROLL_UNPLACED = "roll-not-written"
 ROLLS = "rolls written in"
 
@@ -1209,15 +1209,15 @@ def as_read(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                 kind=frame.KIND, resolved=how,
                 detail=("the notes of this bar are of one value and beamed in threes, and at "
                         "their printed values they overfill the bar by half: they are written "
-                        "as triplets, each note of the file at the time its head stands at"
+                        "as triplets, each note of the reading at the time its head stands at"
                         if how == TRIPLETS else
                         "this bar did not add up as copisteria wrote it; the heads it saw, at "
                         "their printed values in the order they stand, fill the bar exactly, "
-                        "and each note of the file is written at its head's time")
+                        "and each note of the reading is written at its head's time")
                 + (f"; {bar.rebuilt.rolls} of the heads have a roll's stroke across the stem, "
                    "which was read as a beam, and are written at the value their beams give"
                    if bar.rebuilt.rolls else "")
-                + f".  The file held {_say(bar.was)}")
+                + f".  The reading held {_say(bar.was)}")
         else:
             why = {TRIPLETS: "as triplets beamed in threes",
                    MARKED: "with a tuplet under each figure whose beam or bracket marks its "
@@ -1228,13 +1228,13 @@ def as_read(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
             doubt.update(
                 kind=KIND,
                 detail="the heads, beams and figures copisteria saw in this bar fill it "
-                       f"exactly in one way, {why}, and the file has the same notes at other "
+                       f"exactly in one way, {why}, and the reading has the same notes at other "
                        "times; nothing was changed"
-                       + ("; the number printed on each tuplet figure, read off the page, "
+                       + ("; the number printed on each tuplet figure, read off the original, "
                           "counts the notes under it" if bar.rebuilt.counted
                           and how in (MARKED, FIGURES) else "")
                        + (": the bar does not add up as it is, and the second engine read "
-                          "it note for note as the file has it" if alike else ""),
+                          "it note for note as the reading has it" if alike else ""),
                 suggestions=[f"as the heads stand: {_say(bar.now)}"])
         out.append(doubt)
     out.extend(mark_rolls(tree, spans, readings))
@@ -1338,8 +1338,8 @@ def mark_rolls(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                         "number": None, "kind": ROLL_UNPLACED, "resolved": "",
                         "suggestions": ["mark the rolled notes of this page by hand"],
                         "detail": f"{seen - placed} note{'s' if seen - placed > 1 else ''} on "
-                                  "this page carry a roll's strokes, in bars the "
-                                  "page's reading could not be lined up with the file's; no "
+                                  "this page carry a roll's strokes, in bars where "
+                                  "what was seen on the original could not be lined up with the reading's; no "
                                   "tremolo was written for them"})
         for (row, index), tokens in sorted((bars or {}).items(),
                                            key=lambda kv: (kv[0][1], kv[0][0])):
@@ -1361,8 +1361,8 @@ def mark_rolls(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                         "resolved": "",
                         "suggestions": ["mark the rolled notes of this bar by hand"],
                         "detail": f"{rolls} note{'s' if rolls > 1 else ''} of this bar carry a "
-                                  "roll's stroke across the stem on the page, and the bar's "
-                                  "heads could not be paired one for one with the file's notes "
+                                  "roll's stroke across the stem on the original, and the bar's "
+                                  "heads could not be paired one for one with the reading's notes "
                                   "(another number of notes, or at other places on the staff); "
                                   "no tremolo was written"}
             timed = _timed(measures[index], number)
@@ -1394,7 +1394,7 @@ def mark_rolls(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                             "number": measures[index].get("number"), "suggestions": [],
                             "kind": frame.KIND, "resolved": ROLLS,
                             "detail": f"{marked} note{'s' if marked > 1 else ''} of this bar "
-                                      "carry a roll's strokes on the page "
+                                      "carry a roll's strokes on the original "
                                       "(neither engine reads one), and each is written with a "
                                       "tremolo of as many strokes as were seen"})
     return out

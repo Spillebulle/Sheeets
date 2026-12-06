@@ -103,17 +103,17 @@
     <div class="answers" role="group" aria-label="This bar">
       <button class="big" class:good={said?.state === "right"} aria-pressed={said?.state === "right"}
         disabled={!known || lockedWrong} onclick={right}
-        title="The file has exactly what the page prints in this bar."><Check size={18} strokeWidth={1.5} />Right</button>
+        title="The reading has exactly what the original prints in this bar."><Check size={18} strokeWidth={1.5} />Right</button>
       <button class="big" class:critical={said?.state === "wrong"} aria-pressed={said?.state === "wrong"}
         disabled={!known || lockedWrong} onclick={wrong}
-        title="The file does not match the page in this bar."><X size={18} strokeWidth={1.5} />Wrong</button>
+        title="The reading does not match the original in this bar."><X size={18} strokeWidth={1.5} />Wrong</button>
       <button class="big" class:on={said?.state === "unclear"} aria-pressed={said?.state === "unclear"}
         disabled={!known || lockedWrong} onclick={unclear}
-        title="The page itself does not settle it: smudged, cut off or ambiguous.">Unclear</button>
+        title="The original itself does not settle it: smudged, cut off or ambiguous.">Unclear</button>
     </div>
     {#if range && measure !== null && range.first < measure && said?.state !== "right"}
       <button class="btn outline wide" onclick={allTo}
-        title="Every bar from the last proofread one to this one is what the page prints. Bars you marked wrong on the way stay wrong.">
+        title="Every bar from the last proofread one to this one is what the original prints. Bars you marked wrong on the way stay wrong.">
         {`Bars ${known?.bars.find((b) => b.part === part)?.numbers[range.first] || range.first + 1} to ${known?.bars.find((b) => b.part === part)?.numbers[range.last] || range.last + 1} are all right`}
       </button>
     {/if}

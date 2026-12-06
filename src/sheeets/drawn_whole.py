@@ -37,7 +37,7 @@ from xml.etree import ElementTree as ET
 from . import confirm, drawn_notes, edits, frame, rhythm, ruled, streams, vector, witness
 
 KIND = frame.KIND
-WRITTEN = "the bar is written as the page draws it"
+WRITTEN = "the bar is written as the original draws it"
 CLEF = drawn_notes.CLEF
 
 MAIN, OTHER = ("1", 1), ("2", 1)
@@ -327,8 +327,8 @@ def as_drawn(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.
         cue = " (a cue: small notes, with the player's own rest)" if one.page.cue else ""
         out.append({"page": one.line.page, "part": part.get("id"), "staff": None, "measure": index,
                     "number": measures[index].get("number"), "kind": KIND, "resolved": WRITTEN, "suggestions": [],
-                    "detail": f"the page's own drawing has another bar here than the file had: {wrong[index]}; "
-                              f"it is written as drawn{cue}.  The file held {was[index]}"})
+                    "detail": f"the original's own drawing has another bar here than the reading had: {wrong[index]}; "
+                              f"it is written as drawn{cue}.  The reading held {was[index]}"})
     return out
 
 
@@ -361,7 +361,7 @@ def _clefs(part: ET.Element, measures: Sequence[ET.Element], printed: Sequence[c
         name = "percussion" if one.clef == "percussion" else frame._clef_name(_clef(one.clef))
         out.append({"page": one.line.page, "part": part.get("id"), "staff": None, "measure": run[0],
                     "number": measures[run[0]].get("number"), "kind": KIND, "resolved": CLEF, "suggestions": [],
-                    "detail": f"the page draws a {name} clef for {bars} and the file had another: the clef is set "
+                    "detail": f"the original draws a {name} clef for {bars} and the reading had another: the clef is set "
                               "and each note is at the same place on the staff under it"})
         run.clear()
 

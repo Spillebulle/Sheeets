@@ -281,7 +281,7 @@ def test_a_musicxml_file_is_imported_as_a_piece_with_no_scan_and_no_doubts(signe
     assert seen["doubts"] == [] and seen["parent_id"] is None
     assert seen["provenance"]["imported"] == {"format": "musicxml", "filename": "March.musicxml",
                                               "lossy": False}
-    assert "not read from a scan" in seen["warnings"][0]
+    assert "not read from an original" in seen["warnings"][0]
     assert signed_in.get(f"/api/pieces/{piece}/versions").json()[0]["kind"] == "import"
     assert pitches(music(signed_in, version), 1) == ["C4", "D4", "E4", "F4"]
     # and it can be edited like any other version

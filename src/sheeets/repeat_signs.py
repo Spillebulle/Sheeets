@@ -484,7 +484,7 @@ def written_doubts(tree: ET.ElementTree, spans: Sequence, bars: Sequence[tuple[i
                     f"{'are' if count != 1 else 'is'} printed as a bar-repeat sign, as an "
                     f"engine read it: bar{'s' if count != 1 else ''} "
                     f"{_numbers(measures, here)}. Each holds the bar before it written out "
-                    "again" + (" and is marked as a repeat in the file" if marked else "")
+                    "again" + (" and is marked as a repeat in the reading" if marked else "")
                     + ("; the second engine writes such a bar empty, so they are not listed "
                        "one by one as bars the engines differ on" if compared else "")
                     + ". A sign is right only if the bar it repeats is"),
@@ -492,7 +492,7 @@ def written_doubts(tree: ET.ElementTree, spans: Sequence, bars: Sequence[tuple[i
                 "staff": number if part.get("id") in several else None,
                 "measure": here[0], "number": measures[here[0]].get("number"),
                 "suggestions": [],
-                "resolved": "written out from the repeat signs the page prints"})
+                "resolved": "written out from the repeat signs the original prints"})
     return out
 
 
@@ -563,7 +563,7 @@ def unread_doubts(tree: ET.ElementTree, spans: Sequence,
                     "suggestions": [
                         f"repeat the previous bar (bar {measures[source].get('number')}): "
                         f"{again}",
-                        "or a whole-bar rest, if that is what the page prints"]})
+                        "or a whole-bar rest, if that is what the original prints"]})
                 follows = True
     return out
 
@@ -608,8 +608,8 @@ def two_bar_doubts(tree: ET.ElementTree, spans: Sequence,
         out.append({
             "kind": TWO_BAR,
             "detail": (f"{FIRST} saw a two-bar repeat sign here ({sign.cls} {sign.conf:.2f}) "
-                       "and wrote one bar, the one bar before it again: the page prints two "
-                       "bars here, the two bars before them again, so the file is a bar short "
+                       "and wrote one bar, the one bar before it again: the original prints two "
+                       "bars here, the two bars before them again, so the reading is a bar short "
                        "and this bar holds only the second of them"),
             "page": page, "part": part.get("id"),
             "staff": number if part.get("id") in several else None,
@@ -649,7 +649,7 @@ def inside_doubts(tree: ET.ElementTree, spans: Sequence,
             "page": page, "part": part.get("id"),
             "staff": number if part.get("id") in several else None,
             "measure": index, "number": measures[index].get("number"),
-            "suggestions": ["check the bar against the scan for beats printed as slashes"]})
+            "suggestions": ["check the bar against the original for beats printed as slashes"]})
     return out
 
 

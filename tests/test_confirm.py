@@ -172,8 +172,8 @@ def change(bar, at, **to):
 @pytest.mark.parametrize("wrong, says", [
     (change(MIXED, 0, names="A4"), "1 step(s) lower"),
     (change(MIXED, 4, more={}), "sharp by the signs drawn"),
-    (change(MIXED, 2, names="G4"), "5 head(s) in this bar and the file has 4"),
-    (change(change(MIXED, 0, value="quarter"), 2, value="eighth"), "at beat 1 the page draws"),
+    (change(MIXED, 2, names="G4"), "5 head(s) in this bar and the reading has 4"),
+    (change(change(MIXED, 0, value="quarter"), 2, value="eighth"), "at beat 1 the original draws"),
     (change(change(MIXED, 0, more=dict(dot=1)), 1, value="16th"), "a dotted eighth"),
     (change(MIXED, 3, names="B4"), "head(s) in this bar"),
     ([MIXED[0], MIXED[1], MIXED[3], MIXED[2], MIXED[4]], "a quarter rest"),
@@ -282,7 +282,7 @@ def test_a_confirmed_bar_s_doubt_is_settled_and_keeps_what_it_offers():
     by the drawing, and none of the 13 bars known wrong is."""
     one = doubt(suggestions=["the second engine's bar: C5@0/1"], staff=1)
     fresh, sure = confirm.settle([one], [verdict(3)], NUMBERS)
-    assert one.resolved == "the page's own drawing agrees with the file"
+    assert one.resolved == "the original's own drawing agrees with the reading"
     assert one.suggestions == ["the second engine's bar: C5@0/1"]
     assert fresh == [] and sure == {("P1", 3)}
 

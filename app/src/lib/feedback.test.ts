@@ -94,7 +94,7 @@ describe("the lines of what was said", () => {
   it("a remark says where it is and what is missing", () => {
     expect(remarkLine(remark)).toEqual({ where: "Bar 3", what: "Missing: roll" });
     expect(remarkLine({ ...remark, kind: "note", what: "", measure: null, page: 2, text: "letter C" }))
-      .toEqual({ where: "Scan page 2", what: "Note. letter C" });
+      .toEqual({ where: "Original, page 2", what: "Note. letter C" });
   });
 
   it("everything that can be missing has a label with no dash in it", () => {

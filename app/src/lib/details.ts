@@ -108,6 +108,6 @@ export function movementName(m: Movement, index: number): string {
 
 /** How surely a field was read, in a few words. */
 export function howRead(field: ReadField): string {
-  if (field.source === "pdf-text") return "from the file's own text";
+  if (field.source === "pdf-text") return "from the original's own text";
   return `read from the image, ${Math.round(field.confidence * 100)} % sure`;
 }
