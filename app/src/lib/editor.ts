@@ -95,7 +95,7 @@ export function dropFrom(history: History, index: number): History {
   return history;
 }
 
-type Keeper = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+export type Keeper = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const draftKey = (versionId: string) => `sheeets.draft.${versionId}`;
 
 /** Unsaved edits are kept on the device, so closing the tab loses nothing. */
@@ -114,6 +114,18 @@ export function loadDraft(storage: Keeper, versionId: string): History {
     }
   } catch { /* nothing usable kept */ }
   return emptyHistory();
+}
+
+/** The steps the 0.6.2 editor kept on the device for a version
+ *  (`sheeets.draft.<version>`), for autosave to take in as unsent edits.
+ *  Kept for one release, so that a draft made before it is not lost. */
+export function loadLegacyDraft(storage: Keeper, versionId: string): Op[][] {
+  return loadDraft(storage, versionId).done;
+}
+
+/** The old draft taken in: gone from the device. */
+export function forgetLegacyDraft(storage: Keeper, versionId: string): void {
+  try { storage.removeItem(draftKey(versionId)); } catch { /* storage blocked */ }
 }
 
 // ------------------------------------------------------------ the selection

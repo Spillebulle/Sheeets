@@ -275,10 +275,32 @@ def test_undoing_then_writing_across_a_batch_names_both(signed_in, worker):
 def test_a_rebased_batch_says_it_went_on_top_of_another_devices_save(signed_in, worker):
     piece, v0 = long_piece(signed_in, worker)
     moved = save(signed_in, v0, ops_in_bar(3, 1)).json()["version"]
-    done = save(signed_in, v0, ops_in_bar(12, 2), previous=moved, since=0, base=v0)
+    done = save(signed_in, moved, ops_in_bar(12, 2), previous=moved, since=0, base=v0)
     assert done.status_code == 200, done.text
     assert history(signed_in, piece)[0]["line"] == (
         "Saved 2 changes in bar 12 on top of a version saved on another device")
+
+
+def test_a_rebased_batch_is_made_on_the_other_devices_version_and_keeps_its_change(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    moved = save(signed_in, v0, ops_in_bar(3, 1)).json()["version"]
+    done = save(signed_in, moved, ops_in_bar(12, 2), previous=moved, since=0, base=v0).json()["version"]
+    assert signed_in.get(f"/api/versions/{done}").json()["parent_id"] == moved
+    # bar 3 as the other device left it, under this device's bar 12
+    expected = save(signed_in, v0, ops_in_bar(3, 1) + ops_in_bar(12, 2)).json()["version"]
+    same = lambda v: ET.tostring(music(signed_in, v).getroot())          # noqa: E731
+    assert same(done) == same(expected)
+
+
+def test_a_rebased_batch_posted_to_its_old_base_is_refused_so_the_other_save_is_not_lost(signed_in, worker):
+    """Made on `base` with `previous` = the other device's version, the new
+    version would be the old base plus these edits: the other device's save
+    would be gone from the current version and nothing would say so."""
+    piece, v0 = long_piece(signed_in, worker)
+    moved = save(signed_in, v0, ops_in_bar(3, 1)).json()["version"]
+    refused = save(signed_in, v0, ops_in_bar(12, 2), previous=moved, since=0, base=v0)
+    assert refused.status_code == 422
+    assert current(signed_in, piece) == moved
 
 
 def test_asking_for_a_reading_again_is_in_the_history(signed_in, worker):

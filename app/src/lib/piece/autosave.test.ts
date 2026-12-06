@@ -1,0 +1,284 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "../api";
+import { emptyHistory, flat, push, saveDraft, type History, type Op } from "../editor";
+import type { Version } from "../types";
+import { Autosave, QUIET_MS, rebaseApplies, touched, type Diff } from "./autosave.svelte";
+
+const op = (what: string, measure = 0, extra: Record<string, unknown> = {}): Op => ({ op: what, part: "P1", measure, ...extra });
+
+// Histories made once, so that the same press is the same object, as the editor's are.
+const made = new Map<string, Op[]>();
+const step = (tag: string, k: number): Op[] => {
+  const key = `${tag}:${k}`;
+  if (!made.has(key)) made.set(key, [op("move", k, { tag })]);
+  return made.get(key)!;
+};
+/** `n` presses, one operation each. */
+function hist(n: number, tag = "a"): History {
+  let h = emptyHistory();
+  for (let k = 0; k < n; k++) h = push(h, step(tag, k));
+  return h;
+}
+
+const version = (id: string): Version => ({ id, piece_id: "p1", parent_id: null, created: 0, provenance: {}, doubts: [], has_preview: true,
+  warnings: [], readings: {} });
+
+type Post = { path: string; body: unknown; failed?: boolean };
+type Answer = (path: string, body: unknown) => unknown;
+function fakeApi() {
+  let made = 0;
+  const api = {
+    posts: [] as Post[], gets: [] as string[], offline: false,
+    answers: [] as Answer[],          // used in turn, then the default
+    diff: { bars_old: 30, bars_new: 30, staves_old: 1, staves_new: 1, changes: [] } as Diff,
+    async get<T>(path: string): Promise<T> {
+      api.gets.push(path);
+      if (api.offline) throw new ApiError("The server could not be reached.", 0);
+      return api.diff as T;
+    },
+    async post<T>(path: string, body?: unknown): Promise<T> {
+      if (api.offline) { api.posts.push({ path, body, failed: true }); throw new ApiError("The server could not be reached.", 0); }
+      api.posts.push({ path, body });
+      const answer = api.answers.shift();
+      if (answer) return answer(path, body) as T;
+      return { version: `v${++made}` } as T;
+    },
+  };
+  return api;
+}
+
+function memory() {
+  const kept = new Map<string, string>();
+  return {
+    kept,
+    getItem: (k: string) => kept.get(k) ?? null,
+    setItem: (k: string, v: string) => void kept.set(k, v),
+    removeItem: (k: string) => void kept.delete(k),
+  };
+}
+
+let api: ReturnType<typeof fakeApi>;
+let storage: ReturnType<typeof memory>;
+let seen: unknown[][];
+let asked: { changes: number; at: number }[];
+let answer: "on-top" | "discard";
+const open: Autosave[] = [];
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  api = fakeApi(); storage = memory(); seen = []; asked = []; answer = "discard";
+});
+afterEach(() => { open.splice(0).forEach((a) => a.close()); vi.useRealTimers(); });
+
+function autosave(base = "v0"): Autosave {
+  const a = new Autosave({ api, storage, pieceId: "p1", base: version(base), now: () => 1000,
+    ask: async (q) => { asked.push(q); return answer; } });
+  a.onversion = (...args) => { seen.push(args); };
+  open.push(a);
+  return a;
+}
+
+const settle = () => vi.advanceTimersByTimeAsync(0);
+const refusedMoved = (moved: string) => () => { throw new ApiError("Another device saved this piece since.", 409, { message: "Another device saved this piece since.", moved }); };
+
+describe("autosave", () => {
+  it("a press is on the device at once and sent three seconds after the last", async () => {
+    const a = autosave(); a.pressed(hist(1));
+    expect(JSON.parse(storage.getItem("sheeets.unsent.p1")!).history.done).toHaveLength(1);
+    vi.advanceTimersByTime(2999); expect(api.posts).toHaveLength(0);
+    a.pressed(hist(2)); vi.advanceTimersByTime(QUIET_MS); await settle();
+    expect(api.posts).toEqual([{ path: "/api/versions/v0/edits", body: { ops: flat(hist(2)), previous: "v0", since: 0 } }]);
+    expect(seen).toEqual([["v1", hist(2), 2, false]]);
+    expect(a.line).toBe("Saved");
+    expect(a.changes).toBe(0);
+    expect(storage.getItem("sheeets.unsent.p1")).toBeNull();
+  });
+
+  it("changing mode sends at once", async () => {
+    const a = autosave(); a.pressed(hist(1)); await a.flush();
+    expect(api.posts).toHaveLength(1);
+  });
+
+  it("the next batch follows the version the last one made and says how many it already holds", async () => {
+    const a = autosave(); a.pressed(hist(2)); await a.flush();
+    a.pressed(hist(3)); await a.flush();
+    expect(api.posts.at(-1)).toEqual({ path: "/api/versions/v0/edits", body: { ops: flat(hist(3)), previous: "v1", since: 2 } });
+    expect(seen.at(-1)).toEqual(["v2", hist(3), 3, false]);
+  });
+
+  it("an undo back past a batch is itself a change to send", async () => {
+    const a = autosave(); a.pressed(hist(2)); await a.flush();
+    a.pressed(hist(1));
+    expect(a.changes).toBe(1);
+    await a.flush();
+    expect(api.posts.at(-1)).toEqual({ path: "/api/versions/v0/edits", body: { ops: flat(hist(1)), previous: "v1", since: 2 } });
+  });
+
+  it("a press made while a batch is on its way waits for the next one", async () => {
+    const a = autosave();
+    let release!: () => void;
+    api.answers.push(() => new Promise((r) => { release = () => r({ version: "v1" }); }));
+    a.pressed(hist(1)); const first = a.flush(); await settle();
+    a.pressed(hist(2)); expect(a.changes).toBe(2);
+    release(); await first;
+    expect(a.changes).toBe(1);
+    expect(a.line).toBe("Saving");
+    expect(JSON.parse(storage.getItem("sheeets.unsent.p1")!).sent).toBe(1);
+    vi.advanceTimersByTime(QUIET_MS); await settle();
+    expect(api.posts.at(-1)!.body).toEqual({ ops: flat(hist(2)), previous: "v1", since: 1 });
+  });
+
+  it("edits made offline survive the app being closed and are sent once when it can", async () => {
+    api.offline = true; const gone = autosave(); gone.pressed(hist(2)); await vi.advanceTimersByTimeAsync(QUIET_MS);
+    expect(gone.line).toBe("Not sent yet: no connection");
+    gone.close();
+    const again = autosave(); expect(again.line).toBe("Not sent yet: no connection"); expect(again.changes).toBe(2);
+    api.offline = false; again.retry(); await settle();
+    expect(api.posts.filter((p) => !p.failed)).toHaveLength(1);
+    expect(again.line).toBe("Saved");
+  });
+
+  it("offline, it tries again every fifteen seconds and when the connection is back", async () => {
+    api.offline = true; const a = autosave(); a.pressed(hist(1)); await vi.advanceTimersByTimeAsync(QUIET_MS);
+    const tried = api.posts.length;
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(api.posts.length).toBe(tried + 1);
+    api.offline = false; window.dispatchEvent(new Event("online")); await settle();
+    expect(api.posts.filter((p) => !p.failed)).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(api.posts.filter((p) => !p.failed)).toHaveLength(1);
+  });
+
+  it("the page going away sends what is unsent and leaves it on the device", async () => {
+    const a = autosave(); a.pressed(hist(1));
+    storage.kept.clear();                          // as though the press's write had not happened yet
+    api.offline = true;
+    window.dispatchEvent(new Event("pagehide")); await settle();
+    expect(api.posts).toHaveLength(1);
+    expect(JSON.parse(storage.getItem("sheeets.unsent.p1")!).history.done).toHaveLength(1);
+  });
+
+  it("a choice taken waits for the edits before it and is made on top of them", async () => {
+    const a = autosave(); a.pressed(hist(1));
+    const made = await a.take(3);
+    expect(api.posts.map((p) => p.path)).toEqual(["/api/versions/v0/edits", "/api/versions/v1/doubts/3/take"]);
+    expect(made).toBe("v2");
+    expect(a.note).toBe("Undo starts again from the choice just taken.");
+  });
+
+  it("a choice taken offline waits and is made when the edits before it are sent", async () => {
+    api.offline = true; const a = autosave(); a.pressed(hist(1));
+    let made: string | null | undefined;
+    void a.take(3, "snare").then((v) => { made = v; });
+    await settle();
+    expect(made).toBeUndefined();
+    expect(JSON.parse(storage.getItem("sheeets.unsent.p1")!).takes).toEqual([{ doubt: 3, instrument: "snare" }]);
+    api.offline = false; a.retry(); await settle(); await settle();
+    expect(api.posts.filter((p) => !p.failed).map((p) => [p.path, p.body])).toEqual([
+      ["/api/versions/v0/edits", { ops: flat(hist(1)), previous: "v0", since: 0 }],
+      ["/api/versions/v1/doubts/3/take", { instrument: "snare" }]]);
+    expect(made).toBe("v2");
+    expect(storage.getItem("sheeets.unsent.p1")).toBeNull();
+  });
+
+  it("after a choice taken, the next edit is made on the version the choice made", async () => {
+    const a = autosave(); a.pressed(hist(1)); await a.take(3);   // the take answers {version: "v2"}
+    a.pressed(hist(1, "after")); await a.flush();
+    expect(api.posts.at(-1)).toEqual({ path: "/api/versions/v2/edits", body: { ops: flat(hist(1, "after")), previous: "v2", since: 0 } });
+    expect(seen.at(-2)).toEqual(["v2", emptyHistory(), 0, true]);
+  });
+
+  it("another device's save under bars not touched: the edits go on top, and the history will say so", async () => {
+    const a = autosave(); a.pressed(hist(2));
+    api.answers.push(refusedMoved("v9"), () => ({ version: "v10" }));
+    await a.flush();
+    expect(api.gets).toEqual(["/api/versions/v0/diff/v9"]);
+    expect(api.posts.at(-1)).toEqual({ path: "/api/versions/v9/edits", body: { ops: flat(hist(2)), previous: "v9", since: 0, base: "v0" } });
+    expect(seen.at(-1)).toEqual(["v10", { done: hist(2).done, undone: [] }, 2, true]);
+    expect(a.note).toBe("Your changes went on top of a version saved on another device; undo stops there.");
+    expect(a.changes).toBe(0);
+  });
+
+  it("after a rebase the next batch follows the rebased version and sends only what is new", async () => {
+    // v0 -> batch v1 (2 ops, sent 2); 3 more presses; 409 moved v9; rebase posts the 3 to v9, answer v10
+    const a = autosave(); a.pressed(hist(2)); await a.flush();
+    a.pressed(hist(5));
+    api.answers.push(refusedMoved("v9"), () => ({ version: "v10" }));
+    await a.flush();
+    const rebased3 = flat(hist(5)).slice(2);
+    expect(api.gets).toEqual(["/api/versions/v1/diff/v9"]);
+    expect(api.posts.at(-1)).toEqual({ path: "/api/versions/v9/edits", body: { ops: rebased3, previous: "v9", since: 0, base: "v1" } });
+    const [, history, sent, moved] = seen.at(-1) as [string, History, number, boolean];
+    expect(history.done).toEqual(hist(5).done.slice(2));
+    expect([sent, moved]).toEqual([3, true]);
+    const extra1 = op("move", 9, { tag: "extra" });
+    a.pressed(push(history, [extra1])); await a.flush();
+    expect(api.posts.at(-1)).toEqual({ path: "/api/versions/v9/edits", body: { ops: [...rebased3, extra1], previous: "v10", since: 3 } });
+  });
+
+  it("another device's save in the same bars: nothing is sent, nothing is lost, the owner is asked", async () => {
+    let keptWhenAsked: unknown[] = [];
+    const a = new Autosave({ api, storage, pieceId: "p1", base: version("v0"), now: () => 1000, ask: async (q) => {
+      asked.push(q); keptWhenAsked = JSON.parse(storage.getItem("sheeets.unsent.p1")!).history.done; return "discard";
+    } });
+    a.onversion = (...args) => { seen.push(args); };
+    open.push(a);
+    a.pressed(hist(2));
+    api.diff = { ...api.diff, changes: [{ part: "P1", new: 1, old: 1 }] };
+    api.answers.push(refusedMoved("v9"));
+    await a.flush();
+    expect(asked).toEqual([{ changes: 2, at: 1000 }]);
+    expect(api.posts).toHaveLength(1);
+    expect(keptWhenAsked).toHaveLength(2);
+    expect(seen).toEqual([["v9", emptyHistory(), 0, true]]);     // then discarded, as answered
+    expect(a.changes).toBe(0);
+    expect(storage.getItem("sheeets.unsent.p1")).toBeNull();
+  });
+
+  it("asked, and answered on top: the edits are put on the other device's version", async () => {
+    answer = "on-top";
+    const a = autosave(); a.pressed(hist(2));
+    api.diff = { ...api.diff, bars_new: 31 };
+    api.answers.push(refusedMoved("v9"), () => ({ version: "v10" }));
+    await a.flush();
+    expect(asked).toHaveLength(1);
+    expect(api.posts.at(-1)).toEqual({ path: "/api/versions/v9/edits", body: { ops: flat(hist(2)), previous: "v9", since: 0, base: "v0" } });
+    expect(seen.at(-1)).toEqual(["v10", { done: hist(2).done, undone: [] }, 2, true]);
+  });
+
+  it("while the owner is asked, the unsent edits stay on the device", async () => {
+    const a = new Autosave({ api, storage, pieceId: "p1", base: version("v0"), now: () => 1000, ask: () => new Promise(() => {}) });
+    open.push(a);
+    a.pressed(hist(2));
+    api.diff = { ...api.diff, changes: [{ part: "P1", new: 0, old: 0 }] };
+    api.answers.push(refusedMoved("v9"));
+    void a.flush(); await settle(); await settle();
+    expect(JSON.parse(storage.getItem("sheeets.unsent.p1")!).history.done).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(api.posts).toHaveLength(1);
+  });
+
+  it("an operation names the bars it touches, a range all of them", () =>
+    expect([...touched([{ op: "clear", part: "P1", measure: 3, to_measure: 5 }])]).toEqual(["P1:3", "P1:4", "P1:5"]));
+
+  it("edits go on top only where the bars are the same and none they touch was changed", () => {
+    const d: Diff = { bars_old: 4, bars_new: 4, staves_old: 1, staves_new: 1, changes: [{ part: "P1", new: 2, old: 2 }] };
+    expect(rebaseApplies(d, [op("move", 1)])).toBe(true);
+    expect(rebaseApplies(d, [op("move", 2)])).toBe(false);
+    expect(rebaseApplies({ ...d, bars_new: 5 }, [op("move", 1)])).toBe(false);
+    expect(rebaseApplies({ ...d, staves_new: 2 }, [op("move", 1)])).toBe(false);
+    // an operation naming no bar (the piece's details) may be anywhere
+    expect(rebaseApplies(d, [{ op: "detail", field: "title" }])).toBe(false);
+    expect(rebaseApplies({ ...d, changes: [] }, [{ op: "detail", field: "title" }])).toBe(true);
+  });
+
+  it("a draft kept by the old editor becomes unsent edits", async () => {
+    saveDraft(storage, "v0", hist(1));
+    const a = autosave();
+    expect(a.changes).toBe(1);
+    expect(a.unsent!.history.done).toEqual(hist(1).done);
+    await a.flush();
+    expect(api.posts.filter((p) => !p.failed).at(-1)!.body).toEqual({ ops: flat(hist(1)), previous: "v0", since: 0 });
+    expect(storage.getItem("sheeets.draft.v0")).toBeNull();
+  });
+});

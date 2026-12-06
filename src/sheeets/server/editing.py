@@ -343,6 +343,10 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         if not body.ops and not (body.previous and body.since > 0):
             raise HTTPException(422, "There are no edits to save.")
         row = version_row(device, version_id)
+        if body.base and body.previous != version_id:
+            # A rebase made anywhere but on the version it follows would drop
+            # that version's changes from the current one, unsaid.
+            raise HTTPException(422, "Edits put on top of another version are made on that version.")
         if body.previous:
             with store.db(write=False) as db:
                 moved(db, row["piece_id"], body.previous)

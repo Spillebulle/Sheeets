@@ -1,0 +1,397 @@
+// Edits save themselves: no Save button (the one-screen plan, Task 11).
+//
+// Every press is on the device at once (`sheeets.unsent.<piece>`), so that
+// closing the app, losing the network or restarting the device loses
+// nothing.  A batch goes to the server QUIET_MS after the last press, and at
+// once when the host says so (`flush`: a mode change, leaving the piece) or
+// the page is hidden or going away.  Each batch makes a version; the server
+// keeps the older ones.
+//
+// Nothing here runs in a press's frame but the write to the device, and the
+// host calls `pressed` after the frame is painted (as the editor writes its
+// draft, Task 10).  Sending is on a timer, and the network is the browser's.
+//
+// Where another device saved the piece in the meantime (409, `moved`), the
+// edits not yet in a version go on top of that version when they still
+// apply: the bars and staves are the same in number and no bar they touch was
+// changed (`rebaseApplies`).  Otherwise nothing is sent and the owner is
+// asked.  The rebase is made *on* the other device's version (posted to its
+// own address, with `base` the version the edits followed), so that the new
+// version's parent is that version and its changes are kept; the server
+// refuses a rebase posted anywhere else.
+import { ApiError, type Api } from "../api";
+import { emptyHistory, flat, forgetLegacyDraft, loadLegacyDraft, type History, type Keeper, type Op } from "../editor";
+import type { Version } from "../types";
+
+export const QUIET_MS = 3000;
+/** How often what is unsent is tried again while there is no connection. */
+export const RETRY_MS = 15000;
+
+export type Line = "Saved" | "Saving" | "Not sent yet: no connection";
+export type Take = { doubt: number; instrument?: string };
+/** What is on the device under `sheeets.unsent.<pieceId>`.  `posted` is the
+ *  operations `previous` holds, kept only where the history no longer begins
+ *  with them (an undo went back past the last batch). */
+export type Unsent = {
+  pieceId: string; base: string; previous: string; history: History; sent: number; at: number; takes: Take[]; posted?: Op[];
+};
+/** `GET /api/versions/{old}/diff/{new}`, as much of it as is read here. */
+export type Diff = {
+  bars_old: number; bars_new: number; staves_old: number; staves_new: number;
+  changes: { part: string; new: number | null; old?: number | null }[];
+};
+type Ask = (q: { changes: number; at: number }) => Promise<"on-top" | "discard">;
+type Deps = { api: Pick<Api, "get" | "post">; storage: Keeper; pieceId: string; base: Version; now?: () => number; ask: Ask };
+
+export const TAKEN_NOTE = "Undo starts again from the choice just taken.";
+export const REBASED_NOTE = "Your changes went on top of a version saved on another device; undo stops there.";
+
+const keyOf = (pieceId: string) => `sheeets.unsent.${pieceId}`;
+
+const hasBar = (o: Op): boolean => typeof o.part === "string" && typeof o.measure === "number";
+
+/** "part:measure" for every bar each operation names, a range all of them. */
+export function touched(ops: Op[]): Set<string> {
+  const bars = new Set<string>();
+  for (const o of ops) {
+    if (!hasBar(o)) continue;
+    const last = typeof o.to_measure === "number" ? o.to_measure : o.measure!;
+    for (let m = Math.min(o.measure!, last); m <= Math.max(o.measure!, last); m++) bars.add(`${o.part}:${m}`);
+  }
+  return bars;
+}
+
+/** The operations can go on top of the other version unchanged: the bars and
+ *  staves are as many, no bar they touch was changed, and none of them names
+ *  no bar (a detail of the piece may be anywhere) where anything changed. */
+export function rebaseApplies(diff: Diff, ops: Op[]): boolean {
+  if (diff.bars_old !== diff.bars_new || diff.staves_old !== diff.staves_new) return false;
+  if (!diff.changes.length) return true;
+  if (!ops.every(hasBar)) return false;
+  const bars = touched(ops);
+  return !diff.changes.some((c) => bars.has(`${c.part}:${c.new}`) || (c.old != null && bars.has(`${c.part}:${c.old}`)));
+}
+
+const same = (a: Op, b: Op): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** How many operations the two lists begin with in common. */
+function common(a: Op[], b: Op[]): number {
+  let k = 0;
+  while (k < a.length && k < b.length && same(a[k], b[k])) k++;
+  return k;
+}
+
+/** The steps of `h` that hold its operations after the first `from`, one
+ *  step each as pressed (a step the line falls inside, the part after it). */
+function stepsAfter(h: History, from: number): Op[][] {
+  const steps: Op[][] = [];
+  let seen = 0;
+  for (const s of h.done) {
+    if (seen >= from) steps.push(s);
+    else if (seen + s.length > from) steps.push(s.slice(from - seen));
+    seen += s.length;
+  }
+  return steps;
+}
+
+function readUnsent(storage: Keeper, pieceId: string): Unsent | null {
+  try {
+    const u = JSON.parse(storage.getItem(keyOf(pieceId)) ?? "null");
+    if (u && typeof u.base === "string" && typeof u.previous === "string" && typeof u.sent === "number"
+      && Array.isArray(u.history?.done) && Array.isArray(u.history?.undone) && Array.isArray(u.takes)) return u as Unsent;
+  } catch { /* nothing usable kept */ }
+  return null;
+}
+
+type Waiting = Take & { done?: (v: string | null) => void };
+
+export class Autosave {
+  unsent = $state.raw<Unsent | null>(null);
+  line = $state<Line>("Saved");
+  /** Operations not yet in a version (an undo of a sent one counts). */
+  changes = $state(0);
+  /** Said once, after the base moved. */
+  note = $state("");
+  /** A version was made: a batch (moved false), or a choice taken or a rebase
+   *  (moved true: the base moved and `history` is the new undo stack). */
+  onversion: (versionId: string, history: History, sent: number, moved: boolean) => void = () => {};
+
+  private api: Deps["api"];
+  private storage: Keeper;
+  private pieceId: string;
+  private now: () => number;
+  private ask: Ask;
+  private base: string;
+  private previous: string;
+  private history: History = emptyHistory();
+  /** The operations `previous` holds, and how many. */
+  private posted: Op[] = [];
+  private sent = 0;
+  private at = 0;
+  private takes: Waiting[] = [];
+  private legacy: string | null = null;
+  private asking = false;
+  private chain: Promise<void> = Promise.resolve();
+  private quiet: ReturnType<typeof setTimeout> | null = null;
+  private every: ReturnType<typeof setInterval> | null = null;
+  private stop: () => void = () => {};
+
+  constructor(deps: Deps) {
+    this.api = deps.api;
+    this.storage = deps.storage;
+    this.pieceId = deps.pieceId;
+    this.now = deps.now ?? Date.now;
+    this.ask = deps.ask;
+    this.base = this.previous = deps.base.id;
+    const kept = readUnsent(this.storage, this.pieceId);
+    if (kept) {
+      // Made and not sent before the app was closed.
+      this.base = kept.base; this.previous = kept.previous; this.history = kept.history; this.sent = kept.sent;
+      this.at = kept.at; this.takes = kept.takes.map((t) => ({ ...t }));
+      this.posted = kept.posted ?? flat(kept.history).slice(0, kept.sent);
+      this.unsent = kept;
+      this.count();
+      this.line = "Not sent yet: no connection";
+      this.trying(true);
+      queueMicrotask(() => this.retry());
+    } else {
+      const steps = loadLegacyDraft(this.storage, this.base);
+      if (steps.length) {
+        // The 0.6.2 editor's draft for this version: unsent edits on it.
+        this.legacy = this.base;
+        this.history = { done: steps, undone: [] };
+        this.at = this.now();
+        this.count(); this.keep();
+        this.line = "Saving";
+        queueMicrotask(() => this.retry());
+      }
+    }
+    this.listen();
+  }
+
+  /** The history after a press, an undo or a redo: on the device now, sent
+   *  QUIET_MS after the last. */
+  pressed(history: History): void {
+    this.history = history;
+    this.at = this.now();
+    this.count();
+    this.settle();
+    if (this.quiet) clearTimeout(this.quiet);
+    this.quiet = this.changes ? setTimeout(() => { this.quiet = null; void this.flush(); }, QUIET_MS) : null;
+  }
+
+  /** Send what is unsent now: a mode change, leaving, hidden, pagehide. */
+  flush(): Promise<void> {
+    if (this.quiet) { clearTimeout(this.quiet); this.quiet = null; }
+    this.chain = this.chain.then(() => this.send()).catch(() => {});
+    return this.chain;
+  }
+
+  /** Take what doubt `doubt` offers, after the edits before it and on top of
+   *  them.  With no connection it waits and resolves when it is made.  The
+   *  new version's id, or null where the server refused it. */
+  take(doubt: number, instrument?: string): Promise<string | null> {
+    return new Promise((done) => {
+      this.takes.push({ doubt, ...(instrument ? { instrument } : {}), done });
+      this.keep();
+      void this.flush();
+    });
+  }
+
+  /** On "online", and every RETRY_MS while unsent and not sent. */
+  retry(): void {
+    if (!this.asking && (this.changes || this.takes.length)) void this.flush();
+  }
+
+  close(): void {
+    this.stop();
+    if (this.quiet) clearTimeout(this.quiet);
+    this.trying(false);
+  }
+
+  // ------------------------------------------------------------ sending
+
+  private async send(): Promise<void> {
+    if (this.asking) return;
+    // One batch: a press made during its trip waits for its own quiet time.
+    if (this.changes && !(await this.batch())) return;
+    while (this.takes.length) {
+      while (this.changes) if (!(await this.batch())) return;
+      if (!(await this.takeOne())) return;
+    }
+  }
+
+  /** One batch: true where it was made (or nothing was left to send). */
+  private async batch(): Promise<boolean> {
+    const h = this.history, ops = flat(h);
+    if (!this.changes) return true;
+    if (this.line !== "Not sent yet: no connection") this.line = "Saving";
+    try {
+      const got = await this.api.post<{ version: string }>(`/api/versions/${this.base}/edits`,
+        { ops, previous: this.previous, since: this.sent });
+      this.previous = got.version; this.posted = ops; this.sent = ops.length;
+      this.count();
+      this.made(got.version, h, this.sent, false);
+      this.sentOk();
+      return true;
+    } catch (e) {
+      return this.refused(e, h);
+    }
+  }
+
+  private async refused(e: unknown, h: History): Promise<boolean> {
+    if (e instanceof ApiError && e.status === 0) { this.offline(); return false; }
+    const moved = e instanceof ApiError && e.status === 409 ? (e.detail as { moved?: unknown } | undefined)?.moved : undefined;
+    if (typeof moved === "string") return this.moved(moved, h);
+    this.note = (e as Error).message;
+    return false;
+  }
+
+  /** Another device saved since `previous`. */
+  private async moved(moved: string, h: History): Promise<boolean> {
+    const ops = flat(h), held = common(ops, this.posted);
+    if (held === this.posted.length) {
+      let diff: Diff | null = null;                // null: cannot tell, so ask
+      try { diff = await this.api.get<Diff>(`/api/versions/${this.previous}/diff/${moved}`); }
+      catch (e) { if (e instanceof ApiError && e.status === 0) { this.offline(); return false; } }
+      if (diff && rebaseApplies(diff, ops.slice(held))) return this.onTop(moved, h);
+    }
+    this.asking = true;
+    this.keep();
+    let said: "on-top" | "discard";
+    try { said = await this.ask({ changes: this.changes, at: this.at }); } finally { this.asking = false; }
+    if (said === "on-top") return this.onTop(moved, this.history);
+    this.moveTo(moved, emptyHistory(), "");
+    this.made(moved, this.history, 0, true);
+    this.sentOk();
+    return true;
+  }
+
+  /** The operations of `h` that `previous` does not hold, posted on `moved`. */
+  private async onTop(moved: string, h: History): Promise<boolean> {
+    const ops = flat(h), held = common(ops, this.posted), rest = ops.slice(held), was = this.previous;
+    if (!rest.length) {
+      // Only undos of what was sent: nothing that can go on another version.
+      this.moveTo(moved, this.carried(h, []), "");
+      this.made(moved, this.history, 0, true);
+      this.sentOk();
+      return true;
+    }
+    let got: { version: string };
+    try {
+      got = await this.api.post(`/api/versions/${moved}/edits`, { ops: rest, previous: moved, since: 0, base: was });
+    } catch (e) { return this.refused(e, this.history); }
+    this.moveTo(moved, this.carried(h, stepsAfter(h, held)), REBASED_NOTE);
+    this.previous = got.version; this.posted = rest; this.sent = rest.length;
+    this.count();
+    this.made(got.version, this.history, this.sent, true);
+    this.sentOk();
+    return true;
+  }
+
+  private async takeOne(): Promise<boolean> {
+    const t = this.takes[0], h = this.history;
+    let got: { version: string };
+    try {
+      got = await this.api.post(`/api/versions/${this.previous}/doubts/${t.doubt}/take`,
+        t.instrument ? { instrument: t.instrument } : undefined);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 0) { this.offline(); return false; }
+      this.takes.shift();
+      this.note = (e as Error).message;
+      t.done?.(null);
+      this.settle();
+      return true;
+    }
+    this.takes.shift();
+    this.moveTo(got.version, this.carried(h, []), TAKEN_NOTE);
+    this.made(got.version, this.history, 0, true);
+    this.sentOk();
+    t.done?.(got.version);
+    return true;
+  }
+
+  // ------------------------------------------------------------ the state
+
+  /** The base moved to `to`, holding everything sent: the history begins again. */
+  private moveTo(to: string, history: History, note: string): void {
+    this.base = this.previous = to;
+    this.history = history; this.posted = []; this.sent = 0;
+    if (note) this.note = note;
+    this.count();
+  }
+
+  /** `steps`, then any press made since `h` was sent (the trip takes time). */
+  private carried(h: History, steps: Op[][]): History {
+    const now = this.history;
+    const after = now.done.length > h.done.length && h.done.every((s, k) => now.done[k] === s) ? now.done.slice(h.done.length) : [];
+    return { done: [...steps, ...after], undone: [] };
+  }
+
+  private made(versionId: string, history: History, sent: number, moved: boolean): void {
+    if (this.legacy) { forgetLegacyDraft(this.storage, this.legacy); this.legacy = null; }
+    this.onversion(versionId, history, sent, moved);
+  }
+
+  private count(): void {
+    const ops = flat(this.history), held = common(ops, this.posted);
+    this.changes = ops.length - held + this.posted.length - held;
+  }
+
+  private sentOk(): void {
+    this.line = "Saving";
+    this.trying(false);
+    this.settle();
+  }
+
+  private offline(): void {
+    this.line = "Not sent yet: no connection";
+    this.keep();
+    this.trying(true);
+  }
+
+  /** On the device where anything is unsent, gone from it where nothing is. */
+  private settle(): void {
+    if (this.changes || this.takes.length || this.asking) {
+      this.keep();
+      if (this.line === "Saved") this.line = "Saving";
+    } else {
+      this.unsent = null;
+      try { this.storage.removeItem(keyOf(this.pieceId)); } catch { /* storage blocked */ }
+      this.line = "Saved";
+      this.trying(false);
+    }
+  }
+
+  private keep(): void {
+    const ops = flat(this.history);
+    const u: Unsent = {
+      pieceId: this.pieceId, base: this.base, previous: this.previous, history: this.history, sent: this.sent, at: this.at,
+      takes: this.takes.map(({ doubt, instrument }) => (instrument ? { doubt, instrument } : { doubt })),
+      ...(common(ops, this.posted) === this.posted.length ? {} : { posted: this.posted }),
+    };
+    this.unsent = u;
+    try { this.storage.setItem(keyOf(this.pieceId), JSON.stringify(u)); } catch { /* storage blocked: kept for this visit only */ }
+  }
+
+  private trying(on: boolean): void {
+    if (on && !this.every) this.every = setInterval(() => this.retry(), RETRY_MS);
+    else if (!on && this.every) { clearInterval(this.every); this.every = null; }
+  }
+
+  private listen(): void {
+    if (typeof window === "undefined") return;
+    const online = () => this.retry();
+    const away = () => {
+      if (this.changes || this.takes.length) { this.keep(); void this.flush(); }
+    };
+    const hidden = () => { if (document.visibilityState === "hidden") away(); };
+    window.addEventListener("online", online);
+    window.addEventListener("pagehide", away);
+    document.addEventListener("visibilitychange", hidden);
+    this.stop = () => {
+      window.removeEventListener("online", online);
+      window.removeEventListener("pagehide", away);
+      document.removeEventListener("visibilitychange", hidden);
+    };
+  }
+}
