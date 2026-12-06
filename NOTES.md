@@ -12679,6 +12679,48 @@ the second, and nothing fetched). The tablet will say whether the collection
 is as large there; if it is, the next thing to try is making fewer pictures
 at the open (or bitmaps closed as soon as drawn) so there is less to collect.
 
+**The review: that check passed on the code before the change, and the
+collection story did not hold.** Run on the build before B (55291a2), the
+checks above passed: 150 and 50 ms are wider than the gap B closed. And if
+the first collection fell on whatever came next, turning a page first should
+have taken it off the first Check. `mode-switch.mjs` now loads the piece
+four times, and on two of them turns a page forward and back before
+entering Check. Same PC, x6, every build with the device's editor (see D's
+third correction: the first runs of this were made on builds without it),
+first Check / second Check per load, and the middle of the four loads' gaps:
+
+| build | plain loads | page turned first | middle gap | Edit gap |
+|---|---|---|---|---|
+| before B (55291a2), run 1 | 136, 136 / 114, 119 | 132, 168 / 110, 119 | 21 | 55 |
+| before B, run 2 | 134, 138 / 117, 115 | 144, 134 / 109, 110 | 24 | 32 |
+| before B, run 3 | 145, 128 / 130, 107 | 160, 140 / 108, 102 | 29 | 39 |
+| after B and C (9b7f2a6) | 128, 125 / 99, 96 | 136, 163 / 92, 105 | 36 | 6 |
+| after this round, run 1 | 120, 119 / 102, 95 | 114, 122 / 102, 92 | 21 | 8 |
+| after this round, run 2 | 155, 119 / 104, 99 | 121, 117 / 94, 93 | 26 | 1 |
+| after this round, run 3 | 128, 117 / 101, 101 | 116, 119 / 149, 100 | 17 | 12 |
+
+The turn is an ordinary turn (29-37 ms, two frames) and the first Check
+after it is as far above the second as without it. So nothing is moved
+onto the turn, and which press takes a collection, if any does, these runs
+cannot say.
+
+Edit's gap tells the builds apart (32-55 before, -8 to 20 after over six runs), and its check
+is now 25 ms on the middle of the loads' gaps. Check's does not: both
+firsts and seconds came down by about 15 ms since B and C, and the gap
+left, 17-36 on either side, swings as much as what B took out. So the
+check holds what B did instead: `stack.spannedOf` leaves a performance mark
+each time it works a page's spans out, and every Check entry must find them
+worked out ahead (3 pages) and work out none itself. The build before B
+fails it (it has no such work ahead), and so does this build with the idle
+loop in `Piece.svelte` switched off, where the first Check comes out at
+214-272 against 96-102, a middle gap of 152 ms: the work B moved is still
+worth about 115-150 ms at x6 on today's code, it is only that the code
+before B did less of it at the entry. Check's time is held to 50 ms as a
+guard (that switched-off build fails that too).
+
+Fewer pictures at the open was not tried: with no collection shown to be
+what is left, there was no figure for it to move.
+
 ### C. The mode switch's tail
 
 Tablet: mode median 89 ms, p95 360, against a gate of about 44 (two frames
@@ -12717,68 +12759,132 @@ button in the resting Edit layer's bar, which no person can press. It now
 brings the bar with a tap before the clock, and never presses a button
 inside an `aria-hidden` layer.
 
-### D. Where a written note's time goes, and why nothing was cut yet
+### D. Where a written note's time goes, and what was cut
 
-The owner: "Edits still take quite some time to apply." Measured on this PC
-(Edge headless, x6 CPU, 800 x 1280 at 1.5; PC figures, not the tablet's), a
-note written on the desk page of a 160-bar piece of eighths entered from
-Play, traced from the press to the new page drawn. The new page is up 450-700
-ms after the press:
+The owner: "Edits still take quite some time to apply." All figures here are
+this PC's (Edge headless, x6 CPU, 800 x 1280 at 2, touch), not the tablet's.
 
-| part | ms (x6) | where |
-|---|---|---|
-| the press's own frame, with the draw-ahead | about 50 | main thread |
-| the edit posted to the worker, after `painted()` | at 60-90 | main thread |
-| the edit's lane in the worker | 13-70 | device worker |
-| drawing the page in the worker | 190-240 | device worker |
-| the new page parsed into the document | 63 | main thread |
-| its style worked out (5,530 elements) | 117 | main thread |
-| its layout | 23 | main thread |
-| measuring the new page (bar boxes, places) | about 30 | main thread |
-| pre-paint, paint and layers | about 50 | compositor |
+**A correction first.** The first version of this section said nothing of
+size was spent on Play's pictures, because the stand's pages are frozen while
+the desk shows. That was measured on a piece entered from Play. On a piece
+opened straight into Edit (as `touch-speed.mjs` and the measuring run open
+it, and as a reload in Edit does) nothing was held when the desk came up, so
+nothing was frozen, and the stand's page written on was drawn again as a
+picture at every write: an image of the page decoded and painted, about 160
+ms of the main thread at x6. It was the largest single part of a write there.
 
-Nothing of size was found for the autosave, Play's pictures or the markings:
-the stand's pages are frozen while the desk shows, so a write does not draw
-them again. The draw-ahead is taken down in the frame the drawing lands. `touch-speed.mjs`
-(x6, PC) after parts B and C: a written note shown 9-11 ms after the lift,
-its frame 52-60, the page drawn again 521-563; nothing in A-C was meant to
-change the last figure and it did not.
+**And a second: "drawn" was not the page on the screen.** `touch-speed.mjs`
+timed "drawn" at the moment the new drawing went into the document, before
+its style, layout and paint. It now also says "painted" (the task after the
+frame that follows), which is the figure to read; moving work after the
+insertion lowers "drawn" without showing the page any sooner.
 
-The page's own CSS is not the cost. At x1 a drawn page (4,374 elements, 568
-`use`) costs parse 8 and style with layout 19 ms in its stack, in a plain box,
-without its `use` elements and without its class attributes alike.
-`will-change` on the resting layers or on the desk page changed nothing
-measurable.
+Where a write's time went before this round, traced (a 200-bar piece of
+eighths, opened in Edit; the figures are under tracing, so larger):
 
-So the two large parts are drawing a page (the worker) and laying a whole
-page into the document (parse, style, layout: about 200 ms at x6). Both are
-what a write is; cutting either is a big change, so it is a proposal and not
-done here:
+| part | ms (x6) |
+|---|---|
+| the press's own frame, with the draw-ahead | about 55 |
+| the edit posted to the workers, after that frame | at 60-90 |
+| drawing the page in the device's worker | 190-240 |
+| the answer handled: parse 63-79, style forced by measuring 117-129 (5,524 elements), layout 21, script about 85, a major GC 0-87 | about 300-420 |
+| the stand's picture of the page: its image decoded (style 93) and drawn (70) | about 160 |
+| pre-paint, paint and layers | about 50 |
 
-1. **Lay out only the bars that changed.** Verovio draws the whole page, but
-   most of its SVG is the same as before. Keeping the laid-out page and
-   replacing only the `g.measure` groups whose content differs (and the
-   systems that moved, if any) would cut most of the 200 ms of parse and
-   style. It needs a reliable way to know two drawings' bars are the same
-   (ids are stable per bar in our drawings; their positions are not when a
-   system reflows), and the undo layers have to keep working on a patched
-   page rather than whole ones.
-2. **Draw less.** The worker draws the whole page for a one-note change;
-   Verovio has no partial redraw, so this means drawing one system on a page
-   of its own and placing it, which is how the desk would have to work for
-   (1) to pay off fully.
+What was done, each its own commit, each build measured on the same server
+and the same kind of piece, the six builds taking turns, two rounds
+(`touch-speed`-style runs of 12 writes, the median; "painted" from the lift):
 
-**On drawing on the server.** The tablet's "server-drawn" write, 268 ms
-against 580 "As it is", is not evidence that the server draws faster. That
-switch only sends Play's pages to the server (`Drawing.ask`); the edit's own
-page is raced as always (`Desk.post`), so it does not change what a write
-does. And the write row falls with the order the switches ran in: 580, 371,
-362, 352, 401, 339, 268, "server-drawn" last. On this PC, interleaved (x1):
-write "As it is" 72, "server-drawn" 65. The next tablet run, interleaved,
-will say whether there is anything in it. Making the server the default for
-edits is the kind of change the task said to report, not make.
+| build | frame | drawn | painted | what changed |
+|---|---|---|---|---|
+| before the round (eae60c6) | 41-42 | 407-441 | 763-809 | |
+| a. markings laid out by the index | 41-48 | 443-484 | 761-881 | nothing here: the walk's piece has no markings |
+| b. posted at the press | 47-48 | 378-388 | 713-724 | the page put in 30-60 ms sooner |
+| the stand's page frozen | 46-48 | 372-385 | 427-436 | the picture no longer made |
+| c. measured after the frame | 38-49 | 212-234 | 389-437 | "drawn" mostly (see above) |
+| d. only the changed bars put in | 34-41 | 188-195 | 247-255 | |
 
-A smaller thing seen and left: the stand's `layoutOf` key includes
-`drawing.state`, so the frozen stand pages' markings are laid out again on
-every write (no cost visible in the measuring piece; worth a look if a piece
-with many markings writes slowly).
+**A third correction, to this table.** Its first version gave the first
+three builds as 1,042-1,138 painted. Those three had been built in a
+scratch checkout, which lacks `app/public/desk` (the device's Python, made
+by `npm run desk` and ignored by git), so every write in them went to the
+server and nothing said so but a console warning. Rebuilt with it, and run
+in turns with the others, they are the figures above; the rest of the
+table was already right. The first-entry figures for B's review (in B,
+above) were redone the same way.
+
+- **a. Markings** (`places.svelte.ts`). The layout of the markings was keyed
+  on the drawing's state, which every write changes, and the pages a write
+  keeps came back as new objects, so their staves were lost and every marked
+  page was measured again on the way back to Play (a picture laid out aside,
+  85-130 ms each at x6 in `turn-latency`). Now the measure is kept by
+  drawing and page (a page held over an edit lends its measure to its copy),
+  the index stays the same object while no staff box changes, and the
+  layout is keyed on that object. A write that moves no staff places
+  nothing again. The walk's piece has no markings, so this shows in no
+  figure above; the unit tests hold it.
+- **b. Posted at the press** (`EditSurface.act`, `EditSession.quickly`,
+  `drawSoon`, `Desk.post`'s `after`). The workers sat idle through the
+  press's frame. Now both questions go to the device's workers at the press
+  and their answers are taken after the frame, so the frame still holds only
+  the draw-ahead. Asking the server's half of the race at the press as well
+  made the press's frame later, 82-92 ms against 55-61 over three runs each
+  (its request is work on this thread, and the local server draws on the
+  same PC); so the server is asked once the frame has come. With that the
+  frame is unchanged (58-59 against 53-56) and the page is put in 25-50 ms
+  sooner in `touch-speed` (471-517 against 518-526); in the 12-write walk
+  in turns, 30-60 ms sooner drawn and 40-90 sooner painted.
+- **The stand's page frozen** (`PageStack.nowOf`). A stand page first drawn
+  while the desk shows keeps that first drawing until the stand shows again,
+  as those present when the desk came up already did. Painted fell by about
+  290 ms (713-724 to 427-436), the largest of the cuts.
+- **c. Measured after the frame** (`Page.present`, `later`, `fresh`). A
+  drawing new to the page is measured in the task after its first frame;
+  until then the overlays stand where they stood, and a press, a hover while
+  writing, a foretold note or anything that asks where things are measures
+  first, so nothing is placed by the drawing before. The forced style moved
+  out of the handler into the frame, and the measuring (about 60 ms of
+  script at x6) after it; drawn fell by about 150 ms and painted by 0-40,
+  because the style pass still comes before the paint.
+- **d. Only the changed bars put in** (`patch.ts`, `Page.patched`). Where the
+  new drawing is the old one with some bars different, only those
+  `g.measure` groups are parsed and put in, with any glyph the old drawing
+  lacked added to its `<defs>`. Verovio names everything the editor does not
+  (systems, staves, layers, stems, beams, barlines, milestones) afresh at
+  every drawing, and nothing refers to those names, so they are left out of
+  the comparison; without that no two drawings ever matched. Anything else
+  that differs lays the page out whole, as before: the frame round the bars
+  (a system moved up or down, a bar moved to another system, the page's
+  headings), a glyph drawn differently, other bars or another order, an id
+  twice, more than half the bars. On real drawings: a pitch changed patches
+  one bar; a quarter over two eighths moved the first system down (every bar
+  moved) and a whole bar of rest moved a bar up a system, and both are laid
+  out whole. In the 12-write walk 5 writes of 8 were patched, 26-48 ms each
+  at x6. Undo and redo go through the same path (the drawing shown is put
+  right back), and a page patched four times, undone twice and redone once
+  was the same, pixel for pixel and in its drawing's text, as the same state
+  laid out whole after a reload.
+
+`touch-speed.mjs` (its own piece, 4 writes, from the lift), before the
+round and after it, three runs each in turns, PC x6:
+
+| | write: frame | drawn | painted | undo: shown | painted | redo: shown | painted |
+|---|---|---|---|---|---|---|---|
+| before (eae60c6) | 38-47 | 469-527 | 829-869 | 30-35 | 96-105 | 30-35 | 99-105 |
+| after this round | 43-51 | 236-252 | 415-443 | 42-49 | 100-110 | 42-51 | 109-111 |
+
+Undo and redo were already quick (a page seen before is put back) and stay
+so; their first change on the page now comes about 10 ms later at x6, not
+looked into (painted barely moves). The measuring
+run in Edge at x1, run to the end (139 s, nothing said wrong): write 49-55
+ms over the seven switches, against 65-72 before the round.
+
+**Not done, and why.** Drawing less (one system, not the page) needs Verovio
+to draw part of a page, which it does not; the worker's 190-240 ms is now the
+largest part of a write that patches. Drawing on the server: the tablet's
+"server-drawn" write (268 against 580) is not evidence for it. That switch
+sends only Play's pages to the server; the edit's own page is raced as
+always, and the write row fell with the order the switches ran in (580, 371,
+362, 352, 401, 339, 268, server-drawn last). On this PC, interleaved (x1),
+write "As it is" 66-72, "server-drawn" 65-68. The next tablet run, which takes
+turns, will say whether there is anything in it.

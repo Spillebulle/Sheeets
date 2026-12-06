@@ -208,9 +208,9 @@ if (!old) {
   // mode shown and a frame after it.  Each load's first entry is held against
   // its own second, and the bound is on the middle of those gaps: one load
   // can be slow for reasons of the machine's own.  Measured on the PC, x6
-  // (NOTES.md, Task 21 B and its fix round): Edit's gap was 55 and 32 ms
-  // before the fix and 1-8 after, so it is held to 20.  Check's is not told
-  // apart by time any more (21-24 before, 21-36 after: what the fix took out
+  // (NOTES.md, Task 21 B and its fix round): Edit's gap was 32-55 ms
+  // before the fix and -8 to 20 after, so it is held to 25.  Check's is not told
+  // apart by time any more (21-29 before, 15-36 after: what the fix took out
   // is about 40 ms of script, and the rest swings as much), so what the fix
   // did is checked instead, that the spans were worked out ahead and none at
   // the entry, and the time is held only to 50.  A page turned first did not
@@ -281,7 +281,7 @@ if (!old) {
       { requests: firsts.asked.filter((p) => /\/view\/|\/edit\/|\/scan\/|\/doubts|\/feedback|\/bars/.test(p)).length, ahead: firsts.spans.every(([a]) => a > 0), during: firsts.spans.reduce((n, [, d]) => n + d, 0) },
       { requests: 0, ahead: true, during: 0 });
     check("the first entry into Check after a fresh load is within 50 ms of the second, in the middle of four loads", checkGap <= 50, true);
-    check("the first entry into Edit after a fresh load is within 20 ms of the second, in the middle of two loads", editGap <= 20, true);
+    check("the first entry into Edit after a fresh load is within 25 ms of the second, in the middle of two loads", editGap <= 25, true);
   }
 
   // Task 9: the old addresses, the kept drawing, Check only with a scan, and
