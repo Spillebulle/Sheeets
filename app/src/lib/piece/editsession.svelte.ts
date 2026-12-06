@@ -60,7 +60,7 @@ export class EditSession {
   note = $state("");
   view = $state.raw<Record<string, string>>({});
   /** The view the last page asked for was drawn in, as `JSON.stringify` writes it. */
-  drawnAs = "";
+  get drawnAs(): string { return this.lastView; }
 
   private desk: DeskLike;
   private drawing: Drawing | null;
@@ -74,6 +74,9 @@ export class EditSession {
   // The pages drawn for the last few states of the history.  A state is
   // named by its last step, which is never the last step of another state: a
   // step undone and replaced by a new one is gone for good.
+  private lastView = "";
+  // One up at every move of the base: an answer from before it is not shown or kept.
+  private moves = 0;
   private snaps = new Map<Op[], { preview: Preview; view: string }>();
   // The history the drawing was last given a page of.
   private drawnFor: History;
@@ -130,15 +133,21 @@ export class EditSession {
     return { version: from ? this.previous : this.baseId, ops: all.slice(from), from };
   }
 
-  /** A batch made a version holding the history's first `sent` operations:
-   *  the device's editor and the drawing are moved onto it, the drawing named
-   *  by what is still unsent (Task 7's carried minor: not by every operation). */
-  async saved(versionId: string, sent: number): Promise<void> {
-    const all = flat(this.history), at = this.target();
-    await this.desk.saved(at.version, all.slice(at.from, sent), versionId);
+  /** A batch made a version: the base with `posted` on it, the operations
+   *  as they were posted (an undo or a press during the trip does not change
+   *  what the version holds).  The device's editor and the drawing are moved
+   *  onto it, the drawing named by what is still unsent (Task 7's carried
+   *  minor: not by every operation).  Where the history no longer begins with
+   *  what was posted, pages are drawn from the base, and so is the drawing. */
+  async saved(versionId: string, posted: Op[]): Promise<void> {
+    const onLast = posted.length >= this.sentOps.length && this.sentOps.every((o, k) => posted[k] === o);
+    const from = onLast ? this.previous : this.baseId, more = posted.slice(onLast ? this.sentOps.length : 0);
+    await this.desk.saved(from, more, versionId);
     this.previous = versionId;
-    this.sentOps = all.slice(0, sent);
-    await this.drawing?.saved(versionId);
+    this.sentOps = posted;
+    if (!this.drawing) return;
+    if (this.onPrevious(flat(this.history))) await this.drawing.saved(versionId);
+    else if (this.drawing.state !== stateKey(this.baseId, flat(this.history))) await this.drawing.reload(this.baseId);
   }
 
   /** The base moved under the edits (a choice taken, a rebase): the history
@@ -152,6 +161,7 @@ export class EditSession {
     this.drawnFor = history;
     this.snaps.clear();
     this.asked += 1;
+    this.moves += 1;
     if (this.drawing && this.drawing.state !== stateKey(onto, this.unsent())) void this.drawing.reload(onto);
   }
 
@@ -190,17 +200,21 @@ export class EditSession {
     this.busy = true; this.error = "";
     this.asked += 1;
     let skipped = 0;                               // operations in the version drawn from, not posted
+    const moves = this.moves;
     try {
-      this.drawnAs = JSON.stringify(this.view);
-      const of = this.history, how = this.drawnAs, { version, ops, from } = this.target();
+      this.lastView = JSON.stringify(this.view);
+      const of = this.history, how = this.lastView, { version, ops, from } = this.target();
       skipped = from;
       const got = await this.desk.post<Preview>(version, "preview", { ops, view: this.view, ...(where ?? {}) });
+      // the base moved meanwhile: a page of the old one is neither shown nor kept
+      if (moves !== this.moves) return null;
       this.keepSnap(of, got, how);
       this.known = new Map([...(changed ? [] : this.known), ...got.bars.map((b) => [b.id, b] as const)]);
       this.preview = got;
       if (of === this.history) this.toDrawing(of, got);
       return got;
     } catch (e) {
+      if (moves !== this.moves) return null;       // refused or failed on the old base: nothing of it holds
       const refused = this.refusedOp(e);
       if (refused !== null) {
         // It cannot be done: the list goes on without that step.
@@ -219,19 +233,20 @@ export class EditSession {
   async quickly(): Promise<Preview | null | false> {
     if (!this.preview) return null;
     let skipped = 0;
+    const moves = this.moves;
     try {
       const { version, ops, from } = this.target();
       skipped = from;
       const got = await this.desk.quick<Pick<Preview, "bars" | "said" | "select" | "flags" | "measures">>(version, ops);
       const now = this.preview;
-      if (!got || !now) return null;
+      if (!got || !now || moves !== this.moves) return null;
       const fresh = new Map(got.bars.map((b) => [b.id, b] as const));
       this.known = new Map([...this.known, ...fresh]);
       this.preview = { ...now, ...got, bars: now.bars.map((b) => fresh.get(b.id) ?? b) };
       return this.preview;
     } catch (e) {
       const refused = this.refusedOp(e);
-      if (refused === null) return null;
+      if (refused === null || moves !== this.moves) return null;
       this.setHistory(dropFrom(this.history, skipped + refused));
       this.note = (e as Error).message;
       return false;
@@ -247,11 +262,11 @@ export class EditSession {
       try {
         do {
           this.pressedAgain = false;
-          const now = this.history, at = this.asked, base = this.baseId, how = JSON.stringify(this.view), { version, ops } = this.target();
+          const now = this.history, at = this.asked, moves = this.moves, how = JSON.stringify(this.view), { version, ops } = this.target();
           const got = await this.desk.post<Preview>(version, "preview", { ops, view: this.view });
-          if (base === this.baseId) this.keepSnap(now, got, how);
+          if (moves === this.moves) this.keepSnap(now, got, how);
           // Pressed again meanwhile, or another page asked for: not this one.
-          if (this.pressedAgain || now !== this.history || at !== this.asked || base !== this.baseId) continue;
+          if (this.pressedAgain || now !== this.history || at !== this.asked || moves !== this.moves) continue;
           this.known = new Map([...this.known, ...got.bars.map((b) => [b.id, b] as const)]);
           this.preview = got;
           this.toDrawing(now, got);

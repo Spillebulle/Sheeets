@@ -157,7 +157,7 @@ describe("the edit session", () => {
     s.push([op("write")]); s.push([op("move")]);
     const inBatch = flat(s.history);
     s.push([op("dot")]);
-    await s.saved("v2", inBatch.length);
+    await s.saved("v2", inBatch);
     expect(s.unsent()).toEqual([op("dot")]);
     expect(real.state).toBe(stateKey("v2", [op("dot")]));
     expect(desk.saves).toEqual([{ from: "v1", ops: inBatch, to: "v2" }]);
@@ -166,7 +166,7 @@ describe("the edit session", () => {
   it("after a batch, pages are drawn on the version it made with only what is new", async () => {
     const s = session();
     s.push([op("write")]);
-    await s.saved("v2", 1);
+    await s.saved("v2", flat(s.history));
     s.push([op("move")]);
     await s.refresh(null, true);
     expect(desk.posts.at(-1)).toMatchObject({ version: "v2", ops: [op("move")] });
@@ -176,7 +176,7 @@ describe("the edit session", () => {
     const s = session();
     await s.refresh({ page: 1 });
     s.push([op("write")]);
-    await s.saved("v2", 1);
+    await s.saved("v2", flat(s.history));
     desk.isReady = true;
     desk.failQuick = new ApiError("There is no note there.", 409, { op: 0 });
     s.push([op("move")]);
@@ -184,10 +184,62 @@ describe("the edit session", () => {
     expect(s.history.done).toEqual([[op("write")]]);
   });
 
+  it("an undo while a batch is on its way leaves the batch as it was posted", async () => {
+    const s = session();
+    s.push([op("write")]); s.push([op("move")]);
+    const posted = flat(s.history);
+    let land!: () => void;
+    desk.saved = (from: string, ops: unknown[], to: string) => { desk.saves.push({ from, ops, to }); return new Promise<void>((done) => { land = done; }); };
+    const saving = s.saved("v2", posted);
+    await s.stepBack();                            // during the trip
+    land(); await saving;
+    expect(desk.saves[0]).toEqual({ from: "v1", ops: posted, to: "v2" });
+    expect([s.target(), s.unsent()]).toEqual([{ version: "v1", ops: [op("write")], from: 0 }, [op("write")]]);
+  });
+
+  it("a page asked for before the base moved is neither shown nor kept", async () => {
+    const s = session();
+    await s.refresh({ page: 1 });
+    const shown = s.preview;
+    s.push([op("write")]);
+    let land!: (p: Preview) => void;
+    desk.post = async () => new Promise<Preview>((done) => { land = done; });
+    const asking = s.refresh(null, true);
+    s.rebased("v7", s.history);                    // a take kept the step on top: the same step array
+    land({ ...pageOf(1), svg: "<svg data-old/>" });
+    expect(await asking).toBeNull();
+    expect(s.preview).toBe(shown);
+    desk.post = async () => pageOf(2);
+    await s.stepBack(); await s.stepAgain();       // no snapshot of the old base comes back
+    expect(s.preview?.svg).not.toBe("<svg data-old/>");
+  });
+
+  it("bars told before the base moved are not shown", async () => {
+    const s = session();
+    await s.refresh({ page: 1 });
+    const shown = s.preview;
+    desk.isReady = true;
+    let land!: (v: unknown) => void;
+    desk.quick = (async () => new Promise<unknown>((done) => { land = done; })) as unknown as typeof desk.quick;
+    s.push([op("write")]);
+    const telling = s.quickly();
+    s.rebased("v7", emptyHistory());
+    land({ bars: [], said: [], select: ["x"], flags: [], measures: 30 });
+    expect(await telling).toBeNull();
+    expect(s.preview).toBe(shown);
+  });
+
+  it("idle waits for work queued while it waits", async () => {
+    const s = session(); const done: string[] = [];
+    void s.queue(async () => { done.push("first"); void s.queue(async () => { await settle(); done.push("second"); }); });
+    await s.idle();
+    expect(done).toEqual(["first", "second"]);
+  });
+
   it("an undo past a batch draws on the base with every operation left", async () => {
     const s = session();
     s.push([op("write")]); s.push([op("move")]);
-    await s.saved("v2", 2);
+    await s.saved("v2", flat(s.history));
     await s.stepBack();
     expect(desk.posts.at(-1)).toMatchObject({ version: "v1", ops: [op("write")] });
   });

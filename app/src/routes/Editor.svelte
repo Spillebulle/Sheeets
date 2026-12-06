@@ -160,9 +160,9 @@
       const scanned = (got.scan_pages ?? 0) > 0;
       full = remembered(`sheeets.full.${id}`, scanned ? "0" : "1") === "1";
       zoom = Math.min(4, Math.max(1, Number(remembered("sheeets.editzoom", "1")) || 1));
-      // Every change of the history is kept on this device at once, under the version it is made on.
+      // Every change of the history is kept on this device, under the version it is made on, once the frame of the press is painted.
       const s: EditSession = new EditSession({ desk, drawing: null, base: version, history: loadDraft(localStorage, version.id),
-        onpush: (h) => saveDraft(localStorage, s.baseId, h) });
+        onpush: (h) => keepDraft(s.baseId, h) });
       s.view = view;
       session = s;
       const history = s.history;
@@ -227,6 +227,19 @@
   const queue = (work: () => unknown): Promise<unknown> => session ? session.queue(work) : Promise.resolve();
   const refresh = async (where: Where | null, changed = false): Promise<Preview | null> => session ? session.refresh(where, changed) : null;
   const quickly = async (): Promise<Preview | null | false> => session ? session.quickly() : null;
+  // The draft is written after the frame the press foretold is painted, as
+  // the press's work is posted: a write and its JSON are not in that frame.
+  let draft: { of: string; history: History } | null = null;
+  function keepDraft(of: string, h: History) {
+    const first = !draft;
+    draft = { of, history: h };
+    if (first) void painted().then(draftNow);
+  }
+  /** The draft waiting for a frame, written now. */
+  function draftNow() {
+    if (draft) saveDraft(localStorage, draft.of, draft.history);
+    draft = null;
+  }
   /** What a page is drawn from now: a version, and the edits on it. */
   const target = () => session!.target();
 
@@ -293,8 +306,9 @@
     try {
       const sent = ops, from = s.baseId;
       const made = await api.post<{ version: string; flags: unknown[]; bars: number }>(`/api/versions/${from}/edits`, { ops: sent });
+      draftNow();
       saveDraft(localStorage, from, emptyHistory());
-      await s.saved(made.version, sent.length);
+      await s.saved(made.version, sent);
       const keep = preview?.page ?? 1;
       // The 0.6.2 Save starts the history again on the version it made.
       s.rebased(made.version, emptyHistory());
