@@ -218,5 +218,7 @@ export function spannedOf(boxes: PageIndex["boxes"], through: number, unit: numb
   const spans = pageSpans(boxes, through), rects = spans.map((s) => spanRect(boxes, s.first, unit));
   const made = { through, unit, spans, rects };
   spanned.set(boxes, made);
+  // (for app/tools/mode-switch.mjs: none of these may fall inside the first entry into Check)
+  performance.mark?.("check spans worked out");
   return made;
 }

@@ -205,12 +205,21 @@ if (!old) {
   // Task 21: the first entry into Check and into Edit on a freshly loaded
   // piece, against the second.  On the owner's tablet the first Check was
   // slow and the later ones fast.  Times at x`cpu` from the press to the
-  // mode shown and a frame after it; each the slower of two loads.  Check
-  // keeps a looser bound: the first garbage collection after the open falls
-  // on whatever comes next (NOTES.md, "the owner's beta.5 run").
+  // mode shown and a frame after it.  Each load's first entry is held against
+  // its own second, and the bound is on the middle of those gaps: one load
+  // can be slow for reasons of the machine's own.  Measured on the PC, x6
+  // (NOTES.md, Task 21 B and its fix round): Edit's gap was 55 and 32 ms
+  // before the fix and 1-8 after, so it is held to 20.  Check's is not told
+  // apart by time any more (21-24 before, 21-36 after: what the fix took out
+  // is about 40 ms of script, and the rest swings as much), so what the fix
+  // did is checked instead, that the spans were worked out ahead and none at
+  // the entry, and the time is held only to 50.  A page turned first did not
+  // take Check's gap away, so no garbage collection is moved onto the turn.
   {
-    const firsts = { check: [], check2: [], edit: [], edit2: [], asked: [] };
-    for (let load = 0; load < 2; load++) {
+    const firsts = { check: [], check2: [], edit: [], edit2: [], asked: [], turned: [], turn: [], turned2: [], spans: [] };
+    // Loads 2 and 3 turn a page first, as a person's first press after
+    // opening usually is: what the first press pays then falls on the turn.
+    for (let load = 0; load < 4; load++) {
       const fresh = await context.newPage();
       const freshAsked = [];
       fresh.on("request", (r) => { const u = new URL(r.url()); if (u.pathname.startsWith("/api/")) freshAsked.push(u.pathname); });
@@ -233,26 +242,46 @@ if (!old) {
           const shown = () => m === "edit" ? !!document.querySelector(".piece[data-piece-mode='edit'] .spot.desk-row .page:not([data-drawn='0'])")
             : m === "check" ? !!document.querySelector(".piece[data-piece-mode='check'] [data-check]:not(.resting)") && !!document.querySelector(".piece[data-piece-mode='check'] .spot.seen .page:not([data-drawn='0'])")
             : !!document.querySelector(".piece[data-piece-mode='play'] .spot.seen .page:not([data-drawn='0'])");
+          const worked = () => performance.getEntriesByName("check spans worked out").length;
+          const ahead = worked();
           const began = performance.now();
           button.click();
-          const look = () => { if (shown()) requestAnimationFrame(() => done(performance.now() - began)); else requestAnimationFrame(look); };
+          const look = () => { if (shown()) requestAnimationFrame(() => done({ ms: performance.now() - began, ahead, during: worked() - ahead })); else requestAnimationFrame(look); };
           requestAnimationFrame(look);
         }), mode);
         await fresh.waitForTimeout(1500);
         firsts.asked.push(...freshAsked.slice(n));
-        return ms;
+        if (mode === "check" && ms) firsts.spans.push([ms.ahead, ms.during]);
+        return ms?.ms ?? null;
       };
+      if (load >= 2) {
+        const turn = (key) => fresh.evaluate((key) => new Promise((done) => { const began = performance.now(); document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); requestAnimationFrame(() => requestAnimationFrame(() => done(performance.now() - began))); }), key);
+        firsts.turn.push(await turn("PageDown")); await fresh.waitForTimeout(1500);
+        await turn("PageUp"); await fresh.waitForTimeout(1500);
+        firsts.turned.push(await into("check")); await into("play");
+        firsts.turned2.push(await into("check")); await into("play");
+        await fresh.close();
+        continue;
+      }
       firsts.check.push(await into("check")); await into("play");
       firsts.check2.push(await into("check")); await into("play");
       firsts.edit.push(await into("edit")); await into("play");
       firsts.edit2.push(await into("edit")); await into("play");
       await fresh.close();
     }
-    const mid = (list) => Math.round([...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]);
     console.log(`     first entries after a fresh load, x${cpu}, ms: Check ${firsts.check.map(Math.round).join(", ")} then ${firsts.check2.map(Math.round).join(", ")}; Edit ${firsts.edit.map(Math.round).join(", ")} then ${firsts.edit2.map(Math.round).join(", ")}`);
-    check("the first entry into Check after a fresh load fetches nothing and is within 150 ms of the second",
-      { requests: firsts.asked.filter((p) => /\/view\/|\/edit\/|\/scan\/|\/doubts|\/feedback|\/bars/.test(p)).length, within: mid(firsts.check) <= mid(firsts.check2) + 150 }, { requests: 0, within: true });
-    check("the first entry into Edit after a fresh load is within 50 ms of the second", mid(firsts.edit) <= mid(firsts.edit2) + 50, true);
+    console.log(`     with a page turned first (its turn, two frames: ${firsts.turn.map(Math.round).join(", ")}): Check ${firsts.turned.map(Math.round).join(", ")} then ${firsts.turned2.map(Math.round).join(", ")}`);
+    const gaps = (a, b) => a.map((x, i) => x - b[i]);
+    const middle = (list) => { const l = [...list].sort((a, b) => a - b), h = l.length / 2; return l.length % 2 ? l[Math.floor(h)] : (l[h - 1] + l[h]) / 2; };
+    const checkGap = middle([...gaps(firsts.check, firsts.check2), ...gaps(firsts.turned, firsts.turned2)]);
+    const editGap = middle(gaps(firsts.edit, firsts.edit2));
+    console.log(`     first less second, the middle of the loads: Check ${Math.round(checkGap)} ms, Edit ${Math.round(editGap)} ms`);
+    console.log(`     Check's spans worked out before each entry, and during it: ${firsts.spans.map(([a, d]) => `${a}/${d}`).join(" ")}`);
+    check("the first entry into Check after a fresh load fetches nothing and works out no spans, all worked out ahead",
+      { requests: firsts.asked.filter((p) => /\/view\/|\/edit\/|\/scan\/|\/doubts|\/feedback|\/bars/.test(p)).length, ahead: firsts.spans.every(([a]) => a > 0), during: firsts.spans.reduce((n, [, d]) => n + d, 0) },
+      { requests: 0, ahead: true, during: 0 });
+    check("the first entry into Check after a fresh load is within 50 ms of the second, in the middle of four loads", checkGap <= 50, true);
+    check("the first entry into Edit after a fresh load is within 20 ms of the second, in the middle of two loads", editGap <= 20, true);
   }
 
   // Task 9: the old addresses, the kept drawing, Check only with a scan, and
