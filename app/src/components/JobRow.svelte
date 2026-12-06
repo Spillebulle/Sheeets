@@ -39,7 +39,7 @@
         aria-label={`Read ${piece.title} again`}><RotateCw size={16} strokeWidth={1.5} /></button>
     {/if}
     {#if onrescan && !piece.job && !piece.current_version_id && !piece.unsent}
-      <button class="btn outline" onclick={onrescan} title="Read the original into notation">Read the music</button>
+      <button class="btn outline" onclick={onrescan} title="Read the original into notation.">Read the music</button>
     {/if}
     {#if ondelete}
       <button class="btn ghost icon" onclick={ondelete} title="Delete this piece"

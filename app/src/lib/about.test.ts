@@ -49,7 +49,7 @@ describe("what a doubt is about, in words", () => {
     expect(difference("C5@0+1", "D5@0+1")).toBe("The rhythm is the same and the pitch of 1 note differs.");
     expect(difference("C5@0+1 D5@1+1", "C5@0+0.5 D5@0.5+1")).toBe("The pitches are the same and the rhythm differs.");
     expect(difference("C5@0+1", "C5@0+2")).toBe("The pitches are the same and the note lengths differ.");
-    expect(difference("(empty)", "C5@0+1 D5@1+1")).toBe("The second reading has 2 notes more than the reading.");
+    expect(difference("(empty)", "C5@0+1 D5@1+1")).toBe("The second reading has 2 notes more.");
     expect(difference("x:C5@0+1", "C5@0+1")).toBe("The notes are the same, with another notehead.");
     expect(difference("C5@0+1", "(empty)", "the second engine")).toBe("The reading has 1 note more than the second engine.");
     expect(difference("(empty)", "(empty)")).toBe("");
@@ -118,6 +118,9 @@ describe("what a doubt is about, in words", () => {
     expect(of("rest-count-differs", "the reading has a rest of 4 bars here and the number over it on the original reads 1; the reading is unchanged").ask)
       .toBe("Does the original print 4, as the reading has?");
     expect(of("metre", "", "the reading says 3/4 from this bar").title).toBe("The time signature was set to 3/4.");
+    // front_matter.py writes "; the original's file name spells those words '...'" since the two names
+    expect(of("front-matter", "title read as 'Grnad Mrach' (read from the image, 0 % sure) and not written: the words were not read cleanly; the original's file name spells those words 'Grand March'").text)
+      .toContain("The original's file name suggests “Grand March”");
   });
 
   it("a warning is said once, without engines' names", () => {

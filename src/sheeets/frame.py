@@ -50,7 +50,7 @@ from . import witness
 
 KIND = "written-as-printed"
 PRINTED = "printed-signature"      # the kind `two_engines` lists signatures under
-SET_TIME = "set to the time signature the page prints"
+SET_TIME = "set to the time signature the original prints"
 CLOSED_UP = "gaps taken out"
 PLAIN = "tuplet taken out"
 SET_KEY = "set to the key signature the original prints"
@@ -396,19 +396,19 @@ def as_printed(tree: ET.ElementTree, spans: Sequence,
                 if _stated(measures[p][index])[0] is not None:
                     _write_time(measures[p][index], want, shown)
             say(PRINTED, index,
-                (f"the file had a {_text(stated)} time signature here and the page prints "
+                (f"the reading had a {_text(stated)} time signature here and the original prints "
                  f"{_text(want)}" if shown and sighted.get(index) == want else
-                 f"the file changed the time to {_text(stated)} here; the page prints no "
-                 f"change, and {_text(want)} is still in force") + ": the file now has that",
+                 f"the reading changed the time to {_text(stated)} here; the original prints no "
+                 f"change, and {_text(want)} is still in force") + ": the reading now has that",
                 SET_TIME)
         elif node is None and held is not None and want != held:
             shown = sighted.get(index) == want
             for p in range(len(parts)):
                 _write_time(measures[p][index], want, shown)
             say(PRINTED, index,
-                (f"the page prints a {_text(want)} time signature here, which the file did "
+                (f"the original prints a {_text(want)} time signature here, which the reading did "
                  f"not have" if shown else
-                 f"what the page prints is not known from here; the file's "
+                 f"what the original prints is not known from here; the reading's "
                  f"{_text(want)} is put back") + ": written in", SET_TIME)
         held = want
 
@@ -426,7 +426,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence,
                 if close_up(measure, divisions[p][index], want):
                     say(KIND, index,
                         f"written out to {_text(file_metre[index])} with gaps between its "
-                        f"notes; the notes as read add up to the {_text(want)} the page "
+                        f"notes; the notes as read add up to the {_text(want)} the original "
                         "prints, and the gaps were taken out", CLOSED_UP, part.get("id"))
             else:
                 unsigned = [str(number) for k, number in enumerate(mine)
@@ -435,7 +435,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence,
                                 for t in tokens[(row + k, index)])]
                 if unsigned and close_up(measure, divisions[p][index], want, plain=unsigned):
                     say(KIND, index,
-                        "the file wrote a tuplet here and copisteria saw no tuplet number "
+                        "the reading wrote a tuplet here and copisteria saw no tuplet number "
                         "or bracket printed in the bar; its notes at their printed values "
                         "fill the bar exactly, and are written plain", PLAIN, part.get("id"))
             row += len(mine)

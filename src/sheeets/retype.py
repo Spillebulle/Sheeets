@@ -152,7 +152,7 @@ class RetypeResult:
         state = "clean" if self.trustworthy else "needs proofreading"
         return (
             f"{self.part_name}: {self.measures_read} measures read by {self.engine}, "
-            f"{self.bars_in_scan} bars counted in the scan, "
+            f"{self.bars_in_scan} bars counted in the original, "
             f"{len(self.bad_measures)} measure(s) that do not add up — {state}"
         )
 
@@ -413,7 +413,7 @@ def retype(
         say(f"{lettered} rehearsal mark(s) read off the score and added")
     if named:
         line = (f"{named} marking(s) beside the staff were read and put in — "
-                f"instrument changes and the like; check them against the scan")
+                f"instrument changes and the like; check them against the original")
         say(line)
         warnings.append(line)
 
@@ -476,13 +476,13 @@ def retype(
 
     name_bars([c.number for c in checks if c.rest_and_notes],
               "bar(s) hold a whole-bar rest and written notes at once — the "
-              "scan may print them empty")
+              "original may print them empty")
     # The same loss wearing a disguise: the bar's rest in a second voice, the
     # invented notes in the first, and the arithmetic satisfied.  Rare on real
     # music — see `score_xml.check` for the count — so worth naming.
     name_bars([c.number for c in checks if c.voice_rests_alone],
               "bar(s) rest one voice right through while another plays — "
-              "check the scan is not simply empty there")
+              "check the original is not simply empty there")
 
     # 4. Set it again.
     say("engraving")
@@ -671,7 +671,7 @@ def _place_marks(tree, found: list[tuple[int, int, str]],
         placed.append((index, text))
     if buried:
         return 0, (f"{buried} rehearsal mark(s) of {len(placed)} would have landed "
-                   f"inside a multi-bar rest, which is not a bar the page prints; "
+                   f"inside a multi-bar rest, which is not a bar the original prints; "
                    f"none of this page's are used")
     tangled = any(b[0] <= a[0] for a, b in zip(placed, placed[1:]))
     if tangled:

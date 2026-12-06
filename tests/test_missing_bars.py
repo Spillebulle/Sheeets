@@ -164,7 +164,7 @@ def test_two_page_lines_written_as_one_system_are_named_as_a_break_not_placed(tm
     dets = [d for y in (240, 490, 740) for d in _staff(y, FOUR)]
     found = missing_bars.missing_bar_doubts(_broken(_score(11), {4}),
                                             [PageRead(1, 0, 11, 1)], _pages(tmp_path, dets))
-    assert "lines 2-3 of the page (bars 5-11) are one system in the file" in found[0]["detail"]
+    assert "lines 2-3 of the original (bars 5-11) are one system in the reading" in found[0]["detail"]
     assert "no break" in found[0]["detail"]
     assert found[0]["measure"] == 4
 
@@ -241,7 +241,7 @@ def test_the_bars_copisteria_dropped_are_named_with_a_candidate_fix(tmp_path):
     assert "after bar 3 (the end of line 1)" in detail
     assert "before bar 8 (the start of line 3)" in detail
     assert (found[0]["measure"], found[0]["number"]) == (2, "3")
-    assert any("1 bar the page prints after bar 3" in s for s in found[0]["suggestions"])
+    assert any("1 bar the original prints after bar 3" in s for s in found[0]["suggestions"])
     assert any("before bar 8" in s for s in found[0]["suggestions"])
     assert ET.tostring(tree.getroot()) == before
 

@@ -231,7 +231,7 @@ def _op_part(tree, op) -> Done:
     if name == called and "short" not in op:
         raise Refused("The instrument is called that already.")
     if score_part is None:
-        raise Refused("The file has no such part.")
+        raise Refused("The reading has no such part.")
     if len(parts) == 1:
         front_matter.set_field(tree, "part", name)
     score_part.find("part-name").text = name

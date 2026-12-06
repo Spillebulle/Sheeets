@@ -46,7 +46,7 @@ PUT_IN = "not-read-"
 
 _TUPLET = re.compile(r"tuplet_(\d+)$")
 # What is said of a tuplet the file writes where no figure was seen.
-UNPRINTED = ("the file writes a tuplet in this bar and copisteria saw no tuplet number or "
+UNPRINTED = ("the reading writes a tuplet in this bar and copisteria saw no tuplet number or "
              "bracket printed in it")
 
 

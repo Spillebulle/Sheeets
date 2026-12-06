@@ -429,7 +429,7 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
             rolled.update(id(n) for n in chord)
             was = _set(chord, sign.strokes)
             if was is not None:
-                changed[where].append(f"{_count(sign.strokes)} (the file had {was})")
+                changed[where].append(f"{_count(sign.strokes)} (the reading had {was})")
     _take_out(staves, measures, known, rolled, lost, changed)
     out = []
     for where in sorted({**changed, **lost}, key=lambda w: (w[0], w[2], w[1])):
@@ -483,7 +483,7 @@ def _take_out(staves, measures, known, rolled, lost, changed) -> None:
             notations.remove(ornaments)
         if not len(notations):
             note.remove(notations)
-        changed[where].append("a roll the page does not draw taken out")
+        changed[where].append("a roll the original does not draw taken out")
 
 
 # ---------------------------------------------------------------- between two notes
@@ -579,7 +579,7 @@ def write_between(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, 
                 if any(n is not None and n.find("notations/ornaments/tremolo[@type='start']")
                        is not None for n in notes):
                     continue
-                said = (f"the page draws a tremolo between two {kind[len('note_'):]} notes of "
+                said = (f"the original draws a tremolo between two {kind[len('note_'):]} notes of "
                         f"this bar ({found[0].strokes} bars between them)")
                 if _join(part, measure, bar.index, notes, found[0].strokes):
                     out.append({**_where(staves, bar, span.page), "kind": KIND,

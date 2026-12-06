@@ -59,7 +59,7 @@ export function difference(mine: string, theirs: string, other = "the second rea
   if (!a.length && !b.length) return "";
   if (a.length !== b.length) {
     const more = Math.abs(a.length - b.length);
-    return `${a.length > b.length ? "The reading" : capital(other)} has ${many(more, "note")} more than ${a.length > b.length ? other : "the reading"}.`;
+    return a.length > b.length ? `The reading has ${many(more, "note")} more than ${other}.` : `${capital(other)} has ${many(more, "note")} more.`;
   }
   const same = (of: (n: Note) => string) => a.map(of).sort().join(" ") === b.map(of).sort().join(" ");
   if (same((n) => n.pitch)) {
@@ -323,7 +323,7 @@ const SAY: Record<string, (detail: string, doubt: Asked) => Said> = {
     if (m) return {
       title: `Is the ${m[1] === "part" ? "name of the part" : m[1]} “${m[2]}”?`,
       text: join("It was read from the picture and did not look right, so it was left out of the reading.",
-        /file's name spells/.test(d) && words.length > 1 ? `The original's file name suggests “${words.at(-1)}”.` : "",
+        /file's name spells|file name spells/.test(d) && words.length > 1 ? `The original's file name suggests “${words.at(-1)}”.` : "",
         "You can write it in the piece's details."),
       ask: "Is it right to leave it out?",
     };
@@ -471,7 +471,7 @@ const PLAIN: Record<string, string> = {
   "noteheads-from-second-engine": "Look at the crosses and other special noteheads: some may not be on the original.",
   "detections-differ": "Something seen on the original did not end up in the reading, or the other way round.",
   "cut-off-line": "The picture ends in the middle of a line of music.",
-  "second-engine-wrote": "The usual reader divided the staves into players in another way on each page, so the whole file is the second engine's reading, and nothing has checked it.",
+  "second-engine-wrote": "The usual reader divided the staves into players in another way on each page, so the whole reading is the second engine's, and nothing has checked it.",
   "printed-signature": "Compare the time signature or key signature on the original with the reading's.",
   "rest-count-unread": "The original has the thick line of a long rest here, and the number over it could not be read. Every bar after it has too low a number in the reading.",
   "drawing-differs": "The notes drawn in the original were compared with the reading one by one, and this bar did not match.",

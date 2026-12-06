@@ -196,7 +196,7 @@ def bar_of(tree: ET.ElementTree, part_id: str | None, measure: int,
     part = next((p for p in tree.getroot().findall("part") if p.get("id") == part_id), None)
     measures = part.findall("measure") if part is not None else []
     if not 0 <= measure < len(measures):
-        raise Refused("The file has no such bar.")
+        raise Refused("The reading has no such bar.")
     if number is not None and measures[measure].get("number") != str(number):
         raise Refused("The bars have moved since this doubt was listed: the bar it names "
                       f"was bar {number} and is bar {measures[measure].get('number')} now.")

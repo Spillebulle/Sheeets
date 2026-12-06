@@ -93,14 +93,14 @@ def _parts(tree: ET.ElementTree) -> list[ET.Element]:
 def _part(tree: ET.ElementTree, part_id) -> ET.Element:
     found = next((p for p in _parts(tree) if p.get("id") == part_id), None)
     if found is None:
-        raise Refused("The file has no such part.")
+        raise Refused("The reading has no such part.")
     return found
 
 
 def _measure(part: ET.Element, index) -> ET.Element:
     measures = part.findall("measure")
     if not isinstance(index, int) or not 0 <= index < len(measures):
-        raise Refused("The file has no such bar.")
+        raise Refused("The reading has no such bar.")
     return measures[index]
 
 
@@ -1103,7 +1103,7 @@ def _even(tree: ET.ElementTree, index) -> list[ET.Element]:
         raise Refused("The parts of this file hold different numbers of bars, so a bar cannot "
                       "be put in or taken out of all of them at one place.")
     if not isinstance(index, int) or not 0 <= index < counts.pop():
-        raise Refused("The file has no such bar.")
+        raise Refused("The reading has no such bar.")
     return parts
 
 
@@ -1296,7 +1296,7 @@ def _op_time(tree, op) -> Done:
     for part in _parts(tree):
         measures = part.findall("measure")
         if not isinstance(index, int) or not 0 <= index < len(measures):
-            raise Refused("The file has no such bar.")
+            raise Refused("The reading has no such bar.")
         name = measures[index].get("number") or str(index + 1)
         attributes = _attributes(measures[index])
         for old in attributes.findall("time"):
@@ -1481,7 +1481,7 @@ def _op_movement(tree, op) -> Done:
     parts = _parts(tree)
     bars = parts[0].findall("measure") if parts else []
     if not isinstance(index, int) or not 0 <= index < len(bars):
-        raise Refused("The file has no such bar.")
+        raise Refused("The reading has no such bar.")
     first = parts[0].get("id")
     here = next((m for m in front_matter.movements(tree) if m["measure"] == index), None)
     name = _bar_name(bars[index], index)
@@ -1495,7 +1495,7 @@ def _op_movement(tree, op) -> Done:
         if here is None:
             raise Refused(f"No movement starts at {name}.")
         if not isinstance(to, int) or not 0 <= to < len(bars) or to == index:
-            raise Refused("A movement's start is moved to another bar of the file.")
+            raise Refused("A movement's start is moved to another bar of the reading.")
         if any(m["measure"] == to for m in front_matter.movements(tree)):
             raise Refused(f"A movement starts at {_bar_name(bars[to], to)} already.")
         front_matter.move_movement(tree, index, to)

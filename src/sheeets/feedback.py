@@ -594,13 +594,13 @@ def report(title: str, result: Score) -> str:
         lines.append(
             f"  bars: {result.staff_bars_right} right of {result.staff_bars}"
             + (f", {result.bars_missing} missing from the reading" if result.bars_missing else "")
-            + (f", {result.bars_extra} in the reading that the page does not print"
+            + (f", {result.bars_extra} in the reading that the original does not print"
                if result.bars_extra else ""))
         if result.heads_printed or result.heads_differ:
             lines.append(
                 f"  noteheads: {result.heads_printed_right} right of {result.heads_printed} "
                 f"printed other than normal; {result.heads_differ} of the right notes "
-                "have another head than the page")
+                "have another head than the original")
         if result.rolls_printed or result.rolls_differ:
             lines.append(
                 f"  rolls: {result.rolls_printed_right} right of {result.rolls_printed} printed; "
@@ -620,7 +620,7 @@ def report(title: str, result: Score) -> str:
                      "counted against their doubts, in no note count (the notes figure "
                      "leaves them out, so it is too kind by that much)")
     if result.unclear:
-        lines.append(f"  {result.unclear} bar(s) the page itself does not settle: left out")
+        lines.append(f"  {result.unclear} bar(s) the original itself does not settle: left out")
     if result.from_doubts.get("right"):
         lines.append(f"  {result.from_doubts['right']} bar(s) known only from a doubt answered "
                      "right: in the doubts' record, in no accuracy")

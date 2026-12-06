@@ -1417,5 +1417,5 @@ def take(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
             raise Refused("This bar's notes cannot be moved on their own: a grace note, a "
                           "clef inside the bar, or a voice shared with another staff.")
         return (f"bar {bar.measure.get('number') or measure + 1} now holds its notes at the "
-                "times the heads and beams on the page spell")
-    raise Refused("The page spells no other rhythm for this bar than the file has.")
+                "times the heads and beams on the original spell")
+    raise Refused("The original spells no other rhythm for this bar than the reading has.")

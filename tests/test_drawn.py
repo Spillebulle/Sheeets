@@ -752,6 +752,23 @@ def test_a_doubt_that_letters_were_left_out_is_answered_when_all_are_in_or_said_
     assert drawn.letters_all_in(tree, said + " (the page has: A B C)", drawn.refused(anew, 1))
     assert not drawn.letters_all_in(tree, said)
 
+
+def test_the_letters_a_reading_names_as_on_its_page_are_read_in_both_wordings(monkeypatch):
+    """`transcribe._place_letters` writes "(the original has: ...)" since the
+    two names; a doubt stored before says "(the page has: ...)".  Both are
+    read, and the new one straight from the writer's own output: when the
+    reader missed it, every placed letter left a false open doubt."""
+    from sheeets import retype, transcribe
+
+    tree = _with_marks(_score(*[QUARTERS] * 3), {0: "A", 2: "B"})
+    said = "2 rehearsal mark(s) are in a system whose bars could not be lined up"
+    monkeypatch.setattr(retype, "_place_marks", lambda *_a, **_k: (0, said))
+    doubts: list = []
+    transcribe._place_letters(tree, [(0, 0, "A"), (0, 2, "B")], set(), [], 0, doubts, lambda _line: None)
+    assert len(doubts) == 1 and "(the original has: A B)" in doubts[0].detail
+    assert drawn.letters_all_in(tree, doubts[0].detail)
+    assert drawn.letters_all_in(tree, said + " (the page has: A B)")
+
 # ------------------------------------------------------------ the hook
 
 

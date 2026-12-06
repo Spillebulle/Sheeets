@@ -551,7 +551,7 @@ def apply(tree: ET.ElementTree, spans: Sequence[Any], reading: Any,
 
     def how(item) -> str:
         if item.source == "pdf-text":
-            return "the file's own text"
+            return "the original's own text"
         return f"read from the image, {round(100 * item.confidence)} % sure"
 
     seen: set[str] = set()
@@ -576,7 +576,7 @@ def apply(tree: ET.ElementTree, spans: Sequence[Any], reading: Any,
         had = before.get(role, "")
         was = f"; the engine had read {had!r}" if had and had != value else ""
         if role == "title" and given_title.strip():
-            entry["why"] = "the piece was given a title; the page's was not written over it"
+            entry["why"] = "the piece was given a title; the original's was not written over it"
             if given_title.strip().casefold() != value.casefold():
                 doubt(f"the original prints the title {item.text!r} ({how(item)}); the reading keeps "
                       f"the title it was given, {given_title.strip()!r}", page=item.page,
@@ -598,7 +598,7 @@ def apply(tree: ET.ElementTree, spans: Sequence[Any], reading: Any,
             if named and named != value:
                 offers.insert(0, f"set the {role} to {named!r}")
                 entry["spelled"] = named
-                was += f"; the file's name spells those words {named!r}"
+                was += f"; the original's file name spells those words {named!r}"
             if "may be a roman numeral: " in item.why:      # the cleaned-up reading, second
                 offers.append(f"set the {role} to {item.why.split(': ', 1)[1]}")
             doubt(f"{role} read as {item.text!r} ({how(item)}) and not written: "

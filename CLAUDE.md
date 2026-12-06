@@ -984,6 +984,13 @@ the reading. Another engine's version is always qualified ("the second
 engine's reading"), never "the reading" alone. "Page" for a page of music
 stays (a page turn, the page shown, drawing on the page).
 
+One deliberate exception: the engine-difference details say "the reading at
+audiveris has ..." and "this file has ...". Python reads those words
+(`dropped_bars.py`, `two_engines.py`, `confirm._BARS`) and so does
+`lib/about.ts`, which says them to the person in the two names. Leave them
+unless every reader is changed with them; `test_naming.py`'s `READERS` holds
+each reader against its writer.
+
 Scope: every label, button, tooltip, notice and empty state in the app; every
 doubt text the server writes (`detail`, `resolved`, suggestions, `offers.SAID`,
 `choices.LABELS`) and the server's `HTTPException` and `ValueError` messages.
@@ -993,7 +1000,7 @@ before shows its details in the old words until it is read again, so
 `lib/about.ts` parses both wordings and says either in the new ones.
 
 Two guards keep it: `app/src/lib/naming.test.ts` (every string the app can
-show) and `tests/test_naming.py` (doubt texts and server notices). Each has an
+show) and `tests/test_naming.py` (doubt texts, notices and warnings: every string of a module that writes them, but progress lines, command-line help, log lines, regular expressions and the words a reader compares). Each has an
 allow-list, every entry a pattern and why; add to it only for a page of music
 or a file the app downloads.
 

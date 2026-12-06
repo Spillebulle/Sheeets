@@ -583,7 +583,7 @@ def _lift(staves, span, standing: list, way, under: bool | None,
         if match is None:       # nothing of the bar below was kept, or only its notes
             direction = _new(word.name, False, None)
             said.append(f"{word.name} put in under bar {new.get('number')}; it was read over bar "
-                        f"{old.get('number')}, on the staff below, and is not in the file")
+                        f"{old.get('number')}, on the staff below, and is not in the reading")
         else:
             direction = match.direction
             old.remove(direction)
@@ -741,7 +741,7 @@ def _page(staves, span, standing, way, certain: bool, unread: Sequence[Word],
     if moved or fresh or renamed or taken:
         said = [f"{len(found)} {what}: {', '.join(found)}" for found, what in (
             (moved, "moved"), (fresh, "put in"), (renamed, "read as another and set right"),
-            (taken, "taken out, which the page does not draw there")) if found]
+            (taken, "taken out, which the original does not draw there")) if found]
         out.append({"kind": KIND, "page": span.page, "resolved": DRAWN if certain else PLACED,
                     "suggestions": [],
                     "detail": f"the original {'draws' if certain else 'prints'} {len(standing)} "

@@ -486,7 +486,7 @@ def test_a_rhythm_that_cannot_be_read_costs_a_warning_and_not_the_frame(tmp_path
     warnings = []
     fresh, doubts, changed = two_engines.set_frame(tree, _page(1), folder, [], warnings=warnings)
     assert changed == 0 and _events(fresh) == _events(tree)
-    assert warnings == ["the rhythm of the bars was not read again from the page (no boxes)"]
+    assert warnings == ["the rhythm of the bars was not read again from the original (no boxes)"]
 
 
 def _short_by_an_eighth():

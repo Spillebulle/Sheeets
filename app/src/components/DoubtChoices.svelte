@@ -90,7 +90,7 @@
         onclick={(e) => { e.stopPropagation(); answer("right"); }}><kbd>1</kbd>{doubt.written === false ? "Not an instrument" : "Leave it as it is"}</button>
       <button class="btn outline" class:on={doubt.state === "unclear"} aria-pressed={doubt.state === "unclear"} disabled={busy}
         title="The original itself does not settle it: smudged, cut off or ambiguous. Left out of every count. (U)"
-        onclick={(e) => { e.stopPropagation(); answer("unclear"); }}><kbd>U</kbd>Page is unclear</button>
+        onclick={(e) => { e.stopPropagation(); answer("unclear"); }}><kbd>U</kbd>Original is unclear</button>
     </div>
   {:else if cards.length}
     <p class="ask">Which one matches the original?</p>
@@ -120,7 +120,7 @@
         onclick={(e) => { e.stopPropagation(); answer("wrong"); }}><kbd>0</kbd>Neither</button>
       <button class="btn outline" class:on={doubt.state === "unclear"} aria-pressed={doubt.state === "unclear"} disabled={busy}
         title="The original itself does not settle it: smudged, cut off or ambiguous. Left out of every count. (U)"
-        onclick={(e) => { e.stopPropagation(); answer("unclear"); }}><kbd>U</kbd>Page is unclear</button>
+        onclick={(e) => { e.stopPropagation(); answer("unclear"); }}><kbd>U</kbd>Original is unclear</button>
     </div>
   {:else if look}
     <p class="ask">{said.ask}</p>
@@ -133,7 +133,7 @@
         onclick={(e) => { e.stopPropagation(); answer("wrong"); }}><kbd>0</kbd>No, it is to fix</button>
       <button class="btn outline" class:on={doubt.state === "unclear"} aria-pressed={doubt.state === "unclear"} disabled={busy}
         title="The original itself does not settle it: smudged, cut off or ambiguous. Left out of every count. (U)"
-        onclick={(e) => { e.stopPropagation(); answer("unclear"); }}><kbd>U</kbd>Page is unclear</button>
+        onclick={(e) => { e.stopPropagation(); answer("unclear"); }}><kbd>U</kbd>Original is unclear</button>
     </div>
   {/if}
 

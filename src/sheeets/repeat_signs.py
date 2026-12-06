@@ -545,7 +545,7 @@ def unread_doubts(tree: ET.ElementTree, spans: Sequence,
                 elif sign is not None:
                     why = (f"copisteria's detector saw a bar-repeat sign here ({sign.cls} "
                            f"{sign.conf:.2f}) and its reading set it aside; the bar is empty "
-                           "in the file")
+                           "in the reading")
                 else:
                     why = ("nothing was read in this bar, no note and no rest, on a page "
                            "where copisteria saw bar-repeat signs; it follows "
@@ -670,7 +670,7 @@ def repeat_previous(tree: ET.ElementTree, part_id: str | None, measure: int,
         raise Refused("A bar is written out as the bar before only in a part of one staff.")
     measures = part.findall("measure")
     if not 0 <= measure < len(measures):
-        raise Refused("The file has no such bar.")
+        raise Refused("The reading has no such bar.")
     bar = measures[measure]
     if _of_staff(bar, 1) or bar.find("attributes/measure-style/multiple-rest") is not None:
         raise Refused("This bar is no longer empty, so nothing is written over it.")

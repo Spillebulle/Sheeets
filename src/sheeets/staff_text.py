@@ -976,7 +976,7 @@ def place(lines: Sequence[Printed], staves: Sequence[tuple[float, float]],
         if f not in near and f[1] != "rehearsal" and f[0].box[1] > head and not _sideways(f[0]) \
                 and not _FOOT.search(f[0].text) and not (weak and weak(f[0])):
             out.append(Placed(f[0], f[1], f[3], None, None, staff=None,
-                              why="it stands at no staff that was found on the page"))
+                              why="it stands at no staff that was found on the original"))
     for line, kind, staff, above, _far in sorted(near, key=lambda f: (f[0].box[1], f[0].box[0])):
         marks = [n[0] for n in near if n[2] == staff and (n[0].unit or n[0].under is not None)]
         flush = any(abs(m.box[0] - line.box[0]) < 0.3 * line.size and _one_weight(m, line)
@@ -986,8 +986,8 @@ def place(lines: Sequence[Printed], staves: Sequence[tuple[float, float]],
         out.append(Placed(line, kind, above, bar.row if known else None,
                           bar.measure if known else None, staff=staff,
                           why="" if known else
-                          "it stands over a bar the first engine's reading of the page "
-                          "could not be lined up with the file's"))
+                          "it stands over a bar the first engine's reading of the original "
+                          "could not be lined up with the reading's"))
     return out
 
 
@@ -1091,7 +1091,7 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
                 part, number = on[item.row]
             measures = part.findall("measure") if part is not None else []
             if part is None or item.measure >= len(measures):
-                item.why = item.why or "its bar is not in the file"
+                item.why = item.why or "its bar is not in the reading"
                 entry["why"] = item.why
                 seen["not_written"] += 1
                 lost.append(shown(line))
@@ -1100,7 +1100,7 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
             entry["part"] = part.get("id", "")
             already = _stated(measure)
             if line.scanned and _said_already(line, already):
-                entry["why"] = "already in the file"
+                entry["why"] = "already in the reading"
                 seen["already"] += 1
                 continue
             if line.unsure:
@@ -1116,13 +1116,13 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
                 offered.append((item.measure, shown(line)))
                 continue
             if item.kind == "rehearsal" and "rehearsal:" + line.text.strip() in already:
-                entry["why"] = "already in the file"
+                entry["why"] = "already in the reading"
                 seen["already"] += 1
                 continue
             many = len([s for s in staves if s[0] is part]) > 1
             made = direction(line, item.kind, item.above, number if many else None, already)
             if made is None:
-                entry["why"] = "already in the file"
+                entry["why"] = "already in the reading"
                 seen["already"] += 1
                 continue
             if made.find("direction-type/metronome") is not None:

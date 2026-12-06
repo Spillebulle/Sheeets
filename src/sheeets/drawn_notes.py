@@ -34,8 +34,8 @@ from . import drawn, drawn_bars, frame, one_line, rhythm, ruled, stems, vector, 
 KIND = frame.KIND
 CLEF = "clef written as the original draws it"
 VALUED = drawn_bars.VALUED
-NOTE_PUT_IN = "a note written in as the page draws it"
-BEAMED = "beams written as the page draws them"
+NOTE_PUT_IN = "a note written in as the original draws it"
+BEAMED = "beams written as the original draws them"
 PERCUSSION = ("percussion", 2, 0)
 _CLEF = re.compile(r"clef_([GFC])(\d)(?:_(8|15)([ab]))?$")
 _STEPS = "CDEFGAB"
@@ -829,11 +829,11 @@ def _values(tree: ET.ElementTree, part: ET.Element, rows: Sequence[Sequence[Here
         metre = here.metre
         out.append(_fields(
             part, here,
-            "the stems, beams, flags, rests and tuplet numbers the page draws in this bar fill "
-            f"its {metre[0]}/{metre[1]} exactly in one way, and the file had it otherwise: each "
+            "the stems, beams, flags, rests and tuplet numbers the original draws in this bar fill "
+            f"its {metre[0]}/{metre[1]} exactly in one way, and the reading had it otherwise: each "
             "note is written at the value drawn"
             + (f" ({told})" if (told := _told(here.read, measures[here.index], sorted(missing)))
-               else "") + f".  The file held {was[here.index]}",
+               else "") + f".  The reading held {was[here.index]}",
             NOTE_PUT_IN if missing else VALUED))
     return out
 
@@ -882,8 +882,8 @@ def _fermatas(part: ET.Element, rows: Sequence[Sequence[Here]], classes: Mapping
                 continue
             drawn._add_fermata(here.file[k])
             what = "rest" if here.read.columns[k].rest is not None else "note"
-            out.append(_fields(part, here, f"the page draws a fermata over a {what} of this bar and "
-                                           "the file had none: written on it", drawn.FERMATA_DRAWN))
+            out.append(_fields(part, here, f"the original draws a fermata over a {what} of this bar and "
+                                           "the reading had none: written on it", drawn.FERMATA_DRAWN))
     return out
 
 

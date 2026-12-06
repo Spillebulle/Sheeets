@@ -476,7 +476,7 @@ def _range(tree: ET.ElementTree, op: dict):
     where it ends as (bar, place in the bar), and whether it is whole bars."""
     every = staves(tree)
     if not every:
-        raise Refused("The file has no music.")
+        raise Refused("The reading has no music.")
     lead = op.get("part", every[0][0].get("id"))
 
     def staff_of(part_id, staff) -> int:

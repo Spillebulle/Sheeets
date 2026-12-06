@@ -180,7 +180,7 @@ def find(tree: ET.ElementTree, other: ET.ElementTree, settled: set[tuple[str, in
                                          "what an engine reads worst"))
                     continue
                 if any((part_id, j) not in settled for j in run):
-                    refused.append((one, f"{SECOND}'s readings of the page did not agree on it"))
+                    refused.append((one, f"{SECOND}'s readings of the original did not agree on it"))
                     continue
                 if any(j >= len(sound) or not sound[j] for j in run):
                     refused.append((one, f"as {SECOND} read it, it does not add up"))
@@ -189,7 +189,7 @@ def find(tree: ET.ElementTree, other: ET.ElementTree, settled: set[tuple[str, in
                 if any(b[j].time != frame.time or b[j].clef != frame.clef
                        or (b[j].key or 0) != (frame.key or 0) for j in run):
                     refused.append((one, f"{SECOND} read it under another clef, key or time "
-                                         "signature than the file has there"))
+                                         "signature than the reading has there"))
                     continue
                 before, after = run[0] - 1, run[-1] + 1
                 before_sure = at == 0 if before < 0 else \
@@ -385,7 +385,7 @@ def put_in(tree: ET.ElementTree, other: ET.ElementTree, settled: set[tuple[str, 
                            "also comes out of it as an empty bar")
             fixes = [f"take this bar out again: {FIRST} did not write it"]
             if empty and j not in marked:
-                fixes.append("repeat the bar before, if the page prints a bar-repeat sign here")
+                fixes.append("repeat the bar before, if the original prints a bar-repeat sign here")
             doubts.append(Doubt(KIND, detail, page=one.page, part=part_id, measure=index,
                                 number=number, suggestions=fixes, resolved=PUT_IN))
         start += len(one.sources)
@@ -542,7 +542,7 @@ def take_out(tree: ET.ElementTree, doubts: list[dict], index: int) -> tuple[str,
 
     doubt = doubts[index]
     if not still_put_in(doubt):
-        raise Refused("This is not a bar that was put in and is still in the file.")
+        raise Refused("This is not a bar that was put in and is still in the reading.")
     part = _one_staff(tree, doubt.get("part"))
     at = doubt["measure"]
     bar_of(tree, doubt.get("part"), at, doubt.get("number"))
@@ -634,9 +634,9 @@ def put_in_chosen(tree: ET.ElementTree, other: ET.ElementTree, doubts: list[dict
             runs.append(spare(to_other[host] + 1, 1))
     run = next((r for r in runs if r and "; ".join(_say(b[j]) for j in r) == notes), None)
     if run is None:
-        raise Refused("The second engine's reading has no bar beside this one that the file "
+        raise Refused("The second engine's reading has no bar beside this one that the reading "
                       "lacks and that holds the notes this doubt offered: the bar may be in "
-                      "the file already.")
+                      "the reading already.")
     rests = _in_multi_rest(others[0])
     if any(j in rests or b[j].span != 1 for j in run):
         raise Refused("The bar offered is part of a multi-bar rest, whose length has to be "

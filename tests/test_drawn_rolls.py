@@ -161,7 +161,7 @@ def test_a_z_across_a_stem_is_an_unmeasured_roll_and_not_two_strokes(write):
     layer = _layer([_glyph(ZED, 148, 140), _glyph(HEAD, 155, 115)], [_stem(155, 115, 150)])
     found = write(tree, layer, [_bar(0, [_token("note_quarter", 162, 115)])])
     assert _marks(tree) == [("unmeasured", "0")]
-    assert "the file had 2 strokes" in found[0]["detail"]
+    assert "the reading had 2 strokes" in found[0]["detail"]
 
 
 def test_a_character_stacked_like_strokes_that_is_no_bar_is_no_roll(write):

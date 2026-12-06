@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-OLD = re.compile(r"\b(scans?|scanned|the page|the PDF|the (uploaded )?file|(the )?transcription|the result)\b", re.I)
+OLD = re.compile(r"\b(scans?|scanned|the page|the PDF|the (uploaded )?file|whole file|(the )?transcription|the result)\b", re.I)
 
 ALLOWED: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bpage turns?\b", re.I), "a page of music is turned; it is not the original"),
@@ -87,7 +87,8 @@ def shown_texts(source: str, filename: str) -> list[tuple[int, str]]:
     out: list[tuple[int, str]] = []
     consts: dict[str, ast.expr] = {}
     for node in tree.body:
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)                 and isinstance(node.value, (ast.Constant, ast.JoinedStr, ast.BinOp)):
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) \
+                and isinstance(node.value, (ast.Constant, ast.JoinedStr, ast.BinOp)):
             consts[node.targets[0].id] = node.value
     walk = lambda n: _texts(n, seen, out, consts)  # noqa: E731
     for node in tree.body:
@@ -122,6 +123,95 @@ def shown_texts(source: str, filename: str) -> list[tuple[int, str]]:
     return sorted((line, t) for line, t in out if " " in t.strip() or t[:1].isupper())
 
 
+#: A module whose source holds one of these writes doubts, notices or warnings,
+#: and every string in it is read (`module_texts`), not only the ones
+#: `shown_texts` can tell are shown: texts reach a doubt through helper
+#: calls, locals built in pieces and lists, which no rule can follow.
+WRITES_SHOWN = re.compile(r"Doubt\(|\"detail\"|detail=|\.detail\b|\"resolved\"|resolved=|Refused\(|HTTPException\(|"
+                          r"warnings\.append\(|\"suggestions\"|suggestions=")
+
+#: Calls whose strings are not shown in the app, each with why.
+NOT_SHOWN_CALLS: dict[str, str] = {
+    "print": "the command line's own output, not the app",
+    "add_argument": "command-line help",
+    "add_parser": "command-line help",
+    "ArgumentParser": "command-line help",
+    "compile": "a regular expression: what is read, not what is said",
+    "search": "a regular expression",
+    "match": "a regular expression",
+    "fullmatch": "a regular expression",
+    "findall": "a regular expression",
+    "finditer": "a regular expression",
+    "sub": "a regular expression",
+    "split": "a regular expression or a separator",
+    "startswith": "a reader of stored text: it must keep the words a stored doubt has",
+    "endswith": "a reader of stored text",
+    "debug": "the server's log", "info": "the server's log", "warning": "the server's log",
+    "error": "the server's log", "exception": "the server's log",
+    "findtext": "a MusicXML path", "find": "a MusicXML path", "findall_": "a MusicXML path", "iter": "a MusicXML path",
+}
+
+
+def _docstrings(tree: ast.AST) -> set[int]:
+    out = set()
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.body:
+            first = node.body[0]
+            if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
+                out.add(id(first.value))
+    return out
+
+
+def module_texts(source: str, filename: str) -> list[tuple[int, str]]:
+    """Every string in a module that writes shown texts, but docstrings, the
+    calls in `NOT_SHOWN_CALLS`, the progress lines (`say(...)`, unless the module
+    defines its own `say`: `server/progress.py` reads them and
+    `tests/test_server_progress.py` pins them), the strings a comparison
+    holds (`"..." in d.detail`, `== "..."`: readers of stored doubts must keep
+    the old words), keys and subscripts."""
+    if not WRITES_SHOWN.search(source):
+        return []
+    tree = ast.parse(source, filename)
+    skip = _docstrings(tree)
+
+    def hide(node: ast.AST) -> None:
+        for n in ast.walk(node):
+            skip.add(id(n))
+
+    # `say` is the progress line everywhere but inside a function that defines
+    # its own (`frame.py`'s and `two_engines.py`'s write doubts), where it is read.
+    def progress_lines(node: ast.AST, own: bool) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            own = own or any(isinstance(n, ast.FunctionDef) and n.name == "say" for n in node.body)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "say" and not own:
+            hide(node)
+        for child in ast.iter_child_nodes(node):
+            progress_lines(child, own)
+
+    progress_lines(tree, False)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            if _name(node.func) in NOT_SHOWN_CALLS:
+                hide(node)
+            for k in node.keywords:
+                if k.arg == "help":
+                    hide(k.value)
+        elif isinstance(node, ast.Compare):
+            hide(node)
+        elif isinstance(node, ast.Subscript):
+            hide(node.slice)
+        elif isinstance(node, ast.Dict):
+            for k in node.keys:
+                if k is not None:
+                    hide(k)
+    out: list[tuple[int, str]] = []
+    seen: set[int] = set(skip)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.JoinedStr, ast.Constant)) and id(node) not in seen:
+            _texts(node, seen, out)
+    return sorted((line, t) for line, t in out if " " in t.strip() or t[:1].isupper())
+
+
 def old_words(text: str) -> list[str]:
     """The old names in `text` that no allow-list entry covers."""
     for pattern, _why in ALLOWED:
@@ -149,12 +239,89 @@ def test_a_page_of_music_is_not_the_original():
     assert old_words("Bar 509: the file has E sharp") == ["the file"]
 
 
+def test_every_string_of_a_module_that_writes_doubts_is_read_but_progress_help_and_readers():
+    src = (
+        'def check(tree, say):\n'
+        '    """The file, said in a docstring."""\n'
+        '    why = "the file had none"\n'
+        '    say("page 1 read (the page)")\n'
+        '    if "the file has" in d.detail:\n'
+        '        raise Refused("The file has no such bar.")\n'
+        '    found.append({"detail": f"{why}; written"})\n'
+        'parser.add_argument("--x", help="the page to read")\n'
+    )
+    assert [t for _, t in module_texts(src, "x.py")] == ["the file had none", "The file has no such bar.", "{}; written"]
+    assert module_texts('print("the file")', "x.py") == []          # writes no doubt: not read
+
+
+def test_a_function_s_own_say_writes_a_doubt_and_is_read():
+    src = 'def frame(found):\n    def say(kind, detail):\n        found.append({"detail": detail})\n    say("k", "the file had 3/4")\n'
+    assert [t for _, t in module_texts(src, "x.py")] == ["the file had 3/4"]
+
+
 def test_no_doubt_text_or_server_notice_uses_an_old_name():
-    paths = [*(ROOT / "src" / "sheeets").rglob("*.py"), ROOT / "app" / "src" / "desk" / "boot.py"]
-    found = [
-        f"{p.relative_to(ROOT).as_posix()}:{line} {text}"
-        for p in paths
-        for line, text in shown_texts(p.read_text(encoding="utf-8"), str(p.relative_to(ROOT)))
-        if old_words(text)
-    ]
+    paths = [p for p in (ROOT / "src" / "sheeets").rglob("*.py") if "web" not in p.parts]
+    paths.append(ROOT / "app" / "src" / "desk" / "boot.py")
+    found = []
+    for p in paths:
+        source, name = p.read_text(encoding="utf-8"), str(p.relative_to(ROOT))
+        for line, text in sorted({*shown_texts(source, name), *module_texts(source, name)}):
+            if old_words(text):
+                found.append(f"{p.relative_to(ROOT).as_posix()}:{line} {text}")
     assert found == []
+
+
+def _writes(module: str) -> list[str]:
+    """Every text `module` can write, each as a pattern: its holes match anything."""
+    source = (ROOT / "src" / "sheeets" / module).read_text(encoding="utf-8")
+    seen: set[int] = set()
+    out: list[tuple[int, str]] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.JoinedStr, ast.Constant)):
+            _texts(node, seen, out)
+    return [".+?".join(re.escape(part) for part in text.split("{}")) for _, text in out if text.strip()]
+
+
+#: Code that reads a doubt's words, the module that writes them, and a text
+#: of the shape it reads.  The text must be one the writer can write (a
+#: string of the writer, holes and all, is found in it) and one the reader
+#: reads.  A renamed word that breaks a reader fails here, as
+#: `drawn.letters_all_in` did once: it kept "(the page has:" after
+#: `transcribe` began to write "(the original has:".
+READERS = [
+    ("drawn.letters_all_in", "transcribe.py", r"\(the (?:page|original) has: ([^)]*)\)",
+     "2 rehearsal mark(s) could not be placed (the original has: A B)"),
+    ("dropped_bars.put_in", "missing_bars.py", r"about (\d+) bars? of this page",
+     "copisteria's file holds 3 bars from page 1, and its own detections show 5 on the original (x): "
+     "about 2 bars of this page may be missing from the reading"),
+    ("drawn_bars (time signature answered)", "two_engines.py", r"\d/\d+ time signature|changes the time to",
+     "the reading has a 3/4 time signature here; the original prints 4/4"),
+    ("two_engines.close_letters", "drawn.py", r"rehearsal mark\(s\) (.+?) are drawn on this page",
+     "rehearsal mark(s) F G are drawn on this page over a place the reading has no known bar for "
+     "(a bar may be missing there); not written"),
+    ("drawn_whole.settle", "drawn_notes.py", r" clef in the middle of the line",
+     "the original draws a bass clef in the middle of the line, for bar 3, and the reading has them under the "
+     "treble clef; the notes of bar 3 could not be held against the heads drawn, so nothing was changed"),
+    ("confirm._OF_NOTES", "witness.py", r"different notes here|writes a tuplet in this bar|saw a tuplet",
+     "copisteria's reading of the original has different notes here from its file"),
+    ("confirm._BARS", "two_engines.py", r"this file has (\d+) bars of rest here",
+     "this file has 4 bars of rest here where the reading at audiveris has a bar's rest"),
+    ("dropped_bars / two_engines (a bar the second engine has)", "two_engines.py",
+     r"^the reading at audiveris has \d+ bar\(s\) .* this one that this file does not",
+     "the reading at audiveris has 1 bar(s) just before this one that this file does not: x"),
+    ("two_engines (staves counted differently)", "two_engines.py", r"^the two engines found",
+     "the two engines found 2 and 3 staves"),
+    ("drawn.refused", "drawn.py", r"^write in the rehearsal letter\(s\) ", "write in the rehearsal letter(s) C"),
+    ("offers (repeat the bar before)", "repeat_signs.py", r"^repeat the previous bar \(bar (\S+)\)",
+     "repeat the previous bar (bar 12): a bar-repeat sign"),
+]
+
+
+def test_every_reader_of_a_doubt_s_words_reads_what_its_writer_writes():
+    for reader, writer, reads, text in READERS:
+        read = re.search(reads, text)
+        assert read, f"{reader} does not read the example given for it"
+        # Some one string of the writer must hold the words the reader looks for.
+        written = [m for w in _writes(writer) for m in [re.search(w, text)] if m]
+        assert any(m.start() <= read.start() and read.end() <= m.end() for m in written), \
+            f"{writer} writes nothing {reader} reads: {text!r}"

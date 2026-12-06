@@ -1060,7 +1060,7 @@ def _first_page(head, lines, detected, left, right, used, item, reading, heading
         item("title", title, sure=clear and bool(centred),
              why="" if clear and centred else
              ("another line is as large: " + "; ".join(repr(r.text) for r in rivals) if rivals
-              else "no line stands in the middle of the page; this is the largest"))
+              else "no line stands in the middle of the original; this is the largest"))
         for rival in rivals:
             item("other", rival, sure=False, why="as large as the title")
             take(rival)

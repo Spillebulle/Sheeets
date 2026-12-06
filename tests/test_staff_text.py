@@ -414,7 +414,7 @@ def test_words_off_a_scan_that_the_bar_nearly_says_already_are_not_said_twice():
             '</direction>')
     tree = _file(extra={1: said})
     _tree, _doubts, block = _write([_line("Allegro con brio", 320, 180, scanned=True)], tree)
-    assert block["items"][0]["why"] == "already in the file"
+    assert block["items"][0]["why"] == "already in the reading"
 
 
 def test_a_scan_changes_no_rehearsal_letter():

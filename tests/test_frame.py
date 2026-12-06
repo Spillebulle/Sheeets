@@ -675,7 +675,7 @@ def test_a_frame_that_cannot_be_checked_costs_a_warning_not_the_reading(scan, tm
         second=Canned({"page001": page([bar])}), readings=["plain"],
         workdir=tmp_path / "work", preview=False)
     assert result.measures == 1
-    assert any("what the page prints" in w and "no such token" in w for w in result.warnings)
+    assert any("what the original prints" in w and "no such token" in w for w in result.warnings)
 
 
 def test_a_bar_the_two_readings_wrote_under_different_times_is_not_taken():

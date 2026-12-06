@@ -436,19 +436,19 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                                       f"line having {' and '.join(names)} too")})
         said, offered = [], []
         if unsure[CROSS]:
-            said.append("the page prints a cross notehead that nothing else here "
+            said.append("the original prints a cross notehead that nothing else here "
                         f"confirms at {_say(unsure[CROSS])}")
             offered.append(f"x at {_say(unsure[CROSS])}")
         if unsure[ROUND]:
-            said.append("the page prints an ordinary head where the file has a cross "
+            said.append("the original prints an ordinary head where the reading has a cross "
                         f"at {_say(unsure[ROUND])}")
             offered.append(f"normal at {_say(unsure[ROUND])}")
         if unsure[TRIANGLE]:
-            said.append("the page prints a triangle notehead, point down, that nothing "
+            said.append("the original prints a triangle notehead, point down, that nothing "
                         f"else here confirms at {_say(unsure[TRIANGLE])}")
             offered.append(f"{TRIANGLE} at {_say(unsure[TRIANGLE])}")
         if unsure[OTHER]:
-            said.append("the page prints a black head that is neither ordinary nor a "
+            said.append("the original prints a black head that is neither ordinary nor a "
                         f"cross at {_say(unsure[OTHER])}")
         if said:
             out.append({**where, "kind": UNSURE, "suggestions": offered, "resolved": "",

@@ -45,12 +45,12 @@ from xml.etree import ElementTree as ET
 from . import drawn, frame, missing_bars, rhythm, ruled, vector, witness
 
 KIND = frame.KIND
-COUNTED = "rest count written as the page draws it"
-PUT_IN = "put in as the page draws it"
-CUT = "cut where the page draws the barline"
-TIMED = "time signature written as the page draws it"
+COUNTED = "rest count written as the original draws it"
+PUT_IN = "put in as the original draws it"
+CUT = "cut where the original draws the barline"
+TIMED = "time signature written as the original draws it"
 VALUED = "written at the printed note values"
-MARKED = "repeat sign marked as the page draws it"
+MARKED = "repeat sign marked as the original draws it"
 REPEAT = "multi-bar-repeat"
 HEAD_UNREAD = "head-not-read"
 SMALL = 0.85                # of the size of the bar's other heads: a grace note's
@@ -608,16 +608,16 @@ def _heads_unread(placed: Placed, measure: ET.Element, classes: Mapping[ruled.Ke
     ordered = sorted(heads, key=lambda g: g.x)
     what = ", ".join(("small head " if g.size < SMALL * usual else "head ") + str(k + 1)
                      for k, g in enumerate(ordered) if any(g is o for o in free))
-    fixes = ["write the missing note in from the page"]
+    fixes = ["write the missing note in from the original"]
     if hole:
         at = Fraction(0)
         for event in hole:
             if event.hole:
-                fixes = [f"write the missing note in from the page: {event.value} at beat "
+                fixes = [f"write the missing note in from the original: {event.value} at beat "
                          f"{float(at) + 1:g}, with which the bar fills {metre[0]}/{metre[1]}"]
             at += event.length
-    return (f"the page draws {len(heads)} heads in this bar and the file has {len(notes)} "
-            f"notes: {what} from the left, in the PDF's own drawing, has no note here.  No "
+    return (f"the original draws {len(heads)} heads in this bar and the reading has {len(notes)} "
+            f"notes: {what} from the left, in the original's own drawing, has no note here.  No "
             "reading holds it, so nothing was put in", "", fixes)
 
 
@@ -811,8 +811,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                     whole.discard(line.page)
                     doubts.append(_bar_fields(
                         line.page, part, measures[min(one.before, len(measures) - 1)], missing_bars.KIND,
-                        f"the page draws {len(line.bars)} bars in {where}, and the file has none "
-                        f"for number {k + 1} of them (bar {number} as the page counts): "
+                        f"the original draws {len(line.bars)} bars in {where}, and the reading has none "
+                        f"for number {k + 1} of them (bar {number} as the original counts): "
                         + (f"{len(notes)} note(s) are drawn in it that no reading holds in a bar "
                            "of its own" if notes else "what stands in it is not known")
                         + ".  Nothing was put in, so the bars after it are numbered too low",
@@ -841,17 +841,17 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                     what = f"a rest of {count} bars" if count > 1 else "a bar of rest"
                     doubts.append(_bar_fields(
                         line.page, part, fresh[0], KIND,
-                        f"{what}: the page draws it in {where} and the file had no bar there; "
+                        f"{what}: the original draws it in {where} and the reading had no bar there; "
                         "put in.  The barlines"
                         + (", the thick line and the number over it" if count > 1 else "")
-                        + " are drawn in the PDF, and the bar numbers the page prints add up "
+                        + " are drawn in the original, and the bar numbers the original prints add up "
                           "with it", PUT_IN))
                 continue
             measure = measures[index]
             if not one.cut and _no_repeat(measure, one, layers[line.page], classes):
                 doubts.append(_bar_fields(
                     line.page, part, measure, KIND,
-                    "the file opened a repeat at this bar and the page draws no thick line of a "
+                    "the reading opened a repeat at this bar and the original draws no thick line of a "
                     "repeat sign at its head: the repeat is taken out", drawn.REPEAT_NOT_DRAWN))
             if one.cut:
                 continue                   # cut off below, with the bar it was read in
@@ -869,7 +869,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                     whole.discard(line.page)
                     doubts.append(_bar_fields(
                         line.page, part, measure, missing_bars.KIND,
-                        f"the page draws {len(over)} bars here, in {where}, and the file holds "
+                        f"the original draws {len(over)} bars here, in {where}, and the reading holds "
                         "them as one; its notes could not be given to them one for one, so it "
                         "was not cut and the bars after it are numbered too low",
                         suggestions=[f"cut this bar into {len(over)} at the barlines drawn"]))
@@ -887,7 +887,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                     alike.append((events(other, classes)[0], _groups(bar)[:-1]))
                 doubts.append(_bar_fields(
                     line.page, part, measure, KIND,
-                    f"the page draws {len(over)} bars here, in {where}, and the file held their "
+                    f"the original draws {len(over)} bars here, in {where}, and the reading held their "
                     "notes as one bar: cut where the barline is drawn, each note in the bar its "
                     "head stands in, at its printed value; none was added or left out", CUT))
                 continue
@@ -897,8 +897,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                 doubts.append(_bar_fields(
                     line.page, part, measure, KIND,
                     (f"a rest of {one.bar.count} bars" if one.bar.count > 1 else "one bar of rest")
-                    + f": the page draws it in {where} and the file held a rest of {held}; "
-                    f"{held - one.bar.count} bar(s) of rest taken out.  The bar numbers the page "
+                    + f": the original draws it in {where} and the reading held a rest of {held}; "
+                    f"{held - one.bar.count} bar(s) of rest taken out.  The bar numbers the original "
                     "prints add up with it", COUNTED))
                 held = one.bar.count
             if one.bar.count > 1 and not notes and _silent(measure) and ticks is not None:
@@ -915,10 +915,10 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                     short[id(measure)] = [*measures[index:index + held], *extra]
                     doubts.append(_bar_fields(
                         line.page, part, measure, KIND,
-                        f"a rest of {one.bar.count} bars: the page draws one bar here, in "
-                        f"{where}, with {one.bar.count} over it, and the file held "
+                        f"a rest of {one.bar.count} bars: the original draws one bar here, in "
+                        f"{where}, with {one.bar.count} over it, and the reading held "
                         + ("one" if held == 1 else f"a rest of {held}")
-                        + f"; {len(extra)} bar(s) added.  The bar numbers the page prints add "
+                        + f"; {len(extra)} bar(s) added.  The bar numbers the original prints add "
                           "up with it", COUNTED,
                         ["one bar of rest, as the first engine wrote it"] if held == 1 else []))
                 elif held > one.bar.count:
@@ -953,8 +953,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             if _rest_too_many(measure, one, len(rests), classes, ticks):
                 doubts.append(_bar_fields(
                     line.page, part, measure, KIND,
-                    f"the page draws {metre[0]}/{metre[1]} here and the file's bar was longer by "
-                    f"a rest at its end; the page draws {len(rests)} rest(s) in it and the file "
+                    f"the original draws {metre[0]}/{metre[1]} here and the reading's bar was longer by "
+                    f"a rest at its end; the original draws {len(rests)} rest(s) in it and the reading "
                     f"had {len(rests) + 1}.  The last is taken out and the bar fills the metre",
                     VALUED))
                 continue
@@ -970,12 +970,12 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             gap = any(e.hole for e in columns)
             doubts.append(_bar_fields(
                 line.page, part, measure, KIND,
-                f"the page draws {metre[0]}/{metre[1]} here and the file's bar did not fill it; "
+                f"the original draws {metre[0]}/{metre[1]} here and the reading's bar did not fill it; "
                 "its heads and rests, at their printed values in the order they stand, do "
-                "exactly, and each note of the file is written so"
+                "exactly, and each note of the reading is written so"
                 + (", with a gap where a head is drawn that no reading holds" if gap else "")
                 + (f" ({small} of them small heads: grace notes)" if small else "")
-                + f".  The file held {was}", VALUED))
+                + f".  The reading held {was}", VALUED))
     _small_heads(alike)
     doubts.extend(_write_times(part, want, shown, in_force, old, spans))
     _mark_repeats(part, repeats, of_bar, doubts, divisions, want)
@@ -1180,15 +1180,15 @@ def _write_times(part: ET.Element, want: Mapping[int, tuple[int, int]], shown: s
     for page, found in again.items():
         out.append(_bar_fields(
             page, part, found[0][0], KIND,
-            f"the page draws the time signature already in force again at {len(found)} bar(s), "
+            f"the original draws the time signature already in force again at {len(found)} bar(s), "
             "this the first (" + ", ".join(text for _m, text in found)
-            + "), and the file had none there; written.  No bar's length changes", TIMED))
+            + "), and the reading had none there; written.  No bar's length changes", TIMED))
     for page, found in changed.items():
         said = [(m, text) for m, text in found if id(m) in shown] or found[:1]
         out.append(_bar_fields(
             page, part, said[0][0], KIND,
-            f"{len(found)} bar(s) of this page were in another metre than the page draws; the "
-            "time signatures are set to the ones drawn in the PDF: "
+            f"{len(found)} bar(s) of this page were in another metre than the original draws; the "
+            "time signatures are set to the ones drawn in the original: "
             + ", ".join(text for _m, text in said), TIMED))
     return out
 
@@ -1235,8 +1235,8 @@ def _mark_repeats(part: ET.Element, repeats: Sequence[tuple[int, list[Placed]]],
             style(now[first + count], "stop", None)
         fields = _bar_fields(
             mine[0].page, part, bars[0], REPEAT,
-            f"the page draws a sign with {count} over it here, across @bars: the {count} bars "
-            f"before are played again.  The {count} bars are in the file, marked with the sign"
+            f"the original draws a sign with {count} over it here, across @bars: the {count} bars "
+            f"before are played again.  The {count} bars are in the reading, marked with the sign"
             + (f"; {len(bars) - len(held)} of them hold nothing and the other what the first "
                "engine wrote there" if held else " and hold nothing")
             + ".  They are not written out",

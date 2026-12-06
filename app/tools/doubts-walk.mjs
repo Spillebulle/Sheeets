@@ -172,7 +172,7 @@ try {
   check(await current() === start && await stateOf(F.index) === "open", `bar ${F.number}: the key Z undid it`);
   await page.keyboard.press("u");
   await settled();
-  check(await stateOf(F.index) === "unclear", `bar ${F.number}: the key U answered "the page is unclear"`);
+  check(await stateOf(F.index) === "unclear", `bar ${F.number}: the key U answered "the original is unclear"`);
   check(has((await truth()).unclear, F.part, F.measure), `bar ${F.number}: and the feedback leaves the bar out as unclear`);
   await page.keyboard.press("z");
   await settled();

@@ -204,7 +204,7 @@
             {#if who}<div class="who">{who}</div>{/if}
             {#if printed}
               <div class="meta offer">The original prints <q>{printed}</q>
-                <button class="btn ghost use" onclick={() => rename(piece, printed)} title="Call this piece what its page prints">Use as title</button></div>
+                <button class="btn ghost use" onclick={() => rename(piece, printed)} title="Call this piece what its original prints.">Use as title</button></div>
             {/if}
             <div class="meta">
               <span title={full(piece.created)}>{relative(piece.created)}</span> · {source(piece)}
@@ -222,7 +222,7 @@
               {#if piece.uploads.length}<a class="btn outline" href={`#/piece/${piece.id}/check`} title="The reading beside the original, and its doubts"><ListChecks size={16} strokeWidth={1.5} />Check</a>{/if}
               <a class="btn outline" href={`#/piece/${piece.id}/edit`} title="Write and change the notes of the reading"><FileMusic size={16} strokeWidth={1.5} />Edit</a>
             {:else if piece.uploads.length && canRescan(piece) && !piece.unsent}
-              <button class="btn outline" onclick={() => readIt(piece)} title="Read the original into notation you can correct">Read the music</button>
+              <button class="btn outline" onclick={() => readIt(piece)} title="Read the original into notation you can correct.">Read the music</button>
             {/if}
             <button class="btn ghost icon" onclick={() => (details = piece)} title="Details: composer, arranger, instrument" aria-label={`Details of ${piece.title}`}><Info size={16} strokeWidth={1.5} /></button>
             <button class="btn ghost icon" onclick={() => startRename(piece)} title="Rename" aria-label={`Rename ${piece.title}`}><TextCursor size={16} strokeWidth={1.5} /></button>

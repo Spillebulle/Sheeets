@@ -37,13 +37,13 @@ from xml.etree import ElementTree as ET
 from . import drawn, drawn_bars, drawn_lines, frame, rhythm, ruled, staff_text, vector, witness
 
 KIND = frame.KIND
-ARTICULATED = "articulation written as the page draws it"
-TIED = "ties written as the page draws them"
-GRACED = "grace notes written as the page draws them"
-ROLLED = "rolled chords written as the page draws them"
-DASHED = "how long a change of tempo lasts written as the page draws it"
-UNREPEATED = "a repeat the page does not draw taken out"
-MOVED = "words put in the bar the page draws them over"
+ARTICULATED = "articulation written as the original draws it"
+TIED = "ties written as the original draws them"
+GRACED = "grace notes written as the original draws them"
+ROLLED = "rolled chords written as the original draws them"
+DASHED = "how long a change of tempo lasts written as the original draws it"
+UNREPEATED = "a repeat the original does not draw taken out"
+MOVED = "words put in the bar the original draws them over"
 
 SMALL = drawn_bars.SMALL
 # How much of what the detector calls a sign must lie on a character with its
@@ -432,9 +432,9 @@ def articulations(part: ET.Element, rows: Sequence[Sequence[Bar]],
                         lost = any(t == tag for t, _c, _y in alone)
                         said[bar.page]["taken out"].append(
                             f"{_SAID[tag]} on note {at + 1} of bar {_name(bar)}"
-                            + (" (it is drawn at a head the file has no note for)" if lost else ""))
+                            + (" (it is drawn at a head the reading has no note for)" if lost else ""))
     return [_fields(page, part, ARTICULATED,
-                    "accents and dots set to the notes the page draws them at: "
+                    "accents and dots set to the notes the original draws them at: "
                     + "; ".join(f"{what}: {', '.join(held)}" for what, held in sorted(
                         found.items(), reverse=True))) for page, found in sorted(said.items())]
 
@@ -657,7 +657,7 @@ def ties(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int, v
                     said[bar.page]["taken out"].append(
                         f"bar {_name(bar)} to {_name(bar2)}" if bar is not bar2
                         else f"in bar {_name(bar)}")
-    return [_fields(page, part, TIED, "ties set to the curves the page draws: " + "; ".join(
+    return [_fields(page, part, TIED, "ties set to the curves the original draws: " + "; ".join(
         f"{what}: {', '.join(found)}" for what, found in sorted(sorts.items(), reverse=True)))
         for page, sorts in sorted(said.items())]
 
@@ -708,7 +708,7 @@ def repeats(part: ET.Element, rows: Sequence[Sequence[Bar]],
                 barline.insert(0, node)
             node.text = style or drawn.PLAIN
             out.append({**_fields(bar.page, part, UNREPEATED,
-                                  "the file closed a repeat at the end of this bar and the page draws a "
+                                  "the reading closed a repeat at the end of this bar and the original draws a "
                                   "barline with no dots there: the repeat is taken out"),
                         "measure": measures.index(measure), "number": measure.get("number")})
     return out
@@ -805,7 +805,7 @@ def graces(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int,
             words.append(f"{want}, not {have}")
         if words:
             said[bar.page].append(f"note {at + 1} of bar {_name(bar)} ({', '.join(words)})")
-    return [_fields(page, part, GRACED, "grace notes set to the stem and flag the page draws: "
+    return [_fields(page, part, GRACED, "grace notes set to the stem and flag the original draws: "
                     + "; ".join(held)) for page, held in sorted(said.items())]
 
 
@@ -854,7 +854,7 @@ def arpeggios(part: ET.Element, rows: Sequence[Sequence[Bar]],
                         changed = True
                 if changed:
                     said[bar.page].append(f"bar {_name(bar)}" + (f" ({way}wards)" if way else ""))
-    return [_fields(page, part, ROLLED, "chords the page draws a wavy line before, written "
+    return [_fields(page, part, ROLLED, "chords the original draws a wavy line before, written "
                     "rolled: " + ", ".join(held)) for page, held in sorted(said.items())]
 
 
@@ -1063,12 +1063,12 @@ def lasting(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int
         said[one["page"]].append(f"“{item['text']}” bar {first}" + (f" to {to}" if to != first else ""))
     if said:
         staff_text.renumber(ET.ElementTree(part))
-    out = [_fields(page, part, DASHED, "the page draws a dashed line after these words, and it is "
+    out = [_fields(page, part, DASHED, "the original draws a dashed line after these words, and it is "
                    "written from each to where it ends: " + "; ".join(held))
            for page, held in sorted(said.items())]
     return out + [_fields(page, part, "", f"{n} dashed line(s) drawn on this page, not written: the "
                           "words they follow or the bar they end in are not known",
-                          ["write the dashed line(s) in from the page"])
+                          ["write the dashed line(s) in from the original"])
                   for page, n in sorted(lost.items())]
 
 

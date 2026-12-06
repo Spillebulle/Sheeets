@@ -26,7 +26,7 @@
 {#if setlist}
   <button class="vbtn" class:on={panel === "list"} onclick={() => flip("list")} title="The set list" aria-label="The set list"><ListMusic size={22} strokeWidth={1.75} /></button>
 {/if}
-<button class="vbtn" class:on={panel === "view"} onclick={() => flip("view")} title="How pages are shown" aria-label="View settings"><Settings2 size={22} strokeWidth={1.75} /></button>
+<button class="vbtn" class:on={panel === "view"} onclick={() => flip("view")} title="How pages are shown." aria-label="View settings"><Settings2 size={22} strokeWidth={1.75} /></button>
 {#if canListen}<button class="vbtn" class:on={listening} onclick={onlisten} title="Listen to it" aria-label="Listen to it" aria-pressed={listening} data-listen-start><Headphones size={22} strokeWidth={1.75} /></button>{/if}
 <button class="vbtn" onclick={ondraw} title="Draw on the page" aria-label="Write on the page" disabled={!canDraw}><PenLine size={22} strokeWidth={1.75} /></button>
 <button class="vbtn wideonly" onclick={onfull} title={full ? "Leave full screen" : "Full screen"} aria-label={full ? "Leave full screen" : "Full screen"} aria-pressed={full}>

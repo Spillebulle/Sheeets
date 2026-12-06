@@ -98,7 +98,7 @@ def test_an_accent_over_a_head_no_reading_holds_is_taken_off_its_neighbour():
                   with_signs("accent") * 3 + note(), FOUR], [FOUR, FOUR], [FOUR])
     found = write(page, tree)
     assert held(measures(tree)[0]) == [[], [], [], []]
-    assert "the file has no note for" in found[0]["detail"]
+    assert "the reading has no note for" in found[0]["detail"]
 
 
 def test_a_sign_with_no_name_by_a_note_keeps_what_the_file_has_there():

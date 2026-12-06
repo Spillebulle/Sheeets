@@ -323,7 +323,7 @@ def place_rehearsal_marks(tree: ET.ElementTree, spans: Sequence, readings: Mappi
                       if a[1].row == b[1].row)
         if tangled or not known:
             why = ("would share a bar or come out of order" if tangled
-                   else "are drawn over places the file has no known bar for")
+                   else "are drawn over places the reading has no known bar for")
             out.append({"kind": MARKS, "page": span.page, "resolved": "",
                         "detail": f"the original draws {len(marks)} rehearsal mark(s) ({said}) "
                                   f"and they {why}; none was moved or put in",
@@ -1054,7 +1054,7 @@ def fermatas(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict]
                             "detail": f"the original draws a fermata over a {what} of this bar and "
                                       "the reading had none: written on it"})
             else:
-                why = ("the page draws a fermata in this bar" if certain else
+                why = ("the original draws a fermata in this bar" if certain else
                        "copisteria's detector saw a fermata in this bar")
                 out.append({**where, "kind": SEEN_NOT_WRITTEN, "resolved": "",
                             "detail": f"{why} and its file has none; not written"
@@ -1362,12 +1362,13 @@ def refused(found: Sequence[Mapping], page: int | None) -> set[str]:
 
 
 def letters_all_in(tree: ET.ElementTree, detail: str, said: Collection[str] = ()) -> bool:
-    """Every letter an earlier doubt names as on its page ("(the page has: A
-    B C)", `transcribe._place_letters`) is a rehearsal mark of the file, or
+    """Every letter an earlier doubt names as on its page ("(the original
+    has: A B C)", `transcribe._place_letters`; "(the page has: ...)" in a
+    doubt stored before the two names) is a rehearsal mark of the file, or
     one of `said`: the letters a new doubt already names as not written."""
     import re
 
-    named = re.search(r"\(the page has: ([^)]*)\)", detail or "")
+    named = re.search(r"\(the (?:page|original) has: ([^)]*)\)", detail or "")
     if not named or not named.group(1).split():
         return False
     held = {(mark.text or "").strip() for mark in tree.getroot().iter("rehearsal")}

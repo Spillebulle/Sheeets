@@ -1820,7 +1820,7 @@ def judge(one: Printed, held: Sequence[FileBar]) -> tuple[str, list[str]]:
             return UNCHECKED, [one.why or "a number over the bar is not read"]
         if all(note.rest for index in one.indices for note in held[index].notes):
             return AGREES, []
-        return UNCHECKED, ["the file has notes in a rest of several bars"]
+        return UNCHECKED, ["the reading has notes in a rest of several bars"]
     if one.why or one.page is None:
         return UNCHECKED, [one.why]
     if not one.page.events:

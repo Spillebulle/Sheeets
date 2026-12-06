@@ -2130,7 +2130,7 @@ def set_frame(tree: ET.ElementTree, spans: Sequence[PageRead], readings: str | P
         more = rhythm.as_read(again, spans, boxed, alike)
     except Exception as exc:
         if warnings is not None:
-            warnings.append(f"the rhythm of the bars was not read again from the page ({exc})")
+            warnings.append(f"the rhythm of the bars was not read again from the original ({exc})")
     else:
         if more:
             trial, found = again, [*found, *more]
@@ -2377,7 +2377,7 @@ def keys_set(tree: ET.ElementTree, spans: Sequence[PageRead], holder: Path,
         doubts[at:at] = [*printed_signature_doubts(tree, spans, holder / "first" / "pages"),
                          *keyed]
     except Exception as exc:
-        warnings.append(f"the key signature was not held against what the page prints ({exc})")
+        warnings.append(f"the key signature was not held against what the original prints ({exc})")
     return tree, doubts
 
 
@@ -2468,7 +2468,7 @@ def read_with_two_engines(
             tree, doubts, fixed = set_frame(tree, main.pages, holder / "first" / "xml", doubts,
                                             warnings, other)
         except Exception as exc:
-            warnings.append(f"the file was not held against what the page prints ({exc})")
+            warnings.append(f"the reading was not held against what the original prints ({exc})")
         else:
             if fixed:
                 say(f"{fixed} change(s) to time signatures, clefs, gaps, tuplets and "
@@ -2492,13 +2492,13 @@ def read_with_two_engines(
             doubts.extend(Doubt(**found) for found in extra_bars.cut_line_doubts(
                 holder / "first" / "pages", main.pages))
         except Exception as exc:
-            warnings.append(f"the file was not checked for extra bars ({exc})")
+            warnings.append(f"the reading was not checked for extra bars ({exc})")
         try:  # the same: bars the page shows that copisteria did not write
             from . import missing_bars
             doubts.extend(Doubt(**found) for found in missing_bars.missing_bar_doubts(
                 tree, main.pages, holder / "first" / "pages"))
         except Exception as exc:
-            warnings.append(f"the file was not checked for missing bars ({exc})")
+            warnings.append(f"the reading was not checked for missing bars ({exc})")
         sign_bars, sign_shapes, forgiven = [], {}, False
         try:  # bar-repeat signs copisteria saw, and empty bars where one may stand
             from . import repeat_signs, witness
@@ -2513,7 +2513,7 @@ def read_with_two_engines(
             doubts.extend(Doubt(**found) for found in repeat_signs.inside_doubts(
                 tree, main.pages, signs))
         except Exception as exc:
-            warnings.append(f"the page was not checked for bar-repeat signs ({exc})")
+            warnings.append(f"the original was not checked for bar-repeat signs ({exc})")
         compared = agreed = 0
         unchecked: list[tuple[str, int, int]] = []   # bars no second engine compared
         again: ET.ElementTree | None = None          # the first engine's own second reading
@@ -2679,7 +2679,7 @@ def read_with_two_engines(
                 doubts.extend(Doubt(**found) for found in repeat_signs.written_doubts(
                     tree, main.pages, sign_bars, marked, forgiven))
             except Exception as exc:
-                warnings.append(f"the bar-repeat signs were not marked in the file ({exc})")
+                warnings.append(f"the bar-repeat signs were not marked in the reading ({exc})")
         main = rests_as_printed(tree, holder, main, doubts, warnings, say, stretches)
         doubts = drawn_as_printed(tree, holder, main.pages, source, doubts, warnings, say)
         if again is not None:
@@ -2915,7 +2915,7 @@ def drawn_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
                 look.close()
         found = [*placed_dynamics, *found]
     except Exception as exc:
-        warnings.append(f"the page's own drawing and its boxed letters were not read ({exc})")
+        warnings.append(f"the original's own drawing and its boxed letters were not read ({exc})")
         return doubts
     moved = {fields.get("page") for fields in found if fields["resolved"] == drawn.MARKS_DRAWN}
     if all(span.page in layers for span in spans):
@@ -2956,7 +2956,7 @@ def held_against_drawing(tree: ET.ElementTree, holder: Path, spans: Sequence[Pag
             part.get("id") or "": [m.get("number") or "" for m in part.findall("measure")]
             for part in tree.getroot().findall("part")})
     except Exception as exc:
-        warnings.append(f"the file's bars were not held against the page's own drawing ({exc})")
+        warnings.append(f"the reading's bars were not held against the original's own drawing ({exc})")
         return None, set()
     settled = open_before - sum(1 for d in doubts if not d.resolved)
     doubts.extend(Doubt(**fields) for fields in fresh)
@@ -3000,7 +3000,7 @@ def bars_as_drawn(tree: ET.ElementTree, holder: Path, main: TranscribeResult, so
             before += more
         sums = arithmetic_doubts(trial, spans) if written.doubts else []
     except Exception as exc:
-        warnings.append(f"the file's bars were not held against the bars the page draws ({exc})")
+        warnings.append(f"the reading's bars were not held against the bars the original draws ({exc})")
         return main, doubts
     if written.put_in:
         was = [m.get("number") or "" for m in tree.getroot().find("part").findall("measure")]
@@ -3044,7 +3044,7 @@ def notes_as_drawn(tree: ET.ElementTree, spans: Sequence[PageRead], readings, la
         found += whole
         sums = arithmetic_doubts(trial, spans) if found else []
     except Exception as exc:
-        warnings.append(f"the file's notes were not held against the ones the page draws ({exc})")
+        warnings.append(f"the reading's notes were not held against the ones the original draws ({exc})")
         return doubts
     if not found:
         return doubts
@@ -3081,7 +3081,7 @@ def signs_as_drawn(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead]
         found = drawn_signs.as_printed(trial, spans, rhythm.load(readings, pages, spans),
                                        layers, seen, items)
     except Exception as exc:
-        warnings.append(f"accents, ties and grace notes were not held against the page ({exc})")
+        warnings.append(f"accents, ties and grace notes were not held against the original ({exc})")
         return
     if found:
         tree._setroot(trial.getroot())
@@ -3113,7 +3113,7 @@ def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
             one_line={page: (stretches[page], plain[page]) for page in plain
                       if page in stretches})
     except Exception as exc:
-        warnings.append(f"the multi-bar rests' counts were not read off the page ({exc})")
+        warnings.append(f"the multi-bar rests' counts were not read off the original ({exc})")
         return main
     if put:
         now = [m.get("number") for m in part.findall("measure")]
@@ -3161,7 +3161,7 @@ def heads_as_printed(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRea
             tree, spans, rhythm.load(readings, holder / "first" / "pages", spans),
             noteheads.page_images(readings, holder / "first" / "pages", spans), other)
     except Exception as exc:
-        warnings.append(f"the noteheads were not read off the page ({exc})")
+        warnings.append(f"the noteheads were not read off the original ({exc})")
         return
     # a bar taken from the page read plain has its record already
     # (`five_lines_as_printed`); it is not said twice

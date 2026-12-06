@@ -63,7 +63,7 @@ export const KINDS: Record<string, string> = {
   "cut-off-line": "A line at the edge of the picture is cut off.",
   "missing-bars": "Bars on the original may be missing from the reading.",
   "engines-write-differently": "Two readings have different clefs here.",
-  "second-engine-wrote": "This whole file comes from another reader than usual.",
+  "second-engine-wrote": "This whole reading comes from another reader than usual.",
   "written-as-printed": "The original prints something here that is not in the reading.",
   "rhythm-as-printed": "The original may print another rhythm here.",
   "roll-not-written": "The original marks rolls here that are not in the reading.",

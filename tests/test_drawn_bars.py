@@ -164,7 +164,7 @@ def test_a_bar_with_notes_in_it_that_no_reading_has_is_said_and_not_written():
     assert len(measures(tree)) == 5 and not written.put_in and not written.whole
     (doubt,) = written.doubts
     assert doubt["kind"] == "missing-bars" and not doubt["resolved"]
-    assert "bar 2 as the page counts" in doubt["detail"]
+    assert "bar 2 as the original counts" in doubt["detail"]
 
 
 def test_nothing_is_done_where_the_printed_numbers_do_not_prove_the_bars():

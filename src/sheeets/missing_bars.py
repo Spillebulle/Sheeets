@@ -222,11 +222,11 @@ def name_lines(part: ET.Element, lines: list[list[int]], shown: Sequence[int]
     for line, (start, stop) in zip(lines, groups):
         page = sum(shown[start:stop])
         if stop - start > 1:
-            said.append(f"lines {start + 1}-{stop} of the page ({bars(line)}) are one system "
-                        f"in the file, holding {len(line)} bars where the page shows {page}: "
+            said.append(f"lines {start + 1}-{stop} of the original ({bars(line)}) are one system "
+                        f"in the reading, holding {len(line)} bars where the original shows {page}: "
                         "no break could be placed between them")
         elif len(line) < page:
-            said.append(f"line {start + 1} ({bars(line)}) holds {len(line)} and the page "
+            said.append(f"line {start + 1} ({bars(line)}) holds {len(line)} and the original "
                         f"shows {page} there")
         else:
             continue
@@ -350,20 +350,20 @@ def name_dropped(part: ET.Element, lines: list[list[int]], drops: Sequence[tuple
             # the sign is named first; it is still one of four.
             again = flat.index(index) - (1 if where == "before" else 0)
             if count == 1 and again >= 0 and                     any(seen.split("_", 1)[0].split(" ")[0] in REPEATS for seen in own):
-                fixes.append(f"put back the 1 bar the page prints {where} bar "
+                fixes.append(f"put back the 1 bar the original prints {where} bar "
                              f"{number(index)}: a bar-repeat sign, which copisteria's detector "
                              f"saw faintly ({', '.join(s for s in own if s.split(' ')[0] in REPEATS)})"
                              f": bar {number(flat[again])} again")
             elif signs:
-                fixes.append(f"put back the {bars(count)} the page prints {where} bar "
+                fixes.append(f"put back the {bars(count)} the original prints {where} bar "
                              f"{number(index)}: a bar-repeat sign (copisteria saw {signs} on "
                              "this page; it would be the bar before again), a whole-bar rest, "
-                             "a multi-bar rest (with the count the page prints) or an empty "
+                             "a multi-bar rest (with the count the original prints) or an empty "
                              "bar that copisteria's detector missed")
             else:
-                fixes.append(f"put back the {bars(count)} the page prints {where} bar "
+                fixes.append(f"put back the {bars(count)} the original prints {where} bar "
                              f"{number(index)}: a whole-bar rest, a multi-bar rest (with the "
-                             "count the page prints), a bar-repeat sign or an empty bar that "
+                             "count the original prints), a bar-repeat sign or an empty bar that "
                              "copisteria's detector missed")
             at = index if at is None else at
     return said, fixes, at

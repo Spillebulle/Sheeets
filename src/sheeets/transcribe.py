@@ -198,7 +198,7 @@ class TranscribeResult:
         if self.unchecked:
             line += f"; {self.unchecked} bar(s) not checked by a second engine"
         if self.drawing:
-            line += (f"; the page's own drawing agrees with {self.drawing['agrees']} bar(s) and "
+            line += (f"; the original's own drawing agrees with {self.drawing['agrees']} bar(s) and "
                      f"differs from {self.drawing['differs']}")
         return line
 
@@ -1125,7 +1125,7 @@ def combine(tree: ET.ElementTree, spans: list[PageRead],
                 mine[index] = fresh
                 swapped += 1
                 doubts.append(Doubt(
-                    READINGS_DISAGREE, f"{why}; the reading keeps the {label} one",
+                    READINGS_DISAGREE, f"{why}; the {label} reading is kept",
                     page=span.page, part=part_id, measure=index,
                     resolved=f"used the reading at {label}"))
     return swapped
