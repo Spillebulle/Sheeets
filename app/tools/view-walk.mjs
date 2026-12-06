@@ -260,7 +260,7 @@ function tools(page) {
   await page.locator('[data-side-button="bar"]').click();
   await page.locator("button", { hasText: "Empty bar after" }).click();
   await page.waitForTimeout(500);
-  await page.keyboard.press("Alt+1");                 // a change of mode sends what is unsent
+  await page.keyboard.press("Alt+Shift+Digit1");                 // a change of mode sends what is unsent
   await page.waitForSelector('.piece[data-unsent="0"][data-save-line="Saved"]', { timeout: 30000 }).catch(() => {});
   await page.waitForTimeout(1500);
   const fresh = (await api(`/api/pieces/${piece}`)).current_version_id;
@@ -268,7 +268,7 @@ function tools(page) {
   const held = await api(`/api/pieces/${piece}/annotations?version=${fresh}`);
   check("no marking was lost by the edit", held.added.length === drawn, `${held.added.length} of ${drawn}`);
   check("the bars after the new one moved by one", held.maps[old]?.[1] === 2 && held.maps[old]?.[10] === 11, JSON.stringify(held.maps[old]?.slice(0, 4)));
-  await page.keyboard.press("Alt+1");                // (Edit's bar and the stand's both carry the mode buttons)
+  await page.keyboard.press("Alt+Shift+Digit1");                // (Edit's bar and the stand's both carry the mode buttons)
   await t.shown();
   await page.waitForTimeout(700);
   check("Play comes back, and the markings are on the new version", (await t.marks()) === drawn, `${await t.marks()} of ${drawn}`);

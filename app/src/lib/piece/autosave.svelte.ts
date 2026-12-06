@@ -46,7 +46,10 @@ export type Diff = {
   changes: { part: string; new: number | null; old?: number | null }[];
 };
 type Ask = (q: { changes: number; at: number }) => Promise<"on-top" | "discard">;
-type Deps = { api: Pick<Api, "get" | "post">; storage: Keeper; pieceId: string; base: Version; now?: () => number; ask: Ask };
+type Deps = { api: Pick<Api, "get" | "post">; storage: Keeper; pieceId: string; base: Version; now?: () => number; ask: Ask;
+  /** Leaving the page sends what is unsent (true, the default), or only writes it to the device, where the
+   *  owner sends it in one batch with the presses still queued (`editing.svelte.ts`). */
+  sendsOnLeave?: boolean };
 
 export const TAKEN_NOTE = "Undo starts again from the choice just taken.";
 export const REBASED_NOTE = "Your changes went on top of a version saved on another device; undo stops there.";
@@ -153,8 +156,10 @@ export class Autosave {
   private later: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
   private stop: () => void = () => {};
+  private sendsOnLeave: boolean;
 
   constructor(deps: Deps) {
+    this.sendsOnLeave = deps.sendsOnLeave ?? true;
     this.api = deps.api;
     this.storage = deps.storage;
     this.pieceId = deps.pieceId;
@@ -456,7 +461,7 @@ export class Autosave {
     if (typeof window === "undefined") return;
     const online = () => this.retry();
     const away = () => {
-      if (this.changes || this.takes.length) { this.keep(); void this.flush(); }
+      if (this.changes || this.takes.length) { this.keep(); if (this.sendsOnLeave) void this.flush(); }
     };
     const hidden = () => { if (document.visibilityState === "hidden") away(); };
     window.addEventListener("online", online);

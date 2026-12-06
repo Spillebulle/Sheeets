@@ -11,7 +11,8 @@
 // original and the reading (tools/walk-pieces.mjs), on which the modes are
 // changed, and one of 600 bars to turn through.
 //
-// node tools/mode-switch.mjs <base-url> <token-file> <out-dir> [--old] [--cpu N] [--setlist] [--bars N]
+// node tools/mode-switch.mjs <base-url> <token-file> <out-dir> [--old] [--cpu N] [--setlist] [--bars N] [--worker <worker-token-file>]
+// (--worker: a piece read with two doubts, for Check's "Correct this bar" into Edit; without it that check is said to be skipped)
 //
 //   --old      drive the 0.6.2 screens (#/view, #/edit, #/review, #/view) and
 //              check nothing: the figures to hold the new screen against
@@ -32,6 +33,7 @@ const old = flag("--old");
 const setlist = flag("--setlist");
 const cpu = Number(option("--cpu", "6"));
 const bars = Number(option("--bars", "160"));
+const workerFile = option("--worker", "");
 const [base, tokenFile, out] = args;
 if (!base || !tokenFile || !out) { console.error("node tools/mode-switch.mjs <base-url> <token-file> <out-dir> [--old] [--cpu N] [--setlist] [--bars N]"); process.exit(2); }
 const token = readFileSync(tokenFile, "utf8").trim();
@@ -45,6 +47,7 @@ const call = async (method, path, body) => {
 const made = caller(base, token);
 const piece = (await madePiece(made, "Mode switch walk", bars)).piece;
 const scanned = (await scannedPiece(made, "Mode switch walk with a scan", bars)).piece;
+const doubted = workerFile && !old ? (await scannedPiece(made, "Mode switch walk with doubts", 12, 3, base, readFileSync(workerFile, "utf8").trim())).piece : null;
 const big = bars >= 600 ? piece : (await madePiece(made, "Mode switch walk, 600 bars", 600)).piece;
 let list = null;
 if (setlist) list = (await call("POST", "/api/setlists", { name: "Mode switch walk", items: [{ piece_id: scanned }] })).id;
@@ -52,7 +55,7 @@ if (setlist) list = (await call("POST", "/api/setlists", { name: "Mode switch wa
 const three = (await call("POST", "/api/setlists", { name: "Mode switch walk, three pieces", items: [piece, scanned, big].map((id) => ({ piece_id: id })) })).id;
 
 const tidy = async () => {
-  for (const [path] of [[`/api/pieces/${piece}`], [`/api/pieces/${scanned}`], [`/api/pieces/${big}`], list && [`/api/setlists/${list}`], [`/api/setlists/${three}`]].filter(Boolean)) await fetch(base + path, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+  for (const [path] of [[`/api/pieces/${piece}`], [`/api/pieces/${scanned}`], [`/api/pieces/${big}`], doubted && [`/api/pieces/${doubted}`], list && [`/api/setlists/${list}`], [`/api/setlists/${three}`]].filter(Boolean)) await fetch(base + path, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
 };
 const browser = await chromium.launch({ channel: "msedge" });
 const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
@@ -160,7 +163,13 @@ for (const s of switches) {
 
 if (!old) {
   // ---- checks (later tasks add theirs here) ----
-  // (Edit and Play: Check's switch is Task 14's, and still mounts the 0.6.2 review)
+  // TODO(Task 14): Check is left out of this check because its switch still
+  // mounts the 0.6.2 review, which fetches and draws its own pages; Task 14
+  // removes this filter.  Until then its cost is printed on its own line.
+  for (const s of switches.filter((s) => s.mode === "check")) {
+    const pages = s.requests.filter((p) => /\/view\/|\/edit\/preview|\/scan\//.test(p)).length;
+    console.log(`     Check, left out of the next check until Task 14: ${s.drawn} pages drawn, ${pages} page requests, ${s.requests.length} requests in all`);
+  }
   check("no page is fetched or drawn on a mode change", switches.filter((s) => s.mode !== "check").every((s) => s.requests.filter((p) => /\/view\/|\/edit\/preview|\/scan\//.test(p)).length === 0 && s.drawn === 0), true);
   check("Play comes back on the page and zoom it left", [await attr(".piece", "data-shown-page"), await attr(".viewer", "data-zoom")], ["3", "150"]);
   check("there is no Save button anywhere", await page.getByRole("button", { name: /^Save/ }).count(), 0);
@@ -220,6 +229,36 @@ if (!old) {
   const landed = (await go(`#/edit/${scanned}/0`)).endsWith(`#/piece/${scanned}/edit/0`);
   await page.waitForSelector(".piece[data-piece-mode='edit']", { timeout: 15000 }).catch(() => {});
   check("an old link to correct a doubt lands in Edit at its bar, not back in Check", [landed, await attr(".piece", "data-piece-mode")], [true, "edit"]);
+  // Review, Task 12 fix round 1: Check's "Correct this bar" opens Edit at the
+  // doubt's bar every time, not only on the first entry into Edit.
+  if (doubted) {
+    await go(`#/piece/${doubted}/play`);
+    await page.waitForSelector(".piece .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 });
+    await page.waitForTimeout(2500);
+    const barOf = { 0: "0.0", 1: "0.2" };       // the two doubts made up: bars 1 and 3
+    await page.keyboard.press("Alt+2");
+    await page.waitForSelector(".editor:not(.resting)[data-busy='false']", { timeout: 15000 });
+    await page.waitForTimeout(800);
+    await page.keyboard.press("Escape");
+    const opened = [];
+    for (let k = 0; k < 2; k++) {
+      await page.keyboard.press("Alt+Shift+Digit3");
+      const link = page.locator(".old a", { hasText: "Correct this bar" }).first();
+      await link.waitFor({ timeout: 15000 });
+      const href = await link.getAttribute("href");
+      // the first time Review's own link; the second, the same link for the other doubt (Review offers the first again)
+      const index = k === 0 ? Number(href.split("/").pop()) : 1 - opened[0][0];
+      if (k === 0) await link.click();
+      else await page.evaluate((to) => { location.hash = to; }, href.replace(/\/\d+$/, `/${index}`));
+      await page.waitForSelector(".piece[data-piece-mode='edit']", { timeout: 15000 });
+      await page.waitForFunction((want) => document.querySelector(".editor")?.getAttribute("data-bar") === want, barOf[index], { timeout: 8000 }).catch(() => {});
+      opened.push([index, await attr(".editor", "data-bar")]);
+      await page.keyboard.press("Escape");        // nothing selected: the next bar is the link's doing
+      await page.waitForTimeout(300);
+    }
+    console.log(`     Play -> Edit -> Check -> "Correct this bar" twice: ${opened.map(([i, b]) => `doubt ${i} at ${b}`).join(", ")}`);
+    check("after Edit was entered once, Check's \"Correct this bar\" opens Edit at that doubt's bar, each time", opened.every(([i, b]) => barOf[i] === b), true);
+  } else console.log("     skipped: \"Correct this bar\" into Edit (needs --worker)");
   check("on a 600-bar piece the stand keeps at most six pages in the document", await countPagesWhileTurning(big, 20), { most: 6 });
 
   // Task 9 fix round 1.  A set list of three opens one drawing and lays one
@@ -342,11 +381,11 @@ if (!old) {
     await cut(false); await waitForText("Saved");
     check("it is sent once and is in the history", await historyLines(/^Saved 1 change/), 2);
     await page.waitForTimeout(1000);
-    if ((await attr(".piece", "data-piece-mode")) !== "play") { await page.keyboard.press("Alt+1"); await page.waitForTimeout(800); }
-    await pinchStart(); await page.keyboard.press("Alt+2"); await pinchEnd(); await page.waitForTimeout(400); await page.keyboard.press("Alt+1");
+    if ((await attr(".piece", "data-piece-mode")) !== "play") { await page.keyboard.press("Alt+Shift+Digit1"); await page.waitForTimeout(800); }
+    await pinchStart(); await page.keyboard.press("Alt+2"); await pinchEnd(); await page.waitForTimeout(400); await page.keyboard.press("Alt+Shift+Digit1");
     await page.waitForTimeout(800);
     check("a pinch cut short by a mode change leaves the page whole", await attr(".viewer", "data-zoom"), "100");
-    await pressNotesFast(3); await page.keyboard.press("Alt+1"); await page.waitForTimeout(300); await waitForText("Saved");
+    await pressNotesFast(3); await page.keyboard.press("Alt+Shift+Digit1"); await page.waitForTimeout(300); await waitForText("Saved");
     check("presses still queued at a mode change are sent in its batch", await historyTop(), "Saved 3 changes in bar 1 as a new version");
   } finally {
     await cut(false).catch(() => {});

@@ -3,22 +3,22 @@
   // is offered only for a piece read from an original (`modes.modesFor`).
   // The words go under 700 px, where the icons stand alone.
   import { BookOpen, FileMusic, ListChecks } from "@lucide/svelte";
-  import { MODE_NAMES } from "../../lib/piece/modes";
+  import { MODE_NAMES, modeKeyName } from "../../lib/piece/modes";
   import type { Mode } from "../../lib/piece/route";
 
   let { mode, modes, onmode }: { mode: Mode; modes: Mode[]; onmode: (to: Mode) => void } = $props();
   const ICONS = { play: BookOpen, edit: FileMusic, check: ListChecks } as const;
   const SAID: Record<Mode, string> = {
-    play: "Play: turn the pages and draw on them (Alt+1).",
-    edit: "Edit: write and change the notes of the reading (Alt+2).",
-    check: "Check: the reading beside the original, and its doubts (Alt+3).",
+    play: "Play: turn the pages and draw on them",
+    edit: "Edit: write and change the notes of the reading",
+    check: "Check: the reading beside the original, and its doubts",
   };
 </script>
 
 <div class="modes" role="group" aria-label="Mode">
   {#each modes as m (m)}
     {@const Icon = ICONS[m]}
-    <button class:on={mode === m} aria-pressed={mode === m} onclick={() => { if (mode !== m) onmode(m); }} title={SAID[m]}
+    <button class:on={mode === m} aria-pressed={mode === m} onclick={() => { if (mode !== m) onmode(m); }} title={`${SAID[m]} (${modeKeyName(m, mode)}).`}
       aria-label={MODE_NAMES[m]} data-piece-mode-button={m}><Icon size={18} strokeWidth={1.75} /><span>{MODE_NAMES[m]}</span></button>
   {/each}
 </div>

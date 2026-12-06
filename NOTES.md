@@ -12400,3 +12400,34 @@ other). The measuring page at x1, "as it is": turn 5 ms (p95 18), open warm
 186, write 109 (58-62 with any switch, so the first run's warm-up is in it),
 undo 17, pinch 14, noop 14; no Svelte warnings, no errors. The 600-bar
 piece keeps at most six stand pages in the document.
+
+Fix round 1 (review), 2026-12-06. **PC figures, not the tablet's.**
+
+- **The desk's page was made ready 400 ms after every turn.** Each one laid
+  a whole Verovio page out in the document, just outside the frames
+  turn-latency timed. Now it is made ready only once Play has stood still
+  for 1 s (no turn, no zoom), in `requestIdleCallback` (timeout 2 s), never
+  with a pointer down, and only when the page or the zoom changed. After the
+  last turn, the desk is ready at +0.5 to +2.0 s. That layout is one or two
+  long tasks there: 80 ms at x4 and 122 ms (182 in all) at x6, lying down.
+  mode-switch still draws nothing and asks for nothing on entering Edit
+  (x6 frame 45 ms).
+- **turn-latency now counts long tasks in the second after each turn.** The
+  first run, with the desk fixed, found **a long task after nearly every
+  upright turn** at x4/x6: median 136 / 240 ms per turn, worst 191 / 341
+  (x6, 60 strokes: 226, worst 405). The quick turns' worst at x6 was 303 ms,
+  because the long task landed on the next turn. The cause is not the desk
+  but the pictures: a page coming into reach is rasterized from its SVG on
+  the main thread (`image.decode` + `drawImage`, 11-35 ms at x1), and in
+  upright a page that left reach was made again each time it came back.
+  The last six pictures are now kept as `ImageBitmap`s (`lib/piece/pictures.ts`,
+  about 9 MB each at 1200 x 1920) and put back with one copy (0-4 ms). After:
+  **0 long tasks in the second after any turn, in every row** (upright,
+  lying, 60 strokes, scan; x1, x4, x6). Quick worst at x6 is 26 ms (60
+  strokes: 33), and frame / after at x6 upright is 12 / 24 ms.
+- Play laying out a picture's drawing aside for its staff boxes ("staff
+  boxes aside", review Minor 5) runs 3 times per open with markings on 3
+  pages: 56 ms in all at x1 (largest 26), 86 at x4, 125 at x6 (largest 72).
+  It happens once per drawing at the open, not on turns.
+- Check's switch (Task 14's) is printed on its own line in mode-switch: 4
+  pages drawn, 5 page requests, 8 requests in all.

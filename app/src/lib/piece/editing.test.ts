@@ -1,0 +1,98 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { emptyHistory, push, type History, type Op } from "../editor";
+import type { Entries } from "./entries.svelte";
+import { Editing } from "./editing.svelte";
+
+const steps: Op[][] = Array.from({ length: 6 }, (_, k) => [{ op: "move", part: "P1", measure: k }]);
+function hist(n: number): History {
+  let h = emptyHistory();
+  for (let k = 0; k < n; k++) h = push(h, steps[k]);
+  return h;
+}
+
+function fakeApi() {
+  let made = 0;
+  const api = {
+    posts: [] as { path: string; body: { ops?: Op[] } }[],
+    async get<T>(): Promise<T> { return {} as T; },
+    async post<T>(path: string, body: { ops?: Op[] }): Promise<T> { api.posts.push({ path, body }); return { version: `v${++made}` } as T; },
+  };
+  return api;
+}
+const fakeEntries = () => ({ list: [], batchSaved: () => {}, editsOf: null }) as unknown as Entries;
+
+type Inside = { sessions: Map<string, unknown>; pressed(id: string, h: History): void };
+
+let api: ReturnType<typeof fakeApi>;
+let editing: Editing;
+beforeEach(() => { vi.useFakeTimers(); localStorage.clear(); api = fakeApi(); });
+afterEach(() => { editing?.close(); vi.useRealTimers(); });
+
+/** An editing state with two presses passed on, and a third still in the
+ *  session's queue that is done 30 ms after it is waited for. */
+function withQueuedPress() {
+  editing = new Editing(api as never, fakeEntries(), "");
+  const a = editing.autosaveOf("p1", "v0");
+  const inside = editing as unknown as Inside;
+  inside.sessions.set("p1", { saved: async () => {}, idle: () => new Promise<void>((done) => setTimeout(() => { inside.pressed("p1", hist(3)); done(); }, 30)) });
+  inside.pressed("p1", hist(2));
+  return a;
+}
+
+describe("Ctrl+S", () => {
+  it("sends a press made in the last frame, not yet passed to autosave, in the same batch", async () => {
+    editing = new Editing(api as never, fakeEntries(), "");
+    editing.autosaveOf("p1", "v0");
+    (editing as unknown as Inside).pressed("p1", hist(2));     // waiting for its frame to be painted
+    void editing.flush("p1");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.posts.map((p) => p.body.ops?.length)).toEqual([2]);
+  });
+});
+
+describe("another device saved the piece", () => {
+  it("closing the question does what its default choice does: the edits go on top", async () => {
+    editing = new Editing(api as never, fakeEntries(), "");
+    const a = editing.autosaveOf("p1", "v0");
+    const asked = (a as unknown as { ask: (q: { changes: number; at: number }) => Promise<string> }).ask({ changes: 2, at: 0 });
+    expect(editing.asking?.changes).toBe(2);
+    editing.asking!.dismiss();
+    await expect(asked).resolves.toBe("on-top");
+    expect(editing.asking).toBeNull();
+  });
+});
+
+describe("leaving with presses still queued", () => {
+  it("pagehide posts exactly one batch, holding the press still queued", async () => {
+    withQueuedPress();
+    window.dispatchEvent(new Event("pagehide"));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(api.posts.map((p) => p.body.ops?.length)).toEqual([3]);
+  });
+
+  it("back (flushAll) posts exactly one batch", async () => {
+    withQueuedPress();
+    void editing.flushAll();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(api.posts).toHaveLength(1);
+    expect(api.posts[0].body.ops).toHaveLength(3);
+  });
+
+  it("the presses already made are on the device before anything is waited for", () => {
+    withQueuedPress();
+    void editing.flushAll();
+    expect(localStorage.getItem("sheeets.unsent.p1")).toContain('"measure":1');
+  });
+
+  it("closing the screen closes autosave only after its batch is handed over", async () => {
+    const a = withQueuedPress();
+    const closed = vi.spyOn(a, "close");
+    editing.close();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(closed).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(api.posts).toHaveLength(1);
+    expect(api.posts[0].body.ops).toHaveLength(3);
+    expect(closed).toHaveBeenCalled();
+  });
+});

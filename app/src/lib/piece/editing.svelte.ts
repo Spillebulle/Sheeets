@@ -19,7 +19,9 @@ import { keptEdits, type Entries, type Entry } from "./entries.svelte";
 import { stateKey } from "./kept";
 
 /** What autosave asks when another device saved the piece and the edits here do not plainly go on top. */
-export type Asked = { changes: number; at: number; answer: (to: "on-top" | "discard") => void };
+export type Asked = { changes: number; at: number; answer: (to: "on-top" | "discard") => void;
+  /** The question closed without a choice: what its default choice does, the edits put on top. */
+  dismiss: () => void };
 
 /** After the next frame is on the screen (or 50 ms, where none comes). */
 export const painted = () => new Promise<void>((done) => {
@@ -58,8 +60,11 @@ export class Editing {
   autosaveOf(pieceId: string, versionId: string): Autosave {
     const had = this.saves.get(pieceId);
     if (had) return had;
-    const a = new Autosave({ api: this.api, storage: localStorage, pieceId, base: { id: versionId } as Version,
-      ask: (q) => new Promise((answer) => { this.asking = { ...q, answer: (to) => { this.asking = null; answer(to); } }; }) });
+    const a = new Autosave({ api: this.api, storage: localStorage, pieceId, base: { id: versionId } as Version, sendsOnLeave: false,
+      ask: (q) => new Promise((answer) => {
+        const to = (choice: "on-top" | "discard") => { this.asking = null; answer(choice); };
+        this.asking = { ...q, answer: to, dismiss: () => to("on-top") };
+      }) });
     a.onversion = (id, history, sent, moved) => this.versionMade(pieceId, id, history, sent, moved);
     a.ondropped = (history) => { void this.sessions.get(pieceId)?.dropped(history); };
     this.saves = new Map([...this.saves, [pieceId, a]]);
@@ -85,22 +90,29 @@ export class Editing {
     return s;
   }
 
-  /** Send what is unsent now, once the presses queued are done: a mode change, leaving. */
-  flush(pieceId: string): void {
+  /** Send what is unsent now, once the presses queued are done, in one batch:
+   *  a mode change, Ctrl+S, leaving.  Settles once that batch is handed to autosave. */
+  flush(pieceId: string): Promise<void> {
     const s = this.sessions.get(pieceId), a = this.saves.get(pieceId);
-    if (!a) return;
-    void (s ? s.idle() : Promise.resolve()).then(() => { this.pressNow(pieceId); void a.flush(); });
+    if (!a) return Promise.resolve();
+    return (s ? s.idle() : Promise.resolve()).then(() => { this.pressNow(pieceId); void a.flush(); });
   }
 
-  flushAll(): void {
-    for (const id of this.saves.keys()) { this.pressNow(id); void this.saves.get(id)!.flush(); this.flush(id); }
+  /** Leaving the piece or the app: every press already made is written to the
+   *  device at once (the page may not live to the next frame), and sent in one
+   *  batch with those still queued.  Sending at once as well made two versions
+   *  for one leave (review, Task 12 fix round 1). */
+  flushAll(): Promise<void> {
+    return Promise.all([...this.saves.keys()].map((id) => { this.pressNow(id); return this.flush(id); })).then(() => {});
   }
 
-  /** The screen has gone: what is unsent is sent, and nothing listens any more. */
+  /** The screen has gone: what is unsent is sent, and nothing listens any
+   *  more; each autosave is closed only once its batch has been handed to it. */
   close(): void {
-    this.flushAll();
+    const handed = this.flushAll();
     this.stop();
-    for (const a of this.saves.values()) setTimeout(() => a.close(), 0);
+    const saves = [...this.saves.values()];
+    void handed.then(() => { for (const a of saves) a.close(); });
   }
 
   // ------------------------------------------------------------ inside

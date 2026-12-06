@@ -52,7 +52,7 @@
   import type { Aimed, SheetEditProps, Tap } from "./Page.svelte";
 
   let { session, autosave, piece, prefs, active, side = $bindable(null), onbar, drawing, sheet, page, doubt = "", hasCheck,
-    zoom = $bindable(1), inset = $bindable(null), head, onmode }: {
+    zoom = $bindable(1), inset = $bindable(null), head, onmode, onsave }: {
     session: EditSession; autosave: Autosave; piece: Piece; prefs: AllPrefs; active: boolean;
     side?: Side | null;
     /** The bar the selection is in, for what shows a bar's facts beside the music (Check's sidebar, Task 14). */
@@ -74,6 +74,8 @@
     /** The screen's bar, with Edit's tools in it. */
     head: Snippet<[{ tools: Snippet; sub: string }]>;
     onmode: (to: Mode) => void;
+    /** Ctrl+S: what is unsent sent now, with a press still on its way to the device (`Editing.flush`). */
+    onsave?: () => void;
   } = $props();
 
   const NO_HISTORY: History = emptyHistory();
@@ -142,6 +144,8 @@
   // the place Play handed over, with no trip.  The first time, the doubt or
   // bar it was opened for, or writing where a piece written here is empty.
   let first = true;
+  /** Settles once the page of the last entry is shown: a doubt is opened after it. */
+  let entered: Promise<unknown> = Promise.resolve();
   $effect(() => {
     if (!active) return;
     const at = page;
@@ -150,19 +154,27 @@
       session.view = drawing.view;
       const was = first;
       first = false;
-      void enter(at, was);
+      entered = enter(at, was);
     });
   });
   async function enter(at: number, firstTime: boolean) {
     const now = drawing.isFresh(at) ? drawing.now(at) : null;
     if (!(now && session.seen(now))) await queue(() => showPage(at));
-    if (!firstTime) return;
-    const named = /^\d+$/.test(doubt) ? version.doubts.find((d) => d.index === Number(doubt)) : undefined;
-    if (named) await queue(() => pickDoubt(named));
-    else if (/^b\d+\.\d+$/.test(doubt)) {
-      const [measure, p] = doubt.slice(1).split(".").map(Number);
-      if (!history.done.length) await queue(() => jump(Math.min(p, Math.max(0, (preview as Preview | null)?.parts.length ?? 1) - 1), measure));
-    } else if (!piece.scan_pages && version.provenance.written && !history.done.length) start();
+    // (a doubt or bar asked for is the host's, `toDoubt`, on every entry)
+    if (firstTime && !doubt && !piece.scan_pages && version.provenance.written && !history.done.length) start();
+  }
+  /** To the doubt or bar a link names (`doubt`: a doubt's number, or "b12.0"),
+   *  once the entry under way has shown its page.  Every time one is asked
+   *  for, not only on the first entry (review, Task 12 fix round 1). */
+  export function toDoubt(which: string): Promise<unknown> {
+    return tick().then(() => entered).then(() => {
+      const named = /^\d+$/.test(which) ? version.doubts.find((d) => d.index === Number(which)) : undefined;
+      if (named) return queue(() => pickDoubt(named));
+      // (a bar's number from before the edits here means another bar after them)
+      if (!/^b\d+\.\d+$/.test(which) || history.done.length) return;
+      const [measure, p] = which.slice(1).split(".").map(Number);
+      return queue(() => jump(Math.min(p, Math.max(0, (preview as Preview | null)?.parts.length ?? 1) - 1), measure));
+    });
   }
 
   // Another print (the screen turned round, a setting): the session draws in
@@ -715,7 +727,7 @@
       case "voice": palette = { ...palette, layer: cmd.layer }; if (!write) start(); return;
       case "play": listen?.toggle(); return;
       case "full": full = !full; remember(`sheeets.full.${piece.id}`, full ? "1" : "0"); return;
-      case "save": void autosave.flush(); return;                 // Ctrl+S: what is unsent goes now
+      case "save": if (onsave) onsave(); else void autosave.flush(); return;   // Ctrl+S: what is unsent goes now
       case "drum": {
         // Notes on a drum staff selected: they become that drum.  Otherwise
         // the drum is what a tap on a drum staff writes next, and a tap is
@@ -1027,8 +1039,8 @@
   }
 
   function keyed(event: KeyboardEvent) {
-    // Alt+1 to Alt+3 change the mode on this screen, before they are tuplets.
-    if (!active || modeKey(event) || (event.target as HTMLElement).closest("input, select, textarea") || !preview) return;
+    // Alt+number is a tuplet here; Alt+Shift+1 to 3 change the mode (`modes.modeKey`).
+    if (!active || modeKey(event, true) || (event.target as HTMLElement).closest("input, select, textarea") || !preview) return;
     const cmd = keyAction(event);
     if (!cmd) return;
     event.preventDefault();
@@ -1173,7 +1185,7 @@
   <SaveState line={autosave.line} changes={autosave.changes} />
 {/snippet}
 
-<div class="editor" class:resting={!active} inert={!active} aria-hidden={!active} data-desk-page={preview?.page} data-writing={write} data-busy={session.busy || session.redrawing}>
+<div class="editor" class:resting={!active} inert={!active} aria-hidden={!active} data-desk-page={preview?.page} data-bar={barAt ? `${barAt.p}.${barAt.measure}` : ""} data-writing={write} data-busy={session.busy || session.redrawing}>
   <div class="top" bind:this={top}>{@render head({ tools, sub })}</div>
 
   <div class="hole">

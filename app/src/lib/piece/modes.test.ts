@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MODE_NAMES, modeKey, modesFor, settledMode } from "./modes";
+import { MODE_NAMES, modeKey, modeKeyName, modesFor, settledMode } from "./modes";
 
 const key = (k: string, o: object = {}) => ({ key: k, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...o });
 
@@ -11,6 +11,19 @@ describe("modes", () => {
     expect(modeKey(key("2"))).toBeNull();
     expect(modeKey(key("2", { altKey: true, ctrlKey: true }))).toBeNull();
     expect(modeKey(key("4", { altKey: true }))).toBeNull();
+  });
+  it("in Edit Alt and a digit are tuplets, and Alt+Shift and a digit change mode", () => {
+    expect(modeKey(key("3", { altKey: true }), true)).toBeNull();
+    expect(modeKey(key("1", { altKey: true }), true)).toBeNull();
+    // Shift makes the key "!" or "#" by layout: its place is read
+    expect(modeKey(key("!", { altKey: true, shiftKey: true, code: "Digit1" }), true)).toBe("play");
+    expect(modeKey(key("#", { altKey: true, shiftKey: true, code: "Digit3" }), true)).toBe("check");
+    expect(modeKey(key("\"", { altKey: true, shiftKey: true, code: "Digit2" }))).toBe("edit");
+    expect(modeKey(key("4", { altKey: true, shiftKey: true, code: "Digit4" }), true)).toBeNull();
+  });
+  it("the buttons name the key that works in the mode shown", () => {
+    expect(modeKeyName("play", "edit")).toBe("Alt+Shift+1");
+    expect(modeKeyName("check", "play")).toBe("Alt+3");
   });
   it("a piece with no original has no Check and is shown in Play when Check is asked for", () => {
     expect(modesFor({ scan_pages: 0, current_version_id: "v" })).toEqual(["play", "edit"]);

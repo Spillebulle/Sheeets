@@ -62,8 +62,8 @@ await key("4");
 for (const k of "gabcdefg") await page.keyboard.press(k);
 await idle();
 check("eight eighths in the next bar", await notes(1), 8);
-// (Alt+1..3 change mode on the piece screen: the triplet is the tool's)
-await key("5"); await tool("tuplet-3", "notes");
+// (Alt+number is a tuplet in Edit; Alt+Shift+1..3 change the mode there)
+await key("5"); await key("Alt+3");
 for (const k of "cde") await page.keyboard.press(k);
 await idle();
 check("a triplet", [await notes(2), await count("#m-0-2 g.tuplet")], [3, 1]);
@@ -189,7 +189,7 @@ await shot("removed");
 // ---- back to Play, at the same place and the same size
 const width = (await page.locator(".spot.desk-row .page").boundingBox()).width;
 const deskPage = await page.locator(".spot.desk-row").getAttribute("data-page");
-await page.keyboard.press("Alt+1");
+await page.keyboard.press("Alt+Shift+Digit1");
 await page.waitForSelector('.piece[data-piece-mode="play"]');
 await page.waitForTimeout(900);
 check("Play is on the page Edit left", await page.locator(".piece").getAttribute("data-shown-page"), deskPage);

@@ -21,6 +21,14 @@
 //          finished and the new page stands still (the app's own
 //          "sheeets-turn-settled" mark).  A turn shown at once has no such
 //          moment and "after" is when it stands still.
+//   long   long tasks (over 50 ms, the browser's own report) that start in the
+//          second after each of the 24 turns, added up per turn; and "still":
+//          those in the 3 s after the last turn, where the desk's page for
+//          Edit is made ready ("desk" says whether it was).  "aside": the
+//          time Play spent laying a picture's drawing out aside to find its
+//          staves ("staff boxes aside"), since the open.  "pictures": pages
+//          rasterized from their drawing in the turns, and those put back
+//          from the pictures kept (lib/piece/pictures.ts).
 // The processor is slowed 1, 4 and 6 times with Chrome's own throttle to
 // stand in for a slow tablet.  That is a stand-in and not the tablet.
 import { chromium } from "playwright-core";
@@ -60,6 +68,9 @@ async function run(label, options, hash, slow, prepare) {
     window.__paints = [];
     window.__settled = [];
     window.__began = 0;
+    window.__keys = [];
+    window.__long = [];
+    try { new PerformanceObserver((list) => { for (const e of list.getEntries()) window.__long.push([e.startTime, e.duration]); }).observe({ type: "longtask" }); } catch { /* none */ }
     new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) if (entry.name === "sheeets-turn-settled") window.__settled.push(entry.startTime - window.__began);
     }).observe({ type: "mark" });
@@ -67,6 +78,7 @@ async function run(label, options, hash, slow, prepare) {
       if (e.key !== "PageDown" && e.key !== "PageUp") return;
       const began = e.timeStamp;
       window.__began = began;
+      window.__keys.push(began);
       requestAnimationFrame(() => {
         window.__turns.push(performance.now() - began);
         requestAnimationFrame(() => window.__nexts.push(performance.now() - began));
@@ -86,12 +98,21 @@ async function run(label, options, hash, slow, prepare) {
   // the very first turn, as soon as the first page is up
   await page.keyboard.press("PageDown");
   await page.waitForTimeout(700);
-  const first = await page.evaluate(() => { const v = window.__nexts[0]; window.__turns = []; window.__nexts = []; window.__paints = []; window.__settled = []; return v; });
+  const first = await page.evaluate(() => { const v = window.__nexts[0]; window.__turns = []; window.__nexts = []; window.__paints = []; window.__settled = []; window.__keys = []; window.__long = []; performance.clearMeasures("picture made"); performance.clearMeasures("picture kept"); performance.clearMarks("sheeets-desk-made-ready"); return v; });
   for (let i = 0; i < 24; i++) {
     await page.keyboard.press(i % 4 < 2 ? "PageDown" : "PageUp");
     await page.waitForTimeout(450);
   }
-  const { turns, nexts, paints, settled } = await page.evaluate(() => ({ turns: window.__turns, nexts: window.__nexts, paints: window.__paints, settled: window.__settled }));
+  await page.waitForTimeout(3000 - 450);
+  const { turns, nexts, paints, settled, keys, long, aside, desk, made, madeAll, keptBack } = await page.evaluate(() => ({ turns: window.__turns, nexts: window.__nexts, paints: window.__paints, settled: window.__settled,
+    keys: window.__keys, long: window.__long, aside: performance.getEntriesByName("staff boxes aside").map((e) => e.duration),
+    made: performance.getEntriesByName("picture painted").map((e) => e.duration), madeAll: performance.getEntriesByName("picture made").length,
+    keptBack: performance.getEntriesByName("picture kept").map((e) => e.duration),
+    desk: performance.getEntriesByName("sheeets-desk-made-ready").map((e) => e.startTime) }));
+  const lastKey = keys[keys.length - 1];
+  const perTurn = keys.map((k) => long.filter(([at]) => at >= k && at < k + 1000).reduce((n, [, d]) => n + d, 0));
+  const stillLong = long.filter(([at]) => at >= lastKey + 450 && at < lastKey + 3000);
+  const deskAfter = desk.filter((at) => at >= keys[0]).map((at) => Math.round(at - lastKey));
   // quick turns: the pedal pressed again before the page after next has been drawn
   await page.evaluate(() => { window.__turns = []; window.__nexts = []; });
   await page.keyboard.press("Home");
@@ -102,6 +123,7 @@ async function run(label, options, hash, slow, prepare) {
   const painted = paints.length ? `${paints.length} of 24 reported: ${summary(paints)}` : "all 24 <16";
   const still = settled.length ? `   settled (${settled.length} of 24): ${summary(settled)}` : "";
   console.log(`${label.padEnd(46)} x${slow}  first ${first?.toFixed(0).padStart(3)}  frame: ${summary(turns)}   after: ${summary(nexts)}   paint: ${painted}   quick: ${summary(quick)}${still}`);
+  console.log(`${"".padEnd(46)}      long in the 1 s after a turn: ${summary(perTurn)}, ${perTurn.filter((v) => v > 0).length} of ${perTurn.length} turns with any   still (3 s after the last): ${stillLong.length} long, ${stillLong.reduce((n, [, d]) => n + d, 0).toFixed(0)} ms, largest ${Math.max(0, ...stillLong.map(([, d]) => d)).toFixed(0)}   desk ${deskAfter.length ? deskAfter.map((v) => `+${v}`).join(" ") + " ms" : "not made ready"}   aside (since the open): ${aside.length} x, ${aside.reduce((n, v) => n + v, 0).toFixed(0)} ms, largest ${Math.max(0, ...aside).toFixed(0)}   pictures made in the turns: ${madeAll}, drawn in ${made.length ? summary(made) : "-"}; put back from those kept: ${keptBack.length}${keptBack.length ? ", " + summary(keptBack) : ""}`);
   await context.close();
 }
 

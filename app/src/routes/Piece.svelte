@@ -84,20 +84,49 @@
     const origins = [...d.shown.values()][0]?.origins ?? [], k = origins.indexOf(stored);
     return k < 0 ? stored : k;
   }
-  // The desk's page follows Play's, once the turns have stopped: it is laid
-  // out then, hidden, so that entering Edit only shows it (not in the frames
-  // of a turn).  On the original, it is the page of the bar last seen.
+  // The desk's page follows Play's, so that entering Edit only shows it.
+  // Making it ready lays a whole Verovio page out in the document, the cost
+  // Play turns pictures to avoid, so it is done only once Play has stood
+  // still (STILL_MS with no turn or zoom), when the browser is idle, and
+  // never with a finger or the mouse down: not 400 ms after every turn, where
+  // it fell on the next one (review, Task 12 fix round 1; figures in NOTES.md).
+  // Edit entered sooner than that draws its page in the change instead.  On
+  // the original, it is the page of the bar last seen.
+  const STILL_MS = 1000;
   const place = $derived<PlayPlace | null>(stand?.place() ?? null);
+  let down = 0;
+  $effect(() => {
+    const press = () => { down++; }, lift = () => { down = Math.max(0, down - 1); };
+    const all = (e: PointerEvent) => { if (!e.buttons) down = 0; };
+    addEventListener("pointerdown", press, true);
+    addEventListener("pointerup", lift, true);
+    addEventListener("pointercancel", lift, true);
+    addEventListener("pointerover", all, true);
+    return () => {
+      removeEventListener("pointerdown", press, true); removeEventListener("pointerup", lift, true);
+      removeEventListener("pointercancel", lift, true); removeEventListener("pointerover", all, true);
+    };
+  });
   $effect(() => {
     const p = place, d = entry?.drawing;
     if (!p || !d || (mode !== "play" && session)) return;
     void d.starts; void d.pages;
-    const wait = setTimeout(() => untrack(() => {
-      deskAt = Math.min(Math.max(1, deskPage(p, d.starts, bookmarkBar())), Math.max(1, d.pages));
+    let timer: ReturnType<typeof setTimeout> | undefined, idle = 0;
+    const ready = () => untrack(() => {
+      const to = Math.min(Math.max(1, deskPage(p, d.starts, bookmarkBar())), Math.max(1, d.pages));
       // as large as Play's, already: a page laid out again at another width at the change was most of it
-      if (mode === "play") deskZoom = deskZoomOf(p.surface === "score" ? p.zoom : { z: 1, x: 0, y: 0 });
-    }), 400);
-    return () => clearTimeout(wait);
+      const zoom = mode === "play" ? deskZoomOf(p.surface === "score" ? p.zoom : { z: 1, x: 0, y: 0 }) : deskZoom;
+      if (to === deskAt && zoom === deskZoom) return;
+      deskAt = to; deskZoom = zoom;
+      performance.mark?.("sheeets-desk-made-ready");
+    });
+    const whenIdle = () => {
+      if (down) { timer = setTimeout(whenIdle, 250); return; }
+      if (typeof requestIdleCallback !== "function") { ready(); return; }
+      idle = requestIdleCallback(() => { idle = 0; if (down) timer = setTimeout(whenIdle, 250); else ready(); }, { timeout: 2000 });
+    };
+    timer = setTimeout(whenIdle, STILL_MS);
+    return () => { clearTimeout(timer); if (idle) cancelIdleCallback(idle); };
   });
   // Edit's session, and Edit itself mounted, resting: at once when Edit is
   // wanted, otherwise once Play has shown its page and the device is idle, so
@@ -132,9 +161,20 @@
       if (now === "edit") toDesk();
       if (was === "edit") fromDesk(now);
       if (now === "play" && was === "check") entries.caughtUp(at).catch(() => {});
-      if (pieceId) editing.flush(pieceId);
+      if (pieceId) void editing.flush(pieceId);
       was = now;
     });
+  });
+
+  // A doubt or bar a link names opens Edit there, every time one is asked
+  // for: Check's "Correct this bar" after Edit was entered before too (F14;
+  // review, Task 12 fix round 1).  Once for each link: leaving Edit forgets it.
+  let doubtOpened = "";
+  $effect(() => {
+    const d = doubt, s = surface, inEdit = mode === "edit";
+    if (!inEdit) { doubtOpened = ""; return; }
+    if (!s || !d || d === doubtOpened) return;
+    untrack(() => { doubtOpened = d; void s.toDoubt(d); });
   });
 
   function toDesk() {
@@ -181,11 +221,11 @@
   }
   function onback() {
     stand?.leave();
-    editing.flushAll();
+    void editing.flushAll();
     go(entries.setlistId ? `setlists/${entries.setlistId}` : "library");
   }
   function onkeydown(e: KeyboardEvent) {
-    const to = modeKey(e);
+    const to = modeKey(e, mode === "edit");
     if (!to) return;
     e.preventDefault();
     onmode(to);
@@ -240,7 +280,8 @@
 
   {#if session && autosave && piece && entry?.drawing}
     <EditSurface bind:this={surface} {session} {autosave} {piece} prefs={entries.prefsAll} active={mode === "edit"} bind:side drawing={entry.drawing}
-      sheet={() => stack?.deskSheetOf() ?? null} page={deskAt} {doubt} hasCheck={modes.includes("check")} bind:zoom={deskZoom} bind:inset head={editBar} {onmode} />
+      sheet={() => stack?.deskSheetOf() ?? null} page={deskAt} {doubt} hasCheck={modes.includes("check")} bind:zoom={deskZoom} bind:inset head={editBar} {onmode}
+      onsave={() => void editing.flush(pieceId)} />
   {:else if mode === "edit"}
     <div class="over">{@render editBar({ tools: noTools, sub: "" })}<p class="gate">Opening…</p></div>
   {/if}
@@ -257,7 +298,7 @@
     <div class="asking">
       <Ask question={{ title: "Another device saved this piece", fields: [], done: "Put mine on top",
         hint: `${q.changes} ${q.changes === 1 ? "change" : "changes"} made here ${relative(q.at / 1000)} are not in its version, and some of the same bars were changed there.`,
-        more: [["Drop mine and keep the other device's", { which: "discard" }]], go: (v) => q.answer(v.which === "discard" ? "discard" : "on-top") }} onclose={() => {}} />
+        more: [["Drop mine and keep the other device's", { which: "discard" }]], go: (v) => q.answer(v.which === "discard" ? "discard" : "on-top") }} onclose={q.dismiss} />
     </div>
   {/if}
 </div>
