@@ -31,12 +31,12 @@ if (!piece) {
 
 const browser = await chromium.launch({ channel: "msedge" });
 const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
-await context.addInitScript((t) => { localStorage.setItem("sheeets.token", t); localStorage.setItem("sheeets.editzoom", "1"); }, token);
+await context.addInitScript((t) => { localStorage.setItem("sheeets.token", t); }, token);
 const page = await context.newPage();
 page.on("pageerror", (e) => console.log("pageerror", e.message));
 const cdp = await context.newCDPSession(page);
-await page.goto(`${base}/#/edit/${piece}`);
-await page.waitForSelector("[data-page] g.measure");
+await page.goto(`${base}/#/piece/${piece}/edit`);
+await page.waitForSelector(".spot.desk-row .ink:not(.off) g.measure");
 await page.waitForTimeout(8000);           // the device's desk starts in 2 to 3 s
 if (cpu !== "1") await cdp.send("Emulation.setCPUThrottlingRate", { rate: Number(cpu) });
 
@@ -44,13 +44,14 @@ await page.evaluate(() => {
   const t = { press: 0, first: 0, frame: 0, swap: 0, armed: false };
   window.__t = t;
   addEventListener("pointerup", () => { if (!t.armed) return; t.armed = false; t.press = performance.now(); t.first = t.frame = t.swap = 0; }, true);
-  const root = document.querySelector(".editor");
+  // (the piece screen: Edit's page is the desk's, beside the tools, not inside them)
+  const root = document.querySelector(".piece");
   new MutationObserver((list) => {
     if (!t.press) return;
     const now = performance.now();
     const ink = list.some((m) => m.attributeName === "data-drawn" || (m.type === "childList" && m.target instanceof Element && m.target.classList.contains("ink")));
     if (ink) t.swap ||= now;
-    const onPage = list.some((m) => m.target instanceof Element && m.target.closest(".paper"));
+    const onPage = list.some((m) => m.target instanceof Element && m.target.closest(".spot.desk-row .paper"));
     if (!t.first && onPage) { t.first = now; requestAnimationFrame(() => { t.frame = performance.now(); }); }
   }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "transform", "x1", "x2", "y1", "data-drawn"] });
 });
@@ -73,7 +74,7 @@ const write = page.locator('[data-mode="write"], .palette .mode button:nth-child
 await write.tap(); await idle();
 for (let k = 0; k < 4; k++) {
   const box = await page.evaluate((k) => {
-    const lines = [...document.querySelectorAll(`.ink:not(.off) g.measure`)][2 + k].querySelector("g.staff").querySelectorAll(":scope > path");
+    const lines = [...document.querySelectorAll(`.spot.desk-row .ink:not(.off) g.measure`)][2 + k].querySelector("g.staff").querySelectorAll(":scope > path");
     const a = lines[0].getBoundingClientRect(), b = lines[lines.length - 1].getBoundingClientRect();
     return { x: a.left + a.width * 0.55, y: (a.top + b.top) / 2 };
   }, k);
@@ -98,13 +99,13 @@ await page.evaluate(() => {
   addEventListener("touchmove", (e) => { if (e.touches.length === 2) { const at = performance.now(); requestAnimationFrame(() => window.__steps.push(performance.now() - at)); } }, true);
   try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__long += e.duration; }).observe({ type: "longtask" }); } catch { /* none */ }
 });
-const mid = await page.evaluate(() => { const r = document.querySelector(".paper").getBoundingClientRect(); return { x: r.left + r.width / 2, y: Math.min(r.top + 500, innerHeight / 2) }; });
+const mid = await page.evaluate(() => { const r = document.querySelector(".spot.desk-row .page").getBoundingClientRect(); return { x: r.left + r.width / 2, y: Math.min(r.top + 500, innerHeight / 2) }; });
 const pinchFrom = Date.now();
 await touch("touchStart", [[mid.x - 60, mid.y], [mid.x + 60, mid.y]]);
 for (let k = 1; k <= 12; k++) { await touch("touchMove", [[mid.x - 60 - 12 * k, mid.y], [mid.x + 60 + 12 * k, mid.y]]); await page.waitForTimeout(16); }
 await touch("touchEnd", []);
 const pinchEnd = Date.now();
 await page.waitForTimeout(1500);
-const pinch = await page.evaluate(() => ({ steps: window.__steps, long: window.__long, zoom: localStorage.getItem("sheeets.editzoom") }));
+const pinch = await page.evaluate(() => ({ steps: window.__steps, long: window.__long, zoom: Math.round(document.querySelector(".spot.desk-row .page").getBoundingClientRect().width) + " px wide" }));
 console.log(`pinch, 12 steps in ${pinchEnd - pinchFrom} ms: each step's wait for its frame median ${show(median(pinch.steps))} worst ${show(Math.max(...pinch.steps))}; long tasks ${Math.round(pinch.long)} ms; zoom now ${pinch.zoom}`);
 await browser.close();

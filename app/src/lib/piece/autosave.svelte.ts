@@ -106,7 +106,8 @@ function stepsAfter(h: History, from: number): Op[][] {
   return steps;
 }
 
-function readUnsent(storage: Keeper, pieceId: string): Unsent | null {
+/** What autosave kept on the device for a piece, if anything. */
+export function readUnsent(storage: Keeper, pieceId: string): Unsent | null {
   try {
     const u = JSON.parse(storage.getItem(keyOf(pieceId)) ?? "null");
     if (u && typeof u.base === "string" && typeof u.previous === "string" && typeof u.sent === "number"

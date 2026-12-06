@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   TEXT_KINDS, textOp, between, chordEnd, draftIndex, dropFrom, emptyHistory, flagLine, flat, keyAction, lengthLine,
-  loadDraft, loadLegacyDraft, nearest, neighbour, noteOps, parseId, pitchOf, placeAt, positionAt, positionOf, push,
-  quarters, redo, saveDraft, shared, undo, type Bar, type Ev, type Op,
+  loadLegacyDraft, nearest, neighbour, noteOps, parseId, pitchOf, placeAt, positionAt, positionOf, push,
+  quarters, redo, shared, undo, type Bar, type Ev, type Op,
 } from "./editor";
 
 const ev = (p: number, measure: number, i: number, more: Partial<Ev> = {}): Ev => ({
@@ -74,29 +74,6 @@ describe("the list of edits", () => {
     expect(flat(dropFrom(h, 0))).toEqual([]);
   });
 
-  it("keeps unsaved edits on the device and forgets them once there are none", () => {
-    const kept = new Map<string, string>();
-    const storage = {
-      getItem: (k: string) => kept.get(k) ?? null,
-      setItem: (k: string, v: string) => void kept.set(k, v),
-      removeItem: (k: string) => void kept.delete(k),
-    };
-    const h = push(emptyHistory(), [op("move")]);
-    saveDraft(storage, "v1", h);
-    expect(flat(loadDraft(storage, "v1"))).toEqual(flat(h));
-    expect(flat(loadDraft(storage, "v2"))).toEqual([]);
-    saveDraft(storage, "v1", emptyHistory());
-    expect(kept.size).toBe(0);
-  });
-
-  it("opens with no edits when what was kept is not a list of steps, or storage is blocked", () => {
-    const junk = { getItem: () => "{\"oops\":1}", setItem: () => {}, removeItem: () => {} };
-    expect(loadDraft(junk, "v1")).toEqual(emptyHistory());
-    const blocked = { getItem: () => { throw new Error("no"); }, setItem: () => { throw new Error("no"); }, removeItem: () => {} };
-    expect(loadDraft(blocked, "v1")).toEqual(emptyHistory());
-    expect(() => saveDraft(blocked, "v1", push(emptyHistory(), [op("move")]))).not.toThrow();
-  });
-
   it("an old draft is read back as its operations", () => {
     const kept = new Map<string, string>();
     const storage = {
@@ -105,10 +82,11 @@ describe("the list of edits", () => {
       removeItem: (k: string) => void kept.delete(k),
     };
     const h = push(push(emptyHistory(), [op("move")]), [op("pitch"), op("pitch", 1)]);
-    saveDraft(storage, "v0", h);
+    storage.setItem("sheeets.draft.v0", JSON.stringify(h.done));
     expect(loadLegacyDraft(storage, "v0")).toEqual(h.done);
     expect(loadLegacyDraft(storage, "v1")).toEqual([]);
     expect(loadLegacyDraft({ getItem: () => "[1]", setItem: () => {}, removeItem: () => {} }, "v0")).toEqual([]);
+    expect(loadLegacyDraft({ getItem: () => { throw new Error("no"); }, setItem: () => {}, removeItem: () => {} }, "v0")).toEqual([]);
   });
 });
 

@@ -28,8 +28,8 @@ async function opened(viewport, touch, scheme) {
   await context.addInitScript((t) => localStorage.setItem("sheeets.token", t), token);
   const page = await context.newPage();
   page.on("pageerror", (e) => { failed++; console.log("pageerror", e.message); });
-  await page.goto(`${base}/#/edit/${made.piece}`);
-  await page.waitForSelector(".paper[data-page] g.measure");
+  await page.goto(`${base}/#/piece/${made.piece}/edit`);
+  await page.waitForSelector(".spot.desk-row .ink:not(.off) g.measure");
   await page.waitForTimeout(3500);                       // the device's desk
   if (!(await page.locator('.editor[data-writing="true"]').count())) await page.locator("[data-mode=\"write\"]").click();
   return page;

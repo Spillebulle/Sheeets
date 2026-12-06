@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api";
-import { emptyHistory, flat, push, saveDraft, type History, type Op } from "../editor";
+import { emptyHistory, flat, push, type History, type Op } from "../editor";
 import type { Version } from "../types";
 import { Autosave, QUIET_MS, rebaseApplies, touched, type Diff } from "./autosave.svelte";
 
@@ -343,7 +343,7 @@ describe("autosave", () => {
   });
 
   it("a draft kept by the old editor becomes unsent edits", async () => {
-    saveDraft(storage, "v0", hist(1));
+    storage.setItem("sheeets.draft.v0", JSON.stringify(hist(1).done));
     const a = autosave();
     expect(a.changes).toBe(1);
     expect(a.unsent!.history.done).toEqual(hist(1).done);

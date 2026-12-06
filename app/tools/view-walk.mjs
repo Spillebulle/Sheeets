@@ -251,16 +251,17 @@ function tools(page) {
   check("everything is still there after a reload", (await t.marks()) === drawn, `${await t.marks()} of ${drawn}`);
   check("and the viewer came back to the same page, one page at a time", (await t.count(".paper")) === 1 && /Page 1 /.test(await t.where()));
 
-  // an edit in the editor: a bar put in before everything marked, then saved
+  // an edit in Edit: a bar put in before everything marked, saved by itself
   const old = (await api(`/api/pieces/${piece}`)).current_version_id;
   await page.goto(`${base}/#/piece/${piece}/edit`);
-  // (the stand stays under the 0.6.2 editor until Task 12, with its own drawing of the same bars)
-  await page.waitForSelector(".editor [data-page] g.measure");
-  await page.locator(".editor #m-0-0 g.note .notehead").first().click();
+  const desk = ".spot.desk-row .ink:not(.off)";
+  await page.waitForSelector(`${desk} g.measure`);
+  await page.locator(`${desk} #m-0-0 g.note .notehead`).first().click();
   await page.locator('[data-side-button="bar"]').click();
   await page.locator("button", { hasText: "Empty bar after" }).click();
   await page.waitForTimeout(500);
-  await page.locator(".editor .vbtn.solid").click();
+  await page.keyboard.press("Alt+1");                 // a change of mode sends what is unsent
+  await page.waitForSelector('.piece[data-unsent="0"][data-save-line="Saved"]', { timeout: 30000 }).catch(() => {});
   await page.waitForTimeout(1500);
   const fresh = (await api(`/api/pieces/${piece}`)).current_version_id;
   check("the editor saved a new version", fresh !== old);
@@ -596,10 +597,12 @@ function tools(page) {
   await t.shut();
   await t.shot("title-hidden");
   // The stand draws the reading itself: how the headings are is read off
-  // the first page as drawn, and off the print it was asked in.
-  const heads = () => page.evaluate(() => [...document.querySelectorAll('.spot.seen .page[data-page="1"] [data-head]')]
+  // the first page as drawn, and off the print it was asked in.  (Play's
+  // pages are pictures since Task 12: the same drawing laid out is the
+  // desk's, which follows Play's page.)
+  const heads = () => page.evaluate(() => [...document.querySelectorAll('.spot.desk-row .page[data-page="1"] [data-head]')]
     .map((el) => `${el.dataset.head}:${el.getAttribute("text-anchor") ?? ""}`));
-  const titleShown = async () => (await page.locator('.spot.seen .page[data-page="1"]').first().textContent())?.includes((await api(`/api/pieces/${piece}`)).title);
+  const titleShown = async () => (await page.locator('.spot.desk-row .page[data-page="1"]').first().textContent())?.includes((await api(`/api/pieces/${piece}`)).title);
   await t.open(`piece/${piece}/play`);
   await page.waitForTimeout(600);
   await page.keyboard.press("Home");

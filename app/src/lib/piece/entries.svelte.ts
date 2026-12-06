@@ -16,7 +16,7 @@
 // device's editor.
 import type { Api } from "../api";
 import { desk } from "../client.svelte";
-import { flat, loadDraft } from "../editor";
+import { flat, type Op } from "../editor";
 import { Markings, markingsFor, marksSender } from "../markstore";
 import { shapeSeen } from "../offline/link.svelte";
 import type { PageIndex } from "../marks";
@@ -26,8 +26,9 @@ import { loadPrefs } from "../prefstore";
 import type { Setlist } from "../setlists";
 import type { Piece, Version } from "../types";
 import { loadBookmark } from "../viewer";
+import { readUnsent } from "./autosave.svelte";
 import { Drawing } from "./drawing.svelte";
-import { keptStore, stateKey, type KeptStore } from "./kept";
+import { keptStore, type KeptStore } from "./kept";
 
 export type Entry = {
   key: string; n: number; pieceId: string; title: string; note: string; piece: Piece | null; versionId: string | null;
@@ -42,10 +43,11 @@ type Size = { width: number; height: number };
 let kept: Promise<KeptStore> | null = null;
 const keptOnce = () => (kept ??= keptStore());
 
-/** The edits made here and not saved yet: Play shows them too. */
-const unsentOf = (versionId: string) => {
-  try { return flat(loadDraft(localStorage, versionId)); } catch { return []; }
-};
+/** The edits made here and not sent yet, as autosave kept them on the
+ *  device, on the version they were made on: Play shows them too. */
+export function keptEdits(pieceId: string): { on: string; ops: Op[] } | null {
+  try { const u = readUnsent(localStorage, pieceId); return u ? { on: u.base, ops: flat(u.history) } : null; } catch { return null; }
+}
 
 const NOT_SENT = "This piece is on this device only. It can be opened when it has been sent to the server.";
 const NOT_READ = "This piece has not been read yet and has no original to show.";
@@ -76,6 +78,10 @@ export class Entries {
   private closed = false;
   /** The piece itself, as soon as it is here: Edit and Check do not wait for Play's open. */
   row = $state.raw<Piece | null>(null);
+  /** What is drawn of a piece besides its version: the edits not sent yet,
+   *  on the version they follow.  The screen puts its edit session's in
+   *  place of what was kept on the device once it has one. */
+  editsOf: (pieceId: string) => { on: string; ops: Op[] } | null = keptEdits;
 
   /** The set list's entry to open on. */
   readonly start: number;
@@ -108,9 +114,12 @@ export class Entries {
 
   /** The drawing of one version of an entry, in the print in force for it. */
   private async drawingFor(e: Entry, versionId: string, opens = true): Promise<Drawing> {
-    const print = this.prof(e);
+    const print = this.prof(e), pieceId = e.pieceId;
     this.printed.set(e.key, print);
-    return new Drawing({ desk, kept: await keptOnce(), version: versionId, unsent: () => unsentOf(versionId), view: viewOf(print), opens });
+    // Edits kept from last time are drawn on the version they were made on
+    // (a batch sent since is in it again), so the drawing is what was left.
+    const on = this.editsOf(pieceId)?.on ?? versionId;
+    return new Drawing({ desk, kept: await keptOnce(), version: on, unsent: () => this.editsOf(pieceId)?.ops ?? [], view: viewOf(print), opens });
   }
 
   /** How many pages a version has in an entry's print, from its index. */
@@ -123,7 +132,8 @@ export class Entries {
   reach(playing: number, near: number[]): void {
     for (const n of new Set([playing, ...near])) {
       const e = this.list[n];
-      if (!e?.versionId || e.drawing || e.surface !== "score" || this.building.has(e.key) || this.closed) continue;
+      // (the piece played gets one on the original too: Edit opens on it)
+      if (!e?.versionId || e.drawing || (e.surface !== "score" && n !== playing) || this.building.has(e.key) || this.closed) continue;
       const key = e.key, versionId = e.versionId;
       this.building.add(key);
       this.made = this.made.then(async () => {
@@ -333,17 +343,31 @@ export class Entries {
     e.marks.sync(this.sender({ pieceId: e.pieceId, versionId }));
   }
 
-  /** Back from a screen that may have made a version or left edits unsaved:
-   *  the drawing follows what is there now, and draws nothing that did not change. */
+  /** Back from a screen that may have made a version (the 0.6.2 doubts
+   *  screen, until Check is this screen's): the drawing follows what is there
+   *  now, and draws nothing that did not change.  Not while edits wait to be
+   *  sent: they are on the version the drawing has. */
   async caughtUp(i: number): Promise<void> {
     const e = this.list[i];
-    if (!e?.piece) return;
+    if (!e?.piece || this.editsOf(e.pieceId)) return;
     const piece = await this.api.get<Piece>(`/api/pieces/${e.pieceId}`).catch(() => null);
     const now = piece?.current_version_id ?? null;
-    if (now && now !== e.versionId && !this.ids.versionId) { await this.versionMade(i, now); return; }
-    const d = e.drawing, v = e.versionId;
-    if (d && v && d.state !== stateOf(v)) await d.reload(v);
+    if (now && now !== e.versionId && !this.ids.versionId && !this.editsOf(e.pieceId)) await this.versionMade(i, now);
+  }
+
+  /** A batch of edits made a version: the entry is of it, and the drawing,
+   *  renamed by the edit session, draws nothing.  Its row and the markings'
+   *  bars follow in the background. */
+  batchSaved(pieceId: string, versionId: string): void {
+    const k = this.list.findIndex((e) => e.pieceId === pieceId);
+    const e = this.list[k];
+    if (!e) return;
+    this.patch(k, { versionId, piece: e.piece ? { ...e.piece, current_version_id: versionId } : e.piece });
+    if (this.row?.id === pieceId) this.row = { ...this.row, current_version_id: versionId };
+    this.api.get<Version>(`/api/versions/${versionId}`).then((version) => {
+      const at = this.indexOf(e.key);
+      if (at >= 0 && this.list[at].versionId === versionId) this.patch(at, { version, doubts: this.doubtsOf(version) });
+    }, () => {});
+    e.marks.sync(this.sender({ pieceId, versionId }));
   }
 }
-
-const stateOf = (versionId: string) => stateKey(versionId, unsentOf(versionId));

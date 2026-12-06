@@ -15,6 +15,7 @@
 // keeps every other page the press could not have changed.  So the session's
 // `view` must be the drawing's print.
 import { ApiError } from "../api";
+import { printAddress } from "../desk";
 import { dropFrom, emptyHistory, flat, push, redo, undo, type Bar, type History, type Op, type Preview } from "../editor";
 import type { Version } from "../types";
 import type { DeskLike, Drawing } from "./drawing.svelte";
@@ -25,7 +26,7 @@ export const UNREACHABLE = "Editing needs the server or this device's editor, an
 
 type Deps = {
   desk: DeskLike;
-  /** Null until the host has one (the 0.6.2 editor, until Task 12, has none). */
+  /** The entry's live drawing, which every page drawn goes to (null in tests of the session alone). */
   drawing: Drawing | null;
   base: Version;
   history?: History;
@@ -163,6 +164,29 @@ export class EditSession {
     this.asked += 1;
     this.moves += 1;
     if (this.drawing && this.drawing.state !== stateKey(onto, this.unsent())) void this.drawing.reload(onto);
+  }
+
+  /** A page the live drawing has, drawn for the history as it is now, taken
+   *  as the page shown with no trip: Edit entered, or a page turned to that
+   *  was ready.  False where the drawing's state is not the history's (a
+   *  press still on its way), and the page must be asked for (`refresh`). */
+  seen(p: Preview): boolean {
+    if (!this.drawing) return false;
+    const { version, ops } = this.target();
+    if (this.drawing.state !== stateKey(version, ops) || this.drawing.printed !== printAddress(this.view)) return false;
+    this.asked += 1;                               // a drawing on its way for another page is not shown
+    this.lastView = JSON.stringify(this.view);
+    this.keepSnap(this.history, p, this.lastView);
+    this.known = new Map([...this.known, ...p.bars.map((b) => [b.id, b] as const)]);
+    this.preview = p;
+    return true;
+  }
+
+  /** The history after the server refused one of its operations (Autosave's
+   *  `ondropped`): taken as it is, and the page drawn again. */
+  dropped(h: History): Promise<Preview | null> {
+    this.setHistory(h);
+    return this.refresh({ page: this.preview?.page ?? 1 }, true);
   }
 
   /** The base's row, once it is here: only the row of the base there is now. */

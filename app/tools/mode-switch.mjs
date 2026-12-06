@@ -57,9 +57,9 @@ const tidy = async () => {
 const browser = await chromium.launch({ channel: "msedge" });
 const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
 await context.addInitScript((t) => { localStorage.setItem("sheeets.token", t); }, token);
-const page = await context.newPage();
+let page = await context.newPage();
 page.on("pageerror", (e) => console.log("pageerror", e.message));
-const cdp = await context.newCDPSession(page);
+let cdp = await context.newCDPSession(page);
 let requests = [];
 let asked = [];                               // [when, path] of every request, for the second open
 page.on("request", (r) => { const u = new URL(r.url()); if (u.pathname.startsWith("/api/")) requests.push(u.pathname); asked.push([Date.now(), u.pathname]); });
@@ -113,7 +113,7 @@ if (!old && (await buttonOf("edit").count()) === 0) {
   console.log("1 check(s) failed (the one screen does not exist yet)");
   process.exit(1);
 }
-for (const mode of modes) {
+async function switchTo(mode) {
   requests = [];
   // One observer per switch, taken off again after it.  A page drawing is a
   // page container (.page, [data-page], .paper) added, or a canvas, img or svg
@@ -144,7 +144,10 @@ for (const mode of modes) {
   if (frame === null) { check(`the ${mode} button exists`, 0, 1); await tidy(); await browser.close(); process.exit(1); }
   await page.waitForTimeout(2500);
   const s = await page.evaluate(() => { window.__observer.disconnect(); return { drawn: window.__drawn, last: window.__last, began: window.__began }; });
-  switches.push({ mode, frame, requests: [...requests], drawn: s.drawn, settled: s.last ? Math.max(0, s.last - s.began) : 0 });
+  return { mode, frame, requests: [...requests], drawn: s.drawn, settled: s.last ? Math.max(0, s.last - s.began) : 0 };
+}
+for (const mode of modes) {
+  switches.push(await switchTo(mode));
   await page.screenshot({ path: `${out}/${mode}.png` });
 }
 
@@ -157,7 +160,8 @@ for (const s of switches) {
 
 if (!old) {
   // ---- checks (later tasks add theirs here) ----
-  check("no page is fetched or drawn on a mode change", switches.every((s) => s.requests.filter((p) => /\/view\/|\/edit\/preview|\/scan\//.test(p)).length === 0 && s.drawn === 0), true);
+  // (Edit and Play: Check's switch is Task 14's, and still mounts the 0.6.2 review)
+  check("no page is fetched or drawn on a mode change", switches.filter((s) => s.mode !== "check").every((s) => s.requests.filter((p) => /\/view\/|\/edit\/preview|\/scan\//.test(p)).length === 0 && s.drawn === 0), true);
   check("Play comes back on the page and zoom it left", [await attr(".piece", "data-shown-page"), await attr(".viewer", "data-zoom")], ["3", "150"]);
   check("there is no Save button anywhere", await page.getByRole("button", { name: /^Save/ }).count(), 0);
 
@@ -197,10 +201,12 @@ if (!old) {
     await page.reload();
     await page.waitForSelector(".piece .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 });
     await page.waitForTimeout(1500);
-    let most = await page.locator(".page").count();
+    // (the stand's pages: the desk's one, laid out for Edit, is beside them in both arrangements)
+    const stand = ".spot:not(.desk-row) .page";
+    let most = await page.locator(stand).count();
     for (let k = 0; k < turns; k++) {
       await page.keyboard.press("PageDown");
-      for (let t = 0; t < 6; t++) { await page.waitForTimeout(120); most = Math.max(most, await page.locator(".page").count()); }
+      for (let t = 0; t < 6; t++) { await page.waitForTimeout(120); most = Math.max(most, await page.locator(stand).count()); }
     }
     console.log(`     ${await attr(".viewer", "data-where")} after ${turns} turns, at most ${most} pages`);
     await page.setViewportSize({ width: 800, height: 1280 });
@@ -229,13 +235,123 @@ if (!old) {
   console.log(`     set list of three: ${await attr(".piece", "data-drawings")} drawing(s), edit/desk ${desks.length}, previews of ${[...new Set(drawnOf)].map((v) => versions.indexOf(v)).join(",") || "none"}, indexes ${requests.filter((p) => p.includes("/view/")).length}`);
   check("opening a set list of three makes one drawing and asks for edit/desk once",
     [await attr(".piece", "data-drawings"), desks.length, desks[0]?.split("/")[3] === versions[0], drawnOf.every((v) => v === versions[0])], ["1", 1, true, true]);
-  // Straight into Edit: the editor mounts at once and the stand opens nothing.
+  // Straight into Edit: the desk's page is drawn, from the one drawing.
   await page.goto(`${base}/#/piece/${piece}/edit`);
   requests = [];
   await page.reload();
-  await page.waitForSelector(".editor .paper[data-drawn]:not([data-drawn='0'])", { timeout: 30000 });
+  await page.waitForSelector(".spot.desk-row .page:not([data-drawn='0'])", { timeout: 30000 });
   await page.waitForTimeout(1500);
-  check("opening straight into Edit draws nothing on the stand", [await page.locator(".piece .spot").count(), await attr(".piece", "data-drawings")], [0, "0"]);
+  check("opening straight into Edit draws the desk's page from the one drawing", [await page.locator(".editor").count(), await attr(".piece", "data-drawings")], [1, "1"]);
+
+  // ---- Task 12: Edit on the piece screen.  Counts, at full speed.
+  const modeButton = (mode) => ({ tap: async () => { await barShown(); await buttonOf(mode).tap(); await page.waitForTimeout(400); } });
+  const barShown = async () => {
+    if (await buttonOf("edit").count()) return;
+    const m = await page.evaluate(() => { const r = (document.querySelector(".viewer") ?? document.body).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    await page.touchscreen.tap(m.x, m.y); await page.waitForTimeout(600);
+  };
+  const switchCost = async (mode) => { await barShown(); const s = await switchTo(mode); console.log(`     -> ${mode}: drawn ${s.drawn}, requests ${s.requests.join(" ") || "none"}`); return { drawn: s.drawn, requests: s.requests.length }; };
+  const open = async (id) => {
+    await page.goto(`${base}/#/piece/${id}/play`);
+    await page.reload();
+    await page.waitForSelector(".piece .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 });
+    await page.waitForTimeout(2500);                // the desk's page made ready after the turns stop
+  };
+  const showOriginal = async () => { await barShown(); await page.getByRole("button", { name: "Scan", exact: true }).tap(); await page.waitForSelector(".piece .spot.seen img, .piece .spot.seen canvas", { timeout: 15000 }).catch(() => {}); await page.waitForTimeout(2500); };
+  const inEdit = async () => {
+    if ((await attr(".piece", "data-piece-mode")) !== "edit") await modeButton("edit").tap();
+    await page.waitForSelector('.editor[data-busy="false"] .spot.desk-row .page, .spot.desk-row .page g.note', { timeout: 15000 }).catch(() => {});
+    await page.waitForSelector('.editor[data-busy="false"]', { timeout: 15000 });
+  };
+  const deskInk = () => attr(".spot.desk-row .page", "data-ink");
+  const standInk = () => attr(".spot.seen:not(.desk-row) .page", "data-ink");
+  // A note picked on the desk's page (the first in bar 1) and taken out:
+  // one change in bar 1, and a drawing plainly not the one before.
+  let inkBefore = null;
+  const pickFirst = async () => {
+    const head = page.locator(".spot.desk-row .ink:not(.off) #m-0-0 g.note .notehead").first();
+    const r = await head.boundingBox();
+    await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2); await page.waitForTimeout(300);
+  };
+  const writeOneNote = async () => {
+    await inEdit();
+    inkBefore = await standInk();
+    await pickFirst();
+    await page.keyboard.press("Delete");
+    await page.waitForSelector('.editor[data-busy="false"]'); await page.waitForTimeout(600);
+  };
+  const noteVisibleInPlay = async () => {
+    for (let t = 0; t < 50; t++) {
+      const [d, s] = [await deskInk(), await standInk()];
+      if (s && s === d && s !== inkBefore) return true;
+      await page.waitForTimeout(100);
+    }
+    console.log(`     stand ${await standInk()}, desk ${await deskInk()}, before ${inkBefore}`);
+    return false;
+  };
+  const saveStateText = () => attr(".piece", "data-save-line");
+  const waitForText = (line) => page.waitForSelector(`.piece[data-save-line="${line}"][data-unsent="0"]`, { timeout: 30000 }).catch(() => {});
+  // The piece's history (`/events`), newest first.
+  const history = async (id) => { const got = await call("GET", `/api/pieces/${id}/events?limit=50`); return (got.events ?? got.items ?? got).map((e) => e.line ?? ""); };
+  const historyLines = async (re) => (await history(scanned)).filter((l) => re.test(l)).length;
+  const historyTop = async () => (await history(scanned))[0];
+  const pinchAt = async () => page.evaluate(() => { const r = (document.querySelector(".viewer") ?? document.body).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+  const pinchStart = async () => {
+    const m = await pinchAt();
+    await touch("touchStart", [[m.x - 60, m.y], [m.x + 60, m.y]]);
+    for (let k = 1; k <= 8; k++) { await touch("touchMove", [[m.x - 60 - 3 * k, m.y], [m.x + 60 + 3 * k, m.y]]); await page.waitForTimeout(16); }
+  };
+  const pinchEnd = () => touch("touchEnd", []);
+  // No connection, as offline-walk cuts it: /api refused, the app's own files
+  // still on the device (a browser told it is offline cannot reload at all).
+  const cut = async (off) => { if (off) await page.route("**/api/**", (r) => r.abort("internetdisconnected")); else await page.unroute("**/api/**"); };
+  const pressNotesFast = async (n) => { await inEdit(); await pickFirst(); for (let k = 0; k < n; k++) await page.keyboard.press("ArrowUp"); };
+
+  // A piece with a stretch of empty bars, which Play prints as one rest.
+  const rested = await (async () => {
+    const madeOne = await call("POST", "/api/pieces/new", { title: "Mode switch walk with a rest", instruments: [{ name: "Timpani", clefs: ["bass"] }], bars: 40 });
+    const ops = [];
+    for (let m = 0; m < 40; m++) if (m < 4 || m >= 16) for (let k = 0; k < 4; k++) ops.push({ op: "write", part: "P1", measure: m, staff: 1, layer: 1, onset: `${k}`, type: "quarter", dots: 0, step: "F", octave: 2 });
+    await call("POST", `/api/versions/${madeOne.version}/edits`, { ops });
+    return madeOne.piece;
+  })();
+  try {
+    await open(rested);
+    check("entering Edit draws nothing, not even a multi-bar rest opened", await switchCost("edit"), { drawn: 0, requests: 0 });
+    await open(scanned); await showOriginal();
+    check("entering Edit from the original on the stand draws nothing either", await switchCost("edit"), { drawn: 0, requests: 0 });
+    check("a piece with an original has no Bar panel in Edit", await page.locator("[data-edit-panel=bar]").count(), 0);
+    await page.screenshot({ path: `${out}/edit-from-original.png` });
+    // back to the reading on the stand, for the notes
+    await modeButton("play").tap(); await barShown();
+    await page.getByRole("button", { name: "Engraved", exact: true }).tap(); await page.waitForTimeout(2500);
+    await writeOneNote(); await modeButton("play").tap();
+    check("Play shows the note just written", await noteVisibleInPlay(), true);
+    await page.screenshot({ path: `${out}/play-after-edit.png` });
+    await waitForText("Saved");
+    // The app, not a browser tab (as offline-walk): its own files stay on the device.
+    const app = await browser.newContext({ viewport: { width: 800, height: 1280 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+    await app.addInitScript(([t, b]) => { window.__TAURI_INTERNALS__ = { invoke: async () => null, transformCallback: () => 0 }; localStorage.setItem("sheeets.token", t); localStorage.setItem("sheeets.server", b); }, [token, base]);
+    page = await app.newPage();
+    cdp = await app.newCDPSession(page);
+    page.on("pageerror", (e) => console.log("pageerror", e.message));
+    await open(scanned);
+    await cut(true); await writeOneNote(); await page.reload();
+    await page.waitForSelector(".piece", { timeout: 15000 }); await page.waitForTimeout(1500);
+    check("an edit made offline is still there after the app is closed", [await attr(".piece", "data-unsent"), await saveStateText()], ["1", "Not sent yet: no connection"]);
+    await cut(false); await waitForText("Saved");
+    check("it is sent once and is in the history", await historyLines(/^Saved 1 change/), 2);
+    await page.waitForTimeout(1000);
+    if ((await attr(".piece", "data-piece-mode")) !== "play") { await page.keyboard.press("Alt+1"); await page.waitForTimeout(800); }
+    await pinchStart(); await page.keyboard.press("Alt+2"); await pinchEnd(); await page.waitForTimeout(400); await page.keyboard.press("Alt+1");
+    await page.waitForTimeout(800);
+    check("a pinch cut short by a mode change leaves the page whole", await attr(".viewer", "data-zoom"), "100");
+    await pressNotesFast(3); await page.keyboard.press("Alt+1"); await page.waitForTimeout(300); await waitForText("Saved");
+    check("presses still queued at a mode change are sent in its batch", await historyTop(), "Saved 3 changes in bar 1 as a new version");
+  } finally {
+    await cut(false).catch(() => {});
+    await fetch(base + `/api/pieces/${rested}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+  }
 }
 await tidy();
 await browser.close();

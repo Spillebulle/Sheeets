@@ -15,12 +15,14 @@ import { __version__ } from "./version";
 const go = (path: string) => { location.hash = `#/${path}`; };
 
 export type Action = "open-cold" | "open-warm" | "turn" | "mode" | "write" | "undo" | "pinch" | "noop";
-export type SwitchId = "asis" | "no-neighbours" | "pictures" | "no-markings" | "no-animation" | "no-kept" | "server-draws";
+export type SwitchId = "asis" | "no-neighbours" | "laid-out" | "no-markings" | "no-animation" | "no-kept" | "server-draws";
 
 export const SWITCHES: { id: SwitchId; label: string }[] = [
   { id: "asis", label: "As it is" },
   { id: "no-neighbours", label: "Only the page shown kept ready" },
-  { id: "pictures", label: "Pages as flat pictures" },
+  // Play turns flat pictures (the owner's tablet, 0.6.3-beta.3: a turn 27 ms
+  // as pictures, 49 laid out); this switch shows them laid out, to compare.
+  { id: "laid-out", label: "Pages laid out, not pictures" },
   { id: "no-markings", label: "No markings" },
   { id: "no-animation", label: "No turn animation" },
   { id: "no-kept", label: "Nothing kept from last time" },
@@ -32,12 +34,12 @@ export const SWITCHES: { id: SwitchId; label: string }[] = [
 const IN_BUILD: SwitchId[] = [
   "asis", "no-animation", "no-markings",
   "no-kept", "server-draws",            // read by `piece/drawing.svelte.ts` (Task 7)
-  "no-neighbours", "pictures",          // read by `components/piece/PageStack.svelte` (Task 8)
+  "no-neighbours", "laid-out",          // read by `components/piece/PageStack.svelte` (Tasks 8, 12)
 ];
 
 /** What components read: true while a run has that thing switched off. */
 export const off: Record<SwitchId, boolean> = $state({
-  "asis": false, "no-neighbours": false, "pictures": false, "no-markings": false,
+  "asis": false, "no-neighbours": false, "laid-out": false, "no-markings": false,
   "no-animation": false, "no-kept": false, "server-draws": false,
 });
 

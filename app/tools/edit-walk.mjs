@@ -1,7 +1,9 @@
-// The editor from an empty piece to a saved one in a real browser: written by
+// Edit on the piece screen from an empty piece to a saved one in a real browser: written by
 // key and by tap, selected by drag, handles and held finger, copied into
-// another piece, its signs put in and taken out.  Checks what it can count
-// and leaves a picture of every step to look at.  It makes pieces of its own
+// another piece, its signs put in and taken out, and back to Play.  Checks
+// what it can count and leaves a picture of every step to look at.  (Moved to
+// the piece screen in Task 12: the desk's page is `.spot.desk-row`, and only
+// its drawing shown counts, not the ones it keeps for undo.)  It makes pieces of its own
 // on the server it is pointed at, so point it at a local one.
 // node tools/edit-walk.mjs <base-url> <token-file> <out-dir> [touch]
 import { chromium } from "playwright-core";
@@ -36,14 +38,16 @@ const press = async (selector) => { await (touch ? page.locator(selector).tap() 
 const key = async (name) => { await page.keyboard.press(name); await idle(); };
 const tab = async (id) => { if (!(await page.locator(`.tab.on[data-tab="${id}"]`).count())) await press(`.tab[data-tab="${id}"]`); };
 const tool = async (id, at) => { await tab(at); await press(`[data-tool="${id}"]`); };
-const count = (selector) => page.locator(`[data-page] ${selector}`).count();
+const SHOWN = ".spot.desk-row .ink:not(.off)";
+const count = (selector) => page.locator(`${SHOWN} ${selector}`).count();
 const notes = (m) => count(`#m-0-${m} g.note`);
 const staffBox = async (m, k = 0) => page.evaluate(([m, k]) => {
-  const lines = [...document.querySelectorAll(`#m-0-${m} > g.staff`)][k].querySelectorAll(":scope > path");
+  const lines = [...document.querySelectorAll(`.spot.desk-row .ink:not(.off) #m-0-${m} > g.staff`)][k].querySelectorAll(":scope > path");
   const a = lines[0].getBoundingClientRect(), b = lines[lines.length - 1].getBoundingClientRect();
   return { x: a.left, y: a.top, w: a.width, h: b.bottom - a.top };
 }, [m, k]);
-const open = async (piece) => { await page.goto("about:blank"); await page.goto(`${base}/#/edit/${piece}`); await page.waitForSelector("[data-page] g.measure"); await idle(); };
+const open = async (piece) => { await page.goto("about:blank"); await page.goto(`${base}/#/piece/${piece}/edit`); await page.waitForSelector(`${SHOWN} g.measure`); await idle(); };
+const saved = () => page.waitForSelector('.piece[data-unsent="0"][data-save-line="Saved"]', { timeout: 30000 }).then(() => true, () => false);
 const ranges = () => page.locator("rect.range").count();
 
 // ---- written by key
@@ -57,7 +61,8 @@ await key("4");
 for (const k of "gabcdefg") await page.keyboard.press(k);
 await idle();
 check("eight eighths in the next bar", await notes(1), 8);
-await key("5"); await key("Alt+3");
+// (Alt+1..3 change mode on the piece screen: the triplet is the tool's)
+await key("5"); await tool("tuplet-3", "notes");
 for (const k of "cde") await page.keyboard.press(k);
 await idle();
 check("a triplet", [await notes(2), await count("#m-0-2 g.tuplet")], [3, 1]);
@@ -73,12 +78,12 @@ await shot("tapped");
 
 // ---- selected and marked
 await key("Escape"); await key("Escape");
-const head = async (m, k) => { const r = await page.locator(`#m-0-${m} g.note .notehead`).nth(k).boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
+const head = async (m, k) => { const r = await page.locator(`${SHOWN} #m-0-${m} g.note .notehead`).nth(k).boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
 await tap(...await head(0, 0)); await idle();
-check("one note selected", await page.locator("g.note.sel").count(), 1);
+check("one note selected", await count("g.note.sel"), 1);
 if (touch) { await tool("extend", "passage"); await tap(...await head(1, 7)); } else await page.mouse.click(...await head(1, 7), {}), await page.mouse.click(...await head(0, 0)), await page.keyboard.down("Shift"), await page.mouse.click(...await head(1, 7)), await page.keyboard.up("Shift");
 await idle();
-check("a run of notes selected", await page.locator("g.note.sel").count(), 12);
+check("a run of notes selected", await count("g.note.sel"), 12);
 await shot("run");
 await tool("crescendo", "dynamics");
 check("a hairpin over them", await count("g.hairpin"), 1);
@@ -88,7 +93,7 @@ await tap(...await head(1, 0)); await idle();
 await tool("accent", "marks"); await tool("dyn-f", "dynamics");
 check("an accent and a dynamic", [await count("#m-0-1 g.artic"), await count("#m-0-1 g.dynam")], [1, 1]);
 await shot("signs");
-const box = await page.locator("g.dynam").first().boundingBox();
+const box = await page.locator(`${SHOWN} g.dynam`).first().boundingBox();
 await tap(box.x + box.width / 2, box.y + box.height / 2); await idle();
 check("a tap on the dynamic selects it", await page.locator(".signs b").textContent(), "f");
 await shot("sign-selected");
@@ -99,9 +104,9 @@ check("and it is taken out", await count("g.dynam"), 0);
 await key("Escape"); await key("Escape");
 if (touch) await tool("gather", "passage"); else await page.keyboard.down("Control");
 for (const k of [0, 2, 5]) { await tap(...await head(1, k)); await idle(); }
-check("three notes picked, with nothing between them", [await page.locator("g.note.sel").count(), await ranges()], [3, 0]);
+check("three notes picked, with nothing between them", [await count("g.note.sel"), await ranges()], [3, 0]);
 await tap(...await head(1, 5)); await idle();
-check("and one left out again", await page.locator("g.note.sel").count(), 2);
+check("and one left out again", await count("g.note.sel"), 2);
 if (touch) await tool("gather", "passage"); else await page.keyboard.up("Control");
 await shot("picked");
 await press('.bar [aria-label="Copy"]');
@@ -160,8 +165,9 @@ await tool("ending-1", "bars");
 await tool("tempo", "text"); await page.locator('[data-ask="text"]').fill("Allegro 1/4 = 132"); await page.keyboard.press("Enter"); await idle();
 check("a tempo", await count("g.tempo"), 1);
 await shot("bars");
-await press('.bar .solid');
-check("saved", await page.locator(".bar .solid").isDisabled(), true);
+// (no Save: every change is sent by itself)
+check("there is no Save button", await page.getByRole("button", { name: /^Save/ }).count(), 0);
+check("saved by itself", await saved(), true);
 await shot("saved");
 
 // ---- pasted into another piece
@@ -179,13 +185,16 @@ await key("Control+z");
 await tool("bars-out", "bars");
 await shot("removed");
 
-// ---- back to the viewer, at the same place and the same size
-const width = (await page.locator(".paper[data-page]").boundingBox()).width;
-await press('[aria-label="Close the editor"]').catch(() => {});
-await page.waitForSelector(".viewer canvas");
+// ---- back to Play, at the same place and the same size
+const width = (await page.locator(".spot.desk-row .page").boundingBox()).width;
+const deskPage = await page.locator(".spot.desk-row").getAttribute("data-page");
+await page.keyboard.press("Alt+1");
+await page.waitForSelector('.piece[data-piece-mode="play"]');
 await page.waitForTimeout(900);
-check("the page is as wide as in the viewer", Math.abs((await page.locator(".viewer .screen.shown .paper").first().boundingBox()).width - width) < 2, true);
-await page.screenshot({ path: `${out}/${String(++step).padStart(2, "0")}-viewer.png` });
+check("Play is on the page Edit left", await page.locator(".piece").getAttribute("data-shown-page"), deskPage);
+check("the page is as wide as in Edit", Math.abs((await page.locator(".spot.seen:not(.desk-row) .page").first().boundingBox()).width - width) < 2, true);
+check("and the last change is saved", await saved(), true);
+await page.screenshot({ path: `${out}/${String(++step).padStart(2, "0")}-play.png` });
 for (const p of [solo.piece, duo.piece]) await call("DELETE", `/api/pieces/${p}`).catch(() => {});
 await browser.close();
 console.log(failed ? `${failed} failed` : "all as it should be");

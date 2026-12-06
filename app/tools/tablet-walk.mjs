@@ -20,14 +20,15 @@ for (const [name, width, height] of [["upright", 800, 1280], ["lying", 1280, 800
   const shot = (what) => page.screenshot({ path: `${out}/${name}-${what}.png` });
 
   // ------------------------------------------------------------- the editor
-  await page.goto(`${base}/#/edit/${piece}`);
-  await page.locator("[data-page] g.note").first().waitFor();
-  const paper = await page.locator(".editor .stage").boundingBox();
+  await page.goto(`${base}/#/piece/${piece}/edit`);
+  await page.locator(".spot.desk-row .ink:not(.off) g.note").first().waitFor();
+  const paper = await page.locator(".piece .stage.desk").boundingBox();
   check(`${name}: the music has most of the screen`, paper.width > width * 0.95 && paper.height > height * (name === "upright" ? 0.7 : 0.5), `${Math.round(paper.width)}x${Math.round(paper.height)}`);
-  check(`${name}: the staff lines have ink`, (await page.locator("[data-page] g.staff > path").first().evaluate((p) => getComputedStyle(p).stroke)) === "rgb(0, 0, 0)");
+  check(`${name}: the staff lines have ink`, (await page.locator(".spot.desk-row .ink:not(.off) g.staff > path").first().evaluate((p) => getComputedStyle(p).stroke)) === "rgb(0, 0, 0)");
   await shot("editor");
-  for (const side of ["scan", "bar", "doubts"]) {
-    if (!(await page.locator(`[data-side-button="${side}"]:visible`).count())) await page.locator("[data-more]").tap();
+  // (Edit keeps Piece and Changes, and Bar on a piece with no original: F15)
+  for (const side of ["piece", "changes", "bar"]) {
+    if (!(await page.locator(`[data-side-button="${side}"]:visible`).count())) { check(`${name}: ${side} is offered`, side === "bar"); continue; }
     await page.locator(`[data-side-button="${side}"]:visible`).tap();
     const pane = await page.locator("section.side").boundingBox();
     check(`${name}: ${side} opens`, !!pane && pane.height > 100);

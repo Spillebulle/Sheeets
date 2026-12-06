@@ -150,14 +150,14 @@ await page.locator("text=On this device only").waitFor();
 check("an upload waits on the device", true);
 await shot("upload");
 
-await at(`edit/${piece}`, ".editor, .error");
+await at(`edit/${piece}`, ".editor, .error, .piece");
 // The device draws the edits itself now (Task 7): the editor either opens on
 // this device or says it needs the server; it is not left opening.
 t0 = Date.now();
-await page.waitForFunction(() => Number(document.querySelector(".editor .paper[data-drawn]")?.dataset.drawn ?? 0) > 0
+await page.waitForFunction(() => Number(document.querySelector(".spot.desk-row .paper[data-drawn]")?.dataset.drawn ?? 0) > 0
   || [...document.querySelectorAll(".pill.bad")].some((p) => /offline|server/i.test(p.textContent)), null, { timeout: 30000 }).catch(() => {});
 await shot("editor");
-const drewHere = Number(await page.locator(".editor .paper[data-drawn]").first().getAttribute("data-drawn").catch(() => "0")) > 0;
+const drewHere = Number(await page.locator(".spot.desk-row .paper[data-drawn]").first().getAttribute("data-drawn").catch(() => "0")) > 0;
 check("the editor opens on this device or says it needs the server", drewHere || (await page.locator(".pill.bad", { hasText: /offline|server/i }).count()) > 0,
   `${Date.now() - t0} ms, ${drewHere ? "drawn here" : (await page.locator(".pill.bad").allTextContents()).join("; ")}`);
 

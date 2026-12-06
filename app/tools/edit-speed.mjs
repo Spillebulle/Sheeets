@@ -39,15 +39,15 @@ page.on("pageerror", (e) => console.log("pageerror", e.message));
 // server far away, so that this device draws.
 if (process.env.HOLD) await page.route("**/edit/**", async (route) => { if (route.request().method() === "POST") await new Promise((r) => setTimeout(r, Number(process.env.HOLD))); await route.continue(); });
 if (cpu !== "1") (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: Number(cpu) });
-await page.goto(`${base}/#/edit/${piece}`);
-await page.waitForSelector("[data-page] g.measure");
+await page.goto(`${base}/#/piece/${piece}/edit`);
+await page.waitForSelector(".spot.desk-row .ink:not(.off) g.measure");
 await page.waitForTimeout(8000);           // the device's desk starts in 2 to 3 s
 
 await page.evaluate(() => {
   const t = { press: 0, first: 0, frame: 0, swap: 0 };
   window.__t = t;
   addEventListener("keydown", () => { t.press = performance.now(); t.first = t.frame = t.swap = 0; t.what = ""; }, true);
-  const root = document.querySelector(".paper[data-page]");
+  const root = document.querySelector(".spot.desk-row .page");
   new MutationObserver((list) => {
     if (!t.press) return;
     const now = performance.now();
@@ -77,7 +77,7 @@ async function press(what, key, repeat = 4) {
 
 // a note in the middle of the first page, selected (a piece written here opens writing)
 await page.locator('[data-mode="select"], .palette .mode button:nth-child(1)').click(); await idle();
-const head = await page.locator(".ink:not(.off) g.note .notehead").nth(12).boundingBox();
+const head = await page.locator(".spot.desk-row .ink:not(.off) g.note .notehead").nth(12).boundingBox();
 await page.mouse.click(head.x + head.width / 2, head.y + head.height / 2);
 await idle();
 await press("pitch up", "ArrowUp");
@@ -98,7 +98,7 @@ await page.evaluate(() => {
   new MutationObserver(() => {
     const last = window.__burst.at(-1), n = document.querySelectorAll("[data-ghost]").length;
     if (last && !last.shown && n > last.ghosts) last.shown = performance.now();
-  }).observe(document.querySelector(".paper[data-page] .over"), { childList: true, subtree: true });
+  }).observe(document.querySelector(".spot.desk-row .page .over"), { childList: true, subtree: true });
 });
 const burstFrom = performance.now();
 for (const key of "cdefgab") {

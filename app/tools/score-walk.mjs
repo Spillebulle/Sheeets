@@ -50,11 +50,11 @@ const loud = () => page.evaluate(async () => {
   return { most, state: window.sounds.state };
 });
 const names = () => page.locator("[data-instruments] input.name").evaluateAll((all) => all.map((i) => i.value));
-const pageNow = () => page.locator(".editor").getAttribute("data-page");
+const pageNow = () => page.locator(".editor").getAttribute("data-desk-page");
 const side = async (which) => { if (await page.locator("[data-more]").count() && !(await page.locator(`[data-side-button="${which}"]`).count())) await press("[data-more]"); await press(`[data-side-button="${which}"]`); };
 
-await page.goto(`${base}/#/edit/${made.piece}`);
-await page.waitForSelector("[data-page] g.measure");
+await page.goto(`${base}/#/piece/${made.piece}/edit`);
+await page.waitForSelector(".spot.desk-row .ink:not(.off) g.measure");
 await idle();
 
 // ---- played back
@@ -70,7 +70,7 @@ await press('[aria-label="Instruments"]');
 await shot("playing");
 await press('[aria-label="Click"]');
 for (let k = 0; k < 4; k++) await press('[aria-label="Faster"]');
-await page.waitForFunction((was) => document.querySelector(".editor").dataset.page !== was, await pageNow(), { timeout: 45000 }).then(() => check("the page goes along", true), () => check("the page goes along", false));
+await page.waitForFunction((was) => document.querySelector(".editor").dataset.deskPage !== was, await pageNow(), { timeout: 45000 }).then(() => check("the page goes along", true), () => check("the page goes along", false));
 check("and the bar that sounds is on it", await page.waitForSelector("rect.heard", { timeout: 3000 }).then(() => true, () => false));
 await shot("next-page");
 await page.keyboard.press(" ");
@@ -99,8 +99,8 @@ await shot("instruments");
 await press('[aria-label="Take Oboe out"]');
 check("and taken out", JSON.stringify(await names()) === '["Flute 1","Snare drum"]', JSON.stringify(await names()));
 
-// ---- parts
-await press(".vbtn.solid");
+// ---- parts (no Save since Task 12: they are offered once the changes are sent by themselves)
+await page.waitForSelector('.piece[data-unsent="0"][data-save-line="Saved"]', { timeout: 30000 });
 await page.waitForSelector("[data-parts]");
 await page.waitForSelector("[data-parts] .part");
 await page.locator("[data-write-parts]").scrollIntoViewIfNeeded();

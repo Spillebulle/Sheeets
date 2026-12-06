@@ -14,8 +14,8 @@
   // puts there.  Play: markings, doubtful bars and the bar heard.  Edit: the
   // selection with a handle at each end, the place the next note goes, the
   // bars that do not add up, and notes about to be written.  Check: a colour
-  // on the bars something is said about.  Made of the editor's `Sheet` and
-  // the viewer's 0.6.2 page overlays (Sheet stays until Task 12 takes it out).
+  // on the bars something is said about.  Made of the 0.6.2 editor's page and
+  // the viewer's page overlays.
   //
   // The kept-picture rule (the one-screen plan): the page is never laid out
   // again mid-gesture.  Its width is set from outside once a zoom settles;
@@ -27,8 +27,10 @@
   // half a second (2026-12-05).  A page that is not edited keeps one.
   //
   // `presentation: "picture"` draws the same drawing once into a canvas at the
-  // page's size (the measuring switch "Pages as flat pictures"): nothing on it
-  // can be measured, so it is for Play alone.
+  // page's size: how Play's stand shows its pages (Task 12, from the owner's
+  // tablet: a turn of laid-out pages 49 ms median, of pictures 27).  Nothing
+  // on a picture can be pressed; where its staves are is measured once from
+  // the drawing laid out aside and taken out again (`staffBoxes`).
   import { untrack } from "svelte";
   import { foretold, ghostsOf, halfStep, heldBy, measured, scaled, signAt, type Drawn, type Ghost, type Held } from "../../lib/drawn";
   import type { Op, Preview } from "../../lib/editor";
@@ -148,7 +150,8 @@
     for (const l of layers) l.el.classList.toggle("off", l !== layer);
     current = layer;
     ghosts = [];
-    if (kind === "picture") { paint(layer); return; }
+    // (nothing on a picture is where a laid-out drawing measured it: carried from Task 8)
+    if (kind === "picture") { base = null; paint(layer); return; }
     if (needsPlaces) measure(layer);
     base = layer.geo ? { geo: layer.geo, at: layer.at } : null;
     shown += 1;
@@ -502,12 +505,15 @@
    *  as a flat picture. */
   export function staffBoxes(): { boxes: PageIndex["boxes"]; unit: number } | null {
     const layer = current;
-    if (!layer || layer.kind !== "dom" || !root || !w) return null;
+    if (!layer || !root || !stack || !w) return null;
     if (!layer.boxes) {
-      let geo = layer.geo, at = layer.at;
+      let geo = layer.kind === "dom" ? layer.geo : null, at = layer.at;
       if (!geo) {
         const k = root.getBoundingClientRect().width / w || 1;
-        geo = scaled(measured(layer.el, bars, through, "staves"), 1 / k);
+        // A picture's drawing is laid out aside, unseen, measured and taken out.
+        const el = layer.kind === "dom" ? layer.el : aside(layer.svg);
+        try { geo = scaled(measured(el, bars, through, "staves"), 1 / k); }
+        finally { if (el !== layer.el) el.remove(); }
         at = w;
       }
       if (!geo.staves.length) return null;
@@ -515,6 +521,26 @@
     }
     return layer.boxes;
   }
+
+  /** A drawing laid out where it is not seen, to be measured. */
+  function aside(text: string): HTMLElement {
+    const el = document.createElement("div");
+    el.className = "ink aside";
+    el.innerHTML = text.replace(OWN_STYLE, "");
+    stack!.append(el);
+    return el;
+  }
+
+  // Edit gone: the drawings kept for undo go too, all but the one shown,
+  // once the change of mode is on the screen (carried from Task 8).
+  $effect(() => {
+    if (edit) return;
+    const later = setTimeout(() => untrack(() => {
+      for (const l of layers) if (l !== current) l.el.remove();
+      layers = layers.filter((l) => l === current);
+    }), 1500);
+    return () => clearTimeout(later);
+  });
 
   /** Show at once what these edits will do; what is returned takes it back. */
   export function foretell(ops: Op[]): () => void {
@@ -556,7 +582,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="page paper {paper}" class:writing={!!edit?.writing} class:taps={!edit && !!ontapbar} bind:this={root}
-  style:width={`${w}px`} style:height={`${h}px`} data-page={preview.page} data-drawn={shown} onclick={tapBar}>
+  style:width={`${w}px`} style:height={`${h}px`} data-page={preview.page} data-drawn={shown} data-ink={svg.length} onclick={tapBar}>
   <div class="stack" bind:this={stack}></div>
 
   {#if marks || doubts.length || heard}
@@ -594,11 +620,12 @@
     </svg>
   {/if}
 
-  {#if edit}
+  <!-- (always there on a page laid out: Edit entered puts nothing new on the page) -->
+  {#if edit || presentation === "dom"}
     <svg class="over" viewBox={`0 0 ${w} ${h}`} width={w} height={h} aria-hidden="true">
       {#each doubtBoxes as r}<rect class="doubt" x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
       {#each shortBoxes as r}<rect class="short" x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
-      {#each heardBoxes as r}<rect class="heard" data-heard={edit.heard} x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
+      {#each heardBoxes as r}<rect class="heard" data-heard={edit?.heard} x={r.x} y={r.y} width={r.w} height={r.h} rx="4" />{/each}
       {#each boxes as r}<rect class="range" x={r.x} y={r.y} width={Math.max(r.w, 4)} height={r.h} rx="4" />{/each}
       {#if signBox}<rect class="range" x={signBox.x - 5} y={signBox.y - 5} width={signBox.w + 10} height={signBox.h + 10} rx="4" />{/if}
       {#each ghosts as g}
@@ -637,6 +664,7 @@
   .stack :global(.ink) { position: absolute; inset: 0; color: #000; }
   .stack :global(canvas.ink) { width: 100%; height: 100%; display: block; }
   .stack :global(.ink.off) { content-visibility: hidden; visibility: hidden; pointer-events: none; }
+  .stack :global(.ink.aside) { visibility: hidden; pointer-events: none; }
   .stack :global(.ink svg) { display: block; width: 100%; height: 100%; }
   /* Verovio's rules, taken out of each drawing (above) */
   .stack :global(.ink g.ending), .stack :global(.ink g.fing), .stack :global(.ink g.reh), .stack :global(.ink g.tempo) { font-weight: bold; }

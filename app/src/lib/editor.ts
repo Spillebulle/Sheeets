@@ -98,29 +98,16 @@ export function dropFrom(history: History, index: number): History {
 export type Keeper = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 const draftKey = (versionId: string) => `sheeets.draft.${versionId}`;
 
-/** Unsaved edits are kept on the device, so closing the tab loses nothing. */
-export function saveDraft(storage: Keeper, versionId: string, history: History): void {
-  try {
-    if (history.done.length) storage.setItem(draftKey(versionId), JSON.stringify(history.done));
-    else storage.removeItem(draftKey(versionId));
-  } catch { /* storage blocked: the edits live for this visit only */ }
-}
-
-export function loadDraft(storage: Keeper, versionId: string): History {
-  try {
-    const kept = JSON.parse(storage.getItem(draftKey(versionId)) ?? "[]");
-    if (Array.isArray(kept) && kept.every((step) => Array.isArray(step))) {
-      return { done: kept as Op[][], undone: [] };
-    }
-  } catch { /* nothing usable kept */ }
-  return emptyHistory();
-}
-
 /** The steps the 0.6.2 editor kept on the device for a version
  *  (`sheeets.draft.<version>`), for autosave to take in as unsent edits.
- *  Kept for one release, so that a draft made before it is not lost. */
+ *  Kept for one release, so that a draft made before it is not lost.  Edits
+ *  are kept by autosave now (`piece/autosave.svelte.ts`). */
 export function loadLegacyDraft(storage: Keeper, versionId: string): Op[][] {
-  return loadDraft(storage, versionId).done;
+  try {
+    const kept = JSON.parse(storage.getItem(draftKey(versionId)) ?? "[]");
+    if (Array.isArray(kept) && kept.every((step) => Array.isArray(step))) return kept as Op[][];
+  } catch { /* nothing usable kept */ }
+  return [];
 }
 
 /** The old draft taken in: gone from the device. */

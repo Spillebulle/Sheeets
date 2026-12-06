@@ -46,12 +46,14 @@ export class Drawing {
   starts = $state.raw<number[]>([]);
   /** The pages drawn and held, by number from 1. */
   shown = $state.raw(new Map<number, Preview>());
+  /** The print drawn in (`printAddress`): an edit session draws its pages in the same one. */
+  printed = $state("");
 
   private desk: DeskLike;
   private kept: KeptStore;
   private unsent: () => Op[];
   private version: string;
-  private view: Record<string, string>;
+  private viewNow: Record<string, string>;
   private print: string;
   private origins: (number | null)[] = [];
   private ready: number[] = [];                 // the pages a turn can reach
@@ -70,8 +72,9 @@ export class Drawing {
     this.kept = deps.kept;
     this.unsent = deps.unsent;
     this.version = deps.version;
-    this.view = deps.view;
+    this.viewNow = deps.view;
     this.print = printAddress(deps.view);
+    this.printed = this.print;
     this.state = stateKey(this.version, this.unsent());
     this.mine = deps.opens !== false;
     live.add(this);
@@ -80,7 +83,7 @@ export class Drawing {
 
   /** The device's editor laid out for this version and print; nothing waits for it. */
   private open(): void {
-    if (this.mine) Promise.resolve(this.desk.open(this.version, this.view)).catch(() => {});
+    if (this.mine) Promise.resolve(this.desk.open(this.version, this.viewNow)).catch(() => {});
   }
 
   /** This piece is the one played now, or no longer: the one played has the
@@ -103,6 +106,16 @@ export class Drawing {
   /** What is here for a page without waiting (an earlier state's, while it is drawn again). */
   now(page: number): Preview | null {
     return this.shown.get(page) ?? null;
+  }
+
+  /** A page is here and drawn for the state there is now. */
+  isFresh(page: number): boolean {
+    return this.fresh(page);
+  }
+
+  /** How the pages are asked for: an edit session asks in the same print. */
+  get view(): Record<string, string> {
+    return this.viewNow;
   }
 
   /** A page: held, kept on the device, or drawn. */
@@ -230,8 +243,9 @@ export class Drawing {
 
   /** Another print: nothing held is right any more; the ready pages asked again, kept ones first. */
   setView(view: Record<string, string>): void {
-    this.view = view;
+    this.viewNow = view;
     this.print = printAddress(view);
+    this.printed = this.print;
     this.shown = new Map();
     this.order = [];
     this.stale.clear();
@@ -276,7 +290,7 @@ export class Drawing {
     if (here && !this.stale.has(page)) { this.touch(page); return Promise.resolve(here); }
     // The state of the edits as they are now, which may be a press ahead of
     // `this.state`: what comes back is kept under the state it was drawn from.
-    const version = this.version, view = this.view, print = this.print, ops = this.unsent();
+    const version = this.version, view = this.viewNow, print = this.print, ops = this.unsent();
     const state = stateKey(version, ops), key = pageKey(state, print, page);
     const asked = this.asking.get(key);
     if (asked) return asked;

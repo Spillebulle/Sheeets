@@ -10,7 +10,7 @@ import { off } from "../../lib/measure.svelte";
 import type { Drawing } from "../../lib/piece/drawing.svelte";
 import type { Arrangement } from "../../lib/piece/stack";
 import { leaves, screens, WHOLE } from "../../lib/viewer";
-import PageStack, { type PageExtras } from "./PageStack.svelte";
+import PageStack, { type DeskPage, type PageExtras } from "./PageStack.svelte";
 
 beforeAll(() => {
   // what jsdom has not: the stage's size is watched, a flat picture is decoded
@@ -42,7 +42,9 @@ function fakeDrawing() {
   // as `Drawing.now`: the page held, the same object every time it is asked
   const held = new Map<number, Preview>();
   const now = (page: number) => { if (!held.has(page)) held.set(page, preview(page)); return held.get(page)!; };
-  const drawing = { now, keepReady: (pages: number[]) => { asked.push(pages); } };
+  // a class's object, as a real drawing is: a plain one in the test's $state
+  // would be proxied, and the stand's and the desk's would be two objects
+  const drawing = new (class { now = now; keepReady = (pages: number[]) => { asked.push(pages); }; })();
   return { drawing: drawing as unknown as Drawing, asked };
 }
 
@@ -52,20 +54,22 @@ let made: ReturnType<typeof mount> | null = null;
 
 const plain = (): PageExtras => ({ size: () => ({ width: 700, height: 990 }), paper: "white" as const });
 
-function stack(start: { screen?: number; arrangement?: Arrangement; perPage?: (leaf: number) => PageExtras } = {}) {
+function stack(start: { screen?: number; arrangement?: Arrangement; perPage?: (leaf: number) => PageExtras; desk?: number } = {}) {
   const { drawing, asked } = fakeDrawing();
+  const desk: DeskPage | null = start.desk ? { page: start.desk, drawing, preview: null, extras: plain() } : null;
   const target = document.createElement("div");
   document.body.append(target);
   const props = $state({
     drawing, arrangement: start.arrangement ?? "stand" as Arrangement, leaves: all, list, screen: start.screen ?? 4, half: false,
     fold: null as number | null, zoom: WHOLE,
-    perPage: start.perPage ?? plain,
+    perPage: start.perPage ?? plain, desk,
   });
   made = mount(PageStack, { target, props });
   flushSync();
-  const pages = () => [...target.querySelectorAll<HTMLElement>(".page")];
-  const seen = () => [...target.querySelectorAll<HTMLElement>(".spot.seen")].map((el) => Number(el.dataset.leaf));
-  return { target, props, asked, pages, seen };
+  const pages = () => [...target.querySelectorAll<HTMLElement>(".spot:not(.desk-row) .page")];
+  const deskEl = () => target.querySelector<HTMLElement>(".spot.desk-row .page");
+  const seen = () => [...target.querySelectorAll<HTMLElement>(".spot.seen:not(.desk-row)")].map((el) => Number(el.dataset.leaf));
+  return { target, props, asked, pages, seen, deskEl };
 }
 
 afterEach(() => {
@@ -89,18 +93,34 @@ describe("the page stack", () => {
   });
 
   it("changing to the desk and back mounts nothing and draws nothing", async () => {
-    const s = stack();
+    const s = stack({ desk: 5 });
     await afterTurn();                                      // the neighbours are built two frames on
     expect(s.pages().map((el) => Number(el.dataset.page))).toEqual([4, 5, 6]);
     const before = s.pages(), drawn = before.map((el) => el.dataset.drawn), inks = before.map((el) => el.querySelector(".ink"));
+    const desk = s.deskEl(), deskInk = desk?.querySelector(".ink");
+    expect(desk).not.toBeNull();
     s.props.arrangement = "desk";
     flushSync();
     expect(s.pages()).toEqual(before);
     expect(s.pages().every((el, k) => el === before[k] && el.dataset.drawn === drawn[k] && el.querySelector(".ink") === inks[k])).toBe(true);
-    expect(s.seen()).toEqual([4]);
+    // the desk's page was laid out on the stand already, and is the one seen now
+    expect(s.deskEl()).toBe(desk);
+    expect(s.deskEl()?.querySelector(".ink")).toBe(deskInk);
+    expect(s.seen()).toEqual([]);
+    expect(s.target.querySelector(".spot.desk-row")?.classList.contains("seen")).toBe(true);
     s.props.arrangement = "stand";
     flushSync();
     expect(s.pages().every((el, k) => el === before[k] && el.dataset.drawn === drawn[k])).toBe(true);
+    expect(s.deskEl()).toBe(desk);
+  });
+
+  it("the desk's page is laid out as music in both arrangements, and asked for after the stand's on the stand and first on the desk", () => {
+    const s = stack({ desk: 9 });
+    expect(s.deskEl()?.querySelector(".ink svg g.music")?.getAttribute("data-of")).toBe("9");
+    expect(s.asked.at(-1)).toEqual([5, 4, 6, 9]);
+    s.props.arrangement = "desk";
+    flushSync();
+    expect(s.asked.at(-1)).toEqual([9, 5, 4, 6]);
   });
 
   it("the desk's box scrolls and the stand's does not", () => {
@@ -139,21 +159,20 @@ describe("the page stack", () => {
     expect(s.asked.at(-1)).toEqual([5]);
   });
 
-  it("with flat pictures switched on, a page is drawn into a canvas and not laid out as music", () => {
-    off["pictures"] = true;
+  it("a page on the stand is drawn into a canvas and not laid out as music", () => {
     const s = stack();
     const page = s.pages()[0];
     expect(page.querySelector("canvas.ink")).not.toBeNull();
     expect(page.querySelector("div.ink")).toBeNull();
   });
 
-  it("a page laid out as music holds its drawing", () => {
+  it("with pages laid out switched on, a page on the stand holds its drawing as music", () => {
+    off["laid-out"] = true;
     const s = stack();
     expect(s.pages()[0].querySelector(".ink svg g.music")?.getAttribute("data-of")).toBe("5");
   });
 
   it("a flat picture is drawn at the size last asked for when two sizes are drawn at once", async () => {
-    off["pictures"] = true;
     decodedByHand();
     const wide = $state({ px: 700 });
     const s = stack({ perPage: () => ({ size: () => ({ width: wide.px, height: Math.round(wide.px * 1.414) }), paper: "white" as const }) });
@@ -172,7 +191,6 @@ describe("the page stack", () => {
   });
 
   it("a picture decoded after its page is gone draws nothing and says nothing", async () => {
-    off["pictures"] = true;
     decodedByHand();
     let told = 0;
     stack({ perPage: () => ({ ...plain(), onpresented: () => { told += 1; } }) });
@@ -183,6 +201,9 @@ describe("the page stack", () => {
   });
 
   it("a turn gives the pages that stay what they had, so nothing on them is worked out again", () => {
+    // (laid out: a picture's bars are not measured, and Check, which colours
+    // them, is not on the stand until Task 14)
+    off["laid-out"] = true;
     music = oneBar;
     const looked = new Map<number, number>(), tones = new Map<number, NonNullable<PageExtras["tones"]>>();
     const tonesOf = (leaf: number) => {

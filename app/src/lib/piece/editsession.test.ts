@@ -5,6 +5,7 @@ import type { Version } from "../types";
 import { Drawing, type DeskLike } from "./drawing.svelte";
 import { EditSession, UNREACHABLE } from "./editsession.svelte";
 import { memoryStore, stateKey } from "./kept";
+import { printAddress } from "../desk";
 
 const op = (what: string, extra: Record<string, unknown> = {}): Op => ({ op: what, part: "P1", measure: 0, ...extra });
 
@@ -242,5 +243,34 @@ describe("the edit session", () => {
     await s.saved("v2", flat(s.history));
     await s.stepBack();
     expect(desk.posts.at(-1)).toMatchObject({ version: "v1", ops: [op("write")] });
+  });
+
+  it("a page the drawing has for the history as it is is shown with no trip", () => {
+    const view = { pageWidth: "2100" };
+    const d = { ...fakeDrawing(), state: stateKey("v1", []), printed: "" };
+    const s = session({ drawing: d });
+    s.view = view;
+    d.printed = printAddress(view);
+    expect(s.seen(pageOf(2))).toBe(true);
+    expect(s.preview?.page).toBe(2);
+    expect(desk.posts).toHaveLength(0);
+  });
+
+  it("a page of the drawing from before the last press is not shown as this one", () => {
+    const d = { ...fakeDrawing(), state: stateKey("v1", []), printed: printAddress({}) };
+    const s = session({ drawing: d });
+    s.push([op("write")]);
+    expect(s.seen(pageOf(2))).toBe(false);
+    expect(s.preview).toBeNull();
+  });
+
+  it("an operation the server refused is gone from the history, and the page is drawn without it", async () => {
+    const seen: History[] = [];
+    const s = session({ onpush: (h) => seen.push(h) });
+    s.push([op("write")]); s.push([op("move")]);
+    await s.dropped(push(emptyHistory(), [op("move")]));
+    expect(flat(s.history)).toEqual([op("move")]);
+    expect(desk.posts.at(-1)!.ops).toEqual([op("move")]);
+    expect(seen.at(-1)!.done).toEqual([[op("move")]]);
   });
 });

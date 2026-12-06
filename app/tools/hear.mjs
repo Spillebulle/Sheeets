@@ -33,8 +33,8 @@ await page.addInitScript((t) => {
     return connect.call(this, to, ...more);
   };
 }, token);
-await page.goto(`${base}/#/edit/${piece}`);
-await page.waitForSelector("[data-page] g.measure");
+await page.goto(`${base}/#/piece/${piece}/edit`);
+await page.waitForSelector(".spot.desk-row .ink:not(.off) g.measure");
 await page.waitForTimeout(500);
 await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
 const began = Date.now();

@@ -4,6 +4,7 @@
   import type { Rect as PageRect } from "../../lib/marks";
   import type { Picture } from "../../lib/pages";
   import type { Paper } from "../../lib/viewer";
+  import type { Preview } from "../../lib/editor";
   import type { PageMarks, PageTones, SheetEditProps } from "./Page.svelte";
   import type { Span } from "../desk/Reading.svelte";
 
@@ -29,6 +30,12 @@
     drawing?: Drawing | null;
   };
 
+  /** The page of the reading Edit (and later Check) shows on the desk: one
+   *  page, always laid out, kept in the document and hidden while Play shows
+   *  the stand, so that changing mode draws nothing.  `preview` is what to
+   *  show: Edit's own while it edits, else the drawing's page. */
+  export type DeskPage = { page: number; drawing: Drawing | null; preview: Preview | null; extras: PageExtras };
+
   /** Two leaves' extras that say the same, field by field. */
   function sameExtras(a: PageExtras, b: PageExtras): boolean {
     const keys = Object.keys(a) as (keyof PageExtras)[];
@@ -39,30 +46,37 @@
   const idOf = (o: object): number => { let id = ids.get(o); if (id === undefined) ids.set(o, (id = ++nextId)); return id; };
   /** Nothing, the same nothing every time. */
   const NONE: never[] = Object.freeze([]) as never[];
+  const noop = () => {};
 </script>
 
 <script lang="ts">
   // The ready pages of a piece in one of two arrangements.  Play's stand: one
   // or two pages a screen, the screens either side waiting where a turn will
   // show them, half turns, held closer as a picture.  Edit's and Check's desk:
-  // the page Play showed, alone, at the same width, in a box that scrolls.
+  // one page of the reading (`desk`), alone, at the width Play shows a page,
+  // in a box that scrolls.
   //
-  // Every ready page is in one keyed list (by leaf), so changing arrangement
-  // changes where each stands and which are seen, and nothing is mounted or
-  // drawn again: on the owner's tablet a mode change that drew its page took
-  // 536 ms (2026-12-05).  Only the pages a turn can reach are in the document
-  // (`stack.readyPages`); the drawing is asked for those and no others.
+  // Every ready page is in one keyed list (by leaf), and the desk's page is
+  // in the document beside them, hidden, so changing arrangement changes
+  // where each stands and which are seen, and nothing is mounted or drawn
+  // again: on the owner's tablet a mode change that drew its page took 536 ms
+  // (2026-12-05).  Only the pages a turn can reach and the desk's are in the
+  // document (`stack.readyPages`); the drawing is asked for those and no others.
+  //
+  // The stand's pages are flat pictures and the desk's is laid out (the
+  // owner's tablet, 0.6.3-beta.3: a turn of laid-out pages 49 ms median, of
+  // pictures 27, 0.6.2's 24).  The measuring switch "Pages laid out, not
+  // pictures" lays the stand's out too, to compare.
   import { untrack } from "svelte";
   import { ANIMATION_MS } from "../../lib/prefs";
   import { off } from "../../lib/measure.svelte";
-  import type { Preview } from "../../lib/editor";
   import { aspectOf, readyPages, spots, type Arrangement, type Ready, type Spot } from "../../lib/piece/stack";
   import { pinches, swipeTurns } from "../../lib/touch";
   import type { Leaf, Zoom } from "../../lib/viewer";
   import ScanLeaf from "./ScanLeaf.svelte";
   import Page from "./Page.svelte";
 
-  let { drawing, arrangement, leaves, list, screen, half, fold, zoom, deskZoom = $bindable(1), perPage, onturn }: {
+  let { drawing, arrangement, leaves, list, screen, half, fold, zoom, deskZoom = $bindable(1), perPage, onturn, desk: deskPage = null, inset = null }: {
     /** The drawing of the entry shown; none for a piece not read yet (its pages are the original's). */
     drawing: Drawing | null; arrangement: Arrangement; leaves: Leaf[]; list: number[][]; screen: number; half: boolean;
     /** How far down the stage a half turn cuts, in px; null while no page is half turned. */
@@ -74,11 +88,16 @@
     perPage: (leaf: number) => PageExtras;
     /** A finger swept sideways over the desk's page where it cannot move sideways. */
     onturn?: (by: 1 | -1) => void;
+    /** The desk's page, in the document in both arrangements (see above). */
+    desk?: DeskPage | null;
+    /** How far in from the top and the bottom of the stage the desk's box is (Edit's bar and tools). */
+    inset?: { top: number; bottom: number } | null;
   } = $props();
 
   let box: HTMLDivElement | undefined = $state();
   let stageW = $state(0), stageH = $state(0);
   const pages: Record<number, ReturnType<typeof Page> | null | undefined> = {};
+  let deskSheet: ReturnType<typeof Page> | undefined = $state();
   const desk = $derived(arrangement === "desk");
 
   const shown = $derived(list[screen] ?? []);
@@ -124,18 +143,41 @@
         aspect = own.get(r.leaf) ?? anyAspect;
       }
       const s = ex.size(aspect, list[r.screen]?.length ?? 1);
-      out.set(r.leaf, desk ? { width: Math.floor(s.width * deskZoom), height: Math.round(s.height * deskZoom) } : s);
+      out.set(r.leaf, s);
     }
     return out;
   });
-  const placed = $derived(spots(arrangement, ready, shown, sizes, { width: stageW, height: stageH }, half ? fold : null));
-  const seen = $derived(placed.find((p) => p.visible && p.clip === null) ?? null);
+  // On the desk no page of the stand is seen: the desk's page is.  The
+  // stand's stay where and as large as they were, hidden: sized again at the
+  // change, their pictures were painted again in its frame (Task 12).
+  const placed = $derived(spots("stand", ready, desk ? [] : shown, sizes, { width: stageW, height: stageH }, half ? fold : null));
+
+  // The desk's page: the last drawing of its page while the drawing has
+  // none (a reload lets the old one go before the new one is here), so it is
+  // not taken out and built again with its undo layers lost (carried from Task 8).
+  let deskHeld: Preview | null = null;
+  const deskPreview = $derived.by(() => {
+    const p = deskPage ? deskPage.preview ?? deskPage.drawing?.now(deskPage.page) ?? null : null;
+    if (p) return p;
+    return deskPage && deskHeld?.page === deskPage.page ? deskHeld : null;
+  });
+  $effect.pre(() => { deskHeld = deskPreview; });
+  const deskAspect = $derived(deskPreview ? aspectOf(deskPreview.svg) ?? 1.414 : 1.414);
+  const deskSpot = $derived.by((): Spot | null => {
+    if (!deskPage) return null;
+    const s = deskPage.extras.size(deskAspect, 1);
+    const width = Math.floor(s.width * deskZoom), height = Math.round(s.height * deskZoom);
+    return { leaf: -1, left: desk ? Math.max(0, Math.round((stageW - width) / 2)) : 0, top: 0, width, height, visible: desk, clip: null };
+  });
+  const seen = $derived(desk ? deskSpot : placed.find((p) => p.visible && p.clip === null) ?? null);
   /** How far down what is seen goes: the box scrolls to it. */
-  const room = $derived(Math.max(0, ...placed.filter((p) => p.visible).map((p) => p.top + p.height)));
+  const room = $derived(desk ? deskSpot?.height ?? 0 : Math.max(0, ...placed.filter((p) => p.visible).map((p) => p.top + p.height)));
   /** A page taller than the stage on the stand (fit to width): read by scrolling. */
   const tall = $derived(!desk && room > stageH + 1);
   /** The desk's page is no wider than its box: a sideways sweep turns it. */
   const fits = $derived(desk && !!seen && seen.width <= stageW + 1);
+  /** The same, said on the desk's page in both arrangements (its touch-action: see the style). */
+  const deskFits = $derived(!!deskSpot && deskSpot.width <= stageW + 1);
 
   // The drawing asks for the pages a turn can reach and no others, the one
   // shown first; asked again only when which pages those are changes.
@@ -145,7 +187,7 @@
     const ex = extras.get(r.leaf);
     const d = theirs(ex);
     return r.kind === "page" ? `${r.entry}/${r.page}/${d ? idOf(d) : 0}/${ex?.scan ? "scan" : ""}` : "card";
-  }).join());
+  }).join() + (deskPage?.drawing ? `|desk ${deskPage.page}/${idOf(deskPage.drawing)}/${desk}` : ""));
   /** The drawings last asked for pages: one asked for none now lets its pages go. */
   let asking = new Set<Drawing>();
   $effect(() => {
@@ -157,6 +199,13 @@
         if (r.kind !== "page" || !ex || ex.scan) continue;
         const d = theirs(ex);
         if (d) asked.set(d, [...(asked.get(d) ?? []), r.page]);
+      }
+      // The desk's page too: first on the desk, after the stand's on the stand,
+      // so that Edit opens on a page drawn before it is asked for.
+      const dd = deskPage?.drawing;
+      if (dd) {
+        const theirs = (asked.get(dd) ?? []).filter((p) => p !== deskPage!.page);
+        asked.set(dd, desk ? [deskPage!.page, ...theirs] : [...theirs, deskPage!.page]);
       }
       for (const d of asking) if (!asked.has(d)) d.keepReady([]);
       for (const [d, wanted] of asked) d.keepReady(wanted);
@@ -183,8 +232,21 @@
       leaving = [...leaving.filter((g) => !now.has(g.r.leaf) && !left.some((l) => l.r.leaf === g.r.leaf)), ...left].slice(-6);
     });
   });
+  // On the desk the stand's pages keep the drawing they had: a press redraws
+  // the desk's page, not a hidden picture of it as well.  Back on the stand
+  // each takes the drawing's page as it is then.
+  let frozen = new Map<number, Preview | null>();
+  const nowOf = (r: Ready): Preview | null => {
+    if (r.kind !== "page") return null;
+    const p = drawingOf(r.leaf)?.now(r.page) ?? null;
+    return desk && frozen.has(r.leaf) ? frozen.get(r.leaf)! : p;
+  };
+  $effect.pre(() => {
+    const on = desk;
+    untrack(() => { frozen = on ? new Map(held.map((g) => [g.r.leaf, g.preview ?? null])) : new Map(); });
+  });
   const rows = $derived<Row[]>([...ready.map((r) => ({ r, at: placed.find((p) => p.leaf === r.leaf), ex: extras.get(r.leaf),
-    preview: r.kind === "page" ? drawingOf(r.leaf)?.now(r.page) ?? null : null })), ...leaving]
+    preview: nowOf(r) })), ...leaving]
     // In the document by leaf, whatever order they are wanted in: the keyed
     // list moved a page's element out and back in when the order changed,
     // and every turn changed it (shown first): a whole page restyled.
@@ -265,14 +327,14 @@
   // sideways over a page that fits turns it; a pen and a held finger select
   // and do not scroll.  Its pointers go to the page shown.
 
-  const page = () => (seen ? pages[seen.leaf] ?? null : null);
+  const page = () => (desk ? deskSheet ?? null : seen ? pages[seen.leaf] ?? null : null);
   $effect(() => {
     const el = box;
     if (!el || !desk) return;
     const still = (e: TouchEvent) => { if (page()?.holding()) e.preventDefault(); };
     const offPinch = pinches(el, () => pageEl() ?? undefined, { get: () => deskZoom, set: (to) => (deskZoom = to) }, () => page()?.drop());
     const offSwipe = swipeTurns(el, { busy: () => !!page()?.busy(), fits: () => el.scrollWidth <= el.clientWidth + 2,
-      turn: (by) => (onturn ?? (seen ? extras.get(seen.leaf)?.edit?.onturn : undefined))?.(by) });
+      turn: (by) => (onturn ?? deskPage?.extras.edit?.onturn)?.(by) });
     el.addEventListener("touchstart", still, { passive: false });
     el.addEventListener("touchmove", still, { passive: false });
     return () => { offPinch(); offSwipe(); el.removeEventListener("touchstart", still); el.removeEventListener("touchmove", still); };
@@ -294,13 +356,26 @@
   }
   /** The page seen: the desk's, or the stand's first. */
   export function pageEl(): HTMLElement | null {
+    if (desk) return box?.querySelector<HTMLElement>(".spot.desk-row .page") ?? null;
     return seen ? element(seen.leaf)?.querySelector<HTMLElement>(".page, .paper") ?? null : null;
   }
+  /** Where the stand's first page seen stands before Play's zoom, in the
+   *  stage's px less what the box has scrolled: for the place handed to Edit. */
+  export function standRect(): { left: number; top: number; width: number; height: number } | null {
+    const spot = placed.find((p) => p.visible && p.clip === null);
+    if (!spot) return null;
+    const el = element(spot.leaf)?.querySelector<HTMLElement>(".page, .paper");
+    const w = el?.offsetWidth ?? spot.width, h = el?.offsetHeight ?? spot.height;
+    return { left: spot.left + (spot.width - w) / 2, top: spot.top + (spot.height - h) / 2 - (box?.scrollTop ?? 0), width: w, height: h };
+  }
+  /** The desk's page, laid out, whatever the arrangement. */
+  export function deskSheetOf(): ReturnType<typeof Page> | null { return deskSheet ?? null; }
   /** The box the pages scroll in: the desk's, and the stand's for a page fit to width. */
   export function scrollBox(): HTMLElement | null { return box ?? null; }
   /** The page component of a leaf (the one seen where none is named): to
    *  foretell an edit, bring a bar into sight, or ask where the bars are. */
   export function sheet(leaf?: number): ReturnType<typeof Page> | null {
+    if (leaf === undefined && desk) return deskSheet ?? null;
     const at = leaf ?? seen?.leaf;
     return at === undefined ? null : pages[at] ?? null;
   }
@@ -308,10 +383,27 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="stage" class:desk class:fits class:tall bind:this={box} bind:clientWidth={stageW} bind:clientHeight={stageH} data-scroll-box
+  style:top={desk && inset ? `${inset.top}px` : null} style:bottom={desk && inset ? `${inset.bottom}px` : null}
   data-arrangement={arrangement} onpointerdown={handOn("down")} onpointermove={handOn("move")} onpointerup={handOn("up")}
   onpointercancel={handOn("cancel")} onpointerleave={() => { if (desk) page()?.leave(); }}>
-  <div class="zoomer" style:height={`${Math.max(desk ? 0 : stageH, room + (desk ? 24 : 0))}px`}
-    style:width={desk && seen ? `${Math.max(stageW, seen.left + seen.width)}px` : null}
+  <!-- The desk's page, in a room of its own beside the stand's: see the style. -->
+  <div class="deskroom" style:height={desk ? `${room + 24}px` : null} style:width={desk && seen ? `${Math.max(stageW, seen.left + seen.width)}px` : null}>
+    {#if deskPage && deskSpot}
+      {@const dex = deskPage.extras}{@const at = deskSpot}
+      <div class="spot desk-row" class:seen={desk} class:fits={deskFits} data-leaf="desk" data-page={deskPage.page} aria-hidden={!desk}
+        style:left={`${at.left}px`} style:top={`${at.top}px`} style:width={`${at.width}px`} style:height={`${at.height}px`}>
+        {#if deskPreview}
+          <Page bind:this={deskSheet} preview={deskPreview} width={at.width} paper={dex.paper} presentation="dom"
+            edit={dex.edit ?? null} marks={dex.marks ?? null} tones={dex.tones ?? null} doubts={dex.doubts ?? NONE} heard={dex.heard ?? null}
+            onpresented={dex.onpresented ?? noop} ontapbar={dex.ontapbar} />
+        {:else}
+          <div class="paper waiting {dex.paper}" data-page={deskPage.page} style:width={`${at.width}px`} style:height={`${at.height}px`}></div>
+        {/if}
+      </div>
+    {/if}
+  </div>
+  <div class="room">
+  <div class="zoomer" style:height={`${desk ? 0 : Math.max(stageH, room)}px`}
     style:transform={!desk && zoom.z > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.z})` : null}>
     {#each rows as g (g.r.leaf)}
       {@const r = g.r}{@const at = g.at}{@const ex = g.ex}
@@ -330,7 +422,7 @@
           {:else}
             {@const preview = g.preview}
             {#if preview && (at.visible || g.leaving || built.has(r.leaf))}
-              <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["pictures"] ? "picture" : "dom"}
+              <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["laid-out"] ? "dom" : "picture"}
                 {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} />
             {:else}
               <div class="paper waiting {paper}" data-page={r.page} style:width={`${at.width}px`} style:height={`${at.height}px`}></div>
@@ -340,15 +432,38 @@
       {/if}
     {/each}
   </div>
+  </div>
 </div>
 
 <style>
-  .stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+  /* touch-action: what a finger may move natively.  Chrome hands an element's
+     down to every element inside it as it is styled, so a change of it on the
+     stage restyled every element of every page at the change of mode (5,541
+     elements, 110 ms of the frame at x6, Task 12).  It is the same on the
+     stage in both arrangements, and set on what is in it, which does not
+     change: the stand's room takes no native move (on the desk it is empty),
+     the desk's page scrolls. */
+  .stage { position: absolute; inset: 0; overflow: auto; touch-action: pan-x pan-y; user-select: none; -webkit-user-select: none; }
+  .room { touch-action: none; }
+  .spot.desk-row.fits { touch-action: pan-y; }
+  /* The desk's page is not inside the stand's room, whose touch-action it
+     would take; on the stand it lies under the room, cut to the stage, so
+     nothing scrolls and no finger reaches it. */
+  .deskroom { position: relative; }
+  .stage:not(.desk) > .deskroom { position: absolute; inset: 0; overflow: clip; }
   /* a page fit to the stand's width is read by scrolling down it */
   .stage.tall { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
-  .stage.desk { overflow: auto; touch-action: pan-x pan-y; overscroll-behavior: contain; }
-  /* nothing to move sideways: a sideways sweep is the page's to turn */
-  .stage.desk.fits { touch-action: pan-y; }
+  /* The stage scrolls in both arrangements (overflow: auto), and its room
+     says what there is to scroll: on the stand nothing, as tall as the stage
+     and cut there, or the page fit to width down it.  Chrome resets what a
+     finger may do inside a box that scrolls, so a stage scrolling on the
+     desk and not on the stand restyled every element in it at the change,
+     as touch-action did (Task 12). */
+  .stage { scrollbar-width: none; }
+  .stage.desk { overscroll-behavior: contain; scrollbar-width: auto; }
+  .stage:not(.desk) > .room { height: 100%; overflow: clip; }
+  .stage.tall:not(.desk) > .room { height: auto; overflow: visible; overflow-x: clip; }
+  /* (.spot.desk-row.fits: nothing to move sideways, a sideways sweep is the page's to turn) */
   /* Pages waiting either side add nothing to what scrolls; they slide in from beside it. */
   .zoomer { position: relative; width: 100%; transform-origin: 0 0; overflow-x: visible; overflow-y: clip; }
   .desk .zoomer { overflow: clip; }
@@ -363,6 +478,14 @@
   .desk .spot:not(.seen) { visibility: hidden; pointer-events: none; }
   /* The top of the next page, over the bottom of this one. */
   .spot.over { z-index: 2; }
+  /* The desk's page on the stand: laid out and transparent, not hidden.
+     Hiding it by visibility would restyle every element of it when Edit
+     shows it (Task 9: a page restyled was 18 ms at full speed on a PC);
+     its opacity is the compositor's.  Out of a finger's way by lying under
+     the stand's room, not by pointer-events, which is inherited as well:
+     taking it off restyled the 5,541 elements of the page at the change
+     (Task 12). */
+  .stage:not(.desk) .spot.desk-row { translate: none; opacity: 0; }
   .paper.waiting { background: #FFFFFF; box-shadow: 0 1px 8px rgba(0, 0, 0, .35); }
   .paper.waiting.warm { background: #F4ECD8; }
   .paper.waiting.night { background: #0E0F12; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08); }

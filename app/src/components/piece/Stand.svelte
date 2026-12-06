@@ -30,7 +30,7 @@
   import type { Sound } from "../../lib/player";
   import {
     draws, dragTurns, gesture, HIGHLIGHT_WIDTH, inkColour, keyAction, leafOf, leaves, loadSettings, pageSize, saveBookmark,
-    saveSettings, screenOf, screens, turn, used, WHOLE, WIDTH_UNIT, zoneAt, zoomed, type Leaf, type Zoom,
+    saveSettings, screenOf, screens, turn, used, WHOLE, WIDTH_UNIT, zoneAt, zoomed, loadBookmark, type Leaf, type Zoom,
   } from "../../lib/viewer";
   import type { Entries, Entry } from "../../lib/piece/entries.svelte";
   import type { PlayPlace } from "../../lib/piece/handover";
@@ -46,8 +46,10 @@
   import PlayBarTools from "./PlayBarTools.svelte";
   import SetCard from "./SetCard.svelte";
 
-  let { entries, stack, active, bar, children }: {
+  let { entries, stack, active, opens = active, bar, children }: {
     entries: Entries; stack: ReturnType<typeof PageStack> | undefined; active: boolean;
+    /** The piece is opened now, Play or not: Edit shows the same drawing. */
+    opens?: boolean;
     /** The piece's bar, given what Play puts in it and the line under the title. */
     bar: Snippet<[{ tools: Snippet; sub: string }]>;
     /** The pages (`PageStack`), laid under what the stand puts over them. */
@@ -196,8 +198,9 @@
   // Where the player is, kept on this device.
   $effect(() => {
     if (entries.loading || !leaf || leaf.kind !== "page" || !entry?.piece) return;
+    // (on the original, the bar last seen on the reading stays: Edit opens there)
     saveBookmark(entry.piece.id, { surface: entry.surface, page: leaf.page,
-      bar: entry.surface === "score" ? firstStoredOn(entry, leaf.page) : null, hidden: entry.hidden });
+      bar: entry.surface === "score" ? firstStoredOn(entry, leaf.page) : loadBookmark(entry.piece.id)?.bar ?? null, hidden: entry.hidden });
   });
 
   // ------------------------------------------------------------- one page's extras
@@ -286,28 +289,31 @@
     half = false; selected = null; whole();
   }
 
-  /** Go to a bar of an entry, by its number in the stored version. */
+  /** Go to a bar of an entry, by its number in the stored version: on the
+   *  original, to the page of it the reading says the bar is on. */
   export function goToBar(entryIndex: number, stored: number | null) {
-    const e = pieces[entryIndex];
+    const e = pieces[entryIndex], p = e?.drawing ? [...e.drawing.shown.values()][0] : null;
     if (!e) return;
-    const page = stored === null ? 1 : entries.pageOfStored(e, stored) ?? 1;
+    const page = e.surface === "scan" ? (stored !== null && p?.scan_pages[Math.max(0, p.origins.indexOf(stored))]) || 1 : stored === null ? 1 : entries.pageOfStored(e, stored) ?? 1;
     jump(leafOf(all, entryIndex, page));
   }
 
-  /** Where Play is, for the mode that comes next. */
+  /** Where Play is, for the mode that comes next; and how large a page of the reading is shown alone there. */
   export function place(): PlayPlace {
     return { entry: leaf?.entry ?? 0, page: leaf?.kind === "page" ? leaf.page : 1, surface: entry?.surface ?? "score", zoom, two };
   }
+  export function deskSize() { return { size: (aspect: number) => size(aspect, two ? 2 : 1), paper: cur.paper }; }
 
   /** Before another mode: a text box committed, a drag let go, a pinch ended
-   *  at the whole page, listening stopped, the markings sent. */
+   *  at the whole page, listening stopped, markings not yet sent sent (no other request). */
   export function leave() {
     if (writing) commitText();
     cancelWork();
+    // A pinch cut short by the change leaves the page whole.
+    if (pinch || zoom.z < 1.08) whole();
     pinch = null; touches.clear();
-    if (zoom.z < 1.08) whole();
     stopListening();
-    syncAll();
+    for (const e of entries.list) if (e.piece && e.marks.pending.length) e.marks.sync(entries.sender(e));
   }
 
   // -------------------------------------------------------------- listening
@@ -427,7 +433,7 @@
   // a link do not wait for the stand's drawing, nor pay for it (Task 9 fix round 1).
   let opened = false;
   $effect(() => {
-    if (opened || !frame || !active) return;
+    if (opened || !frame || !opens) return;
     opened = true;
     untrack(() => { entries.open(measure, settled, entries.start).then((got) => { if (!gone) at = leafOf(all, got.entry, got.page); }); });
   });
@@ -1080,8 +1086,6 @@
   .fold.trying { border-top-width: 3px; opacity: 1; }
   .gate { position: absolute; inset: 0; margin: 0; display: grid; place-content: center; justify-items: center; gap: var(--s3);
     color: var(--text-muted); font-size: var(--text-page); padding: var(--s5); text-align: center; }
-
-
   .pill { position: absolute; left: 50%; transform: translateX(-50%); bottom: 14px; z-index: 9; margin: 0; max-width: calc(100% - 24px);
     padding: 10px 16px; border-radius: 999px; border: 1px solid var(--caution-line); background: var(--caution-bg); color: var(--caution);
     font: var(--text-control) var(--font-ui); cursor: pointer; text-align: center; }
@@ -1092,5 +1096,4 @@
   .typing { position: absolute; z-index: 8; min-width: 160px; max-width: 70%; padding: 2px 6px; margin: -3px 0 0 -7px; border: 1px dashed var(--accent);
     border-radius: 4px; background: rgba(255, 255, 255, .92); font-family: var(--font-ui); font-weight: 600; line-height: 1.25; resize: none;
     outline: none; field-sizing: content; user-select: text; -webkit-user-select: text; }
-
 </style>

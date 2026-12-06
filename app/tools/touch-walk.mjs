@@ -35,7 +35,7 @@ for (const scheme of ["light", "dark"]) {
   const cdp = await context.newCDPSession(page);
   const touch = (type, points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
   const idle = async () => { await page.waitForTimeout(80); await page.waitForSelector('.editor[data-busy="false"]'); await page.waitForTimeout(150); };
-  await page.goto(`${base}/#/edit/${made.piece}`);
+  await page.goto(`${base}/#/piece/${made.piece}/edit`);
   await page.waitForSelector(".ink:not(.off) g.measure");
   await page.waitForTimeout(3500);
   if (await page.locator('.editor[data-writing="true"]').count()) await page.locator('[data-mode="select"]').tap();
@@ -87,7 +87,7 @@ for (const scheme of ["light", "dark"]) {
   check(`${scheme}: two notes selected next to each other have their handles`, await handles(), 2);
 
   // a sweep sideways turns the page where it fits, and not when it is larger
-  const pageNo = () => page.evaluate(() => Number(document.querySelector(".editor").dataset.page));
+  const pageNo = () => page.evaluate(() => Number(document.querySelector(".editor").dataset.deskPage));
   const sweep = async (dx) => { const y = 700, x = 400; await touch("touchStart", [[x, y]]); for (let k = 1; k <= 6; k++) await touch("touchMove", [[x + (dx * k) / 6, y + k]]); await touch("touchEnd", []); await idle(); };
   const first = await pageNo();
   await sweep(-260);

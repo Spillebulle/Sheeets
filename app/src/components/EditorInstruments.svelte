@@ -103,7 +103,7 @@
   <div class="eyebrow group">A part for each player</div>
   <p class="fact">Each part is a piece of its own, with the tempo marks, rehearsal letters and repeats of the score. Write them out again after a change: they stay in their set lists and keep their markings.</p>
   {#if unsaved}
-    <p class="fact warn">Save the score first: the parts are made of what is saved.</p>
+    <p class="fact warn">The last changes are still being saved: the parts are made of what is saved.</p>
   {:else}
     <div class="parts" data-parts>
       {#each written as p (p.part)}
