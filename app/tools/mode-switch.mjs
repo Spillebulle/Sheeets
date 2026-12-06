@@ -733,8 +733,19 @@ if (!old) {
     await pinchStart(); await page.keyboard.press("Alt+2"); await pinchEnd(); await page.waitForTimeout(400); await page.keyboard.press("Alt+Shift+Digit1");
     await page.waitForTimeout(800);
     check("a pinch cut short by a mode change leaves the page whole", await attr(".viewer", "data-zoom"), "100");
-    await pressNotesFast(3); await page.keyboard.press("Alt+Shift+Digit1"); await page.waitForTimeout(300); await waitForText("Saved");
-    check("presses still queued at a mode change are sent in its batch", await historyTop(), "Saved 3 changes in bar 1 as a new version");
+    // (Task 21 review: it failed once in six runs with "Saved 1 change" for three presses.  Said apart:
+    // presses not yet counted as unsent at the mode change, or a "Saved" line read before the batch went)
+    const ids = async () => { const got = await call("GET", `/api/pieces/${scanned}/events?limit=10`); return (got.events ?? got.items ?? got).map((e) => e.id); };
+    const topBefore = (await ids())[0];
+    await pressNotesFast(3);
+    const queued = Number(await attr(".piece", "data-unsent"));
+    console.log(`     data-unsent (0 or 1) after three presses, before the mode change: ${queued}`);
+    check("three presses are counted as unsent before the mode change", queued > 0, true);
+    await page.keyboard.press("Alt+Shift+Digit1"); await page.waitForTimeout(300); await waitForText("Saved");
+    const lines = await history(scanned);
+    check("the mode change's batch made one new history row, not a \"Saved\" line left from before", (await ids()).indexOf(topBefore), 1);
+    check("presses still queued at a mode change are sent in its batch", lines[0], "Saved 3 changes in bar 1 as a new version");
+    if (lines[0] !== "Saved 3 changes in bar 1 as a new version") console.log(`     history, newest first: ${lines.slice(0, 4).join(" | ")}`);
     // Make current, through autosave: the older version is the piece's, and said in its history.
     {
       const now = await attr(".piece", "data-version");

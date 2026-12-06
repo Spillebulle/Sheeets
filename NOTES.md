@@ -13020,3 +13020,11 @@ that refuses as the real one does.
    the last bar of the page before, so the index now says where each page
    ends (`ends`, the first bar after it) and no bar is placed across a
    page's end. Test in `places.test.ts`.
+3. mode-switch's "presses still queued at a mode change are sent in its
+   batch" failed once in six runs in Task 21 ("Saved 1 change" for three
+   presses). It now says which of two things happened: it checks that the
+   piece shows unsent changes (`data-unsent`) after the three presses and
+   before the mode change, and that the batch made exactly one new history
+   row after it, before the history's wording is checked. Nine runs
+   (plain, `--worker`, `--setlist`, three each): all three checks passed
+   every time, `data-unsent` 1 each time.
