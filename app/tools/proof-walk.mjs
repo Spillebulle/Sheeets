@@ -104,7 +104,8 @@ for (const [name, [width, height, touch]] of Object.entries(SIZES)) {
   await page.waitForFunction((v) => document.querySelector(".piece")?.getAttribute("data-version") === v, made, { timeout: 15000 }).catch(() => {});
   check(`${name}: the edit is saved as a version and the screen is on it`, made !== version && (await page.locator(".piece").getAttribute("data-version")) === made);
   check(`${name}: Correct turned off, the corrected bar still chosen`, (await page.locator("[data-check-editing]").getAttribute("aria-pressed")) === "false" && (await chosen()) === String(two), await chosen());
-  await press(page.locator("[data-more]")); await settled();
+  // (the More a person can press: the resting layers keep their bars, aria-hidden, since Task 21)
+  await press(page.getByRole("button", { name: "More", exact: true })); await settled();
   await press(page.locator("[data-list]")); await settled();
   check(`${name}: More has Said and sent`, await page.locator("[data-said]").isVisible());
   await shot("said");
@@ -133,7 +134,7 @@ for (const [name, [width, height, touch]] of Object.entries(SIZES)) {
   await page.waitForTimeout(700);
   await press(page.locator("[data-check-editing]")); await settled();
   check(`${name}: the doubt's "Correct this bar" turns the editing on and off in place`, (await page.locator(".piece").getAttribute("data-piece-mode")) === "check" && (await page.locator("[data-sidebar] .rows .row").count()) > 0);
-  await press(page.locator("[data-more]")); await settled(); await shot("menu");
+  await press(page.getByRole("button", { name: "More", exact: true })); await settled(); await shot("menu");
   await context.close();
 }
 await browser.close();

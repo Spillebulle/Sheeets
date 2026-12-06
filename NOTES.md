@@ -12678,3 +12678,41 @@ left is mostly the collection, which the check allows for (within 150 ms of
 the second, and nothing fetched). The tablet will say whether the collection
 is as large there; if it is, the next thing to try is making fewer pictures
 at the open (or bitmaps closed as soon as drawn) so there is less to collect.
+
+### C. The mode switch's tail
+
+Tablet: mode median 89 ms, p95 360, against a gate of about 44 (two frames
+over the empty press). Traced on this PC at x6 (PC figures), press by press,
+with the script profiled. Two switches did work that had nothing to do with
+the mode being entered:
+
+- **Every entry into Check, and every way out of it, made Edit's whole
+  toolbar again** under the resting editor: the bar snippet chose between
+  Edit's own bar and Check's strip on `mode === "check"`, so it flipped on
+  each change of mode although Edit was resting. 23 ms of a 70 ms entry's
+  script. It now flips on `editingInCheck` (correcting a bar in Check), which
+  is when the strip is wanted.
+- **Every return to Play made Play's bar again** (`{#if active && ...}` round
+  it): 24 of the 34 ms of script in Edit -> Play. The bar is now kept while
+  another mode shows, moved aside (`translate`), `aria-hidden`, and focus
+  that reaches it is moved on (`pastlayer.keepOut`), as the resting Edit and
+  Check layers already were.
+
+After, same PC and trace: Play return about 90 ms against 120-140 before,
+later Check entries about 112 against about 150. In `mode-switch.mjs` (x6,
+frame after the press): Check 78 -> 48, Play 53 -> 25, Edit 43 -> 44; later
+Check entries on a fresh load 140-149 -> 110-115. The measuring run at x1, where a
+switch is already near a frame, barely moves: mode "As it is" median 14 -> 12,
+p95 16 -> 13.
+
+What is left in a switch is mostly rendering, about 85-100 ms at x6:
+pre-paint 16 + 12, paint 20 + 18, layers 11-14, because a switch changes
+which large layer is shown. `will-change: transform` on the resting layers,
+or on the desk page, changed nothing measurable and was not kept. Major
+collections also land on switches now and then (the same "external finalize"
+kind as in B), and on a slower device that is the likeliest source of a
+360 ms p95; only the tablet can say. The walk itself had leaned on the old
+behaviour: with Play's bar away after turning, its timed press found the mode
+button in the resting Edit layer's bar, which no person can press. It now
+brings the bar with a tap before the clock, and never presses a button
+inside an `aria-hidden` layer.

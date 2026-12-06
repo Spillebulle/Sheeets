@@ -37,6 +37,7 @@
   import { aspectOf, readyPages } from "../../lib/piece/stack";
   import { firstStoredOn, Places } from "../../lib/piece/places.svelte";
   import { pickBox, spanInHand, stampInHand } from "../../lib/piece/inhand";
+  import { keepOut } from "../../lib/piece/pastlayer";
   import Listen from "../edit/Listen.svelte";
   import type PageStack from "./PageStack.svelte";
   import type { PageExtras } from "./PageStack.svelte";
@@ -1106,8 +1107,10 @@
     {/if}
   </div>
 
-  {#if active && chrome && tool === "none" && !entries.loading}
-    <div class="top">{@render bar({ tools, sub: where })}</div>
+  <!-- Kept while another mode shows, moved aside, so that coming back to Play makes nothing: made
+       again at every return it was 24 ms of the 34 ms of script in Edit -> Play at x6 on the PC (Task 21). -->
+  {#if chrome && tool === "none" && !entries.loading}
+    <div class="top" class:away={!active} aria-hidden={!active} onfocusin={(e) => { if (!active) keepOut(e, e.currentTarget); }}>{@render bar({ tools, sub: where })}</div>
   {/if}
   {#if foot && active && tool === "none"}{@render foot(chrome)}{/if}
 
@@ -1141,6 +1144,7 @@
   .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; }
   .stage.drawing { cursor: crosshair; }
   .top { position: absolute; top: 0; left: 0; right: 0; z-index: 10; }
+  .top.away { translate: 0 -300vh; }
   .fold { position: absolute; left: 0; right: 0; top: 50%; height: 0; border-top: 2px dashed var(--accent); z-index: 3; opacity: .7; pointer-events: none; }
   .fold.trying { border-top-width: 3px; opacity: 1; }
   .gate { position: absolute; inset: 0; margin: 0; display: grid; place-content: center; justify-items: center; gap: var(--s3);

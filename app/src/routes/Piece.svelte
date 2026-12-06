@@ -720,8 +720,10 @@
     tools={play?.tools} more={piece ? more : undefined} overlay={!!play} />
 {/snippet}
 {#snippet editBar(edit: { tools: import("svelte").Snippet; sub: string })}
-  {#if mode === "check"}
-    <!-- (Check's editing: the screen's bar is Check's; Edit's tools stand in the music's room) -->
+  {#if editingInCheck}
+    <!-- (Check's editing: the screen's bar is Check's; Edit's tools stand in the music's room. Only while
+         correcting: on `mode === "check"` every entry into Check, and every way out, made Edit's whole
+         toolbar again under the resting editor, 23 ms of a 70 ms entry at x6 on the PC, Task 21) -->
     <div class="edit-strip">{@render edit.tools()}</div>
   {:else}
     <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={edit.sub || said || readingLine} {mode} {modes} {onmode} {onback} tools={edit.tools} more={piece ? more : undefined} />

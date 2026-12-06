@@ -110,7 +110,10 @@ if (before.page !== (old ? "2" : "3") || before.zoom !== "150") {
 // The switches.  Frame ms: from the press to the frame after it; settled ms:
 // to the last drawing or request that followed it.
 const modes = old ? ["edit", "review", "view"] : ["edit", "check", "play"];
-const buttonOf = (mode) => page.locator(`[data-piece-mode-button="${mode}"]`).first();
+// (a mode button in a resting layer, aria-hidden and moved aside, is not one a person can press: Play's bar
+// is kept while another mode shows since Task 21)
+const pressable = (mode) => `[data-piece-mode-button="${mode}"]:not([aria-hidden="true"] *)`;
+const buttonOf = (mode) => page.locator(pressable(mode)).first();
 const switches = [];
 // The bar is away after turning: a tap in the middle brings it, as a person does.
 if (!old && (await buttonOf("edit").count()) === 0) {
@@ -124,6 +127,12 @@ if (!old && (await buttonOf("edit").count()) === 0) {
   process.exit(1);
 }
 async function switchTo(mode) {
+  // (Play's bar away after turning: a tap brings it, before the clock, as a person does. Until Task 21 the
+  // press below found the button in the resting Edit layer's bar instead, which no person can press.)
+  if (!old && (await buttonOf(mode).count()) === 0) {
+    await touch("touchStart", [[mid.x, mid.y]]); await touch("touchEnd", []);
+    await page.waitForTimeout(600);
+  }
   requests = [];
   // One observer per switch, taken off again after it.  A page drawing is a
   // page container (.page, [data-page], .paper) added, or a canvas, img or svg
@@ -150,7 +159,7 @@ async function switchTo(mode) {
   // before the click or the hash change.
   const frame = old
     ? await page.evaluate((hash) => new Promise((done) => { const began = window.__began = performance.now(); location.hash = hash; requestAnimationFrame(() => done(performance.now() - began)); }), `/${mode}/${scanned}`)
-    : await page.evaluate((mode) => new Promise((done) => { const button = document.querySelector(`[data-piece-mode-button="${mode}"]`); if (!button) return done(null); const began = window.__began = performance.now(); button.click(); requestAnimationFrame(() => done(performance.now() - began)); }), mode);
+    : await page.evaluate((selector) => new Promise((done) => { const button = document.querySelector(selector); if (!button) return done(null); const began = window.__began = performance.now(); button.click(); requestAnimationFrame(() => done(performance.now() - began)); }), pressable(mode));
   if (frame === null) { check(`the ${mode} button exists`, 0, 1); await tidy(); await browser.close(); process.exit(1); }
   await page.waitForTimeout(2500);
   const s = await page.evaluate(() => { window.__observer.disconnect(); return { drawn: window.__drawn, last: window.__last, began: window.__began }; });
