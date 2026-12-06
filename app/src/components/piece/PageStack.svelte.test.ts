@@ -54,8 +54,21 @@ let made: ReturnType<typeof mount> | null = null;
 
 const plain = (): PageExtras => ({ size: () => ({ width: 700, height: 990 }), paper: "white" as const });
 
-function stack(start: { screen?: number; arrangement?: Arrangement; perPage?: (leaf: number) => PageExtras; desk?: number } = {}) {
-  const { drawing, asked } = fakeDrawing();
+/** A drawing written on: each edit gives every page a new drawing, a longer one. */
+function writtenDrawing() {
+  const state = $state({ edits: 0 });
+  const held = new Map<string, Preview>();
+  const now = (page: number) => {
+    const key = `${page}/${state.edits}`;
+    if (!held.has(key)) { const p = preview(page); held.set(key, { ...p, svg: p.svg.replace("<g ", `<g data-edit="${"x".repeat(state.edits)}" `) }); }
+    return held.get(key)!;
+  };
+  const drawing = new (class { now = now; keepReady = () => {}; })();
+  return { drawing: drawing as unknown as Drawing, edit: () => { state.edits += 1; } };
+}
+
+function stack(start: { screen?: number; arrangement?: Arrangement; perPage?: (leaf: number) => PageExtras; desk?: number; drawing?: Drawing } = {}) {
+  const fake = fakeDrawing(), drawing = start.drawing ?? fake.drawing, asked = fake.asked;
   const desk: DeskPage | null = start.desk ? { page: start.desk, drawing, preview: null, extras: plain() } : null;
   const target = document.createElement("div");
   document.body.append(target);
@@ -112,6 +125,26 @@ describe("the page stack", () => {
     flushSync();
     expect(s.pages().every((el, k) => el === before[k] && el.dataset.drawn === drawn[k])).toBe(true);
     expect(s.deskEl()).toBe(desk);
+  });
+
+  it("a piece opened on the desk keeps its stand's pages as first drawn while it is written on, and draws them again back on the stand", async () => {
+    // Task 21: nothing was held when the desk came, so nothing was kept, and
+    // the stand's page was drawn again as a picture at every write (~160 ms
+    // of this thread at x6 on the PC).
+    const written = writtenDrawing();
+    const s = stack({ arrangement: "desk", desk: 5, drawing: written.drawing });
+    await afterTurn();
+    const inks = () => s.pages().map((el) => el.dataset.ink);
+    const first = inks();
+    expect(first.length).toBeGreaterThan(0);
+    const desk = Number(s.deskEl()?.dataset.ink);
+    written.edit();
+    flushSync();
+    expect(inks()).toEqual(first);
+    expect(Number(s.deskEl()?.dataset.ink)).toBe(desk + 1);
+    s.props.arrangement = "stand";
+    flushSync();
+    expect(inks().every((ink, k) => Number(ink) === Number(first[k]) + 1)).toBe(true);
   });
 
   it("the desk's page is laid out as music in both arrangements, and asked for after the stand's on the stand and first on the desk", () => {

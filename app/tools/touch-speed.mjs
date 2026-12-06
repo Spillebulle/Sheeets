@@ -2,7 +2,9 @@
 // with the browser's processor slowed down `cpu` times to stand in for the
 // owner's tablet: a note written on lift, undo and redo from their buttons,
 // a two-finger pinch, and a sideways swipe.  For each: the first change on
-// the page, the frame after it, and the page drawn again.  The pinch says how
+// the page, the frame after it, the page drawn again (its drawing put in the
+// document) and painted (the frame after that, done: what is laid out after
+// the drawing goes in is in this one, not in "drawn").  The pinch says how
 // long each step of it waited for its frame.
 // Opens a piece of its own on the server it is pointed at, so point it at a
 // local one.
@@ -41,16 +43,16 @@ await page.waitForTimeout(8000);           // the device's desk starts in 2 to 3
 if (cpu !== "1") await cdp.send("Emulation.setCPUThrottlingRate", { rate: Number(cpu) });
 
 await page.evaluate(() => {
-  const t = { press: 0, first: 0, frame: 0, swap: 0, armed: false };
+  const t = { press: 0, first: 0, frame: 0, swap: 0, painted: 0, armed: false };
   window.__t = t;
-  addEventListener("pointerup", () => { if (!t.armed) return; t.armed = false; t.press = performance.now(); t.first = t.frame = t.swap = 0; }, true);
+  addEventListener("pointerup", () => { if (!t.armed) return; t.armed = false; t.press = performance.now(); t.first = t.frame = t.swap = t.painted = 0; }, true);
   // (the piece screen: Edit's page is the desk's, beside the tools, not inside them)
   const root = document.querySelector(".piece");
   new MutationObserver((list) => {
     if (!t.press) return;
     const now = performance.now();
     const ink = list.some((m) => m.attributeName === "data-drawn" || (m.type === "childList" && m.target instanceof Element && m.target.classList.contains("ink")));
-    if (ink) t.swap ||= now;
+    if (ink && !t.swap) { t.swap = now; requestAnimationFrame(() => setTimeout(() => { t.painted = performance.now(); }, 0)); }
     const onPage = list.some((m) => m.target instanceof Element && m.target.closest(".spot.desk-row .paper"));
     if (!t.first && onPage) { t.first = now; requestAnimationFrame(() => { t.frame = performance.now(); }); }
   }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "transform", "x1", "x2", "y1", "data-drawn"] });
@@ -65,7 +67,7 @@ async function measured(what, act) {
   await page.waitForFunction(() => window.__t.press && (window.__t.swap || performance.now() - window.__t.press > 4000), null, { timeout: 20000 }).catch(() => {});
   await idle();
   const t = await page.evaluate(() => ({ ...window.__t }));
-  return { what, first: t.first ? t.first - t.press : null, frame: t.frame ? t.frame - t.press : null, swap: t.swap ? t.swap - t.press : null };
+  return { what, first: t.first ? t.first - t.press : null, frame: t.frame ? t.frame - t.press : null, swap: t.swap ? t.swap - t.press : null, painted: t.painted ? t.painted - t.press : null };
 }
 const rows = [];
 
@@ -86,10 +88,10 @@ for (let k = 0; k < 3; k++) rows.push(await measured("redo", () => page.locator(
 
 const show = (v) => (v === null ? "   -" : String(Math.round(v)).padStart(5));
 const median = (list) => { const s = list.filter((v) => v !== null).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
-console.log(`cpu x${cpu}, 800 x 1280, touch; ms after the finger is lifted, median: the first change on the page, the frame it is in, the page drawn again`);
+console.log(`cpu x${cpu}, 800 x 1280, touch; ms after the finger is lifted, median: the first change on the page, the frame it is in, the page drawn again, and painted`);
 for (const what of [...new Set(rows.map((r) => r.what))]) {
   const mine = rows.filter((r) => r.what === what);
-  console.log(`${what.padEnd(12)} shown ${show(median(mine.map((r) => r.first)))}  frame ${show(median(mine.map((r) => r.frame)))}  drawn ${show(median(mine.map((r) => r.swap)))}   (each: ${mine.map((r) => show(r.frame).trim()).join(", ")})`);
+  console.log(`${what.padEnd(12)} shown ${show(median(mine.map((r) => r.first)))}  frame ${show(median(mine.map((r) => r.frame)))}  drawn ${show(median(mine.map((r) => r.swap)))}  painted ${show(median(mine.map((r) => r.painted)))}   (each: ${mine.map((r) => show(r.frame).trim()).join(", ")})`);
 }
 
 // A pinch: two fingers apart in twelve steps.  Each step's wait for its frame.

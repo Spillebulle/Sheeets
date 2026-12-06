@@ -264,7 +264,13 @@
   const nowOf = (r: Ready): Preview | null => {
     if (r.kind !== "page") return null;
     const p = drawingOf(r.leaf)?.now(r.page) ?? null;
-    return desk && frozen.has(r.leaf) ? frozen.get(r.leaf)! : p;
+    if (!desk) return p;
+    // A stand page first drawn while the desk shows (a piece opened straight
+    // into Edit: nothing was held when the desk came) keeps its first drawing
+    // too.  It was drawn again as a picture at every write: an image of the
+    // page decoded and painted, ~160 ms of this thread at x6 (Task 21).
+    if (!frozen.has(r.leaf) && p) frozen.set(r.leaf, p);
+    return frozen.has(r.leaf) ? frozen.get(r.leaf)! : p;
   };
   $effect.pre(() => {
     const on = desk;
