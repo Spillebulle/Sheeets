@@ -290,7 +290,7 @@ def retype(
             f"part ({len([f for f in facts if f.number is not None])} of "
             f"{len(facts)} systems carry one)")
     else:
-        say(f"{sum(bars_by_page.values())} bars counted in the scan, from the "
+        say(f"{sum(bars_by_page.values())} bars counted in the original, from the "
             f"barlines — an estimate; see `system_barlines`")
     bars = sum(bars_by_page.values())
 

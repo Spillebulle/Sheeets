@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
  * and the title, aria-label, placeholder and label attributes.
  * `tests/test_naming.py` is the same guard over the server's doubt texts.
  */
-const OLD = /\b(scans?|scanned|the page|the PDF|the (uploaded )?file|whole file|(the )?transcription|the result)\b/gi;
+const OLD = /\b(scans?|scanned|the page|the PDF|the (uploaded )?file|whole file|its file|(the )?transcription|the result)\b/gi;
 
 const ALLOWED: { pattern: RegExp; why: string }[] = [
   { pattern: /\bpage turns?\b/gi, why: "a page of music is turned; it is not the original" },

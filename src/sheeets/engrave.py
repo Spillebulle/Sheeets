@@ -82,7 +82,7 @@ class Engraved:
         # A bar or two fewer is a pickup, or bars that do not add up running
         # together; music that was dropped is a great deal more.
         if self.bars is not None and self.bars < self.measures - max(2, self.measures // 50):
-            out.insert(0, f"LilyPond: only {self.bars} of the file's {self.measures} bars are "
+            out.insert(0, f"LilyPond: only {self.bars} of the reading's {self.measures} bars are "
                           "on the paper; the rest is missing from it")
         checks = sorted({m for m in re.findall(r"barcheck failed at: (\S+)", self.log)})
         if checks:
@@ -93,7 +93,7 @@ class Engraved:
             (r"warning: .*[Uu]nterminated", "LilyPond: a spanner is left open"),
             (r"warning: .*no viable initial configuration",
              "LilyPond: a beam or slur could not be drawn"),
-            (r"programming error", "LilyPond: internal error — the PDF may be wrong"),
+            (r"programming error", "LilyPond: internal error — the preview may be wrong"),
         ):
             hits = len(re.findall(pattern, self.log))
             if hits:
@@ -219,10 +219,10 @@ def close_repeats(root: ET.Element) -> list[str]:
             endings += 1
     out = []
     if signs:
-        out.append(f"{signs} repeat sign(s) the file opens and never closes are drawn as a "
+        out.append(f"{signs} repeat sign(s) the reading opens and never closes are drawn as a "
                    "plain barline")
     if endings:
-        out.append(f"{endings} ending bracket(s) the file opens and never closes are not drawn")
+        out.append(f"{endings} ending bracket(s) the reading opens and never closes are not drawn")
     return out
 
 

@@ -521,7 +521,7 @@ def test_a_part_is_made_to_agree_with_the_bar_numbers_it_prints(
                            workdir=tmp_path / "work", preview=False, readings=["plain"])
     assert result.measures == 13
     changed = [d for d in result.doubts if d.kind == tr.BAR_COUNT]
-    assert len(changed) == 1 and "the page prints 10" in changed[0].detail
+    assert len(changed) == 1 and "the original prints 10" in changed[0].detail
     assert changed[0].resolved and changed[0].page == 1
 
 

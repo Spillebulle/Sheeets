@@ -211,7 +211,7 @@ def join_roots(roots: list[ET.Element]) -> Joined:
         notes.append(
             f"no movement on this page declares a usable <divisions>; the "
             f"{len(numbered)} movements were joined unscaled and every duration "
-            f"on the page depends on a value the engine did not write down"
+            f"on the original depends on a value the engine did not write down"
         )
         usable = numbered
     elif len(usable) < len(numbered):
@@ -220,7 +220,7 @@ def join_roots(roots: list[ET.Element]) -> Joined:
             if index not in kept:
                 notes.append(
                     f"movement {index} declares no usable <divisions>, so its "
-                    f"durations cannot be restated at the page's scale; it was "
+                    f"durations cannot be restated at the original's scale; it was "
                     f"left out — {before[index].measures} measure(s) and "
                     f"{before[index].notes} note(s) not carried over"
                 )
@@ -323,10 +323,10 @@ def _what_the_join_did(before: dict[int, _Movement], joined: list[int],
                  else f"; bars {without_time} carry")
         line += (" no time signature of their own and are measured against the "
                  + (f"{metre} of bars 1-{first_bars}" if metre else
-                    "engraver's default, no <time> being printed on the page"))
+                    "engraver's default, no <time> being printed on the original"))
         if without_clef:
             line += f" (bars {without_clef} inherit its clef as well)"
-        line += " — check the metre against the scan"
+        line += " — check the metre against the original"
     else:
         line += " and carry their own time signature"
     lines.append(line)

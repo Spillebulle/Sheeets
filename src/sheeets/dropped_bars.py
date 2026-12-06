@@ -57,6 +57,12 @@ from . import missing_bars, notes as notes_mod
 KIND = "bar-put-in"
 FIRST = "copisteria"
 SECOND = "audiveris"
+#: The words of an engine-difference doubt for bars the second engine has and the
+#: first lacks, as `two_engines` writes them, read here.
+SECOND_HAS = f"the reading at {SECOND} has "
+NOT_HERE = " this one that this file does not"
+#: How many bars `missing_bars` says a page may lack.
+SHORT = re.compile(r"about (\d+) bars? of this page")
 PUT_IN = f"put in the bar {SECOND} read"
 ENGINES_DIFFER = "engines-differ"
 TWO_BAR = "two-bar-repeat"
@@ -393,8 +399,8 @@ def put_in(tree: ET.ElementTree, other: ET.ElementTree, settled: set[tuple[str, 
         first, last = at_now[start - count], at_now[start - 1]
         for doubt in earlier:
             lacked = (doubt.kind == ENGINES_DIFFER and not doubt.resolved
-                      and doubt.detail.startswith(f"the reading at {SECOND} has {count} bar(s) ")
-                      and " this one that this file does not" in doubt.detail)
+                      and doubt.detail.startswith(f"{SECOND_HAS}{count} bar(s) ")
+                      and NOT_HERE in doubt.detail)
             if lacked and doubt.measure in (last + 1, first - 1):
                 doubt.resolved = f"put in: bar {said}"
                 doubt.suggestions = []
@@ -407,7 +413,7 @@ def put_in(tree: ET.ElementTree, other: ET.ElementTree, settled: set[tuple[str, 
         for doubt in earlier:
             if doubt.kind != missing_bars.KIND or doubt.page != page:
                 continue
-            short = re.search(r"about (\d+) bars? of this page", doubt.detail)
+            short = SHORT.search(doubt.detail)
             doubt.detail += (f"; {len(numbers)} of them put in from {SECOND} since, now bar "
                              f"{', '.join(str(n) for n in numbers)}")
             if short and int(short.group(1)) == len(numbers) and not doubt.resolved:

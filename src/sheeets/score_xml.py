@@ -1326,7 +1326,7 @@ def strip_stray_lyrics(tree: ET.ElementTree, dense: float = 0.10) -> list[str]:
             note.remove(lyric)
     shown = " ".join(w for w in words if w)[:60]
     return [f"dropped {len(with_words)} stray lyric(s) — {shown!r} — "
-            f"printing on the page, not words to sing"]
+            f"printing on the original, not words to sing"]
 
 
 def dedupe_directions(tree: ET.ElementTree) -> int:

@@ -36,7 +36,7 @@ from pathlib import Path
 from typing import Sequence
 from xml.etree import ElementTree as ET
 
-from . import front_matter
+from . import dropped_bars, front_matter
 from . import notes as notes_mod
 from . import review
 from .one_line import ONE_LINE  # noqa: F401  a staff printed on one line, read as five
@@ -71,6 +71,9 @@ WRITTEN_DIFFERENTLY = "engines-write-differently"
 
 FIRST = "copisteria"
 SECOND = "audiveris"
+#: Words this module writes into its doubts and reads back from them.
+STAVES_COUNTED = "the two engines found"
+MARKS_DRAWN = re.compile(r"rehearsal mark\(s\) (.+?) are drawn on this page")
 
 # What comes before <notehead> in a <note>, in the order MusicXML requires.
 _BEFORE_NOTEHEAD = {"grace", "cue", "chord", "pitch", "rest", "unpitched", "duration", "tie",
@@ -217,7 +220,7 @@ def offer_other_staves(doubts: Sequence[Doubt], tree: ET.ElementTree, other: ET.
     """
     mine, theirs = notes_mod.staves(tree), notes_mod.staves(other)
     said = next((d for d in doubts if d.kind == ENGINES_DIFFER and d.measure is None
-                 and d.page is None and d.detail.startswith("the two engines found")), None)
+                 and d.page is None and d.detail.startswith(STAVES_COUNTED)), None)
     if said is None or len(mine) == len(theirs) or not theirs \
             or (len(mine) == 1 and as_one_staff(theirs) is not None):
         return 0
@@ -280,7 +283,7 @@ def _nothing_there(doubt: Doubt) -> bool:
     lists only the notes the file lacks, so "(empty)" there can be a bar with
     some of the file's notes."""
     return (doubt.kind == ENGINES_DIFFER and not doubt.resolved and bool(doubt.part)
-            and doubt.measure is not None and "this one that this file does not" not in doubt.detail
+            and doubt.measure is not None and dropped_bars.NOT_HERE.strip() not in doubt.detail
             and (f"the reading at {SECOND}: (empty)" in (doubt.suggestions or [])
                  or doubt.detail.startswith(f"the reading at {SECOND} has no bar here at all")))
 
@@ -405,7 +408,7 @@ def compare_staves(tree: ET.ElementTree, other: ET.ElementTree,
     a, b = mine, theirs
     if len(mine) != len(theirs):
         pairs, how = _lined_up(mine, theirs)
-        counts = f"the two engines found {len(mine)} and {len(theirs)} staves"
+        counts = f"{STAVES_COUNTED} {len(mine)} and {len(theirs)} staves"
         if not pairs:
             return [Doubt(
                 ENGINES_DIFFER,
@@ -631,8 +634,8 @@ def engine_disagreements(mine: list[notes_mod.Staff], theirs: list[notes_mod.Sta
             part=mine[s].part, staff=mine[s].number, measure=here_bar.source))
     # Bars the file lacks, said at a bar that is a doubt already, go into that
     # doubt: one bar, one thing to look at.
-    placed = [d for d in out if d.detail.startswith(f"the reading at {SECOND} has ")
-              and " this one that this file does not" in d.detail]
+    placed = [d for d in out if d.detail.startswith(dropped_bars.SECOND_HAS)
+              and dropped_bars.NOT_HERE in d.detail]
     folded = set()
     for doubt in placed:
         host = next((d for d in out if all(d is not p for p in placed)
@@ -2485,7 +2488,7 @@ def read_with_two_engines(
                 tree, main.pages, witness.readings(holder / "first" / "xml", main.pages))
                 if not said_by_the_rhythm(found, doubts))
         except Exception as exc:
-            warnings.append(f"copisteria's reading was not held against its file ({exc})")
+            warnings.append(f"copisteria's reading was not held against what it wrote ({exc})")
         try:  # the same: bars copisteria wrote that the page does not print
             from . import extra_bars
             doubts.extend(Doubt(**found) for found in extra_bars.split_doubts(tree, main.pages))
@@ -2748,7 +2751,7 @@ def close_letters(tree: ET.ElementTree, doubts: Sequence[Doubt]) -> None:
     for doubt in doubts:
         if doubt.kind != drawn.MARKS or doubt.resolved:
             continue
-        named = re.search(r"rehearsal mark\(s\) (.+?) are drawn on this page", doubt.detail or "")
+        named = MARKS_DRAWN.search(doubt.detail or "")
         letters = re.findall(r"[^\s,]+", named.group(1)) if named else []
         if letters and all(letter in held for letter in letters):
             doubt.resolved = "written from the original's own text"

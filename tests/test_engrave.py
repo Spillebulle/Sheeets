@@ -41,7 +41,7 @@ def opened(root):
 def test_a_repeat_that_is_never_closed_is_taken_out_and_its_line_kept():
     root = part(9, {3: FORWARD, 6: FORWARD})
     said = close_repeats(root)
-    assert said == ["2 repeat sign(s) the file opens and never closes are drawn as a plain barline"]
+    assert said == ["2 repeat sign(s) the reading opens and never closes are drawn as a plain barline"]
     assert opened(root) == []
     assert len(root.findall(".//bar-style")) == 2
 
@@ -58,7 +58,7 @@ def test_a_repeat_that_is_closed_stays_and_so_does_one_closed_from_the_start():
 
 def test_an_ending_that_is_never_closed_is_taken_out():
     root = part(5, {3: ending("start")})
-    assert close_repeats(root) == ["1 ending bracket(s) the file opens and never closes are not drawn"]
+    assert close_repeats(root) == ["1 ending bracket(s) the reading opens and never closes are not drawn"]
     assert root.find(".//ending") is None
 
 
@@ -66,7 +66,7 @@ def test_a_pdf_that_lacks_bars_of_the_file_says_so_first():
     def said(bars, measures=353):
         return Engraved(pdf=Path("x"), lilypond=Path("x"), log=f"sheeets-bars {bars + 1}\n",
                         measures=measures).complaints()
-    assert said(154) == ["LilyPond: only 154 of the file's 353 bars are on the paper; the rest is "
+    assert said(154) == ["LilyPond: only 154 of the reading's 353 bars are on the paper; the rest is "
                          "missing from it"]
     assert said(353) == said(352) == said(370) == []          # a pickup; a grid that is off
     assert Engraved(pdf=Path("x"), lilypond=Path("x"), log="", measures=353).complaints() == []

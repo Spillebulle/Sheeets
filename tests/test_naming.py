@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-OLD = re.compile(r"\b(scans?|scanned|the page|the PDF|the (uploaded )?file|whole file|(the )?transcription|the result)\b", re.I)
+OLD = re.compile(r"\b(scans?|scanned|the page|the PDF|the (uploaded )?file|whole file|its file|(the )?transcription|the result)\b", re.I)
 
 ALLOWED: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bpage turns?\b", re.I), "a page of music is turned; it is not the original"),
@@ -130,6 +130,16 @@ def shown_texts(source: str, filename: str) -> list[tuple[int, str]]:
 WRITES_SHOWN = re.compile(r"Doubt\(|\"detail\"|detail=|\.detail\b|\"resolved\"|resolved=|Refused\(|HTTPException\(|"
                           r"warnings\.append\(|\"suggestions\"|suggestions=")
 
+#: Modules that write no doubt themselves but return lines a caller makes into
+#: one, or into a report warning the app shows, each with where it goes.
+FEEDS_SHOWN: dict[str, str] = {
+    "reconcile.py": "each line `reconcile` returns is a bar-count doubt (transcribe.py, BAR_COUNT)",
+    "recognize/movements.py": "its joining notes are report warnings (transcribe.py)",
+    "engrave.py": "the engraver's complaints are `preview:` warnings (transcribe.py)",
+    "score_xml.py": "its repairs and checks are structural-repair doubts and warnings (transcribe.py)",
+    "barnum.py": "the printed numbers' notes go into reconcile's lines",
+}
+
 #: Calls whose strings are not shown in the app, each with why.
 NOT_SHOWN_CALLS: dict[str, str] = {
     "print": "the command line's own output, not the app",
@@ -169,7 +179,7 @@ def module_texts(source: str, filename: str) -> list[tuple[int, str]]:
     `tests/test_server_progress.py` pins them), the strings a comparison
     holds (`"..." in d.detail`, `== "..."`: readers of stored doubts must keep
     the old words), keys and subscripts."""
-    if not WRITES_SHOWN.search(source):
+    if not WRITES_SHOWN.search(source) and Path(filename).as_posix().split("src/sheeets/")[-1] not in FEEDS_SHOWN:
         return []
     tree = ast.parse(source, filename)
     skip = _docstrings(tree)
@@ -283,43 +293,47 @@ def _writes(module: str) -> list[str]:
 
 
 #: Code that reads a doubt's words, the module that writes them, and a text
-#: of the shape it reads.  The text must be one the writer can write (a
-#: string of the writer, holes and all, is found in it) and one the reader
-#: reads.  A renamed word that breaks a reader fails here, as
-#: `drawn.letters_all_in` did once: it kept "(the page has:" after
-#: `transcribe` began to write "(the original has:".
+#: of the shape it reads.  Each reader is the reader module's own pattern or
+#: words, imported (`_reader`), so a reader changed or reverted is tested as
+#: it stands.  The text must be one the writer can write (a string of the
+#: writer, holes and all, covers the words read) and one the reader reads.  A
+#: renamed word that breaks a reader fails here, as `drawn.letters_all_in`
+#: did once: it kept "(the page has:" after `transcribe` began to write
+#: "(the original has:".
 READERS = [
-    ("drawn.letters_all_in", "transcribe.py", r"\(the (?:page|original) has: ([^)]*)\)",
-     "2 rehearsal mark(s) could not be placed (the original has: A B)"),
-    ("dropped_bars.put_in", "missing_bars.py", r"about (\d+) bars? of this page",
+    ("drawn.LETTERS_NAMED", "transcribe.py", "2 rehearsal mark(s) could not be placed (the original has: A B)"),
+    ("dropped_bars.SHORT", "missing_bars.py",
      "copisteria's file holds 3 bars from page 1, and its own detections show 5 on the original (x): "
      "about 2 bars of this page may be missing from the reading"),
-    ("drawn_bars (time signature answered)", "two_engines.py", r"\d/\d+ time signature|changes the time to",
-     "the reading has a 3/4 time signature here; the original prints 4/4"),
-    ("two_engines.close_letters", "drawn.py", r"rehearsal mark\(s\) (.+?) are drawn on this page",
+    ("drawn_bars.TIME_SAID", "two_engines.py", "the reading has a 3/4 time signature here; the original prints 4/4"),
+    ("two_engines.MARKS_DRAWN", "drawn.py",
      "rehearsal mark(s) F G are drawn on this page over a place the reading has no known bar for "
      "(a bar may be missing there); not written"),
-    ("drawn_whole.settle", "drawn_notes.py", r" clef in the middle of the line",
+    ("drawn_whole.CLEF_MOVED", "drawn_notes.py",
      "the original draws a bass clef in the middle of the line, for bar 3, and the reading has them under the "
      "treble clef; the notes of bar 3 could not be held against the heads drawn, so nothing was changed"),
-    ("confirm._OF_NOTES", "witness.py", r"different notes here|writes a tuplet in this bar|saw a tuplet",
-     "copisteria's reading of the original has different notes here from its file"),
-    ("confirm._BARS", "two_engines.py", r"this file has (\d+) bars of rest here",
-     "this file has 4 bars of rest here where the reading at audiveris has a bar's rest"),
-    ("dropped_bars / two_engines (a bar the second engine has)", "two_engines.py",
-     r"^the reading at audiveris has \d+ bar\(s\) .* this one that this file does not",
-     "the reading at audiveris has 1 bar(s) just before this one that this file does not: x"),
-    ("two_engines (staves counted differently)", "two_engines.py", r"^the two engines found",
-     "the two engines found 2 and 3 staves"),
-    ("drawn.refused", "drawn.py", r"^write in the rehearsal letter\(s\) ", "write in the rehearsal letter(s) C"),
-    ("offers (repeat the bar before)", "repeat_signs.py", r"^repeat the previous bar \(bar (\S+)\)",
-     "repeat the previous bar (bar 12): a bar-repeat sign"),
+    ("confirm._OF_NOTES", "witness.py", "copisteria's reading of the original has different notes here from what it wrote"),
+    ("confirm._BARS", "two_engines.py", "this file has 4 bars of rest here where the reading at audiveris has a bar's rest"),
+    ("dropped_bars.SECOND_HAS", "two_engines.py", "the reading at audiveris has 1 bar(s) just before this one that this file does not: x"),
+    ("dropped_bars.NOT_HERE", "two_engines.py", "the reading at audiveris has 1 bar(s) just before this one that this file does not: x"),
+    ("two_engines.STAVES_COUNTED", "two_engines.py", "the two engines found 2 and 3 staves"),
+    ("drawn.NOT_WRITTEN", "drawn.py", "write in the rehearsal letter(s) C"),
+    ("server.offers._REPEAT", "repeat_signs.py", "repeat the previous bar (bar 12): a bar-repeat sign"),
 ]
 
 
+def _reader(name: str) -> re.Pattern:
+    """The reader `module.NAME` as it stands: a pattern, or words it starts with or holds."""
+    import importlib
+
+    module, _, attr = name.rpartition(".")
+    found = getattr(importlib.import_module(f"sheeets.{module}"), attr)
+    return found if isinstance(found, re.Pattern) else re.compile(re.escape(found))
+
+
 def test_every_reader_of_a_doubt_s_words_reads_what_its_writer_writes():
-    for reader, writer, reads, text in READERS:
-        read = re.search(reads, text)
+    for reader, writer, text in READERS:
+        read = _reader(reader).search(text)
         assert read, f"{reader} does not read the example given for it"
         # Some one string of the writer must hold the words the reader looks for.
         written = [m for w in _writes(writer) for m in [re.search(w, text)] if m]

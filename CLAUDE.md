@@ -1000,9 +1000,14 @@ before shows its details in the old words until it is read again, so
 `lib/about.ts` parses both wordings and says either in the new ones.
 
 Two guards keep it: `app/src/lib/naming.test.ts` (every string the app can
-show) and `tests/test_naming.py` (doubt texts, notices and warnings: every string of a module that writes them, but progress lines, command-line help, log lines, regular expressions and the words a reader compares). Each has an
-allow-list, every entry a pattern and why; add to it only for a page of music
-or a file the app downloads.
+show) and `tests/test_naming.py` (doubt texts, notices and warnings: every
+string of a module that writes them, and of the modules in `FEEDS_SHOWN`
+whose lines a caller makes into a doubt or warning, such as `reconcile`,
+`engrave` and `recognize/movements`; progress lines, command-line help, log
+lines, regular expressions and the words a reader compares aside). Each has
+an allow-list, every entry a pattern and why; add to it only for a page of
+music or a file the app downloads. A new module whose lines reach a doubt
+goes into `FEEDS_SHOWN` with where they go.
 
 ## Feedback, from 2026-11-30
 

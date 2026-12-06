@@ -39,6 +39,8 @@ from . import confirm, drawn_notes, edits, frame, rhythm, ruled, streams, vector
 KIND = frame.KIND
 WRITTEN = "the bar is written as the original draws it"
 CLEF = drawn_notes.CLEF
+#: A detections-differ doubt about a clef mid-line, as `drawn_notes` writes it.
+CLEF_MOVED = " clef in the middle of the line"
 
 MAIN, OTHER = ("1", 1), ("2", 1)
 _CLEFS = {"percussion": drawn_notes.PERCUSSION}
@@ -411,6 +413,6 @@ def settle(doubts: Sequence, found: Sequence[Mapping]) -> None:
     """Mark the doubts about a clef that this has answered."""
     clefs = [d for d in found if d["resolved"] == CLEF]
     for doubt in doubts:
-        if not doubt.resolved and doubt.kind == witness.KIND and " clef in the middle of the line" in doubt.detail \
+        if not doubt.resolved and doubt.kind == witness.KIND and CLEF_MOVED in doubt.detail \
                 and any(d["measure"] == doubt.measure for d in clefs):
             doubt.resolved = CLEF

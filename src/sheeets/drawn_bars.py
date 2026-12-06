@@ -52,6 +52,8 @@ TIMED = "time signature written as the original draws it"
 VALUED = "written at the printed note values"
 MARKED = "repeat sign marked as the original draws it"
 REPEAT = "multi-bar-repeat"
+#: A printed-signature doubt about a time signature, as `two_engines` and `frame` write it.
+TIME_SAID = re.compile(r"\d/\d+ time signature|changes the time to")
 HEAD_UNREAD = "head-not-read"
 SMALL = 0.85                # of the size of the bar's other heads: a grace note's
 SOUNDS = ("note_", "rest_", "mRest", "multiRest")
@@ -1058,7 +1060,7 @@ def settle(doubts: Sequence, written: Written) -> None:
                 "bar-count", "rest-count-unread", "rest-count-differs", missing_bars.KIND):
             doubt.resolved = "the reading now holds every bar the original draws here"
         elif doubt.page in written.timed and doubt.kind == frame.PRINTED \
-                and re.search(r"\d/\d+ time signature|changes the time to", doubt.detail):
+                and TIME_SAID.search(doubt.detail):
             doubt.resolved = "the reading's time signatures are the ones the original draws"
         elif doubt.measure in written.silent and doubt.kind == "repeat-sign-unread":
             doubt.resolved = "what the original draws in this bar is written"

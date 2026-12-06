@@ -45,6 +45,7 @@ readings and their layers.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Collection, Mapping, Sequence
@@ -1057,7 +1058,7 @@ def fermatas(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict]
                 why = ("the original draws a fermata in this bar" if certain else
                        "copisteria's detector saw a fermata in this bar")
                 out.append({**where, "kind": SEEN_NOT_WRITTEN, "resolved": "",
-                            "detail": f"{why} and its file has none; not written"
+                            "detail": f"{why} and the reading has none; not written"
                                       + ("" if note is not None else
                                          ": the note it stands over could not be told"),
                             "suggestions": ["a fermata in this bar"]})
@@ -1346,6 +1347,9 @@ def letters_in_picture(tree: ET.ElementTree, spans: Sequence, readings: Mapping[
 
 
 NOT_WRITTEN = "write in the rehearsal letter(s) "
+#: The letters a doubt names as on its page, as `transcribe._place_letters` writes them;
+#: "the page" in a doubt stored before the two names.
+LETTERS_NAMED = re.compile(r"\(the (?:page|original) has: ([^)]*)\)")
 
 
 def refused(found: Sequence[Mapping], page: int | None) -> set[str]:
@@ -1366,9 +1370,7 @@ def letters_all_in(tree: ET.ElementTree, detail: str, said: Collection[str] = ()
     has: A B C)", `transcribe._place_letters`; "(the page has: ...)" in a
     doubt stored before the two names) is a rehearsal mark of the file, or
     one of `said`: the letters a new doubt already names as not written."""
-    import re
-
-    named = re.search(r"\(the (?:page|original) has: ([^)]*)\)", detail or "")
+    named = LETTERS_NAMED.search(detail or "")
     if not named or not named.group(1).split():
         return False
     held = {(mark.text or "").strip() for mark in tree.getroot().iter("rehearsal")}

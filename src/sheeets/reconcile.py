@@ -143,10 +143,10 @@ def reconcile(tree, facts, wanted, page_index: int,
         joined = align_spans(mine, spans, tree)
         if joined is None:
             shaky.add(-1)
-            return [f"page {page_index + 1}: the scan shows {len(mine)} system(s) and "
+            return [f"page {page_index + 1}: the original shows {len(mine)} system(s) and "
                     f"the recognition {len(spans)}; the printed bar numbers were not "
                     f"used"]
-        notes.append(f"page {page_index + 1}: the scan shows {len(mine)} system(s) and "
+        notes.append(f"page {page_index + 1}: the original shows {len(mine)} system(s) and "
                      f"the recognition {len(spans)}; lined up by how many bars each "
                      f"holds")
         spans = joined
@@ -180,12 +180,12 @@ def reconcile(tree, facts, wanted, page_index: int,
             # same page before any of this — so a span they contradict is not
             # acted on at all.
             notes.append(f"{where}: the bar numbers say {want} bar(s) and the "
-                         f"barlines on the page say about {fact.written}; "
+                         f"barlines on the original say about {fact.written}; "
                          f"the numbers are not used here")
             shaky.add(fact.system_index)
             continue
         if len(printed) != fact.written:
-            notes.append(f"{where}: the page has {fact.written} written bar(s) and the "
+            notes.append(f"{where}: the original has {fact.written} written bar(s) and the "
                          f"recognition {len(printed)}; the printed bar numbers say "
                          f"{want} bar(s) but nothing could be lined up")
             shaky.add(fact.system_index)
@@ -193,7 +193,7 @@ def reconcile(tree, facts, wanted, page_index: int,
             continue
         counts, note = _fit_counts(fact.rests, want - len(printed) + len(fact.rests))
         if counts is None:
-            notes.append(f"{where}: the page says {want} bar(s) and "
+            notes.append(f"{where}: the original says {want} bar(s) and "
                          f"{span[1] - span[0]} were read, but {note}")
             shaky.add(fact.system_index)
             grew[position] += _pad(tree, span, want, where, notes, pad)
@@ -208,15 +208,15 @@ def reconcile(tree, facts, wanted, page_index: int,
                 continue
             if now is None:
                 notes.append(f"{where}: bar {bar + 1} was read as a rest of {was} bar(s) "
-                             f"and the page shows no such rest — cut to one bar, check it")
+                             f"and the original shows no such rest — cut to one bar, check it")
                 grew[position] += score_xml.set_multi_rest(tree, index, 1)
             elif was is None:
-                notes.append(f"{where}: bar {bar + 1} is a {now}-bar rest on the page "
+                notes.append(f"{where}: bar {bar + 1} is a {now}-bar rest on the original "
                              f"and was not read as one — put back")
                 grew[position] += score_xml.make_multi_rest(tree, index, now)
             else:
                 notes.append(f"{where}: a multi-bar rest read as {was}, "
-                             f"the page prints {now}")
+                             f"the original prints {now}")
                 grew[position] += score_xml.set_multi_rest(tree, index, now)
     if used is not None:
         used[:] = after_repair(spans, grew)
@@ -321,13 +321,13 @@ def _pad(tree, span, want: int, where: str, notes: list[str], apply: bool = True
     """
     short = want - (span[1] - span[0])
     if short > 0 and not apply:
-        notes.append(f"{where}: {short} bar(s) the page has and the recognition does "
+        notes.append(f"{where}: {short} bar(s) the original has and the recognition does "
                      f"not; nothing was put in, so every bar after this system is "
                      f"numbered {short} too low")
         return 0
     if short > 0:
         added = score_xml.pad_system(tree, span, short)
-        notes.append(f"{where}: {short} bar(s) the page has and the recognition does "
+        notes.append(f"{where}: {short} bar(s) the original has and the recognition does "
                      f"not; put in as rests so the numbering stays right — proofread them")
         return added
     return 0

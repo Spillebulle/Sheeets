@@ -294,5 +294,5 @@ def test_bars_nobody_read_are_put_in_for_a_part_and_only_reported_for_a_transcri
     as_read = _tree(5)
     lines = reconcile(as_read, [_facts(1, written=8)], wanted, 0, pad=False)
     assert len(as_read.getroot().find("part").findall("measure")) == 5
-    assert any("3 bar(s) the page has" in line and "nothing was put in" in line
+    assert any("3 bar(s) the original has" in line and "nothing was put in" in line
                for line in lines)
