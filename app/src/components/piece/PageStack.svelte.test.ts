@@ -67,6 +67,24 @@ function writtenDrawing() {
   return { drawing: drawing as unknown as Drawing, edit: () => { state.edits += 1; } };
 }
 
+/** A drawing that shows these drawings of every page in turn, as `go` says. */
+function drawingsOf(svgs: string[]) {
+  const state = $state({ at: 0 });
+  const held = new Map<string, Preview>();
+  const now = (page: number) => {
+    const key = `${page}/${state.at}`;
+    if (!held.has(key)) held.set(key, { ...preview(page), svg: svgs[state.at] });
+    return held.get(key)!;
+  };
+  const drawing = new (class { now = now; keepReady = () => {}; })();
+  return { drawing: drawing as unknown as Drawing, go: (at: number) => { state.at = at; } };
+}
+// Drawn as the editor draws (`patch.test.ts`): glyphs named after the drawing, Verovio's own names fresh each time.
+let named = 0;
+const vbar = (id: string, y: number, extra = "") => `<g id="${id}" class="measure"><g id="q${named++}xyzw" class="staff"><path d="M0 ${y} L1 ${y}"/><path d="M0 ${y + 1} L1 ${y + 1}"/></g>${extra}</g>`;
+const vpage = (id: string, systems: string[][]) => `<svg id="${id}" viewBox="0 0 700 990"><defs><g id="E0A4-${id}"><path d="M0 0"/></g></defs>` +
+  systems.map((sy) => `<g id="q${named++}xyzw" class="system">${sy.join("")}</g>`).join("") + `</svg>`;
+
 function stack(start: { screen?: number; arrangement?: Arrangement; perPage?: (leaf: number) => PageExtras; desk?: number; drawing?: Drawing; deskExtras?: PageExtras } = {}) {
   const fake = fakeDrawing(), drawing = start.drawing ?? fake.drawing, asked = fake.asked;
   const desk: DeskPage | null = start.desk ? { page: start.desk, drawing, preview: null, extras: start.deskExtras ?? plain() } : null;
@@ -169,6 +187,34 @@ describe("the page stack", () => {
     await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 5)));
     expect(count()).toBe(first + 2);                         // and not again
     measures.mockRestore();
+  });
+
+  it("a write that changes some bars of the desk's page puts in only those, and undo puts them back; one that moves a system lays the page out whole", () => {
+    const head = (id: string) => `<g id="n-0-1-0" class="note"><use xlink:href="#E0A4-${id}"/></g>`;
+    const svgs = [
+      vpage("aaaaaa", [[vbar("m-0-0", 10), vbar("m-0-1", 20)], [vbar("m-0-2", 40)]]),
+      vpage("bbbbbb", [[vbar("m-0-0", 10), vbar("m-0-1", 20, head("bbbbbb"))], [vbar("m-0-2", 40)]]),
+      vpage("cccccc", [[vbar("m-0-0", 10)], [vbar("m-0-1", 20), vbar("m-0-2", 40)]]),
+    ];
+    const drawings = drawingsOf(svgs);
+    const edit = { selection: [], range: null, sign: null, caret: null, short: [], doubts: [], writing: false, ontap: () => {}, onrange: () => {} };
+    const s = stack({ arrangement: "desk", desk: 5, drawing: drawings.drawing, deskExtras: { ...plain(), edit } });
+    const ink = () => s.deskEl()!.querySelector<HTMLElement>(".ink:not(.off)")!;
+    const bar = (id: string) => ink().querySelector(`g.measure#${id}`)!;
+    const layer = ink(), [first, second, third] = ["m-0-0", "m-0-1", "m-0-2"].map(bar);
+    drawings.go(1); flushSync();
+    expect(ink()).toBe(layer);                                    // the same drawing in the document
+    expect([bar("m-0-0"), bar("m-0-2")]).toEqual([first, third]); // its unchanged bars the same elements
+    expect(bar("m-0-1")).not.toBe(second);
+    const use = bar("m-0-1").querySelector("use")!;
+    expect(use.getAttribute("xlink:href") ?? use.getAttribute("href")).toMatch(/^#E0A4-aaaaaa-[0-9]+$/);   // the glyph as this page names it
+    drawings.go(0); flushSync();                                  // undone: put back the same way
+    expect(ink()).toBe(layer);
+    expect(bar("m-0-1").querySelector("use")).toBeNull();
+    expect(bar("m-0-0")).toBe(first);
+    drawings.go(2); flushSync();                                  // a bar moved to the next system
+    expect(ink()).not.toBe(layer);
+    expect(ink().querySelectorAll("g.system")[1].querySelectorAll("g.measure")).toHaveLength(2);
   });
 
   it("the desk's page is laid out as music in both arrangements, and asked for after the stand's on the stand and first on the desk", () => {

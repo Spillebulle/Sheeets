@@ -40,6 +40,7 @@
   import { boxesOf as rangeBoxes, cmp, headUnder, joined, rowsOf, spotSpan, staffAt, xOf, type Frac, type Range, type Rect } from "../../lib/select";
   import type { Paper } from "../../lib/viewer";
   import { keepPicture, keptPicture } from "../../lib/piece/pictures";
+  import { drawingId, patchOf } from "../../lib/piece/patch";
   import MarkArt from "../viewer/MarkArt.svelte";
 
   export type Tap = {
@@ -97,6 +98,8 @@
   // ------------------------------------------------------------- drawings
 
   type Layer = { svg: string; kind: "dom" | "picture"; el: HTMLElement; geo: Drawn | null; at: number; painted: number;
+    /** What its glyphs are called in the document (its drawing's name made unique). */
+    name?: string;
     /** Its staves in page widths, once asked for (`staffBoxes`). */
     boxes?: { boxes: PageIndex["boxes"]; unit: number };
     /** The paint last begun: one begun earlier that finishes later draws nothing. */
@@ -132,8 +135,11 @@
     for (const undo of undos) undo();
     undos = [];
     let layer = layers.find((l) => l.svg === text && l.kind === kind);
+    // The drawing shown put right in place where only some of its bars differ
+    // (`patch.ts`): parsing and styling a whole page was most of a write.
+    if (!layer && kind === "dom" && current?.kind === "dom" && patched(current, text)) layer = current;
     if (!layer) {
-      let el: HTMLElement;
+      let el: HTMLElement, name: string | undefined;
       if (kind === "picture") el = document.createElement("canvas");
       else {
         el = document.createElement("div");
@@ -142,11 +148,12 @@
         // from a glyph in a page that is hidden.
         const id = /<svg[^>]*\sid="([^"]+)"/.exec(text)?.[1];
         const plain = text.replace(OWN_STYLE, "");
-        el.innerHTML = id ? plain.replaceAll(id, `${id}-${++made}`) : plain;
+        el.innerHTML = id ? plain.replaceAll(id, (name = `${id}-${++made}`)) : plain;
       }
       el.className = "ink";
       stack!.append(el);
-      layer = { svg: text, kind, el, geo: null, at: 0, painted: 0, ticket: 0 };
+      layer = { svg: text, kind, el, geo: null, at: 0, painted: 0, ticket: 0, name };
+      if (kind === "dom") performance.mark?.("page laid out whole");
     }
     layers = [...layers.filter((l) => l !== layer), layer];
     // the page being edited keeps four for undo; any other page, the one shown
@@ -171,6 +178,33 @@
     shown += 1;
     onpresented();
   }
+  /** The drawing a laid-out layer holds made into `text` in place, where
+   *  only some of its bars differ: those bars put in, and any glyph it lacks.
+   *  False, and nothing touched, where that cannot be done for certain. */
+  function patched(layer: Layer, text: string): boolean {
+    const began = performance.now();
+    const was = drawingId(layer.svg), name = layer.name;
+    const p = was && name ? patchOf(layer.svg, text) : null;
+    if (!p || !was || !name) return false;
+    const bars = new Map<string, Element>(), twice = new Set<string>();
+    for (const el of layer.el.querySelectorAll("g.measure")) { if (bars.has(el.id)) twice.add(el.id); bars.set(el.id, el); }
+    const defs = layer.el.querySelector("defs");
+    if ((p.glyphs.length && !defs) || p.bars.some((b) => !bars.has(b.id) || twice.has(b.id))) return false;
+    const holder = document.createElement("div");
+    const named = (t: string) => t.replaceAll(was, name);
+    holder.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><defs>${p.glyphs.map(named).join("")}</defs>${p.bars.map((b) => named(b.text)).join("")}</svg>`;
+    const made = [...holder.querySelectorAll(":scope > svg > g.measure")];
+    if (made.length !== p.bars.length || made.some((el, k) => el.id !== p.bars[k].id)) return false;
+    if (p.glyphs.length) defs!.append(...holder.querySelectorAll(":scope > svg > defs > *"));
+    made.forEach((el, k) => bars.get(p.bars[k].id)!.replaceWith(el));
+    layer.svg = text;
+    layer.geo = null;
+    layer.at = 0;
+    layer.boxes = undefined;
+    performance.measure?.("page patched", { start: began, detail: p.bars.length });
+    return true;
+  }
+
   /** Measured after the frame that first shows it, if nothing measured it first. */
   function later(layer: Layer) {
     requestAnimationFrame(() => setTimeout(() => { if (!gone && current === layer && !layer.geo) placesNow(); }, 0));
