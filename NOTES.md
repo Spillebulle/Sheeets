@@ -12315,3 +12315,30 @@ row is asked for when the screen is made, the old editor or doubts screen
 mounts from the route at once, and the stand opens its drawing the first time
 Play is shown (mode-switch: straight into Edit, no stand page in the
 document and no drawing made).
+
+**The owner's tablet, 0.6.3-beta.3** (Lenovo Tab M11, Android 15 WebView
+Chrome 158, 800 x 1280 at 1.5; the measuring page, which runs every switch
+itself). Median / p95 ms, beta.2 (0.6.2's screens) in brackets:
+
+| | as it is | pages as flat pictures |
+|---|---|---|
+| turn | 49 / 78 (24 / 27) | 27 / 33 |
+| open cold | 566 / 709 (425 / 449) | 352 / 390 |
+| open warm | 413 / 414 (299 / 306) | 351 / 388 |
+| mode | 421 / 651 (536 / 637) | 274 / 760 |
+| write | 519 / 901 (626 / 814) | 389 / 656 |
+| undo | 85 / 158 (109 / 266) | 86 / 208 |
+| pinch | 25 / 106 (22 / 120) | 22 / 115 |
+| noop | 22 / 23 (22 / 23) | 22 / 23 |
+
+**On the tablet a turn of laid-out Verovio pages is twice 0.6.2's** (49
+against 24 ms, three frames against one at 90 Hz is felt), as the PC's
+"after" frame said; turned as flat pictures it is 27, within a frame of
+0.6.2. So the kept-picture rule stands: Play must turn pictures and get the
+staff boxes for markings, doubts and the bar heard some way that does not
+keep the page laid out in the document. "As it is" opens slower than every
+single switch (566 cold against 299-414), including ones that should change
+nothing about an open (no turn animation 299); the switches run after it, so
+part of that may be the first run warming up, and a later run in another
+order should say. Mode, write and undo are already better than 0.6.2's;
+mode is far from the gate (two frames of noop, about 44) until Task 12.
