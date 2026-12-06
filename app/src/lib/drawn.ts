@@ -9,8 +9,9 @@ export type Drawn = Geo & { signs: DrawnSign[] };
 const SIGNS = ["dynam", "hairpin", "octave", "pedal", "harm", "repeatMark", "dir", "tempo", "reh"];
 
 /** Where everything is, from the top left corner of the page.  `through` is
- *  the first bar that is not on it. */
-export function measured(page: HTMLElement, bars: Bar[], through: number): Drawn {
+ *  the first bar that is not on it.  `staves`: the staff lines alone (what
+ *  Play places markings and doubts by), not every head and sign. */
+export function measured(page: HTMLElement, bars: Bar[], through: number, only: "all" | "staves" = "all"): Drawn {
   const corner = page.getBoundingClientRect();
   const of = (el: Element): Rect => { const r = el.getBoundingClientRect(); return { x: r.left - corner.left, y: r.top - corner.top, w: r.width, h: r.height }; };
   const staves: StaffBox[] = [], signs: DrawnSign[] = [];
@@ -35,7 +36,7 @@ export function measured(page: HTMLElement, bars: Bar[], through: number): Drawn
         row += 1;
         continue;
       }
-      const cls = SIGNS.find((name) => child.classList.contains(name));
+      const cls = only === "all" ? SIGNS.find((name) => child.classList.contains(name)) : undefined;
       if (cls) {
         const r = of(child);
         if (r.w || r.h) signs.push({ cls, measure, text: (child.textContent ?? "").replace(/\s+/g, " ").trim(), rect: r });
@@ -47,8 +48,8 @@ export function measured(page: HTMLElement, bars: Bar[], through: number): Drawn
   // and the browser then walks the whole drawing for every `#id` asked for
   // (872 ms of one press with the processor slowed six times, 2026-12-05).
   const byId = new Map<string, Element>();
-  for (const el of page.querySelectorAll('[id^="n-"]')) byId.set(el.id, el);
-  for (const bar of bars) for (const ev of bar.events) {
+  if (only === "all") for (const el of page.querySelectorAll('[id^="n-"]')) byId.set(el.id, el);
+  if (only === "all") for (const bar of bars) for (const ev of bar.events) {
     const el = byId.get(ev.id) ?? null;
     if (el) heads.set(ev.id, of(el.querySelector(".notehead") ?? el));
   }

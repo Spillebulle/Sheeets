@@ -69,16 +69,6 @@ export function scanPath(piece: string, page: number, width: number): string {
   return `/api/pieces/${piece}/scan/${page}.png?width=${width}`;
 }
 
-/** A page of the engraving.  `print` is a page size, with what is left off
- *  the page after a "?" (`prefs.printOf`).  `drawn` is the index's word for
- *  how its pages were drawn: a page is kept for good under its address, so
- *  one the server draws better now has to have another. */
-export function scorePath(version: string, print: string, page: number, drawn = ""): string {
-  const [profile, query] = print.split("?");
-  const asked = [query, drawn && `drawn=${drawn}`].filter(Boolean).join("&");
-  return `/api/versions/${version}/view/${profile}/${page}.svg${asked ? `?${asked}` : ""}`;
-}
-
 /** Where the pages of a print are listed: how many, and where every bar is. */
 export function indexPath(version: string, print: string): string {
   const [profile, query] = print.split("?");

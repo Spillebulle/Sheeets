@@ -22,8 +22,8 @@
     onpresented?: () => void;
     /** A page of the original: its picture, drawn into a canvas, instead of the reading. */
     scan?: { picture: Picture | null; problem?: string };
-    /** A set list's card, instead of a page. */
-    card?: Snippet;
+    /** A set list's card, instead of a page: given the entry it is the card of. */
+    card?: Snippet<[number]>;
     /** The drawing this page is of, where it is not the stack's (another piece of a set list). */
     drawing?: Drawing;
   };
@@ -54,14 +54,16 @@
   import { untrack } from "svelte";
   import { ANIMATION_MS } from "../../lib/prefs";
   import { off } from "../../lib/measure.svelte";
-  import { aspectOf, readyPages, spots, type Arrangement } from "../../lib/piece/stack";
+  import type { Preview } from "../../lib/editor";
+  import { aspectOf, readyPages, spots, type Arrangement, type Ready, type Spot } from "../../lib/piece/stack";
   import { pinches, swipeTurns } from "../../lib/touch";
   import type { Leaf, Zoom } from "../../lib/viewer";
-  import PageLayer from "../viewer/PageLayer.svelte";
+  import ScanLeaf from "./ScanLeaf.svelte";
   import Page from "./Page.svelte";
 
   let { drawing, arrangement, leaves, list, screen, half, fold, zoom, deskZoom = $bindable(1), perPage, onturn }: {
-    drawing: Drawing; arrangement: Arrangement; leaves: Leaf[]; list: number[][]; screen: number; half: boolean;
+    /** The drawing of the entry shown; none for a piece not read yet (its pages are the original's). */
+    drawing: Drawing | null; arrangement: Arrangement; leaves: Leaf[]; list: number[][]; screen: number; half: boolean;
     /** How far down the stage a half turn cuts, in px; null while no page is half turned. */
     fold: number | null;
     /** The stand's page held closer (a transform; it is never laid out again for it). */
@@ -95,10 +97,10 @@
     return out;
   });
   $effect.pre(() => { lastExtras = extras; });
-  const drawingOf = (leaf: number): Drawing => extras.get(leaf)?.drawing ?? drawing;
+  const drawingOf = (leaf: number): Drawing | null => extras.get(leaf)?.drawing ?? drawing;
   const previewOf = (leaf: number) => {
     const r = ready.find((one) => one.leaf === leaf);
-    return r?.kind === "page" && !extras.get(leaf)?.scan ? drawingOf(leaf).now(r.page) : null;
+    return r?.kind === "page" && !extras.get(leaf)?.scan ? drawingOf(leaf)?.now(r.page) ?? null : null;
   };
 
   // A page not drawn yet takes the shape of a ready page that is.
@@ -138,7 +140,8 @@
   // list moving on to the next piece asks another drawing for the same pages)
   const readyKey = $derived(ready.map((r) => {
     const ex = extras.get(r.leaf);
-    return r.kind === "page" ? `${r.entry}/${r.page}/${idOf(ex?.drawing ?? drawing)}/${ex?.scan ? "scan" : ""}` : "card";
+    const d = ex?.drawing ?? drawing;
+    return r.kind === "page" ? `${r.entry}/${r.page}/${d ? idOf(d) : 0}/${ex?.scan ? "scan" : ""}` : "card";
   }).join());
   /** The drawings last asked for pages: one asked for none now lets its pages go. */
   let asking = new Set<Drawing>();
@@ -150,12 +153,49 @@
         const ex = extras.get(r.leaf);
         if (r.kind !== "page" || !ex || ex.scan) continue;
         const d = ex.drawing ?? drawing;
-        asked.set(d, [...(asked.get(d) ?? []), r.page]);
+        if (d) asked.set(d, [...(asked.get(d) ?? []), r.page]);
       }
       for (const d of asking) if (!asked.has(d)) d.keepReady([]);
       for (const [d, wanted] of asked) d.keepReady(wanted);
       asking = new Set(asked.keys());
     });
+  });
+
+  // A turn's frame only changes which page is seen.  The page a turn brings
+  // into reach is built, and the page it leaves behind taken out, after the
+  // frame that shows the turn and the one after it: putting a page's drawing
+  // into the document or taking one out restyled every glyph of the pages
+  // that stay, and that was most of a turn (Task 9, turn-latency x6
+  // upright: frame median 226 ms against 14 for 0.6.2).  A page that stays
+  // ready stays built.
+  type Row = { r: Ready; at: Spot | undefined; ex: PageExtras | undefined; preview?: Preview | null; leaving?: boolean };
+  let built = $state.raw(new Set<number>());
+  let leaving = $state.raw<Row[]>([]);
+  let held: Row[] = [];                       // what the last render held, to keep what leaves it
+  $effect.pre(() => {
+    const now = new Set(ready.map((r) => r.leaf));
+    untrack(() => {
+      const left = held.filter((g) => !now.has(g.r.leaf) && g.at && g.ex)
+        .map((g) => ({ ...g, at: { ...g.at!, visible: false, clip: null }, leaving: true }));
+      leaving = [...leaving.filter((g) => !now.has(g.r.leaf) && !left.some((l) => l.r.leaf === g.r.leaf)), ...left].slice(-6);
+    });
+  });
+  const rows = $derived<Row[]>([...ready.map((r) => ({ r, at: placed.find((p) => p.leaf === r.leaf), ex: extras.get(r.leaf),
+    preview: r.kind === "page" ? drawingOf(r.leaf)?.now(r.page) ?? null : null })), ...leaving]
+    // In the document by leaf, whatever order they are wanted in: the keyed
+    // list moved a page's element out and back in when the order changed,
+    // and every turn changed it (shown first): a whole page restyled.
+    .sort((x, y) => x.r.leaf - y.r.leaf));
+  $effect.pre(() => { held = rows.filter((g) => !g.leaving); });
+  $effect(() => {
+    void readyKey;
+    const leaves = untrack(() => ready.map((r) => r.leaf));
+    untrack(() => { built = new Set(leaves.filter((l) => built.has(l))); });
+    // Two frames: the one that shows the turn, and the one after it handed
+    // over for drawing, before the page after next is built.
+    let later: ReturnType<typeof setTimeout> | undefined, second = 0;
+    const frame = requestAnimationFrame(() => { second = requestAnimationFrame(() => { later = setTimeout(() => { built = new Set(leaves); leaving = []; }, 0); }); });
+    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(second); clearTimeout(later); };
   });
 
   // ------------------------------------------------------------- turning
@@ -168,7 +208,7 @@
   const shift = (x: number) => `translateX(${x}px)`;
   const screenEls = (s: number): HTMLElement[] => box ? [...box.querySelectorAll<HTMLElement>(`.spot[data-screen="${s}"]`)] : [];
   function unstyle(els: HTMLElement[]) {
-    for (const el of els) { el.style.visibility = ""; el.style.transform = ""; el.style.zIndex = ""; }
+    for (const el of els) { el.style.visibility = ""; el.style.translate = ""; el.style.transform = ""; el.style.zIndex = ""; }
   }
 
   /** Move the screen `from` out and the screen `to` in, as the viewer's
@@ -182,7 +222,7 @@
     const timing = { duration: Math.max(60, ANIMATION_MS[kind === "none" ? "slide" : kind] * (1 - Math.min(Math.abs(startX) / wide, 0.7))),
                      easing: "cubic-bezier(.2, .7, .2, 1)" };
     const moves: Animation[] = [];
-    for (const el of [...a, ...b]) el.style.visibility = "visible";
+    for (const el of [...a, ...b]) { el.style.visibility = "visible"; el.style.translate = "none"; }
     if (kind === "fade" && to !== null && b.length) {
       for (const el of b) { el.style.zIndex = "1"; moves.push(el.animate([{ opacity: 0 }, { opacity: 1 }], timing)); }
     } else {
@@ -205,13 +245,15 @@
   export function follow(dx: number, to: number | null) {
     const way = dx < 0 ? 1 : -1;
     for (const el of screenEls(screen)) el.style.transform = shift(to === null ? dx * 0.25 : dx);
-    if (to !== null) for (const el of screenEls(to)) { el.style.visibility = "visible"; el.style.transform = shift(dx + way * (stageW + 16)); }
+    if (to !== null) for (const el of screenEls(to)) { el.style.visibility = "visible"; el.style.translate = "none"; el.style.transform = shift(dx + way * (stageW + 16)); }
   }
   $effect(() => () => running?.stop());
 
   /** What a drag or a turn left on a screen, taken off. */
   export function release(s: number) { unstyle(screenEls(s)); }
   export function stop() { running?.stop(); }
+  /** A turn is still being shown moving. */
+  export function moving(): boolean { return !!running; }
 
   // ------------------------------------------------------------- the desk
   //
@@ -268,9 +310,8 @@
   <div class="zoomer" style:height={`${Math.max(desk ? 0 : stageH, room + (desk ? 24 : 0))}px`}
     style:width={desk && seen ? `${Math.max(stageW, seen.left + seen.width)}px` : null}
     style:transform={!desk && zoom.z > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.z})` : null}>
-    {#each ready as r (r.leaf)}
-      {@const at = placed.find((p) => p.leaf === r.leaf)}
-      {@const ex = extras.get(r.leaf)}
+    {#each rows as g (g.r.leaf)}
+      {@const r = g.r}{@const at = g.at}{@const ex = g.ex}
       {@const edit = ex?.edit ?? null}{@const marks = ex?.marks ?? null}{@const tones = ex?.tones ?? null}
       {@const doubts = ex?.doubts ?? NONE}{@const heard = ex?.heard ?? null}{@const ontapbar = ex?.ontapbar}{@const paper = ex?.paper ?? "white"}
       {#if at && ex}
@@ -278,14 +319,14 @@
           aria-hidden={!at.visible} style:left={`${at.left}px`} style:top={`${at.top}px`} style:width={`${at.width}px`} style:height={`${at.height}px`}
           style:clip-path={at.clip !== null ? `inset(0 0 ${Math.max(0, at.height - at.clip)}px 0)` : null}>
           {#if r.kind === "card"}
-            {#if ex.card}{@render ex.card()}{/if}
+            {#if ex.card}{@render ex.card(r.entry)}{/if}
           {:else if ex.scan}
-            <PageLayer leaf={r.leaf} picture={ex.scan.picture} problem={ex.scan.problem ?? ""} width={at.width} height={at.height} {paper}
+            <ScanLeaf leaf={r.leaf} picture={ex.scan.picture} problem={ex.scan.problem ?? ""} width={at.width} height={at.height} {paper}
               items={marks?.items ?? NONE} hide={marks?.hide ?? null} ghost={marks?.ghost ?? NONE} live={marks?.live ?? null}
               picked={marks?.picked ?? null} {doubts} {heard} wait={at.visible ? 0 : r.screen > screen ? 1 : 40} />
           {:else}
-            {@const preview = drawingOf(r.leaf).now(r.page)}
-            {#if preview}
+            {@const preview = g.preview}
+            {#if preview && (at.visible || g.leaving || built.has(r.leaf))}
               <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["pictures"] ? "picture" : "dom"}
                 {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} />
             {:else}
@@ -308,8 +349,15 @@
   /* Pages waiting either side add nothing to what scrolls; they slide in from beside it. */
   .zoomer { position: relative; width: 100%; transform-origin: 0 0; overflow-x: visible; overflow-y: clip; }
   .desk .zoomer { overflow: clip; }
-  .spot { position: absolute; visibility: hidden; pointer-events: none; display: flex; align-items: center; justify-content: center; }
-  .spot.seen { visibility: visible; pointer-events: auto; }
+  /* A page waiting is moved aside on a layer of its own, not hidden: the
+     visibility and pointer-events the stand used are inherited, so a turn
+     restyled every element of the page shown and of the page hidden, 18 ms
+     at full speed on a PC (Task 9).  Aside, it is laid out and painted while
+     it waits, cannot be pressed, and a turn moves layers.  (The desk, whose
+     box scrolls sideways, hides it as before.) */
+  .spot { position: absolute; display: flex; align-items: center; justify-content: center; will-change: transform; }
+  .stage:not(.desk) .spot:not(.seen) { translate: 0 -300vh; }
+  .desk .spot:not(.seen) { visibility: hidden; pointer-events: none; }
   /* The top of the next page, over the bottom of this one. */
   .spot.over { z-index: 2; }
   .paper.waiting { background: #FFFFFF; box-shadow: 0 1px 8px rgba(0, 0, 0, .35); }

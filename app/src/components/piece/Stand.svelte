@@ -1,0 +1,1099 @@
+<script lang="ts">
+  // Play: the stand.  One piece, or a set list from end to end, turned
+  // through as a list of leaves (pages, and a card between two pieces).  The
+  // screen before and the screen after the one shown are drawn and waiting
+  // (`PageStack`), so a turn only changes which is visible.  Markings are
+  // drawn over a page with a pen, a mouse or (until a pen has been seen) a
+  // finger; any other touch turns the page.
+  //
+  // Moved from the 0.6.2 viewer (`Viewer.svelte`), bodies kept.  What changed
+  // is what a page is: the reading is the piece's one live drawing, and where
+  // its bars are is measured off each drawn page (`Page.staffBoxes`) instead
+  // of read from the server's index of pictures it drew.  A bar the edits not
+  // sent yet put in has no stored number and carries no marking.
+  import type { Snippet } from "svelte";
+  import { tick, untrack } from "svelte";
+  import { api, go, shell } from "../../lib/client.svelte";
+  import { isFull, onFull, setFull } from "../../lib/fullscreen";
+  import { shapeSeen } from "../../lib/offline/link.svelte";
+  import { describe, type Action, type Hint } from "../../lib/history";
+  import { flat, simplify, strokePath, type Pt } from "../../lib/ink";
+  import {
+    anchorAt, barRect, barUnder, bounds, clampSize, drawnFor, foldAt, movedTo, newId, scaledBy,
+    spanBetween, topAt, unitOf, type Marking, type Placed, type Rect, type Text, type View,
+  } from "../../lib/marks";
+  import { off, offer, until } from "../../lib/measure.svelte";
+  import { picture, pictureNow, remembered, SCAN_WIDTH, scanPath, scanWidth, type Live, type Picked } from "../../lib/pages";
+  import { inForce, MARGINS, surroundOf, type Prefs } from "../../lib/prefs";
+  import { isSpan } from "../../lib/stamps";
+  import type { Preview } from "../../lib/editor";
+  import type { Sound } from "../../lib/player";
+  import {
+    draws, dragTurns, gesture, HIGHLIGHT_WIDTH, inkColour, keyAction, leafOf, leaves, loadSettings, pageSize, saveBookmark,
+    saveSettings, screenOf, screens, turn, used, WHOLE, WIDTH_UNIT, zoneAt, zoomed, type Leaf, type Zoom,
+  } from "../../lib/viewer";
+  import type { Entries, Entry } from "../../lib/piece/entries.svelte";
+  import type { PlayPlace } from "../../lib/piece/handover";
+  import { aspectOf } from "../../lib/piece/stack";
+  import { firstStoredOn, Places } from "../../lib/piece/places.svelte";
+  import { pickBox, spanInHand, stampInHand } from "../../lib/piece/inhand";
+  import Listen from "../edit/Listen.svelte";
+  import type PageStack from "./PageStack.svelte";
+  import type { PageExtras } from "./PageStack.svelte";
+  import type { PageMarks } from "./Page.svelte";
+  import PlayPanels, { type Panel } from "./PlayPanels.svelte";
+  import PlayTools, { type Tool } from "./PlayTools.svelte";
+  import PlayBarTools from "./PlayBarTools.svelte";
+  import SetCard from "./SetCard.svelte";
+
+  let { entries, stack, active, bar, children }: {
+    entries: Entries; stack: ReturnType<typeof PageStack> | undefined; active: boolean;
+    /** The piece's bar, given what Play puts in it and the line under the title. */
+    bar: Snippet<[{ tools: Snippet; sub: string }]>;
+    /** The pages (`PageStack`), laid under what the stand puts over them. */
+    children: Snippet;
+  } = $props();
+
+  const setlistId = untrack(() => entries.setlistId), pieceId = untrack(() => entries.pieceId);
+  const pieces = $derived(entries.list);
+  const effs = $derived(entries.effs);
+  let settings = $state(loadSettings());
+  let trying = $state<number | null>(null);   // a part-turn amount being dragged, not yet set
+  let at = $state(0);                       // the first leaf of the screen shown
+  let half = $state(false);
+  let chrome = $state(true);
+  let panel = $state<Panel>(null);
+  let tool = $state<Tool>("none");
+  let stageW = $state(0), stageH = $state(0);
+  let stage: HTMLDivElement | undefined = $state();
+  let frame: HTMLDivElement | undefined = $state();
+  // The page held closer: while two fingers do it, and as it was let go.
+  let zoom = $state.raw<Zoom>(WHOLE);
+  let full = $state(isFull());
+  let pictures = $state(0);                 // counts pictures arriving, to draw them when they do
+  let selected = $state<string | null>(null);
+  let penSeen = $state(false);
+  let told = $state("");                    // what the last undo or redo did, said in a line
+
+  // What is being drawn or moved right now.
+  let workLeaf = $state(-1);
+  let live = $state.raw<Live | null>(null);
+  let ghost = $state.raw<Placed[]>([]);
+  let hide = $state.raw<Set<string> | null>(null);
+  let writing = $state<{ leaf: number; page: number; entry: number; x: number; y: number; left: number; top: number; px: number;
+                         value: string; replaces: Marking | null } | null>(null);
+
+  $effect(() => { saveSettings($state.snapshot(settings)); });
+
+  // ------------------------------------------------------------ what is shown
+
+  const landscape = $derived(stageW > stageH);
+  const pagesOf = (e: Entry): number => (e.surface === "score" ? e.drawing?.pages ?? 0 : e.scanPages);
+  const all = $derived(leaves(pieces.map(pagesOf), effs.map((v) => v.card)));
+  const cur = $derived<Prefs>(effs[all[Math.min(at, Math.max(all.length - 1, 0))]?.entry ?? 0] ?? inForce(entries.prefsAll, setlistId || null, null).values);
+  const two = $derived(cur.two && landscape && cur.fit === "page");
+  const list = $derived(screens(all, two, cur.step === "one"));
+  const screen = $derived(screenOf(list, Math.min(at, Math.max(all.length - 1, 0))));
+  const shown = $derived(list[screen] ?? []);
+  const leaf = $derived<Leaf | null>(all[shown[0]] ?? null);
+  const entry = $derived(leaf ? pieces[leaf.entry] ?? null : null);
+  const halves = $derived(cur.step === "part" && !two && cur.fit === "page" && tool === "none");
+  const night = $derived(cur.paper === "night");
+  const profile = $derived(entry ? entries.prof(entry) : entries.print(cur));
+  // Where a part turn cuts: how far down the page, and how far down the screen.
+  const fold = $derived.by(() => {
+    const target = (trying ?? cur.part) / 100;
+    const next = all[list[screen + 1]?.[0] ?? -1];
+    if (!leaf || leaf.kind !== "page") return { f: target, px: stageH * target };
+    const e = pieces[leaf.entry];
+    const after = next?.kind === "page" ? next : null;
+    const index = e?.surface === "score" && after && after.entry === leaf.entry ? indexOf(e) : null;
+    const f = after ? foldAt(index, leaf.page, after.page, target, cur.snap) : target;
+    const s = size(aspectOfLeaf(after ?? leaf), 1);
+    return { f, px: (stageH - s.height) / 2 + f * s.height };
+  });
+  // The cut is shown while it is being set, not only while a page is half turned.
+  const foldShown = $derived(half || (panel === "view" && halves && leaf?.kind === "page"));
+
+  // Where the bars are on each drawn page (`places.svelte.ts`): measured once
+  // a page is in the document, and only where something is placed by bar.
+  const places = new Places();
+  const indexOf = (e: Entry) => places.indexOf(e);
+  const viewOf = (e: Entry) => places.viewOf(e);
+  const layoutOf = (e: Entry) => places.layoutOf(e);
+  const needsPlaces = (e: Entry | undefined | null): boolean => !!e && e.surface === "score" && !!e.drawing
+    && (tool !== "none" || listening?.entry === e.n || (!!effs[e.n]?.doubts && e.doubts.length > 0) || places.marked(e));
+  /** Measure where the bars are on a ready page, if anything needs them. */
+  function measureLeaf(i: number) {
+    if (gone) return;                       // asked a frame late, after the stand had gone
+    const l = all[i];
+    if (l?.kind !== "page") return;
+    const e = pieces[l.entry], p = e?.drawing?.now(l.page);
+    if (!p || places.has(p) || !needsPlaces(e)) return;
+    const got = stack?.sheet(i)?.staffBoxes();
+    if (got) places.keep(p, got);
+  }
+  const later = (work: () => void) => requestAnimationFrame(() => setTimeout(work, 0));
+  // Something now needs the places of the pages already drawn (a tool taken up, listening begun).
+  $effect(() => {
+    if (!needsPlaces(entry)) return;
+    const near = [screen - 1, screen, screen + 1].flatMap((s) => list[s] ?? []);
+    untrack(() => later(() => near.forEach(measureLeaf)));
+  });
+  function itemsOf(l: Leaf): Placed[] {
+    if (l.kind !== "page") return [];
+    const e = pieces[l.entry];
+    return e ? layoutOf(e).pages.get(l.page) ?? [] : [];
+  }
+  const unplaced = $derived(entry ? layoutOf(entry).unplaced : []);
+
+  const screen_ = window.screen;
+  function pathOf(l: Leaf): string | null {
+    const e = l.kind === "page" ? pieces[l.entry] : null;
+    if (!e || e.surface !== "scan" || l.kind !== "page") return null;
+    return scanPath(e.pieceId, l.page, shell ? SCAN_WIDTH : scanWidth(Math.max(screen_.width, screen_.height), devicePixelRatio));
+  }
+  function aspectOfLeaf(l: Leaf): number {
+    const path = pathOf(l);
+    void pictures;
+    const have = path ? pictureNow(path) : null;
+    if (have) return have.aspect;
+    const d = l.kind === "page" ? pieces[l.entry]?.drawing : null;
+    const p = d && l.kind === "page" ? d.now(l.page) ?? [...d.shown.values()][0] : null;
+    return (p && aspectOf(p.svg)) || 1.414;
+  }
+  /** A leaf's size on the stand, from its shape and how many share its screen. */
+  const size = (aspect: number, count: number) => {
+    const margin = MARGINS[cur.margin];
+    const slot = count > 1 ? (stageW - 8) / 2 + margin : stageW;
+    return pageSize(aspect, slot, stageH, two ? "page" : cur.fit, margin);
+  };
+  const doubtsOf = (l: Leaf): Rect[] => (l.kind === "page" && effs[l.entry]?.doubts && pieces[l.entry] ? places.doubtsOn(pieces[l.entry], l.page) : []);
+
+  // Pictures of the original: the screens either side first, then everything
+  // being played, one at a time while nothing else is happening.
+  let fetching = 0;
+  function want(l: Leaf | undefined): Promise<unknown> | null {
+    const path = l ? pathOf(l) : null;
+    if (!path || pictureNow(path)) return null;
+    return picture(api, path).then(() => { pictures++; }, () => { pictures++; });
+  }
+  $effect(() => {
+    const near = [screen, screen + 1, screen - 1, screen + 2].flatMap((s) => list[s] ?? []).map((i) => all[i]);
+    const rest = all.slice();
+    const run = ++fetching;
+    (async () => {
+      await Promise.all(near.map((l) => want(l)));
+      for (const l of rest) {
+        if (run !== fetching) return;
+        const waiting = want(l);
+        if (waiting) { await waiting; await new Promise((r) => setTimeout(r, 30)); }
+      }
+    })();
+    return () => { fetching++; };
+  });
+
+  // Where the player is, kept on this device.
+  $effect(() => {
+    if (entries.loading || !leaf || leaf.kind !== "page" || !entry?.piece) return;
+    saveBookmark(entry.piece.id, { surface: entry.surface, page: leaf.page,
+      bar: entry.surface === "score" ? firstStoredOn(entry, leaf.page) : null, hidden: entry.hidden });
+  });
+
+  // ------------------------------------------------------------- one page's extras
+  //
+  // A turn must hand the pages that stay the very same objects (carried from
+  // Task 8: on the tablet a turn is 24 ms), so each is kept per leaf and given
+  // again while nothing in it changed.
+  const memo = new Map<string, unknown>(), NONE: never[] = [];
+  function same<T>(key: string, value: T, equal: (a: T, b: T) => boolean): T {
+    const was = memo.get(key) as T | undefined;
+    if (was !== undefined && equal(was, value)) return was;
+    memo.set(key, value);
+    return value;
+  }
+  const rectsEqual = (a: Rect[], b: Rect[]) => a.length === b.length && a.every((r, k) => r.x0 === b[k].x0 && r.y0 === b[k].y0 && r.x1 === b[k].x1 && r.y1 === b[k].y1);
+  const told_ = new Map<number, () => void>();
+  const presentedOf = (i: number) => {
+    let f = told_.get(i);
+    if (!f) told_.set(i, (f = () => later(() => measureLeaf(i))));
+    return f;
+  };
+  /** What Play puts on a leaf (`PageStack`). */
+  export function perPage(i: number): PageExtras {
+    const l = all[i];
+    const paper = l ? effs[l.entry]?.paper ?? cur.paper : cur.paper;
+    if (!l || l.kind === "card") return { size, paper, card };
+    const e = pieces[l.entry];
+    const items = off["no-markings"] ? NONE : itemsOf(l);
+    const mine = workLeaf === i;
+    const marks: PageMarks = same(`m${i}`, { items, hide: mine ? hide : null, ghost: mine ? ghost : NONE, live: mine ? live : null,
+      picked: shown.includes(i) ? pickedOn(i) : null }, (a, b) => a.items === b.items && a.hide === b.hide && a.ghost === b.ghost && a.live === b.live
+      && JSON.stringify(a.picked) === JSON.stringify(b.picked));
+    const doubts = same(`d${i}`, doubtsOf(l), rectsEqual);
+    const heardNow = heardOn(l);
+    const heard = same(`h${i}`, heardNow, (a, b) => a === b || (!!a && !!b && rectsEqual([a], [b])));
+    const out: PageExtras = { size, paper, marks, doubts, heard, onpresented: presentedOf(i) };
+    if (e?.surface === "scan") {
+      void pictures;
+      const path = pathOf(l), got = path ? pictureNow(path) : null;
+      out.scan = same(`s${i}`, { picture: got, problem: path ? "" : "This page cannot be shown." }, (a, b) => a.picture === b.picture && a.problem === b.problem);
+    } else if (e?.drawing) out.drawing = e.drawing;
+    return out;
+  }
+
+  /** What PageStack is given: the leaves and where the stand is. */
+  export function layout() {
+    return { leaves: all, list, screen, half, fold: half ? fold.px : null, zoom, drawing: entry?.drawing ?? null };
+  }
+
+  // ------------------------------------------------------------------ turning
+
+  const calm = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const settle = (from: number, to: number | null, direction: 1 | -1, startX = 0, kind: Prefs["animation"] = cur.animation) =>
+    stack?.settle(from, to, direction, startX, kind);
+  const stopMoving = () => stack?.stop();
+
+  async function step(direction: 1 | -1, startX = 0) {
+    if (writing) commitText();
+    const box = stack?.scrollBox();
+    if (cur.fit === "width" && !two && box && box.scrollHeight > box.clientHeight + 2) {
+      // A page as wide as the screen is read a screenful at a time.
+      const room = direction === 1 ? box.scrollHeight - box.clientHeight - box.scrollTop : box.scrollTop;
+      if (room > 2) { box.scrollTop += direction * box.clientHeight * 0.88; return; }
+    }
+    const next = turn({ screen, half }, direction, list, all, halves);
+    if (next.screen === screen && next.half === half) { if (startX) settle(screen, null, direction, startX); return; }
+    chrome = false; panel = panel === "list" ? panel : null;
+    selected = null; whole();
+    const moved = next.screen !== screen;
+    if (moved && !half && !next.half) settle(screen, next.screen, direction, startX);
+    else stopMoving();
+    at = list[next.screen][0];
+    half = next.half;
+    if (moved && cur.fit === "width") {
+      // The stage scrolls, not each screen (carried from Task 8): the page
+      // turned to begins at its top, or at its foot going back.
+      await tick();
+      const fresh = stack?.scrollBox();
+      if (fresh) fresh.scrollTop = direction === 1 ? 0 : fresh.scrollHeight;
+    }
+  }
+
+  function jump(leafIndex: number) {
+    stopMoving();
+    at = Math.max(0, Math.min(leafIndex, all.length - 1));
+    half = false; selected = null; whole();
+  }
+
+  /** Go to a bar of an entry, by its number in the stored version. */
+  export function goToBar(entryIndex: number, stored: number | null) {
+    const e = pieces[entryIndex];
+    if (!e) return;
+    const page = stored === null ? 1 : entries.pageOfStored(e, stored) ?? 1;
+    jump(leafOf(all, entryIndex, page));
+  }
+
+  /** Where Play is, for the mode that comes next. */
+  export function place(): PlayPlace {
+    return { entry: leaf?.entry ?? 0, page: leaf?.kind === "page" ? leaf.page : 1, surface: entry?.surface ?? "score", zoom, two };
+  }
+
+  /** Before another mode: a text box committed, a drag let go, a pinch ended
+   *  at the whole page, listening stopped, the markings sent. */
+  export function leave() {
+    if (writing) commitText();
+    cancelWork();
+    pinch = null; touches.clear();
+    if (zoom.z < 1.08) whole();
+    stopListening();
+    syncAll();
+  }
+
+  // -------------------------------------------------------------- listening
+
+  // The piece on the stand played back: the bar that sounds is marked, and the
+  // pages follow it.  A tap on a bar goes on from there.
+  let listening = $state<{ entry: number; versionId: string } | null>(null);
+  let heard = $state<number | null>(null);      // the bar drawn for the one that sounds
+  let goOn = $state<number | null>(null);       // where to begin: the bar tapped, or the one it was stopped in
+  let listen: ReturnType<typeof Listen> | undefined = $state();
+  let turned = 0;                               // the page it last turned to: who turns on from there is let be
+
+  async function startListening() {
+    if (!entry?.versionId || !leaf) return;
+    listening = { entry: leaf.entry, versionId: entry.versionId };
+    heard = goOn = null; turned = 0; panel = null;
+    if (entry.surface === "scan" && canScore) setSurface("score");
+    await tick();
+    listen?.toggle();
+  }
+  function stopListening() { listening = null; heard = goOn = null; }
+  function firstShown(): number {
+    const e = listening ? pieces[listening.entry] : null, l = all[shown.find((i) => all[i]?.kind === "page") ?? -1];
+    if (!e || l?.kind !== "page") return 0;
+    if (goOn !== null && shown.some((i) => { const s = all[i]; return s.kind === "page" && s.page === entries.pageOfStored(e, goOn!); })) return goOn;
+    return firstStoredOn(e, l.page) ?? 0;
+  }
+  async function sounds(measure: number | null) {
+    if (measure === null) { goOn = heard ?? goOn; heard = null; return; }
+    const e = listening ? pieces[listening.entry] : null, index = e ? indexOf(e) : null;
+    if (!e) return;
+    const bar = index ? drawnFor(index, measure) : null;
+    heard = bar ?? measure;
+    const page = entries.pageOfStored(e, measure);
+    if (page !== null && page !== turned) {
+      turned = page;
+      const to = leafOf(all, listening!.entry, page);
+      if (!shown.includes(to)) { jump(to); chrome = false; }
+    }
+    const rect = index && heard !== null ? barRect(index, heard) : null;
+    if (rect && cur.fit === "width" && !two) {
+      await tick();
+      const box = stack?.scrollBox(), paper = stack?.pageEl();
+      if (!box || !paper) return;
+      const r = paper.getBoundingClientRect(), b = box.getBoundingClientRect();
+      const top = r.top - b.top + box.scrollTop + rect.y0 * r.width, foot = r.top - b.top + box.scrollTop + rect.y1 * r.width;
+      if (top < box.scrollTop || foot > box.scrollTop + box.clientHeight - 70) box.scrollTo({ top: Math.max(0, top - 40), behavior: "smooth" });
+    }
+  }
+  function heardOn(l: Leaf): Rect | null {
+    if (!listening || l.kind !== "page" || l.entry !== listening.entry) return null;
+    const e = pieces[l.entry], index = e ? indexOf(e) : null, b = heard ?? goOn, rect = index && b !== null ? barRect(index, b) : null;
+    return rect && rect.page === l.page ? rect : null;
+  }
+  const paperOf = (i: number) => stack?.element(i)?.querySelector<HTMLElement>(".paper") ?? null;
+  /** A tap while listening: on a bar, it goes on from there. */
+  function tappedBar(x: number, y: number): boolean {
+    const e = listening ? pieces[listening.entry] : null, index = e ? indexOf(e) : null;
+    if (!index) return false;
+    for (const i of shown) {
+      const l = all[i], r = paperOf(i)?.getBoundingClientRect();
+      if (l.kind !== "page" || l.entry !== listening!.entry || !r) continue;
+      const b = barUnder(index, l.page, (x - r.left) / r.width, (y - r.top) / r.width);
+      if (b !== null) { goOn = b; listen?.seek(b); return true; }
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) { chrome = !chrome; return true; }      // no tap on the page turns it now
+    }
+    return false;
+  }
+  // Another piece of the set list, or a pen taken up, ends it.
+  $effect(() => { if (listening && (tool !== "none" || (leaf && leaf.entry !== listening.entry))) untrack(stopListening); });
+
+  function close() {
+    syncAll();
+    go(setlistId ? `setlists/${setlistId}` : "library");
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    if (!active) return;
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) return;
+    if (e.ctrlKey || e.metaKey) {
+      if (tool !== "none" && e.key.toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) panels?.redo(); else panels?.undo(); }
+      else if (tool !== "none" && e.key.toLowerCase() === "y") { e.preventDefault(); panels?.redo(); }
+      return;
+    }
+    if (e.altKey) return;
+    if ((e.key === "Delete" || e.key === "Backspace") && selected) { e.preventDefault(); tray?.removeSelected(); return; }
+    const action = keyAction(e.key, e.shiftKey, cur.keys, cur.keysSwap);
+    if (!action) return;
+    // A button that has the focus is not pressed by the pedal: the page turns.
+    e.preventDefault();
+    if (action === "next") step(1);
+    else if (action === "previous") step(-1);
+    else if (action === "first") jump(0);
+    else if (action === "last") jump(all.length - 1);
+    else if (action === "goto") { panel = "goto"; chrome = true; }
+    else if (panel) panel = null;
+    else if (tool !== "none") stopAnnotating();
+    else close();
+  }
+
+  // --------------------------------------------------------- the screen itself
+
+  $effect(() => {
+    if (!stage) return;
+    const watch = new ResizeObserver(() => { stageW = stage!.clientWidth; stageH = stage!.clientHeight; });
+    watch.observe(stage);
+    return () => watch.disconnect();
+  });
+
+  const measure = () => ({ width: frame?.clientWidth || innerWidth, height: frame?.clientHeight || innerHeight });
+  /** When the screen has had the same size for a moment: hiding a tablet's
+   *  bars takes it a few frames. */
+  async function settled() {
+    if (settings.full && !full) await setFull(true);
+    let was = measure();
+    for (let same = 0, tries = 0; same < 3 && tries < 20; tries++) {
+      await new Promise((r) => setTimeout(r, 40));
+      const now = measure();
+      same = now.width === was.width && now.height === was.height ? same + 1 : 0;
+      was = now;
+    }
+  }
+  let opened = false;
+  $effect(() => {
+    if (opened || !frame) return;
+    opened = true;
+    untrack(() => { entries.open(measure, settled, entries.start).then((got) => { if (!gone) at = leafOf(all, got.entry, got.page); }); });
+  });
+  let gone = false; $effect(() => () => { gone = true; });     // gone: what is answered late is nobody's
+  // Turned round, or a window made another size: the pages are laid out again
+  // once it has settled, and never while something is written on them.
+  let frames = $state(0);
+  $effect(() => {
+    if (!frame) return;
+    const watch = new ResizeObserver(() => { frames++; });
+    watch.observe(frame);
+    return () => watch.disconnect();
+  });
+  $effect(() => {
+    void frames;
+    if (entries.loading || entries.fatal || tool !== "none") return;
+    const wait = setTimeout(() => untrack(() => { reshape(); }), 350);
+    return () => clearTimeout(wait);
+  });
+  async function reshape() {
+    const next = measure(), was = entries.sheet;
+    if (next.width === was.width && next.height === was.height) return;
+    await remap(() => {
+      entries.sheet = next;
+      shapeSeen(next);
+      entries.reprint(next);
+    });
+  }
+
+  async function remap(change: () => void | Promise<void>) {
+    // Keep the player on the same music while what is turned through changes.
+    const l = leaf, e = entry;
+    const bar = l?.kind === "page" && e?.surface === "score" ? firstStoredOn(e, l.page) : null;
+    const was = e?.surface;
+    await change();
+    await tick();
+    if (!l || !e) return;
+    const now = pieces[l.entry];
+    let page = l.kind === "page" ? l.page : 1;
+    if (now && now.surface !== was) page = 1;
+    if (now?.surface === "score" && was === "score" && bar !== null && now.drawing) {
+      // a drawing in another print knows where its pages begin once one is here
+      if (!now.drawing.starts.length) await now.drawing.want(page).catch(() => {});
+      page = entries.pageOfStored(now, bar) ?? 1;
+    }
+    at = l.kind === "card" ? all.findIndex((x) => x.kind === "card" && x.entry === l.entry) : leafOf(all, l.entry, page);
+    if (at < 0) at = 0;
+    half = false;
+  }
+
+  function setSurface(surface: "score" | "scan") {
+    if (!leaf || !entry || entry.surface === surface) return;
+    const i = leaf.entry;
+    selected = null;
+    remap(() => entries.patch(i, { surface }));
+  }
+
+  $effect(() => { if (chrome && !entries.loading) untrack(() => { entries.refreshUnread(); }); });
+
+  async function fullscreen() {
+    if (!(await setFull(!full))) told = shell ? "The whole screen could not be taken." : "This browser did not allow full screen.";
+  }
+  $effect(() => {
+    const stop = onFull((on) => { full = on; });
+    // However this is left, what comes after has its bars back.
+    return () => { stop(); setFull(false); };
+  });
+
+  // ------------------------------------------------------------------ closer
+  //
+  // Two fingers hold a page closer, in the hand and while writing on it, and
+  // one finger then moves it.  Only the picture is scaled, so nothing that
+  // works out where a pen is has to know: it asks where the page is.  A page
+  // half turned is never held closer (carried from Task 8).
+  const whole = () => { zoom = WHOLE; };
+  const around = () => {
+    const box = stack?.scrollBox();
+    return { width: stageW, height: stageH, tall: box?.querySelector<HTMLElement>(".zoomer")?.offsetHeight || stageH, scroll: box?.scrollTop ?? 0 };
+  };
+  const touches = new Map<number, { x: number; y: number }>();
+  let pinch: { from: { x: number; y: number }; apart: number; was: Zoom } | null = null;
+  function fingers() {
+    const box = stage!.getBoundingClientRect(), [a, b] = [...touches.values()];
+    return { middle: { x: (a.x + b.x) / 2 - box.left, y: (a.y + b.y) / 2 - box.top }, apart: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) };
+  }
+  function letGo() {
+    pinch = null;
+    if (zoom.z < 1.08) whole();
+  }
+  /** Closer or further with the buttons and the wheel, round a place on the stage. */
+  function zoomBy(times: number, round = { x: stageW / 2, y: stageH / 2 }) {
+    if (writing) commitText();
+    if (half) return;
+    zoom = zoomed(zoom, round, round, times, around());
+    letGo();
+  }
+  function onwheel(e: WheelEvent) {
+    if (!active || !stage || (!e.ctrlKey && zoom.z === 1)) return;
+    e.preventDefault();
+    const box = stage.getBoundingClientRect(), round = { x: e.clientX - box.left, y: e.clientY - box.top };
+    if (e.ctrlKey) zoomBy(Math.exp(-e.deltaY / 400), round);
+    else zoom = zoomed(zoom, round, { x: round.x - e.deltaX, y: round.y - e.deltaY }, 1, around());
+  }
+
+  // ---------------------------------------------------------------- markings
+
+  let panels: ReturnType<typeof PlayPanels> | undefined = $state();
+  let tray: ReturnType<typeof PlayTools> | undefined = $state();
+  const syncTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  function syncSoon(key: string, wait = 500) {
+    // At most one send in the wait: drawing fast does not put it off.
+    if (syncTimers.has(key)) return;
+    syncTimers.set(key, setTimeout(() => {
+      syncTimers.delete(key);
+      const e = pieces[entries.indexOf(key)];
+      if (e) e.marks.sync(entries.sender(e));
+    }, wait));
+  }
+  function syncAll() {
+    for (const e of entries.list) if (e.piece) e.marks.sync(entries.sender(e));
+  }
+
+  function startAnnotating(first: Tool = "pen") {
+    tool = first; chrome = false; panel = null; half = false;
+  }
+  function stopAnnotating() {
+    if (writing) commitText();
+    tool = "none"; selected = null; panel = null; cancelWork(); whole();
+    syncAll();
+  }
+  function cancelWork() { live = null; ghost = []; hide = null; workLeaf = -1; drag = null; }
+
+  /** Do one thing to a piece's markings.  It is a row of the piece's
+   *  history, named from what it put on and took off (`hint` says why, where
+   *  that cannot be told), and can be undone here or on another device. */
+  function act(entryIndex: number, added: Marking[], removed: Marking[], hint?: Hint, page: number | null = leaf?.kind === "page" ? leaf.page : null) {
+    const e = pieces[entryIndex];
+    if (!e) return;
+    told = "";
+    e.marks.act({ added, removed }, { ...describe(added, removed, hint, page), surface: e.surface, page: hint === "unplaced" ? null : page });
+    syncSoon(e.key);
+  }
+
+  type Loc = { leaf: number; entry: number; page: number; rect: DOMRect; view: View };
+  function locate(clientX: number, clientY: number, only = -1): Loc | null {
+    let best: { el: HTMLElement; i: number; d: number } | null = null;
+    for (const i of shown) {
+      if (only >= 0 && i !== only) continue;
+      const el = paperOf(i);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      const dx = Math.max(r.left - clientX, 0, clientX - r.right), dy = Math.max(r.top - clientY, 0, clientY - r.bottom);
+      const d = Math.hypot(dx, dy);
+      if (!best || d < best.d) best = { el, i, d };
+    }
+    if (!best || (only < 0 && best.d > 0)) return null;
+    const l = all[best.i];
+    const e = l?.kind === "page" ? pieces[l.entry] : null;
+    if (e && l?.kind === "page") measureLeaf(best.i);
+    const view = e ? viewOf(e) : null;
+    if (!l || l.kind !== "page" || !e || !view) return null;
+    return { leaf: best.i, entry: l.entry, page: l.page, rect: best.el.getBoundingClientRect(), view };
+  }
+  const px = (loc: Loc, e: PointerEvent) => (e.clientX - loc.rect.left) / loc.rect.width;
+  const py = (loc: Loc, e: PointerEvent) => (e.clientY - loc.rect.top) / loc.rect.width;
+
+  function pickedOn(leafIndex: number): Picked | null {
+    if (!selected) return null;
+    const p = itemsOf(all[leafIndex]).find((x) => x.m.id === selected);
+    return !p || (hide?.has(p.m.id) ?? false) ? null : pickBox(p);
+  }
+
+  type Drag =
+    | { kind: "gesture"; id: number; x0: number; y0: number; t0: number; scroll0: number; scrolled: boolean; follows: -1 | 0 | 1; was?: Zoom }
+    | { kind: "ink"; id: number; loc: Loc; points: Pt[]; highlighter: boolean }
+    | { kind: "erase"; id: number; loc: Loc; gone: Map<string, Marking> }
+    | { kind: "stamp"; id: number; loc: Loc }
+    | { kind: "span"; id: number; loc: Loc; x0: number; y0: number }
+    | { kind: "move"; id: number; loc: Loc; p: Placed; x0: number; y0: number; far: boolean }
+    | { kind: "size"; id: number; loc: Loc; p: Placed; d0: number }
+    | { kind: "end"; id: number; loc: Loc; p: Placed; which: "start" | "end" }
+    | { kind: "text"; id: number; loc: Loc; x0: number; y0: number };
+  let drag: Drag | null = null;
+  let penDown = false;
+  /** Whether a drag across moves the page with it: only where a turn slides,
+   *  and a turn is a whole screen. */
+  const follows = () => cur.turnBy !== "tap" && cur.animation === "slide" && !calm && !halves && !half
+    && !(cur.fit === "width" && !two) && !writing && zoom.z === 1;
+
+  const inkWidth = () => settings.width * WIDTH_UNIT;
+
+  /** Whether a press lands on the marking already picked: a handle, or its body. */
+  function grab(e: PointerEvent, loc: Loc): Drag | null {
+    if (!selected) return null;
+    const p = itemsOf(all[loc.leaf]).find((x) => x.m.id === selected);
+    const picked = pickedOn(loc.leaf);
+    if (!p || !picked) return null;
+    const x = px(loc, e), y = py(loc, e), reach = 22 / loc.rect.width;
+    for (const h of picked.handles) {
+      if (Math.hypot(x - h.x, y - h.y) > reach) continue;
+      if (h.kind === "size") {
+        const cx = (picked.rect.x0 + picked.rect.x1) / 2, cy = (picked.rect.y0 + picked.rect.y1) / 2;
+        const ox = p.m.kind === "text" ? p.x : cx, oy = p.m.kind === "text" ? p.y : cy;
+        return { kind: "size", id: e.pointerId, loc, p: { ...p, x2: ox, y2: oy }, d0: Math.max(Math.hypot(h.x - ox, h.y - oy), 1e-4) };
+      }
+      return { kind: "end", id: e.pointerId, loc, p, which: h.kind as "start" | "end" };
+    }
+    const r = picked.rect;
+    if (x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1) return { kind: "move", id: e.pointerId, loc, p, x0: x, y0: y, far: false };
+    return null;
+  }
+
+  // The stand's presses come from the page box (`PageStack`'s), and are left
+  // alone while it is the desk's: two handlers must not act on one press
+  // (carried from Task 8).
+  function onpointerdown(e: PointerEvent) {
+    if (!active) return;
+    if (e.pointerType === "pen") penSeen = true;
+    const box = stack?.scrollBox();
+    if (e.pointerType === "touch") {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      // A second finger: what the first began (a stroke, a page sliding) was not meant.
+      if (touches.size === 2 && !penDown && !half && !writing && stage) {
+        if (drag?.kind === "gesture" && drag.follows) { stack?.release(screen); stack?.release(screen + drag.follows); }
+        cancelWork();
+        box?.setPointerCapture?.(e.pointerId);
+        const { middle, apart } = fingers();
+        pinch = { from: middle, apart, was: zoom };
+        return;
+      }
+      if (pinch) return;
+    }
+    if (drag || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (writing) { commitText(); return; }
+    const drawing = tool !== "none" && draws(e.pointerType, penSeen, penDown, settings.finger);
+    const loc = drawing ? locate(e.clientX, e.clientY) : null;
+    box?.setPointerCapture?.(e.pointerId);
+    if (!drawing || !loc) {
+      // Anything that does not draw turns the page, as it does while reading.
+      drag = { kind: "gesture", id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: e.timeStamp,
+               scroll0: box?.scrollTop ?? 0, scrolled: false, follows: 0, was: zoom };
+      return;
+    }
+    if (e.pointerType === "pen") penDown = true;
+    e.preventDefault();
+    workLeaf = loc.leaf;
+    const x = px(loc, e), y = py(loc, e);
+    if (tool === "pen" || tool === "highlighter") {
+      const pressure = e.pointerType === "pen" && tool === "pen" && e.pressure > 0 ? e.pressure : 0.5;
+      drag = { kind: "ink", id: e.pointerId, loc, points: [[x, y, pressure]], highlighter: tool === "highlighter" };
+      selected = null;
+      drawLive();
+    } else if (tool === "eraser") {
+      drag = { kind: "erase", id: e.pointerId, loc, gone: new Map() };
+      selected = null;
+      erase(x, y);
+    } else {
+      const held = grab(e, loc);
+      if (held) { drag = held; return; }
+      if (tool === "select") {
+        const hit = topAt(itemsOf(all[loc.leaf]), x, y, 14 / loc.rect.width);
+        selected = hit?.m.id ?? null;
+        if (hit) drag = { kind: "move", id: e.pointerId, loc, p: hit, x0: x, y0: y, far: false };
+        else drag = { kind: "gesture", id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: e.timeStamp, scroll0: box?.scrollTop ?? 0, scrolled: true, follows: 0, was: zoom };
+      } else if (tool === "text") {
+        drag = { kind: "text", id: e.pointerId, loc, x0: x, y0: y };
+      } else if (isSpan(settings.stamp)) {
+        selected = null;
+        drag = { kind: "span", id: e.pointerId, loc, x0: x, y0: y };
+        ghost = [spanInHand(x, y, x, y, loc, settings)];
+      } else {
+        selected = null;
+        drag = { kind: "stamp", id: e.pointerId, loc };
+        ghost = [stampInHand(x, y, loc, settings)];
+      }
+    }
+  }
+
+  function drawLive() {
+    if (drag?.kind !== "ink") return;
+    const K = 1000;
+    const width = (drag.highlighter ? HIGHLIGHT_WIDTH : inkWidth()) * unitOf(drag.loc.view) * K;
+    const drawn = strokePath(drag.points.map(([x, y, p]) => [x * K, y * K, p]), width);
+    live = { ...drawn, width, highlighter: drag.highlighter,
+             colour: inkColour(drag.highlighter ? settings.highlight : settings.colour, night, drag.highlighter) };
+  }
+
+  function erase(x: number, y: number) {
+    if (drag?.kind !== "erase") return;
+    const reach = 12 / drag.loc.rect.width;
+    let more = false;
+    for (const p of itemsOf(all[drag.loc.leaf])) {
+      if (drag.gone.has(p.m.id)) continue;
+      const b = bounds(p);
+      if (x < b.x0 - reach || x > b.x1 + reach || y < b.y0 - reach || y > b.y1 + reach) continue;
+      if (topAt([p], x, y, reach)) { drag.gone.set(p.m.id, p.m); more = true; }
+    }
+    if (more) hide = new Set(drag.gone.keys());
+  }
+
+  function onpointermove(e: PointerEvent) {
+    if (!active) return;
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && touches.size >= 2) {
+      const { middle, apart } = fingers();
+      zoom = zoomed(pinch.was, pinch.from, middle, apart / pinch.apart, around());
+      return;
+    }
+    if (!drag || e.pointerId !== drag.id) return;
+    if (drag.kind === "gesture") {
+      const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+      if (zoom.z > 1 && drag.was) {
+        // A page held closer is moved by the finger, and does not turn.
+        if (!drag.scrolled && Math.hypot(dx, dy) < 8) return;
+        drag.scrolled = true;
+        zoom = zoomed(drag.was, { x: 0, y: 0 }, { x: dx, y: dy }, 1, around());
+        return;
+      }
+      if (e.pointerType === "touch" && cur.fit === "width" && Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) {
+        const box = stack?.scrollBox();
+        if (box) { box.scrollTop = drag.scroll0 - dy; drag.scrolled = true; }
+      }
+      // Sliding: the page follows the finger that drags it, with the page it
+      // is being turned to beside it.
+      if (follows() && !drag.scrolled && (drag.follows || (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2))) {
+        const way = dx < 0 ? 1 : -1;
+        if (!drag.follows) stopMoving();
+        if (drag.follows && drag.follows !== way) stack?.release(screen + drag.follows);
+        drag.follows = way;
+        const to = turn({ screen, half: false }, way, list, all, false).screen;
+        stack?.follow(dx, to === screen ? null : to);
+      }
+      return;
+    }
+    const loc = drag.loc, x = px(loc, e), y = py(loc, e);
+    if (drag.kind === "ink") {
+      const events = e.getCoalescedEvents?.() ?? [];
+      for (const c of events.length ? events : [e]) {
+        const pressure = c.pointerType === "pen" && !drag.highlighter && c.pressure > 0 ? c.pressure : 0.5;
+        drag.points.push([px(loc, c), py(loc, c), pressure]);
+      }
+      drawLive();
+    } else if (drag.kind === "erase") erase(x, y);
+    else if (drag.kind === "stamp") ghost = [stampInHand(x, y, loc, settings)];
+    else if (drag.kind === "span") ghost = [spanInHand(drag.x0, drag.y0, x, y, loc, settings)];
+    else if (drag.kind === "move") {
+      const dx = x - drag.x0, dy = y - drag.y0;
+      if (!drag.far && Math.hypot(dx, dy) * loc.rect.width < 4) return;
+      drag.far = true;
+      const p = drag.p;
+      ghost = [{ ...p, x: p.x + dx, y: p.y + dy, x2: p.x2 + dx, y2: p.y2 + dy }];
+      hide = new Set([p.m.id]);
+    } else if (drag.kind === "size") {
+      const factor = Math.hypot(x - drag.p.x2, y - drag.p.y2) / drag.d0;
+      ghost = [{ ...drag.p, m: { ...scaledBy(drag.p.m, factor), id: "in-hand" } as Marking, x2: drag.p.x, y2: drag.p.y }];
+      hide = new Set([drag.p.m.id]);
+    } else if (drag.kind === "end") {
+      const p = drag.p;
+      ghost = [drag.which === "start" ? { ...p, x, y } : { ...p, x2: x, y2: y }];
+      hide = new Set([p.m.id]);
+    }
+  }
+
+  function onpointerup(e: PointerEvent) {
+    touches.delete(e.pointerId);
+    if (!active) return;
+    if (pinch) { if (touches.size < 2) letGo(); return; }
+    if (!drag || e.pointerId !== drag.id) return;
+    const done = drag;
+    drag = null;
+    if (e.pointerType === "pen") penDown = false;
+    if (done.kind === "gesture") {
+      if (done.follows) {
+        // Let go: far enough and it turns, from where the finger left it; otherwise it goes back.
+        const dx = e.clientX - done.x0;
+        const turns = e.type === "pointercancel" ? 0 : dragTurns(dx, stageW, e.timeStamp - done.t0);
+        const atEnd = turn({ screen, half: false }, done.follows, list, all, false).screen === screen;
+        if (turns === done.follows && !atEnd) step(turns, dx);
+        else settle(screen, null, done.follows, atEnd ? dx * 0.25 : dx, "slide");
+        return;
+      }
+      if (done.scrolled || e.type === "pointercancel") return;
+      const what = gesture(e.clientX - done.x0, e.clientY - done.y0, e.timeStamp - done.t0);
+      if (what === "next" || what === "previous") { if (cur.turnBy !== "tap") step(what === "next" ? 1 : -1); }
+      else if (what === "tap" && tappedBar(e.clientX, e.clientY)) return;
+      else if (what === "tap" && stage) {
+        const box = stage.getBoundingClientRect();
+        const zone = cur.turnBy === "drag" || zoom.z > 1 ? "middle" : zoneAt(e.clientX - box.left, e.clientY - box.top, box.width, box.height, cur.zones);
+        if (zone === "next") step(1);
+        else if (zone === "previous") step(-1);
+        else if (tool === "none") { chrome = !chrome; if (!chrome) panel = null; }
+        else if (panel) panel = null;
+      }
+      return;
+    }
+    const loc = done.loc, x = px(loc, e), y = py(loc, e), unit = unitOf(loc.view);
+    if (e.type === "pointercancel") { cancelWork(); return; }
+    if (done.kind === "ink") {
+      const points = simplify(done.points, 0.5 / loc.rect.width);
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const [a, b] of points) { x0 = Math.min(x0, a); x1 = Math.max(x1, a); y0 = Math.min(y0, b); y1 = Math.max(y1, b); }
+      const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      const anchor = anchorAt(loc.view, loc.page, cx, cy);
+      if (anchor) {
+        // The stroke is kept relative to where the anchor really is, so it
+        // comes back exactly where it was drawn.
+        act(loc.entry, [{
+          id: newId(), kind: "ink", layer: settings.layer, anchor, tool: done.highlighter ? "highlighter" : "pen",
+          colour: done.highlighter ? settings.highlight : settings.colour,
+          width: done.highlighter ? HIGHLIGHT_WIDTH : inkWidth(),
+          points: flat(points.map(([a, b, p]) => [(a - cx) / unit, (b - cy) / unit, p])),
+        }], []);
+      }
+    } else if (done.kind === "erase") {
+      if (done.gone.size) act(loc.entry, [], [...done.gone.values()], "erase", loc.page);
+    } else if (done.kind === "stamp") {
+      const anchor = anchorAt(loc.view, loc.page, x, y);
+      if (anchor) {
+        const made: Marking = { id: newId(), kind: "stamp", layer: settings.layer, colour: settings.colour, anchor,
+          stamp: settings.stamp, size: settings.stampSize };
+        act(loc.entry, [made], []);
+        selected = made.id;
+        settings.recent = used(settings.recent, settings.stamp);
+      }
+    } else if (done.kind === "span") {
+      // A tap with no drag still leaves something to take by its ends.
+      const short = Math.hypot(x - done.x0, y - done.y0) * loc.rect.width < 10;
+      const made = spanBetween(loc.view, loc.page, done.x0, done.y0, short ? done.x0 + 3 * unit : x, short ? done.y0 : y,
+        { stamp: settings.stamp, size: clampSize(0.8 * settings.stampSize), colour: settings.colour, layer: settings.layer });
+      if (made) {
+        act(loc.entry, [made], []);
+        selected = made.id;
+        settings.recent = used(settings.recent, settings.stamp);
+      }
+    } else if (done.kind === "move") {
+      if (done.far) {
+        const dx = x - done.x0, dy = y - done.y0, p = done.p;
+        let made: Marking | null = null;
+        if (p.m.kind === "span") made = spanBetween(loc.view, loc.page, p.x + dx, p.y + dy, p.x2 + dx, p.y2 + dy, p.m);
+        else {
+          const anchor = anchorAt(loc.view, loc.page, p.x + dx, p.y + dy);
+          made = anchor ? movedTo(p.m, anchor) : null;
+        }
+        if (made) { act(loc.entry, [made], [p.m], "move", loc.page); selected = made.id; }
+      } else selected = done.p.m.id;
+    } else if (done.kind === "size") {
+      const factor = Math.hypot(x - done.p.x2, y - done.p.y2) / done.d0;
+      if (Math.abs(factor - 1) > 0.03) {
+        const made = scaledBy(done.p.m, factor);
+        act(loc.entry, [made], [done.p.m], "size", loc.page);
+        selected = made.id;
+      }
+    } else if (done.kind === "end") {
+      const p = done.p;
+      if (p.m.kind === "span") {
+        const made = done.which === "start" ? spanBetween(loc.view, loc.page, x, y, p.x2, p.y2, p.m)
+                                            : spanBetween(loc.view, loc.page, p.x, p.y, x, y, p.m);
+        if (made) { act(loc.entry, [made], [p.m], "end", loc.page); selected = made.id; }
+      }
+    } else if (done.kind === "text") {
+      if (Math.hypot(x - done.x0, y - done.y0) * loc.rect.width < 12) {
+        const hit = topAt(itemsOf(all[loc.leaf]).filter((p) => p.m.kind === "text"), x, y, 8 / loc.rect.width);
+        if (hit) { selected = hit.m.id; }
+        else beginText(loc, x, y, null);
+      }
+    }
+    live = null; ghost = []; hide = null; workLeaf = -1;
+  }
+
+  // The page box is PageStack's: the stand listens on it.
+  $effect(() => {
+    const box = stack?.scrollBox();
+    if (!box) return;
+    const menu = (e: Event) => e.preventDefault();
+    box.addEventListener("pointerdown", onpointerdown);
+    box.addEventListener("pointermove", onpointermove);
+    box.addEventListener("pointerup", onpointerup);
+    box.addEventListener("pointercancel", onpointerup);
+    box.addEventListener("wheel", onwheel, { passive: false });
+    box.addEventListener("contextmenu", menu);
+    return () => {
+      box.removeEventListener("pointerdown", onpointerdown);
+      box.removeEventListener("pointermove", onpointermove);
+      box.removeEventListener("pointerup", onpointerup);
+      box.removeEventListener("pointercancel", onpointerup);
+      box.removeEventListener("wheel", onwheel);
+      box.removeEventListener("contextmenu", menu);
+    };
+  });
+
+  // Text is typed into a box laid over the page where it was tapped.
+  const TEXT_SIZE = 0.8;
+  function beginText(loc: Loc, x: number, y: number, replaces: Text | null) {
+    const box = stage!.getBoundingClientRect();
+    const size = (replaces?.size ?? TEXT_SIZE * settings.stampSize) * unitOf(loc.view) * loc.rect.width;
+    writing = { leaf: loc.leaf, page: loc.page, entry: loc.entry, x, y, left: loc.rect.left - box.left + x * loc.rect.width,
+                top: loc.rect.top - box.top + y * loc.rect.width, px: Math.max(size, 14), value: replaces?.text ?? "", replaces };
+    selected = null;
+  }
+  let typingBox: HTMLTextAreaElement | undefined = $state();
+  $effect(() => { if (writing && typingBox) typingBox.focus(); });
+  function commitText() {
+    const w = writing;
+    writing = null;
+    if (!w) return;
+    const text = w.value.replace(/\s+$/g, "");
+    const e = pieces[w.entry], view = e ? viewOf(e) : null;
+    if (!view) return;
+    const old = w.replaces as Text | null;
+    if (!text) { if (old) act(w.entry, [], [old], "remove", w.page); return; }
+    if (old && old.text === text) return;
+    const anchor = old ? old.anchor : anchorAt(view, w.page, w.x, w.y);
+    if (!anchor) return;
+    const made: Text = { id: newId(), kind: "text", layer: old?.layer ?? settings.layer, colour: old?.colour ?? settings.colour,
+      anchor, text: text.slice(0, 500), size: old?.size ?? clampSize(TEXT_SIZE * settings.stampSize) };
+    act(w.entry, [made], old ? [old] : [], old ? "edit" : undefined, w.page);
+    selected = made.id;
+  }
+  function editSelectedText() {
+    const found = selectedPlaced();
+    if (!found || found.p.m.kind !== "text" || !stage) return;
+    const el = paperOf(found.leaf);
+    const e = pieces[all[found.leaf].entry], view = e ? viewOf(e) : null;
+    if (!el || !view) return;
+    beginText({ leaf: found.leaf, entry: all[found.leaf].entry, page: found.p.page, rect: el.getBoundingClientRect(), view },
+      found.p.x, found.p.y, found.p.m);
+  }
+
+  function selectedPlaced(): { p: Placed; leaf: number } | null {
+    if (!selected) return null;
+    for (const i of shown) {
+      const p = itemsOf(all[i]).find((x) => x.m.id === selected);
+      if (p) return { p, leaf: i };
+    }
+    return null;
+  }
+  const picked = $derived(selectedPlaced());
+  /** Put the marking picked on another layer: off this one, on that one. */
+  function relayerSelected(layer: string) {
+    const found = selectedPlaced();
+    if (!found || found.p.m.layer === layer) return;
+    const made = { ...found.p.m, id: newId(), layer } as Marking;
+    act(all[found.leaf].entry, [made], [found.p.m], "layer", found.p.page);
+    selected = entry?.hidden.includes(layer) ? null : made.id;
+  }
+
+  const openDoubts = $derived(entry?.doubts.length ?? 0);
+  const waiting = $derived(pieces.reduce((n, e) => n + (e.rev >= 0 ? e.marks.pending.length : 0), 0));
+  const trouble = $derived(pieces.map((e) => (e.rev >= 0 ? e.marks.trouble : "")).find(Boolean) ?? "");
+  const where = $derived.by(() => {
+    if (!leaf || !entry) return "";
+    const position = entries.setlist ? ` · ${leaf.entry + 1} of ${pieces.length} in ${entries.setlist.name}` : "";
+    if (leaf.kind === "card") return `Next piece${position}`;
+    const last = all[shown[shown.length - 1]];
+    const pages = shown.length > 1 && last.kind === "page" ? `Pages ${leaf.page} and ${last.page}` : `Page ${leaf.page}`;
+    return `${pages} of ${pagesOf(entry)}${position}`;
+  });
+  const canScan = $derived((entry?.scanPages ?? 0) > 0);
+  const canScore = $derived((entry?.drawing?.pages ?? 0) > 0);
+  const surround = $derived(surroundOf(cur));
+
+  // What the measuring run (`measure.svelte.ts`) may ask of the stand; each
+  // resolves once the change is on the screen.  The piece is read while the
+  // stand is here and kept (a prop read after it has gone is its default);
+  // a set list being played offers no opening.
+  const pageShown = () => !!document.querySelector(".piece .spot.seen .page:not([data-drawn='0']), .piece .spot.seen .paper canvas");
+  const measured = untrack(() => pieceId);
+  $effect(() => offer({
+    ...(measured ? { open: async () => { go(`piece/${measured}/play`); await until(pageShown, "The first page"); } } : {}),
+    turn: async (by) => { await step(by); await until(() => !stack?.moving(), "The turn"); },
+    pinch: async (scale) => {
+      if (scale <= 1 || half) { whole(); return; }
+      const middle = { x: stageW / 2, y: stageH / 2 };
+      zoom = zoomed(WHOLE, middle, middle, scale, around());
+      await tick();
+    },
+    noop: async () => {},
+  }));
+</script>
+
+<svelte:window {onkeydown} />
+
+{#snippet card(n: number)}<SetCard entry={pieces[n]} {n} count={pieces.length} pages={pieces[n] ? pagesOf(pieces[n]) : 0} />{/snippet}
+{#snippet tools()}
+  <PlayBarTools bind:panel doubts={openDoubts} pieceId={entry?.pieceId ?? ""} surface={entry?.surface} {canScore} {canScan} setlist={!!entries.setlist}
+    canListen={!!entry?.versionId} listening={!!listening} canDraw={leaf?.kind === "page"} {full} onsurface={setSurface}
+    onlisten={() => (listening ? stopListening() : startListening())} ondraw={() => startAnnotating()} onfull={fullscreen} />
+{/snippet}
+
+<div class="viewer" bind:this={frame} class:annotating={tool !== "none"} class:resting={!active} data-leaf={at} data-half={half} data-where={where} data-title={entry?.title ?? ""}
+  data-waiting={waiting} data-tool={tool} data-paper={cur.paper} data-animation={cur.animation} data-step={cur.step} data-surround={cur.surround} data-zoom={Math.round(zoom.z * 100)} data-print={profile}
+  data-fold={Math.round(fold.f * 1000) / 1000} style:background={surround}>
+  <div class="stage" bind:this={stage} class:drawing={tool !== "none"}>
+    {#if entries.loading}
+      <p class="gate">Opening…</p>
+    {:else if entries.fatal}
+      <div class="gate"><p class="error">{entries.fatal}</p><button class="vbtn solid" onclick={close}>Back</button></div>
+    {:else}
+      {@render children()}
+      {#if foldShown}<div class="fold" class:trying={!half} aria-hidden="true" style:top={`${fold.px}px`}></div>{/if}
+    {/if}
+
+    {#if writing}
+      <textarea class="typing" bind:this={typingBox} rows="1" style:left={`${writing.left}px`} style:top={`${writing.top}px`}
+        style:font-size={`${writing.px}px`} style:color={inkColour(settings.colour, night)} bind:value={writing.value}
+        placeholder="Type a note" onpointerdown={(e) => e.stopPropagation()}
+        onkeydown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commitText(); } else if (e.key === "Escape") { writing = null; } }}
+        onblur={commitText}></textarea>
+    {/if}
+  </div>
+
+  {#if active && chrome && tool === "none" && !entries.loading}
+    <div class="top">{@render bar({ tools, sub: where })}</div>
+  {/if}
+
+  <PlayPanels bind:this={panels} bind:panel bind:trying bind:settings bind:told {entries} {entry} {leaf} {all} {shown} {picked} {unplaced}
+    {places} awakeWanted={cur.awake} low={tool !== "none"} {pagesOf} {itemsOf} {remap} {syncSoon} {syncAll} onjump={jump} onrelayer={relayerSelected}
+    onstop={stopMoving} ondeselect={() => (selected = null)} onact={act} />
+
+  {#if tool === "none" && !entries.loading && !entries.fatal && unplaced.length && chrome}
+    <button class="pill" onclick={() => (panel = "unplaced")}>{unplaced.length} marking{unplaced.length === 1 ? "" : "s"} could not be placed on this version</button>
+  {/if}
+  {#if listening}
+    {#key listening}
+      <Listen bind:this={listen} load={() => remembered<Sound>(api, `/api/versions/${listening!.versionId}/sound`)} from={firstShown} onbar={sounds} small={!chrome} onmore={() => (chrome = true)}
+        onfail={(why) => { told = why; chrome = true; stopListening(); }} onclose={stopListening} />
+    {/key}
+  {/if}
+  {#if zoom.z > 1 && tool === "none"}<button class="pill back" onclick={whole}>{Math.round(zoom.z * 100)}% · Whole page</button>{/if}
+  {#if (trouble || told) && (chrome || tool !== "none")}<p class="pill quiet" role="status">{trouble || told}</p>{/if}
+
+  {#if tool !== "none"}
+    <PlayTools bind:this={tray} bind:tool bind:panel bind:settings {night} {picked} entryOf={(i) => all[i].entry} {waiting} zoom={zoom.z}
+      canUndo={panels?.canUndo() ?? false} canRedo={panels?.canRedo() ?? false} onundo={() => panels?.undo()} onredo={() => panels?.redo()}
+      ondone={stopAnnotating} onact={act} onselect={(id) => (selected = id)} onedittext={editSelectedText}
+      onzoom={zoomBy} onwhole={whole} onstep={step} />
+  {/if}
+</div>
+
+<style>
+  .viewer { position: absolute; inset: 0; background: var(--backdrop); display: flex; flex-direction: column;
+    user-select: none; -webkit-user-select: none; }
+  .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; }
+  .stage.drawing { cursor: crosshair; }
+  .top { position: absolute; top: 0; left: 0; right: 0; z-index: 10; }
+  .fold { position: absolute; left: 0; right: 0; top: 50%; height: 0; border-top: 2px dashed var(--accent); z-index: 3; opacity: .7; pointer-events: none; }
+  .fold.trying { border-top-width: 3px; opacity: 1; }
+  .gate { position: absolute; inset: 0; margin: 0; display: grid; place-content: center; justify-items: center; gap: var(--s3);
+    color: var(--text-muted); font-size: var(--text-page); padding: var(--s5); text-align: center; }
+
+
+  .pill { position: absolute; left: 50%; transform: translateX(-50%); bottom: 14px; z-index: 9; margin: 0; max-width: calc(100% - 24px);
+    padding: 10px 16px; border-radius: 999px; border: 1px solid var(--caution-line); background: var(--caution-bg); color: var(--caution);
+    font: var(--text-control) var(--font-ui); cursor: pointer; text-align: center; }
+  .pill.back { border-color: var(--line-popover); background: var(--popover); color: var(--text); min-height: 44px; }
+  .pill.quiet { bottom: auto; top: 72px; cursor: default; }
+  .annotating .pill.quiet { top: 10px; }
+
+  .typing { position: absolute; z-index: 8; min-width: 160px; max-width: 70%; padding: 2px 6px; margin: -3px 0 0 -7px; border: 1px dashed var(--accent);
+    border-radius: 4px; background: rgba(255, 255, 255, .92); font-family: var(--font-ui); font-weight: 600; line-height: 1.25; resize: none;
+    outline: none; field-sizing: content; user-select: text; -webkit-user-select: text; }
+
+</style>

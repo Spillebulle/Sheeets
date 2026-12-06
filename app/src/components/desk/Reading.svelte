@@ -7,13 +7,21 @@
   import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from "@lucide/svelte";
   import { api } from "../../lib/client.svelte";
   import { anchorAt, barRect, firstBarOn, pageOfBar, spansOf, type PageIndex } from "../../lib/marks";
-  import { indexPath, picture, remembered, scorePath, type Picture } from "../../lib/pages";
+  import { indexPath, picture, remembered, type Picture } from "../../lib/pages";
   import { inForce, NOTHING, paperWidth, placeOf, printOf, surroundOf, type AllPrefs } from "../../lib/prefs";
   import { loadPrefs } from "../../lib/prefstore";
   import { pinches } from "../../lib/touch";
   import { loadBookmark, saveBookmark } from "../../lib/viewer";
 
   export type Tone = "good" | "critical" | "unclear" | "doubt" | null;
+  /** A page the server drew (`drawn`: how, so a page drawn better now has
+   *  another address).  Play no longer asks for these (Task 9); Check's own
+   *  reading does until Task 14 puts the live drawing here too. */
+  function scorePath(version: string, print: string, page: number, drawn = ""): string {
+    const [profile, query] = print.split("?");
+    const asked = [query, drawn && `drawn=${drawn}`].filter(Boolean).join("&");
+    return `/api/versions/${version}/view/${profile}/${page}.svg${asked ? `?${asked}` : ""}`;
+  }
   /** The bars drawn as one: a multi-bar rest is several. */
   export type Span = { first: number; last: number };
 

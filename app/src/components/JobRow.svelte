@@ -46,9 +46,9 @@
         aria-label={`Delete ${piece.title}`}><Trash2 size={16} strokeWidth={1.5} /></button>
     {/if}
     {#if !piece.current_version_id && piece.uploads.length && !piece.unsent}
-      <a class="btn outline" href={`#/view/${piece.id}`} title="Open the scan on the stand"><BookOpen size={16} strokeWidth={1.5} />Open</a>
+      <a class="btn outline" href={`#/piece/${piece.id}/play`} title="Open the original on the stand"><BookOpen size={16} strokeWidth={1.5} />Open</a>
     {:else if piece.current_version_id}
-      <a class="btn outline" href={`#/review/${piece.id}`}>Review<ChevronRight size={16} strokeWidth={1.5} /></a>
+      <a class="btn outline" href={`#/piece/${piece.id}/check`}>Check<ChevronRight size={16} strokeWidth={1.5} /></a>
     {/if}
   </div>
 </div>

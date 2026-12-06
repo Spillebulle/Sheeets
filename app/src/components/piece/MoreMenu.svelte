@@ -1,0 +1,69 @@
+<script lang="ts">
+  // What the piece screen keeps under More, in every mode: the files of the
+  // reading, reading the original again, deleting the piece, and its history.
+  import { Download, History, RotateCw, ScanSearch, Trash2 } from "@lucide/svelte";
+  import { api } from "../../lib/client.svelte";
+  import { canRescan, deleteQuestion, removePiece, rescan } from "../../lib/pieces";
+  import type { Piece, Version } from "../../lib/types";
+
+  let { piece, version, onhistory, onsaid, onerror, onclose, ondeleted }: {
+    piece: Piece; version: Version | null;
+    /** The piece's history; not offered where nothing opens it yet (Task 18). */
+    onhistory?: () => void;
+    /** Something was set going, said in a line. */
+    onsaid?: (line: string) => void;
+    onerror: (why: string) => void;
+    onclose: () => void;
+    ondeleted: () => void;
+  } = $props();
+
+  async function download(name: string) {
+    if (!version) return;
+    try {
+      const url = await api.blobUrl(`/api/versions/${version.id}/files/${name}`);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${piece.title || "score"}${name.slice(name.indexOf("."))}`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { onerror((e as Error).message); }
+  }
+  async function again(thorough: boolean) {
+    try {
+      await rescan(api, piece.id, thorough);
+      onsaid?.(thorough ? "The original is being read again, more thoroughly. The reading shown stays until the new one is ready."
+        : "The original is being read again. The reading shown stays until the new one is ready.");
+    } catch (e) { onerror((e as Error).message); }
+  }
+  async function remove() {
+    if (!confirm(deleteQuestion(piece))) return;
+    try { await removePiece(api, piece.id); ondeleted(); } catch (e) { onerror((e as Error).message); }
+  }
+  const scanned = $derived((piece.scan_pages ?? 0) > 0);
+</script>
+
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="menu" onclick={onclose} data-more-menu>
+  <button disabled={!version} onclick={() => download("score.musicxml")}><Download size={18} strokeWidth={1.5} />Download the reading (MusicXML)</button>
+  {#if scanned}
+    <button disabled={!version?.has_preview} onclick={() => download("preview.pdf")}
+      title={version?.has_preview ? "The reading as it was first engraved" : "No preview was made for this reading."}><Download size={18} strokeWidth={1.5} />Download the preview PDF</button>
+    <button disabled={!version} onclick={() => download("doubts.json")}><Download size={18} strokeWidth={1.5} />Download the doubts</button>
+    <button disabled={!canRescan(piece)} onclick={() => again(false)}
+      title="Read the original again with the engines as they are now. This reading is kept as an earlier version."><RotateCw size={18} strokeWidth={1.5} />Read the original again</button>
+    <button disabled={!canRescan(piece)} onclick={() => again(true)}
+      title="Let a second engine read the original as well. It takes about three times as long and lists more bars to check, many of them right."><ScanSearch size={18} strokeWidth={1.5} />Read the original again, more thoroughly</button>
+  {/if}
+  {#if onhistory}<button onclick={onhistory}><History size={18} strokeWidth={1.5} />History</button>{/if}
+  <button class="bad" onclick={remove} title="Delete this piece, its original and every reading of it"><Trash2 size={18} strokeWidth={1.5} />Delete the piece</button>
+</div>
+
+<style>
+  .menu { position: absolute; top: calc(100% + 6px); right: 8px; z-index: 20; display: flex; flex-direction: column; min-width: 260px; padding: 6px;
+    background: var(--popover); border: 1px solid var(--line-popover); border-radius: var(--r-modal); box-shadow: var(--shadow-float); }
+  button { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 12px; border: 0; border-radius: var(--r-ctl); background: transparent;
+    color: var(--text); font: var(--text-body) var(--font-ui); cursor: pointer; text-align: left; }
+  button:hover:not(:disabled) { background: var(--control-hover); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.bad { color: var(--critical); }
+</style>

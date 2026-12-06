@@ -22,7 +22,7 @@
 
 <div class="desk" data-desk={now}>
   <header>
-    <button class="vbtn" onclick={() => go(`view/${pieceId}`)} title="Back to the page as it is played" aria-label="Back to the page as it is played"><ArrowLeft size={22} strokeWidth={1.75} /></button>
+    <button class="vbtn" onclick={() => go(`piece/${pieceId}/play`)} title="Back to the page as it is played" aria-label="Back to the page as it is played"><ArrowLeft size={22} strokeWidth={1.75} /></button>
     <div class="names">
       <h1>{title}</h1>
       <div class="sub">{@render sub?.()}</div>

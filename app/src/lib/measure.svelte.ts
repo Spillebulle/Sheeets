@@ -185,7 +185,7 @@ export async function run(api: Api, say: (line: string) => void, stopped: () => 
       ops.push({ op: "write", part: "P1", measure: m, staff: 1, layer: 1, onset: String(k), type: "half", dots: 0, step, octave: 5 });
     ops.push({ op: "dynamic", part: "P1", measure: 1, note: 0, value: "ff" });
     await api.post(`/api/versions/${made.version}/edits`, { ops });
-    go(`view/${piece}`);
+    go(`piece/${piece}/play`);
     await until(() => !!probe()?.open, "Opening the piece");
     const opener = need("open");
 

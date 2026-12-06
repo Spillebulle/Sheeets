@@ -35,7 +35,7 @@
         ...(pickup ? { pickup } : {}), instruments: chosen.map(({ key: _, ...one }) => one),
       });
       if (joined) await loadPrefs(api).then((all) => savePrefs(api, all, { level: "piece", id: made.piece }, { rests: "joined" })).catch(() => {});
-      go(`edit/${made.piece}`);
+      go(`piece/${made.piece}/edit`);
     } catch (e) { error = (e as Error).message; busy = false; }
   }
 </script>

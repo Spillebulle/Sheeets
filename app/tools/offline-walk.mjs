@@ -1,12 +1,17 @@
 // The app with its network cut, closed and opened again, used, and connected
 // again. The browser is told it is the app and only `/api` is cut: the app's
 // own files are on the device.
-// node tools/offline-walk.mjs <base-url> <token-file> <piece-with-scan-and-reading> <out-dir> <a.pdf>
+// node tools/offline-walk.mjs <base-url> <token-file> <piece-with-scan-and-reading> <out-dir> <a.pdf> [<another-piece>]
 // It renames the piece, draws on it, answers a doubt and makes a set list.
+// The piece is opened once before the cut and opened again during it through
+// its address and through the 0.6.2 one; <another-piece>, never opened here,
+// is opened during the cut too.  The server is unreachable during the cut:
+// its /api and the device editor's code it makes (/desk/sheeets.zip) are
+// refused.  Pyodide is among the app's own files and is not.
 import { chromium } from "playwright-core";
 import { mkdirSync, readFileSync } from "node:fs";
 
-const [base, tokenFile, piece, out, pdf] = process.argv.slice(2);
+const [base, tokenFile, piece, out, pdf, never] = process.argv.slice(2);
 const token = readFileSync(tokenFile, "utf8").trim();
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ channel: "msedge" });
@@ -24,6 +29,9 @@ const page = await context.newPage();
 page.on("pageerror", (e) => { bad++; console.log("pageerror", e.message); });
 page.on("dialog", (d) => d.accept());
 const shot = (what) => page.screenshot({ path: `${out}/${String(++n).padStart(2, "0")}-${what}.png` });
+// A page of the piece screen is shown: the reading drawn, or the original's picture.
+const SHOWN = ".piece .spot.seen .page:not([data-drawn='0']), .piece .spot.seen .paper canvas";
+const where = () => page.locator(".viewer").getAttribute("data-where");
 const at = async (hash, what) => { await page.goto(`${base}/#/${hash}`); await page.reload(); await page.locator(what).first().waitFor({ timeout: 15000 }); };
 
 // ------------------------------------------------------- everything comes here
@@ -33,9 +41,16 @@ await page.locator("text=Everything was here").waitFor({ timeout: 300000 });
 console.log(`   ${((Date.now() - t0) / 1000).toFixed(1)} s to fetch it: ${(await page.locator("text=Everything was here").textContent()).trim()}`);
 await shot("settings");
 
+// ---------------------------------------------------- opened once, online
+await at(`piece/${piece}/play`, SHOWN);
+await page.waitForTimeout(2500);               // drawn, kept, and the device's editor ready
+check("the piece opens online", true, await where());
+
 // --------------------------------------------------------------- the cut
 let cut = true, asked = 0;
-await context.route("**/api/**", (route) => { if (cut) { asked++; return route.abort("internetdisconnected"); } return route.continue(); });
+const refuse = (route) => { if (cut) { asked++; return route.abort("internetdisconnected"); } return route.continue(); };
+await context.route("**/api/**", refuse);
+await context.route("**/desk/sheeets.zip", refuse);     // the server makes it; Pyodide is the app's own
 const old = await server(`/api/pieces/${piece}`);
 
 t0 = Date.now();
@@ -45,14 +60,32 @@ await page.locator(".topbar .badge", { hasText: "Offline" }).waitFor();
 check("and says so", true);
 await shot("library");
 
-t0 = Date.now();
-await at(`view/${piece}`, ".screen.shown canvas");
-check("a piece never opened on this device opens", true, `${Date.now() - t0} ms, ${await page.locator(".viewer").getAttribute("data-where")}`);
+const turns = async () => {
+  const was = await where();
+  await page.keyboard.press("PageDown");
+  await page.waitForFunction((w) => document.querySelector(".viewer")?.dataset.where !== w, was, { timeout: 5000 }).catch(() => {});
+  await page.locator(SHOWN).first().waitFor({ timeout: 10000 }).catch(() => {});
+  const now = await where();
+  await page.keyboard.press("Home");
+  return `${was} -> ${now}`;
+};
+if (never) {
+  t0 = Date.now();
+  await at(`piece/${never}/play`, SHOWN);
+  check("a piece never opened on this device opens", true, `${Date.now() - t0} ms, ${await where()}`);
+}
+for (const hash of [`piece/${piece}/play`, `view/${piece}`]) {
+  t0 = Date.now();
+  await at(hash, SHOWN);
+  const opened = Date.now() - t0;
+  const turned = await turns();
+  check(`opened again through #/${hash}, the page shows and turns`, page.url().endsWith(`#/piece/${piece}/play`) && /Page 2 /.test(turned), `${opened} ms, ${turned}`);
+}
 await page.waitForTimeout(700);
 await shot("stand");
 await page.setViewportSize({ width: 1280, height: 800 });
 await page.waitForTimeout(1500);
-check("and lying down", (await page.locator(".screen.shown canvas").count()) === 2, await page.locator(".viewer").getAttribute("data-where"));
+check("and lying down", (await page.locator(".piece .spot.seen .page:not([data-drawn='0'])").count()) === 2, await where());
 await shot("stand-lying");
 await page.setViewportSize({ width: 800, height: 1280 });
 await page.waitForTimeout(1500);
@@ -60,10 +93,10 @@ await page.waitForTimeout(1500);
 const bar = async () => { if (!(await page.locator(".bar").count())) await page.touchscreen.tap(400, 640); await page.locator(".bar").waitFor(); };
 await bar();
 await page.locator(".bar .seg button", { hasText: "Scan" }).tap();
-await page.locator(".screen.shown .paper img, .screen.shown canvas").first().waitFor();
+await page.locator(".spot.seen .paper canvas").first().waitFor();
 await page.waitForTimeout(600);
 await shot("scan");
-check("and its scan", /Page 1 of/.test(await page.locator(".viewer").getAttribute("data-where")));
+check("and its scan", /Page 1 of/.test(await where()));
 await bar();
 await page.locator(".bar .seg button", { hasText: "Engraved" }).tap();
 await page.waitForTimeout(600);
@@ -71,7 +104,7 @@ await bar();
 
 await page.getByRole("button", { name: "Write on the page" }).tap();
 await page.waitForTimeout(800);
-const marks = () => page.locator(".screen.shown svg.marks path").count();
+const marks = () => page.locator(".spot.seen svg.marks path").count();
 const drawn = await marks();
 const cdp = await context.newCDPSession(page);
 const touch = (type, points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y]) => ({ x, y })) });
@@ -102,11 +135,11 @@ await shot("set-list");
 
 await at(`review/${piece}`, ".row.selected");
 await page.locator("[data-doubt]", { hasText: "read this bar differently" }).first().locator(".head").tap();      // one that is answered with Right
-await page.locator("text=Right").first().waitFor();
+await page.getByRole("button", { name: /^(Right|Yes, it is right)$/ }).first().waitFor();
 await page.waitForTimeout(800);
 await shot("review");
 const open = (await server(`/api/versions/${old.current_version_id}`)).doubts.filter((d) => d.state === "open").length;
-await page.getByRole("button", { name: "Right", exact: true }).first().tap();
+await page.getByRole("button", { name: /^(Right|Yes, it is right)$/ }).first().tap();
 await page.waitForTimeout(600);
 
 await at("upload", ".drop");
@@ -118,12 +151,18 @@ check("an upload waits on the device", true);
 await shot("upload");
 
 await at(`edit/${piece}`, ".editor, .error");
-await page.waitForTimeout(1500);
+// The device draws the edits itself now (Task 7): the editor either opens on
+// this device or says it needs the server; it is not left opening.
+t0 = Date.now();
+await page.waitForFunction(() => Number(document.querySelector(".editor .paper[data-drawn]")?.dataset.drawn ?? 0) > 0
+  || [...document.querySelectorAll(".pill.bad")].some((p) => /offline|server/i.test(p.textContent)), null, { timeout: 30000 }).catch(() => {});
 await shot("editor");
-check("the editor says it needs the server", (await page.locator(".pill.bad", { hasText: /offline|server/i }).count()) > 0, (await page.locator(".pill.bad").allTextContents()).join("; "));
+const drewHere = Number(await page.locator(".editor .paper[data-drawn]").first().getAttribute("data-drawn").catch(() => "0")) > 0;
+check("the editor opens on this device or says it needs the server", drewHere || (await page.locator(".pill.bad", { hasText: /offline|server/i }).count()) > 0,
+  `${Date.now() - t0} ms, ${drewHere ? "drawn here" : (await page.locator(".pill.bad").allTextContents()).join("; ")}`);
 
 // --------------------------------------------------- closed, opened, the same
-await at(`view/${piece}`, ".screen.shown canvas");
+await at(`piece/${piece}/play`, SHOWN);
 await page.waitForTimeout(800);
 check("closed and opened again, the stroke is still there", (await marks()) === drawn + 1, `${await marks()} of ${drawn + 1}`);
 await at("settings", "text=Keep the whole library");

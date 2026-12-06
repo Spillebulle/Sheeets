@@ -49,7 +49,11 @@
 
   // `doubt`: where to open: the number of a doubt (from Review), or a bar and
   // which instrument's, "b12.0" (from Proofread).
-  let { pieceId, doubt = "" }: { pieceId: string; doubt?: string } = $props();
+  let { pieceId, doubt = "", onleave }: {
+    pieceId: string; doubt?: string;
+    /** Back to Play on the piece screen it is opened over (until Task 12 takes this screen into it). */
+    onleave?: () => void;
+  } = $props();
 
   let piece = $state.raw<Piece | null>(null);
   let version = $state.raw<Version | null>(null);
@@ -398,7 +402,7 @@
     if (preview && bars.length) {
       saveBookmark(pieceId, { surface: "score", page: preview.page, bar: barAt?.measure ?? Math.min(...bars.map((b) => b.measure)), hidden: loadBookmark(pieceId)?.hidden ?? [] });
     }
-    go(back ?? `view/${pieceId}`);
+    if (back) go(back); else if (onleave) onleave(); else go(`piece/${pieceId}/play`);
   }
 
   /** The bars of a selection that have not been seen since the last edit. */
@@ -1257,7 +1261,7 @@
   // resolves once the change is on the screen: a note or an undo when the page
   // drawn for it is shown (`data-drawn` counts them).
   const drawnNow = () => Number(document.querySelector<HTMLElement>(".editor .paper[data-drawn]")?.dataset.drawn ?? 0);
-  const viewerShown = () => !!document.querySelector(".viewer .screen.shown .paper") && !document.querySelector(".viewer .screen.shown .paper .wait");
+  const viewerShown = () => !!document.querySelector(".piece[data-piece-mode='play'] .spot.seen .page:not([data-drawn='0']), .piece[data-piece-mode='play'] .spot.seen .paper canvas");
   let probed = 0;
   async function landed(change: () => Promise<unknown>, what: string) {
     // Counted once what was queued before it has been drawn.
@@ -1268,13 +1272,13 @@
   // Read while the editor is here: a prop read after it has gone is its default.
   const measured = untrack(() => pieceId);
   $effect(() => offer({
-    open: async () => { go(`edit/${measured}`); await until(() => drawnNow() > 0, "The editor's page"); },
+    open: async () => { go(`piece/${measured}/edit`); await until(() => drawnNow() > 0, "The editor's page"); },
     write: () => landed(() => {
       const first = bars.filter((b) => b.p === 0);
       return put(first[probed++ % first.length], 1, ZERO, { step: "G", octave: 4 });
     }, "A note"),
     undo: () => landed(stepBack, "An undo"),
-    mode: async (to) => { if (to === "play") { go(`view/${measured}`); await until(viewerShown, "The first page"); } },
+    mode: async (to) => { if (to === "play") { if (onleave) onleave(); else go(`piece/${measured}/play`); await until(viewerShown, "The first page"); } },
     noop: async () => {},
   }));
 </script>

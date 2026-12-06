@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, leaveServer, route, server, session, shell } from "./lib/client.svelte";
+  import { api, leaveServer, replaceRoute, route, server, session, shell } from "./lib/client.svelte";
+  import { pieceRoute, redirectOf } from "./lib/piece/route";
   import { applyTheme, loadTheme, paintBars } from "./lib/theme";
   import { watch } from "./lib/updater.svelte";
   import TopBar from "./components/TopBar.svelte";
@@ -14,11 +15,22 @@
   import Upload from "./routes/Upload.svelte";
   import Review from "./routes/Review.svelte";
   import Library from "./routes/Library.svelte";
-  import Editor from "./routes/Editor.svelte";
   import Settings from "./routes/Settings.svelte";
   import Proofread from "./routes/Proofread.svelte";
-  import Viewer from "./routes/Viewer.svelte";
+  import Piece from "./routes/Piece.svelte";
   import Setlists from "./routes/Setlists.svelte";
+
+  // An old address leads to where the thing now lives, without a history entry.
+  const moved = $derived.by(() => {
+    const to = redirectOf(route.parts);
+    // Task 14 takes these into Check; until then they open the 0.6.2 screens.
+    if (to && (route.parts[0] === "review" || route.parts[0] === "proof") && route.parts[1]) return null;
+    return to;
+  });
+  $effect.pre(() => { if (moved) replaceRoute(moved); });
+  const piece = $derived(moved ? null : pieceRoute(route.parts));
+  // One screen per piece and per set list: changing mode keeps it.
+  const pieceKey = $derived(!piece ? "" : piece.kind === "piece" ? `piece:${piece.pieceId}` : `play:${piece.setlistId}`);
 
   applyTheme(loadTheme());
   onMount(watch);
@@ -76,12 +88,10 @@
   <Setup ondone={() => (setupNeeded = false)} />
 {:else if !session.token}
   <SignIn />
-{:else if route.parts[0] === "view" && route.parts[1]}
-  {#key route.parts[1]}<Viewer pieceId={route.parts[1]} />{/key}
-{:else if route.parts[0] === "play" && route.parts[1]}
-  {#key route.parts.join("/")}<Viewer setlistId={route.parts[1]} start={Number(route.parts[2] ?? 0) || 0} />{/key}
-{:else if route.parts[0] === "edit" && route.parts[1]}
-  {#key route.parts[1]}<Editor pieceId={route.parts[1]} doubt={route.parts[2] ?? ""} />{/key}
+{:else if moved}
+  <main class="gate"></main>
+{:else if piece}
+  {#key pieceKey}<Piece route={piece} />{/key}
 {:else if route.parts[0] === "review" && route.parts[1]}
   {#key route.parts[1]}<Review pieceId={route.parts[1]} />{/key}
 {:else if route.parts[0] === "proof" && route.parts[1]}

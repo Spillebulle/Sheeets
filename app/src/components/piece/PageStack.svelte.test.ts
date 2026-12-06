@@ -25,6 +25,8 @@ const never = () => new Promise<void>(() => {});
 let decodes: (() => void)[] = [];
 const decodedByHand = () => { decodes = []; HTMLImageElement.prototype.decode = () => new Promise<void>((done) => decodes.push(done)); };
 const settled = () => new Promise((done) => setTimeout(done, 0));
+/** Past the frame that shows a turn and the one after it: the pages either side are built then. */
+const afterTurn = async () => { await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 5)))); flushSync(); };
 
 // One bar of one staff, which the page can measure (jsdom puts it all at 0,0).
 const oneBar = `<g class="measure" id="m-0-0"><g class="staff"><path d="M0 0 L1 0"/><path d="M0 1 L1 1"/></g></g>`;
@@ -76,11 +78,14 @@ afterEach(() => {
 });
 
 describe("the page stack", () => {
-  it("keeps in the document only the page shown and the pages a turn reaches, and asks the drawing for those, the shown first", () => {
+  it("keeps in the document only the page shown and the pages a turn reaches, and asks the drawing for those, the shown first", async () => {
     const s = stack();
-    expect(s.pages().map((el) => Number(el.dataset.page))).toEqual([5, 4, 6]);
     expect(s.asked.at(-1)).toEqual([5, 4, 6]);
     expect(s.seen()).toEqual([4]);
+    // the page shown at once, the pages either side after its frame (Task 9)
+    expect(s.pages().map((el) => Number(el.dataset.page))).toEqual([5]);
+    await afterTurn();
+    expect(s.pages().map((el) => Number(el.dataset.page))).toEqual([4, 5, 6]);
   });
 
   it("changing to the desk and back mounts nothing and draws nothing", () => {
@@ -106,16 +111,23 @@ describe("the page stack", () => {
     expect(s.target.querySelector("[data-scroll-box]")).toBe(box);
   });
 
-  it("a turn mounts only the page it brings into reach and keeps the others as they were", () => {
+  it("a turn mounts only the page it brings into reach and keeps the others as they were", async () => {
     const s = stack();
-    const [five, , six] = s.pages();
+    await afterTurn();
+    const [four, five, six] = s.pages();
     s.props.screen = 5;
     flushSync();
-    const now = s.pages();
-    expect(now.map((el) => Number(el.dataset.page))).toEqual([6, 5, 7]);
-    expect(now[0]).toBe(six);
-    expect(now[1]).toBe(five);
+    // The turn's own frame only changes which page is seen: nothing is put in,
+    // taken out or moved.  Measured (Task 9, turn-latency x6 upright): pages
+    // put in or moved in the turn made its frame 226 ms; 0.6.2's was 14.
+    expect(s.pages()).toEqual([four, five, six]);
+    expect(s.seen()).toEqual([5]);
     expect(s.asked.at(-1)).toEqual([6, 5, 7]);
+    await afterTurn();
+    const now = s.pages();
+    expect(now.map((el) => Number(el.dataset.page))).toEqual([5, 6, 7]);
+    expect(now[0]).toBe(five);
+    expect(now[1]).toBe(six);
   });
 
   it("with only the page shown switched on, nothing either side is in the document or asked for", () => {

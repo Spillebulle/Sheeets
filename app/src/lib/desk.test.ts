@@ -74,6 +74,14 @@ describe("where the editor's work is done", () => {
     await desk.open("v", {});
     expect(await desk.post("v", "preview", { ops: [op], view: {} })).toEqual({ by: "here" });
   });
+  it("draws a page here once it is laid out, where the server cannot be reached and an open is on its way", async () => {
+    const { desk } = made({}, () => { throw new TypeError("offline"); });
+    const opening = desk.open("v", {});
+    expect(await desk.post("v", "preview", { ops: [], page: 3, view: {} })).toEqual({ by: "here" });
+    await opening;
+    // with nothing opening the version, no server is still no page
+    await expect(desk.post("w", "preview", { ops: [], page: 1, view: {} })).rejects.toMatchObject({ status: 0 });
+  });
   it("asks only the quicker one once both have answered a few times", async () => {
     const { desk, went } = made();
     await desk.open("v", {});

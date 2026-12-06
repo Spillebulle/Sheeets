@@ -115,7 +115,17 @@ export class Desk {
   private putting: { version: string; done: Promise<void> } | null = null;
   private laying = new Map<string, Promise<void>>();
 
-  async open(version: string, view: Record<string, string>): Promise<void> {
+  /** The last open of each version and print, for a drawing that could not
+   *  reach the server to wait for. */
+  private opens = new Map<string, Promise<void>>();
+
+  open(version: string, view: Record<string, string>): Promise<void> {
+    const done = this.opening(version, view);
+    this.opens.set(`${version} ${JSON.stringify(view)}`, done);
+    return done;
+  }
+
+  private async opening(version: string, view: Record<string, string>): Promise<void> {
     if (this.broken || !(await this.start())) return;
     try {
       if (this.on !== version) {
@@ -196,8 +206,18 @@ export class Desk {
    *  measuring page's "Drawn by the server"). */
   async post<T>(version: string, work: Work, body: Body, opts: { server?: boolean } = {}): Promise<T> {
     const there = () => this.timed("there", () => this.api.post<T>(`/api/versions/${version}/edit/${work}`, body));
-    if (opts.server || !this.ready(version, work === "preview" ? (body.view as Record<string, string>) ?? {} : undefined)) {
-      return this.api.post<T>(`/api/versions/${version}/edit/${work}`, body);
+    const view = work === "preview" ? (body.view as Record<string, string>) ?? {} : undefined;
+    if (opts.server || !this.ready(version, view)) {
+      try { return await this.api.post<T>(`/api/versions/${version}/edit/${work}`, body); }
+      catch (error) {
+        // No server (offline): a page is drawn here once this device has
+        // laid the version out, which an open on its way is doing.
+        const opening = view ? this.opens.get(`${version} ${JSON.stringify(view)}`) : undefined;
+        if (opts.server || !(error instanceof ApiError) || error.status !== 0 || !opening) throw error;
+        await opening;
+        if (!this.ready(version, view)) throw error;
+        return this.timed("here", () => this.here<T>(work, body));
+      }
     }
     const here = () => this.timed("here", () => this.here<T>(work, body));
     // Only an edit says which is quicker: a page turned is drawn already.

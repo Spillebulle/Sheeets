@@ -1,11 +1,11 @@
 <script lang="ts">
-  // One page on the stand: its picture drawn once into a canvas at the size
+  // A page of the original on the stand: its picture drawn once into a canvas at the size
   // it is shown, and the markings over it.  A page waiting to be turned to is
   // drawn already, so the turn itself only shows it.
   import type { Placed, Rect } from "../../lib/marks";
   import { canvasSize, type Live, type Picked, type Picture } from "../../lib/pages";
   import type { Paper } from "../../lib/viewer";
-  import MarkArt from "./MarkArt.svelte";
+  import MarkArt from "../viewer/MarkArt.svelte";
 
   let { leaf, picture, problem = "", width, height, paper, items, hide = null, ghost = [], live = null,
         picked = null, doubts = [], heard = null, wait = 0, closer = 1 }:

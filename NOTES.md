@@ -12231,3 +12231,67 @@ written note and about 190 ms of every mode change (626 against 333, 536
 against 350): the one screen must not draw the markings again when only the
 notes change. Cold open is not slower than with markings off here (425 against
 577 on n 3), so read the open rows as noise at that n.
+
+## One screen for a piece: Play on the live drawing (2026-12-06)
+
+Task 9 put Play on the piece's one live drawing (`routes/Piece.svelte`,
+`components/piece/Stand.svelte` on `PageStack`). The stand of 0.6.2 turned
+canvases of pictures the server drew; this one turns Verovio pages laid out
+in the document, about 4,500 elements a page with `<use>` glyphs. Measured on
+this PC with `app/tools/turn-latency.mjs` against the baseline above (160 bars
+of eighths, 800 x 1280 at 1.5, Edge). **PC figures, not the tablet's.**
+
+As first wired, a turn was far slower than 0.6.2: x6 upright, frame median
+226-274 ms against 14, the frame after 439-494 against 19. A Chrome trace
+(`disabled-by-default-devtools.timeline.invalidationTracking`) and a
+MutationObserver logging large nodes put in or taken out at the key found
+four causes, none of them visible in a CPU profile ("(program)"):
+
+1. **Every page's glyphs had the same names.** `Page` renamed a drawing's
+   glyph ids with a counter of its own, so every page was `-1`; a page leaving
+   re-resolved every `<use>` on the others (8,464 glyph clones put in again in
+   eight turns). One counter for the document. x6 frame 226 -> 37.
+2. **Each drawing carried a `<style>`**, and one coming or going restyled the
+   whole document. Taken out; its fixed rules are written once in `Page`.
+3. **The keyed list of pages was in "wanted" order** (the page shown first),
+   so every turn moved a whole page's element out and back in (4,379 elements
+   restyled and laid out). In the document by leaf now. x6 frame 32 -> 8.
+4. **`visibility` and `pointer-events` are inherited**: hiding the page left
+   and showing the page turned to restyled every element of both, 18 ms at x1
+   timed in the page (moving a page aside, opacity or a clip: 0.2 ms). A page
+   waiting is now moved aside (`translate`) on a `will-change: transform`
+   layer; without the layer it was worse (x6 after 105 against 67). The desk,
+   whose box scrolls sideways, still hides with visibility.
+
+Also: the page a turn brings into reach is built, and the page it leaves
+taken out, two frames after the turn rather than in it.
+
+After (x6, median / worst, ms from the key; Task 2's in brackets):
+
+| | frame | after | first turn |
+|---|---|---|---|
+| upright, no markings | 14 / 24 (14 / 43) | 90 / 133 (19 / 55) | 207 (64) |
+| lying, two pages | 9 / 19 (9 / 18) | 15 / 130 (13 / 22) | 163 |
+| upright, 60 strokes | 15 / 36 (16 / 38) | 84 / 111 (21 / 51) | 276 |
+
+At x1 every frame is 1-3 ms and the frame after 7-10. **The turn's own frame
+is 0.6.2's again; the frame after it is not**: upright it is four to five
+times 0.6.2's at x6. What is left is painting and layerizing the page turned
+to (about 6 ms at x1 in the trace), which a canvas did not cost. One quick run
+of the same build gave 7 / 67, so the after figure moves by about a third
+between runs. This is the
+gap the measuring page's "Pages as flat pictures" switch exists to decide on
+the tablet, where painting is the slow part (the spec's kept-picture rule);
+it works in Edge (the measuring page ran every switch, pictures included).
+Until the owner's run, the stand draws pages as laid-out music, because Play
+measures each page's staves (`Page.staffBoxes`) to put the markings, the
+doubtful bars and the bar heard on it, and a flat picture cannot be measured.
+
+The measuring page in Edge on this PC (headless, x1, RTX 3080; not the
+tablet), final build: turn median 4-7 ms with every switch, 10 with only the
+page shown kept ready; mode Play <-> Edit 97 ms (64-100 by switch: the 0.6.2
+editor still opens over the stand until Task 12); open warm 153, 165 with
+nothing kept; write 102, undo 17, pinch 8, noop 8. An earlier run had 24
+Svelte `derived_inert` warnings: work a page or an open had scheduled ran
+after the screen was left (`Stand.measureLeaf` a frame late, the open's
+answer); both are dropped once the stand has gone, and the final run had none.

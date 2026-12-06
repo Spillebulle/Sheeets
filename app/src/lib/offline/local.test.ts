@@ -48,6 +48,9 @@ function world() {
     if (path === "/api/versions/v-aaaaaa") return json({ id: "v-aaaaaa", doubts: state.doubts.map((s, index) => ({ index, state: s })) });
     const doubt = /^\/api\/versions\/v-aaaaaa\/doubts\/(\d+)$/.exec(path);
     if (doubt) { state.doubts[Number(doubt[1])] = (body as { state: string }).state; return json({}); }
+    if (path === "/api/versions/v-aaaaaa/edit/desk") return json({ music: "<score/>", title: "March", spans: [] });
+    if (path === "/api/versions/v-aaaaaa/edit/preview") return json({ page: 1 });
+    if (path === "/desk/sheeets.zip") return new Response(new Uint8Array([0x50, 0x4b, 3, 4]), { headers: { "Content-Type": "application/zip" } });
     if (/\/view\/s2100x\d+\/1\.svg/.test(path)) return new Response(`<svg>${path}</svg>`, { headers: { "Content-Type": "image/svg+xml" } });
     if (/\/view\/s2100x\d+/.test(path)) return json({ pages: 1, drawn: "d", of: path });
     return json({ detail: "Nothing there." }, 404);
@@ -78,6 +81,19 @@ describe("with no network", () => {
     const { local, api } = await w.device(shelf);
     expect((await api.get<Piece[]>("/api/pieces")).map((p) => p.title)).toEqual(["March", "Waltz"]);
     expect(local.online).toBe(false);
+  });
+
+  it("the editor this device runs, and what it is given to start, are there with no network; what it is asked is not", async () => {
+    const w = world(), shelf = memoryShelf();
+    const first = await w.device(shelf);
+    await first.api.get("/api/versions/v-aaaaaa/edit/desk");
+    await (await first.api.request("GET", "/desk/sheeets.zip", undefined, true)).arrayBuffer();
+    await first.api.post("/api/versions/v-aaaaaa/edit/preview", { ops: [] });
+    w.state.up = false;
+    const { api } = await w.device(shelf);
+    expect((await api.get<{ title: string }>("/api/versions/v-aaaaaa/edit/desk")).title).toBe("March");
+    expect(new Uint8Array(await (await api.request("GET", "/desk/sheeets.zip", undefined, true)).arrayBuffer())[0]).toBe(0x50);
+    await expect(api.post("/api/versions/v-aaaaaa/edit/preview", { ops: [] })).rejects.toMatchObject({ status: 0 });
   });
 
   it("what was never here says why it cannot be shown", async () => {

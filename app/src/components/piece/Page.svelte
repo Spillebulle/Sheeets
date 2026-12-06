@@ -1,3 +1,13 @@
+<script lang="ts" module>
+  // Glyph names made unique across the document, not per page: two pages
+  // with the same names made every head on one page be drawn again when the
+  // other left (Task 9: a turn's frame was mostly that).
+  let made = 0;
+  // Verovio's own rules, written once below instead of in each drawing: a
+  // <style> coming or going with a page restyled the whole document.
+  const OWN_STYLE = /<style[^>]*>(?:(?!@font-face)[\s\S])*?<\/style>/;
+</script>
+
 <script lang="ts">
   // One page of the reading, in every mode: the one live drawing (`Drawing`)
   // at the size it is shown on the paper chosen, and over it what the mode
@@ -5,7 +15,7 @@
   // selection with a handle at each end, the place the next note goes, the
   // bars that do not add up, and notes about to be written.  Check: a colour
   // on the bars something is said about.  Made of the editor's `Sheet` and
-  // the viewer's `PageLayer`, which stay until Tasks 9 and 12 take them out.
+  // the viewer's 0.6.2 page overlays (Sheet stays until Task 12 takes it out).
   //
   // The kept-picture rule (the one-screen plan): the page is never laid out
   // again mid-gesture.  Its width is set from outside once a zoom settles;
@@ -22,7 +32,7 @@
   import { untrack } from "svelte";
   import { foretold, ghostsOf, halfStep, heldBy, measured, scaled, signAt, type Drawn, type Ghost, type Held } from "../../lib/drawn";
   import type { Op, Preview } from "../../lib/editor";
-  import { anchorAt, type Placed, type Rect as PageRect } from "../../lib/marks";
+  import { anchorAt, type PageIndex, type Placed, type Rect as PageRect } from "../../lib/marks";
   import { canvasSize, type Live, type Picked } from "../../lib/pages";
   import { aspectOf, boxesOf, spanRect } from "../../lib/piece/stack";
   import { boxesOf as rangeBoxes, cmp, headUnder, joined, rowsOf, spotSpan, staffAt, xOf, type Frac, type Range, type Rect } from "../../lib/select";
@@ -80,11 +90,12 @@
   // ------------------------------------------------------------- drawings
 
   type Layer = { svg: string; kind: "dom" | "picture"; el: HTMLElement; geo: Drawn | null; at: number; painted: number;
+    /** Its staves in page widths, once asked for (`staffBoxes`). */
+    boxes?: { boxes: PageIndex["boxes"]; unit: number };
     /** The paint last begun: one begun earlier that finishes later draws nothing. */
     ticket: number };
   let layers: Layer[] = [];
   let current: Layer | null = null;
-  let made = 0;
   let shown = $state(0);                     // counts the drawings shown, for what reads the one shown
   let base = $state.raw<{ geo: Drawn; at: number } | null>(null);
   /** Where everything is on the page shown, at the size it is shown. */
@@ -123,7 +134,8 @@
         // version have the same name: made unique, or a head would be drawn
         // from a glyph in a page that is hidden.
         const id = /<svg[^>]*\sid="([^"]+)"/.exec(text)?.[1];
-        el.innerHTML = id ? text.replaceAll(id, `${id}-${++made}`) : text;
+        const plain = text.replace(OWN_STYLE, "");
+        el.innerHTML = id ? plain.replaceAll(id, `${id}-${++made}`) : plain;
       }
       el.className = "ink";
       stack!.append(el);
@@ -483,6 +495,27 @@
     return drawn;
   }
 
+  /** The staves of the page shown as the server's page index has them (page,
+   *  bar as drawn, staff, left, right, top, bottom, in page widths) and a
+   *  staff's height: what Play places markings, doubts and the bar heard by.
+   *  Only the staff lines are measured, once a drawing; null for a page drawn
+   *  as a flat picture. */
+  export function staffBoxes(): { boxes: PageIndex["boxes"]; unit: number } | null {
+    const layer = current;
+    if (!layer || layer.kind !== "dom" || !root || !w) return null;
+    if (!layer.boxes) {
+      let geo = layer.geo, at = layer.at;
+      if (!geo) {
+        const k = root.getBoundingClientRect().width / w || 1;
+        geo = scaled(measured(layer.el, bars, through, "staves"), 1 / k);
+        at = w;
+      }
+      if (!geo.staves.length) return null;
+      layer.boxes = { boxes: boxesOf(geo, preview.page, at), unit: (geo.space * 4) / at };
+    }
+    return layer.boxes;
+  }
+
   /** Show at once what these edits will do; what is returned takes it back. */
   export function foretell(ops: Op[]): () => void {
     const layer = current;
@@ -605,6 +638,14 @@
   .stack :global(canvas.ink) { width: 100%; height: 100%; display: block; }
   .stack :global(.ink.off) { content-visibility: hidden; visibility: hidden; pointer-events: none; }
   .stack :global(.ink svg) { display: block; width: 100%; height: 100%; }
+  /* Verovio's rules, taken out of each drawing (above) */
+  .stack :global(.ink g.ending), .stack :global(.ink g.fing), .stack :global(.ink g.reh), .stack :global(.ink g.tempo) { font-weight: bold; }
+  .stack :global(.ink g.dir), .stack :global(.ink g.dynam), .stack :global(.ink g.mNum) { font-style: italic; }
+  .stack :global(.ink g.label) { font-weight: normal; }
+  .stack :global(.ink :is(ellipse, path, polygon, polyline, rect)) { stroke: currentColor; }
+  .stack :global(.ink g.cursor) { fill: dodgerblue; color: dodgerblue; }
+  .stack :global(.ink g.cursor.chord) { fill: limegreen; color: limegreen; }
+  .stack :global(.ink g.placeholder) { visibility: hidden; }
   .stack :global(.ink g.sel) { color: var(--accent); fill: var(--accent); }
   .stack :global(.ink g.waiting) { color: var(--accent); fill: var(--accent); opacity: .55; }
 

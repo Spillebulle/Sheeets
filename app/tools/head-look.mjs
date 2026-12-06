@@ -27,8 +27,8 @@ try {
     const context = await browser.newContext({ viewport: { width: 800, height: 1100 }, deviceScaleFactor: 1.5 });
     await context.addInitScript((t) => localStorage.setItem("sheeets.token", t), token);
     const page = await context.newPage();
-    await page.goto(`${base}/#/view/${piece}`);
-    await page.waitForFunction(() => { const c = document.querySelector(".screen.shown canvas"); return c && c.width > 300 && !document.querySelector(".screen.shown .wait"); });
+    await page.goto(`${base}/#/piece/${piece}/play`);
+    await page.waitForSelector(".piece .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 });
     await page.mouse.click(400, 800);               // a tap in the middle takes the bar away
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${out}/head-${name}.png`, clip: { x: 0, y: 0, width: 800, height: 420 } });

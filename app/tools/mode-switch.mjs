@@ -6,8 +6,10 @@
 // slowed processor: never the tablet's figures (the measuring page in
 // Settings gives those).
 //
-// Makes a piece of its own on the server it is pointed at, so point it at a
-// local one.
+// Makes pieces of its own on the server it is pointed at, so point it at a
+// local one: one written in the editor (no scan, so no Check), one with the
+// original and the reading (tools/walk-pieces.mjs), on which the modes are
+// changed, and one of 600 bars to turn through.
 //
 // node tools/mode-switch.mjs <base-url> <token-file> <out-dir> [--old] [--cpu N] [--setlist] [--bars N]
 //
@@ -15,12 +17,13 @@
 //              check nothing: the figures to hold the new screen against
 //   --cpu N    slow the processor N times (default 6)
 //   --setlist  enter through a set list holding the piece (#/play/<list>)
-//   --bars N   bars in the made piece (default 160)
+//   --bars N   bars in the made pieces (default 160)
 //
 // Without --old it prints "ok" / "FAIL" per check and exits 1 on a FAIL.
 // Checks added by later tasks go in the block marked "checks" below.
 import { chromium } from "playwright-core";
 import { readFileSync, mkdirSync } from "node:fs";
+import { caller, madePiece, scannedPiece } from "./walk-pieces.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name) => { const at = args.indexOf(name); if (at < 0) return false; args.splice(at, 1); return true; };
@@ -39,18 +42,15 @@ const call = async (method, path, body) => {
   return r.json();
 };
 
-// A piece of eighths on the timpani staff, as tools/touch-speed.mjs makes.
-const made = await call("POST", "/api/pieces/new", { title: "Mode switch walk", instruments: [{ name: "Timpani", clefs: ["bass"] }], bars });
-const ops = [];
-const steps = ["F", "C", "G", "D", "A"];
-for (let m = 0; m < bars; m++) for (let k = 0; k < 8; k++) ops.push({ op: "write", part: "P1", measure: m, staff: 1, layer: 1, onset: `${k}/2`, type: "eighth", dots: 0, step: steps[(m + k) % 5], octave: 2 + ((m + k) % 2) });
-await call("POST", `/api/versions/${made.version}/edits`, { ops });
-const piece = made.piece;
+const made = caller(base, token);
+const piece = (await madePiece(made, "Mode switch walk", bars)).piece;
+const scanned = (await scannedPiece(made, "Mode switch walk with a scan", bars)).piece;
+const big = bars >= 600 ? piece : (await madePiece(made, "Mode switch walk, 600 bars", 600)).piece;
 let list = null;
-if (setlist) list = (await call("POST", "/api/setlists", { name: "Mode switch walk", items: [{ piece_id: piece }] })).id;
+if (setlist) list = (await call("POST", "/api/setlists", { name: "Mode switch walk", items: [{ piece_id: scanned }] })).id;
 
 const tidy = async () => {
-  for (const [path] of [[`/api/pieces/${piece}`], list && [`/api/setlists/${list}`]].filter(Boolean)) await fetch(base + path, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+  for (const [path] of [[`/api/pieces/${piece}`], [`/api/pieces/${scanned}`], [`/api/pieces/${big}`], list && [`/api/setlists/${list}`]].filter(Boolean)) await fetch(base + path, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
 };
 const browser = await chromium.launch({ channel: "msedge" });
 const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
@@ -59,7 +59,8 @@ const page = await context.newPage();
 page.on("pageerror", (e) => console.log("pageerror", e.message));
 const cdp = await context.newCDPSession(page);
 let requests = [];
-page.on("request", (r) => { const u = new URL(r.url()); if (u.pathname.startsWith("/api/")) requests.push(u.pathname); });
+let asked = [];                               // [when, path] of every request, for the second open
+page.on("request", (r) => { const u = new URL(r.url()); if (u.pathname.startsWith("/api/")) requests.push(u.pathname); asked.push([Date.now(), u.pathname]); });
 
 let failed = 0;
 const check = (what, got, want) => {
@@ -69,9 +70,9 @@ const check = (what, got, want) => {
 };
 const attr = (selector, name) => page.locator(selector).first().getAttribute(name).catch(() => null);
 
-const enter = list ? `play/${list}` : `view/${piece}`;
+const enter = list ? `play/${list}` : old ? `view/${scanned}` : `piece/${scanned}/play`;
 await page.goto(`${base}/#/${enter}`);
-await page.waitForSelector("canvas, .page, img", { timeout: 30000 });
+await page.waitForSelector("canvas, .page:not([data-drawn='0']), img", { timeout: 30000 });
 await page.waitForFunction(() => { const c = document.querySelector("canvas"); return !c || c.width > 300; });
 await page.waitForTimeout(3000);              // the first drawing and the device's desk settle
 
@@ -99,6 +100,11 @@ if (before.page !== (old ? "2" : "3") || before.zoom !== "150") {
 const modes = old ? ["edit", "review", "view"] : ["edit", "check", "play"];
 const buttonOf = (mode) => page.locator(`[data-piece-mode-button="${mode}"]`).first();
 const switches = [];
+// The bar is away after turning: a tap in the middle brings it, as a person does.
+if (!old && (await buttonOf("edit").count()) === 0) {
+  await touch("touchStart", [[mid.x, mid.y]]); await touch("touchEnd", []);
+  await page.waitForTimeout(600);
+}
 if (!old && (await buttonOf("edit").count()) === 0) {
   check("the piece has its mode buttons", 0, "three");
   await tidy(); await browser.close();
@@ -131,7 +137,7 @@ for (const mode of modes) {
   // The press, the same in both: the clock starts inside the page on the line
   // before the click or the hash change.
   const frame = old
-    ? await page.evaluate((hash) => new Promise((done) => { const began = window.__began = performance.now(); location.hash = hash; requestAnimationFrame(() => done(performance.now() - began)); }), `/${mode}/${piece}`)
+    ? await page.evaluate((hash) => new Promise((done) => { const began = window.__began = performance.now(); location.hash = hash; requestAnimationFrame(() => done(performance.now() - began)); }), `/${mode}/${scanned}`)
     : await page.evaluate((mode) => new Promise((done) => { const button = document.querySelector(`[data-piece-mode-button="${mode}"]`); if (!button) return done(null); const began = window.__began = performance.now(); button.click(); requestAnimationFrame(() => done(performance.now() - began)); }), mode);
   if (frame === null) { check(`the ${mode} button exists`, 0, 1); await tidy(); await browser.close(); process.exit(1); }
   await page.waitForTimeout(2500);
@@ -152,6 +158,61 @@ if (!old) {
   check("no page is fetched or drawn on a mode change", switches.every((s) => s.requests.filter((p) => /\/view\/|\/edit\/preview|\/scan\//.test(p)).length === 0 && s.drawn === 0), true);
   check("Play comes back on the page and zoom it left", [await attr(".piece", "data-shown-page"), await attr(".viewer", "data-zoom")], ["3", "150"]);
   check("there is no Save button anywhere", await page.getByRole("button", { name: /^Save/ }).count(), 0);
+
+  // Task 9: the old addresses, the kept drawing, Check only with a scan, and
+  // how many pages the stand holds.  At full speed: none of these is a time.
+  if (cpu > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  const go = async (hash) => {
+    await page.goto(`${base}/${hash}`);
+    await page.waitForFunction(() => location.hash.startsWith("#/piece/") && !!document.querySelector(".piece"), null, { timeout: 15000 }).catch(() => {});
+    return page.url();
+  };
+  // Reopened (a reload, as a person closing and opening the app): the drawing
+  // kept on the device is on the screen before any page is asked of the server.
+  const secondOpen = async () => {
+    await page.goto(`${base}/#/piece/${scanned}/play`);
+    await page.waitForSelector(".piece .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 });
+    await page.waitForTimeout(2500);             // kept, and the desk settled
+    let drawnAt = 0;
+    await page.exposeFunction("__drawn", () => { drawnAt ||= Date.now(); }).catch(() => {});
+    await page.addInitScript(() => {
+      const seen = () => document.querySelector(".piece .spot.seen .page:not([data-drawn='0'])");
+      new MutationObserver((_, me) => { if (seen()) { me.disconnect(); window.__drawn?.(); } })
+        .observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-drawn"] });
+    });
+    asked = [];
+    await page.reload();
+    await page.waitForSelector(".piece .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 });
+    await page.waitForTimeout(1500);
+    const first = asked.find(([, path]) => /^\/api\/.*(\/edit\/preview|\/view\/)/.test(path));
+    if (!(drawnAt && (!first || drawnAt <= first[0]))) console.log(`     drawn ${drawnAt ? drawnAt - (asked[0]?.[0] ?? drawnAt) : "never"} ms after the first request; first page request ${first ? `${first[1]} at ${first[0] - (asked[0]?.[0] ?? first[0])} ms` : "none"}`);
+    return { drawnBeforeRequest: !!drawnAt && (!first || drawnAt <= first[0]) };
+  };
+  // Lying down, two pages a screen: the screens either side are kept, no more.
+  const countPagesWhileTurning = async (id, turns) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(`${base}/#/piece/${id}/play`);
+    await page.reload();
+    await page.waitForSelector(".piece .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 });
+    await page.waitForTimeout(1500);
+    let most = await page.locator(".page").count();
+    for (let k = 0; k < turns; k++) {
+      await page.keyboard.press("PageDown");
+      for (let t = 0; t < 6; t++) { await page.waitForTimeout(120); most = Math.max(most, await page.locator(".page").count()); }
+    }
+    console.log(`     ${await attr(".viewer", "data-where")} after ${turns} turns, at most ${most} pages`);
+    await page.setViewportSize({ width: 800, height: 1280 });
+    return { most: most <= 6 ? 6 : most };       // "at most six": the count itself is printed above
+  };
+  check("an old link to the stand lands on the piece screen in Play", (await go(`#/view/${piece}`)).endsWith(`#/piece/${piece}/play`), true);
+  check("a second open shows the kept drawing before any page is asked for", await secondOpen(), { drawnBeforeRequest: true });
+  await go(`#/piece/${piece}/play`);
+  await page.waitForSelector(".piece .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 });
+  check("Check is not offered on a piece with no scan", await page.locator('[data-piece-mode-button="check"]').count(), 0);
+  const landed = (await go(`#/edit/${scanned}/0`)).endsWith(`#/piece/${scanned}/edit/0`);
+  await page.waitForSelector(".piece[data-piece-mode='edit']", { timeout: 15000 }).catch(() => {});
+  check("an old link to correct a doubt lands in Edit at its bar, not back in Check", [landed, await attr(".piece", "data-piece-mode")], [true, "edit"]);
+  check("on a 600-bar piece the stand keeps at most six pages in the document", await countPagesWhileTurning(big, 20), { most: 6 });
 }
 await tidy();
 await browser.close();

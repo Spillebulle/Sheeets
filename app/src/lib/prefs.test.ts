@@ -158,15 +158,11 @@ describe("how the engraving is asked for", () => {
     expect(printOf({ ...A4, showPart: false })).toBe("page?hide=part");
   });
 
-  it("is the address of the index and of a page", async () => {
-    const { indexPath, scorePath } = await import("./pages");
+  it("is the address of the index", async () => {
+    // (the address of a page the server drew went with the stand's pictures, Task 9)
+    const { indexPath } = await import("./pages");
     expect(indexPath("v1", "page")).toBe("/api/versions/v1/view/page");
-    expect(scorePath("v1", "page", 2)).toBe("/api/versions/v1/view/page/2.svg");
-    // another address where the server draws the same page another way
-    expect(scorePath("v1", "page", 2, "a1")).toBe("/api/versions/v1/view/page/2.svg?drawn=a1");
-    expect(scorePath("v1", "wide?hide=part", 2, "a1")).toBe("/api/versions/v1/view/wide/2.svg?hide=part&drawn=a1");
     expect(indexPath("v1", "large?hide=part&movements=page")).toBe("/api/versions/v1/view/large?hide=part&movements=page");
-    expect(scorePath("v1", "large?hide=part&movements=page", 3)).toBe("/api/versions/v1/view/large/3.svg?hide=part&movements=page");
   });
 });
 

@@ -79,8 +79,8 @@ async function run(label, options, hash, slow, prepare) {
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
   await page.goto(`${base}/#/${hash}`);
-  await page.waitForSelector(".screen.shown canvas");
-  await page.waitForFunction(() => { const c = document.querySelector(".screen.shown canvas"); return c && c.width > 300; });
+  await page.waitForSelector(".piece .spot.seen .page:not([data-drawn='0']), .piece .spot.seen .paper canvas", { timeout: 30000 });
+  await page.waitForTimeout(1500);              // the screens either side drawn too
   if (prepare) await prepare(page);
   if (slow > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: slow });
   // the very first turn, as soon as the first page is up
@@ -109,7 +109,7 @@ const upright = { viewport: { width: 800, height: 1280 }, deviceScaleFactor: 1.5
 const lying = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1.5 };
 const scan = async (page) => {
   await page.locator(".bar .seg button", { hasText: "Scan" }).click();
-  await page.waitForFunction(() => { const c = document.querySelector(".screen.shown canvas"); return c && c.width > 300 && !document.querySelector(".screen.shown .wait"); });
+  await page.waitForFunction(() => { const c = document.querySelector(".spot.seen .paper canvas"); return c && c.width > 300 && !document.querySelector(".spot.seen .wait"); });
   await page.waitForTimeout(800);
 };
 
@@ -122,8 +122,8 @@ if (animations) {
     for (const animation of ["none", "slide", "fade"]) {
       await put("/api/viewer-settings/common", { ...held.common, animation });
       for (const slow of [1, 4, 6]) {
-        await run(`${animation}: engraving, upright`, upright, `view/${piece}`, slow);
-        await run(`${animation}: engraving, lying down, two pages`, lying, `view/${piece}`, slow);
+        await run(`${animation}: engraving, upright`, upright, `piece/${piece}/play`, slow);
+        await run(`${animation}: engraving, lying down, two pages`, lying, `piece/${piece}/play`, slow);
       }
     }
   } finally {
@@ -134,11 +134,11 @@ if (animations) {
   process.exit(0);
 }
 for (const slow of [1, 4, 6]) {
-  await run("engraving, upright, no markings", upright, `view/${piece}`, slow);
-  await run("engraving, lying down, two pages", lying, `view/${piece}`, slow);
+  await run("engraving, upright, no markings", upright, `piece/${piece}/play`, slow);
+  await run("engraving, lying down, two pages", lying, `piece/${piece}/play`, slow);
 }
 await push(strokes.map((annotation) => ({ op: "add", annotation })));
-for (const slow of [1, 4, 6]) await run("engraving, upright, 60 strokes over 3 pages", upright, `view/${piece}`, slow);
+for (const slow of [1, 4, 6]) await run("engraving, upright, 60 strokes over 3 pages", upright, `piece/${piece}/play`, slow);
 await push(strokes.map((s) => ({ op: "remove", id: s.id })));
-if (scanned) for (const slow of [1, 4, 6]) await run("scan, upright", upright, `view/${scanned}`, slow, scan);
+if (scanned) for (const slow of [1, 4, 6]) await run("scan, upright", upright, `piece/${scanned}/play`, slow, scan);
 await browser.close();

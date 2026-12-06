@@ -3,14 +3,18 @@
 //
 // Everything goes through the same `Api` a screen uses, and what the server
 // answers is kept on the way (`local.ts`).  So this only has to ask for what a
-// screen would: the pieces, each one's version, scan, engraving and markings.
-// The engraving is asked for in this device's own shapes, upright and lying,
-// as the viewer's settings would have it for the piece alone and in each set
-// list it is in.
+// screen would: the pieces, each one's version, its original and markings,
+// and what this device's own editor needs to draw the reading: the editor
+// itself (once), what a version's editor is given to start (`edit/desk`),
+// and the index of each print this device lays a piece out in, upright and
+// lying, as the viewer's settings would have it for the piece alone and in
+// each set list it is in.  The reading is drawn here (the piece screen's
+// live drawing), not fetched as pictures.  For a piece with an original, its
+// doubts and what was said about its bars too: Check loads them in idle time
+// and must find them with no network.
 import type { Api } from "../api";
 import { markingsKept } from "../markstore";
-import type { PageIndex } from "../marks";
-import { indexPath, SCAN_WIDTH, scanPath, scorePath } from "../pages";
+import { indexPath, SCAN_WIDTH, scanPath } from "../pages";
 import { inForce, placeOf, printOf, type AllPrefs } from "../prefs";
 import { loadPrefs } from "../prefstore";
 import type { Setlist } from "../setlists";
@@ -63,6 +67,9 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
   const pieces = await ask<Piece[]>("/api/pieces");
   const lists = await ask<Setlist[]>("/api/setlists");
   await ask("/api/formats");
+  // the editor this device runs: asked every time, kept as it passes
+  wanted.add("/desk/sheeets.zip");
+  await (await api.request("GET", "/desk/sheeets.zip", undefined, true)).arrayBuffer().catch(() => {});
   const prefs = await loadPrefs(api);
   await each(lists, (l) => ask(`/api/setlists/${l.id}`));
 
@@ -84,12 +91,12 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
       for (let p = 1; p <= (piece.scan_pages ?? 0); p++) all.push(scanPath(row.id, p, SCAN_WIDTH));
       if (current) {
         await ask<Version>(`/api/versions/${current}`);
-        await ask(`/api/pieces/${row.id}/feedback`);
-        await ask(`/api/versions/${current}/feedback`);
-        for (const print of prints) {
-          const index = await ask<PageIndex>(indexPath(current, print));
-          for (let p = 1; p <= index.pages; p++) all.push(scorePath(current, print, p, index.drawn));
+        if ((piece.scan_pages ?? 0) > 0) {
+          await ask(`/api/pieces/${row.id}/feedback`);
+          await ask(`/api/versions/${current}/feedback`);
         }
+        await ask(`/api/versions/${current}/edit/desk`);
+        for (const print of prints) await ask(indexPath(current, print));
         await ask(`/api/versions/${current}/bars`).catch((e) => { if (gone(e)) throw e; });     // a server from before 0.3 has none
         await ask(`/api/versions/${current}/sound`).catch((e) => { if (gone(e)) throw e; });    // nor one from before 0.4
       }

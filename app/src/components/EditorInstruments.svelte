@@ -111,7 +111,7 @@
         <div class="part">
           <label><input type="checkbox" checked={wanted.has(p.part)} onchange={() => pick(p.part)} /><span>{p.name || p.part}
             <small>{now ? SAID[now.done] : p.piece ? "written out before" : p.notes ? "" : "has nothing to play"}</small></span></label>
-          {#if p.piece}<button class="btn ghost" onclick={() => go(`view/${p.piece}`)}><BookOpen size={16} strokeWidth={1.5} />Open</button>{/if}
+          {#if p.piece}<button class="btn ghost" onclick={() => go(`piece/${p.piece}/play`)}><BookOpen size={16} strokeWidth={1.5} />Open</button>{/if}
         </div>
       {/each}
     </div>

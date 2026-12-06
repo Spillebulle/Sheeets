@@ -27,9 +27,15 @@ const TRIES = 5;
 
 // Never kept, never queued: signing in and out, a job's progress, what is
 // made on the spot, and what has a queue of its own (the markings and the
-// viewer's settings).
+// viewer's settings).  Of a version's editing only what is asked of it
+// (POST): what the editor on this device is given to start (`GET
+// edit/desk`) is kept, so that a piece is drawn here with no network.
 const AROUND = /^\/api\/(sessions|devices|worker|jobs|feedback|versions\/[^/]+\/(edit|edits|export|files|diff)|pieces\/import|pieces\/[^/]+\/(annotations|history|versions\/import))\b/;
 const SELF = /^\/api\/(viewer-settings\b|pieces\/[^/]+\/(annotations|history)\b)/;
+/** What a version's editor is given to start: kept. */
+const DESK = /^\/api\/versions\/[^/]+\/edit\/desk$/;
+/** The editor this device runs, from the server: kept, so it starts with no network. */
+const CODE = "/desk/sheeets.zip";
 /** The same for good under its address. */
 const LASTING = /^\/api\/(versions\/[^/]+\/view\/[^/?]+\/\d+\.svg\?.*\bdrawn=|pieces\/[^/]+\/scan\/\d+\.png)/;
 /** A piece laid out for a screen's own shape (`prefs.profileOf`). */
@@ -171,6 +177,7 @@ export class Local {
   fetch = async (input: string, init: RequestInit = {}): Promise<Response> => {
     const path = input.slice(this.base().length);
     const method = init.method ?? "GET";
+    if (path === CODE && method === "GET") return this.read(path, init);
     if (!path.startsWith("/api/")) return this.network(input, init);
     if (SELF.test(path)) {
       if (!this.online) throw new Unreachable(AWAY);
@@ -182,7 +189,7 @@ export class Local {
       if (!answer) throw new Unreachable(AWAY);
       return answer;
     }
-    if (AROUND.test(path)) {
+    if (AROUND.test(path) && !(method === "GET" && DESK.test(path))) {
       if (!this.online && !path.startsWith("/api/sessions")) { if (!(await this.check())) throw new Unreachable(AWAY); }
       return this.network(input, init);
     }

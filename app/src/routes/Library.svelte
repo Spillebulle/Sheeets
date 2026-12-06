@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BookOpen, ChevronDown, ChevronRight, Download, FileInput, FilePlus2, Info, Pencil, Search, Settings2, Trash2, Type } from "@lucide/svelte";
+  import { BookOpen, ChevronDown, ChevronRight, Download, FileInput, FileMusic, FilePlus2, Info, ListChecks, Search, Settings2, Trash2, Type } from "@lucide/svelte";
   import PieceDetails from "../components/PieceDetails.svelte";
   import { byline, offeredTitle } from "../lib/details";
   import { bare, entryFor, type Setlist } from "../lib/setlists";
@@ -216,11 +216,11 @@
           </div>
           <div class="acts">
             {#if (piece.current_version_id || piece.uploads.length) && !piece.unsent}
-              <a class="btn primary" href={`#/view/${piece.id}`} title="Open on the stand: play from it and write on it"><BookOpen size={16} strokeWidth={1.5} />Open</a>
+              <a class="btn primary" href={`#/piece/${piece.id}/play`} title="Open on the stand: play from it and draw on it"><BookOpen size={16} strokeWidth={1.5} />Open</a>
             {/if}
             {#if piece.current_version_id}
-              <a class="btn outline" href={`#/review/${piece.id}`}>Review</a>
-              <a class="btn outline" href={`#/edit/${piece.id}`}><Pencil size={16} strokeWidth={1.5} />Edit</a>
+              {#if piece.uploads.length}<a class="btn outline" href={`#/piece/${piece.id}/check`} title="The reading beside the original, and its doubts"><ListChecks size={16} strokeWidth={1.5} />Check</a>{/if}
+              <a class="btn outline" href={`#/piece/${piece.id}/edit`} title="Write and change the notes of the reading"><FileMusic size={16} strokeWidth={1.5} />Edit</a>
             {:else if piece.uploads.length && canRescan(piece) && !piece.unsent}
               <button class="btn outline" onclick={() => readIt(piece)} title="Turn the scan into notation you can correct">Read the music</button>
             {/if}
