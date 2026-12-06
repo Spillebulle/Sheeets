@@ -124,11 +124,19 @@ for (const [name, [width, height, touch]] of Object.entries(SIZES)) {
     check(`${name}: a tap on a doubted bar opens its doubt`, (await chosen()) === String(bar) && (await page.locator("[data-sidebar] .top .doubt.on").count()) === 1);
   }
   await shot("doubt");
-  if (await page.locator("[data-swap-to]:visible").count()) {
-    await press(page.locator('[data-swap-to="original"]')); await settled(); await shot("original");
-    check(`${name}: the original is shown instead`, await page.locator("[data-scan]").isVisible());
-    await press(page.locator('[data-swap-to="reading"]')); await settled();
-  } else check(`${name}: the original is beside the music`, await page.locator("[data-scan]").isVisible());
+  // (the owner on beta.5: at every size the original or the reading, one at a time, never both)
+  check(`${name}: the original is not shown beside the music, the swap is there instead`,
+    !(await page.locator("[data-scan]").isVisible()) && (await page.locator("[data-swap-to]:visible").count()) === 2);
+  await press(page.locator('[data-swap-to="original"]')); await settled(); await shot("original");
+  check(`${name}: the original is shown instead`, await page.locator("[data-scan]").isVisible());
+  {
+    const o = await page.locator("[data-scan]").boundingBox(), s = await page.locator("aside.side").boundingBox();
+    // (the sidebar keeps its place: right when lying, under the music when upright)
+    const right = s.x >= o.x + o.width - 1, under = s.y >= o.y + o.height - 1;
+    check(`${name}: the sidebar is ${width > height ? "right of" : "under"} it`, width > height ? right : under, JSON.stringify({ o, s }));
+  }
+  await press(page.locator('[data-swap-to="reading"]')); await settled();
+  check(`${name}: and the reading again`, !(await page.locator("[data-scan]").isVisible()));
   await press(page.locator("[data-sidebar] [data-fix]").first());
   await page.locator('.editor[data-busy="false"]').waitFor({ timeout: 30000 });
   await page.waitForTimeout(700);

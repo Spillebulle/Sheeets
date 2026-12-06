@@ -17,11 +17,12 @@
   // nothing measurable.  So resting it is hidden from screen readers, and
   // focus that Tab brings into it is moved on past it (`pastlayer.keepOut`).
   //
-  // Sizes, from the plan: wider than 1279 and taller than 820 px, the
-  // original 31 %, the music, and the sidebar; lying smaller, the original
-  // and the reading swapped in one place, the sidebar right; upright, the
-  // original 30 % above, the sidebar under the music; under 700 px the swap,
-  // and the sidebar under the music, folding to one line naming the bar.
+  // Sizes: at every size the original and the reading share one place, one
+  // of them shown at a time, with the "Original" / "Reading" swap above it
+  // (the owner on beta.5: "I want both portrait and landscape to have the
+  // original/reading toggle instead of showing both at the same time").
+  // Lying down (700 px wide and more) the sidebar is right of it; upright it
+  // is under the music, and under 700 px it folds to one line naming the bar.
   // Correcting upright or under 700 px, the sidebar folds to its top part
   // (the bar, its doubt's choices, the bar's facts) with the list behind the
   // fold control, and takes at most what leaves the music half the screen
@@ -177,42 +178,27 @@
   .fold { flex: none; display: flex; align-items: center; gap: var(--s2); min-height: 44px; padding: 0 var(--s3); border: 0; border-bottom: 1px solid var(--line-soft);
     background: transparent; color: var(--text-strong); font: 600 var(--text-control) var(--font-ui); cursor: pointer; text-align: left; }
   .fold span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* Correcting on a phone, the list folded: the top part alone, scrolling in
+  /* Correcting upright, the list folded: the top part alone, scrolling in
      what it is given (the swap's row, about 48 px, above the music). */
-  @media (max-width: 699px) {
+  @media (orientation: portrait), (max-width: 699px) {
     .check.editing:not(.list-open) .body { grid-template-rows: auto 1fr fit-content(min(42%, calc(100% - 50vh - 50px))); }
     .editing:not(.list-open) .side-body :global(section.list) { display: none; }
     .editing:not(.list-open) .side-body :global(section.top) { flex: 1 1 auto; max-height: none; border-bottom: 0; }
   }
 
-  /* Upright: the original above the music, the sidebar under it. */
+  /* Upright on a tablet: the sidebar under the music, never folded to a line
+     (there is room for it); correcting, it folds as on a phone. */
   @media (min-width: 700px) and (orientation: portrait) {
-    .body { grid-template: "orig" 30% "main" 1fr "side" 42% / 1fr; }
-    .swap, .fold { display: none; }
-    .original { grid-area: orig; border-bottom: 1px solid var(--line); }
-    .check[data-swap] .original { visibility: visible; pointer-events: auto; }
+    .body, .folded .body { grid-template-rows: auto 1fr 42%; }
+    .fold { display: none; }
+    .editing .fold { display: flex; }
     .folded .side-body { display: flex; }
   }
-  /* Correcting upright (not three abreast): the list folded, the music's room
-     half the screen; 70 % of the body less half the screen is what is left. */
-  @media (min-width: 700px) and (orientation: portrait) and (max-width: 1279px), (min-width: 700px) and (orientation: portrait) and (max-height: 820px) {
-    .editing .fold { display: flex; }
-    .check.editing:not(.list-open) .body { grid-template-rows: 30% 1fr fit-content(min(42%, calc(70% - 50vh - 2px))); }
-    .editing:not(.list-open) .side-body :global(section.list) { display: none; }
-    .editing:not(.list-open) .side-body :global(section.top) { flex: 1 1 auto; max-height: none; border-bottom: 0; }
-  }
-  /* Lying down: the original and the reading in one place, the sidebar right. */
+  /* Lying down: the sidebar right. */
   @media (min-width: 700px) and (orientation: landscape) {
-    .body { grid-template: "swap side" auto "main side" 1fr / 1fr clamp(320px, 34vw, 440px); }
+    .body, .folded .body { grid-template: "swap side" auto "main side" 1fr / 1fr clamp(320px, 34vw, 440px); }
     .side { border-top: 0; border-left: 1px solid var(--line); }
     .fold { display: none; }
     .folded .side-body { display: flex; }
-  }
-  /* Room for all three side by side. */
-  @media (min-width: 1280px) and (min-height: 821px) {
-    .body { grid-template: "orig main side" 1fr / 31% 1fr clamp(340px, 29vw, 460px); }
-    .swap { display: none; }
-    .original { grid-area: orig; border-right: 1px solid var(--line); }
-    .check[data-swap] .original { visibility: visible; pointer-events: auto; }
   }
 </style>

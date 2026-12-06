@@ -388,10 +388,13 @@ if (!old) {
     const tapOriginalAtBar = async (measure) => {
       const box = drawnBoxes(12).P1[String(measure)];
       if (!box) { console.log(`     the original has no box for bar ${measure + 1}`); return; }
+      // (the original and the reading share one place at every size: the original is shown first)
+      await page.locator('[data-swap-to="original"]').tap(); await settle(200);
       await page.waitForSelector("[data-scan] .sheet img");
       const r = await page.locator("[data-scan] .sheet").boundingBox();
       await page.touchscreen.tap(r.x + r.width * (box[1] + box[3]) / 2, r.y + r.height * (box[2] + box[4]) / 2);
       await settle();
+      await page.locator('[data-swap-to="reading"]').tap(); await settle(200);
     };
     const historyOf = async (id) => { const got = await call("GET", `/api/pieces/${id}/events?limit=50`); return (got.events ?? got.items ?? got).map((e) => e.line ?? ""); };
     const historyTop = async (n) => (await historyOf(doubted)).slice(0, n);
@@ -412,9 +415,10 @@ if (!old) {
     const entered = await switchTo("check");
     console.log(`     -> check on the piece with doubts: drawn ${entered.drawn}, requests ${entered.requests.join(" ") || "none"}`);
     check("entering Check draws nothing and fetches nothing, its doubts loaded while Play was shown", { drawn: entered.drawn, requests: entered.requests.length }, { drawn: 0, requests: 0 });
-    await page.waitForSelector(".piece [data-scan] img", { timeout: 15000 }).catch(() => {});
-    check("Check shows the original, the music and the doubts together",
-      [await page.locator(".piece [data-scan]").count(), await page.locator(".piece .spot.seen .page").count() > 0, await page.locator(".piece [data-sidebar]").count()], [1, true, 1]);
+    await page.waitForSelector(".piece [data-scan] img", { state: "attached", timeout: 15000 }).catch(() => {});
+    check("Check shows the music and the doubts, the original a press away (never both at once: the owner on beta.5)",
+      [await page.locator(".piece [data-scan]").count(), await page.locator(".piece [data-scan]").isVisible(), await page.locator('.piece [data-swap-to="original"]').isVisible(),
+        await page.locator(".piece .spot.seen .page").count() > 0, await page.locator(".piece [data-sidebar]").count()], [1, false, true, true, 1]);
     await page.screenshot({ path: `${out}/check.png` });
     await page.locator(`[data-sidebar] [data-doubt="${doubts[1].index}"]`).tap(); await settle();
     check("picking a doubt selects its bar on the music", await chosenBar(), doubts[1].measure);

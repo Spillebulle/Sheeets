@@ -140,8 +140,8 @@ try {
   await page.waitForFunction((want) => document.querySelector(".editor")?.getAttribute("data-bar") === want, `0.${C.measure}`, { timeout: 15000 }).catch(() => {});
   check(await page.locator(".editor").getAttribute("data-bar") === `0.${C.measure}`
     && await page.locator(".piece").getAttribute("data-piece-mode") === "check"
-    && await page.locator("[data-scan]").isVisible() && await page.locator(side).isVisible(),
-    `bar ${C.number}: "Correct this bar" edits that bar in Check, the original and the sidebar kept`);
+    && await page.locator('[data-swap-to="original"]').isVisible() && await page.locator(side).isVisible(),
+    `bar ${C.number}: "Correct this bar" edits that bar in Check, the original a press away and the sidebar kept`);
   await shot("editor");
   await page.locator("[data-check-editing]").click();
   await settled();

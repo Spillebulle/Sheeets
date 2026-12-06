@@ -12888,3 +12888,20 @@ always, and the write row fell with the order the switches ran in (580, 371,
 362, 352, 401, 339, 268, server-drawn last). On this PC, interleaved (x1),
 write "As it is" 66-72, "server-drawn" 65-68. The next tablet run, which takes
 turns, will say whether there is anything in it.
+
+### E. The original or the reading, at every size
+
+The owner: "I want both portrait and landscape to have the original/reading
+toggle instead of showing both at the same time." Check's layout
+(`CheckLayout.svelte`) had three shapes: the original 31 % beside the music
+and the sidebar on a screen 1280 x 821 or larger; the original 30 % above the
+music upright from 700 px; the swap only lying smaller and on phones. Now
+every size shows one of the two in the music's place, with the "Original" /
+"Reading" swap above it; the sidebar stays where it was (right when lying,
+under the music when upright, folding to a line under 700 px). Correcting
+upright, the sidebar folds to its top part as on a phone: the music's room
+was 797 of 1280 px in proof-walk (at least half the screen, the ruling on
+review I3). The walks now check, at desk, upright and lying, that the
+original is not shown beside the music, that the swap shows it in the same
+place with the sidebar right or under it, and that mode-switch shows the
+original before tapping a bar on it.
