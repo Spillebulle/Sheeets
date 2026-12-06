@@ -36,11 +36,10 @@
   import type { Op, Preview } from "../../lib/editor";
   import { anchorAt, type PageIndex, type Placed, type Rect as PageRect } from "../../lib/marks";
   import { canvasSize, type Live, type Picked } from "../../lib/pages";
-  import { aspectOf, boxesOf, spanRect } from "../../lib/piece/stack";
+  import { aspectOf, boxesOf, pageSpans, spanRect, svgBoxes, type Span, type Tone } from "../../lib/piece/stack";
   import { boxesOf as rangeBoxes, cmp, headUnder, joined, rowsOf, spotSpan, staffAt, xOf, type Frac, type Range, type Rect } from "../../lib/select";
   import type { Paper } from "../../lib/viewer";
   import { keepPicture, keptPicture } from "../../lib/piece/pictures";
-  import type { Span, Tone } from "../desk/Reading.svelte";
   import MarkArt from "../viewer/MarkArt.svelte";
 
   export type Tap = {
@@ -66,7 +65,9 @@
     onturn?: (by: 1 | -1) => void;
   };
   export type PageMarks = { items: Placed[]; hide: Set<string> | null; ghost: Placed[]; live: Live | null; picked: Picked | null };
-  export type PageTones = { bars: Span[]; look: (b: Span) => { tone: Tone; noted?: boolean }; chosen: number | null };
+  /** Check's colours on the bars, by the page's own (drawn) bars: what is said
+   *  of a span of them, and the bar chosen.  Laid over a flat picture too. */
+  export type PageTones = { look: (b: Span) => { tone: Tone; noted?: boolean }; chosen: number | null };
 
   let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar }: {
     preview: Preview; width: number; paper: Paper; presentation: "dom" | "picture";
@@ -273,10 +274,15 @@
   }
   const rests = $derived(new Set(bars.flatMap((b) => b.events.filter((e) => e.rest).map((e) => e.id))));
 
-  /** The page's bars as the server's index has them, at the size shown. */
+  /** The page's bars as the server's index has them, at the size shown: off
+   *  the page laid out, or on a flat picture worked out from the drawing's
+   *  text (`svgBoxes`), with nothing laid out for it. */
+  const pictureBoxes = $derived(presentation === "picture" && (tones || ontapbar) ? svgBoxes(svg, preview.page) : null);
   const index = $derived(drawn && w ? { pages: preview.pages, width: w, height: h, unit: (drawn.space * 4) / w,
-    boxes: boxesOf(drawn, preview.page, w), numbers: [] as string[] } : null);
-  const toned = $derived(tones && index ? tones.bars.map((span) => {
+    boxes: boxesOf(drawn, preview.page, w), numbers: [] as string[] }
+    : pictureBoxes && w ? { pages: preview.pages, width: w, height: h, unit: pictureBoxes.unit, boxes: pictureBoxes.boxes, numbers: [] as string[] } : null);
+  const spans = $derived(index && (tones || ontapbar) ? pageSpans(index.boxes, through) : []);
+  const toned = $derived(tones && index ? spans.map((span) => {
     const r = spanRect(index.boxes, span.first, index.unit);
     if (!r) return null;
     return { span, ...tones.look(span), on: tones.chosen !== null && span.first <= tones.chosen && tones.chosen <= span.last,
@@ -291,7 +297,7 @@
     const r = root.getBoundingClientRect();
     const at = anchorAt({ surface: "score", version: "", index, maps: {} }, preview.page, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.width);
     if (at?.surface !== "score") return;
-    const span = tones?.bars.find((s) => s.first <= at.measure && at.measure <= s.last) ?? { first: at.measure, last: at.measure };
+    const span = spans.find((s) => s.first <= at.measure && at.measure <= s.last) ?? { first: at.measure, last: at.measure };
     ontapbar(span, at.staff);
   }
 
@@ -630,14 +636,13 @@
     </svg>
   {/if}
 
-  {#if toned.length}
-    <svg class="tones" viewBox={`0 0 1 ${aspect}`} preserveAspectRatio="none" aria-hidden="true">
-      {#each toned as m (m.span.first)}
-        <rect class={`bar ${m.tone ?? ""}`} class:noted={m.noted} class:on={m.on} data-bar={m.span.first} data-upto={m.span.last} data-tone={m.tone ?? ""}
-          x={m.x} y={m.y} width={m.w} height={m.h} rx="0.004" />
-      {/each}
-    </svg>
-  {/if}
+  <!-- (always there, empty but for Check: Check entered puts nothing new on the page) -->
+  <svg class="tones" viewBox={`0 0 1 ${aspect}`} preserveAspectRatio="none" aria-hidden="true">
+    {#each toned as m (m.span.first)}
+      <rect class={`bar ${m.tone ?? ""}`} class:noted={m.noted} class:on={m.on} data-bar={m.span.first} data-upto={m.span.last} data-tone={m.tone ?? ""}
+        x={m.x} y={m.y} width={m.w} height={m.h} rx="0.004" />
+    {/each}
+  </svg>
 
   <!-- (always there on a page laid out: Edit entered puts nothing new on the page) -->
   {#if edit || presentation === "dom"}

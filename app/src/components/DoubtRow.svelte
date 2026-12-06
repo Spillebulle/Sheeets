@@ -5,8 +5,12 @@
   import { numberOf, taken, type Doubt } from "../lib/doubts";
   import type { Answer } from "../lib/feedback";
 
-  let { doubt, selected, parts = 1, look, scanUrl, pieceId, busy = false, onselect, onstate, oninstrument, onchoose, onlarger, onfix }: {
-    doubt: Doubt; selected: boolean; parts?: number; look: Look | null; scanUrl: string; pieceId: string; busy?: boolean;
+  let { doubt, selected, parts = 1, look, scanUrl, busy = false, waiting = false, choices = true, onselect, onstate, oninstrument, onchoose, onlarger, onfix }: {
+    doubt: Doubt; selected: boolean; parts?: number; look: Look | null; scanUrl: string; busy?: boolean;
+    /** Its choice waits to be sent. */
+    waiting?: boolean;
+    /** The choices are shown in the row when it is selected: false where they stand elsewhere (Check's sidebar, at its top). */
+    choices?: boolean;
     onselect: () => void; onstate: (state: "open" | Answer) => void; oninstrument: (key: string) => void;
     onchoose: (choice: Choice) => void; onlarger: () => void; onfix: () => void;
   } = $props();
@@ -39,11 +43,11 @@
       {#if answered}<span class={`badge ${answered[1]} said`}>{answered[0]}</span>{/if}
     </div>
     <div class="what" class:strong={selected}>{said.title}</div>
-    {#if selected}
+    {#if selected && choices}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div onclick={(e) => e.stopPropagation()}>
         <p class="why">{said.text}</p>
-        <DoubtChoices {doubt} {look} {scanUrl} {pieceId} {busy} {onchoose} {onstate} {oninstrument} {onlarger} {onfix} />
+        <DoubtChoices {doubt} {look} {scanUrl} {busy} {waiting} {onchoose} {onstate} {oninstrument} {onlarger} {onfix} />
         <!-- The reader's own words: for telling the developers, not for answering. -->
         <details class="words">
           <summary>Technical details</summary>

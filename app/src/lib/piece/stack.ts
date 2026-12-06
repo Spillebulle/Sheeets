@@ -101,6 +101,91 @@ export function boxesOf(drawn: Drawn, page: number, width: number): PageIndex["b
   return drawn.staves.map((s) => [page, s.measure, s.row, f(s.left), f(s.right), f(s.ys[0]), f(s.ys[s.ys.length - 1])]);
 }
 
+/** The bars drawn as one: a multi-bar rest is several. */
+export type Span = { first: number; last: number };
+/** What is said about bars, as a colour on them (Check). */
+export type Tone = "good" | "critical" | "unclear" | "doubt" | null;
+
+type Boxes = { boxes: PageIndex["boxes"]; unit: number };
+const LINE = /\sd="M\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*L\s*(-?[\d.]+)[ ,]+(-?[\d.]+)/;
+const TAG = /<(\/?)(svg|g|path)\b([^>]*?)(\/?)>/g;
+const attr = (tag: string, name: string): string | null => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1] ?? null;
+/** The last few pages worked out, by the drawing's text (the same text for a
+ *  page not changed, as `pictures.ts` keys its pictures). */
+const worked = new Map<string, Boxes | null>();
+const WORKED = 24;
+
+/**
+ * A drawn page's staves (as `boxesOf` gives them) read off its drawing's
+ * text, with nothing laid out: what Check colours and taps by on a page
+ * shown as a flat picture.  Laying a page out aside to measure it is a whole
+ * page's layout on the main thread (Task 12, `Page.staffBoxes`); this is the
+ * server's own reading of a page (`viewer.page_boxes`), in the page's own
+ * view box, its margin added, lengths in page widths.  Null for a drawing
+ * with no page view box.
+ */
+export function svgBoxes(svg: string, page: number): Boxes | null {
+  const had = worked.get(svg);
+  if (had !== undefined) {
+    if (!had || !had.boxes.length || had.boxes[0][0] === page) return had;
+    return { ...had, boxes: had.boxes.map((b) => [page, ...b.slice(1)] as PageIndex["boxes"][number]) };
+  }
+  let svgs = 0, width = 0, dx = 0, dy = 0;
+  type Open = { kind: "measure"; n: number; row: number } | { kind: "staff"; ys: number[]; xs: number[] } | { kind: "other" };
+  const open: Open[] = [];
+  const boxes: PageIndex["boxes"] = [];
+  for (const m of svg.matchAll(TAG)) {
+    const [, closing, name, rest, self] = m;
+    if (name === "svg") {
+      if (!closing && ++svgs === 2) width = Number((attr(rest, "viewBox") ?? "").split(/[ ,]+/)[2] ?? 0) || 0;
+      continue;
+    }
+    if (name === "path") {
+      const top = open[open.length - 1];
+      const line = top?.kind === "staff" ? LINE.exec(rest) : null;
+      if (line && top?.kind === "staff") { top.xs.push(Number(line[1]), Number(line[3])); top.ys.push(Number(line[2]), Number(line[4])); }
+      continue;
+    }
+    if (closing) {
+      const done = open.pop(), parent = open[open.length - 1];
+      if (done?.kind === "staff" && parent?.kind === "measure") {
+        if (done.xs.length && width) {
+          const f = (v: number) => v / width;
+          boxes.push([page, parent.n, parent.row, f(Math.min(...done.xs) + dx), f(Math.max(...done.xs) + dx), f(Math.min(...done.ys) + dy), f(Math.max(...done.ys) + dy)]);
+        }
+        parent.row += 1;
+      }
+      continue;
+    }
+    if (self) continue;
+    const cls = (attr(rest, "class") ?? "").split(/\s+/), parent = open[open.length - 1];
+    if (cls.includes("page-margin")) {
+      const t = /translate\(\s*(-?[\d.]+)[ ,]+(-?[\d.]+)/.exec(attr(rest, "transform") ?? "");
+      if (t) { dx = Number(t[1]); dy = Number(t[2]); }
+    }
+    const n = cls.includes("measure") ? /^m-\d+-(\d+)$/.exec(attr(rest, "id") ?? "")?.[1] : undefined;
+    if (n !== undefined) open.push({ kind: "measure", n: Number(n), row: 0 });
+    else if (cls.includes("staff") && parent?.kind === "measure") {
+      // A bar on one line on a staff of five elsewhere keeps the five lines' height.
+      const span = (attr(rest, "data-span") ?? "").split(/\s+/).filter(Boolean).map(Number);
+      open.push({ kind: "staff", ys: span, xs: [] });
+    } else open.push({ kind: "other" });
+  }
+  const heights = boxes.map((b) => b[6] - b[5]).filter((h) => h > 0).sort((a, b) => a - b);
+  const out = width ? { boxes, unit: heights[Math.floor(heights.length / 2)] ?? 0.03 } : null;
+  worked.set(svg, out);
+  while (worked.size > WORKED) worked.delete(worked.keys().next().value!);
+  return out;
+}
+
+/** The bars drawn on a page as spans, in order: a bar runs to the next one
+ *  drawn (a multi-bar rest is drawn as one), the last to `through`, the bar
+ *  after the page. */
+export function pageSpans(boxes: PageIndex["boxes"], through: number): Span[] {
+  const bars = [...new Set(boxes.map((b) => b[1]))].sort((a, b) => a - b);
+  return bars.map((first, k) => ({ first, last: Math.max(first, (bars[k + 1] ?? through) - 1) }));
+}
+
 /** Every staff box of a bar as one rectangle, as `marks.barRect` makes it of
  *  the server's index; `unit` (a staff's height) gives a one-line staff its
  *  height.  Null where the bar is not on the page. */

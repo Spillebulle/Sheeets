@@ -1,5 +1,6 @@
-// Saying which instrument a text means, in a real browser: in the doubts and in
-// the editor.  It changes the piece, so point it at a copy.
+// Saying which instrument a text means, in a real browser: in Check's doubts
+// and in the editor.  It changes the piece, so point it at a copy
+// (`tools/walk-pieces.mjs` makes one, "checked", given a worker token).
 // node tools/instrument-walk.mjs <base-url> <token-file> <piece-with-such-a-doubt> <out-dir>
 import { chromium } from "playwright-core";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -21,10 +22,10 @@ for (const [name, width, height, touch, dark] of [["desk", 1440, 900, false, fal
   const shot = (what) => page.screenshot({ path: `${out}/${name}-${what}.png` });
 
   const asked = (await version()).doubts.find((d) => d.take === "instrument" && d.state === "open");
-  await page.goto(`${base}/#/review/${piece}`);
-  await page.locator(".row.selected").first().waitFor();
-  await page.locator(`[data-doubt="${asked.index}"] .head`).click();        // its name: the middle of an open one is the list
-  const picker = page.locator(".row.selected [data-picker]");
+  await page.goto(`${base}/#/piece/${piece}/check`);
+  await page.locator("[data-sidebar] .rows .row.selected").first().waitFor({ timeout: 30000 });
+  await page.locator(`[data-sidebar] .rows [data-doubt="${asked.index}"]`).click({ position: { x: 40, y: 12 } });
+  const picker = page.locator("[data-sidebar] .top .doubt.on [data-picker]");
   await picker.waitFor({ timeout: 6000 }).catch(async (e) => { await shot('lost'); throw e; });
   await page.waitForTimeout(600);
   await shot("doubt");

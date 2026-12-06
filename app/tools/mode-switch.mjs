@@ -12,7 +12,7 @@
 // changed, and one of 600 bars to turn through.
 //
 // node tools/mode-switch.mjs <base-url> <token-file> <out-dir> [--old] [--cpu N] [--setlist] [--bars N] [--worker <worker-token-file>]
-// (--worker: a piece read with two doubts, for Check's "Correct this bar" into Edit; without it that check is said to be skipped)
+// (--check-only: Check's checks alone, after the switches; --worker: a piece read with three doubts, for Check's doubts, taps, "Correct this bar" and a take; without it those checks are said to be skipped)
 //
 //   --old      drive the 0.6.2 screens (#/view, #/edit, #/review, #/view) and
 //              check nothing: the figures to hold the new screen against
@@ -24,7 +24,7 @@
 // Checks added by later tasks go in the block marked "checks" below.
 import { chromium } from "playwright-core";
 import { readFileSync, mkdirSync } from "node:fs";
-import { caller, madePiece, scannedPiece } from "./walk-pieces.mjs";
+import { boxesWhereNone, caller, drawnBoxes, madePiece, scannedPiece } from "./walk-pieces.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name) => { const at = args.indexOf(name); if (at < 0) return false; args.splice(at, 1); return true; };
@@ -34,6 +34,7 @@ const setlist = flag("--setlist");
 const cpu = Number(option("--cpu", "6"));
 const bars = Number(option("--bars", "160"));
 const workerFile = option("--worker", "");
+const checkOnly = flag("--check-only");      // straight to Check's checks (needs --worker): for working on Check
 const [base, tokenFile, out] = args;
 if (!base || !tokenFile || !out) { console.error("node tools/mode-switch.mjs <base-url> <token-file> <out-dir> [--old] [--cpu N] [--setlist] [--bars N]"); process.exit(2); }
 const token = readFileSync(tokenFile, "utf8").trim();
@@ -47,7 +48,8 @@ const call = async (method, path, body) => {
 const made = caller(base, token);
 const piece = (await madePiece(made, "Mode switch walk", bars)).piece;
 const scanned = (await scannedPiece(made, "Mode switch walk with a scan", bars)).piece;
-const doubted = workerFile && !old ? (await scannedPiece(made, "Mode switch walk with doubts", 12, 3, base, readFileSync(workerFile, "utf8").trim())).piece : null;
+// Three doubts (bars 1, 3 and 5), each offering the second program's bar to take.
+const doubted = workerFile && !old ? (await scannedPiece(made, "Mode switch walk with doubts", 12, 3, base, readFileSync(workerFile, "utf8").trim(), { doubts: [0, 2, 4], second: true })).piece : null;
 const big = bars >= 600 ? piece : (await madePiece(made, "Mode switch walk, 600 bars", 600)).piece;
 let list = null;
 if (setlist) list = (await call("POST", "/api/setlists", { name: "Mode switch walk", items: [{ piece_id: scanned }] })).id;
@@ -61,7 +63,8 @@ const browser = await chromium.launch({ channel: "msedge" });
 const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
 await context.addInitScript((t) => { localStorage.setItem("sheeets.token", t); }, token);
 let page = await context.newPage();
-page.on("pageerror", (e) => console.log("pageerror", e.message));
+const said = (e) => console.log("pageerror", e.message, (e.stack ?? "").split(/\n/).slice(1, 4).map((l) => l.trim()).join(" < "));
+page.on("pageerror", said);
 let cdp = await context.newCDPSession(page);
 let requests = [];
 let asked = [];                               // [when, path] of every request, for the second open
@@ -153,6 +156,18 @@ for (const mode of modes) {
   switches.push(await switchTo(mode));
   await page.screenshot({ path: `${out}/${mode}.png` });
 }
+// Turns, at the same speed: six in Play and six in Check (Page Down, Page
+// Up), each the frame after the key.  Printed, not checked: the gate (a turn
+// in Check within a frame of 0.6.2's) is the tablet's.
+const turnFrames = async () => {
+  const ms = [];
+  for (let k = 0; k < 6; k++) {
+    const key = k % 2 ? "PageUp" : "PageDown";
+    ms.push(await page.evaluate((key) => new Promise((done) => { const began = performance.now(); document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); requestAnimationFrame(() => done(performance.now() - began)); }), key));
+    await page.waitForTimeout(700);
+  }
+  return ms.map(Math.round);
+};
 
 console.log(`${old ? "0.6.2 screens (#/view, #/edit, #/review, #/view)" : "one screen"}, cpu x${cpu}, 800 x 1280, touch, ${bars} bars${setlist ? ", through a set list" : ""}`);
 console.log("switch      frame ms  last change ms  pages drawn  /api/ requests");
@@ -163,16 +178,16 @@ for (const s of switches) {
 
 if (!old) {
   // ---- checks (later tasks add theirs here) ----
-  // TODO(Task 14): Check is left out of this check because its switch still
-  // mounts the 0.6.2 review, which fetches and draws its own pages; Task 14
-  // removes this filter.  Until then its cost is printed on its own line.
-  for (const s of switches.filter((s) => s.mode === "check")) {
-    const pages = s.requests.filter((p) => /\/view\/|\/edit\/preview|\/scan\//.test(p)).length;
-    console.log(`     Check, left out of the next check until Task 14: ${s.drawn} pages drawn, ${pages} page requests, ${s.requests.length} requests in all`);
-  }
-  check("no page is fetched or drawn on a mode change", switches.filter((s) => s.mode !== "check").every((s) => s.requests.filter((p) => /\/view\/|\/edit\/preview|\/scan\//.test(p)).length === 0 && s.drawn === 0), true);
+  check("no page is fetched or drawn on a mode change", switches.every((s) => s.requests.filter((p) => /\/view\/|\/edit\/preview|\/scan\//.test(p)).length === 0 && s.drawn === 0), true);
   check("Play comes back on the page and zoom it left", [await attr(".piece", "data-shown-page"), await attr(".viewer", "data-zoom")], ["3", "150"]);
   check("there is no Save button anywhere", await page.getByRole("button", { name: /^Save/ }).count(), 0);
+  {
+    const inPlay = await turnFrames();
+    await switchTo("check");
+    const inCheck = await turnFrames();
+    await switchTo("play");
+    console.log(`     turn frames ms at x${cpu}, Play: ${inPlay.join(" ")}; Check: ${inCheck.join(" ")}`);
+  }
 
   // Task 9: the old addresses, the kept drawing, Check only with a scan, and
   // how many pages the stand holds.  At full speed: none of these is a time.
@@ -182,6 +197,15 @@ if (!old) {
     await page.waitForFunction(() => location.hash.startsWith("#/piece/") && !!document.querySelector(".piece"), null, { timeout: 15000 }).catch(() => {});
     return page.url();
   };
+  // The device's editor given the version shown: its Python takes two to three
+  // seconds to start on this PC, asking nothing meanwhile, and Edit entered
+  // before it has is laid out in the change (as it always was).
+  const editorStarted = async () => {
+    const version = await attr(".piece", "data-version");
+    for (let t = 0; t < 120 && !asked.some(([, p]) => p === `/api/versions/${version}/edit/desk`); t++) await page.waitForTimeout(250);
+    await page.waitForTimeout(500);
+  };
+  if (checkOnly && doubted) { await checkWalk(); await tidy(); await browser.close(); if (failed) console.log(`${failed} check(s) failed`); process.exit(failed ? 1 : 0); }
   // Reopened (a reload, as a person closing and opening the app): the drawing
   // kept on the device is on the screen before any page is asked of the server.
   const secondOpen = async () => {
@@ -229,36 +253,92 @@ if (!old) {
   const landed = (await go(`#/edit/${scanned}/0`)).endsWith(`#/piece/${scanned}/edit/0`);
   await page.waitForSelector(".piece[data-piece-mode='edit']", { timeout: 15000 }).catch(() => {});
   check("an old link to correct a doubt lands in Edit at its bar, not back in Check", [landed, await attr(".piece", "data-piece-mode")], [true, "edit"]);
-  // Review, Task 12 fix round 1: Check's "Correct this bar" opens Edit at the
-  // doubt's bar every time, not only on the first entry into Edit.
-  if (doubted) {
-    await go(`#/piece/${doubted}/play`);
+  // Task 14: Check on the piece screen, on the piece read with three doubts.
+  if (doubted) await checkWalk();
+  else console.log("     skipped: Check's doubts, taps, \"Correct this bar\" and a take (needs --worker)");
+  // ---- Task 14: Check on the piece screen.  Counts, at full speed.
+  async function checkWalk() {
+    const doubts = [...(await call("GET", `/api/versions/${(await call("GET", `/api/pieces/${doubted}`)).current_version_id}`)).doubts].filter((d) => d.kind === "engines-differ").sort((a, b) => a.measure - b.measure);
+    const settle = (ms = 600) => page.waitForTimeout(ms);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+    const shownBar = () => page.evaluate(() => { const r = (document.querySelector(".viewer") ?? document.body).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    const bring = async () => { if (await buttonOf("edit").count()) return; const m = await shownBar(); await page.touchscreen.tap(m.x, m.y); await settle(); };
+    // The bar selected on the music: the toned box marked chosen (drawn bars, the same as stored ones on a made piece).
+    const chosenBar = async () => { const b = await attr(".spot.seen .tones rect.on", "data-bar"); return b === null ? null : Number(b); };
+    // A tap in the middle of a bar of the original, from where the server says the bar is on it.
+    const tapOriginalAtBar = async (measure) => {
+      const box = drawnBoxes(12).P1[String(measure)];
+      if (!box) { console.log(`     the original has no box for bar ${measure + 1}`); return; }
+      await page.waitForSelector("[data-scan] .sheet img");
+      const r = await page.locator("[data-scan] .sheet").boundingBox();
+      await page.touchscreen.tap(r.x + r.width * (box[1] + box[3]) / 2, r.y + r.height * (box[2] + box[4]) / 2);
+      await settle();
+    };
+    const historyOf = async (id) => { const got = await call("GET", `/api/pieces/${id}/events?limit=50`); return (got.events ?? got.items ?? got).map((e) => e.line ?? ""); };
+    const historyTop = async (n) => (await historyOf(doubted)).slice(0, n);
+    // (where the bars are on the original: the made-up reading has no view of the pages to say)
+    await boxesWhereNone(page, 12);
+    const busyDone = () => page.waitForSelector('.editor[data-busy="false"]', { timeout: 15000 });
+
+    await page.goto(`${base}/#/piece/${doubted}/play`);
+    await page.reload();
     await page.waitForSelector(".piece .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 });
-    await page.waitForTimeout(2500);
-    const barOf = { 0: "0.0", 1: "0.2" };       // the two doubts made up: bars 1 and 3
-    await page.keyboard.press("Alt+2");
-    await page.waitForSelector(".editor:not(.resting)[data-busy='false']", { timeout: 15000 });
-    await page.waitForTimeout(800);
-    await page.keyboard.press("Escape");
+    // Check, the desk's page and the indexes made ready while Play is shown
+    // (F16): until nothing has been asked of the server for two seconds.
+    await bring();
+    // The device's editor started and given the version (its Python takes
+    // seconds to start, with no request while it does), then quiet for 1.5 s.
+    await editorStarted();
+    for (let quiet = 0, seen = asked.length; quiet < 1500; ) { await page.waitForTimeout(250); if (asked.length === seen) quiet += 250; else { quiet = 0; seen = asked.length; } }
+    const entered = await switchTo("check");
+    console.log(`     -> check on the piece with doubts: drawn ${entered.drawn}, requests ${entered.requests.join(" ") || "none"}`);
+    check("entering Check draws nothing and fetches nothing, its doubts loaded while Play was shown", { drawn: entered.drawn, requests: entered.requests.length }, { drawn: 0, requests: 0 });
+    await page.waitForSelector(".piece [data-scan] img", { timeout: 15000 }).catch(() => {});
+    check("Check shows the original, the music and the doubts together",
+      [await page.locator(".piece [data-scan]").count(), await page.locator(".piece .spot.seen .page").count() > 0, await page.locator(".piece [data-sidebar]").count()], [1, true, 1]);
+    await page.screenshot({ path: `${out}/check.png` });
+    await page.locator(`[data-sidebar] [data-doubt="${doubts[1].index}"]`).tap(); await settle();
+    check("picking a doubt selects its bar on the music", await chosenBar(), doubts[1].measure);
+    await tapOriginalAtBar(doubts[2].measure);
+    check("a tap on a bar of the original selects that bar", await chosenBar(), doubts[2].measure);
+    const toned = await page.locator(".spot.seen .tones rect[data-tone='doubt']").count();
+    check("the bars with a doubt to answer are toned on the music", toned >= 3, true);
+
+    // "Correct this bar" turns the editing on at that doubt's bar, each time, in Check.
+    const barOf = { [doubts[0].index]: "0.0", [doubts[1].index]: "0.2" };
     const opened = [];
-    for (let k = 0; k < 2; k++) {
-      await page.keyboard.press("Alt+Shift+Digit3");
-      const link = page.locator(".old a", { hasText: "Correct this bar" }).first();
-      await link.waitFor({ timeout: 15000 });
-      const href = await link.getAttribute("href");
-      // the first time Review's own link; the second, the same link for the other doubt (Review offers the first again)
-      const index = k === 0 ? Number(href.split("/").pop()) : 1 - opened[0][0];
-      if (k === 0) await link.click();
-      else await page.evaluate((to) => { location.hash = to; }, href.replace(/\/\d+$/, `/${index}`));
-      await page.waitForSelector(".piece[data-piece-mode='edit']", { timeout: 15000 });
-      await page.waitForFunction((want) => document.querySelector(".editor")?.getAttribute("data-bar") === want, barOf[index], { timeout: 8000 }).catch(() => {});
-      opened.push([index, await attr(".editor", "data-bar")]);
-      await page.keyboard.press("Escape");        // nothing selected: the next bar is the link's doing
-      await page.waitForTimeout(300);
+    for (const d of [doubts[0], doubts[1]]) {
+      await page.locator(`[data-sidebar] [data-doubt="${d.index}"]`).tap(); await settle(400);
+      await page.locator("[data-sidebar] [data-fix]").first().tap({ timeout: 8000 }).catch(async (e) => { await page.screenshot({ path: `${out}/no-fix.png` }); throw e; });
+      await busyDone();
+      await page.waitForFunction((want) => document.querySelector(".editor")?.getAttribute("data-bar") === want, barOf[d.index], { timeout: 8000 }).catch(() => {});
+      opened.push([d.index, await attr(".editor", "data-bar"), await attr(".piece", "data-piece-mode")]);
+      await page.locator("[data-check-editing]").tap(); await settle();
     }
-    console.log(`     Play -> Edit -> Check -> "Correct this bar" twice: ${opened.map(([i, b]) => `doubt ${i} at ${b}`).join(", ")}`);
-    check("after Edit was entered once, Check's \"Correct this bar\" opens Edit at that doubt's bar, each time", opened.every(([i, b]) => barOf[i] === b), true);
-  } else console.log("     skipped: \"Correct this bar\" into Edit (needs --worker)");
+    console.log(`     "Correct this bar" twice: ${opened.map(([i, b, m]) => `doubt ${i} at ${b} in ${m}`).join(", ")}`);
+    check("Check's \"Correct this bar\" opens the editing at that doubt's bar, each time, staying in Check", opened.every(([i, b, m]) => barOf[i] === b && m === "check"), true);
+
+    // A note written in Check, then the second program's bar taken for bar 5.
+    await tapOriginalAtBar(doubts[2].measure);
+    await page.locator("[data-check-editing]").tap(); await busyDone(); await settle();
+    // (a note of bar 5, the bar the editing opened on: bar 1 is under the original on an upright screen)
+    const head = page.locator(`.spot.desk-row .ink:not(.off) #m-0-${doubts[2].measure} g.note .notehead`).first();
+    const r = await head.boundingBox();
+    await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2); await settle(300);
+    await page.keyboard.press("Delete");
+    await busyDone(); await settle();
+    await page.locator("[data-sidebar] [data-take]").first().tap({ timeout: 10000 }).catch(async (e) => { await page.screenshot({ path: `${out}/no-take.png` }); throw e; });
+    await page.waitForSelector('.piece[data-unsent="0"]', { timeout: 30000 }).catch(() => {});
+    for (let t = 0; t < 40 && !/took /.test((await historyTop(1))[0] ?? ""); t++) await settle(250);
+    const top = await historyTop(2);
+    console.log(`     history: ${top.join(" / ")}`);
+    check("a choice is made after the note just written, on top of it", [/^Bar \d+: took /.test(top[0] ?? ""), /^Saved 1 change/.test(top[1] ?? "")], [true, true]);
+    await page.screenshot({ path: `${out}/check-took.png` });
+    await page.locator("[data-check-editing]").tap(); await settle();
+    check("an old proofreading link lands in Check", (await go(`#/proof/${scanned}`)).endsWith(`#/piece/${scanned}/check`), true);
+    check("an old review link lands in Check", (await go(`#/review/${scanned}`)).endsWith(`#/piece/${scanned}/check`), true);
+  }
+
   check("on a 600-bar piece the stand keeps at most six pages in the document", await countPagesWhileTurning(big, 20), { most: 6 });
 
   // Task 9 fix round 1.  A set list of three opens one drawing and lays one
@@ -269,6 +349,9 @@ if (!old) {
   await page.reload();
   await page.waitForSelector(".piece .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 });
   await page.waitForTimeout(3000);
+  // (the editor's Python can take longer to start than that: its first request, then 1.5 s for a second)
+  for (let t = 0; t < 120 && !requests.some((p) => p.endsWith("/edit/desk")); t++) await page.waitForTimeout(250);
+  await page.waitForTimeout(1500);
   const desks = requests.filter((p) => p.endsWith("/edit/desk"));
   const drawnOf = requests.filter((p) => /\/edit\/preview$/.test(p)).map((p) => p.split("/")[3]);
   console.log(`     set list of three: ${await attr(".piece", "data-drawings")} drawing(s), edit/desk ${desks.length}, previews of ${[...new Set(drawnOf)].map((v) => versions.indexOf(v)).join(",") || "none"}, indexes ${requests.filter((p) => p.includes("/view/")).length}`);
@@ -295,6 +378,7 @@ if (!old) {
     await page.reload();
     await page.waitForSelector(".piece .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 });
     await page.waitForTimeout(2500);                // the desk's page made ready after the turns stop
+    await editorStarted();
   };
   const showOriginal = async () => { await barShown(); await page.getByRole("button", { name: "Scan", exact: true }).tap(); await page.waitForSelector(".piece .spot.seen img, .piece .spot.seen canvas", { timeout: 15000 }).catch(() => {}); await page.waitForTimeout(2500); };
   const inEdit = async () => {
@@ -373,7 +457,7 @@ if (!old) {
     await app.addInitScript(([t, b]) => { window.__TAURI_INTERNALS__ = { invoke: async () => null, transformCallback: () => 0 }; localStorage.setItem("sheeets.token", t); localStorage.setItem("sheeets.server", b); }, [token, base]);
     page = await app.newPage();
     cdp = await app.newCDPSession(page);
-    page.on("pageerror", (e) => console.log("pageerror", e.message));
+    page.on("pageerror", said);
     await open(scanned);
     await cut(true); await writeOneNote(); await page.reload();
     await page.waitForSelector(".piece", { timeout: 15000 }); await page.waitForTimeout(1500);

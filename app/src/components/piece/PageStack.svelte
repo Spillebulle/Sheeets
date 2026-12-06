@@ -6,7 +6,7 @@
   import type { Paper } from "../../lib/viewer";
   import type { Preview } from "../../lib/editor";
   import type { PageMarks, PageTones, SheetEditProps } from "./Page.svelte";
-  import type { Span } from "../desk/Reading.svelte";
+  import type { Span } from "../../lib/piece/stack";
 
   /** What the mode puts on one leaf, and how large it is. */
   export type PageExtras = {
@@ -76,7 +76,7 @@
   import ScanLeaf from "./ScanLeaf.svelte";
   import Page from "./Page.svelte";
 
-  let { drawing, arrangement, leaves, list, screen, half, fold, zoom, deskZoom = $bindable(1), perPage, onturn, desk: deskPage = null, inset = null }: {
+  let { drawing, arrangement, leaves, list, screen, half, fold, zoom, deskZoom = $bindable(1), perPage, onturn, desk: deskPage = null, inset = null, check = false }: {
     /** The drawing of the entry shown; none for a piece not read yet (its pages are the original's). */
     drawing: Drawing | null; arrangement: Arrangement; leaves: Leaf[]; list: number[][]; screen: number; half: boolean;
     /** How far down the stage a half turn cuts, in px; null while no page is half turned. */
@@ -90,8 +90,13 @@
     onturn?: (by: 1 | -1) => void;
     /** The desk's page, in the document in both arrangements (see above). */
     desk?: DeskPage | null;
-    /** How far in from the top and the bottom of the stage the desk's box is (Edit's bar and tools). */
-    inset?: { top: number; bottom: number } | null;
+    /** How far in from each side of the stage the box is: the desk's (Edit's
+     *  bar and tools), and in Check the room between the original and the
+     *  sidebar, in both arrangements. */
+    inset?: { top: number; bottom: number; left?: number; right?: number } | null;
+    /** Check: the stand's pages, one a screen, in the room it leaves the
+     *  music, scrolled by a finger, with Play's markings not shown. */
+    check?: boolean;
   } = $props();
 
   let box: HTMLDivElement | undefined = $state();
@@ -382,8 +387,9 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="stage" class:desk class:fits class:tall bind:this={box} bind:clientWidth={stageW} bind:clientHeight={stageH} data-scroll-box
-  style:top={desk && inset ? `${inset.top}px` : null} style:bottom={desk && inset ? `${inset.bottom}px` : null}
+<div class="stage" class:desk class:fits class:tall class:check bind:this={box} bind:clientWidth={stageW} bind:clientHeight={stageH} data-scroll-box
+  style:top={(desk || check) && inset ? `${inset.top}px` : null} style:bottom={(desk || check) && inset ? `${inset.bottom}px` : null}
+  style:left={check && inset?.left ? `${inset.left}px` : null} style:right={check && inset?.right ? `${inset.right}px` : null}
   data-arrangement={arrangement} onpointerdown={handOn("down")} onpointermove={handOn("move")} onpointerup={handOn("up")}
   onpointercancel={handOn("cancel")} onpointerleave={() => { if (desk) page()?.leave(); }}>
   <!-- The desk's page, in a room of its own beside the stand's: see the style. -->
@@ -486,6 +492,12 @@
      taking it off restyled the 5,541 elements of the page at the change
      (Task 12). */
   .stage:not(.desk) .spot.desk-row { translate: none; opacity: 0; }
+  /* Check: the page shown is read down by a finger in the room it has (its
+     pictures hold a handful of elements, so this restyles little), and
+     what Play draws over its pages is not shown: kept, so that Play comes
+     back with nothing put on its pages. */
+  .stage.check:not(.desk) > .room { touch-action: pan-x pan-y; }
+  .stage.check :global(.marks) { display: none; }
   .paper.waiting { background: #FFFFFF; box-shadow: 0 1px 8px rgba(0, 0, 0, .35); }
   .paper.waiting.warm { background: #F4ECD8; }
   .paper.waiting.night { background: #0E0F12; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08); }

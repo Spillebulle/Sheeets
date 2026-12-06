@@ -3,32 +3,48 @@
   // and Check (the one-screen plan).  It holds the piece (`Entries`), the one
   // set of pages (`PageStack`), the stand (`Stand`), which stays mounted in
   // every mode so that Play comes back where it was, and Edit (`EditSurface`,
-  // on the desk's page), kept once it is opened.  Changing mode replaces the
-  // address and mounts nothing of the page: no fetch, no redraw.  The desk's
-  // page is drawn and laid out, hidden, while Play shows the stand, so that
-  // Edit only shows it.
+  // on the desk's page), kept once it is opened, and Check (`CheckLayout`
+  // round the stand's pages, `Checking` for what it does), made ready while
+  // Play shows.  Changing mode replaces the address and mounts nothing of the
+  // page: no fetch, no redraw.  The desk's page is drawn and laid out,
+  // hidden, while Play shows the stand, so that Edit only shows it.
   //
-  // Until Task 14 the 0.6.2 doubts screen opens over it for Check, under
-  // this screen's bar.
+  // Check shows the stand's own pages, flat pictures, one a screen, in the
+  // room between the original and the sidebar; its "Correct" switch turns
+  // Edit on in that room, on the desk's page, the original and the sidebar
+  // kept (the one-screen plan: "Check's editing is a switch inside Check").
   import { tick, untrack } from "svelte";
+  import { ChevronLeft, ChevronRight, FileMusic } from "@lucide/svelte";
   import { api, go, replaceRoute } from "../lib/client.svelte";
   import { offer, until } from "../lib/measure.svelte";
   import { relative } from "../lib/time";
   import { loadBookmark, saveBookmark } from "../lib/viewer";
+  import { toAnswer, marksOn } from "../lib/choices";
+  import type { Doubt } from "../lib/doubts";
+  import { draftIndex, type Bar } from "../lib/editor";
+  import { columnState, onScan, partOfStaff, type ScanBoxes } from "../lib/feedback";
+  import { Scans } from "../lib/pages";
+  import { Checking } from "../lib/piece/checking.svelte";
   import { Editing } from "../lib/piece/editing.svelte";
+  import type { Entry } from "../lib/piece/entries.svelte";
+  import { forgetPictures } from "../lib/piece/pictures";
+  import { spanRect, svgBoxes, type Span, type Tone } from "../lib/piece/stack";
+  import type { Piece as PieceRow } from "../lib/types";
   import type { EditSession } from "../lib/piece/editsession.svelte";
   import { Entries } from "../lib/piece/entries.svelte";
   import { centreOf, deskPage, deskZoomOf, scrollFor, storedOf, type PlayPlace } from "../lib/piece/handover";
   import { modeKey, modesFor, settledMode } from "../lib/piece/modes";
   import { addressOf, type Mode, type PieceRoute } from "../lib/piece/route";
   import Ask from "../components/edit/Ask.svelte";
+  import CheckLayout, { type Hole } from "../components/piece/CheckLayout.svelte";
+  import CheckSidebar from "../components/piece/CheckSidebar.svelte";
+  import SaidPanel from "../components/piece/SaidPanel.svelte";
   import EditSurface from "../components/piece/EditSurface.svelte";
   import type { Side } from "../components/piece/EditPanels.svelte";
   import MoreMenu from "../components/piece/MoreMenu.svelte";
   import PageStack from "../components/piece/PageStack.svelte";
   import PieceBar from "../components/piece/PieceBar.svelte";
   import Stand from "../components/piece/Stand.svelte";
-  import Review from "./Review.svelte";
 
   let { route }: { route: PieceRoute } = $props();
 
@@ -51,6 +67,11 @@
   /** The page of the reading the desk shows, or will when Edit is entered. */
   let deskAt = $state(1);
   let session = $state.raw<EditSession | null>(null);
+  // Check's editing switch, the music's room Check leaves, and the bar the
+  // selection is in while editing there (the sidebar shows its facts).
+  let checkEditing = $state(false);
+  let hole = $state<Hole | null>(null);
+  let editedBar = $state.raw<Bar | null>(null);
 
   const at = $derived(stand?.place().entry ?? 0);
   const entry = $derived(entries.list[at] ?? null);
@@ -63,8 +84,19 @@
   // list's entry is Play until it is here.
   const mode = $derived<Mode>(piece ? settledMode(route.mode, piece) : opened.kind === "piece" ? route.mode : "play");
   const pieceId = $derived(piece?.id ?? (opened.kind === "piece" ? opened.pieceId : ""));
+  const editingInCheck = $derived(mode === "check" && checkEditing);
+  // The stand is told it is in Check through state set by an effect, not by
+  // `mode` itself: its pages depend on it, the entry shown on its pages, and
+  // `mode` on the entry, so a derived would be a cycle (the stack overflowed).
+  let standCheck = $state(false);
+  $effect.pre(() => { const on = mode === "check"; if (on !== untrack(() => standCheck)) standCheck = on; });
   const autosave = $derived(entry ? editing.saves.get(entry.pieceId) ?? null : null);
-  $effect(() => () => { editing.close(); entries.close(); });
+  $effect(() => () => {
+    editing.close(); entries.close();
+    for (const c of checks.values()) { c.checking.close(); c.scans.close(); }
+    // (the stand's pictures kept for a turn back, about 54 MB: carried from Task 12)
+    forgetPictures();
+  });
   const doubt = $derived(route.kind === "piece" ? route.doubt : "");
 
   const addressFor = (to: Mode): string => (route.kind === "piece"
@@ -109,7 +141,7 @@
   });
   $effect(() => {
     const p = place, d = entry?.drawing;
-    if (!p || !d || (mode !== "play" && session)) return;
+    if (!p || !d || ((mode === "edit" || editingInCheck) && session)) return;
     void d.starts; void d.pages;
     let timer: ReturnType<typeof setTimeout> | undefined, idle = 0;
     const ready = () => untrack(() => {
@@ -158,9 +190,10 @@
     untrack(() => {
       if (now === was) return;
       if (was === "play") stand?.leave();
-      if (now === "edit") toDesk();
+      // (Check's editing into Edit: already on the desk, at the page edited)
+      if (now === "edit" && !(was === "check" && checkEditing)) toDesk();
       if (was === "edit") fromDesk(now);
-      if (now === "play" && was === "check") entries.caughtUp(at).catch(() => {});
+      if (was === "check") { checkEditing = false; pin = null; listOpen = false; }
       if (pieceId) void editing.flush(pieceId);
       was = now;
     });
@@ -204,7 +237,7 @@
     const shownPreview = session?.preview ?? null;
     if (shownPreview) deskAt = shownPreview.page;
     const p = stand?.place();
-    if (now !== "play" || left.measure === null || !shownPreview || !p || !entry) return;
+    if (now === "edit" || left.measure === null || !shownPreview || !p || !entry) return;
     const stored = storedOf(shownPreview.origins, left.measure);
     if (p.surface === "score") {
       const page = entry.drawing?.pageOf(left.measure) ?? shownPreview.page;
@@ -225,28 +258,300 @@
     go(entries.setlistId ? `setlists/${entries.setlistId}` : "library");
   }
   function onkeydown(e: KeyboardEvent) {
-    const to = modeKey(e, mode === "edit");
-    if (!to) return;
-    e.preventDefault();
-    onmode(to);
+    const to = modeKey(e, mode === "edit" || editingInCheck);
+    if (to) { e.preventDefault(); onmode(to); return; }
+    // Check's pages turn with the keys a pedal sends; its doubts' keys are the sidebar's.
+    if (mode === "check" && !checkEditing && !e.altKey && !e.ctrlKey && !e.metaKey && (e.key === "PageDown" || e.key === "PageUp")
+      && !(e.target as HTMLElement | null)?.closest("input, textarea, select")) {
+      e.preventDefault();
+      void stand?.turnBy(e.key === "PageDown" ? 1 : -1);
+    }
   }
 
   /** The stand's pages, given the mode's extras for each leaf. */
   const perPage = (leaf: number) => stand!.perPage(leaf);
   const layout = $derived(stand?.layout());
-  // The desk's page: Edit's own while it edits, the drawing's otherwise.
+  // The desk's page: Edit's own while it edits (in Edit, or in Check with
+  // editing on), the drawing's otherwise.
+  const editNow = $derived(mode === "edit" || editingInCheck);
   const desk = $derived(entry?.drawing && stand ? {
-    page: mode === "edit" && session?.preview ? session.preview.page : deskAt, drawing: entry.drawing,
-    preview: mode === "edit" ? session?.preview ?? null : null,
-    extras: { ...stand.deskSize(), edit: mode === "edit" && surface ? surface.editing() : null },
+    page: editNow && session?.preview ? session.preview.page : deskAt, drawing: entry.drawing,
+    preview: editNow ? session?.preview ?? null : null,
+    extras: { ...stand.deskSize(), edit: editNow && surface ? surface.editing() : null },
   } : null);
   const line = $derived(autosave?.line ?? "Saved");
+  /** Where the pages stand: under Edit's bar and over its tools; in Check, in the room it leaves the music. */
+  const stackInset = $derived(mode === "check" && hole
+    ? (checkEditing && inset ? { top: hole.top + inset.top, bottom: hole.bottom + inset.bottom, left: hole.left, right: hole.right } : hole)
+    : inset);
 
-  // The measuring run's mode change: Play and Edit are this screen's.
+  // ------------------------------------------------------------- Check
+  //
+  // One `Checking` per piece, with the original's pages and where its bars
+  // are on them.  Made and loaded (the doubts, the proofreading, the first
+  // doubt's choices, where the bars are on the original, its page shown)
+  // once Play's first page is on the screen and the device is idle, so that
+  // entering Check fetches and draws nothing (F16).
+  type CheckOf = { pieceId: string; checking: Checking; scans: Scans; boxes: ScanBoxes; delivered: string };
+  const checks = new Map<string, CheckOf>();
+  let shownCheck = $state.raw<CheckOf | null>(null);
+  const checking = $derived(shownCheck && entry && shownCheck.pieceId === entry.pieceId ? shownCheck.checking : null);
+  let scanPage = $state(1);
+  let scanUrl = $state("");
+  let pin = $state<{ page: number; x: number; y: number } | null>(null);
+  let listOpen = $state(false);
+  let layoutEl: ReturnType<typeof CheckLayout> | undefined = $state();
+
+  const whenIdle = (work: () => void): (() => void) => {
+    if (typeof requestIdleCallback !== "function") { const t = setTimeout(work, 500); return () => clearTimeout(t); }
+    const id = requestIdleCallback(work, { timeout: 2000 });
+    return () => cancelIdleCallback(id);
+  };
+  $effect(() => {
+    const e = entry, p = piece, canCheck = modes.includes("check"), wanted = mode === "check";
+    if (!e || !p || !e.version || !e.versionId || !canCheck || entries.loading) return;
+    const had = checks.get(e.pieceId);
+    if (had) { untrack(() => { if (shownCheck !== had) { shownCheck = had; void showScan(scanPageFor(had)); } }); return; }
+    // (opened straight into Check it is wanted now; behind Play, once its first page is drawn and the device is idle)
+    if (wanted) { untrack(() => void prepare(e, p)); return; }
+    let undo = () => {};
+    const later = setTimeout(() => { undo = whenIdle(() => untrack(() => { if (entry === e && !checks.has(e.pieceId)) void prepare(e, p); })); }, 500);
+    return () => { clearTimeout(later); undo(); };
+  });
+
+  // Where the bars are on the stand's pages (`svgBoxes`, a scan of the page's
+  // SVG text, cached by it) is worked out in idle time once Check is made
+  // ready, a page at a time: at the first entry into Check it was 36 ms of a
+  // 134 ms frame at x6 (PC profile, 2026-12-06).
+  $effect(() => {
+    const d = entry?.drawing;
+    if (!d || !shownCheck || shownCheck.pieceId !== entry?.pieceId) return;
+    const previews = [...d.shown.values()];
+    let undo = () => {};
+    const next = (k: number) => { if (k < previews.length) undo = whenIdle(() => { svgBoxes(previews[k].svg, previews[k].page); next(k + 1); }); };
+    next(0);
+    return () => undo();
+  });
+
+  async function prepare(e: Entry, p: PieceRow) {
+    const checking = new Checking({ api, piece: p, version: e.version!, autosave: editing.autosaveOf(e.pieceId, e.versionId!),
+      // A version a choice makes reaches Edit's session, the drawing and the
+      // entry through the autosave's own callback (`Editing.versionMade`),
+      // and Checking through the entry (below): handled in one place.
+      onversion: () => {} });
+    const c: CheckOf = { pieceId: e.pieceId, checking, scans: new Scans(api, e.pieceId, p.scan_pages ?? 0), boxes: {}, delivered: e.version!.id };
+    checks.set(e.pieceId, c);
+    if (entry === e) shownCheck = c;
+    await checking.load();
+    const boxes = await api.get<ScanBoxes>(`/api/versions/${checking.versionId}/bars`).catch(() => ({}) as ScanBoxes);
+    const now = { ...c, boxes };
+    checks.set(e.pieceId, now);
+    if (shownCheck === c) shownCheck = now;
+    if (!openLink(now)) {
+      const first = checking.order.find(toAnswer);
+      if (first && checking.selected === null) await checking.pick(first);
+    }
+    if (shownCheck === now) await showScan(scanPageFor(now));
+  }
+
+  /** The doubt or bar a link names (`check/12`, `check/b12.0`), once for each link. */
+  let checkOpened = "";
+  function openLink(c: CheckOf): boolean {
+    const d = route.kind === "piece" && route.mode === "check" ? route.doubt : "";
+    if (!d || d === checkOpened) return false;
+    checkOpened = d;
+    const named = /^\d+$/.test(d) ? c.checking.version.doubts.find((x) => x.index === Number(d)) : undefined;
+    if (named) { void c.checking.pick(named); return true; }
+    const bar = /^b(\d+)\.(\d+)$/.exec(d);
+    const part = bar ? c.checking.feedback?.bars[Number(bar[2])]?.part ?? c.checking.feedback?.bars[0]?.part : undefined;
+    if (bar && part) { c.checking.pickBar({ part, measure: Number(bar[1]), upTo: Number(bar[1]) }); return true; }
+    return false;
+  }
+  $effect(() => {
+    void route;
+    const c = shownCheck;
+    if (c?.checking.feedback && mode === "check") untrack(() => { openLink(c); });
+  });
+
+  // A version made (an edit batch, a choice, a rebase, an undo) reaches the
+  // entry by the autosave's callback; Checking follows it, and is handed its
+  // row when the entry has it: no fetch of its own.  Where the bars are on
+  // the original moves with a choice that puts a bar in or takes one out.
+  $effect(() => {
+    const id = entry?.versionId, c = shownCheck;
+    if (!c || !id || entry?.pieceId !== c.pieceId) return;
+    untrack(() => {
+      if (id === c.checking.versionId) return;
+      c.checking.follow(id);
+      api.get<ScanBoxes>(`/api/versions/${id}/bars`).then((boxes) => {
+        const now = checks.get(c.pieceId);
+        if (now && now.checking.versionId === id) { const next = { ...now, boxes }; checks.set(c.pieceId, next); if (shownCheck === now) shownCheck = next; }
+      }, () => {});
+    });
+  });
+  $effect(() => {
+    const v = entry?.version, c = shownCheck;
+    if (!c || !v || entry?.pieceId !== c.pieceId || v.id === c.delivered) return;
+    untrack(() => { c.delivered = v.id; c.checking.setVersion(v); });
+  });
+
+  /** The page of the original to show: the selected bar's, else the one shown. */
+  function scanPageFor(c: CheckOf): number {
+    const b = c.checking.bar;
+    return (b ? onScan(c.boxes, b.part, b.measure, b.upTo)?.page : null) ?? c.checking.look?.scan?.page ?? scanPage;
+  }
+  let wantedScan = 0;
+  async function showScan(page: number) {
+    const c = shownCheck;
+    if (!c || page < 1) return;
+    wantedScan = page;
+    try {
+      const url = await c.scans.page(page);
+      if (wantedScan !== page || shownCheck !== c) return;
+      scanUrl = url; scanPage = page;
+    } catch (e) { c.checking.error = (e as Error).message; }
+  }
+
+  // The bars of the stand's pages are drawn bars; Checking's are the stored
+  // version's (`Doubt.measure`, `Selected`): `storedOf` and `draftIndex` go
+  // between them, through the drawing's own `origins`.
+  const origins = $derived.by(() => {
+    const d = entry?.drawing;
+    if (!d) return [] as (number | null)[];
+    return (place ? d.now(place.page) : null)?.origins ?? [...d.shown.values()][0]?.origins ?? [];
+  });
+  function toneOf(span: Span): { tone: Tone; noted: boolean } {
+    const c = checking, first = storedOf(origins, span.first);
+    if (!c || first === null) return { tone: null, noted: false };
+    const last = Math.max(first, storedOf(origins, span.last) ?? first), f = c.feedback;
+    const within = (m: number | null) => m !== null && first <= m && m <= last;
+    const states = new Set<string>();
+    if (f) for (let m = first; m <= last; m++) states.add(columnState(f, m));
+    const ds = c.version.doubts.filter((d) => within(d.measure));
+    const tone: Tone = states.has("wrong") || ds.some((d) => d.state === "wrong" || d.state === "suggestion") ? "critical"
+      : states.has("unclear") ? "unclear" : ds.some(toAnswer) ? "doubt" : states.size && !states.has("open") ? "good" : null;
+    const noted = !!f?.remarks.some((r) => r.version_id === f.version_id && within(r.measure));
+    return { tone, noted };
+  }
+  /** A tap on a bar of the reading: that bar, of the part whose staff it fell on. */
+  function tapMusic(span: Span, staff: number) {
+    const c = checking, first = storedOf(origins, span.first);
+    if (!c || first === null) return;
+    const part = (c.feedback ? partOfStaff(c.feedback.bars, staff) : null) ?? c.version.doubts.find((d) => d.part)?.part ?? "P1";
+    pin = null;
+    c.pickBar({ part, measure: first, upTo: Math.max(first, storedOf(origins, span.last) ?? first) });
+  }
+  const chosenDrawn = $derived(checking?.bar ? draftIndex(origins, checking.bar.measure) : null);
+  const checkMarks = $derived(checking && mode === "check" ? { tones: { look: toneOf, chosen: chosenDrawn }, ontapbar: tapMusic } : null);
+
+  // Where the bars are on the original, as rows CheckLayout taps through:
+  // a part's staves counted from the top, as the reading's.
+  const scanRows = $derived.by(() => {
+    const c = shownCheck, bars = checking?.feedback?.bars ?? [];
+    if (!c) return null;
+    const out: [number, number, number, number, number, number, number][] = [];
+    let staff = 0;
+    for (const b of bars) {
+      for (const [m, box] of Object.entries(c.boxes[b.part] ?? {})) out.push([box[0], Number(m), staff, box[1], box[3], box[2], box[4]]);
+      staff += Math.max(1, b.staves);
+    }
+    return out;
+  });
+  function tapOriginal(span: Span, staff: number) {
+    const c = checking;
+    if (!c) return;
+    const part = (c.feedback ? partOfStaff(c.feedback.bars, staff) : null) ?? "P1";
+    pin = null;
+    c.pickBar({ part, measure: span.first, upTo: span.last });
+  }
+  // What is marked on the original's page shown: what the selected doubt is
+  // about, else the selected bar.
+  const scanMarks = $derived.by(() => {
+    const c = checking;
+    if (!c) return [];
+    const look = c.look?.index === c.selected ? c.look : null;
+    const about = look && c.bar && c.version.doubts.find((d) => d.index === c.selected)?.measure === c.bar.measure ? marksOn(look, scanPage) : [];
+    if (about.length) return about;
+    const b = c.bar, at = b && shownCheck ? onScan(shownCheck.boxes, b.part, b.measure, b.upTo) : null;
+    return at && at.page === scanPage ? [at.box] : [];
+  });
+  const pins = $derived((checking?.feedback?.remarks ?? []).filter((r) => r.page === scanPage && r.x !== null));
+  const scanCount = $derived(piece?.scan_pages ?? 0);
+
+  // A bar selected in Check (from the list, the original or the music) is
+  // shown on the original and on the music, turned to if need be.  What was
+  // selected before Check was entered stays where it is: entering draws nothing.
+  let followed = "";
+  $effect(() => {
+    const b = checking?.bar ?? null, inCheck = mode === "check";
+    const key = b ? `${b.part}.${b.measure}.${b.upTo}` : "";
+    if (!inCheck || key === followed) { followed = key; return; }
+    followed = key;
+    untrack(() => showBar(b));
+  });
+  $effect(() => {
+    const look = checking?.look, inCheck = mode === "check";
+    if (!look || !inCheck || look.index !== checking?.selected) return;
+    const page = look.places?.[0]?.page ?? look.scan?.page;
+    untrack(() => { if (page && page !== scanPage) void showScan(page).then(() => tick()).then(() => layoutEl?.showMark()); });
+  });
+  function showBar(b: { part: string; measure: number; upTo: number } | null) {
+    if (!b || !shownCheck || !entry) return;
+    const there = onScan(shownCheck.boxes, b.part, b.measure, b.upTo);
+    void (there && there.page !== scanPage ? showScan(there.page) : Promise.resolve()).then(() => tick()).then(() => layoutEl?.showMark());
+    if (checkEditing) {
+      const m = draftIndex(origins, b.measure), p = Math.max(0, checking?.feedback?.bars.findIndex((x) => x.part === b.part) ?? 0);
+      if (m !== null) void surface?.jumpTo(p, m);
+      return;
+    }
+    const page = entries.pageOfStored(entry, b.measure), p = stand?.place();
+    if (page !== null && p && page !== p.page) stand?.goToBar(at, b.measure);
+    void tick().then(() => tick()).then(() => barInSight(b.measure));
+  }
+  /** Bring a bar of the stand's page shown into sight in Check's room. */
+  function barInSight(stored: number) {
+    const box = stack?.scrollBox(), el = stack?.pageEl(), p = stand?.place(), d = entry?.drawing;
+    const pv = p && d ? d.now(p.page) : null, k = draftIndex(origins, stored);
+    if (!box || !el || !pv || k === null) return;
+    const found = svgBoxes(pv.svg, pv.page), rect = found ? spanRect(found.boxes, k, found.unit) : null;
+    if (!rect) return;
+    const r = el.getBoundingClientRect(), b = box.getBoundingClientRect(), pad = 0.05 * r.width;
+    const top = r.top - b.top + rect.y0 * r.width - pad, bottom = r.top - b.top + rect.y1 * r.width + pad;
+    if (top < 0) box.scrollTop += top; else if (bottom > box.clientHeight) box.scrollTop += Math.min(top, bottom - box.clientHeight);
+  }
+
+  // "Correct": Edit's tools in Check's room, on the desk's page, the original
+  // and the sidebar kept.  "Correct this bar": the same, at that doubt or bar.
+  function setEditing(on: boolean) {
+    if (on === checkEditing) return;
+    if (on) { toDesk(); checkEditing = true; }
+    else { fromDesk("check"); checkEditing = false; if (pieceId) void editing.flush(pieceId); }
+  }
+  function fix(d: Doubt | null) {
+    const b = checking?.bar;
+    setEditing(true);
+    void tick().then(() => {
+      if (d) return surface?.toDoubt(String(d.index));
+      const m = b ? draftIndex(origins, b.measure) : null, p = Math.max(0, checking?.feedback?.bars.findIndex((x) => x.part === b?.part) ?? 0);
+      if (m !== null) return surface?.jumpTo(p, m);
+    });
+  }
+  /** The bar selected, in a few words, for the sidebar folded to one line. */
+  const named = $derived.by(() => {
+    const c = checking, b = c?.bar;
+    if (!c || !b) return "";
+    const n = (m: number) => c.feedback?.bars.find((x) => x.part === b.part)?.numbers[m] ?? String(m + 1);
+    const count = c.order.filter((d) => (d.part === b.part || d.part === null) && d.measure !== null && b.measure <= d.measure && d.measure <= b.upTo).length;
+    return `${b.upTo > b.measure ? `Bars ${n(b.measure)} to ${n(b.upTo)}` : `Bar ${n(b.measure)}`}${count ? ` · ${count} ${count === 1 ? "doubt" : "doubts"}` : ""}`;
+  });
+
+  // The measuring run's mode change: each resolves once the mode is on the screen.
   const deskShown = () => !!document.querySelector(".piece[data-piece-mode='edit'] .spot.desk-row .page:not([data-drawn='0'])");
   const standShown = () => !!document.querySelector(".piece[data-piece-mode='play'] .spot.seen .page:not([data-drawn='0']), .piece[data-piece-mode='play'] .spot.seen .paper canvas");
+  const checkShown = () => !!document.querySelector(".piece[data-piece-mode='check'] [data-check]:not(.resting)")
+    && !!document.querySelector(".piece[data-piece-mode='check'] .spot.seen .page:not([data-drawn='0'])");
   $effect(() => offer({
-    mode: async (to) => { onmode(to); await until(to === "edit" ? deskShown : to === "play" ? standShown : () => true, "The mode change"); },
+    mode: async (to) => { onmode(to); await until(to === "edit" ? deskShown : to === "play" ? standShown : checkShown, "The mode change"); },
     noop: async () => {},
   }));
 </script>
@@ -256,6 +561,7 @@
 {#snippet more(close: () => void)}
   {#if piece}
     <MoreMenu {piece} version={entry?.version ?? null} onclose={close} onsaid={(text) => (said = text)} onerror={(why) => (said = why)}
+      onlist={mode === "check" && checking ? () => (listOpen = true) : undefined}
       ondeleted={() => go(entries.setlistId ? `setlists/${entries.setlistId}` : "library")} />
   {/if}
 {/snippet}
@@ -265,32 +571,79 @@
     tools={play?.tools} more={piece ? more : undefined} overlay={!!play} />
 {/snippet}
 {#snippet editBar(edit: { tools: import("svelte").Snippet; sub: string })}
-  <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={edit.sub || said} {mode} {modes} {onmode} {onback} tools={edit.tools} more={piece ? more : undefined} />
+  {#if mode === "check"}
+    <!-- (Check's editing: the screen's bar is Check's; Edit's tools stand in the music's room) -->
+    <div class="edit-strip">{@render edit.tools()}</div>
+  {:else}
+    <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={edit.sub || said} {mode} {modes} {onmode} {onback} tools={edit.tools} more={piece ? more : undefined} />
+  {/if}
+{/snippet}
+{#snippet checkTools()}
+  <button class="vbtn correct" class:on={checkEditing} aria-pressed={checkEditing} onclick={() => setEditing(!checkEditing)} data-check-editing
+    title={checkEditing ? "Stop correcting: the reading is saved by itself." : "Correct the reading here, with the original beside it."}><FileMusic size={20} strokeWidth={1.75} /><span>Correct</span></button>
+{/snippet}
+{#snippet checkBar()}
+  <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={said || (line === "Saved" ? (checking ? `${checking.left} to answer` : "") : line)} {mode} {modes} {onmode} {onback}
+    tools={checkTools} more={piece ? more : undefined} />
+{/snippet}
+{#snippet original()}
+  {#if scanUrl}<img src={scanUrl} alt={`The original, page ${scanPage}`} draggable="false" />{/if}
+  {#each pins as r (r.id)}<span class="pin" style:left={`${(r.x ?? 0) * 100}%`} style:top={`${(r.y ?? 0) * 100}%`}></span>{/each}
+  {#each scanMarks as m, i (i)}
+    <div class="mark" data-mark style:left={`${m[0] * 100}%`} style:top={`${m[1] * 100}%`} style:width={`${(m[2] - m[0]) * 100}%`} style:height={`${(m[3] - m[1]) * 100}%`}></div>
+  {/each}
+  {#if pin && pin.page === scanPage}<span class="pin new" style:left={`${pin.x * 100}%`} style:top={`${pin.y * 100}%`}></span>{/if}
+{/snippet}
+{#snippet originalPages()}
+  <button class="btn ghost" disabled={scanPage <= 1} onclick={() => showScan(scanPage - 1)} title="The page before." aria-label="The original's page before"><ChevronLeft size={16} strokeWidth={1.5} /></button>
+  <span class="figure">{scanPage} of {scanCount}</span>
+  <button class="btn ghost" disabled={scanPage >= scanCount} onclick={() => showScan(scanPage + 1)} title="The next page." aria-label="The original's next page"><ChevronRight size={16} strokeWidth={1.5} /></button>
+{/snippet}
+{#snippet sidebar()}
+  {#if checking}
+    <CheckSidebar {checking} active={mode === "check"} editing={editingInCheck} {session} bar={editedBar} scanUrl={scanUrl} {scanPage}
+      offline={line.startsWith("Not sent yet")} {pin} onunpin={() => (pin = null)} onfix={fix} />
+  {/if}
 {/snippet}
 
 <div class="piece" data-piece-mode={mode} data-entry={at} data-version={entry?.versionId ?? ""} data-unsent={autosave?.changes ? "1" : "0"} data-save-line={autosave?.line ?? "Saved"}
   data-drawings={entries.list.filter((e) => e.drawing).length}
   data-shown-page={place?.page ?? ""} data-zoom={Math.round((place?.zoom.z ?? 1) * 100)}>
-  <Stand bind:this={stand} {entries} {stack} active={mode === "play"} opens={mode !== "check"} {bar}>
+  <Stand bind:this={stand} {entries} {stack} active={mode === "play"} opens check={standCheck} checkPage={deskAt} {checkMarks} {bar}>
     {#if layout}
-      <PageStack bind:this={stack} drawing={layout.drawing} arrangement={mode === "edit" ? "desk" : "stand"} leaves={layout.leaves} list={layout.list} screen={layout.screen}
-        half={layout.half} fold={layout.fold} zoom={layout.zoom} bind:deskZoom {perPage} {desk} {inset} />
+      <PageStack bind:this={stack} drawing={layout.drawing} arrangement={editNow ? "desk" : "stand"} leaves={layout.leaves} list={layout.list} screen={layout.screen}
+        half={layout.half} fold={layout.fold} zoom={layout.zoom} bind:deskZoom {perPage} {desk} inset={stackInset} check={mode === "check"} />
     {/if}
   </Stand>
 
-  {#if session && autosave && piece && entry?.drawing}
-    <EditSurface bind:this={surface} {session} {autosave} {piece} prefs={entries.prefsAll} active={mode === "edit"} bind:side drawing={entry.drawing}
-      sheet={() => stack?.deskSheetOf() ?? null} page={deskAt} {doubt} hasCheck={modes.includes("check")} bind:zoom={deskZoom} bind:inset head={editBar} {onmode}
-      onsave={() => void editing.flush(pieceId)} />
-  {:else if mode === "edit"}
-    <div class="over">{@render editBar({ tools: noTools, sub: "" })}<p class="gate">Opening…</p></div>
-  {/if}
+  <!-- Edit's room: the screen, or in Check with editing on, the music's room -->
+  <div class="edit-room" style:top={editingInCheck && hole ? `${hole.top}px` : null} style:left={editingInCheck && hole ? `${hole.left}px` : null}
+    style:right={editingInCheck && hole ? `${hole.right}px` : null} style:bottom={editingInCheck && hole ? `${hole.bottom}px` : null}>
+    {#if session && autosave && piece && entry?.drawing}
+      <EditSurface bind:this={surface} {session} {autosave} {piece} prefs={entries.prefsAll} active={editNow} bind:side drawing={entry.drawing}
+        sheet={() => stack?.deskSheetOf() ?? null} page={deskAt} {doubt} hasCheck={modes.includes("check")} bind:zoom={deskZoom} bind:inset head={editBar} {onmode}
+        onbar={(b) => (editedBar = b)} onsave={() => void editing.flush(pieceId)} />
+    {:else if editNow}
+      <div class="over">{@render editBar({ tools: noTools, sub: "" })}<p class="gate">Opening…</p></div>
+    {/if}
+  </div>
 
-  {#if mode === "check" && pieceId}
-    <div class="over">
-      {@render bar(null)}
-      <div class="old"><Review {pieceId} /></div>
+  {#if shownCheck && checking}
+    <CheckLayout bind:this={layoutEl} active={mode === "check"} head={checkBar} scan={scanCount ? original : null} tools={originalPages} {sidebar}
+      boxes={scanRows} page={scanPage} {named} ontapbar={tapOriginal} onplace={(at) => (pin = { page: scanPage, ...at })} bind:hole />
+  {:else if mode === "check"}
+    <div class="over">{@render checkBar()}<p class="gate">Opening…</p></div>
+  {/if}
+  {#if mode === "check" && !checkEditing && place}
+    <div class="check-pages" style:right={`${(hole?.right ?? 0) + 14}px`} style:bottom={`${(hole?.bottom ?? 0) + 12}px`}>
+      <button class="vbtn small" disabled={place.page <= 1} onclick={() => stand?.turnBy(-1)} title="The page before (Page Up)." aria-label="Previous page"><ChevronLeft size={20} strokeWidth={1.75} /></button>
+      <span class="figure">{place.page} of {entry?.drawing?.pages || 1}</span>
+      <button class="vbtn small" disabled={place.page >= (entry?.drawing?.pages || 1)} onclick={() => stand?.turnBy(1)} title="The next page (Page Down)." aria-label="Next page"><ChevronRight size={20} strokeWidth={1.75} /></button>
     </div>
+  {/if}
+  {#if listOpen && checking && mode === "check"}
+    <SaidPanel {checking} onclose={() => (listOpen = false)} onpage={(page) => { listOpen = false; void showScan(page); }}
+      onpick={(part, measure) => { listOpen = false; checking.pickBar({ part, measure, upTo: measure }); }} />
   {/if}
   {#if said && mode === "play"}<button class="said" onclick={() => (said = "")}>{said}</button>{/if}
   {#if editing.asking}
@@ -307,12 +660,19 @@
 
 <style>
   .piece { position: fixed; inset: 0; z-index: 40; background: var(--backdrop); }
-  /* The 0.6.2 doubts screen fills the room under the bar: a transformed box
-     is what its fixed position is measured from.  Its own way to the other
-     screens is this bar's now. */
   .over { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--backdrop); }
-  .old { position: relative; flex: 1; min-height: 0; transform: translateZ(0); }
-  .old :global(.modes) { display: none; }
+  .edit-room { position: absolute; inset: 0; pointer-events: none; }
+  .edit-strip { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-height: 54px; padding: 4px 8px; background: var(--chrome); border-bottom: 1px solid var(--line); }
+  /* Check's pages, turned from a pill over the music's room, as Edit's are. */
+  /* Under Check's own layer (25): seen through its room, and under its larger view. */
+  .check-pages { position: absolute; z-index: 24; display: flex; align-items: center; gap: 2px; padding: 3px 5px; border-radius: 999px;
+    background: var(--popover); border: 1px solid var(--line-popover); box-shadow: var(--shadow-float); color: var(--text-muted); }
+  /* What is marked on the original: the bar chosen, and remarks pinned to it. */
+  .mark { position: absolute; pointer-events: none; border-radius: 3px; border: 2px solid var(--accent); background: color-mix(in oklab, var(--accent) 14%, transparent); }
+  .pin { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; pointer-events: none;
+    border: 2px solid var(--caution); background: color-mix(in oklab, var(--caution) 30%, transparent); }
+  .pin.new { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 30%, transparent); }
+  img { display: block; width: 100%; height: auto; }
   .gate { flex: 1; margin: 0; display: grid; place-content: center; color: var(--text-muted); }
   .said { position: absolute; left: 50%; transform: translateX(-50%); bottom: 14px; z-index: 9; max-width: calc(100% - 24px); padding: 10px 16px;
     border-radius: 999px; border: 1px solid var(--line-popover); background: var(--popover); color: var(--text); font: var(--text-control) var(--font-ui); cursor: pointer; }
@@ -320,15 +680,17 @@
   /* What Play puts over its pages is Play's alone. */
   .piece :global(.viewer.resting > .pill) { display: none; }
 
-  /* (the 0.6.2 screen under the bar keeps its own) */
-  .piece :global(.vbtn:not(.old .vbtn)) { flex: none; min-width: 48px; height: 48px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--r-tool);
+  .piece :global(.vbtn) { flex: none; min-width: 48px; height: 48px; padding: 0 10px; border: 1px solid transparent; border-radius: var(--r-tool);
     background: transparent; color: var(--text); display: inline-flex; align-items: center; justify-content: center; gap: 8px;
     font: 600 var(--text-body) var(--font-ui); cursor: pointer; text-decoration: none; }
-  .piece :global(.vbtn:not(.old .vbtn):hover) { background: var(--control-hover); }
-  .piece :global(.vbtn.on:not(.old .vbtn)) { background: var(--control-active); color: var(--text-strong); border-color: var(--accent-dim); }
-  .piece :global(.vbtn.solid:not(.old .vbtn)) { background: var(--accent); color: var(--accent-ink); padding: 0 18px; }
-  .piece :global(.vbtn.text:not(.old .vbtn)) { padding: 0 14px; border-color: var(--line); font-weight: 500; }
-  .piece :global(.vbtn.danger:not(.old .vbtn)) { color: var(--critical); }
-  .piece :global(.vbtn.small:not(.old .vbtn)) { min-width: 44px; height: 44px; }
-  .piece :global(.vbtn:not(.old .vbtn):disabled) { opacity: .35; cursor: not-allowed; }
+  .piece :global(.vbtn:hover) { background: var(--control-hover); }
+  .piece :global(.vbtn.on) { background: var(--control-active); color: var(--text-strong); border-color: var(--accent-dim); }
+  .piece :global(.vbtn.solid) { background: var(--accent); color: var(--accent-ink); padding: 0 18px; }
+  .piece :global(.vbtn.text) { padding: 0 14px; border-color: var(--line); font-weight: 500; }
+  .piece :global(.vbtn.danger) { color: var(--critical); }
+  .piece :global(.vbtn.small) { min-width: 44px; height: 44px; }
+  /* Selected is the neutral control fill (house style). */
+  .piece .vbtn.correct.on { background: var(--control); border-color: transparent; }
+  @media (max-width: 700px) { .correct span { display: none; } }
+  .piece :global(.vbtn:disabled) { opacity: .35; cursor: not-allowed; }
 </style>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The larger look at one doubt: the bar of the scan across the top, the
+  // The larger look at one doubt: the bar of the original across the top, the
   // versions of it side by side below.  It stays open from doubt to doubt,
   // so a list can be gone through here with the number keys alone.
   import { ChevronLeft, ChevronRight, X } from "@lucide/svelte";
@@ -9,8 +9,8 @@
   import { numberOf, type Doubt } from "../lib/doubts";
   import type { Answer } from "../lib/feedback";
 
-  let { doubt, look, scanUrl, pieceId, busy = false, left, onchoose, onstate, oninstrument, onmove, onclose, onfix }: {
-    doubt: Doubt; look: Look | null; scanUrl: string; pieceId: string; busy?: boolean; left: number;
+  let { doubt, look, scanUrl, busy = false, left, onchoose, onstate, oninstrument, onmove, onclose, onfix }: {
+    doubt: Doubt; look: Look | null; scanUrl: string; busy?: boolean; left: number;
     onchoose: (choice: Choice) => void; onstate: (state: "open" | Answer) => void; oninstrument: (key: string) => void;
     onmove: (by: 1 | -1) => void; onclose: () => void; onfix: () => void;
   } = $props();
@@ -33,7 +33,7 @@
       <button class="btn ghost nav" onclick={onclose} title="Close (Esc)" aria-label="Close"><X size={20} strokeWidth={1.5} /></button>
     </header>
     <div class="body">
-      <DoubtChoices {doubt} {look} {scanUrl} {pieceId} {busy} {onchoose} {onstate} {oninstrument} {onfix} large />
+      <DoubtChoices {doubt} {look} {scanUrl} {busy} {onchoose} {onstate} {oninstrument} {onfix} large />
     </div>
   </div>
 </div>

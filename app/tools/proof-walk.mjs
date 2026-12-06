@@ -1,10 +1,12 @@
-// Proofreading and the doubts in a real browser: the page is the viewer's, a
-// bar is called right, wrong, put right in the editor, and the way back is to
-// the same place.  It says things about the piece and saves an edit of it, so
-// point it at a copy.
+// Proofreading and the doubts in Check, on the piece's own screen, in a real
+// browser: the page is Play's own, a bar is called right, wrong, put right in
+// place, and the doubts are on the same page.  It says things about the piece
+// and saves an edit of it, so point it at a copy (`tools/walk-pieces.mjs`
+// makes one, "checked", given a worker token).
 // node tools/proof-walk.mjs <base-url> <token-file> <piece-with-scan-and-doubts> <out-dir> [desk|upright|lying]
 import { chromium } from "playwright-core";
 import { mkdirSync, readFileSync } from "node:fs";
+import { boxesWhereNone } from "./walk-pieces.mjs";
 
 const [base, tokenFile, piece, out, only] = process.argv.slice(2);
 const token = readFileSync(tokenFile, "utf8").trim();
@@ -21,101 +23,106 @@ for (const [name, [width, height, touch]] of Object.entries(SIZES)) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: touch ? 2 : 1, hasTouch: touch, isMobile: touch, colorScheme: name === "lying" ? "dark" : "light" });
   await context.addInitScript((t) => localStorage.setItem("sheeets.token", t), token);
   const page = await context.newPage();
+  await boxesWhereNone(page, 40);
   page.on("pageerror", (e) => { bad++; console.log("pageerror", e.message); });
   const shot = (what) => page.screenshot({ path: `${out}/${name}-${what}.png` });
   const paper = async (of) => { const r = await page.locator(of).first().boundingBox(); return { width: Math.round(r.width), height: Math.round(r.height) }; };
-  const reading = () => page.locator("[data-reading]");
   const settled = () => page.waitForTimeout(500);
+  const shown = ".spot.seen .page";
+  const rects = ".spot.seen .tones rect[data-bar]";
+  const chosen = () => page.locator(".spot.seen .tones rect.on").first().getAttribute("data-bar").catch(() => null);
+  const press = async (locator) => { if (touch) await locator.tap(); else await locator.click(); };
 
-  await page.goto(`${base}/#/view/${piece}`);
-  await page.locator(".screen.shown canvas").first().waitFor();
+  await page.goto(`${base}/#/piece/${piece}/play`);
+  await page.locator(`${shown}:not([data-drawn='0'])`).first().waitFor({ timeout: 30000 });
   await page.waitForTimeout(1200);
-  const played = await paper(".screen.shown .paper");
-  const pages = await page.evaluate(() => document.querySelector(".viewer")?.dataset.print);
+  const played = await paper(shown);
 
   // --------------------------------------------------------------- proofread
-  await page.goto(`${base}/#/proof/${piece}`);
-  await page.locator("[data-reading] rect[data-bar]").nth(4).waitFor({ state: "attached" });
+  await page.goto(`${base}/#/piece/${piece}/check`);
+  await page.locator(rects).nth(4).waitFor({ state: "attached", timeout: 30000 });
+  await page.locator("[data-sidebar]").waitFor();
   await settled();
-  const here = await paper("[data-reading] .paper");
-  check(`${name}: the page has the shape it is played in`, Math.abs(here.height / here.width - played.height / played.width) < 0.01, `${JSON.stringify(played)} ${JSON.stringify(here)} ${pages}`);
-  if (name === "upright") check(`${name}: and the size`, Math.abs(here.width - played.width) < 6);
-  await shot("proof");
+  const here = await paper(shown);
+  check(`${name}: the page has the shape it is played in`, Math.abs(here.height / here.width - played.height / played.width) < 0.01, `${JSON.stringify(played)} ${JSON.stringify(here)}`);
+  await shot("check");
   const tap = async (n) => {
-    const rect = page.locator("[data-reading] rect[data-bar]").nth(n);
+    const rect = page.locator(rects).nth(n);
     const bar = Number(await rect.getAttribute("data-bar"));
     await rect.evaluate((r) => r.scrollIntoView({ block: "center" }));
     const at = await rect.boundingBox();
-    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    if (touch) await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
+    else await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
     await settled();
     return bar;
   };
-  const tone = (bar) => page.locator(`[data-reading] rect[data-bar="${bar}"]`).getAttribute("data-tone");
-  const one = await tap(2);
-  check(`${name}: a tap chooses the bar`, (await page.locator("[data-reading] rect.on").getAttribute("data-bar")) === String(one));
-  await shot("proof-bar");
-  const answer = page.locator("[data-ask] .answers button");
+  const tone = (bar) => page.locator(`${rects.replace("[data-bar]", "")}[data-bar="${bar}"]`).getAttribute("data-tone");
+  // (two bars with no doubt, others at each size: a bar marked right at one
+  // size is right on the version the next starts on, and pressing Right again
+  // there keeps it; only a mark made on the version shown is taken back)
+  const [first, second] = { desk: [1, 3], upright: [11, 13], lying: [15, 17] }[name];
+  const one = await tap(first);
+  check(`${name}: a tap chooses the bar`, (await chosen()) === String(one), `${await chosen()} for ${one}`);
+  await shot("bar");
+  const answer = page.locator("[data-sidebar] .top button.big");
   const was = await tone(one);
-  await answer.nth(0).click(); await settled();
+  await press(answer.nth(0)); await settled();
   check(`${name}: "Right" colours it`, (await tone(one)) === (was === "good" ? "" : "good"), `${was} -> ${await tone(one)}`);
-  if (was === "good") { await answer.nth(0).click(); await settled(); }
-  check(`${name}: and the server has it`, (await truth()).right.some((b) => b.measure === one || b[1] === one || JSON.stringify(b).includes(`${one}`)));
-  const two = await tap(3);
-  if ((await tone(two)) !== "critical") { await answer.nth(1).click(); await settled(); }
+  if (was === "good") { await press(answer.nth(0)); await settled(); }
+  check(`${name}: and the server has it`, (await truth()).right.some((b) => b[1] === one));
+  const two = await tap(second);
+  if ((await tone(two)) !== "critical") { await press(answer.nth(1)); await settled(); }
   check(`${name}: "Wrong" colours it`, (await tone(two)) === "critical");
 
-  // ---------------------------------------------------- put right in the editor
+  // ------------------------------------------------- put right, in Check
   const version = (await get(`/api/pieces/${piece}`)).current_version_id;
-  await page.locator("[data-fix]").click();
-  await page.locator('.editor[data-busy="false"] [data-page] g.measure').first().waitFor();
-  await page.waitForTimeout(900);
-  check(`${name}: "Correct it" opens the editor at the bar, with the scan`, new RegExp(`/edit/${piece}/b${two}\\.0$`).test(page.url()) && (await page.locator(".editor [data-scan]").count()) === 1 && (await page.locator(".editor .over rect.range").count()) > 0);
-  const edited = await paper(".editor [data-page]");
-  check(`${name}: it is the same page`, Math.abs(edited.height / edited.width - here.height / here.width) < 0.01, JSON.stringify(edited));
+  await press(page.locator("[data-sidebar] [data-fix-bar]"));
+  await page.locator('.editor[data-busy="false"]').waitFor({ timeout: 30000 });
+  await page.waitForFunction((want) => document.querySelector(".editor")?.getAttribute("data-bar") === want, `0.${two}`, { timeout: 8000 }).catch(() => {});
+  check(`${name}: "Correct this bar" edits the bar in Check, with the original and the sidebar`,
+    (await page.locator(".editor").getAttribute("data-bar")) === `0.${two}` && (await page.locator(".piece").getAttribute("data-piece-mode")) === "check"
+      && (await page.locator("[data-sidebar]").isVisible()), await page.locator(".editor").getAttribute("data-bar"));
   await shot("correct");
   await page.keyboard.press("Delete");
+  await page.locator('.editor[data-busy="false"]').waitFor();
   await page.waitForTimeout(900);
-  await page.locator(".editor .vbtn.solid").click();
-  await page.waitForFunction(() => location.hash.startsWith("#/proof/"), null, { timeout: 15000 });
-  await page.locator("[data-reading] rect[data-bar]").first().waitFor({ state: "attached" });
-  await settled();
-  const made = (await get(`/api/pieces/${piece}`)).current_version_id;
-  check(`${name}: saving makes a version and goes back`, made !== version && (await reading().getAttribute("data-version")) === made);
-  check(`${name}: to the same page, where the bar is the one that was corrected`, (await page.locator(`[data-reading] rect[data-bar="${two}"]`).count()) === 1 || (await reading().getAttribute("data-page")) === "1", await reading().getAttribute("data-page"));
-  await page.locator("[data-list]").click(); await settled();
+  await press(page.locator("[data-check-editing]"));
+  await page.waitForSelector('.piece[data-unsent="0"]', { timeout: 30000 });
+  let made = version;
+  for (let t = 0; t < 40 && made === version; t++) { await page.waitForTimeout(250); made = (await get(`/api/pieces/${piece}`)).current_version_id; }
+  await page.waitForFunction((v) => document.querySelector(".piece")?.getAttribute("data-version") === v, made, { timeout: 15000 }).catch(() => {});
+  check(`${name}: the edit is saved as a version and the screen is on it`, made !== version && (await page.locator(".piece").getAttribute("data-version")) === made);
+  check(`${name}: Correct turned off, the corrected bar still chosen`, (await page.locator("[data-check-editing]").getAttribute("aria-pressed")) === "false" && (await chosen()) === String(two), await chosen());
+  await press(page.locator("[data-more]")); await settled();
+  await press(page.locator("[data-list]")); await settled();
+  check(`${name}: More has Said and sent`, await page.locator("[data-said]").isVisible());
   await shot("said");
-  await page.getByRole("button", { name: "Close the list" }).click();
+  await press(page.getByRole("button", { name: "Close the list" }));
 
   // ------------------------------------------------------------------ doubts
-  await page.locator('[data-mode="review"]').click();
-  await page.locator(".row.selected").waitFor();
-  await page.waitForTimeout(1500);
-  const picked = async () => Number(await page.locator(".row.selected").getAttribute("data-doubt"));
-  const doubts = (await get(`/api/versions/${made}`)).doubts;
-  const first = doubts.find((d) => d.index === undefined) ?? doubts[await picked()];
-  check(`${name}: the doubts open on one, its bar outlined in the reading`, (await page.locator("[data-reading] rect.on").count()) === 1 || first.measure === null);
-  await shot("review");
-  if (await page.locator(".swap:visible").count()) {
-    await page.locator(".swap button").nth(1).click(); await settled(); await shot("review-scan");
-    check(`${name}: the scan is shown instead`, await page.locator("[data-scan]").isVisible() && !(await reading().isVisible()));
-    await page.locator(".swap button").nth(0).click(); await settled();
-  }
-  const marked = page.locator('[data-reading] rect[data-tone="doubt"]');
+  const marked = page.locator('.spot.seen .tones rect[data-tone="doubt"]');
+  check(`${name}: the bars with doubts are toned on the same page`, (await marked.count()) > 0);
   if (await marked.count()) {
     const rect = marked.last(), bar = Number(await rect.getAttribute("data-bar"));
     await rect.evaluate((r) => r.scrollIntoView({ block: "center" }));
     const at = await rect.boundingBox();
-    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2); await page.waitForTimeout(900);
-    check(`${name}: a tap on a doubted bar opens its doubt`, (await page.locator("[data-reading] rect.on").getAttribute("data-bar")) === String(bar));
+    if (touch) await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
+    else await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    await page.waitForTimeout(900);
+    check(`${name}: a tap on a doubted bar opens its doubt`, (await chosen()) === String(bar) && (await page.locator("[data-sidebar] .top .doubt.on").count()) === 1);
   }
-  const before = await picked();
-  await page.locator(".row.selected .fix").click();
-  await page.locator('.editor[data-busy="false"] [data-page] g.measure').first().waitFor();
+  await shot("doubt");
+  if (await page.locator("[data-swap-to]:visible").count()) {
+    await press(page.locator('[data-swap-to="original"]')); await settled(); await shot("original");
+    check(`${name}: the original is shown instead`, await page.locator("[data-scan]").isVisible());
+    await press(page.locator('[data-swap-to="reading"]')); await settled();
+  } else check(`${name}: the original is beside the music`, await page.locator("[data-scan]").isVisible());
+  await press(page.locator("[data-sidebar] [data-fix]").first());
+  await page.locator('.editor[data-busy="false"]').waitFor({ timeout: 30000 });
   await page.waitForTimeout(700);
-  await page.getByRole("button", { name: "Close the editor" }).click();
-  await page.locator(".row.selected").waitFor();
-  check(`${name}: the editor goes back to the doubts`, page.url().includes("#/review/") && (await picked()) !== undefined, `${before} then ${await picked()}`);
-  await page.locator("[data-more]").click(); await settled(); await shot("menu");
+  await press(page.locator("[data-check-editing]")); await settled();
+  check(`${name}: the doubt's "Correct this bar" turns the editing on and off in place`, (await page.locator(".piece").getAttribute("data-piece-mode")) === "check" && (await page.locator("[data-sidebar] .rows .row").count()) > 0);
+  await press(page.locator("[data-more]")); await settled(); await shot("menu");
   await context.close();
 }
 await browser.close();

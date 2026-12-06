@@ -201,13 +201,11 @@ describe("the page stack", () => {
   });
 
   it("a turn gives the pages that stay what they had, so nothing on them is worked out again", () => {
-    // (laid out: a picture's bars are not measured, and Check, which colours
-    // them, is not on the stand until Task 14)
-    off["laid-out"] = true;
-    music = oneBar;
+    // (flat pictures, as Check shows them: their bars are read off the drawing's text, `svgBoxes`)
+    music = `<svg class="definition-scale" viewBox="0 0 700 990">${oneBar}</svg>`;
     const looked = new Map<number, number>(), tones = new Map<number, NonNullable<PageExtras["tones"]>>();
     const tonesOf = (leaf: number) => {
-      if (!tones.has(leaf)) tones.set(leaf, { bars: [{ first: 0, last: 0 }], chosen: null,
+      if (!tones.has(leaf)) tones.set(leaf, { chosen: null,
         look: () => { looked.set(leaf, (looked.get(leaf) ?? 0) + 1); return { tone: "good" as const }; } });
       return tones.get(leaf)!;
     };

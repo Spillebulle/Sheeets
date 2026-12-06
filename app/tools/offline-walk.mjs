@@ -2,7 +2,8 @@
 // again. The browser is told it is the app and only `/api` is cut: the app's
 // own files are on the device.
 // node tools/offline-walk.mjs <base-url> <token-file> <piece-with-scan-and-reading> <out-dir> <a.pdf> [<another-piece>]
-// It renames the piece, draws on it, answers a doubt and makes a set list.
+// It renames the piece, draws on it, answers a doubt in Check and makes a set
+// list.  The piece wants doubts ("checked" from tools/walk-pieces.mjs).
 // The piece is opened once before the cut and opened again during it through
 // its address and through the 0.6.2 one; <another-piece>, never opened here,
 // is opened during the cut too.  The server is unreachable during the cut:
@@ -133,13 +134,15 @@ await page.getByRole("button", { name: /Renamed offline/ }).first().tap();
 await page.waitForTimeout(1200);
 await shot("set-list");
 
-await at(`review/${piece}`, ".row.selected");
-await page.locator("[data-doubt]", { hasText: "read this bar differently" }).first().locator(".head").tap();      // one that is answered with Right
-await page.getByRole("button", { name: /^(Right|Yes, it is right)$/ }).first().waitFor();
+await at(`piece/${piece}/check`, "[data-sidebar] .rows .row.selected");
+// one answered "right": the reading's own bar where its choices were kept here, else the plain question's Yes
+const rightOne = page.locator('[data-sidebar] .top .doubt.on [data-choice="file"], [data-sidebar] .top .doubt.on .other.plain button:first-child').first();
+await page.locator("[data-sidebar] .rows [data-doubt]", { hasText: "read this bar differently" }).first().tap({ position: { x: 40, y: 12 } });
+await rightOne.waitFor();
 await page.waitForTimeout(800);
-await shot("review");
+await shot("check");
 const open = (await server(`/api/versions/${old.current_version_id}`)).doubts.filter((d) => d.state === "open").length;
-await page.getByRole("button", { name: /^(Right|Yes, it is right)$/ }).first().tap();
+await rightOne.tap();
 await page.waitForTimeout(600);
 
 await at("upload", ".drop");

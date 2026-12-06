@@ -1,13 +1,16 @@
 <script lang="ts">
   // What the piece screen keeps under More, in every mode: the files of the
-  // reading, reading the original again, deleting the piece, and its history.
-  import { Download, History, RotateCw, ScanSearch, Trash2 } from "@lucide/svelte";
+  // reading, reading the original again, deleting the piece, and its history;
+  // in Check, everything said about the piece and sending it.
+  import { Download, History, MessageSquareText, RotateCw, ScanSearch, Trash2 } from "@lucide/svelte";
   import { api } from "../../lib/client.svelte";
   import { canRescan, deleteQuestion, removePiece, rescan } from "../../lib/pieces";
   import type { Piece, Version } from "../../lib/types";
 
-  let { piece, version, onhistory, onsaid, onerror, onclose, ondeleted }: {
+  let { piece, version, onhistory, onlist, onsaid, onerror, onclose, ondeleted }: {
     piece: Piece; version: Version | null;
+    /** Check's "Said and sent": what was said about the piece, and sending it to the developers. */
+    onlist?: () => void;
     /** The piece's history; not offered where nothing opens it yet (Task 18). */
     onhistory?: () => void;
     /** Something was set going, said in a line. */
@@ -44,6 +47,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="menu" onclick={onclose} data-more-menu>
+  {#if onlist}<button onclick={onlist} data-list title="Everything said about the piece, the whole piece marked proofread, and sending it to the developers"><MessageSquareText size={18} strokeWidth={1.5} />Said and sent</button>{/if}
   <button disabled={!version} onclick={() => download("score.musicxml")}><Download size={18} strokeWidth={1.5} />Download the reading (MusicXML)</button>
   {#if scanned}
     <button disabled={!version?.has_preview} onclick={() => download("preview.pdf")}

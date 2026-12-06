@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Drawn } from "../drawn";
 import { leaves, screens, type Leaf } from "../viewer";
-import { aspectOf, boxesOf, READY_MOST, readyPages, spanRect, spots, type Ready } from "./stack";
+import { aspectOf, boxesOf, pageSpans, READY_MOST, readyPages, spanRect, spots, svgBoxes, type Ready } from "./stack";
 
 const single = (n: number) => screens(leaves([n]), false);
 const twos = (n: number) => screens(leaves([n]), true);
@@ -95,4 +95,27 @@ describe("a drawn page as fractions", () => {
     expect(aspectOf('<svg viewBox="0 0 2100 2970">')).toBeCloseTo(1.414, 3);
     expect(aspectOf("<svg>")).toBeNull();
   });
+});
+
+// A page as Verovio draws it: the page's own view box inside, the margin a
+// translate, and per bar its staves' five lines as paths.  Two bars of one
+// staff, the second also of a second staff, on a page 2100 wide.
+const drawnSvg = `<svg width="700px" height="990px" viewBox="0 0 700 990" id="v-1"><defs><symbol id="E050"/></defs>
+<svg class="definition-scale" color="black" viewBox="0 0 2100 2970"><g class="page-margin" transform="translate(100, 200)">
+<g id="m-0-0" class="measure"><g id="s1" class="staff"><path d="M0 100 L900 100" stroke-width="13"/><path d="M0 125 L900 125"/><path d="M0 150 L900 150"/><path d="M0 175 L900 175"/><path d="M0 200 L900 200"/><g class="clef"><use xlink:href="#E050" x="10" y="200"/></g></g></g>
+<g id="m-0-1" class="measure"><g id="s2" class="staff"><path d="M900 100 L1800 100"/><path d="M900 200 L1800 200"/></g><g class="staff" data-span="400 500"><path d="M900 450 L1800 450"/></g></g>
+</g></svg></svg>`;
+
+describe("a page's staves from its drawing's text, with nothing laid out", () => {
+  it("each staff of each bar is a box in page widths, the margin added", () =>
+    expect(svgBoxes(drawnSvg, 2)?.boxes).toEqual([
+      [2, 0, 0, 100 / 2100, 1000 / 2100, 300 / 2100, 400 / 2100],
+      [2, 1, 0, 1000 / 2100, 1900 / 2100, 300 / 2100, 400 / 2100],
+      [2, 1, 1, 1000 / 2100, 1900 / 2100, 600 / 2100, 700 / 2100],
+    ]));
+  it("a staff's height is the unit, a staff of one line keeping the height it is said to span", () =>
+    expect(svgBoxes(drawnSvg, 2)?.unit).toBeCloseTo(100 / 2100, 6));
+  it("a drawing with no page view box gives nothing", () => expect(svgBoxes("<svg></svg>", 1)).toBeNull());
+  it("a page's bars as spans: a bar drawn alone is one, the last runs to where the page stops", () =>
+    expect(pageSpans(svgBoxes(drawnSvg, 2)!.boxes, 5)).toEqual([{ first: 0, last: 0 }, { first: 1, last: 4 }]));
 });

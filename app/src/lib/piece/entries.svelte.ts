@@ -343,18 +343,6 @@ export class Entries {
     e.marks.sync(this.sender({ pieceId: e.pieceId, versionId }));
   }
 
-  /** Back from a screen that may have made a version (the 0.6.2 doubts
-   *  screen, until Check is this screen's): the drawing follows what is there
-   *  now, and draws nothing that did not change.  Not while edits wait to be
-   *  sent: they are on the version the drawing has. */
-  async caughtUp(i: number): Promise<void> {
-    const e = this.list[i];
-    if (!e?.piece || this.editsOf(e.pieceId)) return;
-    const piece = await this.api.get<Piece>(`/api/pieces/${e.pieceId}`).catch(() => null);
-    const now = piece?.current_version_id ?? null;
-    if (now && now !== e.versionId && !this.ids.versionId && !this.editsOf(e.pieceId)) await this.versionMade(i, now);
-  }
-
   /** A batch of edits made a version: the entry is of it, and the drawing,
    *  renamed by the edit session, draws nothing.  Its row and the markings'
    *  bars follow in the background. */

@@ -23,8 +23,10 @@ export type Box = [number, number, number, number];   // left, top, right, botto
 // One place a doubt is about (server/evidence.py): the part of the page to
 // show and the very words in it, what the file has there (music, or words), and
 // the second reading's version where it differs; `agree`: it has the same.
+// `box` and `page` are null where the server knows no page for the bars
+// (`evidence._bars`): nothing of the page is shown for it then.
 export type Place = {
-  label: string; page: number; box: Box; mark: Box | null;
+  label: string; page: number | null; box: Box | null; mark: Box | null;
   text: string | null; where?: string; svg: string;
   again: { svg: string; differs: number } | null; agree: boolean;
 };
@@ -47,7 +49,7 @@ export const wholePage = (box: Box) => (box[2] - box[0]) * (box[3] - box[1]) > 0
 
 /** What to outline on the scan for a doubt, on the page now shown. */
 export function marksOn(look: Look | null, page: number): Box[] {
-  return placesOf(look).filter((p) => p.page === page && !(wholePage(p.box) && !p.mark)).map((p) => p.mark ?? p.box);
+  return placesOf(look).flatMap((p) => (p.page === page && p.box && !(wholePage(p.box) && !p.mark) ? [p.mark ?? p.box] : []));
 }
 
 /** Whether the second reading is to be shown beside the cards: it differs, and no card is it. */

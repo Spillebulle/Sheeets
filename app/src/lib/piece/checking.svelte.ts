@@ -69,6 +69,9 @@ export class Checking {
   private unsentStates = new Map<number, Doubt["state"]>();
   /** What to do when the row of `versionId` lands. */
   private then: ((v: Version) => void) | null = null;
+  /** The version a choice that moves bars made, while the list waits for its
+   *  row: a later version followed meanwhile does not keep it waiting. */
+  private awaited: string | null = null;
   private closed = false;
   private answers: Outbox;
   private said: Outbox;
@@ -95,15 +98,17 @@ export class Checking {
   /** The doubts and the proofreading of the version, from the server. */
   async load(): Promise<void> {
     const asked = this.versionId;
-    try {
-      const [v] = await Promise.all([this.api.get<Version>(`/api/versions/${asked}`), this.refresh()]);
-      if (v.id === this.versionId) this.setVersion(v);
-    } catch (e) { this.error = (e as Error).message; }
+    // Each on its own: the doubts are shown though the proofreading failed.
+    const [v, said] = await Promise.allSettled([this.api.get<Version>(`/api/versions/${asked}`), this.refresh()]);
+    if (v.status === "fulfilled") { if (v.value.id === this.versionId) this.setVersion(v.value); }
+    else this.error = (v.reason as Error).message;
+    if (said.status === "rejected") this.error ||= (said.reason as Error).message;
   }
 
   /** The row of the version answers now go to; any other is not the one shown. */
   setVersion(v: Version): void {
-    if (this.closed || v.id !== this.versionId) return;
+    if (this.closed || (v.id !== this.versionId && v.id !== this.awaited)) return;
+    this.awaited = null;
     this.version = this.unsentStates.size
       ? { ...v, doubts: v.doubts.map((d) => (this.unsentStates.has(d.index) ? { ...d, state: this.unsentStates.get(d.index)! } : d)) }
       : v;
@@ -115,7 +120,13 @@ export class Checking {
   /** A version made elsewhere (an edit batch, a rebase): answers and remarks go
    *  to it from now on, and its row comes through `setVersion`. */
   follow(versionId: string): void {
-    if (versionId !== this.versionId) this.versionId = versionId;
+    if (versionId === this.versionId) return;
+    this.versionId = versionId;
+    // An edit may have changed any bar: every doubt's choices are asked for
+    // again, the one shown at once.
+    this.looks.clear();
+    const shown = this.version.doubts.find((d) => d.index === this.selected);
+    if (shown && !this.busy) void this.showLook(shown);
   }
 
   /** When everything said or answered here has been sent, or refused. */
@@ -214,7 +225,7 @@ export class Checking {
     const what = instrument ? `${percussion(instrument)?.name.toLowerCase() ?? "the instrument"} from here on`
       : OFFERS[d.take ?? "second-engine-bar"]?.done ?? "the suggestion was put in the reading";
     const from = this.versionId, before = d.state;
-    const mine: Done = { kind: "take", version: from, parent: from, doubt: index, where: whereOf(d), what };
+    const mine: Extract<Done, { kind: "take" }> = { kind: "take", version: from, parent: from, doubt: index, where: whereOf(d), what };
     const inPlace = staysPut(d.take);
     let made: string | null = null;
     this.taking = [...this.taking, d];
@@ -237,9 +248,13 @@ export class Checking {
       }
       // What was chosen after this one is on the version this one made.
       // Places counted now: a choice before this one may have been refused and gone.
+      // Changed in place, not copied: a later choice still waiting finds its
+      // own entry by identity (copies left its parent at the first version,
+      // and its undo went back past every choice before it: press-latency).
       const at = this.done.indexOf(mine);
-      this.done = this.done.map((x, k) => (x === mine ? { ...mine, version: made!, parent }
-        : x.version === parent && k > at ? { ...x, version: made! } : x));
+      this.done.forEach((x, k) => { if (k > at && x.version === parent) x.version = made!; });
+      mine.version = made; mine.parent = parent;
+      this.done = [...this.done];
       this.versionId = made;
       this.tellHost(made);
     });
@@ -256,6 +271,7 @@ export class Checking {
     this.then = () => { this.busy = false; void this.advance(index); };
     await this.answers.idle();
     if (made === null) this.then = null;
+    else if (this.busy) this.awaited = made;
   }
 
   /** Take the last choice back.  An answer returns to what it was; a choice
@@ -291,7 +307,10 @@ export class Checking {
         this.autosave.setBack(top.parent);
         this.looks.clear();
         this.versionId = top.parent;
-        this.then = (v) => { const back = v.doubts.find((d) => d.index === top.doubt); if (back) void this.pick(back); };
+        // (the version comes back later, through the host: selecting the doubt
+        // then must not wipe what the undo said)
+        const said = `Undone: ${top.where} is as it was.`;
+        this.then = (v) => { const back = v.doubts.find((d) => d.index === top.doubt); if (back) { void this.pick(back); this.note = said; } };
         this.tellHost(top.parent);
       }
       this.done = this.done.slice(0, -1);
@@ -349,7 +368,8 @@ export class Checking {
     if (this.feedback) this.tell(withoutRemark(this.feedback, r.id), () => this.api.del(`/api/remarks/${realId(r.id)}`));
   }
 
-  private async refresh(): Promise<void> {
+  /** The proofreading, from the server again (sending it to the developers changes it). */
+  async refresh(): Promise<void> {
     const found = await this.api.get<PieceFeedback>(`/api/pieces/${this.piece.id}/feedback`);
     if (this.closed || this.said.waiting) return;     // more was said meanwhile
     this.feedback = this.base = found;

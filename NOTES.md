@@ -12431,3 +12431,84 @@ Fix round 1 (review), 2026-12-06. **PC figures, not the tablet's.**
   It happens once per drawing at the open, not on turns.
 - Check's switch (Task 14's) is printed on its own line in mode-switch: 4
   pages drawn, 5 page requests, 8 requests in all.
+
+## One screen for a piece: Check on the piece's screen (2026-12-06)
+
+Task 14 put Check on the piece's own screen (`components/piece/CheckLayout`,
+`CheckSidebar`, `SaidPanel`) in place of 0.6.2's Review and Proofread, which
+are gone; `#/review/<id>` and `#/proof/<id>` now land on `#/piece/<id>/check`.
+Check shows Play's own pictures of the reading (the stand arrangement, not a
+laid-out page), with the bar tones and taps worked out from each picture's
+SVG text (`stack.svgBoxes`, a scan of the tags the server's `page_boxes`
+reads), the original beside it, and one sidebar for the bar and the doubts.
+"Correct" (and "Correct this bar") turns Edit's tools on in Check's room, on
+the desk's page, with the original and the sidebar kept. Every figure here is
+**PC figures (Edge, headless, this PC's processor slowed x6 where said), not
+the tablet's**; the owner's run of the measuring page is what decides, and
+that run cannot time Check (its piece has no original: the results say so).
+
+Entering Check must draw nothing and ask for nothing. It does, because
+everything it needs is made ready in idle time once Play's first page is
+shown: the `Checking` (doubts, feedback), the bar boxes on the original, the
+first doubt's choices, the original's page picture, and the bar boxes of
+each stand page (`svgBoxes`, one page per idle callback). The last was found
+by profile: parsing the pages' SVG at the switch was 36 ms of a 134 ms first
+entry at x6; done ahead, the first entry is 80 ms in the same profile.
+
+mode-switch at x6, 800 x 1280, touch (Play -> Edit -> Check -> Play, page 3
+at 150 %), last runs:
+
+| switch | frame ms | last change ms | drawn | `/api/` requests |
+|---|---|---|---|---|
+| Play -> Edit | 38-49 | 23-26 | 0 | 0 |
+| Edit -> Check | 46-64 (84-153 before the boxes were made ahead) | 44-61 | 0 | 0 |
+| Check -> Play | 34-40 | 34-38 | 0 | 0 |
+| 0.6.2 Edit -> Review (baseline) | 57-75 | 274-351 | 4 | 5 to 9 |
+
+Entering Check on a piece read with doubts (Play -> Check): 0 drawn, 0
+requests, once the device's editor has started (below).
+
+Faults found by the walks, not by any figure or unit test:
+
+- **The piece screen did not open at all** ("Maximum call stack size
+  exceeded" in Svelte's `mark_reactions`): `entry` comes from
+  `stand.place()`, the stand's pages read its `check` prop, and the prop was
+  `mode === "check"`, which comes from the entry. A `$derived` cycle; the
+  prop now comes from `$state` set in an `$effect.pre`.
+- **Undo went back past every choice made in quick succession**
+  (`press-latency`, server held back 3 s): four takes pressed before the first
+  was made all kept the first version as their parent, because the entries of
+  later choices were replaced by copies and lost the identity their own save
+  looked for. The screen said "Undone: bar 7" and the server went back to the
+  reading. Entries are now changed in place (`checking.test.ts`).
+- "Undone: ..." was wiped when the version came back through the host (the
+  doubt selected again cleared it).
+- A place the server knows no page for (`page` and `box` null,
+  `evidence._bars`) threw on every frame in the app offline, because Check's
+  sidebar is now made ready behind Play.
+- Entering a mode before the device's editor has started (Pyodide, 2.2-2.6 s
+  from a reload on this PC, asking nothing meanwhile) fetches `edit/desk`
+  and the index at the switch, as it always did for Edit. The walks now wait
+  for the editor's first request before timing a change.
+
+Other PC figures:
+
+- press-latency (x1, 1280 x 900, every write held back 3 s): Check opened
+  3.6 s (all reads go through); a bar marked right or wrong shown in 12-21
+  ms; a doubt taken or answered and the next one shown in 12-16 ms; an undo
+  of a take reaches the server 3.3 s after the key (one held write).
+- turn-latency after the change (Play, x6 upright): frame median 16, worst
+  24; after 29 / 40; 0 long tasks after any turn. In mode-switch, six
+  turns by key at x6: Play 2-17 ms to the next frame, Check 9-34 (first 17
+  and 34 in two runs): Check's turns are the slower, by the tones drawn over
+  the page turned to. The gate for a turn in Check (within a frame of
+  0.6.2's, about 27 ms) is the tablet's.
+- Upright with "Correct" on, the music has about 140 px of the 1280 between
+  the original (30 %) and Edit's tools and the sidebar: correctable, not
+  comfortable. Not changed here.
+- Walks on made-up pieces: `tools/walk-pieces.mjs` now also makes a
+  "checked" piece (given a worker token): doubts offering the second
+  reading's bar, one about a page, two asking which instrument. Its bars
+  have no boxes on the original (that needs the first engine's page
+  readings), so the walks answer `/bars` with boxes of the drawn staves where
+  the server has none (`boxesWhereNone`).

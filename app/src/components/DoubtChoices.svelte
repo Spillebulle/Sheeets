@@ -13,9 +13,13 @@
   import { taken, type Doubt } from "../lib/doubts";
   import type { Answer } from "../lib/feedback";
 
-  let { doubt, look, scanUrl, pieceId, large = false, busy = false, onchoose, onstate, oninstrument, onlarger, onfix }: {
-    doubt: Doubt; look: Look | null; scanUrl: string; pieceId: string; large?: boolean; busy?: boolean;
-    onchoose: (choice: Choice) => void; onstate: (state: "open" | Answer) => void; oninstrument: (key: string) => void; onlarger?: () => void; onfix?: () => void;
+  let { doubt, look, scanUrl, large = false, busy = false, waiting = false, onchoose, onstate, oninstrument, onlarger, onfix }: {
+    doubt: Doubt; look: Look | null; scanUrl: string; large?: boolean; busy?: boolean;
+    /** Its choice is made and waits to be sent (no connection). */
+    waiting?: boolean;
+    onchoose: (choice: Choice) => void; onstate: (state: "open" | Answer) => void; oninstrument: (key: string) => void; onlarger?: () => void;
+    /** "Correct this bar": editing in place, at this bar. */
+    onfix?: () => void;
   } = $props();
 
   const done = $derived(taken(doubt));
@@ -29,19 +33,19 @@
 
   function sub(choice: Choice): string {
     if (choice.id === "file") return "Right as it is";
-    return choice.take ? "Put this in the file" : "This is what the page prints";
+    return choice.take ? "Put this in the reading" : "This is what the original prints";
   }
   function title(choice: Choice): string {
-    if (choice.id === "file") return "The file has what the page prints here. Nothing changes.";
-    if (choice.take) return "This is what the page prints: put it in the file. The reading as it was is kept as an earlier version, and the choice can be undone.";
-    return "This is what the page prints, but it cannot be put in the file as it is: the bar is marked as still to fix.";
+    if (choice.id === "file") return "The reading has what the original prints here. Nothing changes.";
+    if (choice.take) return "This is what the original prints: put it in the reading. The reading as it was is kept as an earlier version, and the choice can be undone.";
+    return "This is what the original prints, but it cannot be put in the reading as it is: the bar is marked as still to fix.";
   }
 </script>
 
 <div class="work" class:large>
   {#if places.length}
     <div class="strip">
-      <span class="eyebrow">On the page · page {places[0].page}</span>
+      <span class="eyebrow">On the page{places[0].page ? ` · page ${places[0].page}` : ""}</span>
       {#if onlarger}
         <button class="btn ghost larger" onclick={(e) => { e.stopPropagation(); onlarger?.(); }}
           title="Look at this larger (Enter)" aria-label="Look at this larger"><Maximize2 size={16} strokeWidth={1.5} /></button>
@@ -50,7 +54,7 @@
     {#each places as place, i (i)}
       <figure class="place" data-place>
         {#if places.length > 1}<figcaption class="name">{place.label}{place.text ? `: “${place.text}”` : ""}</figcaption>{/if}
-        <ScanCrop url={scanUrl} box={place.box} mark={place.mark} tall={large} label={`The page at: ${place.label || "this bar"}`} />
+        {#if place.box}<ScanCrop url={scanUrl} box={place.box} mark={place.mark} tall={large} label={`The page at: ${place.label || "this bar"}`} />{/if}
         {#if place.text}<p class="hint words">{places.length > 1 ? "" : `“${place.text}” is `}{places.length > 1 ? `${place.where ?? ""}`.replace(/^./, (c) => c.toUpperCase()) : place.where}.</p>{/if}
         {#if !cards.length && place.svg}
           <div class="version" data-version="file"><span class="name">In the file{places.length === 1 && place.label ? ` · ${place.label}` : ""}</span><span class="music">{@html place.svg}</span></div>
@@ -72,8 +76,10 @@
     <p class="hint">Finding the place…</p>
   {/if}
 
-  {#if done}
-    <p class="hint"><span class="badge good">{done}</span> The file was changed on your choice.</p>
+  {#if waiting}
+    <p class="hint" data-waiting><span class="badge">Waiting to be sent</span> The choice is made here and goes to the server once it can be reached.</p>
+  {:else if done}
+    <p class="hint"><span class="badge good">{done}</span> The reading was changed on your choice.</p>
   {:else if doubt.take === "instrument"}
     <p class="ask">What is played from here{doubt.text ? `, at “${doubt.text}”` : ""}?</p>
     <InstrumentPicker likely={doubt.instruments ?? []} {busy} label="Find an instrument by any name" onpick={(one) => oninstrument(one.key)} />
@@ -91,7 +97,7 @@
     <div class="cards" role="group" aria-label="The versions of this bar">
       {#each cards as choice, i (choice.id)}
         <button class="choice" class:on={picked === choice.id} aria-pressed={picked === choice.id}
-          disabled={busy} title={title(choice)} data-choice={choice.id}
+          disabled={busy} title={title(choice)} data-choice={choice.id} data-take={choice.take ? "" : undefined}
           onclick={(e) => { e.stopPropagation(); onchoose(choice); }}>
           <span class="top">
             <kbd>{i + 1}</kbd>
@@ -131,9 +137,9 @@
     </div>
   {/if}
 
-  {#if doubt.measure !== null && !done}
-    <a class="btn fix" class:primary={toFix} class:outline={!toFix} href={`#/edit/${pieceId}/${doubt.index}`} onclick={(e) => { e.stopPropagation(); onfix?.(); }}
-      title="Write what the page prints. The editor shows this same page, and comes back here."><FileMusic size={16} strokeWidth={1.5} />Correct this bar</a>
+  {#if doubt.measure !== null && !done && onfix}
+    <button class="btn fix" class:primary={toFix} class:outline={!toFix} onclick={(e) => { e.stopPropagation(); onfix?.(); }} data-fix
+      title="Write what the original prints, here, with the original beside it."><FileMusic size={16} strokeWidth={1.5} />Correct this bar</button>
   {/if}
 </div>
 

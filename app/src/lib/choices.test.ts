@@ -222,6 +222,14 @@ describe("what a doubt is about, on the page", () => {
     expect(within([0.2, 0.25, 0.3, 0.3], [0.1, 0.2, 0.5, 0.3]).map((v) => Math.round(v * 100))).toEqual([25, 50, 50, 100]);
   });
 
+  it("outlines nothing for a place the server knows no page for", () => {
+    // Task 14: Check's sidebar is made ready behind Play, and a place with
+    // `page` and `box` null (evidence._bars, no page known) threw "Cannot read
+    // properties of null" on every frame of the mode-switch walk.
+    expect(marksOn(look([place({ page: null, box: null }), place()]), 2)).toEqual([place().box]);
+    expect(marksOn(look([place({ page: null, box: null })]), 2)).toEqual([]);
+  });
+
   it("shows the second reading only where it differs and no card is it", () => {
     const differs = place({ again: { svg: "<svg/>", differs: 1 } });
     expect(againBeside(look([differs], [file]), differs)).toBe(true);

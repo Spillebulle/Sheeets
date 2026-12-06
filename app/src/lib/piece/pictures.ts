@@ -45,3 +45,10 @@ export function keepPicture(svg: string, width: number, height: number, from: Ca
     }
   }, () => {});
 }
+
+/** The piece's screen has gone: every picture is let go (about 9 MB each). */
+export function forgetPictures(): void {
+  for (const sizes of kept.values()) for (const bitmap of sizes.values()) bitmap.close();
+  kept.clear();
+  order.length = 0;
+}

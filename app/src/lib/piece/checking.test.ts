@@ -213,3 +213,67 @@ describe("proofreading", () => {
     expect(api.posts).toEqual(["/api/versions/v4/remarks"]);
   });
 });
+
+describe("versions made elsewhere (Task 14)", () => {
+  it("a version made during a choice that moves bars still lets the list go once its row lands", async () => {
+    const c = checking();
+    await c.take(6);                    // makes v5, holds the list
+    c.follow("v7");                     // an edit batch on top of it, before the row of v5 was here
+    c.setVersion(version("v7"));
+    expect([c.busy, c.version.id, c.selected]).toEqual([false, "v7", 7]);
+  });
+
+  it("the row of the version a choice made lets the list go even after a later version was followed", async () => {
+    const c = checking();
+    await c.take(6);
+    c.follow("v7");
+    c.setVersion(version("v5"));        // the later row may never come: the choice's own does
+    expect([c.busy, c.versionId]).toEqual([false, "v7"]);
+  });
+
+  it("a version followed asks again for the choices of the doubt shown, which an edit may have changed", async () => {
+    const c = checking();
+    await c.pick(byIndex(c, 2));
+    const asked = () => api.gets.filter((p) => p.endsWith("/doubts/2/choices"));
+    expect(asked()).toEqual(["/api/versions/v4/doubts/2/choices"]);
+    c.follow("v7");
+    await Promise.resolve(); await Promise.resolve();
+    expect(asked()).toEqual(["/api/versions/v4/doubts/2/choices", "/api/versions/v7/doubts/2/choices"]);
+  });
+
+  it("the doubts load though the proofreading could not be fetched", async () => {
+    const c = checking();
+    const get = api.get.bind(api);
+    api.get = (async (path: string) => { if (path.endsWith("/feedback")) throw new Error("No connection."); return get(path); }) as typeof api.get;
+    c.follow("v9");
+    await c.load();
+    expect([c.version.id, c.feedback, c.error]).toEqual(["v9", null, "No connection."]);
+  });
+
+  it("undoing the second of two choices made in quick succession goes back to the first one's version", async () => {
+    // press-latency, server held back 3 s: four takes pressed before the first
+    // was made all kept the first version as their parent, and Z went back
+    // past all four (to the reading) though the screen said one was undone.
+    const answers = ["v5", "v6"];
+    const autosave = { ...fakeAutosaveOf(), take: () => Promise.resolve(answers.shift() ?? null) };
+    const c = new Checking({ api, piece, version: version("v4", [...doubts(), doubt(8, { can_take: true, take: "second-engine-bar", measure: 30 })]),
+      autosave: autosave as unknown as Autosave, onversion: () => {} });
+    const both = Promise.all([c.take(3), c.take(8)]);
+    await both;
+    expect(c.versionId).toBe("v6");
+    await c.undo();
+    expect(api.puts).toEqual([["/api/pieces/p1", { current_version_id: "v5" }]]);
+  });
+
+  it("an undone choice still says so after the host hands back the version it went to", async () => {
+    // doubts-walk: the version now comes back later, through the entry, and
+    // selecting the doubt again then wiped "Undone: ...".
+    const c = checking();
+    await c.take(3);
+    c.setVersion(version("v5"));
+    await c.undo();
+    expect(c.note).toMatch(/^Undone: /);
+    c.setVersion(version("v4"));
+    expect([c.selected, c.note.startsWith("Undone: ")]).toEqual([3, true]);
+  });
+});

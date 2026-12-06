@@ -16,17 +16,11 @@
   import Review from "./routes/Review.svelte";
   import Library from "./routes/Library.svelte";
   import Settings from "./routes/Settings.svelte";
-  import Proofread from "./routes/Proofread.svelte";
   import Piece from "./routes/Piece.svelte";
   import Setlists from "./routes/Setlists.svelte";
 
   // An old address leads to where the thing now lives, without a history entry.
-  const moved = $derived.by(() => {
-    const to = redirectOf(route.parts);
-    // Task 14 takes these into Check; until then they open the 0.6.2 screens.
-    if (to && (route.parts[0] === "review" || route.parts[0] === "proof") && route.parts[1]) return null;
-    return to;
-  });
+  const moved = $derived(redirectOf(route.parts));
   $effect.pre(() => { if (moved) replaceRoute(moved); });
   const piece = $derived(moved ? null : pieceRoute(route.parts));
   // One screen per piece and per set list: changing mode keeps it.
@@ -92,21 +86,15 @@
   <main class="gate"></main>
 {:else if piece}
   {#key pieceKey}<Piece route={piece} />{/key}
-{:else if route.parts[0] === "review" && route.parts[1]}
-  {#key route.parts[1]}<Review pieceId={route.parts[1]} />{/key}
-{:else if route.parts[0] === "proof" && route.parts[1]}
-  {#key route.parts[1]}<Proofread pieceId={route.parts[1]} />{/key}
 {:else}
   <div class="shell">
     <TopBar />
-    {#if route.parts[0] !== "proof" && route.parts[0] !== "settings"}<UpdateNotice />{/if}
+    {#if route.parts[0] !== "settings"}<UpdateNotice />{/if}
     <div class="body">
       <Sidebar />
       <main class="content">
         {#if route.parts[0] === "review"}
-          <Review pieceId="" />
-        {:else if route.parts[0] === "proof"}
-          <Proofread pieceId="" />
+          <Review />
         {:else if route.parts[0] === "setlists"}
           <Setlists setlistId={route.parts[1] ?? ""} />
         {:else if route.parts[0] === "settings"}

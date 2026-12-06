@@ -40,16 +40,24 @@
   import Listen from "../edit/Listen.svelte";
   import type PageStack from "./PageStack.svelte";
   import type { PageExtras } from "./PageStack.svelte";
-  import type { PageMarks } from "./Page.svelte";
+  import type { PageMarks, PageTones } from "./Page.svelte";
+  import type { Span } from "../../lib/piece/stack";
   import PlayPanels, { type Panel } from "./PlayPanels.svelte";
   import PlayTools, { type Tool } from "./PlayTools.svelte";
   import PlayBarTools from "./PlayBarTools.svelte";
   import SetCard from "./SetCard.svelte";
 
-  let { entries, stack, active, opens = active, bar, children }: {
+  let { entries, stack, active, opens = active, check = false, checkPage = 1, checkMarks = null, bar, children }: {
     entries: Entries; stack: ReturnType<typeof PageStack> | undefined; active: boolean;
     /** The piece is opened now, Play or not: Edit shows the same drawing. */
     opens?: boolean;
+    /** Check shows the stand's pages: the reading, one page a screen, not held
+     *  closer and never half turned.  Play's place is kept for its return. */
+    check?: boolean;
+    /** The page of the reading Check opens on where Play shows the original. */
+    checkPage?: number;
+    /** What Check puts on every page of the reading: its colours and its taps. */
+    checkMarks?: { tones: PageTones; ontapbar: (bars: Span, staff: number) => void } | null;
     /** The piece's bar, given what Play puts in it and the line under the title. */
     bar: Snippet<[{ tools: Snippet; sub: string }]>;
     /** The pages (`PageStack`), laid under what the stand puts over them. */
@@ -90,16 +98,18 @@
   // ------------------------------------------------------------ what is shown
 
   const landscape = $derived(stageW > stageH);
-  const pagesOf = (e: Entry): number => (e.surface === "score" ? e.drawing?.pages || e.counted : e.scanPages);
+  /** The surface an entry shows: in Check the reading, wherever it has one. */
+  const surfaceOf = (e: Entry): "score" | "scan" => (check && e.drawing ? "score" : e.surface);
+  const pagesOf = (e: Entry): number => (surfaceOf(e) === "score" ? e.drawing?.pages || e.counted : e.scanPages);
   const all = $derived(leaves(pieces.map(pagesOf), effs.map((v) => v.card)));
   const cur = $derived<Prefs>(effs[all[Math.min(at, Math.max(all.length - 1, 0))]?.entry ?? 0] ?? inForce(entries.prefsAll, setlistId || null, null).values);
-  const two = $derived(cur.two && landscape && cur.fit === "page");
+  const two = $derived(!check && cur.two && landscape && cur.fit === "page");
   const list = $derived(screens(all, two, cur.step === "one"));
   const screen = $derived(screenOf(list, Math.min(at, Math.max(all.length - 1, 0))));
   const shown = $derived(list[screen] ?? []);
   const leaf = $derived<Leaf | null>(all[shown[0]] ?? null);
   const entry = $derived(leaf ? pieces[leaf.entry] ?? null : null);
-  const halves = $derived(cur.step === "part" && !two && cur.fit === "page" && tool === "none");
+  const halves = $derived(!check && cur.step === "part" && !two && cur.fit === "page" && tool === "none");
   const night = $derived(cur.paper === "night");
   const profile = $derived(entry ? entries.prof(entry) : entries.print(cur));
   // Where a part turn cuts: how far down the page, and how far down the screen.
@@ -152,7 +162,7 @@
   const screen_ = window.screen;
   function pathOf(l: Leaf): string | null {
     const e = l.kind === "page" ? pieces[l.entry] : null;
-    if (!e || e.surface !== "scan" || l.kind !== "page") return null;
+    if (!e || surfaceOf(e) !== "scan" || l.kind !== "page") return null;
     return scanPath(e.pieceId, l.page, shell ? SCAN_WIDTH : scanWidth(Math.max(screen_.width, screen_.height), devicePixelRatio));
   }
   function aspectOfLeaf(l: Leaf): number {
@@ -197,7 +207,7 @@
 
   // Where the player is, kept on this device.
   $effect(() => {
-    if (entries.loading || !leaf || leaf.kind !== "page" || !entry?.piece) return;
+    if (entries.loading || !leaf || leaf.kind !== "page" || !entry?.piece || surfaceOf(entry) !== entry.surface) return;
     // (on the original, the bar last seen on the reading stays: Edit opens there)
     saveBookmark(entry.piece.id, { surface: entry.surface, page: leaf.page,
       bar: entry.surface === "score" ? firstStoredOn(entry, leaf.page) : loadBookmark(entry.piece.id)?.bar ?? null, hidden: entry.hidden });
@@ -237,17 +247,53 @@
     const heardNow = heardOn(l);
     const heard = same(`h${i}`, heardNow, (a, b) => a === b || (!!a && !!b && rectsEqual([a], [b])));
     const out: PageExtras = { size, paper, marks, doubts, heard, onpresented: presentedOf(i) };
-    if (e?.surface === "scan") {
+    if (e && surfaceOf(e) === "scan") {
       void pictures;
       const path = pathOf(l), got = path ? pictureNow(path) : null;
       out.scan = same(`s${i}`, { picture: got, problem: path ? "" : "This page cannot be shown." }, (a, b) => a.picture === b.picture && a.problem === b.problem);
-    } else out.drawing = e?.drawing ?? null;
+    } else {
+      out.drawing = e?.drawing ?? null;
+      if (check && checkMarks) { out.tones = checkMarks.tones; out.ontapbar = checkMarks.ontapbar; }
+    }
     return out;
   }
 
   /** What PageStack is given: the leaves and where the stand is. */
   export function layout() {
+    if (check) return { leaves: all, list, screen, half: false, fold: null, zoom: WHOLE, drawing: entry?.drawing ?? null };
     return { leaves: all, list, screen, half, fold: half ? fold.px : null, zoom, drawing: entry?.drawing ?? null };
+  }
+
+  // Check shows the stand's pages one a screen: where Play shows the
+  // original, the reading at `checkPage`; back in Play, the original where it
+  // was, or the reading where Check turned it to (a half turn kept if not).
+  let played = { at: 0, half: false, entry: 0, scan: false };     // Play's place, while Play's
+  $effect.pre(() => {
+    if (!check && leaf) { const now = { at, half, entry: leaf.entry, scan: entry?.surface === "scan" }; untrack(() => { played = now; }); }
+  });
+  let playBack: typeof played | null = null;
+  let checkFrom = 0;                        // the leaf Check opened on: turned from, Play follows
+  $effect.pre(() => {
+    const on = check;
+    untrack(() => {
+      if (on && !playBack) {
+        playBack = played;
+        half = false;
+        if (played.scan) at = leafOf(all, played.entry, checkPage);
+        checkFrom = at;
+      } else if (!on && playBack) {
+        const back = playBack;
+        playBack = null;
+        if (back.scan) at = back.at;
+        else if (at === checkFrom) { at = back.at; half = back.half; }
+      }
+    });
+  });
+  /** Check's turns: the stand's, from the top of the page turned to. */
+  export async function turnBy(by: 1 | -1) {
+    await step(by);
+    const box = stack?.scrollBox();
+    if (box && check) box.scrollTop = 0;
   }
 
   // ------------------------------------------------------------------ turning
@@ -300,7 +346,7 @@
 
   /** Where Play is, for the mode that comes next; and how large a page of the reading is shown alone there. */
   export function place(): PlayPlace {
-    return { entry: leaf?.entry ?? 0, page: leaf?.kind === "page" ? leaf.page : 1, surface: entry?.surface ?? "score", zoom, two };
+    return { entry: leaf?.entry ?? 0, page: leaf?.kind === "page" ? leaf.page : 1, surface: entry ? surfaceOf(entry) : "score", zoom: check ? WHOLE : zoom, two };
   }
   export function deskSize() { return { size: (aspect: number) => size(aspect, two ? 2 : 1), paper: cur.paper }; }
 
