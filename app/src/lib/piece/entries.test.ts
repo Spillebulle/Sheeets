@@ -20,3 +20,16 @@ describe("a piece twice in a set list", () => {
     expect(entries.list[2].piece?.current_version_id).toBe("v2");
   });
 });
+
+describe("an older version opened from the history", () => {
+  it("is drawn as it is: the edits not sent yet are not put on it, and the current version still has them", () => {
+    localStorage.setItem("sheeets.unsent.p1", JSON.stringify({ pieceId: "p1", base: "v9", previous: "v9", history: { done: [[{ op: "move", part: "P1", measure: 0 }]], undone: [] },
+      sent: 0, at: 0, takes: [] }));
+    try {
+      const current = new Entries(api, { pieceId: "p1" });
+      expect([current.older, current.editsOf("p1")?.on]).toEqual([false, "v9"]);
+      const older = new Entries(api, { pieceId: "p1", versionId: "v3" });
+      expect([older.older, older.editsOf("p1")]).toEqual([true, null]);
+    } finally { localStorage.removeItem("sheeets.unsent.p1"); }
+  });
+});

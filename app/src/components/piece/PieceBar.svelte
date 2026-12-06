@@ -31,9 +31,11 @@
 </header>
 
 <style>
-  .bar { position: relative; z-index: 14; display: flex; align-items: center; gap: 6px; background: var(--chrome); border-bottom: 1px solid var(--line);
+  /* What does not fit goes onto a second line: at 800 px upright, Play's tools
+     pushed More off the screen (Task 18), and More holds the history. */
+  .bar { position: relative; z-index: 14; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; background: var(--chrome); border-bottom: 1px solid var(--line);
     min-height: 60px; padding: calc(6px + var(--hole, 0px)) max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left)); }
-  .names { flex: 1; min-width: 0; padding: 0 6px; }
+  .names { flex: 1 1 160px; min-width: 0; padding: 0 6px; }
   .title { color: var(--text-strong); font-size: var(--text-page); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { color: var(--text-dim); font-size: var(--text-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @media (max-width: 700px) {

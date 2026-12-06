@@ -47,8 +47,12 @@
   import PlayBarTools from "./PlayBarTools.svelte";
   import SetCard from "./SetCard.svelte";
 
-  let { entries, stack, active, opens = active, check = false, checkPage = 1, checkMarks = null, bar, children }: {
+  let { entries, stack, active, opens = active, still = false, check = false, checkPage = 1, checkMarks = null, bar, children }: {
     entries: Entries; stack: ReturnType<typeof PageStack> | undefined; active: boolean;
+    /** An older version of the piece, played as it is (`OlderVersion`, over
+     *  the piece's own stand): nothing is drawn on it, no place is kept, and
+     *  the measuring run and the whole screen are the piece's own stand's. */
+    still?: boolean;
     /** The piece is opened now, Play or not: Edit shows the same drawing. */
     opens?: boolean;
     /** Check shows the stand's pages: the reading, one page a screen, not held
@@ -207,7 +211,7 @@
 
   // Where the player is, kept on this device.
   $effect(() => {
-    if (entries.loading || !leaf || leaf.kind !== "page" || !entry?.piece || surfaceOf(entry) !== entry.surface) return;
+    if (still || entries.loading || !leaf || leaf.kind !== "page" || !entry?.piece || surfaceOf(entry) !== entry.surface) return;
     // (on the original, the bar last seen on the reading stays: Edit opens there)
     saveBookmark(entry.piece.id, { surface: entry.surface, page: leaf.page,
       bar: entry.surface === "score" ? firstStoredOn(entry, leaf.page) : loadBookmark(entry.piece.id)?.bar ?? null, hidden: entry.hidden });
@@ -552,7 +556,7 @@
   $effect(() => {
     const stop = onFull((on) => { full = on; });
     // However this is left, what comes after has its bars back.
-    return () => { stop(); setFull(false); };
+    return () => { stop(); if (!still) setFull(false); };
   });
 
   // ------------------------------------------------------------------ closer
@@ -606,6 +610,7 @@
     }, wait));
   }
   function syncAll() {
+    if (still) return;
     for (const e of entries.list) if (e.piece) e.marks.sync(entries.sender(e));
   }
 
@@ -1054,7 +1059,7 @@
   // a set list being played offers no opening.
   const pageShown = () => !!document.querySelector(".piece .spot.seen .page:not([data-drawn='0']), .piece .spot.seen .paper canvas");
   const measured = untrack(() => pieceId);
-  $effect(() => offer({
+  $effect(() => still ? undefined : offer({
     ...(measured ? { open: async () => { go(`piece/${measured}/play`); await until(pageShown, "The first page"); } } : {}),
     turn: async (by) => { await step(by); await until(() => !stack?.moving(), "The turn"); },
     pinch: async (scale) => {
@@ -1072,7 +1077,7 @@
 {#snippet card(n: number)}<SetCard entry={pieces[n]} {n} count={pieces.length} pages={pieces[n] ? pagesOf(pieces[n]) : 0} />{/snippet}
 {#snippet tools()}
   <PlayBarTools bind:panel doubts={openDoubts} pieceId={entry?.pieceId ?? ""} surface={entry?.surface} {canScore} {canScan} setlist={!!entries.setlist}
-    canListen={!!entry?.versionId} listening={!!listening} canDraw={leaf?.kind === "page"} {full} onsurface={setSurface}
+    canListen={!!entry?.versionId} listening={!!listening} canDraw={!still && leaf?.kind === "page"} {full} onsurface={setSurface}
     onlisten={() => (listening ? stopListening() : startListening())} ondraw={() => startAnnotating()} onfull={fullscreen} />
 {/snippet}
 

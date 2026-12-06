@@ -87,9 +87,18 @@ export class Entries {
 
   /** The set list's entry to open on. */
   readonly start: number;
+  /** A version of a piece that is not the current one, opened from its
+   *  history (`piece/<id>/play/v/<version>`): played as it is, with none of
+   *  the edits not sent yet on it, drawn by the server or from what this
+   *  device kept (the device's editor stays laid out for the current
+   *  version), with no markings and no place kept (the current version's are
+   *  the piece's, and this is not it). */
+  readonly older: boolean;
 
   constructor(private api: Api, private ids: { pieceId?: string; setlistId?: string; versionId?: string; entry?: number }) {
     this.start = ids.entry ?? 0;
+    this.older = !!ids.versionId && !ids.setlistId;
+    if (this.older) this.editsOf = () => null;
     if (ids.pieceId) {
       ahead<Piece>(api, `/api/pieces/${ids.pieceId}`).then((p) => {
         this.row = p;
@@ -115,7 +124,7 @@ export class Entries {
   sender(e: { pieceId: string; versionId: string | null }) { return marksSender(this.api, e.pieceId, e.versionId); }
 
   /** The drawing of one version of an entry, in the print in force for it. */
-  private async drawingFor(e: Entry, versionId: string, opens = true): Promise<Drawing> {
+  private async drawingFor(e: Entry, versionId: string, opens = !this.older): Promise<Drawing> {
     const print = this.prof(e), pieceId = e.pieceId;
     this.printed.set(e.key, print);
     // Edits kept from last time are drawn on the version they were made on
@@ -145,7 +154,7 @@ export class Entries {
         const print = this.prof(this.list[k]);
         const shared = drawingToShare(this.list, this.list[k], versionId, print, (o) => this.printed.get(o));
         if (shared) { this.printed.set(key, print); this.patch(k, { drawing: shared }); return; }
-        const drawing = await this.drawingFor(this.list[k], versionId, k === this.playing);
+        const drawing = await this.drawingFor(this.list[k], versionId, k === this.playing && !this.older);
         const at = this.indexOf(key);
         if (this.closed || at < 0 || this.list[at].drawing) { drawing.close(); return; }
         this.patch(at, { drawing });
@@ -180,7 +189,8 @@ export class Entries {
     try {
       const piece = await remembered<Piece>(this.api, `/api/pieces/${blank.pieceId}`);
       const versionId = (!this.setlistId && this.ids.versionId) || piece.current_version_id;
-      const bookmark = loadBookmark(piece.id);
+      // (an older version opens on its first page, its reading: the place kept is the current version's)
+      const bookmark = this.older ? null : loadBookmark(piece.id);
       let drawing: Drawing | null = null, problem = "", counted = 0;
       // The page does not wait for what is marked on it (the doubts); it is
       // taken once the entry has its version, which it can arrive before.
@@ -197,20 +207,22 @@ export class Entries {
       const drawn = (drawing ? drawing.pages : counted) > 0;
       const scanPages = piece.scan_pages ?? 0;
       const opens = this.effs[blank.n]?.surface ?? "last";
-      let surface: "score" | "scan" = opens === "last" ? bookmark?.surface ?? (drawn ? "score" : "scan") : opens;
+      let surface: "score" | "scan" = this.older ? "score" : opens === "last" ? bookmark?.surface ?? (drawn ? "score" : "scan") : opens;
       if (surface === "score" && !drawn) surface = "scan";
       if (surface === "scan" && !scanPages && drawn) surface = "score";
-      // A piece that is in a set list twice is one set of markings.
-      const marks = markingsFor(piece.id, () => {
+      // A piece that is in a set list twice is one set of markings.  (An
+      // older version has none: the piece's are shared by its screens, and
+      // taking them here would take their callback from the current one.)
+      const marks = this.older ? blank.marks : markingsFor(piece.id, () => {
         this.list = this.list.map((e) => (e.pieceId === piece.id ? { ...e, rev: e.rev + 1 } : e));
       });
-      await marks.recalled();
+      if (!this.older) await marks.recalled();
       this.patch(i, {
         piece, versionId, title: blank.title || piece.title, scanPages, surface, marks, drawing, counted,
         hidden: bookmark?.hidden ?? [],
         problem: !drawn && !scanPages ? (problem || (piece.unsent && NOT_SENT) || NOT_READ) : "",
       });
-      marks.sync(this.sender({ pieceId: piece.id, versionId }));
+      if (!this.older) marks.sync(this.sender({ pieceId: piece.id, versionId }));
       versionCome?.then((version) => {
         const k = this.indexOf(blank.key);
         if (k >= 0 && this.list[k].versionId === versionId) this.patch(k, { version, doubts: this.doubtsOf(version) });
@@ -259,7 +271,7 @@ export class Entries {
       await Promise.all(this.list.map((_, i) => this.load(i, i === first)));
       const e = this.list[first];
       let page = 1;
-      if (!this.setlistId && e?.piece) {
+      if (!this.setlistId && !this.older && e?.piece) {
         const bookmark = loadBookmark(e.piece.id);
         if (bookmark) {
           page = bookmark.surface === e.surface ? bookmark.page : 1;

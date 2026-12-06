@@ -15,7 +15,7 @@
   // kept (the one-screen plan: "Check's editing is a switch inside Check").
   import { tick, untrack } from "svelte";
   import { ChevronLeft, ChevronRight, FileMusic } from "@lucide/svelte";
-  import { api, go, replaceRoute } from "../lib/client.svelte";
+  import { api, before, go, replaceRoute } from "../lib/client.svelte";
   import { offer, until } from "../lib/measure.svelte";
   import { relative } from "../lib/time";
   import { describe as describeJob, type Job } from "../lib/progress";
@@ -32,17 +32,19 @@
   import { forgetPictures } from "../lib/piece/pictures";
   import { BarBoxes } from "../lib/piece/barboxes.svelte";
   import { forgetBoxes, keepBoxesFor, spanRect, svgBoxes, type Span, type Tone } from "../lib/piece/stack";
-  import type { Piece as PieceRow } from "../lib/types";
+  import type { Piece as PieceRow, Version } from "../lib/types";
   import type { EditSession } from "../lib/piece/editsession.svelte";
   import { Entries } from "../lib/piece/entries.svelte";
   import { centreOf, deskPage, deskZoomOf, scrollFor, storedOf, type PlayPlace } from "../lib/piece/handover";
   import { modeKey, modesFor, settledMode } from "../lib/piece/modes";
   import { drawingsOf } from "../lib/piece/shared";
-  import { addressOf, setlistAddress, type Mode, type PieceRoute } from "../lib/piece/route";
+  import { addressOf, backToCurrent, setlistAddress, type Mode, type PieceRoute } from "../lib/piece/route";
   import Ask from "../components/edit/Ask.svelte";
   import CheckLayout, { type Hole } from "../components/piece/CheckLayout.svelte";
   import CheckSidebar from "../components/piece/CheckSidebar.svelte";
   import SaidPanel from "../components/piece/SaidPanel.svelte";
+  import HistoryPanel from "../components/piece/HistoryPanel.svelte";
+  import OlderVersion from "../components/piece/OlderVersion.svelte";
   import EditSurface from "../components/piece/EditSurface.svelte";
   import type { Side } from "../components/piece/EditPanels.svelte";
   import MoreMenu from "../components/piece/MoreMenu.svelte";
@@ -55,9 +57,8 @@
   // The screen is keyed by the piece or the set list (App.svelte): what is
   // opened is fixed for its life, the mode is not.
   const opened = untrack(() => route);
-  const entries = new Entries(api, opened.kind === "piece"
-    ? { pieceId: opened.pieceId, versionId: opened.version || undefined }
-    : { setlistId: opened.setlistId, entry: opened.entry });
+  // Always the current version: an older one is played over it, on its own (`OlderVersion`).
+  const entries = new Entries(api, opened.kind === "piece" ? { pieceId: opened.pieceId } : { setlistId: opened.setlistId, entry: opened.entry });
   // One edit session for each piece edited and one autosave for each piece (`editing.svelte.ts`).
   const editing = new Editing(api, entries, opened.kind === "piece" ? opened.pieceId : "");
 
@@ -112,6 +113,40 @@
     forgetPictures(); forgetBoxes();
   });
   const doubt = $derived(route.kind === "piece" ? route.doubt : "");
+
+  // The history (More, Check's sidebar), and an older version a row of it
+  // opens (`piece/<id>/play/v/<version>`), played over the piece's own stand,
+  // which rests under it untouched.  Opened straight from a link, the stand
+  // opens the current version only once the older one is left.
+  let historyOpen = $state(false);
+  const current = $derived(entry?.versionId ?? entries.row?.current_version_id ?? null);
+  const older = $derived(route.kind === "piece" && route.version && route.version !== current ? route.version : "");
+  let standOpens = $state(untrack(() => !(opened.kind === "piece" && opened.version)));
+  $effect(() => { if (!older && !standOpens) standOpens = true; });
+  let making = $state(false);
+  let olderSaid = $state("");
+  function openVersion(v: string) {
+    historyOpen = false;
+    if (v === older) return;
+    if (v === current) { if (older) leaveOlder(); return; }
+    if (pieceId) go(`piece/${pieceId}/play/v/${v}`);
+  }
+  /** Back where the history was opened, or the piece in Play. */
+  function leaveOlder() {
+    olderSaid = "";
+    const to = backToCurrent(before(), pieceId);
+    if (to === null) history.back(); else replaceRoute(to);
+  }
+  async function makeCurrent() {
+    const v = older, pid = pieceId, known = current;
+    if (!v || !pid || !known || making) return;
+    making = true; olderSaid = "";
+    const why = await editing.makeCurrent(pid, known, v);
+    making = false;
+    if (why) { olderSaid = why; return; }
+    said = "This version is the current one now.";
+    leaveOlder();
+  }
 
   // The original read again (More): followed as the old Review followed it,
   // said in the bar ("Reading again · …"), and the new reading shown when it
@@ -309,7 +344,7 @@
   }
 
   function onmode(to: Mode) {
-    if (to === mode || !modes.includes(to)) return;
+    if (to === mode || !modes.includes(to) || older) return;
     replaceRoute(addressFor(to));
   }
   function onback() {
@@ -318,6 +353,7 @@
     go(entries.setlistId ? `setlists/${entries.setlistId}` : "library");
   }
   function onkeydown(e: KeyboardEvent) {
+    if (older) return;
     const to = modeKey(e, mode === "edit" || editingInCheck);
     if (to) { e.preventDefault(); onmode(to); return; }
     // Check's pages turn with the keys a pedal sends; its doubts' keys are the sidebar's.
@@ -647,13 +683,14 @@
 
 <svelte:window {onkeydown} />
 
-{#snippet more(close: () => void)}
+{#snippet menu(close: () => void, version: Version | null)}
   {#if piece}
-    <MoreMenu {piece} version={entry?.version ?? null} onclose={close} onsaid={(text) => (said = text)} onjob={followJob} onerror={(why) => (said = why)}
-      onlist={mode === "check" && checking ? () => (listOpen = true) : undefined}
+    <MoreMenu {piece} {version} onclose={close} onsaid={(text) => (said = text)} onjob={followJob} onerror={(why) => (said = why)}
+      onlist={mode === "check" && checking && !older ? () => (listOpen = true) : undefined} onhistory={() => (historyOpen = true)}
       ondeleted={() => go(entries.setlistId ? `setlists/${entries.setlistId}` : "library")} />
   {/if}
 {/snippet}
+{#snippet more(close: () => void)}{@render menu(close, entry?.version ?? null)}{/snippet}
 
 {#snippet bar(play: { tools: import("svelte").Snippet; sub: string } | null)}
   <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={play ? (line === "Saved" ? (readingLine || play.sub) : `${play.sub} · ${line}`) : said || readingLine} {mode} {modes} {onmode} {onback}
@@ -691,14 +728,14 @@
 {#snippet sidebar()}
   {#if checking}
     <CheckSidebar {checking} active={mode === "check"} editing={editingInCheck} {session} bar={editedBar} scanUrl={scanUrl} {scanPage}
-      offline={line.startsWith("Not sent yet")} {pin} onunpin={() => (pin = null)} onfix={fix} />
+      offline={line.startsWith("Not sent yet")} {pin} onunpin={() => (pin = null)} onfix={fix} onhistory={() => (historyOpen = true)} />
   {/if}
 {/snippet}
 
 <div class="piece" data-piece-mode={mode} data-entry={at} data-version={entry?.versionId ?? ""} data-unsent={autosave?.changes ? "1" : "0"} data-save-line={autosave?.line ?? "Saved"}
   data-drawings={drawingsOf(entries.list).length}
   data-shown-page={place?.page ?? ""} data-zoom={Math.round((place?.zoom.z ?? 1) * 100)}>
-  <Stand bind:this={stand} {entries} {stack} active={mode === "play"} opens check={standCheck} checkPage={deskAt} {checkMarks} {bar}>
+  <Stand bind:this={stand} {entries} {stack} active={mode === "play" && !older} opens={standOpens} check={standCheck} checkPage={deskAt} {checkMarks} {bar}>
     {#if layout}
       <PageStack bind:this={stack} drawing={layout.drawing} arrangement={editNow ? "desk" : "stand"} leaves={layout.leaves} list={layout.list} screen={layout.screen}
         half={layout.half} fold={layout.fold} zoom={layout.zoom} bind:deskZoom {perPage} {desk} inset={stackInset} check={mode === "check"} />
@@ -735,6 +772,18 @@
       onpick={(part, measure) => { listOpen = false; checking.pickBar({ part, measure, upTo: measure }); }} />
   {/if}
   {#if said && mode === "play"}<button class="said" onclick={() => (said = "")}>{said}</button>{/if}
+  {#if older && pieceId}
+    {#key older}
+      <OlderVersion {pieceId} versionId={older} title={piece?.title ?? ""} said={olderSaid} busy={making} more={menu}
+        onmake={makeCurrent} onback={leaveOlder} onclose={onback} />
+    {/key}
+  {/if}
+  {#if historyOpen && pieceId}
+    <!-- (a set list turned to another piece while it is open: that piece's) -->
+    {#key pieceId}
+      <HistoryPanel {pieceId} unsent={editing.saves.get(pieceId)?.changes ?? 0} onversion={openVersion} onclose={() => (historyOpen = false)} />
+    {/key}
+  {/if}
   {#if editing.asking}
     {@const q = editing.asking}
     <div class="asking">
@@ -749,7 +798,8 @@
 
 <style>
   .piece { position: fixed; inset: 0; z-index: 40; background: var(--backdrop); }
-  .over { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--backdrop); }
+  /* (taps reach it inside Edit's room, which lets them through to the pages: its bar's Back, modes and More, offline too) */
+  .over { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; background: var(--backdrop); pointer-events: auto; }
   .edit-room { position: absolute; inset: 0; pointer-events: none; }
   .edit-strip { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-height: 54px; padding: 4px 8px; background: var(--chrome); border-bottom: 1px solid var(--line); }
   /* Check's pages, turned from a pill over the music's room, as Edit's are. */

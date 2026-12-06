@@ -46,6 +46,15 @@ export function setlistAddress(opened: { address: string; route: Extract<PieceRo
   return opened.route.mode === "play" ? opened.address : addressOf({ ...opened.route, mode: "play" });
 }
 
+/** Leaving an older version for the current one: null where the address
+ *  before it (`before`, the last one left) was this piece's screen or a set
+ *  list's, so going back in the browser's history returns there, in the mode
+ *  it was in; otherwise the piece in Play, to put in place of the address. */
+export function backToCurrent(before: string, pieceId: string): string | null {
+  const here = before.startsWith(`piece/${pieceId}/`) || before.startsWith("play/");
+  return here && !/\/v\//.test(before) ? null : `piece/${pieceId}/play`;
+}
+
 /** Where an old address now lives, or null for one that is not old. */
 export function redirectOf(parts: string[]): string | null {
   const [first, id, doubt] = parts;

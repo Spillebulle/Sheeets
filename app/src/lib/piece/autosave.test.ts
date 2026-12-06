@@ -28,7 +28,7 @@ type Answer = (path: string, body: unknown) => unknown;
 function fakeApi() {
   let made = 0;
   const api = {
-    posts: [] as Post[], gets: [] as string[], offline: false,
+    posts: [] as Post[], gets: [] as string[], puts: [] as [string, unknown][], offline: false,
     answers: [] as Answer[],          // used in turn, then the default
     current: null as string | null,   // the piece's current version, as GET /api/pieces/<id> says; null: not said
     diff: { bars_old: 30, bars_new: 30, staves_old: 1, staves_new: 1, changes: [] } as Diff,
@@ -44,6 +44,11 @@ function fakeApi() {
       const answer = api.answers.shift();
       if (answer) return answer(path, body) as T;
       return { version: `v${++made}` } as T;
+    },
+    async put<T>(path: string, body?: unknown): Promise<T> {
+      if (api.offline) throw new ApiError("The server could not be reached.", 0);
+      api.puts.push([path, body]);
+      return {} as T;
     },
   };
   return api;
@@ -378,6 +383,46 @@ describe("autosave", () => {
     const a = autosave(); a.pressed(hist(1));
     expect(a.setBack("v0")).toBe(false);
     expect(a.changes).toBe(1);
+  });
+
+  it("an older version made current here moves the base to it, as an undone choice does", async () => {
+    const a = autosave(); api.current = "v0";
+    expect(await a.makeCurrent("v-old", "v0")).toBeNull();
+    expect(api.puts).toEqual([["/api/pieces/p1", { current_version_id: "v-old" }]]);
+    expect(seen.at(-1)).toEqual(["v-old", emptyHistory(), 0, true]);
+    a.pressed(hist(1)); await a.flush();
+    expect(api.posts.at(-1)!.path).toBe("/api/versions/v-old/edits");
+  });
+
+  it("what is unsent is sent before an older version is made current", async () => {
+    const a = autosave(); a.pressed(hist(1));
+    api.current = "v1";                     // the batch's version, as the server says once it is made
+    // (the screen showed v0: the batch's own version is not another device's)
+    expect(await a.makeCurrent("v-old", "v0")).toBeNull();
+    expect(api.posts.map((p) => p.path)).toEqual(["/api/versions/v0/edits"]);
+    expect(api.puts).toEqual([["/api/pieces/p1", { current_version_id: "v-old" }]]);
+  });
+
+  it("an older version is not made current over edits that could not be sent", async () => {
+    api.offline = true;
+    const a = autosave(); a.pressed(hist(1));
+    expect(await a.makeCurrent("v-old", "v0")).toMatch(/not sent yet/i);
+    expect(api.puts).toEqual([]);
+    expect(a.changes).toBe(1);
+  });
+
+  it("an older version is never made current over a version another device saved since", async () => {
+    const a = autosave(); api.current = "v7";
+    expect(await a.makeCurrent("v-old", "v0")).toMatch(/another device/i);
+    expect(api.puts).toEqual([]);
+    expect(seen).toEqual([]);
+  });
+
+  it("with no connection an older version is not made current, and the save line is left as it was", async () => {
+    const a = autosave(); api.offline = true;
+    expect(await a.makeCurrent("v-old", "v0")).toMatch(/no connection/i);
+    expect(a.line).toBe("Saved");
+    expect(seen).toEqual([]);
   });
 
   it("an operation names the bars it touches, a range all of them", () =>

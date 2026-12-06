@@ -457,6 +457,23 @@ if (!old) {
   // still on the device (a browser told it is offline cannot reload at all).
   const cut = async (off) => { if (off) await page.route("**/api/**", (r) => r.abort("internetdisconnected")); else await page.unroute("**/api/**"); };
   const pressNotesFast = async (n) => { await inEdit(); await pickFirst(); for (let k = 0; k < n; k++) await page.keyboard.press("ArrowUp"); };
+  // ---- Task 18: the history, from More, and the version a row made.
+  // The resting layers' bars hold a More too, moved off the screen: the one on it is tapped.
+  const tapShown = async (selector) => {
+    const at = await page.evaluate((sel) => [...document.querySelectorAll(sel)].map((b) => b.getBoundingClientRect())
+      .filter((r) => r.width && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth).map((r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))[0] ?? null, selector);
+    if (!at) throw new Error(`nothing on the screen matches ${selector}`);
+    await page.touchscreen.tap(at.x, at.y);
+  };
+  const openHistory = async () => {
+    // (Play's bar away after turning: a tap in the middle brings it, as a person does)
+    await tapShown("[data-more]").catch(async () => { const m = await pinchAt(); await page.touchscreen.tap(m.x, m.y); await page.waitForTimeout(600); await tapShown("[data-more]"); });
+    await page.waitForTimeout(300);
+    await page.locator("[data-more-menu] button", { hasText: /^History$/ }).first().tap();
+    await page.waitForSelector("[data-history]", { timeout: 8000 });
+    await page.waitForSelector("[data-history] [data-event], [data-history] .empty.bad", { timeout: 15000 }).catch(() => {});
+  };
+  const historyRows = () => page.locator("[data-history] [data-event] .what").allTextContents();
 
   // ---- Task 15: a set list's piece edited in place on the stand.  Counts, at full speed.
   if (setlist) {
@@ -539,6 +556,34 @@ if (!old) {
     check("Play shows the note just written", await noteVisibleInPlay(), true);
     await page.screenshot({ path: `${out}/play-after-edit.png` });
     await waitForText("Saved");
+    {
+      const shownBefore = [await attr(".piece", "data-version"), await standInk()];
+      requests = [];
+      await openHistory();
+      const opening = [...requests];
+      check("More -> History shows the edit just saved first, and asks for one page of the history, drawing nothing",
+        [(await historyRows())[0], await page.locator("[data-history] [data-unsent-line]").count(), opening.filter((p) => /\/events$/.test(p)).length,
+          opening.filter((p) => /\/view\/|\/edit\/preview/.test(p)).length], ["Saved 1 change in bar 1 as a new version", 0, 1, 0]);
+      await page.screenshot({ path: `${out}/history.png` });
+      // The newest row of a version that is not the current one (the current one's row stays on it).
+      const older = await page.evaluate((now) => [...document.querySelectorAll("[data-history] button[data-version]")].map((b) => b.getAttribute("data-version")).find((v) => v !== now) ?? null, shownBefore[0]);
+      await page.locator(`[data-history] button[data-version="${older}"]`).first().tap();
+      await page.waitForSelector("[data-older-strip]", { timeout: 10000 }).catch(() => {});
+      await page.waitForSelector("[data-older] .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 }).catch(() => {});
+      const strip = (await page.locator("[data-older-strip] .what").textContent().catch(() => "")) ?? "";
+      console.log(`     older version: ${page.url().split("#")[1]}, strip "${strip}"`);
+      check("a tap on a row of an older version lands on its address, with the strip, played on its own drawing",
+        [page.url().endsWith(`#/piece/${scanned}/play/v/${older}`), /^A version from .+, not the current one$/.test(strip), await page.locator("[data-older] .spot.seen .page:not([data-drawn='0'])").count() > 0],
+        [true, true, true]);
+      check("an older version offers only Play, and Make current and the way back",
+        [await page.locator("[data-older] [data-piece-mode-button]").evaluateAll((b) => b.map((x) => x.getAttribute("data-piece-mode-button"))),
+          await page.locator("[data-older-strip] [data-make-current]").count(), await page.locator("[data-older-strip] [data-back-to-current]").count()], [["play"], 1, 1]);
+      await page.screenshot({ path: `${out}/older-version.png` });
+      await page.locator("[data-older-strip] [data-back-to-current]").tap(); await page.waitForTimeout(800);
+      check("back to the current version: the piece in Play, its drawing and version as they were",
+        [page.url().endsWith(`#/piece/${scanned}/play`), await page.locator("[data-older]").count(), await attr(".piece", "data-version"), await standInk()],
+        [true, 0, ...shownBefore]);
+    }
     // The app, not a browser tab (as offline-walk): its own files stay on the device.
     const app = await browser.newContext({ viewport: { width: 800, height: 1280 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
     await app.addInitScript(([t, b]) => { window.__TAURI_INTERNALS__ = { invoke: async () => null, transformCallback: () => 0 }; localStorage.setItem("sheeets.token", t); localStorage.setItem("sheeets.server", b); }, [token, base]);
@@ -549,6 +594,11 @@ if (!old) {
     await cut(true); await writeOneNote(); await page.reload();
     await page.waitForSelector(".piece", { timeout: 15000 }); await page.waitForTimeout(1500);
     check("an edit made offline is still there after the app is closed", [await attr(".piece", "data-unsent"), await saveStateText()], ["1", "Not sent yet: no connection"]);
+    await openHistory();
+    check("the history says the edit not sent yet in a line of its own, above the rows",
+      [await page.locator("[data-history] [data-unsent-line]").textContent().catch(() => null), (await historyRows()).some((l) => /^Not sent/.test(l))], ["Not sent yet: 1 change", false]);
+    await page.screenshot({ path: `${out}/history-offline.png` });
+    await page.locator("[data-history]").press("Escape"); await page.waitForTimeout(300);
     await cut(false); await waitForText("Saved");
     check("it is sent once and is in the history", await historyLines(/^Saved 1 change/), 2);
     await page.waitForTimeout(1000);
@@ -558,6 +608,23 @@ if (!old) {
     check("a pinch cut short by a mode change leaves the page whole", await attr(".viewer", "data-zoom"), "100");
     await pressNotesFast(3); await page.keyboard.press("Alt+Shift+Digit1"); await page.waitForTimeout(300); await waitForText("Saved");
     check("presses still queued at a mode change are sent in its batch", await historyTop(), "Saved 3 changes in bar 1 as a new version");
+    // Make current, through autosave: the older version is the piece's, and said in its history.
+    {
+      const now = await attr(".piece", "data-version");
+      await page.waitForTimeout(800);
+      await openHistory();
+      const older = await page.evaluate((v) => [...document.querySelectorAll("[data-history] button[data-version]")].map((b) => b.getAttribute("data-version")).find((x) => x !== v) ?? null, now);
+      await page.locator(`[data-history] button[data-version="${older}"]`).first().tap();
+      await page.waitForSelector("[data-older-strip] [data-make-current]:not([disabled])", { timeout: 15000 }).catch(() => {});
+      await page.locator("[data-older-strip] [data-make-current]").tap();
+      await page.waitForFunction(() => !document.querySelector("[data-older]"), null, { timeout: 15000 }).catch(() => {});
+      await page.waitForTimeout(800);
+      const top = await historyTop();
+      console.log(`     made current: ${older}, the piece shows ${await attr(".piece", "data-version")}, history top "${top}"`);
+      check("Make current makes the older version the piece's current one, shown in Play and said in the history",
+        [page.url().endsWith(`#/piece/${scanned}/play`), await attr(".piece", "data-version"), (await call("GET", `/api/pieces/${scanned}`)).current_version_id, /^Made the version of .+ current$/.test(top ?? "")],
+        [true, older, older, true]);
+    }
   } finally {
     await cut(false).catch(() => {});
     await fetch(base + `/api/pieces/${rested}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});

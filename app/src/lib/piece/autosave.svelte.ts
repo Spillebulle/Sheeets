@@ -53,7 +53,7 @@ export type Diff = {
   changes: { part: string; new: number | null; old?: number | null }[];
 };
 type Ask = (q: { changes: number; at: number }) => Promise<"on-top" | "discard">;
-type Deps = { api: Pick<Api, "get" | "post">; storage: Keeper; pieceId: string; base: Version; now?: () => number; ask: Ask;
+type Deps = { api: Pick<Api, "get" | "post" | "put">; storage: Keeper; pieceId: string; base: Version; now?: () => number; ask: Ask;
   /** Leaving the page sends what is unsent (true, the default), or only writes it to the device, where the
    *  owner sends it in one batch with the presses still queued (`editing.svelte.ts`). */
   sendsOnLeave?: boolean };
@@ -61,6 +61,10 @@ type Deps = { api: Pick<Api, "get" | "post">; storage: Keeper; pieceId: string; 
 export const TAKEN_NOTE = "Undo starts again from the choice just taken.";
 export const TAKES_DROPPED = "The choice waiting to be sent was dropped, and the other device's version kept.";
 export const REBASED_NOTE = "Your changes went on top of a version saved on another device; undo stops there.";
+/** Why an older version was not made current (`makeCurrent`). */
+export const CURRENT_UNSENT = "Changes made here are not sent yet: this version can be made current once they are saved.";
+export const CURRENT_MOVED = "Another device saved this piece since, and its version stays current. Open the history again to see it.";
+export const CURRENT_OFFLINE = "There is no connection: this version was not made current.";
 /** An undo back past a batch cannot be made on another device's version. */
 export const undoLost = (n: number): string =>
   `The undo of ${n === 1 ? "1 change" : `${n} changes`} saved before could not be carried over to the other device's version.`;
@@ -240,6 +244,33 @@ export class Autosave {
     this.made(versionId, this.history, 0, true);
     this.settle();
     return true;
+  }
+
+  /** An older version made the piece's current one (the history's "Make
+   *  current"), as an undone choice sets the piece back (`setBack`): what is
+   *  unsent is sent first, and nothing is changed while anything is still
+   *  unsent, or where the piece's current version is no longer `known`, the
+   *  one this device shows: another device's newer version is never put
+   *  aside unseen.  Null when made, else why not, in a sentence.  (The
+   *  server's PUT has no `previous` check, as the take route has none: a
+   *  save on another device between the GET and the PUT is not caught.) */
+  async makeCurrent(versionId: string, known: string): Promise<string | null> {
+    const was = this.previous;
+    await this.flush();
+    if (this.changes || this.takes.length || this.asking) return CURRENT_UNSENT;
+    // (a batch just sent made a version of this device's own: it is not another device's)
+    const mine = this.previous !== was ? this.previous : null;
+    const why = (e: unknown) => (e instanceof ApiError && e.status === 0 ? CURRENT_OFFLINE : (e as Error).message);
+    try {
+      // (asked here, not through `latest`: nothing waits to be sent, so no connection is not a save line)
+      const now = (await this.api.get<Piece>(`/api/pieces/${this.pieceId}`, true)).current_version_id ?? null;
+      if (now !== known && now !== mine) return CURRENT_MOVED;
+      await this.api.put(`/api/pieces/${this.pieceId}`, { current_version_id: versionId });
+    } catch (e) { return why(e); }
+    // (a press made during the trip, which the screen does not offer, would
+    // meet the version as another device's, through the 409 a batch gets)
+    this.setBack(versionId);
+    return null;
   }
 
   /** On "online", and every RETRY_MS while unsent and not sent. */

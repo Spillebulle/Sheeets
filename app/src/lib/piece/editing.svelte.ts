@@ -98,6 +98,18 @@ export class Editing {
     return (s ? s.idle() : Promise.resolve()).then(() => { this.pressNow(pieceId); void a.flush(); });
   }
 
+  /** An older version made the piece's current one (the history's "Make
+   *  current"), through the piece's autosave as a take or an undo is: what is
+   *  unsent sent first, and refused over another device's newer version
+   *  (`Autosave.makeCurrent`).  `known` is the current version this screen
+   *  shows.  Null when made, else why not.  The version made current reaches
+   *  the session, the drawing and the entries by the autosave's callback. */
+  async makeCurrent(pieceId: string, known: string, versionId: string): Promise<string | null> {
+    const a = this.autosaveOf(pieceId, known);
+    await this.flush(pieceId);
+    return a.makeCurrent(versionId, known);
+  }
+
   /** Leaving the piece or the app: every press already made is written to the
    *  device at once (the page may not live to the next frame), and sent in one
    *  batch with those still queued.  Sending at once as well made two versions
