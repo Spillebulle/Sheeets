@@ -18,6 +18,8 @@
   import { api, go, replaceRoute } from "../lib/client.svelte";
   import { offer, until } from "../lib/measure.svelte";
   import { relative } from "../lib/time";
+  import { describe as describeJob, type Job } from "../lib/progress";
+  import { canRescan } from "../lib/pieces";
   import { loadBookmark, saveBookmark } from "../lib/viewer";
   import { toAnswer, marksOn } from "../lib/choices";
   import type { Doubt } from "../lib/doubts";
@@ -28,7 +30,8 @@
   import { Editing } from "../lib/piece/editing.svelte";
   import type { Entry } from "../lib/piece/entries.svelte";
   import { forgetPictures } from "../lib/piece/pictures";
-  import { spanRect, svgBoxes, type Span, type Tone } from "../lib/piece/stack";
+  import { BarBoxes } from "../lib/piece/barboxes.svelte";
+  import { forgetBoxes, keepBoxesFor, spanRect, svgBoxes, type Span, type Tone } from "../lib/piece/stack";
   import type { Piece as PieceRow } from "../lib/types";
   import type { EditSession } from "../lib/piece/editsession.svelte";
   import { Entries } from "../lib/piece/entries.svelte";
@@ -95,9 +98,49 @@
     editing.close(); entries.close();
     for (const c of checks.values()) { c.checking.close(); c.scans.close(); }
     // (the stand's pictures kept for a turn back, about 54 MB: carried from Task 12)
-    forgetPictures();
+    forgetPictures(); forgetBoxes();
   });
   const doubt = $derived(route.kind === "piece" ? route.doubt : "");
+
+  // The original read again (More): followed as the old Review followed it,
+  // said in the bar ("Reading again · …"), and the new reading shown when it
+  // is done (review M8).  A reading already going when the piece opens is
+  // followed too.
+  let reading = $state<Job | null>(null);
+  let readingOf = "";
+  let stopReading: (() => void) | null = null;
+  const readingLine = $derived(reading ? `Reading again · ${describeJob(reading).label}` : "");
+  function followJob(job: Job) {
+    stopReading?.();
+    const pid = job.piece_id;
+    reading = job; readingOf = pid;
+    // (the piece's row says it is being read, so More offers no second reading)
+    const i = entries.list.findIndex((e) => e.pieceId === pid), row = entries.list[i]?.piece;
+    if (row && row.job?.id !== job.id) entries.patch(i, { piece: { ...row, job } });
+    stopReading = api.follow<Job>(`/api/jobs/${job.id}/events`, (_name, data) => {
+      if (readingOf !== pid) return;
+      if (data.state === "done") { stopReading = null; reading = null; void readingDone(pid, data.version_id); }
+      else if (data.state === "failed") { stopReading = null; reading = null; said = describeJob(data).label; }
+      else reading = data;
+    });
+  }
+  async function readingDone(pid: string, versionId: string | null) {
+    try {
+      const row = await api.get<PieceRow>(`/api/pieces/${pid}`);
+      const now = versionId ?? row.current_version_id, i = entries.list.findIndex((e) => e.pieceId === pid);
+      if (i < 0) return;
+      entries.patch(i, { piece: row });
+      if (now && now !== entries.list[i].versionId) await entries.versionMade(i, now);
+      said = "The original was read again: this is the new reading.";
+    } catch (e) { said = (e as Error).message; }
+  }
+  $effect(() => {
+    const p = piece;
+    if (p?.job && !canRescan(p) && readingOf !== p.id) untrack(() => followJob(p.job!));
+    // (another piece of a set list shown: the last one's reading is not said over it)
+    else if (p && readingOf && readingOf !== p.id) untrack(() => { stopReading?.(); stopReading = null; reading = null; readingOf = ""; });
+  });
+  $effect(() => () => { stopReading?.(); stopReading = null; readingOf = ""; });
 
   const addressFor = (to: Mode): string => (route.kind === "piece"
     ? addressOf({ ...route, mode: to, doubt: to === route.mode ? route.doubt : "", version: to === "play" ? route.version : "" })
@@ -292,7 +335,7 @@
   // doubt's choices, where the bars are on the original, its page shown)
   // once Play's first page is on the screen and the device is idle, so that
   // entering Check fetches and draws nothing (F16).
-  type CheckOf = { pieceId: string; checking: Checking; scans: Scans; boxes: ScanBoxes; delivered: string };
+  type CheckOf = { pieceId: string; checking: Checking; scans: Scans; bars: BarBoxes; delivered: string };
   const checks = new Map<string, CheckOf>();
   let shownCheck = $state.raw<CheckOf | null>(null);
   const checking = $derived(shownCheck && entry && shownCheck.pieceId === entry.pieceId ? shownCheck.checking : null);
@@ -326,7 +369,10 @@
   $effect(() => {
     const d = entry?.drawing;
     if (!d || !shownCheck || shownCheck.pieceId !== entry?.pieceId) return;
-    const previews = [...d.shown.values()];
+    // (nearest the page shown first, the cache as big as the piece)
+    const here = untrack(() => place?.page ?? 1);
+    const previews = [...d.shown.values()].sort((a, b) => Math.abs(a.page - here) - Math.abs(b.page - here));
+    keepBoxesFor(Math.max(previews.length, previews[0]?.pages ?? 0));
     let undo = () => {};
     const next = (k: number) => { if (k < previews.length) undo = whenIdle(() => { svgBoxes(previews[k].svg, previews[k].page); next(k + 1); }); };
     next(0);
@@ -339,19 +385,17 @@
       // entry through the autosave's own callback (`Editing.versionMade`),
       // and Checking through the entry (below): handled in one place.
       onversion: () => {} });
-    const c: CheckOf = { pieceId: e.pieceId, checking, scans: new Scans(api, e.pieceId, p.scan_pages ?? 0), boxes: {}, delivered: e.version!.id };
+    const bars = new BarBoxes((v) => api.get<ScanBoxes>(`/api/versions/${v}/bars`));
+    const c: CheckOf = { pieceId: e.pieceId, checking, scans: new Scans(api, e.pieceId, p.scan_pages ?? 0), bars, delivered: e.version!.id };
     checks.set(e.pieceId, c);
     if (entry === e) shownCheck = c;
     await checking.load();
-    const boxes = await api.get<ScanBoxes>(`/api/versions/${checking.versionId}/bars`).catch(() => ({}) as ScanBoxes);
-    const now = { ...c, boxes };
-    checks.set(e.pieceId, now);
-    if (shownCheck === c) shownCheck = now;
-    if (!openLink(now)) {
+    await bars.want(entry?.pieceId === e.pieceId && entry.versionId ? entry.versionId : checking.versionId);
+    if (!openLink(c)) {
       const first = checking.order.find(toAnswer);
       if (first && checking.selected === null) await checking.pick(first);
     }
-    if (shownCheck === now) await showScan(scanPageFor(now));
+    if (shownCheck === c) await showScan(scanPageFor(c));
   }
 
   /** The doubt or bar a link names (`check/12`, `check/b12.0`), once for each link. */
@@ -376,17 +420,14 @@
   // A version made (an edit batch, a choice, a rebase, an undo) reaches the
   // entry by the autosave's callback; Checking follows it, and is handed its
   // row when the entry has it: no fetch of its own.  Where the bars are on
-  // the original moves with a choice that puts a bar in or takes one out.
+  // the original is asked for whenever the boxes held are of another version
+  // than the entry's (`BarBoxes`), whatever Checking is on already.
   $effect(() => {
     const id = entry?.versionId, c = shownCheck;
     if (!c || !id || entry?.pieceId !== c.pieceId) return;
     untrack(() => {
-      if (id === c.checking.versionId) return;
-      c.checking.follow(id);
-      api.get<ScanBoxes>(`/api/versions/${id}/bars`).then((boxes) => {
-        const now = checks.get(c.pieceId);
-        if (now && now.checking.versionId === id) { const next = { ...now, boxes }; checks.set(c.pieceId, next); if (shownCheck === now) shownCheck = next; }
-      }, () => {});
+      if (id !== c.checking.versionId) c.checking.follow(id);
+      if (c.bars.of !== id) void c.bars.want(id);
     });
   });
   $effect(() => {
@@ -398,7 +439,7 @@
   /** The page of the original to show: the selected bar's, else the one shown. */
   function scanPageFor(c: CheckOf): number {
     const b = c.checking.bar;
-    return (b ? onScan(c.boxes, b.part, b.measure, b.upTo)?.page : null) ?? c.checking.look?.scan?.page ?? scanPage;
+    return (b ? onScan(c.bars.boxes, b.part, b.measure, b.upTo)?.page : null) ?? c.checking.look?.scan?.page ?? scanPage;
   }
   let wantedScan = 0;
   async function showScan(page: number) {
@@ -414,23 +455,52 @@
 
   // The bars of the stand's pages are drawn bars; Checking's are the stored
   // version's (`Doubt.measure`, `Selected`): `storedOf` and `draftIndex` go
-  // between them, through the drawing's own `origins`.
+  // between them, through the drawing's own `origins`.  Those are the whole
+  // drawing's, the same on every page, so the array is kept while its
+  // contents are: a new one at every turn re-toned every ready page (review I5).
+  let originsHeld: (number | null)[] = [];
   const origins = $derived.by(() => {
     const d = entry?.drawing;
-    if (!d) return [] as (number | null)[];
-    return (place ? d.now(place.page) : null)?.origins ?? [...d.shown.values()][0]?.origins ?? [];
+    const now = !d ? [] : (place ? d.now(place.page) : null)?.origins ?? [...d.shown.values()][0]?.origins ?? [];
+    const was = originsHeld;
+    if (now === was || (now.length === was.length && now.every((o, k) => o === was[k]))) return was;
+    return (originsHeld = now);
+  });
+  // What is said about each stored bar, worked out once per change of what is
+  // said rather than once per span per page drawn: a span's tone is its bars'.
+  type BarSaid = { state: string | null; critical: boolean; ask: boolean; noted: boolean };
+  const barsSaid = $derived.by(() => {
+    const c = checking, out = new Map<number, BarSaid>();
+    if (!c) return out;
+    const f = c.feedback;
+    const at = (m: number): BarSaid => {
+      let b = out.get(m);
+      if (!b) out.set(m, b = { state: f ? columnState(f, m) : null, critical: false, ask: false, noted: false });
+      return b;
+    };
+    for (const d of c.version.doubts) {
+      if (d.measure === null || d.measure === undefined) continue;
+      const b = at(d.measure);
+      if (d.state === "wrong" || d.state === "suggestion") b.critical = true;
+      if (toAnswer(d)) b.ask = true;
+    }
+    if (f) for (const r of f.remarks) if (r.version_id === f.version_id && r.measure !== null && r.measure !== undefined) at(r.measure).noted = true;
+    return out;
   });
   function toneOf(span: Span): { tone: Tone; noted: boolean } {
     const c = checking, first = storedOf(origins, span.first);
     if (!c || first === null) return { tone: null, noted: false };
-    const last = Math.max(first, storedOf(origins, span.last) ?? first), f = c.feedback;
-    const within = (m: number | null) => m !== null && first <= m && m <= last;
-    const states = new Set<string>();
-    if (f) for (let m = first; m <= last; m++) states.add(columnState(f, m));
-    const ds = c.version.doubts.filter((d) => within(d.measure));
-    const tone: Tone = states.has("wrong") || ds.some((d) => d.state === "wrong" || d.state === "suggestion") ? "critical"
-      : states.has("unclear") ? "unclear" : ds.some(toAnswer) ? "doubt" : states.size && !states.has("open") ? "good" : null;
-    const noted = !!f?.remarks.some((r) => r.version_id === f.version_id && within(r.measure));
+    const last = Math.max(first, storedOf(origins, span.last) ?? first), f = c.feedback, said = barsSaid;
+    let critical = false, unclear = false, ask = false, noted = false, open = false, any = false;
+    for (let m = first; m <= last; m++) {
+      // (a bar nothing is said of has its column's state worked out once, here)
+      let b = said.get(m);
+      if (!b && f) said.set(m, b = { state: columnState(f, m), critical: false, ask: false, noted: false });
+      const state = b ? b.state : null;
+      if (state !== null) { any = true; if (state === "wrong") critical = true; else if (state === "unclear") unclear = true; else if (state === "open") open = true; }
+      if (b) { critical ||= b.critical; ask ||= b.ask; noted ||= b.noted; }
+    }
+    const tone: Tone = critical ? "critical" : unclear ? "unclear" : ask ? "doubt" : any && !open ? "good" : null;
     return { tone, noted };
   }
   /** A tap on a bar of the reading: that bar, of the part whose staff it fell on. */
@@ -452,7 +522,7 @@
     const out: [number, number, number, number, number, number, number][] = [];
     let staff = 0;
     for (const b of bars) {
-      for (const [m, box] of Object.entries(c.boxes[b.part] ?? {})) out.push([box[0], Number(m), staff, box[1], box[3], box[2], box[4]]);
+      for (const [m, box] of Object.entries(c.bars.boxes[b.part] ?? {})) out.push([box[0], Number(m), staff, box[1], box[3], box[2], box[4]]);
       staff += Math.max(1, b.staves);
     }
     return out;
@@ -472,7 +542,7 @@
     const look = c.look?.index === c.selected ? c.look : null;
     const about = look && c.bar && c.version.doubts.find((d) => d.index === c.selected)?.measure === c.bar.measure ? marksOn(look, scanPage) : [];
     if (about.length) return about;
-    const b = c.bar, at = b && shownCheck ? onScan(shownCheck.boxes, b.part, b.measure, b.upTo) : null;
+    const b = c.bar, at = b && shownCheck ? onScan(shownCheck.bars.boxes, b.part, b.measure, b.upTo) : null;
     return at && at.page === scanPage ? [at.box] : [];
   });
   const pins = $derived((checking?.feedback?.remarks ?? []).filter((r) => r.page === scanPage && r.x !== null));
@@ -497,7 +567,7 @@
   });
   function showBar(b: { part: string; measure: number; upTo: number } | null) {
     if (!b || !shownCheck || !entry) return;
-    const there = onScan(shownCheck.boxes, b.part, b.measure, b.upTo);
+    const there = onScan(shownCheck.bars.boxes, b.part, b.measure, b.upTo);
     void (there && there.page !== scanPage ? showScan(there.page) : Promise.resolve()).then(() => tick()).then(() => layoutEl?.showMark());
     if (checkEditing) {
       const m = draftIndex(origins, b.measure), p = Math.max(0, checking?.feedback?.bars.findIndex((x) => x.part === b.part) ?? 0);
@@ -560,14 +630,14 @@
 
 {#snippet more(close: () => void)}
   {#if piece}
-    <MoreMenu {piece} version={entry?.version ?? null} onclose={close} onsaid={(text) => (said = text)} onerror={(why) => (said = why)}
+    <MoreMenu {piece} version={entry?.version ?? null} onclose={close} onsaid={(text) => (said = text)} onjob={followJob} onerror={(why) => (said = why)}
       onlist={mode === "check" && checking ? () => (listOpen = true) : undefined}
       ondeleted={() => go(entries.setlistId ? `setlists/${entries.setlistId}` : "library")} />
   {/if}
 {/snippet}
 
 {#snippet bar(play: { tools: import("svelte").Snippet; sub: string } | null)}
-  <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={play ? (line === "Saved" ? play.sub : `${play.sub} · ${line}`) : said} {mode} {modes} {onmode} {onback}
+  <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={play ? (line === "Saved" ? (readingLine || play.sub) : `${play.sub} · ${line}`) : said || readingLine} {mode} {modes} {onmode} {onback}
     tools={play?.tools} more={piece ? more : undefined} overlay={!!play} />
 {/snippet}
 {#snippet editBar(edit: { tools: import("svelte").Snippet; sub: string })}
@@ -575,7 +645,7 @@
     <!-- (Check's editing: the screen's bar is Check's; Edit's tools stand in the music's room) -->
     <div class="edit-strip">{@render edit.tools()}</div>
   {:else}
-    <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={edit.sub || said} {mode} {modes} {onmode} {onback} tools={edit.tools} more={piece ? more : undefined} />
+    <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={edit.sub || said || readingLine} {mode} {modes} {onmode} {onback} tools={edit.tools} more={piece ? more : undefined} />
   {/if}
 {/snippet}
 {#snippet checkTools()}
@@ -583,7 +653,7 @@
     title={checkEditing ? "Stop correcting: the reading is saved by itself." : "Correct the reading here, with the original beside it."}><FileMusic size={20} strokeWidth={1.75} /><span>Correct</span></button>
 {/snippet}
 {#snippet checkBar()}
-  <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={said || (line === "Saved" ? (checking ? `${checking.left} to answer` : "") : line)} {mode} {modes} {onmode} {onback}
+  <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={said || readingLine || (line === "Saved" ? (checking ? `${checking.left} to answer` : "") : line)} {mode} {modes} {onmode} {onback}
     tools={checkTools} more={piece ? more : undefined} />
 {/snippet}
 {#snippet original()}
@@ -629,7 +699,7 @@
   </div>
 
   {#if shownCheck && checking}
-    <CheckLayout bind:this={layoutEl} active={mode === "check"} head={checkBar} scan={scanCount ? original : null} tools={originalPages} {sidebar}
+    <CheckLayout bind:this={layoutEl} active={mode === "check"} editing={checkEditing} head={checkBar} scan={scanCount ? original : null} tools={originalPages} {sidebar}
       boxes={scanRows} page={scanPage} {named} ontapbar={tapOriginal} onplace={(at) => (pin = { page: scanPage, ...at })} bind:hole />
   {:else if mode === "check"}
     <div class="over">{@render checkBar()}<p class="gate">Opening…</p></div>

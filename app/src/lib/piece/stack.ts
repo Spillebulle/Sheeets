@@ -110,10 +110,15 @@ type Boxes = { boxes: PageIndex["boxes"]; unit: number };
 const LINE = /\sd="M\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*L\s*(-?[\d.]+)[ ,]+(-?[\d.]+)/;
 const TAG = /<(\/?)(svg|g|path)\b([^>]*?)(\/?)>/g;
 const attr = (tag: string, name: string): string | null => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1] ?? null;
-/** The last few pages worked out, by the drawing's text (the same text for a
- *  page not changed, as `pictures.ts` keys its pictures). */
+/** The pages worked out, by the drawing's text (the same text for a page not
+ *  changed, as `pictures.ts` keys its pictures): as many as the piece has
+ *  pages and a few changed ones (`keepBoxesFor`), emptied on leaving the
+ *  piece (`forgetBoxes`). */
 const worked = new Map<string, Boxes | null>();
-const WORKED = 24;
+let kept = 24;
+/** Keep the boxes of a piece of `pages` pages, and a few pages changed since. */
+export function keepBoxesFor(pages: number): void { kept = Math.max(24, pages + 8); }
+export function forgetBoxes(): void { worked.clear(); kept = 24; }
 
 /**
  * A drawn page's staves (as `boxesOf` gives them) read off its drawing's
@@ -174,7 +179,7 @@ export function svgBoxes(svg: string, page: number): Boxes | null {
   const heights = boxes.map((b) => b[6] - b[5]).filter((h) => h > 0).sort((a, b) => a - b);
   const out = width ? { boxes, unit: heights[Math.floor(heights.length / 2)] ?? 0.03 } : null;
   worked.set(svg, out);
-  while (worked.size > WORKED) worked.delete(worked.keys().next().value!);
+  while (worked.size > kept) worked.delete(worked.keys().next().value!);
   return out;
 }
 

@@ -45,6 +45,8 @@ for (const [name, [width, height, touch]] of Object.entries(SIZES)) {
   await settled();
   const here = await paper(shown);
   check(`${name}: the page has the shape it is played in`, Math.abs(here.height / here.width - played.height / played.width) < 0.01, `${JSON.stringify(played)} ${JSON.stringify(here)}`);
+  // (upright, the music's room is as wide as the screen: the page is the size it is played at)
+  if (name === "upright") check(`${name}: and the size`, Math.abs(here.width - played.width) < 6, `${JSON.stringify(played)} ${JSON.stringify(here)}`);
   await shot("check");
   const tap = async (n) => {
     const rect = page.locator(rects).nth(n);
@@ -82,6 +84,15 @@ for (const [name, [width, height, touch]] of Object.entries(SIZES)) {
   check(`${name}: "Correct this bar" edits the bar in Check, with the original and the sidebar`,
     (await page.locator(".editor").getAttribute("data-bar")) === `0.${two}` && (await page.locator(".piece").getAttribute("data-piece-mode")) === "check"
       && (await page.locator("[data-sidebar]").isVisible()), await page.locator(".editor").getAttribute("data-bar"));
+  if (name === "upright") {
+    // (the controller's ruling on review I3: correcting upright, the sidebar folds to its top part)
+    const room = await page.locator(".edit-room").boundingBox();
+    console.log(`${name}: correcting, the music's room ${Math.round(room.height)} of ${height} px high`);
+    check(`${name}: correcting, the music's room is at least half the screen`, room.height >= height / 2 - 1, `${Math.round(room.height)} of ${height}`);
+    check(`${name}: and the list is folded behind the fold control`, !(await page.locator("[data-sidebar] .list").isVisible()) && (await page.locator("[data-list-fold]").isVisible()));
+  }
+  const edited = await paper(".spot.desk-row .page");
+  check(`${name}: it is the same page`, Math.abs(edited.height / edited.width - here.height / here.width) < 0.01, JSON.stringify(edited));
   await shot("correct");
   await page.keyboard.press("Delete");
   await page.locator('.editor[data-busy="false"]').waitFor();

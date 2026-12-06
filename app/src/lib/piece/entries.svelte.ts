@@ -29,6 +29,7 @@ import { loadBookmark } from "../viewer";
 import { readUnsent } from "./autosave.svelte";
 import { Drawing } from "./drawing.svelte";
 import { keptStore, type KeptStore } from "./kept";
+import { rowUntil } from "./rows";
 
 export type Entry = {
   key: string; n: number; pieceId: string; title: string; note: string; piece: Piece | null; versionId: string | null;
@@ -341,6 +342,14 @@ export class Entries {
     this.patch(k, { versionId, drawing, ...(version ? { version, doubts: this.doubtsOf(version) } : {}), piece: e.piece ? { ...e.piece, current_version_id: versionId } : e.piece });
     // The markings follow their bars into it: the server's maps to this version.
     e.marks.sync(this.sender({ pieceId: e.pieceId, versionId }));
+    if (!version) {
+      // (its row is waited for after an undo: fetched again until it comes)
+      const still = () => !this.closed && this.list[this.indexOf(e.key)]?.versionId === versionId;
+      void rowUntil(() => this.api.get<Version>(`/api/versions/${versionId}`), still).then((row) => {
+        const at = this.indexOf(e.key);
+        if (row && at >= 0 && this.list[at].versionId === versionId) this.patch(at, { version: row, doubts: this.doubtsOf(row) });
+      });
+    }
   }
 
   /** A batch of edits made a version: the entry is of it, and the drawing,
@@ -352,10 +361,13 @@ export class Entries {
     if (!e) return;
     this.patch(k, { versionId, piece: e.piece ? { ...e.piece, current_version_id: versionId } : e.piece });
     if (this.row?.id === pieceId) this.row = { ...this.row, current_version_id: versionId };
-    this.api.get<Version>(`/api/versions/${versionId}`).then((version) => {
+    // Fetched again until it comes (`rowUntil`): Check waits for this row
+    // after a choice that moves bars.
+    const still = () => !this.closed && this.list[this.indexOf(e.key)]?.versionId === versionId;
+    void rowUntil(() => this.api.get<Version>(`/api/versions/${versionId}`), still).then((version) => {
       const at = this.indexOf(e.key);
-      if (at >= 0 && this.list[at].versionId === versionId) this.patch(at, { version, doubts: this.doubtsOf(version) });
-    }, () => {});
+      if (version && at >= 0 && this.list[at].versionId === versionId) this.patch(at, { version, doubts: this.doubtsOf(version) });
+    });
     e.marks.sync(this.sender({ pieceId, versionId }));
   }
 }

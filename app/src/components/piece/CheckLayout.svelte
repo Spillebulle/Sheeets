@@ -11,21 +11,31 @@
   //
   // Mounted ahead and moved aside while another mode shows (as Edit is,
   // Task 12): entering Check only shows it.  Moved, not hidden, so that
-  // nothing inherited changes under it.
+  // nothing inherited changes under it: `inert` is inherited, and turning it
+  // off restyled the whole of Check at the entry (1.8 ms at full speed on the
+  // PC with 150 doubts, 1,395 elements; review I4), where `aria-hidden` cost
+  // nothing measurable.  So resting it is hidden from screen readers, and a
+  // key that would move into it is sent back out (`keepOut`).
   //
   // Sizes, from the plan: wider than 1279 and taller than 820 px, the
   // original 31 %, the music, and the sidebar; lying smaller, the original
   // and the reading swapped in one place, the sidebar right; upright, the
   // original 30 % above, the sidebar under the music; under 700 px the swap,
   // and the sidebar under the music, folding to one line naming the bar.
+  // Correcting upright or under 700 px, the sidebar folds to its top part
+  // (the bar, its doubt's choices, the bar's facts) with the list behind the
+  // fold control, and takes at most what leaves the music half the screen
+  // (42 % at most, the list opened): the controller's ruling on review I3.
   import type { Snippet } from "svelte";
   import { ChevronDown, ChevronUp, ZoomIn, ZoomOut } from "@lucide/svelte";
   import type { PageIndex } from "../../lib/marks";
   import type { Span } from "../../lib/piece/stack";
   import { pinches } from "../../lib/touch";
 
-  let { active, head, scan, tools, sidebar, boxes, page, named = "", ontapbar, onplace, hole = $bindable(null) }: {
+  let { active, editing = false, head, scan, tools, sidebar, boxes, page, named = "", ontapbar, onplace, hole = $bindable(null) }: {
     active: boolean;
+    /** Correcting the reading in the music's room. */
+    editing?: boolean;
     /** The screen's bar. */
     head: Snippet;
     /** The original's page shown (its picture and what is marked on it), or null where there is none to show yet. */
@@ -54,6 +64,8 @@
   let zoom = $state(1);
   let swap = $state<"original" | "reading">("reading");
   let folded = $state(false);
+  let listOpen = $state(false);
+  $effect(() => { if (!editing) listOpen = false; });
 
   // The music's room, measured whenever it changes size, resting too, so that
   // the pages stand in it from the frame Check is entered.
@@ -88,13 +100,21 @@
     if (b) ontapbar({ first: b[1], last: b[1] }, b[2]);
     else onplace?.({ x, y });
   }
+  /** Resting, a control of Check reached by the keyboard gives the focus back
+   *  to the screen, as `inert` would have kept it out. */
+  function keepOut(e: FocusEvent) {
+    if (active) return;
+    (e.target as HTMLElement | null)?.blur?.();
+    const back = e.relatedTarget as HTMLElement | null;
+    if (back && !root?.contains(back)) back.focus({ preventScroll: true });
+  }
   /** Bring what is marked on the original into sight. */
   export function showMark() { sheet?.querySelector("[data-mark]")?.scrollIntoView?.({ block: "center", inline: "nearest" }); }
   /** Show the original where it and the reading share one place. */
   export function toOriginal() { swap = "original"; }
 </script>
 
-<div class="check" class:resting={!active} class:folded bind:this={root} data-check data-swap={swap} inert={!active} aria-hidden={!active}>
+<div class="check" class:resting={!active} class:folded={folded && !editing} class:editing class:list-open={listOpen} bind:this={root} data-check data-swap={swap} aria-hidden={!active} onfocusin={keepOut}>
   <div class="head">{@render head()}</div>
   <div class="body">
     <div class="swap seg" role="group" aria-label="Shown here">
@@ -119,10 +139,18 @@
       </section>
     {/if}
     <aside class="side">
+      {#if editing}
+        <button class="fold" onclick={() => (listOpen = !listOpen)} aria-expanded={listOpen} data-list-fold
+          title={listOpen ? "Fold the list away: the music gets the room." : "Show the list of doubts under the bar."}>
+          {#if listOpen}<ChevronDown size={18} strokeWidth={1.75} />{:else}<ChevronUp size={18} strokeWidth={1.75} />{/if}
+          <span>{named || "Nothing selected"}</span>
+        </button>
+      {:else}
       <button class="fold" onclick={() => (folded = !folded)} aria-expanded={!folded} title={folded ? "Show the bar and the doubts." : "Fold the sidebar to one line."}>
         {#if folded}<ChevronUp size={18} strokeWidth={1.75} />{:else}<ChevronDown size={18} strokeWidth={1.75} />{/if}
         <span>{named || "Nothing selected"}</span>
       </button>
+      {/if}
       <div class="side-body">{@render sidebar()}</div>
     </aside>
   </div>
@@ -153,6 +181,13 @@
   .fold { flex: none; display: flex; align-items: center; gap: var(--s2); min-height: 44px; padding: 0 var(--s3); border: 0; border-bottom: 1px solid var(--line-soft);
     background: transparent; color: var(--text-strong); font: 600 var(--text-control) var(--font-ui); cursor: pointer; text-align: left; }
   .fold span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Correcting on a phone, the list folded: the top part alone, scrolling in
+     what it is given (the swap's row, about 48 px, above the music). */
+  @media (max-width: 699px) {
+    .check.editing:not(.list-open) .body { grid-template-rows: auto 1fr fit-content(min(42%, calc(100% - 50vh - 50px))); }
+    .editing:not(.list-open) .side-body :global(section.list) { display: none; }
+    .editing:not(.list-open) .side-body :global(section.top) { flex: 1 1 auto; max-height: none; border-bottom: 0; }
+  }
 
   /* Upright: the original above the music, the sidebar under it. */
   @media (min-width: 700px) and (orientation: portrait) {
@@ -161,6 +196,14 @@
     .original { grid-area: orig; border-bottom: 1px solid var(--line); }
     .check[data-swap] .original { visibility: visible; pointer-events: auto; }
     .folded .side-body { display: flex; }
+  }
+  /* Correcting upright (not three abreast): the list folded, the music's room
+     half the screen; 70 % of the body less half the screen is what is left. */
+  @media (min-width: 700px) and (orientation: portrait) and (max-width: 1279px), (min-width: 700px) and (orientation: portrait) and (max-height: 820px) {
+    .editing .fold { display: flex; }
+    .check.editing:not(.list-open) .body { grid-template-rows: 30% 1fr fit-content(min(42%, calc(70% - 50vh - 2px))); }
+    .editing:not(.list-open) .side-body :global(section.list) { display: none; }
+    .editing:not(.list-open) .side-body :global(section.top) { flex: 1 1 auto; max-height: none; border-bottom: 0; }
   }
   /* Lying down: the original and the reading in one place, the sidebar right. */
   @media (min-width: 700px) and (orientation: landscape) {

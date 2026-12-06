@@ -69,18 +69,31 @@ const open = async (doubt) => {
   await page.waitForSelector(`${side} .top [data-bar-doubt="${doubt.index}"].on .choice`);
 };
 const settled = () => page.waitForTimeout(700);
+// Whether the original's bars are known on this piece (the server's, or the
+// drawn staves' from `boxesWhereNone`): the checks of what is cut out of and
+// marked on the original are made where they are (review M4).
+const boxed = async () => page.evaluate(async (v) => {
+  const got = await fetch(`/api/versions/${v}/bars`, { headers: { Authorization: `Bearer ${localStorage.getItem("sheeets.token")}` } });
+  return Object.keys(await got.json().catch(() => ({}))).length > 0;
+}, await current());
 const until = async (test, what) => { for (let t = 0; t < 60; t++) { if (await test()) return true; await page.waitForTimeout(250); } throw new Error(`waited for ${what}`); };
 
 try {
   await page.goto(`${base}/#/piece/${piece}/check`);
   await page.waitForSelector(`${side} .rows .row.selected`, { timeout: 60000 });
-  check(true, "Check opens on a doubt, ready to answer");
+  check(await page.locator(`${side} .rows .row.selected`).count() === 1 && await page.locator(".piece").getAttribute("data-piece-mode") === "check",
+    "Check opens on a doubt, ready to answer");
+  const hasBoxes = await boxed();
+  check(hasBoxes, "the original's bars are known (the walk's piece is given them where the server has none)");
 
   // 1. The reading's bar on one doubt: "right".
   await open(A);
   check(await page.locator(`${work} .choice`).count() >= 2, `bar ${A.number}: the reading's bar and another are drawn`);
   check(await page.locator(`${work} .choice g.differs`).count() > 0, `bar ${A.number}: the notes that differ are marked`);
-  check(await page.locator("[data-scan] [data-mark]").count() >= 1, `bar ${A.number}: the bar is outlined on the original`);
+  if (hasBoxes) {
+    check(await page.locator(`${work} .crop img`).count() === 1, `bar ${A.number}: the bar is cut out of the original`);
+    check(await page.locator("[data-scan] [data-mark]").count() === 1, `bar ${A.number}: the bar is outlined on the original`);
+  }
   check(await page.locator(".spot.seen .tones rect.on").getAttribute("data-bar") === String(A.measure), `bar ${A.number}: and chosen on the music`);
   await shot("choices");
   await page.locator(`${work} .choice[data-choice="file"]`).click();
@@ -102,7 +115,7 @@ try {
   check(has((await truth()).right, B.part, B.measure, "taken"), `bar ${B.number}: the feedback has the bar as taken`);
   check(has((await truth()).right, A.part, A.measure, "verdict"), `bar ${A.number}: its answer came along to the new version`);
   await until(async () => (await page.locator(".piece").getAttribute("data-version")) === made, "the screen on the new version");
-  check(true, `bar ${B.number}: the screen follows the new version`);
+  check(await page.locator(".piece").getAttribute("data-version") === made, `bar ${B.number}: the screen follows the new version`);
   await shot("second-taken");
   await page.locator(`${side} .last .undo`).click();
   await page.waitForFunction(() => document.querySelector("[data-sidebar] .list p.note")?.textContent?.includes("Undone"));
@@ -175,7 +188,8 @@ try {
   await open(F);
   await page.keyboard.press("Enter");
   await page.waitForSelector('[role="dialog"] .choice');
-  check(true, "Enter opened the larger view");
+  check(await page.locator('[role="dialog"]').count() === 1 && (!hasBoxes || await page.locator('[role="dialog"] .crop.tall img').count() === 1),
+    "Enter opened the larger view, with the original across the top");
   await shot("larger");
   await page.keyboard.press("1");
   await settled();

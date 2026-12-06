@@ -6,8 +6,9 @@
   import { api } from "../../lib/client.svelte";
   import { canRescan, deleteQuestion, removePiece, rescan } from "../../lib/pieces";
   import type { Piece, Version } from "../../lib/types";
+  import type { Job } from "../../lib/progress";
 
-  let { piece, version, onhistory, onlist, onsaid, onerror, onclose, ondeleted }: {
+  let { piece, version, onhistory, onlist, onsaid, onjob, onerror, onclose, ondeleted }: {
     piece: Piece; version: Version | null;
     /** Check's "Said and sent": what was said about the piece, and sending it to the developers. */
     onlist?: () => void;
@@ -15,6 +16,8 @@
     onhistory?: () => void;
     /** Something was set going, said in a line. */
     onsaid?: (line: string) => void;
+    /** A reading of the original set going: the screen follows it and shows the new reading when it is done. */
+    onjob?: (job: Job) => void;
     onerror: (why: string) => void;
     onclose: () => void;
     ondeleted: () => void;
@@ -33,8 +36,10 @@
   }
   async function again(thorough: boolean) {
     try {
-      await rescan(api, piece.id, thorough);
-      onsaid?.(thorough ? "The original is being read again, more thoroughly. The reading shown stays until the new one is ready."
+      const job = await rescan(api, piece.id, thorough);
+      // (followed, it is said in the bar as "Reading again · ..." until the new reading is shown)
+      if (onjob) onjob(job);
+      else onsaid?.(thorough ? "The original is being read again, more thoroughly. The reading shown stays until the new one is ready."
         : "The original is being read again. The reading shown stays until the new one is ready.");
     } catch (e) { onerror((e as Error).message); }
   }

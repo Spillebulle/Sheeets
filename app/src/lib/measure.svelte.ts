@@ -9,12 +9,13 @@
 // animation frame after it resolves (`after`).
 import type { Api } from "./api";
 import { forgetPages } from "./pages";
+import { stavesPdf } from "./stavespdf";
 import { __version__ } from "./version";
 
 // As `client.svelte.ts` `go`, without the client: the run is tested without one.
 const go = (path: string) => { location.hash = `#/${path}`; };
 
-export type Action = "open-cold" | "open-warm" | "turn" | "mode" | "write" | "undo" | "pinch" | "noop";
+export type Action = "open-cold" | "open-warm" | "turn" | "mode" | "check" | "check-turn" | "write" | "undo" | "pinch" | "noop";
 export type SwitchId = "asis" | "no-neighbours" | "laid-out" | "no-markings" | "no-animation" | "no-kept" | "server-draws";
 
 export const SWITCHES: { id: SwitchId; label: string }[] = [
@@ -101,7 +102,7 @@ export function until(ready: () => boolean, what: string, ms = 20000): Promise<v
   });
 }
 
-const ACTIONS: Action[] = ["open-cold", "open-warm", "turn", "mode", "write", "undo", "pinch", "noop"];
+const ACTIONS: Action[] = ["open-cold", "open-warm", "turn", "mode", "check", "check-turn", "write", "undo", "pinch", "noop"];
 
 function median(sorted: number[]): number {
   const mid = Math.floor(sorted.length / 2);
@@ -147,9 +148,10 @@ const NO_PROBE = "No screen offers a probe: open a piece first.";
 /** The server marks page pictures as never changing, and nothing a page can
  *  do empties the browser's own store of them. */
 export const COLD_CAVEAT = "open-cold: what the app held is cleared first, but the browser can still have the page pictures, so a first open on a new device can be slower.";
-/** The run makes its own piece, which has no original, so it cannot time
- *  Check (Task 14): said with the results rather than left out unsaid. */
-export const CHECK_CAVEAT = "mode: Play and Edit only. The run's own piece has no original, so entering Check is not timed here.";
+/** The run gives its own piece an original (drawn staves) so that Check can
+ *  be timed; where that cannot be done, it says so with the results rather
+ *  than leaving Check out unsaid. */
+export const CHECK_CAVEAT = "check: not timed. The run's own piece could not be given an original, so Check could not be entered.";
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 class Stopped extends Error {}
 
@@ -159,7 +161,8 @@ export async function run(api: Api, say: (line: string) => void, stopped: () => 
   if (!probe()) return NO_PROBE;
   const samples: { switch: SwitchId; action: Action; ms: number[] }[] = [];
   const facts = factsOf();
-  let piece: string | null = null;
+  let piece: string | null = null, source: string | null = null;
+  let checkable = false;
   let trouble = "";
 
   const need = <K extends keyof Probe>(name: K): NonNullable<Probe[K]> => {
@@ -189,7 +192,30 @@ export async function run(api: Api, say: (line: string) => void, stopped: () => 
     for (let m = 0; m < 160; m++) for (const [k, step] of [[0, "C"], [2, "E"]] as const)
       ops.push({ op: "write", part: "P1", measure: m, staff: 1, layer: 1, onset: String(k), type: "half", dots: 0, step, octave: 5 });
     ops.push({ op: "dynamic", part: "P1", measure: 1, note: 0, value: "ff" });
-    await api.post(`/api/versions/${made.version}/edits`, { ops });
+    const edited = await api.post<{ version?: string }>(`/api/versions/${made.version}/edits`, { ops });
+    // An original for it, so that Check can be entered and timed: drawn
+    // staves kept unread, and the reading given as a version, the way the
+    // walks' `scannedPiece` makes one (review I2).
+    try {
+      say("Giving it an original, so that Check can be timed.");
+      const musicxml = await api.text(`/api/versions/${edited?.version ?? made.version}/files/score.musicxml`);
+      const up = new FormData();
+      up.append("files", new Blob([stavesPdf(4) as BlobPart], { type: "application/pdf" }), "staves.pdf");
+      up.append("title", "Measuring run");
+      up.append("read", "0");
+      const scanned = (await api.post<{ piece: { id: string } }>("/api/pieces", up)).piece.id;
+      source = piece; piece = scanned;
+      const file = new FormData();
+      file.append("file", new Blob([musicxml], { type: "application/vnd.recordare.musicxml+xml" }), "reading.musicxml");
+      await api.post(`/api/pieces/${scanned}/versions/import`, file);
+      const row = await api.get<{ scan_pages?: number; current_version_id?: string | null }>(`/api/pieces/${scanned}`);
+      checkable = (row.scan_pages ?? 0) > 0 && !!row.current_version_id;
+      if (!checkable) { await api.del(`/api/pieces/${scanned}`).catch(() => {}); piece = source; source = null; }
+    } catch {
+      if (source) { await api.del(`/api/pieces/${piece}`).catch(() => {}); piece = source; source = null; }
+      checkable = false;
+    }
+    if (source) { await api.del(`/api/pieces/${source}`).catch(() => {}); source = null; }
     go(`piece/${piece}/play`);
     await until(() => !!probe()?.open, "Opening the piece");
     const opener = need("open");
@@ -200,6 +226,7 @@ export async function run(api: Api, say: (line: string) => void, stopped: () => 
       for (const id of Object.keys(off) as SwitchId[]) off[id] = id === one.id && id !== "asis";
       const take = (action: Action) => { const ms: number[] = []; samples.push({ switch: one.id, action, ms }); return ms; };
       const cold = take("open-cold"), warm = take("open-warm"), turns = take("turn"), modes = take("mode");
+      const checks = take("check"), checkTurns = take("check-turn");
       const writes = take("write"), undos = take("undo"), pinches = take("pinch"), noops = take("noop");
 
       say(`${one.label}: opening the piece.`);
@@ -220,6 +247,24 @@ export async function run(api: Api, say: (line: string) => void, stopped: () => 
         await time(modes, () => need("mode")("play"));
       }
 
+      if (checkable) {
+        // Entering Check from Play, and its turns (the stand's pages with what
+        // is said coloured on them); back to Play untimed.
+        say(`${one.label}: entering Check and turning its pages.`);
+        for (let k = 0; k < 3; k++) {
+          await time(checks, () => need("mode")("check"));
+          if (k === 0) {
+            await need("turn")(1); await need("turn")(-1);
+            for (let j = 0; j < 12; j++) {
+              const began = performance.now();
+              await time(checkTurns, () => need("turn")(j % 2 ? -1 : 1));
+              await wait(Math.max(0, 450 - (performance.now() - began)));
+            }
+          }
+          await need("mode")("play");
+        }
+      }
+
       say(`${one.label}: writing notes and undoing them.`);
       check();
       await need("mode")("edit");
@@ -238,9 +283,10 @@ export async function run(api: Api, say: (line: string) => void, stopped: () => 
     for (const id of Object.keys(off) as SwitchId[]) off[id] = false;
     say("Putting things back.");
     if (piece) await api.del(`/api/pieces/${piece}`).catch(() => {});
+    if (source) await api.del(`/api/pieces/${source}`).catch(() => {});
     go("settings");
   }
 
   const missing = SWITCHES.filter((one) => !IN_BUILD.includes(one.id)).map((one) => `${one.label}: not in this build`);
-  return [summary(facts, samples), "", COLD_CAVEAT, CHECK_CAVEAT, "", ...missing, ...(trouble ? ["", trouble] : [])].join("\n");
+  return [summary(facts, samples), "", COLD_CAVEAT, ...(checkable ? [] : [CHECK_CAVEAT]), "", ...missing, ...(trouble ? ["", trouble] : [])].join("\n");
 }

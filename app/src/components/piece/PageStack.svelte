@@ -179,6 +179,26 @@
   const room = $derived(desk ? deskSpot?.height ?? 0 : Math.max(0, ...placed.filter((p) => p.visible).map((p) => p.top + p.height)));
   /** A page taller than the stage on the stand (fit to width): read by scrolling. */
   const tall = $derived(!desk && room > stageH + 1);
+  // Check's room can be narrower than the screen the stand's pages were sized
+  // for (the wide layout, the original and the sidebar either side: review
+  // M12).  The pages are not drawn again for it: the room is scaled down to
+  // fit them, worked out once as Check is entered (and again only if its room
+  // changes size), from the room Check leaves, not the stage's width, which
+  // the browser reports a frame later.
+  let checkFit = $state(1);
+  $effect.pre(() => {
+    const on = check && !desk, l = inset?.left ?? 0, r = inset?.right ?? 0;
+    untrack(() => {
+      let fit = 1;
+      if (on) {
+        const vis = placed.filter((p) => p.visible && p.clip === null);
+        const across = vis.length ? Math.max(...vis.map((p) => p.left + p.width)) - Math.min(...vis.map((p) => p.left)) : 0;
+        const width = (box?.parentElement?.clientWidth ?? stageW) - l - r;
+        if (across > 0 && width > 0 && across > width + 1) fit = Math.max(0.3, width / across);
+      }
+      if (fit !== checkFit) checkFit = fit;
+    });
+  });
   /** The desk's page is no wider than its box: a sideways sweep turns it. */
   const fits = $derived(desk && !!seen && seen.width <= stageW + 1);
   /** The same, said on the desk's page in both arrangements (its touch-action: see the style). */
@@ -371,7 +391,8 @@
     if (!spot) return null;
     const el = element(spot.leaf)?.querySelector<HTMLElement>(".page, .paper");
     const w = el?.offsetWidth ?? spot.width, h = el?.offsetHeight ?? spot.height;
-    return { left: spot.left + (spot.width - w) / 2, top: spot.top + (spot.height - h) / 2 - (box?.scrollTop ?? 0), width: w, height: h };
+    const f = checkFit;
+    return { left: (spot.left + (spot.width - w) / 2) * f, top: (spot.top + (spot.height - h) / 2) * f - (box?.scrollTop ?? 0), width: w * f, height: h * f };
   }
   /** The desk's page, laid out, whatever the arrangement. */
   export function deskSheetOf(): ReturnType<typeof Page> | null { return deskSheet ?? null; }
@@ -409,7 +430,8 @@
     {/if}
   </div>
   <div class="room">
-  <div class="zoomer" style:height={`${desk ? 0 : Math.max(stageH, room)}px`}
+  <!-- (the scale on the pages, not on the room, whose clip it would shrink with them) -->
+  <div class="zoomer" style:scale={checkFit !== 1 ? `${checkFit}` : null} style:height={`${desk ? 0 : Math.max(stageH, room)}px`}
     style:transform={!desk && zoom.z > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.z})` : null}>
     {#each rows as g (g.r.leaf)}
       {@const r = g.r}{@const at = g.at}{@const ex = g.ex}

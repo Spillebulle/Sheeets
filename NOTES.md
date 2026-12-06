@@ -12444,8 +12444,10 @@ reads), the original beside it, and one sidebar for the bar and the doubts.
 "Correct" (and "Correct this bar") turns Edit's tools on in Check's room, on
 the desk's page, with the original and the sidebar kept. Every figure here is
 **PC figures (Edge, headless, this PC's processor slowed x6 where said), not
-the tablet's**; the owner's run of the measuring page is what decides, and
-that run cannot time Check (its piece has no original: the results say so).
+the tablet's**; the owner's run of the measuring page is what decides. It
+times Check since fix round 1 ("check", "check-turn": its piece is given an
+original of drawn staves, unread, with the reading imported as a version);
+the caveat that Check was not timed is printed only if that setup fails.
 
 Entering Check must draw nothing and ask for nothing. It does, because
 everything it needs is made ready in idle time once Play's first page is
@@ -12503,12 +12505,56 @@ Other PC figures:
   and 34 in two runs): Check's turns are the slower, by the tones drawn over
   the page turned to. The gate for a turn in Check (within a frame of
   0.6.2's, about 27 ms) is the tablet's.
-- Upright with "Correct" on, the music has about 140 px of the 1280 between
-  the original (30 %) and Edit's tools and the sidebar: correctable, not
-  comfortable. Not changed here.
+- Upright with "Correct" on, the music had about 140 px of the 1280 between
+  the original (30 %) and Edit's tools and the sidebar. Fix round 1 (the
+  controller's ruling): correcting upright or under 700 px, the sidebar folds
+  to its top part (the bar, its doubt's choices, its facts), the list behind
+  the fold control, at most what leaves the music's room half the screen
+  (42 % with the list open). proof-walk, 800 x 1280: the room 642 px of 1280;
+  of that, Edit's strip and the Bars panel take about 290, so about 350 px of
+  page show between them.
 - Walks on made-up pieces: `tools/walk-pieces.mjs` now also makes a
   "checked" piece (given a worker token): doubts offering the second
   reading's bar, one about a page, two asking which instrument. Its bars
   have no boxes on the original (that needs the first engine's page
   readings), so the walks answer `/bars` with boxes of the drawn staves where
   the server has none (`boxesWhereNone`).
+
+Fix round 1 of Task 14 (review), PC figures (Edge headless, this PC; x6
+where said), not the tablet's:
+
+- **Turns in Check were re-toning every ready page at every turn**: the
+  drawing's `origins` array was a new one each turn, so the overlay function
+  Check hands the pages changed identity and every page worked its tones out
+  again (spans x doubts each). The array is now kept while its contents are
+  the same, and a tone is worked out once per stored bar. mode-switch, six
+  turns by key at x6: Check 10 17 13 7 7 7 ms to the next frame (9-34
+  before), Play 4 6 26 6 12 6. turn-latency (Play, x6 upright): frame median
+  14, worst 25; scan 14 / 22; 0 long tasks after any turn.
+- **`inert` restyles**: toggled on Check's layer with 150 doubts (1,395
+  elements), 1.8 ms at full speed on the PC (median of 20, a forced style
+  read after each toggle); `aria-hidden` 0.00. Check now rests by
+  `translate` and `aria-hidden` alone, and a control reached by Tab while it
+  rests is blurred (`keepOut`). mode-switch x6: Play -> Edit 52 ms, Edit ->
+  Check 56, Check -> Play 43; 0 drawn, 0 requests.
+- The measuring page in Edge (x1, 800 x 1280), run to the end, no page
+  error: check (Play -> Check) median 10-19 ms by switch, 15 as it is;
+  check-turn median 4-8 ms (p95 14-45); turn 5-8; mode 21-24; noop 14.
+- The wide layout's page was cut sideways where the room is narrower than
+  the page sized for the screen: 1280 x 1000 and 1400 x 1200 (not 1300 x 830,
+  1440 x 900 or 1920 x 1080, where it fits). The pages are now scaled to the
+  room (0.82 and 0.74 there), worked out once on entry from the room's
+  insets; scaling the room itself shrank its own clip with it and cut the
+  page again, so the scale is on the pages inside it. A tap still chooses
+  the bar under it.
+- After a choice that moves bars, Check waits for the new version's row; a
+  failed fetch of it was swallowed and the screen stayed busy. It is fetched
+  again (1, 2, 4, 8, 16, then every 30 s) while still wanted. The original's
+  bar boxes now say which version they are of and are fetched again when the
+  entry's version differs.
+- "Read the original again" is followed on the piece screen as the old
+  Review followed it ("Reading again · Queued" in the bar), and the new
+  reading is shown when it is done; a reading already going when the piece
+  opens is followed too (checked against the walk server with a made-up
+  worker result).
+
