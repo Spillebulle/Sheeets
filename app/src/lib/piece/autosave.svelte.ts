@@ -370,6 +370,9 @@ export class Autosave {
 
   private async takeOne(): Promise<boolean> {
     const t = this.takes[0], h = this.history;
+    // Another device can still save between this GET and the take's POST; a
+    // server-side `previous` check on the take route, as the edits route has,
+    // would close that race.
     const now = await this.latest();
     if (now === false) return false;
     if (now && now !== this.previous) {

@@ -3,7 +3,7 @@ import type { Doubt } from "../doubts";
 import type { PieceFeedback } from "../feedback";
 import type { Piece, Version } from "../types";
 import type { Autosave } from "./autosave.svelte";
-import { Checking } from "./checking.svelte";
+import { Checking, UNDO_WAITS } from "./checking.svelte";
 
 const doubt = (index: number, extra: Partial<Doubt> = {}): Doubt => ({
   index, kind: "engines-differ", detail: "", page: 1, part: "P1", staff: 0, measure: index * 2, number: String(index * 2 + 1),
@@ -127,6 +127,31 @@ describe("choices", () => {
     expect(api.puts).toEqual([["/api/pieces/p1", { current_version_id: "v4" }]]);
     expect([fakeAutosave.backs, ids, c.versionId]).toEqual([["v4"], ["v5", "v4"], "v4"]);
     expect(api.gets.filter((p) => !p.endsWith("/choices"))).toEqual([]);
+  });
+});
+
+describe("choices waiting or refused", () => {
+  it("undo while a choice waits offline says it waits, and answers still go out", async () => {
+    fakeAutosave.offline = true;
+    const c = checking();
+    void c.take(3);
+    await c.undo();
+    expect([c.note, c.busy]).toEqual([UNDO_WAITS, false]);
+    const before = c.done.length;
+    c.answer(byIndex(c, 7), "right");
+    expect([c.done.length, byIndex(c, 7).state]).toEqual([before + 1, "right"]);
+  });
+
+  it("after a refused choice, an answer given after the next choice goes to the version that one made", async () => {
+    const answers: (string | null)[] = [null, "v6"];
+    const auto = { ...fakeAutosaveOf(), note: "Refused.", take: () => Promise.resolve(answers.shift()!) };
+    const c = checking({ autosave: auto as unknown as ReturnType<typeof fakeAutosaveOf> });
+    void c.take(3);
+    void c.take(2);                     // both in place, so the answer is given at once
+    c.answer(byIndex(c, 7), "right");
+    await c.idle();
+    expect(c.done.map((x) => [x.kind, x.version])).toEqual([["take", "v6"], ["answer", "v6"]]);
+    expect(api.puts.map(([p]) => p)).toEqual(["/api/versions/v6/doubts/7"]);
   });
 });
 

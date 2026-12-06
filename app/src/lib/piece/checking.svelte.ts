@@ -34,6 +34,8 @@ type Deps = {
 
 export const ALL_ANSWERED = "Every doubt has an answer. Still put the reading beside the original before trusting it.";
 
+export const UNDO_WAITS = "Undo waits until what is not sent yet has been saved.";
+
 const whereOf = (d: Doubt): string => (d.number ? `Bar ${d.number}` : d.page ? `Page ${d.page}` : "The whole piece");
 
 export class Checking {
@@ -211,7 +213,7 @@ export class Checking {
     this.error = "";
     const what = instrument ? `${percussion(instrument)?.name.toLowerCase() ?? "the instrument"} from here on`
       : OFFERS[d.take ?? "second-engine-bar"]?.done ?? "the suggestion was put in the reading";
-    const from = this.versionId, at = this.done.length, before = d.state;
+    const from = this.versionId, before = d.state;
     const mine: Done = { kind: "take", version: from, parent: from, doubt: index, where: whereOf(d), what };
     const inPlace = staysPut(d.take);
     let made: string | null = null;
@@ -234,8 +236,10 @@ export class Checking {
         return;
       }
       // What was chosen after this one is on the version this one made.
-      this.done = this.done.map((x) => (x === mine ? { ...mine, version: made!, parent }
-        : x.version === parent && this.done.indexOf(x) > at ? { ...x, version: made! } : x));
+      // Places counted now: a choice before this one may have been refused and gone.
+      const at = this.done.indexOf(mine);
+      this.done = this.done.map((x, k) => (x === mine ? { ...mine, version: made!, parent }
+        : x.version === parent && k > at ? { ...x, version: made! } : x));
       this.versionId = made;
       this.tellHost(made);
     });
@@ -258,6 +262,9 @@ export class Checking {
    *  returns the piece to the version it was made on, where the doubt is open again. */
   async undo(): Promise<void> {
     if (this.busy) return;
+    // A choice or an edit waiting to be sent (offline it may wait long) comes
+    // first; waiting for it here would hold every answer behind it.
+    if (this.waiting.length || this.autosave.unsent) { this.note = UNDO_WAITS; return; }
     this.busy = true;
     await this.answers.idle();
     this.busy = false;
