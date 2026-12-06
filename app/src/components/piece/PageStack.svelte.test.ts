@@ -88,8 +88,10 @@ describe("the page stack", () => {
     expect(s.pages().map((el) => Number(el.dataset.page))).toEqual([4, 5, 6]);
   });
 
-  it("changing to the desk and back mounts nothing and draws nothing", () => {
+  it("changing to the desk and back mounts nothing and draws nothing", async () => {
     const s = stack();
+    await afterTurn();                                      // the neighbours are built two frames on
+    expect(s.pages().map((el) => Number(el.dataset.page))).toEqual([4, 5, 6]);
     const before = s.pages(), drawn = before.map((el) => el.dataset.drawn), inks = before.map((el) => el.querySelector(".ink"));
     s.props.arrangement = "desk";
     flushSync();

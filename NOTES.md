@@ -12295,3 +12295,23 @@ nothing kept; write 102, undo 17, pinch 8, noop 8. An earlier run had 24
 Svelte `derived_inert` warnings: work a page or an open had scheduled ran
 after the screen was left (`Stand.measureLeaf` a frame late, the open's
 answer); both are dropped once the stand has gone, and the final run had none.
+
+Fix round 1 (review). Opening a set list made every piece's drawing at once:
+each one opened the device's editor (one `edit/desk` fetch and one score put
+into both Pyodide workers per piece, racing, the last to finish staying) and
+drew its first page, and the sixteen-drawing memory rule held per drawing, so
+a set list held sixteen per piece. Now a piece's drawing is made only when a
+turn can reach one of its pages (`Entries.reach`, from the stand's ready
+pages), one at a time; the others' page counts come from their index, as in
+0.6.2; only the piece played lays itself out in the device's editor
+(`Drawing.focus`), a neighbour is drawn from what was kept or by the server
+until it is played; the sixteen are over every drawing (`Drawing.makeRoom`);
+and `Desk` puts one score at a time, skipping one a later open overtook.
+mode-switch, a set list of three on a fresh tab: 1 drawing, `edit/desk` asked
+once (for the first piece), previews only of the first, three indexes (the
+first piece's for the device's editor, a count for each of the other two).
+Edit and Check opened from a link no longer wait for Play's open: the piece's
+row is asked for when the screen is made, the old editor or doubts screen
+mounts from the route at once, and the stand opens its drawing the first time
+Play is shown (mode-switch: straight into Edit, no stand page in the
+document and no drawing made).

@@ -36,10 +36,16 @@
 
   const at = $derived(stand?.place().entry ?? 0);
   const entry = $derived(entries.list[at] ?? null);
-  const piece = $derived(entry?.piece ?? null);
+  // A piece's own row is asked for when the screen is made, so that Edit and
+  // Check opened from a link mount at once, not after Play's open (Task 9 fix round 1).
+  const piece = $derived(entry?.piece ?? (opened.kind === "piece" ? entries.row : null));
   const modes = $derived<Mode[]>(piece ? modesFor(piece) : ["play"]);
-  // The mode shown: the one asked for, or Play where the piece does not offer it.
-  const mode = $derived<Mode>(piece ? settledMode(route.mode, piece) : "play");
+  // The mode shown: the one asked for, or Play where the piece does not offer
+  // it.  A piece's mode is taken as asked until its row says otherwise; a set
+  // list's entry is Play until it is here.
+  const mode = $derived<Mode>(piece ? settledMode(route.mode, piece) : opened.kind === "piece" ? route.mode : "play");
+  const pieceId = $derived(piece?.id ?? (opened.kind === "piece" ? opened.pieceId : ""));
+  $effect(() => () => entries.close());
   const doubt = $derived(route.kind === "piece" ? route.doubt : "");
 
   const addressFor = (to: Mode): string => (route.kind === "piece"
@@ -105,10 +111,11 @@
 {/snippet}
 
 {#snippet bar(play: { tools: import("svelte").Snippet; sub: string } | null)}
-  <PieceBar title={entry?.title ?? ""} sub={play?.sub ?? said} {mode} {modes} {onmode} {onback} tools={play?.tools} more={piece ? more : undefined} overlay={!!play} />
+  <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={play?.sub ?? said} {mode} {modes} {onmode} {onback} tools={play?.tools} more={piece ? more : undefined} overlay={!!play} />
 {/snippet}
 
 <div class="piece" data-piece-mode={mode} data-entry={at} data-version={entry?.versionId ?? ""} data-unsent={unsent}
+  data-drawings={entries.list.filter((e) => e.drawing).length}
   data-shown-page={place?.page ?? ""} data-zoom={Math.round((place?.zoom.z ?? 1) * 100)}>
   <Stand bind:this={stand} {entries} {stack} active={mode === "play"} {bar}>
     {#if layout}
@@ -117,12 +124,12 @@
     {/if}
   </Stand>
 
-  {#if mode !== "play" && piece}
+  {#if mode !== "play" && pieceId}
     <div class="over">
       {@render bar(null)}
       <div class="old">
-        {#if mode === "edit"}<Editor pieceId={piece.id} {doubt} onleave={() => onmode("play")} />
-        {:else}<Review pieceId={piece.id} />{/if}
+        {#if mode === "edit"}<Editor {pieceId} {doubt} onleave={() => onmode("play")} />
+        {:else}<Review {pieceId} />{/if}
       </div>
     </div>
   {/if}

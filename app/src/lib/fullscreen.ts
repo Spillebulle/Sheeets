@@ -34,3 +34,15 @@ export async function setFull(on: boolean): Promise<boolean> {
     return true;
   } catch { return false; }
 }
+
+/** When the screen has had the same size for a moment: hiding a tablet's
+ *  bars takes it a few frames. */
+export async function steady(measure: () => { width: number; height: number }): Promise<void> {
+  let was = measure();
+  for (let same = 0, tries = 0; same < 3 && tries < 20; tries++) {
+    await new Promise((r) => setTimeout(r, 40));
+    const now = measure();
+    same = now.width === was.width && now.height === was.height ? same + 1 : 0;
+    was = now;
+  }
+}

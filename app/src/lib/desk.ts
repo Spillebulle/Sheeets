@@ -113,6 +113,7 @@ export class Desk {
   // An open on its way, shared with another made meanwhile (the live drawing
   // and the edit session both open a version): one fetch of it, not two.
   private putting: { version: string; done: Promise<void> } | null = null;
+  private wanted = "";                          // the version last asked to be put
   private laying = new Map<string, Promise<void>>();
 
   /** The last open of each version and print, for a drawing that could not
@@ -130,8 +131,15 @@ export class Desk {
     try {
       if (this.on !== version) {
         if (this.putting?.version !== version) {
+          // One score at a time in the workers: a piece opened while another
+          // is being put waits for it, and is not put at all where a later
+          // one was asked meanwhile (Task 9 fix round 1: a set list opened
+          // every piece at once, and they raced).  The last one asked stays.
+          const before = this.putting?.done.catch(() => {});
+          this.wanted = version;
           const done = (async () => {
-            // (two pieces opened one after the other: the last one stays)
+            await before;
+            if (this.wanted !== version) return;
             const given = await this.api.get<Given>(`/api/versions/${version}/edit/desk`);
             this.on = "";
             await this.both("put", version, given.music, given.title, JSON.stringify(given.spans));
@@ -142,7 +150,8 @@ export class Desk {
           this.putting = mine;
           done.finally(() => { if (this.putting === mine) this.putting = null; }).catch(() => {});
         }
-        await this.putting!.done;
+        await this.putting?.done;
+        if (this.on !== version) return;
       }
       const how = JSON.stringify(view), key = `${version} ${how}`;
       if (!this.laid.has(how)) {

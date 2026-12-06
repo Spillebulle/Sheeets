@@ -5,15 +5,22 @@
 //
 // Moved out of the stand (Viewer.svelte, 0.6.2), bodies kept: the same
 // questions in the same order, so opening is no slower.  What changed is
-// what a piece's pages are: the first page of each entry is asked of its
-// drawing, which takes it from what this device kept of it last time before
-// asking anybody to draw it.
+// what a piece's pages are: the first page of the entry opened on is asked
+// of its drawing, which takes it from what this device kept of it last time
+// before asking anybody to draw it.
+//
+// A set list's other pieces are not drawn at open (Task 9 fix round 1: every
+// piece opened the device's editor and drew a page at once).  How many pages
+// each has comes from its index, as in 0.6.2; its drawing is made when a turn
+// can reach it (`reach`), one at a time, and only the piece played has the
+// device's editor.
 import type { Api } from "../api";
 import { desk } from "../client.svelte";
 import { flat, loadDraft } from "../editor";
 import { Markings, markingsFor, marksSender } from "../markstore";
 import { shapeSeen } from "../offline/link.svelte";
-import { ahead, remembered } from "../pages";
+import type { PageIndex } from "../marks";
+import { ahead, indexPath, remembered } from "../pages";
 import { BUILT_IN, inForce, NOTHING, placeOf, printOf, viewOf, type AllPrefs, type Prefs } from "../prefs";
 import { loadPrefs } from "../prefstore";
 import type { Setlist } from "../setlists";
@@ -25,6 +32,8 @@ import { keptStore, stateKey, type KeptStore } from "./kept";
 export type Entry = {
   key: string; n: number; pieceId: string; title: string; note: string; piece: Piece | null; versionId: string | null;
   version: Version | null; drawing: Drawing | null; doubts: number[]; scanPages: number;
+  /** How many pages it has where it has no drawing yet: from its index. */
+  counted: number;
   surface: "score" | "scan"; marks: Markings; rev: number; problem: string; hidden: string[];
 };
 type Size = { width: number; height: number };
@@ -61,12 +70,24 @@ export class Entries {
 
   private printed = new Map<string, string>();      // the print each entry's drawing is of, by key
   private asking = false;
+  private building = new Set<string>();             // entries whose drawing is being made, by key
+  private made: Promise<unknown> = Promise.resolve();   // drawings are made one after another
+  private playing = -1;                             // the entry played: it has the device's editor
+  private closed = false;
+  /** The piece itself, as soon as it is here: Edit and Check do not wait for Play's open. */
+  row = $state.raw<Piece | null>(null);
 
   /** The set list's entry to open on. */
   readonly start: number;
 
   constructor(private api: Api, private ids: { pieceId?: string; setlistId?: string; versionId?: string; entry?: number }) {
     this.start = ids.entry ?? 0;
+    if (ids.pieceId) {
+      ahead<Piece>(api, `/api/pieces/${ids.pieceId}`).then((p) => {
+        this.row = p;
+        if (p.current_version_id) ahead(api, `/api/versions/${p.current_version_id}`).catch(() => {});
+      }, () => {});
+    }
   }
 
   get setlistId(): string { return this.ids.setlistId ?? ""; }
@@ -86,10 +107,44 @@ export class Entries {
   sender(e: { pieceId: string; versionId: string | null }) { return marksSender(this.api, e.pieceId, e.versionId); }
 
   /** The drawing of one version of an entry, in the print in force for it. */
-  private async drawingFor(e: Entry, versionId: string): Promise<Drawing> {
+  private async drawingFor(e: Entry, versionId: string, opens = true): Promise<Drawing> {
     const print = this.prof(e);
     this.printed.set(e.key, print);
-    return new Drawing({ desk, kept: await keptOnce(), version: versionId, unsent: () => unsentOf(versionId), view: viewOf(print) });
+    return new Drawing({ desk, kept: await keptOnce(), version: versionId, unsent: () => unsentOf(versionId), view: viewOf(print), opens });
+  }
+
+  /** How many pages a version has in an entry's print, from its index. */
+  private async countOf(e: Entry, versionId: string): Promise<number> {
+    return (await remembered<PageIndex>(this.api, indexPath(versionId, this.prof(e)))).pages;
+  }
+
+  /** The pages a turn can reach are of these entries, `playing` the one shown:
+   *  each that has no drawing gets one, one at a time, the one shown first. */
+  reach(playing: number, near: number[]): void {
+    for (const n of new Set([playing, ...near])) {
+      const e = this.list[n];
+      if (!e?.versionId || e.drawing || e.surface !== "score" || this.building.has(e.key) || this.closed) continue;
+      const key = e.key, versionId = e.versionId;
+      this.building.add(key);
+      this.made = this.made.then(async () => {
+        const k = this.indexOf(key);
+        if (k < 0 || this.closed || this.list[k].drawing || this.list[k].versionId !== versionId) return;
+        const drawing = await this.drawingFor(this.list[k], versionId, k === this.playing);
+        const at = this.indexOf(key);
+        if (this.closed || at < 0 || this.list[at].drawing) { drawing.close(); return; }
+        this.patch(at, { drawing });
+      }).catch(() => {}).finally(() => this.building.delete(key));
+    }
+    if (playing === this.playing) return;
+    this.list[this.playing]?.drawing?.focus(false);
+    this.playing = playing;
+    this.list[playing]?.drawing?.focus(true);
+  }
+
+  /** The screen has gone: every drawing lets its pages go. */
+  close(): void {
+    this.closed = true;
+    for (const e of this.list) e.drawing?.close();
   }
 
   /** A page of a drawing, or its first where that page is not there: the
@@ -103,23 +158,26 @@ export class Entries {
     return version.doubts.filter((d) => d.state === "open" && !d.resolved && typeof d.measure === "number").map((d) => d.measure as number);
   }
 
-  private async load(i: number): Promise<void> {
+  private async load(i: number, opened: boolean): Promise<void> {
     const blank = this.list[i];
     try {
       const piece = await remembered<Piece>(this.api, `/api/pieces/${blank.pieceId}`);
       const versionId = (!this.setlistId && this.ids.versionId) || piece.current_version_id;
       const bookmark = loadBookmark(piece.id);
-      let drawing: Drawing | null = null, problem = "";
+      let drawing: Drawing | null = null, problem = "", counted = 0;
       // The page does not wait for what is marked on it (the doubts); it is
       // taken once the entry has its version, which it can arrive before.
       const versionCome = versionId ? remembered<Version>(this.api, `/api/versions/${versionId}`) : null;
       versionCome?.catch(() => {});
-      if (versionId) {
+      if (versionId && opened) {
         drawing = await this.drawingFor(blank, versionId);
         try { await this.first(drawing, bookmark?.surface === "score" ? bookmark.page : 1); }
         catch (e) { problem = (e as Error).message; }
+      } else if (versionId) {
+        try { counted = await this.countOf(blank, versionId); }
+        catch (e) { problem = (e as Error).message; }
       }
-      const drawn = (drawing?.pages ?? 0) > 0;
+      const drawn = (drawing ? drawing.pages : counted) > 0;
       const scanPages = piece.scan_pages ?? 0;
       const opens = this.effs[blank.n]?.surface ?? "last";
       let surface: "score" | "scan" = opens === "last" ? bookmark?.surface ?? (drawn ? "score" : "scan") : opens;
@@ -131,7 +189,7 @@ export class Entries {
       });
       await marks.recalled();
       this.patch(i, {
-        piece, versionId, title: blank.title || piece.title, scanPages, surface, marks, drawing,
+        piece, versionId, title: blank.title || piece.title, scanPages, surface, marks, drawing, counted,
         hidden: bookmark?.hidden ?? [],
         problem: !drawn && !scanPages ? (problem || (piece.unsent && NOT_SENT) || NOT_READ) : "",
       });
@@ -156,10 +214,10 @@ export class Entries {
     let shown = { entry: 0, page: 1 };
     try {
       let wanted: { pieceId: string; title: string; note: string }[];
-      // What does not hang on the screen's shape is asked for while that settles.
+      // What does not hang on the screen's shape is asked for while that settles
+      // (the piece and its version were asked for when the screen was made).
       const prefsCome = loadPrefs(this.api);
       prefsCome.catch(() => {});
-      if (!this.setlistId) ahead<Piece>(this.api, `/api/pieces/${this.pieceId}`).then((p) => { if (p.current_version_id) ahead(this.api, `/api/versions/${p.current_version_id}`).catch(() => {}); }, () => {});
       keptOnce();
       // The screen first: the pages are drawn in its shape.
       await settled();
@@ -175,12 +233,13 @@ export class Entries {
         if (!wanted.length) { this.fatal = "This set list is empty."; return shown; }
       } else wanted = [{ pieceId: this.pieceId, title: "", note: "" }];
       this.list = wanted.map((w, i) => ({
-        key: `${i}:${w.pieceId}`, n: i, ...w, piece: null, versionId: null, version: null, drawing: null, doubts: [], scanPages: 0,
+        key: `${i}:${w.pieceId}`, n: i, ...w, piece: null, versionId: null, version: null, drawing: null, doubts: [], scanPages: 0, counted: 0,
         surface: "score", marks: new Markings(`unopened-${i}`, { load: () => ({ pending: [], refused: [] }), save: () => {} }),
         rev: 0, problem: "", hidden: [],
       }));
-      await Promise.all(this.list.map((_, i) => this.load(i)));
       const first = Math.max(0, Math.min(start, this.list.length - 1));
+      this.playing = first;
+      await Promise.all(this.list.map((_, i) => this.load(i, i === first)));
       const e = this.list[first];
       let page = 1;
       if (!this.setlistId && e?.piece) {
@@ -192,7 +251,7 @@ export class Entries {
         }
       }
       shown = { entry: first, page };
-      const pages = e ? (e.surface === "score" ? e.drawing?.pages ?? 0 : e.scanPages) : 0;
+      const pages = e ? (e.surface === "score" ? e.drawing?.pages || e.counted : e.scanPages) : 0;
       if (!this.setlistId && e?.problem && !pages) this.fatal = e.problem;
     } catch (e) { this.fatal = (e as Error).message; }
     finally { this.loading = false; }
@@ -214,7 +273,17 @@ export class Entries {
   reprint(size: Size = this.sheet, prefs: AllPrefs = this.prefsAll): boolean {
     let changed = false;
     for (const e of this.list) {
-      if (!e.drawing) continue;
+      if (!e.drawing) {
+        // no drawing yet: only how many pages it has in the new print
+        if (e.versionId) {
+          const key = e.key, versionId = e.versionId;
+          this.countOf(e, versionId).then((counted) => {
+            const k = this.indexOf(key);
+            if (k >= 0 && !this.list[k].drawing && this.list[k].counted !== counted) this.patch(k, { counted });
+          }, () => {});
+        }
+        continue;
+      }
       const print = this.print(inForce(prefs, this.setlistId || null, e.pieceId).values, size);
       if (this.printed.get(e.key) === print) continue;
       this.printed.set(e.key, print);
@@ -239,11 +308,11 @@ export class Entries {
           const piece = await this.api.get<Piece>(`/api/pieces/${blank.pieceId}`);
           const versionId = piece.current_version_id;
           if (!versionId) continue;
-          const drawing = await this.drawingFor(blank, versionId);
-          await this.first(drawing, 1);
+          // how many pages it has; its drawing is made when a turn can reach it (`reach`)
+          const counted = await this.countOf(blank, versionId);
           const version = await this.api.get<Version>(`/api/versions/${versionId}`);
           const i = this.indexOf(blank.key);
-          if (i >= 0 && drawing.pages) this.patch(i, { piece, versionId, version, doubts: this.doubtsOf(version), drawing, problem: "" });
+          if (i >= 0 && counted) this.patch(i, { piece, versionId, version, doubts: this.doubtsOf(version), counted, problem: "" });
         } catch { /* asked again the next time */ }
       }
     } finally { this.asking = false; }

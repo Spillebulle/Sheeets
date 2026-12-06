@@ -107,6 +107,20 @@ describe("where the editor's work is done", () => {
     expect(went.filter((p) => p.endsWith("/edit/desk"))).toHaveLength(1);
     expect(desk.ready("v", {}) && desk.ready("v", { profile: "large" })).toBe(true);
   });
+  it("puts one score at a time in the workers, and skips one a later open overtook", async () => {
+    // a set list opened every piece at once: twenty scores raced into both workers (Task 9 fix round 1)
+    const { desk, went, asked } = made();
+    await Promise.all([desk.open("a", {}), desk.open("b", {}), desk.open("c", {})]);
+    expect(went.filter((p) => p.endsWith("/edit/desk"))).toEqual(["/api/versions/c/edit/desk"]);
+    expect([desk.ready("a"), desk.ready("b"), desk.ready("c", {})]).toEqual([false, false, true]);
+    // one already being put is finished first, and the next waits for it
+    const first = desk.open("d", {});
+    while (!went.includes("/api/versions/d/edit/desk")) await new Promise((r) => setTimeout(r, 0));
+    await Promise.all([first, desk.open("e", {})]);
+    const puts = asked.filter((a) => a.endsWith(" put"));
+    expect(puts).toEqual(["edit put", "draw put", "edit put", "draw put", "edit put", "draw put"]);
+    expect([desk.ready("d"), desk.ready("e", {})]).toEqual([false, true]);
+  });
   it("is the server alone when asked for it, though the device is ready", async () => {
     // the measuring page's "Drawn by the server" switch (`off["server-draws"]`)
     const { desk, asked } = made();

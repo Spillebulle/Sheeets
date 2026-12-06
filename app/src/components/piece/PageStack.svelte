@@ -24,8 +24,9 @@
     scan?: { picture: Picture | null; problem?: string };
     /** A set list's card, instead of a page: given the entry it is the card of. */
     card?: Snippet<[number]>;
-    /** The drawing this page is of, where it is not the stack's (another piece of a set list). */
-    drawing?: Drawing;
+    /** The drawing this page is of, where it is not the stack's (another piece of a set list);
+     *  null for a piece whose drawing is not made yet (`Entries.reach`). */
+    drawing?: Drawing | null;
   };
 
   /** Two leaves' extras that say the same, field by field. */
@@ -97,7 +98,9 @@
     return out;
   });
   $effect.pre(() => { lastExtras = extras; });
-  const drawingOf = (leaf: number): Drawing | null => extras.get(leaf)?.drawing ?? drawing;
+  /** A leaf's own drawing, or else the stack's. */
+  const theirs = (ex: PageExtras | undefined): Drawing | null => (ex?.drawing !== undefined ? ex.drawing : drawing);
+  const drawingOf = (leaf: number): Drawing | null => theirs(extras.get(leaf));
   const previewOf = (leaf: number) => {
     const r = ready.find((one) => one.leaf === leaf);
     return r?.kind === "page" && !extras.get(leaf)?.scan ? drawingOf(leaf)?.now(r.page) ?? null : null;
@@ -140,7 +143,7 @@
   // list moving on to the next piece asks another drawing for the same pages)
   const readyKey = $derived(ready.map((r) => {
     const ex = extras.get(r.leaf);
-    const d = ex?.drawing ?? drawing;
+    const d = theirs(ex);
     return r.kind === "page" ? `${r.entry}/${r.page}/${d ? idOf(d) : 0}/${ex?.scan ? "scan" : ""}` : "card";
   }).join());
   /** The drawings last asked for pages: one asked for none now lets its pages go. */
@@ -152,7 +155,7 @@
       for (const r of ready) {
         const ex = extras.get(r.leaf);
         if (r.kind !== "page" || !ex || ex.scan) continue;
-        const d = ex.drawing ?? drawing;
+        const d = theirs(ex);
         if (d) asked.set(d, [...(asked.get(d) ?? []), r.page]);
       }
       for (const d of asking) if (!asked.has(d)) d.keepReady([]);

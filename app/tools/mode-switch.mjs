@@ -48,9 +48,11 @@ const scanned = (await scannedPiece(made, "Mode switch walk with a scan", bars))
 const big = bars >= 600 ? piece : (await madePiece(made, "Mode switch walk, 600 bars", 600)).piece;
 let list = null;
 if (setlist) list = (await call("POST", "/api/setlists", { name: "Mode switch walk", items: [{ piece_id: scanned }] })).id;
+// Three pieces in a set list: opening it makes one drawing (Task 9 fix round 1).
+const three = (await call("POST", "/api/setlists", { name: "Mode switch walk, three pieces", items: [piece, scanned, big].map((id) => ({ piece_id: id })) })).id;
 
 const tidy = async () => {
-  for (const [path] of [[`/api/pieces/${piece}`], [`/api/pieces/${scanned}`], [`/api/pieces/${big}`], list && [`/api/setlists/${list}`]].filter(Boolean)) await fetch(base + path, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+  for (const [path] of [[`/api/pieces/${piece}`], [`/api/pieces/${scanned}`], [`/api/pieces/${big}`], list && [`/api/setlists/${list}`], [`/api/setlists/${three}`]].filter(Boolean)) await fetch(base + path, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
 };
 const browser = await chromium.launch({ channel: "msedge" });
 const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
@@ -213,6 +215,27 @@ if (!old) {
   await page.waitForSelector(".piece[data-piece-mode='edit']", { timeout: 15000 }).catch(() => {});
   check("an old link to correct a doubt lands in Edit at its bar, not back in Check", [landed, await attr(".piece", "data-piece-mode")], [true, "edit"]);
   check("on a 600-bar piece the stand keeps at most six pages in the document", await countPagesWhileTurning(big, 20), { most: 6 });
+
+  // Task 9 fix round 1.  A set list of three opens one drawing and lays one
+  // piece out in the device's editor; the others are counted from their index.
+  const versions = await Promise.all([piece, scanned, big].map(async (id) => (await call("GET", `/api/pieces/${id}`)).current_version_id));
+  await page.goto(`${base}/#/play/${three}`);
+  requests = [];
+  await page.reload();
+  await page.waitForSelector(".piece .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 });
+  await page.waitForTimeout(3000);
+  const desks = requests.filter((p) => p.endsWith("/edit/desk"));
+  const drawnOf = requests.filter((p) => /\/edit\/preview$/.test(p)).map((p) => p.split("/")[3]);
+  console.log(`     set list of three: ${await attr(".piece", "data-drawings")} drawing(s), edit/desk ${desks.length}, previews of ${[...new Set(drawnOf)].map((v) => versions.indexOf(v)).join(",") || "none"}, indexes ${requests.filter((p) => p.includes("/view/")).length}`);
+  check("opening a set list of three makes one drawing and asks for edit/desk once",
+    [await attr(".piece", "data-drawings"), desks.length, desks[0]?.split("/")[3] === versions[0], drawnOf.every((v) => v === versions[0])], ["1", 1, true, true]);
+  // Straight into Edit: the editor mounts at once and the stand opens nothing.
+  await page.goto(`${base}/#/piece/${piece}/edit`);
+  requests = [];
+  await page.reload();
+  await page.waitForSelector(".editor .paper[data-drawn]:not([data-drawn='0'])", { timeout: 30000 });
+  await page.waitForTimeout(1500);
+  check("opening straight into Edit draws nothing on the stand", [await page.locator(".piece .spot").count(), await attr(".piece", "data-drawings")], [0, "0"]);
 }
 await tidy();
 await browser.close();

@@ -16,13 +16,22 @@ import { parseId, type Op, type Preview } from "../editor";
 import { off } from "../measure.svelte";
 import { pageKey, stateKey, type KeptStore } from "./kept";
 
-/** Page drawings held in memory at most (the plan's memory rule). */
+/** Page drawings held in memory at most, over every drawing (the plan's
+ *  memory rule): a set list holds one drawing a piece, and the sixteen are
+ *  theirs together (Task 9 fix round 1). */
 export const IN_MEMORY = 16;
+
+/** The drawings not closed, which share the sixteen. */
+const live = new Set<{ shown: Map<number, Preview> }>();
+let clock = 0;
 
 /** What the drawing needs of `lib/desk.ts`'s `Desk`. */
 export type DeskLike = Pick<Desk, "open" | "ready" | "quick" | "post" | "saved">;
 
-type Deps = { desk: DeskLike; kept: KeptStore; version: string; unsent: () => Op[]; view: Record<string, string> };
+/** `opens`: lay the version out in the device's editor now.  Only the piece
+ *  being played does: a neighbour in a set list is drawn by the server or
+ *  from what was kept, until `focus`. */
+type Deps = { desk: DeskLike; kept: KeptStore; version: string; unsent: () => Op[]; view: Record<string, string>; opens?: boolean };
 type Asked = { page: number; kept: boolean };
 
 /** The bars of page `p` (from 1): first, and the first after it. */
@@ -50,6 +59,8 @@ export class Drawing {
   private pumping: Promise<void> | null = null;
   private asking = new Map<string, Promise<Preview>>();
   private order: number[] = [];                 // pages held, the one used longest ago first
+  private used = new Map<number, number>();     // when each page held was last used, over every drawing
+  private mine = true;                          // the device's editor is laid out for it
   private stale = new Set<number>();            // held from an earlier state, until drawn again
   private stored = new Set<number>();           // held and in the kept store under this state
   private writes: Promise<void> = Promise.resolve();
@@ -62,12 +73,31 @@ export class Drawing {
     this.view = deps.view;
     this.print = printAddress(deps.view);
     this.state = stateKey(this.version, this.unsent());
+    this.mine = deps.opens !== false;
+    live.add(this);
     this.open();
   }
 
   /** The device's editor laid out for this version and print; nothing waits for it. */
   private open(): void {
-    Promise.resolve(this.desk.open(this.version, this.view)).catch(() => {});
+    if (this.mine) Promise.resolve(this.desk.open(this.version, this.view)).catch(() => {});
+  }
+
+  /** This piece is the one played now, or no longer: the one played has the
+   *  device's editor, and its ready pages that could not be drawn are asked again. */
+  focus(on: boolean): void {
+    if (this.mine === on) return;
+    this.mine = on;
+    if (!on) return;
+    this.open();
+    void this.enqueue(this.ready.map((page) => ({ page, kept: true })));
+  }
+
+  /** Done with: its pages let go, and no longer counted among the sixteen. */
+  close(): void {
+    live.delete(this);
+    this.ready = []; this.queue = []; this.order = []; this.used.clear();
+    this.shown = new Map();
   }
 
   /** What is here for a page without waiting (an earlier state's, while it is drawn again). */
@@ -143,6 +173,8 @@ export class Drawing {
     this.starts = now;
     this.origins = nowOrigins;
     this.shown = held;
+    this.touch(got.page);
+    Drawing.makeRoom(this, got.page);
     const again = this.ready.filter((p) => !held.has(p));
     if (again.length) void this.enqueue(again.map((page) => ({ page, kept: false })));
   }
@@ -282,18 +314,41 @@ export class Drawing {
     held.set(page, got);
     this.stale.delete(page);
     this.touch(page);
-    while (held.size > IN_MEMORY) {
-      const gone = this.order.find((p) => p !== page && held.has(p) && !this.ready.includes(p))
-        ?? this.order.find((p) => p !== page && held.has(p));
-      if (gone === undefined) break;
-      held.delete(gone);
-      this.stored.delete(gone);
-      this.order = this.order.filter((p) => p !== gone);
-    }
     this.shown = held;
+    Drawing.makeRoom(this, page);
   }
 
   private touch(page: number): void {
     this.order = this.order.filter((p) => p !== page).concat(page);
+    this.used.set(page, ++clock);
+  }
+
+  /** Past sixteen over every drawing: the page used longest ago goes, one no
+   *  turn can reach first, and never the one just drawn. */
+  private static makeRoom(keep: Drawing, page: number): void {
+    for (;;) {
+      let total = 0;
+      for (const d of live) total += d.shown.size;
+      if (total <= IN_MEMORY) return;
+      let gone: [Drawing, number] | null = null, best = [Infinity, Infinity];
+      for (const one of live) {
+        const d = one as Drawing;
+        for (const p of d.shown.keys()) {
+          if (d === keep && p === page) continue;
+          const rank = [d.ready.includes(p) ? 1 : 0, d.used.get(p) ?? 0];
+          if (rank[0] < best[0] || (rank[0] === best[0] && rank[1] < best[1])) { best = rank; gone = [d, p]; }
+        }
+      }
+      if (!gone) return;
+      gone[0].letGo(gone[1]);
+    }
+  }
+
+  private letGo(page: number): void {
+    const held = new Map(this.shown);
+    held.delete(page);
+    this.shown = held;
+    this.stored.delete(page); this.stale.delete(page); this.used.delete(page);
+    this.order = this.order.filter((p) => p !== page);
   }
 }

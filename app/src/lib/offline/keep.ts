@@ -69,7 +69,8 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
   await ask("/api/formats");
   // the editor this device runs: asked every time, kept as it passes
   wanted.add("/desk/sheeets.zip");
-  await (await api.request("GET", "/desk/sheeets.zip", undefined, true)).arrayBuffer().catch(() => {});
+  // (a server with no editor to run here, or one that fails, stops nothing else)
+  await api.request("GET", "/desk/sheeets.zip", undefined, true).then((r) => r.arrayBuffer()).catch(() => {});
   const prefs = await loadPrefs(api);
   await each(lists, (l) => ask(`/api/setlists/${l.id}`));
 

@@ -42,11 +42,14 @@ function fakeDesk() {
 let desk: ReturnType<typeof fakeDesk>;
 let unsent: Op[];
 beforeEach(() => { desk = fakeDesk(); unsent = []; });
-afterEach(() => { off["no-kept"] = false; off["server-draws"] = false; });
+const made: Drawing[] = [];
+afterEach(() => { off["no-kept"] = false; off["server-draws"] = false; made.splice(0).forEach((d) => d.close()); });
 
-function drawing(deps: { kept?: KeptStore; version?: string } = {}) {
-  return new Drawing({ desk: desk as unknown as DeskLike, kept: deps.kept ?? memoryStore(), version: deps.version ?? "v1",
-    unsent: () => unsent, view: {} });
+function drawing(deps: { kept?: KeptStore; version?: string; opens?: boolean } = {}) {
+  const d = new Drawing({ desk: desk as unknown as DeskLike, kept: deps.kept ?? memoryStore(), version: deps.version ?? "v1",
+    unsent: () => unsent, view: {}, opens: deps.opens });
+  made.push(d);
+  return d;
 }
 /** Everything asked has been answered: the fakes answer in microtasks. */
 const settle = () => new Promise((done) => setTimeout(done, 0));
@@ -94,6 +97,25 @@ describe("the live drawing", () => {
     const d = drawing(); for (let p = 1; p <= 30; p++) await d.want(p);
     expect(IN_MEMORY).toBe(16); expect(d.shown.size).toBe(16);
     expect(d.shown.has(30) && !d.shown.has(1)).toBe(true);      // the oldest went
+  });
+  it("the sixteen are every drawing's together, and a drawing closed holds none", async () => {
+    // a set list holds a drawing a piece: sixteen each was over the memory rule (Task 9 fix round 1)
+    const a = await drawingWith([1]), b = drawing({ version: "v2" });
+    for (let p = 2; p <= 10; p++) await a.want(p);
+    for (let p = 1; p <= 10; p++) await b.want(p);
+    expect(a.shown.size + b.shown.size).toBe(16);
+    expect(a.shown.has(1) && !a.shown.has(2) && b.shown.has(10)).toBe(true);   // the ready page stays, the oldest other went
+    b.close();
+    expect(b.shown.size).toBe(0);
+    for (let p = 11; p <= 20; p++) await a.want(p);
+    expect(a.shown.size).toBe(16);
+  });
+  it("a neighbour in a set list leaves the device's editor alone until it is the one played", async () => {
+    const d = drawing({ opens: false });
+    d.keepReady([1]); await settle();
+    expect(desk.opened).toEqual([]);
+    d.focus(true);
+    expect(desk.opened).toEqual(["v1"]);
   });
   it("keeps the ready pages when others crowd memory", async () => {
     const d = await drawingWith([1, 2]);

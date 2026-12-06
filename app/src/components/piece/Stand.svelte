@@ -14,7 +14,7 @@
   import type { Snippet } from "svelte";
   import { tick, untrack } from "svelte";
   import { api, go, shell } from "../../lib/client.svelte";
-  import { isFull, onFull, setFull } from "../../lib/fullscreen";
+  import { isFull, onFull, setFull, steady } from "../../lib/fullscreen";
   import { shapeSeen } from "../../lib/offline/link.svelte";
   import { describe, type Action, type Hint } from "../../lib/history";
   import { flat, simplify, strokePath, type Pt } from "../../lib/ink";
@@ -34,7 +34,7 @@
   } from "../../lib/viewer";
   import type { Entries, Entry } from "../../lib/piece/entries.svelte";
   import type { PlayPlace } from "../../lib/piece/handover";
-  import { aspectOf } from "../../lib/piece/stack";
+  import { aspectOf, readyPages } from "../../lib/piece/stack";
   import { firstStoredOn, Places } from "../../lib/piece/places.svelte";
   import { pickBox, spanInHand, stampInHand } from "../../lib/piece/inhand";
   import Listen from "../edit/Listen.svelte";
@@ -88,7 +88,7 @@
   // ------------------------------------------------------------ what is shown
 
   const landscape = $derived(stageW > stageH);
-  const pagesOf = (e: Entry): number => (e.surface === "score" ? e.drawing?.pages ?? 0 : e.scanPages);
+  const pagesOf = (e: Entry): number => (e.surface === "score" ? e.drawing?.pages || e.counted : e.scanPages);
   const all = $derived(leaves(pieces.map(pagesOf), effs.map((v) => v.card)));
   const cur = $derived<Prefs>(effs[all[Math.min(at, Math.max(all.length - 1, 0))]?.entry ?? 0] ?? inForce(entries.prefsAll, setlistId || null, null).values);
   const two = $derived(cur.two && landscape && cur.fit === "page");
@@ -238,7 +238,7 @@
       void pictures;
       const path = pathOf(l), got = path ? pictureNow(path) : null;
       out.scan = same(`s${i}`, { picture: got, problem: path ? "" : "This page cannot be shown." }, (a, b) => a.picture === b.picture && a.problem === b.problem);
-    } else if (e?.drawing) out.drawing = e.drawing;
+    } else out.drawing = e?.drawing ?? null;
     return out;
   }
 
@@ -419,25 +419,22 @@
   });
 
   const measure = () => ({ width: frame?.clientWidth || innerWidth, height: frame?.clientHeight || innerHeight });
-  /** When the screen has had the same size for a moment: hiding a tablet's
-   *  bars takes it a few frames. */
   async function settled() {
     if (settings.full && !full) await setFull(true);
-    let was = measure();
-    for (let same = 0, tries = 0; same < 3 && tries < 20; tries++) {
-      await new Promise((r) => setTimeout(r, 40));
-      const now = measure();
-      same = now.width === was.width && now.height === was.height ? same + 1 : 0;
-      was = now;
-    }
+    await steady(measure);
   }
+  // Opened the first time Play is shown: Edit and Check opened straight from
+  // a link do not wait for the stand's drawing, nor pay for it (Task 9 fix round 1).
   let opened = false;
   $effect(() => {
-    if (opened || !frame) return;
+    if (opened || !frame || !active) return;
     opened = true;
     untrack(() => { entries.open(measure, settled, entries.start).then((got) => { if (!gone) at = leafOf(all, got.entry, got.page); }); });
   });
   let gone = false; $effect(() => () => { gone = true; });     // gone: what is answered late is nobody's
+  // A piece of a set list is drawn once a turn can reach it (`Entries.reach`), not at open.
+  $effect(() => { void pieces; const near = readyPages(list, all, screen, half).flatMap((r) => (r.kind === "page" ? [r.entry] : []));
+    if (!entries.loading) untrack(() => entries.reach(leaf?.entry ?? 0, near)); });
   // Turned round, or a window made another size: the pages are laid out again
   // once it has settled, and never while something is written on them.
   let frames = $state(0);
@@ -992,7 +989,7 @@
     return `${pages} of ${pagesOf(entry)}${position}`;
   });
   const canScan = $derived((entry?.scanPages ?? 0) > 0);
-  const canScore = $derived((entry?.drawing?.pages ?? 0) > 0);
+  const canScore = $derived((entry?.drawing?.pages || entry?.counted || 0) > 0);
   const surround = $derived(surroundOf(cur));
 
   // What the measuring run (`measure.svelte.ts`) may ask of the stand; each
