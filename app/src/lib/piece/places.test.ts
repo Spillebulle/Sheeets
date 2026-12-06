@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import type { Preview } from "../editor";
+import type { Marking, PageIndex } from "../marks";
+import type { Entry } from "./entries.svelte";
+import { Places, sameIndex } from "./places.svelte";
+
+const SVG1 = '<svg viewBox="0 0 2100 2970"><g class="measure"/></svg>';
+const SVG2 = '<svg viewBox="0 0 2100 2970"><g class="measure"/><g class="measure"/></svg>';
+
+const page = (n: number, svg: string): Preview =>
+  ({ pages: 2, page: n, svg, bars: [], measures: 4, parts: ["P1"], numbers: [], origins: [0, 1, 2, 3], flags: [], said: [] } as unknown as Preview);
+// Two bars a page, one staff: page, bar as drawn, staff, left, right, top, bottom.
+const staves = (n: number, at = 0.1) => ({ boxes: [[n, (n - 1) * 2, 1, 0.1, 0.5, at, at + 0.05], [n, (n - 1) * 2 + 1, 1, 0.5, 0.9, at, at + 0.05]] as PageIndex["boxes"], unit: 0.01 });
+const stamp = (measure: number): Marking => ({ id: `m${measure}`, layer: "mine", kind: "stamp", stamp: "breath", size: 1, colour: "#000",
+  anchor: { surface: "score", version: "v", measure, staff: 1, fx: 0.5, sy: 0.5 } });
+
+/** An entry on a drawing whose state and pages can be changed as an edit changes them. */
+function entry(shown: Map<number, Preview>, marks: Marking[]) {
+  const drawing = { state: "v/a", pages: 2, shown };
+  const e = { key: "0:p", n: 0, surface: "score", drawing, rev: 1, hidden: [] as string[], versionId: "v",
+    marks: { live: new Map(marks.map((m) => [m.id, m])), maps: {} } };
+  return { e: e as unknown as Entry, drawing };
+}
+
+describe("markings placed by bar on a drawing that is written on", () => {
+  it("are not placed again when a write changes the drawing's state and no staff moves", () => {
+    const places = new Places();
+    const one = page(1, SVG1), two = page(2, SVG1 + " ");
+    const { e, drawing } = entry(new Map([[1, one], [2, two]]), [stamp(0), stamp(3)]);
+    places.keep(one, staves(1)); places.keep(two, staves(2));
+    const before = places.layoutOf(e), index = places.indexOf(e);
+    expect(before.pages.get(1)).toHaveLength(1);
+    expect(before.pages.get(2)).toHaveLength(1);
+    // A note written on page 2: a new state, page 1 held again as a new object with the same
+    // drawing (as `Drawing.edited` does), page 2 drawn again and not measured yet.
+    const written = page(2, SVG2);
+    drawing.state = "v/b";
+    drawing.shown = new Map([[1, { ...one }], [2, written]]);
+    expect(places.indexOf(e)).toBe(index);
+    const after = places.layoutOf(e);
+    expect(after.pages.get(1)).toBe(before.pages.get(1));
+    expect(after.pages.get(2)).toBe(before.pages.get(2));
+    expect(places.has(drawing.shown.get(1)!)).toBe(true);          // held: not measured again
+    expect(places.has(written)).toBe(false);                       // drawn again: measured when next shown
+    // measured when it is next shown, its staves where they were: still nothing placed again
+    places.keep(written, staves(2));
+    expect(places.indexOf(e)).toBe(index);
+    expect(places.layoutOf(e).pages.get(2)).toBe(before.pages.get(2));
+  });
+
+  it("are placed again where the page written on turns out to have moved a staff", () => {
+    const places = new Places();
+    const one = page(1, SVG1), two = page(2, SVG1 + " ");
+    const { e, drawing } = entry(new Map([[1, one], [2, two]]), [stamp(3)]);
+    places.keep(one, staves(1)); places.keep(two, staves(2));
+    const before = places.layoutOf(e).pages.get(2)!;
+    const written = page(2, SVG2);
+    drawing.state = "v/b";
+    drawing.shown = new Map([[1, { ...one }], [2, written]]);
+    places.keep(written, staves(2, 0.3));
+    const after = places.layoutOf(e).pages.get(2)!;
+    expect(after).not.toBe(before);
+    expect(after[0].y).toBeGreaterThan(before[0].y);
+  });
+
+  it("are placed again when the markings change, though the index does not", () => {
+    const places = new Places();
+    const one = page(1, SVG1);
+    const { e } = entry(new Map([[1, one]]), [stamp(0)]);
+    places.keep(one, staves(1));
+    const before = places.layoutOf(e);
+    (e as unknown as { rev: number }).rev = 2;
+    (e.marks.live as Map<string, Marking>).set("m1", stamp(1));
+    expect(places.layoutOf(e).pages.get(1)).toHaveLength(2);
+    expect(places.layoutOf(e)).not.toBe(before);
+  });
+
+  it("tells two indexes apart by any staff box", () => {
+    const a: PageIndex = { pages: 1, width: 1, height: 1.414, unit: 0.01, boxes: staves(1).boxes, numbers: [] };
+    expect(sameIndex(a, { ...a, boxes: staves(1).boxes })).toBe(true);
+    expect(sameIndex(a, { ...a, boxes: staves(1, 0.11).boxes })).toBe(false);
+    expect(sameIndex(a, { ...a, pages: 2 })).toBe(false);
+  });
+});
