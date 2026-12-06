@@ -24,10 +24,15 @@ import { emptyHistory, flat, forgetLegacyDraft, loadLegacyDraft, type History, t
 import type { Version } from "../types";
 
 export const QUIET_MS = 3000;
-/** How often what is unsent is tried again while there is no connection. */
+/** How often what is unsent is tried again while there is no connection, or
+ *  after the server refused it for a reason a later try may not have. */
 export const RETRY_MS = 15000;
+/** The first wait after the server failed (a 5xx, as during a deploy),
+ *  doubled at each failure up to BACKOFF_MAX_MS. */
+export const BACKOFF_MS = 2000;
+export const BACKOFF_MAX_MS = 60000;
 
-export type Line = "Saved" | "Saving" | "Not sent yet: no connection";
+export type Line = "Saved" | "Saving" | "Not sent yet: no connection" | "Not sent yet: waiting for the server" | `Saving failed: ${string}`;
 export type Take = { doubt: number; instrument?: string };
 /** What is on the device under `sheeets.unsent.<pieceId>`.  `posted` is the
  *  operations `previous` holds, kept only where the history no longer begins
@@ -45,18 +50,25 @@ type Deps = { api: Pick<Api, "get" | "post">; storage: Keeper; pieceId: string; 
 
 export const TAKEN_NOTE = "Undo starts again from the choice just taken.";
 export const REBASED_NOTE = "Your changes went on top of a version saved on another device; undo stops there.";
+/** An undo back past a batch cannot be made on another device's version. */
+export const undoLost = (n: number): string =>
+  `The undo of ${n === 1 ? "1 change" : `${n} changes`} saved before could not be carried over to the other device's version.`;
 
 const keyOf = (pieceId: string) => `sheeets.unsent.${pieceId}`;
 
 const hasBar = (o: Op): boolean => typeof o.part === "string" && typeof o.measure === "number";
 
-/** "part:measure" for every bar each operation names, a range all of them. */
+/** "part:measure" for every bar each operation names, a range all of them.
+ *  A range reaching to another part (`to_part`: a clear or paste over several
+ *  staves) acts on every part between the two, and the order of parts is the
+ *  server's: its bars are "*:measure", every part. */
 export function touched(ops: Op[]): Set<string> {
   const bars = new Set<string>();
   for (const o of ops) {
     if (!hasBar(o)) continue;
     const last = typeof o.to_measure === "number" ? o.to_measure : o.measure!;
-    for (let m = Math.min(o.measure!, last); m <= Math.max(o.measure!, last); m++) bars.add(`${o.part}:${m}`);
+    const part = o.to_part !== undefined && o.to_part !== o.part ? "*" : o.part;
+    for (let m = Math.min(o.measure!, last); m <= Math.max(o.measure!, last); m++) bars.add(`${part}:${m}`);
   }
   return bars;
 }
@@ -69,7 +81,8 @@ export function rebaseApplies(diff: Diff, ops: Op[]): boolean {
   if (!diff.changes.length) return true;
   if (!ops.every(hasBar)) return false;
   const bars = touched(ops);
-  return !diff.changes.some((c) => bars.has(`${c.part}:${c.new}`) || (c.old != null && bars.has(`${c.part}:${c.old}`)));
+  const hit = (part: string, m: number | null | undefined) => m != null && (bars.has(`${part}:${m}`) || bars.has(`*:${m}`));
+  return !diff.changes.some((c) => hit(c.part, c.new) || hit(c.part, c.old));
 }
 
 const same = (a: Op, b: Op): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -114,6 +127,9 @@ export class Autosave {
   /** A version was made: a batch (moved false), or a choice taken or a rebase
    *  (moved true: the base moved and `history` is the new undo stack). */
   onversion: (versionId: string, history: History, sent: number, moved: boolean) => void = () => {};
+  /** The server refused one operation (`reason`): it is gone from the
+   *  history, which is now `history`, and everything else goes on saving. */
+  ondropped: (history: History, reason: string) => void = () => {};
 
   private api: Deps["api"];
   private storage: Keeper;
@@ -133,6 +149,8 @@ export class Autosave {
   private chain: Promise<void> = Promise.resolve();
   private quiet: ReturnType<typeof setTimeout> | null = null;
   private every: ReturnType<typeof setInterval> | null = null;
+  private later: ReturnType<typeof setTimeout> | null = null;
+  private failures = 0;
   private stop: () => void = () => {};
 
   constructor(deps: Deps) {
@@ -182,7 +200,7 @@ export class Autosave {
   /** Send what is unsent now: a mode change, leaving, hidden, pagehide. */
   flush(): Promise<void> {
     if (this.quiet) { clearTimeout(this.quiet); this.quiet = null; }
-    this.chain = this.chain.then(() => this.send()).catch(() => {});
+    this.chain = this.chain.then(() => this.send()).catch((e) => { console.error("autosave", e); });
     return this.chain;
   }
 
@@ -205,6 +223,7 @@ export class Autosave {
   close(): void {
     this.stop();
     if (this.quiet) clearTimeout(this.quiet);
+    if (this.later) clearTimeout(this.later);
     this.trying(false);
   }
 
@@ -224,26 +243,50 @@ export class Autosave {
   private async batch(): Promise<boolean> {
     const h = this.history, ops = flat(h);
     if (!this.changes) return true;
-    if (this.line !== "Not sent yet: no connection") this.line = "Saving";
+    if (this.line === "Saved") this.line = "Saving";
+    let got: { version: string };
     try {
-      const got = await this.api.post<{ version: string }>(`/api/versions/${this.base}/edits`,
+      got = await this.api.post<{ version: string }>(`/api/versions/${this.base}/edits`,
         { ops, previous: this.previous, since: this.sent });
-      this.previous = got.version; this.posted = ops; this.sent = ops.length;
-      this.count();
-      this.made(got.version, h, this.sent, false);
-      this.sentOk();
-      return true;
     } catch (e) {
-      return this.refused(e, h);
+      return this.refused(e, h, ops);
     }
+    this.previous = got.version; this.posted = ops; this.sent = ops.length;
+    this.count();
+    this.made(got.version, h, this.sent, false);
+    this.sentOk();
+    return true;
   }
 
-  private async refused(e: unknown, h: History): Promise<boolean> {
-    if (e instanceof ApiError && e.status === 0) { this.offline(); return false; }
-    const moved = e instanceof ApiError && e.status === 409 ? (e.detail as { moved?: unknown } | undefined)?.moved : undefined;
-    if (typeof moved === "string") return this.moved(moved, h);
-    this.note = (e as Error).message;
+  /** A post of `posted` (from history `h`) failed.  Nothing the owner did is
+   *  dropped, but for one operation the server names as impossible. */
+  private async refused(e: unknown, h: History, posted: Op[]): Promise<boolean> {
+    const status = e instanceof ApiError ? e.status : -1;
+    if (status === 0) { this.offline(); return false; }
+    if (status >= 500 || status === 408 || status === 429) { this.waitForServer(); return false; }
+    const detail = (e instanceof ApiError ? e.detail : undefined) as { moved?: unknown; op?: unknown } | undefined;
+    if (status === 409 && typeof detail?.moved === "string") return this.moved(detail.moved, h);
+    if (typeof detail?.op === "number" && posted[detail.op] && this.drop(posted[detail.op], (e as Error).message)) {
+      return this.changes ? this.batch() : (this.sentOk(), true);
+    }
+    this.failed((e as Error).message);
     return false;
+  }
+
+  /** The operation `o` out of the history, as the editor drops a refused step
+   *  (but only it: the steps after it stay). */
+  private drop(o: Op, reason: string): boolean {
+    const now = this.history, at = now.done.findIndex((s) => s.includes(o));
+    if (at < 0) return false;
+    const left = now.done[at].filter((x) => x !== o);
+    const done = [...now.done.slice(0, at), ...(left.length ? [left] : []), ...now.done.slice(at + 1)];
+    this.history = { done, undone: now.undone };
+    if (this.posted.includes(o)) this.posted = this.posted.filter((x) => x !== o);
+    this.note = reason;
+    this.count();
+    this.keep();
+    this.ondropped(this.history, reason);
+    return true;
   }
 
   /** Another device saved since `previous`. */
@@ -252,7 +295,11 @@ export class Autosave {
     if (held === this.posted.length) {
       let diff: Diff | null = null;                // null: cannot tell, so ask
       try { diff = await this.api.get<Diff>(`/api/versions/${this.previous}/diff/${moved}`); }
-      catch (e) { if (e instanceof ApiError && e.status === 0) { this.offline(); return false; } }
+      catch (e) {
+        const status = e instanceof ApiError ? e.status : -1;
+        if (status === 0) { this.offline(); return false; }
+        if (status >= 500 || status === 408 || status === 429) { this.waitForServer(); return false; }
+      }
       if (diff && rebaseApplies(diff, ops.slice(held))) return this.onTop(moved, h);
     }
     this.asking = true;
@@ -269,9 +316,10 @@ export class Autosave {
   /** The operations of `h` that `previous` does not hold, posted on `moved`. */
   private async onTop(moved: string, h: History): Promise<boolean> {
     const ops = flat(h), held = common(ops, this.posted), rest = ops.slice(held), was = this.previous;
+    // Undos of what was sent cannot be made on another device's version: said.
+    const lost = this.posted.length - held;
     if (!rest.length) {
-      // Only undos of what was sent: nothing that can go on another version.
-      this.moveTo(moved, this.carried(h, []), "");
+      this.moveTo(moved, this.carried(h, []), lost ? undoLost(lost) : "");
       this.made(moved, this.history, 0, true);
       this.sentOk();
       return true;
@@ -279,8 +327,8 @@ export class Autosave {
     let got: { version: string };
     try {
       got = await this.api.post(`/api/versions/${moved}/edits`, { ops: rest, previous: moved, since: 0, base: was });
-    } catch (e) { return this.refused(e, this.history); }
-    this.moveTo(moved, this.carried(h, stepsAfter(h, held)), REBASED_NOTE);
+    } catch (e) { return this.refused(e, this.history, rest); }
+    this.moveTo(moved, this.carried(h, stepsAfter(h, held)), lost ? `${REBASED_NOTE} ${undoLost(lost)}` : REBASED_NOTE);
     this.previous = got.version; this.posted = rest; this.sent = rest.length;
     this.count();
     this.made(got.version, this.history, this.sent, true);
@@ -295,7 +343,9 @@ export class Autosave {
       got = await this.api.post(`/api/versions/${this.previous}/doubts/${t.doubt}/take`,
         t.instrument ? { instrument: t.instrument } : undefined);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 0) { this.offline(); return false; }
+      const status = e instanceof ApiError ? e.status : -1;
+      if (status === 0) { this.offline(); return false; }
+      if (status >= 500 || status === 408 || status === 429) { this.waitForServer(); return false; }
       this.takes.shift();
       this.note = (e as Error).message;
       t.done?.(null);
@@ -320,7 +370,9 @@ export class Autosave {
     this.count();
   }
 
-  /** `steps`, then any press made since `h` was sent (the trip takes time). */
+  /** `steps`, then any press made since `h` was sent (the trip takes time).
+   *  Those presses are not held against what the new version changed: they
+   *  were made looking at the old one, and go into the next batch as they are. */
   private carried(h: History, steps: Op[][]): History {
     const now = this.history;
     const after = now.done.length > h.done.length && h.done.every((s, k) => now.done[k] === s) ? now.done.slice(h.done.length) : [];
@@ -339,12 +391,33 @@ export class Autosave {
 
   private sentOk(): void {
     this.line = "Saving";
+    this.failures = 0;
+    if (this.later) { clearTimeout(this.later); this.later = null; }
     this.trying(false);
     this.settle();
   }
 
   private offline(): void {
     this.line = "Not sent yet: no connection";
+    this.keep();
+    this.trying(true);
+  }
+
+  /** The server failed (a 5xx, as while it restarts): tried again, waiting
+   *  longer each time. */
+  private waitForServer(): void {
+    this.line = "Not sent yet: waiting for the server";
+    this.keep();
+    if (this.later) clearTimeout(this.later);
+    const wait = Math.min(BACKOFF_MS * 2 ** this.failures, BACKOFF_MAX_MS);
+    this.failures += 1;
+    this.later = setTimeout(() => { this.later = null; this.retry(); }, wait);
+  }
+
+  /** Refused for a reason a later try may not have: kept, said, and tried on
+   *  the next press, a flush, or every RETRY_MS. */
+  private failed(reason: string): void {
+    this.line = `Saving failed: ${reason}`;
     this.keep();
     this.trying(true);
   }

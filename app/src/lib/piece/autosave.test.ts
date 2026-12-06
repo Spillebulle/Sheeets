@@ -254,8 +254,78 @@ describe("autosave", () => {
     api.answers.push(refusedMoved("v9"));
     void a.flush(); await settle(); await settle();
     expect(JSON.parse(storage.getItem("sheeets.unsent.p1")!).history.done).toHaveLength(2);
+    a.retry(); void a.flush(); a.pressed(hist(3));
     await vi.advanceTimersByTimeAsync(30000);
     expect(api.posts).toHaveLength(1);
+    expect(JSON.parse(storage.getItem("sheeets.unsent.p1")!).history.done).toHaveLength(3);
+  });
+
+  it("a range over several staves is asked about when the other device changed a lower staff inside it", async () => {
+    const clear: Op = { op: "clear", part: "P1", measure: 3, to_part: "P3", to_measure: 5 };
+    expect(rebaseApplies({ bars_old: 9, bars_new: 9, staves_old: 3, staves_new: 3, changes: [{ part: "P2", new: 4, old: 4 }] }, [clear])).toBe(false);
+    expect(rebaseApplies({ bars_old: 9, bars_new: 9, staves_old: 3, staves_new: 3, changes: [{ part: "P2", new: 7, old: 7 }] }, [clear])).toBe(true);
+    const a = autosave(); a.pressed(push(emptyHistory(), [clear]));
+    api.diff = { bars_old: 9, bars_new: 9, staves_old: 3, staves_new: 3, changes: [{ part: "P2", new: 4, old: 4 }] };
+    api.answers.push(refusedMoved("v9"));
+    await a.flush();
+    expect(asked).toHaveLength(1);
+    expect(api.posts).toHaveLength(1);
+  });
+
+  it("a server failing while it restarts is tried again, waiting longer each time, and the line says it is waiting", async () => {
+    const down = () => { throw new ApiError("The server answered 503.", 503); };
+    api.answers.push(down, down);
+    const a = autosave(); a.pressed(hist(2)); await a.flush();
+    expect(a.line).toBe("Not sent yet: waiting for the server");
+    await vi.advanceTimersByTimeAsync(1999); expect(api.posts).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1); expect(api.posts).toHaveLength(2);      // 2 s after the first
+    await vi.advanceTimersByTimeAsync(3999); expect(api.posts).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1); expect(api.posts).toHaveLength(3);      // then 4 s
+    expect(a.line).toBe("Saved");
+    expect(api.posts.at(-1)!.body).toEqual({ ops: flat(hist(2)), previous: "v0", since: 0 });
+  });
+
+  it("an operation the server refuses is dropped alone, the reason said, and the rest saved", async () => {
+    const dropped: History[] = [];
+    const a = autosave(); a.ondropped = (h) => { dropped.push(h); };
+    a.pressed(hist(3));
+    api.answers.push(() => { throw new ApiError("There is no note there to move.", 409, { message: "There is no note there to move.", op: 1 }); });
+    await a.flush();
+    const left = [...hist(3).done[0], ...hist(3).done[2]];
+    expect(api.posts.at(-1)!.body).toEqual({ ops: left, previous: "v0", since: 0 });
+    expect(dropped).toEqual([{ done: [hist(3).done[0], hist(3).done[2]], undone: [] }]);
+    expect(a.note).toBe("There is no note there to move.");
+    expect(a.line).toBe("Saved");
+    a.pressed(push(dropped[0], [op("move", 7)])); await a.flush();
+    expect((api.posts.at(-1)!.body as { ops: Op[] }).ops).not.toContain(hist(3).done[1][0]);
+  });
+
+  it("any other refusal keeps the edits on the device, says saving failed and why, and tries again later", async () => {
+    const no = () => { throw new ApiError("This version cannot be edited.", 422); };
+    api.answers.push(no, no);
+    const a = autosave(); a.pressed(hist(2)); await a.flush();
+    expect(a.line).toBe("Saving failed: This version cannot be edited.");
+    expect(a.changes).toBe(2);
+    expect(JSON.parse(storage.getItem("sheeets.unsent.p1")!).history.done).toHaveLength(2);
+    a.pressed(hist(3)); await a.flush();                    // the next press tries again
+    expect(api.posts).toHaveLength(2);
+    expect(a.line).toBe("Saving failed: This version cannot be edited.");
+    await vi.advanceTimersByTimeAsync(15000);                // and so does the timer
+    expect(api.posts).toHaveLength(3);
+    expect(a.line).toBe("Saved");
+    expect(api.posts.at(-1)!.body).toEqual({ ops: flat(hist(3)), previous: "v0", since: 0 });
+  });
+
+  it("put on top after an undo back past a batch, the undo that cannot go with them is said", async () => {
+    answer = "on-top";
+    const a = autosave(); a.pressed(hist(2)); await a.flush();
+    a.pressed(push(hist(1), step("b", 5)));                  // one sent change undone, one new
+    api.answers.push(refusedMoved("v9"), () => ({ version: "v10" }));
+    await a.flush();
+    expect(asked).toHaveLength(1);
+    expect(api.posts.at(-1)).toEqual({ path: "/api/versions/v9/edits", body: { ops: step("b", 5), previous: "v9", since: 0, base: "v1" } });
+    expect(a.note).toBe("Your changes went on top of a version saved on another device; undo stops there. "
+      + "The undo of 1 change saved before could not be carried over to the other device's version.");
   });
 
   it("an operation names the bars it touches, a range all of them", () =>
