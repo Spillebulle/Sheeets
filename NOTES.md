@@ -12716,3 +12716,69 @@ behaviour: with Play's bar away after turning, its timed press found the mode
 button in the resting Edit layer's bar, which no person can press. It now
 brings the bar with a tap before the clock, and never presses a button
 inside an `aria-hidden` layer.
+
+### D. Where a written note's time goes, and why nothing was cut yet
+
+The owner: "Edits still take quite some time to apply." Measured on this PC
+(Edge headless, x6 CPU, 800 x 1280 at 1.5; PC figures, not the tablet's), a
+note written on the desk page of a 160-bar piece of eighths entered from
+Play, traced from the press to the new page drawn. The new page is up 450-700
+ms after the press:
+
+| part | ms (x6) | where |
+|---|---|---|
+| the press's own frame, with the draw-ahead | about 50 | main thread |
+| the edit posted to the worker, after `painted()` | at 60-90 | main thread |
+| the edit's lane in the worker | 13-70 | device worker |
+| drawing the page in the worker | 190-240 | device worker |
+| the new page parsed into the document | 63 | main thread |
+| its style worked out (5,530 elements) | 117 | main thread |
+| its layout | 23 | main thread |
+| measuring the new page (bar boxes, places) | about 30 | main thread |
+| pre-paint, paint and layers | about 50 | compositor |
+
+Nothing of size was found for the autosave, Play's pictures or the markings:
+the stand's pages are frozen while the desk shows, so a write does not draw
+them again. The draw-ahead is taken down in the frame the drawing lands. `touch-speed.mjs`
+(x6, PC) after parts B and C: a written note shown 9-11 ms after the lift,
+its frame 52-60, the page drawn again 521-563; nothing in A-C was meant to
+change the last figure and it did not.
+
+The page's own CSS is not the cost. At x1 a drawn page (4,374 elements, 568
+`use`) costs parse 8 and style with layout 19 ms in its stack, in a plain box,
+without its `use` elements and without its class attributes alike.
+`will-change` on the resting layers or on the desk page changed nothing
+measurable.
+
+So the two large parts are drawing a page (the worker) and laying a whole
+page into the document (parse, style, layout: about 200 ms at x6). Both are
+what a write is; cutting either is a big change, so it is a proposal and not
+done here:
+
+1. **Lay out only the bars that changed.** Verovio draws the whole page, but
+   most of its SVG is the same as before. Keeping the laid-out page and
+   replacing only the `g.measure` groups whose content differs (and the
+   systems that moved, if any) would cut most of the 200 ms of parse and
+   style. It needs a reliable way to know two drawings' bars are the same
+   (ids are stable per bar in our drawings; their positions are not when a
+   system reflows), and the undo layers have to keep working on a patched
+   page rather than whole ones.
+2. **Draw less.** The worker draws the whole page for a one-note change;
+   Verovio has no partial redraw, so this means drawing one system on a page
+   of its own and placing it, which is how the desk would have to work for
+   (1) to pay off fully.
+
+**On drawing on the server.** The tablet's "server-drawn" write, 268 ms
+against 580 "As it is", is not evidence that the server draws faster. That
+switch only sends Play's pages to the server (`Drawing.ask`); the edit's own
+page is raced as always (`Desk.post`), so it does not change what a write
+does. And the write row falls with the order the switches ran in: 580, 371,
+362, 352, 401, 339, 268, "server-drawn" last. On this PC, interleaved (x1):
+write "As it is" 72, "server-drawn" 65. The next tablet run, interleaved,
+will say whether there is anything in it. Making the server the default for
+edits is the kind of change the task said to report, not make.
+
+A smaller thing seen and left: the stand's `layoutOf` key includes
+`drawing.state`, so the frozen stand pages' markings are laid out again on
+every write (no cost visible in the measuring piece; worth a look if a piece
+with many markings writes slowly).
