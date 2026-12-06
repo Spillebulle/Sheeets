@@ -403,6 +403,26 @@ describe("autosave", () => {
     expect(api.puts).toEqual([["/api/pieces/p1", { current_version_id: "v-old" }]]);
   });
 
+  it("an older version is not made current when its own flush went on top of another device's version", async () => {
+    const a = autosave(); a.pressed(hist(1));
+    api.answers.push(refusedMoved("v7"));    // the batch meets the other device's v7; the diff applies, so it goes on top unasked
+    api.current = "v1";                     // the batch on top of v7, as the server says
+    expect(await a.makeCurrent("v-old", "v0")).toMatch(/another device/i);
+    expect(api.posts.map((p) => p.path)).toEqual(["/api/versions/v0/edits", "/api/versions/v7/edits"]);
+    expect(api.puts).toEqual([]);
+  });
+
+  it("an older version is not made current when the person dropped their edits for another device's version", async () => {
+    answer = "discard";
+    const a = autosave(); a.pressed(hist(1));
+    api.answers.push(refusedMoved("v7"));
+    api.diff = { ...api.diff, bars_new: 31 };   // does not apply: asked, and dropped
+    api.current = "v7";
+    expect(await a.makeCurrent("v-old", "v0")).toMatch(/another device/i);
+    expect(asked).toHaveLength(1);
+    expect(api.puts).toEqual([]);
+  });
+
   it("an older version is not made current over edits that could not be sent", async () => {
     api.offline = true;
     const a = autosave(); a.pressed(hist(1));

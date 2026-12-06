@@ -102,7 +102,8 @@ export class Entries {
     if (ids.pieceId) {
       ahead<Piece>(api, `/api/pieces/${ids.pieceId}`).then((p) => {
         this.row = p;
-        if (p.current_version_id) ahead(api, `/api/versions/${p.current_version_id}`).catch(() => {});
+        // (an older version is not the current one: its row is asked for in `load`)
+        if (p.current_version_id && !this.older) ahead(api, `/api/versions/${p.current_version_id}`).catch(() => {});
       }, () => {});
     }
   }
@@ -198,6 +199,8 @@ export class Entries {
       versionCome?.catch(() => {});
       if (versionId && opened) {
         drawing = await this.drawingFor(blank, versionId);
+        // (the screen went while it was made: an older version left before its first page, review Task 18)
+        if (this.closed) { drawing.close(); return; }
         try { await this.first(drawing, bookmark?.surface === "score" ? bookmark.page : 1); }
         catch (e) { problem = (e as Error).message; }
       } else if (versionId) {

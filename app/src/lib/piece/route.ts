@@ -5,7 +5,8 @@ export type PieceRoute =
   // doubt "" | "12" | "b12.0" (Edit: opened at that doubt's bar; Check: on it);
   // version "" or an older one (Play only).
   | { kind: "piece"; pieceId: string; mode: Mode; doubt: string; version: string }
-  | { kind: "setlist"; setlistId: string; entry: number; mode: Mode };
+  // version: an older version of the entry's piece, played over the set list's own screen (Play only).
+  | { kind: "setlist"; setlistId: string; entry: number; mode: Mode; version?: string };
 
 const isMode = (s: string | undefined): s is Mode => s === "play" || s === "edit" || s === "check";
 
@@ -20,9 +21,10 @@ export function pieceRoute(parts: string[]): PieceRoute | null {
     }
     return parts.length === 4 && b ? { kind: "piece", pieceId: id, mode: a, doubt: b, version: "" } : null;
   }
-  if (first === "play" && id && parts.length <= 4) {
+  if (first === "play" && id && parts.length <= 5) {
     const entry = a === undefined ? 0 : /^\d+$/.test(a) ? Number(a) : NaN;
     if (Number.isNaN(entry)) return null;
+    if (parts.length === 5) return b === "v" && c ? { kind: "setlist", setlistId: id, entry, mode: "play", version: c } : null;
     if (b !== undefined && !isMode(b)) return null;
     return { kind: "setlist", setlistId: id, entry, mode: (b as Mode | undefined) ?? "play" };
   }
@@ -31,7 +33,7 @@ export function pieceRoute(parts: string[]): PieceRoute | null {
 
 export function addressOf(r: PieceRoute): string {
   if (r.kind === "setlist") {
-    return `play/${r.setlistId}/${r.entry}${r.mode === "play" ? "" : `/${r.mode}`}`;
+    return `play/${r.setlistId}/${r.entry}${r.version ? `/v/${r.version}` : r.mode === "play" ? "" : `/${r.mode}`}`;
   }
   const base = `piece/${r.pieceId}/${r.mode}`;
   if (r.version) return `${base}/v/${r.version}`;
@@ -42,17 +44,18 @@ export function addressOf(r: PieceRoute): string {
  *  stand; Play stays as the set list was opened (`address`, as it was
  *  typed), or, opened straight into another mode, its entry in Play. */
 export function setlistAddress(opened: { address: string; route: Extract<PieceRoute, { kind: "setlist" }> }, entry: number, to: Mode): string {
-  if (to !== "play") return addressOf({ ...opened.route, entry, mode: to });
-  return opened.route.mode === "play" ? opened.address : addressOf({ ...opened.route, mode: "play" });
+  if (to !== "play") return addressOf({ ...opened.route, entry, mode: to, version: "" });
+  return opened.route.mode === "play" && !opened.route.version ? opened.address : addressOf({ ...opened.route, mode: "play", version: "" });
 }
 
 /** Leaving an older version for the current one: null where the address
- *  before it (`before`, the last one left) was this piece's screen or a set
- *  list's, so going back in the browser's history returns there, in the mode
- *  it was in; otherwise the piece in Play, to put in place of the address. */
-export function backToCurrent(before: string, pieceId: string): string | null {
-  const here = before.startsWith(`piece/${pieceId}/`) || before.startsWith("play/");
-  return here && !/\/v\//.test(before) ? null : `piece/${pieceId}/play`;
+ *  before it (`before`, the last one left) was this screen's own (`screen`,
+ *  "piece/<id>" or "play/<setlist>") and not another older version, so going
+ *  back in the browser's history returns there, in the mode and on the entry
+ *  it was on; otherwise `fallback`, this screen in Play, to put in its place. */
+export function backToCurrent(before: string, screen: string, fallback: string): string | null {
+  const here = before === screen || before.startsWith(`${screen}/`);
+  return here && !/\/v\//.test(before) ? null : fallback;
 }
 
 /** Where an old address now lives, or null for one that is not old. */

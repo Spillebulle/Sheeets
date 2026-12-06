@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Entries, type Entry } from "./entries.svelte";
 
 // A piece twice in a set list shares one drawing and one edit session
@@ -31,5 +31,27 @@ describe("an older version opened from the history", () => {
       const older = new Entries(api, { pieceId: "p1", versionId: "v3" });
       expect([older.older, older.editsOf("p1")]).toEqual([true, null]);
     } finally { localStorage.removeItem("sheeets.unsent.p1"); }
+  });
+});
+
+describe("an older version left while it opens", () => {
+  it("lets go of the drawing it was making once the screen has gone", async () => {
+    const { Drawing } = await import("./drawing.svelte");
+    const closed = vi.spyOn(Drawing.prototype, "close");
+    let give: (p: unknown) => void = () => {};
+    const coming = new Promise((done) => { give = done; });
+    const slow = {
+      get: (path: string) => (path === "/api/pieces/p1" ? coming : path === "/api/viewer-settings" ? Promise.resolve({}) : new Promise(() => {})),
+      put: () => Promise.resolve({}), post: () => new Promise(() => {}),
+    } as never;
+    const older = new Entries(slow, { pieceId: "p1", versionId: "v3" });
+    const opening = older.open(() => ({ width: 800, height: 1280 }), async () => {}, 0);
+    await new Promise((r) => setTimeout(r, 0));
+    older.close();                                   // "Back" before page 1 came
+    give({ id: "p1", title: "", created: 0, current_version_id: "v9", scan_pages: 0, uploads: [], versions: [], job: null });
+    await opening;
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(older.list[0]?.drawing ?? null).toBeNull();
+    closed.mockRestore();
   });
 });

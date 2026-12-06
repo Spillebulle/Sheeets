@@ -55,3 +55,11 @@ export function olderLine(created: number | null | undefined): string {
   const when = new Date(created * 1000).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   return `A version from ${when}, not the current one`;
 }
+
+/** A row opens the version it made: only a version that is not the current one. */
+export const opens = (e: PieceEvent, current: string | null): boolean => !!e.version_id && e.version_id !== current;
+
+/** The newest row held of the current version, which says so; null where none is held. */
+export function currentRow(rows: PieceEvent[], current: string | null): string | null {
+  return (current && rows.find((e) => e.version_id === current)?.id) || null;
+}

@@ -519,6 +519,38 @@ if (!old) {
     await barUp();
     check("a set list's card offers only Play", [/^Next piece/.test(await where()), (await onScreen("edit")).length, (await onScreen("play")).length], [true, 0, 1]);
 
+    // Task 18: an older version of the second entry, opened over the set list and left again.
+    // The set list's own stand keeps its place and draws nothing (what the older view draws is its own).
+    await turnToEntry(1); await settle(1500);
+    const placeBefore = [await where(), await attr(".piece", "data-entry"), await attr(".piece", "data-drawings")];
+    await page.evaluate(() => {
+      window.__standDrawn = 0;
+      const outside = (n) => n instanceof Element && !n.closest("[data-older], [data-history]");
+      const pages = (n) => [...(n.matches(".page") ? [n] : []), ...n.querySelectorAll(".page")].length;
+      window.__standObserver = new MutationObserver((list) => {
+        for (const m of list) {
+          if (!outside(m.target)) continue;
+          if (m.type === "childList") { for (const n of m.addedNodes) if (n instanceof Element) window.__standDrawn += pages(n); }
+          else if (m.attributeName === "data-drawn") window.__standDrawn++;
+        }
+      });
+      window.__standObserver.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-drawn"] });
+    });
+    await openHistory();
+    const nowOf = (await call("GET", `/api/pieces/${piece}`)).current_version_id;
+    const olderOf = await page.evaluate((now) => [...document.querySelectorAll("[data-history] button[data-version]")].map((b) => b.getAttribute("data-version")).find((v) => v !== now) ?? null, nowOf);
+    await page.locator(`[data-history] button[data-version="${olderOf}"]`).first().tap();
+    await page.waitForSelector("[data-older] .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 }).catch(() => {});
+    check("from a set list an older version opens over the set list, at the set list's own address",
+      [!!olderOf, page.url().endsWith(`#/play/${list}/1/v/${olderOf}`), await page.locator("[data-older-strip]").count(), await page.locator("[data-older] .spot.seen .page:not([data-drawn='0'])").count() > 0],
+      [true, true, 1, true]);
+    await page.screenshot({ path: `${out}/setlist-older-version.png` });
+    await page.locator("[data-older-strip] [data-back-to-current]").tap(); await settle(1500);
+    const standDrawn = await page.evaluate(() => { window.__standObserver.disconnect(); return window.__standDrawn; });
+    check("back to the current version: the set list on the same entry and page, its stand having drawn nothing",
+      [page.url().endsWith(`#/play/${list}`), await page.locator("[data-older]").count(), await where(), await attr(".piece", "data-entry"), await attr(".piece", "data-drawings"), standDrawn],
+      [true, 0, ...placeBefore, 0]);
+
     // One piece twice: an edit on the second copy is on the second copy's page, in Edit and back in Play.
     await page.goto(`${base}/#/play/${twice}`);
     await page.reload();

@@ -47,7 +47,7 @@
   import PlayBarTools from "./PlayBarTools.svelte";
   import SetCard from "./SetCard.svelte";
 
-  let { entries, stack, active, opens = active, still = false, check = false, checkPage = 1, checkMarks = null, bar, children }: {
+  let { entries, stack, active, opens = active, still = false, check = false, checkPage = 1, checkMarks = null, bar, foot, children }: {
     entries: Entries; stack: ReturnType<typeof PageStack> | undefined; active: boolean;
     /** An older version of the piece, played as it is (`OlderVersion`, over
      *  the piece's own stand): nothing is drawn on it, no place is kept, and
@@ -64,6 +64,9 @@
     checkMarks?: { tones: PageTones; ontapbar: (bars: Span, staff: number) => void } | null;
     /** The piece's bar, given what Play puts in it and the line under the title. */
     bar: Snippet<[{ tools: Snippet; sub: string }]>;
+    /** What stands at the foot of the screen, given whether the bar is shown
+     *  (it comes and goes with the same tap): the older version's strip. */
+    foot?: Snippet<[boolean]>;
     /** The pages (`PageStack`), laid under what the stand puts over them. */
     children: Snippet;
   } = $props();
@@ -1076,7 +1079,7 @@
 
 {#snippet card(n: number)}<SetCard entry={pieces[n]} {n} count={pieces.length} pages={pieces[n] ? pagesOf(pieces[n]) : 0} />{/snippet}
 {#snippet tools()}
-  <PlayBarTools bind:panel doubts={openDoubts} pieceId={entry?.pieceId ?? ""} surface={entry?.surface} {canScore} {canScan} setlist={!!entries.setlist}
+  <PlayBarTools bind:panel doubts={still ? 0 : openDoubts} pieceId={entry?.pieceId ?? ""} surface={entry?.surface} {canScore} {canScan} setlist={!!entries.setlist}
     canListen={!!entry?.versionId} listening={!!listening} canDraw={!still && leaf?.kind === "page"} {full} onsurface={setSurface}
     onlisten={() => (listening ? stopListening() : startListening())} ondraw={() => startAnnotating()} onfull={fullscreen} />
 {/snippet}
@@ -1106,6 +1109,7 @@
   {#if active && chrome && tool === "none" && !entries.loading}
     <div class="top">{@render bar({ tools, sub: where })}</div>
   {/if}
+  {#if foot && active && tool === "none"}{@render foot(chrome)}{/if}
 
   <PlayPanels bind:this={panels} bind:panel bind:trying bind:settings bind:told {entries} {entry} {leaf} {all} {shown} {picked} {unplaced}
     {places} awakeWanted={cur.awake} low={tool !== "none"} {pagesOf} {itemsOf} {remap} {syncSoon} {syncAll} onjump={jump} onrelayer={relayerSelected}

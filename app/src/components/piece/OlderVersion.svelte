@@ -44,21 +44,30 @@
   <PieceBar title={entry?.title || title} sub={play.sub} mode="play" modes={["play"]} onmode={() => {}} onback={onclose} tools={play.tools} more={here} overlay />
 {/snippet}
 
+<!-- The strip comes and goes with the bar (a tap on the page), as the bar does, so the foot of the
+     page is never covered for good; while it is away a small word in the corner still says it. -->
+{#snippet foot(shown: boolean)}
+  {#if shown}
+    <div class="strip" data-older-strip role="status">
+      <span class="what">{olderLine(entry?.version?.created)}{#if said}<span class="why"> {said}</span>{/if}</span>
+      <span class="acts">
+        <button class="vbtn text" onclick={onmake} disabled={busy || !entry?.version} data-make-current
+          title="Make this version the piece's current one. No version is removed.">Make current</button>
+        <button class="vbtn text" onclick={onback} data-back-to-current>Back to the current version</button>
+      </span>
+    </div>
+  {:else}
+    <p class="aside" data-older-aside>Not the current version</p>
+  {/if}
+{/snippet}
+
 <div class="older" data-older={versionId}>
-  <Stand bind:this={stand} {entries} {stack} active still {bar}>
+  <Stand bind:this={stand} {entries} {stack} active still {bar} {foot}>
     {#if layout}
       <PageStack bind:this={stack} drawing={layout.drawing} arrangement="stand" leaves={layout.leaves} list={layout.list} screen={layout.screen}
         half={layout.half} fold={layout.fold} zoom={layout.zoom} {perPage} />
     {/if}
   </Stand>
-  <div class="strip" data-older-strip role="status">
-    <span class="what">{olderLine(entry?.version?.created)}{#if said}<span class="why"> {said}</span>{/if}</span>
-    <span class="acts">
-      <button class="vbtn text" onclick={onmake} disabled={busy || !entry?.version} data-make-current
-        title="Make this version the piece's current one. No version is removed.">Make current</button>
-      <button class="vbtn text" onclick={onback} data-back-to-current>Back to the current version</button>
-    </span>
-  </div>
 </div>
 
 <style>
@@ -69,6 +78,8 @@
   .what { flex: 1 1 260px; min-width: 0; }
   .why { color: var(--caution); }
   .acts { display: flex; gap: 6px; flex-wrap: wrap; }
-  /* What the stand says at the foot of its page stands above the strip. */
-  .older :global(.viewer .pill:not(.quiet)) { bottom: calc(var(--strip) + 14px); }
+  .aside { position: absolute; left: max(10px, env(safe-area-inset-left)); bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 12; margin: 0; padding: 4px 10px;
+    border-radius: 999px; border: 1px solid var(--line-popover); background: var(--popover); color: var(--text-muted); font-size: var(--text-small); pointer-events: none; }
+  /* What the stand says at the foot of its page stands above the strip while it shows. */
+  :global(.older:has([data-older-strip]) .viewer .pill:not(.quiet)) { bottom: calc(60px + 14px); }
 </style>

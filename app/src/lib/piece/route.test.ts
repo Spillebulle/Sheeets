@@ -42,15 +42,31 @@ describe("piece addresses", () => {
 });
 
 describe("leaving an older version", () => {
-  it("back to the current version goes back where the history was opened, on this piece or its set list", () => {
-    expect(backToCurrent("piece/p1/check", "p1")).toBeNull();
-    expect(backToCurrent("piece/p1/play", "p1")).toBeNull();
-    expect(backToCurrent("play/s1/0/edit", "p1")).toBeNull();
+  it("back to the current version goes back where the history was opened, on this screen", () => {
+    expect(backToCurrent("piece/p1/check", "piece/p1", "piece/p1/play")).toBeNull();
+    expect(backToCurrent("piece/p1/play", "piece/p1", "piece/p1/play")).toBeNull();
+    expect(backToCurrent("play/s1", "play/s1", "play/s1")).toBeNull();
+    expect(backToCurrent("play/s1/1/edit", "play/s1", "play/s1")).toBeNull();
   });
-  it("opened from anywhere else, or from another older version, it is the piece in Play", () => {
-    expect(backToCurrent("", "p1")).toBe("piece/p1/play");
-    expect(backToCurrent("library", "p1")).toBe("piece/p1/play");
-    expect(backToCurrent("piece/p2/play", "p1")).toBe("piece/p1/play");
-    expect(backToCurrent("piece/p1/play/v/v3", "p1")).toBe("piece/p1/play");
+  it("opened from anywhere else, or from another older version, it is this screen in Play", () => {
+    expect(backToCurrent("", "piece/p1", "piece/p1/play")).toBe("piece/p1/play");
+    expect(backToCurrent("library", "piece/p1", "piece/p1/play")).toBe("piece/p1/play");
+    expect(backToCurrent("piece/p2/play", "piece/p1", "piece/p1/play")).toBe("piece/p1/play");
+    expect(backToCurrent("piece/p1/play/v/v3", "piece/p1", "piece/p1/play")).toBe("piece/p1/play");
+    expect(backToCurrent("play/s12", "play/s1", "play/s1")).toBe("play/s1");
+    expect(backToCurrent("play/s1/1/v/v3", "play/s1", "play/s1")).toBe("play/s1");
+  });
+});
+
+describe("an older version from a set list", () => {
+  it("is an address of the set list's own screen, naming the entry", () => {
+    expect(pieceRoute("play/s1/1/v/v9".split("/"))).toEqual({ kind: "setlist", setlistId: "s1", entry: 1, mode: "play", version: "v9" });
+    expect(addressOf(pieceRoute("play/s1/1/v/v9".split("/"))!)).toBe("play/s1/1/v/v9");
+    expect(pieceRoute("play/s1/1/x/v9".split("/"))).toBeNull();
+  });
+  it("leaves the set list's addresses in Edit, Check and Play without the version", () => {
+    const opened = { address: "play/s1/1/v/v9", route: pieceRoute("play/s1/1/v/v9".split("/")) as Extract<PieceRoute, { kind: "setlist" }> };
+    expect(setlistAddress(opened, 1, "edit")).toBe("play/s1/1/edit");
+    expect(setlistAddress(opened, 1, "play")).toBe("play/s1/1");
   });
 });

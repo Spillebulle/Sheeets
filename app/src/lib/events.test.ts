@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eventsPath, FILTERS, merged, olderLine, unsentLine, type PieceEvent } from "./events";
+import { currentRow, eventsPath, FILTERS, merged, olderLine, opens, unsentLine, type PieceEvent } from "./events";
 
 const e = (id: string, at: number): PieceEvent => ({ id, at, device: null, kind: "edit", line: `row ${id}`, version_id: null, detail: {}, backfilled: false });
 
@@ -31,5 +31,15 @@ describe("the history of a piece", () => {
     const made = new Date(2026, 11, 6, 14, 5).getTime() / 1000;
     expect(olderLine(made)).toBe("A version from 6 Dec 2026, 14:05, not the current one");
     expect(olderLine(null)).toBe("A version that is not the current one");
+  });
+});
+
+describe("the current version's rows", () => {
+  const v = (id: string, version: string | null): PieceEvent => ({ ...e(id, 1), version_id: version });
+  it("only a row of another version opens one; the current version's newest row says it is the current one", () => {
+    const rows = [v("d", "v2"), v("c", "v2"), v("b", "v1"), v("a", null)];
+    expect(rows.map((r) => opens(r, "v2"))).toEqual([false, false, true, false]);
+    expect(currentRow(rows, "v2")).toBe("d");
+    expect(currentRow(rows, null)).toBeNull();
   });
 });

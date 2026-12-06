@@ -115,30 +115,40 @@
   const doubt = $derived(route.kind === "piece" ? route.doubt : "");
 
   // The history (More, Check's sidebar), and an older version a row of it
-  // opens (`piece/<id>/play/v/<version>`), played over the piece's own stand,
-  // which rests under it untouched.  Opened straight from a link, the stand
-  // opens the current version only once the older one is left.
+  // opens (`piece/<id>/play/v/<version>`, in a set list
+  // `play/<list>/<entry>/v/<version>`, both this screen's own addresses),
+  // played over the stand, which rests under it untouched: its drawings,
+  // sessions and place are there when it is left.  Opened straight from a
+  // piece's link, the stand opens the current version only once the older one
+  // is left (a set list's must open to know its pieces).
   let historyOpen = $state(false);
-  const current = $derived(entry?.versionId ?? entries.row?.current_version_id ?? null);
-  const older = $derived(route.kind === "piece" && route.version && route.version !== current ? route.version : "");
+  const routeVersion = $derived(route.version ?? "");
+  /** The entry an older version is of: the address's in a set list, else the stand's. */
+  const olderOf = $derived(entries.list[route.kind === "setlist" && routeVersion ? route.entry : at] ?? null);
+  const olderPiece = $derived(olderOf?.pieceId ?? (opened.kind === "piece" ? opened.pieceId : ""));
+  const current = $derived(olderOf?.versionId ?? (opened.kind === "piece" ? entries.row?.current_version_id : null) ?? null);
+  const older = $derived(routeVersion && olderPiece && routeVersion !== current ? routeVersion : "");
+  /** The version the history's piece shows as current (the stand's entry's). */
+  const shownCurrent = $derived(entry?.versionId ?? (opened.kind === "piece" ? entries.row?.current_version_id : null) ?? null);
   let standOpens = $state(untrack(() => !(opened.kind === "piece" && opened.version)));
   $effect(() => { if (!older && !standOpens) standOpens = true; });
   let making = $state(false);
   let olderSaid = $state("");
   function openVersion(v: string) {
     historyOpen = false;
-    if (v === older) return;
-    if (v === current) { if (older) leaveOlder(); return; }
-    if (pieceId) go(`piece/${pieceId}/play/v/${v}`);
+    if (v === older || v === shownCurrent || !pieceId) return;
+    go(route.kind === "setlist" ? addressOf({ kind: "setlist", setlistId: route.setlistId, entry: at, mode: "play", version: v }) : `piece/${pieceId}/play/v/${v}`);
   }
-  /** Back where the history was opened, or the piece in Play. */
+  /** Back where the history was opened (this screen, in its mode and on its entry), or this screen in Play. */
   function leaveOlder() {
     olderSaid = "";
-    const to = backToCurrent(before(), pieceId);
+    const to = route.kind === "piece"
+      ? backToCurrent(before(), `piece/${route.pieceId}`, `piece/${route.pieceId}/play`)
+      : opened.kind === "setlist" ? backToCurrent(before(), `play/${route.setlistId}`, setlistAddress({ address: openedAddress, route: opened }, route.entry, "play")) : null;
     if (to === null) history.back(); else replaceRoute(to);
   }
   async function makeCurrent() {
-    const v = older, pid = pieceId, known = current;
+    const v = older, pid = olderPiece, known = current;
     if (!v || !pid || !known || making) return;
     making = true; olderSaid = "";
     const why = await editing.makeCurrent(pid, known, v);
@@ -772,16 +782,16 @@
       onpick={(part, measure) => { listOpen = false; checking.pickBar({ part, measure, upTo: measure }); }} />
   {/if}
   {#if said && mode === "play"}<button class="said" onclick={() => (said = "")}>{said}</button>{/if}
-  {#if older && pieceId}
+  {#if older}
     {#key older}
-      <OlderVersion {pieceId} versionId={older} title={piece?.title ?? ""} said={olderSaid} busy={making} more={menu}
+      <OlderVersion pieceId={olderPiece} versionId={older} title={olderOf?.title ?? piece?.title ?? ""} said={olderSaid} busy={making} more={menu}
         onmake={makeCurrent} onback={leaveOlder} onclose={onback} />
     {/key}
   {/if}
   {#if historyOpen && pieceId}
     <!-- (a set list turned to another piece while it is open: that piece's) -->
     {#key pieceId}
-      <HistoryPanel {pieceId} unsent={editing.saves.get(pieceId)?.changes ?? 0} onversion={openVersion} onclose={() => (historyOpen = false)} />
+      <HistoryPanel {pieceId} unsent={editing.saves.get(pieceId)?.changes ?? 0} current={shownCurrent} onversion={openVersion} onclose={() => (historyOpen = false)} />
     {/key}
   {/if}
   {#if editing.asking}

@@ -4,15 +4,18 @@
   // narrowed by kind on the server, and nothing drawn: opening it asks for
   // one page and shows it.  The edits made here and not sent yet are a line
   // above the rows, never one of them (the server has not seen them).  A row
-  // that made a version opens that version (`onversion`).
+  // that made a version opens that version (`onversion`); the current
+  // version's rows open nothing, and its newest says it is the current one.
   import { X } from "@lucide/svelte";
   import { untrack } from "svelte";
   import { api } from "../../lib/client.svelte";
-  import { eventsPath, FILTERS, merged, unsentLine, type EventKind, type EventsPage, type PieceEvent } from "../../lib/events";
+  import { currentRow, eventsPath, FILTERS, merged, opens, unsentLine, type EventKind, type EventsPage, type PieceEvent } from "../../lib/events";
   import { full, relative } from "../../lib/time";
 
-  let { pieceId, unsent, onversion, onclose }: {
+  let { pieceId, unsent, current = null, onversion, onclose }: {
     pieceId: string;
+    /** The version this screen shows as the piece's current one. */
+    current?: string | null;
     /** Changes made here and not sent yet. */
     unsent: number;
     /** A row that made a version, tapped: that version opened. */
@@ -50,6 +53,7 @@
   $effect(() => { untrack(() => { void load(false); root?.focus(); }); });
 
   const line = $derived(unsentLine(unsent));
+  const now = $derived(currentRow(rows, current));
   // Keys stay in the panel: Escape closes it, not the piece, and the pedal's keys scroll it, not the stand.
   function onkeydown(e: KeyboardEvent) {
     if (e.key === "Escape") { e.preventDefault(); onclose(); }
@@ -70,15 +74,16 @@
     {#each rows as e (e.id)}
       {@const said = e.kind === "edit" && Array.isArray(e.detail.said) ? e.detail.said : []}
       <li class="row" data-event={e.id} data-kind={e.kind}>
-        {#if e.version_id}
+        {#if opens(e, current)}
           <button class="link" onclick={() => onversion(e.version_id!)} data-version={e.version_id} title="Open the version this made.">
             <span class="when"><span title={full(e.at)}>{relative(e.at)}</span>{#if e.device}<span>{` · ${e.device}`}</span>{/if}</span>
             <span class="what">{e.line}</span>
           </button>
         {:else}
-          <div class="link plain">
+          <div class="link plain" data-current={e.id === now ? "" : undefined}>
             <span class="when"><span title={full(e.at)}>{relative(e.at)}</span>{#if e.device}<span>{` · ${e.device}`}</span>{/if}</span>
             <span class="what">{e.line}</span>
+            {#if e.id === now}<span class="current">The current version</span>{/if}
           </div>
         {/if}
         {#if said.length}
@@ -121,6 +126,7 @@
   button.link:hover { background: var(--control-hover); }
   .when { color: var(--text-dim); font-size: var(--text-small); }
   .what { color: var(--text-strong); overflow-wrap: anywhere; }
+  .current { align-self: flex-start; margin-top: 2px; padding: 1px 8px; border-radius: 999px; background: var(--control); color: var(--text-muted); font-size: var(--text-small); }
   .said { padding: 0 var(--s3) 8px; color: var(--text-muted); font-size: var(--text-small); }
   .said summary { cursor: pointer; padding: 6px 0; }
   .said ul { margin: 0; padding-left: 18px; }

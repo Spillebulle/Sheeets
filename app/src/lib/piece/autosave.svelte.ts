@@ -167,6 +167,8 @@ export class Autosave {
   private every: ReturnType<typeof setInterval> | null = null;
   private later: ReturnType<typeof setTimeout> | null = null;
   private failures = 0;
+  /** How many times a send met another device's version (`moved`). */
+  private metOther = 0;
   private stop: () => void = () => {};
   private sendsOnLeave: boolean;
 
@@ -255,11 +257,15 @@ export class Autosave {
    *  server's PUT has no `previous` check, as the take route has none: a
    *  save on another device between the GET and the PUT is not caught.) */
   async makeCurrent(versionId: string, known: string): Promise<string | null> {
-    const was = this.previous;
+    const was = this.previous, met = this.metOther;
     await this.flush();
+    // Its own flush met another device's version (a 409): gone on top of it
+    // unasked, or the edits here dropped for it.  Either way that version was
+    // never shown here, and is not to be put aside unseen (review, Task 18).
+    if (this.metOther !== met) return CURRENT_MOVED;
     if (this.changes || this.takes.length || this.asking) return CURRENT_UNSENT;
-    // (a batch just sent made a version of this device's own: it is not another device's)
-    const mine = this.previous !== was ? this.previous : null;
+    // (plain batches posted on the version shown made a version of this device's own: it is not another device's)
+    const mine = this.previous !== was && was === known ? this.previous : null;
     const why = (e: unknown) => (e instanceof ApiError && e.status === 0 ? CURRENT_OFFLINE : (e as Error).message);
     try {
       // (asked here, not through `latest`: nothing waits to be sent, so no connection is not a save line)
@@ -350,6 +356,7 @@ export class Autosave {
   /** Another device saved since `previous`.  `also`: what else is to go on
    *  top of it (a choice's bar). */
   private async moved(moved: string, h: History, also: Op[] = []): Promise<boolean> {
+    this.metOther += 1;
     const ops = flat(h), held = common(ops, this.posted);
     if (held === this.posted.length) {
       let diff: Diff | null = null;                // null: cannot tell, so ask
