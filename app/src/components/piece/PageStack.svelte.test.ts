@@ -3,7 +3,7 @@
 // elements after a change: that a change of arrangement mounts and draws
 // nothing is the point of the stack (a mode change took 536 ms on the owner's
 // tablet when it drew its page, 2026-12-05).
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { flushSync, mount, unmount } from "svelte";
 import type { Preview } from "../../lib/editor";
 import { off } from "../../lib/measure.svelte";
@@ -67,9 +67,9 @@ function writtenDrawing() {
   return { drawing: drawing as unknown as Drawing, edit: () => { state.edits += 1; } };
 }
 
-function stack(start: { screen?: number; arrangement?: Arrangement; perPage?: (leaf: number) => PageExtras; desk?: number; drawing?: Drawing } = {}) {
+function stack(start: { screen?: number; arrangement?: Arrangement; perPage?: (leaf: number) => PageExtras; desk?: number; drawing?: Drawing; deskExtras?: PageExtras } = {}) {
   const fake = fakeDrawing(), drawing = start.drawing ?? fake.drawing, asked = fake.asked;
-  const desk: DeskPage | null = start.desk ? { page: start.desk, drawing, preview: null, extras: plain() } : null;
+  const desk: DeskPage | null = start.desk ? { page: start.desk, drawing, preview: null, extras: start.deskExtras ?? plain() } : null;
   const target = document.createElement("div");
   document.body.append(target);
   const props = $state({
@@ -145,6 +145,30 @@ describe("the page stack", () => {
     s.props.arrangement = "stand";
     flushSync();
     expect(inks().every((ink, k) => Number(ink) === Number(first[k]) + 1)).toBe(true);
+  });
+
+  it("a new drawing of the desk's page is measured after its frame, and at once by anything that reads it first", async () => {
+    // Task 21: measured as it went in, its style and layout were forced in
+    // the task that put it in, ahead of the frame that shows it.
+    music = oneBar;
+    const measures = vi.spyOn(performance, "measure");
+    const count = () => measures.mock.calls.filter((c) => c[0] === "page measured").length;
+    const edit = { selection: [], range: null, sign: null, caret: null, short: [], doubts: [], writing: false, ontap: () => {}, onrange: () => {} };
+    const written = writtenDrawing();
+    stack({ arrangement: "desk", desk: 5, drawing: written.drawing, deskExtras: { ...plain(), edit } });
+    const first = count();
+    expect(first).toBe(1);                                   // the first drawing: nothing before it to stand in
+    written.edit(); flushSync();
+    expect(count()).toBe(first);                             // not in the task that put it in
+    await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 5)));
+    expect(count()).toBe(first + 1);                         // after its frame
+    written.edit(); flushSync();
+    const page = (made as unknown as { deskSheetOf: () => { geometry: () => unknown } }).deskSheetOf();
+    expect(page.geometry()).not.toBeNull();
+    expect(count()).toBe(first + 2);                         // read first: measured then
+    await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 5)));
+    expect(count()).toBe(first + 2);                         // and not again
+    measures.mockRestore();
   });
 
   it("the desk's page is laid out as music in both arrangements, and asked for after the stand's on the stand and first on the desk", () => {

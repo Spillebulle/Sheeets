@@ -157,10 +157,27 @@
     ghosts = [];
     // (nothing on a picture is where a laid-out drawing measured it: carried from Task 8)
     if (kind === "picture") { base = null; paint(layer); return; }
-    if (needsPlaces) measure(layer);
-    base = layer.geo ? { geo: layer.geo, at: layer.at } : null;
+    // A drawing new to the page is measured after the frame it is first shown
+    // in, not before it: measured here, the page's style and layout were
+    // forced in the task that put it in, ahead of its own frame (Task 21).
+    // Until then what is laid over it stands where it stood on the drawing
+    // before, and anything that reads where things are measures first
+    // (`fresh`): a press in between is never placed by the drawing before.
+    // (the first drawing the page shows has nothing before it to stand in: measured now, as it was)
+    if (layer.geo) base = { geo: layer.geo, at: layer.at };
+    else if (!needsPlaces) base = null;
+    else if (base) later(layer);
+    else placesNow();
     shown += 1;
     onpresented();
+  }
+  /** Measured after the frame that first shows it, if nothing measured it first. */
+  function later(layer: Layer) {
+    requestAnimationFrame(() => setTimeout(() => { if (!gone && current === layer && !layer.geo) placesNow(); }, 0));
+  }
+  /** The drawing shown measured, if it is not yet: before anything reads where things are on it. */
+  function fresh() {
+    if (current?.kind === "dom" && !current.geo && needsPlaces) placesNow();
   }
 
   /** Where the bars and notes are on a drawing, as it stands: mid-pinch the
@@ -199,7 +216,7 @@
   function placesNow() {
     if (!current || current.kind !== "dom") return;
     measure(current);
-    if (current.geo && !base) base = { geo: current.geo, at: current.at };
+    if (current.geo && base?.geo !== current.geo) base = { geo: current.geo, at: current.at };
   }
 
   /** The drawing as one flat picture, at the page's size in device pixels.
@@ -367,6 +384,7 @@
 
   export function down(e: PointerEvent) {
     if (!edit || !root) return;
+    fresh();
     if (!drawn) placesNow();
     if (!drawn || (e.pointerType === "mouse" && e.button !== 0)) return;
     if (press) { clearTimeout(hold); if (e.pointerId !== press.id) press = null; return; }
@@ -414,7 +432,7 @@
     if (!edit || !root) return;
     const { writing, aim, pitched } = edit;
     if (!press) {
-      if (writing && aim && drawn && e.pointerType !== "touch") { const { x, y } = inPage(e); aimed = aim(x, y, drawn); }
+      if (writing && aim && e.pointerType !== "touch") { fresh(); if (drawn) { const { x, y } = inPage(e); aimed = aim(x, y, drawn); } }
       return;
     }
     if (e.pointerId !== press.id) return;
@@ -536,6 +554,7 @@
   /** Where the bars and notes are on the page shown, measured now if they
    *  were not yet; null for a page drawn as a flat picture. */
   export function geometry(): Drawn | null {
+    fresh();
     if (!drawn) placesNow();
     return drawn;
   }
@@ -587,6 +606,7 @@
 
   /** Show at once what these edits will do; what is returned takes it back. */
   export function foretell(ops: Op[]): () => void {
+    fresh();
     const layer = current;
     if (!layer || layer.kind !== "dom" || !root) return () => {};
     const p = (op: Op) => rows.find((r) => r.part === op.part)?.p ?? 0;
