@@ -161,6 +161,58 @@ for (const scheme of ["light", "dark"]) {
   check("a finger then turns the page and draws nothing", [Number(await leafOf()) === Number(here) + 1, await strokes()], [true, 0]);
   await context.close();
 }
+// The same with a hand already on the glass, as a tablet is held: a finger
+// rests on the page (and slides a little) before the pen comes down.  The pen
+// still picks up and draws from its first point, and the page the hand began
+// to slide goes back where it was, unturned (Task 22 review).
+{
+  // (turned by sliding, so that the hand's touch moves the page as it would on a tablet set so)
+  await call("PUT", `/api/viewer-settings/piece/${made.piece}`, { animation: "slide", turnBy: "both", fit: "page" });
+  const context = await browser.newContext({ viewport: { width: 800, height: 1280 }, deviceScaleFactor: 1.5, hasTouch: true, isMobile: true });
+  await context.addInitScript((t) => localStorage.setItem("sheeets.token", t), token);
+  const page = await context.newPage();
+  page.on("pageerror", (e) => { failed++; console.log("pageerror", e.message); });
+  const cdp = await context.newCDPSession(page);
+  await page.goto(`${base}/#/piece/${made.piece}/play`);
+  await page.waitForSelector(".piece .spot.seen .page:not([data-drawn='0'])", { timeout: 30000 });
+  await page.waitForTimeout(1500);
+  const leaf = () => page.locator(".viewer").getAttribute("data-leaf");
+  const strokes = () => page.locator(".spot.seen .marks path.pen").count();
+  const box = await page.locator(".spot.seen .page").first().boundingBox();
+  const before = await leaf(), had = await strokes();   // (the stroke above is kept on this page)
+  let held = null;
+  // The hand: down near the bottom left of the page, then 40 px to the left, far enough to start a page sliding.
+  const hand = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 7 }] });
+  const hx = box.x + box.width * 0.5, hy = box.y + box.height * 0.85;
+  await hand("touchStart", hx, hy);
+  for (let k = 1; k <= 4; k++) { await hand("touchMove", hx - 10 * k, hy); await page.waitForTimeout(16); }
+  await page.waitForTimeout(150);
+  const slid = await page.locator(".spot.seen .page").first().boundingBox();
+  console.log(`     the hand moved the page ${Math.round(slid.x - box.x)} px before the pen came down`);
+  check("the hand's touch began to slide the page (else this step proves nothing)", slid.x < box.x - 5, true);
+  const send = (type, [x, y]) => cdp.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1, pointerType: "pen", force: 0.5 });
+  const y = box.y + box.height * 0.3, x0 = box.x + box.width * 0.3, x1 = box.x + box.width * 0.6;
+  const line = []; for (let k = 0; k <= 12; k++) line.push([x0 + ((x1 - x0) * k) / 12, y]);
+  await send("mousePressed", line[0]); await page.waitForTimeout(300);
+  held = await page.locator(".spot.seen .page").first().boundingBox();
+  for (const p of line.slice(1)) await send("mouseMoved", p);
+  await send("mouseReleased", line[line.length - 1]);
+  await page.waitForTimeout(200);
+  await hand("touchEnd"); await page.waitForTimeout(800);
+  check("with a hand resting on the page first, a pen still picks up the pen", await page.locator(".viewer").getAttribute("data-tool"), "pen");
+  check("and draws its stroke", await strokes() - had, 1);
+  check("the page did not move under the pen, the hand's slide let go", [held.x, held.y, held.width].map(Math.round), [box.x, box.y, box.width].map(Math.round));
+  const now = await page.locator(".spot.seen .page").first().boundingBox();
+  // (the new stroke is the one level with where the pen went, 0.3 of the page's height)
+  const boxes = await page.locator(".spot.seen .marks path.pen").evaluateAll((ps) => ps.map((q) => { const r = q.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }));
+  const drawn = boxes.find((r) => Math.abs((r.y + r.height / 2 - now.y) / now.height - 0.3) < 0.02) ?? { x: NaN, width: NaN };
+  const from = (drawn.x - now.x) / now.width, to = (drawn.x + drawn.width - now.x) / now.width;
+  console.log(`     with a hand down first: the stroke from ${from.toFixed(3)} to ${to.toFixed(3)} of the page's width, drawn from 0.300 to 0.600`);
+  check("from the pen's first point to its last, with the hand down", Math.abs(from - 0.3) < 0.01 && Math.abs(to - 0.6) < 0.01, true);
+  check("and the page the hand began to slide did not turn", await leaf(), before);
+  await page.screenshot({ path: `${out}/pen-hand-first.png` });
+  await context.close();
+}
 
 // Check's list of doubts upright, under a finger.  The owner (beta.5): "It
 // highlights the bottom visible doubt in the list as if my cursor was

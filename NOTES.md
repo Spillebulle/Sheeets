@@ -13041,3 +13041,20 @@ and 13.5 ms; Check's first entry 95-129 before and 95-115 after. No
 change; the failures were the machine. Two earlier A/B runs taken while it
 was busy differed by 30 ms between two builds of the same code, which is
 the size of the noise those bounds meet on a busy PC.
+
+### H, again: a hand on the glass before the pen
+
+The review found what a tablet held in the hand does first: a palm or
+finger rests on the page before the pen comes down. Its touch began a
+gesture, and a pen press that found a gesture under way was turned away
+(`if (drag) return`), so the pen neither picked up nor drew, and the hand's
+slide carried on. touch-walk now rests a finger on the page and moves it 40
+px (the page slid 40 px with turns set to slide) before the pen: before the
+fix the tool stayed "none", no stroke, the page 40 px off under the pen;
+after, the pen is picked up, its stroke runs from 0.300 to 0.600 of the
+page's width as drawn, the page is back where it was under the pen and
+does not turn. A pen press that finds a touch's gesture now puts back what
+it began (the slide released, a scroll or a moved close page put back) and
+draws (`Stand.letHandGo`). The tools' bar laid over the page during the
+first stroke is also let go when the tools are put away or Play stops
+being shown, not only when the pen is lifted in Play.

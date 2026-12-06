@@ -624,7 +624,7 @@
   }
   function stopAnnotating() {
     if (writing) commitText();
-    tool = "none"; selected = null; panel = null; cancelWork(); whole();
+    tool = "none"; selected = null; panel = null; overTools = false; cancelWork(); whole();
     syncAll();
   }
   function cancelWork() { live = null; ghost = []; hide = null; workLeaf = -1; drag = null; }
@@ -683,6 +683,8 @@
   let penDown = false;
   /** The tools' bar laid over the page: the stroke that picked up the pen is being drawn. */
   let overTools = $state(false);
+  // (a pen lifted after Play stopped being shown is not seen: the bar is not left laid over the page)
+  $effect(() => { if (!active) overTools = false; });
   /** Whether a drag across moves the page with it: only where a turn slides,
    *  and a turn is a whole screen. */
   const follows = () => cur.turnBy !== "tap" && cur.animation === "slide" && !calm && !halves && !half
@@ -731,6 +733,12 @@
       }
       if (pinch) return;
     }
+    // A hand resting on the glass before the pen came down (as a tablet is
+    // held): what its touch began, a page sliding or scrolled or moved, was
+    // not meant.  It is put back as it was, and the pen goes on to draw from
+    // this first point; the hand's later moves and lift are not the pen's
+    // (Task 22 review).
+    if (e.pointerType === "pen" && drag?.kind === "gesture" && touches.has(drag.id)) letHandGo(drag, box);
     if (drag || (e.pointerType === "mouse" && e.button !== 0)) return;
     if (writing) { commitText(); return; }
     // A pen put on the page picks itself up and draws from this first point
@@ -803,6 +811,14 @@
       if (topAt([p], x, y, reach)) { drag.gone.set(p.m.id, p.m); more = true; }
     }
     if (more) hide = new Set(drag.gone.keys());
+  }
+
+  /** Put back what a touch's gesture began, as though it had not been made. */
+  function letHandGo(g: Extract<Drag, { kind: "gesture" }>, box: ReturnType<NonNullable<typeof stack>["scrollBox"]> | undefined) {
+    if (g.follows) { stack?.release(screen); stack?.release(screen + g.follows); }
+    if (g.scrolled && g.was && zoom.z > 1) zoom = g.was;
+    else if (g.scrolled && box) box.scrollTop = g.scroll0;
+    drag = null;
   }
 
   function onpointermove(e: PointerEvent) {
