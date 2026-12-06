@@ -212,8 +212,11 @@ export class Desk {
 
   /** What the server answers at `edit/<work>`, from here where it can be.
    *  `server` asks the server alone, as where this device is not ready (the
-   *  measuring page's "Drawn by the server"). */
-  async post<T>(version: string, work: Work, body: Body, opts: { server?: boolean } = {}): Promise<T> {
+   *  measuring page's "Drawn by the server").  `after`: while both are
+   *  asked, the server is asked only once that has come (a press's frame:
+   *  the request is work on this thread, and the device's worker is asked
+   *  at once). */
+  async post<T>(version: string, work: Work, body: Body, opts: { server?: boolean; after?: Promise<unknown> } = {}): Promise<T> {
     const there = () => this.timed("there", () => this.api.post<T>(`/api/versions/${version}/edit/${work}`, body));
     const view = work === "preview" ? (body.view as Record<string, string>) ?? {} : undefined;
     if (opts.server || !this.ready(version, view)) {
@@ -233,7 +236,7 @@ export class Desk {
     const way = work === "preview" && body.ops.length && body.page === undefined ? this.way() : typical(this.took.here) <= typical(this.took.there) ? "here" : "there";
     const refused = (error: unknown) => error instanceof ApiError && error.status === 409;
     if (way === "both") {
-      const asked = [here(), there()];
+      const asked = [here(), opts.after ? opts.after.then(there) : there()];
       return Promise.any(asked.map((one) => one.catch((error) => {
         if (refused(error)) return { error };       // an answer too, and the same from both
         throw error;

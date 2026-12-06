@@ -44,6 +44,23 @@ describe("where the editor's work is done", () => {
     expect(await desk.post("v", "preview", { ops: [], page: 2, view: {} })).toEqual({ by: "here" });
     expect(went.length).toBe(before);
   });
+  it("asks the device's worker at once and the server only once the press's frame has come, while it asks both", async () => {
+    // Task 21: asking the server in the press's frame (the request is work on
+    // this thread) made that frame 82-92 ms against 55-61 at x6 on the PC.
+    const { desk, asked, went } = made();
+    await desk.open("v", {});
+    let framed!: () => void;
+    const frame = new Promise<void>((done) => (framed = done));
+    const [here, there] = [asked.length, went.length];
+    const answer = desk.post("v", "preview", { ops: [op], view: {} }, { after: frame });
+    await new Promise((done) => setTimeout(done, 0));
+    expect(asked.slice(here)).toContain("draw preview");
+    expect(went.length).toBe(there);
+    framed();
+    await answer;
+    await new Promise((done) => setTimeout(done, 0));
+    expect(went.slice(there)).toEqual(["/api/versions/v/edit/preview"]);
+  });
   it("is the server for another version and for a page drawn another way", async () => {
     const { desk } = made();
     await desk.open("v", {});

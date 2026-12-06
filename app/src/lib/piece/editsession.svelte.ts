@@ -256,15 +256,18 @@ export class EditSession {
   /** The bars a press changed, told by this device before the page is drawn
    *  (`desk.quick`): the page on the screen stays, with what the press wrote
    *  drawn over it, and the page drawn again follows (`drawSoon`).  Null
-   *  where the page has to be drawn first; false where the edit cannot be made. */
-  async quickly(): Promise<Preview | null | false> {
+   *  where the page has to be drawn first; false where the edit cannot be made.
+   *  `after`: the question is put at once, and its answer taken only once
+   *  that has come (the press's frame, so that the worker answers while the
+   *  frame is made, and its answer is not worked through in it). */
+  async quickly(after?: Promise<unknown>): Promise<Preview | null | false> {
     if (!this.preview) return null;
     let skipped = 0;
     const moves = this.moves;
     try {
       const { version, ops, from } = this.target();
       skipped = from;
-      const got = await this.desk.quick<Pick<Preview, "bars" | "said" | "select" | "flags" | "measures">>(version, ops);
+      const got = await this.desk.quick<Pick<Preview, "bars" | "said" | "select" | "flags" | "measures">>(version, ops).finally(() => after);
       const now = this.preview;
       if (!got || !now || moves !== this.moves) return null;
       const fresh = new Map(got.bars.map((b) => [b.id, b] as const));
@@ -281,16 +284,20 @@ export class EditSession {
   }
 
   /** Draw the page again behind what the screen shows, once for all the
-   *  presses made while it was being drawn; the page goes to the drawing. */
-  drawSoon(): void {
+   *  presses made while it was being drawn; the page goes to the drawing.
+   *  `after`: as `quickly`'s, for the first page asked: posted at once,
+   *  taken once that has come. */
+  drawSoon(after?: Promise<unknown>): void {
     if (this.redrawing) { this.pressedAgain = true; return; }
     this.redrawing = true;
     void (async () => {
       try {
+        let first: Promise<unknown> | undefined = after;
         do {
           this.pressedAgain = false;
           const now = this.history, at = this.asked, moves = this.moves, how = JSON.stringify(this.view), { version, ops } = this.target();
-          const got = await this.desk.post<Preview>(version, "preview", { ops, view: this.view });
+          const gate = first; first = undefined;
+          const got = await this.desk.post<Preview>(version, "preview", { ops, view: this.view }, gate ? { after: gate } : undefined).finally(() => gate);
           if (moves === this.moves) this.keepSnap(now, got, how);
           // Pressed again meanwhile, or another page asked for: not this one.
           if (this.pressedAgain || now !== this.history || at !== this.asked || moves !== this.moves) continue;

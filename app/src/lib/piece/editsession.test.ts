@@ -138,6 +138,29 @@ describe("the edit session", () => {
     expect(drawing.edits.map((e) => e.local)).toEqual([true, false, false]);
   });
 
+  it("a press's page and bars are asked for at the press and taken only once its frame has come", async () => {
+    // Task 21: posted only after the frame, the workers sat idle through it
+    // (posted at 60-90 ms at x6); taken before it, the answer held the frame back.
+    const s = session();
+    await s.refresh({ page: 1 });
+    desk.isReady = true;
+    let asked = 0;
+    desk.quick = async () => { asked += 1; return { bars: [], said: [], select: ["n1"], flags: [], measures: 30 } as never; };
+    s.push([op("write", { staff: 1, onset: "0" })]);
+    let framed!: () => void;
+    const frame = new Promise<void>((done) => (framed = done));
+    const posted = desk.posts.length;
+    s.drawSoon(frame);
+    let told: unknown = "not yet";
+    void s.quickly(frame).then((got) => (told = got));
+    await settle(); await settle();
+    expect([desk.posts.length - posted, asked]).toEqual([1, 1]);        // both asked at the press
+    expect([drawing.edits.length, told]).toEqual([0, "not yet"]);         // neither taken before the frame
+    framed(); await settle(); await settle();
+    expect(drawing.edits).toHaveLength(1);
+    expect((told as Preview).select).toEqual(["n1"]);
+  });
+
   it("an undo shown from a page drawn before goes to the drawing too, as the step it took away", async () => {
     const s = session();
     s.push([op("key", { fifths: 2 })]); await s.refresh(null, true);

@@ -207,7 +207,7 @@
   // drawn behind them are the session's (`lib/piece/editsession.svelte.ts`).
   const queue = (work: () => unknown): Promise<unknown> => session.queue(work);
   const refresh = async (where: Where | null, changed = false): Promise<Preview | null> => session.refresh(where, changed);
-  const quickly = async (): Promise<Preview | null | false> => session.quickly();
+  const quickly = async (after?: Promise<unknown>): Promise<Preview | null | false> => session.quickly(after);
   /** What a page is drawn from now: a version, and the edits on it. */
   const target = () => session.target();
   /** The drawing is of the history as it is now: its pages can be shown as they are. */
@@ -236,13 +236,16 @@
     const undone = sheet()?.foretell(step);
     // What is drawn ahead is put on the screen before anything else is done:
     // the answer to a press coming back first, and worked through, held its
-    // frame back to 100-150 ms with the processor slowed six times.
-    await painted();
+    // frame back to 100-150 ms with the processor slowed six times.  So the
+    // answers are taken only after that frame (`shown`), but the questions
+    // are put now: the workers answer while the frame is made, which they
+    // sat idle through until Task 21 (posted at 60-90 ms at x6).
+    const shown = painted();
     // The page is drawn by the other worker at the same time as the bars are
     // told; where the page has to come first it is asked for again, and is
     // then drawn already (`desk.Desk.drawn` keeps it).
-    if (desk.ready(target().version)) session.drawSoon();
-    const quick = await quickly();
+    if (desk.ready(target().version)) session.drawSoon(shown);
+    const quick = await quickly(shown);
     const got = quick === false ? null : quick ?? await refresh(null, true);
     if (!got) { undone?.(); return false; }
     if (how.then) how.then(got);
