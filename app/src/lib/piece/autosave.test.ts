@@ -30,10 +30,12 @@ function fakeApi() {
   const api = {
     posts: [] as Post[], gets: [] as string[], offline: false,
     answers: [] as Answer[],          // used in turn, then the default
+    current: null as string | null,   // the piece's current version, as GET /api/pieces/<id> says; null: not said
     diff: { bars_old: 30, bars_new: 30, staves_old: 1, staves_new: 1, changes: [] } as Diff,
     async get<T>(path: string): Promise<T> {
       api.gets.push(path);
       if (api.offline) throw new ApiError("The server could not be reached.", 0);
+      if (path.startsWith("/api/pieces/")) return { id: "p1", current_version_id: api.current } as T;
       return api.diff as T;
     },
     async post<T>(path: string, body?: unknown): Promise<T> {
@@ -326,6 +328,56 @@ describe("autosave", () => {
     expect(api.posts.at(-1)).toEqual({ path: "/api/versions/v9/edits", body: { ops: step("b", 5), previous: "v9", since: 0, base: "v1" } });
     expect(a.note).toBe("Your changes went on top of a version saved on another device; undo stops there. "
       + "The undo of 1 change saved before could not be carried over to the other device's version.");
+  });
+
+  it("a choice whose version another device has saved over is asked about, and dropped when answered so", async () => {
+    const a = autosave(); a.pressed(hist(1)); await a.flush();          // v1
+    api.current = "v9";
+    api.diff = { ...api.diff, changes: [{ part: "P1", new: 4, old: 4 }] };
+    const made = await a.take(3, undefined, { part: "P1", measure: 4 });
+    expect(asked).toEqual([{ changes: 1, at: 1000 }]);
+    expect(api.posts.some((p) => p.path.endsWith("/take"))).toBe(false);
+    expect(made).toBeNull();
+    expect(seen.at(-1)).toEqual(["v9", emptyHistory(), 0, true]);
+    expect(a.note).toBe("The choice waiting to be sent was dropped, and the other device's version kept.");
+    expect(storage.getItem("sheeets.unsent.p1")).toBeNull();
+  });
+
+  it("a choice on a bar the other device did not change is made on top of its version", async () => {
+    const a = autosave(); a.pressed(hist(1)); await a.flush();          // v1
+    api.current = "v9";
+    api.diff = { ...api.diff, changes: [{ part: "P1", new: 7, old: 7 }] };
+    const made = await a.take(3, undefined, { part: "P1", measure: 4 });
+    expect(asked).toEqual([]);
+    expect(api.posts.at(-1)!.path).toBe("/api/versions/v9/doubts/3/take");
+    expect(made).toBe("v2");
+  });
+
+  it("a choice that names no bar is asked about wherever the other device changed something", async () => {
+    answer = "on-top";
+    const a = autosave();
+    api.current = "v9";
+    api.diff = { ...api.diff, changes: [{ part: "P1", new: 7, old: 7 }] };
+    const made = await a.take(3);
+    expect(asked).toHaveLength(1);
+    expect(api.posts.at(-1)!.path).toBe("/api/versions/v9/doubts/3/take");
+    expect(made).toBe("v1");
+  });
+
+  it("a choice undone here moves the base back to the version it was made on", async () => {
+    const a = autosave(); await a.take(3);                              // v1
+    expect(a.setBack("v0")).toBe(true);
+    expect(seen.at(-1)).toEqual(["v0", emptyHistory(), 0, true]);
+    a.pressed(hist(1)); await a.flush();
+    expect(api.posts.at(-1)!.path).toBe("/api/versions/v0/edits");
+    expect((api.posts.at(-1)!.body as { previous: string }).previous).toBe("v0");
+  });
+
+  it("a choice is not undone here while edits on top of it are not sent", () => {
+    api.offline = true;
+    const a = autosave(); a.pressed(hist(1));
+    expect(a.setBack("v0")).toBe(false);
+    expect(a.changes).toBe(1);
   });
 
   it("an operation names the bars it touches, a range all of them", () =>

@@ -19,9 +19,14 @@
 // own address, with `base` the version the edits followed), so that the new
 // version's parent is that version and its changes are kept; the server
 // refuses a rebase posted anywhere else.
+//
+// The server's take route has no such check, so a choice is held against the
+// piece's current version here before it is posted: where another device
+// saved since, it goes on top only where that save left its bar alone, and
+// otherwise the owner is asked, as for edits.
 import { ApiError, type Api } from "../api";
 import { emptyHistory, flat, forgetLegacyDraft, loadLegacyDraft, type History, type Keeper, type Op } from "../editor";
-import type { Version } from "../types";
+import type { Piece, Version } from "../types";
 
 export const QUIET_MS = 3000;
 /** How often what is unsent is tried again while there is no connection, or
@@ -33,7 +38,9 @@ export const BACKOFF_MS = 2000;
 export const BACKOFF_MAX_MS = 60000;
 
 export type Line = "Saved" | "Saving" | "Not sent yet: no connection" | "Not sent yet: waiting for the server" | `Saving failed: ${string}`;
-export type Take = { doubt: number; instrument?: string };
+/** A choice to take: the doubt, the instrument chosen, and the bar it is about
+ *  where it names one (held against what another device changed). */
+export type Take = { doubt: number; instrument?: string; part?: string; measure?: number };
 /** What is on the device under `sheeets.unsent.<pieceId>`.  `posted` is the
  *  operations `previous` holds, kept only where the history no longer begins
  *  with them (an undo went back past the last batch). */
@@ -52,6 +59,7 @@ type Deps = { api: Pick<Api, "get" | "post">; storage: Keeper; pieceId: string; 
   sendsOnLeave?: boolean };
 
 export const TAKEN_NOTE = "Undo starts again from the choice just taken.";
+export const TAKES_DROPPED = "The choice waiting to be sent was dropped, and the other device's version kept.";
 export const REBASED_NOTE = "Your changes went on top of a version saved on another device; undo stops there.";
 /** An undo back past a batch cannot be made on another device's version. */
 export const undoLost = (n: number): string =>
@@ -213,12 +221,25 @@ export class Autosave {
   /** Take what doubt `doubt` offers, after the edits before it and on top of
    *  them.  With no connection it waits and resolves when it is made.  The
    *  new version's id, or null where the server refused it. */
-  take(doubt: number, instrument?: string): Promise<string | null> {
+  take(doubt: number, instrument?: string, bar?: { part: string | null; measure: number | null }): Promise<string | null> {
     return new Promise((done) => {
-      this.takes.push({ doubt, ...(instrument ? { instrument } : {}), done });
+      const at = bar && bar.part !== null && bar.measure !== null ? { part: bar.part, measure: bar.measure } : {};
+      this.takes.push({ doubt, ...(instrument ? { instrument } : {}), ...at, done });
+      this.at = this.now();
       this.keep();
       void this.flush();
     });
+  }
+
+  /** The piece was set back here to `versionId` (a choice undone): the base
+   *  moves there, as after a take.  Refused (false) while anything is unsent,
+   *  which was made on the version being left. */
+  setBack(versionId: string): boolean {
+    if (this.changes || this.takes.length || this.asking) return false;
+    this.moveTo(versionId, emptyHistory(), "");
+    this.made(versionId, this.history, 0, true);
+    this.settle();
+    return true;
   }
 
   /** On "online", and every RETRY_MS while unsent and not sent. */
@@ -295,8 +316,9 @@ export class Autosave {
     return true;
   }
 
-  /** Another device saved since `previous`. */
-  private async moved(moved: string, h: History): Promise<boolean> {
+  /** Another device saved since `previous`.  `also`: what else is to go on
+   *  top of it (a choice's bar). */
+  private async moved(moved: string, h: History, also: Op[] = []): Promise<boolean> {
     const ops = flat(h), held = common(ops, this.posted);
     if (held === this.posted.length) {
       let diff: Diff | null = null;                // null: cannot tell, so ask
@@ -306,14 +328,18 @@ export class Autosave {
         if (status === 0) { this.offline(); return false; }
         if (status >= 500 || status === 408 || status === 429) { this.waitForServer(); return false; }
       }
-      if (diff && rebaseApplies(diff, ops.slice(held))) return this.onTop(moved, h);
+      if (diff && rebaseApplies(diff, [...ops.slice(held), ...also])) return this.onTop(moved, h);
     }
     this.asking = true;
     this.keep();
     let said: "on-top" | "discard";
-    try { said = await this.ask({ changes: this.changes, at: this.at }); } finally { this.asking = false; }
+    // A choice waiting is one of "mine" as an edit is.
+    try { said = await this.ask({ changes: this.changes + this.takes.length, at: this.at }); } finally { this.asking = false; }
     if (said === "on-top") return this.onTop(moved, this.history);
-    this.moveTo(moved, emptyHistory(), "");
+    // Dropped, and the choices waiting with them: each was made looking at the version left.
+    const dropped = this.takes.splice(0);
+    this.moveTo(moved, emptyHistory(), dropped.length ? TAKES_DROPPED : "");
+    for (const t of dropped) t.done?.(null);
     this.made(moved, this.history, 0, true);
     this.sentOk();
     return true;
@@ -344,6 +370,11 @@ export class Autosave {
 
   private async takeOne(): Promise<boolean> {
     const t = this.takes[0], h = this.history;
+    const now = await this.latest();
+    if (now === false) return false;
+    if (now && now !== this.previous) {
+      return this.moved(now, h, [t.part !== undefined && t.measure !== undefined ? { op: "take", part: t.part, measure: t.measure } : { op: "take" }]);
+    }
     let got: { version: string };
     try {
       got = await this.api.post(`/api/versions/${this.previous}/doubts/${t.doubt}/take`,
@@ -364,6 +395,18 @@ export class Autosave {
     this.sentOk();
     t.done?.(got.version);
     return true;
+  }
+
+  /** The piece's current version; null where the server does not say,
+   *  false where nothing can be sent now (said). */
+  private async latest(): Promise<string | null | false> {
+    try { return (await this.api.get<Piece>(`/api/pieces/${this.pieceId}`)).current_version_id ?? null; }
+    catch (e) {
+      const status = e instanceof ApiError ? e.status : -1;
+      if (status === 0) { this.offline(); return false; }
+      if (status >= 500 || status === 408 || status === 429) { this.waitForServer(); return false; }
+      return null;           // the take itself is refused, and says why
+    }
   }
 
   // ------------------------------------------------------------ the state
@@ -445,7 +488,7 @@ export class Autosave {
     const ops = flat(this.history);
     const u: Unsent = {
       pieceId: this.pieceId, base: this.base, previous: this.previous, history: this.history, sent: this.sent, at: this.at,
-      takes: this.takes.map(({ doubt, instrument }) => (instrument ? { doubt, instrument } : { doubt })),
+      takes: this.takes.map(({ done: _, ...t }) => t),
       ...(common(ops, this.posted) === this.posted.length ? {} : { posted: this.posted }),
     };
     this.unsent = u;

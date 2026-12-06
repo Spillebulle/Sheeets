@@ -1,0 +1,190 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Doubt } from "../doubts";
+import type { PieceFeedback } from "../feedback";
+import type { Piece, Version } from "../types";
+import type { Autosave } from "./autosave.svelte";
+import { Checking } from "./checking.svelte";
+
+const doubt = (index: number, extra: Partial<Doubt> = {}): Doubt => ({
+  index, kind: "engines-differ", detail: "", page: 1, part: "P1", staff: 0, measure: index * 2, number: String(index * 2 + 1),
+  suggestions: [], resolved: "", state: "open", rank: index, ...extra,
+});
+
+/** Doubt 3 offers a bar in place; doubt 6 puts a bar in, which moves the bars after it. */
+const doubts = (): Doubt[] => [
+  doubt(1), doubt(2),
+  doubt(3, { can_take: true, take: "second-engine-bar" }),
+  doubt(4, { measure: 12, state: "right" }), doubt(5, { part: "P2", measure: 12 }),
+  doubt(6, { kind: "missing-bars", can_take: true, take: "put-bar-in", measure: 20 }),
+  doubt(7, { part: null, measure: 12 }),
+];
+const version = (id: string, ds = doubts()): Version => ({ id, piece_id: "p1", parent_id: null, created: 0, provenance: {}, doubts: ds,
+  has_preview: true, warnings: [], readings: {} });
+const piece = { id: "p1", title: "", created: 0, current_version_id: "v4", uploads: [], versions: [], job: null } as Piece;
+const feedback = { piece_id: "p1", version_id: "v4", reading_id: null, versions: [], remarks: [], proofread: [],
+  truth: { right: [], wrong: [], unclear: [] }, bars: [{ part: "P1", staves: 1, numbers: [] }], changes: [], sent: [], unsent: false } as PieceFeedback;
+
+function fakeApi() {
+  const api = {
+    gets: [] as string[], puts: [] as [string, unknown][], posts: [] as string[], dels: [] as string[],
+    hold: null as Promise<void> | null,         // the next PUT waits for this
+    async get<T>(path: string): Promise<T> {
+      api.gets.push(path);
+      if (path.endsWith("/choices")) return { index: Number(path.split("/").at(-2)), choices: [], scan: null } as T;
+      if (path.endsWith("/feedback")) return feedback as T;
+      return version(path.split("/").at(-1)!) as T;
+    },
+    async put<T>(path: string, body?: unknown): Promise<T> {
+      const wait = api.hold; api.hold = null;
+      if (wait) await wait;
+      api.puts.push([path, body]);
+      return {} as T;
+    },
+    async post<T>(path: string): Promise<T> { api.posts.push(path); return { id: "r1" } as T; },
+    async del(path: string): Promise<void> { api.dels.push(path); },
+  };
+  return api;
+}
+
+function fakeAutosaveOf() {
+  const f = {
+    takes: [] as { doubt: number; instrument?: string }[], backs: [] as string[],
+    offline: false, answer: "v5" as string | null, unsent: null, note: "",
+    take(doubt: number, instrument?: string): Promise<string | null> {
+      f.takes.push(instrument ? { doubt, instrument } : { doubt });
+      return f.offline ? new Promise(() => {}) : Promise.resolve(f.answer);
+    },
+    setBack(id: string): boolean { f.backs.push(id); return true; },
+  };
+  return f;
+}
+
+let api: ReturnType<typeof fakeApi>;
+let fakeAutosave: ReturnType<typeof fakeAutosaveOf>;
+beforeEach(() => { api = fakeApi(); fakeAutosave = fakeAutosaveOf(); });
+
+function checking(deps: { autosave?: ReturnType<typeof fakeAutosaveOf>; onversion?: (id: string) => void } = {}): Checking {
+  return new Checking({ api, piece, version: version("v4"), autosave: (deps.autosave ?? fakeAutosave) as unknown as Autosave,
+    onversion: deps.onversion ?? (() => {}) });
+}
+const byIndex = (c: Checking, i: number) => c.version.doubts.find((d) => d.index === i)!;
+
+describe("choices", () => {
+  it("a choice is made after the edits not yet sent, on top of them", async () => {
+    const c = checking({ autosave: fakeAutosave });
+    await c.take(3);
+    expect(fakeAutosave.takes).toEqual([{ doubt: 3 }]);
+    expect(api.posts.some((p) => p.endsWith("/take"))).toBe(false);
+  });
+
+  it("a choice made offline waits and says so", async () => {
+    fakeAutosave.offline = true;
+    const c = checking();
+    void c.take(3);
+    expect(c.waiting).toEqual([3]);
+  });
+
+  it("a choice taken hands on the new version's id and fetches nothing itself", async () => {
+    const ids: string[] = [];
+    const c = checking({ autosave: fakeAutosave, onversion: (id) => ids.push(id) });   // the take answers "v5"
+    // The next doubt's choices are asked for as after any answer; the version is not.
+    const gets = () => api.gets.filter((p) => !p.endsWith("/choices")).length, before = gets();
+    await c.take(3);
+    expect([ids, c.versionId, gets()]).toEqual([["v5"], "v5", before]);
+    expect(c.waiting).toEqual([]);
+  });
+
+  it("an answer given after a choice goes to the version the choice made", async () => {
+    const c = checking();
+    void c.take(3);                     // in place: on to doubt 7 at once
+    c.answer(byIndex(c, 7), "right");
+    await c.idle();
+    expect(api.puts.map(([p]) => p)).toEqual(["/api/versions/v5/doubts/7"]);
+  });
+
+  it("a choice that moves bars holds the list until the host has the new version", async () => {
+    const c = checking();
+    await c.take(6);
+    expect(c.busy).toBe(true);
+    c.setVersion(version("v3"));        // not the version the choice made: ignored
+    expect([c.busy, c.version.id]).toEqual([true, "v4"]);
+    c.setVersion(version("v5", doubts().map((d) => (d.index === 6 ? { ...d, state: "taken" } : d))));
+    expect([c.busy, c.version.id, c.selected]).toEqual([false, "v5", 7]);
+  });
+
+  it("a choice the server refused is open again and the reason said", async () => {
+    fakeAutosave.answer = null; fakeAutosave.note = "The file is no longer as the doubt found it.";
+    const c = checking();
+    await c.take(3);
+    expect([byIndex(c, 3).state, c.error, c.done, c.versionId]).toEqual(["open", "The file is no longer as the doubt found it.", [], "v4"]);
+  });
+
+  it("undoing a choice sets the piece back, moves the edits' base there and hands on its id", async () => {
+    const ids: string[] = [];
+    const c = checking({ onversion: (id) => ids.push(id) });
+    await c.take(3);
+    await c.undo();
+    expect(api.puts).toEqual([["/api/pieces/p1", { current_version_id: "v4" }]]);
+    expect([fakeAutosave.backs, ids, c.versionId]).toEqual([["v4"], ["v5", "v4"], "v4"]);
+    expect(api.gets.filter((p) => !p.endsWith("/choices"))).toEqual([]);
+  });
+});
+
+describe("answers", () => {
+  it("answers go out in the order they were given", async () => {
+    const c = checking();
+    let release = () => {};
+    api.hold = new Promise((done) => { release = done; });
+    c.answer(byIndex(c, 1), "right");
+    c.answer(byIndex(c, 2), "wrong");
+    await Promise.resolve();
+    expect(api.puts).toEqual([]);
+    release();
+    await c.idle();
+    expect(api.puts).toEqual([["/api/versions/v4/doubts/1", { state: "right" }], ["/api/versions/v4/doubts/2", { state: "wrong" }]]);
+    expect([byIndex(c, 1).state, byIndex(c, 2).state, c.left]).toEqual(["right", "wrong", 4]);
+  });
+
+  it("an answer not yet sent stays on the screen when the host's version lands", async () => {
+    const c = checking();
+    api.hold = new Promise(() => {});
+    c.answer(byIndex(c, 1), "right");
+    c.setVersion(version("v4"));
+    expect(byIndex(c, 1).state).toBe("right");
+  });
+});
+
+describe("selecting", () => {
+  it("picking a doubt selects its bar, and picking a bar selects its first doubt to answer", async () => {
+    const c = checking();
+    await c.pick(byIndex(c, 2));
+    expect([c.selected, c.bar]).toEqual([2, { part: "P1", measure: 4, upTo: 4 }]);
+    c.pickBar({ part: "P1", measure: 12, upTo: 12 });   // doubt 4 is answered, 7 (no part) is not
+    expect([c.selected, c.bar]).toEqual([7, { part: "P1", measure: 12, upTo: 12 }]);
+  });
+
+  it("a bar with no doubt is selected with none", () => {
+    const c = checking();
+    c.pickBar({ part: "P1", measure: 30, upTo: 30 });
+    expect([c.selected, c.look, c.bar]).toEqual([null, null, { part: "P1", measure: 30, upTo: 30 }]);
+  });
+
+  it("only load fetches the doubts and the proofreading, and only when called", async () => {
+    const c = checking();
+    expect(api.gets).toEqual([]);
+    await c.load();
+    expect(api.gets.sort()).toEqual(["/api/pieces/p1/feedback", "/api/versions/v4"]);
+    expect(c.feedback).toEqual(feedback);
+  });
+});
+
+describe("proofreading", () => {
+  it("a remark pinned to the original is on the screen at once and sent to the version shown", async () => {
+    const c = checking();
+    await c.load();
+    c.say("missing", "dynamic", { page: 2, x: 0.5, y: 0.25, text: "" });
+    expect(c.feedback!.remarks).toHaveLength(1);
+    await c.idle();
+    expect(api.posts).toEqual(["/api/versions/v4/remarks"]);
+  });
+});

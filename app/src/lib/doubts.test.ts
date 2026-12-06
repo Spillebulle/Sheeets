@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { KINDS, groupLabel, offer, reviewOrder, summary, taken, target, type Doubt } from "./doubts";
+import { KINDS, doubtsOn, groupLabel, offer, reviewOrder, summary, taken, target, type Doubt } from "./doubts";
 
 const base: Doubt = {
   index: 0, kind: "engines-differ", detail: "", page: null, part: null, staff: null,
@@ -191,4 +191,17 @@ describe("what a doubt offers", () => {
     expect(done("repeat-sign-unread")).toBe("Bar before repeated");
     expect(taken({ ...base, state: "right" })).toBeNull();
   });
+});
+
+describe("doubtsOn", () => {
+  const order: Doubt[] = [
+    { ...base, index: 4, part: "P1", measure: 12, rank: 0 },
+    { ...base, index: 5, part: "P2", measure: 12, rank: 1 },
+    { ...base, index: 6, part: "P1", measure: 13, rank: 2 },
+    { ...base, index: 7, part: null, measure: 12, rank: 3 },
+    { ...base, index: 8, part: "P1", measure: null, rank: 4 },
+  ];
+  it("doubts on a bar are those of its part or of no part", () => expect(doubtsOn(order, "P1", 12).map((d) => d.index)).toEqual([4, 7]));
+  it("doubts on a stretch of bars are those on any bar of it, in the order given", () =>
+    expect(doubtsOn(order, "P1", 12, 13).map((d) => d.index)).toEqual([4, 6, 7]));
 });

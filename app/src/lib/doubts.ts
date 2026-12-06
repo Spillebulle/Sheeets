@@ -152,6 +152,12 @@ export const numberOf = (doubt: Doubt): string => (doubt.no ? `#${doubt.no}` : "
 /** The bar to show for a doubt, its own or where its page begins. */
 export const barOf = (doubt: Doubt): number | null => doubt.measure ?? doubt.at ?? null;
 
+/** The doubts about bars `first` to `last` of `part`, in the order given: a
+ *  doubt names its part, or none where it is about every part of the bar. */
+export function doubtsOn(order: Doubt[], part: string, first: number, last = first): Doubt[] {
+  return order.filter((d) => d.measure !== null && first <= d.measure && d.measure <= last && (d.part === null || d.part === part));
+}
+
 export function target(doubt: Doubt): { scanPage: number | null; measureNumber: string | null } {
   return {
     scanPage: doubt.page ?? null,
