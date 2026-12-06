@@ -17,11 +17,25 @@ type Boxes = { boxes: PageIndex["boxes"]; unit: number };
 /** Whether two indexes place everything the same: their pages, shape and every staff box. */
 export function sameIndex(a: PageIndex, b: PageIndex): boolean {
   if (a.pages !== b.pages || a.height !== b.height || a.unit !== b.unit || a.boxes.length !== b.boxes.length) return false;
+  if (JSON.stringify(a.ends ?? {}) !== JSON.stringify(b.ends ?? {})) return false;
   for (let k = 0; k < a.boxes.length; k++) {
     const x = a.boxes[k], y = b.boxes[k];
     for (let j = 0; j < 7; j++) if (x[j] !== y[j]) return false;
   }
   return true;
+}
+
+/** Which of the version's bars a drawn page holds, in its order: two pages
+ *  with the same say may be placed by the same staves. */
+function barsOn(p: Preview): string {
+  const from = p.starts?.[p.page - 1] ?? 0, to = p.through ?? p.origins.length;
+  return `${from}:${to}:${p.origins.slice(from, to).join(",")}`;
+}
+/** The version's first bar after a drawn page, where the page says where it ends. */
+function endOf(p: Preview): number | undefined {
+  if (p.through === undefined) return undefined;
+  for (let k = p.through; k < p.origins.length; k++) { const s = p.origins[k]; if (s !== null && s !== undefined) return s; }
+  return undefined;
 }
 
 export class Places {
@@ -35,7 +49,7 @@ export class Places {
   // placed by bar was placed again.
   private raw = new WeakMap<Preview, Boxes>();
   private geo = new WeakMap<Preview, Boxes>();          // by the version's bar, for a Preview
-  private indexes = new Map<string, { at: string; held: Map<number, Preview>; index: PageIndex }>();
+  private indexes = new Map<string, { at: string; held: Map<number, Preview>; index: PageIndex; bars: Map<number, string> }>();
   private layouts = new Map<string, { index: PageIndex | null; rev: number; surface: string; hidden: string; version: string | null;
     maps: unknown; pages: Map<number, Placed[]>; unplaced: Marking[] }>();
 
@@ -86,25 +100,32 @@ export class Places {
     if (!d || e.surface !== "score") return null;
     const at = `${this.rev}/${d.state}/${d.pages}`, held = d.shown, found = this.indexes.get(e.key);
     if (found && found.at === at && found.held === held) return found.index;
-    const boxes: PageIndex["boxes"] = [];
+    const boxes: PageIndex["boxes"] = [], bars = new Map<number, string>(), ends: Record<number, number> = {};
     let unit = 0, tall = 1.414;
     for (const p of held.values()) {
       tall = aspectOf(p.svg) ?? tall;
-      const g = this.boxesOf(p);
+      const g = this.boxesOf(p), on = barsOn(p);
       // (a page drawn again and not measured yet, the page just written: its
       // staves as they were stand in until it is measured, which it is when
       // it is next shown, as it was not before; so a write that moves no bar
-      // places nothing again, and one that does is placed again then)
-      const was = g ? null : found?.index.boxes.filter((b) => b[0] === p.page);
-      if (g) { boxes.push(...g.boxes); unit ||= g.unit; } else if (was?.length) boxes.push(...was);
+      // places nothing again, and one that does is placed again then.  Only
+      // where the page holds the same bars as the page they were measured
+      // on: after a bar is put in or taken out they would place a marking,
+      // a doubt or the bar heard in the bar that used to be there, which is
+      // worse than placing none until the page is measured; Task 21 review)
+      const was = g || found?.bars.get(p.page) !== on ? null : found?.index.boxes.filter((b) => b[0] === p.page);
+      if (g) { boxes.push(...g.boxes); unit ||= g.unit; bars.set(p.page, on); }
+      else if (was?.length) { boxes.push(...was); bars.set(p.page, on); }
+      const end = endOf(p);
+      if (end !== undefined) ends[p.page] = end;
     }
     if (!unit && found && boxes.length) unit = found.index.unit;
     // (by page, each page's own order kept: an edit puts the page written last in `held`)
     boxes.sort((a, b) => a[0] - b[0]);
-    const made = { pages: d.pages, width: 1, height: tall, unit: unit || 0.03, boxes, numbers: [] };
+    const made: PageIndex = { pages: d.pages, width: 1, height: tall, unit: unit || 0.03, boxes, numbers: [], ...(Object.keys(ends).length ? { ends } : {}) };
     // The same object while nothing in it changed: what is laid out by it is not laid out again.
     const index = found && sameIndex(found.index, made) ? found.index : made;
-    this.indexes.set(e.key, { at, held, index });
+    this.indexes.set(e.key, { at, held, index, bars });
     return index;
   }
 

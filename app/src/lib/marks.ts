@@ -36,6 +36,11 @@ export type PageIndex = {
   boxes: [number, number, number, number, number, number, number][];   // page, bar, staff, left, right, top, bottom
   numbers: string[];
   drawn?: string;       // how these pages were drawn (`pages.scorePath`); an older server does not say
+  /** By page, the first bar after it, where known (the live drawing's pages,
+   *  `Places.indexOf`): a bar is never taken for the multi-bar rest before it
+   *  across the end of its page, so a bar on a page not measured yet is in no
+   *  place rather than in the last bar of the page before (Task 21 review). */
+  ends?: Record<number, number>;
 };
 
 export type ScoreView = { surface: "score"; version: string; index: PageIndex; maps: Record<string, (number | null)[]> };
@@ -79,6 +84,8 @@ function boxOf(index: PageIndex, measure: number, staff: number): BoxRow | null 
     }
     if (best < 0) return null;
     at = bars[best];
+    const end = index.ends?.[first.get(at)![0]];
+    if (end !== undefined && measure >= end) return null;
   }
   return by.get(`${at}/${staff}`) ?? first.get(at) ?? null;
 }
@@ -269,7 +276,8 @@ export function pageOfBar(index: PageIndex, measure: number): number | null {
  *  stands for the bars up to the next one drawn. */
 export function spansOf(index: PageIndex, page: number): { first: number; last: number }[] {
   const { first, bars } = lookup(index);
-  return bars.map((bar, k) => ({ first: bar, last: Math.max(bar, (bars[k + 1] ?? index.numbers.length) - 1) }))
+  const end = index.ends?.[page] ?? Infinity;
+  return bars.map((bar, k) => ({ first: bar, last: Math.max(bar, Math.min(bars[k + 1] ?? index.numbers.length, end) - 1) }))
     .filter((span) => first.get(span.first)![0] === page);
 }
 

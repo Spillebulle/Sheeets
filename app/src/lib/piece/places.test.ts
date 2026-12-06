@@ -63,6 +63,33 @@ describe("markings placed by bar on a drawing that is written on", () => {
     expect(after[0].y).toBeGreaterThan(before[0].y);
   });
 
+  it("are not placed by a page's staves as they were where a write moved its bars, until it is measured", () => {
+    // Task 21 review: a page drawn again and not measured yet kept its old
+    // boxes, so after a bar was put in a marking stood in the bar that used
+    // to be there.  A marking in the wrong bar is worse than none.
+    const places = new Places();
+    // (each page says where it ends: page 1 holds drawn bars 0 and 1, page 2 the rest)
+    const one = { ...page(1, SVG1), through: 2 }, two = { ...page(2, SVG1 + " "), through: 4 };
+    const { e, drawing } = entry(new Map([[1, one], [2, two]]), [stamp(0), stamp(3)]);
+    places.keep(one, staves(1)); places.keep(two, staves(2));
+    expect(places.layoutOf(e).pages.get(2)).toHaveLength(1);
+    expect(places.doubtsOn({ ...e, doubts: [3] } as unknown as Entry, 2)).toHaveLength(1);
+    // A bar put in on page 2: its drawn bars now stand for other stored bars.
+    const written = { ...page(2, SVG2), measures: 5, origins: [0, 1, null, 2, 3], through: 5 } as Preview;
+    drawing.state = "v/b";
+    drawing.shown = new Map([[1, { ...one, measures: 5, origins: [0, 1, null, 2, 3] }], [2, written]]);
+    expect(places.layoutOf(e).pages.get(2) ?? []).toHaveLength(0);
+    expect(places.doubtsOn({ ...e, doubts: [3] } as unknown as Entry, 2)).toHaveLength(0);
+    // page 1, measured, is placed as it was, and the bar not placed on page 2 is not taken
+    // for part of page 1's last bar either (a bar is placed in the rest drawn before it)
+    expect(places.layoutOf(e).pages.get(1)).toHaveLength(1);
+    // measured: placed by its own staves
+    places.keep(written, { boxes: [[2, 2, 1, 0.1, 0.3, 0.2, 0.25], [2, 3, 1, 0.3, 0.6, 0.2, 0.25], [2, 4, 1, 0.6, 0.9, 0.2, 0.25]], unit: 0.01 });
+    const placed = places.layoutOf(e).pages.get(2)!;
+    expect(placed).toHaveLength(1);
+    expect(placed[0].x).toBeGreaterThan(0.6);                        // stored bar 3 is drawn bar 4 now
+  });
+
   it("are placed again when the markings change, though the index does not", () => {
     const places = new Places();
     const one = page(1, SVG1);
