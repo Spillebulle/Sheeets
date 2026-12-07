@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { expect, test } from "vitest";
 import { apart, formFor, rememberChoice, rememberedChoice, stage, warning } from "./uploads";
 
