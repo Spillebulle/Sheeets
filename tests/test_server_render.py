@@ -625,8 +625,8 @@ def _named_alike(svg):
 
 
 def _as_verovio_draws(monkeypatch):
-    """Pages as Verovio draws them, its boxes taken off and nothing moved."""
-    monkeypatch.setattr(render, "_clear_hairpins", lambda root: False)
+    """Pages as Verovio draws them, nothing moved."""
+    monkeypatch.setattr(render, "hairpins_after_dynamics", lambda svg: svg)
 
 
 def test_a_hairpin_too_short_for_verovio_to_start_after_its_dynamic_is_started_after_it(monkeypatch):
@@ -655,12 +655,10 @@ def test_a_hairpin_too_short_for_verovio_to_start_after_its_dynamic_is_started_a
 
 
 def test_a_hairpin_with_room_after_its_dynamic_is_drawn_as_verovio_draws_it(monkeypatch):
-    """Nothing is moved where Verovio had room, and the boxes the page was
-    drawn with to measure by are all taken off again."""
+    """Nothing is moved where Verovio had room."""
     pytest.importorskip("verovio")
     music = _swell("mf", notes=3)
     page = "".join(render.draw_pages(music))
-    assert "bounding-box" not in page
     with monkeypatch.context() as patched:
         _as_verovio_draws(patched)
         alone = "".join(render.draw_pages(music))
@@ -670,33 +668,26 @@ def test_a_hairpin_with_room_after_its_dynamic_is_drawn_as_verovio_draws_it(monk
     assert gaps[0] == pytest.approx(_SPACE / 4, abs=1)
 
 
-def test_a_page_with_no_hairpin_to_move_is_drawn_as_without_the_boxes():
-    """Drawn with Verovio's boxes on and then without them, a page is the
-    same as one drawn without them at all (but for the names Verovio makes
-    up afresh each time)."""
+def test_a_page_with_no_hairpin_to_move_is_handed_back_as_it_came():
+    """The device draws a page again after every written note, so a page
+    with nothing to move costs a look for two words and no more: the same
+    string comes back, not a copy."""
     pytest.importorskip("verovio")
+    page = render.draw_pages(_swell("mf", notes=3, end="ff"))[0]
+    plain = page.replace('class="hairpin"', 'class="hairpin-x"')
+    assert render.hairpins_after_dynamics(plain) is plain
+    assert render.hairpins_after_dynamics(page) == page          # room after the mf: nothing moved
 
-    class NoBoxes:
-        def __init__(self, made):
-            self.made = made
 
-        def setOptions(self, options):
-            options = {k: v for k, v in options.items() if k != "svgBoundingBoxes"}
-            if options:
-                self.made.setOptions(options)
-
-        def __getattr__(self, name):
-            return getattr(self.made, name)
-
-    music = _swell("mf", notes=3, end="ff")
-    drawn = render.draw_pages(music)
-    real = render.toolkit
-    try:
-        render.toolkit = lambda *size: NoBoxes(real(*size))
-        plain = render.draw_pages(music)
-    finally:
-        render.toolkit = real
-    assert [_named_alike(p) for p in drawn] == [_named_alike(p) for p in plain]
+def test_a_dynamic_is_measured_by_its_glyphs_as_the_font_has_them():
+    """The glyph sizes written into render.py are Leipzig's own, so a
+    Verovio with another Leipzig is caught here, not on the page."""
+    verovio = pytest.importorskip("verovio")
+    import os
+    path = os.path.join(os.path.dirname(verovio.__file__), "data", "Leipzig.xml")
+    font = {g.get("c"): tuple(int(float(g.get(k))) for k in ("x", "y", "w", "h"))
+            for g in ET.parse(path).iter("g") if "E520" <= (g.get("c") or "") <= "E53D"}
+    assert font == render._DYNAMIC_GLYPHS
 
 
 def test_a_hairpin_between_two_dynamics_with_no_room_moves_the_first_dynamic_left():

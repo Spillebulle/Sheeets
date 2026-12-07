@@ -13472,22 +13472,28 @@ The next tablet run, on a build with 8c732a6 and 73030df, says which.
   quarter, to the barline; with an end dynamic, niente, words) 71 overlapped,
   up to 3.7 spaces (a ppp under a crescendo over one quarter; an mf over one
   quarter 2.8). Nothing in the file or the options changes that: there is no
-  option for it. Now a page whose file has both a `<wedge>` and a
-  `<dynamics>` is drawn with `svgBoundingBoxes` (the boxes Verovio measures
-  by), and `render.hairpins_after_dynamics` starts each hairpin that begins
-  inside its dynamic's box where Verovio would have started it, a space long
-  at least (lengthened past its end note if need be); where that would run
-  into the next dynamic, hairpin or the staff's end the dynamic goes left
+  option for it. So `render.hairpins_after_dynamics` starts each hairpin
+  that begins inside its dynamic where Verovio would have started it, a space
+  long at least (lengthened past its end note if need be); where that would
+  run into the next dynamic, hairpin or the staff's end the dynamic goes left
   instead, by half its width at most and not into what is before it (a
-  hairpin ending at it is shortened to no less than a space). The boxes are
-  then taken off; a page with nothing to move is the same as one drawn
-  without them (78 of 78, names Verovio makes up aside). After: 3 of 147
-  overlap, the same on the device (`boot.py` in Pyodide with Verovio's wasm
-  build, run in Node): two where Verovio set two dynamics a sixteenth apart
-  on one another (nothing is moved there; it would need room in the
-  spacing), and a dynamic in the middle of a long hairpin, which is not a
-  start and was left as it is. Cost: about 30 ms a page with hairpins (four
-  dense pages 0.30 s -> 0.42 s). `render.LAYOUT` is 16. Made-up bars only:
-  the owner's piece was not available, so the case he saw is assumed to be
-  the short-hairpin one. The SVG and PDF downloads (`formats/builtin`) still
-  draw as Verovio does. Tests: `test_server_render.py`, the hairpin tests.
+  hairpin ending at it is shortened to no less than a space). After: 3 of 147
+  overlap: two where Verovio set two dynamics a sixteenth apart on one
+  another (nothing is moved there; it would need room in the spacing), and a
+  dynamic in the middle of a long hairpin, which is not a start and was left
+  as it is. `render.LAYOUT` is 16. Made-up bars only: the owner's piece was
+  not available, so the case they saw is assumed to be the short-hairpin one.
+  The SVG and PDF downloads (`formats/builtin`) still draw as Verovio does.
+  **Its cost, because the device draws a page again after every written
+  note.** The first version drew such pages with `svgBoundingBoxes` and read
+  each page into a tree to find the boxes: on a made-up page of 40 short
+  crescendos (2 pages) the drawing went from about 84 ms to 253 ms on this
+  PC, its own step 85 ms a page, and 43 ms on a page with no hairpin (the
+  boxes double the page). Now nothing extra is asked of Verovio: the hairpins
+  and dynamics alone are read by pattern, a dynamic's width from Leipzig's
+  glyph sizes (`_DYNAMIC_GLYPHS`, held to the font by a test) and its staff's
+  space from its glyph's scale (a quarter of the font size), and a page with
+  no hairpin comes back as it was. The step: 2.0 ms on that page (30 of 90
+  hairpin and dynamic pairs overlapping before, 0 after), 0.08 ms on a page
+  with no hairpin; the drawing 90 ms against 84. A dynamic in words is
+  measured as half its size a letter. Tests: `test_server_render.py`, the hairpin tests.

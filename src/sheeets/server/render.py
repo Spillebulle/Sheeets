@@ -912,139 +912,171 @@ def with_repeat_signs(pages: list[str], signs: list) -> tuple[list[str], frozens
 # dynamic (`View::DrawHairpin`, "adjustedX2 - adjustedX1 >= unit * 2"); its
 # spacing makes no room for the dynamic.  A crescendo over one quarter ran
 # 2.8 spaces into the "mf" at its start (71 of 147 made-up bars overlapped,
-# 2026-12-07; no option or form of the file changes it).  So the page is
-# drawn with the boxes Verovio measures by (`svgBoundingBoxes`), each such
-# hairpin is begun where Verovio would have begun it, and the boxes are taken
-# off again.
-_BOXES = re.compile(r'\s*<g\b[^>]*\bclass="[^"]*\bbounding-box\b[^"]*"[^>]*?(?:/>|>\s*(?:<rect\b[^>]*/>\s*)*</g>)')
-_EMPTIED = re.compile(r"<g\b([^>]*[^/>])>\s*</g>")
+# 2026-12-07; no option or form of the file changes it).  So each such
+# hairpin is begun where Verovio would have begun it.
+#
+# Cheaply, because the device draws every page again after each written
+# note: only the hairpins and dynamics are read, by pattern, and a page with
+# no hairpin is handed back as it came.  A dynamic's width is its glyphs' own
+# in the music font (Leipzig, which every drawing here uses), and a glyph's
+# scale says the staff's space (a quarter of the font's size).  The first
+# version asked Verovio for every symbol's box and read the whole page into a
+# tree: about 30 ms a page with hairpins on the PC.
+
+# Leipzig's dynamics (E520-E53D): x, y, w, h in its units (1000 to the em).
+_DYNAMIC_GLYPHS = {
+    "E520": (-49, -167, 382, 430), "E521": (-44, -18, 472, 280), "E522": (-143, -223, 448, 665),
+    "E523": (-20, 0, 245, 259), "E524": (0, 0, 194, 270), "E525": (-36, -16, 296, 265),
+    "E526": (-39, -18, 352, 280), "E527": (-49, -167, 1882, 430), "E528": (-49, -167, 1582, 430),
+    "E529": (-49, -167, 1282, 430), "E52A": (-49, -167, 982, 430), "E52B": (-49, -167, 682, 430),
+    "E52C": (-44, -167, 782, 430), "E52D": (-44, -223, 754, 665), "E52E": (-49, -223, 687, 665),
+    "E52F": (-143, -223, 698, 665), "E530": (-144, -223, 908, 667), "E531": (-144, -223, 1140, 667),
+    "E532": (-144, -223, 1374, 667), "E533": (-143, -223, 1605, 667), "E534": (-143, -223, 708, 665),
+    "E535": (-143, -223, 635, 665), "E536": (0, -223, 499, 665), "E537": (0, -223, 761, 665),
+    "E538": (0, -223, 1061, 665), "E539": (0, -223, 688, 665), "E53A": (0, -223, 1021, 665),
+    "E53B": (0, -223, 920, 665), "E53C": (-20, -223, 550, 665), "E53D": (-20, -223, 737, 665),
+}
+_MARKED = re.compile(r'<g id="[^"]*" class="(hairpin|dynam)">(.*?)</g>', re.S)
+_USE_AT = re.compile(r'href="#(E5[23][0-9A-F])[^"]*" transform="translate\((-?[\d.]+),\s*(-?[\d.]+)\)\s*scale\((-?[\d.]+)')
+_TEXT_AT = re.compile(r'<text x="(-?[\d.]+)" y="(-?[\d.]+)"')
+_TSPAN = re.compile(r'<tspan([^>]*)>([^<]*)</tspan>')
+_ATTR = re.compile(r'([\w-]+)="([^"]*)"')
+_POINTS = re.compile(r'points="([^"]*)"')
+_RING = re.compile(r'<ellipse\b[^>]*?\bcx="(-?[\d.]+)"[^>]*?\brx="(-?[\d.]+)"')
 _POINT = re.compile(r"(-?[\d.]+),(-?[\d.]+)")
+_LINE_ACROSS = re.compile(r'<path d="M(-?[\d.]+) (-?[\d.]+) L(-?[\d.]+) \2"')
 
 
-def _classes(node: ET.Element) -> list[str]:
-    return (node.get("class") or "").split()
-
-
-def _box(node: ET.Element) -> list[float] | None:
-    """The box Verovio drew `node` in, [left, top, right, bottom]: its own
-    `bounding-box`, or what its parts' boxes take together (a dynamic in
-    words has its box on the words)."""
-    rects = []
-    for group in node.iter(f"{_SVG}g"):
-        if "bounding-box" in _classes(group):
-            rects += [[float(r.get(k)) for k in ("x", "y", "width", "height")]
-                      for r in group.findall(f"{_SVG}rect")]
-            if rects and group in list(node):
-                break
-    if not rects:
+def _dynamic_drawn(body: str) -> tuple[list[float], float] | None:
+    """Where a dynamic is inked, [left, top, right, bottom], and the space
+    of its staff: from its glyphs, or for one in words from its text (a
+    letter about half its size wide)."""
+    xs, ys, space = [], [], None
+    for code, x, y, scale in _USE_AT.findall(body):
+        gx, gy, gw, gh = _DYNAMIC_GLYPHS.get(code, (0, -223, 500, 665))
+        x, y, s = float(x), float(y), float(scale)
+        xs += [x + gx * s, x + (gx + gw) * s]
+        ys += [y - (gy + gh) * s, y - gy * s]
+        space = s * 250
+    if not xs and (at := _TEXT_AT.search(body)):
+        x = left = float(at.group(1))
+        y, tallest = float(at.group(2)), 0.0
+        for attrs, text in _TSPAN.findall(body):
+            a = dict(_ATTR.findall(attrs))
+            size = float(a.get("font-size", "0px").rstrip("px") or 0)
+            if not text.strip() or not size:
+                continue
+            spacing = float(a.get("letter-spacing", "0px").rstrip("px") or 0)
+            if a.get("font-family") == "Leipzig":
+                for ch in text:
+                    gx, gy, gw, gh = _DYNAMIC_GLYPHS.get(f"{ord(ch):X}", (0, -223, 500, 665))
+                    x += (gx + gw) * size / 1000 + spacing
+                space = size / 4
+            else:
+                x += sum((0.25 if ch in " \xa0" else 0.5) * size for ch in text) + spacing * len(text)
+            tallest = max(tallest, size)
+        if x > left:
+            xs, ys = [left, x], [y - 0.8 * tallest, y + 0.25 * tallest]
+    if not xs:
         return None
-    return [min(r[0] for r in rects), min(r[1] for r in rects),
-            max(r[0] + r[2] for r in rects), max(r[1] + r[3] for r in rects)]
+    return [min(xs), min(ys), max(xs), max(ys)], space or 180.0
 
 
-def _space(measure: ET.Element, y: float) -> float:
-    """A space of the staff of `measure` nearest the height `y`."""
-    best = None
-    for staff in (c for c in measure if "staff" in _classes(c)):
-        ys = sorted(line[1] for p in staff.findall(f"{_SVG}path")
-                    if (line := _line(p)) and line[1] == line[3])
-        if len(ys) < 2:
-            continue
-        far = 0.0 if ys[0] <= y <= ys[-1] else min(abs(y - ys[0]), abs(y - ys[-1]))
-        if best is None or far < best[0]:
-            best = (far, (ys[-1] - ys[0]) / (len(ys) - 1))
-    return best[1] if best else 180.0
-
-
-def hairpins_after_dynamics(svg: str) -> str:
-    """A page drawn with `svgBoundingBoxes` without its boxes, and each
-    hairpin that Verovio drew through the dynamic at its start begun a
-    quarter of a space after the dynamic, as Verovio begins one with room.
-    It is a space long at least, Verovio's own shortest: where that runs past
-    its end it is lengthened to the right, and where that would run into the
-    next dynamic or hairpin (or off the staff) the dynamic is moved left
-    instead, by half its width at most.  Where two dynamics already stand on
-    one another nothing is moved.  Only where the two are drawn changes,
-    never the music."""
-    if 'class="hairpin"' in svg and 'class="dynam"' in svg:
-        ET.register_namespace("", "http://www.w3.org/2000/svg")
-        ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
-        root = ET.fromstring(svg)
-        if _clear_hairpins(root):
-            svg = ET.tostring(root, encoding="unicode")
-    return _EMPTIED.sub(r"<g\1 />", _BOXES.sub("", svg))
-
-
-def _hairpin(node: ET.Element, measure: ET.Element) -> dict | None:
-    """A drawn hairpin: its lines (one with three points, or a niente's two
-    with two) and its circle, with the box they take together."""
-    lines = [(line, [[float(x), float(y)] for x, y in _POINT.findall(line.get("points", ""))])
-             for line in node.findall(f"{_SVG}polyline")]
-    rings = node.findall(f"{_SVG}ellipse")
-    xs = [x for _, points in lines for x, _ in points]
-    ys = [y for _, points in lines for _, y in points]
-    for ring in rings:
-        cx, cy, rx, ry = (float(ring.get(k, 0)) for k in ("cx", "cy", "rx", "ry"))
-        xs += [cx - rx, cx + rx]
-        ys += [cy - ry, cy + ry]
+def _hairpin_drawn(body: str) -> dict | None:
+    lines = [[[float(a), float(b)] for a, b in _POINT.findall(p)] for p in _POINTS.findall(body)]
+    rings = [[float(cx), float(rx)] for cx, rx in _RING.findall(body)]
+    xs = [x for line in lines for x, _ in line] + [v for cx, rx in rings for v in (cx - rx, cx + rx)]
+    ys = [y for line in lines for _, y in line]
     if not lines or len(xs) < 2:
         return None
-    return {"lines": lines, "rings": rings, "measure": measure,
-            "box": [min(xs), min(ys), max(xs), max(ys)]}
+    return {"lines": lines, "rings": rings, "box": [min(xs), min(ys), max(xs), max(ys)], "moved": False}
 
 
 def _stretch(pin: dict, begin: float, end: float) -> None:
     """The hairpin drawn from `begin` to `end`: each point goes with the end
-    it is nearer, so a niente's circle keeps its size and its place on the
-    lines."""
+    it is nearer, so a niente's circle keeps its size and its place."""
     left, right = pin["box"][0], pin["box"][2]
 
     def moved(x: float) -> float:
         return x + (begin - left if abs(x - left) <= abs(x - right) else end - right)
 
-    for line, points in pin["lines"]:
-        for point in points:
+    for line in pin["lines"]:
+        for point in line:
             point[0] = moved(point[0])
-        line.set("points", " ".join(f"{x:g},{y:g}" for x, y in points) + " ")
     for ring in pin["rings"]:
-        ring.set("cx", f"{moved(float(ring.get('cx', 0))):g}")
+        ring[0] = moved(ring[0])
     pin["box"][0], pin["box"][2] = begin, end
-
-
-def _clear_hairpins(root: ET.Element) -> bool:
-    changed = False
-    systems = [g for g in root.iter(f"{_SVG}g") if "system" in _classes(g)] or [root]
-    for system in systems:
-        dynams, pins = [], []
-        for measure in (g for g in system.iter(f"{_SVG}g") if "measure" in _classes(g)):
-            for node in measure.iter(f"{_SVG}g"):
-                kinds = _classes(node)
-                if "bounding-box" in kinds:
-                    continue
-                if "dynam" in kinds and (box := _box(node)):
-                    dynams.append({"node": node, "box": box})
-                elif "hairpin" in kinds and (pin := _hairpin(node, measure)):
-                    pins.append(pin)
-        ends = [line[2] for staff in system.iter(f"{_SVG}g") if "staff" in _classes(staff)
-                for p in staff.findall(f"{_SVG}path") if (line := _line(p)) and line[1] == line[3]]
-        staff_end = max(ends, default=math.inf)
-        for pin in sorted(pins, key=lambda one: one["box"][0]):
-            changed = _after_its_dynamic(pin, dynams, pins, staff_end) or changed
-    return changed
+    pin["moved"] = True
 
 
 def _meets(a: list[float], b: list[float]) -> bool:
     return a[1] <= b[3] and b[1] <= a[3]
 
 
-def _after_its_dynamic(pin: dict, dynams: list[dict], pins: list[dict], staff_end: float) -> bool:
+def hairpins_after_dynamics(svg: str) -> str:
+    """The page with each hairpin that Verovio drew through the dynamic at
+    its start begun a quarter of a space after the dynamic, as Verovio
+    begins one with room.  It is a space long at least, Verovio's own
+    shortest: where that runs past its end it is lengthened to the right,
+    and where that would run into the next dynamic or hairpin (or off the
+    staff) the dynamic is moved left instead, by half its width at most.
+    Where two dynamics already stand on one another nothing is moved.  Only
+    where the two are drawn changes, never the music; a page with nothing to
+    move is handed back as it came."""
+    if 'class="hairpin"' not in svg or 'class="dynam"' not in svg:
+        return svg
+    dynams, pins = [], []
+    for found in _MARKED.finditer(svg):
+        if found.group(1) == "dynam":
+            if drawn := _dynamic_drawn(found.group(2)):
+                dynams.append({"at": found.start(2), "box": drawn[0], "space": drawn[1], "moved": 0.0})
+        elif pin := _hairpin_drawn(found.group(2)):
+            pins.append({**pin, "span": found.span(2)})
+    if not dynams or not pins:
+        return svg
+    staff = None
+
+    def staff_end(band: list[float], space: float) -> float:
+        nonlocal staff
+        if staff is None:
+            staff = [(float(x2), float(y)) for _x1, y, x2 in _LINE_ACROSS.findall(svg)]
+        near = [x2 for x2, y in staff if abs(y - (band[1] + band[3]) / 2) <= 8 * space]
+        return max(near, default=math.inf)
+
+    changed = False
+    for pin in sorted(pins, key=lambda one: one["box"][0]):
+        changed = _after_its_dynamic(pin, dynams, pins, staff_end) or changed
+    if not changed:
+        return svg
+    edits = []
+    for pin in pins:
+        if pin["moved"]:
+            start, stop = pin["span"]
+            lines, rings = iter(pin["lines"]), iter(pin["rings"])
+            body = _POINTS.sub(lambda _m: 'points="' + " ".join(f"{x:g},{y:g}" for x, y in next(lines)) + ' "',
+                               svg[start:stop])
+            body = re.sub(r'(<ellipse\b[^>]*?\bcx=")(-?[\d.]+)', lambda m: f"{m.group(1)}{next(rings)[0]:g}", body)
+            edits.append((start, stop, body))
+    for one in dynams:
+        if one["moved"]:
+            # (the dynamic's own group: the transform goes on its opening tag)
+            tag = svg.rindex('class="dynam"', 0, one["at"]) + len('class="dynam"')
+            edits.append((tag, tag, f' transform="translate({one["moved"]:g} 0)"'))
+    out, last = [], 0
+    for start, stop, text in sorted(edits):
+        out += [svg[last:start], text]
+        last = stop
+    return "".join(out) + svg[last:]
+
+
+def _after_its_dynamic(pin: dict, dynams: list[dict], pins: list[dict], staff_end) -> bool:
     band = pin["box"]
     left, right = band[0], band[2]
-    unit = _space(pin["measure"], (band[1] + band[3]) / 2) / 2
     start = next((one for one in dynams if _meets(one["box"], band)
-                  and one["box"][0] <= left + unit and one["box"][2] > left), None)
+                  and one["box"][0] <= left + one["space"] / 2 and one["box"][2] > left), None)
     if start is None:
         return False
+    unit = start["space"] / 2
     box = start["box"]
     others = [one for one in dynams if one is not start and _meets(one["box"], band)]
     if any(one["box"][0] < box[2] and box[0] < one["box"][2] for one in others):
@@ -1052,7 +1084,8 @@ def _after_its_dynamic(pin: dict, dynams: list[dict], pins: list[dict], staff_en
     begin = box[2] + unit / 2
     # What it may not run into: the next dynamic or hairpin beside it, and
     # the end of the staff.
-    limit = min([staff_end] + [one["box"][0] - unit / 2 for one in others if one["box"][0] > box[0]]
+    limit = min([staff_end(band, start["space"])]
+                + [one["box"][0] - unit / 2 for one in others if one["box"][0] > box[0]]
                 + [one["box"][0] - unit / 2 for one in pins
                    if one is not pin and one["box"][0] > left and _meets(one["box"], band)])
     end = min(max(right, begin + 2 * unit), limit)
@@ -1068,8 +1101,7 @@ def _after_its_dynamic(pin: dict, dynams: list[dict], pins: list[dict], staff_en
         short = min(short, (box[2] - box[0]) / 2, max(0.0, box[0] - floor))
         if end - (begin - short) < unit:
             return False
-        node = start["node"]
-        node.set("transform", f"translate({-short:g} 0) {node.get('transform', '')}".strip())
+        start["moved"] -= short
         begin -= short
         box[0] -= short
         box[2] -= short
@@ -1151,8 +1183,6 @@ def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
     music, signs = repeats_apart(musicxml, said)
     music, one_line = five_for_one(for_verovio(music))
     music, rolls = cue_rolls(music)
-    boxed = "<wedge" in music and "<dynamics" in music
-    made.setOptions({"svgBoundingBoxes": boxed})
     if not made.loadData(music):
         raise ValueError("The reading could not be drawn.")
 
@@ -1164,7 +1194,7 @@ def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
             following = next((name for name in _BAR_ID.findall(music)
                               if made.getPageWithElement(name) == most + 1), None)
             drawn.append(f'<svg><g id="{following}"/></svg>' if following else made.renderToSVG(most + 1))
-        return [hairpins_after_dynamics(svg) for svg in drawn] if boxed else drawn
+        return [hairpins_after_dynamics(svg) for svg in drawn]
 
     pages = render_all()
     fewer = without_lines_undrawn(made, music, pages)
