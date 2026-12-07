@@ -1,22 +1,29 @@
 <script lang="ts">
   // The viewer's settings at one level: common, one set list, or one piece.
-  // Every row shows the value in force at this level and says where it comes
-  // from; a value set here can be given back to the level above with one tap.
-  import { RotateCcw } from "@lucide/svelte";
+  // Every row shows the value in force at this level and says in words where
+  // it comes from: set here, or from common or the set list.  A value set at a
+  // set list or a piece has an inherit button that names where the value will
+  // come from instead.  At common there is nothing above to inherit from, and
+  // a value stays as it was chosen.
   import {
-    allWords, CHOICES, HEAD_KINDS, HEAD_PRESETS, headKeys, headPlaced, headRows, KEYS, LEVEL_NAMES, ownSheet, presetValues, rowAt,
-    type AllPrefs, type HeadKind, type Key, type Level, type Overrides, type Prefs, type Scope,
+    allWords, CHOICES, HEAD_KINDS, HEAD_PRESETS, headKeys, headPlaced, headRows, inheritAll, KEYS, levelOf, levelRows, ownSheet, ownWords,
+    presetValues, shadowOf, sourceOf, type AllPrefs, type Context, type HeadKind, type Key, type Overrides, type Prefs, type Scope,
   } from "../../lib/prefs";
 
-  let { all, scope, context = {}, onset, onsetmany, onpreview, compact = false }: {
-    all: AllPrefs; scope: Scope; context?: { setlist?: string | null; piece?: string | null };
+  let { all, scope, context = {}, onset, onsetmany, onpreview }: {
+    all: AllPrefs; scope: Scope; context?: Context;
     onset: (key: Key, value: Prefs[Key] | undefined) => void;
     onsetmany?: (values: Overrides) => void;
-    onpreview?: (key: Key, value: Prefs[Key] | null) => void; compact?: boolean;
+    onpreview?: (key: Key, value: Prefs[Key] | null) => void;
   } = $props();
 
   const own = ownSheet();
   const ratio = (s: { width: number; height: number }) => `${Math.round((160 * s.width) / s.height) / 10}:16`;
+
+  // A row is a toggle where the setting is yes or no, a segmented control
+  // where its few values fit side by side, a list where they do not.
+  type Row = { key: Key; label: string; hint?: string; list?: boolean; options?: [string, string][]; when?: (at: (key: Key) => unknown) => boolean };
+  type Group = { name: string; note?: string; head?: boolean; words?: boolean; rows: Row[] };
 
   // The head of the first page: one text is adjusted at a time, and a small
   // picture of the head shows where everything stands at this level.
@@ -28,6 +35,10 @@
   const headRowsOf = (kind: HeadKind): Row[] => {
     const k = headKeys(kind), mine = () => headKind === kind;
     return [
+      { key: k.show, label: `${HEAD_NAMES[kind]}: shown`, when: mine,
+        hint: kind === "part" ? "The name at the top left of the first page. The name beside the first staff stays." : undefined },
+      ...(kind === "part" ? [{ key: "instruments" as Key, label: "Several instruments", options: [["lines", "One on each line"], ["comma", "On one line"]] as [string, string][],
+        hint: "Where the part's name lists more than one, with commas between.", when: (at: (key: Key) => unknown) => mine() && at("showPart") === true }] : []),
       { key: k.at, label: `${HEAD_NAMES[kind]}: across the page`, options: places, when: mine },
       { key: k.row, label: `${HEAD_NAMES[kind]}: line`, options: lines, when: mine,
         hint: "Two texts at the same place on a line go under each other." },
@@ -35,208 +46,266 @@
     ];
   };
 
-  type Row = { key: Key; label: string; hint?: string; list?: boolean; options?: [string, string][]; when?: (at: (key: Key) => unknown) => boolean };
-  const groups: { name: string; head?: boolean; words?: boolean; rows: Row[] }[] = [
+  // The most used first: how pages are laid out and turned, then their
+  // colours, then what is printed on the reading, then the rest.
+  const groups: Group[] = [
+    { name: "Layout", rows: [
+      { key: "surface", label: "A piece opens on", options: [["last", "As last time"], ["score", "The reading"], ["scan", "The original"]],
+        hint: "As last time is what this device showed it as. A piece with only one of the two opens on what it has." },
+      { key: "two", label: "Two pages when lying down", hint: "Side by side, when the screen is wider than it is tall." },
+      { key: "fit", label: "Fit", options: [["page", "Whole page"], ["width", "Page width"]] },
+      { key: "profile", label: "Paper shape", list: true,
+        options: [["10x16", "10:16"], ["9x16", "9:16"], ["3x4", "3:4"], ["page", "A4"], ["letter", "Letter"], ["wide", "16:10, lying down"], ["screen", own ? `Each device's own screen (here ${ratio(own)})` : "Each device's own screen (A4 on a computer)"], ["window", "Dynamic"]],
+        hint: "The reading only. A shape gives the same pages on every device, whichever way it is held. Dynamic lays the pages out again for the space there is." },
+      { key: "print", label: "Print size", options: [["normal", "Normal"], ["large", "Large"]], hint: "The reading only. Large is 1.4 times the size, with fewer bars on a page." },
+      { key: "margin", label: "Margin", options: [["none", "None"], ["small", "Small"], ["large", "Large"]] },
+    ] },
     { name: "Turning the page", rows: [
       { key: "turnBy", label: "A page is turned by", options: [["both", "Tap or drag"], ["tap", "Tap"], ["drag", "Drag"]],
         hint: "A pedal and the keys always turn." },
       { key: "zones", label: "A tap turns", options: [["edges", "At the sides"], ["right", "Right half"], ["bottom", "At the bottom"]],
-        hint: "Sides: the right 30% goes on, the left 30% back. Right half: the whole right half goes on, the left edge back. Bottom: the bottom third goes on, the left side above it back. Anywhere else shows the bar.",
+        hint: "Sides: the right 30% goes on, the left 30% back. Right half: the right half goes on, the left edge back. Bottom: the bottom third goes on, the left side above it back. Anywhere else shows the bar.",
         when: (at) => at("turnBy") !== "drag" },
       { key: "step", label: "A turn moves", options: [["page", "A screenful"], ["part", "Part of a page"], ["one", "One page of two"]],
         hint: "Part of a page: the top of the next page is laid over this one first, so the bottom can still be read. One page of two: side by side, the right page moves to the left." },
       { key: "part", label: "How much of the next page", hint: "The dashed line shows where it cuts.", when: (at) => at("step") === "part" },
-      { key: "snap", label: "Cut between two lines of music", options: [["true", "Yes"], ["false", "Exactly there"]],
-        hint: "On the reading the cut moves a little, up to an eighth of a page, to miss the staves. On the original nothing knows where the staves are and the cut is exactly where it was set.",
+      { key: "snap", label: "Cut between two lines of music",
+        hint: "On the reading the cut moves up to an eighth of a page to miss the staves. Off, and on the original, it is exactly where it was set.",
         when: (at) => at("step") === "part" },
       { key: "animation", label: "A turn is shown", options: [["none", "At once"], ["slide", "Sliding"], ["fade", "Fading"]],
-        hint: "At once is the fastest. Sliding follows a finger that drags. Either animation takes about a sixth of a second before the new page stands still." },
+        hint: "At once is the fastest. Sliding follows a finger that drags. Either animation takes about a sixth of a second." },
     ] },
-    { name: "Paper and margins", rows: [
+    { name: "Pedal and keys", rows: [
+      { key: "keys", label: "Keys that turn", list: true,
+        options: [["all", "All of them"], ["pages", "Page Up and Page Down"], ["sideways", "Left and right arrows"], ["updown", "Up and down arrows"], ["space", "Space and Backspace"]],
+        hint: "A pedal is a keyboard with two keys. All of them: either pair of arrows, Page Up and Down, Space, Enter and Backspace." },
+      { key: "keysSwap", label: "Swap the two keys", hint: "The key that goes on goes back, for a pedal that stands the other way round." },
+    ] },
+    { name: "Paper and colours", rows: [
       { key: "paper", label: "Paper", options: [["white", "White"], ["warm", "Warm"], ["night", "Night"]] },
       { key: "surround", label: "Around the paper", options: [["theme", "As the app"], ["black", "Black"], ["paper", "As the paper"], ["custom", "A colour"]] },
       { key: "surroundColour", label: "That colour", when: (at) => at("surround") === "custom" },
-      { key: "margin", label: "Margin", options: [["none", "None"], ["small", "Small"], ["large", "Large"]] },
     ] },
-    { name: "What is shown", rows: [
-      { key: "surface", label: "A piece opens on", options: [["last", "As last time"], ["score", "The reading"], ["scan", "The original"]],
-        hint: "As last time is what this device showed it as. A piece with only one of the two opens on what it has." },
-      { key: "two", label: "Lying down", options: [["true", "Two pages"], ["false", "One page"]], hint: "Two pages side by side when the screen is wider than it is tall." },
-      { key: "fit", label: "Fit", options: [["page", "Whole page"], ["width", "Page width"]] },
-      { key: "profile", label: "Paper shape", list: true,
-        options: [["10x16", "10:16"], ["9x16", "9:16"], ["3x4", "3:4"], ["page", "A4"], ["letter", "Letter"], ["wide", "16:10, lying down"], ["screen", own ? `Each device's own screen (here ${ratio(own)})` : "Each device's own screen (A4 on a computer)"], ["window", "Dynamic"]],
-        hint: "The reading only. A shape gives the same pages on every device, whichever way it is held. Each device's own screen differs from one device to the next. Dynamic lays the pages out again for the space there is, also when the device is turned." },
-      { key: "print", label: "Print size", options: [["normal", "Normal"], ["large", "Large"]], hint: "The reading only. Large is 1.4 times the size, with fewer bars on a page." },
-      { key: "doubts", label: "Mark doubtful bars", options: [["true", "Yes"], ["false", "No"]], hint: "Bars with a doubt still open, on the reading." },
-    ] },
-    { name: "Printed round the music", rows: [
-      { key: "showTitle", label: "Title", options: [["true", "Shown"], ["false", "Hidden"]],
-        hint: "On the reading only, as all of these. The original shows what it prints." },
-      { key: "showSubtitle", label: "Subtitle", options: [["true", "Shown"], ["false", "Hidden"]] },
-      { key: "showComposer", label: "Composer", options: [["true", "Shown"], ["false", "Hidden"]] },
-      { key: "showArranger", label: "Arranger", options: [["true", "Shown"], ["false", "Hidden"]] },
-      { key: "showPart", label: "Instrument or part name", options: [["true", "Shown"], ["false", "Hidden"]], hint: "The name at the top left of the first page. The name beside the first staff stays." },
-      { key: "instruments", label: "Several instruments", options: [["lines", "One on each line"], ["comma", "On one line"]],
-        hint: "Where the part's name lists more than one, with commas between.", when: (at) => at("showPart") === true },
-      { key: "showMovement", label: "Movement titles", options: [["true", "Shown"], ["false", "Hidden"]] },
-      { key: "rests", label: "Empty bars in a row", options: [["source", "As in the piece"], ["joined", "One multi-bar rest"]],
-        hint: "One multi-bar rest: two or more empty bars after one another are printed as one sign with their number over it. A rehearsal mark, a repeat or another time signature begins a new one." },
-      { key: "restStyle", label: "Multi-bar rests", options: [["bar", "A bar with the number"], ["signs", "Rest signs"]],
-        hint: "A bar with the number: a thick line with how many bars over it, however long the rest. Rest signs: a rest of two, three or four bars is drawn with the small blocks between the staff lines, and a longer one as the bar." },
-      { key: "movements", label: "A movement starts", options: [["source", "As in the piece"], ["page", "On a new page"], ["run", "On the same page"]],
-        hint: "As in the piece: on a new page where the piece itself turns the page there. A piece that does not say where its movements are is printed the same whichever is chosen." },
-    ] },
-    { name: "Words beside the music", words: true, rows: [
-      { key: "showTempo", label: "Tempos", options: [["true", "Shown"], ["false", "Hidden"]],
-        hint: "Tempo words, metronome marks, rit. and accel. On the reading only, as all of these." },
-      { key: "showExpression", label: "How to play", options: [["true", "Shown"], ["false", "Hidden"]],
-        hint: "Every other word over or under the staff. D.C., D.S., Fine and Coda are always shown, and so are rehearsal letters and dynamics." },
-      { key: "showInstrument", label: "Changes of instrument", options: [["true", "Shown"], ["false", "Hidden"]] },
+    { name: "Headings", head: true, note: "On the reading only. The original shows what it prints.", rows: HEAD_KINDS.flatMap(headRowsOf) },
+    { name: "Words beside the music", words: true, note: "On the reading only. D.C., D.S., Fine, Coda, rehearsal letters and dynamics are always shown.", rows: [
+      { key: "showTempo", label: "Tempos", hint: "Tempo words, metronome marks, rit. and accel." },
+      { key: "showExpression", label: "How to play", hint: "Every other word over or under the staff." },
+      { key: "showInstrument", label: "Changes of instrument" },
       { key: "texts", label: "They stand", options: [["printed", "As in the piece"], ["above", "Above the staff"], ["below", "Below the staff"]],
         hint: "How to play and changes of instrument. A tempo always stands above.",
         when: (at) => at("showExpression") === true || at("showInstrument") === true },
     ] },
-    { name: "Where the headings are put", head: true, rows: HEAD_KINDS.flatMap(headRowsOf) },
-    { name: "Set lists", rows: [
-      { key: "card", label: "A card before each piece", options: [["true", "Yes"], ["false", "No"]],
-        hint: "The card shows the next piece's title and its note, and costs one turn. A piece with nothing to show always gets one." },
+    { name: "Rests and movements", note: "On the reading only.", rows: [
+      { key: "rests", label: "Empty bars in a row", options: [["source", "As in the piece"], ["joined", "One multi-bar rest"]],
+        hint: "One multi-bar rest: empty bars after one another are one sign with their number over it. A rehearsal mark, a repeat or another time signature begins a new one." },
+      { key: "restStyle", label: "Multi-bar rests", options: [["bar", "A bar with the number"], ["signs", "Rest signs"]],
+        hint: "Rest signs: a rest of two, three or four bars is drawn with the small blocks between the staff lines, and a longer one as the bar." },
+      { key: "movements", label: "A movement starts", options: [["source", "As in the piece"], ["page", "On a new page"], ["run", "On the same page"]],
+        hint: "As in the piece: on a new page where the piece itself turns the page there." },
     ] },
-    { name: "Pedal and screen", rows: [
-      { key: "keys", label: "Keys that turn", options: [["all", "All of them"], ["pages", "Page Up / Down"], ["sideways", "← →"], ["updown", "↑ ↓"], ["space", "Space / Backspace"]],
-        hint: "A pedal is a keyboard with two keys. All of them: either arrow pair, Page Up and Down, Space, Enter and Backspace." },
-      { key: "keysSwap", label: "The two keys", options: [["false", "As they are"], ["true", "Swapped"]], hint: "Swapped: the key that goes on goes back, for a pedal that stands the other way round." },
-      { key: "awake", label: "Keep the screen on", options: [["true", "Yes"], ["false", "No"]] },
+    { name: "On the stand", rows: [
+      { key: "doubts", label: "Mark doubtful bars", hint: "Bars with a doubt still open, on the reading." },
+      { key: "card", label: "A card before each piece in a set list",
+        hint: "It shows the next piece's title and its note, and costs one turn. A piece with nothing to show always gets one." },
+      { key: "awake", label: "Keep the screen on" },
     ] },
   ];
 
-  const at = (key: Key) => rowAt(all, scope, key, context);
-  const valueAt = (key: Key) => at(key).value;
+  // Every row's value and source, worked out once each time a setting changes.
+  const rows = $derived(levelRows(all, scope, context));
+  const valueAt = (key: Key) => rows[key].value;
   const isBool = (key: Key) => (CHOICES[key] as unknown) === "bool";
   function pick(key: Key, raw: string) {
     onset(key, (isBool(key) ? raw === "true" : raw) as Prefs[Key]);
   }
-  const fromText = (level: Level) => (level === "built-in" || level === "common" ? "From common" : `From ${LEVEL_NAMES[level]}`);
-  const backText = (level: Level) => (scope.level === "common" ? "Built-in again" : level === "setlist" ? "Use the set list's again" : "Use common again");
-  // The head as this level has it: every setting's value in force here.
-  const shownHere = $derived(Object.fromEntries(KEYS.map((key) => [key, rowAt(all, scope, key, context).value])) as unknown as Prefs);
-  const preview = $derived(headRows(shownHere));
-  const placed = $derived(headPlaced(shownHere));
-  const preset = (name: keyof typeof HEAD_PRESETS) => many(presetValues(name));
   function many(values: Overrides) {
     if (onsetmany) onsetmany(values);
     else for (const [key, value] of Object.entries(values)) onset(key as Key, value as Prefs[Key]);
   }
-  const hereText = $derived(scope.level === "common" ? "Changed" : scope.level === "setlist" ? "Set for this set list" : "Set for this piece");
+
+  // The level as a whole: how much it sets, and inheriting all of it.
+  const level = $derived(ownWords(scope.level, rows));
+  function inheritEverything() {
+    const say = `${level.inherit}? The ${level.count} settings set here are taken away.`;
+    if (level.count > 1 && !confirm(say)) return;
+    many(inheritAll(levelOf(all, scope)));
+  }
+
+  // The head as this level has it: every setting's value in force here.
+  const shownHere = $derived(Object.fromEntries(KEYS.map((key) => [key, rows[key].value])) as unknown as Prefs);
+  const preview = $derived(headRows(shownHere));
+  const placed = $derived(headPlaced(shownHere));
+  const setHere = (kind: HeadKind) => Object.values(headKeys(kind)).some((key) => rows[key].here) || (kind === "part" && rows.instruments.here);
+  const preset = (name: keyof typeof HEAD_PRESETS) => many(presetValues(name));
 </script>
 
-<div class="prefs" class:compact data-scope={scope.level}>
+<div class="prefs" data-scope={scope.level}>
+  {#if scope.level !== "common"}
+    <div class="level" data-own={level.count}>
+      <span>{level.says}</span>
+      {#if level.inherit}<button class="small" data-inherit-all onclick={inheritEverything}>{level.inherit}</button>{/if}
+    </div>
+  {/if}
   {#each groups as group (group.name)}
-    {@const rows = group.rows.filter((r) => !r.when || r.when(valueAt))}
-    {#if rows.length}
-      <div class="eyebrow">{group.name}</div>
-      {#if group.head}
-        <div class="headbox">
-          <div class="head" data-head-preview data-lines={preview.length} data-placed={placed} aria-label="The head of the first page as it is set here">
-            {#each preview as row, n (n)}
-              <div class="hline">
-                {#each ["left", "centre", "right"] as const as side (side)}
-                  <div class="hcell {side}">
-                    {#each row.filter((i) => i.at === side) as item (item.kind)}
-                      <button class="htext" class:on={headKind === item.kind} data-kind={item.kind} data-at={item.at} data-line={n + 1}
-                        style:font-size="{(11 * item.lines).toFixed(1)}px" onclick={() => (headKind = item.kind)}>{HEAD_NAMES[item.kind]}</button>
-                    {/each}
-                  </div>
-                {/each}
-              </div>
-            {/each}
-            {#if !preview.length}<div class="hnone">Every heading is hidden.</div>{/if}
-            <div class="hstaff" aria-hidden="true"></div>
+    {@const shown = group.rows.filter((r) => !r.when || r.when(valueAt))}
+    {#if shown.length}
+      <section class="group" data-group={group.name}>
+        <div class="eyebrow">{group.name}</div>
+        {#if group.note}<p class="note">{group.note}</p>{/if}
+        {#if group.head}
+          <div class="headbox">
+            <div class="head" data-head-preview data-lines={preview.length} data-placed={placed} aria-label="The head of the first page as it is set here">
+              {#each preview as line, n (n)}
+                <div class="hline">
+                  {#each ["left", "centre", "right"] as const as side (side)}
+                    <div class="hcell {side}">
+                      {#each line.filter((i) => i.at === side) as item (item.kind)}
+                        <button class="htext" class:on={headKind === item.kind} data-kind={item.kind} data-at={item.at} data-line={n + 1}
+                          style:font-size="{(11 * item.lines).toFixed(1)}px" onclick={() => (headKind = item.kind)}>{HEAD_NAMES[item.kind]}</button>
+                      {/each}
+                    </div>
+                  {/each}
+                </div>
+              {/each}
+              {#if !preview.length}<div class="hnone">Every heading is hidden.</div>{/if}
+              <div class="hstaff" aria-hidden="true"></div>
+            </div>
+            <p class="note">{placed ? "The first page of the reading is drawn like this." : "Nothing is placed: the first page is drawn as the piece has it, usually like this."} Tap a text, or choose one below, to change it.</p>
+            <div class="presets">
+              <span class="note">Start from</span>
+              {#each Object.entries(HEAD_PRESETS) as [id, one] (id)}
+                <button class="small" data-preset={id} title={one.hint} onclick={() => preset(id as keyof typeof HEAD_PRESETS)}>{one.name}</button>
+              {/each}
+            </div>
+            <div class="seg kinds" role="group" aria-label="The text to change">
+              {#each HEAD_KINDS as kind (kind)}
+                <button class:on={headKind === kind} aria-pressed={headKind === kind} data-head-kind={kind} onclick={() => (headKind = kind)}
+                  title={setHere(kind) ? "Something of it is set at this level." : undefined}>{HEAD_NAMES[kind]}{#if setHere(kind)}<span class="dot set" aria-hidden="true"></span>{/if}</button>
+              {/each}
+            </div>
           </div>
-          <p class="hint">{placed ? "The first page of the reading is drawn like this." : "Nothing is placed: the first page is drawn as the piece has it, which is usually like this."} Tap a text to adjust it.</p>
+        {/if}
+        {#if group.words}
           <div class="presets">
-            {#each Object.entries(HEAD_PRESETS) as [id, one] (id)}
-              <button class="back" data-preset={id} title={one.hint} onclick={() => preset(id as keyof typeof HEAD_PRESETS)}>{one.name}</button>
-            {/each}
+            <button class="small" data-words="all" onclick={() => many(allWords(true))}>Show all</button>
+            <button class="small" data-words="none" onclick={() => many(allWords(false))}>Hide all</button>
           </div>
-          <div class="seg kinds" role="group" aria-label="The text to adjust">
-            {#each HEAD_KINDS as kind (kind)}
-              <button class:on={headKind === kind} aria-pressed={headKind === kind} data-head-kind={kind} onclick={() => (headKind = kind)}>{HEAD_NAMES[kind]}</button>
-            {/each}
-          </div>
-        </div>
-      {/if}
-      {#if group.words}
-        <div class="presets">
-          <button class="back" data-words="all" onclick={() => many(allWords(true))}>Show all</button>
-          <button class="back" data-words="none" onclick={() => many(allWords(false))}>Hide all</button>
-        </div>
-      {/if}
-      {#each rows as row (row.key)}
-        {@const now = at(row.key)}
-        <div class="row" data-setting={row.key} data-here={now.here} data-value={String(now.value)}>
-          <div class="what">
-            <div class="title">{row.label}</div>
-            {#if row.hint}<div class="hint">{row.hint}</div>{/if}
-          </div>
-          <div class="ctl">
-            {#if row.key === "part"}
-              <input type="range" min="30" max="70" step="5" value={now.value as number} aria-label={row.label}
-                oninput={(e) => onpreview?.(row.key, Number(e.currentTarget.value))}
-                onchange={(e) => { onpreview?.(row.key, null); onset(row.key, Number(e.currentTarget.value)); }} />
-              <output class="figure">{now.value}%</output>
-            {:else if row.key === "surroundColour"}
-              <input type="color" value={now.value as string} aria-label={row.label} onchange={(e) => onset(row.key, e.currentTarget.value)} />
-              <output class="figure">{now.value}</output>
-            {:else if row.options && row.list}
-              <select class="field list" value={String(now.value)} aria-label={row.label} onchange={(e) => pick(row.key, e.currentTarget.value)}>
-                {#each row.options as [value, name] (value)}<option {value}>{name}</option>{/each}
-              </select>
-            {:else if row.options}
-              <div class="seg" role="group" aria-label={row.label}>
-                {#each row.options as [value, name] (value)}
-                  <button class:on={String(now.value) === value} aria-pressed={String(now.value) === value} onclick={() => pick(row.key, value)}>{name}</button>
-                {/each}
+        {/if}
+        {#each shown as row (row.key)}
+          {@const now = rows[row.key]}
+          {@const source = sourceOf(scope.level, now)}
+          {@const shadow = shadowOf(now.shadowed)}
+          {@const toggle = isBool(row.key) && !row.options}
+          <div class="row" class:toggle class:bare={!shadow && !row.hint} data-setting={row.key} data-here={now.here} data-value={String(now.value)}>
+            <div class="what">
+              <span class="title" id="pref-{row.key}">{row.label}</span>
+              <span class="src" class:here={source.here} data-source={source.says}>{#if source.here}<span class="dot" aria-hidden="true"></span>{/if}{source.says}</span>
+              {#if source.inherit}
+                <button class="small inherit" data-inherit onclick={() => onset(row.key, undefined)}
+                  title="Take this away from {scope.level === 'piece' ? 'this piece' : 'this set list'}, so it follows {source.inherit.replace('Inherit from ', '')} again.">{source.inherit}</button>
+              {/if}
+            </div>
+            <div class="ctl">
+              {#if toggle}
+                <button class="switch" role="switch" aria-checked={now.value === true} aria-labelledby="pref-{row.key}"
+                  onclick={() => onset(row.key, !now.value)}><span class="pill"></span></button>
+              {:else if row.key === "part"}
+                <input type="range" min="30" max="70" step="5" value={now.value as number} aria-labelledby="pref-{row.key}"
+                  oninput={(e) => onpreview?.(row.key, Number(e.currentTarget.value))}
+                  onchange={(e) => { onpreview?.(row.key, null); onset(row.key, Number(e.currentTarget.value)); }} />
+                <output class="figure">{now.value}%</output>
+              {:else if row.key === "surroundColour"}
+                <input type="color" value={now.value as string} aria-labelledby="pref-{row.key}" onchange={(e) => onset(row.key, e.currentTarget.value)} />
+                <output class="figure">{now.value}</output>
+              {:else if row.options && row.list}
+                <select class="field list" value={String(now.value)} aria-labelledby="pref-{row.key}" onchange={(e) => pick(row.key, e.currentTarget.value)}>
+                  {#each row.options as [value, name] (value)}<option {value}>{name}</option>{/each}
+                </select>
+              {:else if row.options}
+                <div class="seg" role="group" aria-labelledby="pref-{row.key}">
+                  {#each row.options as [value, name] (value)}
+                    <button class:on={String(now.value) === value} aria-pressed={String(now.value) === value} onclick={() => pick(row.key, value)}>{name}</button>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+            {#if shadow || row.hint}
+              <div class="notes">
+                {#if shadow}<div class="shadow">{shadow}</div>{/if}
+                {#if row.hint}<div class="hint">{row.hint}</div>{/if}
               </div>
             {/if}
           </div>
-          <div class="src">
-            {#if now.here}
-              <span class="here">{hereText}</span>
-              <button class="back" onclick={() => onset(row.key, undefined)}><RotateCcw size={15} strokeWidth={1.75} />{backText(now.otherwise)}</button>
-            {:else if scope.level !== "common"}
-              <span>{fromText(now.otherwise)}</span>
-            {/if}
-            {#if now.shadowed}
-              <span class="shadow">{now.shadowed === "piece" ? "This piece has its own" : "This set list has its own"}, so this does not show here.</span>
-            {/if}
-          </div>
-        </div>
-      {/each}
+        {/each}
+      </section>
     {/if}
   {/each}
 </div>
 
 <style>
-  .prefs { display: flex; flex-direction: column; }
-  .eyebrow { margin-top: var(--s4); }
-  .eyebrow:first-child { margin-top: 0; }
-  .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px var(--s4); align-items: center;
-    padding: var(--s3) 0; border-bottom: 1px solid var(--line-soft); }
-  .compact .row { grid-template-columns: minmax(0, 1fr); }
-  .what { min-width: 0; }
+  /* Laid out by its own width, not the window's: the same rows are a page in
+     Settings and a sheet about 380 px wide over the music in Play. */
+  .prefs { display: flex; flex-direction: column; gap: var(--s4); container-type: inline-size; }
+  .group { display: flex; flex-direction: column; }
+  .group + .group { border-top: 1px solid var(--line-soft); padding-top: var(--s3); }
+  .eyebrow { margin-bottom: var(--s1); }
+  .note { margin: 0 0 var(--s1); font-size: var(--text-small); color: var(--text-dim); }
+
+  .level { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s3); color: var(--text-muted); font-size: var(--text-control); }
+
+  /* One setting.  Narrow: the name and where its value comes from on one
+     line, the control under it (a toggle beside it), the notes last.  Wide:
+     the control at the right of the name. */
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "what what" "ctl ctl" "notes notes";
+    gap: var(--s1) var(--s3); align-items: center; padding: var(--s2) 0; border-bottom: 1px solid var(--line-soft); min-height: var(--h-nav); }
+  .row:last-child { border-bottom: 0; }
+  .row.toggle { grid-template-areas: "what ctl" "notes notes"; }
+  .row.toggle.bare { grid-template-areas: "what ctl"; }
+  @container (min-width: 560px) {
+    .row, .row.toggle { grid-template-areas: "what ctl" "notes ctl"; }
+    .row.bare { grid-template-areas: "what ctl"; }
+  }
+  .what { grid-area: what; display: flex; align-items: center; flex-wrap: wrap; gap: var(--s1) var(--s2); min-width: 0; }
+  .ctl { grid-area: ctl; display: flex; align-items: center; gap: var(--s2); min-width: 0; max-width: 100%; justify-self: stretch; }
+  .row.toggle .ctl { justify-self: end; }
+  @container (min-width: 560px) { .ctl { justify-self: end; } }
+  .notes { grid-area: notes; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .title { color: var(--text-strong); font-size: var(--text-control); }
-  .hint { font-size: var(--text-small); color: var(--text-dim); margin-top: 2px; }
-  .ctl { display: flex; align-items: center; gap: var(--s2); min-width: 0; justify-self: end; max-width: 100%; }
-  .compact .ctl { justify-self: start; }
-  .list { min-height: 44px; max-width: 100%; }
-  .seg { flex-wrap: wrap; max-width: 100%; }
-  .seg button { min-height: 44px; padding: 0 14px; font-size: var(--text-control); }
-  input[type="range"] { width: min(220px, 50vw); height: 44px; accent-color: var(--accent); }
-  input[type="color"] { width: 56px; height: 44px; padding: 2px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--field); cursor: pointer; }
+  .hint { font-size: var(--text-small); color: var(--text-dim); }
+  .shadow { font-size: var(--text-small); color: var(--caution); }
+
+  /* Where the value comes from, always in words.  Set at this level: a filled
+     tag with a small accent mark.  Inherited or built in: plain dim words. */
+  .src { display: inline-flex; align-items: center; gap: var(--s1); font-size: var(--text-small); color: var(--text-dim); white-space: nowrap; }
+  .src.here { padding: 0 var(--s2); border: 1px solid var(--line); border-radius: var(--r-tight); background: var(--prefs-selected, var(--control)); color: var(--text-strong); }
+  .dot { background: var(--accent); }
+
+  /* The controls. */
+  .seg { display: flex; flex-wrap: wrap; flex: 1 1 auto; max-width: 100%; }
+  .seg button { flex: 1 1 auto; min-height: var(--h-button); padding: 0 var(--s3); font-size: var(--text-control); }
+  @container (min-width: 560px) { .seg { flex: 0 1 auto; } .seg button { flex: 0 1 auto; } }
+  .seg button.on { background: var(--prefs-selected, var(--control)); }
+  .list { height: auto; min-height: var(--h-field); max-width: 100%; }
+  @container (min-width: 560px) { .list { width: auto; } }
+  input[type="range"] { flex: 1; min-width: 0; max-width: calc(6 * var(--h-nav)); height: var(--h-button); accent-color: var(--accent); }
+  input[type="color"] { width: calc(1.5 * var(--h-button)); height: var(--h-button); padding: 2px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--field); cursor: pointer; }
   .figure { font-family: var(--font-figure); font-size: var(--text-small); color: var(--text-muted); min-width: 4ch; }
-  .src { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--s2) var(--s3); flex-wrap: wrap; font-size: var(--text-small); color: var(--text-dim); min-height: 0; }
-  .src:empty { display: none; }
-  .headbox { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s2) 0; }
+
+  /* A toggle (house style 7.8) in a button as tall as a control, so a finger
+     finds it. */
+  .switch { min-height: var(--h-button); padding: 0 var(--s1); border: 0; background: transparent; display: inline-flex; align-items: center; cursor: pointer; }
+  .pill { position: relative; width: calc(2 * var(--s4) - var(--s1)); height: var(--s4); border-radius: var(--s4); background: var(--rail); transition: background var(--t-hover) var(--ease); }
+  .pill::after { content: ""; position: absolute; top: 2px; left: 2px; width: calc(var(--s4) - 4px); height: calc(var(--s4) - 4px); border-radius: 50%;
+    background: var(--knob); box-shadow: var(--shadow-knob); transition: left var(--t-hover) var(--ease); }
+  .switch[aria-checked="true"] .pill { background: var(--accent); }
+  .switch[aria-checked="true"] .pill::after { left: calc(var(--s4) - var(--s1) + 2px); }
+
+  /* The small buttons: inherit, a preset, show or hide all. */
+  .small { display: inline-flex; align-items: center; min-height: var(--h-button); padding: 0 var(--s3); border: 1px solid var(--line); border-radius: var(--r-ctl);
+    background: transparent; color: var(--text); font: 500 var(--text-small) var(--font-ui); cursor: pointer; white-space: nowrap; }
+  :global(:where(html:not(.tablet))) .small:hover { background: var(--control-hover); }
+
+  .headbox { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s1) 0 var(--s2); }
   .head { background: #fff; color: #111; border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 10px 12px 0; max-width: 520px;
     font-family: Georgia, "Times New Roman", serif; }
   .hline { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; align-items: start; }
@@ -247,16 +316,16 @@
   .htext.on { outline: 2px solid var(--accent); }
   .hnone { font: var(--text-small) var(--font-ui); color: #666; }
   .hstaff { height: 22px; margin: 10px 0 8px; background: repeating-linear-gradient(to bottom, #333 0 1px, transparent 1px 5px); background-size: 100% 21px; background-repeat: no-repeat; }
-  .presets { display: flex; gap: var(--s2); flex-wrap: wrap; }
-  .eyebrow + .presets { margin-top: var(--s2); }
-  .kinds button { padding: 0 10px; }
-  .here { color: var(--accent-text, var(--text)); font-weight: 600; }
-  .shadow { color: var(--caution); }
-  .back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-ctl);
-    background: transparent; color: var(--text); font: 500 var(--text-small) var(--font-ui); cursor: pointer; }
-  :global(:where(html:not(.tablet))) .back:hover { background: var(--control-hover); }
-  @media (max-width: 700px) {
-    .row { grid-template-columns: minmax(0, 1fr); }
-    .ctl { justify-self: start; }
-  }
+  .presets { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+  .presets .note { margin: 0; }
+  .group > .presets { margin-bottom: var(--s1); }
+  .kinds { flex-wrap: wrap; }
+  .kinds button { flex: 1 1 auto; min-height: var(--h-button); padding: 0 var(--s2); font-size: var(--text-control); display: inline-flex; align-items: center; justify-content: center; gap: var(--s1); }
+  .kinds button.on { background: var(--prefs-selected, var(--control)); }
+
+  /* A finger needs taller targets than a pointer (house style 6.5). */
+  :global(html.tablet) .row { min-height: var(--h-nav); }
+  :global(html.tablet) .seg button, :global(html.tablet) .small, :global(html.tablet) .switch,
+  :global(html.tablet) .kinds button, :global(html.tablet) .list { min-height: var(--h-nav); }
+  :global(html.tablet) input[type="range"], :global(html.tablet) input[type="color"] { height: var(--h-nav); }
 </style>

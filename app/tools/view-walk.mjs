@@ -47,6 +47,19 @@ async function context(options) {
   return { made, page };
 }
 
+/** One setting's row set to a value: a list's entry or a segment by its name,
+ *  or a toggle to true or false (pressed only where it is not so already). */
+async function choose(row, label) {
+  const toggle = row.getByRole("switch");
+  if (typeof label === "boolean") {
+    if ((await toggle.getAttribute("aria-checked")) !== String(label)) await toggle.click();
+    return;
+  }
+  const list = row.locator("select");
+  if (await list.count()) await list.selectOption({ label });
+  else await row.getByRole("button", { name: label, exact: true }).click();
+}
+
 function tools(page) {
   const viewer = page.locator(".viewer");
   const shot = async (name) => {
@@ -88,12 +101,11 @@ function tools(page) {
     if (touch) await page.touchscreen.tap(size.width / 2, size.height / 2); else await page.mouse.click(size.width / 2, size.height / 2);
     await page.waitForSelector(".viewer .bar");
   };
-  // the settings panel inside the viewer: one row a setting, one button a value
+  // the settings panel inside the viewer: one row a setting, one button a
+  // value, or a toggle (given true or false) for a setting that is yes or no
   const row = (key) => page.locator(`.sheet [data-setting="${key}"]`);
   const setting = async (key, label) => {
-    const list = row(key).locator("select");
-    if (await list.count()) await list.selectOption({ label });
-    else await row(key).getByRole("button", { name: label, exact: true }).click();
+    await choose(row(key), label);
     await page.waitForTimeout(300);
   };
   const level = async (name) => { await page.locator(".sheet .levels button", { hasText: name }).click(); await page.waitForTimeout(150); };
@@ -139,7 +151,7 @@ function tools(page) {
   await page.locator('[aria-label="View settings"]').click();
   await t.shot("view-settings");
   await t.setting("profile", "A4");     // the same page whatever the window: what is counted below is on it
-  await t.setting("two", "One page");
+  await t.setting("two", false);
   await page.waitForFunction(() => document.querySelector(".viewer").dataset.print.startsWith("page"), null, { timeout: 10000 });
   await page.waitForFunction(() => document.querySelectorAll(".paper").length === 1, null, { timeout: 10000 }).catch(() => {});
   await t.shut();
@@ -307,9 +319,9 @@ function tools(page) {
   const high = await cutAt();
   check("30% of the page is cut higher, still within reach of a gap", high < middle && Math.abs(high - 0.3) <= 0.12, `at ${high}`);
   await t.shot("part-turn-30");
-  await t.setting("snap", "Exactly there");
+  await t.setting("snap", false);
   check("told to cut exactly there, it does", (await cutAt()) === 0.3, `at ${await cutAt()}`);
-  await t.setting("snap", "Yes");
+  await t.setting("snap", true);
   await t.row("part").locator("input").fill("50");
   await page.waitForTimeout(300);
   await t.shut();
@@ -455,7 +467,7 @@ function tools(page) {
   const list = await api(`/api/setlists/${setlist}`);
   const own = list.items[1].piece_id;                       // the piece that gets settings of its own
   const pick = async (key, label) => {
-    await page.locator(`[data-setting="${key}"]`).getByRole("button", { name: label, exact: true }).click();
+    await choose(page.locator(`[data-setting="${key}"]`), label);
     await page.waitForTimeout(350);
   };
 
@@ -477,7 +489,7 @@ function tools(page) {
   check("and is said to be set for this piece", /Set for this piece/.test(await t.row("paper").locator(".src").textContent()));
   await t.shot("settings-this-piece");
   await t.level("Common");
-  check("the common level says the piece has its own", /This piece has its own/.test(await t.row("paper").locator(".src").textContent()));
+  check("the common level says the piece has its own", /this piece has its own/.test(await t.row("paper").locator(".shadow").textContent()));
   await t.shut();
   check("the server holds the piece's one setting and no more", JSON.stringify((await api("/api/viewer-settings")).pieces[piece]) === '{"paper":"night"}');
 
@@ -488,7 +500,7 @@ function tools(page) {
   // The second is chosen before a slow server has answered the first.
   await page.route("**/api/viewer-settings/**", async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.continue(); });
   await pick("paper", "White");
-  await pick("card", "No");
+  await pick("card", false);
   await page.waitForTimeout(1200);
   await page.unroute("**/api/viewer-settings/**");
   check("two settings chosen quickly are both kept", JSON.stringify((await api("/api/viewer-settings")).setlists[setlist]) === '{"paper":"white","card":false}', JSON.stringify((await api("/api/viewer-settings")).setlists[setlist]));
@@ -511,9 +523,9 @@ function tools(page) {
   check("and a piece's own setting still wins inside the set list", (await t.data("paper")) === "night", await t.data("paper"));
   await t.settings();
   await t.level("This piece");
-  await t.row("paper").locator("button.back").click();
+  await t.row("paper").locator("[data-inherit]").click();
   await page.waitForTimeout(400);
-  check("given back, the piece follows the set list again", (await t.data("paper")) === "white" && /From this set list/.test(await t.row("paper").locator(".src").textContent()));
+  check("given back, the piece follows the set list again", (await t.data("paper")) === "white" && /From the set list/.test(await t.row("paper").locator(".src").textContent()));
   await t.shut();
   check("and the server holds nothing for that piece", !((await api("/api/viewer-settings")).pieces[own]));
 
@@ -593,7 +605,7 @@ function tools(page) {
   await page.keyboard.press("Home");
   await t.settings();
   await t.level("This piece");
-  await t.setting("showTitle", "Hidden");
+  await t.setting("showTitle", false);
   await page.waitForTimeout(900);
   await t.shut();
   await t.shot("title-hidden");
