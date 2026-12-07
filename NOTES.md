@@ -13342,6 +13342,24 @@ Check is quicker (41 against 76), the rest within a run's spread. The gate
 stands where beta.14 left it: turn 33 against 0.6.2's 24 (one frame), mode
 115 against about 44; write 524, undo 57 and pinch 25 still pass.
 
+**The owner's run of beta.16**, with two switches asking whether what rests
+is painted ahead (Chrome rasters no layer at opacity 0, nor one far off the
+screen). Median (p95) ms against "As it is" in the same run:
+
+| | As it is | Edit's page painted while it rests | pages waiting painted under the page shown |
+|---|---|---|---|
+| mode | 127 (152) | **110 (122)** | 116 (149) |
+| turn | 29 (100) | 30 (105) | 32 (60) |
+| check | 44 (45) | 49 (125) | 148 (185) |
+
+Edit's page painted while it rests is the best mode row of any switch so
+far, 10-15 %, for about 9 MB of tiles: it is the default now
+(`.spot.desk-row` `will-change: opacity, transform` on the stand). The pages
+waiting painted did nothing for a turn's median and tripled entering Check:
+not kept. Neither is the large part of the 110 ms; on the PC the change is
+already about 45 ms at x4, so what is left is the tablet's own, and the next
+step is a trace on the tablet itself (wireless debugging, 2026-12-07).
+
 ## After the merge: rests, sign-out, selected rows (2026-12-07)
 
 - **A multi-bar rest is drawn as a bar with its number** (`render.options`,
