@@ -190,7 +190,7 @@ export class Autosave {
       this.posted = kept.posted ?? flat(kept.history).slice(0, kept.sent);
       this.unsent = kept;
       this.count();
-      this.line = "Not sent yet: no connection";
+      this.line = "Saving";
       this.trying(true);
       queueMicrotask(() => this.retry());
     } else {

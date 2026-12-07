@@ -148,10 +148,26 @@ describe("autosave", () => {
     api.offline = true; const gone = autosave(); gone.pressed(hist(2)); await vi.advanceTimersByTimeAsync(QUIET_MS);
     expect(gone.line).toBe("Not sent yet: no connection");
     gone.close();
-    const again = autosave(); expect(again.line).toBe("Not sent yet: no connection"); expect(again.changes).toBe(2);
+    const again = autosave(); expect(again.changes).toBe(2);
+    await settle(); expect(again.line).toBe("Not sent yet: no connection");
     api.offline = false; again.retry(); await settle();
     expect(api.posts.filter((p) => !p.failed)).toHaveLength(1);
     expect(again.line).toBe("Saved");
+  });
+
+  it("edits kept from before are said to be saving, not offline, until a send finds no connection", async () => {
+    // It said "Not sent yet: no connection" whenever kept edits were taken in, online too (final review, M1).
+    const gone = autosave(); api.offline = true; gone.pressed(hist(2)); gone.close();
+    api.offline = false;
+    const again = autosave();
+    expect(again.line).toBe("Saving");
+    await settle();
+    expect(again.line).toBe("Saved");
+    api.offline = true; again.pressed(hist(3)); again.close();
+    const third = autosave();
+    expect(third.line).toBe("Saving");
+    await settle();
+    expect(third.line).toBe("Not sent yet: no connection");
   });
 
   it("offline, it tries again every fifteen seconds and when the connection is back", async () => {
