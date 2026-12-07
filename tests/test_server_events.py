@@ -379,6 +379,37 @@ def test_a_batch_that_repeats_what_was_sent_makes_no_version_and_no_row(signed_i
     assert len(signed_in.get(f"/api/pieces/{piece}/versions").json()) == 2
 
 
+def test_a_batch_sent_again_after_its_answer_was_lost_is_answered_with_the_version_it_made(
+        signed_in, worker):
+    """The answer to a batch can be lost after the server made its version; the
+    app sends the same body again, still following the old version.  It was
+    refused as another device's save, and putting "mine on top" applied every
+    operation that adds something a second time."""
+    piece, v0 = long_piece(signed_in, worker)
+    sent = ops_in_bar(12, 2)
+    v1 = save(signed_in, v0, sent, previous=v0, since=0)
+    before = history(signed_in, piece)
+    again = save(signed_in, v0, sent, previous=v0, since=0)
+    assert again.status_code == 200, again.text
+    assert again.json()["version"] == v1.json()["version"]
+    assert again.json()["bars"] == v1.json()["bars"] and again.json()["said"] == v1.json()["said"]
+    assert history(signed_in, piece) == before
+    assert len(signed_in.get(f"/api/pieces/{piece}/versions").json()) == 2
+    # and the next batch in the chain, lost the same way
+    more = sent + ops_in_bar(14, 1)
+    v2 = save(signed_in, v0, more, previous=v1.json()["version"], since=2).json()["version"]
+    repeat = save(signed_in, v0, more, previous=v1.json()["version"], since=2)
+    assert repeat.status_code == 200 and repeat.json()["version"] == v2
+    assert len(signed_in.get(f"/api/pieces/{piece}/versions").json()) == 3
+
+
+def test_a_different_batch_on_the_old_version_is_still_refused(signed_in, worker):
+    piece, v0 = long_piece(signed_in, worker)
+    v1 = save(signed_in, v0, ops_in_bar(12, 2), previous=v0, since=0).json()["version"]
+    refused = save(signed_in, v0, ops_in_bar(12, 1), previous=v0, since=0)
+    assert refused.status_code == 409 and refused.json()["detail"]["moved"] == v1
+
+
 def test_a_backfilled_and_a_live_imported_version_say_the_same(signed_in, worker):
     piece, v0 = long_piece(signed_in, worker)
     fixed = xml(plain(*[FOUR] * 24))

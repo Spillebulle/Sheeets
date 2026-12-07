@@ -364,6 +364,9 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
             raise HTTPException(422, "Edits put on top of another version are made on that version.")
         if body.previous:
             with store.db(write=False) as db:
+                made = made_already(db, row, body.ops, body.previous)
+                if made is not None:
+                    return made
                 moved(db, row["piece_id"], body.previous)
         return store_edit(row, body.ops, device, previous=body.previous, since=body.since,
                           base=body.base)
@@ -371,6 +374,29 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
     def moved(db, piece_id: str, previous: str) -> None:
         """A batch is refused where another device saved since the one it follows."""
         moved_since(db, piece_id, previous)
+
+    def made_already(db, row, ops: list[dict], previous: str) -> dict | None:
+        """The answer this batch was given before, where the current version is
+        the one it made: its answer was lost and the app sent it again.
+
+        Every batch of a session is made on the session's base (`row`), so the
+        version it made has that parent and holds exactly these operations.
+        Without this the batch sent again was refused as another device's save,
+        and putting it on top applied what it adds a second time."""
+        now = db.execute("SELECT current_version_id FROM pieces WHERE id = ?",
+                         (row["piece_id"],)).fetchone()[0]
+        if now == previous:
+            return None
+        parent = db.execute("SELECT parent_id FROM versions WHERE id = ?", (now,)).fetchone()
+        found = db.execute("SELECT sha FROM version_files WHERE version_id = ? AND name = ?",
+                           (now, EDITS)).fetchone()
+        if parent is None or parent["parent_id"] != row["id"] or found is None:
+            return None
+        kept = json.loads(store.blob_path(found["sha"]).read_text(encoding="utf-8"))
+        if [{k: v for k, v in op.items() if k != "said"} for op in kept.get("ops", [])] != ops:
+            return None
+        return {"version": now, "said": [op.get("said", "") for op in kept.get("ops", [])],
+                "flags": kept.get("flags", []), "bars": len(kept.get("bars", []))}
 
     def shared(ops: list[dict], previous: str, since: int) -> int:
         """How many of the first `since` operations are the ones `previous` was made from."""

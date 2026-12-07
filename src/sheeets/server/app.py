@@ -634,6 +634,9 @@ def create_app(settings: Settings) -> FastAPI:
         row = version_row(device, version_id)
         if body and body.previous:
             with store.db(write=False) as db:
+                made = taken_already(db, row, index, body)
+                if made is not None:
+                    return made
                 editing.moved_since(db, row["piece_id"], body.previous)
         report = report_of(row)
         doubts = [dict(d) for d in report.get("doubts", [])]
@@ -682,12 +685,7 @@ def create_app(settings: Settings) -> FastAPI:
         made = json.loads(row["provenance_json"])
         made["decision"] = f"doubt {index}: {short}"
         fresh = store.new_id()
-        where = events_routes.place_of(doubt)
-        if action == "instrument":
-            chosen = instruments.BY_KEY.get(body.instrument)
-            line = f"{where}: chose the instrument {chosen.name if chosen else body.instrument}"
-        else:
-            line = f"{where}: took {offers.SAID[action][1]}"
+        line = taken_line(doubt, action, body)
         with store.db() as db:
             if body and body.previous:
                 editing.moved_since(db, row["piece_id"], body.previous)   # again, in the write itself
@@ -707,6 +705,45 @@ def create_app(settings: Settings) -> FastAPI:
             events_routes.record(db, row["piece_id"], device.id, "doubt", line, fresh)
         drawings.ahead(fresh)
         return {"version": fresh, "said": said}
+
+    def taken_line(doubt: dict, action: str, body: Taken | None) -> str:
+        """The history's line for a doubt's offer taken."""
+        where = events_routes.place_of(doubt)
+        if action == "instrument":
+            chosen = instruments.BY_KEY.get(body.instrument if body else None)
+            return (f"{where}: chose the instrument "
+                    f"{chosen.name if chosen else (body.instrument if body else None)}")
+        return f"{where}: took {offers.SAID[action][1]}"
+
+    def taken_already(db, row, index: int, body: Taken) -> dict | None:
+        """The answer this take was given before, where the current version is
+        the one it made: its answer was lost and the app sent it again.  It was
+        refused as another device's save.  The version a take made has the
+        version taken on as its parent, says the doubt in its decision, and
+        has the take's line in the history."""
+        now = db.execute("SELECT current_version_id FROM pieces WHERE id = ?",
+                         (row["piece_id"],)).fetchone()[0]
+        if now == body.previous:
+            return None
+        found = db.execute("SELECT parent_id, provenance_json, doubts_sha FROM versions "
+                           "WHERE id = ?", (now,)).fetchone()
+        if found is None or found["parent_id"] != row["id"]:
+            return None
+        doubts = report_of(row).get("doubts", [])
+        if not 0 <= index < len(doubts):
+            return None
+        action = offered(dict(doubts[index]))
+        if action is None or (action == "instrument" and not body.instrument):
+            return None
+        if json.loads(found["provenance_json"]).get("decision") !=                 f"doubt {index}: {offers.SAID[action][1]}":
+            return None
+        if db.execute("SELECT 1 FROM piece_events WHERE version_id = ? AND kind = 'doubt' "
+                      "AND line = ?", (now, taken_line(doubts[index], action, body))
+                      ).fetchone() is None:
+            return None
+        made = json.loads(store.blob_path(found["doubts_sha"]).read_text(encoding="utf-8"))
+        resolved = (made.get("doubts", [])[index:index + 1] or [{}])[0].get("resolved", "")
+        return {"version": now, "said": resolved.split("; ", 1)[1] if "; " in resolved else ""}
 
     # ---------------------------------------------- what a doubt chooses between
 

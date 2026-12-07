@@ -332,15 +332,34 @@ def test_a_take_after_another_devices_save_is_refused_and_makes_nothing(signed_i
     caught, and the take went on the version the app had shown."""
     piece = upload(signed_in).json()["piece"]["id"]
     first = finish(signed_in, worker, score([A, B, D]), [engines_differ()], second=score([A, C, D]))
-    taken = signed_in.post(f"/api/versions/{first}/doubts/0/take", json={"previous": first})
-    assert taken.status_code == 200, taken.text
-    other = taken.json()["version"]
+    saved = signed_in.post(f"/api/versions/{first}/edits", json={"ops": [
+        {"op": "move", "part": "P1", "measure": 0, "notes": [0], "steps": 1}]})
+    assert saved.status_code == 200, saved.text
+    other = saved.json()["version"]
     # the app still shows `first`; the piece has moved on to `other`
     refused = signed_in.post(f"/api/versions/{first}/doubts/0/take", json={"previous": first})
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"] == {"message": "Another device saved this piece since.", "moved": other}
     assert current(signed_in, piece) == other
     assert len(signed_in.get(f"/api/pieces/{piece}/versions").json()) == 2
+
+
+def test_a_take_sent_again_after_its_answer_was_lost_is_answered_with_the_version_it_made(
+        signed_in, worker):
+    """The answer to a take can be lost after the server made its version; the
+    app sends it again, still following the old version.  It was refused as
+    another device's save."""
+    piece = upload(signed_in).json()["piece"]["id"]
+    first = finish(signed_in, worker, score([A, B, D]), [engines_differ()], second=score([A, C, D]))
+    taken = signed_in.post(f"/api/versions/{first}/doubts/0/take", json={"previous": first})
+    assert taken.status_code == 200, taken.text
+    events = len(signed_in.get(f"/api/pieces/{piece}/events").json()["events"])
+    again = signed_in.post(f"/api/versions/{first}/doubts/0/take", json={"previous": first})
+    assert again.status_code == 200, again.text
+    assert again.json() == taken.json()
+    assert current(signed_in, piece) == taken.json()["version"]
+    assert len(signed_in.get(f"/api/pieces/{piece}/versions").json()) == 2
+    assert len(signed_in.get(f"/api/pieces/{piece}/events").json()["events"]) == events
 
 
 def test_a_take_with_no_previous_is_taken_as_before(signed_in, worker):
