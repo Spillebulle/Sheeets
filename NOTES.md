@@ -13269,10 +13269,31 @@ Task 1's 0.6.2 figures by the gate in the plan.
   made-up pieces, two never opened, the set list's own rest signs): every
   piece drawn, both cards, the setting held, with nothing reachable. Its
   first run kept the library before any piece had been opened, and the set
-  list's first page came up blank: the prints kept are those of the screen
-  shapes the device has seen, and it had seen none. A device in use has; a
-  new one that keeps the library and goes offline before opening anything
-  would not. Not fixed.
+  list's first page came up blank. That was **not** a page left undrawn, and
+  what was written here about the prints was wrong. Looked at again the same
+  day: the page was drawn, and Play's bar was over it. The bar covers the top
+  113 px of the page as it opens (800 x 1280), and the first piece is one
+  line, so all of its music lay under the bar. The same picture comes from a
+  device that opened a piece first, and with the network on. A tap takes the
+  bar away and the line is there. Nothing in "keeping" depends on a page
+  having been seen: it keeps the device's editor (`desk/sheeets.zip`), what
+  each version's editor is given (`edit/desk`) and the index of each print
+  in force, and the device draws every page itself
+  (`desk.post`: no server, an open on its way, drawn here). The built-in
+  paper (10x16) prints the same whatever the screen's shape, and where the
+  paper is the window the guessed shapes are kept and `Local.nearest` gives
+  the nearest kept height. The walk now has two new devices, `new` (keeps
+  before opening anything) and `used`, and turns each on its side offline.
+  Each passes every check, before and after, and its first picture is taken
+  with the bar away. Its check had been any drawn page's staff, which Edit's
+  page and a neighbour drawn out of sight also have; it is now the page in
+  sight (`.spot.seen`). Measured on this PC, headless Edge, local server:
+  keeping 3 pieces 4.9 s, 238 KB, no drawn page kept (`used`: 1). The set
+  list opens offline in 3.4 to 4.0 s either way: the device starts its editor
+  and draws, because the page kept for the piece alone is not in the set
+  list's print (rest signs). Not measured on the tablet, where starting the
+  editor takes longer. `keep.test.ts` pins what is kept. Whether the bar
+  should leave the top line clear as a piece opens is for the owner.
 - **The viewer settings say where each value comes from** (owner, the same
   day: "it's not clear if an override is set on a piece or setlist now, or
   if it's inheriting ... please make that clear, and with an inherit button.
