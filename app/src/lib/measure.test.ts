@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Api } from "./api";
-import { ACTIONS, breakdowns, describe as said, off, offer, parseOptions, PER_ROUND, PINCH_SCALES, pinchSteps, probe, queryOf, ROUNDS, run, schedule, SMALL_RUN, summary, SWITCHES, WHOLE_RUN, type Action, type SwitchId } from "./measure.svelte";
-import { markingsFor, writtenNote } from "./measurepiece";
+import { ACTIONS, breakdowns, describe as said, off, offer, parseOptions, PER_ROUND, PINCH_SCALES, pinchSteps, probe, queryOf, ROUNDS, run, schedule, SMALL_RUN, summary, SWITCHES, WHOLE_RUN, type Action, type Sample, type SwitchId } from "./measure.svelte";
+import { drawnBars, markingsFor, writtenNote, type PieceKind } from "./measurepiece";
 import { breakdown, line, mean, type Frame, type Script, type Window } from "./trace";
 import { forgetPages, picture, pictureNow } from "./pages";
 
@@ -133,12 +133,20 @@ describe("the measuring run", () => {
       const { options, start, problems } = parseOptions("?actions=mode,turn&switches=asis&rounds=1&piece=small&warm=0&start=1&tag=t9");
       expect(problems).toEqual([]);
       expect(start).toBe(true);
-      expect(options).toEqual({ ...WHOLE_RUN, actions: ["turn", "mode"], switches: ["asis"], rounds: 1, piece: "small", warm: false, tag: "t9" });
+      expect(options).toEqual({ ...WHOLE_RUN, actions: ["turn", "mode"], switches: ["asis"], rounds: 1, pieces: ["small"], warm: false, tag: "t9" });
     });
-    it("nothing asked is the whole stress run, not started", () => {
+    it("nothing asked is the whole run on both stress pieces, the part first, not started", () => {
       expect(parseOptions("")).toEqual({ options: WHOLE_RUN, start: false, problems: [] });
-      expect(WHOLE_RUN.piece).toBe("stress");
+      expect(WHOLE_RUN.pieces).toEqual(["part", "score"]);
       expect(WHOLE_RUN.actions).toEqual(ACTIONS);
+      expect(parseOptions("warm=0&tag=x").options.pieces).toEqual(["part", "score"]);
+    });
+    it("a partial run measures the part unless it names a piece, and may name several", () => {
+      expect(parseOptions("actions=mode").options.pieces).toEqual(["part"]);
+      expect(parseOptions("rounds=1").options.pieces).toEqual(["part"]);
+      expect(parseOptions("actions=mode&piece=score").options.pieces).toEqual(["score"]);
+      expect(parseOptions("actions=mode&piece=both").options.pieces).toEqual(["part", "score"]);
+      expect(parseOptions("piece=score,small").options.pieces).toEqual(["score", "small"]);
     });
     it("open stands for both opens, and all for every action", () => {
       expect(parseOptions("actions=open").options.actions).toEqual(["open-cold", "open-warm"]);
@@ -149,7 +157,7 @@ describe("the measuring run", () => {
       expect(problems).toHaveLength(3);
       expect(problems[0]).toMatch(/"fly" is not one of/);
       expect(options.actions).toEqual(["mode"]);
-      expect([options.rounds, options.piece]).toEqual([ROUNDS, "stress"]);
+      expect([options.rounds, options.pieces]).toEqual([ROUNDS, ["part"]]);
     });
     it("the options go back to an address and come again the same", () => {
       const o = { ...WHOLE_RUN, actions: ["write", "undo"] as Action[], switches: ["asis", "no-markings"] as SwitchId[], rounds: 2, keep: true, trace: false, tag: "x" };
@@ -157,9 +165,14 @@ describe("the measuring run", () => {
       expect(back.options).toEqual(o);
       expect(back.start).toBe(true);
       expect(queryOf(WHOLE_RUN)).toBe("");
+      for (const pieces of [["score"], ["part", "score"], ["small"]] as PieceKind[][]) {
+        const one = { ...o, pieces };
+        expect(parseOptions(queryOf(one)).options).toEqual(one);
+      }
+      expect(queryOf({ ...WHOLE_RUN, pieces: ["score"] })).toBe("piece=score");
     });
     it("are said in a line with the results", () => {
-      expect(said(WHOLE_RUN)).toBe("piece stress; actions all; switches all; 3 rounds after a warm-up round");
+      expect(said(WHOLE_RUN)).toBe("pieces part, score; actions all; switches all; 3 rounds after a warm-up round");
       expect(said({ ...SMALL_RUN, actions: ["mode"], rounds: 1, warm: false })).toBe("piece small; actions mode; switches all; 1 round, no warm-up");
     });
     it("without the warm-up the first round is measured", () => {
@@ -202,18 +215,23 @@ describe("the measuring run", () => {
     it("several samples are given as means, under As it is where it ran", () => {
       const b = breakdown(w, 132), none = breakdown({ ...w, frames: [] }, 20);
       expect(mean([b, none])!.inLong).toBe(50);
-      const lines = breakdowns([
-        { switch: "no-markings", action: "mode", round: 1, at: 0, ms: 132, breakdown: b },
-        { switch: "asis", action: "mode", round: 1, at: 0, ms: 20, breakdown: none },
-        { switch: "no-markings", action: "turn", round: 1, at: 0, ms: 132, breakdown: b },
-      ]);
-      expect(lines[0]).toMatch(/^turn .*\(No markings\)$/);
+      const all: Sample[] = [
+        { piece: "part", switch: "no-markings", action: "mode", round: 1, at: 0, ms: 132, breakdown: b },
+        { piece: "part", switch: "asis", action: "mode", round: 1, at: 0, ms: 20, breakdown: none },
+        { piece: "part", switch: "no-markings", action: "turn", round: 1, at: 0, ms: 132, breakdown: b },
+        { piece: "score", switch: "asis", action: "turn", round: 1, at: 0, ms: 132, breakdown: b },
+      ];
+      const lines = breakdowns(all);
+      expect(lines[0]).toMatch(/^turn .*[^)]$/);
       expect(lines[1]).toMatch(/^mode +20 ms: no long frame/);
+      const part = breakdowns(all, "part");
+      expect(part[0]).toMatch(/^part  turn .*\(No markings\)$/);
+      expect(breakdowns(all, "score")).toHaveLength(1);
     });
   });
 
   describe("the stress piece's markings", () => {
-    const marks = markingsFor("v1", 10, 13, 3);
+    const marks = markingsFor("v1", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], 13, 3);
     it("are pen strokes, stamps, spans and words on the reading's bars and the original's pages", () => {
       const kinds = new Set(marks.map((m) => `${m.anchor.surface} ${m.kind}`));
       expect([...kinds].sort()).toEqual(["scan ink", "scan span", "scan stamp", "scan text", "score ink", "score span", "score stamp", "score text"]);
@@ -232,6 +250,15 @@ describe("the measuring run", () => {
     it("a written note is a head drawn round and a stem, in threes of x, y and pressure", () => {
       const pts = writtenNote(3);
       expect(pts.length).toBe((15 + 7) * 3);
+    });
+    it("on a part only drawn bars are marked: none inside a multi-bar rest after its first", () => {
+      const doc = new DOMParser().parseFromString(`<score-partwise><part id="P1"><measure/><measure><attributes><measure-style><multiple-rest>3</multiple-rest>`
+        + `</measure-style></attributes></measure><measure/><measure/><measure/><measure/></part></score-partwise>`, "application/xml");
+      expect(drawnBars(doc)).toEqual([0, 1, 4, 5]);
+      expect(drawnBars(doc, 2)).toEqual([0, 4]);
+    });
+    it("a row of a run of several pieces says its piece", () => {
+      expect(summary({}, [{ switch: "asis", action: "turn", ms: [10] }], "score")).toMatch(/^\nscore turn +As it is +median 10 ms/);
     });
   });
 });

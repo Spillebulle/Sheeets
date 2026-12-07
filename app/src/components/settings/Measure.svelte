@@ -59,9 +59,10 @@
 <div class="setting">
   <div class="grow">
     <div class="title">Timing on this device</div>
-    <div class="hint">A stress test: makes a large piece of its own with every kind of note and sign, many instruments, markings and an original,
-      then opens it, turns its pages, changes between Play, Edit and Check, writes and undoes notes and pinches, timing each on this device and where the time goes.
-      It takes a long while, then deletes the piece. The figures are kept on your server, and can be copied or saved here.</div>
+    <div class="hint">A stress test on two large pieces of its own, one after the other: a percussionist's part that changes instrument all the time,
+      and a score for eleven players with every kind of note and sign, each with markings and an original. On each it opens the piece, turns its pages,
+      changes between Play, Edit and Check, writes and undoes notes and pinches, timing each on this device and where the time goes.
+      It takes a long while, then deletes the pieces. The figures are kept on your server, and can be copied or saved here.</div>
   </div>
   {#if status.busy}
     <button class="btn outline" disabled={status.cancel} onclick={() => (status.cancel = true)}>Cancel</button>

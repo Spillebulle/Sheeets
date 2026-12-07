@@ -1,12 +1,15 @@
-// The piece a measuring run measures (`measure.svelte.ts`), made through the
-// API as a person would make it.
+// The pieces a measuring run measures (`measure.svelte.ts`), made through the
+// API as a person would make them.
 //
-// "stress" (the default): the server's made-up stress piece
-// (`src/sheeets/stress.py`: eleven parts, every feature, about 38 pages at the
-// default print) imported as the reading of an original whose pages are its
-// own drawn pages, and then many markings drawn on both: pen strokes shaped
-// like written notes, every stamp, spans and words, on the reading's bars and
-// on the original's pages, on all three layers.
+// "part": the server's made-up part for one percussionist
+// (`src/sheeets/stress_part.py`: one staff, thirteen instruments in turn,
+// dense bars, rests of 4 to 40 bars, about 15 pages at the default print).
+// "score": the server's made-up score (`src/sheeets/stress.py`: eleven parts,
+// every feature, about 38 pages).  Each is imported as the reading of an
+// original whose pages are its own drawn pages, and then many markings are
+// drawn on both: pen strokes shaped like written notes, every stamp, spans
+// and words, on the reading's bars and on the original's pages, on all three
+// layers.  The whole run measures the part and then the score.
 // "small": the 0.6.2 baseline's piece, 160 bars of half notes for one marimba
 // with one dynamic and an original of drawn staves, so that new figures can
 // still be read against the baseline's.
@@ -16,8 +19,13 @@ import { SPANS, STAMPS } from "./stamps";
 import { stavesPdf } from "./stavespdf";
 import { LAYERS } from "./viewer";
 
-export type PieceKind = "stress" | "small";
-export const TITLE: Record<PieceKind, string> = { stress: "Measuring run (stress)", small: "Measuring run" };
+export type PieceKind = "part" | "score" | "small";
+export const PIECES: PieceKind[] = ["part", "score", "small"];
+export const TITLE: Record<PieceKind, string> = { part: "Measuring run (part)", score: "Measuring run (score)", small: "Measuring run" };
+/** As the results name them. */
+export const NAME: Record<PieceKind, string> = {
+  part: "the stress part (one percussionist)", score: "the stress score (eleven parts)", small: "the small piece (0.6.2 baseline)",
+};
 
 /** What was made: the piece to open, whether Check can be entered, and what it holds. */
 export type Made = { piece: string; checkable: boolean; facts: Record<string, string>; others: string[] };
@@ -45,9 +53,12 @@ let made = 0;
 /** An id for a marking of the run's: unique, 6 to 40 of the allowed letters. */
 const idOf = (what: string) => `run-${what}-${Date.now().toString(36)}-${(made++).toString(36)}`;
 
-/** The run's markings on a reading of `bars` bars of `staves` staves to a
- *  system (version `version`), and on an original of `pages` pages. */
-export function markingsFor(version: string, bars: number, staves: number, pages: number): Marking[] {
+/** The run's markings on the bars `bars` (indexes into the reading, version
+ *  `version`, `staves` staves to a system) and on an original of `pages`
+ *  pages: on each bar three pen notes and three stamps, a span every second
+ *  bar to the next, words every fourth; on each page six of each, a span and
+ *  words. */
+export function markingsFor(version: string, bars: number[], staves: number, pages: number): Marking[] {
   const out: Marking[] = [];
   const layer = (k: number) => LAYERS[k % LAYERS.length].id;
   const colour = (k: number) => COLOURS[k % COLOURS.length];
@@ -55,7 +66,7 @@ export function markingsFor(version: string, bars: number, staves: number, pages
     ({ surface: "score", version, measure, staff, fx, sy });
   const scan = (page: number, x: number, y: number): ScanAnchor => ({ surface: "scan", page, x: round(x), y: round(y) });
   let k = 0;
-  for (let m = 0; m < bars; m++) {
+  bars.forEach((m, i) => {
     for (let j = 0; j < 3; j++, k++) {
       const staff = (m * 3 + j * 4) % staves;
       out.push({ id: idOf("ink"), kind: "ink", layer: layer(k), colour: colour(k), tool: k % 7 === 0 ? "highlighter" : "pen",
@@ -64,16 +75,16 @@ export function markingsFor(version: string, bars: number, staves: number, pages
       out.push({ id: idOf("stamp"), kind: "stamp", layer: layer(k + 1), colour: colour(k + 1), stamp, size: 1,
         anchor: score(m, (staff + 2) % staves, round(0.1 + 0.3 * j), -1.2) } satisfies Stamp);
     }
-    if (m % 2 === 0) {
-      const to = Math.min(bars - 1, m + 1);
-      out.push({ id: idOf("span"), kind: "span", layer: layer(m), colour: colour(m), stamp: SPANS[m % SPANS.length].id, size: 0.8,
+    if (i % 2 === 0) {
+      const to = bars[Math.min(bars.length - 1, i + 1)];
+      out.push({ id: idOf("span"), kind: "span", layer: layer(i), colour: colour(i), stamp: SPANS[i % SPANS.length].id, size: 0.8,
         anchor: score(m, m % staves, 0.3, 1.6), to: score(to, m % staves, 0.7, 1.6), d: [4, 0] } satisfies Span);
     }
-    if (m % 4 === 0) {
-      out.push({ id: idOf("text"), kind: "text", layer: layer(m), colour: colour(m), text: WORDS[(m / 4) % WORDS.length], size: 0.8,
+    if (i % 4 === 0) {
+      out.push({ id: idOf("text"), kind: "text", layer: layer(i), colour: colour(i), text: WORDS[(i / 4) % WORDS.length], size: 0.8,
         anchor: score(m, (m + 5) % staves, 0.1, -1.8) } satisfies Text);
     }
-  }
+  });
   for (let p = 1; p <= pages; p++) {
     for (let j = 0; j < 6; j++, k++) {
       const x = 0.15 + 0.13 * j, y = 0.1 + ((p * 7 + j * 13) % 80) / 100;
@@ -88,9 +99,24 @@ export function markingsFor(version: string, bars: number, staves: number, pages
   return out;
 }
 
+/** The bars of a reading that are drawn: a bar inside a multi-bar rest, after
+ *  its first, is not.  `every` takes one drawn bar in so many. */
+export function drawnBars(doc: Document, every = 1): number[] {
+  const measures = doc.querySelector("part")?.querySelectorAll(":scope > measure") ?? [];
+  const out: number[] = [];
+  let hidden = 0, drawn = 0;
+  measures.forEach((m, i) => {
+    if (hidden > 0) { hidden--; return; }
+    const rest = Number(m.querySelector("attributes multiple-rest")?.textContent ?? 0);
+    if (rest > 1) hidden = rest - 1;
+    if (drawn++ % every === 0) out.push(i);
+  });
+  return out;
+}
+
 /** Make the piece; `say` hears each step.  Throws where it cannot be made. */
 export async function makePiece(api: Api, kind: PieceKind, say: (line: string) => Promise<void> | void): Promise<Made> {
-  return kind === "small" ? makeSmall(api, say) : makeStress(api, say);
+  return kind === "small" ? makeSmall(api, say) : makeStress(api, kind, say);
 }
 
 async function original(api: Api, pdf: Blob, title: string): Promise<string> {
@@ -108,14 +134,14 @@ async function asReading(api: Api, piece: string, musicxml: string): Promise<{ s
   return api.get(`/api/pieces/${piece}`);
 }
 
-async function makeStress(api: Api, say: (line: string) => Promise<void> | void): Promise<Made> {
-  await say("Fetching the stress piece and its original.");
+async function makeStress(api: Api, kind: "part" | "score", say: (line: string) => Promise<void> | void): Promise<Made> {
+  await say(`Fetching ${NAME[kind]} and its original.`);
   const [musicxml, pdf] = await Promise.all([
-    api.text("/api/measure/stress.musicxml"),
-    api.request("GET", "/api/measure/stress.pdf").then((r) => r.blob()),
+    api.text(`/api/measure/${kind}.musicxml`),
+    api.request("GET", `/api/measure/${kind}.pdf`).then((r) => r.blob()),
   ]);
   await say("Uploading the original and the reading.");
-  const piece = await original(api, new Blob([pdf], { type: "application/pdf" }), TITLE.stress);
+  const piece = await original(api, new Blob([pdf], { type: "application/pdf" }), TITLE[kind]);
   try {
     const row = await asReading(api, piece, musicxml);
     const version = row.current_version_id ?? "";
@@ -125,7 +151,10 @@ async function makeStress(api: Api, say: (line: string) => Promise<void> | void)
     const bars = parts[0]?.querySelectorAll(":scope > measure").length ?? 0;
     let staves = 0;
     for (const part of parts) staves += Number(part.querySelector("attributes > staves")?.textContent ?? 1);
-    const marks = markingsFor(version, bars, staves, pages);
+    // The score: every bar (13 staves to mark on).  The part: every second
+    // bar drawn, its one staff holding as many as a score's system.
+    const marked = drawnBars(doc, kind === "part" ? 2 : 1);
+    const marks = markingsFor(version, marked, staves, pages);
     await say(`Drawing ${marks.length} markings on it.`);
     for (let i = 0; i < marks.length; i += 400) {
       await api.post(`/api/pieces/${piece}/annotations`, { ops: marks.slice(i, i + 400).map((annotation) => ({ op: "add", annotation })), after: 0 });
@@ -135,7 +164,8 @@ async function makeStress(api: Api, say: (line: string) => Promise<void> | void)
     return {
       piece, checkable: pages > 0 && !!version, others: [],
       facts: {
-        piece: `stress: ${parts.length} parts, ${staves} staves, ${bars} bars, ${Math.round(musicxml.length / 1024)} KB of MusicXML; an original of ${pages} pages`,
+        piece: `${kind}: ${parts.length} ${parts.length === 1 ? "part" : "parts"}, ${staves} ${staves === 1 ? "staff" : "staves"}, ${bars} bars `
+          + `(${drawnBars(doc).length} drawn), ${Math.round(musicxml.length / 1024)} KB of MusicXML; an original of ${pages} pages`,
         markings: `${marks.length}: ${[...counts].map(([k, n]) => `${n} ${k}`).join(", ")}`,
       },
     };

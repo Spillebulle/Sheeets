@@ -1,7 +1,8 @@
 """A made-up score for the measuring run: every feature, and a lot of it.
 
 The app's measuring page (`app/src/lib/measure.svelte.ts`) times a device on
-this piece by default.  It is made up, note by note, by the rules below, so
+this piece (`score`) after one percussionist's part (`stress_part.py`,
+`part`); a partial run takes either.  It is made up, note by note, by the rules below, so
 it is nobody's music and carries nobody's name; it is the same every time it
 is made (one seeded random source), so two runs measure the same piece.
 
@@ -53,10 +54,10 @@ What it holds (each from the code that reads, draws, plays or edits it):
 - **Layout**: credits (title, subtitle, composer, arranger, rights) and
   system breaks (`<print new-system="yes">`) every few bars.
 
-`musicxml()` makes the file; `original(music)` draws it at the server's
-default print and returns the pages as a PDF, to upload as the piece's
+`musicxml()` makes the file; `original(music)` draws it (or the part) as
+the server draws pages and returns them as a PDF, to upload as the piece's
 original so that Check can be entered.  `tools/stress_piece.py` writes
-both to files.
+them to files.
 """
 
 from __future__ import annotations
@@ -84,9 +85,11 @@ TECHNICAL = ["up-bow", "down-bow", "open-string", "stopped", "snap-pizzicato", "
 HEADS = ["x", "circle-x", "cross", "triangle", "inverted triangle", "diamond", "slash", "square", "none"]
 DYNAMICS = ["pppp", "ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "ffff", "fp", "sfp"]
 WORDS = ["dolce", "espressivo", "cresc.", "dim.", "subito", "sempre", "poco a poco", "marcato"]
+# ("with sticks": "sticks" alone over a drum is played as the instrument
+# Sticks, struck together, `instruments.named` preferring a name to a way.)
 WAYS = {"pitched": ["soft mallets", "hard mallets", "medium mallets", "l.v.", "ord.", "motor"],
-        "drum": ["snares off", "snares on", "brushes", "sticks", "rim shot", "ord."],
-        "kit": ["brushes", "sticks", "rim", "ord."]}
+        "drum": ["snares off", "snares on", "brushes", "with sticks", "rim shot", "ord."],
+        "kit": ["brushes", "with sticks", "rim", "ord."]}
 TEMPOS = [("Allegro", 132), ("Andante", 76), ("Presto", 168), ("Moderato", 108), ("Vivace", 152),
           ("Adagio", 60), ("Allegretto", 116)]
 METRES = [(4, 4), (3, 4), (6, 8), (5, 4), (7, 8), (2, 2), (12, 8), (3, 8), (4, 4)]

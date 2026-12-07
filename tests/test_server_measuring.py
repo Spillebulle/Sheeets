@@ -8,7 +8,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from sheeets import sounding, stress
+from sheeets import instruments, sounding, stress, stress_part, texts
 from sheeets.server import auth, measuring
 from tests.test_server_api import client, settings, signed_in  # noqa: F401
 
@@ -81,9 +81,11 @@ def test_a_run_is_deleted(signed_in):
     assert signed_in.get(f"/api/measurements/{run}").status_code == 404
 
 
-def test_the_stress_piece_is_served_to_a_device(signed_in):
-    answer = signed_in.get("/api/measure/stress.musicxml")
+def test_the_pieces_to_measure_are_served_to_a_device(signed_in):
+    answer = signed_in.get("/api/measure/score.musicxml")
     assert answer.status_code == 200 and answer.content == stress.musicxml()
+    assert signed_in.get("/api/measure/part.musicxml").content == stress_part.musicxml()
+    assert signed_in.get("/api/measure/stress.musicxml").status_code == 404
 
 
 def test_what_is_kept_can_be_made_from_another_thing_kept():
@@ -95,7 +97,7 @@ def test_what_is_kept_can_be_made_from_another_thing_kept():
 
 
 def test_measuring_needs_a_token(client):
-    for path in ["/api/measurements", "/api/measurements/latest", "/api/measure/stress.musicxml"]:
+    for path in ["/api/measurements", "/api/measurements/latest", "/api/measure/part.musicxml", "/api/measure/score.pdf"]:
         assert client.get(path).status_code == 401
 
 
@@ -112,6 +114,10 @@ def test_the_stress_piece_is_the_same_every_time():
 
 
 def test_every_bar_of_every_voice_adds_up(piece):
+    adds_up(piece)
+
+
+def adds_up(piece):
     for part in piece.findall("part"):
         beats = beat_type = None
         for measure in part.findall("measure"):
@@ -170,3 +176,57 @@ def test_a_page_of_verovio_is_made_flat_for_the_pdf():
     assert flat.count("<svg") == 1 and flat.endswith("</g></svg>") and "currentColor" not in flat
     assert "ellipse" not in flat
     assert '<text stroke="none" x="1"><tspan class="text"><tspan font-size="405px">Piano</tspan></tspan></text>' in flat
+
+
+# ------------------------------------------------------------ the part
+
+
+@pytest.fixture(scope="module")
+def part():
+    return ET.fromstring(stress_part.musicxml())
+
+
+def test_the_part_is_the_same_every_time():
+    assert stress_part.musicxml(5) == stress_part.musicxml(5)
+
+
+def test_every_bar_of_the_part_adds_up(part):
+    adds_up(part)
+
+
+def test_the_part_holds_every_feature_it_says(part):
+    text = stress_part.musicxml().decode()
+    wanted = ["<staff-lines>1</staff-lines>", "<staff-lines>5</staff-lines>", '<measure-repeat type="start">1',
+              '<measure-repeat type="start">2', '<repeat direction="forward"', '<repeat direction="backward" times="3"',
+              '<ending number="2"', "<metronome>", '<sound tempo="', '<rehearsal enclosure="rectangle">AA<', "<wedge",
+              '<tremolo type="single">3', '<tremolo type="unmeasured">', '<grace slash="yes"/>', "<fingering", "<accent/>",
+              "<strong-accent/>", "<glissando", "<chord/>", "<type>32nd</type>", '<print new-system="yes"/>',
+              "<clef><sign>G</sign><line>2</line></clef>", "<clef><sign>F</sign><line>4</line></clef>",
+              "<clef><sign>percussion</sign></clef>", "<bar-style>light-light</bar-style>", "<credit-type>part name"]
+    wanted += [f"<actual-notes>{n}</actual-notes>" for n in (3, 5, 6, 7)]
+    wanted += [f">To {held.short}<" for held in stress_part.HELD] + [f">{held.name}<" for held in stress_part.HELD]
+    missing = [w for w in wanted if w not in text]
+    assert not missing, missing
+    assert len(part.findall("part")) == 1
+    rests = [int(r.text) for r in part.iter("multiple-rest")]
+    assert min(rests) == 4 and max(rests) == 40
+
+
+def test_every_instrument_the_part_names_is_one_the_app_knows():
+    for held in stress_part.HELD:
+        assert instruments.is_change(held.name), held.name
+        assert instruments.asks_for(f"To {held.short}") and instruments.is_change(f"To {held.short}"), held.short
+
+
+def test_the_part_is_played_on_every_instrument_it_asks_for(part):
+    """'sticks' alone over the snare drum was played as the instrument Sticks
+    (struck together), and a cymbal on the hi-hat's place as a hi-hat: both
+    are written so that they are not."""
+    for direction in part.iter("direction"):
+        if (direction.get("id") or "").startswith("text-instrument"):
+            assert texts.kind_of(direction) == "instrument"
+    heard = sounding.sound(ET.ElementTree(part))
+    sounds = {n[5] for n in heard["notes"]} | {s[1] for s in heard["strokes"]} | {r[2] for r in heard["rolls"]}
+    assert {"snare", "xylophone", "tambourine", "glockenspiel", "timpani", "tom", "vibraphone", "triangle", "suspended",
+            "marimba", "bass", "wood", "crotales"} <= sounds
+    assert not sounds & {"sticks", "hat", "openhat"}

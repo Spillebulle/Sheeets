@@ -10,9 +10,10 @@ owner pasting them: a signed-in device or a feedback token (the developers'
 reading token, `feedback.require_reader`) may list and read them; only a
 signed-in device may post.
 
-The stress piece (`sheeets.stress`) is served from here too, with an
-original whose pages are the piece's own drawn pages, so the run can enter
-Check on it.  Both are made once per process and kept.
+The pieces it measures are served from here too: one percussionist's part
+(`sheeets.stress_part`, `part`) and an eleven-part score (`sheeets.stress`,
+`score`), each with an original whose pages are the piece's own drawn pages,
+so the run can enter Check on it.  Each is made once per process and kept.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ import time
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from .. import stress
+from .. import stress, stress_part
 from . import auth
 from .feedback import require_reader
 from .store import Store
@@ -45,6 +46,7 @@ KEEP = 200                      # runs kept per account; the oldest go first
 MAX_TEXT = 1_000_000            # the results as text
 MAX_DETAIL = 16 * 2**20         # the results as JSON
 MAX_SMALL = 64_000              # options, facts
+PIECES = {"part": stress_part.musicxml, "score": stress.musicxml}    # the made-up pieces, by name
 
 
 class Run(BaseModel):
@@ -97,7 +99,7 @@ def listed(row, labels: dict[str, str]) -> dict:
 
 
 class Originals:
-    """The stress piece and its original, each made once."""
+    """The pieces to measure and their originals, each made once."""
 
     def __init__(self) -> None:
         self.lock = threading.RLock()        # the original is made from the piece, inside
@@ -208,19 +210,22 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             db.execute("DELETE FROM measurements WHERE id = ?", (run_id,))
         return Response(status_code=204)
 
-    # -------------------------------------------------------- the piece
+    # -------------------------------------------------------- the pieces
 
-    @app.get("/api/measure/stress.musicxml")
-    def stress_piece(device: auth.Device = Depends(require_device)):
-        """The stress piece (`sheeets.stress`), made up, as MusicXML."""
-        music = kept.get("musicxml", stress.musicxml)
-        return Response(music, media_type="application/vnd.recordare.musicxml+xml")
+    def music(name: str) -> bytes:
+        if name not in PIECES:
+            raise HTTPException(404, "There is no such piece to measure.")
+        return kept.get(f"{name}.musicxml", PIECES[name])
 
-    @app.get("/api/measure/stress.pdf")
-    def stress_original(device: auth.Device = Depends(require_device)):
-        """An original for the stress piece: its own pages, drawn at the
-        default print, as a PDF, so that it can be uploaded as a scan and
+    @app.get("/api/measure/{name}.musicxml")
+    def piece(name: str, device: auth.Device = Depends(require_device)):
+        """A made-up piece to measure (`PIECES`), as MusicXML."""
+        return Response(music(name), media_type="application/vnd.recordare.musicxml+xml")
+
+    @app.get("/api/measure/{name}.pdf")
+    def original(name: str, device: auth.Device = Depends(require_device)):
+        """An original for a piece to measure: its own pages, drawn as the
+        server draws them, as a PDF, so that it can be uploaded as a scan and
         Check entered on it."""
-        def make() -> bytes:
-            return stress.original(kept.get("musicxml", stress.musicxml))
-        return Response(kept.get("pdf", make), media_type="application/pdf")
+        made = music(name)
+        return Response(kept.get(f"{name}.pdf", lambda: stress.original(made)), media_type="application/pdf")

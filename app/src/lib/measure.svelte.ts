@@ -5,8 +5,8 @@
 //
 // A mounted screen offers what it can be asked to do (`offer`); each method
 // resolves once the change is on the screen.  The run makes a piece
-// (`measurepiece.ts`: the stress piece by default, the 0.6.2 baseline's small
-// one on asking), asks the screens on offer, and times each call from the
+// (`measurepiece.ts`: the stress part, then the stress score; the 0.6.2
+// baseline's small one on asking), asks the screens on offer, and times each call from the
 // press to the second animation frame after it resolves (`after`).  While it
 // measures it also watches where the time inside each call went (`trace.ts`).
 //
@@ -15,7 +15,7 @@
 // rounds=1&start=1`, `parseOptions`), and every run is posted to the server
 // as it goes (`/api/measurements`, `server/measuring.py`).
 import type { Api } from "./api";
-import { makePiece, TITLE, type Made, type PieceKind } from "./measurepiece";
+import { makePiece, NAME, PIECES, TITLE, type Made, type PieceKind } from "./measurepiece";
 import { forgetPages } from "./pages";
 import { breakdown, countNow, line, mean, Tracer, type Breakdown, type Counts, type Window } from "./trace";
 import { __version__ } from "./version";
@@ -124,7 +124,8 @@ export const PER_ROUND = { cold: 1, warm: 1, turns: 4, modes: 1, checks: 1, chec
 
 /** What a run measures. */
 export type Options = {
-  piece: PieceKind;
+  /** measured one after the other, the actions and switches on each */
+  pieces: PieceKind[];
   actions: Action[];
   switches: SwitchId[];
   rounds: number;
@@ -139,17 +140,28 @@ export type Options = {
 };
 
 export const WHOLE_RUN: Options = {
-  piece: "stress", actions: [...ACTIONS], switches: [...IN_BUILD].sort((a, b) => SWITCHES.findIndex((s) => s.id === a) - SWITCHES.findIndex((s) => s.id === b)),
+  pieces: ["part", "score"], actions: [...ACTIONS], switches: [...IN_BUILD].sort((a, b) => SWITCHES.findIndex((s) => s.id === a) - SWITCHES.findIndex((s) => s.id === b)),
   rounds: ROUNDS, warm: true, trace: true, keep: false, tag: "",
 };
 /** The 0.6.2 baseline's run: its small piece, everything else as the whole run. */
-export const SMALL_RUN: Options = { ...WHOLE_RUN, piece: "small" };
+export const SMALL_RUN: Options = { ...WHOLE_RUN, pieces: ["small"] };
+/** The pieces of a run that asks for none: both where it is the whole run
+ *  ("When we do full test passes we can do both pieces", the owner,
+ *  2026-12-07), the part alone where it asks for fewer actions, switches or
+ *  rounds. */
+function piecesFor(o: Options): PieceKind[] {
+  const whole = o.actions.length === ACTIONS.length && o.switches.join() === WHOLE_RUN.switches.join() && o.rounds === ROUNDS;
+  return whole ? [...WHOLE_RUN.pieces] : ["part"];
+}
 
 const ALIASES: Record<string, Action[]> = { open: ["open-cold", "open-warm"], all: [...ACTIONS] };
 
 /** Options from an address's query (`actions=mode,turn&switches=asis&rounds=1
- *  &piece=small&warm=0&trace=0&keep=1&tag=x`), from the whole run's; what is
- *  not understood is listed, not guessed at.  `start` says to begin at once. */
+ *  &piece=score&warm=0&trace=0&keep=1&tag=x`), from the whole run's; what is
+ *  not understood is listed, not guessed at.  `piece` is part, score, small,
+ *  several with commas, or both (part and score); left out it is both for
+ *  the whole run and the part for a partial one (`piecesFor`).  `start` says
+ *  to begin at once. */
 export function parseOptions(query: string): { options: Options; start: boolean; problems: string[] } {
   const q = new URLSearchParams(query.replace(/^[?#]/, ""));
   const options: Options = { ...WHOLE_RUN, actions: [...WHOLE_RUN.actions], switches: [...WHOLE_RUN.switches] };
@@ -169,10 +181,10 @@ export function parseOptions(query: string): { options: Options; start: boolean;
   if (actions?.length) options.actions = ACTIONS.filter((a) => actions.includes(a));
   const switches = list<SwitchId>("switches", SWITCHES.map((s) => s.id), { all: [...WHOLE_RUN.switches] });
   if (switches?.length) options.switches = SWITCHES.map((s) => s.id).filter((s) => switches.includes(s));
-  const piece = q.get("piece");
-  if (piece) { if (piece === "stress" || piece === "small") options.piece = piece; else problems.push(`piece: "${piece}" is not stress or small.`); }
   const rounds = q.get("rounds");
   if (rounds) { const n = Number(rounds); if (Number.isInteger(n) && n >= 1 && n <= 20) options.rounds = n; else problems.push(`rounds: "${rounds}" is not a whole number from 1 to 20.`); }
+  const pieces = list<PieceKind>("piece", PIECES, { both: [...WHOLE_RUN.pieces] });
+  options.pieces = pieces?.length ? pieces : piecesFor(options);
   const yes = (name: string, was: boolean) => { const v = q.get(name); return v === null ? was : !(v === "0" || v === "no" || v === "false"); };
   options.warm = yes("warm", options.warm);
   options.trace = yes("trace", options.trace);
@@ -184,7 +196,7 @@ export function parseOptions(query: string): { options: Options; start: boolean;
 /** The options as a query, back again: `parseOptions(queryOf(o))` is `o`. */
 export function queryOf(o: Options, start = false): string {
   const q = new URLSearchParams();
-  if (o.piece !== WHOLE_RUN.piece) q.set("piece", o.piece);
+  if (o.pieces.join() !== piecesFor(o).join()) q.set("piece", o.pieces.join(","));
   if (o.actions.length !== ACTIONS.length) q.set("actions", o.actions.join(","));
   if (o.switches.join() !== WHOLE_RUN.switches.join()) q.set("switches", o.switches.join(","));
   if (o.rounds !== ROUNDS) q.set("rounds", String(o.rounds));
@@ -199,7 +211,7 @@ export function queryOf(o: Options, start = false): string {
 /** The options in a line, for the results. */
 export function describe(o: Options): string {
   const all = o.actions.length === ACTIONS.length, every = o.switches.join() === WHOLE_RUN.switches.join();
-  return `piece ${o.piece}; actions ${all ? "all" : o.actions.join(", ")}; switches ${every ? "all" : o.switches.join(", ")}; `
+  return `${o.pieces.length === 1 ? "piece" : "pieces"} ${o.pieces.join(", ")}; actions ${all ? "all" : o.actions.join(", ")}; switches ${every ? "all" : o.switches.join(", ")}; `
     + `${o.rounds} ${o.rounds === 1 ? "round" : "rounds"}${o.warm ? " after a warm-up round" : ", no warm-up"}`
     + `${o.trace ? "" : "; no breakdown"}${o.keep ? "; piece kept" : ""}${o.tag ? `; tag ${o.tag}` : ""}`;
 }
@@ -246,34 +258,35 @@ function median(sorted: number[]): number {
 const p95 = (sorted: number[]) => sorted[Math.max(0, Math.ceil(sorted.length * 0.95) - 1)];
 
 /** The results as text to send: the facts of the device, then one line for
- *  each action under each switch. */
-export function summary(facts: Record<string, string>, samples: { switch: SwitchId; action: Action; ms: number[] }[]): string {
+ *  each action under each switch; each line begins with `piece` where it is
+ *  given, so that a row copied alone still says which piece it was. */
+export function summary(facts: Record<string, string>, samples: { switch: SwitchId; action: Action; ms: number[] }[], piece = ""): string {
   const head = Object.entries(facts).map(([k, v]) => `${k}: ${v}`);
   const rank = (s: { switch: SwitchId; action: Action }) =>
     ACTIONS.indexOf(s.action) * SWITCHES.length + SWITCHES.findIndex((one) => one.id === s.switch);
   const lines = samples.filter((s) => s.ms.length).sort((a, b) => rank(a) - rank(b)).map((s) => {
     const sorted = [...s.ms].sort((a, b) => a - b);
     const label = SWITCHES.find((one) => one.id === s.switch)?.label ?? s.switch;
-    return `${s.action.padEnd(9)} ${label.padEnd(34)} median ${Math.round(median(sorted))} ms  p95 ${Math.round(p95(sorted))} ms  n ${sorted.length}`;
+    return `${piece ? `${piece.padEnd(6)}` : ""}${s.action.padEnd(9)} ${label.padEnd(34)} median ${Math.round(median(sorted))} ms  p95 ${Math.round(p95(sorted))} ms  n ${sorted.length}`;
   });
   return [...head, "", ...lines].join("\n");
 }
 
 /** One timed probe, with where its time went. */
-export type Sample = { switch: SwitchId; action: Action; round: number; at: number; ms: number; breakdown?: Breakdown; window?: Window; counts?: Counts };
+export type Sample = { piece: PieceKind; switch: SwitchId; action: Action; round: number; at: number; ms: number; breakdown?: Breakdown; window?: Window; counts?: Counts };
 
 /** Where the time went, one line an action: under "As it is" where it ran,
  *  else under the first switch that did, as means over its samples. */
-export function breakdowns(samples: Sample[]): string[] {
+export function breakdowns(samples: Sample[], piece?: PieceKind): string[] {
   const out: string[] = [];
   for (const action of ACTIONS) {
-    const mine = samples.filter((s) => s.action === action && s.breakdown);
+    const mine = samples.filter((s) => s.action === action && s.breakdown && (!piece || s.piece === piece));
     if (!mine.length) continue;
     const under = mine.some((s) => s.switch === "asis") ? "asis" : mine[0].switch;
     const these = mine.filter((s) => s.switch === under);
     const b = mean(these.map((s) => s.breakdown!));
     const counts = [...these].reverse().find((s) => s.counts)?.counts ?? null;
-    if (b) out.push(line(action, b, counts) + (under === "asis" ? "" : ` (${SWITCHES.find((s) => s.id === under)?.label})`));
+    if (b) out.push((piece ? piece.padEnd(6) : "") + line(action, b, counts) + (under === "asis" ? "" : ` (${SWITCHES.find((s) => s.id === under)?.label})`));
   }
   return out;
 }
@@ -357,12 +370,12 @@ export async function measure(api: Api, say: (line: string) => void, stopped: ()
   if (!probe()) return { text: NO_PROBE, detail: null, state: "failed" };
   const began = Date.now();
   const kept = new Kept(api);
-  const counted: { switch: SwitchId; action: Action; ms: number[] }[] = [];
+  const counted: { piece: PieceKind; switch: SwitchId; action: Action; ms: number[] }[] = [];
   const samples: Sample[] = [];
   const facts: Record<string, string> = { ...factsOf(), "run": describe(options), "pinch scales": PINCH_SCALES };
+  const pieceFacts = new Map<PieceKind, Record<string, string>>();
   const wants = (a: Action) => options.actions.includes(a);
-  let made: Made | null = null, mine = false;
-  let trouble = "";
+  let trouble = "", uncheckable = false;
   const tracer = options.trace ? new Tracer() : null;
   const tell = async (text: string) => { say(text); await kept.line(text); };
   await kept.begin(options, facts);
@@ -373,7 +386,7 @@ export async function measure(api: Api, say: (line: string) => void, stopped: ()
     return found as NonNullable<Probe[K]>;
   };
   const check = () => { if (stopped()) throw new Stopped(); };
-  let where = { switch: "asis" as SwitchId, round: 0, warm: true };
+  let where = { piece: options.pieces[0], switch: "asis" as SwitchId, round: 0, warm: true };
   const time = async (action: Action, into: number[], call: () => Promise<void>) => {
     check();
     tracer?.begin();
@@ -382,7 +395,7 @@ export async function measure(api: Api, say: (line: string) => void, stopped: ()
     const to = await after();
     into.push(to - from);
     if (where.warm) { if (tracer) await tracer.end(from, to); return; }
-    const sample: Sample = { switch: where.switch, action, round: where.round, at: Math.round(from), ms: Math.round((to - from) * 10) / 10 };
+    const sample: Sample = { piece: where.piece, switch: where.switch, action, round: where.round, at: Math.round(from), ms: Math.round((to - from) * 10) / 10 };
     if (tracer) {
       const w = await tracer.end(from, to);
       sample.counts = countNow();
@@ -397,149 +410,175 @@ export async function measure(api: Api, say: (line: string) => void, stopped: ()
     await wait(300);
   };
 
-  try {
-    tracer?.start();
-    const old = options.keep ? keptPiece(options.piece) : null;
-    if (old) {
-      try {
-        const row = await api.get<{ title: string; current_version_id?: string | null }>(`/api/pieces/${old.piece}`);
-        if (row.title === TITLE[options.piece] && row.current_version_id) made = { ...old, others: [] };
-      } catch { /* gone: made again */ }
-    }
-    if (made) await tell("Using the piece kept from the last run.");
-    else { made = await makePiece(api, options.piece, tell); mine = true; }
-    Object.assign(facts, made.facts);
-    const checkable = made.checkable;
-    go(`piece/${made.piece}/play`);
-    await until(() => !!probe()?.open, "Opening the piece", 120000);
-    const opener = need("open");
-    const pages = /of (\d+)/.exec(document.querySelector<HTMLElement>(".viewer")?.dataset.where ?? "")?.[1];
-    if (pages) facts["pages drawn here"] = pages;
-
-    // One list of samples for each switch and action, filled over the rounds;
-    // the warm-up round's go into lists that are thrown away.
-    const lists = new Map<string, number[]>();
-    const take = (id: SwitchId, action: Action, warm: boolean) => {
-      if (warm || !wants(action)) return [] as number[];
-      const key = `${id}|${action}`;
-      let ms = lists.get(key);
-      if (!ms) { lists.set(key, ms = []); counted.push({ switch: id, action, ms }); }
-      return ms;
-    };
-    const ids = options.switches.filter((s) => IN_BUILD.includes(s));
-    // (listed in the switches' order whatever order they run in, so the results read as before)
-    for (const id of ids) for (const action of ACTIONS) take(id, action, false);
-    const n = PER_ROUND;
-    const turnsWanted = wants("turn"), modesWanted = wants("mode"), checkWanted = checkable && (wants("check") || wants("check-turn"));
-    const writeWanted = wants("write") || wants("undo"), pinchWanted = wants("pinch");
-
-    for (const { round, warm: warming, switch: id } of schedule(ids, options.rounds, options.warm)) {
-      check();
-      where = { switch: id, round, warm: warming };
-      const one = SWITCHES.find((s) => s.id === id)!;
-      for (const k of Object.keys(off) as SwitchId[]) off[k] = k === id && k !== "asis";
-      const at = warming ? "warming up" : `round ${round} of ${options.rounds}`;
-      const cold = take(id, "open-cold", warming), warm = take(id, "open-warm", warming), turns = take(id, "turn", warming), modes = take(id, "mode", warming);
-      const checks = take(id, "check", warming), checkTurns = take(id, "check-turn", warming);
-      const writes = take(id, "write", warming), undos = take(id, "undo", warming), pinches = take(id, "pinch", warming), noops = take(id, "noop", warming);
-
-      // Every turn begins with the piece opened again under its switch, so
-      // that nothing the last switch drew or kept is still on the screen;
-      // timed where the opens are asked for.
-      await tell(`${one.label} (${at}): opening the piece.`);
-      if (wants("open-cold")) for (let k = 0; k < n.cold; k++) { await leave(); forgetPages(); await time("open-cold", cold, opener); }
-      if (wants("open-warm")) for (let k = 0; k < n.warm; k++) { await leave(); await time("open-warm", warm, opener); }
-      if (!wants("open-cold") && !wants("open-warm")) { await leave(); await opener(); await after(); }
-
-      if (turnsWanted) {
-        await tell(`${one.label} (${at}): turning pages.`);
-        await need("turn")(1); await need("turn")(-1);
-        for (let k = 0; k < n.turns; k++) {
-          const began = performance.now();
-          await time("turn", turns, () => need("turn")(k % 2 ? -1 : 1));
-          await wait(Math.max(0, 450 - (performance.now() - began)));
-        }
+  /** One piece: made (or the one kept), opened, and every switch's rounds. */
+  const measurePiece = async (kind: PieceKind) => {
+    let made: Made | null = null, mine = false;
+    const said: Record<string, string> = {};
+    pieceFacts.set(kind, said);
+    const piecesTell = options.pieces.length > 1 ? async (text: string) => tell(`${kind}: ${text}`) : tell;
+    try {
+      const old = options.keep ? keptPiece(kind) : null;
+      if (old) {
+        try {
+          const row = await api.get<{ title: string; current_version_id?: string | null }>(`/api/pieces/${old.piece}`);
+          if (row.title === TITLE[kind] && row.current_version_id) made = { ...old, others: [] };
+        } catch { /* gone: made again */ }
       }
+      if (made) await piecesTell("Using the piece kept from the last run.");
+      else { made = await makePiece(api, kind, piecesTell); mine = true; }
+      Object.assign(said, made.facts);
+      const checkable = made.checkable;
+      if (!checkable) uncheckable = true;
+      go(`piece/${made.piece}/play`);
+      await until(() => !!probe()?.open, "Opening the piece", 120000);
+      const opener = need("open");
+      const pages = /of (\d+)/.exec(document.querySelector<HTMLElement>(".viewer")?.dataset.where ?? "")?.[1];
+      if (pages) said["pages drawn here"] = pages;
 
-      if (modesWanted) {
-        await tell(`${one.label} (${at}): changing between Play and Edit.`);
-        for (let k = 0; k < n.modes; k++) {
-          await time("mode", modes, () => need("mode")("edit"));
-          await time("mode", modes, () => need("mode")("play"));
+      // One list of samples for each switch and action, filled over the rounds;
+      // the warm-up round's go into lists that are thrown away.
+      const lists = new Map<string, number[]>();
+      const take = (id: SwitchId, action: Action, warm: boolean) => {
+        if (warm || !wants(action)) return [] as number[];
+        const key = `${id}|${action}`;
+        let ms = lists.get(key);
+        if (!ms) { lists.set(key, ms = []); counted.push({ piece: kind, switch: id, action, ms }); }
+        return ms;
+      };
+      const ids = options.switches.filter((s) => IN_BUILD.includes(s));
+      // (listed in the switches' order whatever order they run in, so the results read as before)
+      for (const id of ids) for (const action of ACTIONS) take(id, action, false);
+      const n = PER_ROUND;
+      const turnsWanted = wants("turn"), modesWanted = wants("mode"), checkWanted = checkable && (wants("check") || wants("check-turn"));
+      const writeWanted = wants("write") || wants("undo"), pinchWanted = wants("pinch");
+
+      for (const { round, warm: warming, switch: id } of schedule(ids, options.rounds, options.warm)) {
+        check();
+        where = { piece: kind, switch: id, round, warm: warming };
+        const one = SWITCHES.find((s) => s.id === id)!;
+        for (const k of Object.keys(off) as SwitchId[]) off[k] = k === id && k !== "asis";
+        const at = warming ? "warming up" : `round ${round} of ${options.rounds}`;
+        const cold = take(id, "open-cold", warming), warm = take(id, "open-warm", warming), turns = take(id, "turn", warming), modes = take(id, "mode", warming);
+        const checks = take(id, "check", warming), checkTurns = take(id, "check-turn", warming);
+        const writes = take(id, "write", warming), undos = take(id, "undo", warming), pinches = take(id, "pinch", warming), noops = take(id, "noop", warming);
+
+        // Every turn begins with the piece opened again under its switch, so
+        // that nothing the last switch drew or kept is still on the screen;
+        // timed where the opens are asked for.
+        await piecesTell(`${one.label} (${at}): opening the piece.`);
+        if (wants("open-cold")) for (let k = 0; k < n.cold; k++) { await leave(); forgetPages(); await time("open-cold", cold, opener); }
+        if (wants("open-warm")) for (let k = 0; k < n.warm; k++) { await leave(); await time("open-warm", warm, opener); }
+        if (!wants("open-cold") && !wants("open-warm")) { await leave(); await opener(); await after(); }
+
+        if (turnsWanted) {
+          await piecesTell(`${one.label} (${at}): turning pages.`);
+          await need("turn")(1); await need("turn")(-1);
+          for (let k = 0; k < n.turns; k++) {
+            const began = performance.now();
+            await time("turn", turns, () => need("turn")(k % 2 ? -1 : 1));
+            await wait(Math.max(0, 450 - (performance.now() - began)));
+          }
         }
-      }
 
-      if (checkWanted) {
-        // Entering Check from Play, and its turns (the stand's pages with what
-        // is said coloured on them); back to Play untimed.
-        await tell(`${one.label} (${at}): entering Check and turning its pages.`);
-        for (let k = 0; k < n.checks; k++) {
-          if (wants("check")) await time("check", checks, () => need("mode")("check"));
-          else { await need("mode")("check"); await after(); }
-          if (k === 0 && wants("check-turn")) {
-            await need("turn")(1); await need("turn")(-1);
-            for (let j = 0; j < n.checkTurns; j++) {
-              const began = performance.now();
-              await time("check-turn", checkTurns, () => need("turn")(j % 2 ? -1 : 1));
-              await wait(Math.max(0, 450 - (performance.now() - began)));
+        if (modesWanted) {
+          await piecesTell(`${one.label} (${at}): changing between Play and Edit.`);
+          for (let k = 0; k < n.modes; k++) {
+            await time("mode", modes, () => need("mode")("edit"));
+            await time("mode", modes, () => need("mode")("play"));
+          }
+        }
+
+        if (checkWanted) {
+          // Entering Check from Play, and its turns (the stand's pages with what
+          // is said coloured on them); back to Play untimed.
+          await piecesTell(`${one.label} (${at}): entering Check and turning its pages.`);
+          for (let k = 0; k < n.checks; k++) {
+            if (wants("check")) await time("check", checks, () => need("mode")("check"));
+            else { await need("mode")("check"); await after(); }
+            if (k === 0 && wants("check-turn")) {
+              await need("turn")(1); await need("turn")(-1);
+              for (let j = 0; j < n.checkTurns; j++) {
+                const began = performance.now();
+                await time("check-turn", checkTurns, () => need("turn")(j % 2 ? -1 : 1));
+                await wait(Math.max(0, 450 - (performance.now() - began)));
+              }
             }
+            await need("mode")("play");
+          }
+        }
+
+        if (writeWanted) {
+          await piecesTell(`${one.label} (${at}): writing notes and undoing them.`);
+          check();
+          await need("mode")("edit");
+          // (undo alone still writes first, untimed: there must be something to undo)
+          for (let k = 0; k < n.writes; k++) {
+            if (wants("write")) await time("write", writes, () => need("write")()); else await need("write")();
+          }
+          for (let k = 0; k < n.undos; k++) {
+            if (wants("undo")) await time("undo", undos, () => need("undo")()); else await need("undo")();
           }
           await need("mode")("play");
         }
-      }
 
-      if (writeWanted) {
-        await tell(`${one.label} (${at}): writing notes and undoing them.`);
-        check();
-        await need("mode")("edit");
-        // (undo alone still writes first, untimed: there must be something to undo)
-        for (let k = 0; k < n.writes; k++) {
-          if (wants("write")) await time("write", writes, () => need("write")()); else await need("write")();
+        if (pinchWanted) {
+          await piecesTell(`${one.label} (${at}): pinching.`);
+          const scales = pinchSteps(round);
+          if (scales.from > 1) await need("pinch")(scales.from);
+          for (const scale of scales.measured) await time("pinch", pinches, () => need("pinch")(scale));
+          await need("pinch")(1);
         }
-        for (let k = 0; k < n.undos; k++) {
-          if (wants("undo")) await time("undo", undos, () => need("undo")()); else await need("undo")();
-        }
-        await need("mode")("play");
+        if (wants("noop")) for (let k = 0; k < n.noops; k++) await time("noop", noops, () => need("noop")());
       }
-
-      if (pinchWanted) {
-        await tell(`${one.label} (${at}): pinching.`);
-        const scales = pinchSteps(round);
-        if (scales.from > 1) await need("pinch")(scales.from);
-        for (const scale of scales.measured) await time("pinch", pinches, () => need("pinch")(scale));
-        await need("pinch")(1);
-      }
-      if (wants("noop")) for (let k = 0; k < n.noops; k++) await time("noop", noops, () => need("noop")());
+    } finally {
+      for (const id of Object.keys(off) as SwitchId[]) off[id] = false;
+      if (made && options.keep) keepPiece(kind, made);
+      else if (made && mine) { go("settings"); await api.del(`/api/pieces/${made.piece}`).catch(() => {}); }
     }
+  };
+
+  try {
+    tracer?.start();
+    for (const kind of options.pieces) { check(); await measurePiece(kind); }
   } catch (e) {
     trouble = e instanceof Stopped ? "Cancelled before the end." : `Stopped: ${(e as Error).message}`;
   } finally {
     tracer?.stop();
-    for (const id of Object.keys(off) as SwitchId[]) off[id] = false;
     say("Putting things back.");
-    if (made && options.keep) keepPiece(options.piece, made);
-    else if (made && mine) await api.del(`/api/pieces/${made.piece}`).catch(() => {});
     go("settings");
   }
 
   const missing = SWITCHES.filter((one) => !IN_BUILD.includes(one.id)).map((one) => `${one.label}: not in this build`);
   const seconds = Math.round((Date.now() - began) / 1000);
   facts["run took"] = `${seconds} s`;
-  const where_ = breakdowns(samples);
+  const several = options.pieces.length > 1;
+  const sections: string[] = [];
+  let anyBreakdown = false;
+  for (const kind of options.pieces) {
+    const said = pieceFacts.get(kind);
+    if (!said) continue;
+    const rows = counted.filter((c) => c.piece === kind);
+    const where_ = breakdowns(samples, several ? kind : undefined);
+    anyBreakdown ||= where_.length > 0;
+    sections.push(
+      "", `On ${NAME[kind]}:`,
+      summary(said, rows.map(({ switch: s, action, ms }) => ({ switch: s, action, ms })), several ? kind : ""),
+      ...(where_.length ? ["", "Where the time went (" + (tracer?.loaf ? "long frames" : "this browser reports no long frames") + "):", ...where_] : []),
+    );
+  }
   const text = [
-    summary(facts, counted), "",
-    ...(where_.length ? ["Where the time went (" + (tracer?.loaf ? "long frames" : "this browser reports no long frames") + "):", ...where_, ""] : []),
+    summary(facts, []).trimEnd(), ...sections, "",
     ...(wants("open-cold") ? [COLD_CAVEAT] : []), ...(options.warm ? [ORDER_NOTE] : []),
-    ...(made && !made.checkable && (wants("check") || wants("check-turn")) ? [CHECK_CAVEAT] : []),
-    ...(where_.length ? [BREAKDOWN_NOTE] : []),
+    ...(uncheckable && (wants("check") || wants("check-turn")) ? [CHECK_CAVEAT] : []),
+    ...(anyBreakdown ? [BREAKDOWN_NOTE] : []),
     "", ...missing, ...(trouble ? ["", trouble] : []),
     ...(kept.why ? ["", `Not kept on the server: ${kept.why}`] : kept.id ? ["", `Kept on the server as ${kept.id}.`] : []),
   ].join("\n");
   const results: Results = {
     text, state: trouble ? (trouble.startsWith("Cancelled") ? "stopped" : "failed") : "done",
-    detail: { version: 1, options, facts, began, seconds, samples, summary: counted.map((c) => {
+    detail: { version: 2, options, facts, pieces: Object.fromEntries(pieceFacts), began, seconds, samples, summary: counted.map((c) => {
       const sorted = [...c.ms].sort((a, b) => a - b);
-      return { switch: c.switch, action: c.action, n: sorted.length, median: sorted.length ? median(sorted) : null, p95: sorted.length ? p95(sorted) : null, ms: c.ms };
+      return { piece: c.piece, switch: c.switch, action: c.action, n: sorted.length, median: sorted.length ? median(sorted) : null, p95: sorted.length ? p95(sorted) : null, ms: c.ms };
     }) },
   };
   await kept.end(results);
