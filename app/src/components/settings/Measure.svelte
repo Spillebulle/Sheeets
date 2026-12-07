@@ -1,26 +1,45 @@
 <script module lang="ts">
   // Held outside the component: the run leaves Settings to open its piece and
   // comes back, and what it said must still be here when it does.
-  const status = $state({ busy: false, line: "", results: "", cancel: false, copied: false });
+  const status = $state({ busy: false, line: "", results: "", cancel: false, copied: false, asked: "", problems: [] as string[] });
+  // The address a run was started from, once: the page is mounted again when
+  // the run comes back to Settings, and must not start it a second time.
+  let startedFrom = "";
 </script>
 
 <script lang="ts">
   import { api } from "../../lib/client.svelte";
-  import { offer, run } from "../../lib/measure.svelte";
+  import { describe, measure, offer, parseOptions, SMALL_RUN, WHOLE_RUN, type Options } from "../../lib/measure.svelte";
+
+  // `ask`: the query of `#/settings/measure?...` (`parseOptions`), "" from the page itself.
+  let { ask = "" }: { ask?: string } = $props();
 
   // Settings is a screen too: it offers the empty press, so that a run can
   // begin from here.  The piece the run opens offers the rest.
   $effect(() => offer({ noop: async () => {} }));
 
-  async function measure() {
+  async function go(options: Options) {
     if (status.busy) return;
-    Object.assign(status, { busy: true, line: "", results: "", cancel: false, copied: false });
+    Object.assign(status, { busy: true, line: "", results: "", cancel: false, copied: false, asked: describe(options) });
     try {
-      status.results = await run(api, (line) => (status.line = line), () => status.cancel);
+      status.results = (await measure(api, (line) => (status.line = line), () => status.cancel, options)).text;
     } finally {
       status.busy = false; status.line = "";
     }
   }
+
+  // Started by an address: the developer's tools open
+  // `#/settings/measure?actions=mode&rounds=1&start=1` and read the results
+  // from the server (`/api/measurements/latest`).
+  const asked = $derived(ask ? parseOptions(ask) : null);
+  $effect(() => {
+    const a = asked;
+    if (!a) return;
+    status.problems = a.problems;
+    if (!a.start || a.problems.length || status.busy || startedFrom === location.hash) return;
+    startedFrom = location.hash;
+    void go(a.options);
+  });
 
   async function copy() {
     try { await navigator.clipboard.writeText(status.results); status.copied = true; }
@@ -40,16 +59,28 @@
 <div class="setting">
   <div class="grow">
     <div class="title">Timing on this device</div>
-    <div class="hint">Makes a piece of its own, turns its pages, changes between Play and Edit, writes and undoes notes and pinches, timing each on this device.
-      It takes a few minutes, then deletes the piece. Nothing is sent: copy the figures or save them to send them.</div>
+    <div class="hint">A stress test: makes a large piece of its own with every kind of note and sign, many instruments, markings and an original,
+      then opens it, turns its pages, changes between Play, Edit and Check, writes and undoes notes and pinches, timing each on this device and where the time goes.
+      It takes a long while, then deletes the piece. The figures are kept on your server, and can be copied or saved here.</div>
   </div>
   {#if status.busy}
     <button class="btn outline" disabled={status.cancel} onclick={() => (status.cancel = true)}>Cancel</button>
   {:else}
-    <button class="btn primary" onclick={measure}>Measure this device</button>
+    <button class="btn primary" onclick={() => go(asked?.options ?? WHOLE_RUN)} data-measure>Measure this device</button>
   {/if}
 </div>
-{#if status.busy}<p class="hint" role="status" data-measuring>{status.cancel ? "Stopping after this step." : status.line || "Starting."}</p>{/if}
+{#if !status.busy}
+  <div class="setting">
+    <div class="grow">
+      <div class="title">Against 0.6.2</div>
+      <div class="hint">The same measuring on the small piece the 0.6.2 figures were taken on, 160 bars for one marimba, to read beside them.</div>
+    </div>
+    <button class="btn outline" onclick={() => go(SMALL_RUN)} data-measure-small>Measure the small piece</button>
+  </div>
+{/if}
+{#if asked && !status.busy}<p class="hint" data-measure-asked>Asked for by the address: {describe(asked.options)}.</p>{/if}
+{#each status.problems as problem}<p class="error">{problem}</p>{/each}
+{#if status.busy}<p class="hint" role="status" data-measuring>{status.cancel ? "Stopping after this step." : status.line || "Starting."}<br />{status.asked}</p>{/if}
 {#if status.results}
   <pre class="results" data-measured>{status.results}</pre>
   <div class="actions">

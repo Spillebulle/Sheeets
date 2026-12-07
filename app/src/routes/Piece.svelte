@@ -17,6 +17,7 @@
   import { ChevronLeft, ChevronRight, FileMusic } from "@lucide/svelte";
   import { api, before, go, replaceRoute } from "../lib/client.svelte";
   import { offer, until } from "../lib/measure.svelte";
+  import { step as timed } from "../lib/timing";
   import { relative } from "../lib/time";
   import { describe as describeJob, type Job } from "../lib/progress";
   import { canRescan } from "../lib/pieces";
@@ -292,12 +293,14 @@
     const now = mode;
     untrack(() => {
       if (now === was) return;
+      timed("mode: handing over");
       if (was === "play") stand?.leave();
       // (Check's editing into Edit: already on the desk, at the page edited)
       if (now === "edit" && !(was === "check" && checkEditing)) toDesk();
       if (was === "edit") fromDesk(now);
       if (was === "check") { checkEditing = false; pin = null; listOpen = false; }
       if (pieceId) void editing.flush(pieceId);
+      timed("mode: handed over");
       was = now;
     });
   });
@@ -356,6 +359,7 @@
 
   function onmode(to: Mode) {
     if (to === mode || !modes.includes(to) || older) return;
+    timed("mode: asked");
     replaceRoute(addressFor(to));
   }
   function onback() {

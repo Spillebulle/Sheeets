@@ -27,6 +27,7 @@
   import type { Piece } from "../../lib/types";
   import { inForce, type AllPrefs } from "../../lib/prefs";
   import { offer, until } from "../../lib/measure.svelte";
+  import { step as timed } from "../../lib/timing";
   import {
     add, after, barsRange, cmp, frac, joined, lengthOf, parse, rangeFields, rowOf, rowsOf, settledRange, spanOf, staffAt, str, valueOf, wholeBars, within, writeAt, xOf,
     ZERO, type Frac, type Range, type Row,
@@ -231,6 +232,7 @@
   /** Do a step, and select: what it wrote, or (`keep`) what was selected. */
   async function act(step: Op[], how: { keep?: boolean; then?: (got: Preview) => void } = {}): Promise<boolean> {
     if (!step.length) return false;
+    timed("edit: asked");
     note = ""; session.note = "";
     session.push(step);
     const undone = sheet()?.foretell(step);
@@ -246,7 +248,9 @@
     // then drawn already (`desk.Desk.drawn` keeps it).
     if (desk.ready(target().version)) session.drawSoon(shown);
     const quick = await quickly(shown);
+    timed(quick ? "edit: answered quickly" : "edit: no quick answer");
     const got = quick === false ? null : quick ?? await refresh(null, true);
+    timed("edit: answer taken");
     if (!got) { undone?.(); return false; }
     if (how.then) how.then(got);
     else if (!how.keep) {
@@ -263,6 +267,7 @@
     if (!history.done.length) return;
     note = "";
     const at = barAt;
+    timed("undo: asked");
     await session.stepBack(at ? { focus: { part: at.p, measure: at.measure } } : null);
     mend();
   }
