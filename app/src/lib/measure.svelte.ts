@@ -16,7 +16,8 @@ import { __version__ } from "./version";
 const go = (path: string) => { location.hash = `#/${path}`; };
 
 export type Action = "open-cold" | "open-warm" | "turn" | "mode" | "check" | "check-turn" | "write" | "undo" | "pinch" | "noop";
-export type SwitchId = "asis" | "no-neighbours" | "laid-out" | "no-markings" | "no-animation" | "no-kept" | "server-draws";
+export type SwitchId = "asis" | "no-neighbours" | "laid-out" | "no-markings" | "no-animation" | "no-kept" | "server-draws"
+  | "desk-painted" | "waiting-painted";
 
 export const SWITCHES: { id: SwitchId; label: string }[] = [
   { id: "asis", label: "As it is" },
@@ -26,8 +27,15 @@ export const SWITCHES: { id: SwitchId; label: string }[] = [
   { id: "laid-out", label: "Pages laid out, not pictures" },
   { id: "no-markings", label: "No markings" },
   { id: "no-animation", label: "No turn animation" },
-  { id: "no-kept", label: "Nothing kept from last time" },
-  { id: "server-draws", label: "Drawn by the server" },
+  // Two switches whose answer three tablet runs gave alike ("Nothing kept
+  // from last time" only slowed the open, "Drawn by the server" was "As it
+  // is"; beta.5, .14, .15) gave their places to two that ask whether what
+  // rests is painted ahead.  Chrome does not raster a layer at opacity 0, nor
+  // one far off the screen, so the change of mode may have the tablet's
+  // graphics chip paint Edit's page (opacity 0 under the stand), and a turn
+  // the page turned to (moved 300 screens up), at the press.
+  { id: "desk-painted", label: "Edit's page painted while it rests" },
+  { id: "waiting-painted", label: "Pages waiting painted, under the page shown" },
 ];
 
 /** The switches something in this build reads.  A task that gives one a
@@ -36,12 +44,13 @@ const IN_BUILD: SwitchId[] = [
   "asis", "no-animation", "no-markings",
   "no-kept", "server-draws",            // read by `piece/drawing.svelte.ts` (Task 7)
   "no-neighbours", "laid-out",          // read by `components/piece/PageStack.svelte` (Tasks 8, 12)
+  "desk-painted", "waiting-painted",    // read by `components/piece/PageStack.svelte` (2026-12-07)
 ];
 
 /** What components read: true while a run has that thing switched off. */
 export const off: Record<SwitchId, boolean> = $state({
   "asis": false, "no-neighbours": false, "laid-out": false, "no-markings": false,
-  "no-animation": false, "no-kept": false, "server-draws": false,
+  "no-animation": false, "no-kept": false, "server-draws": false, "desk-painted": false, "waiting-painted": false,
 });
 
 export interface Probe {

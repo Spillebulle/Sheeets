@@ -454,7 +454,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="stage" class:desk class:fits class:tall class:check bind:this={box} bind:clientWidth={stageW} bind:clientHeight={stageH} data-scroll-box
+<div class="stage" class:desk class:fits class:tall class:check class:desk-painted={off["desk-painted"]} class:waiting-painted={off["waiting-painted"]} bind:this={box} bind:clientWidth={stageW} bind:clientHeight={stageH} data-scroll-box
   style:top={(desk || check) && inset ? `${inset.top}px` : null} style:bottom={(desk || check) && inset ? `${inset.bottom}px` : null}
   style:left={check && inset?.left ? `${inset.left}px` : null} style:right={check && inset?.right ? `${inset.right}px` : null}
   data-arrangement={arrangement} onpointerdown={handOn("down")} onpointermove={handOn("move")} onpointerup={handOn("up")}
@@ -561,6 +561,14 @@
      taking it off restyled the 5,541 elements of the page at the change
      (Task 12). */
   .stage:not(.desk) .spot.desk-row { translate: none; opacity: 0; }
+  /* Measuring switches (Settings, Performance), to learn on the tablet what
+     its graphics chip paints at the press.  Chrome rasters no layer at
+     opacity 0 unless its opacity may change (`will-change`), and none far
+     off the screen: Edit's page painted while it rests, and the pages
+     waiting in their places under the page shown (each screen stands where
+     it is shown, so they are covered by it). */
+  .stage.desk-painted:not(.desk) .spot.desk-row { will-change: opacity, transform; }
+  .stage.waiting-painted:not(.desk) .spot:not(.seen):not(.desk-row) { translate: none; z-index: -1; }
   /* Check: the page shown is read down by a finger in the room it has (its
      pictures hold a handful of elements, so this restyles little), and
      what Play draws over its pages is not shown: kept, so that Play comes

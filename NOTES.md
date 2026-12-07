@@ -13320,6 +13320,28 @@ the measuring page's own mode row, whose code changed between the two tablet
 runs (turned order, a fresh open before each switch's turn), says otherwise.
 The next tablet run, on a build with 8c732a6 and 73030df, says which.
 
+**The owner's run of 0.6.3-beta.15** (same tablet, same measuring code as
+beta.14). Median (p95) ms, beta.14's medians in brackets:
+
+| probe | As it is | page shown only | laid out | no markings | no animation | nothing kept | server-drawn |
+|---|---|---|---|---|---|---|---|
+| open-cold | 396 (394) | 381 | 390 | 397 | 410 | 503 | 398 |
+| open-warm | 412 (437) | 418 | 380 | 401 | 403 | 514 | 400 |
+| turn | 33 (34) | 29 (30) | 55 (55) | 32 (38) | 30 (33) | 33 (35) | 31 (38) |
+| mode | 115 (114) | 112 (124) | 134 (148) | 125 (116) | 118 (134) | 129 (134) | 116 (132) |
+| check | 41 (76) | 42 | 102 | 46 | 107 | 44 | 41 |
+| check-turn | 33 (37) | 37 | 46 | 30 | 27 | 32 | 28 |
+| write | 524 (494) | 426 | 534 | 483 | 543 | 533 | 531 |
+| undo | 57 (58) | 102 | 45 | 56 | 48 | 51 | 59 |
+| pinch | 25 (22) | 22 | 40 | 24 | 22 | 24 | 22 |
+| noop | 21 (22) | 21 | 23 | 21 | 21 | 21 | 21 |
+
+As expected, the mode row did not move (the run changes mode without the
+writing tool, so 73030df does not reach it), nor did the turn; entering
+Check is quicker (41 against 76), the rest within a run's spread. The gate
+stands where beta.14 left it: turn 33 against 0.6.2's 24 (one frame), mode
+115 against about 44; write 524, undo 57 and pinch 25 still pass.
+
 ## After the merge: rests, sign-out, selected rows (2026-12-07)
 
 - **A multi-bar rest is drawn as a bar with its number** (`render.options`,
