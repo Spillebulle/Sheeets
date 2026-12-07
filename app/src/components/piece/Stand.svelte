@@ -585,16 +585,25 @@
     const box = stage!.getBoundingClientRect(), [a, b] = [...touches.values()];
     return { middle: { x: (a.x + b.x) / 2 - box.left, y: (a.y + b.y) / 2 - box.top }, apart: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) };
   }
+  /** Barely held closer is the whole page: asked once a pinch or the wheel has stopped. */
+  const snap = () => { if (zoom.z < 1.08) whole(); };
   function letGo() {
     pinch = null;
-    if (zoom.z < 1.08) whole();
+    snap();
   }
-  /** Closer or further with the buttons and the wheel, round a place on the stage. */
-  function zoomBy(times: number, round = { x: stageW / 2, y: stageH / 2 }) {
+  let wheelRest: ReturnType<typeof setTimeout> | undefined;
+  /** Closer or further with the buttons and the wheel, round a place on the stage.
+   *  The wheel's steps are asked whether they are the whole page only once it
+   *  rests: asked at every step, a slow turn of a smooth wheel or a touchpad
+   *  (each step under 1.08) went back to the whole page every time, and only a
+   *  fast one got the page closer (the owner on beta.13). */
+  function zoomBy(times: number, round = { x: stageW / 2, y: stageH / 2 }, wheel = false) {
     if (writing) commitText();
     if (half) return;
     zoom = zoomed(zoom, round, round, times, around());
-    letGo();
+    clearTimeout(wheelRest);
+    if (wheel) wheelRest = setTimeout(snap, 300);
+    else letGo();
   }
   /** Ctrl and plus, minus or nought (`pc.zoomKey`): larger, smaller, the whole page. */
   export function zoomStep(dir: 1 | -1 | 0) {
@@ -606,7 +615,7 @@
     if (!active || !stage || (!e.ctrlKey && !e.metaKey && zoom.z === 1)) return;
     e.preventDefault();
     const box = stage.getBoundingClientRect(), round = { x: e.clientX - box.left, y: e.clientY - box.top };
-    if (e.ctrlKey || e.metaKey) zoomBy(wheelTimes(e.deltaY, e.deltaMode), round);
+    if (e.ctrlKey || e.metaKey) zoomBy(wheelTimes(e.deltaY, e.deltaMode), round, true);
     else zoom = zoomed(zoom, round, { x: round.x - e.deltaX, y: round.y - e.deltaY }, 1, around());
   }
 

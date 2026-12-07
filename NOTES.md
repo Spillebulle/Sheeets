@@ -13355,3 +13355,10 @@ Task 1's 0.6.2 figures by the gate in the plan.
   back, so turning is as before. A canvas drawn larger instead was refused:
   `canvasSize` caps at 9 M pixels, about two times on the tablet. `zoom-walk`
   checks both changes. Not yet timed on the tablet.
+- **A slow Ctrl+wheel from the whole page did nothing in Play** (owner on
+  beta.13: "I have to scroll really fast to initiate the zoom"). Play counts
+  a zoom under 1.08 as the whole page, so a pinch that barely moved does not
+  leave it a hair off, and asked that after every wheel event: a smooth
+  wheel's or a touchpad's small steps each went back to 1. Now the wheel is
+  asked once it has rested 300 ms. `zoom-walk`: twelve steps of 15 px, 100
+  before, 125 after.

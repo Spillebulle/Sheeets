@@ -54,6 +54,15 @@ await page.keyboard.press("Control+0"); await page.waitForTimeout(300);
 check("Play: Ctrl+0 is the whole page again", (await zoomNow()) === 100, `${await zoomNow()}`);
 await page.waitForTimeout(400);
 check("Play: at the whole page, the picture again", (await drawnAs()) === "picture", await drawnAs());
+// A slow turn of a smooth wheel or a touchpad: many small steps, each under the
+// 1.08 that counts as the whole page (beta.13 went back to it at every step).
+await page.mouse.move(640, 400);
+await page.keyboard.down("Control");
+for (let i = 0; i < 12; i++) { await page.mouse.wheel(0, -15); await page.waitForTimeout(90); }
+await page.keyboard.up("Control");
+await page.waitForTimeout(500);
+check("Play: a slow Ctrl+wheel from the whole page gets it closer too", (await zoomNow()) > 115, `${await zoomNow()}`);
+await page.keyboard.press("Control+0"); await page.waitForTimeout(300);
 await page.keyboard.press("Control+Equal"); await page.waitForTimeout(300);
 check("Play: Ctrl+= makes it larger", (await zoomNow()) > 100, `${await zoomNow()}`);
 await page.keyboard.press("Control+Minus"); await page.waitForTimeout(300);
