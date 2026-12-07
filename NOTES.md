@@ -13433,3 +13433,35 @@ this page at each step would take several runs a step.
   way), and a faster section later allowed more. Now the limits are beats a
   minute at the tempo written where it is set (`player.rateWithin`,
   `TEMPO_RANGE`); the rate still carries the tempo changes after it along.
+- **A hairpin starts after the dynamic at its start** (owner: "sometimes the
+  start dynamic of a crescendo overlaps with the crescendo"). Verovio 6.4.1
+  links a hairpin to a dynamic on the same note and staff (whatever the
+  placement, `<offset>`, `<staff>`, voice, or one `<direction>` or two: all
+  linked) and starts it a quarter of a space after the dynamic's right edge
+  (`View::DrawHairpin`), but only where at least a space is left before the
+  hairpin's end; otherwise it drops the adjustment and draws the hairpin from
+  the note, through the dynamic. Its spacing makes no room for either. So
+  the short ones overlap: on 147 made-up bars (p, mf, ff, sfz, fp, ppp;
+  crescendo and diminuendo; above and below; over a sixteenth, an eighth, a
+  quarter, to the barline; with an end dynamic, niente, words) 71 overlapped,
+  up to 3.7 spaces (a ppp under a crescendo over one quarter; an mf over one
+  quarter 2.8). Nothing in the file or the options changes that: there is no
+  option for it. Now a page whose file has both a `<wedge>` and a
+  `<dynamics>` is drawn with `svgBoundingBoxes` (the boxes Verovio measures
+  by), and `render.hairpins_after_dynamics` starts each hairpin that begins
+  inside its dynamic's box where Verovio would have started it, a space long
+  at least (lengthened past its end note if need be); where that would run
+  into the next dynamic, hairpin or the staff's end the dynamic goes left
+  instead, by half its width at most and not into what is before it (a
+  hairpin ending at it is shortened to no less than a space). The boxes are
+  then taken off; a page with nothing to move is the same as one drawn
+  without them (78 of 78, names Verovio makes up aside). After: 3 of 147
+  overlap, the same on the device (`boot.py` in Pyodide with Verovio's wasm
+  build, run in Node): two where Verovio set two dynamics a sixteenth apart
+  on one another (nothing is moved there; it would need room in the
+  spacing), and a dynamic in the middle of a long hairpin, which is not a
+  start and was left as it is. Cost: about 30 ms a page with hairpins (four
+  dense pages 0.30 s -> 0.42 s). `render.LAYOUT` is 16. Made-up bars only:
+  the owner's piece was not available, so the case he saw is assumed to be
+  the short-hairpin one. The SVG and PDF downloads (`formats/builtin`) still
+  draw as Verovio does. Tests: `test_server_render.py`, the hairpin tests.

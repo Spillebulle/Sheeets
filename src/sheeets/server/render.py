@@ -23,7 +23,7 @@ from .. import edits, staff_text, streams
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
-LAYOUT = "15"
+LAYOUT = "16"         # 16: a hairpin begun after the dynamic at its start
 
 
 # ------------------------------------------------------ drawing in processes
@@ -903,6 +903,185 @@ def with_repeat_signs(pages: list[str], signs: list) -> tuple[list[str], frozens
     return out, frozenset(wrong | undone)
 
 
+# A hairpin that starts at a dynamic.
+#
+# Verovio 6.4.1 links a hairpin to a dynamic on the same note of the same
+# staff and starts it half a unit (a quarter of a space) after the dynamic's
+# right edge -- unless what is left before the hairpin's end is under two
+# units (one space).  Then it draws the hairpin from the note, through the
+# dynamic (`View::DrawHairpin`, "adjustedX2 - adjustedX1 >= unit * 2"); its
+# spacing makes no room for the dynamic.  A crescendo over one quarter ran
+# 2.8 spaces into the "mf" at its start (71 of 147 made-up bars overlapped,
+# 2026-12-07; no option or form of the file changes it).  So the page is
+# drawn with the boxes Verovio measures by (`svgBoundingBoxes`), each such
+# hairpin is begun where Verovio would have begun it, and the boxes are taken
+# off again.
+_BOXES = re.compile(r'\s*<g\b[^>]*\bclass="[^"]*\bbounding-box\b[^"]*"[^>]*?(?:/>|>\s*(?:<rect\b[^>]*/>\s*)*</g>)')
+_EMPTIED = re.compile(r"<g\b([^>]*[^/>])>\s*</g>")
+_POINT = re.compile(r"(-?[\d.]+),(-?[\d.]+)")
+
+
+def _classes(node: ET.Element) -> list[str]:
+    return (node.get("class") or "").split()
+
+
+def _box(node: ET.Element) -> list[float] | None:
+    """The box Verovio drew `node` in, [left, top, right, bottom]: its own
+    `bounding-box`, or what its parts' boxes take together (a dynamic in
+    words has its box on the words)."""
+    rects = []
+    for group in node.iter(f"{_SVG}g"):
+        if "bounding-box" in _classes(group):
+            rects += [[float(r.get(k)) for k in ("x", "y", "width", "height")]
+                      for r in group.findall(f"{_SVG}rect")]
+            if rects and group in list(node):
+                break
+    if not rects:
+        return None
+    return [min(r[0] for r in rects), min(r[1] for r in rects),
+            max(r[0] + r[2] for r in rects), max(r[1] + r[3] for r in rects)]
+
+
+def _space(measure: ET.Element, y: float) -> float:
+    """A space of the staff of `measure` nearest the height `y`."""
+    best = None
+    for staff in (c for c in measure if "staff" in _classes(c)):
+        ys = sorted(line[1] for p in staff.findall(f"{_SVG}path")
+                    if (line := _line(p)) and line[1] == line[3])
+        if len(ys) < 2:
+            continue
+        far = 0.0 if ys[0] <= y <= ys[-1] else min(abs(y - ys[0]), abs(y - ys[-1]))
+        if best is None or far < best[0]:
+            best = (far, (ys[-1] - ys[0]) / (len(ys) - 1))
+    return best[1] if best else 180.0
+
+
+def hairpins_after_dynamics(svg: str) -> str:
+    """A page drawn with `svgBoundingBoxes` without its boxes, and each
+    hairpin that Verovio drew through the dynamic at its start begun a
+    quarter of a space after the dynamic, as Verovio begins one with room.
+    It is a space long at least, Verovio's own shortest: where that runs past
+    its end it is lengthened to the right, and where that would run into the
+    next dynamic or hairpin (or off the staff) the dynamic is moved left
+    instead, by half its width at most.  Where two dynamics already stand on
+    one another nothing is moved.  Only where the two are drawn changes,
+    never the music."""
+    if 'class="hairpin"' in svg and 'class="dynam"' in svg:
+        ET.register_namespace("", "http://www.w3.org/2000/svg")
+        ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
+        root = ET.fromstring(svg)
+        if _clear_hairpins(root):
+            svg = ET.tostring(root, encoding="unicode")
+    return _EMPTIED.sub(r"<g\1 />", _BOXES.sub("", svg))
+
+
+def _hairpin(node: ET.Element, measure: ET.Element) -> dict | None:
+    """A drawn hairpin: its lines (one with three points, or a niente's two
+    with two) and its circle, with the box they take together."""
+    lines = [(line, [[float(x), float(y)] for x, y in _POINT.findall(line.get("points", ""))])
+             for line in node.findall(f"{_SVG}polyline")]
+    rings = node.findall(f"{_SVG}ellipse")
+    xs = [x for _, points in lines for x, _ in points]
+    ys = [y for _, points in lines for _, y in points]
+    for ring in rings:
+        cx, cy, rx, ry = (float(ring.get(k, 0)) for k in ("cx", "cy", "rx", "ry"))
+        xs += [cx - rx, cx + rx]
+        ys += [cy - ry, cy + ry]
+    if not lines or len(xs) < 2:
+        return None
+    return {"lines": lines, "rings": rings, "measure": measure,
+            "box": [min(xs), min(ys), max(xs), max(ys)]}
+
+
+def _stretch(pin: dict, begin: float, end: float) -> None:
+    """The hairpin drawn from `begin` to `end`: each point goes with the end
+    it is nearer, so a niente's circle keeps its size and its place on the
+    lines."""
+    left, right = pin["box"][0], pin["box"][2]
+
+    def moved(x: float) -> float:
+        return x + (begin - left if abs(x - left) <= abs(x - right) else end - right)
+
+    for line, points in pin["lines"]:
+        for point in points:
+            point[0] = moved(point[0])
+        line.set("points", " ".join(f"{x:g},{y:g}" for x, y in points) + " ")
+    for ring in pin["rings"]:
+        ring.set("cx", f"{moved(float(ring.get('cx', 0))):g}")
+    pin["box"][0], pin["box"][2] = begin, end
+
+
+def _clear_hairpins(root: ET.Element) -> bool:
+    changed = False
+    systems = [g for g in root.iter(f"{_SVG}g") if "system" in _classes(g)] or [root]
+    for system in systems:
+        dynams, pins = [], []
+        for measure in (g for g in system.iter(f"{_SVG}g") if "measure" in _classes(g)):
+            for node in measure.iter(f"{_SVG}g"):
+                kinds = _classes(node)
+                if "bounding-box" in kinds:
+                    continue
+                if "dynam" in kinds and (box := _box(node)):
+                    dynams.append({"node": node, "box": box})
+                elif "hairpin" in kinds and (pin := _hairpin(node, measure)):
+                    pins.append(pin)
+        ends = [line[2] for staff in system.iter(f"{_SVG}g") if "staff" in _classes(staff)
+                for p in staff.findall(f"{_SVG}path") if (line := _line(p)) and line[1] == line[3]]
+        staff_end = max(ends, default=math.inf)
+        for pin in sorted(pins, key=lambda one: one["box"][0]):
+            changed = _after_its_dynamic(pin, dynams, pins, staff_end) or changed
+    return changed
+
+
+def _meets(a: list[float], b: list[float]) -> bool:
+    return a[1] <= b[3] and b[1] <= a[3]
+
+
+def _after_its_dynamic(pin: dict, dynams: list[dict], pins: list[dict], staff_end: float) -> bool:
+    band = pin["box"]
+    left, right = band[0], band[2]
+    unit = _space(pin["measure"], (band[1] + band[3]) / 2) / 2
+    start = next((one for one in dynams if _meets(one["box"], band)
+                  and one["box"][0] <= left + unit and one["box"][2] > left), None)
+    if start is None:
+        return False
+    box = start["box"]
+    others = [one for one in dynams if one is not start and _meets(one["box"], band)]
+    if any(one["box"][0] < box[2] and box[0] < one["box"][2] for one in others):
+        return False            # Verovio set two dynamics on one another: no room to make
+    begin = box[2] + unit / 2
+    # What it may not run into: the next dynamic or hairpin beside it, and
+    # the end of the staff.
+    limit = min([staff_end] + [one["box"][0] - unit / 2 for one in others if one["box"][0] > box[0]]
+                + [one["box"][0] - unit / 2 for one in pins
+                   if one is not pin and one["box"][0] > left and _meets(one["box"], band)])
+    end = min(max(right, begin + 2 * unit), limit)
+    short = begin + 2 * unit - end
+    if short > 0:
+        # No room after it: the dynamic goes left, by half its width at
+        # most, and not into a dynamic before it or past where a hairpin
+        # that ends at it would be under a space long.
+        ending = [one for one in pins if one is not pin and _meets(one["box"], band)
+                  and one["box"][0] < box[0] and box[0] - unit <= one["box"][2] <= box[2]]
+        floor = max([one["box"][2] + unit / 2 for one in others if one["box"][2] <= box[0]]
+                    + [one["box"][0] + 2.5 * unit for one in ending], default=-math.inf)
+        short = min(short, (box[2] - box[0]) / 2, max(0.0, box[0] - floor))
+        if end - (begin - short) < unit:
+            return False
+        node = start["node"]
+        node.set("transform", f"translate({-short:g} 0) {node.get('transform', '')}".strip())
+        begin -= short
+        box[0] -= short
+        box[2] -= short
+        for one in ending:          # a hairpin that ends at it ends before it still
+            if one["box"][2] > box[0] - unit / 2:
+                _stretch(one, one["box"][0], box[0] - unit / 2)
+    if abs(begin - left) < 0.5 and abs(end - right) < 0.5:
+        return False
+    _stretch(pin, begin, end)
+    return True
+
+
 def draw_pages(musicxml: str, page_width_px: int = 2100,
                page_height_px: int = 2970, options: dict | None = None,
                most: int | None = None) -> list[str]:
@@ -972,6 +1151,8 @@ def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
     music, signs = repeats_apart(musicxml, said)
     music, one_line = five_for_one(for_verovio(music))
     music, rolls = cue_rolls(music)
+    boxed = "<wedge" in music and "<dynamics" in music
+    made.setOptions({"svgBoundingBoxes": boxed})
     if not made.loadData(music):
         raise ValueError("The reading could not be drawn.")
 
@@ -983,7 +1164,7 @@ def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
             following = next((name for name in _BAR_ID.findall(music)
                               if made.getPageWithElement(name) == most + 1), None)
             drawn.append(f'<svg><g id="{following}"/></svg>' if following else made.renderToSVG(most + 1))
-        return drawn
+        return [hairpins_after_dynamics(svg) for svg in drawn] if boxed else drawn
 
     pages = render_all()
     fewer = without_lines_undrawn(made, music, pages)

@@ -547,3 +547,202 @@ def test_a_file_with_every_sign_printed_is_drawn_as_it_is():
                                  '<duration>16</duration><voice>1</voice><type>whole</type>'
                                  '<accidental>sharp</accidental></note>'))
     assert render.for_verovio(music) == music
+
+
+# --------------------------------------------- a dynamic at a hairpin's start
+
+_SVG_NS = "{http://www.w3.org/2000/svg}"
+_SPACE = 180            # a space of the staff on every page drawn here
+
+
+def _font_boxes():
+    import os
+
+    import verovio
+    path = os.path.join(os.path.dirname(verovio.__file__), "data", "Leipzig.xml")
+    return {g.get("c"): [float(g.get(k)) for k in ("x", "y", "w", "h")] for g in ET.parse(path).iter("g")}
+
+
+def _inked(svg):
+    """Where each dynamic and hairpin is inked, [left, top, right, bottom]:
+    a dynamic from its characters' boxes in the music font, a hairpin from its
+    own lines and circle.  Not from Verovio's boxes, which the fix uses."""
+    glyphs = _font_boxes()
+    place = re.compile(r"translate\(\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*\)(?:\s*scale\(\s*(-?[\d.]+))?")
+    dynamics, hairpins = [], []
+    for g in ET.fromstring(svg).iter(f"{_SVG_NS}g"):
+        kinds = (g.get("class") or "").split()
+        if "dynam" in kinds:
+            shift = float(place.search(g.get("transform")).group(1)) if g.get("transform") else 0.0
+            xs, ys = [], []
+            for use in g.iter(f"{_SVG_NS}use"):
+                code = (use.get("{http://www.w3.org/1999/xlink}href") or use.get("href"))[1:5]
+                x, y, scale = (float(v) for v in place.search(use.get("transform")).groups())
+                gx, gy, gw, gh = glyphs[code]
+                xs += [x + gx * scale + shift, x + (gx + gw) * scale + shift]
+                ys += [y - (gy + gh) * scale, y - gy * scale]
+            dynamics.append([min(xs), min(ys), max(xs), max(ys)])
+        elif "hairpin" in kinds:
+            points = [(float(a), float(b)) for line in g.iter(f"{_SVG_NS}polyline")
+                      for a, b in re.findall(r"(-?[\d.]+),(-?[\d.]+)", line.get("points"))]
+            for ring in g.iter(f"{_SVG_NS}ellipse"):
+                cx, cy, rx = (float(ring.get(k)) for k in ("cx", "cy", "rx"))
+                points += [(cx - rx, cy), (cx + rx, cy)]
+            hairpins.append([min(p[0] for p in points), min(p[1] for p in points),
+                             max(p[0] for p in points), max(p[1] for p in points)])
+    return dynamics, hairpins
+
+
+def _gaps(svg):
+    """The space between each dynamic and hairpin that stand at one height
+    (less than nothing where they overlap), and how long each hairpin is."""
+    dynamics, hairpins = _inked(svg)
+    gaps = [max(d[0], h[0]) - min(d[2], h[2]) for d in dynamics for h in hairpins
+            if d[1] <= h[3] and h[1] <= d[3]]
+    return gaps, [h[2] - h[0] for h in hairpins]
+
+
+def _swell(mark, kind="crescendo", notes=1, value="quarter", place="below", end=None, wedge=""):
+    """One bar: `mark` and a hairpin at its first note, stopped after `notes`
+    notes of `value`, and `end` (another dynamic) where it stops."""
+    tick = {"quarter": 4, "eighth": 2, "16th": 1}[value]
+    note = (f'<note><pitch><step>C</step><octave>5</octave></pitch><duration>{tick}</duration>'
+            f'<voice>1</voice><type>{value}</type></note>')
+
+    def said(what):
+        return f'<direction placement="{place}"><direction-type>{what}</direction-type></direction>'
+    stop = said('<wedge type="stop"/>') + (said(f"<dynamics><{end}/></dynamics>") if end else "")
+    return _score_text(_one_bar(said(f"<dynamics><{mark}/></dynamics>") + said(f'<wedge type="{kind}"{wedge}/>')
+                                + note * notes + stop + note * (16 // tick - notes)))
+
+
+def _named_alike(svg):
+    """A page without the names Verovio makes up afresh for each drawing."""
+    svg = re.sub(r"(E[0-9A-F]{3})-[a-z0-9]+", r"\1", svg)
+    svg = re.sub(r"#[a-z0-9]+ ", "", svg)
+    svg = re.sub(r'(Milestone(?:End)?) [a-z0-9]+"', r'\1"', svg)
+    return re.sub(r'(id|href)="#?[^"]*"', "", svg)
+
+
+def _as_verovio_draws(monkeypatch):
+    """Pages as Verovio draws them, its boxes taken off and nothing moved."""
+    monkeypatch.setattr(render, "_clear_hairpins", lambda root: False)
+
+
+def test_a_hairpin_too_short_for_verovio_to_start_after_its_dynamic_is_started_after_it(monkeypatch):
+    """The owner: "sometimes the start dynamic of a crescendo overlaps with
+    the crescendo".  Verovio 6.4.1 starts a hairpin a quarter of a space
+    after the dynamic on its note -- unless that leaves it under a space,
+    and then draws it from the note, through the dynamic.  An "mf" with a
+    crescendo over one quarter: 2.8 spaces of the dynamic under it; over one
+    sixteenth, a "p" 1.3.  Measured on made-up bars: 71 of 147 overlapped."""
+    pytest.importorskip("verovio")
+    cases = [(mark, kind, value, place) for mark in ("p", "mf", "sfz", "ppp")
+             for kind in ("crescendo", "diminuendo") for value in ("quarter", "16th")
+             for place in ("below",)] + [("mf", "crescendo", "quarter", "above"),
+                                         ("ff", "diminuendo", "eighth", "above")]
+    before = []
+    for mark, kind, value, place in cases:
+        music = _swell(mark, kind, value=value, place=place)
+        gaps, lengths = _gaps("".join(render.draw_pages(music)))
+        assert len(gaps) == 1 and gaps[0] >= _SPACE / 4 - 1, (mark, kind, value, place, gaps)
+        assert lengths[0] >= _SPACE - 1, (mark, kind, value, place, lengths)
+        with monkeypatch.context() as patched:
+            _as_verovio_draws(patched)
+            before.append(_gaps("".join(render.draw_pages(music)))[0][0])
+    assert sum(gap < 0 for gap in before) >= len(cases) - 4      # what Verovio drew overlapped
+    assert min(before) < -2 * _SPACE
+
+
+def test_a_hairpin_with_room_after_its_dynamic_is_drawn_as_verovio_draws_it(monkeypatch):
+    """Nothing is moved where Verovio had room, and the boxes the page was
+    drawn with to measure by are all taken off again."""
+    pytest.importorskip("verovio")
+    music = _swell("mf", notes=3)
+    page = "".join(render.draw_pages(music))
+    assert "bounding-box" not in page
+    with monkeypatch.context() as patched:
+        _as_verovio_draws(patched)
+        alone = "".join(render.draw_pages(music))
+    hairpin = re.compile(r'<g [^>]*class="hairpin">.*?</g>', re.S)
+    assert [_named_alike(h) for h in hairpin.findall(page)] == [_named_alike(h) for h in hairpin.findall(alone)]
+    gaps, _lengths = _gaps(page)
+    assert gaps[0] == pytest.approx(_SPACE / 4, abs=1)
+
+
+def test_a_page_with_no_hairpin_to_move_is_drawn_as_without_the_boxes():
+    """Drawn with Verovio's boxes on and then without them, a page is the
+    same as one drawn without them at all (but for the names Verovio makes
+    up afresh each time)."""
+    pytest.importorskip("verovio")
+
+    class NoBoxes:
+        def __init__(self, made):
+            self.made = made
+
+        def setOptions(self, options):
+            options = {k: v for k, v in options.items() if k != "svgBoundingBoxes"}
+            if options:
+                self.made.setOptions(options)
+
+        def __getattr__(self, name):
+            return getattr(self.made, name)
+
+    music = _swell("mf", notes=3, end="ff")
+    drawn = render.draw_pages(music)
+    real = render.toolkit
+    try:
+        render.toolkit = lambda *size: NoBoxes(real(*size))
+        plain = render.draw_pages(music)
+    finally:
+        render.toolkit = real
+    assert [_named_alike(p) for p in drawn] == [_named_alike(p) for p in plain]
+
+
+def test_a_hairpin_between_two_dynamics_with_no_room_moves_the_first_dynamic_left():
+    """An "mf", a crescendo over one quarter and an "ff" on the next: the
+    two dynamics are 0.4 spaces apart.  The hairpin is a space long between
+    them and the "mf" stands a space further left, still over its note."""
+    pytest.importorskip("verovio")
+    page = "".join(render.draw_pages(_swell("mf", end="ff")))
+    (first, second), (hairpin,) = _inked(page)
+    assert hairpin[2] - hairpin[0] >= _SPACE - 1
+    assert hairpin[0] - first[2] >= _SPACE / 4 - 1 and second[0] - hairpin[2] >= _SPACE / 4 - 1
+    moved = float(re.search(r'class="dynam" transform="translate\((-?[\d.]+) 0\)', page).group(1))
+    assert -(first[2] - first[0]) / 2 <= moved < 0
+
+
+def test_a_niente_circle_goes_with_its_hairpin():
+    pytest.importorskip("verovio")
+    for kind in ("crescendo", "diminuendo"):
+        page = "".join(render.draw_pages(_swell("mf", kind, wedge=' niente="yes"')))
+        gaps, lengths = _gaps(page)
+        assert gaps[0] >= _SPACE / 4 - 1 and lengths[0] >= _SPACE - 1
+        drawn = re.search(r'class="hairpin">(.*?)</g>', page, re.S).group(1)
+        ring = float(re.search(r'<ellipse cx="(-?[\d.]+)"', drawn).group(1))
+        ends = [float(x) for x in re.findall(r"(-?[\d.]+),", drawn)]
+        # the circle at the point, touching the lines
+        assert min(abs(ring - x) for x in ends) == pytest.approx(_SPACE / 4, abs=1)
+
+
+def test_a_dynamic_in_words_is_measured_by_its_words():
+    pytest.importorskip("verovio")
+    music = _swell("mf").replace("<mf/>", "<other-dynamics>sub. p</other-dynamics>")
+    page = "".join(render.draw_pages(music))
+    hairpin = [float(x) for x in re.findall(r"(-?[\d.]+),", re.search(r'class="hairpin">\s*<polyline[^>]*points="([^"]+)"', page).group(1))]
+    words = re.search(r'class="dynam">\s*<text x="(-?[\d.]+)"', page)
+    # "sub. p" is wider than a space and a half; the hairpin starts past it
+    assert min(hairpin) > float(words.group(1)) + 1.5 * _SPACE
+
+
+def test_two_dynamics_verovio_set_on_one_another_are_left_alone(monkeypatch):
+    """An "mf" and an "ff" a sixteenth apart overlap as Verovio spaces them;
+    there is no room to make between them by moving the hairpin, so nothing
+    is moved."""
+    pytest.importorskip("verovio")
+    music = _swell("mf", value="16th", end="ff")
+    page = render.draw_pages(music)
+    assert min(_gaps("".join(page))[0]) < 0               # still overlapping: the limit of this
+    with monkeypatch.context() as patched:
+        _as_verovio_draws(patched)
+        assert [_named_alike(p) for p in render.draw_pages(music)] == [_named_alike(p) for p in page]
