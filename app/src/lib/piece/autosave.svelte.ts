@@ -26,6 +26,10 @@
 // top of the other device's version where that save left the choice's bar
 // alone, and otherwise the owner is asked.  Make current names `previous`
 // too, and is refused, not asked about.
+//
+// Where no screen shows the piece (`sender.svelte.ts`), the same autosave goes
+// on sending, but whatever needs the owner (another device's version, an
+// operation or a choice refused) is left on the device for the piece's screen.
 import { ApiError, type Api } from "../api";
 import { emptyHistory, flat, forgetLegacyDraft, loadLegacyDraft, type History, type Keeper, type Op } from "../editor";
 import type { Version } from "../types";
@@ -54,11 +58,14 @@ export type Diff = {
   bars_old: number; bars_new: number; staves_old: number; staves_new: number;
   changes: { part: string; new: number | null; old?: number | null }[];
 };
-type Ask = (q: { changes: number; at: number }) => Promise<"on-top" | "discard">;
+/** "later": no screen to ask on any more; kept on the device, unsent, for the piece's screen. */
+type Ask = (q: { changes: number; at: number }) => Promise<"on-top" | "discard" | "later">;
 type Deps = { api: Pick<Api, "get" | "post" | "put">; storage: Keeper; pieceId: string; base: Version; now?: () => number; ask: Ask;
   /** Leaving the page sends what is unsent (true, the default), or only writes it to the device, where the
    *  owner sends it in one batch with the presses still queued (`editing.svelte.ts`). */
-  sendsOnLeave?: boolean };
+  sendsOnLeave?: boolean;
+  /** No screen shows the piece (`leave`). */
+  headless?: boolean };
 
 export const TAKEN_NOTE = "Undo starts again from the choice just taken.";
 export const TAKES_DROPPED = "The choice waiting to be sent was dropped, and the other device's version kept.";
@@ -71,7 +78,9 @@ export const CURRENT_OFFLINE = "There is no connection: this version was not mad
 export const undoLost = (n: number): string =>
   `The undo of ${n === 1 ? "1 change" : `${n} changes`} saved before could not be carried over to the other device's version.`;
 
-const keyOf = (pieceId: string) => `sheeets.unsent.${pieceId}`;
+/** Where each piece's unsent edits are kept: this, then the piece's id. */
+export const UNSENT = "sheeets.unsent.";
+const keyOf = (pieceId: string) => `${UNSENT}${pieceId}`;
 
 const hasBar = (o: Op): boolean => typeof o.part === "string" && typeof o.measure === "number";
 
@@ -133,6 +142,12 @@ export function readUnsent(storage: Keeper, pieceId: string): Unsent | null {
   return null;
 }
 
+/** How many changes and choices kept edits hold that no version has. */
+export function changesKept(u: Unsent): number {
+  const ops = flat(u.history), posted = u.posted ?? ops.slice(0, u.sent), held = common(ops, posted);
+  return ops.length - held + posted.length - held + u.takes.length;
+}
+
 type Waiting = Take & { done?: (v: string | null) => void };
 
 export class Autosave {
@@ -173,9 +188,11 @@ export class Autosave {
   private metOther = 0;
   private stop: () => void = () => {};
   private sendsOnLeave: boolean;
+  private headless: boolean;
 
   constructor(deps: Deps) {
     this.sendsOnLeave = deps.sendsOnLeave ?? true;
+    this.headless = deps.headless ?? false;
     this.api = deps.api;
     this.storage = deps.storage;
     this.pieceId = deps.pieceId;
@@ -284,6 +301,22 @@ export class Autosave {
     if (!this.asking && (this.changes || this.takes.length)) void this.flush();
   }
 
+  /** No screen shows the piece any more: it goes on sending (on leaving the
+   *  page too), and what would be asked or said is left for the piece's screen. */
+  leave(): void {
+    this.headless = true;
+    this.sendsOnLeave = true;
+    this.ask = () => Promise.resolve("later");
+  }
+
+  /** A screen shows the piece again: it asks, and is asked now what was left. */
+  show(ask: Ask, sendsOnLeave: boolean): void {
+    this.headless = false;
+    this.ask = ask;
+    this.sendsOnLeave = sendsOnLeave;
+    queueMicrotask(() => this.retry());
+  }
+
   close(): void {
     this.stop();
     if (this.quiet) clearTimeout(this.quiet);
@@ -328,6 +361,7 @@ export class Autosave {
     const status = e instanceof ApiError ? e.status : -1;
     if (status === 0) { this.offline(); return false; }
     if (status >= 500 || status === 408 || status === 429) { this.waitForServer(); return false; }
+    if (this.headless) return this.leftForScreen();
     const detail = (e instanceof ApiError ? e.detail : undefined) as { moved?: unknown; op?: unknown } | undefined;
     if (status === 409 && typeof detail?.moved === "string") return this.moved(detail.moved, h);
     if (typeof detail?.op === "number" && posted[detail.op] && this.drop(posted[detail.op], (e as Error).message)) {
@@ -370,9 +404,10 @@ export class Autosave {
     }
     this.asking = true;
     this.keep();
-    let said: "on-top" | "discard";
+    let said: "on-top" | "discard" | "later";
     // A choice waiting is one of "mine" as an edit is.
     try { said = await this.ask({ changes: this.changes + this.takes.length, at: this.at }); } finally { this.asking = false; }
+    if (said === "later") { this.keep(); return false; }
     if (said === "on-top") return this.onTop(moved, this.history);
     // Dropped, and the choices waiting with them: each was made looking at the version left.
     const dropped = this.takes.splice(0);
@@ -418,6 +453,7 @@ export class Autosave {
       const status = e instanceof ApiError ? e.status : -1;
       if (status === 0) { this.offline(); return false; }
       if (status >= 500 || status === 408 || status === 429) { this.waitForServer(); return false; }
+      if (this.headless) return this.leftForScreen();
       const moved = (e instanceof ApiError ? e.detail as { moved?: unknown } | undefined : undefined)?.moved;
       if (status === 409 && typeof moved === "string") {
         return this.moved(moved, h, [t.part !== undefined && t.measure !== undefined ? { op: "take", part: t.part, measure: t.measure } : { op: "take" }]);
@@ -496,6 +532,15 @@ export class Autosave {
     this.line = `Saving failed: ${reason}`;
     this.keep();
     this.trying(true);
+  }
+
+  /** Refused where no screen shows the piece: kept as it is, and tried again
+   *  only by the app's sender (start, the connection back, the offline look)
+   *  or the piece's screen, which asks or says why. */
+  private leftForScreen(): boolean {
+    this.keep();
+    this.trying(false);
+    return false;
   }
 
   /** On the device where anything is unsent, gone from it where nothing is. */

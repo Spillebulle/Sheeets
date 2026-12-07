@@ -9,17 +9,24 @@
 // A mode change, leaving the piece and the app going to the background send
 // what is unsent at once, after the presses still queued are done; nothing on
 // the way to the screen waits for that.
+//
+// The autosaves belong to the app's sender (`sender.svelte.ts`) whenever no
+// screen holds them: one sending a piece's kept edits is taken over here, and
+// one left with something unsent when the screen closes goes back to it.
 import type { Api } from "../api";
 import { desk } from "../client.svelte";
 import { flat, type History } from "../editor";
 import type { Version } from "../types";
 import { Autosave, readUnsent } from "./autosave.svelte";
 import { EditSession } from "./editsession.svelte";
+import { appSender, type Sender } from "./sender.svelte";
 import { keptEdits, type Entries, type Entry } from "./entries.svelte";
 import { stateKey } from "./kept";
 
 /** What autosave asks when another device saved the piece and the edits here do not plainly go on top. */
-export type Asked = { changes: number; at: number; answer: (to: "on-top" | "discard") => void;
+export type Asked = { changes: number; at: number;
+  /** "later": the screen closed on the question, which is asked again when the piece is opened. */
+  answer: (to: "on-top" | "discard" | "later") => void;
   /** The question closed without a choice: what its default choice does, the edits put on top. */
   dismiss: () => void };
 
@@ -36,8 +43,11 @@ export class Editing {
   private sessions = new Map<string, EditSession>();
   private pending = new Map<string, History>();
   private stop: () => void = () => {};
+  private unshown: () => void;
 
-  constructor(private api: Api, private entries: Entries, pieceId: string) {
+  constructor(private api: Api, private entries: Entries, pieceId: string, private sender: Sender = appSender()) {
+    // (a piece on this screen is sent by its own autosave, not the app's sender)
+    this.unshown = sender.shows((id) => id === pieceId || entries.list.some((e) => e.pieceId === id));
     entries.editsOf = (id) => {
       const s = this.sessions.get(id);
       return s ? { on: s.target().version, ops: s.unsent() } : keptEdits(id);
@@ -60,11 +70,15 @@ export class Editing {
   autosaveOf(pieceId: string, versionId: string): Autosave {
     const had = this.saves.get(pieceId);
     if (had) return had;
-    const a = new Autosave({ api: this.api, storage: localStorage, pieceId, base: { id: versionId } as Version, sendsOnLeave: false,
-      ask: (q) => new Promise((answer) => {
-        const to = (choice: "on-top" | "discard") => { this.asking = null; answer(choice); };
-        this.asking = { ...q, answer: to, dismiss: () => to("on-top") };
-      }) });
+    const ask = (q: { changes: number; at: number }) => new Promise<"on-top" | "discard" | "later">((answer) => {
+      const to = (choice: "on-top" | "discard" | "later") => { this.asking = null; answer(choice); };
+      this.asking = { ...q, answer: to, dismiss: () => to("on-top") };
+    });
+    // (sent from what was kept while no screen showed the piece: this screen's now)
+    const left = this.sender.take(pieceId);
+    if (left) left.show(ask, false);
+    const a = left ?? new Autosave({ api: this.api, storage: localStorage, pieceId, base: { id: versionId } as Version, sendsOnLeave: false, ask });
+    this.sender.hold(pieceId, a);
     a.onversion = (id, history, sent, moved) => this.versionMade(pieceId, id, history, sent, moved);
     a.ondropped = (history) => { void this.sessions.get(pieceId)?.dropped(history); };
     this.saves = new Map([...this.saves, [pieceId, a]]);
@@ -119,12 +133,18 @@ export class Editing {
   }
 
   /** The screen has gone: what is unsent is sent, and nothing listens any
-   *  more; each autosave is closed only once its batch has been handed to it. */
+   *  more.  Each autosave goes to the app's sender once its batch has been
+   *  handed to it, which closes it once nothing is left to send; until then
+   *  it goes on trying, and leaves anything that needs the owner (a question
+   *  open now too) for when the piece is opened again. */
   close(): void {
+    const saves = [...this.saves];
+    for (const [, a] of saves) a.leave();
+    this.asking?.answer("later");
     const handed = this.flushAll();
     this.stop();
-    const saves = [...this.saves.values()];
-    void handed.then(() => { for (const a of saves) a.close(); });
+    this.unshown();
+    void handed.then(() => { for (const [id, a] of saves) this.sender.release(id, a); });
   }
 
   // ------------------------------------------------------------ inside

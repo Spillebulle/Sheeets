@@ -3,6 +3,7 @@
 // In a browser none of this starts and every request goes straight out.
 import { api, server, session, shell, way } from "../client.svelte";
 import { keepMarkingsIn, markingsKept, type Kept, type Seen } from "../markstore";
+import { forgetUnsent, sendUnsent, unsentEdits } from "../piece/sender.svelte";
 import { loadPrefs } from "../prefstore";
 import { keepAll, lookAgain, type Shape } from "./keep";
 import { Local, type Refusal } from "./local";
@@ -164,6 +165,7 @@ async function look(): Promise<void> {
   link.busy = true; link.trouble = ""; link.done = 0; link.total = 0;
   try {
     await here.flush();
+    await sendUnsent().catch(() => {});        // edits kept for pieces not open
     const whole = await keepAll(api, here, shapes(), (p) => { link.done = p.done; link.total = p.total; tally(); },
       () => !link.on || session.token !== token);
     if (session.token !== token) return;
@@ -201,6 +203,7 @@ export async function refusalsSeen(): Promise<void> { await local?.seen(); }
 async function forget(): Promise<void> {
   lookAgain();
   marks.clear();
+  forgetUnsent();
   await local?.clear(true);
   link.checked = 0; link.pieces = 0;
   tally();
@@ -208,8 +211,10 @@ async function forget(): Promise<void> {
 
 /** What is asked before signing out, where something would be lost by it. */
 export function leaving(): boolean {
-  return !link.waiting || confirm(`${link.waiting === 1 ? "One change" : `${link.waiting} changes`} made on this device `
-    + `${link.waiting === 1 ? "has" : "have"} not been sent to the server. Signing out throws ${link.waiting === 1 ? "it" : "them"} away.`);
+  // (edits to the reading that autosave has not sent count too)
+  const n = link.waiting + unsentEdits();
+  return !n || confirm(`${n === 1 ? "One change" : `${n} changes`} made on this device `
+    + `${n === 1 ? "has" : "have"} not been sent to the server. Signing out throws ${n === 1 ? "it" : "them"} away.`);
 }
 
 export function bytes(n: number): string {
