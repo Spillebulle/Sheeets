@@ -13254,3 +13254,22 @@ Task 1's 0.6.2 figures by the gate in the plan.
   so a selected row stood out only by its bolder text. Design-Principles has a
   new derived token, `popover-selected` (`popover_border` dark, `control`
   light), used for the selected rows and segments on Sheeets' popover panels.
+- **Pages kept on the device outlived the code that drew them.** The rest
+  setting looked broken on the owner's browser: the page store
+  (`piece/kept.ts`, IndexedDB) named a page by version, print and number only,
+  and the default print had not changed, so the pages drawn before the deploy
+  (with signs) went on being shown. The device's editor now says how it draws
+  (`boot.drawn_by`: `render.LAYOUT` and `viewer.VIEW`, as the server's own
+  cache is named); where that differs from what the device last saw, every
+  kept page is let go and the drawings on screen are drawn again
+  (`kept.renewed`). The old page shows for the moment the editor takes to
+  start, once per change of drawing. `tools/rests-walk.mjs` marks the kept
+  pages as another code's and sees them drawn again.
+- **A set list played offline** (`tools/setlist-offline-walk.mjs`, three
+  made-up pieces, two never opened, the set list's own rest signs): every
+  piece drawn, both cards, the setting held, with nothing reachable. Its
+  first run kept the library before any piece had been opened, and the set
+  list's first page came up blank: the prints kept are those of the screen
+  shapes the device has seen, and it had seen none. A device in use has; a
+  new one that keeps the library and goes offline before opening anything
+  would not. Not fixed.
