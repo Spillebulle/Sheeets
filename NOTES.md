@@ -13399,6 +13399,58 @@ objects, prepaint 5-10, paint 15, layerize 6-11), then the GPU. Hiding the
 desk's scrollbar on the tablet (injected style) changed nothing (Edit 63-68,
 Play 62-96 against 50-90) and the second layout stayed: not the cause.
 
+**beta.19 on the stress pieces (2026-12-08), the new baseline.** The first
+full run of the overhauled measuring page, started by address over adb and
+read back from `/api/measurements` (554 s for both pieces, 3 rounds, seven
+switches). "As it is", median (p95) ms:
+
+| | part (one percussionist, 1,313 bars) | score (eleven parts) |
+|---|---|---|
+| open-cold | 690 (1,514) | 467 (470) |
+| open-warm | 699 (715) | 466 (568) |
+| turn | 28 (44) | 26 (29) |
+| mode | 105 (133) | 97 (114) |
+| check | 100 (101) | 48 (70) |
+| check-turn | 28 (39) | 24 (32) |
+| write | 500 (705) | 276 (288) |
+| undo | 71 (86) | 84 (97) |
+| pinch | 23 (160) | 20 (62) |
+| noop | 15 (42) | 19 (38) |
+
+What the breakdown said, part: an open has one long frame of 175 ms, 126 ms
+of it script in an `IDBRequest.onsuccess` with 61 ms of forced layout, then
+"picture made" 271 ms and "staff boxes aside" 118 ms; a mode change is three
+frames, the longest 77 ms, with 33 ms from the press to "handing over" (the
+app's marks). A CPU profile of four mode presses on the owner's largest piece
+(`tablet.mjs profile`, `profile-names.mjs` with the beta's source maps): the
+app's whole script is about 10 ms a press, of which `history.replaceState`
+4.4 ms and a forced layout in Edit's scroll placement 2.6 ms; the rest of a
+60-74 ms press is the browser's rendering. Two changes from this (c4a0ec3):
+the stand keeps the box it was last measured at off the desk, so the inset
+desk's height no longer places the hidden stand's pages again (the second
+lifecycle) nor flips `tall` on the way back; and `replaceRoute` writes the
+address after the frame.
+
+**A turn marked the doubt list eleven times over.** A tablet profile of six
+turns on the owner's piece put about 32 ms a turn in Svelte's
+`mark_reactions`, ten to fifteen calls deep, under `step`; the stress part (324
+marks, no doubts) had about 5 ms. Svelte 5.57 marks a derived again for every
+path that reaches it, and only starts remembering what it marked past 100,000
+calls. `tools/marks.mjs` counts it: a dev build with `mark_reactions` wrapped,
+each value named by its variable. One turn: 23,176 marks, 22,931 of them from
+the stand's `at`; 6,655 were the doubt list's `{@const head}` and 5,588 its
+rows' `where`, reached through `checking`. The path: `Piece.at` was derived
+from `stand.place()`, a new object on every turn, so `entry`, `checking` and
+the 605 rows under it were marked once for each of the roughly eleven paths
+from the stand's position to `place`, though the entry never changed. `at` is
+now a state written by a pre-effect only when the entry changes: 2,441 marks a
+turn (2,196 from `at`). What is left is the stand's own (`rows`, `room`,
+`placed`, the desk's deriveds).
+
+The mode walk's "-> edit drew 3 pages" after c4a0ec3 did not come back on a
+second run (0), and the base drew 0 as well; the Edit first-entry check (25
+ms) fails on the base too. The walk now names what it counted as drawn.
+
 ## After the merge: rests, sign-out, selected rows (2026-12-07)
 
 - **A multi-bar rest is drawn as a bar with its number** (`render.options`,

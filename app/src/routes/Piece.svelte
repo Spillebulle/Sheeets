@@ -81,7 +81,16 @@
   let editedBar = $state.raw<Bar | null>(null);
 
   const place = $derived<PlayPlace | null>(stand?.place() ?? null);
-  const at = $derived(place?.entry ?? 0);
+  // The entry on the stand, as its own state, written only when it changes.
+  // Derived from `place`, every turn marked all that hangs off the entry, the
+  // doubt list's rows among it, once for each path from the stand's position
+  // to it (Svelte marks a derived again for every path that reaches it): on
+  // the owner's piece, 605 rows, 22,931 marks a turn (counted 2026-12-08).
+  let at = $state(untrack(() => place?.entry ?? 0));
+  $effect.pre(() => {
+    const now = place?.entry ?? 0;
+    if (now !== untrack(() => at)) at = now;
+  });
   const entry = $derived(entries.list[at] ?? null);
   // A piece's own row is asked for when the screen is made, so that Edit and
   // Check opened from a link mount at once, not after Play's open (Task 9 fix round 1).

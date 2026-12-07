@@ -141,16 +141,22 @@ async function switchTo(mode) {
   // change, and a width or height change on a canvas.  Not counted: an svg
   // whose content is replaced without a new element.
   await page.evaluate(() => {
-    window.__drawn = 0; window.__last = 0;
+    window.__drawn = 0; window.__last = 0; window.__why = [];
     const holder = ".page, [data-page], .paper, .screen";
     const kinds = "canvas, img, svg:not(.lucide)";
     const all = (n, selector) => [...(n.matches(selector) ? [n] : []), ...n.querySelectorAll(selector)];
-    const count = (n) => (n instanceof Element ? all(n, ".page, [data-page], .paper").length + all(n, kinds).filter((e) => e.closest(holder)).length : 0);
+    const name = (e) => `${e.tagName.toLowerCase()}${e.className && typeof e.className === "string" ? "." + e.className.trim().split(/\s+/).join(".") : ""}${e.dataset?.page ? `[page ${e.dataset.page}]` : ""}`;
+    const count = (n) => {
+      if (!(n instanceof Element)) return 0;
+      const hit = [...all(n, ".page, [data-page], .paper"), ...all(n, kinds).filter((e) => e.closest(holder))];
+      for (const e of hit) window.__why.push(`added ${name(e)} in ${name(e.parentElement ?? e)}`);
+      return hit.length;
+    };
     window.__observer = new MutationObserver((list) => {
       window.__last = performance.now();
       for (const m of list) {
         if (m.type === "childList") { for (const n of m.addedNodes) window.__drawn += count(n); }
-        else if (m.attributeName === "data-drawn" || (m.target instanceof HTMLCanvasElement && /^(width|height)$/.test(m.attributeName))) window.__drawn++;
+        else if (m.attributeName === "data-drawn" || (m.target instanceof HTMLCanvasElement && /^(width|height)$/.test(m.attributeName))) { window.__drawn++; window.__why.push(`${m.attributeName} on ${name(m.target)}`); }
       }
     });
     window.__observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-drawn", "width", "height"] });
@@ -162,7 +168,9 @@ async function switchTo(mode) {
     : await page.evaluate((selector) => new Promise((done) => { const button = document.querySelector(selector); if (!button) return done(null); const began = window.__began = performance.now(); button.click(); requestAnimationFrame(() => done(performance.now() - began)); }), pressable(mode));
   if (frame === null) { check(`the ${mode} button exists`, 0, 1); await tidy(); await browser.close(); process.exit(1); }
   await page.waitForTimeout(2500);
-  const s = await page.evaluate(() => { window.__observer.disconnect(); return { drawn: window.__drawn, last: window.__last, began: window.__began }; });
+  const s = await page.evaluate(() => { window.__observer.disconnect(); return { drawn: window.__drawn, last: window.__last, began: window.__began, why: window.__why }; });
+  // Which drawings, so a count that is not 0 says where to look.
+  for (const w of [...new Set(s.why)].slice(0, 8)) console.log(`     ${mode}: ${w}`);
   return { mode, frame, requests: [...requests], drawn: s.drawn, settled: s.last ? Math.max(0, s.last - s.began) : 0 };
 }
 for (const mode of modes) {

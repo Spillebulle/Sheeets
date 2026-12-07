@@ -2,7 +2,7 @@
 <script lang="ts">
   // Markings drawn where they have been placed.  Goes inside the page's
   // overlay <svg>, whose width is K units.
-  import { strokePath, unflat } from "../../lib/ink";
+  import { storedStroke } from "../../lib/ink";
   import type { Placed } from "../../lib/marks";
   import { spanPath, stampDef, UNKNOWN } from "../../lib/stamps";
   import { inkColour } from "../../lib/viewer";
@@ -17,7 +17,7 @@
     {@const m = p.m}
     {#if !hide?.has(m.id)}
       {#if m.kind === "ink"}
-        {@const drawn = strokePath(unflat(m.points), m.width)}
+        {@const drawn = storedStroke(m.points, m.width)}
         {@const colour = inkColour(m.colour, night, m.tool === "highlighter")}
         <path class={m.tool} class:night d={drawn.d} data-id={m.id}
           transform={`translate(${p.x * K} ${p.y * K}) scale(${p.unit * K})`}

@@ -4,6 +4,20 @@
 
 export type Pt = [number, number, number];
 
+/** A stored stroke's outline, worked out once per stroke: a page's markings
+ *  are mounted again each time it comes into a turn's reach, and recomputing
+ *  every outline was about 4 ms of a turn on the tablet's stress part
+ *  (`through`, 2026-12-08).  Keyed by the stroke's own points array, which an
+ *  edit replaces, so a changed stroke is worked out again. */
+const outlines = new WeakMap<number[], { width: number; drawn: { d: string; fill: boolean } }>();
+export function storedStroke(points: number[], width: number): { d: string; fill: boolean } {
+  const had = outlines.get(points);
+  if (had && had.width === width) return had.drawn;
+  const drawn = strokePath(unflat(points), width);
+  outlines.set(points, { width, drawn });
+  return drawn;
+}
+
 export function unflat(flat: number[]): Pt[] {
   const out: Pt[] = [];
   for (let i = 0; i + 2 < flat.length; i += 3) out.push([flat[i], flat[i + 1], flat[i + 2]]);

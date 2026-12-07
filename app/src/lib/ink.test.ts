@@ -49,3 +49,15 @@ it("the distance to a stroke is to its nearest stretch", () => {
   expect(distance(points, -4, 3)).toBeCloseTo(5);
   expect(distance([[1, 1, 0.5]], 4, 5)).toBeCloseTo(5);
 });
+
+describe("a stored stroke's outline", () => {
+  it("is worked out once for the same points and again for new ones or a new width", async () => {
+    const { storedStroke, strokePath, unflat } = await import("./ink");
+    const pts = [0, 0, 0.5, 10, 5, 0.9, 20, 0, 0.2];
+    const a = storedStroke(pts, 2);
+    expect(storedStroke(pts, 2)).toBe(a);
+    expect(a).toEqual(strokePath(unflat(pts), 2));
+    expect(storedStroke(pts, 3)).not.toBe(a);
+    expect(storedStroke([...pts], 3)).toEqual(storedStroke(pts, 3));
+  });
+});

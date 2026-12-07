@@ -71,6 +71,28 @@ const show = (title, m) => {
   console.log(`\n${title}`);
   for (const [k, v] of [...m].sort((a, b) => b[1] - a[1]).slice(0, top)) console.log(`${v.toFixed(1).padStart(8)} ms  ${k}`);
 };
+// --callers NAME: the stacks that lead to a function whose name starts with NAME, by self time under it.
+const ci = process.argv.indexOf("--callers");
+if (ci >= 0) {
+  const want = process.argv[ci + 1], stacks = new Map();
+  let tt = prof.startTime;
+  for (let i = 0; i < prof.samples.length; i++) {
+    tt += prof.timeDeltas[i];
+    const dt = (prof.timeDeltas[i + 1] ?? prof.timeDeltas[i]) / 1000;
+    const chain = [];
+    for (let id = prof.samples[i]; id !== undefined; id = parent.get(id)) chain.push(nameOf(byId.get(id).callFrame));
+    const at = chain.findIndex((n) => n.startsWith(want));
+    if (at < 0) continue;
+    // A function calling itself (a chain of deriveds marking each other) is one entry, with its depth.
+    const run = chain.slice(at).filter((n, k, a) => k === 0 || n !== a[k - 1]);
+    const depth = chain.slice(at).filter((n) => n.startsWith(want)).length;
+    const key = `(x${depth}) ` + run.filter((n) => !/^\(|internal\/client/.test(n) || n.startsWith(want)).slice(0, 6).join("  <-  ");
+    stacks.set(key, (stacks.get(key) ?? 0) + dt);
+  }
+  console.log(`\ncallers of ${want}`);
+  for (const [k, v] of [...stacks].sort((a, b) => b[1] - a[1]).slice(0, 12)) console.log(`${v.toFixed(1).padStart(8)} ms  ${k}`);
+  process.exit(0);
+}
 console.log(`${kept.toFixed(0)} ms of samples`);
 show("self time by function", self);
 show("self time by file", files);
