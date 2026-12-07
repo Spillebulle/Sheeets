@@ -32,7 +32,7 @@ def test_a_page_is_drawn_in_the_shape_of_the_screen_and_holds_more_lines(signed_
     assert signed_in.get(f"/api/versions/{version}/view/s2100x3350/1.svg").status_code == 200
 
 
-@pytest.mark.parametrize("shape", ["s2100x3333", "s2000x3350", "s2100x100", "s2100x9950", "s2100x"])
+@pytest.mark.parametrize("shape", ["s2100x3333", "s2005x3350", "s2100x100", "s2100x9950", "s2100x"])
 def test_only_shapes_in_steps_are_drawn(signed_in, worker, shape):
     put(signed_in)
     version = finish(signed_in, worker, plain(A, B), [])

@@ -299,11 +299,12 @@ function tools(page) {
 
   // the same markings at another print size
   await t.settings();
-  await t.setting("print", "Large");
+  await reveal(page, "print", ".sheet");
+  await t.row("print").locator("input").fill("140");     // what was "Large"; the slider sends it 350 ms after the last key
   await page.waitForTimeout(900);
   check("large print keeps the markings with their bars", (await t.marks()) > 0, `${await t.marks()} on this page; ${await t.where()}`);
   await t.shot("large-print");
-  await t.setting("print", "Normal");
+  await t.row("print").locator("input").fill("100");
   await page.waitForTimeout(600);
   await t.setting("paper", "Night");
   await t.shot("night-paper");

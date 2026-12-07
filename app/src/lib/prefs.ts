@@ -28,7 +28,7 @@ export type Prefs = {
   two: boolean;                             // two pages side by side when the screen lies down
   fit: "page" | "width";
   profile: "screen" | "window" | "page" | "letter" | "3x4" | "10x16" | "9x16" | "wide";   // the paper's shape
-  print: "normal" | "large";
+  print: number;                            // the size of the print on the reading, in percent: 100 is the built-in size, in steps of 5
   doubts: boolean;                          // mark the bars with open doubts
   card: boolean;                            // the card between two pieces of a set list
   keys: "all" | "pages" | "sideways" | "updown" | "space";   // which keys (a pedal's) turn
@@ -81,7 +81,7 @@ export const CHOICES = {
   two: "bool",
   fit: ["page", "width"],
   profile: ["screen", "window", "page", "letter", "3x4", "10x16", "9x16", "wide"],
-  print: ["normal", "large"],
+  print: [75, 200],
   doubts: "bool",
   card: "bool",
   keys: ["all", "pages", "sideways", "updown", "space"],
@@ -121,12 +121,15 @@ export const CHOICES = {
   sizeMovement: ["small", "normal", "large"],
 } as const;
 
+/** The print size nothing sets, in percent: the page is drawn 2100 wide. */
+export const PRINT_BUILT_IN = 100;
+
 /** What a setting is where no level sets it.  The viewer as it was before
  *  there were settings: no animation, because that is what was measured. */
 export const BUILT_IN: Prefs = {
   turnBy: "both", zones: "edges", step: "page", part: 50, snap: true, animation: "none",
   surround: "theme", surroundColour: "#202124", paper: "white", margin: "none", surface: "last",
-  two: true, fit: "page", profile: "10x16", print: "normal", doubts: true, card: true, keys: "all", keysSwap: false, awake: true,
+  two: true, fit: "page", profile: "10x16", print: PRINT_BUILT_IN, doubts: true, card: true, keys: "all", keysSwap: false, awake: true,
   showTitle: true, showSubtitle: true, showComposer: true, showArranger: true, showPart: true, showMovement: true,
   instruments: "lines", movements: "source", rests: "source", restStyle: "bar", showTempo: true, showExpression: true, showInstrument: true, texts: "printed",
   atTitle: "printed", rowTitle: "printed", sizeTitle: "normal", atSubtitle: "printed", rowSubtitle: "printed", sizeSubtitle: "normal", atComposer: "printed", rowComposer: "printed", sizeComposer: "normal", atArranger: "printed", rowArranger: "printed", sizeArranger: "normal", atPart: "printed", rowPart: "printed", sizePart: "normal", atMovement: "printed", rowMovement: "printed", sizeMovement: "normal",
@@ -134,16 +137,24 @@ export const BUILT_IN: Prefs = {
 
 export const KEYS = Object.keys(CHOICES) as Key[];
 
+/** The numbers that go in steps: the print is 75, 80 ... 200 per cent, and a
+ *  step is one print kept on the device and on the server. */
+const STEP: Partial<Record<Key, number>> = { print: 5 };
+
 function valid(key: Key, value: unknown): boolean {
   const allowed = CHOICES[key] as unknown;
   if (allowed === "bool") return typeof value === "boolean";
   if (allowed === "colour") return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value);
   const list = allowed as readonly (string | number)[];
-  if (typeof list[0] === "number") return typeof value === "number" && Number.isInteger(value) && value >= list[0] && value <= (list[1] as number);
+  if (typeof list[0] === "number") {
+    return typeof value === "number" && Number.isInteger(value) && value >= list[0] && value <= (list[1] as number) && value % (STEP[key] ?? 1) === 0;
+  }
   return typeof value === "string" && list.includes(value);
 }
 
 const LARGE: Record<string, string | undefined> = { screenlarge: "screen", large: "page" };
+/** Until 2026-12-07 the print was "normal" or "large". */
+const PRINT_WORDS: Record<string, number | undefined> = { normal: 100, large: 140 };
 
 /** One level as it can be used: what is not a setting, or not a value its
  *  setting takes, is left out (and so inherited). */
@@ -152,9 +163,10 @@ export function clean(values: unknown): Overrides {
   if (!values || typeof values !== "object") return out;
   // Until 0.1.5 the paper's shape and the size of the print were one setting.
   const old = LARGE[(values as Record<string, unknown>).profile as string];
-  if (old) values = { print: "large", ...values, profile: old };
+  if (old) values = { print: PRINT_WORDS.large, ...values, profile: old };
   for (const key of KEYS) {
-    const value = (values as Record<string, unknown>)[key];
+    let value = (values as Record<string, unknown>)[key];
+    if (key === "print" && typeof value === "string") value = PRINT_WORDS[value];
     if (value !== undefined && value !== null && valid(key, value)) out[key] = value;
   }
   return out as Overrides;
@@ -180,11 +192,15 @@ export function resolve(common: Overrides | null | undefined, setlist?: Override
   return { values: values as Prefs, from };
 }
 
-/** A level with several settings set, or (with `undefined`) inherited again. */
-export function withValues(set: Overrides, values: { [K in Key]?: Prefs[K] | undefined }): Overrides {
+/** A level with several settings set, or (with `undefined`) inherited again.
+ *  At common (`level`), the built-in value is no value: it is not kept, so
+ *  the row says Built-in, not Chosen (owner, 2026-12-07, after choosing large
+ *  print and then normal again).  Lower down it is kept: a piece set to the
+ *  built-in value is a decision not to follow what is above it. */
+export function withValues(set: Overrides, values: { [K in Key]?: Prefs[K] | undefined }, level?: Scope["level"]): Overrides {
   const out = { ...set } as Record<string, unknown>;
   for (const [key, value] of Object.entries(values)) {
-    if (value === undefined) delete out[key];
+    if (value === undefined || (level === "common" && value === BUILT_IN[key as Key])) delete out[key];
     else out[key] = value;
   }
   return out as Overrides;
@@ -249,7 +265,10 @@ export function levelRows(all: AllPrefs, scope: Scope, context: Context = {}): R
   const rows = {} as Record<Key, RowAt>;
   for (const key of KEYS) {
     const shadowed = ORDER.indexOf(full.from[key]) > ORDER.indexOf(scope.level) ? full.from[key] : null;
-    rows[key] = { value: upTo.values[key], here: upTo.from[key] === scope.level, otherwise: without.from[key], shadowed };
+    // At common the built-in value is not chosen, even where an older app or
+    // version stored it (`withValues`).
+    const here = upTo.from[key] === scope.level && !(scope.level === "common" && upTo.values[key] === BUILT_IN[key]);
+    rows[key] = { value: upTo.values[key], here, otherwise: without.from[key], shadowed };
   }
   return rows;
 }
@@ -346,13 +365,28 @@ const SHEETS: Partial<Record<Prefs["profile"], Size>> = {
  *  (`viewer.SCREEN_STEP`), the one below, so that a page of the screen's own
  *  shape is never too tall for it and narrower for that. */
 function profileOf(prefs: Prefs, place?: Size, own: Size | null = ownSheet()): string {
-  const large = prefs.print === "large", width = large ? 1500 : 2100;
-  if (prefs.profile === "wide" && !large) return "wide";
+  const width = printWidth(prefs.print);
+  if (prefs.profile === "wide" && prefs.print === PRINT_BUILT_IN) return "wide";
   const sheet = prefs.profile === "screen" ? own : prefs.profile === "window" ? place : SHEETS[prefs.profile];
-  if (!sheet || !(sheet.width > 0) || !(sheet.height > 0)) return large ? "large" : "page";
+  if (!sheet || !(sheet.width > 0) || !(sheet.height > 0)) {
+    // The names the first two sizes had before there were steps: pages kept under them are still the ones used.
+    if (prefs.print === PRINT_BUILT_IN) return "page";
+    if (prefs.print === 140) return "large";
+    return `s${width}x${Math.floor((width * 2970) / 2100 / 50) * 50}`;
+  }
   const height = Math.floor((width * sheet.height) / sheet.width / 50 + 1e-6) * 50;
-  return `s${width}x${Math.max(900, Math.min(5000, height))}`;
+  return `s${width}x${Math.max(600, Math.min(5000, height))}`;
 }
+
+/** How wide a page is drawn for a print size, in Verovio's units: a smaller
+ *  page is the same staff larger on the screen.  Rounded to ten; the server
+ *  has the same rule (`viewer.print_width`) and refuses any other width. */
+export function printWidth(percent: number): number {
+  return Math.floor((42000 + percent) / (2 * percent)) * 10;
+}
+
+/** A print size in words: "100%". */
+export const printWords = (percent: number) => `${percent}%`;
 
 /**
  * How the engraving is asked for: the page size, and what is left off it.

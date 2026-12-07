@@ -13615,3 +13615,60 @@ change on an ancestor of a laid-out page at a mode change.**
   one worst of 500-700 ms in a different case, on a turn with a long task;
   the run before had a 436 ms long task); zoom-walk all right; mode-switch
   32 checks right, 0 pages drawn on a change of mode.
+
+- **Settings: the built-in value, a Reset tag, and the print size as a slider**
+  (owner, 2026-12-07: "I changed the print size from normal to large, then
+  back. Somehow this now shows the setting as Chosen when it's on the
+  default." / "Could we add more print sizes? Maybe a slider instead of
+  buttons? I want to be able to really fine tune it per piece." / "can we
+  mark which setting is the default somehow? Or a tiny button the same size
+  as Chosen to revert to default.")
+  - **Why it said Chosen.** Choosing Normal again stored `print: "normal"` at
+    common, and a stored value is "set here" however it compares with the
+    built-in one. At common the built-in value and no value are the same
+    thing: `withValues(set, values, level)` does not keep it at common (a
+    piece or a set list does keep it: that is a decision not to follow what is
+    above), and `levelRows` reads a stored built-in value at common as
+    Built-in, so what was stored before this fixed is read right too. Test:
+    `prefs.test.ts`, "choosing the built-in value at common".
+  - **Marked.** A ring in the built-in segment of a segmented control, "(built-in)"
+    in a dropdown's option, a tick named "Built-in 100%" under a slider,
+    "Built-in: off" beside a toggle or colour that is not on it, and one line
+    at the top of the panel saying what the ring is. Beside Chosen at common,
+    only where a value is chosen, a **Reset** tag exactly its size (padding,
+    border, type; 18.9 px high each, measured on the tablet); on touch its hit
+    area is made 38 px tall by a pseudo-element, the tag does not grow. It
+    sends `undefined`, which at common is the built-in value again.
+  - **Print size is a number**, `print`, 75 to 200 per cent in steps of five
+    (26 values), 100 built in. Before: "normal" or "large". Old stored values
+    are read as 100 and 140 (`clean` on the device, `clean_settings` on the
+    server, which also accepts the old words from an older app); an older app
+    reading a number drops it and inherits. The page is drawn
+    `printWidth(p) = round(2100 * 100 / p, to ten)` units wide, so the staff
+    is the same on a narrower page (Verovio's units); 100 and 140 are still
+    2100 and 1500, named `page` and `large` or `s2100x..` / `s1500x..`, so
+    **every page kept before this is still the one used**. The server draws
+    only the 26 widths (`viewer.PRINT_WIDTHS`, from the same rule in
+    `viewer.print_width`) and heights in steps of 50 from 600 to 5000 (the
+    floor was 900; 200 per cent of a lying-down sheet is 650 high). So a print
+    is at most 26 widths x the shapes a piece is read in: the device's kept
+    pages are cut to 64 MB (oldest read first) as before, and the server keeps
+    one set of drawings per print asked for, as for any print.
+  - **Speed.** Nothing is asked while the knob moves: `Slider.svelte` calls
+    `onmove` for the figure beside it and `onchange` once it is let go (a key
+    press waits 350 ms after the last one, so holding an arrow is one
+    change). Measured with a pointer drag of 20 moves across the print
+    slider in Play (made-up 160-bar piece, the server on this PC): 0 requests
+    while moving, one `PUT /api/viewer-settings`, one request for the new
+    print's index after. The new print is drawn once, the first time it is
+    asked for: about 0.8 to 1.2 s for the index of 160 bars, then 0.2 s a
+    page (curl on this PC, five sizes); the same print again is 0.2 to 0.25 s.
+    A page turn, a mode change and a write are untouched (no code in them was
+    changed; the prints' names are the same strings as before).
+  - The head of a page (`head_apart`) now estimates letter width against the
+    page's own width, so a long title on larger print is not taken for
+    fitting; an unchanged page at 100.
+  - Walks: `tools/view-walk.mjs` set the print by clicking Large and Normal;
+    it fills the slider with 140 and 100. Not re-run in full (needs its
+    own setup); the settings walk above was run by hand on the phone, the
+    tablet and the desktop, both themes.

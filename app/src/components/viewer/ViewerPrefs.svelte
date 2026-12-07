@@ -11,11 +11,12 @@
   // level carries the same dot as a row set here.  The level's own line and
   // the tabs stay at the top while the rows scroll.
   import Tabs from "../Tabs.svelte";
+  import Slider from "../Slider.svelte";
   import Toggle from "../Toggle.svelte";
   import { GROUP_KEYS, loadTab, PREF_TAB_IDS, PREF_TAB_KEY, PREF_TABS, saveTab, TAB_KEYS, tabsSetHere, type PrefTab } from "../../lib/tabs";
   import {
-    allWords, CHOICES, HEAD_KINDS, HEAD_PRESETS, headKeys, headPlaced, headRows, inheritAll, KEYS, levelOf, levelRows, ownSheet, ownWords,
-    presetValues, shadowOf, sourceOf, type AllPrefs, type Context, type HeadKind, type Key, type Overrides, type Prefs, type Scope,
+    allWords, BUILT_IN, CHOICES, HEAD_KINDS, HEAD_PRESETS, headKeys, headPlaced, headRows, inheritAll, KEYS, levelOf, levelRows, ownSheet, ownWords,
+    presetValues, printWords, shadowOf, sourceOf, type AllPrefs, type Context, type HeadKind, type Key, type Overrides, type Prefs, type Scope,
   } from "../../lib/prefs";
 
   let { all, scope, context = {}, onset, onsetmany, onpreview }: {
@@ -65,7 +66,7 @@
       { key: "profile", label: "Paper shape", list: true,
         options: [["10x16", "10:16"], ["9x16", "9:16"], ["3x4", "3:4"], ["page", "A4"], ["letter", "Letter"], ["wide", "16:10, lying down"], ["screen", own ? `Each device's own screen (here ${ratio(own)})` : "Each device's own screen (A4 on a computer)"], ["window", "Dynamic"]],
         hint: "The reading only. A shape gives the same pages on every device, whichever way it is held. Dynamic lays the pages out again for the space there is." },
-      { key: "print", label: "Print size", options: [["normal", "Normal"], ["large", "Large"]], hint: "The reading only. Large is 1.4 times the size, with fewer bars on a page." },
+      { key: "print", label: "Print size", hint: "The reading only. Larger print puts fewer bars on a page. The pages are drawn again once, when you let go." },
       { key: "margin", label: "Margin", options: [["none", "None"], ["small", "Small"], ["large", "Large"]] },
     ] },
     { name: "Turning the page", rows: [
@@ -123,6 +124,16 @@
   const rows = $derived(levelRows(all, scope, context));
   const valueAt = (key: Key) => rows[key].value;
   const isBool = (key: Key) => (CHOICES[key] as unknown) === "bool";
+  // The built-in value of a row, in the words the row's own control uses: it
+  // is marked in the control, and named beside the row where it is not the
+  // value (the rows with nothing to mark it in: a toggle, a colour).
+  function builtInWord(row: Row): string {
+    const built = BUILT_IN[row.key];
+    if (row.key === "print") return printWords(built as number);
+    if (row.key === "part") return `${built}%`;
+    if (typeof built === "boolean") return built ? "on" : "off";
+    return row.options?.find(([value]) => value === String(built))?.[1] ?? String(built);
+  }
   function pick(key: Key, raw: string) {
     onset(key, (isBool(key) ? raw === "true" : raw) as Prefs[Key]);
   }
@@ -169,6 +180,7 @@
     <Tabs id="prefs" label="Groups of settings" {tabs} value={tab} onpick={pickTab} {marked} {markSays} />
   </div>
   <div class="panel" role="tabpanel" id="prefs-panel" aria-labelledby="prefs-tab-{tab}">
+  <p class="note legend" data-legend><span class="ring" aria-hidden="true"></span> marks the built-in value.</p>
   {#each inTab as group (group.name)}
     {@const shown = group.rows.filter((r) => !r.when || r.when(valueAt))}
     {#if shown.length}
@@ -223,6 +235,14 @@
             <div class="what">
               <span class="title" id="pref-{row.key}">{row.label}</span>
               <span class="src" class:here={source.here} data-source={source.says}>{#if source.here}<span class="dot" aria-hidden="true"></span>{/if}{source.says}</span>
+              {#if scope.level === "common" && source.here}
+                <!-- As small as the tag beside it: a value chosen at common goes back to the built-in one. -->
+                <button class="src revert" data-revert onclick={() => onset(row.key, undefined)}
+                  title="Back to the built-in value: {builtInWord(row)}." aria-label="{row.label}: back to the built-in value, {builtInWord(row)}">Reset</button>
+              {/if}
+              {#if (toggle || row.key === "surroundColour") && now.value !== BUILT_IN[row.key]}
+                <span class="was" data-built-in>Built-in: {builtInWord(row)}</span>
+              {/if}
               {#if source.inherit}
                 <button class="small inherit" data-inherit onclick={() => onset(row.key, undefined)}
                   title="Take this away from {scope.level === 'piece' ? 'this piece' : 'this set list'}, so it follows {source.inherit.replace('Inherit from ', '')} again.">{source.inherit}</button>
@@ -232,21 +252,27 @@
               {#if toggle}
                 <Toggle on={now.value === true} labelledby="pref-{row.key}" onchange={(on) => onset(row.key, on)} />
               {:else if row.key === "part"}
-                <input type="range" min="30" max="70" step="5" value={now.value as number} aria-labelledby="pref-{row.key}"
-                  oninput={(e) => onpreview?.(row.key, Number(e.currentTarget.value))}
-                  onchange={(e) => { onpreview?.(row.key, null); onset(row.key, Number(e.currentTarget.value)); }} />
-                <output class="figure">{now.value}%</output>
+                <Slider min={30} max={70} step={5} value={now.value as number} mark={BUILT_IN.part} markWord="{BUILT_IN.part}%" format={(v) => `${v}%`} labelledby="pref-{row.key}"
+                  onmove={(v) => onpreview?.(row.key, v)}
+                  onchange={(v) => { onpreview?.(row.key, null); onset(row.key, v); }} />
+              {:else if row.key === "print"}
+                <!-- The pages are drawn when the knob is let go, not as it moves (the Slider says when). -->
+                <Slider min={CHOICES.print[0]} max={CHOICES.print[1]} step={5} value={now.value as number} mark={BUILT_IN.print}
+                  markWord="Built-in {printWords(BUILT_IN.print)}" format={printWords} labelledby="pref-{row.key}"
+                  onchange={(v) => onset(row.key, v)} />
               {:else if row.key === "surroundColour"}
                 <input type="color" value={now.value as string} aria-labelledby="pref-{row.key}" onchange={(e) => onset(row.key, e.currentTarget.value)} />
                 <output class="figure">{now.value}</output>
               {:else if row.options && row.list}
                 <select class="field list" value={String(now.value)} aria-labelledby="pref-{row.key}" onchange={(e) => pick(row.key, e.currentTarget.value)}>
-                  {#each row.options as [value, name] (value)}<option {value}>{name}</option>{/each}
+                  {#each row.options as [value, name] (value)}<option {value}>{name}{value === String(BUILT_IN[row.key]) ? " (built-in)" : ""}</option>{/each}
                 </select>
               {:else if row.options}
                 <div class="seg" role="group" aria-labelledby="pref-{row.key}">
                   {#each row.options as [value, name] (value)}
-                    <button class:on={String(now.value) === value} aria-pressed={String(now.value) === value} onclick={() => pick(row.key, value)}>{name}</button>
+                    {@const builtIn = value === String(BUILT_IN[row.key])}
+                    <button class:on={String(now.value) === value} class:builtin={builtIn} aria-pressed={String(now.value) === value} onclick={() => pick(row.key, value)}
+                      title={builtIn ? "Built-in" : undefined}>{name}{#if builtIn}<span class="ring" aria-hidden="true"></span><span class="sr">, built-in</span>{/if}</button>
                   {/each}
                 </div>
               {/if}
@@ -308,6 +334,21 @@
   .src { display: inline-flex; align-items: center; gap: var(--s1); font-size: var(--text-small); color: var(--text-dim); white-space: nowrap; }
   .src.here { padding: 0 var(--s2); border: 1px solid var(--line); border-radius: var(--r-tight); background: var(--selected-fill, var(--control)); color: var(--text-strong); }
   .dot { background: var(--accent); }
+  /* Reset: the same tag in size (padding, border, type) as Chosen, with nothing
+     filled, so it is read as a button.  On a touch screen its hit area reaches
+     a finger's height without the tag growing. */
+  .revert { position: relative; background: transparent; color: var(--text-muted); border: 1px solid var(--line); border-radius: var(--r-tight); padding: 0 var(--s2);
+    font: inherit; font-size: var(--text-small); cursor: pointer; }
+  .revert::after { content: ""; position: absolute; inset: calc(-1 * var(--s1)) calc(-1 * var(--s1)); }
+  :global(html.tablet) .revert::after { inset: -10px calc(-1 * var(--s2)); }
+  :global(:where(html:not(.tablet))) .revert:hover { background: var(--control-hover); color: var(--text-strong); }
+  .was { font-size: var(--text-small); color: var(--text-dim); white-space: nowrap; }
+  /* The built-in value: a small ring in its segment, kept out of the accent (which says "set here"). */
+  .ring { display: inline-block; flex: none; width: 5px; height: 5px; margin-left: var(--s1); border: 1px solid currentColor; border-radius: 50%; vertical-align: middle; opacity: .7; }
+  .legend { display: flex; align-items: center; margin: 0; }
+  .legend .ring { margin: 0 var(--s1) 0 0; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .seg button { position: relative; }
 
   /* The controls: sized by the app's one rule (styles/app.css); here only how
      the segments share the width, full width when narrow. */
@@ -316,7 +357,6 @@
   @container (min-width: 560px) { .ctl .seg { flex: 0 1 auto; } .ctl .seg button { flex: 0 1 auto; } }
   .list { height: auto; min-height: var(--h-field); max-width: 100%; }
   @container (min-width: 560px) { .list { width: auto; } }
-  input[type="range"] { flex: 1; min-width: 0; max-width: calc(6 * var(--h-nav)); height: var(--h-button); accent-color: var(--accent); }
   input[type="color"] { width: calc(1.5 * var(--h-button)); height: var(--h-button); padding: 2px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--field); cursor: pointer; }
   .figure { font-family: var(--font-figure); font-size: var(--text-small); color: var(--text-muted); min-width: 4ch; }
 
@@ -345,5 +385,5 @@
   /* A finger needs taller targets than a pointer (house style 6.5). */
   :global(html.tablet) .row { min-height: var(--h-nav); }
   :global(html.tablet) .small, :global(html.tablet) .list { min-height: var(--h-nav); }
-  :global(html.tablet) input[type="range"], :global(html.tablet) input[type="color"] { height: var(--h-nav); }
+  :global(html.tablet) input[type="color"] { height: var(--h-nav); }
 </style>

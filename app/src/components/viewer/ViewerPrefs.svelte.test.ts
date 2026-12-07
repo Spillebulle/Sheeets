@@ -76,3 +76,68 @@ describe("the viewer's settings in tabs", () => {
     expect(tab(box, "turning").getAttribute("aria-selected")).toBe("true");
   });
 });
+
+describe("the built-in value (owner, 2026-12-07)", () => {
+  const row = (box: HTMLElement, key: string) => box.querySelector<HTMLElement>(`[data-setting="${key}"]`)!;
+
+  it("has a small Reset beside Chosen at common, only on a row that is chosen, and none below", () => {
+    const all: AllPrefs = { ...NOTHING, common: { fit: "width", print: 140 }, pieces: { p: { fit: "width" } } };
+    const box = show(all, { level: "common" });
+    expect(row(box, "fit").querySelector("[data-revert]")).not.toBeNull();
+    expect(row(box, "margin").querySelector("[data-revert]")).toBeNull();            // never chosen
+    expect(row(box, "print").querySelector("[data-source]")?.textContent).toContain("Chosen");
+    unmount(shown!); shown = null; document.body.innerHTML = "";
+    const lower = show(all, { level: "piece", id: "p" });
+    expect(row(lower, "fit").querySelector("[data-revert]")).toBeNull();
+    expect(row(lower, "fit").querySelector("[data-inherit]")).not.toBeNull();
+  });
+
+  it("puts the setting back to the built-in value when Reset is pressed, and says so", () => {
+    const set: [string, unknown][] = [];
+    const target = document.createElement("div");
+    document.body.append(target);
+    shown = mount(ViewerPrefs, { target, props: { all: { ...NOTHING, common: { fit: "width" } }, scope: { level: "common" }, onset: (key: string, value: unknown) => set.push([key, value]) } });
+    flushSync();
+    row(target, "fit").querySelector<HTMLButtonElement>("[data-revert]")!.click();
+    expect(set).toEqual([["fit", undefined]]);
+  });
+
+  it("reads Built-in, with no Reset, where the stored value is the built-in one", () => {
+    const box = show({ ...NOTHING, common: { print: 100 } }, { level: "common" });
+    expect(row(box, "print").querySelector("[data-source]")?.textContent).toContain("Built-in");
+    expect(row(box, "print").querySelector("[data-revert]")).toBeNull();
+  });
+
+  it("marks the built-in segment with a ring and names the built-in value of a toggle that is not on it", () => {
+    const box = show({ ...NOTHING, common: { fit: "width", doubts: false } }, { level: "common" });
+    const rings = [...row(box, "fit").querySelectorAll("button")].filter((b) => b.querySelector(".ring")).map((b) => b.textContent!.trim());
+    expect(rings).toEqual(["Whole page, built-in"]);
+    tab(box, "stand").click();
+    flushSync();
+    expect(row(box, "doubts").querySelector("[data-built-in]")?.textContent).toBe("Built-in: on");
+  });
+
+  it("shows the print size as a slider with the built-in value marked, in percent", () => {
+    const box = show({ ...NOTHING, common: { print: 120 } }, { level: "common" });
+    const range = row(box, "print").querySelector<HTMLInputElement>("input[type=range]")!;
+    expect([range.min, range.max, range.step, range.value]).toEqual(["75", "200", "5", "120"]);
+    expect(row(box, "print").querySelector("[data-figure]")?.textContent).toBe("120%");
+    expect(row(box, "print").querySelector(".tick")?.textContent).toBe("Built-in 100%");
+  });
+
+  it("asks for nothing while the slider moves, and once when it is let go", () => {
+    const set: [string, unknown][] = [];
+    const target = document.createElement("div");
+    document.body.append(target);
+    shown = mount(ViewerPrefs, { target, props: { all: NOTHING, scope: { level: "common" }, onset: (key: string, value: unknown) => set.push([key, value]) } });
+    flushSync();
+    const range = row(target, "print").querySelector<HTMLInputElement>("input[type=range]")!;
+    for (const v of ["105", "110", "115"]) { range.value = v; range.dispatchEvent(new Event("input", { bubbles: true })); }
+    flushSync();
+    expect(set).toEqual([]);
+    expect(row(target, "print").querySelector("[data-figure]")?.textContent).toBe("115%");
+    range.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    range.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(set).toEqual([["print", 115]]);
+  });
+});
