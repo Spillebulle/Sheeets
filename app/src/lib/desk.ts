@@ -108,6 +108,13 @@ export class Desk {
     })();
   }
 
+  /** What names the way this device's editor draws (`boot.drawn_by`); null
+   *  where the editor runs on the server, or its code is too old to say. */
+  async drawnBy(): Promise<string | null> {
+    if (this.broken || !(await this.start())) return null;
+    return this.ask<string>("draw", "drawn_by").catch(() => null);
+  }
+
   /** Lay a version out, drawn like this.  Takes a while the first time, and
    *  nothing waits for it. */
   // An open on its way, shared with another made meanwhile (the live drawing

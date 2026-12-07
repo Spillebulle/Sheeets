@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Preview } from "../editor";
-import { KEPT_BYTES, keptStore, memoryStore, pageKey, stateKey, storeOn, type Shelf } from "./kept";
+import { KEPT_BYTES, keptStore, memoryStore, pageKey, renewed, stateKey, storeOn, type Shelf } from "./kept";
 
 const page = (n: number, svg = `<svg data-page="${n}"/>`): Preview => ({
   pages: 3, page: n, svg, bars: [], measures: 30, parts: ["P1"], numbers: [], origins: [], flags: [], said: [],
@@ -68,6 +68,25 @@ describe("the drawings kept on the device", () => {
     const kept = await keptStore("sheeets-drawings-test");
     await kept.put("v|page|1", page(1));
     expect((await kept.get("v|page|1"))?.page).toBe(1);
+  });
+});
+
+// A page was kept by its version, print and number and nothing else, so a
+// deploy that drew differently (rests as a bar with a number, LAYOUT 15) went
+// on showing the pages drawn before it on a device that had them.
+describe("the drawings kept from another drawing code", () => {
+  const memo = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
+
+  it("are let go when the code draws differently, and kept while it draws the same", async () => {
+    const store = memoryStore(), said = memo();
+    await store.put(pageKey("v1", "page", 1), page(1));
+    expect(await renewed(store, "15.9", said)).toBe(true);        // nothing said yet: drawn by code from before
+    expect(await store.get(pageKey("v1", "page", 1))).toBeNull();
+    await store.put(pageKey("v1", "page", 1), page(1));
+    expect(await renewed(store, "15.9", said)).toBe(false);
+    expect(await store.get(pageKey("v1", "page", 1))).not.toBeNull();
+    expect(await renewed(store, "16.9", said)).toBe(true);
+    expect(await store.size()).toBe(0);
   });
 });
 

@@ -241,6 +241,9 @@ export class Drawing {
     this.shown = left;
   }
 
+  /** The code that draws changed: every ready page drawn again. */
+  redraw(): Promise<void> { return this.reload(this.version); }
+
   /** Another print: nothing held is right any more; the ready pages asked again, kept ones first. */
   setView(view: Record<string, string>): void {
     this.viewNow = view;

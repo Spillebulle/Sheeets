@@ -15,6 +15,7 @@ type Boot = {
   sound(asked: string): string;
   copied(asked: string): string;
   saved(asked: string): boolean;
+  drawn_by(): string;
 };
 
 let boot: Boot | null = null;

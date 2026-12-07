@@ -105,6 +105,13 @@ _desk = desk.Desk(keep=12)
 _shelf = None
 
 
+def drawn_by() -> str:
+    """What names this code's way of drawing, as the server's kept pages are
+    named (`render.LAYOUT`, `viewer.VIEW`): pages kept on the device from
+    another are drawn again."""
+    return f"{render.LAYOUT}.{viewer.VIEW}"
+
+
 def put(version: str, music: str, title: str, spans: str) -> None:
     global _shelf
     _shelf = Shelf(version, music, title, spans)

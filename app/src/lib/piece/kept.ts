@@ -18,6 +18,8 @@ export interface KeptStore {
   rename(fromPrefix: string, toPrefix: string): Promise<void>;
   /** About how many bytes are kept (the characters of the pages as JSON). */
   size(): Promise<number>;
+  /** Every page let go. */
+  clear(): Promise<void>;
 }
 
 export function pageKey(state: string, print: string, page: number): string {
@@ -96,7 +98,27 @@ export function storeOn(shelf: Shelf, limit: number): KeptStore {
       }
     },
     async size() { return total(); },
+    async clear() {
+      const all = [...shelf.metas.keys()];
+      shelf.metas.clear();
+      if (all.length) await shelf.drop(all);
+    },
   };
+}
+
+const DRAWN_BY = "sheeets.drawn-by";
+
+/** The kept pages let go where the device's editor draws differently from the
+ *  code that drew them (`drawnBy`: the server's `render.LAYOUT` and
+ *  `viewer.VIEW`, which name its own kept pages too).  True where they were. */
+export async function renewed(store: KeptStore, drawnBy: string,
+  memo: Pick<Storage, "getItem" | "setItem"> = localStorage): Promise<boolean> {
+  let said: string | null = null;
+  try { said = memo.getItem(DRAWN_BY); } catch { /* storage blocked: as never said */ }
+  if (said === drawnBy) return false;
+  await store.clear();
+  try { memo.setItem(DRAWN_BY, drawnBy); } catch { /* asked again next time */ }
+  return true;
 }
 
 export function memoryStore(limit = KEPT_BYTES): KeptStore {

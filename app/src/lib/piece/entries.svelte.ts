@@ -28,7 +28,7 @@ import type { Piece, Version } from "../types";
 import { loadBookmark } from "../viewer";
 import { readUnsent } from "./autosave.svelte";
 import { Drawing } from "./drawing.svelte";
-import { keptStore, type KeptStore } from "./kept";
+import { keptStore, renewed, type KeptStore } from "./kept";
 import { rowUntil } from "./rows";
 import { drawingToShare, drawingsOf, entriesOf } from "./shared";
 
@@ -251,6 +251,11 @@ export class Entries {
       const prefsCome = loadPrefs(this.api);
       prefsCome.catch(() => {});
       keptOnce();
+      // Pages kept from a drawing code that drew differently are let go, and
+      // those on screen drawn again, once the device's editor says how it draws.
+      void desk.drawnBy().then(async (by) => {
+        if (by && await renewed(await keptOnce(), by)) for (const d of drawingsOf(this.list)) void d.redraw();
+      }).catch(() => {});
       // The screen first: the pages are drawn in its shape.
       await settled();
       this.sheet = measure();
