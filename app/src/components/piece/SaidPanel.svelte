@@ -89,7 +89,7 @@
   .sw.good { background: var(--good-bg); border-color: var(--good); }
   .sw.critical { background: var(--critical-bg); border-color: var(--critical); }
   .sw.grey { background: var(--control); border-color: var(--text-dim); }
-  .sw.doubt { border: 1px dashed oklch(0.6 0.12 38); }
+  .sw.doubt { border: 1px dashed var(--caution); }
   .sw.noted { border: 1px dashed var(--text-muted); }
   .wide { width: 100%; justify-content: center; min-height: 40px; height: auto; white-space: normal; padding: 6px 12px; }
   .hint { margin: 0; color: var(--text-muted); font-size: var(--text-small); }

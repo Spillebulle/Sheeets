@@ -319,7 +319,7 @@
   .jump { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .jump button { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 6px 10px; border: 1px solid transparent;
     border-radius: var(--r-tool); background: transparent; color: var(--text); font: var(--text-body) var(--font-ui); text-align: left; cursor: pointer; }
-  .jump button.on { background: var(--control-active); border-color: var(--accent-dim); color: var(--text-strong); }
+  .jump button.on { background: var(--control); color: var(--text-strong); }
   .jump .n { width: 24px; color: var(--text-dim); font-variant-numeric: tabular-nums; flex: none; }
   .jump .t { flex: 1; min-width: 0; }
   .jump small { display: block; color: var(--text-dim); font-size: var(--text-small); }
@@ -329,7 +329,7 @@
   .was { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 1px solid transparent;
     border-radius: var(--r-tool); background: transparent; color: var(--text); font: var(--text-body) var(--font-ui); text-align: left; cursor: pointer; }
   :global(:where(html:not(.tablet))) .was:hover { background: var(--control-hover); }
-  .was.now { background: var(--control-active); border-color: var(--accent-dim); color: var(--text-strong); }
+  .was.now { background: var(--control); color: var(--text-strong); }
   .was.grey { color: var(--text-dim); }
   .was.grey .t { text-decoration: line-through; text-decoration-color: var(--line); }
   .was .ic { width: 22px; flex: none; display: grid; place-items: center; }

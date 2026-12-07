@@ -115,7 +115,7 @@
   .tool svg { overflow: visible; display: block; }
   .tool.word { padding: 0 11px; border-color: var(--line); }
   :global(:where(html:not(.tablet))) .tool:hover:not(:disabled) { background: var(--control-hover); }
-  .tool.on { background: var(--control-active); border-color: var(--accent); color: var(--text-strong); }
+  .tool.on { background: var(--control-active); color: var(--text-strong); }
   .tool:disabled { opacity: .32; cursor: not-allowed; }
   .keep { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; color: var(--text-muted); font-size: var(--text-control); cursor: pointer; }
   .keep input { width: 20px; height: 20px; accent-color: var(--accent); }

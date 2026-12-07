@@ -1282,7 +1282,7 @@
   .sides-list { position: absolute; top: 8px; right: 8px; z-index: 14; display: flex; flex-direction: column; min-width: 180px; padding: 6px;
     background: var(--popover); border: 1px solid var(--line-popover); border-radius: var(--r-modal); box-shadow: var(--shadow-float); }
   .sides-list .btn { justify-content: flex-start; height: 44px; }
-  .sides-list .btn.on { background: var(--control-active); color: var(--text-strong); }
+  .sides-list .btn.on { background: var(--control); color: var(--text-strong); }
   @media (max-width: 1100px) { .sides { display: none; } .sides-one { display: inline-flex; } }
   @media (max-width: 640px) { .seg.mode span { display: none; } .seg.mode button { padding: 0 11px; } }
   /* (copy and paste are under Selection too) */
