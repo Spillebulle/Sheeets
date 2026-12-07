@@ -52,7 +52,10 @@ def context() -> bytes:
     if not (ROOT / "src/sheeets/server/web/index.html").is_file():
         sys.exit("build the web UI first: cd app && npm run build")
     held = io.BytesIO()
-    with tarfile.open(fileobj=held, mode="w:gz") as tar:
+    # Level 1: most of the context is the built web interface (WebAssembly and
+    # Pyodide, already compressed), and level 9 took 7.8 s for 44.3 MB where
+    # level 1 takes 2.0 s for 45.6 MB (measured 2026-12-07).
+    with tarfile.open(fileobj=held, mode="w:gz", compresslevel=1) as tar:
         for name in CONTEXT:
             for path in sorted([ROOT / name] if (ROOT / name).is_file() else (ROOT / name).rglob("*")):
                 if path.is_file() and "__pycache__" not in path.parts and path.suffix.lower() not in NEVER:
@@ -61,9 +64,12 @@ def context() -> bytes:
 
 
 def build(endpoint: int, tag: str, args: dict[str, str]) -> None:
+    start = time.time()
     tar = context()
-    print(f"context {len(tar) / 1e6:.1f} MB -> environment {endpoint}, {tag} {args or ''}", flush=True)
-    failed, tail = False, []
+    print(f"context {len(tar) / 1e6:.1f} MB in {time.time() - start:.1f} s -> environment {endpoint}, {tag} {args or ''}",
+          flush=True)
+    start = time.time()
+    failed, tail, cached = False, [], 0
     with client(timeout=None) as http, http.stream(
             "POST", f"/api/endpoints/{endpoint}/docker/build",
             params={"t": tag, "dockerfile": "docker/Dockerfile", "buildargs": json.dumps(args), "rm": "1", "forcerm": "1"},
@@ -78,14 +84,18 @@ def build(endpoint: int, tag: str, args: dict[str, str]) -> None:
                 text = event["stream"].rstrip()
                 # pip's progress is long; steps and the last lines are what matter
                 tail.append(text)
+                # seconds since the upload began; arrival times only, because Portainer
+                # passes the log on in large pieces, minutes late (2026-12-07)
                 if text.startswith(("Step ", "Successfully")):
-                    print(text[:200], flush=True)
+                    print(f"{time.time() - start:6.1f} s  {text[:190]}", flush=True)
+                cached += text.strip() == "---> Using cache"
             if "error" in event:
                 failed = True
                 print(*tail[-25:], sep="\n")
                 print("ERROR", event["error"][:3000], flush=True)
     if failed:
         sys.exit(1)
+    print(f"{cached} steps taken from the cache", flush=True)
 
 
 def run(endpoint: int, image: str, command: list[str], gpu: bool = False, env: dict[str, str] | None = None,

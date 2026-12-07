@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // The page stack mounted in the test's document.  jsdom lays nothing out, so
 // what is tested is which pages exist, which are seen and which are the same
 // elements after a change: that a change of arrangement mounts and draws

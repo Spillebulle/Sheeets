@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // The viewer's settings in tabs, mounted in the test's document: one tab's
 // groups shown at a time, the tab remembered, a mark on the tabs that hold
 // something set at this level, and the level's own line on every tab.

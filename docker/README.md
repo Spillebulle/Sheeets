@@ -33,6 +33,28 @@ What is fetched, and how it is pinned:
 Copisteria's checkpoints are opened with `torch.load(weights_only=True)`
 forced by `docker/copisteria-safe.py`, as on Windows.
 
+| what | pinned to | checked |
+|---|---|---|
+| setuptools (builds Sheeets' own package) | `docker/build-requirements.txt` | sha256 (`--require-hashes`) |
+| pytest, pytest-xdist and what they need (the smoke test) | `docker/test-requirements.txt`, installed into `/opt/pytest` at build time | sha256 (`--require-hashes`) |
+
+## Testing the image, and keeping a code change fast
+
+The layers are ordered so that a change to Sheeets' code rebuilds in 85-100 s
+on pancake, not 260-290 s: the engines, then Sheeets' Python
+packages (read from `pyproject.toml`, held to `constraints.txt`; rebuilt only
+when either changes), then pytest, and Sheeets' own code last, installed with
+`--no-deps` and checked with `pip check`.
+
+`sheeets-smoke` runs the whole suite with pytest-xdist, one process per
+processor the container is given (`SHEEETS_SMOKE_WORKERS` to choose; 0 for
+one process). Its verdict is read from pytest's junit report by
+`smoke_check.py`, which fails a run with no report, no tests, a failure or a
+skip; `tests/test_smoke_check.py` holds it to that. `python tools/release.py`
+does build, smoke test, deploy and the beta APK in one command, each step
+timed (`--tag sheeets:fasttest` builds and tests without deploying). Figures:
+`NOTES.md`, "The developer's loop".
+
 ## Run
 
 ```console

@@ -710,7 +710,13 @@ touched only with their OK.
   Portainer's build API from a context tar; `sheeets-smoke` in it runs the
   whole suite and fails if a test is skipped (a test that draws words uses the
   font Pillow carries, `ImageFont.load_default(size)`, never one by name). A smoke script that says "passed" has to have run them:
-  the first version printed it after pytest failed to install.
+  the first version printed it after pytest failed to install. Its verdict
+  is now read from pytest's junit report (`docker/smoke_check.py`, held by
+  `tests/test_smoke_check.py`), and the tests run in parallel with
+  pytest-xdist baked into the image, pinned by hash. Sheeets' code is the
+  last layer, so a code change rebuilds in 85-100 s and the smoke test takes
+  about 3.5 minutes (were 4.5 and 17). `tools/release.py`
+  runs the whole release step, timed (`NOTES.md`, "The developer's loop").
 - **A GPU worker runs on `lin-fridge-01`** (RTX 2070; Portainer stack
   `sheeets-gpu`, id 61, image `sheeets:gpu`, since 2026-11-30;
   `docker/compose.gpu.yaml`, built with `docker/remote.py`). Read `NOTES.md`,
@@ -1225,14 +1231,14 @@ checkout; the other two need the fleet, which is real copyright music and is
 
 | layer | what it proves | what it needs | how long |
 |---|---|---|---|
-| **1. unit tests** | nothing was broken structurally | the checkout only | ~95 s |
+| **1. unit tests** | nothing was broken structurally | the checkout only | ~1 min with `-n 12`, ~4 min without |
 | **2. fleet, geometry** | staves are still found on real paper | the fleet PDFs | ~4 min |
 | **3. fleet, `--retype`** | the music still comes out | fleet + Audiveris + LilyPond + tesseract | 25–40 min cold |
 
 ```console
 PY=C:/Users/spill/.venvs/sheeets/Scripts/python.exe        # not the global python
 
-$PY -m pytest                                             # layer 1, 2,036 tests
+$PY -m pytest -n 12                                       # layer 1, 2,122 tests, in parallel
 $PY tools/fleet.py --manifest fleet/fleet.json
 $PY tools/fleet.py --manifest fleet/fleet.json --only castell --retype
 $PY -m sheeets.cli retype fleet/scores/ruslan-timpani-part.pdf \
@@ -1300,8 +1306,9 @@ fleet run is about four minutes.
 
 ## The test suite
 
-**2,036 tests, no score and no OMR engine needed, two to eight minutes** — all 2,036
-pass on this machine; four skip where tesseract or LilyPond is missing. They are
+**2,122 tests, no score and no OMR engine needed, about a minute with
+`-n 12`** (pytest-xdist, in the `dev` extra; 226 s in one process) — all pass
+on this machine; four skip where tesseract or LilyPond is missing. They are
 the fast half of the safety net; the fleet (next section) is the slow half, and
 neither substitutes for the other. Every test here is named as a sentence about
 the behaviour, and where a test exists because something was measured and found
@@ -1310,7 +1317,7 @@ to read a test rather than skim it.
 
 ```console
 pip install -e .[dev]
-python -m pytest                    # all 1,694
+python -m pytest -n 12              # all of them, in parallel
 python -m pytest tests/test_marks.py
 python -m pytest tests/test_reflow.py::test_a_one_staff_system_still_has_barlines
 python -m pytest -k "barline or rehearsal"
@@ -1524,7 +1531,10 @@ is enough for anything in `detect/`, `layout.py`, `crop.py` or `reflow.py`.
 
 ```console
 pip install -e .[dev]
-python -m pytest                                     # 2,036 tests, no score needed
+python -m pytest -n 12                               # 2,122 tests in about a minute (pytest-xdist)
+
+python tools/release.py --tag sheeets:fasttest       # image built and smoke-tested on pancake, nothing deployed
+python tools/release.py --beta 0.6.3-beta.N          # web, image, smoke, deploy, live check, beta APK, upload
 
 sheeets engines                                      # what is installed here
 sheeets inspect score.pdf --pages 3 --overlay out/   # which staff is which

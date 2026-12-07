@@ -103,13 +103,29 @@ COPY docker/copisteria /usr/local/bin/copisteria
 RUN sed -i 's/\r$//' /usr/local/bin/copisteria /opt/copisteria-safe.py \
     && chmod +x /usr/local/bin/copisteria
 
-# Sheeets itself, with the web UI built above.
-COPY pyproject.toml README.md LICENSE /src/
-COPY src/ /src/src/
-COPY docker/constraints.txt /src/constraints.txt
-RUN test -f /src/src/sheeets/server/web/index.html     || { echo "build the web UI first: cd app && npm run build"; exit 1; }
+# Sheeets' Python packages before Sheeets itself, so that a change to the code
+# rebuilds in seconds: this layer is rebuilt only when pyproject.toml or the
+# constraints change.  The list is read from pyproject.toml (its dependencies
+# and the `server` extra), so it cannot drift from the package's own; until
+# 2026-12-07 every code change installed numpy, scipy, Verovio and PyMuPDF
+# again.  setuptools is pinned by hash and the package is then built without
+# fetching a fresh, unpinned one each time.
+COPY pyproject.toml docker/constraints.txt docker/build-requirements.txt /src/
 RUN python3 -m venv /opt/sheeets \
-    && /opt/sheeets/bin/pip install --no-cache-dir -c /src/constraints.txt "/src[server]" \
+    && /opt/sheeets/bin/pip install --no-cache-dir --require-hashes -r /src/build-requirements.txt \
+    && python3 -c "import tomllib; p = tomllib.load(open('/src/pyproject.toml', 'rb'))['project']; print('\n'.join(p['dependencies'] + p['optional-dependencies']['server']))" > /src/requirements.txt \
+    && /opt/sheeets/bin/pip install --no-cache-dir -c /src/constraints.txt -r /src/requirements.txt
+# What sheeets-smoke runs the tests with, pinned by hash, beside the venv.
+COPY docker/test-requirements.txt /src/test-requirements.txt
+RUN /opt/sheeets/bin/pip install --no-cache-dir --require-hashes --target /opt/pytest -r /src/test-requirements.txt
+
+# Sheeets itself, with the web UI built above.  --no-deps: everything it needs
+# is above, and `pip check` fails the build if anything is not.
+COPY README.md LICENSE /src/
+COPY src/ /src/src/
+RUN test -f /src/src/sheeets/server/web/index.html     || { echo "build the web UI first: cd app && npm run build"; exit 1; }
+RUN /opt/sheeets/bin/pip install --no-cache-dir --no-deps --no-build-isolation /src \
+    && /opt/sheeets/bin/pip check \
     && ln -s /opt/sheeets/bin/sheeets /usr/local/bin/sheeets \
     && /opt/sheeets/bin/python -c "from sheeets.server.app import WEB; assert (WEB / 'index.html').is_file(), WEB"
 COPY tests/ /src/tests/
@@ -118,6 +134,9 @@ COPY app/src/lib/prefs.ts app/src/lib/instruments.json app/src/lib/sounds.json /
 COPY app/src/desk/ /src/app/src/desk/
 # Whole: a test that reads a tool the image had not was three failed builds.
 COPY tools/ /src/tools/
+# The smoke test's verdict is read from pytest's report by smoke_check.py,
+# which tests/test_smoke_check.py holds to that (it looks for it here).
+COPY docker/smoke_check.py /src/docker/smoke_check.py
 COPY docker/smoke.sh /usr/local/bin/sheeets-smoke
 RUN sed -i 's/\r$//' /usr/local/bin/sheeets-smoke && chmod +x /usr/local/bin/sheeets-smoke
 
