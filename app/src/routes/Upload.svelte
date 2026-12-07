@@ -5,7 +5,10 @@
   import type { Job } from "../lib/progress";
   import type { Piece } from "../lib/types";
   import JobRow from "../components/JobRow.svelte";
-  import { apart, formFor, nameOf, stage, warning, type Staged } from "../lib/uploads";
+  import ReadChoice from "../components/ReadChoice.svelte";
+  import { apart, formFor, nameOf, READ_FIELD, rememberChoice, rememberedChoice, stage, warning,
+    type ReadChoice as Choice, type Staged } from "../lib/uploads";
+  import { APPS, importProgress, sending, summaryLines, type Import } from "../lib/imports";
   import { deleteQuestion, removePiece, rescan } from "../lib/pieces";
 
   let pieces: Piece[] = $state([]);
@@ -36,19 +39,74 @@
   $effect(() => {
     void link.sent;
     load();
-    return () => { for (const stop of following.values()) stop(); following.clear(); };
+    loadImports();
+    return () => {
+      for (const stop of following.values()) stop();
+      following.clear();
+      stopImport?.();
+    };
   });
 
   let chosen: Staged[] = $state([]);
-  let read = $state(remembered());
+  let read = $state<Choice>(rememberedChoice());
   const slow = $derived(warning(chosen.length, read));
 
-  function remembered(): boolean {
-    try { return localStorage.getItem("sheeets.upload.read") !== "0"; } catch { return true; }
+  function keepReading(choice: Choice) {
+    read = choice;
+    rememberChoice(choice);
   }
-  function keepReading(on: boolean) {
-    read = on;
-    try { localStorage.setItem("sheeets.upload.read", on ? "1" : "0"); } catch { /* asked again next time */ }
+
+  // ---- a library from another app
+  let app = $state(APPS[0].id);
+  const fromApp = $derived(APPS.find((a) => a.id === app) ?? APPS[0]);
+  let backup = $state<File | null>(null);
+  let backupPicker: HTMLInputElement | undefined = $state();
+  let progressOfSend = $state<{ sent: number; total: number } | null>(null);
+  let current = $state<Import | null>(null);
+  let importError = $state("");
+  let stopImport: (() => void) | null = null;
+  const importing = $derived(progressOfSend !== null || current?.state === "receiving"
+    || current?.state === "queued" || current?.state === "running");
+  const shown = $derived(current ? importProgress(current) : null);
+  const lines = $derived(current?.state === "done" || current?.state === "failed" ? summaryLines(current.summary ?? {}) : null);
+
+  async function loadImports() {
+    try {
+      const list = await api.get<Import[]>("/api/imports");
+      current = list[0] ?? null;
+      if (current && current.state !== "done" && current.state !== "failed") followImport(current);
+    } catch { /* an older server has no imports; the section still offers one */ }
+  }
+
+  function followImport(made: Import) {
+    stopImport?.();
+    stopImport = api.follow<Import>(`/api/imports/${made.id}/events`, (_name, data) => {
+      current = data;
+      if (data.state === "done" || data.state === "failed") {
+        stopImport?.();
+        stopImport = null;
+        load();
+      }
+    });
+  }
+
+  async function bringIn() {
+    if (!backup) return;
+    importError = "";
+    const file = backup;
+    progressOfSend = { sent: 0, total: file.size };
+    try {
+      const query = `source=${app}&read=${READ_FIELD[read]}&name=${encodeURIComponent(file.name)}`;
+      const made = await api.upload<Import>(`/api/imports?${query}`, file,
+        (sent, total) => (progressOfSend = { sent, total }));
+      current = made;
+      backup = null;
+      followImport(made);
+    } catch (e) {
+      importError = (e as Error).message;
+    } finally {
+      progressOfSend = null;
+    }
   }
 
   function choose(files: FileList | File[] | null | undefined) {
@@ -109,7 +167,7 @@
 </script>
 
 <h1>Upload</h1>
-<p class="lede">Add originals: PDFs, or pictures and photos of the music. Have them read into notation, or keep them as they are to play from and write on.</p>
+<p class="lede">Add originals: PDFs, pictures and photos of the music, or a whole library from another app. Have them read into notation, read for their titles only, or keep them as they are to play from and write on.</p>
 
 <div class="drop" class:dragging role="region" aria-label="Drop files here"
   ondragover={(e) => { e.preventDefault(); dragging = true; }}
@@ -144,17 +202,71 @@
       </div>
     {/each}
     <div class="how">
-      <div class="seg" role="group" aria-label="What to do with them">
-        <button class:on={read} aria-pressed={read} disabled={busy} onclick={() => keepReading(true)}>Read the music</button>
-        <button class:on={!read} aria-pressed={!read} disabled={busy} onclick={() => keepReading(false)}>Keep the original only</button>
-      </div>
-      <span class="hint grow">{read ? "The server turns the pages into notation you can correct, with a list of doubts." : "Nothing is read. You can have it read later."}</span>
+      <div class="grow"><ReadChoice value={read} disabled={busy} onchange={keepReading} /></div>
       <button class="btn primary" disabled={busy} onclick={send}>{busy ? "Sending…" : `Upload ${chosen.length === 1 ? "1 piece" : `${chosen.length} pieces`}`}</button>
     </div>
     {#if slow}<p class="slow" role="status">{slow}</p>{/if}
   </div>
 {/if}
 {#if error}<p class="error">{error}</p>{/if}
+
+<section class="bring" aria-labelledby="bring-title">
+  <div class="eyebrow" id="bring-title">From another app</div>
+  <div class="card from">
+    <p class="intro">Bring in a whole library: every piece with its original, the drawings, stamps and notes on it, and the set lists in their order.</p>
+    <div class="seg apps" role="group" aria-label="Which app">
+      {#each APPS as a (a.id)}
+        <button class:on={app === a.id} aria-pressed={app === a.id} disabled={importing} onclick={() => (app = a.id)}>{a.name}</button>
+      {/each}
+    </div>
+    <p class="hint">{fromApp.how}</p>
+    {#if fromApp.ready}
+      <div class="pick">
+        <button class="btn {backup ? "outline" : "primary"}" disabled={importing} onclick={() => backupPicker?.click()}>{backup ? "Choose another backup…" : "Choose the backup…"}</button>
+        {#if backup}<span class="name">{backup.name} · {(backup.size / 2 ** 20).toFixed(1)} MB</span>{/if}
+        <input bind:this={backupPicker} type="file" hidden
+          onchange={(e) => { backup = (e.currentTarget as HTMLInputElement).files?.[0] ?? null; importError = ""; }} />
+      </div>
+      {#if backup}
+        <ReadChoice value={read} disabled={importing} onchange={keepReading} />
+        {#if read === "full"}<p class="slow" role="status">Reading a whole library takes a long while: several minutes a piece, one or two at a time. Every piece can be played from and written on meanwhile. Reading the titles only takes seconds, and the music can be read later, piece by piece.</p>{/if}
+        <div><button class="btn primary" disabled={importing} onclick={bringIn}>Bring in the library</button></div>
+      {/if}
+    {/if}
+    {#if progressOfSend}
+      <div class="running">
+        <div class="track" role="progressbar" aria-label="Sending the backup"
+          aria-valuenow={Math.round((progressOfSend.sent / Math.max(progressOfSend.total, 1)) * 100)}>
+          <span style:width={`${(progressOfSend.sent / Math.max(progressOfSend.total, 1)) * 100}%`}></span>
+        </div>
+        <span class="label">{sending(progressOfSend.sent, progressOfSend.total)}</span>
+      </div>
+    {:else if current && shown && importing}
+      <div class="running">
+        <div class="track" role="progressbar" aria-label={shown.label}
+          aria-valuenow={shown.fraction === null ? undefined : Math.round(shown.fraction * 100)}>
+          {#if shown.fraction !== null}<span style:width={`${shown.fraction * 100}%`}></span>{/if}
+        </div>
+        <span class="label">{shown.label}</span>
+      </div>
+    {/if}
+    {#if importError}<p class="error">{importError}</p>{/if}
+    {#if current && lines}
+      <div class="summary" role="status">
+        <div class="said">{current.state === "done" ? `Brought in from ${current.app_name}` : `The import from ${current.app_name} stopped`}
+          <span class="when">· {current.filename}</span></div>
+        {#if current.state === "failed"}<p class="error">{current.error}</p>{/if}
+        {#if current.state === "done" || (current.summary?.pieces ?? 0) > 0}
+          <ul>{#each lines.brought as line (line)}<li>{line}</li>{/each}</ul>
+        {/if}
+        {#if lines.left.length}
+          <div class="said">Not brought over</div>
+          <ul class="left">{#each lines.left as line, k (k)}<li>{line}</li>{/each}</ul>
+        {/if}
+      </div>
+    {/if}
+  </div>
+</section>
 
 <section>
   <div class="eyebrow">Pieces</div>
@@ -189,6 +301,21 @@
   .slow { margin: 0; padding: 10px var(--s3); background: var(--dock); border-top: 1px solid var(--line-soft); color: var(--text); font-size: var(--text-control); }
   .hint { font-size: var(--text-small); color: var(--text-dim); }
   section { margin-top: var(--s5); max-width: 960px; display: flex; flex-direction: column; gap: var(--s2); }
+  .bring { max-width: 720px; }
+  .from { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s4); }
+  .from p { margin: 0; }
+  .intro { color: var(--text); font-size: var(--text-control); }
+  .apps { align-self: flex-start; max-width: 100%; flex-wrap: wrap; }
+  .pick { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+  .name { font-size: var(--text-small); color: var(--text-muted); overflow-wrap: anywhere; }
+  .from .slow { padding: 10px var(--s3); border-radius: var(--r-ctl); border-top: 0; }
+  .running { display: flex; flex-direction: column; gap: 6px; }
+  .running .label { color: var(--text-muted); font-size: var(--text-small); font-variant-numeric: tabular-nums; }
+  .summary { display: flex; flex-direction: column; gap: var(--s2); border-top: 1px solid var(--line-soft); padding-top: var(--s3); }
+  .said { color: var(--text-strong); font-size: var(--text-control); }
+  .when { color: var(--text-dim); font-size: var(--text-small); }
+  .summary ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; font-size: var(--text-control); }
+  .summary .left { color: var(--text-muted); }
   .list { overflow: hidden; }
   .empty { color: var(--text-dim); }
 </style>

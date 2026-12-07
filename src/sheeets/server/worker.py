@@ -54,6 +54,28 @@ def default_read(source: Path, out: Path, workdir: Path, title: str,
     return transcribe(source, out=out, **options)
 
 
+def default_front(source: Path, progress: Callable[[int, int], None], name: str = "") -> dict:
+    """A titles-only reading: the words round the music (`front_read`), no
+    engine.  What the server's `/front` route takes: the roles surely read,
+    those only offered, and the movements' headings by page and line."""
+    from .. import front_read
+
+    reading = front_read.read(source, progress=progress)
+    sure: dict[str, str] = {}
+    offered: dict[str, str] = {}
+    for item in reading.items:
+        text = (item.name or item.text).strip()
+        if item.role == "title" and not item.sure and name:
+            text = front_read.in_name(item.text, name) or text
+        if not text or item.role in ("tempo", "other", "movement"):
+            continue
+        (sure if item.sure else offered).setdefault(item.role, text)
+    movements = [{"page": m.page, "system": m.system, "number": m.number, "title": m.title}
+                 for m in reading.movements if m.sure and (m.title or m.number)]
+    return {"fields": sure, "offered": {k: v for k, v in offered.items() if k not in sure},
+            "movements": movements, "warnings": reading.warnings[:20]}
+
+
 def page_readings(reading: Path, report: bytes) -> bytes | None:
     """What the first engine saw on each page -- its reading with the boxes of
     its detections, as `rhythm.load` gives them -- for the pages the sidecar
@@ -97,9 +119,9 @@ def _fetch(client: httpx.Client, claimed: dict, folder: Path) -> Path:
 
 
 def run_once(client: httpx.Client, workdir: Path, read=default_read, jobs: int = 3,
-             heartbeat: float | None = None) -> bool:
+             heartbeat: float | None = None, front=default_front) -> bool:
     """Read one queued piece.  False if there was nothing to do."""
-    answer = client.post("/api/worker/claim")
+    answer = client.post("/api/worker/claim", params={"modes": "full,front"})
     if answer.status_code == 204:
         return False
     answer.raise_for_status()
@@ -153,6 +175,8 @@ def run_once(client: httpx.Client, workdir: Path, read=default_read, jobs: int =
     pulse.start()
     try:
         source = _fetch(client, claimed, folder / "in")
+        if claimed["job"].get("mode") == "front":
+            return _front_once(client, job, claimed, source, front, tracker, lock, post, lost)
         out = folder / "out" / "score.musicxml"
         out.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -211,6 +235,38 @@ def run_once(client: httpx.Client, workdir: Path, read=default_read, jobs: int =
         stop.set()
         pulse.join(timeout=5)
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def _front_once(client, job: str, claimed: dict, source: Path, front, tracker, lock, post,
+                lost) -> bool:
+    """A titles-only job: read the words, send them to `/front`."""
+    from .progress import ProgressEvent
+
+    def progress(done: int, total: int) -> None:
+        if lost.is_set():
+            raise LostJob(job)
+        with lock:
+            tracker.event = ProgressEvent(stage="Reading the titles", done=done, total=total,
+                                          line=f"page {done + 1} of {total}")
+            post(tracker.event)
+
+    uploads = claimed["uploads"]
+    name = Path(uploads[0].get("filename") or "").stem if len(uploads) == 1 else ""
+    try:
+        found = front(source, progress, name=name)
+    except LostJob:
+        return True
+    except Exception as exc:
+        reply = client.post(f"/api/worker/jobs/{job}/failure", json={"error": _first_line(exc)})
+        if reply.status_code != 409:
+            reply.raise_for_status()
+        return True
+    if lost.is_set():
+        return True
+    reply = client.post(f"/api/worker/jobs/{job}/front", json=found)
+    if reply.status_code != 409:
+        reply.raise_for_status()
+    return True
 
 
 def main(server: str, token: str, workdir: Path, jobs: int = 3, once: bool = False,

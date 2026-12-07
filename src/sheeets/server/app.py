@@ -34,7 +34,7 @@ from pydantic import BaseModel
 from .. import __version__, decisions, dropped_bars, instruments
 from ..review import numbered
 from ..review import order as reading_order
-from . import auth, choices, details, editing, evidence, jobs, offers, render
+from . import auth, choices, details, editing, evidence, importer, jobs, offers, render
 from . import events as events_routes
 from . import feedback as feedback_routes
 from . import viewer as viewer_routes
@@ -84,6 +84,20 @@ class Taken(BaseModel):
 
 class Rescan(BaseModel):
     thorough: bool = False                   # let the second engine read it too
+    front: bool = False                      # read only the title, names and movements
+
+
+class FrontRead(BaseModel):
+    """What a titles-only reading found (`front_read.Reading`, by role)."""
+    fields: dict[str, str] = {}              # front_matter role -> text, surely read
+    offered: dict[str, str] = {}             # read, not surely: offered only
+    movements: list[dict] = []               # {page, system, number, title}
+    warnings: list[str] = []
+
+
+# What the upload form's `read` says: "1" the music, "0" nothing (keep the
+# original), "front" only the words round the music.
+READ_CHOICES = {"1": "full", "full": "full", "0": None, "keep": None, "front": "front"}
 
 
 class Failure(BaseModel):
@@ -334,7 +348,12 @@ def create_app(settings: Settings) -> FastAPI:
         title = str(form.get("title") or "").strip()
         # "0": keep the scan and do not read it.  It can be read later
         # (`rescan`), and is played from and written on like any other.
-        read = str(form.get("read") or "1") != "0"
+        # "front": read only its title, names, instrument and movements.
+        choice = str(form.get("read") or "1").strip().lower()
+        if choice not in READ_CHOICES:
+            raise HTTPException(422, "Read the music (1), keep the original only (0), "
+                                     "or read only its titles (front).")
+        read = READ_CHOICES[choice]
         # A device that could not hear the first answer sends the piece again
         # under the id it gave it, and it is still one piece.
         wanted = str(form.get("id") or "") or None
@@ -345,7 +364,7 @@ def create_app(settings: Settings) -> FastAPI:
         return await run_in_threadpool(store_piece, device, arrived, title, read, wanted)
 
     def store_piece(device: auth.Device, arrived: list[tuple[str, bytes]], title: str,
-                    read: bool, wanted: str | None) -> dict:
+                    read: str | None, wanted: str | None) -> dict:
         if wanted:
             with store.db(write=False) as db:
                 taken = db.execute("SELECT * FROM pieces WHERE id = ?", (wanted,)).fetchone()
@@ -385,7 +404,7 @@ def create_app(settings: Settings) -> FastAPI:
                 db.execute("INSERT INTO uploads VALUES (?,?,?,?,?)",
                            (piece, position, store.put_blob(data), name, kind))
         if read:
-            jobs.enqueue(store, piece, now=now)
+            jobs.enqueue(store, piece, now=now, mode=read)
         made = describe_piece(piece_row(device, piece))
         return {"piece": made, "job": made["job"]}
 
@@ -423,10 +442,13 @@ def create_app(settings: Settings) -> FastAPI:
         if latest is not None and latest.state in ("queued", "running"):
             raise HTTPException(409, "This piece is already waiting to be read, or being read.")
         thorough = bool(body and body.thorough)
-        job = jobs.enqueue(store, piece_id, thorough=thorough)
+        front = bool(body and body.front)
+        job = jobs.enqueue(store, piece_id, thorough=thorough and not front,
+                           mode="front" if front else "full")
         with store.db() as db:
             events_routes.fill(db, piece_id, store)
             events_routes.record(db, piece_id, device.id, "reading", (
+                "Asked for the original's titles to be read" if front else
                 "Asked for the original to be read again" + (", more thoroughly" if thorough else "")))
         return {"job": jobs.get(store, job).as_dict()}
 
@@ -930,8 +952,11 @@ def create_app(settings: Settings) -> FastAPI:
     # ------------------------------------------------------------ worker
 
     @app.post("/api/worker/claim")
-    def claim(worker: auth.Device = Depends(require_worker)):
-        job = jobs.claim(store, worker.id, account_id=worker.account_id)
+    def claim(modes: str = "full", worker: auth.Device = Depends(require_worker)):
+        """`modes`: what this worker can read (`jobs.MODES`, comma-separated).
+        A worker that does not say is given only full readings."""
+        job = jobs.claim(store, worker.id, account_id=worker.account_id,
+                         modes=tuple(m.strip() for m in modes.split(",")))
         if job is None:
             return Response(status_code=204)
         with store.db(write=False) as db:
@@ -1040,6 +1065,25 @@ def create_app(settings: Settings) -> FastAPI:
         drawings.ahead(version)
         return {"id": version}
 
+    @app.post("/api/worker/jobs/{job_id}/front")
+    def front_result(job_id: str, body: FrontRead, worker: auth.Device = Depends(require_worker)):
+        """A titles-only reading's answer.  No version is made (there is no
+        music): the piece's details are filled where nobody set them, and
+        what the page says is kept as read, to be offered (`details.front`)."""
+        job = jobs.get(store, job_id)
+        if job is None or job.state != "running" or job.worker_id != worker.id:
+            raise HTTPException(409, "This job is no longer yours.")
+        with store.db() as db:
+            events_routes.fill(db, job.piece_id, store)
+            details.front(db, job.piece_id, body.fields, body.offered, body.movements)
+            found = [details.SAID.get(k, k) for k in details.SAID
+                     if body.fields.get(k) or body.offered.get(k)]
+            events_routes.record(db, job.piece_id, None, "reading", (
+                "Titles read from the original" + (f": {', '.join(found)}" if found
+                                                    else "; none were found")))
+        held(lambda: jobs.finish(store, job_id, worker.id, None))
+        return {"ok": True}
+
     def scans_ready(row) -> None:
         for page in range(1, scan_count(row["piece_id"]) + 1):
             scan_png(row["piece_id"], page, SCAN_WIDTH)
@@ -1050,6 +1094,7 @@ def create_app(settings: Settings) -> FastAPI:
     events_routes.install(app, store, require_device)
     viewer_routes.install(app, store, require_device)
     drawings.also.append(app.state.view_ready)
+    importer.install(app, store, settings, require_device, job_stream).resume()
 
     # ------------------------------------------------- test downloads
     # Test builds for the owner's tablet, put in `<data>/downloads` by hand

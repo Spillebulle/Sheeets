@@ -74,6 +74,16 @@ CREATE TABLE IF NOT EXISTS annotation_actions (
     surface TEXT NOT NULL, page INTEGER, added_json TEXT NOT NULL, removed_json TEXT NOT NULL,
     at REAL NOT NULL, state TEXT NOT NULL DEFAULT 'done', rev INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS annotation_actions_piece ON annotation_actions (piece_id, rev);
+CREATE TABLE IF NOT EXISTS imports (
+    id TEXT PRIMARY KEY, account_id TEXT NOT NULL, device_id TEXT, app TEXT NOT NULL,
+    filename TEXT NOT NULL, read TEXT NOT NULL DEFAULT '', state TEXT NOT NULL,
+    stage TEXT NOT NULL DEFAULT '', done INTEGER, total INTEGER,
+    summary_json TEXT NOT NULL DEFAULT '{}', error TEXT NOT NULL DEFAULT '',
+    created REAL NOT NULL, finished REAL);
+CREATE TABLE IF NOT EXISTS imported (
+    account_id TEXT NOT NULL, app TEXT NOT NULL, kind TEXT NOT NULL, source_key TEXT NOT NULL,
+    target_id TEXT NOT NULL, import_id TEXT NOT NULL,
+    PRIMARY KEY (account_id, app, kind, source_key));
 CREATE TABLE IF NOT EXISTS viewer_settings (
     account_id TEXT NOT NULL, scope TEXT NOT NULL, target TEXT NOT NULL DEFAULT '',
     body_json TEXT NOT NULL, updated REAL NOT NULL,
@@ -85,6 +95,8 @@ MIGRATIONS = [
     ("jobs", "attempts", "INTEGER NOT NULL DEFAULT 0"),
     # Read with the second engine too (`two_engines`, `thorough`).
     ("jobs", "thorough", "INTEGER NOT NULL DEFAULT 0"),
+    # A titles-only reading (`jobs.MODES`).
+    ("jobs", "mode", "TEXT NOT NULL DEFAULT 'full'"),
     # A piece's details (`server/details.py`): the library's copy of what the
     # current version's file states, what the page was read as saying, and
     # which of them a person has set (those a later reading never overwrites).

@@ -11,6 +11,10 @@
   } = $props();
   const shown = $derived(piece.job ? describe(piece.job) : { label: "", fraction: null });
   const state = $derived(piece.job?.state ?? "kept");
+  // Read for its titles only, and not yet for its music: it can be read in full.
+  const titlesOnly = $derived(piece.job?.mode === "front" && !piece.current_version_id);
+  const readable = $derived(!piece.current_version_id && !piece.unsent
+    && (!piece.job || (titlesOnly && (state === "done" || state === "failed"))));
   const pages = $derived(!piece.uploads.length ? origin(piece) : piece.uploads.length === 1 ? piece.uploads[0].filename
     : `${piece.uploads.length} images`);
 </script>
@@ -20,7 +24,7 @@
     class:caution={state === "running"}></span>
   <div class="grow">
     <div class="title">{piece.title}</div>
-    <div class="meta"><span title={full(piece.created)}>{relative(piece.created)}</span> · {pages}{#if piece.unsent}{" · On this device only, sent when the server can be reached"}{:else if state === "kept" && !piece.current_version_id}{" · Original only, not read"}{/if}</div>
+    <div class="meta"><span title={full(piece.created)}>{relative(piece.created)}</span> · {pages}{#if piece.unsent}{" · On this device only, sent when the server can be reached"}{:else if state === "kept" && !piece.current_version_id}{" · Original only, not read"}{:else if titlesOnly && state === "done"}{" · Titles read, the music not yet"}{/if}</div>
     {#if state === "running" || state === "queued"}
       <div class="progress">
         <div class="track" role="progressbar" aria-label={shown.label}
@@ -34,11 +38,11 @@
     {/if}
   </div>
   <div class="actions">
-    {#if onrescan && piece.job && canRescan(piece)}
+    {#if onrescan && piece.job && canRescan(piece) && !readable}
       <button class="btn ghost icon" onclick={onrescan} title="Read again with the engines as they are now"
         aria-label={`Read ${piece.title} again`}><RotateCw size={16} strokeWidth={1.5} /></button>
     {/if}
-    {#if onrescan && !piece.job && !piece.current_version_id && !piece.unsent}
+    {#if onrescan && readable}
       <button class="btn outline" onclick={onrescan} title="Read the original into notation.">Read the music</button>
     {/if}
     {#if ondelete}

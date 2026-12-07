@@ -13716,3 +13716,80 @@ Play 62-96 against 50-90) and the second layout stayed: not the cause.
   either). Not done: the
   Play sheet (a scrolling settings sheet, not a sidebar), and nothing has been
   tried on the owner's tablet.
+
+## Bringing a MobileSheets library in (2026-12-07)
+
+The owner plays from MobileSheetsFree and asked for its library to come in:
+the pieces, their set lists in order, and the drawings and stamps placed on
+the originals; with the same choice as an upload of reading the music or
+keeping the original, and a third choice for both, reading only the titles.
+The format, its sources and what each field means are in
+`docs/import-formats.md`; this is what was measured and decided.
+
+- **The backup is the way in.** MobileSheets' "Backup Library" writes one
+  `.msb`: a big-endian container holding the app's settings, its SQLite
+  database and every song's files, in that order
+  (`src/sheeets/imports/mobilesheets.py`, pure reading, nothing executed).
+  Its other exports carry either no files (`.mss`) or no way to take the
+  files out (`.msf`). The owner's backup: MobileSheetsFree 3.9.17, 185 MB,
+  container version 6, database version 61 (MSPro-Tools' schema is 58; the
+  columns are read at run time, so the reader does not care).
+- **The owner's library, read whole:** 164 songs, every one a single PDF with
+  a page order (several show a few pages of one larger PDF), no pictures,
+  text, recordings or passwords; 21 set lists with 184 entries; 680
+  annotations: 530 pen, 120 shapes (116 flat rectangles, which draw as short
+  lines, and 4 hairpins), 30 stamps, no text boxes or highlighter. All
+  `Version` 3, `Layer` 0, opacity 100. Composer and artist tables empty.
+- **Where an annotation lands.** Its numbers are in the page's own units: all
+  680 were drawn on a page within 1 pt of their PDF page's size (worst
+  0.8 pt), so each axis is divided by that size and y put in page widths, as
+  a scan marking wants (`server/import_marks.py`). Drawn back on three of the
+  owner's pages they sit on the music they belong to: a natural beside a
+  note's name, an "F" stamp over a whited-out mp, strokes over the notes.
+  They are relative to the whole page; MobileSheets' crop is ignored, which
+  is right because Sheeets shows the original whole.
+- **What came in:** 164 pieces, 21 set lists with all 184 entries in their
+  order (the order is `SetlistSong.Id`; no order column exists), 680 of 680
+  annotations placed as 2,913 markings: 2,883 ink (one per stroke: 2,763
+  pen strokes, 120 shapes), 22 stamps, 8 text. Inks: red 2,369, white 379,
+  black 145, orange 13, blue 5, green 2.
+- **White is a correction pen.** 63 of 530 pen annotations (379 strokes) are
+  white, up to 50 pt wide, laid over printed marks to hide them. They come in
+  as a covering ink (`COVERS.white` in `viewer.ts`: paper white by day, the
+  page's dark at night), not offered as a pen. A grey (9E9E9E, BEBEBE) is a
+  pencil and goes to black, never white.
+- **Stamps are characters of a music font.** Only signs two sources agree on,
+  or the owner's pages bear out, are mapped (`STAMPS`): f 8, ff 5, natural 4,
+  mp 2, mf 2, eighth note 1. "∑" 3, "/" 2, "’" 2 and "Ï" 1 were not certain
+  and are kept as text markings of their character, said in the summary.
+  An earlier map that guessed "∑" as a whole rest and "Ï" as fff was taken
+  out: a wrong sign on a player's page is worse than a plain character.
+- **Not brought over, and said:** 403 cropped pages (shown whole), the 8
+  stamps above (kept as characters). Recordings, bookmarks, text and ChordPro
+  files, picture stamps and anything on a page the original lacks are counted
+  and said the same way; none were in the owner's backup.
+- **Speed.** The upload is streamed to disk (`data/imports/<id>.partial`;
+  the magic is checked after 4 bytes, the size against
+  `SHEEETS_MAX_IMPORT_MB`, default 8 GiB) and a server thread brings the
+  library in, its progress in the `imports` table and streamed over SSE like
+  a reading's. The owner's 185 MB: 16.5 s on this PC, with `/api/health`
+  answering in at most 0.42 s meanwhile. Nothing is added to the piece
+  screen: the markings are ordinary rows, read as before. An import
+  interrupted by a restart is taken up again (`Importer.resume`), and a song
+  brought in twice is found again by its title and file hash (`imported`)
+  unless its piece was deleted.
+- **Titles only** (`jobs.mode = "front"`): a job that runs `front_read.read`
+  on the original and fills the title, names, instrument and movements'
+  headings the person has not edited (never the title of an imported piece,
+  which is the person's), in seconds and with no notes; "Read the music" in
+  the library and on the job reads it in full later. A worker from before
+  claims `full` jobs only (`claim?modes=` defaults to `full`).
+- **Not yet:** forScore, piaScore, Newzik and Henle are listed in
+  `docs/import-formats.md` with what each exports; the Upload page names them
+  and suggests sending their PDFs. Not tried on the tablet; the stamps kept as
+  characters and the hairpin's opening (the fifth number taken as the full
+  height, per the manual) want a look beside the app.
+
+Tests: `test_import_mobilesheets.py` (36), `test_server_import.py` (14),
+`test_server_front.py` (8), from a backup made in code (`tests/msb_fixture.py`,
+made-up songs); `uploads.test.ts`, `imports.test.ts`.

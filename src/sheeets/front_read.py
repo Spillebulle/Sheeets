@@ -1215,7 +1215,8 @@ def player_lists(lines: list[Line]) -> dict[str, list[str]]:
 
 
 def read(source, pages=None, dpi: float | str = 300.0, progress=None) -> Reading:
-    """The front matter of every page of `source` (a path or an open source)."""
+    """The front matter of every page of `source` (a path or an open source).
+    `progress(done, total)` is told before each page."""
     from .pipeline import analyse
     from .sources import PageSource, open_source, parse_pages
 
@@ -1226,7 +1227,9 @@ def read(source, pages=None, dpi: float | str = 300.0, progress=None) -> Reading
     if not _ocr_available():
         reading.warnings.append("tesseract is not installed: only a PDF's own text is read")
     begun = False
-    for index in indices:
+    for done, index in enumerate(indices):
+        if progress is not None:
+            progress(done, len(indices))
         try:
             _src, detected, used_dpi = analyse(src, pages=[index], dpi=dpi)
             page = detected[0]

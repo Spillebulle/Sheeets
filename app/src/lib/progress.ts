@@ -5,6 +5,8 @@ export type Job = {
   id: string; piece_id: string; state: "queued" | "running" | "done" | "failed";
   stage: string; done: number | null; total: number | null; last_line: string;
   error: string; version_id: string | null; created: number; finished: number | null;
+  /** What it reads: the music, or only the titles round it (an older server says nothing). */
+  mode?: "full" | "front";
 };
 
 export function describe(job: Job): { label: string; fraction: number | null } {

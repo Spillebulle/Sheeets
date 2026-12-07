@@ -175,6 +175,44 @@ def sync(db, piece_id: str, music: bytes, report: dict | None = None,
                (*sets.values(), piece_id))
 
 
+# What a titles-only reading looks for, by role, as the history says it.
+SAID = {"title": "title", "subtitle": "subtitle", "composer": "composer",
+        "arranger": "arranger", "lyricist": "lyricist", "part": "instrument"}
+
+
+def front(db, piece_id: str, sure: dict[str, str], offered: dict[str, str],
+          movements: list[dict]) -> None:
+    """A titles-only reading (`front_read`, no music read): the same three
+    rules as a reading.  What was surely read fills each column nobody set
+    (never the title, which is offered as a reading's is); everything read,
+    sure or not, is kept as what the page says, so the details offer it.
+    Its movements are kept by page and line, with no bar, until a reading
+    of the music places them; a piece that has a reading keeps its own."""
+    row = db.execute("SELECT * FROM pieces WHERE id = ?", (piece_id,)).fetchone()
+    if row is None:
+        return
+    edited = _loads(row["edited_json"], {})
+    clean = lambda found: {role: str(text).strip()[:300] for role, text in (found or {}).items()
+                           if role in front_matter.FIELDS and str(text or "").strip()}
+    sure, offered = clean(sure), clean(offered)
+    sets: dict[str, str] = {}
+    for role, column in COLUMNS.items():
+        if sure.get(role) and not edited.get(role):
+            sets[column] = sure[role]
+    sets["read_json"] = json.dumps({**offered, **sure})
+    if not row["current_version_id"]:
+        kept = []
+        for found in movements or []:
+            if not isinstance(found, dict):
+                continue
+            kept.append({"measure": None, "page": found.get("page"), "system": found.get("system"),
+                         "number": str(found.get("number") or "")[:40],
+                         "title": str(found.get("title") or "")[:200]})
+        sets["movements_json"] = json.dumps(kept)
+    db.execute(f"UPDATE pieces SET {', '.join(f'{c} = ?' for c in sets)} WHERE id = ?",
+               (*sets.values(), piece_id))
+
+
 def mark_edited(db, piece_id: str, roles: Iterable[str]) -> None:
     row = db.execute("SELECT edited_json FROM pieces WHERE id = ?", (piece_id,)).fetchone()
     if row is None:

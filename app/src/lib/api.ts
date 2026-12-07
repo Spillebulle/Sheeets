@@ -77,6 +77,35 @@ export class Api {
   async put<T>(path: string, body?: unknown): Promise<T> { return this.json<T>(await this.request("PUT", path, body)); }
   async del(path: string): Promise<void> { await this.request("DELETE", path); }
 
+  /** A large file sent as the request's whole body, saying how much has gone
+   *  (which `fetch` cannot): a library brought in from another app. */
+  upload<T>(path: string, file: Blob, onProgress?: (sent: number, total: number) => void): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", this.url(path));
+      this.headers().forEach((value, key) => xhr.setRequestHeader(key, value));
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      xhr.upload.onprogress = (e) => onProgress?.(e.loaded, e.lengthComputable ? e.total : file.size);
+      xhr.onerror = () => reject(new ApiError("The server could not be reached.", 0));
+      xhr.onload = () => {
+        if (xhr.status === 401 && this.token()) {
+          this.onSignedOut(SIGNED_OUT);
+          reject(new ApiError(SIGNED_OUT, 401));
+          return;
+        }
+        let parsed: { detail?: unknown } | null = null;
+        try { parsed = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+        if (xhr.status < 200 || xhr.status >= 300) {
+          const detail = typeof parsed?.detail === "string" ? parsed.detail : `The server answered ${xhr.status}.`;
+          reject(new ApiError(detail, xhr.status));
+          return;
+        }
+        resolve(parsed as T);
+      };
+      xhr.send(file);
+    });
+  }
+
   /** A binary resource (image, SVG) as an object URL, fetched with the token. */
   async blobUrl(path: string): Promise<string> {
     const response = await this.request("GET", path);
