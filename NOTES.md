@@ -13192,6 +13192,38 @@ on `--control-active` (`edit/Palette.svelte`, `.tool.on`), which is not on
 STYLE-GUIDE 2.4's list; it predates this branch (14940a7 on main) and is routed
 to the final whole-branch review's triage, not changed here.
 
+### The final review's fixes (2026-12-07)
+
+- **A batch or a take sent again after its answer was lost.** The server made
+  the version, the answer was lost (status 0), and the app sent the same body
+  again, still following the old version. It was refused as another device's
+  save (409, `moved` its own version), the diff of its own bars asked "Another
+  device saved this piece", and both answers put the operations on top again:
+  a bar put in, a note added to a chord or a paste went in twice. The server
+  now answers the version it made where the current version's parent is the
+  version posted to and it holds exactly the posted operations (`edits.json`),
+  or, for a take, the same doubt's decision and history line. Old apps send
+  nothing new. Tests: `test_server_events.py`, `test_server_actions.py`.
+- **Kept edits leave the device without the piece being opened.** Only that
+  piece's screen read `sheeets.unsent.*`, and closing the screen stopped the
+  retries. `piece/sender.svelte.ts` sends every piece no screen shows, on start,
+  on `online` and in the offline copy's look, through an `Autosave` with no
+  screen (`leave`); a closing screen hands its autosave over and an opening one
+  takes it back, so no piece is sent by two. Whatever needs the owner (another
+  device's save, a refusal, a question open as the screen closed) is left on
+  the device for the piece's screen. Sign-out's warning counts these edits.
+- **Undo of a choice in Check** sends `previous` and is refused over another
+  device's save, as Make current is.
+- **Each batch re-sends and replays every operation since the base**, so the
+  server's cost grows over a long edit session until a take or a rebase moves
+  the base.
+- **The pinch probe's scales.** Task 21's rounds each pinched 1.3 to 2.2 by
+  0.3; the 0.6.2 baseline went 1.1 to 2.2 by 0.1 in one turn, so the pinch row
+  did not read against it. The twelve steps are now dealt four a round in
+  order, each round led in from the step before, and the results' header says
+  `pinch scales`. A run without that line is not to be read against 0.6.2 on
+  pinch.
+
 ### The tablet's figures for the merged screen
 
 To come from the owner's beta.6 run (Settings, Performance), held against
