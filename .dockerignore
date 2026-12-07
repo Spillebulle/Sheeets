@@ -19,6 +19,9 @@ app/src/lib/*
 !app/src/lib/prefs.ts
 !app/src/lib/instruments.json
 !app/src/lib/sounds.json
+!app/src/lib/marks.ts
+!app/src/lib/viewer.ts
+!app/src/lib/stamps.ts
 **/__pycache__/
 *.egg-info/
 .venv/
