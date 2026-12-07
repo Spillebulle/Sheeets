@@ -108,6 +108,22 @@
 
   const shown = $derived(list[screen] ?? []);
   const ready = $derived(readyPages(list, leaves, screen, half, off["no-neighbours"]));
+  // Held closer, the page in sight is drawn as the drawing itself, not as its
+  // picture, so the music stays sharp at any size (the owner, 2026-12-07: "if I
+  // zoom in it gets pixelated, it shouldn't do that, it should work like an
+  // SVG").  Only once the zoom has rested: while fingers or the wheel move it
+  // stays the picture, scaled, which costs nothing.  Back at the whole page,
+  // the picture again, which is kept, so turning stays as quick as before.
+  let sharp = $state(1);
+  $effect(() => {
+    const z = zoom.z;
+    if (z <= 1) { sharp = 1; return; }
+    const t = setTimeout(() => (sharp = z), 200);
+    return () => clearTimeout(t);
+  });
+  /** The zoom has rested: what is held closer is drawn at that size, with
+   *  nothing kept as a layer at the old one (`will-change` would). */
+  const rested = $derived(sharp > 1 && sharp === zoom.z);
   // A turn must not hand the pages that stay anything new: on the tablet a
   // turn is 24 ms (2026-12-05), and a new object or array in a page's props
   // works out its overlays again.  So a leaf's extras that say the same as
@@ -447,7 +463,7 @@
       {@const edit = ex?.edit ?? null}{@const marks = ex?.marks ?? null}{@const tones = ex?.tones ?? null}
       {@const doubts = ex?.doubts ?? NONE}{@const heard = ex?.heard ?? null}{@const ontapbar = ex?.ontapbar}{@const paper = ex?.paper ?? "white"}
       {#if at && ex}
-        <div class="spot" class:seen={at.visible} class:over={at.clip !== null} data-leaf={r.leaf} data-screen={r.screen}
+        <div class="spot" class:seen={at.visible} class:over={at.clip !== null} class:sharp={rested && at.visible} data-leaf={r.leaf} data-screen={r.screen}
           aria-hidden={!at.visible} style:left={`${at.left}px`} style:top={`${at.top}px`} style:width={`${at.width}px`} style:height={`${at.height}px`}
           style:clip-path={at.clip !== null ? `inset(0 0 ${Math.max(0, at.height - at.clip)}px 0)` : null}>
           {#if r.kind === "card"}
@@ -459,7 +475,7 @@
           {:else}
             {@const preview = g.preview}
             {#if preview && (at.visible || g.leaving || built.has(r.leaf))}
-              <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["laid-out"] ? "dom" : "picture"}
+              <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["laid-out"] || (sharp > 1 && at.visible) ? "dom" : "picture"}
                 {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} />
             {:else}
               <div class="paper waiting {paper}" data-page={r.page} style:width={`${at.width}px`} style:height={`${at.height}px`}></div>
@@ -511,6 +527,7 @@
      it waits, cannot be pressed, and a turn moves layers.  (The desk, whose
      box scrolls sideways, hides it as before.) */
   .spot { position: absolute; display: flex; align-items: center; justify-content: center; will-change: transform; }
+  .spot.sharp { will-change: auto; }
   .stage:not(.desk) .spot:not(.seen) { translate: 0 -300vh; }
   .desk .spot:not(.seen) { visibility: hidden; pointer-events: none; }
   /* The top of the next page, over the bottom of this one. */

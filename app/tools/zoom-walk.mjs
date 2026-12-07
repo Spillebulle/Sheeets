@@ -40,8 +40,20 @@ await page.keyboard.up("Control");
 await page.waitForTimeout(400);
 const z1 = await zoomNow();
 check("Play: Ctrl+wheel up makes the piece larger", z1 > z0, `${z0} -> ${z1}`);
+// Held closer and rested, the page in sight is the drawing itself (sharp at any
+// size), not its picture scaled up; at the whole page the picture again.
+const drawnAs = () => page.evaluate(() => {
+  const seen = document.querySelector(".piece .viewer .spot.seen");
+  return seen?.querySelector("canvas") ? "picture" : seen?.querySelector("svg g.staff") ? "drawing" : "nothing";
+});
+await page.waitForTimeout(400);
+check("Play: held closer, the page in sight is drawn as the drawing, not a picture", (await drawnAs()) === "drawing", await drawnAs());
+check("Play: and nothing holds it as a layer at the old size", await page.locator(".piece .viewer .spot.seen.sharp").count() > 0);
+await page.screenshot({ path: `${out}/play-close.png` });
 await page.keyboard.press("Control+0"); await page.waitForTimeout(300);
 check("Play: Ctrl+0 is the whole page again", (await zoomNow()) === 100, `${await zoomNow()}`);
+await page.waitForTimeout(400);
+check("Play: at the whole page, the picture again", (await drawnAs()) === "picture", await drawnAs());
 await page.keyboard.press("Control+Equal"); await page.waitForTimeout(300);
 check("Play: Ctrl+= makes it larger", (await zoomNow()) > 100, `${await zoomNow()}`);
 await page.keyboard.press("Control+Minus"); await page.waitForTimeout(300);

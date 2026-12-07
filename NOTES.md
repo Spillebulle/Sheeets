@@ -13345,3 +13345,13 @@ Task 1's 0.6.2 figures by the gate in the plan.
   times: at 1.35 four notches made a page 3.3 times its size. Checked with
   `tools/zoom-walk.mjs` on a made-up piece, all passing; the desktop app's
   webview has its own zoom keys off (Tauri's default), so it behaves the same.
+- **Play held closer is sharp** (owner: "if I zoom in it gets pixelated, it
+  shouldn't do that, it should work like an SVG"). Play draws its pages as
+  pictures (a canvas at the page's size: turns 27 ms against 49 laid out,
+  Task 12) and its zoom only scaled that picture. Now, once a zoom has rested
+  200 ms, the page in sight is drawn as the drawing itself and its spot drops
+  `will-change` (which keeps a layer at the size it was made); while it moves
+  it stays the picture, scaled, and at the whole page the kept picture comes
+  back, so turning is as before. A canvas drawn larger instead was refused:
+  `canvasSize` caps at 9 M pixels, about two times on the tablet. `zoom-walk`
+  checks both changes. Not yet timed on the tablet.
