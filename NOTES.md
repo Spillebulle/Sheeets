@@ -13241,7 +13241,10 @@ Task 1's 0.6.2 figures by the gate in the plan.
   Verovio's `symbols`, which never falls back, draws thirty bars as eight
   signs in a row (probed at 2, 3, 4, 5, 8, 10, 11, 16, 30). `render.LAYOUT`
   is 15, so every page drawn before is drawn again. An app from before sends
-  no `reststyle` and gets the bar. Tests: `test_server_viewer.py`, rests.
+  no `reststyle` and gets the bar. The SVG and PDF downloads have their own
+  toolkit (`formats/builtin._toolkit`) and draw the bar too; they do not read
+  the viewer's settings. Tests: `test_server_viewer.py`, rests;
+  `test_formats.py`.
 - **Sign-out in a browser.** The warning said unsent edits are thrown away,
   but a browser forgets nothing at sign-out (`way.forget` is the offline
   copy's, the app's alone). It now says they stay in that browser, and the

@@ -126,7 +126,7 @@
   :global(:where(html:not(.tablet))) button.link:hover { background: var(--control-hover); }
   .when { color: var(--text-dim); font-size: var(--text-small); }
   .what { color: var(--text-strong); overflow-wrap: anywhere; }
-  .current { align-self: flex-start; margin-top: 2px; padding: 1px 8px; border-radius: 999px; background: var(--control); color: var(--text-muted); font-size: var(--text-small); }
+  .current { align-self: flex-start; margin-top: 2px; padding: 1px 8px; border-radius: 999px; background: var(--popover-selected); color: var(--text-muted); font-size: var(--text-small); }
   .said { padding: 0 var(--s3) 8px; color: var(--text-muted); font-size: var(--text-small); }
   .said summary { cursor: pointer; padding: 6px 0; }
   .said ul { margin: 0; padding-left: 18px; }

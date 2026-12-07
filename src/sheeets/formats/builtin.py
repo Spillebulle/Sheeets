@@ -126,7 +126,9 @@ def _toolkit(musicxml: bytes):
     made = verovio.toolkit(False)
     made.setResourcePath(os.path.join(os.path.dirname(verovio.__file__), "data"))
     made.setOptions({"pageWidth": 2100, "pageHeight": 2970, "adjustPageHeight": False,
-                     "breaks": "smart", "breaksSmartSb": 0, "footer": "none"})
+                     "breaks": "smart", "breaksSmartSb": 0, "footer": "none",
+                     # a multi-bar rest as the viewer draws it (`server/render.options`)
+                     "multiRestStyle": "block"})
     if not made.loadData(musicxml.decode("utf-8", errors="replace")):
         raise Unreadable("The file could not be laid out.")
     return made

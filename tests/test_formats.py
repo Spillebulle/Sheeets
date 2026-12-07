@@ -115,6 +115,18 @@ def test_midi_and_pdf_and_page_pictures_are_written():
             assert archive.read(archive.namelist()[0])[:4] == magic
 
 
+def test_the_page_pictures_draw_a_multi_bar_rest_as_the_viewer_does():
+    """A bar with its number, as `server/render.options` has it: Verovio's own
+    choice drew a rest of two to four bars as the old rest signs."""
+    rest = note("bar", "whole", 16)
+    three = "<attributes><measure-style><multiple-rest>3</multiple-rest></measure-style></attributes>"
+    tree = edits.finish(score(FOUR, three + rest, rest, rest, FOUR))
+    xml = ET.tostring(tree.getroot())
+    with zipfile.ZipFile(io.BytesIO(formats.exporter("svg").write(xml))) as archive:
+        page = archive.read(archive.namelist()[0]).decode()
+    assert 'class="multiRest"' in page and 'href="#E4E2' not in page
+
+
 def test_the_pdf_page_is_a_sheet_of_paper_with_the_music_at_its_own_size():
     """MuPDF does not apply the viewBox of the drawing nested in Verovio's
     page: the first PDF was two noteheads filling the sheet.  The music has
