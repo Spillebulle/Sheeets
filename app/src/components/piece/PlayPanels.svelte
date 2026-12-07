@@ -19,6 +19,7 @@
   import type { Entries, Entry } from "../../lib/piece/entries.svelte";
   import { barNamed, type Places } from "../../lib/piece/places.svelte";
   import ViewerPrefs from "../viewer/ViewerPrefs.svelte";
+  import Toggle from "../Toggle.svelte";
 
   let { panel = $bindable(), trying = $bindable(), settings = $bindable(), told = $bindable(), entries, entry, leaf, all, shown, picked, unplaced,
     places, awakeWanted, low, pagesOf, itemsOf, remap, syncSoon, syncAll, onjump, onrelayer, onstop, ondeselect, onact }: {
@@ -207,7 +208,7 @@
       <button class="vbtn small" onclick={() => (panel = null)} aria-label="Close this panel"><X size={20} strokeWidth={1.75} /></button>
     </div>
     {#if panel === "view"}
-      <div class="seg big levels" role="group" aria-label="Which settings">
+      <div class="seg levels" role="group" aria-label="Which settings">
         <button class:on={level === "common"} aria-pressed={level === "common"} onclick={() => (level = "common")}>Common</button>
         {#if setlistId}<button class:on={level === "setlist"} aria-pressed={level === "setlist"} onclick={() => (level = "setlist")}>This set list</button>{/if}
         <button class:on={level === "piece"} aria-pressed={level === "piece"} disabled={!entry} onclick={() => (level = "piece")}>This piece</button>
@@ -219,9 +220,19 @@
         <ViewerPrefs all={coming ?? entries.prefsAll} scope={scopeNow} context={{ setlist: setlistId || null, piece: entry?.pieceId ?? null }}
           onset={setPref} onsetmany={setPrefs} onpreview={(key, value) => { if (key === "part") trying = value as number | null; }} />
       {/if}
-      <div class="eyebrow">This device only</div>
-      <label class="check"><input type="checkbox" bind:checked={settings.full} onchange={() => setFull(settings.full)} /><span>Use the whole screen<small>{shell && /Android/.test(navigator.userAgent) ? "Hides the status bar and the navigation bar while a piece is open. Swipe in from the edge to see them for a moment." : "A piece opens in full screen."}</small></span></label>
-      <label class="check"><input type="checkbox" bind:checked={settings.finger} /><span>A finger may draw<small>Until a pen touches the screen. After that, only the pen draws and a finger turns the page.</small></span></label>
+      <div class="device">
+        <div class="eyebrow">This device only</div>
+        <div class="devrow">
+          <div class="what"><span class="title" id="dev-full">Open pieces in full screen</span>
+            <small>{shell && /Android/.test(navigator.userAgent) ? "Hides the status bar and the navigation bar while a piece is open. Swipe in from the edge to see them for a moment." : "Changes the piece that is open, too."}</small></div>
+          <Toggle on={settings.full} labelledby="dev-full" onchange={(on) => { settings.full = on; setFull(on); }} />
+        </div>
+        <div class="devrow">
+          <div class="what"><span class="title" id="dev-finger">A finger may draw</span>
+            <small>Until a pen touches the screen. After that, only the pen draws and a finger turns the page.</small></div>
+          <Toggle on={settings.finger} labelledby="dev-finger" onchange={(on) => { settings.finger = on; }} />
+        </div>
+      </div>
       <p class="hint">{!awakeWanted ? "The screen is not kept on (see Keep the screen on)." : awake === "on" ? "The screen is kept awake while this is open." : awake === "unsupported" ? "This browser cannot keep the screen awake: set the device's screen timeout yourself." : "The screen is not being kept awake just now."}</p>
     {:else if panel === "goto"}
       <form class="goto" onsubmit={(e) => { e.preventDefault(); goTo(); }}>
@@ -260,7 +271,7 @@
         <button class="vbtn text" onclick={() => (panel = "unplaced")}>{unplaced.length} marking{unplaced.length === 1 ? "" : "s"} with no bar in this version</button>
       {/if}
     {:else if panel === "history"}
-      <div class="seg big levels" role="group" aria-label="Which rows">
+      <div class="seg levels" role="group" aria-label="Which rows">
         <button class:on={!onlyThisPage} aria-pressed={!onlyThisPage} onclick={() => (onlyThisPage = false)}>The whole piece</button>
         <button class:on={onlyThisPage} aria-pressed={onlyThisPage} onclick={() => (onlyThisPage = true)}>{pagesShown.length > 1 ? "These pages" : "This page"}</button>
       </div>
@@ -295,21 +306,25 @@
 {/if}
 
 <style>
-  .levels { align-self: stretch; display: flex; }
+  /* Sized by the app's one rule for segmented controls (styles/app.css). */
+  .levels { align-self: stretch; display: flex; flex: none; }
   .levels button { flex: 1; }
-  .seg.big { flex: none; }
-  .seg.big button { height: 40px; padding: 0 14px; font-size: var(--text-control); }
-  .seg.big button:disabled { opacity: .4; cursor: not-allowed; }
   .sheet { position: absolute; top: 68px; right: 8px; z-index: 12; width: min(380px, calc(100% - 16px)); max-height: calc(100% - 84px);
     overflow-y: auto; background: var(--popover); border: 1px solid var(--line-popover); border-radius: var(--r-modal);
     box-shadow: var(--shadow-float); padding: var(--s3); display: flex; flex-direction: column; gap: var(--s3); }
-  /* On the sheet's popover fill `control` is barely a step up (house style 2.2). */
-  .sheet :global(.seg button.on) { background: var(--popover-selected); }
-  .sheet { --prefs-selected: var(--popover-selected); }
+  /* On the sheet's popover fill `control` is barely a step up (house style
+     2.2); and the settings' sticky tabs are drawn on the sheet's own fill. */
+  .sheet { --selected-fill: var(--popover-selected); --prefs-fill: var(--popover); --stick-top: calc(-1 * var(--s3)); }
   .sheet.low { top: auto; bottom: 132px; max-height: calc(100% - 148px); }
   .sheethead { display: flex; align-items: center; gap: var(--s2); }
   .sheethead h3 { flex: 1; margin: 0; font-size: var(--text-heading); color: var(--text-strong); }
   .hint { color: var(--text-dim); font-size: var(--text-small); margin: 0; }
+  .device { display: flex; flex-direction: column; border-top: 1px solid var(--line-soft); padding-top: var(--s3); }
+  .devrow { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) 0; min-height: var(--h-nav); }
+  .devrow + .devrow { border-top: 1px solid var(--line-soft); }
+  .devrow .what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .devrow .title { color: var(--text-strong); font-size: var(--text-control); }
+  .devrow small { color: var(--text-dim); font-size: var(--text-small); }
   .check { display: flex; align-items: flex-start; gap: 12px; min-height: 44px; color: var(--text); font-size: var(--text-body); cursor: pointer; }
   .check input { width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
   .check small { display: block; color: var(--text-dim); font-size: var(--text-small); }

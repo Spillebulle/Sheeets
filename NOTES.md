@@ -13306,3 +13306,19 @@ Task 1's 0.6.2 figures by the gate in the plan.
   `ViewerPrefs.svelte` lays each row out by its own width (container query
   at 560 px), so the Settings page and Play's sheet share it. Yes-or-no
   settings are toggles. Not yet seen on the tablet.
+- **The settings in tabs, and one size for their controls** (owner, the same
+  day: "the sections aren't as clear as I hoped ... could we have tabs? And
+  the top theme and open pieces in full screen toggles don't look the same
+  as the rest"). Four viewer tabs, not eight: the sheet over the music is
+  about 380 px, and Layout / Turning / The reading / On the stand fit one
+  segmented line there at 390, 800 and 1280 px (measured: one line each);
+  the eight groups are headings inside them (`lib/tabs.ts`, `GROUP_KEYS`).
+  The Settings page has four tabs of its own, a column from 860 px of page.
+  Before, worked out from the CSS: the Settings page's segmented controls
+  were about 29 px tall on a tablet and with a mouse, the viewer's 44 and
+  38, the sheet's level switch 46; house style 7.9 says as tall as a
+  button. Now, measured in the screenshots, all 38 on a tablet and 32 with
+  a mouse (`styles/app.css`, `Toggle.svelte`), pills
+  22 high everywhere. In the light theme a selected tab could hardly be
+  seen (`control` 0.929 on `window` 0.944); Design-Principles' light
+  `control` is now 0.912. Screenshots only; not yet seen on the tablet.

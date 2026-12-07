@@ -9,6 +9,9 @@
   import sounds from "../lib/sounds.json";
   import { __version__ } from "../lib/version";
   import PrefsEditor from "../components/viewer/PrefsEditor.svelte";
+  import Tabs from "../components/Tabs.svelte";
+  import Toggle from "../components/Toggle.svelte";
+  import { loadTab, PAGE_TAB_IDS, PAGE_TAB_KEY, PAGE_TABS, saveTab, type PageTab } from "../lib/tabs";
   import { applyTheme, loadTheme, type Theme } from "../lib/theme";
   import { full, relative } from "../lib/time";
   import { loadSettings, saveSettings } from "../lib/viewer";
@@ -42,6 +45,13 @@
     saveSettings({ ...loadSettings(), full: on });
   }
   let error = $state("");
+
+  // The page in four tabs, the viewer's settings first (house style 9: a
+  // column of tabs where the page is wide enough, a segmented line above it
+  // where it is not).  The tab is remembered on the device, so a measuring
+  // run that opens a piece comes back to Performance.
+  let tab = $state<PageTab>(loadTab(PAGE_TAB_KEY, PAGE_TAB_IDS, "viewer"));
+  function pickTab(id: PageTab) { tab = id; saveTab(PAGE_TAB_KEY, id); }
 
   function choose(next: Theme) {
     theme = next;
@@ -109,76 +119,42 @@
 {:else}
 <h1>Settings</h1>
 <p class="lede">Saved as you change them.</p>
+{#if error}<p class="error">{error}</p>{/if}
 
-<section>
-  <div class="eyebrow">About</div>
-  <div class="setting">
-    <div class="grow">
-      <div class="title">Sheeets {__version__}</div>
-      <div class="hint">{shell
-        ? update.error && !update.release ? update.error
-          : update.checking ? "Looking for a newer version."
-          : update.release ? "There is a newer version."
-          : update.checked ? "This is the newest version." : "Not looked for a newer version yet."
-        : "There is an app for Windows, Linux and Android. It connects to this server."}</div>
-    </div>
-    {#if shell}<button class="btn outline" disabled={update.checking || update.stage !== "offered"} onclick={() => check(true)}>Look now</button>{/if}
-    <a class="btn outline" href="https://github.com/Spillebulle/Sheeets/releases/latest" target="_blank"
-      rel="noreferrer noopener" use:external>{shell ? "Releases" : "Get the app"}</a>
-    <a class="btn ghost" href="https://github.com/Spillebulle/Sheeets" target="_blank"
-      rel="noreferrer noopener" use:external title="The project's page on GitHub">GitHub</a>
-  </div>
-  <details class="setting sounds">
-    <summary><span class="title">The sounds it plays with</span><span class="hint">Recordings of real instruments, given away by those who made them.</span></summary>
-    <ul>
-      {#each sounds.sources as one (one.name)}
-        <li><a href={one.at} target="_blank" rel="noreferrer noopener" use:external>{one.name}</a> <span class="hint">{one.by}. {one.terms}.</span></li>
-      {/each}
-    </ul>
-  </details>
-  {#if shell}
-    <UpdateNotice kept />
-    <div class="setting">
-      <div class="grow">
-        <div class="title">Look for a new version when the app starts</div>
-        <div class="hint">It asks GitHub, where the app is published, and says nothing about you or your music.</div>
-      </div>
-      <div class="seg" role="group" aria-label="Look for a new version when the app starts">
-        <button class:on={update.look} aria-pressed={update.look} onclick={() => setLook(true)}>Yes</button>
-        <button class:on={!update.look} aria-pressed={!update.look} onclick={() => setLook(false)}>No</button>
-      </div>
-    </div>
-  {/if}
+<div class="tabbed">
+<div class="layout">
+<Tabs id="settings" class="pagetabs" label="Settings" tabs={PAGE_TABS} value={tab} onpick={pickTab} />
+<div class="pane" role="tabpanel" id="settings-panel" aria-labelledby="settings-tab-{tab}">
+
+{#if tab === "viewer"}
+<section class="wide" id="viewer">
+  <p class="hint">How a piece on the stand behaves, on every device signed in here. A set list or a piece can have its own
+    (from the set list's page, a piece's row in the Library, or the settings inside the viewer), and what they do not set follows these.
+    Each row says Chosen where it was set here, and Built-in where it never was.</p>
+  <PrefsEditor scope={{ level: "common" }} />
 </section>
-
+{:else if tab === "device"}
 <section>
   <div class="eyebrow">Appearance</div>
   <div class="setting">
-    <div>
+    <div class="grow">
       <div class="title">Theme</div>
       <div class="hint">System follows the setting on this device.</div>
     </div>
     <div class="seg" role="group" aria-label="Theme">
       {#each themes as option (option.id)}
-        <button class:on={theme === option.id} onclick={() => choose(option.id)}>{option.label}</button>
+        <button class:on={theme === option.id} aria-pressed={theme === option.id} onclick={() => choose(option.id)}>{option.label}</button>
       {/each}
     </div>
   </div>
-</section>
-
-<section>
-  <div class="eyebrow">On this device</div>
   <div class="setting">
     <div class="grow">
-      <div class="title">Open pieces in full screen</div>
+      <div class="title" id="set-full">Open pieces in full screen</div>
       <div class="hint">{shell && /Android/.test(navigator.userAgent)
         ? "Hides the status bar and the navigation bar while a piece is open. Swipe in from the edge to see them for a moment."
         : "The button in the viewer's top bar changes it for the piece that is open."}</div>
     </div>
-    <div class="seg" role="group" aria-label="Open pieces in full screen">
-      <button class:on={whole} aria-pressed={whole} onclick={() => setWhole(true)}>Yes</button>
-      <button class:on={!whole} aria-pressed={!whole} onclick={() => setWhole(false)}>No</button>
-    </div>
+    <Toggle on={whole} labelledby="set-full" onchange={setWhole} />
   </div>
 </section>
 
@@ -187,18 +163,15 @@
   <div class="eyebrow">Without a network</div>
   <div class="setting">
     <div class="grow">
-      <div class="title">Keep the whole library on this device</div>
+      <div class="title" id="set-keep">Keep the whole library on this device</div>
       <div class="hint">{#if !link.on}Off. Pieces open only while the server can be reached.
         {:else if link.busy}Fetching{link.total ? `: ${link.done} of ${link.total} pieces here, ${bytes(link.size)}` : ""}.
         {:else if link.checked}{link.pieces} {link.pieces === 1 ? "piece" : "pieces"}, {bytes(link.size)}. Everything was here <span title={full(link.checked / 1000)}>{relative(link.checked / 1000)}</span>.
         {:else}Not everything is here yet.{/if}</div>
       {#if link.trouble}<div class="hint">{link.trouble}</div>{/if}
     </div>
-    <div class="seg" role="group" aria-label="Keep the whole library on this device">
-      <button class:on={link.on} aria-pressed={link.on} onclick={() => setKeeping(true)}>Yes</button>
-      <button class:on={!link.on} aria-pressed={!link.on} onclick={() => setKeeping(false)}>No</button>
-    </div>
     <button class="btn outline" disabled={!link.on || link.busy || !link.online} onclick={lookNow}>Fetch now</button>
+    <Toggle on={link.on} labelledby="set-keep" onchange={setKeeping} />
   </div>
   <p class="hint">With no network you can play, write on a page, change set lists, rename pieces, answer doubts, proofread and add uploads.
     All of it is sent when the server can be reached again{link.waiting ? `: ${link.waiting} ${link.waiting === 1 ? "change is" : "changes are"} waiting now` : ""}.
@@ -226,22 +199,13 @@
 </section>
 {/if}
 
-<section class="wide" id="viewer">
-  <h2>Viewer</h2>
-  <p class="hint">How a piece on the stand behaves, on every device signed in here. A set list or a piece can have its own
-    (from the set list's page, a piece's row in the Library, or the settings inside the viewer), and what they do not set follows these.
-    Each row says Chosen where it was set here, and Built-in where it never was.</p>
-  <PrefsEditor scope={{ level: "common" }} />
-</section>
-
 <section id="performance">
   <div class="eyebrow">Performance</div>
   <Measure />
 </section>
-
+{:else if tab === "signed"}
 <section>
   <div class="eyebrow">Signed-in devices</div>
-  {#if error}<p class="error">{error}</p>{/if}
   <div class="list card">
     {#each devices as device (device.id)}
       <div class="row">
@@ -278,6 +242,48 @@
     <code class="token">{readerToken}</code>
   {/if}
 </section>
+{:else}
+<section>
+  <div class="setting">
+    <div class="grow">
+      <div class="title">Sheeets {__version__}</div>
+      <div class="hint">{shell
+        ? update.error && !update.release ? update.error
+          : update.checking ? "Looking for a newer version."
+          : update.release ? "There is a newer version."
+          : update.checked ? "This is the newest version." : "Not looked for a newer version yet."
+        : "There is an app for Windows, Linux and Android. It connects to this server."}</div>
+    </div>
+    {#if shell}<button class="btn outline" disabled={update.checking || update.stage !== "offered"} onclick={() => check(true)}>Look now</button>{/if}
+    <a class="btn outline" href="https://github.com/Spillebulle/Sheeets/releases/latest" target="_blank"
+      rel="noreferrer noopener" use:external>{shell ? "Releases" : "Get the app"}</a>
+    <a class="btn ghost" href="https://github.com/Spillebulle/Sheeets" target="_blank"
+      rel="noreferrer noopener" use:external title="The project's page on GitHub">GitHub</a>
+  </div>
+  {#if shell}
+    <UpdateNotice kept />
+    <div class="setting">
+      <div class="grow">
+        <div class="title" id="set-look">Look for a new version when the app starts</div>
+        <div class="hint">It asks GitHub, where the app is published, and says nothing about you or your music.</div>
+      </div>
+      <Toggle on={update.look} labelledby="set-look" onchange={setLook} />
+    </div>
+  {/if}
+  <details class="setting sounds">
+    <summary><span class="title">The sounds it plays with</span><span class="hint">Recordings of real instruments, given away by those who made them.</span></summary>
+    <ul>
+      {#each sounds.sources as one (one.name)}
+        <li><a href={one.at} target="_blank" rel="noreferrer noopener" use:external>{one.name}</a> <span class="hint">{one.by}. {one.terms}.</span></li>
+      {/each}
+    </ul>
+  </details>
+</section>
+{/if}
+
+</div>
+</div>
+</div>
 
 {/if}
 
@@ -289,7 +295,24 @@
   .token { display: block; padding: var(--s2) var(--s3); background: var(--field); border: 1px solid var(--line); border-radius: var(--r-ctl); font-family: var(--font-figure); font-size: var(--text-small); color: var(--text-strong); overflow-wrap: anywhere; user-select: all; }
   section { margin-top: var(--s5); max-width: 720px; display: flex; flex-direction: column; gap: var(--s2); }
   section.wide { max-width: 820px; }
-  h2 { margin: 0; font-size: var(--text-heading); color: var(--text-strong); }
+
+  /* The page's tabs: a segmented line above the pane where the page is
+     narrow, a column of nav rows beside it where it is wide enough for both
+     (house style 7.4 and 9).  Its own width decides, not the window's. */
+  .tabbed { container-type: inline-size; margin-top: var(--s4); }
+  .layout { display: flex; flex-direction: column; max-width: 820px; }
+  .pane { min-width: 0; }
+  .pane > section { max-width: none; }
+  .pane > section:first-child { margin-top: var(--s4); }
+  @container (min-width: 860px) {
+    .layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--s5); align-items: start; max-width: calc(200px + var(--s5) + 820px); }
+    .pane > section:first-child { margin-top: 0; }
+    .layout :global(.pagetabs) { position: sticky; top: 0; flex-direction: column; flex-wrap: nowrap; border: 0; padding: 0; gap: 2px; }
+    .layout :global(.pagetabs button) { position: relative; flex: none; justify-content: flex-start; min-height: var(--h-nav); padding: 0 var(--s3);
+      border-radius: var(--r-ctl); font-size: var(--text-control); }
+    .layout :global(.pagetabs button.on::before) { content: ""; position: absolute; left: 0; top: 20%; bottom: 20%; width: 3px; border-radius: 0 2px 2px 0;
+      background: var(--accent); }
+  }
   .back { align-self: flex-start; margin-bottom: var(--s2); min-height: 44px; }
   .setting {
     display: flex; align-items: center; justify-content: space-between; gap: var(--s4);

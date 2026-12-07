@@ -5,6 +5,14 @@
   // set list or a piece has an inherit button that names where the value will
   // come from instead.  At common there is nothing above to inherit from, and
   // a value stays as it was chosen.
+  //
+  // The groups sit in four tabs (`lib/tabs.ts`), one shown at a time; the
+  // tab is remembered on the device, and a tab holding something set at this
+  // level carries the same dot as a row set here.  The level's own line and
+  // the tabs stay at the top while the rows scroll.
+  import Tabs from "../Tabs.svelte";
+  import Toggle from "../Toggle.svelte";
+  import { GROUP_KEYS, loadTab, PREF_TAB_IDS, PREF_TAB_KEY, PREF_TABS, saveTab, TAB_KEYS, tabsSetHere, type PrefTab } from "../../lib/tabs";
   import {
     allWords, CHOICES, HEAD_KINDS, HEAD_PRESETS, headKeys, headPlaced, headRows, inheritAll, KEYS, levelOf, levelRows, ownSheet, ownWords,
     presetValues, shadowOf, sourceOf, type AllPrefs, type Context, type HeadKind, type Key, type Overrides, type Prefs, type Scope,
@@ -137,16 +145,31 @@
   const placed = $derived(headPlaced(shownHere));
   const setHere = (kind: HeadKind) => Object.values(headKeys(kind)).some((key) => rows[key].here) || (kind === "part" && rows.instruments.here);
   const preset = (name: keyof typeof HEAD_PRESETS) => many(presetValues(name));
+
+  // The tab shown, and the tabs that hold something set at this level.
+  let tab = $state<PrefTab>(loadTab(PREF_TAB_KEY, PREF_TAB_IDS, "layout"));
+  function pickTab(id: PrefTab) { tab = id; saveTab(PREF_TAB_KEY, id); }
+  const tabs = PREF_TABS.map((t) => ({ id: t.id, name: t.name, keys: TAB_KEYS[t.id].join(" ") }));
+  const marked = $derived(tabsSetHere(rows));
+  const inTab = $derived(groups.filter((g) => PREF_TABS.find((t) => t.id === tab)!.groups.includes(g.name)));
+  const markSays = $derived(scope.level === "common" ? "Something in this tab is chosen here."
+    : `Something in this tab is set for ${scope.level === "piece" ? "this piece" : "this set list"}.`);
+  // Each group's rows are the settings `lib/tabs.ts` puts in it.
+  if (import.meta.env.DEV) for (const g of groups) console.assert(g.rows.every((r) => GROUP_KEYS[g.name]?.includes(r.key)), `the group ${g.name} differs from lib/tabs.ts`);
 </script>
 
-<div class="prefs" data-scope={scope.level}>
-  {#if scope.level !== "common"}
-    <div class="level" data-own={level.count}>
-      <span>{level.says}</span>
-      {#if level.inherit}<button class="small" data-inherit-all onclick={inheritEverything}>{level.inherit}</button>{/if}
-    </div>
-  {/if}
-  {#each groups as group (group.name)}
+<div class="prefs" data-scope={scope.level} data-tab={tab}>
+  <div class="top">
+    {#if scope.level !== "common"}
+      <div class="level" data-own={level.count}>
+        <span>{level.says}</span>
+        {#if level.inherit}<button class="small" data-inherit-all onclick={inheritEverything}>{level.inherit}</button>{/if}
+      </div>
+    {/if}
+    <Tabs id="prefs" label="Groups of settings" {tabs} value={tab} onpick={pickTab} {marked} {markSays} />
+  </div>
+  <div class="panel" role="tabpanel" id="prefs-panel" aria-labelledby="prefs-tab-{tab}">
+  {#each inTab as group (group.name)}
     {@const shown = group.rows.filter((r) => !r.when || r.when(valueAt))}
     {#if shown.length}
       <section class="group" data-group={group.name}>
@@ -207,8 +230,7 @@
             </div>
             <div class="ctl">
               {#if toggle}
-                <button class="switch" role="switch" aria-checked={now.value === true} aria-labelledby="pref-{row.key}"
-                  onclick={() => onset(row.key, !now.value)}><span class="pill"></span></button>
+                <Toggle on={now.value === true} labelledby="pref-{row.key}" onchange={(on) => onset(row.key, on)} />
               {:else if row.key === "part"}
                 <input type="range" min="30" max="70" step="5" value={now.value as number} aria-labelledby="pref-{row.key}"
                   oninput={(e) => onpreview?.(row.key, Number(e.currentTarget.value))}
@@ -240,12 +262,19 @@
       </section>
     {/if}
   {/each}
+  </div>
 </div>
 
 <style>
   /* Laid out by its own width, not the window's: the same rows are a page in
      Settings and a sheet about 380 px wide over the music in Play. */
-  .prefs { display: flex; flex-direction: column; gap: var(--s4); container-type: inline-size; }
+  .prefs { display: flex; flex-direction: column; container-type: inline-size; }
+  /* The level's line and the tabs, kept in sight while the rows scroll, on
+     the fill of whatever holds them (the sheet sets --prefs-fill), and over
+     its padding (--stick-top), so no row shows above them. */
+  .top { position: sticky; top: var(--stick-top, 0); z-index: 2; display: flex; flex-direction: column; gap: var(--s2); padding: var(--s2) 0 var(--s3);
+    background: var(--prefs-fill, var(--window)); }
+  .panel { display: flex; flex-direction: column; gap: var(--s4); }
   .group { display: flex; flex-direction: column; }
   .group + .group { border-top: 1px solid var(--line-soft); padding-top: var(--s3); }
   .eyebrow { margin-bottom: var(--s1); }
@@ -277,28 +306,19 @@
   /* Where the value comes from, always in words.  Set at this level: a filled
      tag with a small accent mark.  Inherited or built in: plain dim words. */
   .src { display: inline-flex; align-items: center; gap: var(--s1); font-size: var(--text-small); color: var(--text-dim); white-space: nowrap; }
-  .src.here { padding: 0 var(--s2); border: 1px solid var(--line); border-radius: var(--r-tight); background: var(--prefs-selected, var(--control)); color: var(--text-strong); }
+  .src.here { padding: 0 var(--s2); border: 1px solid var(--line); border-radius: var(--r-tight); background: var(--selected-fill, var(--control)); color: var(--text-strong); }
   .dot { background: var(--accent); }
 
-  /* The controls. */
-  .seg { display: flex; flex-wrap: wrap; flex: 1 1 auto; max-width: 100%; }
-  .seg button { flex: 1 1 auto; min-height: var(--h-button); padding: 0 var(--s3); font-size: var(--text-control); }
-  @container (min-width: 560px) { .seg { flex: 0 1 auto; } .seg button { flex: 0 1 auto; } }
-  .seg button.on { background: var(--prefs-selected, var(--control)); }
+  /* The controls: sized by the app's one rule (styles/app.css); here only how
+     the segments share the width, full width when narrow. */
+  .ctl .seg { display: flex; flex-wrap: wrap; flex: 1 1 auto; max-width: 100%; }
+  .ctl .seg button { flex: 1 1 auto; }
+  @container (min-width: 560px) { .ctl .seg { flex: 0 1 auto; } .ctl .seg button { flex: 0 1 auto; } }
   .list { height: auto; min-height: var(--h-field); max-width: 100%; }
   @container (min-width: 560px) { .list { width: auto; } }
   input[type="range"] { flex: 1; min-width: 0; max-width: calc(6 * var(--h-nav)); height: var(--h-button); accent-color: var(--accent); }
   input[type="color"] { width: calc(1.5 * var(--h-button)); height: var(--h-button); padding: 2px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--field); cursor: pointer; }
   .figure { font-family: var(--font-figure); font-size: var(--text-small); color: var(--text-muted); min-width: 4ch; }
-
-  /* A toggle (house style 7.8) in a button as tall as a control, so a finger
-     finds it. */
-  .switch { min-height: var(--h-button); padding: 0 var(--s1); border: 0; background: transparent; display: inline-flex; align-items: center; cursor: pointer; }
-  .pill { position: relative; width: calc(2 * var(--s4) - var(--s1)); height: var(--s4); border-radius: var(--s4); background: var(--rail); transition: background var(--t-hover) var(--ease); }
-  .pill::after { content: ""; position: absolute; top: 2px; left: 2px; width: calc(var(--s4) - 4px); height: calc(var(--s4) - 4px); border-radius: 50%;
-    background: var(--knob); box-shadow: var(--shadow-knob); transition: left var(--t-hover) var(--ease); }
-  .switch[aria-checked="true"] .pill { background: var(--accent); }
-  .switch[aria-checked="true"] .pill::after { left: calc(var(--s4) - var(--s1) + 2px); }
 
   /* The small buttons: inherit, a preset, show or hide all. */
   .small { display: inline-flex; align-items: center; min-height: var(--h-button); padding: 0 var(--s3); border: 1px solid var(--line); border-radius: var(--r-ctl);
@@ -319,13 +339,11 @@
   .presets { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
   .presets .note { margin: 0; }
   .group > .presets { margin-bottom: var(--s1); }
-  .kinds { flex-wrap: wrap; }
-  .kinds button { flex: 1 1 auto; min-height: var(--h-button); padding: 0 var(--s2); font-size: var(--text-control); display: inline-flex; align-items: center; justify-content: center; gap: var(--s1); }
-  .kinds button.on { background: var(--prefs-selected, var(--control)); }
+  .kinds { display: flex; flex-wrap: wrap; }
+  .kinds button { flex: 1 1 auto; }
 
   /* A finger needs taller targets than a pointer (house style 6.5). */
   :global(html.tablet) .row { min-height: var(--h-nav); }
-  :global(html.tablet) .seg button, :global(html.tablet) .small, :global(html.tablet) .switch,
-  :global(html.tablet) .kinds button, :global(html.tablet) .list { min-height: var(--h-nav); }
+  :global(html.tablet) .small, :global(html.tablet) .list { min-height: var(--h-nav); }
   :global(html.tablet) input[type="range"], :global(html.tablet) input[type="color"] { height: var(--h-nav); }
 </style>

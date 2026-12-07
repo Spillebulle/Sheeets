@@ -116,6 +116,11 @@
   --w-toolrail: 100px;
   --h-nav: 30px;       /* a sidebar navigation row */
   --h-field: 26px;     /* text field, search well */
+  /* A segmented control's box is --h-button tall, so it lines up with a
+     button or a field beside it; on a touch screen it is --h-nav (§7.9). */
+  --pad-seg: 10px;     /* a segment's side padding */
+  --w-toggle: 34px;    /* the toggle's pill; its knob is --h-toggle less 4 */
+  --h-toggle: 18px;
   --pad-strip: 12px;   /* horizontal padding inside every strip */
   --pad-panel: 12px;
   --mark: 15px;        /* the app mark in the bar: rounded square, accent, no glyph */
@@ -215,10 +220,10 @@
     --line:           oklch(0.890 0.010 82);   /* #DEDAD3 */
     --line-popover:   oklch(0.890 0.010 82);
     --line-dashed:    oklch(0.80 0.012 82);
-    --control:        oklch(0.929 0.009 85);   /* #EAE7E1 */
+    --control:        oklch(0.912 0.009 85);   /* #E5E2DB; was .929, too faint on window */
     --control-hover:  oklch(0.896 0.010 82);   /* #E0DCD5 */
     --control-active: oklch(0.909 0.020 var(--accent-h));
-    --popover-selected: oklch(0.929 0.009 85); /* = control: already clear on white */
+    --popover-selected: oklch(0.912 0.009 85); /* = control: already clear on white */
     --rail:           oklch(0.890 0.010 82);
     --knob:           #FFFFFF;
     --field:          #FFFFFF;
@@ -255,10 +260,10 @@
   --line:           oklch(0.890 0.010 82);
   --line-popover:   oklch(0.890 0.010 82);
   --line-dashed:    oklch(0.80 0.012 82);
-  --control:        oklch(0.929 0.009 85);
+  --control:        oklch(0.912 0.009 85);
   --control-hover:  oklch(0.896 0.010 82);
   --control-active: oklch(0.909 0.020 var(--accent-h));
-  --popover-selected: oklch(0.929 0.009 85);
+  --popover-selected: oklch(0.912 0.009 85);
   --rail:           oklch(0.890 0.010 82);
   --knob:           #FFFFFF;
   --field:          #FFFFFF;
@@ -337,6 +342,9 @@
   --h-tabstrip: 38px;  /* 30 */
   --h-status:  32px;   /* 26 */
   --h-bottomnav: 56px; /* 52 — already a touch target */
+  --pad-seg:   12px;   /* 10 */
+  --w-toggle:  40px;   /* 34 */
+  --h-toggle:  22px;   /* 18 */
   --icon:      18px;   /* 16 */
   --icon-lg:   22px;   /* 20 */
 

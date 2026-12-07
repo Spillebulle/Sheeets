@@ -97,7 +97,7 @@ common.** A level only holds what was set there; everything else follows the
 level below. They are kept on the server, so every device signed in has the
 same.
 
-- **Common**: Settings → Viewer.
+- **Common**: Settings, the Viewer tab.
 - **A set list**: "Viewer settings" on the set list's page.
 - **A piece**: the sliders on its row in the Library.
 - All three from inside the viewer: the sliders in the bar, then Common /
@@ -114,19 +114,40 @@ specific level hides what is being set, the row says so ("Not in force now:
 this piece has its own."). There is no button that puts a common setting
 back to the built-in value: a common setting stays as it was chosen.
 
-| group | settings |
-|---|---|
-| Layout | what a piece opens on (as last time, the reading, the original); two pages when lying down; fit; paper shape; print size; margin |
-| Turning the page | turned by tap, drag or both; where a tap turns; a screenful, part of a page or one page of two; how much of the page a part turn lays over, and whether the cut moves to a gap; at once, sliding or fading |
-| Pedal and keys | which keys turn (all, Page Up and Down, left and right, up and down, Space and Backspace); the two keys swapped |
-| Paper and colours | paper (white, warm, night); round the paper (the app's, black, the paper's colour, a chosen colour) |
-| Headings | a preview of the first page's head, three arrangements to start from, then for one of title, subtitle, composer, arranger, instrument and movement titles at a time: shown or hidden; left, middle or right; top line or second line; small, normal or large; or "as printed". Several instruments on one line or one on each line, with the instrument |
-| Words beside the music | tempos, how to play, changes of instrument: each shown or left off; the last two as the piece has them, all above the staff or all below |
-| Rests and movements | empty bars as in the piece or joined in one multi-bar rest; a multi-bar rest as a bar with its number or as rest signs; each movement on a new page, run on, or as the file has it |
-| On the stand | doubtful bars marked; the card between two pieces of a set list; screen kept awake |
+The groups are in four tabs, one shown at a time, so it is clear which
+section is open: **Layout** (Layout, Paper and colours), **Turning**
+(Turning the page, Pedal and keys), **The reading** (Headings, Words beside
+the music, Rests and movements) and **On the stand**. Four, not eight,
+because the same settings are the sheet over the music, about 380 px wide,
+and four short tabs fit one line there at every size; eight would wrap or
+scroll. The tab is remembered on the device (`sheeets.prefs.tab`, one for
+the Settings page, the set list's and piece's pages and the sheet). A tab
+holding something set at the level shown has the same small dot as a row
+set there. The level's own line ("2 settings set for this piece", Inherit
+all) is above the tabs, and it and the tabs stay in sight while the rows
+scroll. The Settings page itself has four tabs: Viewer, This device (theme,
+full screen, keeping the library, the server, measuring), Signed in
+(devices, feedback tokens) and About; a column beside the page where it is
+at least 860 px wide, a line above it where it is not.
+
+| tab | group | settings |
+|---|---|---|
+| Layout | Layout | what a piece opens on (as last time, the reading, the original); two pages when lying down; fit; paper shape; print size; margin |
+| Turning | Turning the page | turned by tap, drag or both; where a tap turns; a screenful, part of a page or one page of two; how much of the page a part turn lays over, and whether the cut moves to a gap; at once, sliding or fading |
+| Turning | Pedal and keys | which keys turn (all, Page Up and Down, left and right, up and down, Space and Backspace); the two keys swapped |
+| Layout | Paper and colours | paper (white, warm, night); round the paper (the app's, black, the paper's colour, a chosen colour) |
+| The reading | Headings | a preview of the first page's head, three arrangements to start from, then for one of title, subtitle, composer, arranger, instrument and movement titles at a time: shown or hidden; left, middle or right; top line or second line; small, normal or large; or "as printed". Several instruments on one line or one on each line, with the instrument |
+| The reading | Words beside the music | tempos, how to play, changes of instrument: each shown or left off; the last two as the piece has them, all above the staff or all below |
+| The reading | Rests and movements | empty bars as in the piece or joined in one multi-bar rest; a multi-bar rest as a bar with its number or as rest signs; each movement on a new page, run on, or as the file has it |
+| On the stand | On the stand | doubtful bars marked; the card between two pieces of a set list; screen kept awake |
 
 A setting that is yes or no is a toggle; one with a few short values is a
-segmented control; the paper shape and the keys are lists.
+segmented control; the paper shape and the keys are lists. Every toggle is
+`components/Toggle.svelte` and every segmented control is sized by one rule
+in `styles/app.css` (house style 7.8 and 7.9): as tall as a button, 32 px
+with a pointer and 38 on a touch screen, the toggle's pill 40 by 22. A page
+sets only how the segments share the width; the viewer's bar alone has
+bigger ones (`.seg.big`).
 
 Kept on the device and not on the server, because they are about the hand
 and the screen in front of it: whether a finger may draw, the pen's colour
@@ -298,7 +319,7 @@ does all of these (`docs/apps.md`, "The copy on the device").
 | routes | `GET /api/versions/{id}/view/{profile}` (the index: pages, every bar's box, printed numbers; `?hide=title,composer…&movements=source\|page\|run`), `&head=title.l.1.l,composer.r.2.n` (kind, then left/centre/right or p, line 1/2 or p, size s/n/l), `{profile}` is `page`, `large`, `wide` or a screen's own shape, `s2100x3350` (the width is the print size, the height in steps of 50), `&texts=above\|below`, `&instruments=lines` (a player's several under each other; the interface's default, and not the address's), `hide` also taking `tempo`, `expression`, `instrument`, `…/view/{profile}/{page}.svg`, `GET`/`POST /api/pieces/{id}/annotations` (`history=<cursor>` asks for the rows too), `GET /api/pieces/{id}/history?before=<seq>`, `GET /api/viewer-settings`, `PUT /api/viewer-settings/common\|setlist/{id}\|piece/{id}` (the whole level each time; empty removes it), `/api/setlists…` (`src/sheeets/server/viewer.py`) |
 | tables | `annotations`, `annotation_ops`, `annotation_actions`, `setlists`, `viewer_settings`: new tables only, made with `CREATE TABLE IF NOT EXISTS` |
 | logic | `app/src/lib/`: `marks.ts` (anchors, the part-turn cut), `ink.ts`, `stamps.ts` + `glyphs.ts`, `markstore.ts` (queue, history), `history.ts` (rows, undo, jump), `prefs.ts` (the settings and their three levels), `prefstore.ts`, `viewer.ts` (turns, keys, zones), `pages.ts`, `setlists.ts` |
-| a new setting | one line in `CHOICES` in `prefs.ts` and one in `SETTINGS` in `viewer.py` (a test holds the two lists to each other), a row in `ViewerPrefs.svelte` |
+| a new setting | one line in `CHOICES` in `prefs.ts` and one in `SETTINGS` in `viewer.py` (a test holds the two lists to each other), a row in `ViewerPrefs.svelte` and its key in its group in `GROUP_KEYS` (`lib/tabs.ts`; `tabs.test.ts` fails on a setting in no tab) |
 | movements | `viewer.movement_starts(tree)` is the one place that says where a movement begins; see the design note |
 | screens | `routes/Viewer.svelte`, `routes/Setlists.svelte`, `routes/Settings.svelte`, `components/viewer/` |
 | a new stamp | one line in `STAMPS` in `stamps.ts`; for a new music glyph, its SMuFL code in `app/tools/glyphs.py` first |
