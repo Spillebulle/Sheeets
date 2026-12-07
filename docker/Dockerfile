@@ -130,7 +130,7 @@ RUN /opt/sheeets/bin/pip install --no-cache-dir --no-deps --no-build-isolation /
     && /opt/sheeets/bin/python -c "from sheeets.server.app import WEB; assert (WEB / 'index.html').is_file(), WEB"
 COPY tests/ /src/tests/
 # Tests hold the app's viewer settings, instruments and sounds against the server's.
-COPY app/src/lib/prefs.ts app/src/lib/instruments.json app/src/lib/sounds.json /src/app/src/lib/
+COPY app/src/lib/prefs.ts app/src/lib/instruments.json app/src/lib/sounds.json app/src/lib/marks.ts app/src/lib/viewer.ts app/src/lib/stamps.ts /src/app/src/lib/
 COPY app/src/desk/ /src/app/src/desk/
 # Whole: a test that reads a tool the image had not was three failed builds.
 COPY tools/ /src/tools/
