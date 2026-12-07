@@ -13,14 +13,14 @@
 // Answers and choices go to the server behind the screen, one at a time and in
 // the order given (`lib/outbox.ts`): an answer given after a choice goes to the
 // version the choice made.
-import type { Api } from "../api";
+import { ApiError, type Api } from "../api";
 import { canUndo, nextToAnswer, request, sameBar, staysPut, toAnswer, type Choice, type Done, type Look } from "../choices";
 import { doubtsOn, OFFERS, reviewOrder, type Doubt } from "../doubts";
 import { withMark, withRemark, withoutRemark, type PieceFeedback, type Remark } from "../feedback";
 import { Outbox, isNamed, newId, realId } from "../outbox";
 import { percussion } from "../percussion";
 import type { Piece, Version } from "../types";
-import type { Autosave } from "./autosave.svelte";
+import { CURRENT_MOVED, type Autosave } from "./autosave.svelte";
 
 /** Stored bars of the saved version: `measure` to `upTo` of `part`. */
 export type Selected = { part: string; measure: number; upTo: number };
@@ -284,6 +284,8 @@ export class Checking {
     this.busy = true;
     await this.answers.idle();
     this.busy = false;
+    // Asked again: a press in Check's editing may have been made meanwhile.
+    if (this.waiting.length || this.autosave.unsent) { this.note = UNDO_WAITS; return; }
     const top = this.done.at(-1);
     if (!top) return;
     if (!canUndo(top, this.versionId)) {
@@ -303,8 +305,12 @@ export class Checking {
         const back = this.version.doubts.find((d) => d.index === top.doubt);
         if (back) void this.pick(back);
       } else {
-        await this.api.put(`/api/pieces/${this.piece.id}`, { current_version_id: top.parent });
-        this.autosave.setBack(top.parent);
+        // Refused (409) where another device saved since the version shown
+        // here: its version is never put aside unseen (`Autosave.makeCurrent`).
+        await this.api.put(`/api/pieces/${this.piece.id}`, { current_version_id: top.parent, previous: this.versionId });
+        // A press made during the trip was made on the version left: autosave
+        // sends it, and meets the undo as a version saved elsewhere.
+        if (!this.autosave.setBack(top.parent)) { this.busy = false; return; }
         this.looks.clear();
         this.versionId = top.parent;
         // (the version comes back later, through the host: selecting the doubt
@@ -315,7 +321,7 @@ export class Checking {
       }
       this.done = this.done.slice(0, -1);
       this.note = `Undone: ${top.where} is as it was.`;
-    } catch (e) { this.error = (e as Error).message; }
+    } catch (e) { this.error = e instanceof ApiError && e.status === 409 ? CURRENT_MOVED : (e as Error).message; }
     this.busy = false;
   }
 

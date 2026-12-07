@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { ApiError } from "../api";
 import type { Doubt } from "../doubts";
 import type { PieceFeedback } from "../feedback";
 import type { Piece, Version } from "../types";
-import type { Autosave } from "./autosave.svelte";
+import { CURRENT_MOVED, type Autosave } from "./autosave.svelte";
 import { Checking, UNDO_WAITS } from "./checking.svelte";
 
 const doubt = (index: number, extra: Partial<Doubt> = {}): Doubt => ({
@@ -28,6 +29,7 @@ function fakeApi() {
   const api = {
     gets: [] as string[], puts: [] as [string, unknown][], posts: [] as string[], dels: [] as string[],
     hold: null as Promise<void> | null,         // the next PUT waits for this
+    current: null as string | null,             // the piece's current version, where another device moved it
     async get<T>(path: string): Promise<T> {
       api.gets.push(path);
       if (path.endsWith("/choices")) return { index: Number(path.split("/").at(-2)), choices: [], scan: null } as T;
@@ -37,6 +39,9 @@ function fakeApi() {
     async put<T>(path: string, body?: unknown): Promise<T> {
       const wait = api.hold; api.hold = null;
       if (wait) await wait;
+      if (api.current !== null && (body as { previous?: string }).previous !== api.current) {
+        throw new ApiError("Another device saved this piece since.", 409, { message: "Another device saved this piece since.", moved: api.current });
+      }
       api.puts.push([path, body]);
       return {} as T;
     },
@@ -49,12 +54,12 @@ function fakeApi() {
 function fakeAutosaveOf() {
   const f = {
     takes: [] as { doubt: number; instrument?: string }[], backs: [] as string[],
-    offline: false, answer: "v5" as string | null, unsent: null, note: "",
+    offline: false, answer: "v5" as string | null, unsent: null as unknown, note: "", backs_ok: true,
     take(doubt: number, instrument?: string): Promise<string | null> {
       f.takes.push(instrument ? { doubt, instrument } : { doubt });
       return f.offline ? new Promise(() => {}) : Promise.resolve(f.answer);
     },
-    setBack(id: string): boolean { f.backs.push(id); return true; },
+    setBack(id: string): boolean { f.backs.push(id); return f.backs_ok; },
   };
   return f;
 }
@@ -124,9 +129,45 @@ describe("choices", () => {
     const c = checking({ onversion: (id) => ids.push(id) });
     await c.take(3);
     await c.undo();
-    expect(api.puts).toEqual([["/api/pieces/p1", { current_version_id: "v4" }]]);
+    expect(api.puts).toEqual([["/api/pieces/p1", { current_version_id: "v4", previous: "v5" }]]);
     expect([fakeAutosave.backs, ids, c.versionId]).toEqual([["v4"], ["v5", "v4"], "v4"]);
     expect(api.gets.filter((p) => !p.endsWith("/choices"))).toEqual([]);
+  });
+});
+
+describe("undoing a choice, held against other devices and edits", () => {
+  // Undo PUT the parent with no `previous`, so another device's newer version
+  // was put aside unseen, and it ignored setBack's answer (final review, I3).
+  it("is refused where another device saved since, and nothing here moves", async () => {
+    const ids: string[] = [];
+    const c = checking({ onversion: (id) => ids.push(id) });
+    await c.take(3);
+    api.current = "v-other";
+    await c.undo();
+    expect([c.error, c.versionId, c.done.length, fakeAutosave.backs, ids]).toEqual([CURRENT_MOVED, "v5", 1, [], ["v5"]]);
+  });
+
+  it("is not sent where an edit became unsent while the answers before it were going out", async () => {
+    const c = checking();
+    await c.take(3);
+    let release!: () => void;
+    api.hold = new Promise((r) => { release = r; });
+    c.answer(byIndex(c, 7), "right");                 // an answer on its way: undo waits for it
+    const undo = c.undo();
+    fakeAutosave.unsent = { pieceId: "p1" };           // a press in Check's editing meanwhile
+    release(); await undo;
+    // (the answer's PUT went out; the undo's did not)
+    expect(api.puts.filter(([path]) => path === "/api/pieces/p1")).toEqual([]);
+    expect([c.note, c.versionId]).toEqual([UNDO_WAITS, "v5"]);
+  });
+
+  it("stops where autosave cannot move its base, and does not hand the old version on", async () => {
+    const ids: string[] = [];
+    const c = checking({ onversion: (id) => ids.push(id) });
+    await c.take(3);
+    fakeAutosave.backs_ok = false;
+    await c.undo();
+    expect([c.versionId, c.done.length, ids]).toEqual(["v5", 1, ["v5"]]);
   });
 });
 
@@ -262,7 +303,7 @@ describe("versions made elsewhere (Task 14)", () => {
     await both;
     expect(c.versionId).toBe("v6");
     await c.undo();
-    expect(api.puts).toEqual([["/api/pieces/p1", { current_version_id: "v5" }]]);
+    expect(api.puts).toEqual([["/api/pieces/p1", { current_version_id: "v5", previous: "v6" }]]);
   });
 
   it("an undone choice still says so after the host hands back the version it went to", async () => {
