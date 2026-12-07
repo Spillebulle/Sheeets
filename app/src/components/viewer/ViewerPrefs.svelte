@@ -81,6 +81,8 @@
       { key: "showMovement", label: "Movement titles", options: [["true", "Shown"], ["false", "Hidden"]] },
       { key: "rests", label: "Empty bars in a row", options: [["source", "As in the piece"], ["joined", "One multi-bar rest"]],
         hint: "One multi-bar rest: two or more empty bars after one another are printed as one sign with their number over it. A rehearsal mark, a repeat or another time signature begins a new one." },
+      { key: "restStyle", label: "Multi-bar rests", options: [["bar", "A bar with the number"], ["signs", "Rest signs"]],
+        hint: "A bar with the number: a thick line with how many bars over it, however long the rest. Rest signs: a rest of two, three or four bars is drawn with the small blocks between the staff lines, and a longer one as the bar." },
       { key: "movements", label: "A movement starts", options: [["source", "As in the piece"], ["page", "On a new page"], ["run", "On the same page"]],
         hint: "As in the piece: on a new page where the piece itself turns the page there. A piece that does not say where its movements are is printed the same whichever is chosen." },
     ] },

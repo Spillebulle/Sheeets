@@ -23,7 +23,7 @@ from .. import edits, staff_text, streams
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
-LAYOUT = "14"
+LAYOUT = "15"
 
 
 # ------------------------------------------------------ drawing in processes
@@ -185,6 +185,11 @@ def options(page_width_px: int = 2100, page_height_px: int = 2970) -> dict:
         "breaksSmartSb": 0,
         "svgAdditionalAttribute": ["measure@n"],
         "footer": "none",
+        # A multi-bar rest of any length is a bar with its number over it.
+        # Verovio's own "auto" drew two to four bars as the old rest signs and
+        # more as the bar, so one part had both; the signs are a choice of the
+        # player's (`viewer.Print.reststyle`).
+        "multiRestStyle": "block",
     }
 
 

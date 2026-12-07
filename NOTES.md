@@ -13226,5 +13226,28 @@ to the final whole-branch review's triage, not changed here.
 
 ### The tablet's figures for the merged screen
 
-To come from the owner's beta.6 run (Settings, Performance), held against
+To come from the owner's run of beta.7 or later (Settings, Performance), held against
 Task 1's 0.6.2 figures by the gate in the plan.
+
+## After the merge: rests, sign-out, selected rows (2026-12-07)
+
+- **A multi-bar rest is drawn as a bar with its number** (`render.options`,
+  `multiRestStyle: "block"`). Verovio's own `auto` draws a rest of two to four
+  bars as the old rest signs (2: one block, 3: block and a whole-bar rest, 4:
+  the long block) and five bars or more as the bar, so one part had both. The
+  owner: "I want the default to be horizontal bar with number". The signs are a
+  setting (`restStyle`, common, set list or piece; `?reststyle=signs`,
+  `viewer.Print.reststyle`), and with them a longer rest is still the bar:
+  Verovio's `symbols`, which never falls back, draws thirty bars as eight
+  signs in a row (probed at 2, 3, 4, 5, 8, 10, 11, 16, 30). `render.LAYOUT`
+  is 15, so every page drawn before is drawn again. An app from before sends
+  no `reststyle` and gets the bar. Tests: `test_server_viewer.py`, rests.
+- **Sign-out in a browser.** The warning said unsent edits are thrown away,
+  but a browser forgets nothing at sign-out (`way.forget` is the offline
+  copy's, the app's alone). It now says they stay in that browser, and the
+  sender runs whenever somebody signs in, not only at start and on `online`.
+- **Selected on a popover.** In the dark theme `control` (L 0.244) on
+  `popover` (0.227) was fainter than a menu's hover (`control-hover`, 0.276),
+  so a selected row stood out only by its bolder text. Design-Principles has a
+  new derived token, `popover-selected` (`popover_border` dark, `control`
+  light), used for the selected rows and segments on Sheeets' popover panels.

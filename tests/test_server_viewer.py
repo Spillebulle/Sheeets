@@ -956,6 +956,49 @@ def test_a_page_is_drawn_without_the_words_and_kept_apart_from_the_one_with_them
     assert "Con moto" in signed_in.get(f"/api/versions/{version}/files/score.musicxml").text
 
 
+# ------------------------------------------- how a multi-bar rest is drawn
+
+def _rests():
+    """A bar, a rest of three bars, a bar, a rest of eight, a bar."""
+    rest = note("bar", "whole", 16)
+    many = lambda n: f"<attributes><measure-style><multiple-rest>{n}</multiple-rest></measure-style></attributes>"  # noqa: E731
+    return plain(A, many(3) + rest, rest, rest, A, many(8) + rest, *[rest] * 7, A)
+
+
+# The rest signs: E4E2 is the sign of two bars, E4E1 of four.
+_SIGNS = re.compile(r'href="#E4E[12]')
+
+
+def test_a_multi_bar_rest_is_a_bar_with_its_number_unless_the_signs_are_chosen():
+    """Verovio's own choice drew a rest of two to four bars as the old rest
+    signs and a longer one as a bar with its number, so one part had both
+    (the owner: "I want the default to be horizontal bar with number")."""
+    bar = "".join(viewer.Print.of("page").pages(_rests(), ""))
+    signs = "".join(viewer.Print.of("page", reststyle="signs").pages(_rests(), ""))
+    assert 'class="multiRest"' in bar and not _SIGNS.search(bar)
+    assert _SIGNS.search(signs)
+    # the rest of eight is a bar with its number either way
+    assert signs.count('class="multiRest"') == bar.count('class="multiRest"') == 2
+
+
+def test_the_rest_signs_are_a_print_of_their_own_and_anything_else_is_refused():
+    assert viewer.Print.of("page").reststyle == "bar"
+    assert viewer.Print.of("page").kind("") == viewer.Print.of("page", reststyle="bar").kind("")
+    assert viewer.Print.of("page", reststyle="signs").kind("") != viewer.Print.of("page").kind("")
+    with pytest.raises(ValueError):
+        viewer.Print.of("page", reststyle="block")
+
+
+def test_the_rest_signs_are_asked_for_by_address_and_an_old_app_gets_the_bar(signed_in, worker):
+    upload(signed_in)
+    version = finish(signed_in, worker, _rests(), [])
+    page = lambda how="": signed_in.get(f"/api/versions/{version}/view/page/1.svg{how}").text  # noqa: E731
+    assert not _SIGNS.search(page())
+    assert _SIGNS.search(page("?reststyle=signs"))
+    assert signed_in.get(f"/api/versions/{version}/view/page?reststyle=signs").status_code == 200
+    assert signed_in.get(f"/api/versions/{version}/view/page?reststyle=church").status_code == 422
+
+
 # ------------------------------ a name printed once, and a title for the page
 
 

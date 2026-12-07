@@ -158,6 +158,13 @@ describe("how the engraving is asked for", () => {
     expect(printOf({ ...A4, showPart: false })).toBe("page?hide=part");
   });
 
+  it("draws a multi-bar rest as a bar with its number, and asks for the rest signs by name", () => {
+    expect(BUILT_IN.restStyle).toBe("bar");
+    expect(printOf({ ...A4, instruments: "comma" })).toBe("page");
+    expect(printOf({ ...A4, instruments: "comma", restStyle: "signs" })).toBe("page?reststyle=signs");
+    expect(printOf({ ...A4, rests: "joined", restStyle: "signs" })).toBe("page?instruments=lines&rests=joined&reststyle=signs");
+  });
+
   it("is the address of the index", async () => {
     // (the address of a page the server drew went with the stand's pictures, Task 9)
     const { indexPath } = await import("./pages");

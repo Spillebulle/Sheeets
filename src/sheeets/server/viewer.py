@@ -194,6 +194,9 @@ def page_breaks(tree: ET.ElementTree, starts: list[int], movements: str) -> list
 
 
 RESTS = ("source", "joined")
+# A multi-bar rest drawn as a bar with its number, or as the rest signs for
+# two to four bars (Verovio's "auto": a longer rest is the bar either way).
+REST_STYLES = ("bar", "signs")
 
 
 def joined_rests(tree: ET.ElementTree) -> ET.ElementTree:
@@ -738,20 +741,23 @@ class Print:
     texts: str = "printed"
     instruments: str = "comma"
     rests: str = "source"
+    reststyle: str = "bar"
 
     @classmethod
     def of(cls, profile: str, hide: str = "", movements: str = "source", head: str = "",
-           texts: str = "printed", instruments: str = "comma", rests: str = "source") -> "Print":
+           texts: str = "printed", instruments: str = "comma", rests: str = "source",
+           reststyle: str = "bar") -> "Print":
         """From what a device asks for.  LookupError for a page size there is
         none of, ValueError for the rest."""
         if page_size(profile) is None:
             raise LookupError("There is no such page size.")
         hidden = tuple(sorted({h for h in hide.split(",") if h}))
         if (any(h not in HIDEABLE for h in hidden) or movements not in MOVEMENTS
-                or texts not in SIDES or instruments not in INSTRUMENTS or rests not in RESTS):
+                or texts not in SIDES or instruments not in INSTRUMENTS or rests not in RESTS
+                or reststyle not in REST_STYLES):
             raise ValueError("A page cannot be drawn that way.")
         head_plan(head)
-        return cls(profile, hidden, movements, head, texts, instruments, rests)
+        return cls(profile, hidden, movements, head, texts, instruments, rests, reststyle)
 
     def kind(self, title: str) -> str:
         kind = f"view{render.LAYOUT}.{VIEW}-{self.profile}"
@@ -760,7 +766,8 @@ class Print:
         if self.hide:
             kind += "-h." + ".".join(self.hide)
         for mark, said, usual in (("m", self.movements, "source"), ("s", self.texts, "printed"),
-                                  ("i", self.instruments, "comma"), ("r", self.rests, "source")):
+                                  ("i", self.instruments, "comma"), ("r", self.rests, "source"),
+                                  ("y", self.reststyle, "bar")):
             if said != usual:
                 kind += f"-{mark}.{said}"
         plan = head_plan(self.head)
@@ -770,7 +777,8 @@ class Print:
 
     @property
     def options(self) -> dict:
-        return dict(LINES) if self.profile in PROFILES else {**LINES, **FILLED}
+        shaped = dict(LINES) if self.profile in PROFILES else {**LINES, **FILLED}
+        return {**shaped, "multiRestStyle": "auto"} if self.reststyle == "signs" else shaped
 
     def _headed(self, tree: ET.ElementTree, title: str) -> ET.ElementTree:
         # Where a file says how large its own page was, Verovio leaves out a
@@ -1014,6 +1022,7 @@ SETTINGS: dict[str, object] = {
     "instruments": INSTRUMENTS,
     "movements": MOVEMENTS,
     "rests": RESTS,
+    "restStyle": REST_STYLES,
     "showTempo": bool,
     "showExpression": bool,
     "showInstrument": bool,
@@ -1190,9 +1199,9 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         return (named["title"] or "").strip() if named else ""
 
     def asked_for(profile: str, hide: str, movements: str, head: str, texts: str,
-                  instruments: str, rests: str) -> Print:
+                  instruments: str, rests: str, reststyle: str) -> Print:
         try:
-            return Print.of(profile, hide, movements, head, texts, instruments, rests)
+            return Print.of(profile, hide, movements, head, texts, instruments, rests, reststyle)
         except LookupError as exc:
             raise HTTPException(404, str(exc)) from None
         except ValueError as exc:
@@ -1242,15 +1251,17 @@ def install(app: FastAPI, store: Store, require_device) -> None:
     @app.get("/api/versions/{version_id}/view/{profile}")
     def view_index(version_id: str, profile: str, hide: str = "", movements: str = "source",
                    head: str = "", texts: str = "printed", instruments: str = "comma",
-                   rests: str = "source", device: auth.Device = Depends(require_device)):
+                   rests: str = "source", reststyle: str = "bar",
+                   device: auth.Device = Depends(require_device)):
         """A version's pages at one page size: how many, and where every
         bar's staff is on its page (`index_of`).  `hide` leaves headings and
         words off the page (`HIDEABLE`), `movements` says where a movement
         starts, `texts` on which side of the staff the words stand,
         `instruments` whether a player's several stand under each other,
-        `rests` whether bars of rest are drawn as one."""
+        `rests` whether bars of rest are drawn as one, `reststyle` whether a
+        multi-bar rest is a bar with its number or the rest signs."""
         row = version_row(device, version_id)
-        how = asked_for(profile, hide, movements, head, texts, instruments, rests)
+        how = asked_for(profile, hide, movements, head, texts, instruments, rests, reststyle)
         kind = drawn(row, how)
         ask_for(how)
         # `drawn` changes whenever the pictures would: the interface puts it in
@@ -1263,10 +1274,11 @@ def install(app: FastAPI, store: Store, require_device) -> None:
     @app.get("/api/versions/{version_id}/view/{profile}/{page}.svg")
     def view_page(version_id: str, profile: str, page: int, hide: str = "",
                   movements: str = "source", head: str = "", texts: str = "printed",
-                  instruments: str = "comma", rests: str = "source",
+                  instruments: str = "comma", rests: str = "source", reststyle: str = "bar",
                   device: auth.Device = Depends(require_device)):
         row = version_row(device, version_id)
-        kind = drawn(row, asked_for(profile, hide, movements, head, texts, instruments, rests))
+        kind = drawn(row, asked_for(profile, hide, movements, head, texts, instruments, rests,
+                                    reststyle))
         data = kept(version_id, kind, page) if page >= 1 else None
         if data is None:
             raise HTTPException(404, "There is no such page.")

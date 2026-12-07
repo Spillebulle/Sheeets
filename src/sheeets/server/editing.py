@@ -75,7 +75,7 @@ class Preview(BaseModel):
     page: int | None = None
     focus: Focus | None = None
     # How the viewer draws it: {"profile", "hide", "movements", "head",
-    # "texts", "instruments", "rests"} (`viewer.Print.of`).
+    # "texts", "instruments", "rests", "reststyle"} (`viewer.Print.of`).
     view: dict[str, str] = {}
 
 
