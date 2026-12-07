@@ -13322,3 +13322,14 @@ Task 1's 0.6.2 figures by the gate in the plan.
   22 high everywhere. In the light theme a selected tab could hardly be
   seen (`control` 0.929 on `window` 0.944); Design-Principles' light
   `control` is now 0.912. Screenshots only; not yet seen on the tablet.
+- **Then the open points.** On a tablet every `.btn` and `.field` is a nav
+  row tall (38; measured on the Settings page, all 38) unless the component
+  sets its own; Library, Upload, Set lists, Review and Edit's toolbars
+  looked at upright, lying and at 390, nothing scrolls sideways. Each
+  Settings pane opens with its name as a heading (house style 9), which
+  parts the page's tabs from the viewer's where both are segmented rows.
+  And Play opens with its bar away (owner: "Top bar should not show when a
+  piece opens into play"; `Stand.svelte`, `chrome` starts as `!active`): a
+  tap brings it. Opened in Edit, the bar is there on the first change to
+  Play, since it was just used. Checked on a piece and a set list at three
+  sizes, both themes.

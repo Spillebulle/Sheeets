@@ -125,6 +125,10 @@
 <div class="layout">
 <Tabs id="settings" class="pagetabs" label="Settings" tabs={PAGE_TABS} value={tab} onpick={pickTab} />
 <div class="pane" role="tabpanel" id="settings-panel" aria-labelledby="settings-tab-{tab}">
+<!-- The pane says which page it is (house style 9), which also parts the
+     page's tabs from the viewer's own when the page is narrow and both are
+     segmented rows. -->
+<h2 class="panehead">{PAGE_TABS.find((t) => t.id === tab)?.name}</h2>
 
 {#if tab === "viewer"}
 <section class="wide" id="viewer">
@@ -303,10 +307,11 @@
   .layout { display: flex; flex-direction: column; max-width: 820px; }
   .pane { min-width: 0; }
   .pane > section { max-width: none; }
-  .pane > section:first-child { margin-top: var(--s4); }
+  .panehead { margin: var(--s5) 0 0; font-size: var(--text-page); font-weight: 600; color: var(--text-strong); }
+  .pane > .panehead + section { margin-top: var(--s2); }
   @container (min-width: 860px) {
     .layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: var(--s5); align-items: start; max-width: calc(200px + var(--s5) + 820px); }
-    .pane > section:first-child { margin-top: 0; }
+    .panehead { margin-top: 0; }
     .layout :global(.pagetabs) { position: sticky; top: 0; flex-direction: column; flex-wrap: nowrap; border: 0; padding: 0; gap: 2px; }
     .layout :global(.pagetabs button) { position: relative; flex: none; justify-content: flex-start; min-height: var(--h-nav); padding: 0 var(--s3);
       border-radius: var(--r-ctl); font-size: var(--text-control); }

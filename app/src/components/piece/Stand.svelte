@@ -79,7 +79,11 @@
   let trying = $state<number | null>(null);   // a part-turn amount being dragged, not yet set
   let at = $state(0);                       // the first leaf of the screen shown
   let half = $state(false);
-  let chrome = $state(true);
+  // The bar is away when a piece opens into Play, the music first (the owner,
+  // 2026-12-07: "Top bar should not show when a piece opens into play"); a tap
+  // brings it.  Opened in Edit or Check, the bar was just used to come here, so
+  // it is there on the first change to Play.
+  let chrome = $state(untrack(() => !active));
   let panel = $state<Panel>(null);
   let tool = $state<Tool>("none");
   let stageW = $state(0), stageH = $state(0);
