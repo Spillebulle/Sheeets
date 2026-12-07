@@ -5,7 +5,7 @@
   import { onDestroy } from "svelte";
   import { Metronome, Minus, Play, Plus, RotateCcw, SlidersHorizontal, Square, Users, X } from "@lucide/svelte";
   import { GLYPHS } from "../../lib/glyphs";
-  import { Player, startOf, tempoAt, type Sound } from "../../lib/player";
+  import { Player, rateWithin, startOf, tempoAt, type Sound } from "../../lib/player";
 
   let { load, from, onbar, onfail, onclose, small = false, onmore }: {
     /** `small`: only the button, over the music; `onmore` asks for the rest. */
@@ -64,7 +64,7 @@
     if (playing) { player.play(sound, at); playing = player.playing; }
   }
 
-  function go(to: number) { rate = Math.min(2, Math.max(0.25, to)); player.setRate(rate); }
+  function go(to: number) { rate = rateWithin(to, written?.[1] ?? null); player.setRate(rate); }
   /** So many a minute from here; the tempos after it change by as much. */
   function set(to: number) { if (written && to > 0) go(to / written[1]); }
   function typed(e: Event) {

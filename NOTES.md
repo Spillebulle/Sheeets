@@ -13362,3 +13362,9 @@ Task 1's 0.6.2 figures by the gate in the plan.
   wheel's or a touchpad's small steps each went back to 1. Now the wheel is
   asked once it has rested 300 ms. `zoom-walk`: twelve steps of 15 px, 100
   before, 125 after.
+- **Playback speed is set between 10 and 400 a minute** (owner: "I can't
+  adjust the BPM over 108?"). It was a rate kept to a quarter and twice the
+  tempo written, so a piece opening at 54 stopped at 108 (and 14 the other
+  way), and a faster section later allowed more. Now the limits are beats a
+  minute at the tempo written where it is set (`player.rateWithin`,
+  `TEMPO_RANGE`); the rate still carries the tempo changes after it along.

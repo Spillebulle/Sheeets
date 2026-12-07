@@ -45,6 +45,18 @@ export function tempoAt(sound: Sound, time: number): Sound["tempos"][number] {
   return now;
 }
 
+/** How slow and how fast a tempo may be set, in beats a minute: a metronome's
+ *  range.  It was a quarter to twice the tempo written, so a piece that opens
+ *  at 54 could not be played faster than 108 there (the owner, 2026-12-07). */
+export const TEMPO_RANGE = [10, 400] as const;
+
+/** How fast against what is written, kept to `TEMPO_RANGE` at the tempo
+ *  written where it is set (`written`, beats a minute). */
+export function rateWithin(rate: number, written: number | null): number {
+  const [low, high] = written && written > 0 ? [TEMPO_RANGE[0] / written, TEMPO_RANGE[1] / written] : [0.25, 4];
+  return Math.min(high, Math.max(low, rate));
+}
+
 /** The clicks of a metronome: [when, whether it is a bar's first]. */
 export function clicks(sound: Sound): [number, boolean][] {
   return sound.bars.flatMap(([, start, end, beats]) => Array.from({ length: beats }, (_, k) => [start + ((end - start) * k) / beats, k === 0] as [number, boolean]));
