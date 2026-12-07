@@ -19,7 +19,7 @@
 
   const set = (key: Key, value: Prefs[Key] | undefined) => setMany({ [key]: value } as Overrides);
   async function setMany(values: Overrides) {
-    await save(withValues(levelOf(all, scope), values));
+    await save(withValues(levelOf(all, scope), values, scope.level));
   }
   async function save(level: Overrides) {
     error = "";

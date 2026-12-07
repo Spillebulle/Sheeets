@@ -62,7 +62,7 @@
     const scope = scopeNow;
     if (!scope) return;
     const before = coming ?? entries.prefsAll;
-    const set = withValues(levelOf(before, scope), values);
+    const set = withValues(levelOf(before, scope), values, scope.level);
     const next = withLevel(before, scope, set);
     coming = next;
     onstop();

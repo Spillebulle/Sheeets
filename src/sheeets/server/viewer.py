@@ -73,16 +73,34 @@ PROFILES = {
     "large": (1500, 2121),   # the same sheet, print 1.4 times the size
     "wide": (2100, 1312),    # a screenful on a 16:10 tablet lying down
 }
-# A page in the shape of the device's own screen (`s2100x3350`): normal or large
-# print, and a height in steps, so that two tablets alike share their pages and
-# a window being resized does not have one drawn for every pixel.
-_SCREEN = re.compile(r"^s(2100|1500)x(\d{3,4})$")
+# A page in the shape of the device's own screen (`s2100x3350`): the width is
+# the print size's (`print_width`), and the height goes in steps, so that two
+# tablets alike share their pages and a window being resized does not have one
+# drawn for every pixel.
+_SCREEN = re.compile(r"^s(\d{4})x(\d{3,4})$")
 SCREEN_STEP = 50
-SCREEN_HEIGHTS = (900, 5000)
+SCREEN_HEIGHTS = (600, 5000)
+# The print size, in percent, in steps: 100 is the page 2100 wide, 140 the one
+# 1500 wide.  A step is one more print kept for a piece, on the server and on
+# the device, so the steps are few and the width is the one rule both sides use.
+PRINT_SIZES = (75, 200)
+PRINT_STEP = 5
+
+
+def print_width(percent: int) -> int:
+    """How wide a page is drawn for a print size: the same staff on a narrower
+    page is larger on the screen.  Rounded to ten, half up; the app has the
+    same rule (`prefs.ts`, `printWidth`)."""
+    return (42000 + percent) // (2 * percent) * 10
+
+
+PRINT_WIDTHS = frozenset(print_width(p) for p in range(PRINT_SIZES[0], PRINT_SIZES[1] + 1, PRINT_STEP))
 # The shapes of paper that can be chosen; the device turns them into a size.
 SHEETS = ("screen", "window", "page", "letter", "3x4", "10x16", "9x16", "wide")
 # An app from before 0.1.5 says the shape and the size of the print in one.
 _LARGE = {"screenlarge": "screen", "large": "page"}
+# ... and said the size of the print as one of two words.
+_PRINT_WORDS = {"normal": 100, "large": 140}
 
 
 def page_size(profile: str) -> tuple[int, int] | None:
@@ -94,7 +112,8 @@ def page_size(profile: str) -> tuple[int, int] | None:
         return None
     width, height = int(shape.group(1)), int(shape.group(2))
     low, high = SCREEN_HEIGHTS
-    return (width, height) if low <= height <= high and height % SCREEN_STEP == 0 else None
+    return ((width, height) if width in PRINT_WIDTHS and low <= height <= high
+            and height % SCREEN_STEP == 0 else None)
 
 
 # Part of the cache key, with `render.LAYOUT`: change it when the index or
@@ -450,7 +469,7 @@ def instruments_apart(tree: ET.ElementTree) -> ET.ElementTree:
 _HEAD_LETTER = 0.45 * 405 / 21000
 
 
-def head_apart(tree: ET.ElementTree) -> ET.ElementTree:
+def head_apart(tree: ET.ElementTree, width: int = 2100) -> ET.ElementTree:
     """The file with its title on a line of its own where the head, drawn
     the engraver's way, would print two texts through each other.
 
@@ -468,7 +487,9 @@ def head_apart(tree: ET.ElementTree) -> ET.ElementTree:
     wide = {"left": 0.0, "center": 0.0, "right": 0.0}
     for _, words in top:
         column = words.get("justify") if words.get("justify") in wide else "left"
-        wide[column] = max(wide[column], len(" ".join((words.text or "").split())) * _HEAD_LETTER)
+        # The letters are a fixed size and the page is not: on a narrower page
+        # (larger print) the same words take more of its width.
+        wide[column] = max(wide[column], len(" ".join((words.text or "").split())) * _HEAD_LETTER * 2100 / width)
     if not wide["center"] or max(wide["left"], wide["right"]) + wide["center"] / 2 < 0.48:
         return tree
     for _, words in top:
@@ -798,7 +819,7 @@ class Print:
         """Pages of a file that is dressed; the piece's first page is headed."""
         tree, rows = with_head(tree, head_plan(self.head) if first else {}, self.instruments)
         if not rows:
-            tree = head_apart(tree)
+            tree = head_apart(tree, page_size(self.profile)[0])
         # With no credits the engraver makes a head of its own and numbers
         # the pages after the first.  A page drawn alone cannot have that
         # number, and the device says which page it is.
@@ -1007,7 +1028,7 @@ SETTINGS: dict[str, object] = {
     "two": bool,
     "fit": ("page", "width"),
     "profile": SHEETS,
-    "print": ("normal", "large"),
+    "print": PRINT_SIZES,
     "doubts": bool,
     "card": bool,
     "keys": ("all", "pages", "sideways", "updown", "space"),
@@ -1042,7 +1063,7 @@ def clean_settings(body) -> dict:
     if not isinstance(body, dict):
         raise ValueError("Settings are sent as one object.")
     if body.get("profile") in tuple(_LARGE):
-        body = {"print": "large", **body, "profile": _LARGE[body["profile"]]}
+        body = {"print": 140, **body, "profile": _LARGE[body["profile"]]}
     out = {}
     for key, value in body.items():
         if value is None:
@@ -1050,13 +1071,16 @@ def clean_settings(body) -> dict:
         allowed = SETTINGS.get(key)
         if allowed is None:
             raise ValueError(f"There is no viewer setting called {key!r}.")
+        if key == "print" and isinstance(value, str) and value in _PRINT_WORDS:
+            value = _PRINT_WORDS[value]    # an app from before the steps
         if allowed is bool:
             good = isinstance(value, bool)
         elif isinstance(allowed, re.Pattern):
             good = isinstance(value, str) and bool(allowed.match(value))
         elif isinstance(allowed[0], int):
             good = (isinstance(value, int) and not isinstance(value, bool)
-                    and allowed[0] <= value <= allowed[1])
+                    and allowed[0] <= value <= allowed[1]
+                    and (key != "print" or value % PRINT_STEP == 0))
         else:
             good = isinstance(value, str) and value in allowed
         if not good:

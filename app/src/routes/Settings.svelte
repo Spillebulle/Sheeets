@@ -134,7 +134,7 @@
 <section class="wide" id="viewer">
   <p class="hint">How a piece on the stand behaves, on every device signed in here. A set list or a piece can have its own
     (from the set list's page, a piece's row in the Library, or the settings inside the viewer), and what they do not set follows these.
-    Each row says Chosen where it was set here, and Built-in where it never was.</p>
+    Each row says Chosen where it was set here, and Built-in where it never was or was put back; Reset beside Chosen puts it back.</p>
   <PrefsEditor scope={{ level: "common" }} />
 </section>
 {:else if tab === "device"}

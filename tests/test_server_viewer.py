@@ -666,8 +666,26 @@ def test_an_older_app_says_shape_and_large_print_in_one_setting_and_it_is_kept_a
     client, _, _ = read
     for said, shape in (("large", "page"), ("screenlarge", "screen")):
         assert client.put("/api/viewer-settings/common", json={"profile": said}).json() == {
-            "profile": shape, "print": "large"}
+            "profile": shape, "print": 140}
     assert client.put("/api/viewer-settings/common", json={"profile": ["large"]}).status_code == 422
+
+
+def test_the_print_size_is_a_percentage_in_steps_and_the_old_words_are_two_of_them(read):
+    client, _, _ = read
+    put = lambda body: client.put("/api/viewer-settings/common", json=body)  # noqa: E731
+    assert put({"print": 105}).json() == {"print": 105}
+    assert put({"print": "normal"}).json() == {"print": 100}
+    assert put({"print": "large"}).json() == {"print": 140}
+    for bad in (102, 70, 205, True, 100.5, "huge", ["large"]):
+        assert put({"print": bad}).status_code == 422, bad
+
+
+def test_every_print_size_has_its_own_page_width_and_no_other_width_is_drawn():
+    assert [viewer.print_width(p) for p in (75, 100, 105, 120, 140, 200)] == [2800, 2100, 2000, 1750, 1500, 1050]
+    assert len(viewer.PRINT_WIDTHS) == 26
+    assert viewer.page_size("s1750x2450") == (1750, 2450)
+    assert viewer.page_size("s1051x2450") is None
+    assert viewer.page_size("s1050x650") == (1050, 650)
 
 
 def test_settings_are_for_a_piece_and_a_set_list_that_exist_and_go_with_them(read):

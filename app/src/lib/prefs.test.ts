@@ -204,19 +204,19 @@ describe("how the engraving is asked for", () => {
       expect(size({ profile: "page" }, place)).toBe("page");
       expect(size({ profile: "9x16" }, place)).toBe("s2100x3700");
     }
-    expect(size({ profile: "screen", print: "large" })).toBe("s1500x2400");
+    expect(size({ profile: "screen", print: 140 })).toBe("s1500x2400");
     expect(size({ profile: "window" }, { width: 800, height: 1240 })).toBe("s2100x3250");
     expect(printOf({ ...A4, profile: "screen" }, { width: 1900, height: 900 }, null)).toBe("page?instruments=lines");     // a computer
   });
 
   it("a shape chosen when large print was a shape of its own is still that", () => {
-    expect(clean({ profile: "large" })).toEqual({ profile: "page", print: "large" });
-    expect(clean({ profile: "screenlarge" })).toEqual({ profile: "screen", print: "large" });
+    expect(clean({ profile: "large" })).toEqual({ profile: "page", print: 140 });
+    expect(clean({ profile: "screenlarge" })).toEqual({ profile: "screen", print: 140 });
   });
 
   it("names what is left off in one order, and where a movement starts", () => {
     expect(printOf({ ...A4, showComposer: false, showTitle: false })).toBe("page?hide=composer,title&instruments=lines");
-    expect(printOf({ ...A4, showPart: false, movements: "page", print: "large" })).toBe("large?hide=part&movements=page");
+    expect(printOf({ ...A4, showPart: false, movements: "page", print: 140 })).toBe("large?hide=part&movements=page");
     expect(printOf({ ...A4, movements: "run" })).toBe("page?movements=run&instruments=lines");
   });
 
@@ -328,5 +328,74 @@ describe("the settings kept on this device for when the server is away", () => {
 
     await expect(savePrefs(refuses as never, all, { level: "piece", id: "gone" }, { paper: "night" }, k)).rejects.toThrow("no such piece");
     expect(JSON.parse(k.held.get("sheeets.viewerprefs")!)).toEqual(all);
+  });
+});
+
+describe("choosing the built-in value at common (owner, 2026-12-07)", () => {
+  // "I changed the print size from normal to large, then back. Somehow this
+  // now shows the setting as Chosen when it's on the default."  The second
+  // choice was stored, so the row counted as set.  At common the built-in
+  // value and no value are the same thing, and are kept as no value.
+  const common: Scope = { level: "common" }, piece: Scope = { level: "piece", id: "p" };
+
+  it("is not kept: the setting goes back to being the built-in one", () => {
+    const large = withValues({}, { print: 140 }, "common");
+    expect(large).toEqual({ print: 140 });
+    expect(withValues(large, { print: BUILT_IN.print }, "common")).toEqual({});
+    expect(withValues({ paper: "warm" }, { paper: "white", fit: "width" }, "common")).toEqual({ fit: "width" });
+  });
+
+  it("is kept at a set list or a piece, where it is a decision to differ from what is above", () => {
+    expect(withValues({}, { print: BUILT_IN.print }, "piece")).toEqual({ print: BUILT_IN.print });
+    expect(withValues({}, { print: BUILT_IN.print }, "setlist")).toEqual({ print: BUILT_IN.print });
+  });
+
+  it("reads Built-in at common even where the value was stored before this was so", () => {
+    const all: AllPrefs = { common: { print: 100, paper: "warm" }, setlists: {}, pieces: {} };
+    expect(sourceOf("common", rowAt(all, common, "print"))).toEqual({ here: false, says: "Built-in", inherit: null });
+    expect(sourceOf("common", rowAt(all, common, "paper")).says).toBe("Chosen");
+    expect(ownWords("common", levelRows(all, common)).count).toBe(1);
+  });
+
+  it("does not make a piece's own value count as inherited", () => {
+    const all: AllPrefs = { common: {}, setlists: {}, pieces: { p: { print: 100 } } };
+    expect(sourceOf("piece", rowAt(all, piece, "print")).says).toBe("Set for this piece");
+  });
+});
+
+describe("print size, in steps of five per cent", () => {
+  const own = { width: 800, height: 1280 };
+  const width = (print: number, set: object = {}) => printOf({ ...A4, profile: "screen", print, ...set }, undefined, own).split("?")[0];
+
+  it("is 100 built in, and what was called normal and large are 100 and 140", () => {
+    expect(BUILT_IN.print).toBe(100);
+    expect(clean({ print: "normal" })).toEqual({ print: 100 });
+    expect(clean({ print: "large" })).toEqual({ print: 140 });
+    expect(clean({ profile: "large" })).toEqual({ profile: "page", print: 140 });
+    expect(clean({ print: 105 })).toEqual({ print: 105 });
+    expect(clean({ print: 102 })).toEqual({});            // not a step
+    expect(clean({ print: 70 })).toEqual({});             // below the smallest
+    expect(clean({ print: 205 })).toEqual({});
+  });
+
+  it("asks for a page as wide as the print is small, so the pages kept for 100 and 140 are still the ones used", () => {
+    expect(width(100)).toBe("s2100x3350");
+    expect(width(140)).toBe("s1500x2400");
+    expect(width(105)).toBe("s2000x3200");
+    expect(width(75)).toBe("s2800x4450");
+    expect(width(200)).toBe("s1050x1650");
+    expect(printOf({ ...A4, print: 140 })).toBe("large?instruments=lines");
+    expect(printOf({ ...A4, print: 120 })).toBe("s1750x2450?instruments=lines");
+    expect(printOf({ ...A4, profile: "wide", print: 100 })).toBe("wide?instruments=lines");
+  });
+
+  it("is a bounded number of prints: one a step", () => {
+    const names = new Set<string>();
+    for (let print = 75; print <= 200; print += 5) names.add(printOf({ ...A4, profile: "screen", print }, undefined, own));
+    expect(names.size).toBe(26);
+  });
+
+  it("has CHOICES that say the range", () => {
+    expect(CHOICES.print).toEqual([75, 200]);
   });
 });
