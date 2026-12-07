@@ -13038,7 +13038,8 @@ against the build before E (8331563) in turns, six builds, two rounds of
 four loads each, once the PC was quiet: the first entry into Edit median
 87 ms before and 87.5 after (12 loads each), first less second median 9.5
 and 13.5 ms; Check's first entry 95-129 before and 95-115 after. No
-change; the failures were the machine. Two earlier A/B runs taken while it
+change in the app; the failures came from the walk on a busy machine (its
+fixed wait, "The first-entry checks made steady" below). Two earlier A/B runs taken while it
 was busy differed by 30 ms between two builds of the same code, which is
 the size of the noise those bounds meet on a busy PC.
 
