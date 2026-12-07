@@ -83,8 +83,9 @@
   // The bar is away when a piece opens into Play, the music first (the owner,
   // 2026-12-07: "Top bar should not show when a piece opens into play"); a tap
   // brings it.  Opened in Edit or Check, the bar was just used to come here, so
-  // it is there on the first change to Play.
-  let chrome = $state(untrack(() => !active));
+  // it is there on the first change to Play.  An older version opens with it:
+  // its strip is what says it is not the current one, and holds the way back.
+  let chrome = $state(untrack(() => !active || still));
   let panel = $state<Panel>(null);
   let tool = $state<Tool>("none");
   let stageW = $state(0), stageH = $state(0);

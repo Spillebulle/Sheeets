@@ -117,13 +117,28 @@
   let sharp = $state(1);
   $effect(() => {
     const z = zoom.z;
+    // (Check is handed the whole page; settled in Play alone, or the way back
+    // drew the page as its picture and, 200 ms on, sharp again: 8 drawn)
+    if (desk || check) return;
     if (z <= 1) { sharp = 1; return; }
     const t = setTimeout(() => (sharp = z), 200);
     return () => clearTimeout(t);
   });
   /** The zoom has rested: what is held closer is drawn at that size, with
    *  nothing kept as a layer at the old one (`will-change` would). */
-  const rested = $derived(sharp > 1 && sharp === zoom.z);
+  const rested = $derived(sharp > 1 && (desk || check || sharp === zoom.z));
+  // Which of the stand's pages are drawn sharp is settled in Play alone.  In
+  // Edit and Check they keep what they had: a mode change taken while held
+  // closer otherwise drew the page as its picture and back again (4 pages
+  // drawn each way, mode-switch at 150 %), and the gate is that a mode change
+  // draws nothing.
+  let sharpLeaves = $state.raw<ReadonlySet<number>>(new Set());
+  $effect(() => {
+    if (desk || check) return;
+    const now = new Set(sharp > 1 ? placed.filter((p) => p.visible).map((p) => p.leaf) : []);
+    const was = untrack(() => sharpLeaves);
+    if (now.size !== was.size || [...now].some((l) => !was.has(l))) sharpLeaves = now;
+  });
   // A turn must not hand the pages that stay anything new: on the tablet a
   // turn is 24 ms (2026-12-05), and a new object or array in a page's props
   // works out its overlays again.  So a leaf's extras that say the same as
@@ -463,7 +478,7 @@
       {@const edit = ex?.edit ?? null}{@const marks = ex?.marks ?? null}{@const tones = ex?.tones ?? null}
       {@const doubts = ex?.doubts ?? NONE}{@const heard = ex?.heard ?? null}{@const ontapbar = ex?.ontapbar}{@const paper = ex?.paper ?? "white"}
       {#if at && ex}
-        <div class="spot" class:seen={at.visible} class:over={at.clip !== null} class:sharp={rested && at.visible} data-leaf={r.leaf} data-screen={r.screen}
+        <div class="spot" class:seen={at.visible} class:over={at.clip !== null} class:sharp={rested && sharpLeaves.has(r.leaf)} data-leaf={r.leaf} data-screen={r.screen}
           aria-hidden={!at.visible} style:left={`${at.left}px`} style:top={`${at.top}px`} style:width={`${at.width}px`} style:height={`${at.height}px`}
           style:clip-path={at.clip !== null ? `inset(0 0 ${Math.max(0, at.height - at.clip)}px 0)` : null}>
           {#if r.kind === "card"}
@@ -475,7 +490,7 @@
           {:else}
             {@const preview = g.preview}
             {#if preview && (at.visible || g.leaving || built.has(r.leaf))}
-              <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["laid-out"] || (sharp > 1 && at.visible) ? "dom" : "picture"}
+              <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["laid-out"] || sharpLeaves.has(r.leaf) ? "dom" : "picture"}
                 {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} />
             {:else}
               <div class="paper waiting {paper}" data-page={r.page} style:width={`${at.width}px`} style:height={`${at.height}px`}></div>
