@@ -200,7 +200,7 @@ def convert(a: Annotation, page: Page, layer: str = "mine", app: str = "MobileSh
                   "y": _r(y - 0.6 * text_size * SCAN_UNIT)}
         return Made([{"id": new_id(), "kind": "text", "layer": layer, "colour": colour,
                       "text": symbol, "size": text_size, "anchor": anchor, "from": source}],
-                    "a stamp whose sign Sheeets does not have, kept as its character")
+                    "kept as its character, as Sheeets has no stamp for its sign")
     if a.kind == "text":
         if not a.text.strip() or len(a.values) < 2:
             return Made([], "an empty text box")

@@ -109,10 +109,10 @@ def original_of(song: ms.Song, read, max_pages: int) -> tuple[Original | None, s
     if not usable:
         kinds = {f.kind for f in shown}
         if not shown:
-            return None, "it has no file"
+            return None, "it has no original"
         if kinds & {"text", "chordpro"} and not kinds & {"pdf", "image"}:
             return None, "it is a text or ChordPro file, which Sheeets cannot show"
-        return None, "its file is not in the backup"
+        return None, "its original is not in the backup"
     loaded = []
     for f in usable:
         data = read(f.part)
@@ -121,7 +121,7 @@ def original_of(song: ms.Song, read, max_pages: int) -> tuple[Original | None, s
             continue
         loaded.append((f, data, kind))
     if not loaded:
-        return None, "its file is not a PDF or a picture Sheeets can open"
+        return None, "its original is not a PDF or a picture Sheeets can open"
     source = hashlib.sha256()
     for f, data, _ in loaded:
         source.update(hashlib.sha256(data).digest() + f.page_order.encode() + b"|")
@@ -147,14 +147,14 @@ def _original(song: ms.Song, loaded: list, max_pages: int) -> tuple[Original | N
         try:
             with fitz.open(stream=data, filetype="pdf") as doc:
                 if doc.needs_pass:
-                    return None, "its PDF is locked with a password"
+                    return None, "its original is locked with a password"
                 count = doc.page_count
                 order = ms.expand_pages(f.page_order, count)
                 if order == list(range(1, count + 1)):
                     sizes = [(doc.load_page(i).rect.width, doc.load_page(i).rect.height) for i in range(count)]
                     return Original([(_pdf_name(f, song), data, render.PDF)], sizes), ""
         except Exception:
-            return None, "its PDF is damaged and cannot be opened"
+            return None, "its original is damaged and cannot be opened"
     # Several files, or pages left out or moved: one PDF of what was shown.
     out = fitz.open()
     pages = []
@@ -163,7 +163,7 @@ def _original(song: ms.Song, loaded: list, max_pages: int) -> tuple[Original | N
             if kind == render.PDF:
                 with fitz.open(stream=data, filetype="pdf") as doc:
                     if doc.needs_pass:
-                        return None, "its PDF is locked with a password"
+                        return None, "its original is locked with a password"
                     for number in ms.expand_pages(f.page_order, doc.page_count):
                         out.insert_pdf(doc, from_page=number - 1, to_page=number - 1)
                         rect = out.load_page(out.page_count - 1).rect
@@ -181,7 +181,7 @@ def _original(song: ms.Song, loaded: list, max_pages: int) -> tuple[Original | N
         return Original([(_pdf_name(loaded[0][0], song), out.tobytes(garbage=3, deflate=True),
                           render.PDF)], pages), ""
     except Exception:
-        return None, "its PDF is damaged and cannot be opened"
+        return None, "its original is damaged and cannot be opened"
     finally:
         out.close()
 
@@ -351,7 +351,7 @@ class Importer:
                 return None
         markings = markings_of(song, original, summary, name)
         summary.leave("bookmark", "Sheeets has no bookmarks on an original yet", len(song.bookmarks))
-        summary.leave("cropped page", "shown whole: Sheeets does not crop an original", song.cropped)
+        summary.leave("cropped page", "shown whole, as Sheeets does not crop an original", song.cropped)
         title = (song.title or Path(original.uploads[0][0]).stem)[:200]
         composer = ", ".join(song.composers or song.artists)[:300]
         piece, now = store.new_id(), time.time()

@@ -128,10 +128,10 @@ def test_annotations_become_markings_on_the_originals_pages(imported):
     assert s["annotations"] == 5 and s["placed"] == 4 and s["markings"] == 4
     left = {(n["what"], n["why"]): n["count"] for n in s["not_brought"]}
     assert left[("annotation", "on a page the original does not have")] == 1
-    assert left[("stamp", "a stamp whose sign Sheeets does not have, kept as its character")] == 1
+    assert left[("stamp", "kept as its character, as Sheeets has no stamp for its sign")] == 1
     assert left[("recording", "Sheeets keeps no recordings")] == 1
     assert left[("bookmark", "Sheeets has no bookmarks on an original yet")] == 1
-    assert left[("cropped page", "shown whole: Sheeets does not crop an original")] == 1
+    assert left[("cropped page", "shown whole, as Sheeets does not crop an original")] == 1
 
 
 def test_set_lists_keep_their_order_and_notes_and_say_what_was_left_out(imported):

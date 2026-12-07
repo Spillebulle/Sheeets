@@ -56,7 +56,7 @@
     {#if piece.movements?.length}
       <div class="eyebrow">Movements</div>
       <ol class="movements">
-        {#each piece.movements as m, k (m.measure)}<li>{movementName(m, k)}</li>{/each}
+        {#each piece.movements as m, k (m.measure ?? `at-${k}`)}<li>{movementName(m, k)}</li>{/each}
       </ol>
       <p class="hint">Where a movement starts is set in the editor, at its first bar.</p>
     {/if}

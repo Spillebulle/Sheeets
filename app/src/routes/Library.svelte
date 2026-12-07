@@ -211,6 +211,7 @@
               {#if state === "queued" || state === "running"}<span class="badge caution">{describe(piece.job!).label}</span>
               {:else if state === "failed" && !piece.current_version_id}<span class="badge critical">Could not be read</span>
               {:else if piece.unsent}<span class="badge caution">On this device only, not sent yet</span>
+              {:else if piece.job?.mode === "front" && !piece.current_version_id}<span class="badge" title="Its title, names and movements were read from the original; its music can be read when you like.">Titles read</span>
               {:else if !state && !piece.current_version_id}<span class="badge">Original only</span>{/if}
             </div>
           </div>

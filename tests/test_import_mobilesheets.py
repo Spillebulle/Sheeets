@@ -162,7 +162,7 @@ def test_a_known_stamp_is_the_same_sign_centred_where_it_was():
 def test_a_stamp_without_an_equivalent_is_kept_as_its_character_and_said():
     made = im.convert(ann(type=3, kind="stamp", values=[100.0, 200.0], symbol="/", stamp_size=18), PAGE)
     assert made.markings[0]["kind"] == "text" and made.markings[0]["text"] == "/"
-    assert "does not have" in made.left_out
+    assert "no stamp for its sign" in made.left_out
 
 
 def test_a_picture_stamp_is_not_brought_and_says_why():

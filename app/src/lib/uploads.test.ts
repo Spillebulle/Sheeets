@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { apart, formFor, stage, warning } from "./uploads";
+import { apart, formFor, rememberChoice, rememberedChoice, stage, warning } from "./uploads";
 
 const file = (name: string, type = "") => new File(["x"], name, { type });
 
@@ -19,13 +19,26 @@ test("a fourth piece to be read is worth a word, and one kept as it is never is"
   expect(warning(3, true)).toBeNull();
   expect(warning(4, true)).toContain("4 pieces");
   expect(warning(40, false)).toBeNull();
+  expect(warning(40, "front")).toBeNull();
+  expect(warning(4, "full")).toContain("4 pieces");
+});
+
+test("the choice is remembered, and an older device's yes or no still means it", () => {
+  localStorage.setItem("sheeets.upload.read", "0");
+  expect(rememberedChoice()).toBe("keep");
+  localStorage.setItem("sheeets.upload.read", "1");
+  expect(rememberedChoice()).toBe("full");
+  rememberChoice("front");
+  expect(rememberedChoice()).toBe("front");
 });
 
 test("what is sent says whether it is to be read, and a title only where one was written", () => {
   const [item] = stage([file("a.pdf")]).staged;
-  const form = formFor(item, false);
+  const form = formFor(item, "keep");
   expect(form.get("read")).toBe("0");
+  expect(formFor(item, "front").get("read")).toBe("front");
+  expect(formFor(item, "full").get("read")).toBe("1");
   expect(form.get("id")).toBe(item.id);
   expect(form.has("title")).toBe(false);
-  expect(formFor({ ...item, title: " March " }, true).get("title")).toBe("March");
+  expect(formFor({ ...item, title: " March " }, "full").get("title")).toBe("March");
 });
