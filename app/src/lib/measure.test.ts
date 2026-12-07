@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import type { Api } from "./api";
 import { ACTIONS, breakdowns, describe as said, off, offer, parseOptions, PER_ROUND, PINCH_SCALES, pinchSteps, probe, queryOf, ROUNDS, run, schedule, SMALL_RUN, summary, SWITCHES, WHOLE_RUN, type Action, type Sample, type SwitchId } from "./measure.svelte";
