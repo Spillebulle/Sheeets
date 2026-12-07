@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Api } from "./api";
-import { off, offer, PER_ROUND, probe, ROUNDS, run, schedule, summary, SWITCHES, type SwitchId } from "./measure.svelte";
+import { off, offer, PER_ROUND, PINCH_SCALES, pinchSteps, probe, ROUNDS, run, schedule, summary, SWITCHES, type SwitchId } from "./measure.svelte";
 import { forgetPages, picture, pictureNow } from "./pages";
 
 /** An api that only counts what it is asked: a run that takes nothing asks nothing. */
@@ -78,6 +78,24 @@ describe("the measuring run", () => {
       const n = (k: number) => k * ROUNDS;
       expect([n(PER_ROUND.cold), n(PER_ROUND.warm), n(PER_ROUND.turns), n(PER_ROUND.modes) * 2, n(PER_ROUND.checks), n(PER_ROUND.checkTurns),
         n(PER_ROUND.writes), n(PER_ROUND.undos), n(PER_ROUND.pinches), n(PER_ROUND.noops)]).toEqual([3, 3, 12, 6, 3, 12, 6, 6, 12, 6]);
+    });
+  });
+
+  describe("the pinch's scales", () => {
+    // Task 21 gave every round the steps 1.3 to 2.2, where the 0.6.2 baseline's
+    // one long turn went 1.1 to 2.2 by 0.1, so the pinch row could not be read
+    // against the baseline (final review).
+    const round = (r: number) => pinchSteps(r).measured.map((x) => Math.round(x * 10) / 10);
+    it("over the rounds are the baseline's, 1.1 to 2.2 by 0.1, each once", () => {
+      const all = Array.from({ length: ROUNDS }, (_, k) => round(k + 1)).flat();
+      expect(all).toEqual([1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.1, 2.2]);
+    });
+    it("each round is led in, unmeasured, from the step before its first, so every measured step is 0.1 as in the baseline", () => {
+      expect([pinchSteps(1).from, pinchSteps(2).from, pinchSteps(3).from].map((x) => Math.round(x * 10) / 10)).toEqual([1, 1.4, 1.8]);
+      expect(round(0)).toEqual(round(1));            // the warm-up round, thrown away
+    });
+    it("are said in the results' header", () => {
+      expect(summary({ "pinch scales": PINCH_SCALES }, [])).toContain("pinch scales: 1.1 to 2.2 by 0.1");
     });
   });
 

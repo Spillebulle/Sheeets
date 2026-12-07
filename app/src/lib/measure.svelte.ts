@@ -128,6 +128,20 @@ export function schedule(ids: SwitchId[], rounds = ROUNDS): { round: number; war
   }
   return out;
 }
+/** The pinch's scales in round `round` (0, the warm-up, as 1): the 0.6.2
+ *  baseline's twelve steps, 1.1 to 2.2 by 0.1 in one long turn, dealt out
+ *  PER_ROUND.pinches a round in order, each round led in (unmeasured) from
+ *  the step before its first, so that every measured step is 0.1 from the
+ *  last as in the baseline.  Task 21 gave every round 1.3 to 2.2, steps of
+ *  0.3, and the pinch row no longer read against the baseline. */
+export function pinchSteps(round: number): { from: number; measured: number[] } {
+  const per = PER_ROUND.pinches, all = per * ROUNDS, first = (Math.max(1, round) - 1) * per;
+  const at = (j: number) => 1 + (j * 1.2) / all;
+  return { from: at(first), measured: Array.from({ length: per }, (_, k) => at(first + k + 1)) };
+}
+/** In the results' header: which scales the pinch row was measured at. */
+export const PINCH_SCALES = `1.1 to 2.2 by 0.1, as the 0.6.2 baseline, ${PER_ROUND.pinches} a round in order, each round led in from the step before`;
+
 /** Said with the results, so that a run of this order is not read against one of the old. */
 export const ORDER_NOTE = `order: every switch once a round, ${ROUNDS} rounds in a turned order, after a warm-up round thrown away.`;
 
@@ -187,7 +201,7 @@ class Stopped extends Error {}
 export async function run(api: Api, say: (line: string) => void, stopped: () => boolean): Promise<string> {
   if (!probe()) return NO_PROBE;
   const samples: { switch: SwitchId; action: Action; ms: number[] }[] = [];
-  const facts = factsOf();
+  const facts = { ...factsOf(), "pinch scales": PINCH_SCALES };
   let piece: string | null = null, source: string | null = null;
   let checkable = false;
   let trouble = "";
@@ -317,8 +331,9 @@ export async function run(api: Api, say: (line: string) => void, stopped: () => 
       await need("mode")("play");
 
       say(`${one.label} (${at}): pinching and pressing.`);
-      // (the same steps from 1.3 to 2.2 in every round, where one long turn went 1.1 to 2.2)
-      for (let k = 1; k <= n.pinches; k++) await time(pinches, () => need("pinch")(1 + (k * 1.2) / n.pinches));
+      const scales = pinchSteps(round);
+      if (scales.from > 1) await need("pinch")(scales.from);
+      for (const scale of scales.measured) await time(pinches, () => need("pinch")(scale));
       await need("pinch")(1);
       for (let k = 0; k < n.noops; k++) await time(noops, () => need("noop")());
     }
