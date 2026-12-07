@@ -13143,7 +13143,11 @@ Page turns (`turn-latency.mjs`, x6, ms from the key, frame / after, median and w
 
 The frame of a turn is the same or better; the frame after it is 3 to 6 ms
 later than 0.6.2's (25 against 19), as recorded in the turn sections above and
-kept: the page turned is laid out in that frame. The tablet decides whether it matters.
+kept: the page turned is laid out in that frame. This is a PC figure; the
+tablet run (step 5) settles it. If the tablet's turn row fails, it goes back to
+Task 9 (Play on the one live drawing), which first recorded the extra frame as
+painting and layerizing the page turned to; the suspect switch is that layerizing
+of the turned page (the kept picture's layer), not the turn's own frame.
 
 The editor under a finger (`touch-speed.mjs ... 6`, two runs, median ms
 after the lift):
@@ -13162,8 +13166,11 @@ after the lift):
 The write's frame is the one row worse than both earlier columns. One run's
 four writes read 85, 67, 42 and 40 ms (the tool prints the upper median, 67),
 so the warm-up writes carry it; the page drawn and painted, which the player
-sees, are the best yet. Not looked into further on the PC;
-the tablet's figure for a written note decides.
+sees, are the best yet. Not looked into further on the PC. This is a PC
+figure; the tablet run (step 5) settles it. If the tablet's write row fails it
+goes back to Task 21 (the edit path) and Task 22 (the stylus pickup in Play);
+the suspect switch is the draw-ahead at the press, the largest part of the
+press's own frame in Task 21's trace (about 55 ms at x6).
 
 ### Looked at
 
@@ -13177,11 +13184,13 @@ window's in all forty, counted by script as well), the mode bar fits at
 overflow), the "Saved" line sits in the tool bar and never over the music,
 Check's list is a sheet below the music on a phone and upright and beside it
 lying down, the selected mode and tool are on the neutral fill. Two things
-noticed and left: Play's surface switch is labelled "Engraved" and "Original"
-(the spec's names are "the reading" and "the original"; Check's own switch says
-"Reading"), and the Notes palette's selected buttons carry an accent border
+were noticed. Play's surface switch was labelled "Engraved" and "Original"
+(the spec's names are "the reading" and "the original"); fixed in 8645975, and
+2bdab7c took the shown "engraving" wording out of the viewer settings and the
+preview tooltip too. The Notes palette's selected buttons carry an accent border
 on `--control-active` (`edit/Palette.svelte`, `.tool.on`), which is not on
-STYLE-GUIDE 2.4's list.
+STYLE-GUIDE 2.4's list; it predates this branch (14940a7 on main) and is routed
+to the final whole-branch review's triage, not changed here.
 
 ### The tablet's figures for the merged screen
 
