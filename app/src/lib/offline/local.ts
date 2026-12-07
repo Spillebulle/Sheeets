@@ -37,7 +37,7 @@ const DESK = /^\/api\/versions\/[^/]+\/edit\/desk$/;
 /** The editor this device runs, from the server: kept, so it starts with no network. */
 const CODE = "/desk/sheeets.zip";
 /** The same for good under its address. */
-const LASTING = /^\/api\/(versions\/[^/]+\/view\/[^/?]+\/\d+\.svg\?.*\bdrawn=|pieces\/[^/]+\/scan\/\d+\.png)/;
+const LASTING = /^\/api\/pieces\/[^/]+\/scan\/\d+\.png/;
 /** A piece laid out for a screen's own shape (`prefs.profileOf`). */
 const SHAPED = /^(\/api\/versions\/[^/]+\/view\/s\d+)x(\d+)((?:\/\d+\.svg)?(?:\?.*)?)$/;
 

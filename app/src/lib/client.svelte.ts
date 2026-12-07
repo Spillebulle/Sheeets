@@ -61,7 +61,6 @@ export async function leaveServer(): Promise<void> {
   location.reload();
 }
 
-/** The current location, from the hash: `#/review/<id>` → ["review", "<id>"]. */
 /** Where the screen before this one was, for a way back to it. */
 let cameFrom = "";
 export const before = (): string => cameFrom;

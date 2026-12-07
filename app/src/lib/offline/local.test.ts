@@ -51,7 +51,7 @@ function world() {
     if (path === "/api/versions/v-aaaaaa/edit/desk") return json({ music: "<score/>", title: "March", spans: [] });
     if (path === "/api/versions/v-aaaaaa/edit/preview") return json({ page: 1 });
     if (path === "/desk/sheeets.zip") return new Response(new Uint8Array([0x50, 0x4b, 3, 4]), { headers: { "Content-Type": "application/zip" } });
-    if (/\/view\/s2100x\d+\/1\.svg/.test(path)) return new Response(`<svg>${path}</svg>`, { headers: { "Content-Type": "image/svg+xml" } });
+    if (/\/scan\/\d+\.png/.test(path)) return new Response(new Uint8Array([0x89, 0x50]), { headers: { "Content-Type": "image/png" } });
     if (/\/view\/s2100x\d+/.test(path)) return json({ pages: 1, drawn: "d", of: path });
     return json({ detail: "Nothing there." }, 404);
   };
@@ -210,7 +210,7 @@ describe("with a network", () => {
   it("a page that never changes is fetched once, and the list of pieces every time", async () => {
     const w = world();
     const { api } = await w.device(memoryShelf());
-    const page = "/api/versions/v-aaaaaa/view/s2100x3350/1.svg?drawn=d";
+    const page = "/api/pieces/p1/scan/1.png?width=1200";
     await api.text(page); await api.text(page);
     expect(w.state.asked.filter((a) => a === `GET ${page}`).length).toBe(1);
     await api.get("/api/pieces");

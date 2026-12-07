@@ -70,3 +70,11 @@ describe("an older version from a set list", () => {
     expect(setlistAddress(opened, 1, "play")).toBe("play/s1/1");
   });
 });
+
+const sources = import.meta.glob("../../**/*.{svelte,ts}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+describe("what the merge left behind", () => {
+  it("nothing links to an old piece address or draws the stored engraving any more", () => {
+    const old = /#\/(view|edit|review|proof)\/|go\(`(view|edit|proof)\/|route\.parts\[0\] === "(view|edit|proof)"|scorePath\(|PageLayer/;
+    expect(Object.entries(sources).filter(([f, t]) => !/route\.ts|\.test\.ts/.test(f) && old.test(t)).map(([f]) => f)).toEqual([]);
+  });
+});
