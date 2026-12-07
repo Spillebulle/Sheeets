@@ -13058,3 +13058,32 @@ it began (the slide released, a scroll or a moved close page put back) and
 draws (`Stand.letHandGo`). The tools' bar laid over the page during the
 first stroke is also let go when the tools are put away or Play stops
 being shown, not only when the pen is lifted in Play.
+
+### The first-entry checks made steady
+
+The review: a walk that fails most runs is not green. What Edit's 25 ms
+bound guards is the desk's page measured at the first entry (about 40 ms
+at x6, B above). The walk gave the idle loop a fixed 4 s after the desk
+was fetched; on a busy PC the page is drawn later and its idle measuring
+(`requestIdleCallback`, up to 3 s) can fall after that, so the first entry
+then did the measuring and the gap came out about 45 ms: the failures were
+the walk, not the app. Now:
+
+- `Page.measure` says whether it measured the desk's page (`detail.desk`),
+  and the walk waits for that, up to 10 s more, before slowing the
+  processor and pressing.
+- A check like Check's: every first entry into Edit finds the desk's page
+  measured before it and measures it no more, in the entry or the 1.5 s
+  after.
+- Six fresh loads in place of four, Edit entered on each (it was two), and
+  both timing bounds on the middle of the six.
+
+What it still catches (the new block alone, quiet PC): with the desk's
+idle measuring switched off, the desk measured 0 times before and once in
+each entry (FAIL) and Edit's gap 43 ms (FAIL); on the build before Task
+21's B (55291a2), nothing measured ahead (FAIL, and Check's spans FAIL as
+before) and Edit's gap 39 ms (FAIL). On this build, nine full runs (plain,
+`--worker`, `--setlist`, three each): exit 0 every time, Edit's gap 0-15
+ms, Check's 10-23 ms. Two more with 8 of the PC's 16 cores kept busy by a
+script (entries 93-188 ms, as on the busy PC before): exit 0, Edit's gap 1
+and 16 ms, Check's 27 and 21.

@@ -227,7 +227,8 @@
     const k = root.getBoundingClientRect().width / w || 1;
     layer.geo = scaled(measured(layer.el, bars, through), 1 / k);
     layer.at = w;
-    performance.measure?.("page measured", { start: began });
+    // (`desk`: the desk's page, which mode-switch.mjs wants measured ahead of the first entry into Edit)
+    performance.measure?.("page measured", { start: began, detail: { desk: ahead } });
   }
 
   // A mode that needs the places came after the page was shown (Play into
