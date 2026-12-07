@@ -4,6 +4,12 @@
   // whole piece marked proofread or the marks taken back.  Proofread's "Said
   // and sent", moved; opened from More.
   import { X } from "@lucide/svelte";
+  import { clampSide, floatLimits, loadSide, saveSide } from "../../lib/sidesize";
+  import ResizeHandle from "../ResizeHandle.svelte";
+  // Sized by dragging its left edge; kept on this device.  Set once, on release.
+  let panel: HTMLElement | undefined = $state();
+  let wide = $state(loadSide("said"));
+  function setWide(px: number | null) { wide = px === null ? null : clampSide(px, floatLimits(panel).min, floatLimits(panel).max); saveSide("said", wide); }
   import { changeLine, progress, remarkLine } from "../../lib/feedback";
   import type { Checking } from "../../lib/piece/checking.svelte";
   import SendFeedback from "../SendFeedback.svelte";
@@ -22,7 +28,8 @@
   const whole = $derived(!!shown && shown.total > 0 && shown.right === shown.total);
 </script>
 
-<section class="said" data-said aria-label="Said and sent">
+<section class="said" data-said aria-label="Said and sent" bind:this={panel} style:--panel-w={wide === null ? null : `${wide}px`}>
+  <ResizeHandle edge="left" label="Said and sent panel" measure={() => panel?.getBoundingClientRect().width ?? 0} limits={() => floatLimits(panel)} onset={setWide} />
   <div class="top"><b>Said and sent</b>{#if shown}<span class="dim" data-progress class:good={whole}>{shown.label}</span>{/if}
     <button class="btn ghost shut" onclick={onclose} title="Close." aria-label="Close the list"><X size={18} strokeWidth={1.5} /></button></div>
   {#if feedback}
@@ -76,7 +83,7 @@
 </section>
 
 <style>
-  .said { position: absolute; z-index: 30; top: 70px; right: 8px; width: min(440px, calc(100% - 16px)); max-height: calc(100% - 80px); display: flex; flex-direction: column;
+  .said { position: absolute; z-index: 30; top: 70px; right: 8px; width: min(var(--panel-w, 440px), calc(100% - 16px)); max-height: calc(100% - 80px); display: flex; flex-direction: column;
     background: var(--popover); border: 1px solid var(--line-popover); border-radius: var(--r-modal); box-shadow: var(--shadow-float); }
   .top { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s3) var(--s2); color: var(--text-strong); }
   .top .dim { flex: 1; color: var(--text-dim); font-size: var(--text-small); }

@@ -7,6 +7,11 @@
   // that made a version opens that version (`onversion`); the current
   // version's rows open nothing, and its newest says it is the current one.
   import { X } from "@lucide/svelte";
+  import { clampSide, floatLimits, loadSide, saveSide } from "../../lib/sidesize";
+  import ResizeHandle from "../ResizeHandle.svelte";
+  // Sized by dragging its left edge; kept on this device.  Set once, on release.
+  let wide = $state(loadSide("history"));
+  function setWide(px: number | null) { wide = px === null ? null : clampSide(px, floatLimits(root).min, floatLimits(root).max); saveSide("history", wide); }
   import { untrack } from "svelte";
   import { api } from "../../lib/client.svelte";
   import { currentRow, eventsPath, FILTERS, merged, opens, unsentLine, type EventKind, type EventsPage, type PieceEvent } from "../../lib/events";
@@ -61,7 +66,8 @@
   }
 </script>
 
-<div class="history" data-history role="dialog" aria-label="History" tabindex="-1" bind:this={root} {onkeydown}>
+<div class="history" data-history role="dialog" aria-label="History" tabindex="-1" bind:this={root} {onkeydown} style:--panel-w={wide === null ? null : `${wide}px`}>
+  <ResizeHandle edge="left" label="History panel" measure={() => root?.getBoundingClientRect().width ?? 0} limits={() => floatLimits(root)} onset={setWide} />
   <div class="top"><b>History</b>
     <button class="btn ghost shut" onclick={onclose} title="Close." aria-label="Close the history"><X size={18} strokeWidth={1.5} /></button></div>
   <div class="chips" role="group" aria-label="Which rows">
@@ -107,7 +113,7 @@
 </div>
 
 <style>
-  .history { position: absolute; z-index: 50; top: 70px; right: 8px; width: min(440px, calc(100% - 16px)); max-height: calc(100% - 80px); display: flex; flex-direction: column;
+  .history { position: absolute; z-index: 50; top: 70px; right: 8px; width: min(var(--panel-w, 440px), calc(100% - 16px)); max-height: calc(100% - 80px); display: flex; flex-direction: column;
     background: var(--popover); border: 1px solid var(--line-popover); border-radius: var(--r-modal); box-shadow: var(--shadow-float); outline: none; }
   .top { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s3) var(--s2); color: var(--text-strong); }
   .shut { height: 36px; padding: 0 8px; margin-left: auto; }

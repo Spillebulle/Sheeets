@@ -3,9 +3,19 @@
   import { destinations, section } from "../lib/nav";
   import { route } from "../lib/client.svelte";
   import { external } from "../lib/external";
+  import { clampSide, loadSide, saveSide } from "../lib/sidesize";
+  import ResizeHandle from "./ResizeHandle.svelte";
+
+  // Sized by dragging its right edge, kept on this device.  At most 40 % of the window.
+  const MIN = 200;
+  let nav: HTMLElement | undefined = $state();
+  let wide = $state(loadSide("nav"));
+  const limits = () => ({ min: MIN, max: Math.min(400, Math.round(innerWidth * 0.4)) });
+  function set(px: number | null) { wide = px === null ? null : clampSide(px, MIN, limits().max); saveSide("nav", wide); }
 </script>
 
-<nav class="sidebar" aria-label="Sections">
+<nav class="sidebar" aria-label="Sections" bind:this={nav} style:width={wide === null ? null : `min(${wide}px, 40vw)`}>
+  <ResizeHandle edge="right" label="main sidebar" measure={() => nav?.getBoundingClientRect().width ?? 0} {limits} onset={set} />
   <div class="rows">
     {#each destinations as d (d.id)}
       <a class="navrow" class:on={section(route.parts[0]) === d.id} href={`#/${d.id}`}>
@@ -25,7 +35,7 @@
 
 <style>
   .sidebar {
-    width: var(--w-sidebar); flex: none; background: var(--dock);
+    position: relative; width: var(--w-sidebar); flex: none; background: var(--dock);
     border-right: 1px solid var(--line); display: flex; flex-direction: column;
     padding: var(--s3);
   }

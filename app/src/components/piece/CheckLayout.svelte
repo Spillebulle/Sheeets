@@ -34,6 +34,8 @@
   import { keepOut } from "../../lib/piece/pastlayer";
   import { pinches } from "../../lib/touch";
   import { wheelZooms } from "../../lib/pc";
+  import { clampSide, loadSide, saveSide } from "../../lib/sidesize";
+  import ResizeHandle from "../ResizeHandle.svelte";
 
   let { active, editing = false, head, scan, tools, sidebar, boxes, page, named = "", ontapbar, onplace, hole = $bindable(null) }: {
     active: boolean;
@@ -69,6 +71,29 @@
   let folded = $state(false);
   let listOpen = $state(false);
   $effect(() => { if (!editing) listOpen = false; });
+
+  // The sidebar's size, dragged by its inner edge (the left one lying down, the top one upright on a
+  // tablet) and kept on this device, one size for each way.  Set once on release (`ResizeHandle`):
+  // setting it moves the music's room, which lays the pages out again.  Under 700 px it is folded to
+  // a line and has no edge to drag; correcting upright it takes what its top part needs.
+  let wide = $state(loadSide("check-w")), tall = $state(loadSide("check-h"));
+  let edge = $state<"left" | "top" | null>(null);
+  $effect(() => {
+    const lying = matchMedia("(min-width: 700px) and (orientation: landscape)"), upright = matchMedia("(min-width: 700px) and (orientation: portrait)");
+    const read = () => (edge = lying.matches ? "left" : upright.matches ? "top" : null);
+    read();
+    lying.addEventListener("change", read); upright.addEventListener("change", read);
+    return () => { lying.removeEventListener("change", read); upright.removeEventListener("change", read); };
+  });
+  let side: HTMLElement | undefined = $state();
+  const limits = () => edge === "top"
+    ? { min: 160, max: Math.round((side?.parentElement?.getBoundingClientRect().height ?? innerHeight) * 0.7) }
+    : { min: 320, max: Math.min(720, Math.round((root?.getBoundingClientRect().width ?? innerWidth) * 0.6)) };
+  function setSide(px: number | null) {
+    const at = edge === "top" ? "check-h" : "check-w", l = limits(), to = px === null ? null : clampSide(px, l.min, l.max);
+    if (edge === "top") tall = to; else wide = to;
+    saveSide(at, to);
+  }
 
   // The music's room, measured whenever it changes size, resting too, so that
   // the pages stand in it from the frame Check is entered.
@@ -117,7 +142,8 @@
   export function toOriginal() { swap = "original"; }
 </script>
 
-<div class="check" class:resting={!active} class:folded={folded && !editing} class:editing class:list-open={listOpen} bind:this={root} data-check data-swap={swap} aria-hidden={!active} onfocusin={rest}>
+<div class="check" style:--side-w={wide === null ? null : `clamp(320px, ${wide}px, 60%)`} style:--side-h={tall === null ? null : `clamp(160px, ${tall}px, 70%)`}
+  class:resting={!active} class:folded={folded && !editing} class:editing class:list-open={listOpen} bind:this={root} data-check data-swap={swap} aria-hidden={!active} onfocusin={rest}>
   <div class="head">{@render head()}</div>
   <div class="body">
     <!-- The swap, and the original's own tools beside it while it is shown: one row, where the
@@ -144,7 +170,10 @@
         </div>
       </section>
     {/if}
-    <aside class="side">
+    <aside class="side" bind:this={side}>
+      {#if edge && !(edge === "top" && editing && !listOpen)}
+        <ResizeHandle {edge} label="Check sidebar" measure={() => (edge === "top" ? side?.getBoundingClientRect().height : side?.getBoundingClientRect().width) ?? 0} {limits} onset={setSide} />
+      {/if}
       {#if editing}
         <button class="fold" onclick={() => (listOpen = !listOpen)} aria-expanded={listOpen} data-list-fold
           title={listOpen ? "Fold the list away: the music gets the room." : "Show the list of doubts under the bar."}>
@@ -183,7 +212,7 @@
   /* The original is content, not chrome: paper-white in both themes. */
   .o-box { flex: 1; min-height: 0; overflow: auto; background: #FFFFFF; touch-action: pan-x pan-y; overscroll-behavior: contain; }
   .sheet { position: relative; cursor: pointer; }
-  .side { grid-area: side; min-width: 0; min-height: 0; display: flex; flex-direction: column; pointer-events: auto; background: var(--chrome); border-top: 1px solid var(--line); }
+  .side { position: relative; grid-area: side; min-width: 0; min-height: 0; display: flex; flex-direction: column; pointer-events: auto; background: var(--chrome); border-top: 1px solid var(--line); }
   .side-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .folded .side-body { display: none; }
   .fold { flex: none; display: flex; align-items: center; gap: var(--s2); min-height: var(--h-panelhead); padding: 0 var(--s3); border: 0; border-bottom: 1px solid var(--line-soft);
@@ -200,14 +229,14 @@
   /* Upright on a tablet: the sidebar under the music, never folded to a line
      (there is room for it); correcting, it folds as on a phone. */
   @media (min-width: 700px) and (orientation: portrait) {
-    .body, .folded .body { grid-template-rows: auto 1fr 42%; }
+    .body, .folded .body { grid-template-rows: auto 1fr var(--side-h, 42%); }
     .fold { display: none; }
     .editing .fold { display: flex; }
     .folded .side-body { display: flex; }
   }
   /* Lying down: the sidebar right. */
   @media (min-width: 700px) and (orientation: landscape) {
-    .body, .folded .body { grid-template: "swap side" auto "main side" 1fr / 1fr clamp(320px, 34vw, 440px); }
+    .body, .folded .body { grid-template: "swap side" auto "main side" 1fr / 1fr var(--side-w, clamp(320px, 34vw, 440px)); }
     .side { border-top: 0; border-left: 1px solid var(--line); }
     .fold { display: none; }
     .folded .side-body { display: flex; }
