@@ -213,7 +213,7 @@ def _bars_of(tree: ET.ElementTree) -> dict[str, int]:
             for part in tree.getroot().findall("part")}
 
 
-def _covered(statement: dict, sizes: dict[str, int]) -> set[Bar]:
+def bars_covered(statement: dict, sizes: dict[str, int]) -> set[Bar]:
     parts = [statement["part"]] if statement.get("part") else list(sizes)
     out: set[Bar] = set()
     for part in parts:
@@ -275,7 +275,7 @@ def truth(chain: list[Said], compare=None, bars_of=None) -> Truth:
                 moved.right[bar] = how
             known = moved
         for statement in said.statements:
-            covered = _covered(statement, sizes)
+            covered = bars_covered(statement, sizes)
             if statement.get("state") == "not":
                 for bar in covered:
                     if known.right.get(bar) == MARKED:

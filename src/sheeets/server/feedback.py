@@ -462,9 +462,9 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             marked: set = set()
             for old in db.execute("SELECT part, first, last, state FROM feedback_proofread "
                                   "WHERE version_id = ? ORDER BY at, rowid", (version_id,)):
-                bars = rules._covered(dict(old), sizes)
+                bars = rules.bars_covered(dict(old), sizes)
                 marked = marked - bars if old["state"] == "not" else marked | bars
-            wanted = rules._covered({"part": body.part, "first": body.first, "last": body.last},
+            wanted = rules.bars_covered({"part": body.part, "first": body.first, "last": body.last},
                                     sizes)
             if (body.state == "proofread" and wanted <= marked) or (
                     body.state == "not" and not wanted & marked):
