@@ -43,6 +43,7 @@ class Job:
     finished: float | None
     attempts: int = 0
     thorough: int = 0
+    mode: str = "full"
 
     def as_dict(self, now: float | None = None) -> dict:
         """The job as a client sees it.
@@ -62,13 +63,27 @@ def _job(row) -> Job:
     return Job(**{key: row[key] for key in Job.__dataclass_fields__})
 
 
+# What a job reads: the music (`full`), or only the words round it, the
+# title, the names, the instrument and the movements' headings (`front`,
+# `front_read`), in seconds a page and with no engine.
+MODES = ("full", "front")
+
+
 def enqueue(store: Store, piece_id: str, now: float | None = None,
-            thorough: bool = False) -> str:
+            thorough: bool = False, mode: str = "full", db=None) -> str:
+    """Queue a piece.  `db`: inside a write already open (an import makes a
+    piece and queues it in one transaction)."""
+    if mode not in MODES:
+        raise ValueError(f"A job reads one of: {', '.join(MODES)}.")
     job = store.new_id()
-    with store.db() as db:
-        db.execute("INSERT INTO jobs (id, piece_id, state, created, thorough) "
-                   "VALUES (?,?, 'queued', ?, ?)",
-                   (job, piece_id, time.time() if now is None else now, int(thorough)))
+    row = (job, piece_id, time.time() if now is None else now, int(thorough), mode)
+    sql = ("INSERT INTO jobs (id, piece_id, state, created, thorough, mode) "
+           "VALUES (?,?, 'queued', ?, ?, ?)")
+    if db is not None:
+        db.execute(sql, row)
+    else:
+        with store.db() as fresh:
+            fresh.execute(sql, row)
     return job
 
 
@@ -92,11 +107,17 @@ def counts(store: Store) -> dict[str, int]:
 
 
 def claim(store: Store, worker_id: str, account_id: str | None = None,
-          now: float | None = None) -> Job | None:
-    """The oldest job waiting for a worker of this account, now held by it."""
+          now: float | None = None, modes: tuple[str, ...] = ("full",)) -> Job | None:
+    """The oldest job waiting for a worker of this account, now held by it.
+
+    `modes`: what the worker can do.  A worker from before titles-only
+    readings says nothing and is given only full ones: it would read a
+    titles-only job's notes as well."""
     now = time.time() if now is None else now
+    modes = tuple(m for m in modes if m in MODES) or ("full",)
     scope = "AND piece_id IN (SELECT id FROM pieces WHERE account_id = ?)" if account_id else ""
-    params = (now, account_id) if account_id else (now,)
+    scope += f" AND mode IN ({','.join('?' * len(modes))})"
+    params = ((now, account_id) if account_id else (now,)) + modes
     with store.db() as db:  # BEGIN IMMEDIATE: one claimer at a time
         while True:
             row = db.execute(
@@ -137,7 +158,7 @@ def report(store: Store, job_id: str, worker_id: str, event: ProgressEvent,
                     event.total, event.line[:500], job_id))
 
 
-def finish(store: Store, job_id: str, worker_id: str, version_id: str,
+def finish(store: Store, job_id: str, worker_id: str, version_id: str | None,
            now: float | None = None) -> None:
     now = time.time() if now is None else now
     with store.db() as db:

@@ -85,6 +85,8 @@ MIGRATIONS = [
     ("jobs", "attempts", "INTEGER NOT NULL DEFAULT 0"),
     # Read with the second engine too (`two_engines`, `thorough`).
     ("jobs", "thorough", "INTEGER NOT NULL DEFAULT 0"),
+    # A titles-only reading (`jobs.MODES`).
+    ("jobs", "mode", "TEXT NOT NULL DEFAULT 'full'"),
     # A piece's details (`server/details.py`): the library's copy of what the
     # current version's file states, what the page was read as saying, and
     # which of them a person has set (those a later reading never overwrites).
