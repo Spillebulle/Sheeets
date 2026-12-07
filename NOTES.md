@@ -13586,3 +13586,71 @@ step is a trace on the tablet itself (wireless debugging, 2026-12-07).
   one worst of 500-700 ms in a different case, on a turn with a long task;
   the run before had a 436 ms long task); zoom-walk all right; mode-switch
   32 checks right, 0 pages drawn on a change of mode.
+
+## The developer's loop (2026-12-07)
+
+The owner: "sometimes I feel like we aren't developing, just waiting for you
+to finish some invisible run". Each step measured before and after; the PC
+figures move by a third with what else is running on it (another session's
+browsers at 100% made a 52 s parallel run take 254 s), so take the best of a
+few.
+
+| step | before | after | what changed |
+|---|---|---|---|
+| Python tests on the PC | 226 s | 52-60 s (`-n 12`; 54 s at 16, 60 s at 8) | pytest-xdist (`dev` extra). All 2,122 pass in parallel, none needed changing. |
+| vitest | 44-49 s | 10-16 s | jsdom was made 67 times, 83% of the run. Files run without a document unless their first line asks for one (`// @vitest-environment jsdom`, twelve files). Every file keeps its own worker. |
+| image build after a code change | 260-290 s | 85-98 s | the Python packages are a layer of their own, read from `pyproject.toml` (`dependencies` + `server`) and held to `constraints.txt`; Sheeets goes in last, `--no-deps`, then `pip check`. |
+| image build, nothing changed | | about 28 s | |
+| context tar | 7.8 s | 2.0 s | gzip level 1: 45.6 MB against 44.3 MB, the web UI is already compressed |
+| smoke test on pancake | 1,023 s | 207-235 s of tests, 218-246 s in all | pytest-xdist in the image, one process per processor (32) |
+| code change to a tested image | about 21 min | 316 s (98 s build, 218 s smoke) | `tools/release.py --tag sheeets:fasttest --no-web` |
+| release step | by hand, one at a time | `tools/release.py` | the APK is built on the PC while pancake builds and tests |
+
+What did not help, or was not done:
+
+- **vitest's `pool: 'vmThreads'`**, which vitest itself suggests: 63 s, and two
+  tests failed (`api.test.ts`, a reconnect; `PageStack.svelte.test.ts`, a
+  measurement). **`isolate: false`** was 14 s with every test passing, but
+  files would share one document and its globals; the per-file environment
+  gets the same time and keeps them apart.
+- **One BLAS thread per test process** on pancake: 200 s against 235 s, not
+  used, because the server runs with threaded BLAS and the tests should see
+  what it runs. 16 processes instead of 32: 256 s.
+- **The smoke test on fridge.** Its i5 ran a suite of the same size in 83 s
+  with 6 processes, a third of pancake's time, but the deployed image is built
+  on pancake and the smoke test has to test that image. Fetching it out of
+  pancake (`images/<tag>/get`, 3 GB through Portainer) gave nothing usable in
+  six minutes. Building the image twice would test a different build.
+- **Fewer tests in the image.** Considered (only what can fail there:
+  engines, fonts, paths) and not done: the whole suite in four minutes is
+  affordable, and a list of image-only tests would go stale.
+- **The slowest Python tests** are three full-page runs in
+  `test_two_engines.py` (11.5, 7.9 and 7.4 s) and the desk's quick press
+  (3-4 s each, five seeds). In parallel the 11.5 s test is the floor; making
+  the pages smaller would change what they test.
+- `npm run build` (9 s) and `svelte-check` (18 s) were left as they are.
+- `beta.sh` (outside the repository, `E:\sheeets-android`) runs `npm ci` and
+  `tauri android init` every time; another session was using it, so it was
+  not changed or timed here.
+
+Guarantees kept, and how:
+
+- **A smoke test that says "passed" ran its tests.** pytest writes a junit
+  report and `docker/smoke_check.py` reads it: no report, no tests, a
+  nonzero exit, a failure or a skip fails. `tests/test_smoke_check.py` holds
+  each of those, including the script as it is called with no report. Run in
+  the image with pytest's files deleted, the smoke test said "FAILED: pytest
+  wrote no report (exit 1); no test is known to have run", exited 1 and did
+  not print "smoke: all checks passed". `tools/release.py` deploys only when
+  the smoke test exited 0 *and* printed both its verdict lines.
+- pytest and pytest-xdist are installed when the image is built, pinned by
+  hash (`docker/test-requirements.txt`); the smoke test fetched an unpinned
+  pytest from PyPI on every run until now. setuptools is pinned the same way
+  (`docker/build-requirements.txt`).
+- `nproc` answers `OMP_NUM_THREADS` when it is set: a run with it at 1 went to
+  one process for twelve minutes. The smoke test counts with
+  `os.sched_getaffinity`.
+- Portainer's build API passes the build log on in large pieces, minutes
+  late (on one build everything arrived at the end, on another everything up
+  to the long step at once), so the step times `remote.py` prints are arrival
+  times; whole builds were compared instead.

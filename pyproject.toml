@@ -21,7 +21,7 @@ dependencies = [
 # Reading the printed instrument labels, the rehearsal letters and the bar
 # numbers needs `tesseract` on PATH and nothing else — it is called directly.
 # pytesseract is used if it happens to be installed and is not required.
-dev = ["pytest>=8.0", "httpx>=0.27"]
+dev = ["pytest>=8.0", "pytest-xdist>=3.6", "httpx>=0.27"]
 server = [
     "fastapi>=0.110",
     "uvicorn[standard]>=0.29",
