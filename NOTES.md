@@ -13088,3 +13088,102 @@ before) and Edit's gap 39 ms (FAIL). On this build, nine full runs (plain,
 ms, Check's 10-23 ms. Two more with 8 of the PC's 16 cores kept busy by a
 script (entries 93-188 ms, as on the busy PC before): exit 0, Edit's gap 1
 and 16 ms, Check's 27 and 21.
+
+## One screen for a piece: the final checks on the PC (Task 20, 2026-12-07)
+
+**These are the PC's figures (Edge headless, this PC's processor slowed x6,
+800 x 1280 at 2, touch), a regression check only. They are not the tablet's
+and are never to be quoted as such; the release gate is the owner's run of the
+measuring page.** Build: the worktree at 29edecb plus the shots tool, a
+fresh local server and data folder, a quiet PC.
+
+Tests: `npx vitest run` 681 passed, `npx svelte-check` 0 errors and 0
+warnings in 4,834 files, `pytest` 2,098 passed.
+
+### The walks
+
+All fifteen walks (mode-switch plain, `--setlist` and `--bars 600`;
+touch-walk with a worker; entry, edit, view, offline, doubts, proof, score,
+tablet, listen, instrument and upload) ran against the build. Four walks failed
+in the first pass and passed when run again, on a fresh server, on a quiet
+PC. None of the four was the app:
+
+| walk | first pass | cause | rerun |
+|---|---|---|---|
+| mode-switch | Edit's first entry within 25 ms of the second failed | the walk's bound on a busy PC (see "The first entries after E-I", above); the PC was busy with the test runs before it | three runs in a row, exit 0 (Edit's gap 4 ms, Check's 24) |
+| tablet-walk | the page did not fill the height upright; the paper not "this screen's"; three "another shape" rows | the server's one shared viewer setting had been left on "page" by the walks before it (view-walk sets the paper shape); the walk assumes the default | clean server: all right |
+| offline-walk | "lying down" (a page missing), the rename and the set list not on the server | the walks before it had made three pieces with the same title, and the walk renames the first row with that title, which was not its piece | clean server: all right |
+| view-walk | a stamp moved 0 px, then a 30 s timeout on a first load | the same polluted server; and the very first load of a fresh server's first piece waits on a cold start | clean server: every check passed (once on the second try after the cold-start timeout) |
+
+A walk run against a server other walks have used is a fair thing to
+distrust: run `tablet-walk`, `offline-walk` and `view-walk` on a fresh data
+folder, and make the pieces once (`walk-pieces.mjs`).
+
+### PC x6 against the baseline (the 0.6.2 section above)
+
+Changing mode, page 3 at 150 % (`mode-switch.mjs`, three runs, ms):
+
+| switch | 0.6.2 frame | 0.6.2 last change | 0.6.2 drawings / requests | now frame | now last change | now drawings / requests |
+|---|---|---|---|---|---|---|
+| Play -> Edit | 2-199 | 754-1,085 | 43 / 4 | 28-42 | 22-25 | 0 / 0 |
+| Edit -> Check (0.6.2: Edit -> Review) | 57-75 | 274-351 | 4 / 5-9 | 33-39 | 31-34 | 0 / 0 |
+| Check -> Play (0.6.2: Review -> Play) | 15-40 | 609-788 | 10 / 5-9 | 18-23 | 17-22 | 0 / 0 |
+
+Against Task 21's own rows (Play -> Edit 38-49, Edit -> Check 46-64, Check ->
+Play 34-40) every switch is the same or a little quicker.
+
+Page turns (`turn-latency.mjs`, x6, ms from the key, frame / after, median and worst):
+
+| | 0.6.2 | now |
+|---|---|---|
+| upright, no markings | 14 (43) / 19 (55) | 14 (26) / 25 (37) |
+| upright, 60 strokes | 16 (38) / 21 (51) | 14 (24) / 25 (38) |
+| lying, two pages | 9 (18) / 13 (22) | 10 (20) / 16 (33) |
+| upright, with an original | | 16 (24) / 25 (35) |
+
+The frame of a turn is the same or better; the frame after it is 3 to 6 ms
+later than 0.6.2's (25 against 19), as recorded in the turn sections above and
+kept: the page turned is laid out in that frame. The tablet decides whether it matters.
+
+The editor under a finger (`touch-speed.mjs ... 6`, two runs, median ms
+after the lift):
+
+| | 0.6.2 | Task 21's last | now |
+|---|---|---|---|
+| write: ghost / first change shown | 11 | 6-8 | 7-8 |
+| write: frame | 26 | 43-51 | 61-67 |
+| write: page drawn | 466 | 236-252 | 232-239 |
+| write: painted | | 415-443 | 390-410 |
+| undo shown / frame | 30 / 67 | 42-49 / | 38-46 / 46-52 |
+| redo shown / frame | 29 / 55 | 42-51 / | 37-38 / 44-47 |
+| pinch: worst wait for a frame | 7 | | 1-2 |
+| pinch: long tasks | 195 | | 110-112 |
+
+The write's frame is the one row worse than both earlier columns. One run's
+four writes read 85, 67, 42 and 40 ms (the tool prints the upper median, 67),
+so the warm-up writes carry it; the page drawn and painted, which the player
+sees, are the best yet. Not looked into further on the PC;
+the tablet's figure for a written note decides.
+
+### Looked at
+
+`tools/shots.mjs` now shoots 390 x 844, 800 x 1280, 1280 x 800 and 1440 x 900
+(it had a 1200 x 1920 "tablet" that no device has), and with no addresses
+takes Play, Edit and Check of the newest piece. Forty pictures, dark and
+light, of Play, Edit, Check and a set list's second entry in Edit, each
+looked at: nothing scrolls sideways (the page's scroll width equals the
+window's in all forty, counted by script as well), the mode bar fits at
+390 (it wraps onto a second row on a piece with an original, it does not
+overflow), the "Saved" line sits in the tool bar and never over the music,
+Check's list is a sheet below the music on a phone and upright and beside it
+lying down, the selected mode and tool are on the neutral fill. Two things
+noticed and left: Play's surface switch is labelled "Engraved" and "Original"
+(the spec's names are "the reading" and "the original"; Check's own switch says
+"Reading"), and the Notes palette's selected buttons carry an accent border
+on `--control-active` (`edit/Palette.svelte`, `.tool.on`), which is not on
+STYLE-GUIDE 2.4's list.
+
+### The tablet's figures for the merged screen
+
+To come from the owner's beta.6 run (Settings, Performance), held against
+Task 1's 0.6.2 figures by the gate in the plan.
