@@ -13226,8 +13226,73 @@ to the final whole-branch review's triage, not changed here.
 
 ### The tablet's figures for the merged screen
 
-To come from the owner's run of beta.7 or later (Settings, Performance), held against
-Task 1's 0.6.2 figures by the gate in the plan.
+**The owner's run of 0.6.3-beta.14** (2026-12-07; Lenovo Tab M11 TB330XU,
+Android 15 WebView Chrome 158, 800 x 1280 at 1.5, 8 GB, 8 cores, Mali-G52
+MC2). The first tablet run in turned order with a warm-up round thrown away,
+and the first with the pinch at the 0.6.2 baseline's scales, so its rows can
+be read against each other and its pinch against 0.6.2. Median (p95) ms; open
+and check n 3, turn, check-turn and pinch n 12, the rest n 6:
+
+| probe | As it is | page shown only | laid out | no markings | no animation | nothing kept | server-drawn |
+|---|---|---|---|---|---|---|---|
+| open-cold | 394 (397) | 376 | 382 | 401 | 385 | 500 | 383 (679) |
+| open-warm | 437 (486) | 378 | 380 | 403 | 396 | 494 | 391 |
+| turn | 34 (95) | 30 (52) | 55 (66) | 38 (62) | 33 (108) | 35 (72) | 38 (118) |
+| mode | 114 (134) | 124 (149) | 148 (168) | 116 (128) | 134 (138) | 134 (145) | 132 (138) |
+| check | 76 (91) | 52 | 112 | 53 | 58 | 51 | 49 |
+| check-turn | 37 (47) | 44 | 57 | 36 | 36 | 37 | 34 |
+| write | 494 (602) | 473 | 460 | 483 | 418 | 467 | 487 |
+| undo | 58 (97) | 45 | 49 | 53 | 51 (241) | 52 | 51 |
+| pinch | 22 (55) | 22 | 34 | 25 | 26 | 24 | 23 |
+| noop | 22 (23) | 21 | 27 | 21 | 22 | 22 | 22 |
+
+Held against 0.6.2 (beta.2, "as it is": turn 24 (27), mode 536 (637), write
+626 (814), undo 109 (266), pinch 22 (120), noop 22) by the gate:
+
+| gate | 0.6.2 | beta.14 | |
+|---|---|---|---|
+| turn median no slower | 24 | 34 (30 to 38 over the switches but laid out) | **fails**, by one frame at 90 Hz |
+| mode within two frames of noop (about 44) | 536 | 114 (beta.5: 89) | **fails**; 4.7 times better than 0.6.2, worse than beta.5 |
+| write no slower | 626 | 494 | passes |
+| undo no slower | 109 | 58 | passes |
+| pinch no slower | 22 (120) | 22 (55) | passes |
+
+No switch takes the turn back to 24: the best is "page shown only", 30, and
+"laid out" is 55 as expected. Since beta.5 the turn sat at 29 to 32 on every
+switch but the first ("As it is", 25, the row the gate was read on then), so
+the extra frame is not new; the gate was met on one row's place in the run.
+The mode row is slower on every switch than at beta.5 (65 to 109 then, 114 to
+148 now), so something since beta.5 costs about 30 to 40 ms a change on the
+tablet; the measuring run changes mode at the whole page.
+
+Looked for on the PC first (mode-switch at x6, which pinches to 150 % before
+switching): a mode change drew pages again, 4 into Edit and 8 back into Play
+from Check, where Task 20 had none. Cause: the sharp zoom (e716bd5) chose each
+stand page's drawing by whether it was in sight, which changes with the mode,
+and Check is handed the whole page, which put the zoom's settling back to the
+picture and, 200 ms later, sharp again. Settled in Play alone now (8c732a6):
+0 drawn each way. The same walk found an older version opening without its
+strip, from Play's bar starting away (577fe19); fixed in the same commit. Neither
+touches the tablet's mode row, which is taken at the whole page.
+
+The measuring page itself on this PC, beta.5's build (3ea079d, its own
+measuring code: switches one after another) against today's (8c732a6, turned
+order), Edge headless, x4 CPU, 800 x 1280 at 1.5, two runs each, one server
+each on fresh data. **PC figures, not the tablet's.** Medians in ms, the six
+switches but "laid out":
+
+| | beta.5, run 1 | beta.5, run 2 | today, run 1 | today, run 2 |
+|---|---|---|---|---|
+| mode | 52-63 | 43-82 | 53-64 | 61-82 |
+| mode, middle of the six | 53 | 54 | 60 | 64 |
+| turn | 9-15 | 11-15 | 11-20 | 11-27 |
+| write | 169-251 | 139-237 | 171-267 | 187-239 |
+| noop | 8 | 8-9 | 7-9 | 8-9 |
+
+The PC sees the same direction as the tablet: a mode change about 8 to 10 ms
+slower at x4 (15 to 20 %), turns a few ms slower, write and noop the same.
+That is about the size of one run's spread, so finding the commit by running
+this page at each step would take several runs a step.
 
 ## After the merge: rests, sign-out, selected rows (2026-12-07)
 

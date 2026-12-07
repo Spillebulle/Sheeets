@@ -86,6 +86,13 @@
   let ghosts = $state.raw<Ghost[]>([]);
   let aimed = $state.raw<Aimed | null>(null);
   const w = $derived(Math.max(0, Math.floor(width)));
+  // The writing cursor's class is changed only by the editing props, never by
+  // their going: the desk's page loses them each time Edit rests, and a cursor
+  // is inherited, so the class flipping restyled every element of the drawing
+  // on every change of mode (5,552, about 45 ms of each change at x4).  A
+  // resting desk is under the stand and is never pointed at.
+  let writingLook = $state(false);
+  $effect.pre(() => { if (edit) writingLook = edit.writing; });
   const aspect = $derived(aspectOf(preview.svg) ?? 1.414);
   const h = $derived(Math.round(w * aspect));
   const bars = $derived(preview.bars);
@@ -684,7 +691,7 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="page paper {paper}" class:writing={!!edit?.writing} class:taps={!edit && !!ontapbar} bind:this={root}
+<div class="page paper {paper}" class:writing={writingLook} class:taps={!edit && !!ontapbar} bind:this={root}
   style:width={`${w}px`} style:height={`${h}px`} data-page={preview.page} data-drawn={shown} data-ink={svg.length} onclick={tapBar}>
   <div class="stack" bind:this={stack}></div>
 
