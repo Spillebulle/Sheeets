@@ -13294,6 +13294,32 @@ slower at x4 (15 to 20 %), turns a few ms slower, write and noop the same.
 That is about the size of one run's spread, so finding the commit by running
 this page at each step would take several runs a step.
 
+Traced instead (Edge headless, x4, six Play -> Edit -> Play changes by the
+mode buttons after two thrown away, self time on the main thread in the
+400 ms after each press; PC figures):
+
+- **A written piece with the writing tool on**: every change restyled 5,552
+  elements, the whole of Edit's resting page (about 45 ms of 110). The desk's
+  page was handed no editing props while Edit rested, so its `.writing`
+  class (`cursor`, inherited) flipped at every change. The class now follows
+  the props only while there are any (73030df): 39 elements, frames 68-96 ms
+  against 144-200 under tracing. The measuring run does not write with the
+  tool, so its mode row did not move (two runs after: 53-71 and 53-106 medians,
+  the second with two other jobs starting on the PC).
+- **A piece with an original, as the measuring run uses**, beta.5 against
+  today, two runs each: frame from the press to the second frame 69-318 ms
+  against 59-125; script 47-57 against 20-22 ms a change, paint 18-20 against
+  12-16, pre-paint 16-17 against 11-13, style 12-13 against 3-4. A press is
+  quicker today on every part. A CPU profile of today's change: about 12 ms
+  of the app's own script at x4 (Svelte's flush 6, the click 3, a forced
+  layout reading `clientWidth` 3, `replaceState` 2); the rest is painting and
+  layers, which the tablet's graphics chip decides.
+
+So on the PC a mode change by the button is quicker than beta.5's, and only
+the measuring page's own mode row, whose code changed between the two tablet
+runs (turned order, a fresh open before each switch's turn), says otherwise.
+The next tablet run, on a build with 8c732a6 and 73030df, says which.
+
 ## After the merge: rests, sign-out, selected rows (2026-12-07)
 
 - **A multi-bar rest is drawn as a bar with its number** (`render.options`,
