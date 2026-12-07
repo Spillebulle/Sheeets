@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Api } from "./api";
 import { clearServer, inShell, loadServer, NOT_REACHED, NOT_SHEEETS, probe, saveServer, tidy, TOO_OLD } from "./server";

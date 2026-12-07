@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyHistory, push, type History, type Op } from "../editor";
 import type { Entries } from "./entries.svelte";

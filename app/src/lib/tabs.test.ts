@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { KEYS, levelRows, NOTHING, type AllPrefs } from "./prefs";
 import { GROUP_KEYS, loadTab, PAGE_TABS, pickTab, PREF_TABS, saveTab, TAB_KEYS, tabOf, tabsSetHere } from "./tabs";
