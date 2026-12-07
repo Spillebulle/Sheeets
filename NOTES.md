@@ -13586,3 +13586,102 @@ step is a trace on the tablet itself (wireless debugging, 2026-12-07).
   one worst of 500-700 ms in a different case, on a turn with a long task;
   the run before had a 436 ms long task); zoom-walk all right; mode-switch
   32 checks right, 0 pages drawn on a change of mode.
+
+## The measuring run, overhauled: two stress pieces, where the time went, partial runs, runs kept (2026-12-07)
+
+The owner (2026-12-07): "make a new test piece that has every single feature
+we support, and it should be quite large as this is intended as a stress
+test"; then, "it doesn't have representative pages of a single part that is
+intense. At least one of the pages should be one persons part, with a bunch
+if instrument changes, dense notes, a lot of bars on a single page"; and
+"When we do full test passes we can do both pieces". The button stays in
+Settings > This device > Performance.
+
+**The pieces** (made up by rules from one seeded random source, the same bytes
+every time, served at `/api/measure/{part,score}.{musicxml,pdf}`, written to
+files by `tools/stress_piece.py`):
+
+- `part` (`stress_part.py`), measured first: one percussionist, one staff,
+  13 instruments in turn (snare drum, xylophone, tambourine, glockenspiel,
+  timpani, four toms, vibraphone, triangle, suspended cymbal, marimba, bass
+  drum, wood block, crotales), each asked for over the rest before it ("To
+  Xyl.") and named in bold where it begins (`text-instrument-N`); percussion
+  clef on five lines, treble and bass clefs, a one-line staff for the
+  tambourine and the triangle. Dense 16ths, 32nds, tuplets of 3, 5, 6 and 7,
+  rolls tied on, flams, drags, sticking, accents, a dynamic on four bars of
+  five, hairpins on half, 62 letters (A to JJJ), 43 instrument changes,
+  tempo changes, rests of 4 to 40 bars, repeats with endings, one- and two-bar repeat signs. 1,313 bars,
+  693 drawn, 5,726 notes, 1.5 MB. At the default print (`s2100x3350`):
+  **15 pages, 142 systems (9.5 a page), 4.9 bars a system** (2 to 11; 44 a
+  page) and **3,795 SVG elements a page** against the score's 3,566. The
+  owner asked for 6 to 8 bars a line and 10 to 12 lines: Verovio's spacing
+  at this print does not put 7 dense bars on a line; the first try (dense
+  bars only) gave 3.2 a line, a mix of a third dense and short metres gave
+  4.9. Playback follows every instrument (13 of 13 sounds heard). Original:
+  19 A4 pages, 3.9 MB, 10 s to make.
+- `score` (`stress.py`): 11 parts, 13 staves, 73 bars, every feature, about
+  38 pages, original of 41 pages.
+- `small`: the 0.6.2 marimba, outside the whole run, for reading against
+  0.6.2.
+
+Each stress piece is imported as the reading of its original (so Check can
+be entered) with markings put on through the API: three pen notes and three
+stamps a bar, a span every second bar, words every fourth, six of each on
+every page of the original. The score is marked on every drawn bar (1,014),
+the part on every second (2,609).
+
+**Faults met making them**, each fixed where it was ours:
+
+- The original is the server's own pages through MuPDF (`stress.flat`). It
+  scales no nested `<svg viewBox>` (pages ten times too large), reads no
+  `<style>`/`currentColor` (no stems; Verovio's hidden placeholder ellipses
+  drawn as four dots above the first staff: not signs of the music), and
+  draws a stroked `<text>`, or one with white space between its spans at
+  font-size 0, twice. The last copy left, "Allegro", was an empty `<text/>`
+  (an unprinted bar number) taking the next text into its match.
+- Verovio 5 draws a key change on every staff, the percussion's too (2
+  sharps on 13 of 13 staves, however the percussion's key is written: fifths
+  0, mode none, print-object no, no key). Not fixed: the viewer's.
+- Verovio draws no mid-line change to the percussion clef (from treble to a
+  drum after a rest); the clef is in the file. Not fixed: the viewer's.
+- "sticks" alone over a drum is played as the instrument Sticks, struck
+  together (`instruments.named` prefers a name to a way); both pieces now
+  write "with sticks". A cymbal at G5 with an x head on a part's five lines
+  was played as a hi-hat; at A5, the crash's place, as the cymbal.
+
+**What a run says now** (`measure.svelte.ts`, `trace.ts`): per action, a line
+of where its time went, as means over the samples under "As it is": the
+browser's long frames (over 50 ms; Long Animation Frames) split into script
+(by function or caller, file:position; `app/tools/loaf-names.mjs` maps a
+position to the source through the hidden source maps kept in `app/maps/`),
+forced layout, rendering steps, style and layout, the rest; the frames and
+the longest gap; the app's own marks with when each came (`open: first page
+drawn @135`); requests and bytes; elements, pages and heap afterwards. The
+marks are `lib/timing.ts` `step`: a flag tested when no run measures. 10 M
+steps off take 7.9 ms on the PC (0.8 ns each; an open passes 7), on 367 ns.
+The old always-on marks in `Page.svelte` ("picture made", "page laid out
+whole", "staff boxes aside") are as they were.
+
+**Partial runs** from an address, with `start=1` to begin at once:
+`#/settings/measure?actions=open,mode&switches=asis&rounds=1&warm=0&start=1`.
+`actions` takes open (both opens), all or names; `piece` part, score, small,
+several with commas, or both; left out it is both for the whole run and the
+part for a run that narrows actions, switches or rounds. `trace=0`, `keep=1`
+(keep the piece and use it next time), `tag=x`.
+
+**Runs kept**: every run is posted as it starts and put as it goes
+(`server/measuring.py`): `POST /api/measurements`, `PUT .../{id}`,
+`GET /api/measurements?tag=&limit=`, `/latest?tag=`, `/{id}` (`?text=1` for
+the text); a signed-in device or the feedback token reads, only a device
+posts; 200 kept an account. Copy and Save stay on the page.
+
+On the PC (Edge headless, 800 x 1280 at 1.5, touch, no CPU slowing; **PC
+figures, not the tablet's**): the partial run above on the part, 25 s from
+the address to the results (13 s making the piece); the whole run, both
+pieces, every switch, 3 rounds after a warm-up, **447 s**. "As it is"
+medians, part / score: open-cold 287 / 300 ms, turn 7 / 6, mode 20 / 21,
+check 15 / 13, write 133 / 280, undo 19 / 28, pinch 7 / 7. No long frame
+over 50 ms at x1 but in the opens; at CPU x6 the breakdowns fill (an
+earlier score run: open-cold 7,094 ms, its first page drawn at 6,119). The
+first open of a new part after the server started took 8.7 s, the server
+drawing its pages for the first time.

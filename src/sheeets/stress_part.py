@@ -30,8 +30,11 @@ One staff, the player's, and what is on it changes all the time:
 - **Form**: multi-bar rests of 4 to 40 bars between the passages
   (`<multiple-rest>`), repeats with first and second endings, one-bar and
   two-bar repeat signs (`<measure-repeat>`), a double bar before each letter.
-- **Layout**: a system break every 6 to 8 bars as drawn (a multi-bar rest is
-  one), as a dense part prints them.
+- **Layout**: a system break asked for every 6 to 8 bars as drawn (a
+  multi-bar rest is one), as a dense part prints them.  Verovio keeps fewer
+  at the default print: 1,313 bars, 693 drawn, on 15 pages of 9 or 10 lines,
+  4.9 bars a line, about 3,800 SVG elements a page (`NOTES.md`, "The
+  measuring run, overhauled").
 
 It is made by rules from one seeded random source, so it is the same every
 time and nobody's music.  `musicxml()` makes the file and `stress.original`
