@@ -10,6 +10,7 @@
 //   node app/tools/tablet.mjs wait '<js>' [s]         poll an expression until truthy (default 600 s)
 //   node app/tools/tablet.mjs trace <s> <out.json>    a Chrome trace of the next <s> seconds
 //   node app/tools/tablet.mjs shot <out.png>          a screenshot of the screen
+//   node app/tools/tablet.mjs profile <js> <out>      a CPU profile of the expression (tools/profile-names.mjs)
 //
 // The tablet: SHEEETS_TABLET=<ip> (and optionally :port). The app must be a beta built by
 // beta.sh, which turns on WebView debugging; a release build has no DevTools socket.
@@ -154,12 +155,25 @@ if (cmd === "connect") {
   writeFileSync(rest[1], JSON.stringify({ traceEvents: events }));
   c.close();
   done(`${events.length} events to ${rest[1]}`);
+} else if (cmd === "profile") {
+  // A CPU profile (100 µs samples) of one expression run in the app, e.g. a press and two frames:
+  // name it with tools/profile-names.mjs <out.cpuprofile> <maps dir>.
+  const c = await page(s);
+  await c.send("Profiler.enable");
+  await c.send("Profiler.setSamplingInterval", { interval: 100 });
+  await c.send("Profiler.start");
+  const v = await evaluate(c, rest[0]);
+  const { profile } = await c.send("Profiler.stop");
+  writeFileSync(rest[1], JSON.stringify(profile));
+  console.log(typeof v === "string" ? v : JSON.stringify(v));
+  c.close();
+  done(`profile to ${rest[1]}`);
 } else if (cmd === "shot") {
   const png = execFileSync(ADB, ["-s", s, "exec-out", "screencap", "-p"], { maxBuffer: 64 << 20 });
   writeFileSync(rest[0], png);
   done(`screenshot ${rest[0]}`);
 } else {
-  console.error("commands: connect, install, start, go, eval, wait, trace, shot");
+  console.error("commands: connect, install, start, go, eval, wait, trace, profile, shot");
   process.exit(2);
 }
 process.exit(0);

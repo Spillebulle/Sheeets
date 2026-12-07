@@ -66,8 +66,8 @@ let cameFrom = "";
 export const before = (): string => cameFrom;
 export const route = $state({ parts: parse() });
 
-function parse(): string[] {
-  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+function parse(hash = location.hash): string[] {
+  const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   return parts.length ? parts : ["library"];
 }
 
@@ -75,9 +75,25 @@ addEventListener("hashchange", () => { cameFrom = route.parts.join("/"); route.p
 
 export function go(path: string): void { location.hash = `#/${path}`; }
 
-/** Change the address without a history entry (a redirect, or a mode that was
- *  asked for and is not offered), and follow it. */
+/** Change the address without a history entry (a redirect, a change of mode),
+ *  and follow it.  The screen follows at once; the address itself is written
+ *  after the next frame: `history.replaceState` took 4.4 ms of every mode
+ *  press on the tablet's WebView (CPU profile, 2026-12-08), all of it before
+ *  the frame.  Only the newest of several quick changes is written, and none
+ *  over an address that something else changed meanwhile (a `go`). */
+let pendingHash: string | null = null, hashBefore = "";
 export function replaceRoute(path: string): void {
-  history.replaceState(null, "", `#/${path}`);
-  route.parts = parse();
+  const hash = `#/${path}`;
+  if (pendingHash === null) {
+    hashBefore = location.hash;
+    const write = () => {
+      const to = pendingHash;
+      pendingHash = null;
+      if (to !== null && location.hash === hashBefore && to !== hashBefore) history.replaceState(null, "", to);
+    };
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => setTimeout(write, 0));
+    else setTimeout(write, 0);
+  }
+  pendingHash = hash;
+  route.parts = parse(hash);
 }

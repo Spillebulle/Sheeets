@@ -193,7 +193,20 @@
   // On the desk no page of the stand is seen: the desk's page is.  The
   // stand's stay where and as large as they were, hidden: sized again at the
   // change, their pictures were painted again in its frame (Task 12).
-  const placed = $derived(spots("stand", ready, desk ? [] : shown, sizes, { width: stageW, height: stageH }, half ? fold : null));
+  // The stand's own box: the stage as last measured off the desk.  On the desk
+  // the stage is inset for Edit's bars, so its measured height changes a step
+  // after the press (the size watcher), and the stand's pages, unseen there,
+  // were placed again from it: a second style, layout and prepaint in the
+  // change's frame on the tablet, both ways (traced 2026-12-07).  A size read
+  // while on the desk is the desk's and is not the stand's.
+  let standW = $state(untrack(() => stageW)), standH = $state(untrack(() => stageH));
+  $effect.pre(() => {
+    const w = stageW, h = stageH;
+    if (untrack(() => desk)) return;
+    if (w !== standW) standW = w;
+    if (h !== standH) standH = h;
+  });
+  const placed = $derived(spots("stand", ready, desk ? [] : shown, sizes, { width: standW, height: standH }, half ? fold : null));
 
   // The desk's page: the last drawing of its page while the drawing has
   // none (a reload lets the old one go before the new one is here), so it is
@@ -216,7 +229,7 @@
   /** How far down what is seen goes: the box scrolls to it. */
   const room = $derived(desk ? deskSpot?.height ?? 0 : Math.max(0, ...placed.filter((p) => p.visible).map((p) => p.top + p.height)));
   /** A page taller than the stage on the stand (fit to width): read by scrolling. */
-  const tall = $derived(!desk && room > stageH + 1);
+  const tall = $derived(!desk && room > standH + 1);
   // Check's room can be narrower than the screen the stand's pages were sized
   // for (the wide layout, the original and the sidebar either side: review
   // M12).  The pages are not drawn again for it: the room is scaled down to
@@ -483,7 +496,7 @@
   </div>
   <div class="room">
   <!-- (the scale on the pages, not on the room, whose clip it would shrink with them) -->
-  <div class="zoomer" style:scale={checkFit !== 1 ? `${checkFit}` : null} style:height={`${desk ? 0 : Math.max(stageH, room)}px`}
+  <div class="zoomer" style:scale={checkFit !== 1 ? `${checkFit}` : null} style:height={`${desk ? 0 : Math.max(standH, room)}px`}
     style:transform={!desk && zoom.z > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.z})` : null}>
     {#each rows as g (g.r.leaf)}
       {@const r = g.r}{@const at = g.at}{@const ex = g.ex}
