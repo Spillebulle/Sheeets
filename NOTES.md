@@ -13389,6 +13389,16 @@ to `pan-x pan-y`, which restyles every page in the room (check, not gated).
 **Rule: touch-action, like cursor, visibility and pointer-events, must not
 change on an ancestor of a laid-out page at a mode change.**
 
+beta.18 (with that fix), the owner's run started and read over adb: mode 111
+(115), turn 32, check 48, write 520, undo 41, pinch 23, noop 19. The measuring
+piece's page is small, so the flip cost it little; on the owner's largest
+piece the recalc fell from 4,150 elements to 45, and a press measured as two
+frames after the click is 50-90 ms. What is left per press there: two
+lifecycles (style 5, layout 4, prepaint 6-12; then layout 2 of 7 dirty
+objects, prepaint 5-10, paint 15, layerize 6-11), then the GPU. Hiding the
+desk's scrollbar on the tablet (injected style) changed nothing (Edit 63-68,
+Play 62-96 against 50-90) and the second layout stayed: not the cause.
+
 ## After the merge: rests, sign-out, selected rows (2026-12-07)
 
 - **A multi-bar rest is drawn as a bar with its number** (`render.options`,
