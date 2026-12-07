@@ -762,6 +762,24 @@ if (!old) {
     check("the mode change's batch made one new history row, not a \"Saved\" line left from before", (await ids()).indexOf(topBefore), 1);
     check("presses still queued at a mode change are sent in its batch", lines[0], "Saved 3 changes in bar 1 as a new version");
     if (lines[0] !== "Saved 3 changes in bar 1 as a new version") console.log(`     history, newest first: ${lines.slice(0, 4).join(" | ")}`);
+    // (final review, I2: kept edits left the device only when their piece was opened again)
+    {
+      const before = await historyLines(/^Saved 1 change/);
+      await cut(true); await writeOneNote();
+      await page.evaluate(() => { location.hash = "#/library"; });
+      await page.waitForFunction(() => !document.querySelector(".piece[data-piece-mode]"), null, { timeout: 15000 }).catch(() => {});
+      await page.waitForTimeout(1500);
+      const keptOffline = await page.evaluate((id) => localStorage.getItem(`sheeets.unsent.${id}`) !== null, scanned);
+      await cut(false);
+      await page.evaluate(() => dispatchEvent(new Event("online")));
+      let got = before;
+      for (let t = 0; t < 40 && got === before; t++) { await page.waitForTimeout(500); got = await historyLines(/^Saved 1 change/); }
+      await page.waitForTimeout(500);
+      check("an edit made offline is sent from the Library when the connection is back, the piece not opened again",
+        [keptOffline, got - before, await page.locator(".piece[data-piece-mode]").count(), await page.evaluate((id) => localStorage.getItem(`sheeets.unsent.${id}`), scanned)],
+        [true, 1, 0, null]);
+      await open(scanned);
+    }
     // Make current, through autosave: the older version is the piece's, and said in its history.
     {
       const now = await attr(".piece", "data-version");
