@@ -72,6 +72,7 @@
   import { off } from "../../lib/measure.svelte";
   import { aspectOf, readyPages, spots, type Arrangement, type Ready, type Spot } from "../../lib/piece/stack";
   import { pinches, swipeTurns } from "../../lib/touch";
+  import { wheelZooms } from "../../lib/pc";
   import type { Leaf, Zoom } from "../../lib/viewer";
   import ScanLeaf from "./ScanLeaf.svelte";
   import Page from "./Page.svelte";
@@ -364,11 +365,13 @@
     if (!el || !desk) return;
     const still = (e: TouchEvent) => { if (page()?.holding()) e.preventDefault(); };
     const offPinch = pinches(el, () => pageEl() ?? undefined, { get: () => deskZoom, set: (to) => (deskZoom = to) }, () => page()?.drop());
+    // Ctrl and the wheel, as two fingers: the editor's page, not the whole app.
+    const offWheel = wheelZooms(el, () => pageEl() ?? undefined, { get: () => deskZoom, set: (to) => (deskZoom = to) });
     const offSwipe = swipeTurns(el, { busy: () => !!page()?.busy(), fits: () => el.scrollWidth <= el.clientWidth + 2,
       turn: (by) => (onturn ?? deskPage?.extras.edit?.onturn)?.(by) });
     el.addEventListener("touchstart", still, { passive: false });
     el.addEventListener("touchmove", still, { passive: false });
-    return () => { offPinch(); offSwipe(); el.removeEventListener("touchstart", still); el.removeEventListener("touchmove", still); };
+    return () => { offPinch(); offWheel(); offSwipe(); el.removeEventListener("touchstart", still); el.removeEventListener("touchmove", still); };
   });
   /** One closure per leaf for its page's `onpresented`, so a turn passes the same one. */
   const presented = new Map<number, () => void>();

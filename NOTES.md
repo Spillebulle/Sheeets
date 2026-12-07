@@ -13333,3 +13333,15 @@ Task 1's 0.6.2 figures by the gate in the plan.
   tap brings it. Opened in Edit, the bar is there on the first change to
   Play, since it was just used. Checked on a piece and a set list at three
   sizes, both themes.
+- **Ctrl and the wheel zoom the piece, not the app** (owner: "control+scroll
+  zooms in and out on the piece instead of the browsers integrated zoom that
+  zooms everything"). `lib/pc.ts`: in Play the stand's own zoom (it had one,
+  but only with the pointer over the page), in Edit and in Check's original
+  the page drawn scaled while the wheel turns and laid out once it rests
+  160 ms, as a pinch is (laying out at every step was 84 ms a step). Ctrl and
+  plus, minus, nought do the same; anywhere else on the piece screen (the
+  bar, a sidebar) Ctrl and the wheel are kept from the browser, and on every
+  other screen the browser's own zoom is left alone. One notch is about 1.16
+  times: at 1.35 four notches made a page 3.3 times its size. Checked with
+  `tools/zoom-walk.mjs` on a made-up piece, all passing; the desktop app's
+  webview has its own zoom keys off (Tauri's default), so it behaves the same.

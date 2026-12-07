@@ -33,6 +33,7 @@
   import type { Span } from "../../lib/piece/stack";
   import { keepOut } from "../../lib/piece/pastlayer";
   import { pinches } from "../../lib/touch";
+  import { wheelZooms } from "../../lib/pc";
 
   let { active, editing = false, head, scan, tools, sidebar, boxes, page, named = "", ontapbar, onplace, hole = $bindable(null) }: {
     active: boolean;
@@ -83,7 +84,12 @@
     measure();
     return () => watch.disconnect();
   });
-  $effect(() => { if (box) return pinches(box, () => sheet, { get: () => zoom, set: (to) => (zoom = to) }); });
+  $effect(() => {
+    if (!box) return;
+    const sized = { get: () => zoom, set: (to: number) => (zoom = to) };
+    const offPinch = pinches(box, () => sheet, sized), offWheel = wheelZooms(box, () => sheet, sized);
+    return () => { offPinch(); offWheel(); };
+  });
 
   /** The bar under a point of the original's page, if any: the smallest box holding it. */
   function barAt(x: number, y: number): PageIndex["boxes"][number] | null {

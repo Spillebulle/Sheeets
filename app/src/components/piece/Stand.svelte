@@ -13,6 +13,7 @@
   // sent yet put in has no stored number and carries no marking.
   import type { Snippet } from "svelte";
   import { flushSync, tick, untrack } from "svelte";
+  import { wheelTimes } from "../../lib/pc";
   import { api, go, shell } from "../../lib/client.svelte";
   import { isFull, onFull, setFull, steady } from "../../lib/fullscreen";
   import { shapeSeen } from "../../lib/offline/link.svelte";
@@ -595,11 +596,17 @@
     zoom = zoomed(zoom, round, round, times, around());
     letGo();
   }
+  /** Ctrl and plus, minus or nought (`pc.zoomKey`): larger, smaller, the whole page. */
+  export function zoomStep(dir: 1 | -1 | 0) {
+    if (!active) return;
+    if (dir === 0) whole();
+    else zoomBy(dir > 0 ? 1.25 : 0.8);
+  }
   function onwheel(e: WheelEvent) {
-    if (!active || !stage || (!e.ctrlKey && zoom.z === 1)) return;
+    if (!active || !stage || (!e.ctrlKey && !e.metaKey && zoom.z === 1)) return;
     e.preventDefault();
     const box = stage.getBoundingClientRect(), round = { x: e.clientX - box.left, y: e.clientY - box.top };
-    if (e.ctrlKey) zoomBy(Math.exp(-e.deltaY / 400), round);
+    if (e.ctrlKey || e.metaKey) zoomBy(wheelTimes(e.deltaY, e.deltaMode), round);
     else zoom = zoomed(zoom, round, { x: round.x - e.deltaX, y: round.y - e.deltaY }, 1, around());
   }
 

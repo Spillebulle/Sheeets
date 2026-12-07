@@ -37,6 +37,7 @@
   import { Entries } from "../lib/piece/entries.svelte";
   import { centreOf, deskPage, deskZoomOf, scrollFor, storedOf, type PlayPlace } from "../lib/piece/handover";
   import { modeKey, modesFor, settledMode } from "../lib/piece/modes";
+  import { keepZoomForThePiece } from "../lib/pc";
   import { drawingsOf } from "../lib/piece/shared";
   import { addressOf, backToCurrent, setlistAddress, type Mode, type PieceRoute } from "../lib/piece/route";
   import Ask from "../components/edit/Ask.svelte";
@@ -382,6 +383,16 @@
   // The desk's page: Edit's own while it edits (in Edit, or in Check with
   // editing on), the drawing's otherwise.
   const editNow = $derived(mode === "edit" || editingInCheck);
+  // On a computer, Ctrl and the wheel or Ctrl and plus, minus and nought make
+  // the piece larger and smaller, never the whole app (the owner, 2026-12-07).
+  // The wheel over a page is the stand's (Play), the page stack's (Edit) or
+  // Check's original's own; here it is only kept from the browser elsewhere on
+  // the screen, and the keys go to the mode in front.
+  $effect(() => keepZoomForThePiece((dir) => {
+    if (older) return;
+    if (editNow) deskZoom = dir === 0 ? 1 : Math.min(4, Math.max(1, deskZoom + dir * 0.25));
+    else if (mode === "play") stand?.zoomStep(dir);
+  }));
   const desk = $derived(edited?.drawing && stand ? {
     page: editNow && session?.preview ? session.preview.page : deskAt, drawing: edited.drawing,
     preview: editNow ? session?.preview ?? null : null,
