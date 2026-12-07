@@ -103,7 +103,7 @@
   } = $props();
 
   let box: HTMLDivElement | undefined = $state();
-  let stageW = $state(0), stageH = $state(0);
+  let stageW = $state(0), stageH = $state(0), stageOuter = $state(0);
   const pages: Record<number, ReturnType<typeof Page> | null | undefined> = {};
   let deskSheet: ReturnType<typeof Page> | undefined = $state();
   const desk = $derived(arrangement === "desk");
@@ -239,8 +239,14 @@
   });
   /** The desk's page is no wider than its box: a sideways sweep turns it. */
   const fits = $derived(desk && !!seen && seen.width <= stageW + 1);
-  /** The same, said on the desk's page in both arrangements (its touch-action: see the style). */
-  const deskFits = $derived(!!deskSpot && deskSpot.width <= stageW + 1);
+  /** The same, said on the desk's page in both arrangements (its touch-action: see the style).
+   *  Held against the stage's outer width: on the tablet the desk's stage has a 6 px scrollbar
+   *  (cw 794 of 800), so against its inner width the 800-wide page stopped fitting on every
+   *  entry to Edit and fitted again on the way back. touch-action is inherited inside Chrome
+   *  (the effective value), so each flip restyled the page's 4,150 elements: 32 ms of a 115 ms
+   *  mode change, traced on the tablet 2026-12-07. A 6 px overhang should not take the
+   *  sideways sweep from the page turn either. */
+  const deskFits = $derived(!!deskSpot && deskSpot.width <= Math.max(stageW, stageOuter) + 1);
 
   // The drawing asks for the pages a turn can reach and no others, the one
   // shown first; asked again only when which pages those are changes.
@@ -454,7 +460,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="stage" class:desk class:fits class:tall class:check bind:this={box} bind:clientWidth={stageW} bind:clientHeight={stageH} data-scroll-box
+<div class="stage" class:desk class:fits class:tall class:check bind:this={box} bind:clientWidth={stageW} bind:clientHeight={stageH} bind:offsetWidth={stageOuter} data-scroll-box
   style:top={(desk || check) && inset ? `${inset.top}px` : null} style:bottom={(desk || check) && inset ? `${inset.bottom}px` : null}
   style:left={check && inset?.left ? `${inset.left}px` : null} style:right={check && inset?.right ? `${inset.right}px` : null}
   data-arrangement={arrangement} onpointerdown={handOn("down")} onpointermove={handOn("move")} onpointerup={handOn("up")}

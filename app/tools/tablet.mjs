@@ -141,7 +141,10 @@ if (cmd === "connect") {
     traceConfig: {
       includedCategories: ["devtools.timeline", "disabled-by-default-devtools.timeline",
         "disabled-by-default-devtools.timeline.frame", "blink.user_timing", "v8.execute",
-        "disabled-by-default-devtools.timeline.stack", "loading", "latencyInfo", "cc", "gpu", "viz"],
+        "disabled-by-default-devtools.timeline.stack", "loading", "latencyInfo", "cc", "gpu", "viz",
+        // SHEEETS_TRACE_CATS adds more, e.g. disabled-by-default-devtools.timeline.invalidationTracking
+        // to see which element and which change made a style recalc (heavy: leave it off for timing).
+        ...(process.env.SHEEETS_TRACE_CATS ?? "").split(",").filter(Boolean)],
     },
   });
   console.error(`tracing for ${rest[0]} s`);
