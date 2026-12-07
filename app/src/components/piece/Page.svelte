@@ -40,6 +40,7 @@
   import { boxesOf as rangeBoxes, cmp, headUnder, joined, rowsOf, spotSpan, staffAt, xOf, type Frac, type Range, type Rect } from "../../lib/select";
   import type { Paper } from "../../lib/viewer";
   import { keepPicture, keptPicture } from "../../lib/piece/pictures";
+  import { density } from "../../lib/density.svelte";
   import { drawingId, patchOf } from "../../lib/piece/patch";
   import MarkArt from "../viewer/MarkArt.svelte";
 
@@ -105,6 +106,10 @@
   // ------------------------------------------------------------- drawings
 
   type Layer = { svg: string; kind: "dom" | "picture"; el: HTMLElement; geo: Drawn | null; at: number; painted: number;
+    /** The screen density its picture was painted at. */
+    dense?: number;
+    /** The width and density of a picture being made for it, while one is. */
+    making?: string;
     /** What its glyphs are called in the document (its drawing's name made unique). */
     name?: string;
     /** Its staves in page widths, once asked for (`staffBoxes`). */
@@ -267,19 +272,23 @@
   }
 
   /** The drawing as one flat picture, at the page's size in device pixels.
-   *  Drawn again only when the width is set anew (a zoom settled). */
+   *  Drawn again only when the width is set anew (a zoom settled) or the
+   *  screen's density changes (the window moved to a screen of another
+   *  scaling: the width in CSS px stays, and the old picture was stretched). */
   function paint(layer: Layer) {
-    const target = w, canvas = layer.el as HTMLCanvasElement;
-    if (!target || layer.painted === target) { if (layer.painted) { shown += 1; onpresented(); } return; }
-    const size = canvasSize(target, Math.round(target * aspect), window.devicePixelRatio);
+    const target = w, dense = density.now, canvas = layer.el as HTMLCanvasElement;
+    if (!target || (layer.painted === target && layer.dense === dense)) { if (layer.painted) { shown += 1; onpresented(); } return; }
+    const size = canvasSize(target, Math.round(target * aspect), dense);
     const had = keptPicture(layer.svg, size.width, size.height);
     if (had) {
       ++layer.ticket;
+      layer.making = undefined;
       const began = performance.now();
       canvas.width = size.width; canvas.height = size.height;
       canvas.getContext("2d")?.drawImage(had, 0, 0);
       performance.measure?.("picture kept", { start: began });
       layer.painted = target;
+      layer.dense = dense;
       shown += 1;
       onpresented();
       return;
@@ -287,6 +296,7 @@
     const sized = layer.svg.replace(/<svg\b([^>]*)>/, (_, attrs: string) =>
       `<svg${attrs.replace(/\s(width|height)="[^"]*"/g, "")} width="${size.width}" height="${size.height}">`);
     const ticket = ++layer.ticket;
+    layer.making = `${target}@${dense}`;
     const url = URL.createObjectURL(new Blob([sized], { type: "image/svg+xml" }));
     const image = new Image();
     image.decoding = "async";
@@ -294,7 +304,8 @@
     const began = performance.now();
     image.decode().then(() => {
       // (two zooms settled quickly: the first size's picture can come back last)
-      if (gone || current !== layer || ticket !== layer.ticket || target !== w) return;
+      if (ticket === layer.ticket) layer.making = undefined;
+      if (gone || current !== layer || ticket !== layer.ticket || target !== w || dense !== density.now) return;
       const drawing = performance.now();
       canvas.width = size.width; canvas.height = size.height;
       canvas.getContext("2d")?.drawImage(image, 0, 0, size.width, size.height);
@@ -302,13 +313,26 @@
       performance.measure?.("picture made", { start: began });
       keepPicture(layer.svg, size.width, size.height, canvas);
       layer.painted = target;
+      layer.dense = dense;
       shown += 1;
       onpresented();
-    }, (error) => { if (!gone) console.warn("The page could not be drawn as a picture:", error); }).finally(() => URL.revokeObjectURL(url));
+    }, (error) => {
+      if (ticket === layer.ticket) layer.making = undefined;
+      if (!gone) console.warn("The page could not be drawn as a picture:", error);
+    }).finally(() => URL.revokeObjectURL(url));
   }
+  // Painted again for a new width or density, and painted at all once there
+  // is a width: a picture put on the page while its width was still 0 (the
+  // stand not yet measured) was never painted, and the page stayed blank
+  // (2026-12-07, an intermittent blank page on opening; NOTES.md).  One being
+  // made for this width and density already is not begun again.
   $effect(() => {
-    void w;
-    untrack(() => { if (current?.kind === "picture" && current.painted && current.painted !== w) paint(current); });
+    const now = w, dense = density.now;
+    untrack(() => {
+      const layer = current;
+      if (layer?.kind !== "picture" || !now || (layer.painted === now && layer.dense === dense) || layer.making === `${now}@${dense}`) return;
+      paint(layer);
+    });
   });
 
   $effect(() => {

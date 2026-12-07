@@ -70,6 +70,8 @@
   import { untrack } from "svelte";
   import { ANIMATION_MS } from "../../lib/prefs";
   import { off } from "../../lib/measure.svelte";
+  import { density } from "../../lib/density.svelte";
+  import { pictureCoarse } from "../../lib/pages";
   import { aspectOf, readyPages, spots, type Arrangement, type Ready, type Spot } from "../../lib/piece/stack";
   import { pinches, swipeTurns } from "../../lib/touch";
   import { wheelZooms } from "../../lib/pc";
@@ -127,6 +129,10 @@
   /** The zoom has rested: what is held closer is drawn at that size, with
    *  nothing kept as a layer at the old one (`will-change` would). */
   const rested = $derived(sharp > 1 && (desk || check || sharp === zoom.z));
+  // A page larger than a picture may be (fit to the width of a large or
+  // high-density screen: `pictureCoarse`) is laid out, or it is shown
+  // stretched.  Never on the tablet at the whole page (1200 x 1920 pixels).
+  const coarse = (at: Spot) => pictureCoarse(at.width, at.height, density.now);
   // Which of the stand's pages are drawn sharp is settled in Play alone.  In
   // Edit and Check they keep what they had: a mode change taken while held
   // closer otherwise drew the page as its picture and back again (4 pages
@@ -490,7 +496,7 @@
           {:else}
             {@const preview = g.preview}
             {#if preview && (at.visible || g.leaving || built.has(r.leaf))}
-              <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["laid-out"] || sharpLeaves.has(r.leaf) ? "dom" : "picture"}
+              <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["laid-out"] || sharpLeaves.has(r.leaf) || coarse(at) ? "dom" : "picture"}
                 {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} />
             {:else}
               <div class="paper waiting {paper}" data-page={r.page} style:width={`${at.width}px`} style:height={`${at.height}px`}></div>

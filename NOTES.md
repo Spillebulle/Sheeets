@@ -13433,3 +13433,52 @@ this page at each step would take several runs a step.
   way), and a faster section later allowed more. Now the limits are beats a
   minute at the tempo written where it is set (`player.rateWithin`,
   `TEMPO_RANGE`); the rate still carries the tempo changes after it along.
+- **Is Play's page soft on a PC?** (owner: "Do we render at full resolution
+  for whichever screen it's getting viewed at? It looks a bit blurry on my
+  PC"). Measured in Edge with the browser's own scale factor
+  (`--force-device-scale-factor`, as Windows scaling gives it; Playwright's
+  emulated `deviceScaleFactor` reports a wrong `devicePixelContentBoxSize`
+  and screenshots at CSS size, so it cannot answer this). PC figures, a
+  made-up piece. At the whole page the picture is not the cause: at 100,
+  125, 150, 175 and 200 % and nine window sizes its canvas is exactly the
+  device-pixel box the browser shows it in (29 of 29 pages; 125 %: 443 x 707
+  CSS px, canvas 554 x 884, box 554 x 884, at a device x of 508.75), the
+  screen is the canvas pixel for pixel (100 % of pixels within 8 levels),
+  and the same drawing laid out in the same box is as sharp (share of grey
+  in the ink 0.380 against 0.389 at 125 %, 0.464 both at 150 %). What is
+  soft there is the antialiasing of a small page at 100 %, the same laid
+  out. Three faults of ours were found, each fixed:
+  - **A change of screen density was never drawn for.** Windows keeps a
+    window's size in points when it is moved to a screen of other scaling,
+    so the page's width in CSS px stays, and the picture was drawn again
+    only for a new width: moved from 100 % to 150 %, 501 x 799 pixels shown
+    in 752 x 1199, from 125 % to 175 % 626 x 999 in 877 x 1398. Now the
+    density is watched (`lib/density.svelte.ts`, a `resolution` media query)
+    and a page is painted again when it changes (`Page.svelte`). Headless
+    Edge fires no media query when emulation changes the density, so the
+    query's listeners were told by the walk after the change: then 752 x
+    1199 and 877 x 1398. A real move from one screen to another has not been
+    tried.
+  - **A page fit to the width of a large screen was stretched.** The 9 M
+    pixel ceiling of `canvasSize` held it under the screen: fit to width at
+    2560 x 1440 and 100 %, 2,375 pixels across shown in 2,536; at 2048 x
+    1152 and 125 %, 2,375 in 2,530; at 1707 x 960 and 150 %, 2,375 in 2,526.
+    Such a page is now laid out (`pictureCoarse`, `PageStack.svelte`), sharp
+    at any size: edge energy per ink pixel 9,954 -> 19,505, 10,037 -> 18,825
+    and 9,809 -> 19,282 on those three. Never at the whole page on the
+    tablet (1200 x 1920 pixels: 5.2 M lying down, fit to width), so its turn
+    is as before; fit to width at 1920 x 1080 and 100 % (5.7 M) stays a
+    picture.
+  - **A page could open blank.** Now and then a stand page is given width 0
+    before its real one (1 load in 9 to 10 at 200 %, recorded by a
+    MutationObserver); its picture was asked for at width 0, which paints
+    nothing, and only a page painted once was painted again for a new width.
+    Old build: the one load in ten that began at 0 px stayed 300 x 150 (the
+    canvas's default) after 8 s; new build: that load painted. A paint
+    overtaken by a new width is now begun again for it as well.
+  Check and Edit: Check's pages are the same pictures, measured 1:1 at 100
+  and 125 %; Edit's page is laid out. turn-latency x6 medians as before
+  (upright frame 20 -> 15, lying down 12 -> 11 ms; two runs after, each with
+  one worst of 500-700 ms in a different case, on a turn with a long task;
+  the run before had a 436 ms long task); zoom-walk all right; mode-switch
+  32 checks right, 0 pages drawn on a change of mode.
