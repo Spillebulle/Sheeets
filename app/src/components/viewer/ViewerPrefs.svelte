@@ -47,7 +47,7 @@
         hint: "Part of a page: the top of the next page is laid over this one first, so the bottom can still be read. One page of two: side by side, the right page moves to the left." },
       { key: "part", label: "How much of the next page", hint: "The dashed line shows where it cuts.", when: (at) => at("step") === "part" },
       { key: "snap", label: "Cut between two lines of music", options: [["true", "Yes"], ["false", "Exactly there"]],
-        hint: "On the engraving the cut moves a little, up to an eighth of a page, to miss the staves. On the original nothing knows where the staves are and the cut is exactly where it was set.",
+        hint: "On the reading the cut moves a little, up to an eighth of a page, to miss the staves. On the original nothing knows where the staves are and the cut is exactly where it was set.",
         when: (at) => at("step") === "part" },
       { key: "animation", label: "A turn is shown", options: [["none", "At once"], ["slide", "Sliding"], ["fade", "Fading"]],
         hint: "At once is the fastest. Sliding follows a finger that drags. Either animation takes about a sixth of a second before the new page stands still." },
@@ -59,19 +59,19 @@
       { key: "margin", label: "Margin", options: [["none", "None"], ["small", "Small"], ["large", "Large"]] },
     ] },
     { name: "What is shown", rows: [
-      { key: "surface", label: "A piece opens on", options: [["last", "As last time"], ["score", "The engraving"], ["scan", "The original"]],
+      { key: "surface", label: "A piece opens on", options: [["last", "As last time"], ["score", "The reading"], ["scan", "The original"]],
         hint: "As last time is what this device showed it as. A piece with only one of the two opens on what it has." },
       { key: "two", label: "Lying down", options: [["true", "Two pages"], ["false", "One page"]], hint: "Two pages side by side when the screen is wider than it is tall." },
       { key: "fit", label: "Fit", options: [["page", "Whole page"], ["width", "Page width"]] },
       { key: "profile", label: "Paper shape", list: true,
         options: [["10x16", "10:16"], ["9x16", "9:16"], ["3x4", "3:4"], ["page", "A4"], ["letter", "Letter"], ["wide", "16:10, lying down"], ["screen", own ? `Each device's own screen (here ${ratio(own)})` : "Each device's own screen (A4 on a computer)"], ["window", "Dynamic"]],
-        hint: "The engraving only. A shape gives the same pages on every device, whichever way it is held. Each device's own screen differs from one device to the next. Dynamic lays the pages out again for the space there is, also when the device is turned." },
-      { key: "print", label: "Print size", options: [["normal", "Normal"], ["large", "Large"]], hint: "The engraving only. Large is 1.4 times the size, with fewer bars on a page." },
-      { key: "doubts", label: "Mark doubtful bars", options: [["true", "Yes"], ["false", "No"]], hint: "Bars with a doubt still open, on the engraving." },
+        hint: "The reading only. A shape gives the same pages on every device, whichever way it is held. Each device's own screen differs from one device to the next. Dynamic lays the pages out again for the space there is, also when the device is turned." },
+      { key: "print", label: "Print size", options: [["normal", "Normal"], ["large", "Large"]], hint: "The reading only. Large is 1.4 times the size, with fewer bars on a page." },
+      { key: "doubts", label: "Mark doubtful bars", options: [["true", "Yes"], ["false", "No"]], hint: "Bars with a doubt still open, on the reading." },
     ] },
     { name: "Printed round the music", rows: [
       { key: "showTitle", label: "Title", options: [["true", "Shown"], ["false", "Hidden"]],
-        hint: "On the engraving only, as all of these. The original shows what it prints." },
+        hint: "On the reading only, as all of these. The original shows what it prints." },
       { key: "showSubtitle", label: "Subtitle", options: [["true", "Shown"], ["false", "Hidden"]] },
       { key: "showComposer", label: "Composer", options: [["true", "Shown"], ["false", "Hidden"]] },
       { key: "showArranger", label: "Arranger", options: [["true", "Shown"], ["false", "Hidden"]] },
@@ -86,7 +86,7 @@
     ] },
     { name: "Words beside the music", words: true, rows: [
       { key: "showTempo", label: "Tempos", options: [["true", "Shown"], ["false", "Hidden"]],
-        hint: "Tempo words, metronome marks, rit. and accel. On the engraving only, as all of these." },
+        hint: "Tempo words, metronome marks, rit. and accel. On the reading only, as all of these." },
       { key: "showExpression", label: "How to play", options: [["true", "Shown"], ["false", "Hidden"]],
         hint: "Every other word over or under the staff. D.C., D.S., Fine and Coda are always shown, and so are rehearsal letters and dynamics." },
       { key: "showInstrument", label: "Changes of instrument", options: [["true", "Shown"], ["false", "Hidden"]] },
@@ -150,7 +150,7 @@
             {#if !preview.length}<div class="hnone">Every heading is hidden.</div>{/if}
             <div class="hstaff" aria-hidden="true"></div>
           </div>
-          <p class="hint">{placed ? "The first page of the engraving is drawn like this." : "Nothing is placed: the first page is drawn as the piece has it, which is usually like this."} Tap a text to adjust it.</p>
+          <p class="hint">{placed ? "The first page of the reading is drawn like this." : "Nothing is placed: the first page is drawn as the piece has it, which is usually like this."} Tap a text to adjust it.</p>
           <div class="presets">
             {#each Object.entries(HEAD_PRESETS) as [id, one] (id)}
               <button class="back" data-preset={id} title={one.hint} onclick={() => preset(id as keyof typeof HEAD_PRESETS)}>{one.name}</button>

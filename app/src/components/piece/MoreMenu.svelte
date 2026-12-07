@@ -56,7 +56,7 @@
   <button disabled={!version} onclick={() => download("score.musicxml")}><Download size={18} strokeWidth={1.5} />Download the reading (MusicXML)</button>
   {#if scanned}
     <button disabled={!version?.has_preview} onclick={() => download("preview.pdf")}
-      title={version?.has_preview ? "The reading as it was first engraved" : "No preview was made for this reading."}><Download size={18} strokeWidth={1.5} />Download the preview PDF</button>
+      title={version?.has_preview ? "The reading as it was first laid out" : "No preview was made for this reading."}><Download size={18} strokeWidth={1.5} />Download the preview PDF</button>
     <button disabled={!version} onclick={() => download("doubts.json")}><Download size={18} strokeWidth={1.5} />Download the doubts</button>
     <button disabled={!canRescan(piece)} onclick={() => again(false)}
       title="Read the original again with the engines as they are now. This reading is kept as an earlier version."><RotateCw size={18} strokeWidth={1.5} />Read the original again</button>
