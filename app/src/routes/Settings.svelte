@@ -52,6 +52,11 @@
   // run that opens a piece comes back to Performance.
   let tab = $state<PageTab>(loadTab(PAGE_TAB_KEY, PAGE_TAB_IDS, "viewer"));
   function pickTab(id: PageTab) { tab = id; saveTab(PAGE_TAB_KEY, id); }
+  // `#/settings/measure?actions=mode&start=1`: the measuring run asked for by
+  // an address (`Measure.svelte`, `measure.svelte.ts` `parseOptions`), shown
+  // on the tab it is on.
+  const measuring = $derived(kind === "measure" || kind.startsWith("measure?") ? kind.slice("measure".length).replace(/^\?/, "") || "start=0" : "");
+  $effect(() => { if (measuring && tab !== "device") pickTab("device"); });
 
   function choose(next: Theme) {
     theme = next;
@@ -205,7 +210,7 @@
 
 <section id="performance">
   <div class="eyebrow">Performance</div>
-  <Measure />
+  <Measure ask={measuring} />
 </section>
 {:else if tab === "signed"}
 <section>

@@ -34,7 +34,7 @@ from pydantic import BaseModel
 from .. import __version__, decisions, dropped_bars, instruments
 from ..review import numbered
 from ..review import order as reading_order
-from . import auth, choices, details, editing, evidence, importer, jobs, offers, render
+from . import auth, choices, details, editing, evidence, importer, jobs, measuring, offers, render
 from . import events as events_routes
 from . import feedback as feedback_routes
 from . import viewer as viewer_routes
@@ -1093,6 +1093,7 @@ def create_app(settings: Settings) -> FastAPI:
     feedback_routes.install(app, store, require_device)
     events_routes.install(app, store, require_device)
     viewer_routes.install(app, store, require_device)
+    measuring.install(app, store, require_device)
     drawings.also.append(app.state.view_ready)
     importer.install(app, store, settings, require_device, job_stream).resume()
 

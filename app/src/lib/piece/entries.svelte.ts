@@ -23,6 +23,7 @@ import type { PageIndex } from "../marks";
 import { ahead, indexPath, remembered } from "../pages";
 import { BUILT_IN, inForce, NOTHING, placeOf, printOf, viewOf, type AllPrefs, type Prefs } from "../prefs";
 import { loadPrefs } from "../prefstore";
+import { step } from "../timing";
 import type { Setlist } from "../setlists";
 import type { Piece, Version } from "../types";
 import { loadBookmark } from "../viewer";
@@ -189,6 +190,7 @@ export class Entries {
     const blank = this.list[i];
     try {
       const piece = await remembered<Piece>(this.api, `/api/pieces/${blank.pieceId}`);
+      step("open: piece come");
       const versionId = (!this.setlistId && this.ids.versionId) || piece.current_version_id;
       // (an older version opens on its first page, its reading: the place kept is the current version's)
       const bookmark = this.older ? null : loadBookmark(piece.id);
@@ -199,9 +201,10 @@ export class Entries {
       versionCome?.catch(() => {});
       if (versionId && opened) {
         drawing = await this.drawingFor(blank, versionId);
+        step("open: drawing made");
         // (the screen went while it was made: an older version left before its first page, review Task 18)
         if (this.closed) { drawing.close(); return; }
-        try { await this.first(drawing, bookmark?.surface === "score" ? bookmark.page : 1); }
+        try { await this.first(drawing, bookmark?.surface === "score" ? bookmark.page : 1); step("open: first page drawn"); }
         catch (e) { problem = (e as Error).message; }
       } else if (versionId) {
         try { counted = await this.countOf(blank, versionId); }
@@ -219,7 +222,7 @@ export class Entries {
       const marks = this.older ? blank.marks : markingsFor(piece.id, () => {
         this.list = this.list.map((e) => (e.pieceId === piece.id ? { ...e, rev: e.rev + 1 } : e));
       });
-      if (!this.older) await marks.recalled();
+      if (!this.older) { await marks.recalled(); step("open: markings recalled"); }
       this.patch(i, {
         piece, versionId, title: blank.title || piece.title, scanPages, surface, marks, drawing, counted,
         hidden: bookmark?.hidden ?? [],
@@ -257,11 +260,13 @@ export class Entries {
         if (by && await renewed(await keptOnce(), by)) for (const d of drawingsOf(this.list)) void d.redraw();
       }).catch(() => {});
       // The screen first: the pages are drawn in its shape.
+      step("open: asked");
       await settled();
+      step("open: screen settled");
       this.sheet = measure();
       shapeSeen(this.sheet);
       // The settings first: what a piece opens on and how it is printed are among them.
-      try { this.prefsAll = await prefsCome; }
+      try { this.prefsAll = await prefsCome; step("open: settings come"); }
       catch (e) { this.notice = `The viewer's settings could not be fetched (${(e as Error).message}); the built-in ones are in use.`; }
       if (this.setlistId) {
         const setlist = await remembered<Setlist>(this.api, `/api/setlists/${this.setlistId}`);

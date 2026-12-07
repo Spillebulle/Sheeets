@@ -32,6 +32,8 @@ node_modules/
 src/sheeets/server/web/
 # What the editor runs on the device with (npm run desk writes it)
 app/public/desk/
+# The build's source maps, for tools/loaf-names.mjs (vite.config.ts `mapsAside`)
+app/maps/
 
 # The desktop and Android shell (app/src-tauri): what cargo builds, and what
 # Tauri generates. gen/android is made afresh by `tauri android init` in the

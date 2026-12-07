@@ -24,6 +24,7 @@
     spanBetween, topAt, unitOf, type Marking, type Placed, type Rect, type Text, type View,
   } from "../../lib/marks";
   import { off, offer, until } from "../../lib/measure.svelte";
+  import { step as timed } from "../../lib/timing";
   import { picture, pictureNow, remembered, SCAN_WIDTH, scanPath, scanWidth, type Live, type Picked } from "../../lib/pages";
   import { inForce, MARGINS, surroundOf, type Prefs } from "../../lib/prefs";
   import { isSpan } from "../../lib/stamps";
@@ -318,6 +319,7 @@
   const stopMoving = () => stack?.stop();
 
   async function step(direction: 1 | -1, startX = 0) {
+    timed("turn: asked");
     if (writing) commitText();
     const box = stack?.scrollBox();
     if (cur.fit === "width" && !two && box && box.scrollHeight > box.clientHeight + 2) {
@@ -1112,7 +1114,7 @@
   const pageShown = () => !!document.querySelector(".piece .spot.seen .page:not([data-drawn='0']), .piece .spot.seen .paper canvas");
   const measured = untrack(() => pieceId);
   $effect(() => still ? undefined : offer({
-    ...(measured ? { open: async () => { go(`piece/${measured}/play`); await until(pageShown, "The first page"); } } : {}),
+    ...(measured ? { open: async () => { go(`piece/${measured}/play`); await until(pageShown, "The first page", 120000); } } : {}),
     turn: async (by) => { await step(by); await until(() => !stack?.moving(), "The turn"); },
     pinch: async (scale) => {
       if (scale <= 1 || half) { whole(); return; }
