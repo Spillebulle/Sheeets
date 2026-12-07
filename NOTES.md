@@ -13273,3 +13273,15 @@ Task 1's 0.6.2 figures by the gate in the plan.
   shapes the device has seen, and it had seen none. A device in use has; a
   new one that keeps the library and goes offline before opening anything
   would not. Not fixed.
+- **The viewer settings say where each value comes from** (owner, the same
+  day: "it's not clear if an override is set on a piece or setlist now, or
+  if it's inheriting ... please make that clear, and with an inherit button.
+  Also please remove the revert to default buttons"). Eight groups, the most
+  used first; each row says "Set for this piece" / "From the set list" /
+  "From common" (at common "Chosen" / "Built-in"), a set value has an
+  Inherit button naming the level it falls back to, and a level with two or
+  more set has "Inherit all". Nothing puts a common setting back to the
+  built-in value any more. `prefs.ts` `levelRows`, `sourceOf`, `ownWords`;
+  `ViewerPrefs.svelte` lays each row out by its own width (container query
+  at 560 px), so the Settings page and Play's sheet share it. Yes-or-no
+  settings are toggles. Not yet seen on the tablet.
