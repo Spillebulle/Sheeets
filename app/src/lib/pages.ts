@@ -75,13 +75,28 @@ export function indexPath(version: string, print: string): string {
   return `/api/versions/${version}/view/${profile}${query ? `?${query}` : ""}`;
 }
 
+/** The most pixels a page's canvas is given (about 36 MB). */
+export const CANVAS_CEILING = 9_000_000;
+
 /** The size of a page's canvas in device pixels: the page's size on screen
  *  times the screen's density, held under a ceiling so that a page as wide
  *  as a large screen does not take a hundred megabytes. */
-export function canvasSize(width: number, height: number, density: number, ceiling = 9_000_000): { width: number; height: number } {
+export function canvasSize(width: number, height: number, density: number, ceiling = CANVAS_CEILING): { width: number; height: number } {
   let k = Math.max(1, Math.min(density || 1, 3));
   if (width * height * k * k > ceiling) k = Math.sqrt(ceiling / (width * height));
   return { width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)) };
+}
+
+/** A page this size would be coarser as a picture than the screen shows it:
+ *  `canvasSize`'s ceiling holds it under the screen's density, and the
+ *  browser stretches it, soft.  A page fit to the width of a large or
+ *  high-density screen (2560 x 1440 at 100 %: 2,375 pixels across shown in
+ *  2,536; at 150 %, 2,375 in 2,526).  Such a page is laid out instead, which
+ *  is sharp at any size.  (Over 3 times the density is never asked for: not
+ *  coarse.) */
+export function pictureCoarse(width: number, height: number, density: number, ceiling = CANVAS_CEILING): boolean {
+  const k = Math.max(1, Math.min(density || 1, 3));
+  return width * height * k * k > ceiling;
 }
 
 const answers = new Map<string, unknown>();
