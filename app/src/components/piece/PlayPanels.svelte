@@ -303,6 +303,8 @@
   .sheet { position: absolute; top: 68px; right: 8px; z-index: 12; width: min(380px, calc(100% - 16px)); max-height: calc(100% - 84px);
     overflow-y: auto; background: var(--popover); border: 1px solid var(--line-popover); border-radius: var(--r-modal);
     box-shadow: var(--shadow-float); padding: var(--s3); display: flex; flex-direction: column; gap: var(--s3); }
+  /* On the sheet's popover fill `control` is barely a step up (house style 2.2). */
+  .sheet :global(.seg button.on) { background: var(--popover-selected); }
   .sheet.low { top: auto; bottom: 132px; max-height: calc(100% - 148px); }
   .sheethead { display: flex; align-items: center; gap: var(--s2); }
   .sheethead h3 { flex: 1; margin: 0; font-size: var(--text-heading); color: var(--text-strong); }
@@ -319,7 +321,7 @@
   .jump { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .jump button { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 6px 10px; border: 1px solid transparent;
     border-radius: var(--r-tool); background: transparent; color: var(--text); font: var(--text-body) var(--font-ui); text-align: left; cursor: pointer; }
-  .jump button.on { background: var(--control); color: var(--text-strong); }
+  .jump button.on { background: var(--popover-selected); color: var(--text-strong); }
   .jump .n { width: 24px; color: var(--text-dim); font-variant-numeric: tabular-nums; flex: none; }
   .jump .t { flex: 1; min-width: 0; }
   .jump small { display: block; color: var(--text-dim); font-size: var(--text-small); }
@@ -329,7 +331,7 @@
   .was { width: 100%; min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 4px 10px; border: 1px solid transparent;
     border-radius: var(--r-tool); background: transparent; color: var(--text); font: var(--text-body) var(--font-ui); text-align: left; cursor: pointer; }
   :global(:where(html:not(.tablet))) .was:hover { background: var(--control-hover); }
-  .was.now { background: var(--control); color: var(--text-strong); }
+  .was.now { background: var(--popover-selected); color: var(--text-strong); }
   .was.grey { color: var(--text-dim); }
   .was.grey .t { text-decoration: line-through; text-decoration-color: var(--line); }
   .was .ic { width: 22px; flex: none; display: grid; place-items: center; }

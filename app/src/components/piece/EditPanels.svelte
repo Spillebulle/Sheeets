@@ -86,6 +86,7 @@
 <style>
   .side { position: absolute; z-index: 13; top: 8px; right: 8px; width: min(440px, calc(100% - 16px)); max-height: calc(100% - 16px); display: flex; flex-direction: column;
     min-height: 0; background: var(--popover); border: 1px solid var(--line-popover); border-radius: var(--r-modal); box-shadow: var(--shadow-float); }
+  .side :global(.seg button.on) { background: var(--popover-selected); }
   .side-head { flex: none; min-height: 44px; display: flex; align-items: center; gap: var(--s2); padding: 4px var(--s3); border-bottom: 1px solid var(--line); }
   .shut { margin-left: auto; height: 36px; padding: 0 8px; }
   .rows { overflow: auto; flex: 1; }

@@ -116,7 +116,7 @@
     font: var(--text-control) var(--font-ui); cursor: pointer; }
   :global(:where(html:not(.tablet))) .chip:hover { background: var(--control-hover); }
   /* Selected is the neutral control fill (house style). */
-  .chip.on { background: var(--control); border-color: transparent; color: var(--text-strong); }
+  .chip.on { background: var(--popover-selected); border-color: transparent; color: var(--text-strong); }
   .unsent { margin: 0; padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line-soft); color: var(--caution); font-size: var(--text-small); }
   .scroll { overflow: auto; flex: 1; min-height: 0; margin: 0; padding: 0; list-style: none; }
   .row { border-bottom: 1px solid var(--line-soft); }

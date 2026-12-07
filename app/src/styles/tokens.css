@@ -157,6 +157,7 @@
   --control:         oklch(0.244 0.006 271);  /* resting button, selected list row              #1F2023 */
   --control-hover:   oklch(0.276 0.006 258);  /*                                                #26282B */
   --control-active:  oklch(0.29 0.012 var(--accent-h)); /* selected tool / segment: accent-warmed neutral */
+  --popover-selected: oklch(0.301 0.008 264); /* selected row or segment ON a popover fill; above its hover #2C2E32 */
   --rail:            oklch(0.276 0.006 258);  /* slider track                                    #26282B */
   --knob:            oklch(0.928 0.003 265);  /* slider knob                                     #E6E7E9 */
   --field:           var(--dock);             /* text field / search well                                */
@@ -217,6 +218,7 @@
     --control:        oklch(0.929 0.009 85);   /* #EAE7E1 */
     --control-hover:  oklch(0.896 0.010 82);   /* #E0DCD5 */
     --control-active: oklch(0.909 0.020 var(--accent-h));
+    --popover-selected: oklch(0.929 0.009 85); /* = control: already clear on white */
     --rail:           oklch(0.890 0.010 82);
     --knob:           #FFFFFF;
     --field:          #FFFFFF;
@@ -256,6 +258,7 @@
   --control:        oklch(0.929 0.009 85);
   --control-hover:  oklch(0.896 0.010 82);
   --control-active: oklch(0.909 0.020 var(--accent-h));
+  --popover-selected: oklch(0.929 0.009 85);
   --rail:           oklch(0.890 0.010 82);
   --knob:           #FFFFFF;
   --field:          #FFFFFF;
