@@ -13360,6 +13360,35 @@ not kept. Neither is the large part of the 110 ms; on the PC the change is
 already about 45 ms at x4, so what is left is the tablet's own, and the next
 step is a trace on the tablet itself (wireless debugging, 2026-12-07).
 
+**Traced on the tablet itself (2026-12-07).** The tablet is now driven over
+wireless adb (`app/tools/tablet.mjs`: install, start, go, eval, wait, trace,
+shot; betas built by `beta.sh` carry Tauri's `devtools` feature, so the
+WebView answers CDP). The full measuring run was started and read from the PC
+on beta.17 (beta.16 plus devtools): turn 32, mode 115, write 463, undo 58,
+pinch 29, noop 21, as beta.16. A trace of four mode changes on the owner's
+largest piece (8,057 elements, 12,082 layout objects), per press:
+
+- main thread about 85-95 ms: one style recalc of **4,150 elements, 32 ms**,
+  30-50 ms after the press; Paint 15-20, PrePaint 7-17, Layerize 6-12,
+  script 11-48;
+- into Edit the GPU thread rasters 60-90 ms (the desk's page made visible);
+  back to Play 25-40.
+
+Invalidation tracking (`SHEEETS_TRACE_CATS=disabled-by-default-devtools.timeline.invalidationTracking`)
+named only the stage and the `.spot.desk-row` changing class, nothing that
+accounts for 4,150. The cause: in Edit the stage has a real 6 px scrollbar on
+the tablet (`scrollbar-width: auto` on `.stage.desk`: clientWidth 794 of
+800), so the 800-wide desk page stopped "fitting", `fits` left the desk spot,
+and its `touch-action: pan-y` went. Chrome keeps the *effective* touch-action
+as an inherited value, so the whole page under it was restyled, and again on
+the way back. Pinning the spot's touch-action by an injected style removed
+the recalc on the tablet (Edit 71, Play 84 ms in one sample against 76-114).
+`deskFits` is now held against the stage's outer width (`bind:offsetWidth`).
+Same trap, not fixed: entering Check turns `.room` from `touch-action: none`
+to `pan-x pan-y`, which restyles every page in the room (check, not gated).
+**Rule: touch-action, like cursor, visibility and pointer-events, must not
+change on an ancestor of a laid-out page at a mode change.**
+
 ## After the merge: rests, sign-out, selected rows (2026-12-07)
 
 - **A multi-bar rest is drawn as a bar with its number** (`render.options`,
