@@ -417,7 +417,7 @@ function tools(page) {
   await page.locator(".tray button", { hasText: "Done" }).click();
   await t.settled();
   await t.bar(true);
-  await page.locator(".bar .seg button", { hasText: "Engraved" }).click();
+  await page.locator(".bar .seg button", { hasText: "Reading" }).click();
   await page.waitForTimeout(500);
   check("markings on the scan are not drawn on the engraving", (await t.marks()) === 0);
   await page.locator(".bar .seg button", { hasText: "Original" }).click();
@@ -765,7 +765,7 @@ if (workerFile && pdf && musicxml) {
   await t.shot("unread-in-library");
   await page.locator(`a[href="#/piece/${unread}/play"]`).click();
   await t.shown();
-  const engraved = page.locator(".bar .seg button", { hasText: "Engraved" });
+  const engraved = page.locator(".bar .seg button", { hasText: "Reading" });
   check("it opens on its scan, and the engraving cannot be chosen", /Page 1 of 3/.test(await t.where()) && (await engraved.isDisabled()), await t.where());
   await page.locator('[aria-label="Write on the page"]').click();
   await page.waitForTimeout(400);
@@ -793,7 +793,7 @@ if (workerFile && pdf && musicxml) {
   check("the engraving still cannot be chosen until the bar is looked at", await engraved.isDisabled());
   await page.touchscreen.tap(600, 960); await page.waitForTimeout(200);     // hide the bar
   await page.touchscreen.tap(600, 960);                                      // and show it: this is when it asks
-  await page.waitForFunction(() => { const b = [...document.querySelectorAll(".bar .seg button")].find((x) => x.textContent.trim() === "Engraved"); return b && !b.disabled; }, null, { timeout: 15000 });
+  await page.waitForFunction(() => { const b = [...document.querySelectorAll(".bar .seg button")].find((x) => x.textContent.trim() === "Reading"); return b && !b.disabled; }, null, { timeout: 15000 });
   check("with the bar shown again the engraving can be chosen, without reopening", /Page 1 of 3/.test(await t.where()) && (await t.marks()) === 1, await t.where());
   await engraved.click();
   await t.shown();

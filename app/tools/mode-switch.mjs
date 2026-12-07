@@ -694,7 +694,7 @@ if (!old) {
     await page.screenshot({ path: `${out}/edit-from-original.png` });
     // back to the reading on the stand, for the notes
     await modeButton("play").tap(); await barShown();
-    await page.getByRole("button", { name: "Engraved", exact: true }).tap(); await page.waitForTimeout(2500);
+    await page.getByRole("button", { name: "Reading", exact: true }).tap(); await page.waitForTimeout(2500);
     await writeOneNote(); await modeButton("play").tap();
     check("Play shows the note just written", await noteVisibleInPlay(), true);
     await page.screenshot({ path: `${out}/play-after-edit.png` });

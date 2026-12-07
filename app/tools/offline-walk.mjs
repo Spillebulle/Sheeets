@@ -99,7 +99,7 @@ await page.waitForTimeout(600);
 await shot("scan");
 check("and its scan", /Page 1 of/.test(await where()));
 await bar();
-await page.locator(".bar .seg button", { hasText: "Engraved" }).tap();
+await page.locator(".bar .seg button", { hasText: "Reading" }).tap();
 await page.waitForTimeout(600);
 await bar();
 

@@ -19,7 +19,7 @@
     <TriangleAlert size={14} strokeWidth={1.75} />{doubts} open doubt{doubts === 1 ? "" : "s"}</a>
 {/if}
 <div class="seg big" role="group" aria-label="What is shown">
-  <button class:on={surface === "score"} disabled={!canScore} onclick={() => onsurface("score")}>Engraved</button>
+  <button class:on={surface === "score"} disabled={!canScore} onclick={() => onsurface("score")}>Reading</button>
   <button class:on={surface === "scan"} disabled={!canScan} onclick={() => onsurface("scan")}>Original</button>
 </div>
 <button class="vbtn" class:on={panel === "goto"} onclick={() => flip("goto")} title="Go to a page or a bar (G)" aria-label="Go to"><Hash size={22} strokeWidth={1.75} /></button>
