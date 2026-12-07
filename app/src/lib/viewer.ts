@@ -306,8 +306,15 @@ export const WIDTHS = [1, 2, 4] as const;
 export const WIDTH_UNIT = 0.035;
 export const HIGHLIGHT_WIDTH = 0.42;
 
+/** Inks a marking can name that are not offered as pens: white, which covers
+ *  the print (another app's correction pen, brought in by an import).  On a
+ *  night page it is the night paper's colour, so it still covers. */
+export const COVERS: Record<string, { label: string; day: string; night: string }> = {
+  white: { label: "White", day: "#FFFFFF", night: "#0E0F12" },
+};
+
 export function inkColour(name: string, night: boolean, highlighter = false): string {
-  const found = (highlighter ? HIGHLIGHTS[name] : INKS[name]) ?? INKS[name] ?? HIGHLIGHTS[name] ?? INKS.red;
+  const found = (highlighter ? HIGHLIGHTS[name] : INKS[name]) ?? INKS[name] ?? HIGHLIGHTS[name] ?? COVERS[name] ?? INKS.red;
   return night ? found.night : found.day;
 }
 
