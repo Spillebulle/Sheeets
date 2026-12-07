@@ -637,7 +637,7 @@ def test_each_level_keeps_only_what_was_set_there(read):
 
 
 def test_a_level_is_sent_whole_and_what_is_left_out_is_inherited_again(read):
-    """"Use common again" is the level sent without that setting; a level
+    """An inherit button sends the level without that setting; a level
     with nothing left in it is no row at all."""
     client, piece, _ = read
     client.put(f"/api/viewer-settings/piece/{piece}", json={"paper": "night", "fit": "width"})

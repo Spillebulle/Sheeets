@@ -103,21 +103,30 @@ same.
 - All three from inside the viewer: the sliders in the bar, then Common /
   This set list / This piece.
 
-Under each setting it says where the value in force comes from ("from
-common", "from this set list", "set here") and, where a more specific level
-overrides what is being set, that too. One tap ("Use common again", "Use the
-set list's again", "Built-in again") takes the setting off that level.
+Every row says in words where its value comes from. At common: "Chosen"
+(set there) or "Built-in" (never set). At a set list: "Set for this set
+list" or "From common". At a piece: "Set for this piece", "From the set list"
+(while it is played in one) or "From common". A value set at a set list or a
+piece has an inherit button that names where the value will come from
+instead ("Inherit from common", "Inherit from the set list"), and the level
+as a whole has "Inherit all from ..." once it sets two or more. Where a more
+specific level hides what is being set, the row says so ("Not in force now:
+this piece has its own."). There is no button that puts a common setting
+back to the built-in value: a common setting stays as it was chosen.
 
 | group | settings |
 |---|---|
+| Layout | what a piece opens on (as last time, the reading, the original); two pages when lying down; fit; paper shape; print size; margin |
 | Turning the page | turned by tap, drag or both; where a tap turns; a screenful, part of a page or one page of two; how much of the page a part turn lays over, and whether the cut moves to a gap; at once, sliding or fading |
-| The page | paper (white, warm, night); round the page (the theme's, black, the paper's colour, a chosen colour); margin (none, small, large) |
-| What is shown | engraving or scan first; one or two pages; fit; print size; doubtful bars marked |
-| Printed round the music | title, subtitle, composer, arranger, the part's name, movement titles: each shown or left off the engraved page; each movement on a new page, run on, or as the file has it |
+| Pedal and keys | which keys turn (all, Page Up and Down, left and right, up and down, Space and Backspace); the two keys swapped |
+| Paper and colours | paper (white, warm, night); round the paper (the app's, black, the paper's colour, a chosen colour) |
+| Headings | a preview of the first page's head, three arrangements to start from, then for one of title, subtitle, composer, arranger, instrument and movement titles at a time: shown or hidden; left, middle or right; top line or second line; small, normal or large; or "as printed". Several instruments on one line or one on each line, with the instrument |
 | Words beside the music | tempos, how to play, changes of instrument: each shown or left off; the last two as the piece has them, all above the staff or all below |
-| Where the headings are put | for each of title, subtitle, composer, arranger, instrument and movement title: left, middle or right; top line or second line; small, normal or large. Or "as printed" |
-| Set lists | the card between two pieces shown or skipped |
-| Pedal and screen | which keys turn (all, arrows only, PageUp/PageDown only), the two directions swapped, screen kept awake |
+| Rests and movements | empty bars as in the piece or joined in one multi-bar rest; a multi-bar rest as a bar with its number or as rest signs; each movement on a new page, run on, or as the file has it |
+| On the stand | doubtful bars marked; the card between two pieces of a set list; screen kept awake |
+
+A setting that is yes or no is a toggle; one with a few short values is a
+segmented control; the paper shape and the keys are lists.
 
 Kept on the device and not on the server, because they are about the hand
 and the screen in front of it: whether a finger may draw, the pen's colour

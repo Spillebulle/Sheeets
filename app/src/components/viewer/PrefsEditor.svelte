@@ -17,13 +17,10 @@
     loadPrefs(api).then((found) => { all = found; ready = true; }, (e) => { error = (e as Error).message; });
   });
 
-  const count = $derived(Object.keys(levelOf(all, scope)).length);
-
   const set = (key: Key, value: Prefs[Key] | undefined) => setMany({ [key]: value } as Overrides);
   async function setMany(values: Overrides) {
     await save(withValues(levelOf(all, scope), values));
   }
-  const clearAll = () => save({});
   async function save(level: Overrides) {
     error = "";
     const before = all;
@@ -43,17 +40,9 @@
 {#if error}<p class="error">{error}</p>{/if}
 {#if said}<p class="hint">{said}</p>{/if}
 {#if ready}
-  {#if scope.level !== "common"}
-    <div class="own">
-      <span data-own={count}>{count ? `${count} setting${count === 1 ? "" : "s"} of its own.` : "Nothing of its own yet: everything is from common."}</span>
-      {#if count}<button class="btn outline" onclick={clearAll}>Use common for everything</button>{/if}
-    </div>
-  {/if}
   <ViewerPrefs {all} {scope} onset={set} onsetmany={setMany} />
 {/if}
 
 <style>
-  .own { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; color: var(--text-muted); font-size: var(--text-control); margin-bottom: var(--s2); }
-  .own .btn { min-height: 44px; }
   .hint { font-size: var(--text-small); color: var(--text-dim); }
 </style>

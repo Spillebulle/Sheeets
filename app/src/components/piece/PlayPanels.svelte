@@ -217,7 +217,7 @@
         : `Only for ${entry?.title || "this piece"}, wherever it is played.`}</p>
       {#if scopeNow}
         <ViewerPrefs all={coming ?? entries.prefsAll} scope={scopeNow} context={{ setlist: setlistId || null, piece: entry?.pieceId ?? null }}
-          onset={setPref} onsetmany={setPrefs} onpreview={(key, value) => { if (key === "part") trying = value as number | null; }} compact />
+          onset={setPref} onsetmany={setPrefs} onpreview={(key, value) => { if (key === "part") trying = value as number | null; }} />
       {/if}
       <div class="eyebrow">This device only</div>
       <label class="check"><input type="checkbox" bind:checked={settings.full} onchange={() => setFull(settings.full)} /><span>Use the whole screen<small>{shell && /Android/.test(navigator.userAgent) ? "Hides the status bar and the navigation bar while a piece is open. Swipe in from the edge to see them for a moment." : "A piece opens in full screen."}</small></span></label>
@@ -305,6 +305,7 @@
     box-shadow: var(--shadow-float); padding: var(--s3); display: flex; flex-direction: column; gap: var(--s3); }
   /* On the sheet's popover fill `control` is barely a step up (house style 2.2). */
   .sheet :global(.seg button.on) { background: var(--popover-selected); }
+  .sheet { --prefs-selected: var(--popover-selected); }
   .sheet.low { top: auto; bottom: 132px; max-height: calc(100% - 148px); }
   .sheethead { display: flex; align-items: center; gap: var(--s2); }
   .sheethead h3 { flex: 1; margin: 0; font-size: var(--text-heading); color: var(--text-strong); }

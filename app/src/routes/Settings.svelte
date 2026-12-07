@@ -102,6 +102,7 @@
   <p class="lede">{one.level === "piece"
     ? "What is set here is for this piece only, wherever it is played, and wins over a set list's settings and the common ones. Everything else follows them."
     : "What is set here is in force while this set list is played, and wins over the common settings. A piece's own settings still win over these."}
+    Each row says whether it is set here or where its value comes from, and its Inherit button takes it away again.
     Saved as you change them. <a href="#/settings">The common settings</a></p>
   {#if error}<p class="error">{error}</p>{/if}
   <section class="wide">{#key `${one.level}/${one.id}`}<PrefsEditor scope={one} />{/key}</section>
@@ -228,7 +229,8 @@
 <section class="wide" id="viewer">
   <h2>Viewer</h2>
   <p class="hint">How a piece on the stand behaves, on every device signed in here. A set list or a piece can have its own
-    (from the set list's page, a piece's row in the Library, or the settings inside the viewer); what they do not set follows these.</p>
+    (from the set list's page, a piece's row in the Library, or the settings inside the viewer), and what they do not set follows these.
+    Each row says Chosen where it was set here, and Built-in where it never was.</p>
   <PrefsEditor scope={{ level: "common" }} />
 </section>
 

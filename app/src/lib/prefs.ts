@@ -4,7 +4,7 @@
 // one piece: the most specific level that *sets* a thing decides it.  A level
 // holds only what was set there; everything else it inherits.  So changing a
 // common setting changes it everywhere it was not deliberately made
-// different, and "use common again" is deleting one entry.
+// different, and inheriting again is deleting one entry.
 //
 // Pure functions.  The server keeps each level as it is sent
 // (`server/viewer.py`, `SETTINGS`, which lists the same settings and values:
@@ -225,14 +225,18 @@ export function inForce(all: AllPrefs, setlist: string | null | undefined, piece
   return resolve(all.common, setlist ? all.setlists[setlist] : null, piece ? all.pieces[piece] : null);
 }
 
-/**
- * What a row of the settings shows at one level: the value in force there,
- * whether this level sets it, and where it would come from otherwise.
- * `shadowed` is the more specific level that hides a value being edited at a
- * broader one (common edited while the piece on the stand has its own).
- */
-export function rowAt(all: AllPrefs, scope: Scope, key: Key, context: { setlist?: string | null; piece?: string | null } = {}):
-  { value: Prefs[Key]; here: boolean; otherwise: Level; shadowed: Level | null } {
+/** What a row of the settings shows at one level: the value in force there,
+ *  whether this level sets it, and where it would come from otherwise.
+ *  `shadowed` is the more specific level that hides a value being edited at a
+ *  broader one (common edited while the piece on the stand has its own). */
+export type RowAt = { value: Prefs[Key]; here: boolean; otherwise: Level; shadowed: Level | null };
+export type Context = { setlist?: string | null; piece?: string | null };
+
+const ORDER: Level[] = ["built-in", "common", "setlist", "piece"];
+
+/** Every row at one level, from three resolutions in all: the settings sheet
+ *  opens over the music, and one row at a time was three for each row. */
+export function levelRows(all: AllPrefs, scope: Scope, context: Context = {}): Record<Key, RowAt> {
   const setlist = scope.level === "setlist" ? scope.id : context.setlist ?? null;
   const piece = scope.level === "piece" ? scope.id : context.piece ?? null;
   const upTo = scope.level === "common" ? resolve(all.common)
@@ -242,14 +246,60 @@ export function rowAt(all: AllPrefs, scope: Scope, key: Key, context: { setlist?
     : scope.level === "setlist" ? resolve(all.common)
     : resolve(all.common, setlist ? all.setlists[setlist] : null);
   const full = inForce(all, setlist, piece);
-  const order: Level[] = ["built-in", "common", "setlist", "piece"];
-  const shadowed = order.indexOf(full.from[key]) > order.indexOf(scope.level) ? full.from[key] : null;
-  return { value: upTo.values[key], here: upTo.from[key] === scope.level, otherwise: without.from[key], shadowed };
+  const rows = {} as Record<Key, RowAt>;
+  for (const key of KEYS) {
+    const shadowed = ORDER.indexOf(full.from[key]) > ORDER.indexOf(scope.level) ? full.from[key] : null;
+    rows[key] = { value: upTo.values[key], here: upTo.from[key] === scope.level, otherwise: without.from[key], shadowed };
+  }
+  return rows;
 }
 
-export const LEVEL_NAMES: Record<Level, string> = {
-  "built-in": "the built-in setting", common: "common", setlist: "this set list", piece: "this piece",
-};
+export function rowAt(all: AllPrefs, scope: Scope, key: Key, context: Context = {}): RowAt {
+  return levelRows(all, scope, context)[key];
+}
+
+/** Where a level's settings come from when it does not set them, in words:
+ *  a piece's from the set list it is played in, everything else's from
+ *  common (whose own unset value is the built-in one). */
+const fromWord = (otherwise: Level) => (otherwise === "setlist" ? "the set list" : "common");
+const LEVEL_WORD: Record<Scope["level"], string> = { common: "common", setlist: "this set list", piece: "this piece" };
+
+/**
+ * What a row says about its value, and what its inherit button says.  At
+ * common a value was chosen or is the built-in one, and nothing is above it
+ * to inherit from; at a set list or a piece it is set there (and can be
+ * inherited again from the level named) or comes from the level named.
+ */
+export function sourceOf(level: Scope["level"], row: Pick<RowAt, "here" | "otherwise">): { here: boolean; says: string; inherit: string | null } {
+  if (level === "common") return { here: row.here, says: row.here ? "Chosen" : "Built-in", inherit: null };
+  if (row.here) return { here: true, says: `Set for ${LEVEL_WORD[level]}`, inherit: `Inherit from ${fromWord(row.otherwise)}` };
+  return { here: false, says: `From ${fromWord(row.otherwise)}`, inherit: null };
+}
+
+/** What a row says where a more specific level hides the value being set. */
+export function shadowOf(shadowed: Level | null): string | null {
+  if (shadowed !== "setlist" && shadowed !== "piece") return null;
+  return `Not in force now: ${shadowed === "piece" ? "this piece" : "this set list"} has its own.`;
+}
+
+/** Everything a level sets, to be taken away at once (`withValues`). */
+export function inheritAll(set: Overrides): { [K in Key]?: undefined } {
+  return Object.fromEntries(Object.keys(set).map((key) => [key, undefined]));
+}
+
+/** What a set list's or a piece's level says about itself, and the button
+ *  that inherits everything (offered from two settings up: one has its row's). */
+export function ownWords(level: Scope["level"], rows: Record<Key, RowAt>): { count: number; says: string; inherit: string | null } {
+  const here = KEYS.filter((key) => rows[key].here);
+  const count = here.length;
+  if (level === "common") return { count, says: "", inherit: null };
+  const froms = (keys: Key[]) => [...new Set(keys.map((key) => fromWord(rows[key].otherwise)))].sort().reverse().join(" and ");
+  if (!count) {
+    const from = level === "piece" ? froms(KEYS).replace(" and ", " or ") : "common";
+    return { count, says: `Nothing is set for ${LEVEL_WORD[level]}: every setting comes from ${from}.`, inherit: null };
+  }
+  return { count, says: `${count} setting${count === 1 ? "" : "s"} set for ${LEVEL_WORD[level]}.`, inherit: count > 1 ? `Inherit all from ${froms(here)}` : null };
+}
 
 /** The colour round the page, or null for the theme's own. */
 export function surroundOf(prefs: Pick<Prefs, "surround" | "surroundColour" | "paper">): string | null {
