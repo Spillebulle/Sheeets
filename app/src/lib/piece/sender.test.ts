@@ -4,7 +4,7 @@ import { emptyHistory, flat, push, type History, type Op } from "../editor";
 import { RETRY_MS, type Unsent } from "./autosave.svelte";
 import { Editing } from "./editing.svelte";
 import type { Entries } from "./entries.svelte";
-import { Sender, unsentEdits } from "./sender.svelte";
+import { Sender, signOutWarning, unsentEdits } from "./sender.svelte";
 
 // Edits kept on the device were sent only when that piece's screen was opened
 // again: nothing else read `sheeets.unsent.*`, and closing the screen stopped
@@ -163,5 +163,15 @@ describe("what signing out would lose", () => {
     keep("p2", 3, { sent: 1, takes: [{ doubt: 4 }] });
     localStorage.setItem("sheeets.unsent.broken", "{");
     expect(unsentEdits(localStorage)).toBe(2 + 2 + 1);
+  });
+
+  // In a browser signing out forgets nothing (`way.forget` does nothing there),
+  // so the edits stay and go when somebody signs in again; the warning said
+  // they were thrown away.
+  it("says the app throws them away, and a browser keeps them for the next sign-in", () => {
+    expect(signOutWarning(1, true)).toBe("One change made on this device has not been sent to the server. Signing out throws it away.");
+    expect(signOutWarning(3, true)).toBe("3 changes made on this device have not been sent to the server. Signing out throws them away.");
+    expect(signOutWarning(1, false)).toBe("One change made in this browser has not been sent to the server yet. It is kept in this browser and sent when you sign in here again.");
+    expect(signOutWarning(2, false)).toBe("2 changes made in this browser have not been sent to the server yet. They are kept in this browser and sent when you sign in here again.");
   });
 });

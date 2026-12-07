@@ -127,10 +127,23 @@ export function appSender(): Sender {
   return shared;
 }
 
-/** On start: what is kept is sent now, and whenever the connection comes back. */
+/** On start: what is kept is sent now, whenever the connection comes back,
+ *  and when somebody signs in (a browser keeps what was unsent at sign-out). */
 export function startSender(): void {
   addEventListener("online", () => { void appSender().send(); });
-  void appSender().send();
+  $effect.root(() => {
+    $effect(() => { if (session.token) void appSender().send(); });
+  });
+}
+
+/** What is asked before signing out with `n` changes unsent.  The app forgets
+ *  them (`forgetUnsent`); a browser keeps them and sends them at the next
+ *  sign-in, since it forgets nothing at sign-out. */
+export function signOutWarning(n: number, app: boolean): string {
+  const one = n === 1, count = one ? "One change" : `${n} changes`;
+  return app
+    ? `${count} made on this device ${one ? "has" : "have"} not been sent to the server. Signing out throws ${one ? "it" : "them"} away.`
+    : `${count} made in this browser ${one ? "has" : "have"} not been sent to the server yet. ${one ? "It is" : "They are"} kept in this browser and sent when you sign in here again.`;
 }
 
 /** The offline copy's look (`offline/link.svelte.ts`). */

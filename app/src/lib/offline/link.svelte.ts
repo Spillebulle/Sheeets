@@ -3,7 +3,7 @@
 // In a browser none of this starts and every request goes straight out.
 import { api, server, session, shell, way } from "../client.svelte";
 import { keepMarkingsIn, markingsKept, type Kept, type Seen } from "../markstore";
-import { forgetUnsent, sendUnsent, unsentEdits } from "../piece/sender.svelte";
+import { forgetUnsent, sendUnsent, signOutWarning, unsentEdits } from "../piece/sender.svelte";
 import { loadPrefs } from "../prefstore";
 import { keepAll, lookAgain, type Shape } from "./keep";
 import { Local, type Refusal } from "./local";
@@ -213,8 +213,7 @@ async function forget(): Promise<void> {
 export function leaving(): boolean {
   // (edits to the reading that autosave has not sent count too)
   const n = link.waiting + unsentEdits();
-  return !n || confirm(`${n === 1 ? "One change" : `${n} changes`} made on this device `
-    + `${n === 1 ? "has" : "have"} not been sent to the server. Signing out throws ${n === 1 ? "it" : "them"} away.`);
+  return !n || confirm(signOutWarning(n, !!local));
 }
 
 export function bytes(n: number): string {
