@@ -9,6 +9,12 @@
   // selected.  On a piece with an original a bar's facts are Check's (F15:
   // "Edit mode itself has only the music and the note tools; its Scan, Bar
   // and Doubts panels move to Check").  Moved from the 0.6.2 editor's side.
+  import { clampSide, floatLimits, loadSide, saveSide } from "../../lib/sidesize";
+  import ResizeHandle from "../ResizeHandle.svelte";
+  // Sized by dragging its left edge; kept on this device.  Set once, on release.
+  let panel: HTMLElement | undefined = $state();
+  let wide = $state(loadSide("edit-panel"));
+  function setWide(px: number | null) { wide = px === null ? null : clampSide(px, floatLimits(panel).min, floatLimits(panel).max); saveSide("edit-panel", wide); }
   import { CopyPlus, Plus, Trash2, X } from "@lucide/svelte";
   import type { Bar, Op } from "../../lib/editor";
   import type { EditSession } from "../../lib/piece/editsession.svelte";
@@ -39,7 +45,8 @@
 </script>
 
 {#if side && preview && version && (side !== "bar" || !hasCheck)}
-  <section class="side" data-edit-panel={side}>
+  <section class="side" data-edit-panel={side} bind:this={panel} style:--panel-w={wide === null ? null : `${wide}px`}>
+    <ResizeHandle edge="left" label="Edit panel" measure={() => panel?.getBoundingClientRect().width ?? 0} limits={() => floatLimits(panel)} onset={setWide} />
     <div class="side-head">
       <span class="eyebrow">{NAMES[side]}</span>
       <button class="btn ghost shut" onclick={onclose} title="Close" aria-label={`Close ${NAMES[side]}`}><X size={18} strokeWidth={1.5} /></button>
@@ -84,7 +91,7 @@
 {/if}
 
 <style>
-  .side { position: absolute; z-index: 13; top: 8px; right: 8px; width: min(440px, calc(100% - 16px)); max-height: calc(100% - 16px); display: flex; flex-direction: column;
+  .side { position: absolute; z-index: 13; top: 8px; right: 8px; width: min(var(--panel-w, 440px), calc(100% - 16px)); max-height: calc(100% - 16px); display: flex; flex-direction: column;
     min-height: 0; background: var(--popover); border: 1px solid var(--line-popover); border-radius: var(--r-modal); box-shadow: var(--shadow-float); }
   .side :global(.seg button.on) { background: var(--popover-selected); }
   .side-head { flex: none; min-height: 44px; display: flex; align-items: center; gap: var(--s2); padding: 4px var(--s3); border-bottom: 1px solid var(--line); }

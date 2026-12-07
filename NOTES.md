@@ -13672,3 +13672,37 @@ change on an ancestor of a laid-out page at a mode change.**
     it fills the slider with 140 and 100. Not re-run in full (needs its
     own setup); the settings walk above was run by hand on the phone, the
     tablet and the desktop, both themes.
+- **Every sidebar is resized by dragging its edge** (`ResizeHandle.svelte`,
+  `lib/sidesize.ts`). The owner: "The sidebars should be resizable by dragging
+  them like in Umber for example." The main sidebar (right edge, 200 to 400 px
+  and at most 40 % of the window), Check's sidebar (left edge lying down, 320 to
+  720 px and at most 60 %; the top edge upright from 700 px, 160 px to 70 % of
+  the height; none under 700 px, where it is a folded line, nor while correcting
+  upright with the list folded), Edit's panels, and Check's "Said and sent" and
+  History panels (left edge, 300 to 760 px). Copied from Umber
+  (`panels.rs` `width_splitter`, `dock.rs` `set_width`): the handle on the
+  panel's inner edge (so a press is never one on the music beside it), a
+  resize cursor, a limit each way and whole pixels, the size kept. Not in
+  Umber and added here: a double press gives the usual size back, the arrow
+  keys step it (16 px, Shift 64, Home and End the limits) on a
+  `role="separator"` with `aria-valuenow`, and the size is kept per sidebar in
+  this browser (`sheeets.size.<name>`, guarded storage, as `lib/tabs.ts`).
+  Check's container query is untouched: it reads the sidebar's own width, so a
+  wider sidebar puts the versions side by side as before. **Speed:** while the
+  pointer moves only the handle moves (a transform) and the size is set once,
+  on release, as a pinch is. Measured on this PC (made pieces, Edge,
+  `app/tools/resize-walk.mjs`; PC figures, never the tablet's): the browser's
+  own layout counter did 0 layouts and the pages' DOM 0 mutations during a
+  drag by mouse or by a finger, in all five places; on release 4 layouts (Check
+  lying down), 3 (upright), 2 (Edit's panel), 1 (the main sidebar), from the
+  pointer going up to the second frame 18 to 34 ms at full speed and 186 ms
+  with the processor slowed six times (Check lying down, 120 px wider; 32 to 40
+  ms for the others). The handle's strip is 8 px with a mouse and 22 px on the
+  tablet (`html.tablet`) and takes the finger only there (`touch-action:
+  none`), so the page's swipe and pinch are as they were. touch-walk all
+  well; mode-switch 32 checks right, 0 pages drawn on a change of mode (its
+  first run had two checks fail, the 25 ms first entry into Edit and presses
+  queued at a mode change; both passed on the second run, and no sidebar is in
+  either). Not done: the
+  Play sheet (a scrolling settings sheet, not a sidebar), and nothing has been
+  tried on the owner's tablet.
