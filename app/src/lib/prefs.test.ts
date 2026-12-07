@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  allWords, BUILT_IN, CHOICES, clean, headPlaced, headRows, inForce, KEYS, levelOf, presetValues, printOf, resolve, rowAt, surroundOf, withLevel,
-  withValue, withValues, type AllPrefs,
+  allWords, BUILT_IN, CHOICES, clean, headPlaced, headRows, inForce, inheritAll, KEYS, levelOf, levelRows, ownWords, presetValues, printOf, resolve,
+  rowAt, shadowOf, sourceOf, surroundOf, withLevel, withValue, withValues, type AllPrefs, type Key, type Scope,
 } from "./prefs";
 import { loadPrefs, savePrefs, type Keeper } from "./prefstore";
 
@@ -96,6 +96,90 @@ describe("everything the server keeps", () => {
     expect(rowAt(all, { level: "common" }, "card", { setlist: "gig", piece: "waltz" }))
       .toEqual({ value: true, here: false, otherwise: "built-in", shadowed: "setlist" });
     expect(rowAt(all, { level: "common" }, "animation", { setlist: "gig", piece: "waltz" }).shadowed).toBeNull();
+  });
+});
+
+describe("what a row says about where its value comes from", () => {
+  // Common sets the paper; the set list sets the paper and the card; the
+  // march sets the paper and the fit.  Nothing sets the animation.
+  const all: AllPrefs = {
+    common: { paper: "warm" },
+    setlists: { gig: { paper: "night", card: false } },
+    pieces: { march: { paper: "white", fit: "width" } },
+  };
+  const says = (scope: Scope, key: Key, context = {}) => sourceOf(scope.level, rowAt(all, scope, key, context));
+  const common: Scope = { level: "common" }, gig: Scope = { level: "setlist", id: "gig" };
+  const march: Scope = { level: "piece", id: "march" }, waltz: Scope = { level: "piece", id: "waltz" };
+
+  it("at common is a value chosen or the built-in one, and offers nothing to inherit", () => {
+    expect(says(common, "paper")).toEqual({ here: true, says: "Chosen", inherit: null });
+    expect(says(common, "animation")).toEqual({ here: false, says: "Built-in", inherit: null });
+  });
+
+  it("at a set list is set for it, or from common, whether or not common sets it", () => {
+    expect(says(gig, "paper")).toEqual({ here: true, says: "Set for this set list", inherit: "Inherit from common" });
+    expect(says(gig, "fit")).toEqual({ here: false, says: "From common", inherit: null });
+    expect(says(gig, "animation")).toEqual({ here: false, says: "From common", inherit: null });
+  });
+
+  it("at a piece names the set list it is played in, and common outside it", () => {
+    expect(says(march, "paper", { setlist: "gig" })).toEqual({ here: true, says: "Set for this piece", inherit: "Inherit from the set list" });
+    expect(says(march, "paper")).toEqual({ here: true, says: "Set for this piece", inherit: "Inherit from common" });
+    // the set list does not set the fit, so the march would take it from common
+    expect(says(march, "fit", { setlist: "gig" })).toEqual({ here: true, says: "Set for this piece", inherit: "Inherit from common" });
+    expect(says(waltz, "card", { setlist: "gig" })).toEqual({ here: false, says: "From the set list", inherit: null });
+    expect(says(waltz, "card")).toEqual({ here: false, says: "From common", inherit: null });
+    expect(says(waltz, "animation", { setlist: "gig" })).toEqual({ here: false, says: "From common", inherit: null });
+  });
+
+  it("says when a more specific level hides what is being set", () => {
+    expect(shadowOf(rowAt(all, gig, "paper", { piece: "march" }).shadowed)).toBe("Not in force now: this piece has its own.");
+    expect(shadowOf(rowAt(all, common, "card", { setlist: "gig", piece: "waltz" }).shadowed)).toBe("Not in force now: this set list has its own.");
+    expect(shadowOf(rowAt(all, common, "animation", { setlist: "gig" }).shadowed)).toBeNull();
+  });
+
+  it("inherits at a piece by taking the piece's value away, and then shows the set list's", () => {
+    const after = withLevel(all, march, withValues(levelOf(all, march), { paper: undefined }));
+    expect(after.pieces.march).toEqual({ fit: "width" });
+    expect(rowAt(after, march, "paper", { setlist: "gig" }).value).toBe("night");
+    expect(says(march, "paper", { setlist: "gig" }).inherit).toBe("Inherit from the set list");
+    expect(sourceOf("piece", rowAt(after, march, "paper", { setlist: "gig" })).says).toBe("From the set list");
+    expect(rowAt(after, march, "paper").value).toBe("warm");
+    expect(after.setlists).toBe(all.setlists);
+  });
+
+  it("inherits at a set list by taking the set list's value away, and then shows common's", () => {
+    const after = withLevel(all, gig, withValues(levelOf(all, gig), { card: undefined }));
+    expect(after.setlists.gig).toEqual({ paper: "night" });
+    expect(sourceOf("setlist", rowAt(after, gig, "card"))).toEqual({ here: false, says: "From common", inherit: null });
+    expect(rowAt(after, gig, "card").value).toBe(true);
+    expect(after.common).toBe(all.common);
+  });
+
+  it("inherits everything at once, and says where it will all come from", () => {
+    const set = levelOf(all, march);
+    expect(withValues(set, inheritAll(set))).toEqual({});
+    expect(withLevel(all, march, withValues(set, inheritAll(set))).pieces).toEqual({});
+    const rows = levelRows(all, march, { setlist: "gig" });
+    expect(ownWords("piece", rows)).toEqual({ count: 2, says: "2 settings set for this piece.", inherit: "Inherit all from the set list and common" });
+    expect(ownWords("piece", levelRows(all, march))).toMatchObject({ inherit: "Inherit all from common" });
+    expect(ownWords("setlist", levelRows(all, gig))).toEqual({ count: 2, says: "2 settings set for this set list.", inherit: "Inherit all from common" });
+    expect(ownWords("piece", levelRows(all, waltz, { setlist: "gig" })))
+      .toEqual({ count: 0, says: "Nothing is set for this piece: every setting comes from the set list or common.", inherit: null });
+    expect(ownWords("piece", levelRows(all, waltz))).toMatchObject({ says: "Nothing is set for this piece: every setting comes from common." });
+    expect(ownWords("setlist", levelRows(all, { level: "setlist", id: "none" })))
+      .toEqual({ count: 0, says: "Nothing is set for this set list: every setting comes from common.", inherit: null });
+    const one = { ...all, pieces: { march: { fit: "width" as const } } };
+    // one setting has its own button on its row, and needs no second
+    expect(ownWords("piece", levelRows(one, march, { setlist: "gig" }))).toEqual({ count: 1, says: "1 setting set for this piece.", inherit: null });
+    expect(ownWords("common", levelRows(all, common)).inherit).toBeNull();
+  });
+
+  it("are worked out for every row at once, the same as one row at a time", () => {
+    for (const [scope, context] of [[common, { setlist: "gig", piece: "march" }], [gig, { piece: "march" }], [march, { setlist: "gig" }], [waltz, {}]] as const) {
+      const rows = levelRows(all, scope, context);
+      for (const key of KEYS) expect(rows[key]).toEqual(rowAt(all, scope, key, context));
+    }
   });
 });
 
