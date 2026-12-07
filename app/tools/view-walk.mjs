@@ -47,6 +47,16 @@ async function context(options) {
   return { made, page };
 }
 
+/** The settings' tab that holds a setting opened, where it is not open:
+ *  each tab names its settings (`data-tab-keys`), and the tab last open is
+ *  remembered on the device. */
+async function reveal(page, key, within = "") {
+  const tab = page.locator(`${within} [role=tab][data-tab-keys~="${key}"]`).first();
+  if (!(await tab.count()) || (await tab.getAttribute("aria-selected")) === "true") return;
+  await tab.click();
+  await page.waitForTimeout(100);
+}
+
 /** One setting's row set to a value: a list's entry or a segment by its name,
  *  or a toggle to true or false (pressed only where it is not so already). */
 async function choose(row, label) {
@@ -105,11 +115,12 @@ function tools(page) {
   // value, or a toggle (given true or false) for a setting that is yes or no
   const row = (key) => page.locator(`.sheet [data-setting="${key}"]`);
   const setting = async (key, label) => {
+    await reveal(page, key, ".sheet");
     await choose(row(key), label);
     await page.waitForTimeout(300);
   };
   const level = async (name) => { await page.locator(".sheet .levels button", { hasText: name }).click(); await page.waitForTimeout(150); };
-  const settings = async (touch = false) => { await bar(touch); await page.locator('[aria-label="View settings"]').click(); };
+  const settings = async (touch = false) => { await bar(touch); await page.locator('[aria-label="View settings"]').click(); await page.waitForSelector(".sheet [role=tab]"); await reveal(page, "paper", ".sheet"); };
   const shut = () => page.locator('.sheet [aria-label="Close this panel"]').click();
   const data = (name) => viewer.getAttribute(`data-${name}`);
   return { viewer, shot, bar, at, where, count, marks, paper, open, shown, tool, drag, settled, row, setting, level, settings, shut, data };
@@ -467,13 +478,15 @@ function tools(page) {
   const list = await api(`/api/setlists/${setlist}`);
   const own = list.items[1].piece_id;                       // the piece that gets settings of its own
   const pick = async (key, label) => {
+    await reveal(page, key);
     await choose(page.locator(`[data-setting="${key}"]`), label);
     await page.waitForTimeout(350);
   };
 
   // common, from Settings
   await page.goto(`${base}/#/settings`);
-  await page.waitForSelector('#viewer [data-setting="paper"]');
+  await page.waitForSelector("#viewer [role=tab]");
+  await reveal(page, "paper", "#viewer");
   await pick("paper", "Warm");
   await t.shot("settings-common");
   check("a common setting is kept by the server", (await api("/api/viewer-settings")).common.paper === "warm");
@@ -496,7 +509,8 @@ function tools(page) {
   // a set list's, and a piece's inside it, from their own pages
   await page.goto(`${base}/#/setlists/${setlist}`);
   await page.locator("a", { hasText: "Viewer settings" }).click();
-  await page.waitForSelector('[data-setting="paper"]');
+  await page.waitForSelector("[role=tab][data-tab-keys]");
+  await reveal(page, "paper");
   // The second is chosen before a slow server has answered the first.
   await page.route("**/api/viewer-settings/**", async (route) => { await new Promise((r) => setTimeout(r, 600)); await route.continue(); });
   await pick("paper", "White");
@@ -507,7 +521,8 @@ function tools(page) {
   await t.shot("settings-set-list");
   await page.goto(`${base}/#/library`);
   await page.locator(`a[href="#/settings/piece/${own}"]`).click();
-  await page.waitForSelector('[data-setting="paper"]');
+  await page.waitForSelector("[role=tab][data-tab-keys]");
+  await reveal(page, "paper");
   await pick("paper", "Night");
   await t.shot("settings-piece-page");
   check("the piece's page says how much is its own", (await page.locator("[data-own]").getAttribute("data-own")) === "1");
@@ -624,6 +639,8 @@ function tools(page) {
 
   // where the headings are put: a preset for everything, one text moved, and a piece left as printed
   await page.goto(`${base}/#/settings`);
+  await page.waitForSelector("#viewer [role=tab]");
+  await reveal(page, "atTitle", "#viewer");
   const head = page.locator("[data-head-preview]");
   await head.waitFor();
   check("the head is shown as it will be drawn, as printed to begin with", (await head.getAttribute("data-placed")) === "false" && (await head.getAttribute("data-lines")) === "2");
@@ -833,11 +850,13 @@ for (const [name, options] of [
   await page.locator('.sheet [aria-label="Close this panel"]').tap();
   if (name.startsWith("phone")) {
     await page.goto(`${base}/#/settings`);
-    await page.waitForSelector('#viewer [data-setting="paper"]');
+    await page.waitForSelector("#viewer [role=tab]");
+    await reveal(page, "paper", "#viewer");
     await page.locator("#viewer").scrollIntoViewIfNeeded();
     await t.shot(`${name}-settings-viewer`);
     const small = await page.locator("#viewer .seg button, #viewer .back, #viewer input").evaluateAll((els) => Math.min(...els.map((el) => el.getBoundingClientRect().height).filter((v) => v > 0)));
-    check(`${name}: every control of the viewer's settings is at least 40 px high`, small >= 40, `smallest ${small.toFixed(0)} px`);
+    // house style 6.4: on a touch screen every control is at least --h-nav (38) tall
+    check(`${name}: every control of the viewer's settings is at least 38 px high`, small >= 38, `smallest ${small.toFixed(0)} px`);
     await t.open(`piece/${piece}/play`);
     await page.waitForTimeout(400);
   }

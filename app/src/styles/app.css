@@ -58,12 +58,22 @@ h1 { font-size: var(--text-page); font-weight: 600; color: var(--text-strong); m
 .field:focus { outline: none; box-shadow: 0 0 0 2px var(--accent-ring); }
 label.stack { display: flex; flex-direction: column; gap: 6px; font-size: var(--text-control); color: var(--text-muted); }
 
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 2px; gap: 2px; }
+/* Segmented control (house style 7.9), one size for the whole app: the box is
+   as tall as a button (each segment that less the 1 px edge and 2 px padding
+   above and below, so a wrapped second line is as tall as the first), and as
+   a nav row on a touch screen.  A page sets how segments share the width,
+   never their height, padding or type; only the viewer's bar sets bigger ones
+   (`.seg.big`).  On a popover fill the container sets
+   `--selected-fill: var(--popover-selected)` (house style 2.2). */
+.seg { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 2px; gap: 2px; }
 .seg button {
-  border: 0; background: transparent; padding: 3px 10px; border-radius: 4px;
-  font: var(--text-small) var(--font-ui); color: var(--text-muted); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s1);
+  min-height: calc(var(--h-button) - 6px); padding: 0 var(--pad-seg); border: 0; border-radius: calc(var(--r-ctl) - 1px);
+  background: transparent; font: var(--text-small) var(--font-ui); color: var(--text-muted); cursor: pointer;
 }
-.seg button.on { background: var(--control); color: var(--text-strong); }
+:where(html.tablet) .seg button { min-height: calc(var(--h-nav) - 6px); }
+.seg button.on { background: var(--selected-fill, var(--control)); color: var(--text-strong); }
+.seg button:disabled { opacity: .45; cursor: not-allowed; }
 
 .badge { display: inline-block; font-size: var(--text-tiny); padding: 1px 6px; border-radius: var(--r-tight); background: var(--control); color: var(--text-muted); }
 .badge.caution { background: var(--caution-bg); color: var(--caution); }

@@ -120,6 +120,8 @@
   .over { position: fixed; inset: 0 0 auto 0; z-index: 5; padding-top: env(safe-area-inset-top); }
   .shell { height: 100%; display: flex; flex-direction: column; }
   .body { flex: 1; display: flex; min-height: 0; }
-  .content { flex: 1; overflow: auto; padding: var(--s5); min-width: 0; }
-  @media (max-width: 1023px) { .content { padding: var(--s4); } }
+  /* --stick-top: where a sticky head inside sticks, over the padding, so
+     nothing scrolls past above it (the viewer settings' tabs). */
+  .content { flex: 1; overflow: auto; padding: var(--s5); min-width: 0; --stick-top: calc(-1 * var(--s5)); }
+  @media (max-width: 1023px) { .content { padding: var(--s4); --stick-top: calc(-1 * var(--s4)); } }
 </style>
