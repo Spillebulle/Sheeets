@@ -14770,3 +14770,212 @@ pages of the cut-short run nothing of this round was written or said.
 - glockenspiel-03's bars 7 (a clef the drawing is not sure of) and 31 (a key
   signature it could not read), and xylophone-02's bar 24.
 
+## The owner's backup as a measuring set (2026-12-08)
+
+The owner's rule for this work: "the goal is permanent ingest improvement,
+not per part fixes." So a set from the owner's own library, with a part of
+it held out, to find classes of fault on one side and to check on the other
+that a fix made for them generalises.
+
+**What the set is.** The owner's MobileSheets backup of 2026-12-07: 164
+songs, each a PDF, 1,701 pages in all. Most of those pages are other
+players' parts: a song is often a page or two of a book of every part
+(`SongFile.page_order`). A piece here is a song as MobileSheets shows it,
+its pages cut out of the PDF with PyMuPDF (`insert_pdf`, so the drawing is
+kept): **164 pieces, 456 pages**, `bk-001` to `bk-164`. Copyright and
+private: the PDFs, readings and caches are in `D:\sheeets-work\backup-set\`
+(never committed); the map from id to title is only in the private
+`fleet/backup-set.md`. Almost all is percussion (parts named percussion,
+timpani, mallets, drum kit), with a few choir parts, conductor's pages and
+one text document. 74 pieces carry the owner's markings in MobileSheets;
+they are not in the PDF and do not matter here.
+
+**Classes** (`tools/backup_set.py`, `page_class`, every page, not page 1
+alone), from what PyMuPDF counts on a page: drawing paths
+(`get_cdrawings`), characters (`get_texttrace`) and the largest picture's
+share of the page (`get_image_info`):
+
+| class | rule | pieces | pages |
+|---|---|---|---|
+| drawn | 150 paths or more, no picture over half the page | 82 | 305 |
+| font-drawn | fewer paths, 150 characters or more (heads, stems and beams in a music font) | 9 | 12 |
+| scan | a picture over half the page, little drawn on it | 73 | 139 |
+| mixed | pages of two classes, or music drawn over a picture | 0 | 0 |
+
+"Drawn" pages are notation programs' PDFs; most draw the heads with a music
+font and the lines as paths (Finale's Maestro, Sibelius's Opus, and others).
+The 8 that the first look called "drawn with images too" carry a small
+picture (a logo) and are drawn here. No piece mixes classes.
+
+**The split** (`split`, seed 20261208): by work, so every part of one work,
+and every song cut from one book, is on one side; stratified by class and
+instrument family, the works of each stratum shuffled and dealt in turn with
+the count carried across strata so that small strata still come to a third.
+Works the reading has been tuned on (the owner's two parts of rounds 1-5,
+their sister parts, and the fleet's pieces that are in the library: nine
+works, 17 pieces) are always on the finding side.
+
+| side | pieces | pages | works | drawn / font-drawn / scan |
+|---|---|---|---|---|
+| finding | 113 | 360 | 68 | 51 / 6 / 56 |
+| held out | 51 | 96 | 30 | 31 / 3 / 17 |
+
+The held-out side is a third of the pieces and a quarter of the pages (the
+seen works are long). `manifest.json` in the set folder has every piece's
+side, class, family, page counts and the counts each class came from.
+Held-out readings are looked at as totals only.
+
+**How it is read.** As the server reads (`server/worker.py`): `sheeets
+transcribe` with no `--thorough`, three preparations, Copisteria twice
+(its second reading with the small detector), Audiveris only where
+Copisteria reads nothing; no preview. Copisteria on the RTX 3080
+(`SHEEETS_COPISTERIA=copisteria-gpu`) for the whole set, never the CPU.
+Each piece in its own process, one page at a time (`--jobs 1`), one piece at
+a time, smallest first; work folders kept (`work\bk-NNN`, with `--reuse`
+a later round reads nothing again that it has not changed).
+
+**How it is scored** (`backup_set.py score`): every measure of the reading
+held against the PDF's own drawing exactly as
+`two_engines.held_against_drawing` does it (`confirm.check`): agrees,
+differs, or could not be checked (with `confirm`'s reason). A measure no
+printed bar is given to (the page and the file could not be lined up) is
+counted apart as "not lined up", with what the drawing's staff finder saw
+on that page. Notes: the heads drawn in the bars read off the drawing, and
+of them those in bars that agree.
+
+**Reading time.** Copisteria on the card takes 13 s a page alone; a whole
+piece as the server reads it took 53 s a page on average over the first 44
+pieces (68 pages, 3,574 s), 22 to 140 s a one-page piece, with the
+processor at 85-96 % from round 6's runs alongside. Two pieces at once were
+slower than one after the other (121-142 s against 34-67 s a piece): the
+card sat idle and the processor was the limit. The machine had first to be
+given memory: 96 workers of a session of 3 December, their parent gone, held
+51 GB of commit, C: was full so the paging file could not grow, and
+Copisteria on the card stopped with "WinError 1455, the paging file is too
+small" or a CUDA "out of memory" with 8 GB of the card free. The page then
+went to Audiveris alone, another reading than the set's; such runs were
+thrown away. `backup_set.py read` now waits for 12 GB of commit before each
+piece and discards and repeats a run whose log shows the machine failed it.
+
+**Baseline, finding side, drawn and font-drawn, as far as read**
+(`scores\baseline-partial-finding.json`; 44 of the 57 pieces, 68 of 249
+pages: the pieces are read smallest first, so the 13 left are the long ones,
+181 pages, among them one of 90):
+
+| | measures |
+|---|---|
+| agrees with the drawing | 1,971 (42 %) |
+| differs | 31 |
+| could not be checked | 356 |
+| not lined up (no printed bar given to it) | 2,302 (49 %) |
+| in all | 4,660 |
+
+Heads drawn in the bars read off the drawing: 5,842, of which 5,503 in bars
+that agree. Open doubts: 1,065 (388 `second-reading-differs`, 214
+`notehead-differs`, 71 `missing-bars`, 69 `repeat-sign-unread`, 57
+`bar-count`). Only 14 of the 68 drawn pages were lined up whole.
+
+So on the owner's own library **half of every drawn piece is never held
+against its drawing**, and everything that goes by the drawing's bars (the
+bars written as drawn, the signs, the ties, the rest counts held against the
+drawing, the check itself) is off on that half. The engraved sets of rounds
+1-5 never showed this: they are LilyPond's and Verovio's pages, and almost
+every one lined up.
+
+**Fault classes, finding side, ranked by measures** (each page not lined up
+counted once, under the first cause that applies, in the order of the
+table's notes; ids are pieces, `pN` the piece's page):
+
+| # | class | measures | pages | pieces | examples |
+|---|---|---|---|---|---|
+| 1 | a staff carrying a multi-bar rest has no barline found | 887 | 11 | 9 | bk-021 p1, bk-043 p1, bk-061 p1-2, bk-002, bk-060, bk-101, bk-104 p2 |
+| 2 | a five-line staff taken as five one-line staves | 542 | 10 | 9 | bk-011 p1, bk-001, bk-003, bk-058, bk-064 p1-2, bk-065, bk-152 |
+| 3 | a multi-bar rest's count not read in the drawing (no digits learnt) | 389 | 12 | 12 | bk-023 p1, bk-039, bk-082, bk-088 p3, bk-089-093 |
+| 4 | a page of one-line staves only: no staff found | 191 | 5 | 4 | bk-062 p1, bk-119, bk-152 p2, bk-154 p1-2 |
+| 5 | bars differ for another reason (counts read, totals not equal) | 186 | 12 | 7 | bk-019 p1-2, bk-032, bk-054, bk-056 p1-3 |
+| 6 | the music drawn as outlines, no characters at all: nothing read | 58 | 1 | 1 | bk-040 |
+| 7 | a short extra staff (an ossia or cue line) counted as a line | 16 | 2 | 2 | bk-030 p1, bk-102 p2 |
+
+1. *The rest's end ticks taken for barlines* (`ruled.barlines`). A
+   multi-bar rest's bar ends in two short upright ticks, as tall as a staff
+   and thinner than the barlines (0.39 pt against 0.60 on bk-021). The
+   stem test in `barlines` sees the page's commonest upright width (0.60:
+   the other staves' barlines and the stems) and, because this staff "has
+   another thin one", keeps only the thin ones, the ticks; the next filter
+   then drops the ticks for standing at the ends of the thick bar. The staff
+   is left with no barline and `ruled.read` drops the line, so the whole
+   page's bars and the file's no longer agree. Every staff with a rest on
+   bk-021 lost all its barlines (8 tall uprights each, 0 kept).
+2. *The thick bar splits the staff's rows* (`ruled.staves`). Finale draws
+   a multi-bar rest's bar as a stroke 2.88 pt wide whose centre is 0.24 pt
+   below the middle line. Rows are joined only within 0.15 pt, so the
+   middle line becomes two rows, no five rows are evenly spaced, and each of
+   the five lines is then taken as a one-line staff (bk-011: 21 staves found
+   on a page of 9).
+3. *No digits learnt* (`ruled.digits`). On 23 of the 44 pieces the drawing
+   knows three digits or fewer (none on bk-023, Sibelius's Opus font, and
+   bk-040); a rest's number is then not read (`Bar.count` None) and no line
+   holding a multi-bar rest can be lined up.
+4. *No five-line staff on the page.* `ruled.staves` adds one-line staves
+   only beside a five-line one (`if not out: return []`); a part on one line
+   throughout (a clap stack, a tambourine) gets none.
+
+Classes 1 to 3 are all the multi-bar rest, and between them 1,818 of the
+2,302 measures not lined up. They are in the drawing's reading
+(`ruled.py`), not in the engine.
+
+Within the bars that were lined up, **could not be checked** (356):
+
+| reason | bars |
+|---|---|
+| the clef is not certain | 138 |
+| a character that has no name | 92 |
+| a sign that changes what is played | 33 |
+| the line is played an octave from where it is written | 24 |
+| an accidental under a percussion clef | 24 |
+| the key signature is not certain | 21 |
+| others (voices not told apart, a tied note no sign explains, ...) | 24 |
+
+A character with no name stops its bar and makes the clef unknown for the
+rest of the line (`confirm.read_bar`), so the first two rows are mostly one
+fault (bk-089: 20 bars of "clef not certain" after 3 unnamed characters).
+The 24 "octave" bars are bk-030's vibraphone pedal marks: Copisteria's
+detector boxes "Ped.__|" as `octave_8b` and `confirm._ottava` then takes
+every line with one for an 8vb line.
+
+**Differs** (31 bars, the reading's faults where the drawing could judge):
+rests in the bar 18 (bk-019 bars 55-63, 128: the reading's voice 1 holds a
+visible half rest and a hidden one where the page draws one; bk-060 bars
+105, 129), heads in the bar 9 (bk-060 bars 109, 114, 138 a head short;
+bk-103 bars 11, 17; bk-003 bars 30-31 heads too many), a bar's rest for a
+half rest 3 (bk-019 88, bk-032 43, bk-060 140), a value 1 (bk-032 42).
+
+**Duplicates.** bk-089 and bk-091 have the same page content (two songs on
+one page); bk-090 reads the same. bk-017 and bk-046 likewise, held out.
+Each pair is one work and on one side; the figures count both.
+
+**Not yet read when this was written** (21:10, the reading still running
+detached, `D:\sheeets-work\backup-set\scripts\chain.ps1`, logs
+`read-finding.log`, `read-scans.log`, `read-heldout.log`): the 13 long
+finding pieces (181 pages, about 2.3 hours at the rate above), then the scan
+sample (15 finding scans, 31 pages: bk-005, 015, 020, 022, 028, 029, 035,
+041, 072, 077, 086, 107, 117, 139, 146), then the held-out drawn pieces (34,
+68 pages). To finish the figures:
+
+    python -I tools/backup_set.py score  --set D:/sheeets-work/backup-set --side finding
+    python -I tools/backup_set.py score  --set D:/sheeets-work/backup-set --side held-out
+    python -I tools/backup_set.py robust --set D:/sheeets-work/backup-set --side finding --classes scan \
+        --only bk-005,bk-015,bk-020,bk-022,bk-028,bk-029,bk-035,bk-041,bk-072,bk-077,bk-086,bk-107,bk-117,bk-139,bk-146
+
+`score` on the held-out side prints totals only. A round that changes the
+reading keeps the work folders (`--reuse`) and writes its readings to a copy
+of `read\`, never over the baseline's.
+
+**For round 7.** The largest class by far is the multi-bar rest in the
+drawing's reading: fix classes 1-3 in `ruled.py` (the thin ticks at a rest's
+ends are not the barlines; a thick stroke on the middle line is not a row of
+the staff; digits of a font learnt from the time signatures and bar numbers
+the page draws), measure on this set's finding side by the measures lined
+up, the agreeing bars and the notes in them, and only then on the held-out
+side, where nothing has been looked at but totals. Then the unnamed
+character that stops the rest of its line, and "Ped." taken for 8vb.

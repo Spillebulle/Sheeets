@@ -528,7 +528,7 @@ def score_piece(root: Path, pid: str) -> dict | None:
             lines = len({id(one.line) for one in mine})
             rows = len(confirm._file_lines(first, span.first_measure, span.measures))
             bars = sum(one.count or 0 for one in mine)
-            layer = layers[span.page]
+            layer = confirm._apart(layers[span.page], len(staves))    # as `confirm._lines` sees it
             found = ruled.staves(layer, span.page)
             ys = sorted(f.y for f in found)
             # A five-line staff taken as five one-line staves: neighbours a
@@ -543,11 +543,18 @@ def score_piece(root: Path, pid: str) -> dict | None:
                            "staves": len(found),
                            "staves_with_bars": sum(1 for f in found if ruled.barlines(layer, f)),
                            "one_line_neighbours": split, "rest_lines_without_bars": rest_lines,
+                           # bars whose count the drawing could not read (a rest's number, mostly)
+                           "unread_counts": sum(1 for one in mine
+                                                if one.bar is not None and one.bar.count is None),
                            "bars_drawn": bars, "measures": span.measures, "given": given,
                            "why": ("whole" if given >= span.measures else
+                                   # confirm.read gives nothing where `learn` finds no music font
+                                   "no music font learnt" if not printed else
                                    "no staff found" if not lines and not found else
-                                   "more staves found than the file has lines" if len(found) > rows else
-                                   "fewer staves found than the file has lines" if len(found) < rows else
+                                   "more staves found than the file has lines"
+                                   if len(found) > rows * len(staves) else
+                                   "fewer staves found than the file has lines"
+                                   if len(found) < rows * len(staves) else
                                    "staves without barlines" if lines != rows else
                                    "bars differ" if bars != span.measures else "part")})
         for row, bars in printed.items():
@@ -571,6 +578,9 @@ def score_piece(root: Path, pid: str) -> dict | None:
         "not_lined_up": max(0, on_drawn - len(verdicts)),
         "notes_drawn": drawn_heads, "notes_in_agreeing_bars": agreeing_heads,
         "open_doubts": len(opened),
+        # characters the drawing knows as digits (time signatures, rest counts, bar numbers)
+        "digits_known": len(ruled.digits(layers, boxes)) if layers else 0,
+        "doubt_kinds": dict(Counter(d["kind"] for d in opened)),
         "faults": [{"bar": number(v), "staff": v.staff, "page": v.page, "class": fault_of(v.why),
                     "why": v.why[:2]} for v in differs],
         "reasons": dict(Counter(reason_of(v.why) for v in unchecked)),
@@ -621,6 +631,10 @@ def summarise(rows: list[dict], faults: bool) -> None:
           f"measures not lined up); with a multi-bar rest's staff and no barline: {len(rests)} pages in "
           f"{len({i for i, _ in rests})} pieces ({sum(p['rest_lines_without_bars'] for _, p in rests)} staves, "
           f"{sum(p['measures'] - p['given'] for _, p in rests)} measures not lined up)")
+    unread = [(i, p) for i, p in pages if p.get("unread_counts") and p["why"] != "whole"]
+    print(f"  pages not lined up whole with a bar whose count the drawing could not read: {len(unread)} "
+          f"in {len({i for i, _ in unread})} pieces ({sum(p['unread_counts'] for _, p in unread)} bars, "
+          f"{sum(p['measures'] - p['given'] for _, p in unread)} measures not lined up)")
     if not faults:
         return
     by: Counter = Counter()
@@ -642,6 +656,15 @@ def summarise(rows: list[dict], faults: bool) -> None:
     print("  unchecked, why:")
     for why, n in reasons.most_common(15):
         print(f"    {n:5d}  {why}")
+    kinds: Counter = Counter()
+    holders: dict[str, set] = defaultdict(set)
+    for r in good:
+        kinds.update(r.get("doubt_kinds", {}))
+        for k in r.get("doubt_kinds", {}):
+            holders[k].add(r["id"])
+    print("  open doubts by kind (pieces):")
+    for kind, n in kinds.most_common(15):
+        print(f"    {n:5d}  {kind} ({len(holders[kind])})")
 
 
 def robust(args) -> int:
