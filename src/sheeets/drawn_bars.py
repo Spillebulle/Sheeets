@@ -865,6 +865,44 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             if (empty or one.bar.count > 1) and not notes and _silent(measure):
                 silent.append(measure)
             over = [p for p in placed if p.index == index]
+            if len(over) > 1 and _silent(measure) and all(_rest_only(p, classes) for p in over) \
+                    and int(measure.findtext("attributes/measure-style/multiple-rest") or 1) == 1:
+                # Printed bars of rest only, the first engine's one bar of rest
+                # for all of them (a rest of 2, a change of time, a rest of 3):
+                # cut where the barlines are drawn, each its own count.
+                held_metre, groups_of = metre or in_force[index], []
+                for p in over:
+                    held_metre = metres.get(id(p.bar)) or held_metre
+                    groups_of.append((p, held_metre, _ticks_of(held_metre or (4, 4), step)))
+                if all(t is not None for _p, _m, t in groups_of):
+                    _to_rest(measure, groups_of[0][2])
+                    fresh, firsts = [], [measure]
+                    for k, (p, held_metre, t) in enumerate(groups_of):
+                        mine = [measure] if k == 0 else []
+                        mine += [_rest_bar(t) for _ in range(p.bar.count - len(mine))]
+                        if k:
+                            mark(mine[0])
+                            firsts.append(mine[0])
+                        if p.bar.count > 1:
+                            _set_count(mine[0], p.bar.count)
+                        for m in mine:
+                            if held_metre:
+                                want[id(m)] = held_metre
+                        if p.bar.metre:
+                            shown.add(id(mine[0]))
+                        of_bar[id(p.bar)] = mine[0]
+                        fresh += mine[1:] if k == 0 else mine
+                    _close_after(measure, fresh[-1])
+                    put(fresh, index + 1)
+                    short[id(measure)] = [measure, *fresh]
+                    counts = ", ".join(str(p.bar.count) for p in over)
+                    doubts.append(_bar_fields(
+                        line.page, part, measure, KIND,
+                        f"the original draws {len(over)} bars of rest here, in {where} (rests of "
+                        f"{counts} bar(s)), and the reading held them as one bar of rest: cut where the "
+                        "barlines are drawn, each with the count drawn over it.  The bar numbers the "
+                        "original prints add up with it", CUT))
+                    continue
             if len(over) > 1:
                 cut = _cut(measure, over, metres, divisions[index], classes)
                 if cut is None:
@@ -1095,6 +1133,17 @@ def _no_repeat(measure: ET.Element, placed: Placed, layer: vector.Layer,
     for barline in opening:
         measure.remove(barline)
     return True
+
+
+def _rest_only(placed: Placed, classes: Mapping[ruled.Key, str]) -> bool:
+    """A printed bar that holds no note: a rest of several bars, or one whole
+    bar's rest."""
+    if _notes_drawn(placed.bar, classes):
+        return False
+    rests = [g for g in placed.bar.glyphs if classes.get(g.key, "").startswith(("rest", "mRest"))]
+    if placed.bar.count > 1:
+        return all(classes[g.key].startswith(("rest_whole", "mRest")) for g in rests)
+    return len(rests) == 1 and classes[rests[0].key].startswith(("rest_whole", "mRest"))
 
 
 def _cut(measure: ET.Element, over: Sequence[Placed], metres: Mapping[int, tuple[int, int]],

@@ -293,6 +293,66 @@ def test_a_number_that_does_not_count_the_notes_under_it_changes_nothing(number,
     assert ET.tostring(measure(tree, 2)) == before
 
 
+def test_seven_eighths_that_fill_three_quarters_are_seven_in_the_time_of_six():
+    """The owner's second percussion part: a bar of seven beamed eighths under
+    a 7 where the usual 7:4 leaves the bar short.  It was left unread and the
+    file kept the first engine's triplets."""
+    page = Score()
+
+    def bar(x, y):
+        stems = page.beamed(x + 40, y, ["eighth"] * 7, 26.0)
+        page.figure((stems[0] + stems[-1]) / 2, y, 7)
+        page.silent(x + 250, y, "quarter")
+
+    page.build(bar)
+    tree = score(note("eighth", length=16) * 6 + note("eighth", length=24) + rest("quarter"))
+    write(page, tree)
+    now = measure(tree, 2).findall("note")
+    assert {(n.findtext("time-modification/actual-notes"),
+             n.findtext("time-modification/normal-notes")) for n in now[:7]} == {("7", "6")}
+    assert sum(length for _at, length in events(tree, 2)) == pytest.approx(3)
+
+
+def test_five_quarters_in_a_bracket_that_fill_three_quarters_are_five_in_the_time_of_three():
+    page = Score()
+
+    def bar(x, y):
+        for k in range(5):
+            page.note(x + 40 + 34 * k, y)
+        a, b = x + 40, x + 40 + 34 * 4 + 16
+        middle, at = (a + b) / 2, y - 5 * SPACE - 0.35 * 28
+        page.layer.strokes += [vector.Stroke(a, at, middle - 12, at, 1.0),
+                               vector.Stroke(middle + 12, at, b, at, 1.0)]
+        page.figure(middle, y, 5)
+        page.silent(x + 250, y, "quarter")
+
+    page.build(bar)
+    tree = score(note(length=32) * 3 + note(length=24) * 2 + rest("quarter"))
+    write(page, tree)
+    now = measure(tree, 2).findall("note")
+    assert {(n.findtext("time-modification/actual-notes"),
+             n.findtext("time-modification/normal-notes")) for n in now[:5]} == {("5", "3")}
+
+
+def test_a_number_over_part_of_a_beam_is_not_given_another_span():
+    """Five of six beamed sixteenths under a 5 would fill the bar as 5:3 with
+    the sixth plain; a group given a span other than the usual one has to be
+    all that its beam ties."""
+    page = Score()
+
+    def bar(x, y):
+        stems = page.beamed(x + 60, y, ["16th"] * 6, 22.0)
+        page.figure((stems[0] + stems[4]) / 2, y, 5)
+        page.silent(x + 200, y, "quarter")
+        page.silent(x + 250, y, "half")
+
+    page.build(bar)
+    tree = score(note("16th", length=12) * 6 + rest("quarter") + rest("half"))
+    before = ET.tostring(measure(tree, 2))
+    write(page, tree)
+    assert ET.tostring(measure(tree, 2)) == before
+
+
 def test_a_head_no_reading_holds_is_written_where_the_bar_is_whole_with_it():
     page = Score()
     page.build(group(page, 5, unread=(3,)))

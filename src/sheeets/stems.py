@@ -39,6 +39,11 @@ VALUES = ("long", "breve", "whole", "half", "quarter", "eighth", "16th", "32nd",
           "256th")
 LENGTH = {name: Fraction(16) / 2 ** k for k, name in enumerate(VALUES)}
 NORMAL = {3: 2, 5: 4, 6: 4, 7: 4, 9: 8, 10: 8, 11: 8, 12: 8}
+# The other spans a number is printed over, where the bar leaves no room for
+# the usual one: five quarters in a bar of 3/4 are 5:3, seven eighths in 3/4
+# are 7:6, a 2 or a 4 in compound time is 2:3, 4:3 or 4:6.  Tried only where
+# no way with the usual counts fills the bar (`bar_of`).
+OTHER = {2: (3,), 4: (3, 6), 5: (3, 6), 7: (6, 8), 9: (6,)}
 
 
 @dataclass
@@ -384,28 +389,42 @@ def _bracket(st: Staff, middle: float, y: float, size: float) -> tuple[float, fl
     return left[0].x0, right[0].x1
 
 
-def _unit(number: int, run: Sequence[Column]) -> str | None:
+def _unit(number: int, run: Sequence[Column], loose: bool = False) -> str | None:
     """The value a tuplet of this number has `number` of, where these are its
-    notes: one of each, or under a 3 notes that come to three of one."""
+    notes: one of each, or under a 3 notes that come to three of one.
+    `loose`: under any number, notes that come to that many of one value (a
+    quarter and three eighths under a 5)."""
     whole = sum((LENGTH[c.value] * (2 - Fraction(1, 2 ** c.dots)) for c in run), Fraction(0))
     if len(run) == number and len({(c.value, c.dots) for c in run}) == 1 and not run[0].dots:
         return run[0].value
-    if number != 3 or len(run) < 2:
+    if (number != 3 and not loose) or len(run) < 2 or len(run) > number:
         return None
-    return next((name for name, length in LENGTH.items() if 3 * length == whole), None)
+    return next((name for name, length in LENGTH.items() if number * length == whole), None)
 
 
-def _spans(st: Staff, cols: Sequence[Column], number: int, middle: float, y: float, size: float
-           ) -> tuple[list[tuple[int, int, str]], bool]:
+def _whole_beam(cols: Sequence[Column], at: Sequence[int], i: int, j: int) -> bool:
+    """The notes a run of beams ties are exactly these: the beam begins at the
+    first and ends at the last."""
+    before = next((cols[k] for k in reversed(at[:i]) if cols[k].rest is None), None)
+    after = next((cols[k] for k in at[j + 1:] if cols[k].rest is None), None)
+    first = next((cols[k] for k in at[i:j + 1] if cols[k].rest is None), None)
+    last = next((cols[k] for k in reversed(at[i:j + 1]) if cols[k].rest is None), None)
+    return not (before is not None and first is not None and _joined(before, first)) \
+        and not (after is not None and last is not None and _joined(last, after))
+
+
+def _spans(st: Staff, cols: Sequence[Column], number: int, middle: float, y: float, size: float,
+           loose: bool = False) -> tuple[list[tuple[int, int, str]], bool]:
     """(the runs of columns a tuplet number can stand for, whether it has a
-    bracket)."""
+    bracket).  `loose` (`_unit`): a group of mixed values, and then one under a
+    beam has to be the whole of what the beam ties."""
     space = st.line.space
     at = [k for k, c in enumerate(cols) if not c.grace]
     ends = _bracket(st, middle, y, size)
     out = []
     for i, j in itertools.combinations(range(len(at)), 2):
         run = [cols[k] for k in at[i:j + 1]]
-        unit = _unit(number, run)
+        unit = _unit(number, run, loose)
         if unit is None:
             continue
         a, b = run[0], run[-1]
@@ -418,6 +437,8 @@ def _spans(st: Staff, cols: Sequence[Column], number: int, middle: float, y: flo
             sounding = [c for c in run if c.rest is None]
             if len(sounding) < 2 or any(not _joined(p, q)
                                         for p, q in zip(sounding, sounding[1:])):
+                continue
+            if loose and not _whole_beam(cols, at, i, j):
                 continue
             stems = [c.stem.x0 if c.stem is not None else c.x for c in (a, b)]
             if min(abs(middle - (a.x + b.x) / 2), abs(middle - sum(stems) / 2)) > 0.9 * space:
@@ -434,32 +455,44 @@ def bar_of(st: Staff, bar: ruled.Bar, signs: Signs, metre: tuple[int, int],
     if not cols:
         return None
     want = Fraction(metre[0] * 4, metre[1])
-    ways: list[list[tuple[int, int, str, int, bool, bool]]] = [[]]
-    for number, middle, y, tight in _runs(st, bar, signs):
-        if tight or number not in NORMAL:
-            return None
-        found, bracket = _spans(st, cols, number, middle, y, signs.size)
-        ways = [[*way, (i, j, unit, number, bracket, y < st.line.y)]
-                for way in ways for i, j, unit in found
-                if all(j < a or i > b for a, b, *_rest in way)]
-        if not 0 < len(ways) <= 64:
-            return None
+    runs = _runs(st, bar, signs)
+    if any(tight or (number not in NORMAL and number not in OTHER)
+           for number, _m, _y, tight in runs):
+        return None
 
     def length(way) -> Fraction:
-        ratio = {k: Fraction(NORMAL[number], number)
-                 for i, j, _u, number, _b, _a in way for k in range(i, j + 1)}
+        ratio = {k: Fraction(normal, number)
+                 for i, j, _u, number, normal, _b, _a in way for k in range(i, j + 1)}
         return sum((c.length * ratio.get(k, 1) for k, c in enumerate(cols)), Fraction(0))
 
-    ways = [way for way in ways if length(way) == want]
-    if len(ways) != 1:
+    # First the usual count under each number, as the page is mostly written;
+    # only where no way of that fills the bar, the other spans and groups of
+    # mixed values (`OTHER`, `_unit`).  A bar the first round reads is read as
+    # it always was.
+    fitting: list = []
+    for loose in (False, True):
+        ways: list[list[tuple[int, int, str, int, int, bool, bool]]] = [[]]
+        for number, middle, y, _tight in runs:
+            normals = (*((NORMAL[number],) if number in NORMAL else ()),
+                       *(OTHER.get(number, ()) if loose else ()))
+            found, bracket = _spans(st, cols, number, middle, y, signs.size, loose)
+            ways = [[*way, (i, j, unit, number, normal, bracket, y < st.line.y)]
+                    for way in ways for i, j, unit in found for normal in normals
+                    if all(j < a or i > b for a, b, *_rest in way)]
+            if len(ways) > 64:
+                return None
+        fitting = [way for way in ways if length(way) == want]
+        if fitting or not runs:
+            break
+    if len(fitting) != 1:
         return None
     out = Bar(cols)
-    for i, j, unit, number, bracket, above in sorted(ways[0]):
+    for i, j, unit, number, normal, bracket, above in sorted(fitting[0]):
         for k in range(i, j + 1):
             if not cols[k].grace:
                 cols[k].group = len(out.groups)
-                cols[k].ratio = Fraction(NORMAL[number], number)
-        out.groups.append(Group(i, j, number, NORMAL[number], unit, bracket, above))
+                cols[k].ratio = Fraction(normal, number)
+        out.groups.append(Group(i, j, number, normal, unit, bracket, above))
     return out
 
 

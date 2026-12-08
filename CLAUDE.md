@@ -614,6 +614,19 @@ read differently, while all 90 bars they agreed on were right. So:
   at one setting and counted at a looser one: 0 false of 357 whole notes
   without one, and one stroke is never read. Do not search between the
   heads of a chord, and do not loosen `SEEN`.
+- **A reading round on the owner's second part** (2026-12-08; `NOTES.md`, "A
+  reading round"; the proofread list, private, is `fleet/perc2-findings.md`).
+  A drawn tuplet number that fills its bar at no usual ratio is read at the
+  others it is printed at (`stems.OTHER`: 5 in the time of 3 or 6, 7 in 6
+  or 8), a group without a bracket only as the whole of its beam: 7 of 7
+  bars on that part, nothing changed on the first part or two engraved sets.
+  On a drawn page a rest count read off the picture is dropped where the
+  drawn bars under the sign deny it (`rest_counts._drawing_denies`; one
+  rest of 60 that was two rests of 2 and 3), and a file bar of rest over
+  several printed rest bars is cut where they are drawn (`drawn_bars`).
+  Skipping the picture's counts on drawn pages altogether lost 11 of 27 on
+  engraved pieces; do not. A bar written as drawn keeps the fermatas its
+  rests had, over the rest the drawing puts each over (`_rest_fermatas`).
 - `--engine audiveris` (or any engine) still runs one engine as before.
 
 Where it stands at the end of 2026-11-10 (figures in `NOTES.md`, per-file

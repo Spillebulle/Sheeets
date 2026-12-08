@@ -88,3 +88,32 @@ def test_where_only_the_clef_was_wrong_the_notes_stay_as_they_are():
     found = write(a_page(), tree)
     assert pitches(tree, 3) == was
     assert [d["resolved"] for d in found] == [drawn_whole.CLEF]
+
+
+def test_a_rest_written_again_keeps_the_fermata_over_the_rest_it_is_drawn_over():
+    """The owner's second percussion part, bar 343, and the first, bar 511: a
+    fermata the drawing shows over a rest was written on the file's rest, the
+    bar was then written as drawn with new rests, and the fermata went with
+    the old one while its doubt still said it was written.  Put back by time
+    it went on the wrong rest: bar 511 was one bar of rest in the file, drawn
+    as a whole rest and a quarter rest with the fermata over the quarter."""
+    import xml.etree.ElementTree as ET
+
+    from drawn_page import DOWN, SPACE
+
+    page = a_page()
+    x = LEFT + 2 * WIDE + 90 + 50                         # the eighth rest of bar 3
+    page.sign(309, "fermata", x, TOP - 3.5 * SPACE)
+    for k in (0, 1):                                      # known: seen three times
+        page.sign(309, "fermata", LEFT + WIDE * k + 90, TOP + DOWN - 3.5 * SPACE)
+    tree = a_file(b2=[(None, "whole", {})])
+    rest = tree.getroot().findall("part/measure")[2].find("note")
+    ET.SubElement(ET.SubElement(rest, "notations"), "fermata")
+    found = write(page, tree)
+    assert [d["measure"] for d in found] == [2]
+    notes = tree.getroot().findall("part/measure")[2].findall("note")
+    assert [n.find("notations/fermata") is not None for n in notes] == [False, True, False]
+    assert notes[1].find("rest") is not None
+    tree = a_file(b2=[(None, "whole", {})])                 # none in the file: none put in
+    write(page, tree)
+    assert tree.getroot().find("part/measure[3]").find(".//fermata") is None
