@@ -2683,7 +2683,7 @@ def read_with_two_engines(
                     tree, main.pages, sign_bars, marked, forgiven))
             except Exception as exc:
                 warnings.append(f"the bar-repeat signs were not marked in the reading ({exc})")
-        main = rests_as_printed(tree, holder, main, doubts, warnings, say, stretches)
+        main = rests_as_printed(tree, holder, main, doubts, warnings, say, stretches, source)
         doubts = drawn_as_printed(tree, holder, main.pages, source, doubts, warnings, say)
         if again is not None:
             try:
@@ -3097,12 +3097,12 @@ def signs_as_drawn(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead]
 
 def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
                      doubts: list[Doubt], warnings: list[str], say,
-                     stretches: dict | None = None) -> TranscribeResult:
+                     stretches: dict | None = None, source=None) -> TranscribeResult:
     """The count over each multi-bar rest, read off the page and written in
     (`rest_counts.as_printed`, which has the rule).  After everything that
     holds a bar by its index: bars are added, every doubt keeps its bar and
     the pages' spans grow.  Returns the result with those spans."""
-    from . import rest_counts, rhythm
+    from . import drawn, noteheads, rest_counts, rhythm, ruled
 
     try:
         readings = holder / "first" / "xml"
@@ -3110,11 +3110,24 @@ def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
         was = [m.get("number") for m in part.findall("measure")] if part is not None else []
         plain = rest_counts.as_printed_pictures(readings, holder / "first" / "pages",
                                                 main.pages) if stretches else {}
+        # On a page whose PDF draws its music, a count the drawn bars under
+        # the sign deny is not taken (`rest_counts.found`).
+        drawn_lines: dict[int, list] = {}
+        if source is not None:
+            layers = drawn.layers(source, main.pages, noteheads.page_images(
+                readings, holder / "first" / "pages", main.pages))
+            if layers:
+                for line in ruled.lines_of(layers, seen_boxes(holder / "first" / "pages",
+                                                              main.pages),
+                                           [span.page for span in main.pages]):
+                    drawn_lines.setdefault(line.page, []).append(
+                        (line.y, line.space, [(bar.x0, bar.x1, bar.count) for bar in line.bars]))
         found, put = rest_counts.as_printed(
             tree, main.pages, rhythm.load(readings, holder / "first" / "pages", main.pages),
             rest_counts.images(readings, holder / "first" / "pages", main.pages),
             one_line={page: (stretches[page], plain[page]) for page in plain
-                      if page in stretches})
+                      if page in stretches},
+            drawn=drawn_lines)
     except Exception as exc:
         warnings.append(f"the multi-bar rests' counts were not read off the original ({exc})")
         return main

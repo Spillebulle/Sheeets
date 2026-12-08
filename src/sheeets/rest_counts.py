@@ -252,14 +252,47 @@ def _on_one_line(box: Sequence[float], where: tuple[float, float], stretches: Se
                for s in stretches)
 
 
+#: One line of a drawn page as `ruled` counts it, in the picture's pixels:
+#: (middle line's y, staff space, [(left, right, count) of each printed bar]),
+#: the count 1 for a bar with no number read over it, None for a number
+#: that is not known.
+DrawnLine = tuple[float, float, Sequence[tuple[float, float, "int | None"]]]
+
+
+def _drawing_denies(count: int, box: Sequence[float], lines: Sequence[DrawnLine] | None) -> bool:
+    """Whether the drawn bars under a rest's sign say its count is not
+    `count`: the sign stands over more than one printed bar (the first
+    engine ran them into one), or over one with another number drawn over
+    it.  A bar with no number read, or one not known, says nothing."""
+    if not lines:
+        return False
+    middle = (box[1] + box[3]) / 2
+    y, space, bars = min(lines, key=lambda line: abs(line[0] - middle))
+    if abs(y - middle) > 4 * space:
+        return False
+    under = [bar for bar in bars if min(bar[1], box[2]) - max(bar[0], box[0]) > 0.5 * space]
+    return len(under) > 1 or len(under) == 1 and under[0][2] not in (None, 1, count)
+
+
 def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
           pictures: Mapping, read=count_over,
-          one_line: Mapping[int, tuple[Sequence, object]] | None = None) -> list[dict]:
+          one_line: Mapping[int, tuple[Sequence, object]] | None = None,
+          drawn: Mapping[int, Sequence[DrawnLine]] | None = None) -> list[dict]:
     """Every bar the file holds as rest whose only signs on the page are rests
     of a bar or longer:
     {"page", "measure", "line" (a thick line, not a whole-bar rest), "count"
     (read over it, None where unread), "held" (the file's count, None for a
-    plain bar)}.  One part of one staff only."""
+    plain bar)}.  One part of one staff only.
+
+    `drawn` is, for a page whose PDF draws its music, its lines as the
+    drawing counts them (`ruled`; see `_drawing_denies`).  A count the drawn
+    bars under the sign deny is left out, for them to answer (`drawn_bars`):
+    two printed rests of 2 and 3 bars that the first engine ran into one bar
+    were read as one rest of 60, and the 55 bars too many kept the drawn bars
+    from being lined up at all.  Not reading the picture on a drawn page at
+    all lost 11 counts of 27 on engraved percussion, where no printed bar
+    number proves the drawing's; taking only a count drawn somewhere on the
+    page lost 2 more, rests whose number the drawing does not read."""
     staves = witness._staves(tree)
     parts = tree.getroot().findall("part")
     if len(parts) != 1 or len(staves) != 1:
@@ -306,6 +339,8 @@ def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
             opens = any(str(witness._value(t, "cls") or "").startswith("clef_") for t in tokens)                 and not (span is spans[0] and index == span.first_measure)
             if count is not None and not line and (count > BLOCK_MOST or opens):
                 count = None        # a bar number over a bar of rest, not a count
+            if count is not None and _drawing_denies(count, box, (drawn or {}).get(span.page)):
+                continue            # the drawn bars there say otherwise: theirs to answer
             out.append({"page": span.page, "measure": index, "line": line,
                         "count": count, "held": _held(measures[index])})
     return out
@@ -333,7 +368,8 @@ def _make(part: ET.Element, measure: ET.Element, count: int) -> list[ET.Element]
 
 def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                pictures: Mapping, read=count_over,
-               one_line: Mapping[int, tuple[Sequence, object]] | None = None
+               one_line: Mapping[int, tuple[Sequence, object]] | None = None,
+               drawn: Mapping[int, Sequence[DrawnLine]] | None = None
                ) -> tuple[list[dict], list[tuple[int, int]]]:
     """Write the counts read off the page into `tree`, in place.  Returns the
     doubts (their `measure` an index into the file as it now stands) and, for
@@ -341,7 +377,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     each rest lengthened, in order."""
     from . import dropped_bars
 
-    seen = found(tree, spans, readings, pictures, read, one_line)
+    seen = found(tree, spans, readings, pictures, read, one_line, drawn)
     parts = tree.getroot().findall("part")
     if len(parts) != 1 or len(witness._staves(tree)) != 1:
         return [], []

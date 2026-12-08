@@ -275,3 +275,27 @@ def test_a_rest_on_one_line_boxed_in_two_pieces_is_read_over_one_of_them():
         tree, _page(2), {1: _reading([[_head(100)], pieces])}, {1: "drawn"}, _reads({340: 2}),
         one_line={1: ([_stretch(200, 400)], "printed")})
     assert put == [(1, 1)]
+
+
+def test_on_a_drawn_page_a_count_the_drawn_bars_deny_is_not_taken():
+    """The owner's second percussion part: a rest of 2 bars and one of 3, with
+    a change of time between, run into one bar by the first engine, were read
+    off the picture as one rest of 60.  The 55 bars too many kept the drawn
+    bars, whose digits are exact, from being lined up at all.  Not reading a
+    drawn page's picture at all lost 11 counts of 27 on engraved percussion,
+    where no printed bar number proves the drawing's own, and taking only a
+    count drawn somewhere on the page lost 2 more: a bar with no number read
+    in the drawing says nothing."""
+    def run(bars, page=1):
+        tree = _score(NOTE, REST, NOTE)
+        held = len(tree.getroot().find("part").findall("measure"))
+        return rest_counts.as_printed(tree, _page(held),
+                                      {1: _reading([[_head(100)], [_sign(300)], [_head(500)]])},
+                                      {1: object()}, _reads({300: 60}),
+                                      drawn={page: [(500.0, 10.0, [(0, 200, 1)]), (120.0, 10.0, bars)]})
+    assert run([(200, 280, 2), (280, 400, 3)]) == ([], [])     # two printed bars under the sign
+    assert run([(200, 400, 4)]) == ([], [])                    # another number drawn over it
+    assert run([(200, 400, 60)])[1] == [(1, 59)]
+    assert run([(200, 400, 1)])[1] == [(1, 59)]                # no number read in the drawing
+    assert run([(200, 400, None)])[1] == [(1, 59)]             # one not known
+    assert run([(200, 280, 2), (280, 400, 3)], page=2)[1] == [(1, 59)]

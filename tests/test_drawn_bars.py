@@ -199,6 +199,30 @@ def test_two_printed_bars_the_file_ran_into_one_are_cut_at_the_barline():
     assert now[2].get("id").startswith(witness.PUT_IN) and not now[1].get("id")
 
 
+def test_two_printed_rests_the_file_ran_into_one_bar_are_cut_with_their_counts():
+    """The owner's second percussion part: a rest of 2 bars, a change to 3/4
+    and a rest of 3, which the first engine wrote as one bar of rest.  The
+    count read off the picture made it 60 bars; the drawing says 2 and 3."""
+    page = Page()
+    y = page.line(0, [4, ("thick", 2), ("thick", 3), 4], first=(4, 4))
+    page.metre(LEFT + 2 * WIDE + 20, y, 3, 4)
+    page.metre(LEFT + 3 * WIDE + 20, y, 4, 4)
+    page.line(1, [4], number=8)
+    page.line(2, [4], number=9)
+    heads = [k for k, t in enumerate(page.tokens) if t["cls"]["v"] == "measure"]
+    del page.tokens[heads[2] - 1:heads[2] + 1]
+    tree = score([FOUR, rest() + CLOSED, FOUR], [FOUR], [FOUR])
+    written = write(page, tree)
+    now = measures(tree)
+    assert [m.get("number") for m in now] == [str(k) for k in range(1, 10)]
+    assert [m.findtext("attributes/measure-style/multiple-rest") for m in now[:7]] == [
+        None, "2", None, "3", None, None, None]
+    assert now[3].findtext("attributes/time/beats") == "3"
+    assert now[6].findtext("attributes/time/beats") == "4"
+    assert now[5].find("barline") is not None and now[1].find("barline") is None
+    assert len(said(written, drawn_bars.CUT)) == 1
+
+
 def test_a_bar_is_written_at_its_printed_values_under_the_metre_drawn():
     """Every bar of a passage in changing metres was filled up to 4/4 with
     rests and gaps the page does not print."""
