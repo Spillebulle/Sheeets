@@ -56,6 +56,8 @@ _MIDDLE = {"G2": 4 * 7 + 6, "percussion": 4 * 7 + 6, "F4": 3 * 7 + 1, "F3": 3 * 
 _OCTAVES = ("8", "15", "22")
 _ONE_LINE = 4 * 7 + 2                       # E4, where `one_line` writes the one line
 _ALTER = {"sharp": 1, "flat": -1, "natural": 0, "dsharp": 2, "dflat": -2}
+#: Of the size of the page's heads: a small head, a grace note's or another player's.
+_CUE = 0.85
 _VALUES = ("quarter", "eighth", "16th", "32nd", "64th", "128th")
 # Signs that change what a bar sounds and are not read here.
 _CHANGES = ("octave", "mRpt", "multiRpt", "fTrem", "gliss")
@@ -477,7 +479,7 @@ def _heads(bar: ruled.Bar, line: ruled.Line, marks: Sequence[vector.Glyph], sign
         place = round(steps)
         if abs(steps - place) > 0.3:
             raise Unsure("a head stands between a line and a space")
-        out.append(Head(mark, place, kind, mark.size < 0.85 * signs.size))
+        out.append(Head(mark, place, kind, mark.size < _CUE * signs.size))
     if out and all(head.small for head in out):
         # Nothing for them to be grace notes to: a passage set in small heads
         # (a whole publisher's percussion staff is, 2026-12-04) or another player's
@@ -724,7 +726,11 @@ def _alters(heads: list[Head], accidentals: list[vector.Glyph], signs: Signs, ke
     held: dict[tuple[str, int], int] = {}
     for head in sorted(heads, key=lambda h: h.x):
         if head.clef == "percussion":
-            if head.accidental is not None:
+            # Another player's notes, small, may be a pitched instrument's on
+            # the percussion staff: the owner's second part draws a
+            # glockenspiel's E flat there (bar 349).  The sign is kept and
+            # drawn; what sounds is the staff's place.
+            if head.accidental is not None and head.mark.size >= _CUE * signs.size:
                 raise Unsure("an accidental under a percussion clef")
             head.alter = 0
             continue
@@ -770,7 +776,7 @@ def _is_cue(page: DrawnBar, signs: Signs) -> bool:
     """Another player's notes: small ones, over the whole rest of this one."""
     heads = [h for e in page.events for h in e.heads]
     return bool(heads) and any(map(_silent, page.events)) and all(
-        h.mark.size < 0.85 * signs.size for h in heads)
+        h.mark.size < _CUE * signs.size for h in heads)
 
 
 def _in_word(mark: vector.Glyph, layer: vector.Layer) -> bool:
@@ -1637,11 +1643,78 @@ def _given(lines: Sequence[ruled.Line], held: Sequence[FileBar], part: ET.Elemen
     if whole:
         return whole
     rows = _file_lines(part, span.first_measure, span.measures)
-    if len(rows) != len(lines):
-        return {}
     out = {}
+    if len(rows) != len(lines):
+        # A line whose staff was not found (words close over it, on an
+        # engraved snare piece) put every line of the page out of step.
+        # A line is still the file's line that starts at the number printed
+        # at its head, where the next line's printed number says it holds
+        # the bars drawn on it, and the file's line holds them too.
+        found = part.findall("measure")
+        starts = {found[row[0]].get("number"): row for row in rows}
+        for k, line in enumerate(lines):
+            row = starts.get(str(line.number)) if line.number is not None else None
+            after = lines[k + 1].number if k + 1 < len(lines) else None
+            if row is None or any(bar.count is None for bar in line.bars) or (
+                    after is not None and after != line.number + sum(bar.count for bar in line.bars)) \
+                    or after is None and k + 1 < len(lines):
+                continue
+            out.update(lay(line.bars, row))
+        return out
     for line, row in zip(lines, rows):
-        out.update(lay(line.bars, row))
+        out.update(lay(line.bars, row) or _ends(line.bars, row, held))
+    return out
+
+
+def _ends(bars: Sequence[ruled.Bar], indices: Sequence[int], held: Sequence[FileBar]
+          ) -> dict[int, tuple[int, ...]]:
+    """id(printed bar) -> the file's measures it is, for a line the page and
+    the file do not hold alike: from the line's start up to the first place
+    they part, and from its end back to the last.  Each end is held by the
+    line break, so a bar there is the file's whatever happened between.
+    Where the file holds as many bars as the page, they part at a rest of
+    another count.  Where it holds fewer, only at a bar of the file longer
+    than its metre, one for each bar it lacks: two printed bars run into one.
+    A file with more bars, or fewer with no such bar, is not lined up at all
+    (a bar lost from the middle leaves no mark on either side).
+
+    The owner's second part: a line whose rest of 3 bars the reading held
+    as a bar of rest and a rest of 3 (the bar after it lost) was left out
+    whole, and with it bar 562, a triplet that had lost its middle head; and
+    the line where 598 and 599 were read as one bar of 17/4, with 597 on it,
+    which had lost a head of its triplet."""
+    if any(bar.count is None for bar in bars):
+        return {}
+    units: list[tuple[int, ...]] = []
+    at = 0
+    while at < len(indices):
+        n = max(held[indices[at]].rests, 1)
+        units.append(tuple(indices[at:at + n]))
+        at += n
+    over = [k for k, unit in enumerate(units) if len(unit) == 1 and held[unit[0]].length
+            and any(end > held[unit[0]].length for _start, end in held[unit[0]].streams)]
+    page, file = sum(bar.count for bar in bars), len(indices)
+    if page == file:
+        stops: set[int] = set()
+    elif file < page and over and len(over) == page - file:
+        stops = set(over)
+    else:
+        return {}
+
+    def same(bar: ruled.Bar, k: int) -> bool:
+        unit = units[k]
+        return k not in stops and len(unit) == bar.count and held[unit[0]].rests == max(bar.count, 1) \
+            and (bar.count == 1 or held[unit[0]].rests > 1)
+
+    out: dict[int, tuple[int, ...]] = {}
+    front = 0
+    while front < min(len(bars), len(units)) and same(bars[front], front):
+        out[id(bars[front])] = units[front]
+        front += 1
+    back = 1
+    while back <= min(len(bars), len(units)) - front and same(bars[-back], len(units) - back):
+        out[id(bars[-back])] = units[-back]
+        back += 1
     return out
 
 

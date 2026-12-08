@@ -555,3 +555,86 @@ def test_another_span_is_not_given_to_part_of_a_beam():
     row = _row(["16th"] * 6, beam=0) + [confirm.Event(220.0, True, "quarter", at=220.0),
                                        confirm.Event(260.0, True, "half", at=260.0)]
     assert confirm.lay(row, [(5, 60.0)], confirm.Fraction(4), 10.0) is None
+
+
+# ------------------------------------------- a line the page and file part on
+
+def _line(counts):
+    return [ruled.Bar(float(k), float(k + 1), count=c) for k, c in enumerate(counts)]
+
+
+def _held(rests, longer=()):
+    """File bars of 4/4: a rest of N starts a run of N measures; one in
+    `longer` adds up to 17/4."""
+    out = []
+    for k, n in enumerate(rests):
+        bar = confirm.FileBar(length=confirm.Fraction(4), metre=(4, 4), rests=n)
+        bar.streams = [(confirm.Fraction(0), confirm.Fraction(17, 4) if k in longer else confirm.Fraction(4))]
+        out.append(bar)
+    return out
+
+
+def given(bars, held):
+    return [tuple(confirm._ends(bars, range(len(held)), held).get(id(bar), ())) for bar in bars]
+
+
+def test_a_line_with_a_rest_of_another_count_is_lined_up_from_both_ends_to_where_they_part():
+    """The owner's second part, the line 562-568: the page draws three bars,
+    a rest of 3 and bar 568; the reading held a rest of 4 for the last four.
+    The whole line was left out, and with it 562, a sixteenth triplet that
+    had lost its middle head (written as drawn once lined up)."""
+    bars = _line([1, 1, 1, 3, 1])
+    assert given(bars, _held([1, 1, 1, 4, 1, 1, 1])) == [(0,), (1,), (2,), (), ()]
+    bars = _line([1, 3, 1, 1])                       # and from the end back
+    assert given(bars, _held([1, 1, 3, 1, 1, 1])) == [(0,), (), (), (5,)]
+
+
+def test_a_line_where_two_printed_bars_are_one_bar_too_long_is_lined_up_before_and_after_it():
+    """The owner's second part, the line 597-599: 598 and 599 read as one bar
+    of 17/4 in 4/4.  597, before it, had lost a head of its triplet; the bar
+    too long is given to neither printed bar (written as one of them, the
+    other's three fermatas would go)."""
+    bars = _line([1, 1, 1, 1])
+    assert given(bars, _held([1, 1, 1], longer={1})) == [(0,), (), (), (2,)]
+
+
+def _rows(*rows):
+    """A part whose lines hold these bar numbers."""
+    body = "".join(f'<measure number="{n}">' + ('<print new-system="yes"/>' if k == 0 else "") + "</measure>"
+                   for row in rows for k, n in enumerate(row))
+    return ET.fromstring(f'<part id="P1">{body}</part>')
+
+
+def _page(*lines):
+    """Lines of a page: (printed number at the head, bar counts)."""
+    return [ruled.Line(1, 100.0 * k, 10.0, 0.0, 500.0, bars=_line(counts), number=number)
+            for k, (number, counts) in enumerate(lines)]
+
+
+def test_a_page_with_a_line_not_found_is_lined_up_by_the_numbers_printed_at_the_lines():
+    """Two engraved snare pieces (`dev45` snare-05, unseen `h4-new3`
+    u-snare-05): a line whose staff was not found, with words close over it,
+    left the page one line short of the file, and none of the page's bars was
+    held against the drawing (18 and 32 bars).  Lined up by the numbers,
+    with a bass drum piece, 17 bars were written as drawn, 10 of them with
+    heads lost: all 17 better against the key, none worse on 106 pieces."""
+    part = _rows([1, 2, 3], [4, 5], [6, 7, 8], [9, 10])
+    span = PageRead(page=1, first_measure=0, measures=10, parts=1)
+    lines = _page((None, [1, 1, 1]), (6, [1, 1, 1]), (9, [1, 1]))
+    out = confirm._given(lines, _held([1] * 10), part, span)
+    assert [[out.get(id(bar)) for bar in line.bars] for line in lines] == [
+        [None] * 3, [(5,), (6,), (7,)], [(8,), (9,)]]
+    lines = _page((None, [1, 1, 1]), (6, [1, 1]), (9, [1, 1]))      # 6 + 2 is not 9
+    out = confirm._given(lines, _held([1] * 10), part, span)
+    assert [bar for bar in lines[1].bars if id(bar) in out] == []
+    lines = _page((None, [1, 1, 1]), (4, [1, 1, 1]), (7, [1, 1, 1]))   # the file's line 4 holds 2
+    out = confirm._given(lines, _held([1] * 10), part, span)
+    assert [bar for bar in lines[1].bars if id(bar) in out] == []
+
+
+def test_a_line_with_a_bar_lost_and_nothing_too_long_is_not_lined_up():
+    """A bar lost from the middle of a line leaves no mark on either side:
+    the bars after it would each be given the next printed bar's notes."""
+    assert given(_line([1, 1, 1]), _held([1, 1])) == [(), (), ()]
+    assert given(_line([1, 1]), _held([1, 1, 1])) == [(), ()]
+    assert given(_line([1, 1, 1]), _held([1, 1], longer={0, 1})) == [(), (), ()]   # two for one

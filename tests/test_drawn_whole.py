@@ -70,6 +70,89 @@ def test_small_notes_over_the_player_s_own_rest_are_a_cue():
     assert notes[-1].find("rest") is not None and notes[-1].findtext("voice") == "2"
 
 
+def test_another_player_s_flat_on_the_percussion_staff_is_read_and_drawn_as_printed():
+    """The owner's second part, bar 349: a glockenspiel's notes, small, over
+    the player's own whole rest on the percussion staff, one with a flat.  An
+    accidental under a percussion clef left the bar unread and the E flat
+    lost (the bar added up to 5/4 with a rest the reading did not draw).  A
+    head of the page's own size with one is still not read.  And `<cue/>`
+    stands before the pitch, as MusicXML orders it: all 63 cue notes of the
+    owner's two parts had it after."""
+    from sheeets import vector
+
+    signs = confirm.Signs(names={("M", 1): "accid_flat"}, size=40.0)
+    flat = vector.Glyph("M", 1, 90.0, 0.0, 40.0, 98.0)
+
+    def head(size):
+        return confirm.Head(vector.Glyph("M", 2, 100.0, 0.0, size, 112.0), 1, "black", False,
+                            clef="percussion")
+
+    small = head(28.0)
+    confirm._alters([small], [flat], signs, 0, 10.0)
+    assert (small.accidental, small.alter) == (-1, 0)
+    try:
+        confirm._alters([head(40.0)], [flat], signs, 0, 10.0)
+    except confirm.Unsure as unsure:
+        assert "percussion" in str(unsure)
+    else:
+        raise AssertionError("a full-size head took an accidental under a percussion clef")
+    event = confirm.Event(100.0, False, "eighth", heads=[small], small=True)
+    note = drawn_whole._note(small, event, False, True, drawn_whole.MAIN, None)
+    assert [child.tag for child in note][:2] == ["cue", "unpitched"]
+    assert note.findtext("accidental") == "flat" and note.find("pitch") is None
+
+
+def test_a_staff_of_two_is_written_as_drawn_and_the_other_staff_is_left_as_it_was():
+    """Engraved marimba and xylophone pieces on two staves: a bar that had
+    lost heads (marimba-02's lower staff, bar 8, 15 of 20) was never written,
+    because a file of two staves was not looked at at all.  Each staff is now
+    held against its own drawing and written alone, in its own voice and with
+    its staff.  Read as the server reads, 10 bars better and 8 the same on
+    the 45 tuning pieces, 1 better and 1 the same on 23 fresh ones, none
+    worse, and none changed on 38 unseen ones."""
+    import xml.etree.ElementTree as ET
+
+    from test_confirm import DIVISIONS, bar_of
+
+    page = Drawn()
+    for k, bars in enumerate(((mixed, fours, known), (known, known, known), (fours, mixed, known),
+                              (known, known, known))):
+        y = page.staff_of(*bars)
+        if k == 1:
+            page.metre(LEFT + 40, y, 4, 4)                      # on both staves, as printed
+    upper = [MIXED, FOURS, KNOWN, FOURS, MIXED, KNOWN]
+    lower = [KNOWN] * 6
+    lower[1] = [KNOWN[0], KNOWN[1], (None, "half", {})]           # the half note A4 lost
+    head = (f"<attributes><divisions>{DIVISIONS}</divisions><key><fifths>0</fifths></key>"
+            "<time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves>"
+            '<clef number="1"><sign>G</sign><line>2</line></clef>'
+            '<clef number="2"><sign>G</sign><line>2</line></clef></attributes>')
+
+    def staffed(bar, staff, voice):
+        out = ET.fromstring(f"<m>{bar_of(bar)}</m>")
+        for note in out:
+            note.find("voice").text = voice
+            ET.SubElement(note, "staff").text = str(staff)
+        return "".join(ET.tostring(n, encoding="unicode") for n in out)
+
+    body = "".join(
+        f'<measure number="{k + 1}">' + ('<print new-system="yes"/>' if k in (0, 3) else "")
+        + ("" if k else head) + staffed(upper[k], 1, "1")
+        + f"<backup><duration>{4 * DIVISIONS}</duration></backup>" + staffed(lower[k], 2, "5") + "</measure>"
+        for k in range(6))
+    tree = ET.ElementTree(ET.fromstring('<score-partwise><part-list><score-part id="P1"/></part-list>'
+                                        f'<part id="P1">{body}</part></score-partwise>'))
+    above = [ET.tostring(n) for n in tree.getroot().findall("part/measure")[1].findall("note")
+             if n.findtext("staff") == "1"]
+    found = write(page, tree)
+    assert [(d["measure"], d["staff"]) for d in found] == [(1, 2)]
+    notes = tree.getroot().findall("part/measure")[1].findall("note")
+    assert [ET.tostring(n) for n in notes if n.findtext("staff") == "1"] == above
+    below = [n for n in notes if n.findtext("staff") == "2"]
+    assert [(n.findtext("pitch/step"), n.findtext("type"), n.findtext("voice")) for n in below] == [
+        ("G", "quarter", "5"), (None, "eighth", "5"), ("A", "half", "5")]
+
+
 def test_where_only_the_clef_was_wrong_the_notes_stay_as_they_are():
     """Two engraved pieces: the notes were the treble clef's and the file said
     bass.  Moved with the clef, every one was wrong."""
