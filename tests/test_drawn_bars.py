@@ -101,6 +101,67 @@ def test_a_rest_the_file_holds_as_one_bar_is_given_the_count_drawn_over_it():
     assert now[1].find("barline") is None and now[3].find("barline") is not None
 
 
+def _breaks(tree):
+    return [k for k, m in enumerate(measures(tree)) if m.find("print[@new-system='yes']") is not None]
+
+
+def test_a_page_the_file_holds_as_one_line_is_broken_where_the_drawn_lines_begin():
+    """Copisteria writes no line breaks where its barlines do not count its
+    measures, and such a page was given to the drawing not at all: on the
+    finding side's drawn pieces six pages of four works (2026-12-09), and the
+    owner's second part's page 2, whose eight rests of several bars stayed
+    one bar each, about 30 bars short and every number after 68 wrong.  Each
+    bar goes to the line its own heads and rests stand on in the reading."""
+    page = Page()
+    page.line(0, [4, ("thick", 3), 4], first=(4, 4))
+    page.line(1, [4, 4], number=6)
+    page.line(2, [4], number=8)
+    tree = score([FOUR, rest(), FOUR, FOUR, FOUR, FOUR])
+    written = write(page, tree)
+    now = measures(tree)
+    assert [m.get("number") for m in now] == [str(k) for k in range(1, 9)]
+    assert now[1].findtext("attributes/measure-style/multiple-rest") == "3"
+    assert _breaks(tree) == [5, 7]
+    assert len(said(written, drawn_bars.BROKEN)) == 1 and written.whole == {1}
+
+
+def test_a_bar_nothing_was_seen_in_between_two_lines_goes_where_both_lines_can_be_given():
+    """A bar with no head or rest read in it has no line of its own; between
+    two lines it is dealt out only where exactly one way lets both lines be
+    given their bars."""
+    page = Page()
+    page.line(0, [4, ["?quarter"]], first=(4, 4))
+    page.line(1, [4], number=3)
+    page.line(2, [4], number=4)
+    tree = score([FOUR, FOUR, FOUR, FOUR])
+    write(page, tree)
+    assert _breaks(tree) == [2, 3]
+
+
+def test_a_break_after_a_line_does_not_fall_among_the_bars_of_its_last_rest():
+    """A rest of several bars an earlier step wrote as that many measures ends
+    a line: the break goes after all of them.  On a finding piece the first
+    version broke after the rest's first measure, a line of one bar
+    (2026-12-09)."""
+    page = Page()
+    page.line(0, [4, ("thick", 3)], first=(4, 4))
+    page.line(1, [4, 4], number=5)
+    page.line(2, [4], number=7)
+    tree = score([FOUR, *_rest_of(3), FOUR, FOUR, FOUR])
+    written = write(page, tree)
+    assert _breaks(tree) == [4, 6] and not written.put_in
+
+
+def test_a_file_with_line_breaks_is_not_broken_again():
+    page = Page()
+    page.line(0, [4, 4], first=(4, 4))
+    page.line(1, [4], number=3)
+    page.line(2, [4], number=4)
+    tree = score([FOUR, FOUR, FOUR], [FOUR])
+    written = write(page, tree)
+    assert not said(written, drawn_bars.BROKEN)
+
+
 def _rest_of(count):
     style = f"<attributes><measure-style><multiple-rest>{count}</multiple-rest></measure-style></attributes>"
     return [style + rest()] + [rest()] * (count - 1)

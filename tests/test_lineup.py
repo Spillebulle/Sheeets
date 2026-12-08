@@ -103,6 +103,29 @@ def test_one_staff_with_a_bar_more_read_than_written_is_not_lined_up():
     assert _lined(tree, reading, 3) is None
 
 
+def test_a_bar_read_with_nothing_in_it_is_stepped_over_where_the_file_has_that_many_fewer():
+    """Copisteria writes two boxes of a staff under one bar column as one bar,
+    so an empty box leaves no bar in its file.  The owner's second part, page
+    2 (2026-12-09): 67 bars read, 62 written, 5 of the 67 empty; the other 62
+    hold the file's notes in 15 of the 15 bars that have any, and the page,
+    which lined up with nothing before, gives its eight rests their counts."""
+    tree = _score([_n(0), _n(1), _n(2), _n(3)])
+    reading = _reading([[_head(0)], [_head(1)], []], [[_head(2)], [_head(3)]],
+                       staves=2, systems=2)
+    assert _places(_lined(tree, reading, 4)) == {(0, 0): [0], (0, 1): [1], (0, 2): [2],
+                                                 (0, 3): [3]}
+
+
+def test_empty_bars_are_not_stepped_over_where_the_counts_still_differ():
+    """One other page of the 303 the finding side and the owner's parts read
+    had empty bars in its reading, and its file wrote them: 48 read, 48
+    written.  Only exactly the surplus is stepped over."""
+    tree = _score([_n(0), _n(1), _n(2)])
+    reading = _reading([[_head(0)], [], [_head(1)], []], [[_head(2)], [_head(3)]],
+                       staves=2, systems=2)
+    assert _lined(tree, reading, 3) is None
+
+
 def test_nothing_is_lined_up_on_the_counts_alone():
     """As many bars read as written, and not one of them the file's: the
     reading is of something else, and the counts agreeing is an accident."""

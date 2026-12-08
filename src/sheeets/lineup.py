@@ -10,7 +10,9 @@ the witness.  What is done here, when that refuses:
 - **One staff to a system, and as many bars read as written.**  The tokens
   are in the file's order, so they are dealt out in a row; where a line ends
   does not come into it.  (A clef head not read runs two lines together in
-  the reading and changes nothing about which bar is which.)
+  the reading and changes nothing about which bar is which.)  A bar read
+  with nothing in it, where the reading has exactly that many bars more than
+  the file, is one the writer joined to its neighbour, and is stepped over.
 - **A clef in mid-line, or a clef head not read.**  The reader marks a bar
   that opens a line by the clef it read there, and marks a change of clef the
   same way.  Where the marks are more or fewer than the staves its own layout
@@ -107,7 +109,18 @@ def candidates(reading: dict, staves: int, bars: int) -> list[dict[int, tuple[in
             or lines < 1 or systems < 1 or staves < 1:
         return []
     if staves == 1 and lines == systems:
-        return [{k: (0, k) for k in range(len(read))}] if len(read) == bars else []
+        if len(read) == bars:
+            return [{k: (0, k) for k in range(len(read))}]
+        # Copisteria writes two boxes of one staff under one bar column as one
+        # bar (`write.build`), so a box with nothing in it is no bar of the
+        # file.  Where the reading holds exactly that many more bars than the
+        # file, the others are dealt out in a row (the heads' check in
+        # `partly` still has to pass).  The owner's second part, page 2: 67
+        # read, 62 written, 5 empty; the other 62 hold the file's notes in 15
+        # of the 15 bars with any.  In one other page of 303 the reading had
+        # empty bars, and there the file wrote them (48 and 48).
+        full = [k for k, (_mark, tokens) in enumerate(read) if tokens]
+        return [{k: (0, at) for at, k in enumerate(full)}] if len(full) == bars < len(read) else []
     marked = [k for k, (mark, _tokens) in enumerate(read) if mark]
     if len(marked) >= lines:            # every line's head read, and clefs changed in mid-line
         if math.comb(len(marked) - 1, lines - 1) > _LIMIT:
