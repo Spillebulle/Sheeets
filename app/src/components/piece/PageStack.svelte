@@ -526,7 +526,7 @@
           {:else if ex.scan}
             <ScanLeaf leaf={r.leaf} picture={ex.scan.picture} problem={ex.scan.problem ?? ""} width={at.width} height={at.height} {paper}
               items={marks?.items ?? NONE} hide={marks?.hide ?? null} ghost={marks?.ghost ?? NONE} live={marks?.live ?? null}
-              picked={marks?.picked ?? null} still={marks?.still ?? false} {doubts} {heard} wait={at.visible ? 0 : r.screen > screen ? 1 : 40} />
+              picked={marks?.picked ?? null} still={(marks?.still ?? false) && !(rested && sharpLeaves.has(r.leaf))} {doubts} {heard} wait={at.visible ? 0 : r.screen > screen ? 1 : 40} />
           {:else}
             {@const preview = g.preview}
             {#if preview && (at.visible || g.leaving || built.has(r.leaf))}

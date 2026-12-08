@@ -18,7 +18,8 @@
     if (!fonts) return;
     let gone = false;
     const again = () => { if (!gone) fontsIn++; };
-    void fonts.ready.then(again);
+    // (once the fonts are in, a page brought in by a turn is painted once, not twice)
+    if (fonts.status !== "loaded") void fonts.ready.then(again);
     fonts.addEventListener?.("loadingdone", again);
     return () => { gone = true; fonts.removeEventListener?.("loadingdone", again); };
   });
@@ -45,7 +46,8 @@
   });
 </script>
 
-<div class="drawn" bind:this={box} bind:clientWidth={w} bind:clientHeight={h} aria-hidden="true">
+<!-- (`marks`: what hides the markings' overlay hides this too, as Check does: PageStack) -->
+<div class="drawn marks" bind:this={box} bind:clientWidth={w} bind:clientHeight={h} aria-hidden="true">
   {#if highlights}<canvas class="glow" class:night bind:this={glow}></canvas>{/if}
   <canvas bind:this={ink}></canvas>
 </div>

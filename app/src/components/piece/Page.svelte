@@ -239,7 +239,6 @@
   function measure(layer: Layer) {
     if (layer.geo || layer.kind !== "dom" || !root || !w) return;
     const began = performance.now();
-    const k = root.getBoundingClientRect().width / w || 1;
     // The desk's page rests unrendered under Play (`content-visibility:
     // hidden`, PageStack), and there the browser gives every head a box of
     // nothing at 0,0: measured so, a tap in Edit after a save picked no note
@@ -247,7 +246,8 @@
     const skip = layer.el.closest<HTMLElement>(".deskroom > .spot");
     const lift = skip && getComputedStyle(skip).contentVisibility === "hidden";
     if (lift) skip.style.contentVisibility = "visible";
-    try { layer.geo = scaled(measured(layer.el, bars, through), 1 / k); }
+    // (the page's own scale read with the skip lifted too, not from a box the browser may keep from before)
+    try { const k = root.getBoundingClientRect().width / w || 1; layer.geo = scaled(measured(layer.el, bars, through), 1 / k); }
     finally { if (lift) skip.style.contentVisibility = ""; }
     layer.at = w;
     // (`desk`: the desk's page, which mode-switch.mjs wants measured ahead of the first entry into Edit)
