@@ -19,6 +19,7 @@
   import { offer, until } from "../lib/measure.svelte";
   import { step as timed } from "../lib/timing";
   import { relative } from "../lib/time";
+  import { whenQuiet } from "../lib/quiet";
   import { describe as describeJob, type Job } from "../lib/progress";
   import { canRescan } from "../lib/pieces";
   import { loadBookmark, saveBookmark } from "../lib/viewer";
@@ -285,12 +286,9 @@
     const e = edited;
     if (!e?.drawing || !e.version || !e.piece || session || !modesFor(e.piece).includes("edit")) return;
     if (mode === "edit") { untrack(() => { session = editing.sessionOf(e); }); return; }
-    let idle = 0;
-    const later = setTimeout(() => {
-      const make = () => untrack(() => { if (!session && edited === e) session = editing.sessionOf(e); });
-      idle = typeof requestIdleCallback === "function" ? requestIdleCallback(make, { timeout: 3000 }) : (make(), 0);
-    }, 1500);
-    return () => { clearTimeout(later); if (idle) cancelIdleCallback(idle); };
+    // Making it is one long task (45-51 ms on the tablet): once the page has
+    // stood a second untouched, not in idle time, which falls inside presses.
+    return whenQuiet(() => untrack(() => { if (!session && edited === e) session = editing.sessionOf(e); }), 1500, 1000);
   });
 
   // Changing mode hands the place on.  Into Edit: the stand let go, the desk

@@ -13610,6 +13610,33 @@ presses, each build run twice).
   goes from 3 bars to 4 and all 46 bars move, so `patchOf` rightly refuses
   (frame differs). The second write is on the new layout and patches. Not a
   fault; a player's write on a full line pays the same.
+- *Where the slow turns come from* (beta.38's full pass, the six slowest of
+  32 on each piece, 54-172 ms against a median of 26-27). Two kinds. (1) A
+  neighbour's picture being made (`Page.paint`): an SVG decoded as an image is
+  parsed, styled and laid out on the main thread as one task of 150-245 ms
+  (traced: parse 48-72 ms, style 43-62 ms of about 5,000 elements, layout
+  18-25 ms, then the paint into the canvas). With presses 450 ms apart a task
+  a third as long lands in some of them wherever it is put; only a picture
+  made off the main thread (a rasteriser in a worker, or pictures drawn on the
+  server) takes it away. (2) Edit's session made ahead (`editing.sessionOf`,
+  45-51 ms of script, named from the beta's own bundle at the position the
+  run reported) in `requestIdleCallback`, 1.5 s after the piece opened: in
+  three of the six on each piece. Now `lib/quiet.ts` `whenQuiet`: at least
+  1.5 s after, and only once nothing has been pressed for 1 s, on a timer.
+  Test build, turn and mode run: the session in 1 of the 6 slowest turns on
+  the part (3-4 before) and none on the score; turn medians 29 / 22 against
+  beta.38's 27-34 / 24-26. Rested presses unchanged (Edit 57-59 score, 71-72
+  part). In a run that turns without pausing, the session is now made in the
+  first Edit press instead.
+- *The drawing's style is mostly its own* (beta.38, the part's desk page on
+  the tablet, 3,903 elements put in at once, medians of 5): style 71 ms and
+  style and layout 93 ms in the document; 50 and 71 in a shadow root, where
+  the app's rules do not reach. The difference holds the rules that stand for
+  the drawing's own stylesheet (`Page.svelte`'s `.stack .ink ...`), which the
+  shadow root lacked, so the rest of the app's CSS costs well under 20 ms. No
+  `:has()` or universal rule reaches the drawing (one `*` for box-sizing).
+  The desk's first measure of a newly opened piece is 121-123 ms each time,
+  traced 86 ms of style and 22 of layout: not a once-only cost.
 - *A run of write and undo alone stopped* ("No screen offers write"): Edit's
   screen offers them only once it has mounted, after the mode change has
   drawn. The run now waits up to 10 s for the offer (`offered`).
