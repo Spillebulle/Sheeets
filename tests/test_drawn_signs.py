@@ -558,6 +558,21 @@ def test_a_pedal_bracket_whose_bar_is_not_known_is_an_open_doubt():
     assert "pedal line" in found[0]["detail"]
 
 
+def test_a_pedal_whose_stop_cannot_be_placed_leaves_no_start_behind():
+    """Both ends or neither: a start alone runs the pedal to the end of the
+    piece.  The second part's 552-554 stops before a rest the file holds
+    invisibly."""
+    page = Page()
+    y = four_lines(page)[0]
+    bracket(page, head_x(0, 1) - 4, head_x(1, 1) - 4, y + 5 * SPACE)
+    tree = score([FOUR, note() + rest(3), FOUR], [FOUR, FOUR], [FOUR])
+    kept = measures(tree)[0].findall("note")
+    found = write(page, tree)
+    assert not list(tree.iter("pedal"))
+    assert measures(tree)[0].findall("note") == kept          # the very same notes
+    assert [d["resolved"] for d in found] == [""]
+
+
 def test_a_pedal_the_file_has_is_left_as_it_is():
     """The first engine reads a line that starts with a "Ped." sign itself."""
     page = Page()

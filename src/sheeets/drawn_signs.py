@@ -29,7 +29,6 @@ Pure functions over a tree, the pages' readings (with boxes) and the layers.
 
 from __future__ import annotations
 
-import copy
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Mapping, Sequence
@@ -804,12 +803,12 @@ def _timeline(bar: Bar) -> list[tuple[float, ET.Element]]:
     return sorted(out, key=lambda pair: pair[0])
 
 
-def _pedal_at(bar: Bar, x: float, kind: str) -> bool:
+def _pedal_at(bar: Bar, x: float, kind: str) -> ET.Element | None:
     """Put a pedal's start or stop in a bar before the first head or rest
     drawn from `x` on; a stop after the bar's last note where nothing is
     drawn after it and it is in the bar's second half or after a head.
-    Whether it could be: not where a head or a rest drawn from `x` on is not
-    known as the file's."""
+    The direction put in, or None where it could not be: not where a head or
+    a rest drawn from `x` on is not known as the file's."""
     space = bar.line.space
     timeline = _timeline(bar)
     after = [pair for pair in timeline if pair[0] >= x - space]
@@ -817,19 +816,20 @@ def _pedal_at(bar: Bar, x: float, kind: str) -> bool:
     measure = bar.measure
     if after:
         if min(drawn_after) < after[0][0]:      # something drawn first is not known
-            return False
+            return None
         place = next((k for k, child in enumerate(measure) if child is after[0][1]), None)
         if place is None:       # a note of another bar (an engraved kit: a bar given twice)
-            return False
+            return None
     elif drawn_after:
-        return False
+        return None
     elif kind == "stop" and (x >= (bar.bar.x0 + bar.bar.x1) / 2
                              or any(c.x < x for c in bar.columns)):
         place = max((k + 1 for k, child in enumerate(measure) if child.tag == "note"), default=0)
     else:
-        return False
-    measure.insert(place, _pedal(kind))
-    return True
+        return None
+    node = _pedal(kind)
+    measure.insert(place, node)
+    return node
 
 
 def pedals(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int, vector.Layer],
@@ -875,10 +875,10 @@ def pedals(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int,
         if had & set(range(begin.index, end.index + 1)):
             continue
         # both ends or neither
-        trial_begin, trial_end = copy.deepcopy(begin.measure), copy.deepcopy(end.measure)
-        if not _pedal_at(begin, first.x0, "start") or not _pedal_at(end, last.x1, "stop"):
-            for bar, was in ((begin, trial_begin), (end, trial_end)):
-                bar.measure[:] = list(was)
+        opened = _pedal_at(begin, first.x0, "start")
+        if opened is None or _pedal_at(end, last.x1, "stop") is None:
+            if opened is not None:
+                begin.measure.remove(opened)
             loose.extend(span)
             continue
         said = (f"bar {_name(begin)}" if begin is end else f"bars {_name(begin)} to {_name(end)}")
