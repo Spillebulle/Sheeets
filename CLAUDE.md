@@ -627,6 +627,16 @@ read differently, while all 90 bars they agreed on were right. So:
   Skipping the picture's counts on drawn pages altogether lost 11 of 27 on
   engraved pieces; do not. A bar written as drawn keeps the fermatas its
   rests had, over the rest the drawing puts each over (`_rest_fermatas`).
+- **A second round on the same part** (2026-12-08; `NOTES.md`, "A second
+  reading round"). A bar put in at the head of a line carries the line's
+  break and is not a printed bar: `drawn_bars._file_lines` must look at the
+  bars between printed ones, or two lines become one and nothing of either
+  is read off the drawing (five let-rings were lost that way). A pedal
+  drawn as a bracket under the staff is written (`drawn_signs.pedals`);
+  tuplet brackets (halves facing, or a number over the middle and few heads)
+  and outlines closed over their ticks (LilyPond's beams: 90 false bars
+  without that guard) are not, and one that cannot be placed is an open
+  doubt. Beat groupings ("2+2+3") are words, not digits.
 - `--engine audiveris` (or any engine) still runs one engine as before.
 
 Where it stands at the end of 2026-11-10 (figures in `NOTES.md`, per-file
