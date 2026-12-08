@@ -185,6 +185,26 @@ def test_the_line_of_a_rest_can_be_one_stroke_as_thick_as_that():
     assert [(bar.count, bar.line) for bar in found.bars] == [(5, True), (1, False)]
 
 
+def test_on_a_page_of_rests_the_other_staves_barlines_are_not_taken_for_stems():
+    """The owner's new part B, page 2: nearly every bar a rest, so the
+    uprights off any one staff were mostly the other staves' barlines.  The
+    stems' thickness came out as the barlines', the only uprights left on a
+    line with a multi-bar rest were the strokes that end its thick line, and
+    those are no barlines either: five lines of nine had no bars at all."""
+    page = Page()
+    page.line(0, [4, "rest", "rest"], first=(4, 4))
+    for row in range(1, 4):
+        page.line(row, ["rest", "rest", "rest"], number=3 * row + 1)
+    y = page.line(4, ["rest", ("thick", 4), "rest"], number=13)
+    for x in (LEFT + WIDE + 80, LEFT + WIDE + 220):       # the ends of the thick line
+        page.upright(x, y - SPACE, y + SPACE, 0.7)
+    page.line(5, ["rest"], number=19)
+    page.line(6, ["rest"], number=20)
+    found = lines(page)
+    assert [bar.count for bar in found[4].bars] == [1, 4, 1]
+    assert all(line.checked for line in found)
+
+
 def test_the_thick_line_that_ends_a_piece_does_not_hide_the_thin_ones_before_it():
     """Where the barlines are as thick as the stems, the last line of a part was
     one bar of four: only the final barline was not a stem."""

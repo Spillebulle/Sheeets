@@ -130,6 +130,26 @@ def test_a_notehead_boxed_as_several_note_values_is_still_a_note():
     assert vector.glyph_classes({1: _layer(glyphs)}, {1: seen})[("Music", 0x40)][0] == "note"
 
 
+def test_a_rest_drawn_just_off_its_pen_takes_the_class_of_the_rest_box_beside_it():
+    """The whole-bar rest of one notation program's font stands 7 px over its
+    pen (a 55 px font), so its pen was in no box and the character had no
+    class; the bars of rest the first engine dropped at the end of a line
+    were then not put in (the owner's new part A, bars 167-168)."""
+    layer = vector.Layer(glyphs=[vector.Glyph("Music", 0x2211, 100.0 * n, 50.0, 55.0, 100.0 * n + 16)
+                                 for n in range(1, 6)])
+    seen = [("mRest_measure", [100.0 * n, 36.0, 100.0 * n + 16, 43.0]) for n in range(1, 6)]
+    assert vector.glyph_classes({1: layer}, {1: seen})[("Music", 0x2211)][0] == "mRest_measure"
+
+
+def test_only_a_rest_box_is_taken_for_a_character_off_its_pen():
+    """The wider look is for a rest drawn off its pen; a head or an accent
+    whose pen stands outside its box is still not given that box's class."""
+    layer = vector.Layer(glyphs=[vector.Glyph("Music", 0x40, 100.0 * n, 50.0, 55.0, 100.0 * n + 16)
+                                 for n in range(1, 6)])
+    seen = [("artic_acc", [100.0 * n, 36.0, 100.0 * n + 16, 43.0]) for n in range(1, 6)]
+    assert vector.glyph_classes({1: layer}, {1: seen}) == {}
+
+
 def test_a_character_seen_too_seldom_or_as_two_things_is_given_no_class():
     """Fewer than three votes, or less than four in five for one sort, and
     nothing is said: the box round a whole bar is never a vote."""
