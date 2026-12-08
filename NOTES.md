@@ -13478,9 +13478,17 @@ over the bridge: hiding the markings took paint 9.2 to 2.5 ms; hiding the
 desk page (Edit's, transparent on the stand) took layerize 11 to 7 and
 layout 2.8 to 0.6, but it is what makes entering Edit draw nothing, so it
 stays; `will-change: translate` and `contain: strict` round the desk changed
-nothing. Waiting pages now stand in place, transparent (`opacity: 0`, in a
-layer of their own), except where pages are taller than the stage: paint 9.2
-to 1.8 ms, prepaint 2.8 to 0.6, the frame about 6 ms sooner.
+nothing. Waiting pages standing in place, transparent (`opacity: 0`, in a
+layer of their own), took the traced paint 9.2 to 1.8 ms and prepaint 2.8 to
+0.6, and **did not make the measured turn quicker**: 32 ms over 32 turns
+(beta.23), as before. It is what PageStack's own note already said from
+beta.16 (turn 32 against 29, Check 148 against 44), which I had not read
+first. It also cost the mode change: the rule caught the desk's page, which
+is not `.seen` on the stand, and its `pointer-events: none`, inherited,
+restyled all 5,573 elements at every press (53-63 ms of style recalc, mode
+129 ms). Taken out again (b1e9b6e's stand half); the `fold` change stays.
+Lesson kept: a trace's paint figure going down is not a turn going quicker,
+and an inherited property on a `.spot` reaches the desk's page.
 
 The mode walk's "-> edit drew 3 pages" after c4a0ec3 did not come back on a
 second run (0), and the base drew 0 as well; the Edit first-entry check (25

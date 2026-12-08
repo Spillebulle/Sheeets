@@ -376,7 +376,7 @@
   const shift = (x: number) => `translateX(${x}px)`;
   const screenEls = (s: number): HTMLElement[] => box ? [...box.querySelectorAll<HTMLElement>(`.spot[data-screen="${s}"]`)] : [];
   function unstyle(els: HTMLElement[]) {
-    for (const el of els) { el.style.visibility = ""; el.style.translate = ""; el.style.opacity = ""; el.style.transform = ""; el.style.zIndex = ""; }
+    for (const el of els) { el.style.visibility = ""; el.style.translate = ""; el.style.transform = ""; el.style.zIndex = ""; }
   }
 
   /** Move the screen `from` out and the screen `to` in, as the viewer's
@@ -390,7 +390,7 @@
     const timing = { duration: Math.max(60, ANIMATION_MS[kind === "none" ? "slide" : kind] * (1 - Math.min(Math.abs(startX) / wide, 0.7))),
                      easing: "cubic-bezier(.2, .7, .2, 1)" };
     const moves: Animation[] = [];
-    for (const el of [...a, ...b]) { el.style.visibility = "visible"; el.style.translate = "none"; el.style.opacity = "1"; }
+    for (const el of [...a, ...b]) { el.style.visibility = "visible"; el.style.translate = "none"; }
     if (kind === "fade" && to !== null && b.length) {
       for (const el of b) { el.style.zIndex = "1"; moves.push(el.animate([{ opacity: 0 }, { opacity: 1 }], timing)); }
     } else {
@@ -413,7 +413,7 @@
   export function follow(dx: number, to: number | null) {
     const way = dx < 0 ? 1 : -1;
     for (const el of screenEls(screen)) el.style.transform = shift(to === null ? dx * 0.25 : dx);
-    if (to !== null) for (const el of screenEls(to)) { el.style.visibility = "visible"; el.style.translate = "none"; el.style.opacity = "1"; el.style.transform = shift(dx + way * (stageW + 16)); }
+    if (to !== null) for (const el of screenEls(to)) { el.style.visibility = "visible"; el.style.translate = "none"; el.style.transform = shift(dx + way * (stageW + 16)); }
   }
   $effect(() => () => running?.stop());
 
@@ -581,16 +581,9 @@
      at full speed on a PC (Task 9).  Aside, it is laid out and painted while
      it waits, cannot be pressed, and a turn moves layers.  (The desk, whose
      box scrolls sideways, hides it as before.) */
-  .spot { position: absolute; display: flex; align-items: center; justify-content: center; will-change: transform, opacity; }
+  .spot { position: absolute; display: flex; align-items: center; justify-content: center; will-change: transform; }
   .spot.sharp { will-change: auto; }
-  /* A page waiting beside the stand stays where it will be shown, unseen:
-     moved off by 300vh it was outside what Chrome paints ahead, and was
-     painted in the frame that turned to it, about 7 ms of the turn on the
-     tablet's stress part with its markings (2026-12-08).  Transparent in a
-     layer of its own it is painted while it waits.  Not where a page is
-     taller than the stage: there it would lengthen what the stage scrolls. */
-  .stage:not(.desk):not(.tall) .spot:not(.seen) { opacity: 0; pointer-events: none; }
-  .stage.tall:not(.desk) .spot:not(.seen) { translate: 0 -300vh; }
+  .stage:not(.desk) .spot:not(.seen) { translate: 0 -300vh; }
   .desk .spot:not(.seen) { visibility: hidden; pointer-events: none; }
   /* The top of the next page, over the bottom of this one. */
   .spot.over { z-index: 2; }
