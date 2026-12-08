@@ -9,7 +9,7 @@ each case was on real paper is in `NOTES.md`, "The last bars".
 
 from dataclasses import replace
 
-from drawn_page import DOWN, LEFT, MUSIC, SPACE, TOP, WIDE, Page
+from drawn_page import DOWN, LEFT, MUSIC, PT, SPACE, TOP, WIDE, Page
 
 from sheeets import ruled, vector
 
@@ -217,3 +217,56 @@ def test_the_thick_line_that_ends_a_piece_does_not_hide_the_thin_ones_before_it(
     page.upright(LEFT + 3 * WIDE + 8, y - 2 * SPACE, y + 2 * SPACE, 2.0)
     (line,) = ruled.staves(page.layer)
     assert [round(a) for a, _b in ruled.barlines(page.layer, line)] == [500, 800, 1100]
+
+
+def test_a_rests_thick_line_drawn_off_the_middle_line_does_not_split_the_staff():
+    """One program draws the bar of a multi-bar rest as a stroke 2.88 pt thick
+    whose middle is 0.24 pt under the staff's middle line.  As a row of its
+    own it left no five rows evenly spaced, and each staff line was taken for
+    a one-line staff (the owner's backup: 10 pages of 9 pieces, 504 measures
+    never held against the drawing)."""
+    page = Page()
+    y = page.line(0, [4, 4, 4], first=(4, 4))
+    page.layer.strokes.append(vector.Stroke(LEFT + WIDE + 80, y + 0.24 * PT,
+                                            LEFT + WIDE + 220, y + 0.24 * PT, 2.88 * PT))
+    found = ruled.staves(page.layer)
+    assert [round(line.y) for line in found] == [round(y)]
+
+
+def test_the_ends_of_a_rests_thick_line_do_not_make_the_barlines_stems():
+    """Where the barlines are as thick as most stems, a staff with another,
+    thinner upright of its own height keeps only those.  The strokes that end
+    a multi-bar rest's thick line were that thinner upright (0.39 pt against
+    0.60), so the barlines were left out as stems and then the strokes too:
+    the owner's backup, 17 pages of 14 pieces with a line of no bars."""
+    page = Page()
+    page.line(0, [4, 4], first=(4, 4))
+    for k in range(20):                     # stems as thick as the barlines, off the staves
+        page.upright(LEFT + 20 * k, TOP + 3 * DOWN, TOP + 3 * DOWN + 3.2 * SPACE)
+    y = page.line(1, [4, ("thick", 4), 4], number=3)
+    for x in (LEFT + WIDE + 80, LEFT + WIDE + 220):
+        page.upright(x, y - SPACE, y + SPACE, 0.33)
+    line = next(line for line in ruled.staves(page.layer) if round(line.y) == round(y))
+    assert len(ruled.barlines(page.layer, line)) == 3
+
+
+def test_a_symbol_fonts_digits_are_learned_from_the_counts_the_printed_numbers_prove():
+    """A browser's PDF of a Sibelius part gives the Opus font's characters the
+    codes of their bytes from U+F000, so its digits are U+F030 to U+F039.  A
+    part of rests shows few time signatures, none here, and no digit was
+    known: 13 rest counts unread on one part, 9 on another, and none of their
+    lines held against the drawing.  The counts the numbers prove name two of
+    them, and the others are the font's own codes."""
+    page = Page()
+    page.line(0, [2])
+    page.line(1, [2, ("thick", 11)], number=2)
+    page.line(2, [2, ("thick", 10)], number=14)
+    page.line(3, [2, ("thick", 7)], number=25)
+    page.line(4, [2, 2], number=33)
+    page.layer.glyphs[:] = [replace(g, code=0xF000 + g.code)
+                            if g.font == MUSIC and 48 <= g.code <= 57 else g
+                            for g in page.layer.glyphs]
+    known = ruled.digits({1: page.layer}, {1: page.boxes})
+    assert known == {(MUSIC, 0xF030 + d): d for d in range(10)}
+    assert [[bar.count for bar in line.bars] for line in lines(page)] == [
+        [1], [1, 11], [1, 10], [1, 7], [1, 1]]
