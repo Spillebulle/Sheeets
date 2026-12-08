@@ -124,6 +124,7 @@ async function original(api: Api, pdf: Blob, title: string): Promise<string> {
   up.append("files", pdf, "original.pdf");
   up.append("title", title);
   up.append("read", "0");
+  up.append("measuring", "1");     // the run's own: the library leaves it out
   return (await api.post<{ piece: { id: string } }>("/api/pieces", up)).piece.id;
 }
 
@@ -184,7 +185,7 @@ async function makeStress(api: Api, kind: "part" | "score", say: (line: string) 
 async function makeSmall(api: Api, say: (line: string) => Promise<void> | void): Promise<Made> {
   await say("Making a piece to measure with.");
   const made = await api.post<{ piece: string; version: string }>("/api/pieces/new",
-    { title: TITLE.small, instruments: [{ name: "Marimba", clefs: ["treble"] }], bars: 160 });
+    { title: TITLE.small, instruments: [{ name: "Marimba", clefs: ["treble"] }], bars: 160, measuring: true });
   const ops: Record<string, unknown>[] = [];
   for (let m = 0; m < 160; m++) for (const [k, step] of [[0, "C"], [2, "E"]] as const)
     ops.push({ op: "write", part: "P1", measure: m, staff: 1, layer: 1, onset: String(k), type: "half", dots: 0, step, octave: 5 });

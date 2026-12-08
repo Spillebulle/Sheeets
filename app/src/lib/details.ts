@@ -22,19 +22,22 @@ export type FrontMatter = {
 export type Front = { fields: Record<string, string>; printed: Record<string, string>; movements: Movement[] };
 
 /** The details a person can set. `api` is the name the pieces route uses,
- * `role` the name the file and an edit use. */
+ * `role` the name the file and an edit use.  The part's name ("Percussion 2")
+ * and the player's instruments ("Tubular Bells, Tam-tam") are two details;
+ * the instruments are the library's alone (`inFile: false`). */
 export const FIELDS = [
-  { api: "title", role: "title", label: "Title" },
-  { api: "subtitle", role: "subtitle", label: "Subtitle" },
-  { api: "composer", role: "composer", label: "Composer" },
-  { api: "arranger", role: "arranger", label: "Arranger" },
-  { api: "lyricist", role: "lyricist", label: "Words by" },
-  { api: "instrument", role: "part", label: "Instrument" },
+  { api: "title", role: "title", label: "Title", inFile: true },
+  { api: "subtitle", role: "subtitle", label: "Subtitle", inFile: true },
+  { api: "composer", role: "composer", label: "Composer", inFile: true },
+  { api: "arranger", role: "arranger", label: "Arranger", inFile: true },
+  { api: "lyricist", role: "lyricist", label: "Words by", inFile: true },
+  { api: "part", role: "part", label: "Part name", inFile: true },
+  { api: "instrument", role: "instrument", label: "Instruments", inFile: false },
 ] as const;
 
-/** Those, and the two only the file keeps. */
+/** Those the file keeps, and the two only the file keeps. */
 export const FILE_FIELDS = [
-  ...FIELDS.map(({ role, label }) => ({ role: role as string, label: label as string })),
+  ...FIELDS.filter((f) => f.inFile).map(({ role, label }) => ({ role: role as string, label: label as string })),
   { role: "rights", label: "Copyright line" },
   { role: "dedication", label: "Dedication" },
 ];
@@ -46,13 +49,19 @@ const tidy = (text: string) => text.replace(/\s+/g, " ").trim();
 export function draftOf(piece: Piece): Draft {
   return {
     title: piece.title, subtitle: piece.subtitle ?? "", composer: piece.composer ?? "",
-    arranger: piece.arranger ?? "", lyricist: piece.lyricist ?? "", instrument: piece.instrument ?? "",
+    arranger: piece.arranger ?? "", lyricist: piece.lyricist ?? "", part: piece.part ?? "",
+    instrument: piece.instrument ?? "",
   };
 }
 
-/** Who and what, under a title: "Edvard Solheim · arr. J. P. Whitcombe · Clarinet in Bb 1". */
-export function byline(piece: Piece): string {
-  const bits = [piece.composer, piece.arranger ? `arr. ${piece.arranger}` : "", piece.instrument];
+/** Who and what, under a title, wherever a piece is listed (the library, a
+ * set list, the pieces to add to one): "Edvard Solheim · arr. J. P.
+ * Whitcombe · Percussion 2 · Marimba, Tam-tam".  Instruments that only say
+ * the part's name again ("Timpani") are said once. */
+export function byline(piece: Pick<Piece, "composer" | "arranger" | "part" | "instrument">): string {
+  const part = piece.part ?? "", instrument = piece.instrument ?? "";
+  const same = !!part && tidy(part).toLowerCase() === tidy(instrument).toLowerCase();
+  const bits = [piece.composer, piece.arranger ? `arr. ${piece.arranger}` : "", part, same ? "" : instrument];
   return bits.filter(Boolean).join(" · ");
 }
 

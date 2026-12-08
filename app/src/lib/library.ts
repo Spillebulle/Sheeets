@@ -15,28 +15,46 @@ export type Formats = { import: Format[]; export: Format[] };
 
 const fold = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-/** Every word typed is somewhere in the title, a name on the piece, its
- * instrument, a movement's heading, the title the page prints or a file's
- * name, accents and case aside. */
+/** The pieces a person has: not those the measuring run made for itself. */
+export const listed = (pieces: Piece[]) => pieces.filter((p) => !p.measuring);
+
+/** Every word typed is somewhere in the title, a name on the piece, its part
+ * or instruments, a movement's heading or the title the page prints, accents
+ * and case aside.  Not the original's file name, which is not shown. */
 export function matches(piece: Piece, query: string): boolean {
   const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const hay = fold([
-    piece.title, piece.subtitle, piece.composer, piece.arranger, piece.lyricist, piece.instrument,
+    piece.title, piece.subtitle, piece.composer, piece.arranger, piece.lyricist, piece.part, piece.instrument,
     piece.read?.title, ...(piece.movements ?? []).map((m) => m.title),
-    ...piece.uploads.map((u) => u.filename),
   ].filter(Boolean).join(" "));
   return words.every((word) => hay.includes(word));
 }
 
 export type Order = "recent" | "title" | "composer" | "instrument";
+export const ORDERS: Order[] = ["title", "recent", "composer", "instrument"];
 
-const alphabetical = (a: string, b: string) => a.localeCompare(b, "en-GB", { sensitivity: "base", numeric: true });
+/** The order this device chose last, or by title where none was chosen. */
+export function pickOrder(saved: unknown): Order {
+  return ORDERS.includes(saved as Order) ? (saved as Order) : "title";
+}
+const ORDER_KEY = "sheeets.library.order";
+export function loadOrder(): Order {
+  try { return pickOrder(localStorage.getItem(ORDER_KEY)); } catch { return "title"; }
+}
+export function saveOrder(order: Order): void {
+  try { localStorage.setItem(ORDER_KEY, order); } catch { /* this visit only */ }
+}
 
-/** By a detail, pieces without it last; within the same, by title. */
+export const alphabetical = (a: string, b: string) => a.localeCompare(b, "en-GB", { sensitivity: "base", numeric: true });
+
+/** By a detail, pieces without it last; within the same, by title.  A piece
+ * whose heading names its part and no instruments ("Percussion 3") goes by
+ * its part's name among the instruments. */
 function by(key: "composer" | "instrument") {
+  const of = (p: Piece) => (key === "instrument" ? p.instrument || p.part : p[key]) ?? "";
   return (a: Piece, b: Piece) => {
-    const x = a[key] ?? "", y = b[key] ?? "";
+    const x = of(a), y = of(b);
     if (!x !== !y) return x ? -1 : 1;
     return alphabetical(x, y) || alphabetical(a.title, b.title);
   };
@@ -52,13 +70,15 @@ export function arrange(pieces: Piece[], query: string, order: Order): Piece[] {
 const ORIGINS = { written: "Written here", part: "Part of a score", import: "Imported file" };
 /** Where a piece with no scan is from. */
 export const origin = (piece: Piece) => ORIGINS[piece.origin ?? "import"];
-/** What a piece is made of, in a few words. */
+/** What a piece is made of, in a few words.  The original's file name is not
+ * said: the worker reads a title and a part's name from it, and that is all
+ * it is for. */
 export function source(piece: Piece): string {
   const n = piece.versions.length;
   const versions = `${n} version${n === 1 ? "" : "s"}`;
   if (!piece.uploads.length) return `${origin(piece)} · ${versions}`;
-  const scan = piece.uploads.length === 1 ? piece.uploads[0].filename : `${piece.uploads.length} images`;
-  return n ? `${scan} · ${versions}` : scan;
+  const scan = piece.uploads.length === 1 ? "" : `${piece.uploads.length} images`;
+  return [scan, n ? versions : ""].filter(Boolean).join(" · ");
 }
 
 /** A file name a download can carry on any system. */

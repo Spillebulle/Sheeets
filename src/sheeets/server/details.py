@@ -16,24 +16,69 @@ hundred files.  This module keeps the two in step and holds the three rules:
 *   **An edit to a detail is an edit**: it makes a version through
     `sheeets.edits` like a changed note, so it is recorded and is feedback.
 
+The part's name and its instruments are two details from one line of the
+page.  The file has one place for the line that heads a part (`part`: the
+`part name` credit and `<part-name>`), and the page prints there either the
+part's name ("Percussion 2") or the player's instruments ("Tubular Bells,
+Percussion, Tam-tam"), sometimes one name that is both ("Timpani").
+`split_part` says which; the part's name is the `part` column, the
+instruments the `instrument` column, which only the library keeps.  A part's
+name is also read from the upload's file name (`front_read.part_in_name`,
+"<title> - Percussion 2.pdf"), where nothing else gives one.
+
 Wiring, like the rest of the server.
 """
 
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 from typing import Iterable
 from xml.etree import ElementTree as ET
 
-from .. import front_matter
+from .. import front_matter, instruments
 from ..review import order as reading_order
 
 # field of `front_matter` -> column of `pieces`
 COLUMNS = {"subtitle": "subtitle", "composer": "composer", "arranger": "arranger",
-           "lyricist": "lyricist", "part": "instrument"}
-# what a person can set through the library, by the name the API uses
+           "lyricist": "lyricist", "part": "part"}
+# details only the library keeps, by role -> column: the file has no place
+# for a player's instruments as a list of words (its `<score-instrument>`s are
+# what is played, and are set in the editor).
+LIBRARY = {"instrument": "instrument"}
+# what a detail is called in words, where its API name will not do
+SHOWN = {"part": "part name", "instrument": "instruments"}
+# what a person can set through the library, by the name the API uses -> role
 API_FIELDS = {"title": "title", "subtitle": "subtitle", "composer": "composer",
-              "arranger": "arranger", "lyricist": "lyricist", "instrument": "part"}
+              "arranger": "arranger", "lyricist": "lyricist", "part": "part",
+              "instrument": "instrument"}
+
+# "Percussion 2", "Horn in F 3", "Percussion II", "Trumpet No. 1": a name
+# ending in a player's number.
+_NUMBERED = re.compile(r"(?:\s|^)(?:no\.?\s*)?(?:\d{1,2}|[ivx]{1,4})\.?$", re.I)
+
+
+def split_part(text: str) -> tuple[str, str]:
+    """(the part's name, the player's instruments) that the line heading a
+    part says.  A list ("Timpani, Percussion") is instruments; a name with a
+    player's number ("Percussion 2") or one that means the mixed setup
+    ("Percussion") is the part's name; any other single name ("Timpani",
+    "Clarinet in Bb") is both."""
+    text = " ".join((text or "").split())
+    if not text:
+        return "", ""
+    if re.search(r"[,;]", text):
+        return "", text
+    if _NUMBERED.search(text) and re.search(r"[^\W\d_]{3,}", text) or instruments.is_any(text):
+        return text, ""
+    return text, text
+
+
+def part_of_name(filename: str) -> str:
+    """The part's name the upload's file name gives, or ""."""
+    from ..front_read import part_in_name     # the reader, only when a name is asked
+    return part_in_name(Path(filename or "").stem)
 
 
 def _loads(text, default):
@@ -53,12 +98,42 @@ def of_row(row) -> dict:
         "composer": row["composer"] if "composer" in keys else "",
         "arranger": row["arranger"] if "arranger" in keys else "",
         "lyricist": row["lyricist"] if "lyricist" in keys else "",
+        "part": row["part"] if "part" in keys else "",
         "instrument": row["instrument"] if "instrument" in keys else "",
         "movements": _loads(row["movements_json"], []) if "movements_json" in keys else [],
         # what the page (or an imported file) says, whether or not it is used
-        "read": _loads(row["read_json"], {}) if "read_json" in keys else {},
+        "read": said_apart(_loads(row["read_json"], {}) if "read_json" in keys else {}),
         "edited": sorted(k for k, v in edited.items() if v),
     }
+
+
+def said_apart(read: dict) -> dict:
+    """What was read, with the line heading the part said as what it is: a
+    part's name (`part`), instruments (`instrument`), or both."""
+    if not read.get("part"):
+        return read
+    out = {k: v for k, v in read.items() if k != "part"}
+    name, listed = split_part(read["part"])
+    if name:
+        out["part"] = name
+    if listed:
+        out["instrument"] = listed
+    return out
+
+
+def _part_line(text: str, edited: dict, sets: dict, person: set[str] = frozenset()) -> None:
+    """Fill the part's name and the instruments from the line heading the
+    part, each where nobody set it.  A line that names no part leaves the
+    part's name as it is (it may be the file name's), and one that lists no
+    instruments leaves those."""
+    if "part" in person:            # typed as the part's name: it is one, whatever it says
+        sets["part"] = " ".join(text.split())
+        return
+    name, listed = split_part(text)
+    if name and not edited.get("part"):
+        sets["part"] = name
+    if listed and not edited.get("instrument"):
+        sets["instrument"] = listed
 
 
 def named(row) -> bool:
@@ -95,7 +170,7 @@ def keep_persons(row, music: bytes, report: bytes) -> tuple[bytes, bytes]:
                       "suggestions": list(suggestions), "resolved": resolved})
 
     for name, role in API_FIELDS.items():
-        if not edited.get(role):
+        if not edited.get(role) or role in LIBRARY:
             continue
         mine = row["title"] if role == "title" else row[COLUMNS[role]]
         if role == "title" and not stated.get("title"):
@@ -105,7 +180,8 @@ def keep_persons(row, music: bytes, report: bytes) -> tuple[bytes, bytes]:
             changed = True
             was = stated.get(role, "")
             if was:     # where the reading had nothing there is nothing to say
-                say(f"the {name} is kept as you set it, “{mine}”; this reading had “{was}”")
+                say(f"the {SHOWN.get(name, name)} is kept as you set it, “{mine}”; "
+                    f"this reading had “{was}”")
     count = edited.get("movements")
     if count:
         mine = _loads(row["movements_json"], [])
@@ -163,8 +239,9 @@ def sync(db, piece_id: str, music: bytes, report: dict | None = None,
         edited["movements"] = bars     # an edit put bars in or took them out
     sets: dict[str, str] = {}
     for role, column in COLUMNS.items():
-        if role in person or not edited.get(role):
+        if role != "part" and (role in person or not edited.get(role)):
             sets[column] = stated.get(role, "")
+    _part_line(stated.get("part", ""), edited, sets, person)
     if "title" in person and stated.get("title"):
         sets["title"] = stated["title"]
     sets["movements_json"] = json.dumps(front_matter.movements(tree))
@@ -177,7 +254,7 @@ def sync(db, piece_id: str, music: bytes, report: dict | None = None,
 
 # What a titles-only reading looks for, by role, as the history says it.
 SAID = {"title": "title", "subtitle": "subtitle", "composer": "composer",
-        "arranger": "arranger", "lyricist": "lyricist", "part": "instrument"}
+        "arranger": "arranger", "lyricist": "lyricist", "part": "part"}
 
 
 def front(db, piece_id: str, sure: dict[str, str], offered: dict[str, str],
@@ -197,8 +274,9 @@ def front(db, piece_id: str, sure: dict[str, str], offered: dict[str, str],
     sure, offered = clean(sure), clean(offered)
     sets: dict[str, str] = {}
     for role, column in COLUMNS.items():
-        if sure.get(role) and not edited.get(role):
+        if role != "part" and sure.get(role) and not edited.get(role):
             sets[column] = sure[role]
+    _part_line(sure.get("part", ""), edited, sets)
     sets["read_json"] = json.dumps({**offered, **sure})
     if not row["current_version_id"]:
         kept = []
@@ -226,7 +304,32 @@ def ops_for(tree: ET.ElementTree, wanted: dict[str, str]) -> list[dict]:
     """The edits that make the file state `wanted` ({role: text})."""
     stated = front_matter.fields(tree)
     return [{"op": "front", "field": role, "text": text} for role, text in wanted.items()
-            if stated.get(role, "") != text]
+            if role in front_matter.FIELDS and stated.get(role, "") != text]
+
+
+def fill_existing(db) -> None:
+    """Once, when the part's name arrives as its own column: a piece whose
+    `instrument` held a part's name ("Percussion 3") has it as its part, and
+    its instruments are left empty, since the line said none; one that held
+    a single name ("Timpani") keeps it as its instrument and has it as its
+    part too; a list stays the instruments.  Who set it stays who set it.
+    A piece still without a part's name takes the one its file's name gives."""
+    rows = db.execute("SELECT id, instrument, edited_json FROM pieces").fetchall()
+    for piece, instrument, edited_json in rows:
+        edited = _loads(edited_json, {})
+        name, listed = split_part(instrument or "")
+        person = bool(edited.pop("part", False))
+        if person:      # set, or emptied, by a person: theirs in both columns it fills
+            if name or not listed:
+                edited["part"] = True
+            if listed or not name:
+                edited["instrument"] = True
+        if not name and not edited.get("part"):
+            files = [r[0] for r in db.execute(
+                "SELECT filename FROM uploads WHERE piece_id = ? ORDER BY position", (piece,))]
+            name = part_of_name(files[0]) if len(files) == 1 else ""
+        db.execute("UPDATE pieces SET part = ?, instrument = ?, edited_json = ? WHERE id = ?",
+                   (name, listed, json.dumps(edited), piece))
 
 
 def touched(ops: list[dict]) -> set[str]:

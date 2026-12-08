@@ -224,11 +224,25 @@ read (a single-engine sub-reading, an import):
 ## 5. The API
 
 `GET /api/pieces` and `/api/pieces/{id}` carry, beside `title`: `subtitle`,
-`composer`, `arranger`, `lyricist`, `instrument`, `movements` (as
+`composer`, `arranger`, `lyricist`, `part`, `instrument`, `movements` (as
 `front_matter.movements`, of the current version), `read` (`{role: text}`:
 what the page was read as saying, whether or not it is used) and `edited`
 (the roles a person has set; a later reading never overwrites those).
+
+`part` is the part's name ("Percussion 2") and `instrument` the player's
+instruments ("Tubular Bells, Tam-tam, Marimba").  The file has one place for
+the line that heads a part (role `part`), and a page prints there either of
+the two, or one name that is both ("Timpani"); `server/details.split_part`
+says which (a list is instruments, a name with a player's number or
+"Percussion" is a part's name, any other single name both), and `read`
+carries the line split the same way (`read.part`, `read.instrument`).  The
+instruments are the library's alone: a person's change to them makes no
+version.  A part's name is also taken from the upload's file name, after its
+last dash (`front_read.part_in_name`), until a reading or a person gives one.
+
 `PUT /api/pieces/{id}` takes any of `title`, `subtitle`, `composer`,
-`arranger`, `lyricist`, `instrument`.  `GET /api/versions/{id}` carries the
+`arranger`, `lyricist`, `part`, `instrument`, and `keep_title: true`, which
+makes the title the person's as it stands (the title the page prints is no
+longer offered; nothing is written into the file).  `GET /api/versions/{id}` carries the
 sidecar's `front_matter`; the editor's preview carries `front`
 (`front_matter.describe` with the unsaved edits applied).

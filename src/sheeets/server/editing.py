@@ -62,7 +62,10 @@ class PieceChange(BaseModel):
     composer: str | None = None
     arranger: str | None = None
     lyricist: str | None = None
-    instrument: str | None = None
+    part: str | None = None          # the part's name: "Percussion 2"
+    instrument: str | None = None    # the player's instruments, as words; the library's alone
+    # Keep the title as it is and stop offering the one the original prints.
+    keep_title: bool = False
 
 
 class Focus(BaseModel):
@@ -158,7 +161,9 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
     def change_piece(piece_id: str, body: PieceChange,
                      device: auth.Device = Depends(require_device)):
         """Rename a piece, set its other details, or choose which of its
-        versions is the current one.
+        versions is the current one.  `keep_title` makes the title the
+        person's as it stands, so what the original prints is no longer
+        offered beside it; nothing is written into the file for it.
 
         A detail a person sets is theirs from then on: no later reading
         overwrites it.  Where the piece has a version, the change is also
@@ -187,7 +192,7 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
                        and not (name == "title" and wanted.get("title") == piece["title"])]
             if changed:
                 said = (f"Renamed to “{wanted['title']}”" if changed == ["title"]
-                        else f"Changed the details: {', '.join(changed)}")
+                        else f"Changed the details: {', '.join(details.SHOWN.get(n, n) for n in changed)}")
         with store.db() as db:
             events.fill(db, piece_id, store)
             if body.current_version_id is not None:
@@ -209,9 +214,14 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
                                   mine["id"])
             if wanted:
                 for role, text in wanted.items():
-                    column = "title" if role == "title" else details.COLUMNS[role]
+                    column = ("title" if role == "title" else
+                              details.COLUMNS.get(role) or details.LIBRARY[role])
                     db.execute(f"UPDATE pieces SET {column} = ? WHERE id = ?", (text, piece_id))
                 details.mark_edited(db, piece_id, wanted)
+            if body.keep_title and not details.named(piece):
+                details.mark_edited(db, piece_id, ["title"])
+                events.record(db, piece_id, device.id, "piece",
+                              f"Kept the title “{piece['title']}”")
             current = db.execute("SELECT current_version_id FROM pieces WHERE id = ?",
                                  (piece_id,)).fetchone()["current_version_id"]
         version = None
@@ -598,7 +608,8 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         title = " ".join(str(body.get("title") or "").split())[:300] or "Untitled"
         return keep_piece(device, title, music, [], {"decision": "written here", "written": True,
                                                      "device": device.label},
-                          titled=title != "Untitled", line="Begun as an empty piece")
+                          titled=title != "Untitled", line="Begun as an empty piece",
+                          for_run=body.get("measuring") is True)
 
     def written_out(device, piece_id: str) -> dict[str, tuple[str, str]]:
         """The pieces made of this score's parts: {part: (piece, the sha of the
@@ -692,12 +703,12 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         return {**made, "format": importer.name, "lossy": importer.lossy}
 
     def keep_piece(device, title: str, music: bytes, warnings: list, provenance: dict, titled: bool,
-                   line: str) -> dict:
+                   line: str, for_run: bool = False) -> dict:
         report = {"doubts": [], "warnings": warnings, "measures": bar_count(music), "pages": []}
         piece, version, now = store.new_id(), store.new_id(), time.time()
         with store.db() as db:
-            db.execute("INSERT INTO pieces (id, account_id, title, created) VALUES (?,?,?,?)",
-                       (piece, device.account_id, title, now))
+            db.execute("INSERT INTO pieces (id, account_id, title, created, measuring) "
+                       "VALUES (?,?,?,?,?)", (piece, device.account_id, title, now, int(for_run)))
             db.execute("INSERT INTO versions VALUES (?,?,?,?,?,?,?,?)", (
                 version, piece, None, now, json.dumps(provenance),
                 store.put_blob(music), store.put_blob(json.dumps(report).encode()), None))

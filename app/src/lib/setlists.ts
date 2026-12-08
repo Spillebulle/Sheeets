@@ -1,4 +1,5 @@
 // Set lists: an ordered list of pieces with a note on each.
+import { alphabetical } from "./library";
 import type { Piece } from "./types";
 
 export type Entry = {
@@ -26,6 +27,11 @@ let made = 0;
 export function entryFor(piece: Pick<Piece, "id" | "title" | "current_version_id">): Entry {
   const id = `e${Date.now().toString(36)}${(made++).toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`.padEnd(8, "0");
   return { id, piece_id: piece.id, note: "", title: piece.title, current_version_id: piece.current_version_id, missing: false };
+}
+
+/** Every set list by its name, numbers in counting order; not in place. */
+export function byName(lists: Setlist[]): Setlist[] {
+  return [...lists].sort((a, b) => alphabetical(a.name, b.name) || b.updated - a.updated);
 }
 
 export function summary(list: Setlist): string {

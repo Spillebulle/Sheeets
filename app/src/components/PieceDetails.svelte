@@ -46,8 +46,10 @@
       {@const offer = offered.find((o) => o.api === f.api)}
       <label class="line">
         <span class="name">{f.label}{#if (piece.edited ?? []).includes(f.role)}<span class="badge" title="You set this; a later reading leaves it alone">Yours</span>{/if}</span>
-        <input class="field" bind:value={draft[f.api]} maxlength={f.api === "title" ? 200 : 300} required={f.api === "title"} />
+        <input class="field" bind:value={draft[f.api]} maxlength={f.api === "title" ? 200 : 300} required={f.api === "title"}
+          placeholder={f.api === "part" ? "Percussion 2" : f.api === "instrument" ? "Marimba, Tam-tam" : undefined} />
       </label>
+      {#if !f.inFile}<p class="hint indent">Kept in the library only. What each note is played on is set in the editor.</p>{/if}
       {#if offer}
         <p class="offer">The original reads <q>{offer.text}</q>
           <button type="button" class="btn ghost" onclick={() => (draft[f.api] = offer.text)}>Use</button></p>
@@ -84,11 +86,12 @@
   .offer .btn { min-height: 0; padding: 2px 8px; color: var(--accent); }
   .movements { margin: 0; padding-left: 20px; font-size: var(--text-control); }
   .hint { margin: 0; font-size: var(--text-small); color: var(--text-dim); }
+  .hint.indent { margin: -2px 0 2px 120px; }
   .eyebrow { margin-top: var(--s2); }
   footer { display: flex; justify-content: flex-end; gap: var(--s2); margin-top: var(--s2); }
   @media (max-width: 520px) {
     .line { flex-direction: column; align-items: stretch; gap: 2px; }
     .name { flex: none; }
-    .offer { margin-left: 0; }
+    .offer, .hint.indent { margin-left: 0; }
   }
 </style>

@@ -313,6 +313,25 @@ def in_name(read: str, name: str) -> str | None:
     return found
 
 
+def part_in_name(name: str) -> str:
+    """The part's name a file's name ends in, or "": "Mnemonic - Percussion 2"
+    gives "Percussion 2", "Suite_-_Horn in F 1" "Horn in F 1".  Only the last
+    run after a dash, and only where it names an instrument or the mixed
+    setup in a few words; a browser's " (1)" for a second download is not
+    part of it.  A name with no dash gives nothing: "Percussion 2" alone may
+    be the whole title."""
+    name = re.sub(r"\s*\(\d{1,2}\)\s*$", "", " ".join(name.replace("_", " ").split()))
+    runs = re.split(r"\s+[-–—]\s+", name)
+    if len(runs) < 2:
+        return ""
+    last = runs[-1].strip(" .")
+    if not last or len(last.split()) > 5 or not any(c.isalpha() for c in last):
+        return ""
+    if instrument_in(last) or instruments.in_text(last) or instruments.is_any(last):
+        return last
+    return ""
+
+
 def tempo_in(text: str) -> bool:
     """A tempo or character word opens this line (which of a list, not what)."""
     words = re.findall(r"[^\W\d_]+", text)
