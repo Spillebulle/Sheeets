@@ -76,14 +76,14 @@
   {#if !picture}
     <p class="wait" class:error={!!problem}>{problem || "Fetching this page…"}</p>
   {/if}
-  {#if markPicture && (marked || wait <= 0)}<MarkCanvas {items} {night} {K} {aspect} />{/if}
+  {#if markPicture && (marked || wait <= 0)}<MarkCanvas {items} {night} {paper} {K} {aspect} />{/if}
   <svg class="marks" viewBox={`0 0 ${K} ${K * aspect}`} preserveAspectRatio="none" aria-hidden="true">
     {#each doubts as r}
       <rect class="doubt" x={r.x0 * K} y={r.y0 * K - 6} width={(r.x1 - r.x0) * K} height={(r.y1 - r.y0) * K + 12} rx="3" />
     {/each}
     {#if heard}<rect class="heard" data-heard x={heard.x0 * K} y={heard.y0 * K - 4} width={(heard.x1 - heard.x0) * K} height={(heard.y1 - heard.y0) * K + 8} rx="4" />{/if}
-    {#if !markPicture && (marked || wait <= 0)}<MarkArt {items} {night} {hide} {K} />{/if}
-    {#if ghost.length}<MarkArt items={ghost} {night} {K} faint />{/if}
+    {#if !markPicture && (marked || wait <= 0)}<MarkArt {items} {night} {paper} {hide} {K} />{/if}
+    {#if ghost.length}<MarkArt items={ghost} {night} {paper} {K} faint />{/if}
     {#if live}
       <path class:highlighter={live.highlighter} class:night d={live.d} fill={live.fill ? live.colour : "none"}
         stroke={live.fill ? "none" : live.colour} stroke-width={live.width} stroke-linecap="round" stroke-linejoin="round" />

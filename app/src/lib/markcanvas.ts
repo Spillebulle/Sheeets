@@ -8,7 +8,7 @@ import { GLYPHS } from "./glyphs";
 import { storedStroke } from "./ink";
 import type { Placed } from "./marks";
 import { spanPath, stampDef, UNKNOWN, type Part } from "./stamps";
-import { inkColour } from "./viewer";
+import { inkColour, type Paper } from "./viewer";
 
 /** What of a canvas's 2D context is used here (a test hands in a recorder). */
 export type Paint2D = Pick<CanvasRenderingContext2D,
@@ -74,8 +74,9 @@ function part(ctx: Paint2D, pt: Part, colour: string, fonts: Fonts, path: (d: st
  * picks the highlighter's strokes or everything else; `hide` leaves some out.
  */
 export function paintMarks(ctx: Paint2D, items: Placed[], o: { K: number; sx: number; sy: number; night: boolean; pass: Pass;
-  hide?: Set<string> | null; fonts: Fonts; path?: (d: string) => Path2D }) {
+  paper?: Paper; hide?: Set<string> | null; fonts: Fonts; path?: (d: string) => Path2D }) {
   const { K, night, fonts } = o, path = o.path ?? ((d: string) => new Path2D(d));
+  const ink = (colour: string, highlighter = false) => inkColour(colour, night, highlighter, o.paper);
   for (const p of items) {
     const m = p.m;
     if (o.hide?.has(m.id) || (o.pass === "highlight") !== isHighlight(p)) continue;
@@ -84,7 +85,7 @@ export function paintMarks(ctx: Paint2D, items: Placed[], o: { K: number; sx: nu
     ctx.setLineDash([]);
     if (m.kind === "ink") {
       const drawn = storedStroke(m.points, m.width);
-      const colour = inkColour(m.colour, night, m.tool === "highlighter");
+      const colour = ink(m.colour, m.tool === "highlighter");
       if (m.tool === "highlighter") ctx.globalAlpha = night ? 0.45 : 0.4;
       ctx.translate(p.x * K, p.y * K);
       ctx.scale(p.unit * K, p.unit * K);
@@ -94,19 +95,19 @@ export function paintMarks(ctx: Paint2D, items: Placed[], o: { K: number; sx: nu
         ctx.stroke(path(drawn.d));
       }
     } else if (m.kind === "stamp") {
-      const colour = inkColour(m.colour, night);
+      const colour = ink(m.colour);
       ctx.translate(p.x * K, p.y * K);
       ctx.scale(p.unit * K * m.size, p.unit * K * m.size);
       for (const pt of (stampDef(m.stamp) ?? UNKNOWN).parts) part(ctx, pt, colour, fonts, path);
     } else if (m.kind === "span") {
       const drawn = spanPath(m.stamp, p.x * K, p.y * K, p.x2 * K, p.y2 * K, m.size * p.unit * K);
-      ctx.strokeStyle = inkColour(m.colour, night);
+      ctx.strokeStyle = ink(m.colour);
       ctx.lineWidth = 0.055 * p.unit * K;
       ctx.lineCap = "round"; ctx.lineJoin = "round";
       if (drawn.dashed) ctx.setLineDash([0.25 * p.unit * K, 0.2 * p.unit * K]);
       ctx.stroke(path(drawn.d));
     } else {
-      ctx.fillStyle = inkColour(m.colour, night);
+      ctx.fillStyle = ink(m.colour);
       ctx.textAlign = "start";
       ctx.textBaseline = "alphabetic";
       const size = m.size * p.unit * K;

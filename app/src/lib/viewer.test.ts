@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draws, dragTurns, penPicksUp, gesture, inkColour, keyAction, leafOf, leaves, pageSize, screenOf, screens, turn, used, zoneAt, zoomed } from "./viewer";
+import { draws, dragTurns, penPicksUp, gesture, inkColour, PAPERS, keyAction, leafOf, leaves, pageSize, screenOf, screens, turn, used, zoneAt, zoomed } from "./viewer";
 
 describe("a page held closer", () => {
   const box = { width: 800, height: 1200, tall: 1200, scroll: 0 };
@@ -222,4 +222,15 @@ it("an ink has a colour for a white page and one for a night page", () => {
   expect(inkColour("red", false)).not.toBe(inkColour("red", true));
   expect(inkColour("yellow", false, true)).toBe("#FFD400");
   expect(inkColour("no-such", false)).toBe(inkColour("red", false));
+});
+
+it("a correction pen is the paper's own colour, warm paper too, and only a cover follows the paper", () => {
+  // The owner's MobileSheets library holds 379 white strokes laid over printed
+  // marks; on warm paper a pure white one shows as a patch (the owner, 2026-12-08:
+  // "White correction pen should match the paper in the read version").
+  expect(inkColour("white", false, false, "warm")).toBe(PAPERS.warm);
+  expect(inkColour("white", false, false, "white")).toBe(PAPERS.white);
+  expect(inkColour("white", true, false, "night")).toBe(PAPERS.night);
+  expect(inkColour("white", true)).toBe(PAPERS.night);
+  expect(inkColour("red", false, false, "warm")).toBe(inkColour("red", false));
 });

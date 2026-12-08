@@ -766,7 +766,7 @@
   style:width={`${w}px`} style:height={`${h}px`} data-page={preview.page} data-drawn={shown} data-ink={svg.length} onclick={tapBar}>
   <div class="stack" bind:this={stack}></div>
 
-  {#if markPicture && marks}<MarkCanvas items={marks.items} {night} {K} {aspect} />{/if}
+  {#if markPicture && marks}<MarkCanvas items={marks.items} {night} {paper} {K} {aspect} />{/if}
   {#if marks || doubts.length || heard}
     <svg class="marks" viewBox={`0 0 ${K} ${K * aspect}`} preserveAspectRatio="none" aria-hidden="true">
       {#each doubts as r}
@@ -774,8 +774,8 @@
       {/each}
       {#if heard}<rect class="heard-mark" data-heard x={heard.x0 * K} y={heard.y0 * K - 4} width={(heard.x1 - heard.x0) * K} height={(heard.y1 - heard.y0) * K + 8} rx="4" />{/if}
       {#if marks}
-        {#if !markPicture}<MarkArt items={marks.items} {night} hide={marks.hide} {K} />{/if}
-        {#if marks.ghost.length}<MarkArt items={marks.ghost} {night} {K} faint />{/if}
+        {#if !markPicture}<MarkArt items={marks.items} {night} {paper} hide={marks.hide} {K} />{/if}
+        {#if marks.ghost.length}<MarkArt items={marks.ghost} {night} {paper} {K} faint />{/if}
         {#if marks.live}
           {@const live = marks.live}
           <path class:highlighter={live.highlighter} class:night d={live.d} fill={live.fill ? live.colour : "none"}

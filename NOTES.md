@@ -13649,6 +13649,12 @@ presses, each build run twice).
 - *A run of write and undo alone stopped* ("No screen offers write"): Edit's
   screen offers them only once it has mounted, after the mode change has
   drawn. The run now waits up to 10 s for the offer (`offered`).
+- *The run rests 3.5 s after each opening* (`READER_REST`, the owner's call
+  on 2026-12-08: wait as makes sense), as a reader looks before pressing, so
+  what `whenQuiet` makes ahead is made then and not in the first Edit press.
+  Figures from runs before beta.41 have no rest: their mode times hold the
+  session (about 45-51 ms of script) where a reader's would not. Not yet
+  measured with the rest.
 - *The GPU worker is in `release.py` since e18140b* (`gpu_half`: build,
   retried once when Portainer drops the stream with WinError 10054, smoke
   `--gpu`, idle check, `stack-up 61`; `--no-gpu` leaves it). Before that
@@ -14011,13 +14017,16 @@ The format, its sources and what each field means are in
   black 145, orange 13, blue 5, green 2.
 - **White is a correction pen.** 63 of 530 pen annotations (379 strokes) are
   white, up to 50 pt wide, laid over printed marks to hide them. They come in
-  as a covering ink (`COVERS.white` in `viewer.ts`: paper white by day, the
-  page's dark at night), not offered as a pen. A grey (9E9E9E, BEBEBE) is a
+  as a covering ink (`COVERS.white` in `viewer.ts`), not offered as a pen,
+  drawn in the colour of the paper it lies on: white, warm or night (`PAPERS`;
+  the owner, 2026-12-08: "White correction pen should match the paper in the
+  read version"; until then it was white on warm paper). A grey (9E9E9E, BEBEBE) is a
   pencil and goes to black, never white.
 - **Stamps are characters of a music font.** Only signs two sources agree on,
   or the owner's pages bear out, are mapped (`STAMPS`): f 8, ff 5, natural 4,
   mp 2, mf 2, eighth note 1. "∑" 3, "/" 2, "’" 2 and "Ï" 1 were not certain
-  and are kept as text markings of their character, said in the summary.
+  and are kept as text markings of their character, said in the summary. The owner
+  is content with that (2026-12-08).
   An earlier map that guessed "∑" as a whole rest and "Ï" as fff was taken
   out: a wrong sign on a player's page is worse than a plain character.
 - **Not brought over, and said:** 403 cropped pages (shown whole), the 8

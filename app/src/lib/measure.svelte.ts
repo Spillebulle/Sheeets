@@ -321,6 +321,8 @@ export const CHECK_CAVEAT = "check: not timed. The run's own piece could not be 
 export const BREAKDOWN_NOTE = "Where the time went: means over the samples; long frames are the browser's frames over 50 ms (Long Animation Frames), "
   + "script by function or caller (a minified name: app/tools/loaf-names.mjs turns file:position into the source), app: the app's own marks.";
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+/** How long the run rests after opening a piece, as a reader would. */
+const READER_REST = 3500;
 class Stopped extends Error {}
 
 /** The run's results: the text the page shows and the detail kept on the server. */
@@ -476,6 +478,11 @@ export async function measure(api: Api, say: (line: string) => void, stopped: ()
         if (wants("open-cold")) for (let k = 0; k < n.cold; k++) { await leave(); forgetPages(); await time("open-cold", cold, opener); }
         if (wants("open-warm")) for (let k = 0; k < n.warm; k++) { await leave(); await time("open-warm", warm, opener); }
         if (!wants("open-cold") && !wants("open-warm")) { await leave(); await opener(); await after(); }
+        // A reader looks at the page before pressing anything, and what the
+        // piece makes ahead once the screen is quiet (`whenQuiet`: 1.5 s, then
+        // a second untouched) is made then, not inside the first presses
+        // (the owner, 2026-12-08: wait as makes sense).
+        await wait(READER_REST);
 
         if (turnsWanted) {
           await piecesTell(`${one.label} (${at}): turning pages.`);

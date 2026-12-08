@@ -188,6 +188,8 @@ export function penPicksUp(pointerType: string, tool: string, canDraw: boolean):
 
 export type Fit = "page" | "width";
 export type Paper = "white" | "warm" | "night";
+/** Each paper's colour: the page behind the engraving, and a covering ink. */
+export const PAPERS: Record<Paper, string> = { white: "#FFFFFF", warm: "#F4ECD8", night: "#0E0F12" };
 
 /** What this device remembers by itself: the pen in the hand.  How the
  *  viewer behaves is in `prefs.ts`, kept on the server and shared. */
@@ -307,13 +309,15 @@ export const WIDTH_UNIT = 0.035;
 export const HIGHLIGHT_WIDTH = 0.42;
 
 /** Inks a marking can name that are not offered as pens: white, which covers
- *  the print (another app's correction pen, brought in by an import).  On a
- *  night page it is the night paper's colour, so it still covers. */
+ *  the print (another app's correction pen, brought in by an import).  It is
+ *  the paper's own colour, warm or night, so it still covers. */
 export const COVERS: Record<string, { label: string; day: string; night: string }> = {
-  white: { label: "White", day: "#FFFFFF", night: "#0E0F12" },
+  white: { label: "White", day: PAPERS.white, night: PAPERS.night },
 };
 
-export function inkColour(name: string, night: boolean, highlighter = false): string {
+/** `paper`, where known, is the page the ink lies on: a covering ink takes its colour. */
+export function inkColour(name: string, night: boolean, highlighter = false, paper?: Paper): string {
+  if (COVERS[name] && paper) return PAPERS[paper];
   const found = (highlighter ? HIGHLIGHTS[name] : INKS[name]) ?? INKS[name] ?? HIGHLIGHTS[name] ?? COVERS[name] ?? INKS.red;
   return night ? found.night : found.day;
 }

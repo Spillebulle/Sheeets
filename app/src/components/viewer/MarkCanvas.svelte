@@ -4,9 +4,10 @@
   // rest.  Laid over the page as the `.marks` overlay is, and as large.
   import { isHighlight, paintMarks, type Fonts, type Pass } from "../../lib/markcanvas";
   import type { Placed } from "../../lib/marks";
+  import type { Paper } from "../../lib/viewer";
 
-  let { items, night = false, hide = null, K = 1000, aspect }:
-    { items: Placed[]; night?: boolean; hide?: Set<string> | null; K?: number; aspect: number } = $props();
+  let { items, night = false, paper, hide = null, K = 1000, aspect }:
+    { items: Placed[]; night?: boolean; paper?: Paper; hide?: Set<string> | null; K?: number; aspect: number } = $props();
 
   let box: HTMLDivElement | undefined = $state();
   let w = $state(0), h = $state(0);
@@ -37,7 +38,7 @@
     if (!ctx) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, cw, ch);
-    paintMarks(ctx, items, { K, sx: cw / K, sy: ch / (K * aspect), night, pass, hide, fonts: fontsNow() });
+    paintMarks(ctx, items, { K, sx: cw / K, sy: ch / (K * aspect), night, paper, pass, hide, fonts: fontsNow() });
   }
   $effect(() => {
     void fontsIn;

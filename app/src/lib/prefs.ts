@@ -11,7 +11,7 @@
 // `tests/test_server_viewer.py` reads both files and compares them).
 
 import { tablet } from "./touch";
-import { pageSize } from "./viewer";
+import { pageSize, PAPERS } from "./viewer";
 
 export type Prefs = {
   turnBy: "both" | "tap" | "drag";          // what turns the page: a tap at a side, a drag across, or both
@@ -478,7 +478,7 @@ export function presetValues(name: keyof typeof HEAD_PRESETS): Overrides {
   return out as Overrides;
 }
 
-export const PAPERS: Record<Prefs["paper"], string> = { white: "#FFFFFF", warm: "#F4ECD8", night: "#0E0F12" };
+export { PAPERS };
 export const MARGINS: Record<Prefs["margin"], number> = { none: 0, small: 12, large: 32 };
 
 /** How long a turn's animation runs, in milliseconds. */
