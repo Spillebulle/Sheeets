@@ -226,9 +226,14 @@ def cmd_run(args) -> int:
     if PAUSE.exists():
         print(f"{PAUSE} exists: the campaign is paused; resume first")
         return 1
-    command = args.command
-    if command and command[0] == "--":
-        command = command[1:]
+    command = list(args.command)
+    # argparse hands everything after the name over, options included:
+    # what comes before "--" are run's own options.
+    if "--" in command:
+        cut = command.index("--")
+        own, command = command[:cut], command[cut + 1:]
+        if "--cwd" in own:
+            args.cwd = own[own.index("--cwd") + 1]
     queue = load_queue()
     queue[args.name] = {"cmd": command, "cwd": args.cwd or os.getcwd(), "finished": False,
                         "log": str(LOGS / f"{args.name}.log"), "added": time.strftime("%Y-%m-%d %H:%M:%S")}
@@ -287,6 +292,9 @@ def cmd_wrap(args) -> int:
 
 
 def cmd_pause(args) -> int:
+    """`--only NAME` stops that one entry of the queue and nothing else (no
+    chain, no sweep of the work folder's processes): the same code, for a
+    test that must not touch the readings that are running."""
     ps = psutil()
     PAUSE.write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
     keep = protected()
@@ -294,13 +302,14 @@ def cmd_pause(args) -> int:
     victims: dict[int, object] = {}
     chain_running = False
     roots = []
-    if PIDS.exists():
-        for f in PIDS.glob("*.pid"):
-            try:
-                roots.append(int(f.read_text().strip()))
-            except ValueError:
-                pass
-    if CHAIN_PID.exists():
+    pid_files = ([PIDS / f"{args.only}.pid"] if args.only else
+                 list(PIDS.glob("*.pid")) if PIDS.exists() else [])
+    for f in pid_files:
+        try:
+            roots.append(int(f.read_text().strip()))
+        except (OSError, ValueError):
+            pass
+    if CHAIN_PID.exists() and not args.only:
         try:
             cp = int(CHAIN_PID.read_text().strip())
             if ps.pid_exists(cp):
@@ -311,15 +320,19 @@ def cmd_pause(args) -> int:
     for pid in roots:
         for p in tree(pid):
             victims[p.pid] = p
-    for p in ps.process_iter():
-        if p.pid not in victims and ours(p):
-            for q in tree(p.pid):
-                victims[q.pid] = q
+    if not args.only:
+        for p in ps.process_iter():
+            if p.pid not in victims and ours(p):
+                for q in tree(p.pid):
+                    victims[q.pid] = q
     for pid in list(victims):
         if pid in keep:
             victims.pop(pid)
+    if args.only:
+        # only the pieces this entry's processes were reading
+        flying = [rec for rec in flying if rec.get("pid") in victims]
     stopped = kill(list(victims.values()))
-    for f in PIDS.glob("*.pid") if PIDS.exists() else []:
+    for f in pid_files:
         f.unlink(missing_ok=True)
     said = [discard(rec) for rec in flying]
     PAUSED.write_text(json.dumps({"paused": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -344,7 +357,7 @@ def cmd_resume(args) -> int:
     paused = json.loads(PAUSED.read_text(encoding="utf-8")) if PAUSED.exists() else {}
     started = []
     for name, entry in load_queue().items():
-        if entry.get("finished"):
+        if entry.get("finished") or (args.only and name != args.only):
             continue
         pidf = PIDS / f"{name}.pid"
         if pidf.exists():
@@ -355,7 +368,7 @@ def cmd_resume(args) -> int:
                 pass
         start(name, entry)
         started.append(name)
-    if paused.get("chain_was_running") and CHAIN_SCRIPT.exists():
+    if paused.get("chain_was_running") and CHAIN_SCRIPT.exists() and not args.only:
         flags = DETACHED
         p = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(CHAIN_SCRIPT)],
                              creationflags=flags | BREAKAWAY, stdin=subprocess.DEVNULL,
@@ -528,8 +541,9 @@ def main(argv=None) -> int:
     r.add_argument("command", nargs=argparse.REMAINDER)
     w = sub.add_parser("_wrap")
     w.add_argument("name")
-    sub.add_parser("pause")
-    sub.add_parser("resume")
+    for name in ("pause", "resume"):
+        pr = sub.add_parser(name)
+        pr.add_argument("--only", default="", help="one entry of the queue (a test); nothing else")
     s = sub.add_parser("status")
     s.add_argument("--strict", action="store_true", help="exit 1 when there is an alarm")
     sub.add_parser("server-stop")
