@@ -13529,6 +13529,18 @@ presses, each build run twice).
   commits at 26 ms; the app's script before it is about 10-13 ms (Svelte's
   own bookkeeping most of it, `saveBookmark` writing localStorage 0.25 ms),
   the rest the browser's.
+- *The pages either side measured later, tried twice and taken out.* The
+  page a turn brings into reach has its staff boxes laid out aside (16-19 ms)
+  a frame after the turn. In idle time (beta.29): the browser counts the gap
+  between the press and the turn's frame as idle, the layout there took 44 ms,
+  turn median 61-76 ms on the part, 60-68 on the score. 250 ms after the turn
+  (beta.30): 36-41 and 43-48, mode 55-60 and 66-87, against beta.28's 31-37 /
+  48-51: the measuring run presses every 450 ms, a neighbouring page is
+  painted about 100 ms after a turn, and its measuring then lands in the next
+  press. Measured a frame after the turn, as before (reverted, fb53c41).
+  The full pass on beta.28 against 0.6.2 (write 626, undo 109, pinch 22): write 520 ms part,
+  320 score; undo 68 and 66; pinch 19 and 21; turn 25 and 37 (12 turns each);
+  mode 55 and 71.
 
 ## After the merge: rests, sign-out, selected rows (2026-12-07)
 
