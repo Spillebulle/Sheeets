@@ -1455,7 +1455,7 @@ def _op_key(tree, op) -> Done:
     return Done(said, bars, [])
 
 
-_FRONT_NAMES = {"part": "instrument", "rights": "copyright line"}
+_FRONT_NAMES = {"part": "part name", "rights": "copyright line"}
 
 
 def _op_front(tree, op) -> Done:

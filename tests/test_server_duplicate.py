@@ -163,5 +163,15 @@ def test_a_copy_of_a_written_out_part_is_not_taken_for_the_part(signed_in):
     assert signed_in.get(at).json()[0]["piece"] == part
 
 
+def test_the_part_name_goes_with_it_and_a_measuring_piece_s_copy_is_listed(signed_in):
+    run = signed_in.post("/api/pieces/new", json={"title": "Run", "bars": 2, "measuring": True,
+                                                  "instruments": [{"name": "Flute"}]}).json()["piece"]
+    signed_in.put(f"/api/pieces/{run}", json={"part": "Percussion 2"})
+    made = copy(signed_in, run)
+    assert made["part"] == "Percussion 2" and "part" in made["edited"]
+    assert signed_in.get(f"/api/pieces/{run}").json()["measuring"] is True
+    assert made["measuring"] is False
+
+
 def test_a_piece_that_is_not_there_cannot_be_copied(signed_in):
     assert signed_in.post("/api/pieces/nothing-here/duplicate", json={}).status_code == 404

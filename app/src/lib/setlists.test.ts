@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bare, dropIndex, entryFor, moved, summary, type Setlist } from "./setlists";
+import { bare, byName, dropIndex, entryFor, moved, summary, type Setlist } from "./setlists";
 
 describe("a set list", () => {
   it("moves an entry up, down, and no further than its ends", () => {
@@ -31,5 +31,12 @@ describe("a set list", () => {
     expect(dropIndex(rows, 60)).toBe(1);
     expect(dropIndex(rows, 80)).toBe(2);
     expect(dropIndex(rows, 400)).toBe(3);
+  });
+
+  it("lists every set list by its name, numbers in counting order", () => {
+    const list = (name: string, updated: number): Setlist => ({ id: name, name, created: 0, updated, revision: 1, items: [] });
+    const all = [list("Concert 10", 3), list("autumn", 1), list("Concert 2", 2)];
+    expect(byName(all).map((l) => l.name)).toEqual(["autumn", "Concert 2", "Concert 10"]);
+    expect(all[0].name).toBe("Concert 10");     // not reordered in place
   });
 });

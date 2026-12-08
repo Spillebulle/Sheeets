@@ -11,10 +11,13 @@ export type Piece = {
   origin?: "written" | "part" | "import";      // for a piece with no scan
   unsent?: boolean;        // uploaded with no network: it is on this device only
   markings?: number;       // the markings drawn on it now (a copy asks whether they go too)
+  measuring?: boolean;     // made by the measuring run for itself: not listed
   // The piece's details (lib/details.ts).  `read` is what the page was read
-  // as saying, by the file's names for the fields; `edited` the fields a
-  // person has set, which no later reading overwrites.
-  subtitle?: string; composer?: string; arranger?: string; lyricist?: string; instrument?: string;
+  // as saying, by the file's names for the fields (and `instrument` for the
+  // instruments the part's heading lists); `edited` the fields a person has
+  // set, which no later reading overwrites.  `part` is the part's name
+  // ("Percussion 2"), `instrument` the player's instruments.
+  subtitle?: string; composer?: string; arranger?: string; lyricist?: string; part?: string; instrument?: string;
   movements?: Movement[];
   read?: Record<string, string>;
   edited?: string[];

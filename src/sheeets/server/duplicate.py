@@ -89,9 +89,11 @@ def copy_piece(db, piece_id: str, fresh: str, device_id: str, markings: bool,
         "SELECT id FROM versions WHERE piece_id = ? ORDER BY created", (piece_id,))}
     in_copy = lambda v: versions.get(v)       # noqa: E731
 
+    # Every column goes (the part's name among them), but a copy is a person's
+    # piece and is listed, whatever the original was made for.
     _copy(db, "pieces", "id = ?", (piece_id,), lambda row: {
         "id": fresh, "title": copy_title(row["title"]), "created": now,
-        "current_version_id": None})
+        "current_version_id": None, "measuring": 0})
     details.mark_edited(db, fresh, ["title"])
     _copy(db, "uploads", "piece_id = ?", (piece_id,), lambda row: {"piece_id": fresh})
 
