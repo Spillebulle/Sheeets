@@ -15109,3 +15109,102 @@ the page draws), measure on this set's finding side by the measures lined
 up, the agreeing bars and the notes in them, and only then on the held-out
 side, where nothing has been looked at but totals. Then the unnamed
 character that stops the rest of its line, and "Ped." taken for 8vb.
+
+## The reading campaign, round 0: tools and baselines (2026-12-08)
+
+The plan is `docs/superpowers/plans/2026-12-09-reading-campaign.md`; its
+private appendix and the ledger of every decision taken while running it are
+outside the repository (`fleet/reading-campaign-private.md`,
+`D:\sheeets-work\campaign\ledger.md`). Round 0 changes no reading code.
+
+**Tools.**
+
+- `tools/campaign.py`: `run NAME -- COMMAND` starts a reading detached and
+  remembers it; `pause` (or `PAUSE.cmd` in the campaign folder) stops every
+  local reading, the backup-set chain too, and throws away what a piece cut
+  off mid-read wrote: its outputs, and in its work folder the files written
+  since it began (a first reading loses the whole folder), so a cached page
+  half written is never reused and the cached pages of a re-read are kept;
+  `resume` starts the same commands again (finished pieces are skipped);
+  `status` gives free commit, C: and D:, the paging file, orphan
+  `multiprocessing` workers and Audiveris JVMs, `tesseract` hung at 0 % CPU
+  (54 were already hung from round 6 and only a reboot frees them, so only
+  new ones are an alarm), `hs_err` files, sidecars with `Errno`, logs with a
+  `STARVED` marker, quiet logs, the GPU and the server driver. `pause` leaves
+  the server driver alone; `server-stop` stops it.
+- `tools/campaign_server.py`: the night pass on the test server. It matches
+  the server's pieces to the backup set's ids by title (the owner's library
+  was imported as 164 pieces with no reading; the owner's own eight uploads
+  are older and are never read by the pass), keeps every imported piece
+  opening on the original (`surface: scan`, read, merged and written back
+  whole, the settings before saved first), and submits one-engine rescans,
+  two at a time, stopping while any job it did not make is queued or running
+  and at 07:30.
+- `tools/backup_set.py`: `read --into read-<tag>` (a baseline is never
+  overwritten), a record of each piece in flight for `pause`, `TMP` on D:, a
+  disk gate of 8 GB on C:, `--names` (the upload's file name as `name`, as
+  the worker passes it); `score --read` and `--scorer <snapshot>` (the frozen
+  scorer, `D:\sheeets-work\campaign\scorer-r0`, so a change to the drawing's
+  reader cannot grade itself), every measure's verdict kept in the score
+  file, printed line-head numbers on the reading's line heads, and the last
+  bar the drawing numbers (only where the last numbered line's rest counts
+  are all read); `compare` lists every measure that agreed and no longer
+  does; `halves` splits the held-out side into halves A and B (by work,
+  stratified by class, seed 20261209; A 15 works and 29 pieces, B 15 works
+  and 22 pieces). A held-out set is printed as totals only.
+- `tools/campaign_eng.py`: an engraved set in chunks, in processes, each mode
+  in its own copy of the cache (`--two --alone` and `--two` write the same
+  file names). `tools/percussion_pick.py` takes `--exclude` and `--out`: with
+  the 144 scores of the earlier sets left out, PDMX's single-part percussion
+  of 16-120 bars has 9 pieces in three families, so the fresh-final set (29
+  pieces: snare, kit and marimba 8 each, bass drum 3, tambourine and tubular
+  bells 1) takes 8-300 bars. It is engraved and read overnight and nobody
+  scores it before phase 3.
+
+**Measured on the way.** A cached re-read of a backup piece with `--reuse`
+(no engine runs) took 36 s a page, three at a time, so about 12 s a page of
+wall time: a round's re-read of the finding side's drawn pages is minutes.
+On the server, a one-engine rescan took about 1 minute a page on fridge's
+GPU worker and about 3 on pancake's CPU worker.
+
+**Baseline, the finding side's drawn pieces read before round 6 was in the
+code, read again from cache with round 6** (52 of the 57 pieces, the five the
+backup chain had not finished left for later; the same figures under the
+frozen scorer and HEAD's, as they must be):
+
+| | before round 6 (42b41b1) | round 0 (round 6 in) |
+|---|---|---|
+| measures | 7,778 | 7,673 |
+| agree with the drawing | 4,453 | 4,605 |
+| differ | 87 | 38 |
+| could not be checked | 586 | 622 |
+| not lined up | 2,652 | 2,408 |
+| heads in agreeing bars | 11,435 of 12,086 | 11,626 of 12,181 |
+| printed line heads on a line head of the reading | 406 of 754 | 458 of 754 |
+| open doubts | 1,706 | 1,667 |
+
+88 measures that agreed before round 6 no longer do (58 now unchecked, 24
+not lined up); none differs. On round 0 the measures not lined up are, by
+the page's first cause: more staves found than the file has lines 951 (24
+pages), bars differ 733 (29), staves without barlines 379 (7); 17 pages of 14
+pieces carry a multi-bar rest's staff with no barline (883 measures), 10
+pages of 9 pieces a staff taken as one-line staves (504), 25 pages of 22
+pieces a rest count the drawing could not read (1,046). Of the bars that
+could not be checked: clef not certain 190, a character with no name 182, a
+sign that changes what is played 81, an accidental under a percussion clef 26.
+
+**The engraved sets** read again from copies of their caches, all four runs
+exactly round 6's "after", so the copies and the snapshot are right: tuning
+17,765 (as the server reads) and 17,799 (both engines) of 18,576 notes, bars
+exact by place 2,168 and 2,200 of 2,508; unseen 16,374 and 16,414 of 17,067,
+1,790 and 1,806 of 2,351 (kit-04 and u-snare-07 fail in the benchmark's own
+engraving, as before). (`percussion.py`'s own
+total counts notes another way, 17,546 of 18,357; the figures quoted in
+rounds 4-6 are `percussion_compare.py`'s.)
+
+**Server against local.** The first 28 drawn pieces read on the server match
+the local reading in measures and notes on 25; each server reading has one
+more open doubt, a `front-matter` doubt, because the worker passes the
+upload's file name where the local read passes the set's id. Three pieces,
+all read on fridge, differ by more than 2 % of their measures (68 / 71, 32 /
+38, 59 / 61): not yet looked into.

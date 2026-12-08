@@ -284,6 +284,45 @@ def split(pieces: list[Piece], seed: int) -> None:
                 p.side = side
 
 
+def halves(args) -> int:
+    """Split the held-out side in two halves, A and B, by work, stratified by
+    class (a work's most common class), the works of each stratum shuffled
+    with the seed and dealt in turn with the turn carried across strata.
+    Written into the manifest as `held_out_half`; prints only counts."""
+    root = Path(args.set)
+    path = root / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    held = [p for p in manifest["pieces"] if p["side"] == "held-out"]
+    if any(p.get("held_out_half") for p in held) and not args.again:
+        raise SystemExit("the halves are already made; they are fixed for the campaign")
+    by_group: dict[str, list[dict]] = defaultdict(list)
+    for p in held:
+        by_group[p["group"]].append(p)
+    strata: dict[str, list[str]] = defaultdict(list)
+    for g, members in by_group.items():
+        strata[Counter(p["klass"] for p in members).most_common(1)[0][0]].append(g)
+    rng = random.Random(args.seed)
+    turn = 0
+    for key in sorted(strata):
+        names = sorted(strata[key])
+        rng.shuffle(names)
+        for g in names:
+            for p in by_group[g]:
+                p["held_out_half"] = "AB"[turn % 2]
+            turn += 1
+    for p in manifest["pieces"]:
+        p.setdefault("held_out_half", None)
+    manifest["held_out_seed"] = args.seed
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    tmp.replace(path)
+    for half in "AB":
+        mine = [p for p in held if p["held_out_half"] == half]
+        print(f"half {half}: {len({p['group'] for p in mine})} works, {len(mine)} pieces, "
+              f"{sum(p['pages'] for p in mine)} pages; {dict(Counter(p['klass'] for p in mine))}")
+    return 0
+
+
 def totals(pieces: list[Piece]) -> None:
     for side in ("finding", "held-out"):
         mine = [p for p in pieces if p.side == side]
@@ -321,8 +360,15 @@ def load(root: Path) -> list[dict]:
 def chosen(root: Path, side: str, classes: str, only: str = "") -> list[dict]:
     wanted = {c.strip() for c in classes.split(",") if c.strip()}
     names = {n.strip() for n in only.split(",") if n.strip()}
+    def on_side(p: dict) -> bool:
+        if side == "all":
+            return True
+        if side in ("held-out-A", "held-out-B"):
+            return p["side"] == "held-out" and p.get("held_out_half") == side[-1]
+        return p["side"] == side
+
     return [p for p in load(root)
-            if (side == "all" or p["side"] == side) and (not wanted or p["klass"] in wanted)
+            if on_side(p) and (not wanted or p["klass"] in wanted)
             and (not names or p["id"] in names)]
 
 
@@ -333,12 +379,59 @@ def read_one(args) -> int:
     from sheeets.cli import main as cli
 
     start = time.time()
-    code = cli(["transcribe", args.pdf, "-o", args.out, "--workdir", args.work, "--reuse",
-                "--readings", "3", "--no-preview", "--jobs", str(args.jobs)])
+    if args.name:
+        code = read_named(args)
+    else:
+        code = cli(["transcribe", args.pdf, "-o", args.out, "--workdir", args.work, "--reuse",
+                    "--readings", "3", "--no-preview", "--jobs", str(args.jobs)])
     Path(args.out).with_suffix(".time.json").write_text(json.dumps({
         "seconds": round(time.time() - start, 1), "code": code,
         "copisteria": os.environ.get("SHEEETS_COPISTERIA", "copisteria")}), encoding="utf-8")
     return code
+
+
+def read_named(args) -> int:
+    """As `sheeets transcribe` reads, with the upload's file name as `name`
+    (the worker passes the file name without its ending; the CLI passes the
+    PDF's own stem, which in a set is its id)."""
+    from sheeets import two_engines
+    from sheeets.transcribe import transcribe
+
+    options = dict(readings=3, workdir=args.work, reuse=True, jobs=args.jobs, preview=False,
+                   progress=lambda line: print(f"  {line}", file=sys.stderr), name=args.name)
+    if two_engines.both_available():
+        result = two_engines.read_with_two_engines(args.pdf, out=args.out, thorough=False, **options)
+    else:
+        result = transcribe(args.pdf, out=args.out, **options)
+    for warning in result.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    print(result.summary())
+    return 0
+
+
+# The campaign's pause file and its records of pieces being read
+# (`tools/campaign.py`): a pause stops the readings, and a piece cut off
+# mid-read loses what its run wrote.
+CAMPAIGN = Path(os.environ.get("SHEEETS_CAMPAIGN", r"D:\sheeets-work\campaign"))
+SCRATCH_TMP = Path(os.environ.get("SHEEETS_SCRATCH_TMP", r"D:\sheeets-scratch\tmp"))
+
+
+def paused() -> bool:
+    return (CAMPAIGN / "PAUSE").exists()
+
+
+def inflight_record(out: Path, work: Path) -> Path:
+    """Write down a piece about to be read, for `campaign.py pause`.  `fresh`:
+    its work folder holds nothing yet (a first reading), so all of it goes
+    if it is cut off; otherwise only the files the run wrote go."""
+    folder = CAMPAIGN / "inflight"
+    folder.mkdir(parents=True, exist_ok=True)
+    key = hashlib.sha1(str(out.resolve()).lower().encode()).hexdigest()[:16]
+    record = folder / f"{key}.json"
+    record.write_text(json.dumps({
+        "out": str(out), "work": str(work), "started": time.time(), "pid": os.getpid(),
+        "fresh": not (work.exists() and any(work.iterdir()))}), encoding="utf-8")
+    return record
 
 
 # What a reading's log says when the machine, not the page, failed it: the
@@ -396,25 +489,38 @@ def read(args) -> int:
 
     root = Path(args.set)
     todo = sorted(chosen(root, args.side, args.classes, args.only), key=lambda p: p["pages"])
+    SCRATCH_TMP.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, SHEEETS_COPISTERIA=args.copisteria,
-               TEMP=str(root / "tmp"), TMP=str(root / "tmp"))
+               TEMP=str(SCRATCH_TMP), TMP=str(SCRATCH_TMP))
+    names = json.loads(Path(args.names).read_text(encoding="utf-8")) if args.names else {}
 
     def one(p: dict) -> tuple[str, float, int]:
-        folder = root / "read" / p["id"]
+        folder = root / args.into / p["id"]
         folder.mkdir(parents=True, exist_ok=True)
         out = folder / "reading.musicxml"
         if out.with_suffix(".time.json").exists() and not args.again:
             return p["id"], 0.0, 0
         for attempt in range(1, 5):
             wait_for_room(args.commit, args.disk)
+            if paused():
+                print(f"{time.strftime('%H:%M:%S')} {p['id']}: paused, not begun", flush=True)
+                return p["id"], 0.0, -2
+            work = root / "work" / p["id"]
+            record = inflight_record(out, work)
+            command = [sys.executable, "-I", str(Path(__file__).resolve()), "read-one",
+                       "--pdf", str(root / "pdf" / f"{p['id']}.pdf"), "--out", str(out),
+                       "--work", str(work), "--jobs", str(args.jobs)]
+            if names.get(p["id"]):
+                command += ["--name", names[p["id"]]]
             with open(folder / "log.txt", "w", encoding="utf-8") as log:
                 t = time.time()
-                done = subprocess.run(
-                    [sys.executable, "-I", str(Path(__file__).resolve()), "read-one",
-                     "--pdf", str(root / "pdf" / f"{p['id']}.pdf"), "--out", str(out),
-                     "--work", str(root / "work" / p["id"]), "--jobs", str(args.jobs)],
-                    stdout=log, stderr=subprocess.STDOUT, env=env, timeout=args.timeout)
+                done = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, env=env,
+                                      timeout=args.timeout)
             took = time.time() - t
+            if paused():
+                # stopped by the pause, which discards what this run wrote
+                return p["id"], took, -2
+            record.unlink(missing_ok=True)
             said = (folder / "log.txt").read_text(encoding="utf-8", errors="replace")
             starved = [m for m in STARVED if m in said]
             print(f"{time.strftime('%H:%M:%S')} {p['id']} {p['pages']} page(s) {took:.0f} s "
@@ -473,7 +579,21 @@ def reason_of(why: list[str]) -> str:
     return re.sub(r"\d+(\.\d+)?", "N", text)[:90]
 
 
-def score_piece(root: Path, pid: str) -> dict | None:
+def file_heads(tree) -> set[str]:
+    """The numbers of the measures that open a line in the reading (the
+    first measure, and each with a new system or page printed)."""
+    part = tree.getroot().find("part")
+    heads: set[str] = set()
+    if part is None:
+        return heads
+    for k, m in enumerate(part.findall("measure")):
+        node = m.find("print")
+        if k == 0 or node is not None and "yes" in (node.get("new-system"), node.get("new-page")):
+            heads.add(m.get("number") or "")
+    return heads
+
+
+def score_piece(root: Path, pid: str, read_dir: str = "read") -> dict | None:
     """Every measure of a piece's reading held against the PDF's own drawing
     (`confirm`, as `two_engines.held_against_drawing` does it), and counted:
     agrees, differs, could not be checked (with why), and the measures that
@@ -486,7 +606,7 @@ def score_piece(root: Path, pid: str) -> dict | None:
     from sheeets.transcribe import PageRead
     from sheeets.two_engines import seen_boxes
 
-    folder, work = root / "read" / pid, root / "work" / pid
+    folder, work = root / read_dir / pid, root / "work" / pid
     xml, sidecar = folder / "reading.musicxml", folder / "reading.doubts.json"
     if not xml.exists() or not sidecar.exists():
         return {"id": pid, "failed": True}
@@ -508,11 +628,29 @@ def score_piece(root: Path, pid: str) -> dict | None:
     numbers = {part.get("id") or "": [m.get("number") or "" for m in part.findall("measure")]
                for part in tree.getroot().findall("part")}
 
-    def number(v) -> str:
-        names = numbers.get(v.part) or ()
-        return names[v.measure] if v.measure < len(names) else str(v.measure)
+    def number_at(part_id: str, index: int) -> str:
+        names = numbers.get(part_id) or ()
+        return names[index] if index < len(names) else str(index)
 
+    def number(v) -> str:
+        return number_at(v.part, v.measure)
+
+    # Every measure on a drawn page, by staff, with what the drawing said of
+    # it: agrees, differs, unchecked, or not lined up (no verdict); for
+    # `compare`, which lists the measures that agreed and no longer do.
+    said = {(v.part, v.staff, v.measure): v.what for v in verdicts}
+    states: list[list] = []
+    for part, staff in staves:
+        pid_ = part.get("id") or ""
+        for span in spans:
+            if span.page not in layers:
+                continue
+            for index in range(span.first_measure, span.first_measure + span.measures):
+                states.append([pid_, staff, index, number_at(pid_, index),
+                               said.get((pid_, staff, index), "not lined up")])
     drawn_heads = agreeing_heads = 0
+    heads_printed = heads_on_heads = 0
+    last_printed: int | None = None
     lining: list[dict] = []
     try:
         printed = confirm.read(tree, spans, layers, boxes, every=True) if layers else {}
@@ -557,6 +695,22 @@ def score_piece(root: Path, pid: str) -> dict | None:
                                    if len(found) < rows * len(staves) else
                                    "staves without barlines" if lines != rows else
                                    "bars differ" if bars != span.measures else "part")})
+        # Printed line-head numbers that land on a line head of the reading
+        # (the drawing's number at a line's head, held against the measures
+        # that open the reading's lines), and the last bar the drawing
+        # numbers: its last numbered line's number plus the bars after it.
+        heads = file_heads(tree)
+        lines_seen = {id(one.line): one.line for one in printed.get(0, []) if one.line is not None}
+        numbered = [line for line in lines_seen.values() if line.number is not None]
+        for line in numbered:
+            heads_printed += 1
+            heads_on_heads += str(line.number) in heads
+        if numbered:
+            last = max(numbered, key=lambda line: (line.page, line.y))
+            # unknown where that line holds a rest whose count is not read
+            if last.number == max(line.number for line in numbered) and all(
+                    b.count is not None for b in last.bars):
+                last_printed = last.number + sum(b.count for b in last.bars) - 1
         for row, bars in printed.items():
             staff = staves[row][1]
             for one in bars:
@@ -578,6 +732,12 @@ def score_piece(root: Path, pid: str) -> dict | None:
         "not_lined_up": max(0, on_drawn - len(verdicts)),
         "notes_drawn": drawn_heads, "notes_in_agreeing_bars": agreeing_heads,
         "open_doubts": len(opened),
+        "heads_printed": heads_printed, "heads_on_reading_heads": heads_on_heads,
+        # measures of one staff against the last bar the drawing numbers
+        "last_printed": last_printed,
+        "measures_per_staff": total // max(1, len(staves)),
+        "errno": sum(1 for w in report.get("warnings", []) if "Errno" in w),
+        "measure_states": states,
         # characters the drawing knows as digits (time signatures, rest counts, bar numbers)
         "digits_known": len(ruled.digits(layers, boxes)) if layers else 0,
         "doubt_kinds": dict(Counter(d["kind"] for d in opened)),
@@ -594,19 +754,112 @@ def score(args) -> int:
     rows = []
     for p in chosen(root, args.side, args.classes, args.only):
         try:
-            row = score_piece(root, p["id"])
+            row = score_piece(root, p["id"], args.read)
         except Exception as exc:
             row = {"id": p["id"], "failed": True, "error": repr(exc)[:300]}
         row.update(side=p["side"], klass=p["klass"], family=p["family"])
         rows.append(row)
-        print(p["id"], {k: row.get(k) for k in ("agrees", "differs", "unchecked", "not_lined_up",
-                                                 "notes_drawn", "open_doubts", "failed")},
-              file=sys.stderr, flush=True)
+        if p["side"] != "held-out":         # a held-out piece is seen as totals only
+            print(p["id"], {k: row.get(k) for k in ("agrees", "differs", "unchecked", "not_lined_up",
+                                                     "notes_drawn", "open_doubts", "failed")},
+                  file=sys.stderr, flush=True)
     out = root / "scores" / f"{args.tag}-{args.side}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(rows, indent=1), encoding="utf-8")
-    summarise(rows, faults=args.side == "finding")
+    if args.side == "finding":
+        summarise(rows, faults=True)
+    else:
+        totals_only(rows)
     return 0
+
+
+def totals_only(rows: list[dict]) -> None:
+    """The sums and nothing per piece, page or bar: what may be seen of a
+    held-out set."""
+    good = [r for r in rows if not r.get("failed")]
+    keys = ("measures", "on_drawn_pages", "agrees", "differs", "unchecked", "not_lined_up",
+            "notes_drawn", "notes_in_agreeing_bars", "open_doubts", "heads_printed",
+            "heads_on_reading_heads", "errno")
+    sums = {k: sum(max(0, r.get(k) or 0) for r in good) for k in keys}
+    print(f"{len(rows)} pieces, {len(rows) - len(good)} with no reading; {sums}")
+
+
+def with_scorer(snapshot: str, argv: list[str]) -> int:
+    """Score with another copy of the code: the snapshot's own tool, its own
+    `src` first on the path, the same arguments less `--scorer`."""
+    rest, skip = [], False
+    for a in argv:
+        if skip:
+            skip = False
+            continue
+        if a == "--scorer":
+            skip = True
+            continue
+        if a.startswith("--scorer="):
+            continue
+        rest.append(a)
+    tool = Path(snapshot) / "tools" / "backup_set.py"
+    if not tool.exists():
+        raise SystemExit(f"no scorer at {tool}")
+    return subprocess.call([sys.executable, "-I", str(tool), *rest])
+
+
+def compare(args) -> int:
+    """Two score files of one set (`score`), measure by measure: how each
+    measure's verdict moved (agrees / differs / unchecked / not lined up),
+    every measure that agreed before and does not now, the printed line heads
+    on the reading's line heads, and each piece's measures against the last
+    bar its drawing numbers."""
+    before = {r["id"]: r for r in json.loads(Path(args.before).read_text(encoding="utf-8"))}
+    after = {r["id"]: r for r in json.loads(Path(args.after).read_text(encoding="utf-8"))}
+    moves: Counter = Counter()
+    lost: list[str] = []
+    farther: list[str] = []
+    heads = [0, 0, 0, 0]               # printed and on heads, before and after
+    for pid in sorted(set(before) | set(after)):
+        b, a = before.get(pid) or {}, after.get(pid) or {}
+        if b.get("failed") != a.get("failed"):
+            moves[f"reading {'lost' if a.get('failed') else 'gained'}"] += 1
+        old = {(m[0], m[1], m[3]): m[4] for m in b.get("measure_states", [])}
+        new = {(m[0], m[1], m[3]): m[4] for m in a.get("measure_states", [])}
+        for key in set(old) | set(new):
+            was, now = old.get(key, "absent"), new.get(key, "absent")
+            moves[(was, now)] += 1
+            if was == "agrees" and now != "agrees":
+                lost.append(f"{pid} staff {key[1]} bar {key[2]}: agrees -> {now}")
+        heads[0] += b.get("heads_printed") or 0
+        heads[1] += b.get("heads_on_reading_heads") or 0
+        heads[2] += a.get("heads_printed") or 0
+        heads[3] += a.get("heads_on_reading_heads") or 0
+        lp_b, lp_a = b.get("last_printed"), a.get("last_printed")
+        if lp_b and lp_a and b.get("measures_per_staff") and a.get("measures_per_staff"):
+            if abs(a["measures_per_staff"] - lp_a) > abs(b["measures_per_staff"] - lp_b):
+                farther.append(f"{pid}: {b['measures_per_staff']} -> {a['measures_per_staff']} measures, "
+                               f"last printed bar {lp_b} -> {lp_a}")
+    states = ("agrees", "differs", "unchecked", "not lined up", "absent")
+    if args.totals:
+        print(f"agrees -> other: {len(lost)}; heads on heads {heads[1]} of {heads[0]} -> "
+              f"{heads[3]} of {heads[2]}; pieces farther from their last printed bar: {len(farther)}")
+        for was in states:
+            print(f"  {was:>13}: " + ", ".join(f"{now} {moves[(was, now)]}" for now in states
+                                              if moves[(was, now)]))
+        return 0
+    print("measure verdicts, before (rows) -> after:")
+    for was in states:
+        row = ", ".join(f"{now} {moves[(was, now)]}" for now in states if moves[(was, now)])
+        if row:
+            print(f"  {was:>13}: {row}")
+    for k, v in moves.items():
+        if isinstance(k, str):
+            print(f"  {k}: {v}")
+    print(f"printed line heads on a line head of the reading: {heads[1]} of {heads[0]} -> {heads[3]} of {heads[2]}")
+    print(f"pieces whose measures moved away from their last printed bar: {len(farther)}")
+    for f in farther:
+        print("   " + f)
+    print(f"measures that agreed and no longer do: {len(lost)}")
+    for line in lost[:args.list]:
+        print("   " + line)
+    return 1 if lost else 0
 
 
 def summarise(rows: list[dict], faults: bool) -> None:
@@ -676,7 +929,7 @@ def robust(args) -> int:
     root = Path(args.set)
     rows = []
     for p in chosen(root, args.side, args.classes, args.only):
-        folder = root / "read" / p["id"]
+        folder = root / args.read / p["id"]
         sidecar = folder / "reading.doubts.json"
         log = (folder / "log.txt").read_text(encoding="utf-8", errors="replace") \
             if (folder / "log.txt").exists() else ""
@@ -700,7 +953,8 @@ def robust(args) -> int:
                                                  r"does not", d["detail"])),
                        kinds=dict(kinds.most_common(8)))
         rows.append(row)
-        print(row, flush=True)
+        if p["side"] != "held-out":         # a held-out piece is seen as totals only
+            print(row, flush=True)
     out = root / "scores" / f"{args.tag}-robust-{args.side}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(rows, indent=1), encoding="utf-8")
@@ -731,7 +985,8 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("read", "score", "robust"):
         one = sub.add_parser(name)
         one.add_argument("--set", required=True)
-        one.add_argument("--side", default="finding", choices=("finding", "held-out", "all"))
+        one.add_argument("--side", default="finding",
+                         choices=("finding", "held-out", "held-out-A", "held-out-B", "all"))
         one.add_argument("--classes", default="drawn,font-drawn")
         one.add_argument("--only", default="", help="ids, ','-separated")
         if name == "read":
@@ -742,17 +997,43 @@ def main(argv: list[str] | None = None) -> int:
             one.add_argument("--again", action="store_true")
             one.add_argument("--commit", type=float, default=12.0,
                              help="GB of commit to wait for before each piece")
-            one.add_argument("--disk", type=float, default=1.0, help="GB free on C: to wait for")
+            # C: holds the paging file; under 8 GB free it cannot grow and
+            # readings fail (2026-12-08; the campaign plan, section 6)
+            one.add_argument("--disk", type=float, default=8.0, help="GB free on C: to wait for")
+            one.add_argument("--into", default="read",
+                             help="the folder in the set the readings go to (read-<tag>), so a "
+                                  "baseline is never overwritten")
+            one.add_argument("--names", default="",
+                             help="a JSON file of id -> the upload's file name without its ending, "
+                                  "passed as `name` as the worker does (private: keep it in the set)")
         else:
             one.add_argument("--tag", default="baseline")
+            one.add_argument("--read", default="read", help="the folder of readings to score")
+            one.add_argument("--scorer", default="",
+                             help="a snapshot of the code (its src and tools) to score with: the "
+                                  "campaign's frozen scorer, so a fix to the drawing's reader does "
+                                  "not grade itself")
     ro = sub.add_parser("read-one")
     ro.add_argument("--pdf", required=True)
     ro.add_argument("--out", required=True)
     ro.add_argument("--work", required=True)
     ro.add_argument("--jobs", type=int, default=3)
+    ro.add_argument("--name", default="", help="the upload's file name without its ending")
+    ha = sub.add_parser("halves", help="split the held-out side into halves A and B")
+    ha.add_argument("--set", required=True)
+    ha.add_argument("--seed", type=int, default=20261209)
+    ha.add_argument("--again", action="store_true")
+    co = sub.add_parser("compare", help="two score files of one set, measure by measure")
+    co.add_argument("before")
+    co.add_argument("after")
+    co.add_argument("--list", type=int, default=200, help="how many lost measures to list")
+    co.add_argument("--totals", action="store_true",
+                    help="totals only, nothing per piece or measure (a held-out set)")
     args = ap.parse_args(argv)
+    if getattr(args, "scorer", "") and args.command in ("score", "robust"):
+        return with_scorer(args.scorer, list(argv if argv is not None else sys.argv[1:]))
     return {"prepare": prepare, "read": read, "read-one": read_one, "score": score,
-            "robust": robust}[args.command](args)
+            "robust": robust, "compare": compare, "halves": halves}[args.command](args)
 
 
 if __name__ == "__main__":

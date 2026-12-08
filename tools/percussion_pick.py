@@ -38,7 +38,20 @@ def main() -> int:
     ap.add_argument("--pdmx", type=Path, default=Path("fleet/datasets/pdmx"))
     ap.add_argument("--per-family", type=int, default=6)
     ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--out", type=Path, default=None, help="where to unpack (default <pdmx>/picked)")
+    ap.add_argument("--exclude", nargs="*", type=Path, default=[],
+                    help="picked.json files of earlier sets: none of their scores is taken again")
+    ap.add_argument("--prefix", default="", help="put before each name (u- for an unseen set)")
+    # 16-120 bars left 9 single-part pieces in three families once the 144
+    # scores of the earlier sets were taken out (2026-12-08); 8-300 left 29.
+    ap.add_argument("--min-bars", type=int, default=16)
+    ap.add_argument("--max-bars", type=int, default=120)
     args = ap.parse_args()
+    used: set[str] = set()
+    for f in args.exclude:
+        used |= {r["path"] for r in json.loads(f.read_text(encoding="utf-8")).values()}
+    if args.exclude:
+        print(len(used), "scores of earlier sets left out")
 
     csv.field_size_limit(10**9)
     with open(args.pdmx / "PDMX.csv", encoding="utf-8", newline="") as handle:
@@ -46,8 +59,10 @@ def main() -> int:
                  if r["subset:no_license_conflict"] == "True"}
     rows = [json.loads(line) for line in
             open(args.pdmx / "percussion.jsonl", encoding="utf-8")]
-    usable = sorted((r for r in rows if r["n_parts"] == 1 and 16 <= r["measures"] <= 120
-                     and r["path"].lstrip("./") in clean), key=lambda r: r["path"])
+    usable = sorted((r for r in rows if r["n_parts"] == 1
+                     and args.min_bars <= r["measures"] <= args.max_bars
+                     and r["path"].lstrip("./") in clean and r["path"] not in used),
+                    key=lambda r: r["path"])
 
     rng = random.Random(args.seed)
     picked: dict[str, tuple[str, dict]] = {}
@@ -57,10 +72,10 @@ def main() -> int:
         rng.shuffle(pool)
         print(f"{family:15} {len(pool):4} available, taking {min(len(pool), args.per_family)}")
         for n, r in enumerate(pool[:args.per_family], 1):
-            picked[r["path"]] = (f"{family}-{n:02d}", r)
+            picked[r["path"]] = (f"{args.prefix}{family}-{n:02d}", r)
 
-    out = args.pdmx / "picked"
-    out.mkdir(exist_ok=True)
+    out = args.out or args.pdmx / "picked"
+    out.mkdir(parents=True, exist_ok=True)
     left = len(picked)
     with tarfile.open(args.pdmx / "mxl.tar.gz", "r|gz") as tar:
         for member in tar:
