@@ -247,18 +247,24 @@
   .original { grid-area: main; min-width: 0; min-height: 0; display: flex; flex-direction: column; pointer-events: auto; background: var(--chrome); z-index: 1; }
   .check[data-swap="reading"] .original { visibility: hidden; pointer-events: none; }
   .o-tools { display: flex; align-items: center; gap: 2px; color: var(--text-muted); min-width: 0; }
-  .pages { display: flex; align-items: center; gap: 2px; }
+  .pages { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
   .pages.off { display: none; }
   .pct { min-width: 52px; font-size: var(--text-small); }
-  /* The page is fitted to the room and stands in the middle of it while it
-     is smaller; held closer it scrolls from its top left. */
-  .o-box { display: flex; }
-  .sheet { flex: none; margin: auto; }
+  /* A phone's row has no room for the figure beside the page count: the
+     two buttons stay, and the figure goes (measured: "1 of 2" broke into
+     three lines at 390 px). */
+  .swap-row { container-type: inline-size; }
+  @container (max-width: 440px) { .pct { display: none; } }
+  /* The page is fitted to the room and stands at the top in the middle of
+     it, on the reading's backdrop, as the reading's page does; held closer
+     it scrolls from its top left. */
+  .o-box { display: flex; align-items: flex-start; }
+  .sheet { flex: none; margin: 0 auto; }
   .o-tools :global(.btn) { height: var(--h-button); min-width: var(--h-button); padding: 0 8px; justify-content: center; }
   :global(html.tablet) .swap button, :global(html.tablet) .o-tools :global(.btn) { height: var(--h-nav); min-width: var(--h-nav); }
-  /* The original is content, not chrome: paper-white in both themes. */
-  .o-box { flex: 1; min-height: 0; overflow: auto; background: #FFFFFF; touch-action: pan-x pan-y; overscroll-behavior: contain; }
-  .sheet { position: relative; cursor: pointer; }
+  /* The original is content, not chrome: its page paper-white in both themes. */
+  .o-box { flex: 1; min-height: 0; overflow: auto; background: var(--backdrop); touch-action: pan-x pan-y; overscroll-behavior: contain; }
+  .sheet { position: relative; cursor: pointer; background: #FFFFFF; }
   .side { position: relative; grid-area: side; min-width: 0; min-height: 0; display: flex; flex-direction: column; pointer-events: auto; background: var(--chrome); border-top: 1px solid var(--line); }
   .side-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .folded .side-body { display: none; }

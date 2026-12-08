@@ -37,7 +37,7 @@
   import { anchorAt, type PageIndex, type Placed, type Rect as PageRect } from "../../lib/marks";
   import { canvasSize, type Live, type Picked } from "../../lib/pages";
   import { aspectOf, boxesOf, spannedOf, svgBoxes, type Span, type Tone } from "../../lib/piece/stack";
-  import { boxesOf as rangeBoxes, cmp, headUnder, joined, rowsOf, spotSpan, staffAt, xOf, type Frac, type Range, type Rect } from "../../lib/select";
+  import { boxesOf as rangeBoxes, cmp, headUnder, joined, rowsOf, spanChosen, spotSpan, staffAt, xOf, type Frac, type Range, type Rect } from "../../lib/select";
   import type { Paper } from "../../lib/viewer";
   import { keepPicture, keptPicture } from "../../lib/piece/pictures";
   import { density } from "../../lib/density.svelte";
@@ -71,8 +71,9 @@
     /** Nothing is being marked (no tool in hand): the markings may be one picture (`MarkCanvas`). */
     still?: boolean };
   /** Check's colours on the bars, by the page's own (drawn) bars: what is said
-   *  of a span of them, and the bar chosen.  Laid over a flat picture too. */
-  export type PageTones = { look: (b: Span) => { tone: Tone; noted?: boolean }; chosen: number | null };
+   *  of a span of them, and the bar chosen (up to `chosenTo` where several
+   *  are selected together).  Laid over a flat picture too. */
+  export type PageTones = { look: (b: Span) => { tone: Tone; noted?: boolean }; chosen: number | null; chosenTo?: number | null };
 
   let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar, ahead = false }: {
     preview: Preview; width: number; paper: Paper; presentation: "dom" | "picture";
@@ -425,7 +426,7 @@
   const toned = $derived(tones && index && spanned ? spans.map((span, k) => {
     const r = spanned.rects[k];
     if (!r) return null;
-    return { span, ...tones.look(span), on: tones.chosen !== null && span.first <= tones.chosen && tones.chosen <= span.last,
+    return { span, ...tones.look(span), on: spanChosen(span.first, span.last, tones.chosen, tones.chosenTo),
       x: r.x0, y: r.y0 - index.unit * 0.45, w: r.x1 - r.x0, h: r.y1 - r.y0 + index.unit * 0.9 };
   }).filter((t) => t !== null) : []);
 

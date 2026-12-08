@@ -209,7 +209,7 @@
       {/if}
       {#each here.filter((d) => d.index !== shown?.index) as d (d.index)}
         <div class="doubt" data-bar-doubt={d.index}>
-          <button class="link" onclick={() => void checking.pick(d)}>{about(d).title}</button>
+          <button class="link" onclick={() => void checking.pick(d)}>{count > 1 && d.number ? `Bar ${d.number} · ` : ""}{about(d).title}</button>
         </div>
       {/each}
     {:else}
@@ -266,7 +266,8 @@
   .upto.on { background: var(--control); color: var(--text-strong); border-color: var(--accent); }
   .count { color: var(--text-muted); font-weight: 400; }
   .tip { padding-top: 4px; padding-bottom: 0; color: var(--text-strong); }
-  .no { color: var(--text-dim); font-weight: 400; }
+  /* (the space after the number is the margin: Svelte trims one inside the span) */
+  .no { color: var(--text-dim); font-weight: 400; margin-right: 0.3em; }
   .said .eyebrow { display: block; margin-bottom: 4px; }
   .said :global(.crop) { margin-bottom: var(--s2); }
   .shut { height: var(--h-button); padding: 0 8px; flex: none; }

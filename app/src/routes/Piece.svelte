@@ -622,7 +622,9 @@
     c.tapBar({ part, measure: first, upTo: Math.max(first, storedOf(origins, span.last) ?? first) }, extend);
   }
   const chosenDrawn = $derived(checking?.bar ? draftIndex(origins, checking.bar.measure) : null);
-  const checkMarks = $derived(checking && mode === "check" ? { tones: { look: toneOf, chosen: chosenDrawn }, ontapbar: tapMusic } : null);
+  // (several bars selected together are all outlined; a multi-bar rest is one drawn bar already)
+  const chosenTo = $derived(checking?.bar?.wide ? draftIndex(origins, checking.bar.upTo) : null);
+  const checkMarks = $derived(checking && mode === "check" ? { tones: { look: toneOf, chosen: chosenDrawn, chosenTo }, ontapbar: tapMusic } : null);
 
   // Where the bars are on the original, as rows CheckLayout taps through:
   // a part's staves counted from the top, as the reading's.
