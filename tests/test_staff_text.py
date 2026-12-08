@@ -133,6 +133,14 @@ def test_digits_alone_are_never_staff_text():
         assert staff_text.kind_of(_line(text, 0, 0)) is None
 
 
+def test_how_the_beats_of_a_bar_are_grouped_is_staff_text():
+    """"2+2+3" over a 7/8 and "2+3" over a 5/8, four bars of the owner's
+    second part, were left out as digits and nothing said so."""
+    for text in ("2+2+3", "2+3", "3 + 3 + 2", "(2+2+3)"):
+        assert staff_text.kind_of(_line(text, 0, 0)) == "expression"
+    assert staff_text.kind_of(_line("2-3", 0, 0)) is None
+
+
 def test_a_chord_symbol_is_not_staff_text():
     for text in ("Cmaj7", "F#m", "Bb/D", "G7sus4"):
         assert staff_text.kind_of(_line(text, 0, 0)) is None

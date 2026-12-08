@@ -29,6 +29,7 @@ Pure functions over a tree, the pages' readings (with boxes) and the layers.
 
 from __future__ import annotations
 
+import copy
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import Mapping, Sequence
@@ -44,6 +45,7 @@ ROLLED = "rolled chords written as the original draws them"
 DASHED = "how long a change of tempo lasts written as the original draws it"
 UNREPEATED = "a repeat the original does not draw taken out"
 MOVED = "words put in the bar the original draws them over"
+PEDALLED = "pedal lines written as the original draws them"
 
 SMALL = drawn_bars.SMALL
 # How much of what the detector calls a sign must lie on a character with its
@@ -55,7 +57,13 @@ OVER, CLEARLY = 0.8, 0.4
 # What the detector's articulations are in MusicXML.
 # A tie's two ends are as far from their heads as each other, to this, in
 # staff spaces; and one to nothing (let it ring) is no longer than this.
-EVEN, RING = 1.1, 5.0
+EVEN, RING = 1.1, 6.0
+# A pedal bracket's level line is this long at least and stands this far under
+# the staff's bottom line at most, in staff spaces (the owner's second part:
+# the shortest 3.9, the lowest 4.1 under).
+PEDAL_LONG, PEDAL_BELOW = 1.0, 7.0
+# and one carried over a line end reaches this near the line's end.
+RUN = 10.0
 ARTICULATIONS = {"artic_acc": "accent", "artic_marc": "strong-accent",
                  "artic_stacc": "staccato", "artic_ten": "tenuto"}
 _SAID = {"accent": "accent", "strong-accent": "strong accent", "staccato": "staccato",
@@ -315,7 +323,7 @@ def _follows(row: Sequence[Bar], after: Sequence[Bar]) -> bool:
 
 
 def _name(bar: Bar) -> str:
-    return bar.measure.get("number") or str(bar.index + 1)
+    return (bar.measure.get("number") if bar.measure is not None else None)         or str(bar.index + 1)
 
 
 def _fields(page: int, part: ET.Element, resolved: str, detail: str,
@@ -675,6 +683,228 @@ def _bows(column: Column, column2: Column, bar: Bar, bar2: Bar,
                count(bar2.page, bar2.line, bar2.line.x0, column2.x))
 
 
+# ---------------------------------------------------------------- pedal lines
+
+@dataclass(frozen=True)
+class Bracket:
+    """A level line under a staff with an upright tick at one end or both:
+    `start` and `stop` say which ends have one; an end without one runs over
+    the end of its line (`run_in`, `run_on`) or is not known."""
+
+    row: int
+    x0: float
+    x1: float
+    y: float
+    start: bool
+    stop: bool
+    run_in: bool
+    run_on: bool
+
+
+def brackets(rows: Sequence[Sequence[Bar]], layers: Mapping[int, vector.Layer],
+             classes: Mapping[ruled.Key, str]) -> list[Bracket]:
+    """Every pedal bracket drawn under a line of `rows`, left to right, line by
+    line: a solid level line at least `PEDAL_LONG` spaces long, from one to
+    `PEDAL_BELOW` spaces under the staff, with a tick at an end going up from
+    it.  A tuplet's bracket under the staff is drawn the same way: one with a
+    digit or a tuplet's sign at its height over its middle third and no more
+    heads under it than twice that number, or that faces another across a
+    gap where its tick is missing, is not a pedal's.  (2026-12-08, the owner's
+    second part: 41 such lines on nine pages, 37 of them pedal brackets and
+    the other 4 the halves of two 5s' brackets.)"""
+    found: list[Bracket] = []
+    for at, row in enumerate(rows):
+        if not row or row[0].page not in layers:
+            continue
+        layer, line = layers[row[0].page], row[0].line
+        space = line.space
+        below = [r[0].line.top for r in rows[at + 1:] if r and r[0].page == row[0].page]
+        floor = min([line.bottom + PEDAL_BELOW * space, *below])
+        ticks = [s for s in layer.strokes if abs(s.x1 - s.x0) <= 0.1 * space
+                 and 0.3 * space <= abs(s.y1 - s.y0) <= 1.5 * space]
+        digits = [g for g in layer.glyphs if g.text.isdigit()
+                  or classes.get(g.key, "").startswith("tuplet")]
+        mine = []
+        for s in layer.strokes:
+            if s.dashed or abs(s.y1 - s.y0) > 0.1 * space or s.x1 - s.x0 < PEDAL_LONG * space \
+                    or not line.bottom + space <= s.y0 <= floor:
+                continue
+            ends, tops = [], []
+            for x in (s.x0, s.x1):
+                up = down = False
+                for t in ticks:
+                    if abs(t.x0 - x) > 0.15 * space:
+                        continue
+                    top, bottom = min(t.y0, t.y1), max(t.y0, t.y1)
+                    if abs(bottom - s.y0) <= 0.15 * space:
+                        up = True
+                        tops.append(top)
+                    down |= abs(top - s.y0) <= 0.15 * space
+                ends.append((up, down))
+            (start, left_down), (stop, right_down) = ends
+            # Closed over its ticks it is a box (engraved pieces: the outline
+            # round a multi-bar rest's thick line, 36 bars of 9 pieces).
+            if any(o is not s and abs(o.y0 - o.y1) <= 0.1 * space
+                   and any(abs(o.y0 - top) <= 0.15 * space for top in tops)
+                   and min(o.x1, s.x1) - max(o.x0, s.x0) >= 0.5 * (s.x1 - s.x0)
+                   for o in layer.strokes):
+                continue
+            # A tuplet's number stands over the middle of its bracket, and the
+            # bracket spans its group: no more heads than twice the number.  A
+            # triplet's 3 under a beam can stand on a pedal line, near its end
+            # (the owner's first part, bar 422) or in its middle (the second
+            # part, the same bar: fourteen heads under the line).
+            third = (s.x1 - s.x0) / 3
+            under = sum(1 for bar in row for c in bar.columns
+                        if s.x0 - 0.5 * space <= c.x <= s.x1 + 0.5 * space)
+            if left_down or right_down or not (start or stop) or any(
+                    s.x0 + third - space <= (g.x + g.right) / 2 <= s.x1 - third + space
+                    and abs(g.y - s.y0) <= 2 * space
+                    and under <= 2 * (int(g.text) if g.text.isdigit() else 9) for g in digits):
+                continue
+            # Carried over a line end, a line starts after the clef and key and
+            # stops before a warning time signature: before the line's first
+            # head and after its last, a few spaces from its ends.
+            heads = [c.x for bar in row for c in bar.columns]
+            mine.append(Bracket(at, s.x0, s.x1, s.y0, start, stop,
+                                not start and s.x0 <= line.x0 + RUN * space
+                                and all(s.x0 < x for x in heads),
+                                not stop and s.x1 >= line.x1 - RUN * space
+                                and all(s.x1 > x for x in heads)))
+        # the two halves of a tuplet's bracket face each other across its number
+        facing = {id(a) for a in mine for b in mine if a is not b and a.start and not a.stop
+                  and b.stop and not b.start and 0 < b.x0 - a.x1 <= 4 * space
+                  and abs(a.y - b.y) <= 0.3 * space}
+        facing |= {id(b) for a in mine for b in mine if id(a) in facing and a is not b
+                   and b.stop and not b.start and 0 < b.x0 - a.x1 <= 4 * space}
+        found += sorted((b for b in mine if id(b) not in facing), key=lambda b: b.x0)
+    return found
+
+
+def _bar_under(row: Sequence[Bar], x: float) -> Bar | None:
+    return next((bar for bar in row if bar.bar.x0 <= x < bar.bar.x1), None)
+
+
+def _pedal(kind: str) -> ET.Element:
+    node = ET.Element("direction", {"placement": "below"})
+    ET.SubElement(ET.SubElement(node, "direction-type"), "pedal",
+                  {"type": kind, "line": "yes", "sign": "no"})
+    return node
+
+
+def _timeline(bar: Bar) -> list[tuple[float, ET.Element]]:
+    """(x, the file's element) of each head drawn that has its note and of
+    each rest drawn, where the file's rests are as many and in that order."""
+    out = [(column.x, column.voices[0][0]) for column in bar.columns if column.voices]
+    rests = [n for n in bar.measure.findall("note") if n.find("rest") is not None
+             and n.find("chord") is None and n.get("print-object") != "no"
+             and n.find("rest").get("measure") != "yes"]
+    if len(rests) == len(bar.rests):
+        out += list(zip(bar.rests, rests))
+    return sorted(out, key=lambda pair: pair[0])
+
+
+def _pedal_at(bar: Bar, x: float, kind: str) -> bool:
+    """Put a pedal's start or stop in a bar before the first head or rest
+    drawn from `x` on; a stop after the bar's last note where nothing is
+    drawn after it and it is in the bar's second half or after a head.
+    Whether it could be: not where a head or a rest drawn from `x` on is not
+    known as the file's."""
+    space = bar.line.space
+    timeline = _timeline(bar)
+    after = [pair for pair in timeline if pair[0] >= x - space]
+    drawn_after = [c.x for c in bar.columns if c.x >= x - space] +         [r for r in bar.rests if r >= x - space]
+    measure = bar.measure
+    if after:
+        if min(drawn_after) < after[0][0]:      # something drawn first is not known
+            return False
+        place = next((k for k, child in enumerate(measure) if child is after[0][1]), None)
+        if place is None:       # a note of another bar (an engraved kit: a bar given twice)
+            return False
+    elif drawn_after:
+        return False
+    elif kind == "stop" and (x >= (bar.bar.x0 + bar.bar.x1) / 2
+                             or any(c.x < x for c in bar.columns)):
+        place = max((k + 1 for k, child in enumerate(measure) if child.tag == "note"), default=0)
+    else:
+        return False
+    measure.insert(place, _pedal(kind))
+    return True
+
+
+def pedals(part: ET.Element, rows: Sequence[Sequence[Bar]], layers: Mapping[int, vector.Layer],
+           classes: Mapping[ruled.Key, str]) -> list[dict]:
+    """A pedal line where the page draws one as a bracket under the staff
+    (`brackets`), from the note over its first tick to the note over its last,
+    carried over a line end; every one that cannot be written is an open
+    doubt, so a page's pedal brackets are never passed over in silence.  Not
+    where the file already has a pedal in those bars (the first engine reads
+    a line that starts with a "Ped." sign itself)."""
+    found = brackets(rows, layers, classes)
+    measures = part.findall("measure")
+    had = {k for k, m in enumerate(measures) if m.find("direction/direction-type/pedal") is not None}
+    spans: list[list[Bracket]] = []
+    loose: list[Bracket] = []
+    waiting: Bracket | None = None
+    for one in found:
+        if waiting is not None and one.row == waiting.row + 1 and one.run_in \
+                and _follows(rows[waiting.row], rows[one.row]):
+            spans[-1].append(one)
+        elif one.run_in or not one.start:
+            loose.append(one)
+            waiting = None
+            continue
+        else:
+            spans.append([one])
+        waiting = one if one.run_on else None
+        if not one.run_on and not one.stop:
+            loose.extend(spans.pop())
+    written: dict[int, list[str]] = defaultdict(list)
+    out: list[dict] = []
+    for span in spans:
+        first, last = span[0], span[-1]
+        if not last.stop:
+            loose.extend(span)
+            continue
+        begin = _bar_under(rows[first.row], first.x0)
+        end = _bar_under(rows[last.row], last.x1 - 0.01)
+        if begin is None or end is None or begin.measure is None or end.measure is None \
+                or end.index < begin.index:
+            loose.extend(span)
+            continue
+        if had & set(range(begin.index, end.index + 1)):
+            continue
+        # both ends or neither
+        trial_begin, trial_end = copy.deepcopy(begin.measure), copy.deepcopy(end.measure)
+        if not _pedal_at(begin, first.x0, "start") or not _pedal_at(end, last.x1, "stop"):
+            for bar, was in ((begin, trial_begin), (end, trial_end)):
+                bar.measure[:] = list(was)
+            loose.extend(span)
+            continue
+        said = (f"bar {_name(begin)}" if begin is end else f"bars {_name(begin)} to {_name(end)}")
+        written[rows[first.row][0].page].append(said)
+    for page, said in sorted(written.items()):
+        out.append(_fields(page, part, PEDALLED, "pedal lines written as the original draws "
+                           "them, a bracket under the staff: " + ", ".join(said)))
+    lines: dict[int, list[Bracket]] = defaultdict(list)
+    for one in loose:
+        lines[one.row].append(one)
+    for at, pieces in sorted(lines.items()):
+        row = rows[at]
+        bars = [b for one in pieces for b in (_bar_under(row, one.x0), _bar_under(row, one.x1 - 0.01))
+                if b is not None and b.index is not None]
+        if bars and had & set(range(min(b.index for b in bars), max(b.index for b in bars) + 1)):
+            continue        # the file has a pedal there (one that starts with a "Ped." sign)
+        where = (f"bars {_name(min(bars, key=lambda b: b.index))} to "
+                 f"{_name(max(bars, key=lambda b: b.index))}" if bars else "this line")
+        out.append({"kind": KIND, "page": row[0].page, "part": part.get("id"), "resolved": "",
+                    "measure": min(b.index for b in bars) if bars else None,
+                    "detail": f"the original draws {len(pieces)} pedal line(s) under {where} "
+                              "that are not written: where it starts or stops could not be told",
+                    "suggestions": [f"a pedal line under {where}"]})
+    return out
+
+
 # ---------------------------------------------------------------- repeats
 
 def repeats(part: ET.Element, rows: Sequence[Sequence[Bar]],
@@ -917,8 +1147,18 @@ def words_in_their_bars(part: ET.Element, rows: Sequence[Sequence[Bar]],
                   < 0.3 * _height(item)]
         if row is None or beside:
             continue
+        # The words stand at the staff they are nearest; where that is the
+        # next line's and its first bar is the next bar, they are its
+        # (2026-12-08: "Splash" over the first bar of a page's last line was
+        # in the last bar of the line before).
+        mine = [r for r in rows if r and r[0].page == item["page"]]
+        near, _over, gap = staff_text.staff_near(staff_text.Printed(
+            item["text"], tuple(item["box"]), _height(item)),
+            [(r[0].line.top, r[0].line.bottom) for r in mine])
+        if near is not None and mine[near] is not row and abs(gap) <= staff_text.REACH                 and any(bar.index in (was - 1, was + 1) for bar in mine[near]):
+            row = mine[near]
         line = row[0].line
-        at = next(k for k, bar in enumerate(row) if bar.index == was)
+        at = next((k for k, bar in enumerate(row) if bar.index == was), None)
         # (a double barline is the bar's that it opens)
         boxes = [staff_text.Bar((before.bar.x1 if before else bar.bar.x0, line.top, bar.bar.x1,
                                  line.bottom), 0, bar.index, bar.tokens)
@@ -926,7 +1166,12 @@ def words_in_their_bars(part: ET.Element, rows: Sequence[Sequence[Bar]],
         found = staff_text.bar_at(staff_text.Printed(item["text"], tuple(item["box"]),
                                                      _height(item)),
                                   (line.top, line.bottom), boxes)
-        to = next((k for k in (at + 1, at - 1) if 0 <= k < len(row) and found is boxes[k]), None)
+        if at is None:      # on the line the words stand at, the bar either side of theirs
+            to = next((k for k, bar in enumerate(row) if found is boxes[k]
+                       and bar.index in (was - 1, was + 1)), None)
+        else:
+            to = next((k for k in (at + 1, at - 1) if 0 <= k < len(row) and found is boxes[k]),
+                      None)
         if found is None or to is None or row[to].measure is None:
             continue
         node, target = _direction_of(measures[was], item), row[to].measure
@@ -1092,6 +1337,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             *lasting(part, rows, layers, items),
             *articulations(part, rows, layers, seen, classes, offsets),
             *ties(part, rows, layers, seen),
+            *pedals(part, rows, layers, classes),
             *repeats(part, rows, layers),
             *graces(part, rows, layers, classes),
             *arpeggios(part, rows, layers, classes)]
