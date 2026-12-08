@@ -13494,6 +13494,42 @@ The mode walk's "-> edit drew 3 pages" after c4a0ec3 did not come back on a
 second run (0), and the base drew 0 as well; the Edit first-entry check (25
 ms) fails on the base too. The walk now names what it counted as drawn.
 
+**The markings as pictures, and the desk's page not rendered while it rests**
+(2026-12-08, stress part on the tablet, medians of 32 turns and 16 mode
+presses, each build run twice).
+
+- *Markings on a canvas* (e7686d4, `lib/markcanvas.ts`, `MarkCanvas.svelte`).
+  A page that is only shown (Play, no tool, not the reader's own layer being
+  edited: `still` in PageStack's marks) has its markings painted onto two
+  canvases, the highlighter's blended as MarkArt's strokes are, instead of
+  659 SVG elements each. An SVG drawn into an `<img>` was tried first and is
+  still vector (paint 17 ms); a canvas is a bitmap. beta.25 30-32 / 69-74 ms
+  (turn / mode), beta.26 28-30 / 65-71.
+- *The desk's page* (Edit's, resting under the stand in Play) was layerized
+  and laid out again at every turn and painted again at every return to Play.
+  `content-visibility: hidden` on `.stage:not(.desk) > .deskroom >
+  .spot.desk-row` (c687f45). Traced with the style injected: a turn's frame
+  committed at 28 ms against 36-38 (layerize 1.8 against 7.5-10), back to Play
+  in 44-47 ms against about 70. The first try's selector caught an outer
+  `.stage` and Edit drew nothing; look at a screenshot of Edit after such a
+  rule.
+- *Under `content-visibility: hidden` the browser gives an SVG head an empty
+  box at 0,0* (`getBoundingClientRect`; the page's own box is right). The
+  desk's page is measured ahead in idle time under Play, so after a save every
+  note stood at the page's corner and the first tap in Edit picked nothing:
+  mode-switch.mjs's offline edit was never made, twice in two runs, and passed
+  with the rule taken out. `Page.measure` lifts the skip for the measuring
+  (f5a35d2). Two walk faults came with it: its first wait took the first drawn
+  page in the document, now the hidden desk's, and timed out.
+- *Measured unrendered, the page is laid out for the measuring* (about 19 ms on
+  the tablet), and the desk's page follows the stand's, so the first idle
+  moment put it inside every turn: beta.27 turn 59 ms. It now waits until the
+  pages have stood still 1.2 s (`ahead` effect). beta.28: turn 31 and 37,
+  mode 51 and 48; turn p95 111-166 against about 280. Traced, a turn's frame
+  commits at 26 ms; the app's script before it is about 10-13 ms (Svelte's
+  own bookkeeping most of it, `saveBookmark` writing localStorage 0.25 ms),
+  the rest the browser's.
+
 ## After the merge: rests, sign-out, selected rows (2026-12-07)
 
 - **A multi-bar rest is drawn as a bar with its number** (`render.options`,
