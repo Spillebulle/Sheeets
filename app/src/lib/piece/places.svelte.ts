@@ -38,6 +38,33 @@ function endOf(p: Preview): number | undefined {
   return undefined;
 }
 
+const samePlaced = (a: Placed, b: Placed) =>
+  a.m === b.m && a.page === b.page && a.x === b.x && a.y === b.y && a.unit === b.unit && a.x2 === b.x2 && a.y2 === b.y2;
+
+/** A page's markings placed again, with the objects placed before where
+ *  nothing about them changed, and the page's list itself where nothing on it
+ *  did.  Measuring the page a turn brings into reach places every marking
+ *  again: as new objects each page's `MarkArt` set each of its items anew and
+ *  marked its stroke, colour and path, 659 items a turn on the stress part
+ *  (`tools/marks.mjs`, 2026-12-08). */
+export function kept(before: Map<number, Placed[]>, now: Map<number, Placed[]>): Map<number, Placed[]> {
+  const out = new Map<number, Placed[]>();
+  for (const [page, list] of now) {
+    const had = before.get(page);
+    if (!had) { out.set(page, list); continue; }
+    const byId = new Map(had.map((p) => [p.m.id, p]));
+    let same = had.length === list.length;
+    const merged = list.map((p, i) => {
+      const old = byId.get(p.m.id);
+      const use = old && samePlaced(old, p) ? old : p;
+      if (use !== had[i]) same = false;
+      return use;
+    });
+    out.set(page, same ? had : merged);
+  }
+  return out;
+}
+
 export class Places {
   /** Goes up whenever a page is measured: what is placed by bar is placed again. */
   rev = $state(0);
@@ -150,7 +177,7 @@ export class Places {
       // Only a marking with no bar in this version is unplaced: a bar on a
       // page not drawn yet has one.
       const unplaced = view?.surface === "score" ? seen.filter((m) => m.anchor.surface === "score" && barIn(view, m.anchor) === null) : placed.unplaced;
-      found = { index, rev: e.rev, surface: e.surface, hidden, version, maps, pages: placed.pages, unplaced };
+      found = { index, rev: e.rev, surface: e.surface, hidden, version, maps, pages: found ? kept(found.pages, placed.pages) : placed.pages, unplaced };
       this.layouts.set(e.key, found);
     }
     return found;

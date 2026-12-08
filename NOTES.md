@@ -13447,6 +13447,21 @@ now a state written by a pre-effect only when the entry changes: 2,441 marks a
 turn (2,196 from `at`). What is left is the stand's own (`rows`, `room`,
 `placed`, the desk's deriveds).
 
+Then the stress part (324 markings, no doubts): 3,635 marks a turn, and
+after the change above more, because three other things marked every
+marking on every page. Stand's `cur` (the entry's paper, fit and step) was
+derived from `at`, so each marking's colour was marked through `paper` and
+`night`; it now follows a state written when the entry changes. Measuring
+the page a turn brings into reach bumps `Places.rev`, and every marking was
+placed again as a new object, so each page's `MarkArt` set all 659 items
+anew; `places.kept` keeps the objects, and a page's list, where nothing
+moved. And PageStack's `rows` were new objects every turn, so each row's
+`{@const}`s marked their page's whole subtree though every value was the
+same (a `{@const}` stops at an equal value when it is worked out, not when it
+is marked); a row that says the same is now last time's object. A turn on
+the stress part: about 1,500 marks; on the owner's piece about 640, from
+23,176.
+
 The mode walk's "-> edit drew 3 pages" after c4a0ec3 did not come back on a
 second run (0), and the base drew 0 as well; the Edit first-entry check (25
 ms) fails on the base too. The walk now names what it counted as drawn.

@@ -44,7 +44,11 @@ const counter = {
     return code.replace(HEAD, `var __d = 0, __st = []; globalThis.__marksOn = true;
 function mark_reactions(signal, status, updated_during_traversal) {
   var m = globalThis.__marks, l = signal.label || "?";
-  if (m) { if (__d === 0) m.root = l; m.by[m.root] = (m.by[m.root] || 0) + 1; m.lab[l] = (m.lab[l] || 0) + 1;
+  if (m) { if (__d === 0) { m.root = l; if (l === "?") { var k = (new Error().stack || "").split(String.fromCharCode(10)).slice(3, 7).map(function (x) {
+      var i = x.indexOf("/src/"), j = x.indexOf("/node_modules/");
+      x = i >= 0 ? x.slice(i + 1) : j >= 0 ? x.slice(j + 14) : x.trim();
+      var q = x.indexOf("?"); if (q >= 0) { var c = x.indexOf(":", q); x = x.slice(0, q) + (c >= 0 ? x.slice(c) : ""); }
+      return x.replace(")", ""); }).join(" < "); m.sites[k] = (m.sites[k] || 0) + 1; } } m.by[m.root] = (m.by[m.root] || 0) + 1; m.lab[l] = (m.lab[l] || 0) + 1;
     var e = (__st[__st.length - 1] || "^") + " > " + l; m.edges[e] = (m.edges[e] || 0) + 1; }
   __st.push(l); __d++;
   try { return mark_reactions__counted(signal, status, updated_during_traversal); } finally { __d--; __st.pop(); }
@@ -73,7 +77,7 @@ try {
   console.log(await page.evaluate(() => `counter ${globalThis.__marksOn ? "on" : "NOT LOADED"}, ${document.querySelectorAll("*").length} elements`));
   const top = (o, n) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n);
   for (let i = 0; i < times; i++) {
-    await page.evaluate(() => { globalThis.__marks = { by: {}, lab: {}, edges: {} }; });
+    await page.evaluate(() => { globalThis.__marks = { by: {}, lab: {}, edges: {}, sites: {} }; });
     await page.keyboard.press(key);
     await page.waitForTimeout(1500);
     const r = await page.evaluate(() => { const m = globalThis.__marks; globalThis.__marks = null; return m; });
@@ -82,6 +86,7 @@ try {
     console.log("  walks from:", top(r.by, 8).map(([k, v]) => `${k} ${v}`).join(", "));
     console.log("  marked most:", top(r.lab, 14).map(([k, v]) => `${k} ${v}`).join(", "));
     if (i === 0) for (const [k, v] of top(r.edges, 30)) console.log(`  ${String(v).padStart(7)}  ${k}`);
+    if (i === 0) for (const [k, v] of top(r.sites, 6)) console.log(`  unnamed, set at ${v}x: ${k}`);
   }
 } finally {
   await browser.close();

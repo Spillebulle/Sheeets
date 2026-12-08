@@ -333,12 +333,27 @@
     const on = desk;
     untrack(() => { frozen = on ? new Map(held.map((g) => [g.r.leaf, g.preview ?? null])) : new Map(); });
   });
+  // A row that says what it said last time is last time's object.  A new
+  // one, though every part of it was the same, set the list's item anew and
+  // Svelte marked all under it, the page's every marking with it (a
+  // `{@const}` stops at an equal value only when it is worked out, not when
+  // it is marked): about 1,000 marks a turn on the stress part
+  // (`tools/marks.mjs`, 2026-12-08).
+  let lastRows = new Map<string, Row>();
+  const rowKey = (g: Row) => `${g.r.leaf}${g.leaving ? "/left" : ""}`;
+  const sameSpot = (a: Spot | undefined, b: Spot | undefined) => a === b || (!!a && !!b && a.leaf === b.leaf && a.left === b.left
+    && a.top === b.top && a.width === b.width && a.height === b.height && a.visible === b.visible && a.clip === b.clip);
   const rows = $derived<Row[]>([...ready.map((r) => ({ r, at: placed.find((p) => p.leaf === r.leaf), ex: extras.get(r.leaf),
     preview: nowOf(r) })), ...leaving]
     // In the document by leaf, whatever order they are wanted in: the keyed
     // list moved a page's element out and back in when the order changed,
     // and every turn changed it (shown first): a whole page restyled.
-    .sort((x, y) => x.r.leaf - y.r.leaf));
+    .sort((x, y) => x.r.leaf - y.r.leaf)
+    .map((g) => {
+      const was = lastRows.get(rowKey(g));
+      return was && was.r === g.r && was.ex === g.ex && was.preview === g.preview && sameSpot(was.at, g.at) ? was : g;
+    }));
+  $effect.pre(() => { lastRows = new Map(rows.map((g) => [rowKey(g), g])); });
   $effect.pre(() => { held = rows.filter((g) => !g.leaving); });
   $effect(() => {
     void readyKey;

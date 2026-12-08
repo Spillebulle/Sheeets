@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Preview } from "../editor";
 import type { Marking, PageIndex } from "../marks";
 import type { Entry } from "./entries.svelte";
-import { Places, sameIndex } from "./places.svelte";
+import { kept, Places, sameIndex } from "./places.svelte";
 
 const SVG1 = '<svg viewBox="0 0 2100 2970"><g class="measure"/></svg>';
 const SVG2 = '<svg viewBox="0 0 2100 2970"><g class="measure"/><g class="measure"/></svg>';
@@ -107,5 +107,29 @@ describe("markings placed by bar on a drawing that is written on", () => {
     expect(sameIndex(a, { ...a, boxes: staves(1).boxes })).toBe(true);
     expect(sameIndex(a, { ...a, boxes: staves(1, 0.11).boxes })).toBe(false);
     expect(sameIndex(a, { ...a, pages: 2 })).toBe(false);
+  });
+});
+
+describe("a page measured when a turn brings it into reach", () => {
+  it("leaves the markings already placed on the other pages as the same objects, so their pages set nothing anew", () => {
+    // Measured on the stress part (2026-12-08): every turn placed all 659 markings again as new
+    // objects and each page's list of them reset every item.
+    const places = new Places();
+    const one = page(1, SVG1), two = page(2, SVG1 + " ");
+    const { e } = entry(new Map([[1, one], [2, two]]), [stamp(0), stamp(1)]);
+    places.keep(one, staves(1));
+    const before = places.layoutOf(e).pages.get(1);
+    expect(before).toHaveLength(2);
+    places.keep(two, staves(2));
+    expect(places.layoutOf(e).pages.get(1)).toBe(before);
+  });
+
+  it("keeps each marking that did not move and takes the new one that did", () => {
+    const m1 = stamp(0), m2 = stamp(1);
+    const a = { m: m1, page: 1, x: 0.1, y: 0.2, unit: 0.01, x2: 0.1, y2: 0.2 }, b = { m: m2, page: 1, x: 0.5, y: 0.2, unit: 0.01, x2: 0.5, y2: 0.2 };
+    const moved = { ...b, y: 0.3 };
+    const got = kept(new Map([[1, [a, b]]]), new Map([[1, [{ ...a }, moved]]])).get(1)!;
+    expect(got[0]).toBe(a);
+    expect(got[1]).toBe(moved);
   });
 });

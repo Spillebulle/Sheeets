@@ -117,7 +117,17 @@
   const surfaceOf = (e: Entry): "score" | "scan" => (check && e.drawing ? "score" : e.surface);
   const pagesOf = (e: Entry): number => (surfaceOf(e) === "score" ? e.drawing?.pages || e.counted : e.scanPages);
   const all = $derived(leaves(pieces.map(pagesOf), effs.map((v) => v.card)));
-  const cur = $derived<Prefs>(effs[all[Math.min(at, Math.max(all.length - 1, 0))]?.entry ?? 0] ?? inForce(entries.prefsAll, setlistId || null, null).values);
+  // The entry whose settings are in force, as a state written when it changes.
+  // `cur` derived straight from `at` was marked on every turn, and with it all
+  // that reads the paper, fit or step: every marking's colour on the page,
+  // once for each path (`tools/marks.mjs`, the stress part, 2026-12-08).
+  const atEntry = $derived(all[Math.min(at, Math.max(all.length - 1, 0))]?.entry ?? 0);
+  let curEntry = $state(untrack(() => atEntry));
+  $effect.pre(() => {
+    const now = atEntry;
+    if (now !== untrack(() => curEntry)) curEntry = now;
+  });
+  const cur = $derived<Prefs>(effs[curEntry] ?? inForce(entries.prefsAll, setlistId || null, null).values);
   const two = $derived(!check && cur.two && landscape && cur.fit === "page");
   const list = $derived(screens(all, two, cur.step === "one"));
   const screen = $derived(screenOf(list, Math.min(at, Math.max(all.length - 1, 0))));
@@ -336,10 +346,10 @@
     else stopMoving();
     at = list[next.screen][0];
     half = next.half;
+    if (moved) await tick(); // (`cur` is the entry turned to after it: set by a pre-effect)
     if (moved && cur.fit === "width") {
       // The stage scrolls, not each screen (carried from Task 8): the page
       // turned to begins at its top, or at its foot going back.
-      await tick();
       const fresh = stack?.scrollBox();
       if (fresh) fresh.scrollTop = direction === 1 ? 0 : fresh.scrollHeight;
     }
