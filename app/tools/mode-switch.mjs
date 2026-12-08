@@ -84,7 +84,7 @@ const attr = (selector, name) => page.locator(selector).first().getAttribute(nam
 
 const enter = list ? `play/${list}` : old ? `view/${scanned}` : `piece/${scanned}/play`;
 await page.goto(`${base}/#/${enter}`);
-await page.waitForSelector("canvas, .page:not([data-drawn='0']), img", { timeout: 30000 });
+await page.waitForSelector(".spot.seen canvas, .spot.seen .page:not([data-drawn='0']), .spot.seen img", { timeout: 30000 });
 await page.waitForFunction(() => { const c = document.querySelector("canvas"); return !c || c.width > 300; });
 await page.waitForTimeout(3000);              // the first drawing and the device's desk settle
 
