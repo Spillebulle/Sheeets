@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { BookOpen, ChevronDown, ChevronRight, Download, FileInput, FileMusic, FilePlus2, Info, ListChecks, Search, Settings2, TextCursor, Trash2 } from "@lucide/svelte";
+  import { tick } from "svelte";
+  import { BookOpen, ChevronDown, ChevronRight, CopyPlus, Download, FileInput, FileMusic, FilePlus2, Info, ListChecks, Search, Settings2, TextCursor, Trash2 } from "@lucide/svelte";
   import PieceDetails from "../components/PieceDetails.svelte";
   import { byline, offeredTitle } from "../lib/details";
   import { bare, byName, entryFor, type Setlist } from "../lib/setlists";
   import { api } from "../lib/client.svelte";
   import { link } from "../lib/offline/link.svelte";
   import { canRescan, deleteQuestion, removePiece, rescan } from "../lib/pieces";
+  import { HOW, duplicatePiece, whyNot } from "../lib/duplicate";
   import { accepts, arrange, doubtsLine, fileName, listed, loadOrder, saveOrder, source, type Formats, type Order, type VersionRow } from "../lib/library";
   import { describe } from "../lib/progress";
   import { full, relative } from "../lib/time";
@@ -87,6 +89,21 @@
     try {
       await removePiece(api, piece.id);
       pieces = pieces.filter((p) => p.id !== piece.id);
+    } catch (e) { error = (e as Error).message; }
+  }
+
+  /** The copy is shown open, scrolled to, like a row opened by hand. */
+  async function copyOf(piece: Piece) {
+    error = ""; note = "";
+    try {
+      const made = await duplicatePiece(api, piece);
+      if (!made) return;
+      pieces = [made, ...pieces.filter((p) => p.id !== made.id)];
+      note = `${made.title} was made. It is open below, and in no set list.`;
+      open = made.id;
+      await tick();
+      document.querySelector(`[data-piece="${made.id}"]`)?.scrollIntoView({ block: "nearest" });
+      await loadVersions(made.id);
     } catch (e) { error = (e as Error).message; }
   }
 
@@ -197,7 +214,7 @@
       {@const state = piece.job?.state}
       {@const who = byline(piece)}
       {@const printed = offeredTitle(piece)}
-      <div class="piece" class:open={open === piece.id}>
+      <div class="piece" class:open={open === piece.id} data-piece={piece.id}>
         <div class="row">
           <button class="btn ghost fold" onclick={() => toggle(piece)} aria-expanded={open === piece.id}
             aria-label={`Versions of ${piece.title}`} title="Versions and downloads">
@@ -239,6 +256,7 @@
             {/if}
             <button class="btn ghost icon" onclick={() => (details = piece)} title="Details: composer, arranger, instrument" aria-label={`Details of ${piece.title}`}><Info size={16} strokeWidth={1.5} /></button>
             <button class="btn ghost icon" onclick={() => startRename(piece)} title="Rename" aria-label={`Rename ${piece.title}`}><TextCursor size={16} strokeWidth={1.5} /></button>
+            <button class="btn ghost icon" disabled={!!whyNot(piece, link.online)} onclick={() => copyOf(piece)} title={whyNot(piece, link.online) || HOW} aria-label={`Duplicate ${piece.title}`} data-duplicate><CopyPlus size={16} strokeWidth={1.5} /></button>
             <a class="btn ghost icon" href={`#/settings/piece/${piece.id}`} title="How the viewer behaves for this piece" aria-label={`Viewer settings for ${piece.title}`}><Settings2 size={16} strokeWidth={1.5} /></a>
             <button class="btn ghost icon" onclick={() => remove(piece)} title="Delete this piece" aria-label={`Delete ${piece.title}`}><Trash2 size={16} strokeWidth={1.5} /></button>
           </div>
@@ -324,5 +342,11 @@
     .row { flex-wrap: wrap; }
     .acts { width: 100%; justify-content: flex-end; flex-wrap: wrap; }
     .versions { padding-left: var(--s3); }
+  }
+  /* On a phone the row's buttons do not fit one line: the named ones on the
+     first, the icons together on the second, rather than off the left edge. */
+  @media (max-width: 480px) {
+    .acts::before { content: ""; order: 1; flex-basis: 100%; height: 0; }
+    .acts .icon { order: 2; }
   }
 </style>

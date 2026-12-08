@@ -25,7 +25,7 @@
   <ModeBar {mode} {modes} {onmode} />
   {@render tools?.()}
   {#if more}
-    <button class="vbtn" class:on={open} onclick={() => (open = !open)} title="The files, reading the original again, deleting the piece" aria-label="More" aria-expanded={open} data-more><MoreHorizontal size={22} strokeWidth={1.75} /></button>
+    <button class="vbtn" class:on={open} onclick={() => (open = !open)} title="The files, reading the original again, duplicating or deleting the piece" aria-label="More" aria-expanded={open} data-more><MoreHorizontal size={22} strokeWidth={1.75} /></button>
     {#if open}{@render more(() => (open = false))}{/if}
   {/if}
 </header>
