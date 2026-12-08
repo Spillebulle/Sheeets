@@ -13541,6 +13541,19 @@ presses, each build run twice).
   The full pass on beta.28 against 0.6.2 (write 626, undo 109, pinch 22): write 520 ms part,
   320 score; undo 68 and 66; pinch 19 and 21; turn 25 and 37 (12 turns each);
   mode 55 and 71.
+- *Where the gate stands* (beta.31, released to the test server 2026-12-08:
+  the code of beta.28). Write, undo and pinch are quicker than 0.6.2 on both
+  pieces. The turn is 25-37 ms against 0.6.2's 24 (part), 37-48 on the score;
+  a mode change 48-55 ms against the goal of about 44 (part), 66-71 on the
+  score. A turn on the part now marks 667 values (`tools/marks.mjs`, from
+  23,176 and then about 1,500), so what is left of its 10-13 ms of script is
+  DOM work, not bookkeeping. An entry into Edit is mostly one layout of the
+  desk's page (about 9 ms on the score, forced where Edit's scroll placement
+  reads the page's size): the layout every turn used to pay is now paid
+  there, once.
+- *The GPU worker is not in `release.py`.* It updates pancake only; fridge's
+  `sheeets:gpu` (stack 61) was rebuilt by hand the same morning (the command
+  in `docker/README.md`, smoke 2,210 passed, `stack-up 61`).
 
 ## After the merge: rests, sign-out, selected rows (2026-12-07)
 
