@@ -274,11 +274,15 @@
     const work = () => { if (!gone && current === layer && !layer.geo) measure(layer); };
     if (typeof requestIdleCallback !== "function") { const t = setTimeout(work, 500); return () => clearTimeout(t); }
     // Not before the pages have stood still a while: the desk's page follows
-    // the stand's, and measured unrendered it is laid out for the purpose
-    // (about 19 ms on the tablet), which the first idle moment put inside the
-    // turn's own frames (turn median 59 ms against 28-30, 2026-12-08).
+    // the stand's, and measured unrendered it is laid out for the purpose.
+    // In the first idle moment that fell inside the turn's own frames (turn
+    // median 59 ms against 28-30); after 1.2 s, with turns 1.5 s apart, a
+    // 135 ms block fell inside the next turn (tablet, 2026-12-08).  A player
+    // reads a page for longer than 3 s.  Not measured ahead at all, the first
+    // entry into Edit was 146 ms slower than the next (PC at x6), the cost
+    // this measuring was made to take away.
     let id = 0;
-    const wait = setTimeout(() => { id = requestIdleCallback(work, { timeout: 3000 }); }, 1200);
+    const wait = setTimeout(() => { id = requestIdleCallback(work, { timeout: 3000 }); }, 3000);
     return () => { clearTimeout(wait); if (id) cancelIdleCallback(id); };
   });
   function placesNow() {
