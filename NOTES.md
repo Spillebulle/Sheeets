@@ -14950,6 +14950,18 @@ visible half rest and a hidden one where the page draws one; bk-060 bars
 bk-103 bars 11, 17; bk-003 bars 30-31 heads too many), a bar's rest for a
 half rest 3 (bk-019 88, bk-032 43, bk-060 140), a value 1 (bk-032 42).
 
+**Scans, robustness only** (`backup_set.py robust`,
+`scores\baseline-partial-robust-finding.json`; 14 of the 15 sampled finding
+scans, 25 pages, read the same way, 35-199 s a piece): no reading crashed,
+no page failed. The printed bar numbers want 148 bars more than the readings
+hold (`bar-count`, 17 doubts in 7 pieces; bk-077 64 bars short, one system
+59 of it; bk-015 39; bk-041 28), and Copisteria's own barlines show more
+bars than its file in 10 pieces (`missing-bars`, 16 doubts). Open doubts:
+966, 39 a page, from 8 to 122 a page (bk-028: 243 on 2 pages); by kind
+`second-reading-differs` 426, `repeat-sign-unread` 136, `notehead-differs`
+81, `bar-length` 56, `detections-differ` 42, `printed-signature` 39,
+`two-bar-repeat` 27. bk-020 (6 pages) was still being read.
+
 **Duplicates.** bk-089 and bk-091 have the same page content (two songs on
 one page); bk-090 reads the same. bk-017 and bk-046 likewise, held out.
 Each pair is one work and on one side; the figures count both.
@@ -14957,10 +14969,11 @@ Each pair is one work and on one side; the figures count both.
 **Not yet read when this was written** (21:10, the reading still running
 detached, `D:\sheeets-work\backup-set\scripts\chain.ps1`, logs
 `read-finding.log`, `read-scans.log`, `read-heldout.log`): the 13 long
-finding pieces (181 pages, about 2.3 hours at the rate above), then the scan
-sample (15 finding scans, 31 pages: bk-005, 015, 020, 022, 028, 029, 035,
-041, 072, 077, 086, 107, 117, 139, 146), then the held-out drawn pieces (34,
-68 pages). To finish the figures:
+finding pieces (181 pages, about 2.3 hours at the rate above), then the
+held-out drawn pieces (34, 68 pages, about an hour). The scan sample (15
+finding scans, 31 pages: bk-005, 015, 020, 022, 028, 029, 035, 041, 072,
+077, 086, 107, 117, 139, 146) was read alongside; the chain skips what is
+already read. To finish the figures:
 
     python -I tools/backup_set.py score  --set D:/sheeets-work/backup-set --side finding
     python -I tools/backup_set.py score  --set D:/sheeets-work/backup-set --side held-out

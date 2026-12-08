@@ -694,6 +694,10 @@ def robust(args) -> int:
                        open_per_page=round(len(opened) / max(1, p["pages"]), 1),
                        pages_failed=kinds.get("page-failed", 0),
                        missing_bars=kinds.get("missing-bars", 0), bar_count=kinds.get("bar-count", 0),
+                       # bars the printed bar numbers want and the reading lacks (`bar-count`)
+                       bars_short=sum(int(n) for d in opened if d["kind"] == "bar-count" for n in
+                                      re.findall(r"(\d+) bar\(s\) the original has and the recognition "
+                                                 r"does not", d["detail"])),
                        kinds=dict(kinds.most_common(8)))
         rows.append(row)
         print(row, flush=True)
@@ -704,7 +708,9 @@ def robust(args) -> int:
     print(f"{len(rows)} pieces, {sum(r['pages'] for r in rows)} pages; crashed {len(rows) - len(done)}; "
           f"pages failed {sum(r.get('pages_failed', 0) for r in done)}; "
           f"missing-bars doubts {sum(r.get('missing_bars', 0) for r in done)}, "
-          f"bar-count {sum(r.get('bar_count', 0) for r in done)}; open doubts "
+          f"bar-count {sum(r.get('bar_count', 0) for r in done)} "
+          f"({sum(r.get('bars_short', 0) for r in done)} bars short of the printed numbers, of "
+          f"{sum(r.get('measures', 0) for r in done)} read); open doubts "
           f"{sum(r.get('open_doubts', 0) for r in done)} over {sum(r['pages'] for r in done)} pages")
     return 0
 
