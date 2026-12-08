@@ -76,6 +76,12 @@ export function barsRange(top: number, bottom: number, first: number, last: numb
   return { top: Math.min(top, bottom), bottom: Math.max(top, bottom), measure: Math.min(first, last), at: ZERO, last: Math.max(first, last), end: null };
 }
 
+/** Whether a drawn span of bars (`first` to `last`) holds any of the bars
+ *  chosen, `from` up to `to` (one bar where `to` is not given). */
+export function spanChosen(first: number, last: number, from: number | null, to?: number | null): boolean {
+  return from !== null && first <= (to ?? from) && from <= last;
+}
+
 /** A range that reaches the end of its last bar says so, so that it stays
  *  whole bars when the bar's length changes. */
 export function settledRange(range: Range, bars: Bar[], rows: Row[]): Range {

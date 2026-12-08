@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Bar, Ev } from "./editor";
 import {
-  add, after, barsRange, boxesOf, cmp, frac, joined, parse, rangeFields, rowsOf, settledRange, spanOf, spotSpan, staffAt, str, sub, valueOf,
+  add, after, barsRange, boxesOf, cmp, frac, joined, parse, rangeFields, rowsOf, settledRange, spanChosen, spanOf, spotSpan, staffAt, str, sub, valueOf,
   wholeBars, within, writeAt, xOf, type Geo, type Rect, type StaffBox,
 } from "./select";
 
@@ -98,6 +98,19 @@ describe("a tap", () => {
   it("begins a drag at the note under it, or at an empty bar", () => {
     expect(spotSpan(geo, bars, rows, geo.staves[0], 62)).toMatchObject({ measure: 0, at: [2, 1], end: [3, 1] });
     expect(spotSpan(geo, bars, rows, geo.staves[1], 150)).toEqual(barsRange(0, 0, 1, 1));
+  });
+});
+
+describe("bars chosen in Check", () => {
+  it("bars selected together are all outlined, a multi-bar rest among them too, and one bar alone is outlined alone", () => {
+    // spans as Check draws them: bars 0, 1, a rest of 2 to 5, 6
+    const spans: [number, number][] = [[0, 0], [1, 1], [2, 5], [6, 6]];
+    const outlined = (from: number | null, to?: number | null) => spans.filter(([a, b]) => spanChosen(a, b, from, to)).map(([a]) => a);
+    expect(outlined(1, 3)).toEqual([1, 2]);
+    expect(outlined(0, 6)).toEqual([0, 1, 2, 6]);
+    expect(outlined(4)).toEqual([2]);
+    expect(outlined(1, null)).toEqual([1]);
+    expect(outlined(null, 3)).toEqual([]);
   });
 });
 

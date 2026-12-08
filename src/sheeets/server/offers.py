@@ -9,11 +9,12 @@ show a person one bar and write another.
 
 from __future__ import annotations
 
+import ast
 import re
 from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
-from .. import decisions, dropped_bars, instrument_doubts, repeat_signs
+from .. import decisions, dropped_bars, edits, instrument_doubts, instruments, repeat_signs
 
 # The second engine's reading, kept beside a version so that a person can take
 # its version of a bar the engines read differently.
@@ -31,7 +32,10 @@ OFFERS = {"second-engine-bar": SECOND_READING, "second-reading-bar": OWN_SECOND_
           "rhythm-as-printed": PAGE_READINGS,
           "take-bar-out": None, "put-bar-in": SECOND_READING, "repeat-previous-bar": None,
           # not taken as it is: a person says which instrument (`take`'s body)
-          "instrument": None}
+          "instrument": None,
+          # a text left out for want of a bar, written at the bar a person picks
+          "write-text": None}
+WRITE = "write-text"
 _REPEAT = re.compile(r"^repeat the previous bar \(bar (\S+)\)")
 
 # What the person chose, for the doubt's record and for the version's.
@@ -41,7 +45,8 @@ SAID = {"second-engine-bar": ("the second engine's reading", "the second engine'
         "take-bar-out": ("to take this bar out again", "a bar taken out again"),
         "put-bar-in": ("to put in the bar the second engine read", "a bar put in"),
         "repeat-previous-bar": ("to repeat the bar before", "the bar before again"),
-        "instrument": ("which instrument it is", "which instrument a text means")}
+        "instrument": ("which instrument it is", "which instrument a text means"),
+        "write-text": ("the bar to write it at", "a text written at a bar")}
 
 
 def takeable(doubt: dict) -> bool:
@@ -52,6 +57,90 @@ def takeable(doubt: dict) -> bool:
     return (doubt.get("kind") == "engines-differ" and doubt.get("measure") is not None
             and bool(doubt.get("part")) and bool(doubt.get("suggestions"))
             and not doubt.get("resolved"))   # settled by the ingest, or taken already
+
+
+# The texts in a suggestion as the ingest writes them: Python's own quoting.
+_QUOTED = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
+_LEFT_OUT = "write in "
+
+
+def writable(doubt: dict) -> list[str]:
+    """The texts a doubt about words beside the staff left out because no bar
+    of the reading was known for them (`staff_text`'s "write in 'Xyloph.'"),
+    which a person can write at a bar they pick on the reading.  [] for any
+    other doubt, one that names its bar, and one settled or taken."""
+    if doubt.get("kind") != "staff-text" or doubt.get("measure") is not None or doubt.get("resolved"):
+        return []
+    said = next((s for s in doubt.get("suggestions") or [] if isinstance(s, str) and s.startswith(_LEFT_OUT)), None)
+    if said is None:
+        return []
+    out = []
+    for found in _QUOTED.finditer(said[len(_LEFT_OUT):]):
+        try:
+            text = ast.literal_eval(found.group(0))
+        except (ValueError, SyntaxError):
+            continue
+        if isinstance(text, str) and text.strip():
+            out.append(text)
+    return out
+
+
+def chosen_text(doubt: dict, text: str | None) -> str:
+    """Which of the doubt's texts is to be written: the one named, or its only one."""
+    words = writable(doubt)
+    if text is not None and text in words:
+        return text
+    if text is None and len(words) == 1:
+        return words[0]
+    raise decisions.Refused("Say which of the texts to write: the doubt has "
+                            + ", ".join(f"\u201c{w}\u201d" for w in words) + ".")
+
+
+def write_text(tree: ET.ElementTree, part: str | None, measure: int | None, text: str) -> str:
+    """Write `text` over bar `measure` of `part` as the editor writes a text:
+    a change of instrument where the words name one (its sound with it where
+    they name exactly one), otherwise words on how to play."""
+    if not isinstance(measure, int) or isinstance(measure, bool):
+        raise decisions.Refused("Say which bar to write it at.")
+    named = instruments.in_text(text)
+    op = {"op": "text", "part": part, "measure": measure, "text": text, "placement": "above",
+          "kind": "instrument" if named or instrument_doubts.names_one(text) else "expression"}
+    if len(named) == 1:
+        op["instrument"] = named[0]
+    edits.begin(tree)
+    try:
+        done = edits.apply(tree, op)
+    except edits.Refused as refused:
+        raise decisions.Refused(str(refused)) from None
+    finally:
+        edits.finish(tree)
+    return done.said
+
+
+def written(doubts: list[dict], index: int, tree: ET.ElementTree, part: str | None, measure: int,
+            text: str | None) -> list[dict]:
+    """The doubts after the text was written: this one names the bar it went
+    to, and what it named that is still to place is a doubt of its own, at the
+    end, so that no index moves."""
+    doubt = doubts[index]
+    words = writable({**doubt, "resolved": ""})
+    chosen = chosen_text({**doubt, "resolved": ""}, text)
+    parts = tree.getroot().findall("part")
+    found = next((p for p in parts if p.get("id") == part), parts[0] if parts else None)
+    bars = found.findall("measure") if found is not None else []
+    number = bars[measure].get("number") if 0 <= measure < len(bars) else None
+    out = [dict(d) for d in doubts]
+    out[index] = {**out[index], "part": found.get("id") if found is not None else part, "measure": measure,
+                  "number": number}
+    rest = list(words)
+    rest.remove(chosen)
+    if rest:
+        listed = "; ".join(repr(t) for t in rest)
+        detail = re.sub(r"^\d+ text\(s\)", f"{len(rest)} text(s)", str(doubt.get("detail", "")))
+        detail = re.sub(r"left out: .*$", f"left out: {listed}", detail, flags=re.S)
+        out.append({**{k: v for k, v in doubt.items() if k not in ("index", "rank", "no")},
+                    "detail": detail, "suggestions": [_LEFT_OUT + listed], "resolved": ""})
+    return out
 
 
 def offered(doubt: dict) -> str | None:
@@ -86,7 +175,8 @@ def _repeated(doubt: dict) -> str | None:
 
 def apply(action: str, tree: ET.ElementTree, doubts: list[dict], index: int, pages: list,
           second: ET.ElementTree | None = None, seen: dict | None = None,
-          paired: tuple | None = None, instrument: str | None = None) -> tuple[str, tuple[int, int] | None]:
+          paired: tuple | None = None, instrument: str | None = None,
+          at: tuple | None = None) -> tuple[str, tuple[int, int] | None]:
     """Do what `doubts[index]` offers to `tree`, in place.
 
     `second` is the reading the offer takes its bar from (the second engine's,
@@ -97,9 +187,13 @@ def apply(action: str, tree: ET.ElementTree, doubts: list[dict], index: int, pag
     how many bars: negative for out) -- `doubts` then follows its bars, in
     place.  Raises `decisions.Refused`, nothing changed, where the file is no
     longer as the doubt found it.  `paired` is `decisions.pairing(tree,
-    second)` where the caller has it (it does not depend on the bar).
+    second)` where the caller has it (it does not depend on the bar).  `at`
+    is (part, measure, text) for a text written at a bar a person picked.
     """
     doubt = doubts[index]
+    if action == WRITE:
+        part, measure, text = at or (None, None, None)
+        return write_text(tree, part, measure, chosen_text(doubt, text)), None
     part, measure = doubt["part"], int(doubt["measure"])
     if action in ("second-engine-bar", "second-reading-bar"):
         decisions.bar_of(tree, part, measure, doubt.get("number"))

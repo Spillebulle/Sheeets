@@ -453,3 +453,81 @@ def test_the_other_reading_of_a_bar_read_two_ways_can_be_taken(signed_in, worker
     bare = finish(signed_in, worker, tree, doubts)
     assert shown(signed_in, bare)["doubts"][0]["take"] is None
     assert signed_in.post(f"/api/versions/{bare}/doubts/0/take").status_code == 409
+
+
+# ------------------------------------------- a text with no bar, and a bar corrected
+
+
+def texts_left_out(*words):
+    """A doubt about words beside the staff that no bar of the reading was
+    known for, as `staff_text` writes it."""
+    listed = "; ".join(repr(w) for w in words)
+    return {"kind": "staff-text", "page": 1, "part": None, "measure": None,
+            "detail": f"{len(words)} text(s) the original prints beside the staff stand where no "
+                      f"bar of the reading is known (a staff that was not found or not read, or "
+                      f"bars that could not be lined up with the reading's); left out: {listed}",
+            "suggestions": [f"write in {listed}"], "resolved": ""}
+
+
+def directions(tree, index):
+    bar = tree.getroot().find("part").findall("measure")[index]
+    return [" ".join("".join(w.itertext()).split()) for w in bar.iter("words")]
+
+
+def test_a_text_with_no_bar_is_written_at_the_bar_a_person_picks(signed_in, worker):
+    """The owner's case (2026-12-08): "Xyloph." printed where no bar of the
+    reading was known, a doubt with nothing to press but yes or no.  Written at
+    the bar picked as a change of instrument, the doubt now names that bar."""
+    piece = upload(signed_in).json()["piece"]["id"]
+    first = finish(signed_in, worker, score([A, B, C]), [texts_left_out("Xyloph.")])
+    listed = shown(signed_in, first)["doubts"][0]
+    assert (listed["write"], listed["take"], listed["can_take"]) == (["Xyloph."], None, False)
+    made = signed_in.post(f"/api/versions/{first}/doubts/0/take",
+                          json={"part": "P1", "measure": 1, "previous": first})
+    assert made.status_code == 200, made.text
+    fresh = current(signed_in, piece)
+    assert fresh == made.json()["version"] != first
+    assert directions(music(signed_in, fresh), 1) == ["Xyloph."]
+    after = shown(signed_in, fresh)["doubts"][0]
+    assert (after["state"], after["measure"], after["number"], after["write"]) == ("taken", 1, "2", [])
+    assert after["resolved"]
+
+
+def test_of_several_texts_with_no_bar_one_is_written_and_the_rest_stay_a_doubt(signed_in, worker):
+    piece = upload(signed_in).json()["piece"]["id"]
+    first = finish(signed_in, worker, score([A, B, C]), [texts_left_out("Xyloph.", "soft mallets")])
+    assert signed_in.post(f"/api/versions/{first}/doubts/0/take",
+                          json={"part": "P1", "measure": 0}).status_code == 409    # which one?
+    made = signed_in.post(f"/api/versions/{first}/doubts/0/take",
+                          json={"part": "P1", "measure": 2, "text": "soft mallets"})
+    assert made.status_code == 200, made.text
+    doubts = shown(signed_in, current(signed_in, piece))["doubts"]
+    assert [(d["index"], d["state"], d["write"]) for d in doubts] == [
+        (0, "taken", []), (1, "open", ["Xyloph."])]
+    assert directions(music(signed_in, current(signed_in, piece)), 2) == ["soft mallets"]
+
+
+def test_a_text_is_not_written_at_a_bar_the_piece_does_not_have(signed_in, worker):
+    piece = upload(signed_in).json()["piece"]["id"]
+    first = finish(signed_in, worker, score([A, B]), [texts_left_out("Xyloph.")])
+    assert signed_in.post(f"/api/versions/{first}/doubts/0/take",
+                          json={"part": "P1", "measure": 9}).status_code == 409
+    assert current(signed_in, piece) == first
+
+
+def test_a_doubt_answered_corrected_puts_its_bar_right_over_an_earlier_wrong(signed_in, worker):
+    """"I have corrected bar 3, but there is no way to mark it now as correct"
+    (the owner, 2026-12-08): the answer "corrected" says the bar was rewritten
+    and is right now, over the "wrong" given before it was."""
+    piece = upload(signed_in).json()["piece"]["id"]
+    doubts = [{"kind": "bar-length", "detail": "short", "page": 1, "part": "P1", "staff": None,
+               "measure": 1, "number": "2", "suggestions": [], "resolved": ""}]
+    first = finish(signed_in, worker, score([A, B, C]), doubts)
+    signed_in.put(f"/api/versions/{first}/doubts/0", json={"state": "wrong"})
+    feedback = signed_in.get(f"/api/pieces/{piece}/feedback").json()
+    assert feedback["truth"]["wrong"] == [["P1", 1, "doubt answered wrong"]]
+    said = signed_in.put(f"/api/versions/{first}/doubts/0", json={"state": "corrected"})
+    assert said.json() == {"index": 0, "state": "corrected"}
+    assert shown(signed_in, first)["doubts"][0]["state"] == "corrected"
+    truth = signed_in.get(f"/api/pieces/{piece}/feedback").json()["truth"]
+    assert (truth["wrong"], truth["right"]) == ([], [["P1", 1, "changed"]])

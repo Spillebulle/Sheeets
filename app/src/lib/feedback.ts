@@ -236,8 +236,10 @@ export function sendState(feedback: PieceFeedback): { label: string; tone: "neut
 
 // The answers on a doubt.  "suggestion" (the file is wrong and what the doubt
 // offers is right) is given by tapping a card that cannot be taken; where there
-// is no card there is nothing to see of a suggestion, so it is yes, no or unclear.
-export type Answer = "right" | "wrong" | "suggestion" | "unclear";
+// is no card there is nothing to see of a suggestion, so it is right or wrong,
+// or, once the bar was rewritten, corrected.  ("unclear" is no longer offered,
+// and is kept for the answers given before.)
+export type Answer = "right" | "wrong" | "suggestion" | "unclear" | "corrected";
 
 /** Whether an answer counts as looked at (anything but open). */
 export function answered(state: string): boolean { return state !== "open"; }

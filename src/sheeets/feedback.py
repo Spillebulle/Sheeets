@@ -43,8 +43,9 @@ from . import notes
 MARKED, CHANGED, TAKEN, VERDICT = "marked", "changed", "taken", "verdict"
 # The answers on a doubt (`doubt_reviews.state`).  "suggestion": the file was
 # wrong and what the doubt offered is what the page prints.  "unclear": the
-# page itself does not settle it.
-VERDICTS = ("open", "right", "wrong", "suggestion", "unclear", "taken")
+# page itself does not settle it.  "corrected": the reading was wrong here and
+# the person has since written what the page prints.
+VERDICTS = ("open", "right", "wrong", "suggestion", "unclear", "taken", "corrected")
 # The kinds of remark.  "wrong": this bar is not what the page prints (the way
 # to name a wrong bar no doubt names).  "missing": something printed is absent
 # from the file.  "unclear": the page cannot settle it.  "note": anything else.
@@ -247,6 +248,8 @@ def truth(chain: list[Said], compare=None, bars_of=None) -> Truth:
       a person took an offer likewise ("taken") -- the later version wins over
       anything said of the bar before;
     * a doubt answered "right" vouches for its bar ("verdict");
+    * a doubt answered "corrected" says the person rewrote its bar: the bar is
+      right as rewritten ("changed"), over anything said wrong before;
     * a bar remarked wrong, or whose doubt was answered "wrong" or
       "suggestion", is *known wrong* and is nobody's truth however wide the
       range marked round it -- until a later version changes it;
@@ -291,6 +294,10 @@ def truth(chain: list[Said], compare=None, bars_of=None) -> Truth:
                 continue
             if state == "right":
                 known.right.setdefault(bar, VERDICT)
+            elif state == "corrected":
+                known.wrong.pop(bar, None)
+                known.unclear.discard(bar)
+                known.right[bar] = CHANGED
             elif state in ("wrong", "suggestion"):
                 known.wrong[bar] = f"doubt answered {state}"
             elif state == "unclear":

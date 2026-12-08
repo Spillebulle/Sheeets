@@ -80,6 +80,11 @@ class ReviewState(BaseModel):
 class Taken(BaseModel):
     instrument: str | None = None            # a key of `sheeets.instruments`
     previous: str | None = None              # the version the app shows as current (none from an older app)
+    # A text a doubt left out for want of a bar, written at the bar a person
+    # picked (`offers.writable`): the bar, and which of the doubt's texts.
+    part: str | None = None
+    measure: int | None = None
+    text: str | None = None
 
 
 class Rescan(BaseModel):
@@ -608,8 +613,11 @@ def create_app(settings: Settings) -> FastAPI:
         # the page it means is the scan's, not one of the pages the file is set on.
         opens = {span.get("page"): span.get("first_measure") for span in report.get("pages") or []
                  if isinstance(span, dict)}
+        # `write`: the texts a doubt left out for want of a bar, which a
+        # person can write at a bar they pick (`take` with `measure`).
         doubts = [{**d, "index": i, "at": d["measure"] if isinstance(d.get("measure"), int) else opens.get(d.get("page")), "state": shown_state(reviews.get(i, "open")),
-                   "take": take_of(d), "can_take": take_of(d) is not None, "rank": rank[i]}
+                   "take": take_of(d), "can_take": take_of(d) is not None, "rank": rank[i],
+                   "write": offers.writable(d)}
                   for i, d in enumerate(listed)]
         # The warnings and what was compared go out with the doubts: a reading
         # the second engine never checked must not look checked.
@@ -653,8 +661,10 @@ def create_app(settings: Settings) -> FastAPI:
         state = "right" if body.state == "checked" else body.state
         # "suggestion": the file is wrong and what the doubt offers is what
         # the page prints.  "unclear": the page itself does not settle it.
-        if state not in ("open", "right", "wrong", "suggestion", "unclear"):
-            raise HTTPException(422, "A doubt is open, right, wrong, suggestion or unclear.")
+        # "corrected": the reading was wrong and the person has since
+        # rewritten the bar as the page prints it.
+        if state not in ("open", "right", "wrong", "suggestion", "unclear", "corrected"):
+            raise HTTPException(422, "A doubt is open, right, wrong, suggestion, unclear or corrected.")
         if not 0 <= index < len(doubts_of(row)):
             raise HTTPException(404, "There is no such doubt.")
         where = events_routes.place_of(doubts_of(row)[index])
@@ -703,7 +713,7 @@ def create_app(settings: Settings) -> FastAPI:
         if not 0 <= index < len(doubts):
             raise HTTPException(404, "There is no such doubt.")
         doubt = doubts[index]
-        action = offered(doubt)
+        action = offered(doubt) or written_at(doubt, body)
         needs = OFFERS.get(action or "second-engine-bar")
         kept = extra_file(version_id, needs) if needs else None
         if needs in (SECOND_READING, OWN_SECOND_READING) and kept is None:
@@ -728,11 +738,16 @@ def create_app(settings: Settings) -> FastAPI:
                 second=ET.parse(store.blob_path(kept))
                 if needs in (SECOND_READING, OWN_SECOND_READING) else None,
                 seen=json.loads(store.blob_path(kept).read_text(encoding="utf-8"))
-                if needs == PAGE_READINGS else None, instrument=body.instrument if body else None)
+                if needs == PAGE_READINGS else None, instrument=body.instrument if body else None,
+                at=(body.part, body.measure, body.text) if action == offers.WRITE and body else None)
         except decisions.Refused as refused:
             raise HTTPException(409, str(refused)) from None
         chose, short = offers.SAID[action]
         doubts[index] = {**doubts[index], "resolved": f"you chose {chose}; {said}"}
+        if action == offers.WRITE:
+            # The doubt names the bar it was written at now; texts it named
+            # that are still to place go on as a doubt of their own, at the end.
+            doubts = offers.written(doubts, index, tree, body.part, body.measure, body.text)
         report = {**report, "doubts": doubts, "review_order": reading_order(doubts)}
         if moved:
             # The sidecar counts bars and says which are on which page.
@@ -766,9 +781,17 @@ def create_app(settings: Settings) -> FastAPI:
         drawings.ahead(fresh)
         return {"version": fresh, "said": said}
 
+    def written_at(doubt: dict, body: Taken | None) -> str | None:
+        """A text the doubt left out for want of a bar, asked to be written
+        at a bar the person picked: the offer to write it."""
+        return offers.WRITE if body and body.measure is not None and offers.writable(doubt) else None
+
     def taken_line(doubt: dict, action: str, body: Taken | None) -> str:
         """The history's line for a doubt's offer taken."""
         where = events_routes.place_of(doubt)
+        if action == offers.WRITE:
+            text = offers.chosen_text(doubt, body.text if body else None)
+            return f"{where}: wrote \u201c{text}\u201d at the bar chosen"
         if action == "instrument":
             chosen = instruments.BY_KEY.get(body.instrument if body else None)
             return (f"{where}: chose the instrument "
@@ -792,7 +815,7 @@ def create_app(settings: Settings) -> FastAPI:
         doubts = report_of(row).get("doubts", [])
         if not 0 <= index < len(doubts):
             return None
-        action = offered(dict(doubts[index]))
+        action = offered(dict(doubts[index])) or written_at(dict(doubts[index]), body)
         if action is None or (action == "instrument" and not body.instrument):
             return None
         if json.loads(found["provenance_json"]).get("decision") !=                 f"doubt {index}: {offers.SAID[action][1]}":

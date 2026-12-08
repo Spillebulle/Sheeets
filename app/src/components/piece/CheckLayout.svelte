@@ -37,7 +37,8 @@
   import { clampSide, loadSide, saveSide } from "../../lib/sidesize";
   import ResizeHandle from "../ResizeHandle.svelte";
 
-  let { active, editing = false, head, scan, tools, sidebar, boxes, page, named = "", ontapbar, onplace, hole = $bindable(null) }: {
+  let { active, editing = false, head, scan, tools, sidebar, boxes, page, named = "", ontapbar, onplace, hole = $bindable(null),
+    readingZoom = $bindable(1), fitWidth = 0 }: {
     active: boolean;
     /** Correcting the reading in the music's room. */
     editing?: boolean;
@@ -56,10 +57,18 @@
     /** The bar selected, in a few words: the sidebar folded on a phone says it. */
     named?: string;
     /** A tap on a bar of the original. */
-    ontapbar: (bars: Span, staff: number) => void;
+    ontapbar: (bars: Span, staff: number, extend?: boolean) => void;
     /** A tap on the original away from its bars, as fractions of the page. */
     onplace?: (at: { x: number; y: number }) => void;
     hole?: Hole | null;
+    /** How many times larger the reading is shown than fitted to the room
+     *  (the page stack's `checkZoom`): the zoom buttons work on what is shown. */
+    readingZoom?: number;
+    /** How wide the reading's page is shown fitted to the room, in px: the
+     *  original's page is fitted to the same width, no wider than its room
+     *  (the owner, 2026-12-08: "scaled to fit in the view better like the
+     *  reading"); 0 while not known, and the whole page is fitted in its room. */
+    fitWidth?: number;
   } = $props();
 
   let root: HTMLDivElement | undefined = $state();
@@ -68,6 +77,29 @@
   let sheet: HTMLDivElement | undefined = $state();
   let zoom = $state(1);
   let swap = $state<"original" | "reading">("reading");
+  // The original's room and the page's shape, for its width at the whole page.
+  let boxW = $state(0), boxH = $state(0), aspect = $state(0);
+  $effect(() => {
+    if (!box) return;
+    const el = box;
+    const read = () => { boxW = el.clientWidth; boxH = el.clientHeight; };
+    const watch = new ResizeObserver(read);
+    watch.observe(el); read();
+    // the picture's own shape once it is in (a load does not bubble: caught on the way down)
+    const loaded = (e: Event) => { const img = e.target as HTMLImageElement; if (img?.naturalWidth) aspect = img.naturalHeight / img.naturalWidth; };
+    el.addEventListener("load", loaded, true);
+    return () => { watch.disconnect(); el.removeEventListener("load", loaded, true); };
+  });
+  /** The original's width at the whole page: the reading's, no wider than its room;
+   *  before that is known, the whole page in its room. */
+  const fitted = $derived(boxW <= 0 ? 0 : fitWidth > 0 ? Math.min(fitWidth, boxW)
+    : aspect > 0 && boxH > 0 ? Math.min(boxW, Math.floor(boxH / aspect)) : boxW);
+  /** The zoom of what is shown, and how to set it. */
+  const shownZoom = $derived(swap === "original" ? zoom : readingZoom);
+  function setZoom(to: number) {
+    const z = Math.min(4, Math.max(1, Math.round(to * 100) / 100));
+    if (swap === "original") zoom = z; else readingZoom = z;
+  }
   let folded = $state(false);
   let listOpen = $state(false);
   $effect(() => { if (!editing) listOpen = false; });
@@ -130,7 +162,7 @@
     if (!sheet) return;
     const r = sheet.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
     const b = barAt(x, y);
-    if (b) ontapbar({ first: b[1], last: b[1] }, b[2]);
+    if (b) ontapbar({ first: b[1], last: b[1] }, b[2], e.shiftKey);
     else onplace?.({ x, y });
   }
   /** Resting, a control of Check reached by the keyboard passes the focus on
@@ -140,6 +172,10 @@
   export function showMark() { sheet?.querySelector("[data-mark]")?.scrollIntoView?.({ block: "center", inline: "nearest" }); }
   /** Show the original where it and the reading share one place. */
   export function toOriginal() { swap = "original"; }
+  /** Which of the two is shown. */
+  export function showing(): "original" | "reading" { return swap; }
+  /** Ctrl and plus, minus or nought (`pc.zoomKey`) on the original: larger, smaller, the whole page. */
+  export function zoomStep(dir: 1 | -1 | 0) { setZoom(dir === 0 ? 1 : zoom + dir * 0.25); }
 </script>
 
 <div class="check" style:--side-w={wide === null ? null : `clamp(320px, ${wide}px, 60%)`} style:--side-h={tall === null ? null : `clamp(160px, ${tall}px, 70%)`}
@@ -153,20 +189,25 @@
         <button class:on={swap === "original"} aria-pressed={swap === "original"} onclick={() => (swap = "original")} data-swap-to="original">Original</button>
         <button class:on={swap === "reading"} aria-pressed={swap === "reading"} onclick={() => (swap = "reading")} data-swap-to="reading">Reading</button>
       </div>
-      {#if scan}
-        <span class="o-tools" class:off={swap !== "original"} aria-hidden={swap !== "original"}>
-          <button class="btn ghost" disabled={zoom <= 1} onclick={() => (zoom = Math.max(1, zoom - 0.5))} title="Smaller." aria-label="The original smaller"><ZoomOut size={16} strokeWidth={1.5} /></button>
-          <button class="btn ghost" disabled={zoom >= 4} onclick={() => (zoom = Math.min(4, zoom + 0.5))} title="Larger." aria-label="The original larger"><ZoomIn size={16} strokeWidth={1.5} /></button>
-          {@render tools?.()}
-        </span>
-      {/if}
+      <span class="o-tools">
+        <!-- Zoom, on whichever is shown: two fingers and Ctrl with the wheel do it too, as in Play and Edit. -->
+        <button class="btn ghost" disabled={shownZoom <= 1} onclick={() => setZoom(shownZoom - 0.25)} data-zoom-out
+          title={`Further away. Two fingers, or Ctrl and the wheel, do it too.`} aria-label={`The ${swap} smaller`}><ZoomOut size={16} strokeWidth={1.5} /></button>
+        <button class="btn ghost figure pct" disabled={shownZoom <= 1} onclick={() => setZoom(1)} data-zoom
+          title="The whole page." aria-label={`The ${swap} at the whole page`}>{Math.round(shownZoom * 100)}%</button>
+        <button class="btn ghost" disabled={shownZoom >= 4} onclick={() => setZoom(shownZoom + 0.25)} data-zoom-in
+          title="Closer. Two fingers, or Ctrl and the wheel, do it too." aria-label={`The ${swap} larger`}><ZoomIn size={16} strokeWidth={1.5} /></button>
+        {#if scan}
+          <span class="pages" class:off={swap !== "original"} aria-hidden={swap !== "original"}>{@render tools?.()}</span>
+        {/if}
+      </span>
     </div>
     <div class="room" bind:this={room} aria-hidden="true"></div>
     {#if scan}
       <section class="original" data-scan aria-label="The original">
         <div class="o-box" bind:this={box}>
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-          <div class="sheet" bind:this={sheet} style:width={`${zoom * 100}%`} onclick={tap}>{@render scan()}</div>
+          <div class="sheet" bind:this={sheet} style:width={fitted ? `${Math.round(fitted * zoom)}px` : `${zoom * 100}%`} onclick={tap}>{@render scan()}</div>
         </div>
       </section>
     {/if}
@@ -206,12 +247,24 @@
   .original { grid-area: main; min-width: 0; min-height: 0; display: flex; flex-direction: column; pointer-events: auto; background: var(--chrome); z-index: 1; }
   .check[data-swap="reading"] .original { visibility: hidden; pointer-events: none; }
   .o-tools { display: flex; align-items: center; gap: 2px; color: var(--text-muted); min-width: 0; }
-  .o-tools.off { visibility: hidden; }
+  .pages { display: flex; align-items: center; gap: 2px; white-space: nowrap; }
+  .pages.off { display: none; }
+  .pct { min-width: 52px; font-size: var(--text-small); }
+  /* A phone's row has no room for the figure beside the page count: the
+     two buttons stay, and the figure goes (measured: "1 of 2" broke into
+     three lines at 390 px). */
+  .swap-row { container-type: inline-size; }
+  @container (max-width: 440px) { .pct { display: none; } }
+  /* The page is fitted to the room and stands at the top in the middle of
+     it, on the reading's backdrop, as the reading's page does; held closer
+     it scrolls from its top left. */
+  .o-box { display: flex; align-items: flex-start; }
+  .sheet { flex: none; margin: 0 auto; }
   .o-tools :global(.btn) { height: var(--h-button); min-width: var(--h-button); padding: 0 8px; justify-content: center; }
   :global(html.tablet) .swap button, :global(html.tablet) .o-tools :global(.btn) { height: var(--h-nav); min-width: var(--h-nav); }
-  /* The original is content, not chrome: paper-white in both themes. */
-  .o-box { flex: 1; min-height: 0; overflow: auto; background: #FFFFFF; touch-action: pan-x pan-y; overscroll-behavior: contain; }
-  .sheet { position: relative; cursor: pointer; }
+  /* The original is content, not chrome: its page paper-white in both themes. */
+  .o-box { flex: 1; min-height: 0; overflow: auto; background: var(--backdrop); touch-action: pan-x pan-y; overscroll-behavior: contain; }
+  .sheet { position: relative; cursor: pointer; background: #FFFFFF; }
   .side { position: relative; grid-area: side; min-width: 0; min-height: 0; display: flex; flex-direction: column; pointer-events: auto; background: var(--chrome); border-top: 1px solid var(--line); }
   .side-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .folded .side-body { display: none; }

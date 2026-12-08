@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { ApiError } from "../api";
 import type { Doubt } from "../doubts";
-import type { PieceFeedback } from "../feedback";
+import type { PieceFeedback, Remark } from "../feedback";
 import type { Piece, Version } from "../types";
 import { CURRENT_MOVED, type Autosave } from "./autosave.svelte";
 import { Checking, UNDO_WAITS } from "./checking.svelte";
@@ -252,6 +252,116 @@ describe("proofreading", () => {
     expect(c.feedback!.remarks).toHaveLength(1);
     await c.idle();
     expect(api.posts).toEqual(["/api/versions/v4/remarks"]);
+  });
+});
+
+describe("several bars at once, and the three answers (2026-12-08)", () => {
+  // 24 bars, numbered from 1, so that a mark covers bars on the screen at once.
+  const counted = { ...feedback, bars: [{ part: "P1", staves: 1, numbers: Array.from({ length: 24 }, (_, i) => String(i + 1)) }] } as PieceFeedback;
+  async function loaded(fb: PieceFeedback = counted): Promise<{ c: Checking }> {
+    const get = api.get.bind(api);
+    api.get = (async (path: string) => (path.endsWith("/feedback") ? fb : get(path))) as typeof api.get;
+    const c = checking();
+    await c.load();
+    return { c };
+  }
+
+  it("a tap selects one bar, Shift and a tap reach the selection up to the bar tapped, as in Edit", async () => {
+    const { c } = await loaded();
+    c.tapBar({ part: "P1", measure: 2, upTo: 2 });
+    expect(c.bar).toEqual({ part: "P1", measure: 2, upTo: 2 });
+    c.tapBar({ part: "P1", measure: 6, upTo: 6 }, true);
+    expect(c.bar).toEqual({ part: "P1", measure: 2, upTo: 6, wide: true });
+    // backwards too, and a plain tap is one bar again
+    c.tapBar({ part: "P1", measure: 0, upTo: 0 }, true);
+    expect(c.bar).toEqual({ part: "P1", measure: 0, upTo: 6, wide: true });
+    c.tapBar({ part: "P1", measure: 9, upTo: 9 });
+    expect(c.bar).toEqual({ part: "P1", measure: 9, upTo: 9 });
+  });
+
+  it("\"Up to…\" makes the next tap reach the selection, once", async () => {
+    const { c } = await loaded();
+    c.tapBar({ part: "P1", measure: 4, upTo: 4 });
+    c.extending = true;
+    c.tapBar({ part: "P1", measure: 8, upTo: 8 });
+    expect([c.bar, c.extending]).toEqual([{ part: "P1", measure: 4, upTo: 8, wide: true }, false]);
+  });
+
+  it("\"Reading is correct\" on several bars marks every one and answers their open doubts", async () => {
+    const { c } = await loaded();
+    c.tapBar({ part: "P1", measure: 2, upTo: 2 });
+    c.tapBar({ part: "P1", measure: 12, upTo: 12 }, true);
+    c.sayBars("right");
+    // doubts 1, 2, 3 (bars 2, 4, 6) and 7 (every part, bar 12); 4 was answered already, 5 is another part's
+    expect([1, 2, 3, 4, 5, 7].map((i) => byIndex(c, i).state)).toEqual(["right", "right", "right", "right", "open", "right"]);
+    expect(c.barsState()).toBe("right");
+    await c.idle();
+    expect(api.posts).toContain("/api/versions/v4/proofread");
+    expect(api.puts.map(([p]) => p).sort()).toEqual(["/api/versions/v4/doubts/1", "/api/versions/v4/doubts/2", "/api/versions/v4/doubts/3", "/api/versions/v4/doubts/7"]);
+    // the selection stays where it was: nothing moved on by itself
+    expect(c.bar).toEqual({ part: "P1", measure: 2, upTo: 12, wide: true });
+  });
+
+  it("said again it is taken back, and the doubts it answered are open again", async () => {
+    const { c } = await loaded();
+    c.tapBar({ part: "P1", measure: 2, upTo: 4, wide: true });
+    c.sayBars("right");
+    c.sayBars("right");
+    expect([byIndex(c, 1).state, byIndex(c, 2).state, c.barsState()]).toEqual(["open", "open", null]);
+  });
+
+  it("\"Reading is wrong\" says each bar is wrong and answers their open doubts wrong", async () => {
+    const { c } = await loaded();
+    c.tapBar({ part: "P1", measure: 3, upTo: 5, wide: true });
+    c.sayBars("wrong");
+    expect(c.feedback!.remarks.map((r: Remark) => [r.kind, r.measure, r.number])).toEqual([["wrong", 3, "4"], ["wrong", 4, "5"], ["wrong", 5, "6"]]);
+    expect(byIndex(c, 2).state).toBe("wrong");
+    expect(c.barsState()).toBe("wrong");
+  });
+
+  it("\"I have corrected the reading\" puts right a bar said wrong and answers its doubt corrected", async () => {
+    // bar 4 (index 4) changed since the reading: the owner corrected it in Edit
+    const edited = { ...counted, changes: [{ part: "P1", staff: 1, old: 4, new: 4, old_number: "5", new_number: "5", what: ["notes"], was: "", now: "" }] } as PieceFeedback;
+    const { c } = await loaded(edited);
+    c.tapBar({ part: "P1", measure: 4, upTo: 4 });
+    expect(c.edited(c.bar!)).toBe(true);
+    c.sayBars("wrong");
+    expect(byIndex(c, 2).state).toBe("wrong");
+    c.sayBars("corrected");
+    expect([byIndex(c, 2).state, c.feedback!.remarks.length, c.barsState()]).toEqual(["corrected", 0, "corrected"]);
+  });
+
+  it("a bar nobody changed is not corrected", async () => {
+    const { c } = await loaded();
+    c.tapBar({ part: "P1", measure: 4, upTo: 4 });
+    expect(c.edited(c.bar!)).toBe(false);
+  });
+});
+
+describe("a text with no bar, written at the bar tapped", () => {
+  const texts = () => [...doubts(), doubt(9, { kind: "staff-text", part: null, measure: null, number: null, write: ["Xyloph."] })];
+
+  it("the next bar tapped is where it is written, as a choice taken, and then nothing waits", async () => {
+    const takes: unknown[][] = [];
+    const autosave = { ...fakeAutosaveOf(), take: (...args: unknown[]) => { takes.push(args); return Promise.resolve("v5"); } };
+    const c = new Checking({ api, piece, version: version("v4", texts()), autosave: autosave as unknown as Autosave, onversion: () => {} });
+    c.startWrite(byIndex(c, 9), "Xyloph.");
+    expect(c.writing).toEqual({ doubt: 9, text: "Xyloph." });
+    c.tapBar({ part: "P1", measure: 7, upTo: 7 });
+    await c.idle();
+    expect(takes).toEqual([[9, undefined, { part: "P1", measure: 7 }, { part: "P1", measure: 7, text: "Xyloph." }]]);
+    // the tap wrote, it did not select bar 7; on to the next doubt, as after any choice
+    expect([c.writing, c.bar?.measure, byIndex(c, 9).state, c.done.at(-1)?.kind]).toEqual([null, 2, "taken", "take"]);
+  });
+
+  it("only a text the doubt names waits, and it can be called off", () => {
+    const c = new Checking({ api, piece, version: version("v4", texts()), autosave: fakeAutosave as unknown as Autosave, onversion: () => {} });
+    c.startWrite(byIndex(c, 9), "Glockenspiel");
+    expect(c.writing).toBeNull();
+    c.startWrite(byIndex(c, 9), "Xyloph.");
+    c.cancelWrite();
+    c.tapBar({ part: "P1", measure: 7, upTo: 7 });
+    expect([c.writing, c.bar, fakeAutosave.takes]).toEqual([null, { part: "P1", measure: 7, upTo: 7 }, []]);
   });
 });
 

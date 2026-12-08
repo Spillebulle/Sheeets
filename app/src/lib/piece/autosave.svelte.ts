@@ -45,8 +45,9 @@ export const BACKOFF_MAX_MS = 60000;
 
 export type Line = "Saved" | "Saving" | "Not sent yet: no connection" | "Not sent yet: waiting for the server" | `Saving failed: ${string}`;
 /** A choice to take: the doubt, the instrument chosen, and the bar it is about
- *  where it names one (held against what another device changed). */
-export type Take = { doubt: number; instrument?: string; part?: string; measure?: number };
+ *  where it names one (held against what another device changed).  `write`: a
+ *  text the doubt left out for want of a bar, to write at the bar picked. */
+export type Take = { doubt: number; instrument?: string; part?: string; measure?: number; write?: { part: string; measure: number; text: string } };
 /** What is on the device under `sheeets.unsent.<pieceId>`.  `posted` is the
  *  operations `previous` holds, kept only where the history no longer begins
  *  with them (an undo went back past the last batch). */
@@ -246,10 +247,11 @@ export class Autosave {
   /** Take what doubt `doubt` offers, after the edits before it and on top of
    *  them.  With no connection it waits and resolves when it is made.  The
    *  new version's id, or null where the server refused it. */
-  take(doubt: number, instrument?: string, bar?: { part: string | null; measure: number | null }): Promise<string | null> {
+  take(doubt: number, instrument?: string, bar?: { part: string | null; measure: number | null },
+    write?: { part: string; measure: number; text: string }): Promise<string | null> {
     return new Promise((done) => {
       const at = bar && bar.part !== null && bar.measure !== null ? { part: bar.part, measure: bar.measure } : {};
-      this.takes.push({ doubt, ...(instrument ? { instrument } : {}), ...at, done });
+      this.takes.push({ doubt, ...(instrument ? { instrument } : {}), ...at, ...(write ? { write } : {}), done });
       this.at = this.now();
       this.keep();
       void this.flush();
@@ -448,7 +450,7 @@ export class Autosave {
       // The server refuses it (409, the version now current) where another
       // device saved since `previous`, the version this device shows.
       got = await this.api.post(`/api/versions/${this.previous}/doubts/${t.doubt}/take`,
-        { previous: this.previous, ...(t.instrument ? { instrument: t.instrument } : {}) });
+        { previous: this.previous, ...(t.instrument ? { instrument: t.instrument } : {}), ...(t.write ?? {}) });
     } catch (e) {
       const status = e instanceof ApiError ? e.status : -1;
       if (status === 0) { this.offline(); return false; }

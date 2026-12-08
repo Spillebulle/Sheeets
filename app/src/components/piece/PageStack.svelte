@@ -19,7 +19,7 @@
     tones?: PageTones | null;
     doubts?: PageRect[];
     heard?: PageRect | null;
-    ontapbar?: (bars: Span, staff: number) => void;
+    ontapbar?: (bars: Span, staff: number, extend?: boolean) => void;
     onpresented?: () => void;
     /** A page of the original: its picture, drawn into a canvas, instead of the reading. */
     scan?: { picture: Picture | null; problem?: string };
@@ -79,7 +79,8 @@
   import ScanLeaf from "./ScanLeaf.svelte";
   import Page from "./Page.svelte";
 
-  let { drawing, arrangement, leaves, list, screen, half, fold, zoom, deskZoom = $bindable(1), perPage, onturn, desk: deskPage = null, inset = null, check = false }: {
+  let { drawing, arrangement, leaves, list, screen, half, fold, zoom, deskZoom = $bindable(1), checkZoom = $bindable(1), checkWidth = $bindable(0),
+    perPage, onturn, desk: deskPage = null, inset = null, check = false }: {
     /** The drawing of the entry shown; none for a piece not read yet (its pages are the original's). */
     drawing: Drawing | null; arrangement: Arrangement; leaves: Leaf[]; list: number[][]; screen: number; half: boolean;
     /** How far down the stage a half turn cuts, in px; null while no page is half turned. */
@@ -88,6 +89,12 @@
     zoom: Zoom;
     /** How many times larger the desk's page is; set once when a pinch is let go. */
     deskZoom?: number;
+    /** How many times larger Check shows its page than fitted to its room; set
+     *  once when a pinch or the wheel is let go, as the desk's. */
+    checkZoom?: number;
+    /** How wide Check's page is shown fitted to its room, in px: the original
+     *  is fitted to the same width (the owner, 2026-12-08). */
+    checkWidth?: number;
     perPage: (leaf: number) => PageExtras;
     /** A finger swept sideways over the desk's page where it cannot move sideways. */
     onturn?: (by: 1 | -1) => void;
@@ -250,6 +257,35 @@
       if (fit !== checkFit) checkFit = fit;
     });
   });
+  // Check's page held closer: the room scaled by `checkZoom` on top of its fit,
+  // and made as large as what is in it, so that the box scrolls to every part
+  // of it (a finger, the wheel, the bars).  At 1 nothing is set: entering Check
+  // at the whole page restyles and lays out nothing new.
+  const checkScale = $derived(check && !desk ? checkFit * Math.max(1, checkZoom) : 1);
+  const checkHeld = $derived(check && !desk && checkZoom > 1);
+  $effect.pre(() => {
+    const seenNow = check && !desk ? placed.find((p) => p.visible && p.clip === null) : null;
+    const w = seenNow ? Math.round(seenNow.width * checkFit) : 0;
+    if (w !== untrack(() => checkWidth)) checkWidth = w;
+  });
+  // Held closer, the page in sight is laid out, not its picture, so the music
+  // stays sharp (the owner, 2026-12-07: "it should work like an SVG"); only
+  // once the zoom has rested, and only in Check, whose pages are its own: the
+  // set is kept when Check is left, so leaving it draws nothing, and is let go
+  // when Check's zoom is back at the whole page.
+  let checkSharp = $state.raw<ReadonlySet<number>>(new Set());
+  $effect(() => {
+    if (!check || desk) return;
+    const z = checkZoom, leaf = seen?.leaf;
+    if (z <= 1) { if (untrack(() => checkSharp).size) checkSharp = new Set(); return; }
+    if (leaf === undefined) return;
+    const t = setTimeout(() => {
+      const was = untrack(() => checkSharp);
+      if (!was.has(leaf)) checkSharp = new Set([...was].filter((l) => ready.some((r) => r.leaf === l)).concat(leaf));
+    }, 200);
+    return () => clearTimeout(t);
+  });
+  const sharpAt = (leaf: number) => sharpLeaves.has(leaf) || checkSharp.has(leaf);
   /** The desk's page is no wider than its box: a sideways sweep turns it. */
   const fits = $derived(desk && !!seen && seen.width <= stageW + 1);
   /** The same, said on the desk's page in both arrangements (its touch-action: see the style).
@@ -444,6 +480,17 @@
     el.addEventListener("touchmove", still, { passive: false });
     return () => { offPinch(); offWheel(); offSwipe(); el.removeEventListener("touchstart", still); el.removeEventListener("touchmove", still); };
   });
+  // Check's page: two fingers, or Ctrl and the wheel, make it larger round
+  // the place between them, Edit's way (`touch.pinches`, `pc.wheelZooms`):
+  // drawn scaled while they move, the room's size set once they rest.
+  let roomEl: HTMLDivElement | undefined = $state();
+  $effect(() => {
+    const el = box;
+    if (!el || !check || desk) return;
+    const sized = { get: () => checkZoom, set: (to: number) => (checkZoom = Math.round(to * 100) / 100) };
+    const offPinch = pinches(el, () => roomEl, sized), offWheel = wheelZooms(el, () => roomEl, sized);
+    return () => { offPinch(); offWheel(); };
+  });
   /** One closure per leaf for its page's `onpresented`, so a turn passes the same one. */
   const presented = new Map<number, () => void>();
   const toldOf = (leaf: number) => {
@@ -471,7 +518,7 @@
     if (!spot) return null;
     const el = element(spot.leaf)?.querySelector<HTMLElement>(".page, .paper");
     const w = el?.offsetWidth ?? spot.width, h = el?.offsetHeight ?? spot.height;
-    const f = checkFit;
+    const f = checkScale;
     return { left: (spot.left + (spot.width - w) / 2) * f, top: (spot.top + (spot.height - h) / 2) * f - (box?.scrollTop ?? 0), width: w * f, height: h * f };
   }
   /** The desk's page, laid out, whatever the arrangement. */
@@ -488,7 +535,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="stage" class:desk class:fits class:tall class:check bind:this={box} bind:clientWidth={stageW} bind:clientHeight={stageH} bind:offsetWidth={stageOuter} data-scroll-box
+<div class="stage" class:desk class:fits class:tall class:check class:held={checkHeld} bind:this={box} bind:clientWidth={stageW} bind:clientHeight={stageH} bind:offsetWidth={stageOuter} data-scroll-box
   style:top={(desk || check) && inset ? `${inset.top}px` : null} style:bottom={(desk || check) && inset ? `${inset.bottom}px` : null}
   style:left={check && inset?.left ? `${inset.left}px` : null} style:right={check && inset?.right ? `${inset.right}px` : null}
   data-arrangement={arrangement} onpointerdown={handOn("down")} onpointermove={handOn("move")} onpointerup={handOn("up")}
@@ -509,16 +556,17 @@
       </div>
     {/if}
   </div>
-  <div class="room">
+  <div class="room" bind:this={roomEl} style:width={checkHeld ? `${Math.ceil(stageW * checkZoom)}px` : null}
+    style:height={checkHeld ? `${Math.ceil(Math.max(standH, room) * checkScale)}px` : null}>
   <!-- (the scale on the pages, not on the room, whose clip it would shrink with them) -->
-  <div class="zoomer" style:scale={checkFit !== 1 ? `${checkFit}` : null} style:height={`${desk ? 0 : Math.max(standH, room)}px`}
+  <div class="zoomer" style:scale={checkScale !== 1 ? `${checkScale}` : null} style:height={`${desk ? 0 : Math.max(standH, room)}px`}
     style:transform={!desk && zoom.z > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.z})` : null}>
     {#each rows as g (g.r.leaf)}
       {@const r = g.r}{@const at = g.at}{@const ex = g.ex}
       {@const edit = ex?.edit ?? null}{@const marks = ex?.marks ?? null}{@const tones = ex?.tones ?? null}
       {@const doubts = ex?.doubts ?? NONE}{@const heard = ex?.heard ?? null}{@const ontapbar = ex?.ontapbar}{@const paper = ex?.paper ?? "white"}
       {#if at && ex}
-        <div class="spot" class:seen={at.visible} class:over={at.clip !== null} class:sharp={rested && sharpLeaves.has(r.leaf)} data-leaf={r.leaf} data-screen={r.screen}
+        <div class="spot" class:seen={at.visible} class:over={at.clip !== null} class:sharp={(rested && sharpLeaves.has(r.leaf)) || checkSharp.has(r.leaf)} data-leaf={r.leaf} data-screen={r.screen}
           aria-hidden={!at.visible} style:left={`${at.left}px`} style:top={`${at.top}px`} style:width={`${at.width}px`} style:height={`${at.height}px`}
           style:clip-path={at.clip !== null ? `inset(0 0 ${Math.max(0, at.height - at.clip)}px 0)` : null}>
           {#if r.kind === "card"}
@@ -530,7 +578,7 @@
           {:else}
             {@const preview = g.preview}
             {#if preview && (at.visible || g.leaving || built.has(r.leaf))}
-              <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["laid-out"] || sharpLeaves.has(r.leaf) || coarse(at) ? "dom" : "picture"}
+              <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["laid-out"] || sharpAt(r.leaf) || coarse(at) ? "dom" : "picture"}
                 {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} />
             {:else}
               <div class="paper waiting {paper}" data-page={r.page} style:width={`${at.width}px`} style:height={`${at.height}px`}></div>
@@ -616,6 +664,10 @@
      what Play draws over its pages is not shown: kept, so that Play comes
      back with nothing put on its pages. */
   .stage.check:not(.desk) > .room { touch-action: pan-x pan-y; }
+  /* Held closer in Check: the room is as large as the page scaled, and the
+     stage scrolls over it both ways. */
+  .stage.check.held:not(.desk) > .room { overflow: clip; }
+  .stage.check.held:not(.desk) { overscroll-behavior: contain; }
   .stage.check :global(.marks) { display: none; }
   .paper.waiting { background: #FFFFFF; box-shadow: 0 1px 8px rgba(0, 0, 0, .35); }
   .paper.waiting.warm { background: #F4ECD8; }
