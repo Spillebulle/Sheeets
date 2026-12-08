@@ -701,13 +701,16 @@ def score_piece(root: Path, pid: str, read_dir: str = "read") -> dict | None:
         # numbers: its last numbered line's number plus the bars after it.
         heads = file_heads(tree)
         lines_seen = {id(one.line): one.line for one in printed.get(0, []) if one.line is not None}
-        for line in lines_seen.values():
-            if line.number is None:
-                continue
+        numbered = [line for line in lines_seen.values() if line.number is not None]
+        for line in numbered:
             heads_printed += 1
             heads_on_heads += str(line.number) in heads
-            end = line.number + sum((b.count or 1) for b in line.bars) - 1
-            last_printed = end if last_printed is None else max(last_printed, end)
+        if numbered:
+            last = max(numbered, key=lambda line: (line.page, line.y))
+            # unknown where that line holds a rest whose count is not read
+            if last.number == max(line.number for line in numbered) and all(
+                    b.count is not None for b in last.bars):
+                last_printed = last.number + sum(b.count for b in last.bars) - 1
         for row, bars in printed.items():
             staff = staves[row][1]
             for one in bars:
