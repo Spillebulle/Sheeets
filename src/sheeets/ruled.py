@@ -82,9 +82,17 @@ class Line:
 
 def _level(layer: vector.Layer) -> list[vector.Stroke]:
     """Level lines a sixth of an inch long or more, drawn as lines or as thin
-    filled boxes."""
+    filled boxes.
+
+    A line drawn thicker than such a box may be is no staff line either: one
+    program draws a multi-bar rest's bar as a stroke 2.88 pt thick whose
+    middle is 0.24 pt under the staff's middle line (staff lines 0.48 pt),
+    and as a row of its own it split the staff's five rows, so that each of
+    the five lines was taken for a one-line staff (the owner's backup, 10
+    pages of 9 pieces, 504 measures never held against the drawing)."""
     pt = layer.scale
-    out = [s for s in layer.strokes if abs(s.y1 - s.y0) < 0.1 * pt and s.length >= 12 * pt]
+    out = [s for s in layer.strokes if abs(s.y1 - s.y0) < 0.1 * pt and s.length >= 12 * pt
+           and s.width <= 1.2 * pt]
     out += [vector.Stroke(b.x0, (b.y0 + b.y1) / 2, b.x1, (b.y0 + b.y1) / 2, b.y1 - b.y0)
             for b in layer.boxes
             if b.filled and b.x1 - b.x0 >= 12 * pt and b.y1 - b.y0 <= 1.2 * pt]
@@ -131,12 +139,13 @@ def staves(layer: vector.Layer, page: int = 0) -> list[Line]:
         used.update(range(i, i + 5))
         out.append(Line(page, five[2][0], space, min(r[1] for r in five),
                         max(r[2] for r in five)))
-    if not out:
-        return []
-    usual = sorted(line.space for line in out)[len(out) // 2]
-    out += [Line(page, y, usual, a, b) for i, (y, a, b, length) in enumerate(rows)
-            if i not in used and length >= 0.5 * widest
-            and all(abs(y - line.y) > 4 * usual for line in out)]
+    if out:
+        usual = sorted(line.space for line in out)[len(out) // 2]
+        out += [Line(page, y, usual, a, b) for i, (y, a, b, length) in enumerate(rows)
+                if i not in used and length >= 0.5 * widest
+                and all(abs(y - line.y) > 4 * usual for line in out)]
+    else:
+        out = _one_line_staves(layer, page, rows, widest)
     for line in out:                       # a short stretch of one line at either end
         for s in sorted((s for s in level if abs(s.y0 - line.y) <= 0.15 * layer.scale),
                         key=lambda s: s.x0, reverse=True):
@@ -147,6 +156,39 @@ def staves(layer: vector.Layer, page: int = 0) -> list[Line]:
             if s.x0 <= line.x1 + 3 * line.space and s.x1 > line.x1:
                 line.x1 = s.x1
     return sorted(out, key=lambda line: line.y)
+
+
+def _one_line_staves(layer: vector.Layer, page: int, rows: Sequence[Sequence[float]],
+                     widest: float) -> list[Line]:
+    """A page drawn on one-line staves only: the lines most of the page wide
+    that a barline crosses, an upright reaching as far above the line as
+    below.  With no five lines to measure, a staff space is taken as half
+    the reach of the tallest such upright across each line, the middle of
+    them: a barline of a one-line staff stands as tall as a five-line
+    staff's (the owner's backup, Finale: 9.3 pt either side, the strokes
+    ending a rest's thick line 4.5 pt, the music font 18.5 pt, so 4.6 pt a
+    space).  4 pages of 3 pieces had no staff found at all, 166 measures
+    never held against the drawing."""
+    pt = layer.scale
+    long = [(y, a, b) for y, a, b, length in rows if length >= 0.5 * widest]
+    reach: dict[float, float] = {}
+    for s in _upright(layer):
+        for y, a, b in long:
+            up, down = y - s.y0, s.y1 - y
+            if a <= s.x0 <= b and up > 0.5 * pt and down > 0.5 * pt \
+                    and abs(up - down) <= 0.15 * max(up, down):
+                reach[y] = max(reach.get(y, 0.0), (up + down) / 2)
+    if not reach:
+        return []
+    space = sorted(reach.values())[len(reach) // 2] / 2
+    if space > 12 * pt:
+        return []
+    out: list[Line] = []
+    for y, a, b in long:
+        if y in reach and abs(reach[y] - 2 * space) <= 0.25 * space \
+                and all(abs(y - line.y) > 4 * space for line in out):
+            out.append(Line(page, y, space, a, b))
+    return out
 
 
 def _thick(layer: vector.Layer, line: Line) -> list[vector.Box]:
@@ -191,6 +233,15 @@ def barlines(layer: vector.Layer, line: Line) -> list[tuple[float, float]]:
         elif not (abs(s.y1 - s.y0 - 4 * line.space) <= 2 * slack
                   and on_a_line(s.y0) and on_a_line(s.y1)):
             stems[round(s.width / layer.scale, 2)] += 1
+    # The short strokes that end a thick rest line are as high as a barline
+    # of one line.  They are set aside first: thinner than the barlines
+    # (0.39 pt against 0.60), they were taken for the barlines' own
+    # thickness below, the real barlines were left out as stems and then the
+    # strokes too, and the staff had no barline at all (the owner's backup:
+    # 17 pages of 14 pieces, 883 measures never held against the drawing).
+    thick = _thick(layer, line)
+    here = [p for p in here if not any(
+        min(abs(p[0].x0 - b.x0), abs(p[0].x0 - b.x1)) <= 0.4 * line.space for b in thick)]
     if stems:
         stem = stems.most_common(1)[0][0]
         others = [p for p in here if abs(p[0].width / layer.scale - stem) > 0.015]
@@ -202,11 +253,6 @@ def barlines(layer: vector.Layer, line: Line) -> list[tuple[float, float]]:
     inside = 0.2 * line.space
     kept = [s for s, tall in here
             if tall or not any(a + inside < s.x0 < b - inside for a, b in five)]
-    # The short strokes that end a thick rest line are as high as a barline
-    # of one line.
-    thick = _thick(layer, line)
-    kept = [s for s in kept if not any(min(abs(s.x0 - b.x0), abs(s.x0 - b.x1)) <= 0.4 * line.space
-                                       for b in thick)]
     out: list[list[float]] = []
     for s in sorted(kept, key=lambda s: s.x0):
         if out and s.x0 - out[-1][1] <= 1.2 * line.space:
@@ -263,27 +309,56 @@ def digits(layers: Mapping[int, vector.Layer],
                      and abs(g.x - (o.x + o.right) / 2) < 0.15 * g.size]
             if len(before) == 1 and len(above) == 1:
                 votes[before[0].key][1] += 1
-    found = _elected(votes, least, pure)
-    # A font whose learned digits all have the digits' own codes has not been
-    # renumbered, and its other digits are theirs too.
+    found = _own_codes(_elected(votes, least, pure))
+    return _own_codes(_by_the_sum(found, layers, boxes))
+
+
+#: The code of a 0 where a font's digits keep codes of their own: as text; a
+#: font of the "symbol" kind, whose bytes a PDF gives from U+F000; and the
+#: time signature digits of the standard music font layout (SMuFL, U+E080).
+_NOUGHTS = (ord("0"), 0xF000 + ord("0"), 0xE080)
+
+
+def _own_codes(found: Mapping[Key, int]) -> dict[Key, int]:
+    """A font whose learned digits all have the digits' own codes has not been
+    renumbered, and its other digits are theirs too (`_NOUGHTS`).  Sibelius's
+    Opus font in a browser's PDF has its digits at U+F030 to U+F039, and
+    Finale's Maestro at SMuFL's U+E080 to U+E089; on a page of rests no time
+    signature had shown most of them (one part 13 rest counts unread of 13,
+    another 9 of 9, a Finale part on one-line staves 2 of 4)."""
+    found = dict(found)
     for font in {font for font, _code in found}:
-        if all(key[1] == ord("0") + digit for key, digit in found.items() if key[0] == font):
-            found.update({(font, ord("0") + digit): digit for digit in range(10)})
-    return _by_the_sum(found, layers, boxes)
+        mine = [(key[1], digit) for key, digit in found.items() if key[0] == font]
+        for nought in _NOUGHTS:
+            if all(code == nought + digit for code, digit in mine):
+                found.update({(font, nought + digit): digit for digit in range(10)})
+    return found
+
+
+def _music_fonts(layers: Mapping[int, vector.Layer], classes: Mapping[Key, str]) -> set[str]:
+    """The fonts some of whose characters the detector calls a note or a rest."""
+    return {g.font for layer in layers.values() for g in layer.glyphs
+            if classes.get(g.key, "").startswith(("note", "rest", "mRest", "multiRest"))}
 
 
 def _by_the_sum(known: Mapping[Key, int], layers: Mapping[int, vector.Layer], boxes) -> dict:
     """The digits no time signature shows, a 0 and most often a 1, from the
     counts over rests that the printed bar numbers prove (`check`): in "10"
     between bar 39 and a bar 50 each character is what stands there.  Twice at
-    least, never otherwise, and no digit another character already is."""
+    least, never otherwise, and no digit another character already is.
+
+    A music font none of whose digits a time signature showed is asked too
+    (a page of rests in a part shows few time signatures, and its counts are
+    then the only digits it draws)."""
     known = dict(known)
+    classes = classes_of(layers, boxes)
+    fonts = {font for font, _code in known} | _music_fonts(layers, classes)
     missing = {font: set(range(10)) - {d for (f, _c), d in known.items() if f == font}
-               for font in {font for font, _code in known}}
+               for font in fonts}
     if not any(missing.values()):
         return known
-    classes = classes_of(layers, boxes)
-    lines = [line for page in sorted(layers) for line in read(page, layers[page], known, classes)]
+    lines = [line for page in sorted(layers)
+             for line in read(page, layers[page], known, classes, fonts)]
     check(lines, opens=False)
     votes: dict[Key, Counter] = defaultdict(Counter)
     for line in lines:
@@ -293,7 +368,14 @@ def _by_the_sum(known: Mapping[Key, int], layers: Mapping[int, vector.Layer], bo
                 for glyph, digit in zip(over, str(bar.count)):
                     if glyph.key not in known:
                         votes[glyph.key][int(digit)] += 1
-    for key, digit in _elected(votes, 2, 1.0).items():
+    # Once is enough where the character's own code is that digit's: the
+    # code is a second witness (a part whose only proved count was one 7).
+    elected = _elected(votes, 2, 1.0)
+    elected.update({key: digit for key, digit in _elected(votes, 1, 1.0).items()
+                    if any(key[1] == nought + digit for nought in _NOUGHTS)
+                    and key not in elected and digit not in
+                    {d for (f, _c), d in elected.items() if f == key[0]}})
+    for key, digit in elected.items():
         if digit in missing.get(key[0], ()):
             known[key] = digit
     return known
@@ -396,7 +478,7 @@ def _metre(bar: Bar, line: Line, known: Mapping[Key, int],
 
 
 def _count(bar: Bar, line: Line, layer: vector.Layer, known: Mapping[Key, int],
-           classes: Mapping[Key, str]) -> None:
+           classes: Mapping[Key, str], fonts: set[str] | None = None) -> None:
     """Set how many bars a printed bar stands for, where it is a rest with a
     count over it: the thick line across the staff, or nothing on the staff
     but rests, under a number over its middle that is no text."""
@@ -409,7 +491,8 @@ def _count(bar: Bar, line: Line, layer: vector.Layer, known: Mapping[Key, int],
         return
     if bar.line:
         middle = (min(b.x0 for b in solid) + max(b.x1 for b in solid)) / 2
-    fonts = {key[0] for key in known}
+    if fonts is None:
+        fonts = {key[0] for key in known}
     over = sorted((g for g in bar.glyphs if g.font in fonts
                    and (g.key in known or classes.get(g.key, "meterSig").startswith(
                        ("meterSig", "multiRest")))
@@ -427,9 +510,11 @@ def _count(bar: Bar, line: Line, layer: vector.Layer, known: Mapping[Key, int],
 
 
 def read(page: int, layer: vector.Layer, known: Mapping[Key, int],
-         classes: Mapping[Key, str]) -> list[Line]:
+         classes: Mapping[Key, str], counted: set[str] | None = None) -> list[Line]:
     """The lines of a page with their bars.  `known` is `digits`, `classes`
-    the detector's word for each character (`vector.glyph_classes`)."""
+    the detector's word for each character (`vector.glyph_classes`);
+    `counted` the fonts a rest's count may be in, where not only those of
+    `known`."""
     sounds = ("note", "rest", "mRest", "multiRest")
     out = []
     ends = {line.y: barlines(layer, line) for line in staves(layer, page)}
@@ -450,7 +535,7 @@ def read(page: int, layer: vector.Layer, known: Mapping[Key, int],
                 bar = Bar(left, a)
                 bar.glyphs = [g for g in round_[id(line)]
                               if left - 0.3 * line.space <= g.x < a - 0.3 * line.space]
-                _count(bar, line, layer, known, classes)
+                _count(bar, line, layer, known, classes, counted)
                 # A line that opens with a repeat sign has an upright behind
                 # its clef, and that is no bar.
                 named = [classes.get(g.key, "") for g in bar.glyphs]

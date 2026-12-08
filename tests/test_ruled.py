@@ -9,7 +9,7 @@ each case was on real paper is in `NOTES.md`, "The last bars".
 
 from dataclasses import replace
 
-from drawn_page import DOWN, LEFT, MUSIC, SPACE, TOP, WIDE, Page
+from drawn_page import DOWN, LEFT, MUSIC, PT, SPACE, TOP, WIDE, Page
 
 from sheeets import ruled, vector
 
@@ -217,3 +217,128 @@ def test_the_thick_line_that_ends_a_piece_does_not_hide_the_thin_ones_before_it(
     page.upright(LEFT + 3 * WIDE + 8, y - 2 * SPACE, y + 2 * SPACE, 2.0)
     (line,) = ruled.staves(page.layer)
     assert [round(a) for a, _b in ruled.barlines(page.layer, line)] == [500, 800, 1100]
+
+
+def test_a_rests_thick_line_drawn_off_the_middle_line_does_not_split_the_staff():
+    """One program draws the bar of a multi-bar rest as a stroke 2.88 pt thick
+    whose middle is 0.24 pt under the staff's middle line.  As a row of its
+    own it left no five rows evenly spaced, and each staff line was taken for
+    a one-line staff (the owner's backup: 10 pages of 9 pieces, 504 measures
+    never held against the drawing)."""
+    page = Page()
+    y = page.line(0, [4, 4, 4], first=(4, 4))
+    page.layer.strokes.append(vector.Stroke(LEFT + WIDE + 80, y + 0.24 * PT,
+                                            LEFT + WIDE + 220, y + 0.24 * PT, 2.88 * PT))
+    found = ruled.staves(page.layer)
+    assert [round(line.y) for line in found] == [round(y)]
+
+
+def test_the_ends_of_a_rests_thick_line_do_not_make_the_barlines_stems():
+    """Where the barlines are as thick as most stems, a staff with another,
+    thinner upright of its own height keeps only those.  The strokes that end
+    a multi-bar rest's thick line were that thinner upright (0.39 pt against
+    0.60), so the barlines were left out as stems and then the strokes too:
+    the owner's backup, 17 pages of 14 pieces with a line of no bars."""
+    page = Page()
+    page.line(0, [4, 4], first=(4, 4))
+    for k in range(20):                     # stems as thick as the barlines, off the staves
+        page.upright(LEFT + 20 * k, TOP + 3 * DOWN, TOP + 3 * DOWN + 3.2 * SPACE)
+    y = page.line(1, [4, ("thick", 4), 4], number=3)
+    for x in (LEFT + WIDE + 80, LEFT + WIDE + 220):
+        page.upright(x, y - SPACE, y + SPACE, 0.33)
+    line = next(line for line in ruled.staves(page.layer) if round(line.y) == round(y))
+    assert len(ruled.barlines(page.layer, line)) == 3
+
+
+def test_a_symbol_fonts_digits_are_learned_from_the_counts_the_printed_numbers_prove():
+    """A browser's PDF of a Sibelius part gives the Opus font's characters the
+    codes of their bytes from U+F000, so its digits are U+F030 to U+F039.  A
+    part of rests shows few time signatures, none here, and no digit was
+    known: 13 rest counts unread on one part, 9 on another, and none of their
+    lines held against the drawing.  The counts the numbers prove name two of
+    them, and the others are the font's own codes."""
+    page = Page()
+    page.line(0, [2])
+    page.line(1, [2, ("thick", 11)], number=2)
+    page.line(2, [2, ("thick", 10)], number=14)
+    page.line(3, [2, ("thick", 7)], number=25)
+    page.line(4, [2, 2], number=33)
+    page.layer.glyphs[:] = [replace(g, code=0xF000 + g.code)
+                            if g.font == MUSIC and 48 <= g.code <= 57 else g
+                            for g in page.layer.glyphs]
+    known = ruled.digits({1: page.layer}, {1: page.boxes})
+    assert known == {(MUSIC, 0xF030 + d): d for d in range(10)}
+    assert [[bar.count for bar in line.bars] for line in lines(page)] == [
+        [1], [1, 11], [1, 10], [1, 7], [1, 1]]
+
+
+def test_one_proved_count_is_enough_where_the_characters_code_is_that_digit():
+    """A part (a TrueType copy of a music font, its bytes from U+F000) whose
+    only count the numbers proved was a 7, at U+F037: the code is the second
+    witness, and the font's other digits follow (five counts unread before)."""
+    page = Page()
+    page.line(0, [2])
+    page.line(1, [2, ("thick", 7)], number=2)
+    page.line(2, [2, ("thick", 5), ("thick", 2)], number=10)
+    page.line(3, [2, 2], number=18)
+    page.layer.glyphs[:] = [replace(g, code=0xF000 + g.code)
+                            if g.font == MUSIC and 48 <= g.code <= 57 else g
+                            for g in page.layer.glyphs]
+    assert [[bar.count for bar in line.bars] for line in lines(page)] == [
+        [1], [1, 7], [1, 5, 2], [1, 1]]
+
+
+def test_one_proved_count_in_a_renumbered_font_is_not_enough():
+    """Codes of the font's own numbering say nothing of which digit it is."""
+    page = Page()
+    page.line(0, [2])
+    page.line(1, [2, ("thick", 7)], number=2)
+    page.line(2, [2, 2], number=10)
+    page.layer.glyphs[:] = [replace(g, code=0xF0000 + g.code)
+                            if g.font == MUSIC and 48 <= g.code <= 57 else g
+                            for g in page.layer.glyphs]
+    assert ruled.digits({1: page.layer}, {1: page.boxes}) == {}
+
+
+def test_a_smufl_fonts_other_digits_follow_the_time_signature_digits_it_shows():
+    """Finale's Maestro draws its digits as SMuFL's time signature digits,
+    U+E080 to U+E089.  A part on one-line staves showed a 4 and an 8 in its
+    time signatures, and its rests of 2, 3 and 7 bars were not read."""
+    page = Page()
+    page.line(0, [4], first=(4, 4))
+    page.line(1, [4, ("thick", 8)], number=2)
+    page.line(2, [4, ("thick", 3)], number=11)
+    page.line(3, [4, 4], number=15)
+    page.layer.glyphs[:] = [replace(g, code=0xE080 + g.code - 48)
+                            if g.font == MUSIC and 48 <= g.code <= 57 else g
+                            for g in page.layer.glyphs]
+    known = ruled.digits({1: page.layer}, {1: page.boxes})
+    assert known == {(MUSIC, 0xE080 + d): d for d in range(10)}
+    assert [[bar.count for bar in line.bars] for line in lines(page)] == [
+        [1], [1, 8], [1, 3], [1, 1]]
+
+
+def test_a_page_of_one_line_staves_only_has_its_staves_found():
+    """No five lines to measure a space by: the barlines crossing each line,
+    as far above it as below, give it, half their reach (a one-line staff's
+    barline is as tall as a five-line staff's).  The owner's backup: 4 pages
+    of 3 pieces, all one-line staves, had no staff found at all."""
+    page = Page()
+    for row in range(3):
+        y = TOP + row * DOWN
+        page.staff(y, LEFT, LEFT + 3 * WIDE, lines=1)
+        for k in range(1, 4):
+            page.upright(LEFT + k * WIDE, y - 2 * SPACE, y + 2 * SPACE)
+            page.head(LEFT + (k - 1) * WIDE + 80, y)
+    found = ruled.staves(page.layer)
+    assert [round(line.y) for line in found] == [round(TOP + row * DOWN) for row in range(3)]
+    assert all(abs(line.space - SPACE) < 0.5 for line in found)
+    assert [len(ruled.barlines(page.layer, line)) for line in found] == [3, 3, 3]
+
+
+def test_long_level_lines_no_barline_crosses_are_no_one_line_staves():
+    """A rule across a title page, or a line under a heading, is not a staff."""
+    page = Page()
+    for row in range(3):
+        page.staff(TOP + row * DOWN, LEFT, LEFT + 3 * WIDE, lines=1)
+    assert ruled.staves(page.layer) == []

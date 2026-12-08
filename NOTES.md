@@ -15208,3 +15208,158 @@ more open doubt, a `front-matter` doubt, because the worker passes the
 upload's file name where the local read passes the set's id. Three pieces,
 all read on fridge, differ by more than 2 % of their measures (68 / 71, 32 /
 38, 59 / 61): not yet looked into.
+
+## The reading campaign, round 7: the multi-bar rest in the drawing's reading (2026-12-08)
+
+Round 0 put 1,818 of the 2,302 measures that the owner's backup never held
+against its drawing on the multi-bar rest, in `ruled.py`, for three reasons;
+round 6 had already fixed part of the first. Five changes, all in `ruled.py`,
+none keyed to a piece, a font name or a page:
+
+1. **A rest's end strokes are set aside before the stem test**
+   (`barlines`). They are thinner than the barlines (0.39 pt against 0.60 on
+   a Finale part) and as tall as a one-line barline; where the barlines were
+   as thick as most stems, they were taken for "another, thinner upright"
+   and the barlines were left out as stems, then the strokes themselves at
+   the rest's ends: no barline on the line. They are now dropped first, as
+   they were dropped after. Before: 17 pages of 14 pieces (44 staves) had a
+   staff with a rest and no barline; after: none.
+2. **A level stroke thicker than 1.2 pt is no staff row** (`_level`, the
+   limit the filled boxes there already had). Finale draws the rest's bar as
+   one stroke 2.88 pt thick, 0.24 pt under the middle line; as its own row
+   it split the staff's five rows and each line became a one-line staff.
+   Before: 10 pages of 9 pieces; after: none.
+3. **A music font none of whose digits a time signature showed is asked by
+   the sum** (`_by_the_sum`, `_music_fonts`): the counts the printed numbers
+   prove now vote for the characters of any font the detector calls notes or
+   rests in, not only for fonts some digit was already known in. A page of
+   rests shows few time signatures.
+4. **A font's digits keep codes of their own in three layouts**
+   (`_own_codes`): text "0"-"9" (as before), a symbol font's bytes from
+   U+F000 (Sibelius's Opus printed from a browser: U+F030-F039) and SMuFL's
+   time signature digits U+E080-E089 (Finale's Maestro). One digit learned
+   in such a font names the other nine; and one proved count is enough
+   where the character's code is that digit's (a part whose only proved
+   count was a 7, at U+F037). A renumbered font (codes of its own numbering)
+   still needs two sightings and gets nothing from the code.
+5. **A page of one-line staves only has staves** (`_one_line_staves`). With
+   no five lines to measure, the space is half the reach of the tallest
+   upright crossing each long line as far above it as below (Finale: 9.3 pt
+   each way, the rest's end strokes 4.5 pt, the music font 18.5 pt, so 4.6 pt
+   a space); a long line no such barline crosses is not a staff.
+
+Why they should hold elsewhere: the end strokes and the thick stroke are how
+two notation programs draw every multi-bar rest; the three digit layouts are
+standards (a symbol font's encoding in a PDF, SMuFL), not one part's font;
+the one-line rule needs a barline on the line and leaves a page without one
+as it was.
+
+**Measured.** The 52 finding pieces of round 0, read again from their cached
+engine pages with round 7's code (`read-r7b`, snapshot 5584c1c), scored by
+round 7's scorer and by the frozen one (`campaign\scorer-r0`):
+
+| | round 0 | round 7, its own scorer | round 7, frozen scorer |
+|---|---|---|---|
+| measures | 7,673 | 7,720 | 7,720 |
+| agree with the drawing | 4,605 | 5,857 | 4,656 |
+| differ | 38 | 36 | 51 |
+| could not be checked | 622 | 800 | 615 |
+| not lined up | 2,408 | 1,027 | 2,398 |
+| heads in agreeing bars | 11,626 of 12,181 | 13,394 of 13,767 | 11,904 of 12,435 |
+| printed line heads on a line head of the reading | 458 of 754 | 519 of 819 | 474 of 754 |
+| open doubts | 1,667 | 1,539 | 1,539 |
+
+Drawn pages lined up whole: 46 -> 66. Pages with a bar whose count the
+drawing could not read: 25 (1,046 measures) -> 9 (141). The frozen scorer
+cannot see most of the gain, since it is the code that could not read those
+lines; what it does see is the reading itself changing, and there 51 more
+measures agree and the printed line heads on the reading's line heads go
+458 -> 474 of the same 754.
+
+**No measure that agreed now differs**, under either scorer (`compare`, by
+bar number). By bar number 14 (own) and 23 (frozen) agreeing measures are
+now unchecked or not lined up, but that comparison is skewed where bars were
+put in: on bk-044 four bars came in on page 2, so "bar 125" before and after
+are different printed bars. Matched by page and place on the page instead
+(a page whose measure count changed matched from both ends, both required),
+none of round 0's agreeing measures went to differs or not lined up under
+round 7's scorer, and 7 are agree-or-unchecked by which end. Under the
+frozen scorer 29 are ambiguous that way, on four pieces whose page counts
+changed by 3 to 12.
+
+**Measures against the last bar printed.** Moved nearer on every piece where
+it is known: bk-021 68 -> 60 (60), bk-064 62 -> 68 (68), bk-153 38 -> 41
+(41), bk-058 67 -> 71 (71), bk-062 71 -> 74 (74), bk-154 97 -> 100 (100),
+bk-157 61 -> 62 (62), bk-122 65 -> 86 (88), bk-112 181 -> 199 (201), bk-152
+137 -> 140 (147). The frozen scorer says three moved away (bk-064 to 64,
+bk-153 to 37, bk-152 to 112): it reads the last bar off the last line it can
+read, and those last lines carry a thick rest it cannot. Looked at on the
+page: bk-064 ends 64, a rest of 3, 68; bk-153 37, a rest of 3, two bars, 41.
+
+**Printed line heads on the reading's line heads**, per piece: more on 14
+pieces of 13 works under the round's scorer (bk-154 0 -> 12, bk-157 0 -> 10,
+bk-062 0 -> 7, bk-002 and bk-064 6 -> 12, ...), more on 6 pieces of 5 works
+under the frozen one; fewer on one, bk-044, 1 -> 0 under both. There the
+first engine wrote no line breaks on page 1, so from page 2 on the reading
+counts two bars short; its one head that landed (101) did so because a rest
+of 4 on the line before was one bar. Now that rest is four, every head on
+pages 2-4 is uniformly two short. Round 8's class.
+
+The 11 bars that went from not lined up to differs are the reading's own
+faults where the drawing can now judge: a half rest the reading has as a
+bar's rest (bk-089 40 and 42, bk-090 40, the class already seen on bk-019,
+bk-032, bk-060), heads too few or too many (bk-044 74 and 101, bk-154 95,
+bk-112 196-197), an accidental (bk-157 20).
+
+**Looked at** (each printed bar cropped from the page beside the reading's
+measures, eleven bars of seven pieces, all newly lined up): bk-021 a rest of
+3 and bar 11 (C5 and D5 halves); bk-011 the rests of 7 (after a 4/4, bar 10)
+and 3 (bar 17); bk-121 the rests of 16 (bar 50) and 8 (bar 66); bk-062 (one-
+line staves) the rest of 7 at bar 27 and bar 37 (rest, note, rest, note on
+the line); bk-060 the rest of 7 at bar 30; bk-154 the rest of 8 at bar 17;
+bk-002 the rest of 12 at bar 37. Every one is the page's bar and count. In
+two the reading's number is still not the page's: bk-121 calls bar 50 "39"
+(its first two lines hold rests of 8, 11, 12 and 11 and the reading ran one
+rest into one bar there, so those lines do not line up), and bk-060 calls
+bar 30 "29" (a bar missing earlier; the piece is 142 of 149).
+
+**The owner's eight parts** (`D:\sheeets-work\owner-set`, read again from
+their cached pages with round 7's code): every reading byte for byte the
+same as round 0's, so every figure the same (3,607 of 3,989 measures agree,
+172 not lined up, 387 of 470 printed line heads on the reading's). Round 6
+had already given their rest lines barlines, and the digits of both fonts
+were known from their time signatures. What is left on new parts B and C
+(62 and 60 measures not lined up on one page each) is the first engine
+writing no line breaks on a page, round 8's class, not the drawing's reading:
+the plan's "line heads up on B and C" was not this round's to win.
+
+**Engraved sets** (copies of round 0's caches, `D:\sheeets-work\eng\r7`,
+`percussion_compare --bars` against round 0's):
+
+| set | mode | notes right before -> after | better | same | worse |
+|---|---|---|---|---|---|
+| 45 tuning pieces | as the server reads | 17,765 -> 17,765 of 18,576 | 0 | 2,508 | 0 |
+| 45 tuning pieces | both engines | 17,799 -> 17,799 of 18,576 | 0 | 2,508 | 0 |
+| 38 unseen pieces | as the server reads | 16,374 -> 16,374 of 17,067 | 0 | 2,351 | 0 |
+| 38 unseen pieces | both engines | 16,414 -> 16,414 of 17,067 | 0 | 2,351 | 0 |
+
+(kit-04 and u-snare-07 fail in the benchmark's own engraving, as before; no
+sidecar of any run in this round has `Errno`, no log a `STARVED` marker.)
+
+LilyPond's and MuseScore's pages draw no multi-bar rest this way and their
+digits were known, so no change was expected there.
+
+The round 0 tool `campaign.py pause --only NAME` wrote the campaign's global
+`PAUSE` file, which every other reading loop stops at; it was found by using
+it (round 7's first re-read, superseded, was stopped with it) and deleted by
+hand within half a minute, before any loop reached its next piece. `--only`
+now leaves no such file.
+
+**Left.** Not lined up after the round: 1,027 measures, by the page's first
+cause "more staves found than the file has lines" 500 (17 pages; most are
+pages where the first engine wrote no line breaks, round 8's class, and
+bk-082, a piece of two staves to a system read as one), "bars differ" 436
+(30 pages; counts read and the totals still unequal, as bk-121's first two
+lines), bk-040 drawn as outlines 58. Of the bars that could not be checked,
+"a character that has no name" 182 -> 257 and "the clef is not certain" 190
+-> 255 grew with the bars now lined up: round 9's class.
