@@ -15109,3 +15109,60 @@ the page draws), measure on this set's finding side by the measures lined
 up, the agreeing bars and the notes in them, and only then on the held-out
 side, where nothing has been looked at but totals. Then the unnamed
 character that stops the rest of its line, and "Ped." taken for 8vb.
+
+## The reading campaign, round 0: tools and baselines (2026-12-08)
+
+The plan is `docs/superpowers/plans/2026-12-09-reading-campaign.md`; its
+private appendix and the ledger of every decision taken while running it are
+outside the repository (`fleet/reading-campaign-private.md`,
+`D:\sheeets-work\campaign\ledger.md`). Round 0 changes no reading code.
+
+**Tools.**
+
+- `tools/campaign.py`: `run NAME -- COMMAND` starts a reading detached and
+  remembers it; `pause` (or `PAUSE.cmd` in the campaign folder) stops every
+  local reading, the backup-set chain too, and throws away what a piece cut
+  off mid-read wrote: its outputs, and in its work folder the files written
+  since it began (a first reading loses the whole folder), so a cached page
+  half written is never reused and the cached pages of a re-read are kept;
+  `resume` starts the same commands again (finished pieces are skipped);
+  `status` gives free commit, C: and D:, the paging file, orphan
+  `multiprocessing` workers and Audiveris JVMs, `tesseract` hung at 0 % CPU
+  (54 were already hung from round 6 and only a reboot frees them, so only
+  new ones are an alarm), `hs_err` files, sidecars with `Errno`, logs with a
+  `STARVED` marker, quiet logs, the GPU and the server driver. `pause` leaves
+  the server driver alone; `server-stop` stops it.
+- `tools/campaign_server.py`: the night pass on the test server. It matches
+  the server's pieces to the backup set's ids by title (the owner's library
+  was imported as 164 pieces with no reading; the owner's own eight uploads
+  are older and are never read by the pass), keeps every imported piece
+  opening on the original (`surface: scan`, read, merged and written back
+  whole, the settings before saved first), and submits one-engine rescans,
+  two at a time, stopping while any job it did not make is queued or running
+  and at 07:30.
+- `tools/backup_set.py`: `read --into read-<tag>` (a baseline is never
+  overwritten), a record of each piece in flight for `pause`, `TMP` on D:, a
+  disk gate of 8 GB on C:, `--names` (the upload's file name as `name`, as
+  the worker passes it); `score --read` and `--scorer <snapshot>` (the frozen
+  scorer, `D:\sheeets-work\campaign\scorer-r0`, so a change to the drawing's
+  reader cannot grade itself), every measure's verdict kept in the score
+  file, printed line-head numbers on the reading's line heads, and the last
+  bar the drawing numbers (only where the last numbered line's rest counts
+  are all read); `compare` lists every measure that agreed and no longer
+  does; `halves` splits the held-out side into halves A and B (by work,
+  stratified by class, seed 20261209; A 15 works and 29 pieces, B 15 works
+  and 22 pieces). A held-out set is printed as totals only.
+- `tools/campaign_eng.py`: an engraved set in chunks, in processes, each mode
+  in its own copy of the cache (`--two --alone` and `--two` write the same
+  file names). `tools/percussion_pick.py` takes `--exclude` and `--out`: with
+  the 144 scores of the earlier sets left out, PDMX's single-part percussion
+  of 16-120 bars has 9 pieces in three families, so the fresh-final set (29
+  pieces: snare, kit and marimba 8 each, bass drum 3, tambourine and tubular
+  bells 1) takes 8-300 bars. It is engraved and read overnight and nobody
+  scores it before phase 3.
+
+**Measured on the way.** A cached re-read of a backup piece with `--reuse`
+(no engine runs) took 36 s a page, three at a time, so about 12 s a page of
+wall time: a round's re-read of the finding side's drawn pages is minutes.
+On the server, a one-engine rescan took about 1 minute a page on fridge's
+GPU worker and about 3 on pancake's CPU worker.

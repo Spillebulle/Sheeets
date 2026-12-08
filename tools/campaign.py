@@ -296,7 +296,8 @@ def cmd_pause(args) -> int:
     chain, no sweep of the work folder's processes): the same code, for a
     test that must not touch the readings that are running."""
     ps = psutil()
-    PAUSE.write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
+    if not args.dry_run:
+        PAUSE.write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
     keep = protected()
     flying = in_flight()               # before anything is killed: the read-one command lines
     victims: dict[int, object] = {}
@@ -331,6 +332,21 @@ def cmd_pause(args) -> int:
     if args.only:
         # only the pieces this entry's processes were reading
         flying = [rec for rec in flying if rec.get("pid") in victims]
+    if args.dry_run:
+        names: dict[str, int] = {}
+        for p in victims.values():
+            try:
+                names[p.name()] = names.get(p.name(), 0) + 1
+            except Exception:
+                pass
+        sd = server_driver_pid()
+        print(f"would stop {len(victims)} process(es) {names}"
+              + (" (the backup-set chain among them)" if chain_running else ""))
+        print(f"the server driver (pid {sd}) is {'among them: WRONG' if sd in victims else 'left alone'}")
+        for rec in flying:
+            print(f"  would discard {Path(rec['out']).parent} "
+                  f"({'whole work folder' if rec.get('fresh') in (None, True) else 'files written since it began'})")
+        return 0
     stopped = kill(list(victims.values()))
     for f in pid_files:
         f.unlink(missing_ok=True)
@@ -544,6 +560,8 @@ def main(argv=None) -> int:
     for name in ("pause", "resume"):
         pr = sub.add_parser(name)
         pr.add_argument("--only", default="", help="one entry of the queue (a test); nothing else")
+        if name == "pause":
+            pr.add_argument("--dry-run", action="store_true", help="say what would be stopped; stop nothing")
     s = sub.add_parser("status")
     s.add_argument("--strict", action="store_true", help="exit 1 when there is an alarm")
     sub.add_parser("server-stop")
