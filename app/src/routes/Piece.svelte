@@ -792,7 +792,8 @@
 {#snippet sidebar()}
   {#if checking}
     <CheckSidebar {checking} active={mode === "check"} editing={editingInCheck} {session} bar={editedBar} scanUrl={scanUrl} {scanPage} place={barPlace}
-      offline={line.startsWith("Not sent yet")} {pin} onunpin={() => (pin = null)} onfix={fix} onhistory={() => (historyOpen = true)} />
+      offline={line.startsWith("Not sent yet")} {pin} onunpin={() => (pin = null)} onfix={fix} onhistory={() => (historyOpen = true)}
+      onoriginal={() => layoutEl?.toOriginal()} />
   {/if}
 {/snippet}
 

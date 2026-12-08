@@ -125,7 +125,8 @@
   }
   /* The music is content: paper-white in both themes, like the original. */
   .music { display: block; background: #ffffff; border-radius: var(--r-ctl); padding: 2px 4px; overflow: hidden; }
-  .music :global(svg) { display: block; width: 100%; height: auto; max-height: 124px; color: #000; }
+  /* (low enough that every answer is in sight in the sidebar on the tablet upright, 800 x 1280) */
+  .music :global(svg) { display: block; width: 100%; height: auto; max-height: 100px; color: #000; }
   :global(.work.large) .music :global(svg) { max-height: 210px; }
   .music :global(g.differs) { fill: var(--differs); color: var(--differs); }
   .answers { --differs: oklch(0.56 0.22 350); }

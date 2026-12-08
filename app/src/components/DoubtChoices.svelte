@@ -1,25 +1,31 @@
 <script lang="ts">
-  // The work on one doubt: the part of the original it is about, whatever
-  // that is (a bar, a line, words, a whole page), what the reading has there,
-  // and the answers (`ReadingAnswers`, the same as for proofreading): where
-  // the readings differ, each engraved, a tap on the one that matches the
-  // original is the whole answer.  Under the answers, what the doubt itself
-  // asks besides: which instrument is played from a text, or the bar to write
-  // a text at that no bar of the reading was known for.  No doubt is a dead
-  // end (the owner, 2026-12-08): every one can be answered with the buttons.
+  // The work on one doubt.  The answers first (`ReadingAnswers`, the same as
+  // for proofreading: the owner wanted them to be the top of the sidebar):
+  // where the readings differ, each engraved, a tap on the one that matches
+  // the original is the whole answer.  Then what it is about, the part of the
+  // original it is about (a bar, a line, words; a whole page only in the
+  // larger view, otherwise a line naming the page) and what the reading has
+  // there, each picture capped in height; then what the doubt asks besides:
+  // which instrument is played from a text, or the bar to write a text at
+  // that no bar of the reading was known for.  No doubt is a dead end (the
+  // owner, 2026-12-08): every one can be answered with the buttons.
   import { Maximize2, X } from "@lucide/svelte";
   import InstrumentPicker from "./InstrumentPicker.svelte";
   import ReadingAnswers from "./ReadingAnswers.svelte";
   import ScanCrop from "./ScanCrop.svelte";
-  import { againBeside, chosen, placesOf, type Choice, type Look } from "../lib/choices";
+  import { againBeside, chosen, placesOf, wholePage, type Choice, type Look } from "../lib/choices";
   import { about } from "../lib/about";
   import { taken, type Doubt } from "../lib/doubts";
   import type { Answer } from "../lib/feedback";
   import type { Writing } from "../lib/piece/checking.svelte";
 
-  let { doubt, look, scanUrl, large = false, busy = false, waiting = false, edited = false, writing = null,
-    onchoose, onstate, oninstrument, onlarger, onfix, onwrite, oncancelwrite }: {
+  let { doubt, look, scanUrl, large = false, busy = false, waiting = false, edited = false, writing = null, why = "",
+    onchoose, onstate, oninstrument, onlarger, onfix, onwrite, oncancelwrite, onoriginal }: {
     doubt: Doubt; look: Look | null; scanUrl: string; large?: boolean; busy?: boolean;
+    /** What the doubt is about, in a sentence: under the answers, over the pictures. */
+    why?: string;
+    /** Show the original's page, where no closer place on it is known. */
+    onoriginal?: () => void;
     /** Its choice is made and waits to be sent (no connection). */
     waiting?: boolean;
     /** Its bar was changed since the reading: "I have corrected the reading" is offered. */
@@ -46,6 +52,18 @@
 </script>
 
 <div class="work" class:large>
+  {#if waiting}
+    <p class="hint" data-waiting><span class="badge">Waiting to be sent</span> The choice is made here and goes to the server once it can be reached.</p>
+  {:else if done}
+    <p class="hint"><span class="badge good">{done}</span> The reading was changed on your choice.</p>
+  {:else}
+    <!-- (where the readings differ their cards say it, "Reading 1 is correct": no question over them) -->
+    {#if cards.length && large}<p class="ask">Which reading matches the original?</p>{:else if !cards.length && said.ask}<p class="ask">{said.ask}</p>{/if}
+    <ReadingAnswers {cards} {picked} state={doubt.state} {edited} {busy} {onchoose} onanswer={(s) => answer(s)}
+      onfix={doubt.measure !== null ? onfix : undefined} />
+  {/if}
+  {#if why}<p class="hint why" data-why>{why}</p>{/if}
+
   {#if places.length}
     <div class="strip">
       <span class="eyebrow">On the original{places[0].page ? ` · page ${places[0].page}` : ""}</span>
@@ -57,7 +75,11 @@
     {#each places as place, i (i)}
       <figure class="place" data-place>
         {#if places.length > 1}<figcaption class="name">{place.label}{place.text ? `: “${place.text}”` : ""}</figcaption>{/if}
-        {#if place.box}<ScanCrop url={scanUrl} box={place.box} mark={place.mark} tall={large} label={`The original at: ${place.label || "this bar"}`} />{/if}
+        {#if place.box && !large && wholePage(place.box) && !place.mark}
+          <!-- No closer place is known: a whole page in the sidebar would push the answers away. -->
+          <p class="hint" data-whole-page>Its place on page {place.page} is not known more closely.
+            {#if onoriginal}<button class="link" onclick={(e) => { e.stopPropagation(); onoriginal?.(); }} data-show-page>Show page {place.page}</button>{/if}</p>
+        {:else if place.box}<ScanCrop url={scanUrl} box={place.box} mark={place.mark} tall={large} label={`The original at: ${place.label || "this bar"}`} />{/if}
         {#if place.text}<p class="hint words">{places.length > 1 ? "" : `“${place.text}” is `}{places.length > 1 ? `${place.where ?? ""}`.replace(/^./, (c) => c.toUpperCase()) : place.where}.</p>{/if}
         {#if !cards.length && place.svg}
           <div class="version" data-version="file"><span class="name">In the reading{places.length === 1 && place.label ? ` · ${place.label}` : ""}</span><span class="music">{@html place.svg}</span></div>
@@ -79,15 +101,7 @@
     <p class="hint">Finding the place…</p>
   {/if}
 
-  {#if waiting}
-    <p class="hint" data-waiting><span class="badge">Waiting to be sent</span> The choice is made here and goes to the server once it can be reached.</p>
-  {:else if done}
-    <p class="hint"><span class="badge good">{done}</span> The reading was changed on your choice.</p>
-  {:else}
-    {#if cards.length}<p class="ask">Which reading matches the original?</p>{:else if said.ask}<p class="ask">{said.ask}</p>{/if}
-    <ReadingAnswers {cards} {picked} state={doubt.state} {edited} {busy} {onchoose} onanswer={(s) => answer(s)}
-      onfix={doubt.measure !== null ? onfix : undefined} />
-
+  {#if !waiting && !done}
     {#if doubt.take === "instrument"}
       <div class="more" data-instrument>
         <p class="ask">What is played from here{doubt.text ? `, at “${doubt.text}”` : ""}?</p>
@@ -123,6 +137,10 @@
   .version { display: flex; flex-direction: column; gap: 4px; }
   .larger { height: var(--h-button); width: var(--h-button); padding: 0; justify-content: center; }
   .hint { margin: 0; font-size: var(--text-small); color: var(--text-muted); }
+  .why { color: var(--text); overflow-wrap: anywhere; }
+  /* Below the answers: what it is about, then the pictures. */
+  .strip { padding-top: var(--s1); }
+  .link { background: transparent; border: 0; padding: 0; color: var(--text-strong); font: inherit; text-decoration: underline; cursor: pointer; }
   .ask { margin: var(--s1) 0 0; font-size: var(--text-control); color: var(--text-strong); font-weight: 600; }
   @container (min-width: 320px) {
     .place:has(.version + .version) { grid-template-columns: repeat(2, minmax(0, 1fr)); }

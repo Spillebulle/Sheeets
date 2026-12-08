@@ -10,7 +10,7 @@
   import { tick } from "svelte";
   import { History, Undo2, X } from "@lucide/svelte";
   import { about, warningsSaid } from "../../lib/about";
-  import { doneLine, headings, keyMeaning, neighbour, placesOf } from "../../lib/choices";
+  import { doneLine, headings, keyMeaning, neighbour, placesOf, wholePage } from "../../lib/choices";
   import { correctedSince, doubtsOn, numberOf as doubtNo, type Doubt } from "../../lib/doubts";
   import { lengthLine, type Bar } from "../../lib/editor";
   import { MISSING, type Remark } from "../../lib/feedback";
@@ -22,7 +22,7 @@
   import DoubtRow from "../DoubtRow.svelte";
   import ScanCrop from "../ScanCrop.svelte";
 
-  let { checking, active, editing, session, bar, scanUrl, scanPage, place = null, offline = false, pin = null, onunpin, onfix, onhistory }: {
+  let { checking, active, editing, session, bar, scanUrl, scanPage, place = null, offline = false, pin = null, onunpin, onfix, onhistory, onoriginal }: {
     checking: Checking;
     /** Check is on the screen (its keys are taken only then). */
     active: boolean;
@@ -44,6 +44,8 @@
     onfix: (d: Doubt | null) => void;
     /** The piece's history; not offered while nothing opens it (Task 18). */
     onhistory?: () => void;
+    /** Show the original where the reading is shown (a doubt whose place is a whole page). */
+    onoriginal?: () => void;
   } = $props();
 
   let rowsBox: HTMLDivElement | undefined = $state();
@@ -184,8 +186,8 @@
         {@const d = shown}
         <div class="doubt on" data-bar-doubt={d.index}>
           <div class="d-title">{#if d.no}<span class="no">{doubtNo(d)} </span>{/if}{about(d).title}</div>
-          <p class="why">{about(d).text}</p>
           <DoubtChoices doubt={d} {look} scanUrl={placeUrl} busy={checking.busy} waiting={waits(d)} edited={editedHere(d)} writing={checking.writing}
+            why={about(d).text} {onoriginal}
             onchoose={(c) => void checking.choose(c)} onstate={(state) => checking.answer(d, state)} oninstrument={(key) => void checking.take(d.index, key)}
             onlarger={() => (larger = true)} onfix={editing ? undefined : () => onfix(d)}
             onwrite={(text) => checking.startWrite(d, text)} oncancelwrite={() => checking.cancelWrite()} />
@@ -198,13 +200,14 @@
         {/if}
       {:else if picked && feedback}
         <div class="pad said" data-proofread>
-          {#if crop}
-            <span class="eyebrow">On the original · page {scanPage}</span>
-            <ScanCrop url={scanUrl} box={crop} label={`The original at ${named.toLowerCase()}`} />
-          {/if}
           <BarFeedback versionId={checking.versionId} part={picked.part} measure={picked.measure} upTo={picked.upTo} number={numberOf(picked.part, picked.measure)}
             {feedback} onsay={(next, send) => checking.tell(next, send)} answered={barsState} edited={barsEdited} busy={checking.busy}
-            onanswer={(said) => checking.sayBars(said)} onfix={editing ? undefined : () => onfix(null)} />
+            onanswer={(said) => checking.sayBars(said)} onfix={editing ? undefined : () => onfix(null)}>
+            {#if crop && !wholePage(crop)}
+              <span class="eyebrow">On the original · page {scanPage}</span>
+              <ScanCrop url={scanUrl} box={crop} label={`The original at ${named.toLowerCase()}`} />
+            {/if}
+          </BarFeedback>
         </div>
       {/if}
       {#each here.filter((d) => d.index !== shown?.index) as d (d.index)}
@@ -257,7 +260,7 @@
 
 <style>
   .sidebar { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .top { flex: 0 1 auto; max-height: 62%; overflow: auto; border-bottom: 1px solid var(--line); }
+  .top { flex: 0 1 auto; max-height: 66%; overflow: auto; border-bottom: 1px solid var(--line); }
   .pad { padding: var(--s2) var(--s3); }
   .row-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); color: var(--text-strong); font-size: var(--text-body); }
   .row-head.pad { padding-bottom: 0; }
@@ -278,7 +281,6 @@
   .said { padding-top: 6px; }
   .doubt { padding: var(--s2) var(--s3); border-top: 1px solid var(--line-soft); }
   .d-title { color: var(--text-strong); font-size: var(--text-control); font-weight: 600; }
-  .why { margin: 4px 0 0; color: var(--text); font-size: var(--text-small); overflow-wrap: anywhere; }
   .link { background: transparent; border: 0; padding: 4px 0; color: var(--text-muted); font: var(--text-small) var(--font-ui); cursor: pointer; text-align: left; }
   :global(:where(html:not(.tablet))) .link:hover { color: var(--text-strong); }
   .hint { margin: 0; color: var(--text-muted); font-size: var(--text-small); }
