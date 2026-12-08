@@ -266,21 +266,28 @@
   // Laid out ahead (the desk's page under Play): measured in idle time too,
   // so that entering Edit finds it measured.  Measured at the first entry,
   // it was most of what made that entry slower than the next (about 40 ms of
-  // script at x6 on the PC, `measured`; Task 21).
+  // script at x6 on the PC, `measured`; Task 21).  It rests unrendered
+  // (PageStack's `content-visibility: hidden`), so measuring it lays it out,
+  // and that layout is what keeps the entry quick on the tablet: measured
+  // ahead (beta.32) a mode change took 45-55 ms in the measuring run, seldom
+  // measured ahead (beta.34) 94-96 (2026-12-08).
+  //   The first time, the layout is from nothing, 135-143 ms on the tablet:
+  // not before the reader has left the stand alone for 3 s, counted from
+  // their last key, touch or wheel (after the desk's own last drawing, it fell
+  // on a later turn: the desk does not take a new drawing at every turn).
+  // After that it is about 13 ms, done once a new drawing's frame is over.
+  let laidOnce = false;
   $effect(() => {
     void shown;
     if (!ahead || needsPlaces || base || !current || current.kind !== "dom") return;
     const layer = current;
-    const work = () => { if (!gone && current === layer && !layer.geo) measure(layer); };
+    const work = () => { if (!gone && current === layer && !layer.geo) { measure(layer); laidOnce = true; } };
     if (typeof requestIdleCallback !== "function") { const t = setTimeout(work, 500); return () => clearTimeout(t); }
-    // Not before the reader has left the stand alone for 3 s, counted from
-    // their last key, touch or wheel: measured unrendered, the desk's page is
-    // laid out for it, a 135-143 ms block on the tablet.  In the first idle
-    // moment it fell inside the turn's own frames (turn median 59 ms against
-    // 28-30); 1.2 s and then 3 s after the desk's last drawing, it fell on a
-    // later turn, since the desk does not take a new drawing at every turn
-    // (2026-12-08).  Not measured ahead at all, the first entry into Edit was
-    // 146 ms slower than the next (PC at x6), the cost this was made to take away.
+    if (laidOnce) {
+      let t: ReturnType<typeof setTimeout> | undefined;
+      const frame = requestAnimationFrame(() => { t = setTimeout(work, 120); });
+      return () => { cancelAnimationFrame(frame); clearTimeout(t); };
+    }
     let id = 0, t: ReturnType<typeof setTimeout> | undefined;
     const go = () => { id = requestIdleCallback(work, { timeout: 3000 }); };
     const wait = () => { clearTimeout(t); if (id) { cancelIdleCallback(id); id = 0; } t = setTimeout(go, 3000); };
