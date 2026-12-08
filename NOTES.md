@@ -13579,9 +13579,45 @@ presses, each build run twice).
   stretched (PageStack never hands ScanLeaf `closer`), now SVG once the zoom
   has rested, as a drawn page's are. No walk has markings on a piece in
   Check; checked on the tablet's stress part.
-- *The GPU worker is not in `release.py`.* It updates pancake only; fridge's
-  `sheeets:gpu` (stack 61) was rebuilt by hand the same morning (the command
-  in `docker/README.md`, smoke 2,210 passed, `stack-up 61`).
+- *An Edit press on the score, taken apart again* (beta.38, 2026-12-08, the
+  piece left still 6 s first so the desk is laid out ahead). Edit 59 ms, Play
+  39 (medians of 8); part 70 and 34. Traced, Edit: script 11-15 ms, style
+  8.6 ms (41 elements counted, the desk's skipped subtree styled as it is
+  shown), prepaint 7, paint about 12.6, layerize 4.6, commit 2. Two things
+  tried and dropped: (1) the desk's page left rendered while Play rests
+  (injected `content-visibility: visible`): Edit 53-61, Play 47-69, paint not
+  smaller, so most of Edit's paint is not the desk's first painting; (2)
+  Edit's scroll placement (`Piece.toDesk`, sizes read in `tick()`, 4 ms a
+  press in `get clientWidth` in a CPU profile) moved into the press's own
+  `requestAnimationFrame` (beta.39 test build): script 15.2 -> 13.1 ms, to
+  commit 47.8 -> 45.5, medians 46 and 57 in two runs against 59. The forced
+  layout is the one the frame does anyway, and the 8.6 ms of style stayed.
+  The measuring run's own mode figure on beta.38 (turns first, every 450 ms,
+  then modes) is 84 part / 81 score, with "page measured" inside the presses:
+  the desk's first layout had not come, as with beta.35's 86.
+- *beta.38's full pass* (2026-12-08, both stress pieces, 8 rounds): turn 27
+  part / 26 score; write 489 / 454 (the score's first figure, 1,070 with p95
+  4,260, was taken while pancake read two pieces: "edit: no quick answer" and
+  the answer at 1.6 s; measure write with no piece being read); undo 70 / 66;
+  pinch 20 / 20; noop 16 / 17. Against 0.6.2's write 626, undo 109, pinch 22
+  every one is quicker; turn is 24 in 0.6.2. Mode in a pass is 85-102 part,
+  56-94 score, the desk's first layout falling inside it (above).
+- *Every other write on the part lays the page out whole* (about 640 ms, a
+  frame of 320-540 ms, against about 375 for the others). Captured on the PC
+  (every SVG put into the page during the run's writes): the run's write, a
+  quarter G4 at the start of a bar, makes a dense bar narrower, and with
+  `breaks: smart` a line that had overflowed takes a bar back: the first line
+  goes from 3 bars to 4 and all 46 bars move, so `patchOf` rightly refuses
+  (frame differs). The second write is on the new layout and patches. Not a
+  fault; a player's write on a full line pays the same.
+- *A run of write and undo alone stopped* ("No screen offers write"): Edit's
+  screen offers them only once it has mounted, after the mode change has
+  drawn. The run now waits up to 10 s for the offer (`offered`).
+- *The GPU worker is in `release.py` since e18140b* (`gpu_half`: build,
+  retried once when Portainer drops the stream with WinError 10054, smoke
+  `--gpu`, idle check, `stack-up 61`; `--no-gpu` leaves it). Before that
+  fridge's `sheeets:gpu` was rebuilt by hand; beta.37's release did both in
+  638 s.
 
 ## After the merge: rests, sign-out, selected rows (2026-12-07)
 

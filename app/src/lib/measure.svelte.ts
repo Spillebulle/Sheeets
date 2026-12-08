@@ -385,6 +385,13 @@ export async function measure(api: Api, say: (line: string) => void, stopped: ()
     if (!found) throw new Error(`No screen offers "${name}" here.`);
     return found as NonNullable<Probe[K]>;
   };
+  // Edit's screen mounts after the mode change has drawn, and offers `write`
+  // and `undo` only then: a run of write and undo alone asked a frame too
+  // early and stopped ("No screen offers write", beta.38 on the tablet).
+  const offered = async (name: keyof Probe) => {
+    const until = performance.now() + 10_000;
+    while (!probe()?.[name] && performance.now() < until) await frame();
+  };
   const check = () => { if (stopped()) throw new Stopped(); };
   let where = { piece: options.pieces[0], switch: "asis" as SwitchId, round: 0, warm: true };
   const time = async (action: Action, into: number[], call: () => Promise<void>) => {
@@ -511,6 +518,7 @@ export async function measure(api: Api, say: (line: string) => void, stopped: ()
           await piecesTell(`${one.label} (${at}): writing notes and undoing them.`);
           check();
           await need("mode")("edit");
+          await offered("write");
           // (undo alone still writes first, untimed: there must be something to undo)
           for (let k = 0; k < n.writes; k++) {
             if (wants("write")) await time("write", writes, () => need("write")()); else await need("write")();
