@@ -270,3 +270,47 @@ def test_a_symbol_fonts_digits_are_learned_from_the_counts_the_printed_numbers_p
     assert known == {(MUSIC, 0xF030 + d): d for d in range(10)}
     assert [[bar.count for bar in line.bars] for line in lines(page)] == [
         [1], [1, 11], [1, 10], [1, 7], [1, 1]]
+
+
+def test_a_smufl_fonts_other_digits_follow_the_time_signature_digits_it_shows():
+    """Finale's Maestro draws its digits as SMuFL's time signature digits,
+    U+E080 to U+E089.  A part on one-line staves showed a 4 and an 8 in its
+    time signatures, and its rests of 2, 3 and 7 bars were not read."""
+    page = Page()
+    page.line(0, [4], first=(4, 4))
+    page.line(1, [4, ("thick", 8)], number=2)
+    page.line(2, [4, ("thick", 3)], number=11)
+    page.line(3, [4, 4], number=15)
+    page.layer.glyphs[:] = [replace(g, code=0xE080 + g.code - 48)
+                            if g.font == MUSIC and 48 <= g.code <= 57 else g
+                            for g in page.layer.glyphs]
+    known = ruled.digits({1: page.layer}, {1: page.boxes})
+    assert known == {(MUSIC, 0xE080 + d): d for d in range(10)}
+    assert [[bar.count for bar in line.bars] for line in lines(page)] == [
+        [1], [1, 8], [1, 3], [1, 1]]
+
+
+def test_a_page_of_one_line_staves_only_has_its_staves_found():
+    """No five lines to measure a space by: the barlines crossing each line,
+    as far above it as below, give it, half their reach (a one-line staff's
+    barline is as tall as a five-line staff's).  The owner's backup: 4 pages
+    of 3 pieces, all one-line staves, had no staff found at all."""
+    page = Page()
+    for row in range(3):
+        y = TOP + row * DOWN
+        page.staff(y, LEFT, LEFT + 3 * WIDE, lines=1)
+        for k in range(1, 4):
+            page.upright(LEFT + k * WIDE, y - 2 * SPACE, y + 2 * SPACE)
+            page.head(LEFT + (k - 1) * WIDE + 80, y)
+    found = ruled.staves(page.layer)
+    assert [round(line.y) for line in found] == [round(TOP + row * DOWN) for row in range(3)]
+    assert all(abs(line.space - SPACE) < 0.5 for line in found)
+    assert [len(ruled.barlines(page.layer, line)) for line in found] == [3, 3, 3]
+
+
+def test_long_level_lines_no_barline_crosses_are_no_one_line_staves():
+    """A rule across a title page, or a line under a heading, is not a staff."""
+    page = Page()
+    for row in range(3):
+        page.staff(TOP + row * DOWN, LEFT, LEFT + 3 * WIDE, lines=1)
+    assert ruled.staves(page.layer) == []

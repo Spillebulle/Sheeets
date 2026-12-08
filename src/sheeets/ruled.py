@@ -139,12 +139,13 @@ def staves(layer: vector.Layer, page: int = 0) -> list[Line]:
         used.update(range(i, i + 5))
         out.append(Line(page, five[2][0], space, min(r[1] for r in five),
                         max(r[2] for r in five)))
-    if not out:
-        return []
-    usual = sorted(line.space for line in out)[len(out) // 2]
-    out += [Line(page, y, usual, a, b) for i, (y, a, b, length) in enumerate(rows)
-            if i not in used and length >= 0.5 * widest
-            and all(abs(y - line.y) > 4 * usual for line in out)]
+    if out:
+        usual = sorted(line.space for line in out)[len(out) // 2]
+        out += [Line(page, y, usual, a, b) for i, (y, a, b, length) in enumerate(rows)
+                if i not in used and length >= 0.5 * widest
+                and all(abs(y - line.y) > 4 * usual for line in out)]
+    else:
+        out = _one_line_staves(layer, page, rows, widest)
     for line in out:                       # a short stretch of one line at either end
         for s in sorted((s for s in level if abs(s.y0 - line.y) <= 0.15 * layer.scale),
                         key=lambda s: s.x0, reverse=True):
@@ -155,6 +156,39 @@ def staves(layer: vector.Layer, page: int = 0) -> list[Line]:
             if s.x0 <= line.x1 + 3 * line.space and s.x1 > line.x1:
                 line.x1 = s.x1
     return sorted(out, key=lambda line: line.y)
+
+
+def _one_line_staves(layer: vector.Layer, page: int, rows: Sequence[Sequence[float]],
+                     widest: float) -> list[Line]:
+    """A page drawn on one-line staves only: the lines most of the page wide
+    that a barline crosses, an upright reaching as far above the line as
+    below.  With no five lines to measure, a staff space is taken as half
+    the reach of the tallest such upright across each line, the middle of
+    them: a barline of a one-line staff stands as tall as a five-line
+    staff's (the owner's backup, Finale: 9.3 pt either side, the strokes
+    ending a rest's thick line 4.5 pt, the music font 18.5 pt, so 4.6 pt a
+    space).  4 pages of 3 pieces had no staff found at all, 166 measures
+    never held against the drawing."""
+    pt = layer.scale
+    long = [(y, a, b) for y, a, b, length in rows if length >= 0.5 * widest]
+    reach: dict[float, float] = {}
+    for s in _upright(layer):
+        for y, a, b in long:
+            up, down = y - s.y0, s.y1 - y
+            if a <= s.x0 <= b and up > 0.5 * pt and down > 0.5 * pt \
+                    and abs(up - down) <= 0.15 * max(up, down):
+                reach[y] = max(reach.get(y, 0.0), (up + down) / 2)
+    if not reach:
+        return []
+    space = sorted(reach.values())[len(reach) // 2] / 2
+    if space > 12 * pt:
+        return []
+    out: list[Line] = []
+    for y, a, b in long:
+        if y in reach and abs(reach[y] - 2 * space) <= 0.25 * space \
+                and all(abs(y - line.y) > 4 * space for line in out):
+            out.append(Line(page, y, space, a, b))
+    return out
 
 
 def _thick(layer: vector.Layer, line: Line) -> list[vector.Box]:
@@ -279,23 +313,25 @@ def digits(layers: Mapping[int, vector.Layer],
     return _own_codes(_by_the_sum(found, layers, boxes))
 
 
-#: Where a symbol font's characters stand when the file gives each the code
-#: of its byte (a font of the "symbol" kind is mapped to U+F000 and on).
-_SYMBOL = 0xF000
+#: The code of a 0 where a font's digits keep codes of their own: as text; a
+#: font of the "symbol" kind, whose bytes a PDF gives from U+F000; and the
+#: time signature digits of the standard music font layout (SMuFL, U+E080).
+_NOUGHTS = (ord("0"), 0xF000 + ord("0"), 0xE080)
 
 
 def _own_codes(found: Mapping[Key, int]) -> dict[Key, int]:
     """A font whose learned digits all have the digits' own codes has not been
-    renumbered, and its other digits are theirs too: "0" to "9", or a symbol
-    font's "0" to "9" (U+F030 to U+F039; Sibelius's Opus font in a browser's
-    PDF, whose digits no time signature on a page of rests had shown: 0 of 9
-    rest counts read on one part, 13 of 13 unread on another)."""
+    renumbered, and its other digits are theirs too (`_NOUGHTS`).  Sibelius's
+    Opus font in a browser's PDF has its digits at U+F030 to U+F039, and
+    Finale's Maestro at SMuFL's U+E080 to U+E089; on a page of rests no time
+    signature had shown most of them (one part 13 rest counts unread of 13,
+    another 9 of 9, a Finale part on one-line staves 2 of 4)."""
     found = dict(found)
     for font in {font for font, _code in found}:
         mine = [(key[1], digit) for key, digit in found.items() if key[0] == font]
-        for base in (0, _SYMBOL):
-            if all(code == base + ord("0") + digit for code, digit in mine):
-                found.update({(font, base + ord("0") + digit): digit for digit in range(10)})
+        for nought in _NOUGHTS:
+            if all(code == nought + digit for code, digit in mine):
+                found.update({(font, nought + digit): digit for digit in range(10)})
     return found
 
 
