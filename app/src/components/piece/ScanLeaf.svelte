@@ -6,14 +6,17 @@
   import { canvasSize, type Live, type Picked, type Picture } from "../../lib/pages";
   import type { Paper } from "../../lib/viewer";
   import MarkArt from "../viewer/MarkArt.svelte";
+  import MarkCanvas from "../viewer/MarkCanvas.svelte";
 
   let { leaf, picture, problem = "", width, height, paper, items, hide = null, ghost = [], live = null,
-        picked = null, doubts = [], heard = null, wait = 0, closer = 1 }:
+        picked = null, doubts = [], heard = null, wait = 0, closer = 1, still = false }:
     { leaf: number; picture: Picture | null; problem?: string; width: number; height: number; paper: Paper;
       items: Placed[]; hide?: Set<string> | null; ghost?: Placed[]; live?: Live | null; picked?: Picked | null;
       doubts?: Rect[]; heard?: Rect | null; wait?: number;
       /** How many times larger than its size the page is shown: it is drawn that much finer. */
-      closer?: number } = $props();
+      closer?: number;
+      /** Nothing is being marked: the markings may be one picture (`MarkCanvas`). */
+      still?: boolean } = $props();
 
   const K = 1000;
   let canvas: HTMLCanvasElement | undefined = $state();
@@ -63,6 +66,8 @@
 
   const aspect = $derived(width > 0 ? height / width : 1.414);
   const night = $derived(paper === "night");
+  // (held closer, a picture of the markings would be stretched with the page)
+  const markPicture = $derived(still && !hide && closer <= 1 && items.length > 0);
   const handle = $derived(width > 0 ? (11 / (width * closer)) * K : 10);
 </script>
 
@@ -71,12 +76,13 @@
   {#if !picture}
     <p class="wait" class:error={!!problem}>{problem || "Fetching this page…"}</p>
   {/if}
+  {#if markPicture && (marked || wait <= 0)}<MarkCanvas {items} {night} {K} {aspect} />{/if}
   <svg class="marks" viewBox={`0 0 ${K} ${K * aspect}`} preserveAspectRatio="none" aria-hidden="true">
     {#each doubts as r}
       <rect class="doubt" x={r.x0 * K} y={r.y0 * K - 6} width={(r.x1 - r.x0) * K} height={(r.y1 - r.y0) * K + 12} rx="3" />
     {/each}
     {#if heard}<rect class="heard" data-heard x={heard.x0 * K} y={heard.y0 * K - 4} width={(heard.x1 - heard.x0) * K} height={(heard.y1 - heard.y0) * K + 8} rx="4" />{/if}
-    {#if marked || wait <= 0}<MarkArt {items} {night} {hide} {K} />{/if}
+    {#if !markPicture && (marked || wait <= 0)}<MarkArt {items} {night} {hide} {K} />{/if}
     {#if ghost.length}<MarkArt items={ghost} {night} {K} faint />{/if}
     {#if live}
       <path class:highlighter={live.highlighter} class:night d={live.d} fill={live.fill ? live.colour : "none"}

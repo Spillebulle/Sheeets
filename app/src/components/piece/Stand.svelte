@@ -270,7 +270,8 @@
     const items = off["no-markings"] ? NONE : itemsOf(l);
     const mine = workLeaf === i;
     const marks: PageMarks = same(`m${i}`, { items, hide: mine ? hide : null, ghost: mine ? ghost : NONE, live: mine ? live : null,
-      picked: shown.includes(i) ? pickedOn(i) : null }, (a, b) => a.items === b.items && a.hide === b.hide && a.ghost === b.ghost && a.live === b.live
+      picked: shown.includes(i) ? pickedOn(i) : null, still: tool === "none" && !mine },
+      (a, b) => a.items === b.items && a.hide === b.hide && a.ghost === b.ghost && a.live === b.live && a.still === b.still
       && JSON.stringify(a.picked) === JSON.stringify(b.picked));
     const doubts = same(`d${i}`, doubtsOf(l), rectsEqual);
     const heardNow = heardOn(l);

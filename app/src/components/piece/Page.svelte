@@ -43,6 +43,7 @@
   import { density } from "../../lib/density.svelte";
   import { drawingId, patchOf } from "../../lib/piece/patch";
   import MarkArt from "../viewer/MarkArt.svelte";
+  import MarkCanvas from "../viewer/MarkCanvas.svelte";
 
   export type Tap = {
     x: number; y: number; shift: boolean; ctrl: boolean; note: string | null; onHead: boolean; sign: Held | null;
@@ -66,7 +67,9 @@
     /** A finger swept sideways over a page that cannot move sideways. */
     onturn?: (by: 1 | -1) => void;
   };
-  export type PageMarks = { items: Placed[]; hide: Set<string> | null; ghost: Placed[]; live: Live | null; picked: Picked | null };
+  export type PageMarks = { items: Placed[]; hide: Set<string> | null; ghost: Placed[]; live: Live | null; picked: Picked | null;
+    /** Nothing is being marked (no tool in hand): the markings may be one picture (`MarkCanvas`). */
+    still?: boolean };
   /** Check's colours on the bars, by the page's own (drawn) bars: what is said
    *  of a span of them, and the bar chosen.  Laid over a flat picture too. */
   export type PageTones = { look: (b: Span) => { tone: Tone; noted?: boolean }; chosen: number | null };
@@ -396,6 +399,9 @@
   }).filter((t) => t !== null) : []);
 
   const K = 1000;
+  /** The markings as a picture: on a page shown as a picture with nothing
+   *  being marked (`lib/markcanvas.ts`); laid out sharp, or marked, as SVG. */
+  const markPicture = $derived(!!marks && marks.still === true && !marks.hide && presentation === "picture" && marks.items.length > 0);
   const handle = $derived(w > 0 ? (11 / w) * K : 10);
 
   function tapBar(e: MouseEvent) {
@@ -719,6 +725,7 @@
   style:width={`${w}px`} style:height={`${h}px`} data-page={preview.page} data-drawn={shown} data-ink={svg.length} onclick={tapBar}>
   <div class="stack" bind:this={stack}></div>
 
+  {#if markPicture && marks}<MarkCanvas items={marks.items} {night} {K} {aspect} />{/if}
   {#if marks || doubts.length || heard}
     <svg class="marks" viewBox={`0 0 ${K} ${K * aspect}`} preserveAspectRatio="none" aria-hidden="true">
       {#each doubts as r}
@@ -726,7 +733,7 @@
       {/each}
       {#if heard}<rect class="heard-mark" data-heard x={heard.x0 * K} y={heard.y0 * K - 4} width={(heard.x1 - heard.x0) * K} height={(heard.y1 - heard.y0) * K + 8} rx="4" />{/if}
       {#if marks}
-        <MarkArt items={marks.items} {night} hide={marks.hide} {K} />
+        {#if !markPicture}<MarkArt items={marks.items} {night} hide={marks.hide} {K} />{/if}
         {#if marks.ghost.length}<MarkArt items={marks.ghost} {night} {K} faint />{/if}
         {#if marks.live}
           {@const live = marks.live}
