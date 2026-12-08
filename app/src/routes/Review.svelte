@@ -2,6 +2,7 @@
   // The pieces to check: each read from an original, opened in Check on its
   // own screen (`routes/Piece.svelte`), where its doubts and proofreading are.
   import { api } from "../lib/client.svelte";
+  import { listed } from "../lib/library";
   import { relative } from "../lib/time";
   import type { Piece } from "../lib/types";
 
@@ -10,7 +11,7 @@
 
   $effect(() => {
     api.get<Piece[]>("/api/pieces")
-      .then((all) => { pieces = all.filter((p) => p.current_version_id && (p.scan_pages ?? 0) > 0); })
+      .then((all) => { pieces = listed(all).filter((p) => p.current_version_id && (p.scan_pages ?? 0) > 0); })
       .catch((e) => { error = (e as Error).message; });
   });
 </script>

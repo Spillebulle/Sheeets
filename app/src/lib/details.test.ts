@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byline, changes, draftOf, frontOp, howRead, movementAt, movementName, offeredTitle, offers, startsAt } from "./details";
+import { byline, changes, draftOf, FILE_FIELDS, frontOp, howRead, movementAt, movementName, offeredTitle, offers, startsAt } from "./details";
 import type { Piece } from "./types";
 
 const piece = (more: Partial<Piece> = {}): Piece => ({
@@ -16,6 +16,21 @@ describe("a piece's details", () => {
     expect(byline(piece())).toBe("");
   });
 
+  it("says the part's name before the instruments, and a name that is both once", () => {
+    expect(byline(piece({ composer: "Clara Lindqvist", part: "Percussion 2", instrument: "Tubular Bells, Tam-tam" })))
+      .toBe("Clara Lindqvist · Percussion 2 · Tubular Bells, Tam-tam");
+    expect(byline(piece({ part: "Timpani", instrument: "timpani" }))).toBe("Timpani");
+    expect(byline(piece({ part: "Percussion 3" }))).toBe("Percussion 3");
+    expect(byline({})).toBe("");
+  });
+
+  it("keeps the instruments in the library and the part's name in the file too", () => {
+    const roles = FILE_FIELDS.map((f) => f.role);
+    expect(roles).toContain("part");
+    expect(roles).not.toContain("instrument");
+    expect(FILE_FIELDS.find((f) => f.role === "part")?.label).toBe("Part name");
+  });
+
   it("sends only what was changed, tidied, and never an empty title", () => {
     const now = piece({ composer: "Mikhail Gum" });
     const draft = { ...draftOf(now), composer: "  Mikhail   Glinka ", title: "  " };
@@ -25,11 +40,12 @@ describe("a piece's details", () => {
   });
 
   it("offers what the page was read as saying where the piece says otherwise", () => {
-    const now = piece({ composer: "Mikhail Glinka", read: { title: "Ruslan", composer: "Mikhail Gum", part: "Timpani", arranger: "" } });
+    const now = piece({ composer: "Clara Lindqvist", read: { title: "Aubade", composer: "Clara Lindqvst", part: "Percussion 2", instrument: "Marimba, Tam-tam", arranger: "" } });
     expect(offers(now)).toEqual([
-      { api: "title", label: "Title", text: "Ruslan" },
-      { api: "composer", label: "Composer", text: "Mikhail Gum" },
-      { api: "instrument", label: "Instrument", text: "Timpani" },
+      { api: "title", label: "Title", text: "Aubade" },
+      { api: "composer", label: "Composer", text: "Clara Lindqvst" },
+      { api: "part", label: "Part name", text: "Percussion 2" },
+      { api: "instrument", label: "Instruments", text: "Marimba, Tam-tam" },
     ]);
     expect(offers(piece({ title: "Ruslan", read: { title: "Ruslan" } }))).toEqual([]);
   });

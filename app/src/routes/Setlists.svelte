@@ -2,8 +2,9 @@
   // Set lists: every list, and one list being put in order.
   import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, CopyPlus, GripVertical, Plus, Search, Settings2, Trash2, X } from "@lucide/svelte";
   import { api, go } from "../lib/client.svelte";
-  import { arrange } from "../lib/library";
-  import { bare, dropIndex, entryFor, moved, summary, type Entry, type Setlist } from "../lib/setlists";
+  import { byline } from "../lib/details";
+  import { arrange, listed } from "../lib/library";
+  import { bare, byName, dropIndex, entryFor, moved, summary, type Entry, type Setlist } from "../lib/setlists";
   import { full, relative } from "../lib/time";
   import type { Piece } from "../lib/types";
 
@@ -22,7 +23,10 @@
   let dragging = $state<{ from: number; to: number } | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const found = $derived(arrange(pieces, query, "title"));
+  const found = $derived(arrange(listed(pieces), query, "title"));
+  const ordered = $derived(byName(lists));
+  // each entry's piece, for the same details the library shows under a title
+  const byId = $derived(new Map(pieces.map((p) => [p.id, p])));
 
   async function load(id: string) {
     error = ""; loaded = false; list = null; adding = false;
@@ -126,7 +130,7 @@
   {#if error}<p class="error">{error}</p>{/if}
   {#if lists.length}
     <div class="card list">
-      {#each lists as l (l.id)}
+      {#each ordered as l (l.id)}
         <div class="row">
           <a class="grow open" href={`#/setlists/${l.id}`}>
             <div class="title">{l.name}</div>
@@ -160,6 +164,7 @@
   {#if list.items.length}
     <ol class="card entries" bind:this={rows} class:dragging={!!dragging}>
       {#each list.items as item, i (item.id)}
+        {@const who = item.missing ? "" : byline(byId.get(item.piece_id) ?? {})}
         <li class="entry" class:lifted={dragging?.from === i} class:before={dragging && dragging.to === i && dragging.to !== dragging.from && dragging.to !== dragging.from + 1}
           class:after={dragging && dragging.to === list.items.length && i === list.items.length - 1 && dragging.from !== i}>
           <button class="grip" onpointerdown={(e) => grip(e, i)} onpointermove={gripMove} onpointerup={gripUp} onpointercancel={gripUp}
@@ -167,6 +172,7 @@
           <span class="n figure">{i + 1}</span>
           <div class="grow">
             <div class="title" class:gone={item.missing}>{item.missing ? "A piece that is no longer in the library" : item.title}</div>
+            {#if who}<div class="who">{who}</div>{/if}
             <input class="field note" placeholder="A note for the stand: sticks, tacet, segue…" value={item.note} maxlength="2000"
               aria-label={`Note for ${item.title ?? "this entry"}`} oninput={(e) => note(i, (e.currentTarget as HTMLInputElement).value)} />
           </div>
@@ -192,12 +198,13 @@
       <div class="found">
         {#each found as piece (piece.id)}
           {@const times = list.items.filter((item) => item.piece_id === piece.id).length}
+          {@const who = byline(piece)}
           <button class="pick" onclick={() => add(piece)}>
-            <Plus size={16} strokeWidth={1.5} /><span class="grow">{piece.title}</span>
+            <Plus size={16} strokeWidth={1.5} /><span class="grow"><span class="title">{piece.title}</span>{#if who}<span class="who">{who}</span>{/if}</span>
             {#if times}<span class="badge">in the list{times > 1 ? ` ${times} times` : ""}</span>{/if}
           </button>
         {:else}
-          <p class="empty">{pieces.length ? "No piece matches that search." : "The library is empty."}</p>
+          <p class="empty">{listed(pieces).length ? "No piece matches that search." : "The library is empty."}</p>
         {/each}
       </div>
     </div>
@@ -221,6 +228,9 @@
   .open { text-decoration: none; color: inherit; min-height: 44px; display: flex; flex-direction: column; justify-content: center; }
   .title { color: var(--text-strong); font-size: var(--text-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .title.gone { color: var(--caution); }
+  .who { color: var(--text-muted); font-size: var(--text-control); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pick .grow { display: flex; flex-direction: column; padding: 4px 0; }
+  .pick .title { font-size: var(--text-body); color: var(--text); }
   .meta { color: var(--text-dim); font-size: var(--text-small); }
   .acts { display: flex; align-items: center; gap: 4px; flex: none; }
   .acts .btn { height: 44px; }

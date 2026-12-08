@@ -2,11 +2,11 @@
   import { BookOpen, ChevronDown, ChevronRight, Download, FileInput, FileMusic, FilePlus2, Info, ListChecks, Search, Settings2, TextCursor, Trash2 } from "@lucide/svelte";
   import PieceDetails from "../components/PieceDetails.svelte";
   import { byline, offeredTitle } from "../lib/details";
-  import { bare, entryFor, type Setlist } from "../lib/setlists";
+  import { bare, byName, entryFor, type Setlist } from "../lib/setlists";
   import { api } from "../lib/client.svelte";
   import { link } from "../lib/offline/link.svelte";
   import { canRescan, deleteQuestion, removePiece, rescan } from "../lib/pieces";
-  import { accepts, arrange, doubtsLine, fileName, source, type Formats, type Order, type VersionRow } from "../lib/library";
+  import { accepts, arrange, doubtsLine, fileName, listed, loadOrder, saveOrder, source, type Formats, type Order, type VersionRow } from "../lib/library";
   import { describe } from "../lib/progress";
   import { full, relative } from "../lib/time";
   import type { Piece } from "../lib/types";
@@ -14,7 +14,7 @@
   let pieces = $state<Piece[]>([]);
   let loaded = $state(false);
   let query = $state("");
-  let order: Order = $state("recent");
+  let order: Order = $state(loadOrder());
   let error = $state("");
   let note = $state("");
   let open = $state<string | null>(null);
@@ -32,7 +32,7 @@
 
   async function load() {
     try {
-      pieces = await api.get<Piece[]>("/api/pieces");
+      pieces = listed(await api.get<Piece[]>("/api/pieces"));
       loaded = true;
       formats ??= await api.get<Formats>("/api/formats");
       setlists = await api.get<Setlist[]>("/api/setlists");
@@ -50,6 +50,8 @@
     catch (e) { error = (e as Error).message; }
   }
 
+  function sortBy(next: Order) { order = next; saveOrder(next); }
+
   function startRename(piece: Piece) { renaming = piece.id; title = piece.title; }
 
   async function rename(piece: Piece, to: string = title) {
@@ -61,6 +63,15 @@
       const told = await api.put<Partial<Piece>>(`/api/pieces/${piece.id}`, { title: wanted });
       pieces = pieces.map((p) => (p.id === piece.id ? { ...p, ...told } : p));
       if (open === piece.id) await loadVersions(piece.id);
+    } catch (e) { error = (e as Error).message; }
+  }
+
+  /** The title stays as it is, and what the original prints is not offered again. */
+  async function keepTitle(piece: Piece) {
+    error = "";
+    try {
+      const told = await api.put<Partial<Piece>>(`/api/pieces/${piece.id}`, { keep_title: true });
+      pieces = pieces.map((p) => (p.id === piece.id ? { ...p, ...told } : p));
     } catch (e) { error = (e as Error).message; }
   }
 
@@ -169,12 +180,12 @@
 <input bind:this={picker} type="file" hidden accept={accepts(formats)} onchange={(e) => send((e.currentTarget as HTMLInputElement).files)} />
 
 <div class="find">
-  <label class="search"><Search size={16} strokeWidth={1.5} /><input class="field" type="search" placeholder="Search by title, composer, instrument or file name" bind:value={query} aria-label="Search the library" /></label>
+  <label class="search"><Search size={16} strokeWidth={1.5} /><input class="field" type="search" placeholder="Search by title, composer, part or instrument" bind:value={query} aria-label="Search the library" /></label>
   <div class="seg" role="group" aria-label="Order">
-    <button class:on={order === "recent"} onclick={() => (order = "recent")}>Newest first</button>
-    <button class:on={order === "title"} onclick={() => (order = "title")}>By title</button>
-    <button class:on={order === "composer"} onclick={() => (order = "composer")}>By composer</button>
-    <button class:on={order === "instrument"} onclick={() => (order = "instrument")}>By instrument</button>
+    <button class:on={order === "title"} onclick={() => sortBy("title")}>By title</button>
+    <button class:on={order === "recent"} onclick={() => sortBy("recent")}>Newest first</button>
+    <button class:on={order === "composer"} onclick={() => sortBy("composer")}>By composer</button>
+    <button class:on={order === "instrument"} onclick={() => sortBy("instrument")}>By instrument</button>
   </div>
 </div>
 {#if error}<p class="error">{error}</p>{/if}
@@ -204,10 +215,11 @@
             {#if who}<div class="who">{who}</div>{/if}
             {#if printed}
               <div class="meta offer">The original prints <q>{printed}</q>
-                <button class="btn ghost use" onclick={() => rename(piece, printed)} title="Call this piece what its original prints.">Use as title</button></div>
+                <span class="choices"><button class="btn ghost use" onclick={() => rename(piece, printed)} title="Call this piece what its original prints.">Use as title</button>
+                <button class="btn ghost use" onclick={() => keepTitle(piece)} title={`Keep “${piece.title}” as the title. This is not suggested again.`}>Keep current title</button></span></div>
             {/if}
             <div class="meta">
-              <span title={full(piece.created)}>{relative(piece.created)}</span> · {source(piece)}
+              <span title={full(piece.created)}>{relative(piece.created)}</span>{#if source(piece)} · {source(piece)}{/if}
               {#if state === "queued" || state === "running"}<span class="badge caution">{describe(piece.job!).label}</span>
               {:else if state === "failed" && !piece.current_version_id}<span class="badge critical">Could not be read</span>
               {:else if piece.unsent}<span class="badge caution">On this device only, not sent yet</span>
@@ -259,7 +271,7 @@
               <select class="field other" aria-label={`Add ${piece.title} to a set list`} value=""
                 onchange={(e) => { const el = e.currentTarget as HTMLSelectElement; const id = el.value; el.value = ""; if (id) addTo(piece, id); }}>
                 <option value="">Add to a set list…</option>
-                {#each setlists as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
+                {#each byName(setlists) as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
                 <option value="new">New set list…</option>
               </select>
             </div>
@@ -300,6 +312,7 @@
   .who { color: var(--text-muted); font-size: var(--text-control); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .offer q { color: var(--text); }
   .use { min-height: 0; padding: 0 6px; color: var(--accent); font-size: var(--text-small); }
+  .choices { display: inline-flex; gap: 2px; }
   .meta { color: var(--text-dim); font-size: var(--text-small); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .acts { display: flex; align-items: center; gap: 4px; flex: none; }
   .versions { padding: 0 var(--s3) var(--s2) 44px; }
@@ -309,7 +322,7 @@
   .empty { color: var(--text-dim); margin: var(--s3) 0; }
   @media (max-width: 700px) {
     .row { flex-wrap: wrap; }
-    .acts { width: 100%; justify-content: flex-end; }
+    .acts { width: 100%; justify-content: flex-end; flex-wrap: wrap; }
     .versions { padding-left: var(--s3); }
   }
 </style>

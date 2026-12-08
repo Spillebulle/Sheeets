@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accepts, arrange, doubtsLine, fileName, matches, source, type VersionRow } from "./library";
+import { accepts, arrange, doubtsLine, fileName, listed, matches, pickOrder, source, type VersionRow } from "./library";
 import type { Piece } from "./types";
 
 const piece = (title: string, created: number, more: Partial<Piece> = {}): Piece => ({
@@ -21,8 +21,8 @@ describe("searching the library", () => {
     expect(matches(radetzky, "   ")).toBe(true);
   });
 
-  it("finds a piece by the name of the file it came from", () => {
-    expect(matches(radetzky, "scan.pdf")).toBe(true);
+  it("does not find a piece by the name of the file it came from, which is not shown", () => {
+    expect(matches(radetzky, "scan.pdf")).toBe(false);
   });
 
   it("finds a piece by its composer, arranger, instrument, a movement, or the title the page prints", () => {
@@ -59,12 +59,36 @@ describe("searching the library", () => {
     expect(arrange(all, "suite", "title").map((p) => p.title)).toEqual(["suite 2", "Suite 10"]);
     expect(all.map((p) => p.title)).toEqual(["Suite 10", "suite 2", "Alla marcia"]);   // not reordered in place
   });
+
+  it("is by title until another order is chosen, and keeps the one chosen", () => {
+    expect(pickOrder(null)).toBe("title");
+    expect(pickOrder("sideways")).toBe("title");
+    expect(pickOrder("recent")).toBe("recent");
+    expect(pickOrder("instrument")).toBe("instrument");
+  });
+
+  it("finds a piece by its part's name, and orders a part with no instruments by its name", () => {
+    const parts = [
+      piece("C", 1, { instrument: "Tubular Bells, Marimba", part: "Percussion 2" }),
+      piece("B", 2, { part: "Percussion 3" }),
+      piece("A", 3, { part: "Timpani", instrument: "Timpani" }),
+    ];
+    expect(matches(parts[1], "percussion 3")).toBe(true);
+    expect(arrange([...parts], "", "instrument").map((p) => p.title)).toEqual(["B", "A", "C"]);
+  });
+
+  it("leaves out the pieces the measuring run made for itself", () => {
+    const all = [piece("Mine", 1), piece("Measuring run (part)", 2, { measuring: true })];
+    expect(listed(all).map((p) => p.title)).toEqual(["Mine"]);
+  });
 });
 
 describe("what a row says", () => {
-  it("says what a piece came from and how many versions it has", () => {
-    expect(source(piece("a", 1))).toBe("scan.pdf · 1 version");
-    expect(source(piece("a", 1, { versions: [] }))).toBe("scan.pdf");
+  it("says what a piece came from and how many versions it has, never the original's file name", () => {
+    expect(source(piece("a", 1))).toBe("1 version");
+    expect(source(piece("a", 1, { versions: [] }))).toBe("");
+    const images = [0, 1, 2].map((position) => ({ position, filename: `p${position}.jpg`, media_type: "image/jpeg" }));
+    expect(source(piece("a", 1, { uploads: images }))).toBe("3 images · 1 version");
     expect(source(piece("a", 1, { uploads: [], versions: [{ id: "v", created: 1, parent_id: null }, { id: "w", created: 2, parent_id: "v" }] })))
       .toBe("Imported file · 2 versions");
     expect(source(piece("a", 1, { uploads: [], origin: "written" }))).toMatch(/^Written here · /);
