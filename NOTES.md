@@ -13960,3 +13960,118 @@ over 50 ms at x1 but in the opens; at CPU x6 the breakdowns fill (an
 earlier score run: open-cold 7,094 ms, its first page drawn at 6,119). The
 first open of a new part after the server started took 8.7 s, the server
 drawing its pages for the first time.
+
+## A reading round: tuplets, rests run together, fermatas lost (2026-12-08)
+
+The owner (2026-12-07): "Quintuplets and septuplets for example don't get
+read correctly at all. I have another part ... that we can go through, proof
+read etc. to get learnings for weakpoints. But importantly. The goal would
+not be to get a perfect reading of [that part], but to get examples of what
+the reader reads poorly to improve it in general."
+
+**The proofread.** The owner's second percussion part of the same piece (a
+PDF with the page drawn in it, 601 printed bars, the server's reading of
+2026-12-07) was looked at system by system, every one of 74: the printed
+system cropped from the PDF, the reading's bars drawn under it with Verovio
+the way the server draws them. About 51 faults, by kind (bars):
+
+| kind | bars | said by a doubt |
+|---|---|---|
+| a 5 or 7 not written as one | 7 | 7 |
+| one head lost | 5 | 5 |
+| a bar lost, or two bars as one | 2 | 2 |
+| two rests run into one bar and read as one rest of 60 | 1 (+55 bars to every later number) | wrongly: "a rest of 60 written in" |
+| drags written as notes | 1 | indirectly |
+| fermata missing | 3 + 1 | 1; on one a resolved doubt said it was written |
+| let it ring missing | 6 | 0 |
+| vibraphone pedal brackets missing | ~15 systems | 0 |
+| words over the staff missing or misplaced | 7 | 0 |
+| rehearsal mark one bar late / missing | 2 | 1 |
+| pitch (a flat lost on a staff that changes clef; a tie between two pitches) | 2 | 0 |
+
+Every fault in the notes had a doubt; every fault in what stands round them
+(fermata, let ring, pedal, words) had none. Against the first part's 46
+doubts the owner marked wrong and the scanned part's 87 remarks
+(`fleet/perc2-findings.md`, private): lost heads and 5s/7s read as 3s are
+the largest note kinds on all three, and wrong rest counts or bars run
+together did the most damage on all three. Kinds worked on: the 5s and 7s,
+the rests run together, the fermata the sidecar said was written.
+
+**5 in the time of 3, 7 in the time of 6.** Every 5 and 7 of the part fills
+a whole bar: five quarters in 3/4 and seven eighths in 6/8. The drawn path
+read the number (`stems.tuplet_numbers`), but took a 5 only as 5:4 and a 7
+only as 7:4, found no way to fill the bar, and left the bar to the first
+engine, which lost a head and fitted the rest with triplets. Now, where no
+group fills the bar at the usual ratio, the number also stands for the other
+ratios it is printed at (`stems.OTHER`: 5 in the time of 3 or 6, 7 in the
+time of 6 or 8, 4 in 3 or 6, 9 in 6, 2 in 3), in `stems.bar_of`,
+`confirm.lay` and `drawn_whole`, and in that second round a group with no
+bracket must be the whole of its beam (`stems._whole_beam`: a 5 over the
+middle of a beam of eight was given a span inside it in a test). Mixed values
+summing to the number of units are allowed there (`_unit(loose=True)`).
+
+| set | before | after |
+|---|---|---|
+| owner's second part: the 5s and 7s (86, 88, 90, 92, 96, 143, 144) | 0 of 7 right | 7 of 7; nothing else changed |
+| owner's first part | | unchanged bar for bar |
+| 45 engraved pieces, tuning (clean) | 17,736 of 18,576 notes | same; 0 bars better, 0 worse |
+| 20 fresh engraved pieces, unseen, picked for tuplets (`fresh5`, clean) | 7,271 of 8,512 | same; 0 better, 0 worse |
+
+The engraved sets' 5s and 7s stay as they were: on the 45, 5s 4 of 12 bars
+right and 7s 1 of 10; on the 20 fresh ones 8 of 12 and 18 of 32. They fail
+for other reasons, none of them the ratio: a page whose reading does not
+line up (a snare piece's 5s), a tuplet number in a font no `tupletNum` box
+names (a vibraphone piece's 7s), signs the detector has no class for. On a
+picture (a scan, a photocopy) nothing changed: the 5:4/7:4 offers of
+`rhythm.marked` stay offers, 0 of 12 5s right on the photocopied 45.
+
+**Two rests run into one bar.** The page prints a rest of 2 bars in 4/4, a
+3/4, and a rest of 3 bars. The first engine wrote one bar of rest; the count
+over it was read off the picture as 60 (`rest_counts`), 59 bars were added,
+and with 55 bars too many on the page the drawn bars (`drawn_bars`) could
+not be lined up, so nothing corrected it. Two changes:
+
+- On a drawn page a count read off the picture is not taken where the drawn
+  bars under the sign deny it (`rest_counts._drawing_denies`): the sign
+  stands over more than one printed bar, or over one with another number
+  drawn. A bar with no number read in the drawing says nothing. Rejected on
+  the way: not reading a drawn page's picture at all lost 11 counts of 27 on
+  the fresh set (bars exact 1,023 -> 988), and taking only a count the
+  drawing has somewhere on the page lost 2 (one on each set: a rest of 3 at
+  the head of a piece whose number the drawing does not read).
+- A file bar of rest over several printed bars, every one of them only rest,
+  is cut where the drawing's barlines are, each bar with its count and
+  metre (`drawn_bars`, a resolved `written-as-printed` doubt that names the
+  counts and says the printed bar numbers add up with it).
+
+The part went from 655 measures to 600 (601 printed; the other is the
+598-599 merge, not touched), and with the bars lined up the drawing wrote
+two more bars right (334 and 336, a lost head each). Open doubts on the
+part: 48 before the round, 20 after; three of the ones gone were false
+("the reading has a rest of 4 bars and the number over it reads 1": the
+drawing's 4 was right). On the engraved sets the rest counts are as before
+(`tools/rests.py`: 15 of 64 printed rests written with their count on the
+45, 27 of 66 on the fresh 20), and every bar is as before (bars exact 2,168
+of 2,508 and 1,023 of 1,349). The owner's first part is unchanged. On
+pictures, where nothing of this runs, the fresh 20 photocopied (6,971 of
+8,512 notes, 880 bars exact, all three changes in) and the owner's scanned
+part (410 bars, read with an earlier form of the rest change) are unchanged
+bar for bar.
+
+**A fermata over a rest lost when the bar was written again.** The drawing's
+fermata was written on the file's rest (`drawn.fermatas`), then the bar was
+written as drawn (`drawn_whole`) with new rests, and the fermata went with
+the old rest; its resolved doubt still said it was written. Put back on the
+rest at the same time it went on the wrong rest on the first part (bar 511:
+one bar of rest in the file, drawn as a whole rest and a quarter rest with
+the fermata over the quarter). Now the fermatas the old rests carried go on
+the rests drawn under a fermata of the drawing (`_rest_fermatas`), at most
+as many as there were. Second part bar 343 and first part bar 511 now have
+theirs, on the rest the page draws it over. The engraved sets' keys have 16
+fermata bars, all read before and after.
+
+Not done, and what would come next: let it ring on a half note into a rest
+(the same figure was read five bars earlier), the vibraphone's pedal
+brackets, words over the staff, and the lost head in a group of sixteenths
+(5 bars here, 14 on the first part, mostly cues), which is the largest kind
+on all three parts and the first engine's.
