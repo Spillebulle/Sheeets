@@ -175,21 +175,21 @@
     if (got) places.keep(p, got);
   }
   const later = (work: () => void) => requestAnimationFrame(() => setTimeout(work, 0));
+  /** How long after a turn the pages either side are measured: its frames are over by then. */
+  const AFTER_TURN = 250;
   // Something now needs the places of the pages already drawn (a tool taken up, listening begun).
-  // The pages either side in idle time: the one a turn brings into reach was
-  // measured a frame after the turn, a whole page laid out aside ("staff
-  // boxes aside", 16-19 ms on the tablet) inside the turn's frames (turn p95
-  // 111-166 ms, beta.28).  Asked for sooner, `measureLeaf` does it then.
+  // The pages either side once the turn's frames are over: the one a turn
+  // brings into reach was measured a frame after the turn, a whole page laid
+  // out aside ("staff boxes aside", 16-19 ms on the tablet) inside the turn's
+  // frames (turn p95 111-166 ms, beta.28).  Not in the next idle moment: the
+  // browser counts the gap between the press and the turn's frame as idle,
+  // and there the layout was 44 ms and the turn median 61-76 ms (beta.29).
   $effect(() => {
     if (!needsPlaces(entry)) return;
     const shown = list[screen] ?? [], near = [screen - 1, screen + 1].flatMap((s) => list[s] ?? []);
-    let id = 0;
-    untrack(() => {
-      later(() => shown.forEach(measureLeaf));
-      if (typeof requestIdleCallback === "function") id = requestIdleCallback(() => near.forEach(measureLeaf), { timeout: 1500 });
-      else later(() => near.forEach(measureLeaf));
-    });
-    return () => { if (id) cancelIdleCallback(id); };
+    untrack(() => later(() => shown.forEach(measureLeaf)));
+    const t = setTimeout(() => near.forEach(measureLeaf), AFTER_TURN);
+    return () => clearTimeout(t);
   });
   function itemsOf(l: Leaf): Placed[] {
     if (l.kind !== "page") return [];
@@ -268,8 +268,8 @@
   const told_ = new Map<number, () => void>();
   const presentedOf = (i: number) => {
     let f = told_.get(i);
-    // (a page drawn off the screen shown is measured in idle time, as above)
-    if (!f) told_.set(i, (f = () => (list[screen]?.includes(i) || typeof requestIdleCallback !== "function" ? later(() => measureLeaf(i)) : requestIdleCallback(() => measureLeaf(i), { timeout: 1500 }))));
+    // (a page drawn off the screen shown is measured after the turn, as above)
+    if (!f) told_.set(i, (f = () => (list[screen]?.includes(i) ? later(() => measureLeaf(i)) : setTimeout(() => measureLeaf(i), AFTER_TURN))));
     return f;
   };
   /** What Play puts on a leaf (`PageStack`). */
