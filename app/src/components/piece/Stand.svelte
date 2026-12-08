@@ -176,10 +176,20 @@
   }
   const later = (work: () => void) => requestAnimationFrame(() => setTimeout(work, 0));
   // Something now needs the places of the pages already drawn (a tool taken up, listening begun).
+  // The pages either side in idle time: the one a turn brings into reach was
+  // measured a frame after the turn, a whole page laid out aside ("staff
+  // boxes aside", 16-19 ms on the tablet) inside the turn's frames (turn p95
+  // 111-166 ms, beta.28).  Asked for sooner, `measureLeaf` does it then.
   $effect(() => {
     if (!needsPlaces(entry)) return;
-    const near = [screen - 1, screen, screen + 1].flatMap((s) => list[s] ?? []);
-    untrack(() => later(() => near.forEach(measureLeaf)));
+    const shown = list[screen] ?? [], near = [screen - 1, screen + 1].flatMap((s) => list[s] ?? []);
+    let id = 0;
+    untrack(() => {
+      later(() => shown.forEach(measureLeaf));
+      if (typeof requestIdleCallback === "function") id = requestIdleCallback(() => near.forEach(measureLeaf), { timeout: 1500 });
+      else later(() => near.forEach(measureLeaf));
+    });
+    return () => { if (id) cancelIdleCallback(id); };
   });
   function itemsOf(l: Leaf): Placed[] {
     if (l.kind !== "page") return [];
@@ -258,7 +268,8 @@
   const told_ = new Map<number, () => void>();
   const presentedOf = (i: number) => {
     let f = told_.get(i);
-    if (!f) told_.set(i, (f = () => later(() => measureLeaf(i))));
+    // (a page drawn off the screen shown is measured in idle time, as above)
+    if (!f) told_.set(i, (f = () => (list[screen]?.includes(i) || typeof requestIdleCallback !== "function" ? later(() => measureLeaf(i)) : requestIdleCallback(() => measureLeaf(i), { timeout: 1500 }))));
     return f;
   };
   /** What Play puts on a leaf (`PageStack`). */
