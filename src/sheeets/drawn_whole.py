@@ -208,7 +208,29 @@ def _tuplet(note: ET.Element, kind: str, above: bool, bracket: bool) -> None:
 _UNITS = {length: name for name, length in frame._QUARTERS.items()}
 
 
-def _write(part: ET.Element, measure: ET.Element, held: "edits.Frame", one: confirm.Printed) -> bool:
+def _rest_fermatas(written: Sequence[tuple[confirm.Event, list[ET.Element]]], one: confirm.Printed,
+                   classes: Mapping[ruled.Key, str], most: int) -> None:
+    """The fermatas the file's rests carried, over the rests drawn under a
+    fermata.  A fermata the drawing shows over a rest was written on the
+    file's rest (`drawn`); written again from the drawing, the bar lost it
+    with the old rest while its doubt still said it was written (the owner's
+    second part, bar 343, and the first, bar 511).  By time it went on the
+    wrong rest: bar 511 was one bar of rest, drawn as a whole rest and a
+    quarter rest with the fermata over the quarter."""
+    space = one.page.space if one.page is not None else 0.0
+    rests = [(event, notes[0]) for event, notes in written if event.rest]
+    for g in sorted((g for g in one.bar.glyphs if classes.get(g.key) == "fermata"), key=lambda g: g.x):
+        if not most or not rests:
+            return
+        away, event, note = min(((abs(stems.near(g) - e.x), e, notes[0]) for e, notes in written),
+                                key=lambda found: found[0])
+        if event.rest and away <= 1.2 * space and note.find("notations/fermata") is None:
+            drawn_notes._notations(note).append(ET.Element("fermata", {"type": "upright"}))
+            most -= 1
+
+
+def _write(part: ET.Element, measure: ET.Element, held: "edits.Frame", one: confirm.Printed,
+           classes: Mapping[ruled.Key, str] | None = None) -> bool:
     """Write one bar as it is drawn; False, and nothing changed, where it is
     not one voice that fills the metre in one way."""
     page = one.page
@@ -235,6 +257,8 @@ def _write(part: ET.Element, measure: ET.Element, held: "edits.Frame", one: conf
     places = [(at, _height(h.clef, h.place)) for event, at, _long, _group in row
               for h in sorted(event.heads, key=lambda h: h.place)]
     old = iter(_old_of(bar, places))
+    held_over = sum(1 for slots_ in bar.voices.values() for slot in slots_
+                    if slot.rest for note in slot.notes if note.find("notations/fermata") is not None)
     slots, written = [], []
     graces = [note for slots_ in bar.voices.values() for slot in slots_ for note in slot.graces]
     for event, at, long, group in row:
@@ -275,6 +299,8 @@ def _write(part: ET.Element, measure: ET.Element, held: "edits.Frame", one: conf
         _tuplet(written[mine[0]][1][0], "start", above, not joined)
         _tuplet(written[mine[-1]][1][0], "stop", above, not joined)
     _beams(written)
+    if held_over and one.bar is not None:
+        _rest_fermatas(written, one, classes or {}, held_over)
     bar.voices = {MAIN: slots}
     if silent:
         rest = _rest(silent[0], OTHER)
@@ -309,7 +335,8 @@ def as_drawn(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.
     of = {one.indices[0]: one for one in printed if len(one.indices) == 1}
     was = {index: rhythm._say(rhythm._as_written(measure, 1, held.divisions))
            for index, (measure, held) in enumerate(zip(measures, edits.frames(part)))}
-    out = _clefs(part, measures, printed, ruled.classes_of(layers, boxes))
+    classes = ruled.classes_of(layers, boxes)
+    out = _clefs(part, measures, printed, classes)
     held = confirm.file_bars(part, 1)
     wrong: dict[int, str] = {}
     for index, one in sorted(of.items()):
@@ -321,11 +348,11 @@ def as_drawn(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.
     # Tried on a copy first: only a bar that agrees with the drawing when it is
     # written is written.
     trial = copy.deepcopy(part)
-    tried = [index for index in wrong if _one(trial, index, of[index])]
+    tried = [index for index in wrong if _one(trial, index, of[index], classes)]
     held = confirm.file_bars(trial, 1) if tried else []
     for index in tried:
         one = of[index]
-        if confirm.judge(one, held)[0] != confirm.AGREES or not _one(part, index, one):
+        if confirm.judge(one, held)[0] != confirm.AGREES or not _one(part, index, one, classes):
             continue
         cue = " (a cue: small notes, with the player's own rest)" if one.page.cue else ""
         out.append({"page": one.line.page, "part": part.get("id"), "staff": None, "measure": index,
@@ -340,9 +367,10 @@ _MAY_BE = ("a voice of rest", "the voices could not", "does not fill", "are not 
            "as long as its own value", "chord of two values", "counts no tuplet", "does not number")
 
 
-def _one(part: ET.Element, index: int, one: confirm.Printed) -> bool:
+def _one(part: ET.Element, index: int, one: confirm.Printed,
+         classes: Mapping[ruled.Key, str] | None = None) -> bool:
     held = edits.frames(part)[index]
-    return held.lines.get(1, 5) == 5 and _write(part, part.findall("measure")[index], held, one)
+    return held.lines.get(1, 5) == 5 and _write(part, part.findall("measure")[index], held, one, classes)
 
 
 def _clefs(part: ET.Element, measures: Sequence[ET.Element], printed: Sequence[confirm.Printed],
