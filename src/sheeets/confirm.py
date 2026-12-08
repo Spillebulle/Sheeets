@@ -1223,6 +1223,7 @@ class Note:
     small: bool = False
     roll: int = 0
     held: bool = False                      # tied to the note before
+    nodes: list = field(default_factory=list, compare=False, repr=False)    # its <note>s, head by head
 
 
 @dataclass
@@ -1316,6 +1317,7 @@ def file_bars(part: ET.Element, staff: int = 1) -> list[FileBar]:
             dots = len(child.findall("dot"))
             if child.find("chord") is not None and last is not None and rest is None:
                 last.heads.append(head)
+                last.nodes.append(child)
                 last.held = last.held or "stop" in ties
                 if (value, dots) != (last.value, last.dots) or not small and \
                         length != last.length:
@@ -1327,7 +1329,7 @@ def file_bars(part: ET.Element, staff: int = 1) -> list[FileBar]:
             last = Note(cursor, length, rest is not None, value, dots, ratio, actual,
                         [] if rest is not None else [head], stream,
                         rest is not None and rest.get("measure") == "yes", small, roll,
-                        "stop" in ties)
+                        "stop" in ties, [child])
             bar.notes.append(last)
             bar.keys.add(key)
             if small:
@@ -1521,6 +1523,96 @@ def hold(page: DrawnBar, held: FileBar, metre: tuple[int, int] | None) -> list[s
             for event, note in pairs if not note.rest and event.strokes != note.roll]
 
 
+def sounds_drawn(page: DrawnBar, held: FileBar, metre: tuple[int, int] | None
+                 ) -> list[tuple[Note, list[int], list[int | None]]]:
+    """Where the file's bar is the bar drawn but for what some of its heads
+    sound: each such note with what each of its heads sounds by the signs
+    drawn (the key drawn and the accidentals before it in the bar), and the
+    sign drawn on each head (None where it has none).  [] where
+    anything else differs, nothing does, or it cannot be said.
+
+    The drawing is the only witness: a head of the file is given the alter of
+    the head drawn at the same place, and the bar so altered must then agree
+    with the drawing in every other respect (`hold` says nothing of it).  A
+    note tied over a barline is never altered (`_one`), and the key drawn
+    must be the file's (`hold`), so a file whose key is another keeps its
+    notes and its doubt."""
+    big = [e for e in page.events if e.heads and not e.small]
+    notes = [n for n in held.notes if n.heads and not n.small]
+    if len(big) != len(notes):
+        return []
+    shape = lambda heads: sorted((p, c) for p, _a, c in heads)        # noqa: E731
+    drawn: dict[tuple, list[Event]] = defaultdict(list)
+    for event in sorted(big, key=lambda e: e.x):
+        drawn[tuple(shape((h.place, h.alter, h.clef) for h in event.heads))].append(event)
+    mine: dict[tuple, list[Note]] = defaultdict(list)
+    for note in sorted(notes, key=lambda n: (n.onset, n.stream)):
+        mine[tuple(shape(note.heads))].append(note)
+    if {k: len(v) for k, v in drawn.items()} != {k: len(v) for k, v in mine.items()}:
+        return []
+    changed, swap = [], {}
+    for where, events in drawn.items():
+        for event, note in zip(events, mine[where]):
+            places = [(p, c) for p, _a, c in note.heads]
+            if len(set(places)) != len(places) or any(a is None for _p, a, _c in note.heads):
+                return []
+            by_place = {(h.place, h.clef): h for h in event.heads}
+            alters = [by_place[(p, c)].alter for p, c in places]
+            if None in alters:
+                return []
+            if alters != [a for _p, a, _c in note.heads]:
+                if note.held or any(t.get("type") for n in note.nodes for t in n.findall("tie")):
+                    return []                # what a tie carries over is not changed here
+                changed.append((note, alters, [by_place[(p, c)].accidental for p, c in places]))
+                swap[id(note)] = replace(note, heads=[(p, a, c) for (p, _o, c), a in zip(note.heads, alters)])
+    if not changed:
+        return []
+    altered = replace(held, notes=[swap.get(id(n), n) for n in held.notes])
+    try:
+        if hold(page, altered, metre):
+            return []
+    except Unsure:
+        return []
+    return changed
+
+
+def sounds_apart(page: DrawnBar, held: FileBar) -> tuple[list[str], list[str]]:
+    """Where a bar could not be held against the drawing as a whole but its
+    heads stand at the places the file's notes do: what the drawing sounds
+    that the file does not, and the other way round, by name (C#5).  Empty
+    where the places differ, nothing sounds otherwise, a note is tied over a
+    barline (what it sounds is carried, not drawn), or the file's key is not
+    the key drawn (on a pitched staff)."""
+    big = [e for e in page.events if e.heads and not e.small]
+    notes = [n for n in held.notes if n.heads and not n.small]
+    drawn = Counter((h.place, h.alter, h.clef) for e in big for h in e.heads)
+    file = Counter(h for n in notes for h in n.heads)
+    if Counter((p, c) for p, _a, c in drawn.elements()) != Counter((p, c) for p, _a, c in file.elements()) \
+            or any(a is None or a == 99 for _p, a, _c in [*drawn, *file]):
+        return [], []
+    # A note tied from the bar before sounds what its tie carries: it and a
+    # head drawn at its place are left out of the count.
+    for note in notes:
+        for head, node in zip(note.heads, note.nodes):
+            if "stop" in {t.get("type") for t in node.findall("tie")}:
+                file[head] -= 1
+                at = next((h for h in drawn if h[0] == head[0] and h[2] == head[2] and drawn[h] > 0), None)
+                if at is None:
+                    return [], []
+                drawn[at] -= 1
+    drawn, file = +drawn, +file
+    if held.keys != {page.key} and any(c != "percussion" for _p, _a, c in file):
+        return [], []
+
+    def name(place: int, alter: int, clef: str) -> str:
+        middle = _MIDDLE.get(clef)
+        sign = {0: "", 1: "#", -1: "b", 2: "##", -2: "bb"}.get(alter, "?")
+        return "?" if middle is None else f"{_LETTERS[(middle + place) % 7]}{sign}{(middle + place) // 7}"
+
+    return ([name(*h) for h in sorted((drawn - file).elements())],
+            [name(*h) for h in sorted((file - drawn).elements())])
+
+
 def _as_stemless(notes: Sequence[Note]) -> list[Note]:
     """Whole notes that start together as one: they have no stem, and which
     voice each is in is nowhere on the page."""
@@ -1532,7 +1624,8 @@ def _as_stemless(notes: Sequence[Note]) -> list[Note]:
         if host is None:
             out.append(note)
         else:
-            out[host] = replace(out[host], heads=out[host].heads + note.heads)
+            out[host] = replace(out[host], heads=out[host].heads + note.heads,
+                                nodes=out[host].nodes + note.nodes)
     return out
 
 
