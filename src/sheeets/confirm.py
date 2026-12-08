@@ -230,6 +230,7 @@ def learn(layers: Mapping[int, vector.Layer],
             else:
                 continue
         signs.names[key] = sort
+    _font_names(layers, votes, signs)
     sizes: Counter = Counter()
     by_font: Counter = Counter()
     for layer in layers.values():
@@ -270,6 +271,61 @@ def learn(layers: Mapping[int, vector.Layer],
     if heights:
         signs.number_size = heights[len(heights) // 2]
     return signs
+
+
+# The sort of sign a music font's own name for a glyph says it is (`vector`'s
+# `Glyph.name`): LilyPond's names and the standard (SMuFL) ones, for the signs
+# a bar is read from.  Anything else the font names is not looked up.
+_GLYPHS = [(re.compile(p), sort) for p, sort in (
+    (r"noteheads\.[sud]2", "black"), (r"noteheads\.[sud]1", "half"), (r"noteheads\.[sud]0", "whole"),
+    (r"noteheadBlack$", "black"), (r"noteheadHalf$", "half"), (r"noteheadWhole$", "whole"),
+    (r"rests\.0o?$", "rest_whole"), (r"rests\.1o?$", "rest_half"), (r"rests\.2$", "rest_quarter"),
+    (r"rests\.3$", "rest_eighth"), (r"rests\.4$", "rest_16th"), (r"rests\.5$", "rest_32nd"),
+    (r"rests\.6$", "rest_64th"),
+    (r"restWhole$", "rest_whole"), (r"restHalf$", "rest_half"), (r"restQuarter$", "rest_quarter"),
+    (r"rest8th$", "rest_eighth"), (r"rest16th$", "rest_16th"), (r"rest32nd$", "rest_32nd"),
+    (r"rest64th$", "rest_64th"),
+    (r"dots\.dot$", "dot"), (r"augmentationDot$", "dot"),
+    (r"accidentals\.sharp$", "accid_sharp"), (r"accidentals\.flat$", "accid_flat"),
+    (r"accidentals\.natural$", "accid_natural"),
+    (r"accidentalSharp$", "accid_sharp"), (r"accidentalFlat$", "accid_flat"),
+    (r"accidentalNatural$", "accid_natural"),
+)]
+
+
+def _glyph_sort(name: str) -> str | None:
+    return next((sort for pattern, sort in _GLYPHS if pattern.match(name)), None)
+
+
+def _font_names(layers: Mapping[int, vector.Layer], votes: Mapping[Key, Counter], signs: Signs) -> None:
+    """Name a character the vote left unnamed only because it is seen too
+    seldom, by the name its font gives it, where the detector boxed it at
+    least once and every box it stands in is that sort of sign.  A half rest
+    seen twice and a quarter rest seen once stopped two bars of an engraved
+    vibraphone piece being read; a dot seen once, a snare piece's.  The font
+    alone is not enough: nothing is named that the detector never saw.  A digit
+    of a text font is a tuplet's number where every box it stands in is one
+    (a 6 printed once)."""
+    def detected(name: str) -> str:
+        if name.startswith("note_"):
+            return {"note_half": "half", "note_whole": "whole"}.get(name, "black")
+        return _sort(name)
+
+    names: dict[Key, set[str]] = defaultdict(set)
+    for layer in layers.values():
+        for mark in layer.marks:
+            names[mark.key].add(mark.name)
+    music = {key[0] for key, name in signs.names.items() if name in ("black", "half", "whole")}
+    for key, counted in votes.items():
+        seen = {detected(name) for name, n in counted.items() if name is not None and n}
+        if key in signs.names or not seen:
+            continue
+        mine = names.get(key, set())
+        sort = _glyph_sort(next(iter(mine))) if len(mine) == 1 else None
+        if sort is None and 48 <= key[1] <= 57 and key[0] not in music:
+            sort = "number"
+        if sort is not None and seen == {sort}:
+            signs.names[key] = sort
 
 
 _PATH = re.compile(r"[MLHVCSQTAZmlhvcsqtaz]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
@@ -1828,9 +1884,10 @@ def _share(layer: vector.Layer, lines: Sequence[ruled.Line], count: int, signs: 
 
 
 def read(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.Layer],
-         boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]]) -> dict[int, list[Printed]]:
+         boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]], every: bool = False
+         ) -> dict[int, list[Printed]]:
     """Staff of the file (from 0) -> every bar the drawn pages print on it
-    that is given to a measure of the file."""
+    that is given to a measure of the file; with `every`, those given none too."""
     staves = witness._staves(tree)
     if not staves or not layers:
         return {}
@@ -1882,8 +1939,10 @@ def read(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.Laye
                             and m.font in signs.fonts for m in marks):
                         one.count = 0
                         one.why = "notes are drawn under the count of a rest"
-                    if one.indices:
-                        before = out[row][-1] if out[row] else None
+                    if every and not one.indices:
+                        out[row].append(one)
+                    elif one.indices:
+                        before = next((o for o in reversed(out[row]) if o.indices), None)
                         if before is not None and before.indices[-1] + 1 == one.indices[0]                                 and not one.why and not before.why:
                             _tied(one, before, layer)
                         out[row].append(one)

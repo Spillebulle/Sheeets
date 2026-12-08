@@ -49,6 +49,24 @@ def test_a_bar_that_has_other_notes_than_the_page_is_written_as_drawn():
     assert held(page, tree)[1].what == confirm.AGREES
 
 
+def test_a_dynamic_that_fell_inside_a_note_written_again_goes_to_that_note():
+    """The owner's second part, bar 598: its "p" was hung at a time the
+    reading's plain eighths gave it, inside a note once the bar was written
+    with its triplets.  Written there it stood behind a <backup>, which reads
+    as a second voice, and the bar as drawn was not confirmed and put back."""
+    import xml.etree.ElementTree as ET
+
+    tree = a_file(b1=[("G4", "eighth", {}), ("A4", "quarter", dict(dot=1)), ("D5", "half", {})])
+    measure = tree.getroot().findall("part/measure")[1]
+    direction = ET.fromstring("<direction><direction-type><dynamics><p/></dynamics></direction-type></direction>")
+    measure.insert(list(measure).index(measure.findall("note")[1]), direction)    # at beat 1.5
+    found = write(a_page(), tree)
+    assert [d["measure"] for d in found] == [1]
+    children = [c.tag for c in tree.getroot().findall("part/measure")[1]]
+    assert "backup" not in children and "forward" not in children
+    assert children.index("direction") < children.index("note")       # with the first quarter
+
+
 def test_a_file_the_page_agrees_with_is_not_touched():
     tree = a_file()
     assert write(a_page(), tree) == []
@@ -151,6 +169,90 @@ def test_a_staff_of_two_is_written_as_drawn_and_the_other_staff_is_left_as_it_wa
     below = [n for n in notes if n.findtext("staff") == "2"]
     assert [(n.findtext("pitch/step"), n.findtext("type"), n.findtext("voice")) for n in below] == [
         ("G", "quarter", "5"), (None, "eighth", "5"), ("A", "half", "5")]
+
+
+def two_voices(page, x, y):
+    """Stems up: four quarters on D5.  Stems down: F4, F4, a quarter rest
+    under the middle line, F4.  As a drum-kit part draws its hands and its feet."""
+    from drawn_page import SPACE
+    from test_confirm import height
+
+    from sheeets import vector
+
+    for k in range(4):
+        page.chord(x + 50 * k, y, ["D5"])
+        if k == 2:
+            page.rested(x + 50 * k, y + 2 * SPACE)
+            continue
+        at = y - height("F4") * SPACE / 2
+        page.glyph("Music", 207, x + 50 * k, at)
+        page.boxes.append(("note_quarter", [x + 50 * k, at - 7, x + 50 * k + 16, at + 7]))
+        page.layer.strokes.append(vector.Stroke(x + 50 * k + 1, at, x + 50 * k + 1, at + 3.2 * SPACE, 1.0))
+
+
+def two_voice_file(lower):
+    """The bar as a file of two voices; `lower` the second voice's notes."""
+    import xml.etree.ElementTree as ET
+
+    from test_confirm import DIVISIONS, bar_of
+
+    def voiced(notes, voice):
+        out = ET.fromstring(f"<m>{bar_of(notes)}</m>")
+        for note in out:
+            note.find("voice").text = voice
+        return "".join(ET.tostring(n, encoding="unicode") for n in out)
+
+    upper = [("D5", "quarter", {})] * 4
+    tree = a_file()
+    measure = tree.getroot().findall("part/measure")[1]
+    for note in measure.findall("note"):
+        measure.remove(note)
+    for node in ET.fromstring(f"<m>{voiced(upper, '1')}<backup><duration>{4 * DIVISIONS}</duration></backup>"
+                              f"{voiced(lower, '2')}</m>"):
+        measure.append(node)
+    return tree
+
+
+def test_a_head_lost_from_the_lower_voice_is_written_as_drawn():
+    """A head lost from a second voice (the feet of a drum kit, stems down
+    under the hands' stems up) left the bar as the first engine read it:
+    `confirm.lay` fits one voice, and two at one time are closer than any
+    one voice's notes.  Now the stems up and the rests over the middle line
+    are one voice, the stems down and the rests under it the other, each
+    laid alone, and the bar is written only where it then agrees with the
+    drawing.  Measured in `NOTES.md`, "A fourth reading round"."""
+    page = Drawn()
+    page.staff_of(mixed, two_voices, known)
+    page.staff_of(known, known, known)
+    page.staff_of(fours, mixed, known)
+    full = [("F4", "quarter", {}), ("F4", "quarter", {}), (None, "quarter", {}), ("F4", "quarter", {})]
+    assert write(page, two_voice_file(full)) == []           # as drawn: not touched
+    tree = two_voice_file([("F4", "quarter", {}), ("F4", "half", {}), ("F4", "quarter", {})])
+    found = write(page, tree)
+    assert [d["measure"] for d in found] == [1] and "two voices" in found[0]["detail"]
+    notes = tree.getroot().findall("part/measure")[1].findall("note")
+    assert [(n.findtext("pitch/step"), n.findtext("type"), n.findtext("voice")) for n in notes] == [
+        ("D", "quarter", "1")] * 4 + [("F", "quarter", "2"), ("F", "quarter", "2"), (None, "quarter", "2"),
+                                      ("F", "quarter", "2")]
+    assert held(page, tree)[1].what == confirm.AGREES
+
+
+def test_two_voices_are_not_written_where_a_rest_stands_at_the_middle_line():
+    """Which voice a rest at the middle line is in is not drawn: the bar is left."""
+    from drawn_page import SPACE
+
+    def middle_rest(page, x, y):
+        two_voices(page, x, y)
+        page.layer.marks[:] = [m for m in page.layer.marks if not (m.code == 305 and m.y == y + 2 * SPACE)]
+        page.layer.glyphs[:] = [m for m in page.layer.glyphs if not (m.code == 305 and m.y == y + 2 * SPACE)]
+        page.rested(x + 100, y)
+
+    page = Drawn()
+    page.staff_of(mixed, middle_rest, known)
+    page.staff_of(known, known, known)
+    page.staff_of(fours, mixed, known)
+    tree = two_voice_file([("F4", "quarter", {}), ("F4", "half", {}), ("F4", "quarter", {})])
+    assert write(page, tree) == []
 
 
 def test_where_only_the_clef_was_wrong_the_notes_stay_as_they_are():

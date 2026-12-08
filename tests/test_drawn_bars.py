@@ -218,6 +218,62 @@ def test_two_printed_bars_the_file_ran_into_one_are_cut_at_the_barline():
     assert now[2].get("id").startswith(witness.PUT_IN) and not now[1].get("id")
 
 
+@pytest.mark.parametrize("sure", [True, False])
+def test_two_printed_bars_whose_first_engine_values_do_not_fill_them_are_cut_only_where_the_drawing_is_sure(
+        monkeypatch, sure):
+    """The owner's second part, bars 598-599: a bar of drags inside three
+    triplets and a bar of rests in 6/4, run into one bar of 17/4.  The first
+    engine's values filled neither printed bar (its triplets counted as plain
+    eighths, a dotted rest read with two dots), so nothing was cut.  Now they
+    are cut where the page's own drawing reads both bars whole and each
+    fills its metre (`_sure_of`), the notes at the first engine's values with
+    no tuplet, to be written as drawn after (`drawn_whole`).  Where it is not
+    sure, nothing is cut and the doubt says so."""
+    page = Page()
+    y = page.line(0, [4, 3, ["eighth"] * 3, 4], first=(4, 4))
+    page.metre(LEFT + WIDE + 20, y, 3, 4)
+    page.metre(LEFT + 2 * WIDE + 20, y, 2, 8)                 # three eighths: a triplet, drawn
+    page.metre(LEFT + 3 * WIDE + 20, y, 4, 4)
+    page.line(1, [4], number=5)
+    page.line(2, [4], number=6)
+    heads = [k for k, t in enumerate(page.tokens) if t["cls"]["v"] == "measure"]
+    del page.tokens[heads[2] - 1:heads[2] + 1]
+    triplet = note("eighth").replace("</type>", "</type><time-modification><actual-notes>3</actual-notes>"
+                                     "<normal-notes>2</normal-notes></time-modification>")
+    tree = score([FOUR, note() * 3 + triplet * 3, FOUR], [FOUR], [FOUR])
+    monkeypatch.setattr(drawn_bars, "_sure_of", lambda *args: sure)
+    written = write(page, tree)
+    now = measures(tree)
+    if not sure:
+        assert len(now) == 5 and not said(written, drawn_bars.CUT)
+        assert any("not cut" in d["detail"] for d in written.doubts)
+        return
+    assert [values(m) for m in now[1:3]] == [["quarter"] * 3, ["eighth"] * 3]
+    assert not list(now[2].iter("time-modification"))
+    (cut,) = said(written, drawn_bars.CUT)
+    assert "written as drawn" in cut["detail"]
+
+
+def test_a_fermata_the_file_s_rest_carried_goes_to_the_rest_written_anew_under_one():
+    """The owner's second part, bar 599: the fermata written on a rest of the
+    bar it had been run into went with that rest when the bar was cut, and
+    the rests written anew had none.  Now each goes on a rest drawn under a
+    fermata, no more of them than the file's rests carried."""
+    from sheeets import ruled
+
+    rest_glyph = lambda x: vector.Glyph("M", 1, x, 0.0, 40.0, x + 10)       # noqa: E731
+    fermata = vector.Glyph("M", 2, 52.0, -40.0, 40.0, 70.0)
+    line = ruled.Line(page=1, y=0.0, space=14.0, x0=0.0, x1=500.0)
+    bar = ruled.Bar(0.0, 300.0, glyphs=[rest_glyph(10.0), rest_glyph(55.0), rest_glyph(120.0), fermata,
+                                        vector.Glyph("M", 2, 115.0, -40.0, 40.0, 133.0)])
+    placed = drawn_bars.Placed(line, bar, 1, 0)
+    columns = [drawn_bars.Event([], "quarter", 0, rest=True, glyphs=[g]) for g in bar.glyphs[:3]]
+    measure = ET.fromstring("<measure>" + "<note><rest/><duration>4</duration></note>" * 3 + "</measure>")
+    left = drawn_bars._rest_fermatas(measure, columns, placed, {("M", 2): "fermata"}, 1)
+    assert left == 0
+    assert [n.find("notations/fermata") is not None for n in measure.findall("note")] == [False, True, False]
+
+
 def test_two_printed_rests_the_file_ran_into_one_bar_are_cut_with_their_counts():
     """The owner's second percussion part: a rest of 2 bars, a change to 3/4
     and a rest of 3, which the first engine wrote as one bar of rest.  The

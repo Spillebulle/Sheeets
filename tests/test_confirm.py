@@ -522,6 +522,41 @@ def test_a_character_seen_too_seldom_to_vote_on_takes_the_name_of_the_same_shape
     assert ("Music", 14) not in signs.names                        # a shape nobody named
 
 
+def test_a_character_seen_too_seldom_to_vote_on_takes_the_name_its_font_gives_it():
+    """LilyPond's music font names its characters ("rests.1", "dots.dot")
+    though it gives them no code.  A half rest seen twice and a quarter rest
+    seen once (an engraved vibraphone piece) and a dot seen once (a snare
+    piece) were too few for the vote, and every bar they stood in was left
+    unread.  The font's name is taken only where the detector boxed the
+    character at least once and every box was that sort of sign; a digit of
+    a text font only where every box was a tuplet's number (a 6 printed once)."""
+    from collections import Counter
+    from types import SimpleNamespace
+
+    from sheeets import vector
+
+    def mark(code, name, font="Emmentaler-20"):
+        return vector.Glyph(font, code, 0.0, 0.0, 20.0, 5.0, name=name)
+
+    layer = SimpleNamespace(marks=[mark(1, "rests.1"), mark(2, "rests.2"), mark(3, "dots.dot"),
+                                   mark(4, "rests.2"), mark(5, "rests.3"), mark(6, "glyph6"),
+                                   mark(54, "", "C059-Italic"), mark(55, "", "C059-Italic"),
+                                   mark(9, "noteheads.s2")])
+    votes = {("Emmentaler-20", 1): Counter({"rest_half": 2}),
+             ("Emmentaler-20", 2): Counter({"rest_quarter": 1, None: 3}),
+             ("Emmentaler-20", 3): Counter({"dots_1": 1}),
+             ("Emmentaler-20", 4): Counter({None: 2}),                       # never boxed
+             ("Emmentaler-20", 5): Counter({"rest_quarter": 1}),             # boxed as another rest
+             ("Emmentaler-20", 6): Counter({"rest_half": 1}),                # the font names it nothing known
+             ("C059-Italic", 54): Counter({"tupletNum": 1}),
+             ("C059-Italic", 55): Counter({"tupletNum": 1, "dynam_f": 1})}
+    signs = confirm.Signs(names={("Emmentaler-20", 9): "black"})
+    confirm._font_names({1: layer}, votes, signs)
+    assert signs.names == {("Emmentaler-20", 9): "black", ("Emmentaler-20", 1): "rest_half",
+                           ("Emmentaler-20", 2): "rest_quarter", ("Emmentaler-20", 3): "dot",
+                           ("C059-Italic", 54): "number"}
+
+
 
 # ------------------------------------------------------- tuplets in `lay`
 
