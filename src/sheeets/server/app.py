@@ -34,7 +34,7 @@ from pydantic import BaseModel
 from .. import __version__, decisions, dropped_bars, instruments
 from ..review import numbered
 from ..review import order as reading_order
-from . import auth, choices, details, editing, evidence, importer, jobs, measuring, offers, render
+from . import auth, choices, details, duplicate, editing, evidence, importer, jobs, measuring, offers, render
 from . import events as events_routes
 from . import feedback as feedback_routes
 from . import viewer as viewer_routes
@@ -98,6 +98,11 @@ class FrontRead(BaseModel):
 # What the upload form's `read` says: "1" the music, "0" nothing (keep the
 # original), "front" only the words round the music.
 READ_CHOICES = {"1": "full", "full": "full", "0": None, "keep": None, "front": "front"}
+
+
+class Duplicate(BaseModel):
+    markings: bool = False                   # copy the markings drawn on it too
+    id: str | None = None                    # the copy's, chosen by the device: sent twice it is one copy
 
 
 class Failure(BaseModel):
@@ -243,6 +248,7 @@ def create_app(settings: Settings) -> FastAPI:
                                   "ORDER BY created", (row["id"],)).fetchall()
             begun = db.execute("SELECT provenance_json FROM versions WHERE piece_id = ? ORDER BY created LIMIT 1",
                                (row["id"],)).fetchone()
+            drawn = duplicate.live_markings(db, row["id"])
         begun = json.loads(begun[0]) if begun else {}
         return {
             "id": row["id"], "title": row["title"], "created": row["created"],
@@ -254,6 +260,8 @@ def create_app(settings: Settings) -> FastAPI:
             # how a piece with no scan came to be
             "origin": "part" if begun.get("part_of") else "written" if begun.get("written") else "import",
             "job": job.as_dict() if job else None,
+            # the markings on it now: whether a copy asks about them
+            "markings": drawn,
         }
 
     def cached(version_id: str, kind: str, page: int, width: int, make) -> bytes:
@@ -486,6 +494,29 @@ def create_app(settings: Settings) -> FastAPI:
             # Under the same write lock as every insert that names a blob, so a
             # file cannot be taken from under an upload arriving now.
             store.forget_unused(db, shas)
+
+    @app.post("/api/pieces/{piece_id}/duplicate")
+    def duplicate_piece(piece_id: str, body: Duplicate | None = None,
+                        device: auth.Device = Depends(require_device)):
+        """A new piece, "<title> (copy)", with the same originals, every
+        version with its doubts and answers, and the details; the markings
+        only with `markings`.  In no set list.  `duplicate.py` says what is
+        copied and why."""
+        body = body or Duplicate()
+        piece_row(device, piece_id)
+        if body.id is not None and not PIECE_ID.match(body.id):
+            raise HTTPException(422, "That is not an id a piece can have.")
+        fresh = body.id or store.new_id()
+        with store.db() as db:
+            taken = db.execute("SELECT account_id FROM pieces WHERE id = ?", (fresh,)).fetchone()
+            if taken is not None and taken["account_id"] != device.account_id:
+                raise HTTPException(409, "That id is taken.")
+            if taken is None:
+                duplicate.copy_piece(db, piece_id, fresh, device.id, body.markings, store)
+        made = piece_row(device, fresh)
+        if made["current_version_id"]:
+            drawings.ahead(made["current_version_id"])
+        return {**describe_piece(made), "scan_pages": scan_count(fresh)}
 
     @app.get("/api/pieces/{piece_id}/scan/{page}.png")
     def scan_page(piece_id: str, page: int, width: int = 1600,

@@ -611,7 +611,8 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         out = {}
         for row in rows:
             said = json.loads(row["provenance_json"])
-            if said.get("part_of") == piece_id and not said.get("edited"):
+            # (a copy of a part is a piece of its own: `duplicate.copy_piece`)
+            if said.get("part_of") == piece_id and not said.get("edited") and not said.get("copied_from"):
                 out[said.get("part")] = (row["piece_id"], row["musicxml_sha"])
         return out
 
