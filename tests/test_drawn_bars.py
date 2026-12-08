@@ -10,7 +10,7 @@ import copy
 from xml.etree import ElementTree as ET
 
 import pytest
-from drawn_page import DOWN, LEFT, TOP, WIDE, Page
+from drawn_page import DOWN, LEFT, SPACE, TOP, WIDE, Page
 
 from sheeets import drawn_bars, dropped_bars, two_engines, vector, witness
 from sheeets.transcribe import Doubt, PageRead, TranscribeResult
@@ -151,6 +151,25 @@ def test_a_rest_the_file_has_no_bar_for_is_put_in_and_the_line_break_moves_to_it
     assert now[2].find("print") is not None and now[5].find("print") is None
     assert all(m.get("id", "").startswith(witness.PUT_IN) for m in now[2:5])
     assert len(said(written, drawn_bars.PUT_IN)) == 1
+
+
+def test_a_rehearsal_mark_over_the_head_of_a_line_goes_to_the_bar_put_in_there():
+    """The owner's second part: mark 26 is drawn over the head of a line whose
+    first bar, a rest, the file lacked; it was put on the bar after, and
+    stayed there when the rest was put in."""
+    page = Page()
+    page.line(0, [4, 4], first=(4, 4))
+    y = page.line(1, [("thick", 3), 4], number=3, unread=(0,))
+    page.line(2, [4], number=7)
+    top = y - 2 * SPACE - 100       # clear of the bar number
+    page.layer.boxes.append(vector.Box(LEFT - 10, top, LEFT + 20, top + 30))
+    page.glyph("Text", ord("C"), LEFT - 4, top + 24, 24.0, 12.0)
+    marked = '<direction placement="above"><direction-type><rehearsal>C</rehearsal></direction-type></direction>'
+    tree = score([FOUR, FOUR], [marked + FOUR], [FOUR])
+    write(page, tree)
+    now = measures(tree)
+    assert [r.text for r in now[2].iter("rehearsal")] == ["C"]
+    assert not list(now[5].iter("rehearsal"))
 
 
 def test_a_bar_with_notes_in_it_that_no_reading_has_is_said_and_not_written():
@@ -444,3 +463,16 @@ def test_a_time_signature_doubt_is_answered_and_one_of_a_key_is_not(hooked, tmp_
               Doubt("printed-signature", "the file changes the key here", page=1)]
     _main, out = hooked(page, tree, doubts, tmp_path)
     assert out[0].resolved and not out[1].resolved
+
+
+def test_a_bar_put_in_at_the_head_of_a_line_keeps_the_line_apart_from_the_one_before():
+    """The owner's second part: a rest put in at the head of a line carried its
+    break, and since a bar put in is not among the printed bars, the line was
+    joined to the line before; no bar of either was given its measure, and
+    five let-rings and a pedal line went unread there."""
+    tree = score([FOUR, FOUR], [rest(), FOUR, FOUR])
+    measures(tree)[2].set("id", "not-read-1")
+    part = tree.getroot().find("part")
+    printed = witness.printed_bars(part, 0, 5)
+    assert 2 not in printed
+    assert drawn_bars._file_lines(part, printed) == [[0, 1], [3, 4]]
