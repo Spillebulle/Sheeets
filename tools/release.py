@@ -3,11 +3,15 @@
     python tools/release.py --beta 0.6.3-beta.2              all of it, onto the test server
     python tools/release.py --tag sheeets:fasttest           build and smoke-test only, deploy nothing
     python tools/release.py --tag sheeets:fasttest --host 6  the same on lin-fridge-01
+    python tools/release.py --beta 0.6.3-beta.2 --no-gpu     leave the GPU worker on fridge as it is
 
 It asks nothing and pushes nothing: no git push, no tag, no GitHub release.
 Deploying (Portainer stack 60) happens only for the tag the stack runs,
 `sheeets:latest` on pancake, after the smoke test said every test ran and
-passed, and only while the server is reading nothing.  The beta APK is built
+passed, and only while the server is reading nothing.  The GPU worker on
+lin-fridge-01 (`sheeets:gpu`, stack 61) is built, smoke-tested on its card and
+updated after it, the same way: without it, pieces it reads would still be
+read by the code before the release.  The beta APK is built
 from the committed code (`beta.sh` archives HEAD) on this PC while the image
 is built and tested on the server, so the two waits overlap.
 
@@ -37,6 +41,10 @@ HOMELAB = Path.home() / ".claude" / "skills" / "homelab" / "scripts" / "homelab.
 BETA = Path("E:/sheeets-android/beta.sh")
 LIVE = "https://sheeets.blarrowtv.com"
 STACK, LIVE_TAG, LIVE_HOST = 60, "sheeets:latest", 2
+# The GPU worker (docker/README.md, "A GPU worker"): fridge cannot reach Canonical's package servers.
+GPU_STACK, GPU_TAG, GPU_HOST = 61, "sheeets:gpu", 6
+GPU_ARGS = ["TORCH_INDEX=cu132", "TORCH_PACKAGES=torch==2.15.0 torchvision==0.29.2",
+            "APT_MIRROR=http://mirrors.edge.kernel.org/ubuntu"]
 PASSED = "smoke: all checks passed"
 
 started = time.time()
@@ -143,6 +151,26 @@ def server_half(args, logs: Path, deploy: bool) -> None:
             f"{len(seen & want)} of this build's {len(want)} assets")
 
 
+def gpu_half(logs: Path) -> None:
+    py = sys.executable
+    build = [py, "docker/remote.py", "build", str(GPU_HOST), GPU_TAG, *GPU_ARGS]
+    show = lambda line: re.match(r"context |built in|\d+ steps taken|ERROR", line) is not None
+    try:
+        step("gpu image", build, logs, show=show)
+    except Failed:
+        # Portainer's build stream can drop (WinError 10054); built again from the cache in about a minute.
+        step("gpu image again", build, logs, show=show)
+    out = step("gpu smoke", [py, "docker/remote.py", "run", str(GPU_HOST), GPU_TAG, "--gpu", "--", "sheeets-smoke"], logs,
+               show=lambda line: re.search(r"^(MISSING|FAILED|unit tests:|smoke:)|\d+ passed", line) is not None)
+    if PASSED not in out or "all passed, none skipped" not in out:
+        checked("gpu smoke verdict", 0, False, "the GPU smoke test exited 0 but did not say every test ran and passed")
+    health = json.loads(fetch("/api/health"))
+    checked("gpu idle", 0, health.get("running", 1) == 0,
+            f"the server is reading {health.get('running')} piece(s); update the GPU worker later" if health.get("running")
+            else "the server is reading nothing")
+    step("gpu deploy", homelab("stack-up", str(GPU_STACK)), logs, show=lambda line: True)
+
+
 def apk_half(args, logs: Path) -> Path:
     bash = r"C:\Program Files\Git\bin\bash.exe" if Path(r"C:\Program Files\Git\bin\bash.exe").is_file() else "bash"
     out = logs / "apk"
@@ -162,6 +190,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--beta", help="also build, upload and offer this beta APK, e.g. 0.6.3-beta.2")
     parser.add_argument("--no-deploy", action="store_true", help="build and test the image, change nothing live")
     parser.add_argument("--no-web", action="store_true", help="use the web interface as last built")
+    parser.add_argument("--no-gpu", action="store_true", help="leave the GPU worker on fridge as it is")
     args = parser.parse_args(argv)
     deploy = not args.no_deploy and args.tag == LIVE_TAG and args.host == LIVE_HOST
     if args.beta and not deploy:
@@ -187,6 +216,8 @@ def main(argv: list[str]) -> int:
             side.start()
         try:
             server_half(args, logs, deploy)
+            if deploy and not args.no_gpu:
+                gpu_half(logs)
         finally:
             if side:
                 side.join()

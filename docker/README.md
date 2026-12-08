@@ -111,6 +111,8 @@ python docker/remote.py run 6 sheeets:gpu --gpu -- sheeets-smoke
 ```
 
 `APT_MIRROR` is there because fridge cannot reach Canonical's package servers.
+`tools/release.py` does this after it deploys pancake (`--no-gpu` leaves the
+worker as it is), and retries the build once if Portainer's stream drops.
 The stack is `docker/compose.gpu.yaml` (Portainer stack `sheeets-gpu`), with
 its own token from `sheeets add-worker --label fridge-gpu` on the server.
 
