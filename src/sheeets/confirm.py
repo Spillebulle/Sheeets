@@ -1643,9 +1643,24 @@ def _given(lines: Sequence[ruled.Line], held: Sequence[FileBar], part: ET.Elemen
     if whole:
         return whole
     rows = _file_lines(part, span.first_measure, span.measures)
-    if len(rows) != len(lines):
-        return {}
     out = {}
+    if len(rows) != len(lines):
+        # A line whose staff was not found (words close over it, on an
+        # engraved snare piece) put every line of the page out of step.
+        # A line is still the file's line that starts at the number printed
+        # at its head, where the next line's printed number says it holds
+        # the bars drawn on it, and the file's line holds them too.
+        found = part.findall("measure")
+        starts = {found[row[0]].get("number"): row for row in rows}
+        for k, line in enumerate(lines):
+            row = starts.get(str(line.number)) if line.number is not None else None
+            after = lines[k + 1].number if k + 1 < len(lines) else None
+            if row is None or any(bar.count is None for bar in line.bars) or (
+                    after is not None and after != line.number + sum(bar.count for bar in line.bars)) \
+                    or after is None and k + 1 < len(lines):
+                continue
+            out.update(lay(line.bars, row))
+        return out
     for line, row in zip(lines, rows):
         out.update(lay(line.bars, row) or _ends(line.bars, row, held))
     return out
