@@ -273,17 +273,24 @@
     const layer = current;
     const work = () => { if (!gone && current === layer && !layer.geo) measure(layer); };
     if (typeof requestIdleCallback !== "function") { const t = setTimeout(work, 500); return () => clearTimeout(t); }
-    // Not before the pages have stood still a while: the desk's page follows
-    // the stand's, and measured unrendered it is laid out for the purpose.
-    // In the first idle moment that fell inside the turn's own frames (turn
-    // median 59 ms against 28-30); after 1.2 s, with turns 1.5 s apart, a
-    // 135 ms block fell inside the next turn (tablet, 2026-12-08).  A player
-    // reads a page for longer than 3 s.  Not measured ahead at all, the first
-    // entry into Edit was 146 ms slower than the next (PC at x6), the cost
-    // this measuring was made to take away.
-    let id = 0;
-    const wait = setTimeout(() => { id = requestIdleCallback(work, { timeout: 3000 }); }, 3000);
-    return () => { clearTimeout(wait); if (id) cancelIdleCallback(id); };
+    // Not before the reader has left the stand alone for 3 s, counted from
+    // their last key, touch or wheel: measured unrendered, the desk's page is
+    // laid out for it, a 135-143 ms block on the tablet.  In the first idle
+    // moment it fell inside the turn's own frames (turn median 59 ms against
+    // 28-30); 1.2 s and then 3 s after the desk's last drawing, it fell on a
+    // later turn, since the desk does not take a new drawing at every turn
+    // (2026-12-08).  Not measured ahead at all, the first entry into Edit was
+    // 146 ms slower than the next (PC at x6), the cost this was made to take away.
+    let id = 0, t: ReturnType<typeof setTimeout> | undefined;
+    const go = () => { id = requestIdleCallback(work, { timeout: 3000 }); };
+    const wait = () => { clearTimeout(t); if (id) { cancelIdleCallback(id); id = 0; } t = setTimeout(go, 3000); };
+    const touched = { capture: true, passive: true } as const;
+    for (const kind of ["keydown", "pointerdown", "wheel"]) addEventListener(kind, wait, touched);
+    wait();
+    return () => {
+      for (const kind of ["keydown", "pointerdown", "wheel"]) removeEventListener(kind, wait, touched);
+      clearTimeout(t); if (id) cancelIdleCallback(id);
+    };
   });
   function placesNow() {
     if (!current || current.kind !== "dom") return;
