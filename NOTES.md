@@ -13571,6 +13571,14 @@ presses, each build run twice).
   63. The part's 86 is a run where the first layout never came: the run
   presses every 450 ms from the open, which a player reading the page does
   not.
+- *Found by a review of the night's changes* (beta.37): the markings'
+  canvas was not the `.marks` overlay that Check hides
+  (`.stage.check :global(.marks)`), so Play's markings stood over the
+  reading in Check (beta.36 on the tablet: 3 canvases shown in Check, 0 now);
+  and a scan pinched closer in Play kept its markings as a 1x picture,
+  stretched (PageStack never hands ScanLeaf `closer`), now SVG once the zoom
+  has rested, as a drawn page's are. No walk has markings on a piece in
+  Check; checked on the tablet's stress part.
 - *The GPU worker is not in `release.py`.* It updates pancake only; fridge's
   `sheeets:gpu` (stack 61) was rebuilt by hand the same morning (the command
   in `docker/README.md`, smoke 2,210 passed, `stack-up 61`).
