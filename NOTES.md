@@ -13551,6 +13551,26 @@ presses, each build run twice).
   desk's page (about 9 ms on the score, forced where Edit's scroll placement
   reads the page's size): the layout every turn used to pay is now paid
   there, once.
+- *Staff boxes read off the drawing's text* (9d10223). With turns 1.5 s
+  apart the tablet spent 126-144 ms, about 240 ms after every turn, laying
+  the page a turn brought into reach out aside to find its staves for the
+  markings (`Page.staffBoxes`); the measuring run, pressing every 450 ms,
+  mostly missed it. `stack.svgBoxes` (Check's and the server's own reading
+  of a drawing) gives the same boxes within 0.0006 page widths on ten pages
+  of the stress part (a one-line staff keeps the five lines' height round its
+  line, and `marks.band` places a marking the same either way): 2-38 ms.
+- *The desk's page laid out ahead, and when.* Measuring it lays it out, and
+  the layout ahead is what keeps an entry into Edit quick: measured ahead
+  (beta.32) mode 45-55 ms, seldom measured ahead (beta.34, 3 s after the last
+  input) 94-96. The first layout is from nothing, 135-143 ms on the tablet;
+  1.2 s or 3 s after the desk's own last drawing it fell on a turn (the desk
+  does not take a new drawing at every turn). Now (beta.35): the first
+  waits for 3 s without key, touch or wheel; later ones (about 13 ms) run
+  120 ms after a new drawing's frame. beta.35, two runs: turn part 31 and 25,
+  score 23 and 23 (p95 49-67, from 65-173); mode part 86 and 52, score 70 and
+  63. The part's 86 is a run where the first layout never came: the run
+  presses every 450 ms from the open, which a player reading the page does
+  not.
 - *The GPU worker is not in `release.py`.* It updates pancake only; fridge's
   `sheeets:gpu` (stack 61) was rebuilt by hand the same morning (the command
   in `docker/README.md`, smoke 2,210 passed, `stack-up 61`).
