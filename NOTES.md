@@ -14770,3 +14770,120 @@ pages of the cut-short run nothing of this round was written or said.
 - glockenspiel-03's bars 7 (a clef the drawing is not sure of) and 31 (a key
   signature it could not read), and xylophone-02's bar 24.
 
+
+## A sixth reading round: pages of rests from a notation program (2026-12-08)
+
+The owner sent five parts no rule had seen ("the owner's new parts", here new
+parts A-E: A a timpani part, B and C two percussion parts of the same piece,
+all three drawn by one notation program and printed to PDF by a browser; D a
+percussion part and E a timpani part of a piece by another publisher, drawn
+by another program and printed the same way). All five PDFs are drawn, no
+picture over any page. The owner's goal for the round: "the goal is permanent
+ingest improvement, not per part fixes"; a fix may help one part only if it is
+a rule for a kind of mistake other parts will meet.
+
+**How it was measured.** As rounds 4 and 5: the 45 tuning pieces
+(`dev45-rr5`) and the 38 unseen ones (`h4-new3`), clean, read as the server
+reads (`--alone`) and with both engines, on copies of their caches; and the
+owner's parts read locally from their original PDFs the way the worker reads
+them (`read_with_two_engines`, three readings, the file name as `name`).
+Each "before" is the code at the start of the round run again.
+
+**What is wrong on the new parts, by class.** Read as the server reads,
+before the round. Parts D and E read well (E: 601 measures, every printed
+line-head number on a line head of the reading, the drawing agrees with 587
+bars and could not hold 14). The faults are on A and B:
+
+| class | where | said by a doubt |
+|---|---|---|
+| a line of the drawing with no barlines, so nothing on it is held against the drawing | B 11 of 46 lines, A 5 of 53; every one holds a multi-bar rest | no |
+| a page whose multi-bar rests were each read as one bar and whose line breaks the first engine did not write | B page 2: 8 rests, about 30 bars missing, every later bar number wrong | yes (bar counts, 23 time signatures) |
+| bars of whole rest dropped at the end of a line | A 167-168 and three more on pages 4-5 | yes, "nothing was put in" |
+| one cross head for half and quarter notes, so the character has no name and the bar is not held | A 15 bars (1-4, 8-11, 15-23, 161-164, 271-275) | yes (bar length) |
+| a wavy line (glissando, an aleatoric box) with no name | A 259-262, B 15 bars | correctly unchecked |
+
+**Lines with no barlines** (`ruled.barlines`). A barline and a stem can be
+equally tall, so where the uprights on a staff are of two thicknesses the
+stems' one is left out, and the stems' thickness was taken from every
+upright off that staff. On a page of rests nearly all of those are the other
+staves' barlines (B page 2: 0.554 pt, 79 of 130 uprights), the barlines were
+taken for stems, and on a line with a multi-bar rest only the strokes that
+end its thick line were left; those are thrown out too, so the line had no
+bar at all. The other staves' barlines (an upright from a staff's top line
+to its bottom one) are no longer counted as stems. Drawing lines found on B
+35 -> 46, checked against the printed numbers 27 -> 44; on A 48 -> 53 and
+43 -> 50. On the other six owner parts, lines and bars found are the same
+before and after.
+
+**A rest drawn off its pen** (`vector.glyph_classes`). The program's whole
+bar rest stands 7 px over its pen (a 55 px font), so its pen was in no box
+of the detector and the character had no class; `drawn_bars` then could not
+tell that a bar the first engine dropped at the end of a line holds only a
+rest ("what stands in it is not known"), and put nothing in. A character
+whose pen stands in no box anywhere now takes the class of a rest's box over
+its middle within a quarter of the font's height of its pen, the look
+`confirm._over` already has for the same reason. Only rest boxes.
+
+**What the two changes did.** Bars better / same / worse by notes right per
+key bar (`percussion_compare --bars`), clean:
+
+| set | mode | notes right before -> after | better | same | worse |
+|---|---|---|---|---|---|
+| 45 tuning pieces | as the server reads | 17,764 -> 17,765 of 18,576 | 1 | 2,507 | 0 |
+| 45 tuning pieces | both engines | 17,799 -> 17,799 of 18,576 | 0 | 2,508 | 0 |
+| 38 unseen pieces | as the server reads | 16,374 -> 16,374 of 17,067 | 0 | 2,351 | 0 |
+| 38 unseen pieces | both engines | 16,414 -> 16,414 of 17,067 | 0 | 2,351 | 0 |
+
+(kit-04 fails in the benchmark's own engraving, before and after alike.) The
+engraved pieces are LilyPond's and MuseScore's pages, where a barline and a
+stem are never the same height and rests stand on their pens, so neither
+change was expected to move them. The one better bar (a marimba piece, bar
+9, 3 -> 4 of 4 notes) was not traced to one of the two.
+
+The owner's parts, read as the server reads, from their PDFs:
+
+| part | measures | bars of the drawing that agree | printed line heads on a line head of the reading | open doubts |
+|---|---|---|---|---|
+| new part A | 401 -> 404 | 298 -> 366 | 22 -> 36 of 53 | 62 -> 56 |
+| new part B | 366 -> 366 | 203 -> 263 | (page 2, below) | 95 -> 79 |
+| new part C | 399 -> 405 | 266 -> 295 | 7 -> 27 of 62 | 102 -> 83 |
+| new part D | 601, the same file | 534, same | 68 of 68, same | 48 -> 48 |
+| new part E | 601, the same file | 587, same | all, same | 13 -> 13 |
+| the three older parts | same files, bar for bar | | | |
+
+Part C was used for neither class, and is the evidence that they are not
+one part's fixes: it is the same notation program's, and its six bars put in
+are all bars of whole rest the first engine dropped at the end of a line (a
+`missing-bars` doubt each before: 12 -> 6), the first of them on line 1, so
+every line head from bar 7 to 142 is now at its printed number. On part B,
+15 bars differ in content after: the drawing now writes the bars it can hold
+(whole rests typed, a quintuplet, two flats the reading had wrong at 160 and
+197, time signatures as printed). None of this was proofread against the page
+bar by bar; the counts above are what the drawing and the printed numbers say.
+
+**Left as found, and why.**
+
+- *B page 2*, the largest fault (about 30 bars short): the first engine wrote
+  no line breaks for the page and two bars fewer than its own detections
+  count, so `confirm._given` cannot pair the page's lines with the file's,
+  and the drawing, which now reads the page whole, has nothing to write into.
+  The next step is line breaks from the drawing for a page the first engine
+  wrote none on. Not attempted: it is one page of one part so far.
+- *One cross head for two values*: the value is not in the character, so a
+  class cannot be learnt for it; `confirm.lay` would need to try a head of
+  either value and let the metre decide. 15 bars of part A, each already a
+  bar-length doubt.
+- *The both-engine readings of the owner's parts* were begun and not
+  compared: while the machine was short of memory (below) Audiveris wrote
+  nothing on a different set of pages in each run, so the two could not be
+  set side by side. The engraved sets are the both-engine measurement.
+- *The machine ran out of commit and disk*: Copisteria's processes grew the
+  paging file until C: had 0.24 GB free, and every `tesseract` call then sat
+  at 0% CPU, holding its reading with it; readings that did finish wrote
+  `[Errno 28]` into their sidecar `warnings`, and three of them had to be run
+  again. Benchmark runs now set `TMP`/`TEMP` to another disk and run at most
+  eight at once; grep a run's sidecars for `Errno` before trusting its totals.
+
+Nothing from the round was kept as a set to reuse: the copies of the caches
+were deleted.
+
