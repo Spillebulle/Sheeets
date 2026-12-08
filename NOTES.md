@@ -14231,3 +14231,105 @@ Not done, and what would come next: let it ring on a half note into a rest
 brackets, words over the staff, and the lost head in a group of sixteenths
 (5 bars here, 14 on the first part, mostly cues), which is the largest kind
 on all three parts and the first engine's.
+
+## A second reading round: let ring, pedal, words (2026-12-08)
+
+The same part and the same method as the round before: the faults of the
+owner's second part that no doubt said anything about, worked on in the order
+let ring, the vibraphone's pedal brackets, the words over the staff. Before
+and after are both local readings of the original PDF (two engines, the
+cached pages reused), so the server's own reading is not the "before".
+
+**Why five let-rings were not read.** The same figure, a half note with a
+short curve into the rest after it, was read in bars 9-14 and not in 27-31.
+The curve rule was not at fault: no bar of the line 26-32, nor of the line
+before it, was given its measure. Bar 26 is a rest the first engine did not
+read, put in by the drawn bars (`id="not-read-1"`), and the line's break went
+with it. A bar put in is not among the printed bars (`witness.printed_bars`),
+so `drawn_bars._file_lines` never saw the break and made one line of 19-32
+out of the file's two; it then matched nothing on the page and both lines
+were left out of everything that goes by the drawing's bars (signs, ties,
+the check against the drawing). A break on a bar put in between two printed
+bars now starts a line. With it the five let-rings are read, and the boxed
+26, put on the line's first bar when the file had no bar 26, is moved to the
+bar put in there (`drawn_bars._marks_to_head`; it was one bar late).
+
+**The splash's let-ring at 600** is a curve 5.72 spaces long, and a curve to
+nothing was let ring only up to 5 (`drawn_signs.RING`). Now up to 6. On the
+engraved sets no tie changed (the curve rule needs no head within two spaces
+after the curve's end, so a slur or tie to a note never qualifies).
+
+**Pedal brackets** (`drawn_signs.brackets`, `pedals`). The vibraphone's
+pedal is drawn as a bracket under the staff: one open path, a level line with
+an upright tick going up at one end or both, 0.48 pt pen, no "Ped." sign
+(that one, at bar 37, the first engine reads itself). Through the PDF's
+drawing: 44 such lines on six pages of the second part, 34 of them pieces of
+pedal lines (29 of them, five carried over a line end) and 10 the halves of
+the five 5s' brackets under the staff. Told apart:
+
+- a tuplet's bracket halves face each other across a gap, each with its
+  tick at its outer end; a whole one has its number over its middle third
+  and spans its group, no more heads under it than twice the number. Any
+  digit at its height was the first guard and lost three pedals: a triplet's
+  3 under a beam stands on the pedal line near its end on the first part
+  (bar 422), in its middle on the second (the same bar, fourteen heads under
+  the line), and a 6 near the start of one on the second (bar 360).
+- closed over its ticks it is an outline, not a bracket: on the engraved
+  pieces LilyPond's beams are stroked outlines, and without that guard 33
+  bars of 8 tuning pieces and 57 of 11 unseen ones got pedals none of them
+  has. The first version also stopped the whole signs step on one kit piece
+  (a note given to two bars), which lost its accents; a pedal that cannot be
+  placed is now refused instead.
+- a line carried over a line end has no tick at that end and runs past the
+  line's last head (or starts before its first, after the clef); the pieces
+  are joined only between lines whose bars follow.
+
+A start or stop goes before the first head or rest drawn from its tick on,
+where the file's rests are as many as the rests drawn; a stop with nothing
+drawn after it goes at the end of its bar if it is in the bar's second half
+or after a head. Written as `<pedal type="start|stop" line="yes"
+sign="no"/>` below the staff, one resolved doubt per page naming the bars.
+One that cannot be placed is an open doubt naming its bars, so a page's pedal
+brackets are never passed over in silence. Not where the file already has a
+pedal in those bars.
+
+| set | before | after |
+|---|---|---|
+| owner's second part | 1 pedal (the "Ped." line), 28 brackets unsaid | 28 pedals: 27 brackets written, 1 (552-554) an open doubt, its stop standing before a rest the file holds invisibly |
+| owner's first part | none of its 3 brackets | 3 of 3 written (421-423 over a line end, 503-504, 552-554) |
+| 45 engraved pieces, tuning (`dev45-rr5`, clean) | 17,517 of 18,357 notes, 2,168 of 2,508 bars | same; 0 bars changed |
+| 38 engraved pieces, unseen (`h4-new3`, clean) | 15,831 of 16,941 notes, 1,755 of 2,351 bars | same; 0 bars changed |
+
+(The 20 fresh tuplet pieces of the round before were in a scratch folder that
+is gone; `h4-new3` stands in as the unseen set, one piece failing to engrave
+before and after as on the tuning set. With no bar changed, every sign
+`tools/signs.py` counts is as before too: ties 674 of 750 right on the 45,
+accents 724 of 798. The unseen set's keys have no pedal, and of the 45 only
+vibraphone-03 has any: 30, which LilyPond prints with its "Ped." sign and
+the first engine reads, 29 of 30, before and after. The engraved sets were
+last run before the final change, which only touches a pedal refused after
+its start was put in and so never runs where no bracket is found; the two
+parts were run again with it and are the same bar for bar.)
+
+**Words.** "2+2+3" and "2+3", how the beats of a 7/8 and a 5/8 are grouped,
+were dropped as digits (`staff_text.kind_of`): four bars on each part. A
+grouping of single digits joined by plus signs is now an expression and is
+written over its bar like any other (`staff_text._GROUPING`). "Splash" over
+the first bar of the second part's last line was put back a bar, into the
+merged 598-599, by `drawn_signs.words_in_their_bars`, which looked for the
+text's bar on the line the file had it on, not the line it stands over; it
+now uses the staff the words are nearest (within `staff_text.REACH`). It is
+now on 600, as printed. "lunga" stays a bar late: the drawing's bars of that
+line are given to the file's wrongly because of the 598-599 merge (two
+printed bars given one measure), and nothing here can tell.
+
+What changed on the owner's parts, bar for bar: the second part 50 bars (5
+let-rings and the splash's, 27 pedal lines over 42 bars, the 4 groupings,
+the mark 26 and "Splash" moved to their printed bars, and bar 21, where the
+same notes are now written by `drawn_notes` and lose four stem directions),
+open doubts 20 -> 21 (the pedal at 552-554). The first part 9 bars, all the
+pedal lines and groupings, nothing else.
+
+Not done: the 598-599 merge and what rides on it ("lunga"; the three
+fermatas of 599), the lost sixteenth heads, the coda-like sign at 14, and the
+stop of a pedal before a rest the file does not hold as drawn.

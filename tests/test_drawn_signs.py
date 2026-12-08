@@ -447,3 +447,152 @@ def test_a_repeat_with_no_dots_on_the_page_is_taken_out():
         assert bool(list(tree.iter("repeat"))) == dots
         assert [d["resolved"] for d in found] == ([] if dots else [drawn_signs.UNREPEATED])
         assert measures(tree)[5].findtext("barline/bar-style") == "light-heavy"
+
+
+def test_a_curve_to_nothing_as_long_as_a_splash_cymbals_lets_it_ring():
+    """The splash cymbal's curve on the last line of the owner's second part is
+    5.72 spaces long, past the 5 the rule allowed, and was left out silently."""
+    page = Page()
+    y = page.line(0, [1, "rest", 4], first=(4, 4))
+    page.line(1, [4, 4], number=4)
+    page.line(2, [4], number=6)
+    curve(page, head_x(0, 0) + 20, head_x(0, 0) + 20 + 5.7 * SPACE, y - 14)
+    tree = score([note("whole"), rest(), FOUR], [FOUR, FOUR], [FOUR])
+    write(page, tree)
+    assert tied(measures(tree)[0]) == [["let-ring"]]
+
+
+# ------------------------------------------------------------ pedal brackets
+
+def bracket(page, x0, x1, y, start=True, stop=True, tick=0.5 * SPACE):
+    """A level line under a staff with upright ticks going up from its ends."""
+    page.layer.strokes.append(vector.Stroke(x0, y, x1, y, 1.4))
+    for x, has in ((x0, start), (x1, stop)):
+        if has:
+            page.layer.strokes.append(vector.Stroke(x, y - tick, x, y, 1.4))
+
+
+def pedals(measure):
+    return [(list(measure).index(node), p.get("type"), p.get("line"), p.get("sign"))
+            for node in measure.findall("direction") for p in node.iter("pedal")]
+
+
+def test_a_bracket_under_the_staff_is_a_pedal_line_from_its_first_tick_to_its_last():
+    """The vibraphone of the owner's second part: 25 brackets under the staff
+    with no "Ped." sign, none of them in the file and nothing said."""
+    page = Page()
+    y = four_lines(page)[0]
+    bracket(page, head_x(0, 1) - 4, LEFT + 2 * WIDE - 20, y + 5 * SPACE)
+    tree = score([FOUR, FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    found = write(page, tree)
+    first, second = measures(tree)[:2]
+    assert pedals(first) == [(2, "start", "yes", "no")]        # before the second note
+    assert pedals(second) == [(4, "stop", "yes", "no")]        # after the last
+    assert [d["resolved"] for d in found] == [drawn_signs.PEDALLED]
+    assert "bars 1 to 2" in found[0]["detail"]
+
+
+def test_a_pedal_bracket_goes_on_over_the_end_of_a_line():
+    page = Page()
+    lines = four_lines(page)
+    bracket(page, head_x(2, 2) - 4, LEFT + 3 * WIDE, lines[0] + 5 * SPACE, stop=False)
+    bracket(page, LEFT + 40, head_x(0, 2) - 4, lines[1] + 5 * SPACE, start=False)
+    tree = score([FOUR, FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    write(page, tree)
+    assert [p[1] for p in pedals(measures(tree)[2])] == ["start"]
+    assert [p[1] for p in pedals(measures(tree)[3])] == ["stop"]
+    assert [c.tag for c in measures(tree)[3]][:4] == ["print", "note", "note", "direction"]
+
+
+def test_the_two_halves_of_a_tuplets_bracket_under_the_staff_are_no_pedal():
+    """Four lines of the owner's second part were the halves of two 5s'
+    brackets, the 5 between them."""
+    page = Page()
+    y = four_lines(page)[0]
+    under = y + 5 * SPACE
+    bracket(page, head_x(0, 0), head_x(0, 2) - 10, under, stop=False)
+    bracket(page, head_x(0, 2) + 20, head_x(0, 3) + 16, under, start=False)
+    tree = score([FOUR, FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    assert write(page, tree) == []                    # facing each other across a gap
+    page.glyph("Text", ord("5"), head_x(1, 2), under + 4)
+    bracket(page, head_x(1, 0), head_x(1, 3) + 16, under)
+    assert write(page, tree) == [] and not list(tree.iter("pedal"))   # a digit at its height
+
+
+def test_a_triplets_3_on_a_pedal_line_does_not_make_it_a_tuplets_bracket():
+    """Bar 422 of both of the owner's parts: a 3 under a beam stands on the
+    pedal line, once near its end and once in its middle, with fourteen heads
+    under the line."""
+    page = Page()
+    y = four_lines(page)[0]
+    under = y + 5 * SPACE
+    bracket(page, head_x(0, 0) - 4, LEFT + 3 * WIDE - 20, under)
+    page.glyph("Text", ord("3"), head_x(1, 1), under + 4)
+    tree = score([FOUR, FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    found = write(page, tree)
+    assert [d["resolved"] for d in found] == [drawn_signs.PEDALLED]
+    assert "bars 1 to 3" in found[0]["detail"]
+
+
+def test_a_box_drawn_under_the_staff_is_no_pedal():
+    """Closed over its ticks it is an outline: on the engraved pieces the
+    unguarded rule wrote pedals round 36 bars of 9 pieces that have none."""
+    page = Page()
+    y = four_lines(page)[0]
+    under = y + 5 * SPACE
+    bracket(page, head_x(0, 1) - 4, LEFT + 2 * WIDE - 20, under)
+    page.layer.strokes.append(vector.Stroke(head_x(0, 1) - 4, under - 0.5 * SPACE,
+                                            LEFT + 2 * WIDE - 20, under - 0.5 * SPACE, 1.4))
+    tree = score([FOUR, FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    assert write(page, tree) == [] and not list(tree.iter("pedal"))
+
+
+def test_a_pedal_bracket_whose_bar_is_not_known_is_an_open_doubt():
+    page = Page()
+    y = four_lines(page)[0]
+    bracket(page, head_x(0, 1) - 4, head_x(0, 3) + 30, y + 5 * SPACE)
+    tree = score([note() + rest(3), FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    found = write(page, tree)
+    assert not list(tree.iter("pedal"))
+    assert [(d["resolved"], d["measure"]) for d in found] == [("", 0)]
+    assert "pedal line" in found[0]["detail"]
+
+
+def test_a_pedal_whose_stop_cannot_be_placed_leaves_no_start_behind():
+    """Both ends or neither: a start alone runs the pedal to the end of the
+    piece.  The second part's 552-554 stops before a rest the file holds
+    invisibly."""
+    page = Page()
+    y = four_lines(page)[0]
+    bracket(page, head_x(0, 1) - 4, head_x(1, 1) - 4, y + 5 * SPACE)
+    tree = score([FOUR, note() + rest(3), FOUR], [FOUR, FOUR], [FOUR])
+    kept = measures(tree)[0].findall("note")
+    found = write(page, tree)
+    assert not list(tree.iter("pedal"))
+    assert measures(tree)[0].findall("note") == kept          # the very same notes
+    assert [d["resolved"] for d in found] == [""]
+
+
+def test_a_pedal_the_file_has_is_left_as_it_is():
+    """The first engine reads a line that starts with a "Ped." sign itself."""
+    page = Page()
+    y = four_lines(page)[0]
+    bracket(page, head_x(0, 1) - 4, LEFT + WIDE - 20, y + 5 * SPACE, start=False)
+    had = ('<direction placement="below"><direction-type><pedal type="start" line="yes"/>'
+           "</direction-type></direction>")
+    tree = score([had + FOUR, FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    assert write(page, tree) == []
+    assert len(list(tree.iter("pedal"))) == 1
+
+
+def test_words_over_the_first_bar_of_a_line_leave_the_last_bar_of_the_line_before():
+    """"Splash" over the first bar of the last line of the owner's second
+    part was written in the last bar of the line before."""
+    page = Page()
+    lines = four_lines(page)
+    tree = score([FOUR, FOUR, said("Splash", "instrument") + FOUR], [FOUR, FOUR], [FOUR])
+    items = [text("Splash", LEFT + 60, lines[1] - 3 * SPACE, 2, kind="instrument")]
+    found = write(page, tree, items)
+    assert measures(tree)[2].find("direction") is None
+    assert measures(tree)[3].findtext("direction/direction-type/words") == "Splash"
+    assert items[0]["measure"] == 3 and found[0]["resolved"] == drawn_signs.MOVED

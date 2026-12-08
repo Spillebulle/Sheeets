@@ -108,6 +108,9 @@ _TO_AN_INSTRUMENT = re.compile(r"^\(?\s*(to|take|change to|muta in|switch to|pic
 _FOOT = re.compile(r"©|\(c\)|copyright|rights reserved|www\.|https?:|@"
                    r"|\bis[mbs]n\b|\border\s*(?:no|num|nr)|\bordren", re.I)
 _ABOUT = re.compile(rf"^\s*(?:(?:c|ca|circa|approx)\.?\s*)?{NOTE}", re.I)
+# How the beats of a bar are grouped, printed over it: "2+2+3" over a 7/8
+# (2026-12-08, the owner's second part, four bars, all left out as digits).
+_GROUPING = re.compile(r"^\(?\d(?:\s*\+\s*\d)+\)?$")
 _REHEARSAL = re.compile(r"^(?:[A-Z]{1,2}|[A-Z]\d)$")
 _CHORD = re.compile(r"^[A-G][#b♯♭]?(?:maj|min|m|M|dim|aug|sus|add|°|ø|\+|-|Δ)?\d{0,2}"
                     r"(?:[#b♯♭]\d{1,2}|sus\d?|add\d{1,2}|\(\S{1,6}\))*(?:/[A-G][#b♯♭]?)?$")
@@ -400,6 +403,8 @@ def kind_of(line: Printed, instrument=None, bold_means_tempo: bool = False) -> s
     text = line.text.replace(NOTE, "").strip()
     if line.mark:
         return "rehearsal"
+    if _GROUPING.match(text):
+        return "expression"
     if sum(c.isalpha() for c in text) < 1 and not line.unit:
         return None
     if _REHEARSAL.match(text) and (line.boxed or line.bold):

@@ -114,10 +114,17 @@ def _notes_drawn(bar: ruled.Bar, classes: Mapping[ruled.Key, str]) -> list[vecto
 def _file_lines(part: ET.Element, printed: Sequence[int]) -> list[list[int]]:
     measures = part.findall("measure")
     out: list[list[int]] = []
+    last = -1
     for index in printed:
-        if not out or measures[index].find("print") is not None:
+        # A bar put in at the head of a line has no token and is not among
+        # `printed`, and the line's break is on it (2026-12-08: a rest put in
+        # at the head of a line joined it to the line before, and no bar of
+        # either was given its measure).
+        if not out or any(measures[k].find("print") is not None
+                          for k in range(max(last + 1, 0), index + 1)):
             out.append([])
         out[-1].append(index)
+        last = index
     return out
 
 
@@ -729,6 +736,29 @@ def _named(measures: Sequence[ET.Element]) -> str:
     return f"bar {first}" if first == last else f"bars {first}-{last}"
 
 
+def _marks_to_head(was: ET.Element, fresh: ET.Element, line: ruled.Line,
+                   placed: Sequence, layer: vector.Layer | None) -> None:
+    """A rehearsal mark drawn over the head of a line is on the line's first
+    bar (`drawn.bar_under`).  Where that bar is put in here, the mark the
+    line's old first bar was given goes to it, if the page draws it short of
+    the line's second barline (2026-12-08: the owner's second part had its
+    mark 26 on bar 27 once the rest of bar 26 was put in)."""
+    if layer is None:
+        return
+    space = line.space
+    second = placed[1].bar.x0 if len(placed) > 1 else line.x1
+    drawn_here = {m.text for m in drawn.rehearsal_marks(layer)
+                  if line.top - 8 * space <= m.y <= line.top
+                  and m.x < second - 2 * space - m.width / 2}
+    at = sum(1 for child in fresh if child.tag in ("print", "attributes"))
+    for direction in list(was.findall("direction")):
+        if drawn._only(direction, "rehearsal") \
+                and "".join(direction.itertext()).strip() in drawn_here:
+            was.remove(direction)
+            fresh.insert(at, direction)
+            at += 1
+
+
 def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                layers: Mapping[int, vector.Layer],
                boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]]
@@ -836,6 +866,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                     for at, node in enumerate(measures[one.before].findall("print")):
                         measures[one.before].remove(node)
                         fresh[0].insert(at, node)
+                    _marks_to_head(measures[one.before], fresh[0], line, placed,
+                                   layers.get(line.page))
                 put(fresh, one.before)
                 of_bar[id(one.bar)] = fresh[0]
                 short[id(fresh[0])] = fresh
