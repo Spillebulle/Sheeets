@@ -801,6 +801,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
         measure.set("id", f"{witness.PUT_IN}{serial}")
         serial += 1
 
+    drawing: dict = {}                                    # what `confirm` reads, once, where needed
     page_of: dict[int, int] = {}                          # id(bar put in) -> its page
     silent: list[ET.Element] = []                         # drawn with no note in them
 
@@ -937,6 +938,9 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                     continue
             if len(over) > 1:
                 cut = _cut(measure, over, metres, divisions[index], classes)
+                drawn_whole = False
+                if cut is None and _sure_of(tree, spans, layers, boxes, over, metres, drawing):
+                    cut, drawn_whole = _cut(measure, over, metres, divisions[index], classes, timed=False), True
                 if cut is None:
                     whole.discard(line.page)
                     doubts.append(_bar_fields(
@@ -961,7 +965,9 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                     line.page, part, measure, KIND,
                     f"the original draws {len(over)} bars here, in {where}, and the reading held their "
                     "notes as one bar: cut where the barline is drawn, each note in the bar its "
-                    "head stands in, at its printed value; none was added or left out", CUT))
+                    "head stands in, at its printed value; none was added or left out"
+                    + ("; the original's own drawing reads each of them whole and each fills the metre "
+                       "it draws, so each is then written as drawn" if drawn_whole else ""), CUT))
                 continue
             held = int(measure.findtext("attributes/measure-style/multiple-rest") or 1)
             if held > one.bar.count and not notes and _silent(measure)                     and (empty or one.bar.count > 1)                     and _shorten(part, measures[index:index + held], one.bar.count):
@@ -1178,12 +1184,47 @@ def _rest_only(placed: Placed, classes: Mapping[ruled.Key, str]) -> bool:
     return len(rests) == 1 and classes[rests[0].key].startswith(("rest_whole", "mRest"))
 
 
+def _sure_of(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.Layer],
+             boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]], over: Sequence[Placed],
+             metres: Mapping[int, tuple[int, int]], drawing: dict) -> bool:
+    """Whether the page's own drawing reads every one of these printed bars
+    whole and each fills the metre the page has in force there in one way
+    (`confirm.read_bar`, `confirm.lay`), with its tuplets and its grace notes.
+    The first engine's values are not asked: the owner's second part ran a
+    bar of drags inside triplets into the next bar, of rests in 6/4, and the
+    first engine's values filled neither (triplets counted as plain eighths,
+    a dotted quarter rest read with two dots).  `drawing` keeps what is read."""
+    from . import confirm
+
+    if "printed" not in drawing:
+        try:
+            drawing["printed"] = confirm.read(tree, spans, layers, boxes, every=True).get(0, [])
+        except Exception:   # a page the drawing cannot be read on is sure of nothing
+            drawing["printed"] = []
+    for placed in over:
+        line, bar, metre = placed.line, placed.bar, metres.get(id(placed.bar))
+        near = 0.5 * line.space
+        one = next((o for o in drawing["printed"] if o.number == line.page and o.line is not None
+                    and o.bar is not None and abs(o.line.y - line.y) <= near
+                    and abs(o.bar.x0 - bar.x0) <= near and abs(o.bar.x1 - bar.x1) <= near), None)
+        if one is None or one.page is None or one.why or one.turns or one.count != 1 \
+                or metre is None or one.metre != metre or not one.page.events:
+            return False
+        if confirm.lay(one.page.events, one.page.numbers, Fraction(metre[0] * 4, metre[1]),
+                       one.page.space) is None:
+            return False
+    return True
+
+
 def _cut(measure: ET.Element, over: Sequence[Placed], metres: Mapping[int, tuple[int, int]],
-         divisions: int, classes: Mapping[ruled.Key, str]) -> list[ET.Element] | None:
+         divisions: int, classes: Mapping[ruled.Key, str], timed: bool = True) -> list[ET.Element] | None:
     """Cut a measure that holds the notes of several printed bars into those
     bars: the measure is left the first, the others are returned.  None, and
     nothing changed, unless the file's notes are the heads drawn, one for
-    one, and every printed bar's fill the metre drawn."""
+    one, and every printed bar's fill the metre drawn.  Without `timed` the
+    last is not asked (`_sure_of` has asked the drawing instead): the notes
+    go to their bars at the first engine's printed values with no tuplet, and
+    each bar is written as drawn afterwards (`drawn_whole`)."""
     groups = _groups(measure)
     read = [events(placed, classes) for placed in over]
     if groups is None or any(found is None or found[1] for found in read):
@@ -1195,22 +1236,57 @@ def _cut(measure: ET.Element, over: Sequence[Placed], metres: Mapping[int, tuple
         return None
     for placed, c in zip(over, columns):
         metre = metres.get(id(placed.bar))
-        if metre is None or sum(e.length for e in c) != Fraction(metre[0] * 4, metre[1]):
+        if metre is None or timed and sum(e.length for e in c) != Fraction(metre[0] * 4, metre[1]):
             return None
     notes, after = groups[:-1], groups[-1][0]
+    if not timed:
+        for _before, mine in notes:
+            for note in mine:
+                for node in note.findall("time-modification"):
+                    note.remove(node)
+                for held in note.findall("notations"):
+                    for node in held.findall("tuplet"):
+                        held.remove(node)
     closing = [c for c in measure if c.tag == "barline" and c.get("location") != "left"]
     for node in closing:
         measure.remove(node)
+    held = sum(1 for n in measure.findall("note") if n.find("rest") is not None
+               and n.find("notations/fermata") is not None) if not timed else 0
     out, at = [], 0
     for k, c in enumerate(columns):
         count = sum(1 for e in c if e.played)
         target = measure if k == 0 else ET.Element("measure")
         _lay(target, c, notes[at:at + count], after if k == len(columns) - 1 else [], divisions)
+        held = _rest_fermatas(target, c, over[k], classes, held)
         at += count
         if k:
             out.append(target)
     out[-1].extend(closing)
     return out
+
+
+def _rest_fermatas(measure: ET.Element, columns: Sequence[Event], placed: Placed,
+                   classes: Mapping[ruled.Key, str], most: int) -> int:
+    """The fermatas the file's rests carried, on the rests `_lay` wrote anew
+    that a fermata is drawn over, at most as many as there were; returns how
+    many are left.  The owner's second part lost the one over bar 599's rests
+    when the bar it was run into was cut."""
+    space = placed.line.space
+    marks = [g for g in placed.bar.glyphs if classes.get(g.key) == "fermata"]
+    rests = iter(n for n in measure.findall("note") if n.find("rest") is not None)
+    for event in columns:
+        if not event.rest:
+            continue
+        rest = next(rests, None)
+        if rest is None or not most or not event.glyphs:
+            continue
+        x = (event.glyphs[0].x + event.glyphs[0].right) / 2
+        if any(abs((g.x + g.right) / 2 - x) <= 1.2 * space for g in marks):
+            notations = rest.find("notations")
+            notations = notations if notations is not None else ET.SubElement(rest, "notations")
+            ET.SubElement(notations, "fermata", {"type": "upright"})
+            most -= 1
+    return most
 
 
 def _write_times(part: ET.Element, want: Mapping[int, tuple[int, int]], shown: set[int],

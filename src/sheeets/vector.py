@@ -66,6 +66,9 @@ class Glyph:
     size: float
     right: float = 0.0     # where the pen stood after it
     outline: str = field(default="", compare=False, repr=False)
+    #: The character's name in the font's own table of glyphs ("rests.2"), where
+    #: the font is in the file and names it; "" otherwise.
+    name: str = field(default="", compare=False, repr=False)
 
     @property
     def key(self) -> tuple[str, int]:
@@ -335,6 +338,34 @@ def same_signs(layers: Mapping[int, Layer]) -> list[str]:
     return fonts
 
 
+def _glyph_names(document, sheet) -> dict[str, dict[int, str]]:
+    """Font (without its subset tag) -> glyph number -> the glyph's name in the
+    font's own table, for the fonts the page carries in the file.  A music font
+    whose characters have no code of their own still names them: LilyPond's
+    says "rests.2" and "dots.dot".  A family carried twice with different
+    names for one number is left out; so is anything the library cannot read."""
+    import pymupdf
+    from pymupdf import mupdf
+
+    out: dict[str, dict[int, str]] = {}
+    broken: set[str] = set()
+    for xref, ext, _kind, base, *_rest in sheet.get_fonts(full=True):
+        if ext in ("", "n/a") or not xref:
+            continue
+        try:
+            program = document.extract_font(xref)[3]
+            font = pymupdf.Font(fontbuffer=program) if program else None
+            named = {gid: mupdf.fz_get_glyph_name2(font.this, gid)
+                     for gid in range(font.glyph_count)} if font is not None else {}
+        except Exception:   # a font the library cannot open names nothing
+            continue
+        have = out.setdefault(family(base), {})
+        if any(have.get(gid, name) != name for gid, name in named.items()):
+            broken.add(family(base))
+        have.update(named)
+    return {font: named for font, named in out.items() if font not in broken}
+
+
 def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
     """The layer of one page (`page` from 1) in the pixels of a picture
     `width` by `height` of the whole page; None where the page has none worth
@@ -379,6 +410,7 @@ def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
                             name, ord(text[0]), (x - left) * scale, (y - top) * scale,
                             size * scale, (char["bbox"][2] - left) * scale,
                             _outline_at(placed, x - left, y - top, ord(text[0]))))
+        names = _glyph_names(document, sheet)
         for span in sheet.get_texttrace():
             name, size = family(span.get("font", "")), float(span.get("size", 0))
             for code, shape, (x, y), box in span.get("chars", ()):
@@ -387,7 +419,8 @@ def read(pdf: str | Path, page: int, width: int, height: int) -> Layer | None:
                 layer.marks.append(Glyph(
                     name, code if code != 0xFFFD else NUMBERED + shape, (x - left) * scale,
                     (y - top) * scale, size * scale, (box[2] - left) * scale,
-                    _outline_at(placed, x - left, y - top, code)))
+                    _outline_at(placed, x - left, y - top, code),
+                    names.get(name, {}).get(shape, "")))
         for path_drawn in sheet.get_drawings():
             filled = path_drawn.get("type") == "f"
             thick = float(path_drawn.get("width") or 0) * scale

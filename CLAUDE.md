@@ -647,6 +647,16 @@ read differently, while all 90 bars they agreed on were right. So:
   unpitched note; a full-size one still stops the bar. `<cue/>` comes before
   the pitch. `drawn_whole` reads and writes each staff of a two-staff file
   alone, in that staff's voice.
+- **A fourth round: two voices, font names, bars run together** (2026-12-08;
+  `NOTES.md`, "A fourth reading round"). A bar one voice cannot lay is laid
+  as stems up and stems down (`drawn_whole._two_voices`), refused for a
+  tuplet number, a grace, a stemless head or a rest at the middle line. A
+  character seen too seldom to vote takes its embedded font's glyph name
+  (`vector.Glyph.name`, `confirm._font_names`) only where it was boxed and
+  every box agrees. Two printed bars in one are cut without the first
+  engine's values filling them only where the drawing reads each whole and
+  each lays (`drawn_bars._sure_of`). Tuning 32 and 12 bars better, unseen 52
+  and 44, none worse.
 - `--engine audiveris` (or any engine) still runs one engine as before.
 
 Where it stands at the end of 2026-11-10 (figures in `NOTES.md`, per-file

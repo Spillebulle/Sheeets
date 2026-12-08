@@ -270,34 +270,78 @@ def _write(part: ET.Element, measure: ET.Element, held: "edits.Frame", one: conf
         row, silent = confirm.lay(page.events, page.numbers, length, page.space), []
     if row is None and not played and len(page.events) == 1 and confirm._silent(page.events[0]):
         row = [(page.events[0], Fraction(0), length, None)]
+    lower = None
+    if row is None and not small and not silent and one.line is not None:
+        row, lower = _two_voices(page, length, one.line.y) or (None, None)
     if row is None:
         return False
     bar = streams.read(measure, held)
     others = {k: v for k, v in bar.voices.items() if k[1] != staff}
     bar.voices = {k: v for k, v in bar.voices.items() if k[1] == staff}
     main, other = _keys(staff)
-    places = [(at, _height(h.clef, h.place)) for event, at, _long, _group in row
+    rows = [(row, main)] + ([(lower, other)] if lower is not None else [])
+    places = [(at, _height(h.clef, h.place)) for one_row, _key in rows for event, at, _long, _group in one_row
               for h in sorted(event.heads, key=lambda h: h.place)]
     old = iter(_old_of(bar, places))
     held_over = sum(1 for slots_ in bar.voices.values() for slot in slots_
                     if slot.rest for note in slot.notes if note.find("notations/fermata") is not None)
-    slots, written = [], []
     graces = [note for slots_ in bar.voices.values() for slot in slots_ for note in slot.graces]
-    for event, at, long, group in row:
-        before = [e for e in small if e.x < event.x]
-        small = small[len(before):]
-        if event.rest:
-            notes = [_rest(event, main)]
-            if not played and len(row) == 1:
-                notes[0].find("rest").set("measure", "yes")
-        else:
-            notes = []
-            for k, head in enumerate(sorted(event.heads, key=lambda h: h.place)):
-                mine = next(old)
-                notes.append(_note(head, event, k > 0, page.cue, main, mine))
-                _notations(notes[-1], mine, event.strokes if k == 0 else 0)
-        slots.append(streams.Slot(at, long, notes, [note for e in before for note in _grace(e, graces, main)]))
-        written.append((event, notes))
+    voices, everything = {}, []
+    for one_row, key in rows:
+        slots, written = [], []
+        for event, at, long, group in one_row:
+            before = [e for e in small if e.x < event.x]
+            small = small[len(before):]
+            if event.rest:
+                notes = [_rest(event, key)]
+                if not played and len(one_row) == 1:
+                    notes[0].find("rest").set("measure", "yes")
+            else:
+                notes = []
+                for k, head in enumerate(sorted(event.heads, key=lambda h: h.place)):
+                    mine = next(old)
+                    notes.append(_note(head, event, k > 0, page.cue, key, mine))
+                    _notations(notes[-1], mine, event.strokes if k == 0 else 0)
+            slots.append(streams.Slot(at, long, notes, [note for e in before for note in _grace(e, graces, key)]))
+            written.append((event, notes))
+        _tuplets(page, one_row, written)
+        if staffed:
+            for slot in slots:
+                for note in [*slot.notes, *slot.graces]:
+                    rhythm._set(note, "staff", str(staff), _BEFORE_STAFF)
+        _beams(written)
+        voices[key] = slots
+        everything += written
+    if held_over and one.bar is not None:
+        _rest_fermatas(sorted(everything, key=lambda w: w[0].x), one, classes or {}, held_over)
+    bar.voices = {**others, **voices}
+    if silent:
+        rest = _rest(silent[0], other)
+        rest.find("rest").set("measure", "yes")
+        if staffed:
+            rhythm._set(rest, "staff", str(staff), _BEFORE_STAFF)
+        bar.voices[other] = [streams.Slot(Fraction(0), length, [rest])]
+    # What hangs between the notes (a dynamic, a hairpin's start) at a time no
+    # note written now starts at goes to the note it fell in: written where
+    # it was, it stood behind a <backup> in the middle of a note, which reads
+    # as a second voice (the owner's second part, bar 598, whose triplets had
+    # been plain eighths when its "p" was hung).  One the old notes had put
+    # past the bar's end stands at its end (a <forward> past it made bar 599
+    # add up to 25/16 of a whole note in 6/4).
+    starts = sorted({slot.at for slot in voices.get(main, ())})
+    for one_ in bar.hung:
+        if one_.voice is None or one_.voice[1] == staff:
+            one_.voice = main
+            if one_.at > length:
+                one_.at = length
+            if starts and one_.at not in starts and one_.at < length:
+                one_.at = max((at for at in starts if at <= one_.at), default=starts[0])
+    streams.write(part, bar)
+    return True
+
+
+def _tuplets(page: confirm.DrawnBar, row, written: Sequence[tuple[confirm.Event, list[ET.Element]]]) -> None:
+    """The tuplets `confirm.lay` found in one voice, with the number drawn."""
     for group in sorted({g for *_rest_, g in row if g is not None}):
         mine = [k for k, r in enumerate(row) if r[3] == group]
         total = sum((row[k][0].length for k in mine), Fraction(0))
@@ -320,25 +364,44 @@ def _write(part: ET.Element, measure: ET.Element, held: "edits.Frame", one: conf
         above = not any(e.stem is not None and not e.stem.up for e in (first, last))
         _tuplet(written[mine[0]][1][0], "start", above, not joined)
         _tuplet(written[mine[-1]][1][0], "stop", above, not joined)
-    if staffed:
-        for slot in slots:
-            for note in [*slot.notes, *slot.graces]:
-                rhythm._set(note, "staff", str(staff), _BEFORE_STAFF)
-    _beams(written)
-    if held_over and one.bar is not None:
-        _rest_fermatas(written, one, classes or {}, held_over)
-    bar.voices = {**others, main: slots}
-    if silent:
-        rest = _rest(silent[0], other)
-        rest.find("rest").set("measure", "yes")
-        if staffed:
-            rhythm._set(rest, "staff", str(staff), _BEFORE_STAFF)
-        bar.voices[other] = [streams.Slot(Fraction(0), length, [rest])]
-    for one_ in bar.hung:
-        if one_.voice is None or one_.voice[1] == staff:
-            one_.voice = main
-    streams.write(part, bar)
-    return True
+
+
+#: How far over or under the middle line a rest stands, in spaces, to be the
+#: upper or the lower voice's: an engraver moves a voice's rests out of the way
+#: of the other voice's notes.  One at the middle line is either voice's.
+_REST_AWAY = 0.75
+
+
+def _two_voices(page: confirm.DrawnBar, length: Fraction, middle: float):
+    """A bar of two voices as drawn: the notes with their stems up and the
+    rests over the middle line one voice, those with their stems down and the
+    rests under it the other, each filling the bar in one way (`confirm.lay`).
+    (upper, lower) as `lay` gives them, or None where anything is not certain:
+    a head with no stem (a whole note is either voice's), a rest at the middle
+    line, a tuplet's number (whose voice it counts is not drawn), a voice that
+    does not fill the bar, or either empty.  A drum-kit part writes its hands
+    stems up and its feet stems down, and a head lost from either voice left
+    the bar as the first engine read it (`NOTES.md`, "A fourth reading
+    round")."""
+    if page.numbers:
+        return None
+    space = page.space
+    upper, lower = [], []
+    for event in page.events:
+        if event.rest:
+            if event.y is None or abs(event.y - middle) < _REST_AWAY * space:
+                return None
+            (upper if event.y < middle else lower).append(event)
+        elif event.stem is None:
+            return None
+        else:
+            (upper if event.stem.up else lower).append(event)
+    if not any(e.heads for e in upper) or not any(e.heads for e in lower):
+        return None
+    rows = [confirm.lay(voice, (), length, space) for voice in (upper, lower)]
+    if any(r is None for r in rows):
+        return None
+    return rows[0], rows[1]
 
 
 def _numbered(page: confirm.DrawnBar, row, mine: Sequence[int], number: int) -> bool:
@@ -391,6 +454,10 @@ def as_drawn(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.
                     or not _one(part, index, one, classes, staff, staffed):
                 continue
             cue = " (a cue: small notes, with the player's own rest)" if one.page.cue else ""
+            voices = {n.findtext("voice") for n in measures[index].findall("note")
+                      if n.find("rest") is None and (not staffed or n.findtext("staff") == str(staff))}
+            if len(voices) > 1:
+                cue += " in two voices, the stems up one and the stems down the other"
             out.append({"page": one.line.page, "part": part.get("id"), "staff": staff if staffed else None,
                         "measure": index, "number": measures[index].get("number"), "kind": KIND,
                         "resolved": WRITTEN, "suggestions": [],
