@@ -46,7 +46,8 @@ CREATE TABLE IF NOT EXISTS piece_events_filled (piece_id TEXT PRIMARY KEY, at RE
 # What an answer to a doubt says, in the words the people reading it use.
 WORDS = {"right": "right", "wrong": "wrong",
          "suggestion": "the suggestion is what the original prints",
-         "unclear": "the original is unclear", "open": "open again", "taken": "taken"}
+         "unclear": "the original is unclear", "open": "open again", "taken": "taken",
+         "corrected": "corrected in the reading"}
 
 SENT = "Sent to the developers"
 UNSENT = "Took back what was sent to the developers"

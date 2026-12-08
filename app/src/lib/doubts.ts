@@ -9,8 +9,15 @@ export type Doubt = {
   // right: the reading is what the page prints.  wrong: it is not, and it is
   // still to fix.  taken: what the doubt offered was put in the file.
   // suggestion: the file is wrong and what the doubt suggests is what the page
-  // prints.  unclear: the page itself does not settle it.
-  state: "open" | "right" | "wrong" | "suggestion" | "unclear" | "taken";
+  // prints.  unclear: the page itself does not settle it (no longer offered,
+  // still shown where it was given).  corrected: the reading was wrong and the
+  // owner has since rewritten the bar as the original prints it.
+  state: "open" | "right" | "wrong" | "suggestion" | "unclear" | "taken" | "corrected";
+  // "edit": raised by an edit (a bar left not adding up), not by the reading.
+  from?: string | null;
+  // Texts the doubt left out for want of a bar, which can be written at a bar
+  // the owner picks (`take` with the bar); empty or absent: none.
+  write?: string[] | null;
   can_take?: boolean;
   // Which offer can be taken (OFFERS below); null: none.  A server from
   // before the offers had names sends can_take alone.
@@ -133,6 +140,7 @@ const DONE: Record<string, string> = {
   "missing-bars": "Bar put in",
   "bar-put-in": "Bar taken out",
   "repeat-sign-unread": "Bar before repeated",
+  "staff-text": "Written at the bar chosen",
 };
 
 /** The offer to show a button for; null when there is none or it was taken. */
@@ -144,6 +152,25 @@ export function offer(doubt: Doubt): { label: string; title: string; done: strin
 /** What a doubt whose offer was taken says in place of Right and Wrong. */
 export function taken(doubt: Doubt): string | null {
   return doubt.state === "taken" ? DONE[doubt.kind] ?? "Suggestion used" : null;
+}
+
+/** Bars changed since the reading (the server's `changes`, by their place in
+ *  the version shown): whether any of `first` to `last` of `part` is one.
+ *  `part` null is any part. */
+export function changedSince(changes: { part: string; new: number | null }[] | undefined, part: string | null, first: number, last = first): boolean {
+  return !!changes?.some((c) => c.new !== null && c.new >= first && c.new <= last && (part === null || c.part === part));
+}
+
+/**
+ * Whether the owner has corrected a doubt's bar since the doubt was raised,
+ * so that "I have corrected the reading" can be offered: its bar differs
+ * from the reading it came with.  A doubt an edit raised (a bar left not
+ * adding up) was raised on a bar already changed, and is not one; nor is a
+ * doubt whose offer was taken (the bar changed because of it).
+ */
+export function correctedSince(doubt: Doubt, changes: { part: string; new: number | null }[] | undefined): boolean {
+  if (doubt.measure === null || doubt.from === "edit" || doubt.state === "taken") return false;
+  return changedSince(changes, doubt.part, doubt.measure);
 }
 
 /** "#5", or nothing from a server that numbers none. */

@@ -81,7 +81,7 @@
     ahead?: boolean;
     edit: SheetEditProps | null; marks: PageMarks | null; tones: PageTones | null;
     doubts: PageRect[]; heard: PageRect | null;
-    onpresented: () => void; ontapbar?: (bars: Span, staff: number) => void;
+    onpresented: () => void; ontapbar?: (bars: Span, staff: number, extend?: boolean) => void;
   } = $props();
 
   let root: HTMLDivElement | undefined = $state();
@@ -441,7 +441,7 @@
     const at = anchorAt({ surface: "score", version: "", index, maps: {} }, preview.page, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.width);
     if (at?.surface !== "score") return;
     const span = spans.find((s) => s.first <= at.measure && at.measure <= s.last) ?? { first: at.measure, last: at.measure };
-    ontapbar(span, at.staff);
+    ontapbar(span, at.staff, e.shiftKey);
   }
 
   // ------------------------------------------------------------- pointers

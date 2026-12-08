@@ -26,7 +26,7 @@
   // What was answered, in a word, so a row says it without being opened.
   const SAID: Record<string, [string, string]> = {
     right: ["Right", "good"], wrong: ["Wrong", "critical"], suggestion: ["To fix", "critical"],
-    unclear: ["Unclear", ""],
+    unclear: ["Unclear", ""], corrected: ["Corrected", "good"],
   };
   const answered = $derived(taken(doubt) ? [taken(doubt) as string, "good"] : SAID[doubt.state] ?? null);
 </script>
@@ -34,7 +34,7 @@
 <div class="row" class:selected role="button" tabindex="0" onclick={onselect} data-doubt={doubt.index}
   onkeydown={(e) => { if (!selected && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopPropagation(); onselect(); } }}>
   <span class="dot" class:caution={doubt.state === "open" && !doubt.resolved} class:critical={doubt.state === "wrong" || doubt.state === "suggestion"}
-    class:good={doubt.state === "right" || doubt.state === "taken"}></span>
+    class:good={doubt.state === "right" || doubt.state === "taken" || doubt.state === "corrected"}></span>
   <div class="grow">
     <div class="head">
       {#if doubt.no}<span class="figure no" title={`Doubt ${doubt.no}. The number stays the same when it is answered.`}>{numberOf(doubt)}</span>{/if}

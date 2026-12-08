@@ -9,8 +9,10 @@
   import { numberOf, type Doubt } from "../lib/doubts";
   import type { Answer } from "../lib/feedback";
 
-  let { doubt, look, scanUrl, busy = false, left, onchoose, onstate, oninstrument, onmove, onclose, onfix }: {
+  let { doubt, look, scanUrl, busy = false, left, edited = false, onchoose, onstate, oninstrument, onmove, onclose, onfix }: {
     doubt: Doubt; look: Look | null; scanUrl: string; busy?: boolean; left: number;
+    /** Its bar was changed since the reading. */
+    edited?: boolean;
     onchoose: (choice: Choice) => void; onstate: (state: "open" | Answer) => void; oninstrument: (key: string) => void;
     onmove: (by: 1 | -1) => void; onclose: () => void; onfix: () => void;
   } = $props();
@@ -33,7 +35,7 @@
       <button class="btn ghost nav" onclick={onclose} title="Close (Esc)" aria-label="Close"><X size={20} strokeWidth={1.5} /></button>
     </header>
     <div class="body">
-      <DoubtChoices {doubt} {look} {scanUrl} {busy} {onchoose} {onstate} {oninstrument} {onfix} large />
+      <DoubtChoices {doubt} {look} {scanUrl} {busy} {edited} {onchoose} {onstate} {oninstrument} {onfix} large />
     </div>
   </div>
 </div>

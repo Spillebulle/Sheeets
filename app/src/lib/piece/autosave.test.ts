@@ -214,6 +214,18 @@ describe("autosave", () => {
     expect(storage.getItem("sheeets.unsent.p1")).toBeNull();
   });
 
+  it("a text written at a bar picked is sent with the bar and the text, and kept on the device until it is", async () => {
+    api.offline = true; const a = autosave();
+    let made: string | null | undefined;
+    void a.take(4, undefined, { part: "P1", measure: 7 }, { part: "P1", measure: 7, text: "Xyloph." }).then((v) => { made = v; });
+    await settle();
+    expect(JSON.parse(storage.getItem("sheeets.unsent.p1")!).takes).toEqual([{ doubt: 4, part: "P1", measure: 7, write: { part: "P1", measure: 7, text: "Xyloph." } }]);
+    api.offline = false; a.retry(); await settle(); await settle();
+    expect(api.posts.filter((p) => !p.failed).map((p) => [p.path, p.body])).toEqual([
+      ["/api/versions/v0/doubts/4/take", { previous: "v0", part: "P1", measure: 7, text: "Xyloph." }]]);
+    expect(made).toBe("v1");
+  });
+
   it("after a choice taken, the next edit is made on the version the choice made", async () => {
     const a = autosave(); a.pressed(hist(1)); await a.take(3);   // the take answers {version: "v2"}
     a.pressed(hist(1, "after")); await a.flush();

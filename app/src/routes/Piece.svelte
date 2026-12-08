@@ -399,9 +399,12 @@
   // The wheel over a page is the stand's (Play), the page stack's (Edit) or
   // Check's original's own; here it is only kept from the browser elsewhere on
   // the screen, and the keys go to the mode in front.
+  // In Check they zoom what is shown there, the original or the reading.
   $effect(() => keepZoomForThePiece((dir) => {
     if (older) return;
-    if (editNow) deskZoom = dir === 0 ? 1 : Math.min(4, Math.max(1, deskZoom + dir * 0.25));
+    if (mode === "check" && layoutEl?.showing() === "original") layoutEl.zoomStep(dir);
+    else if (editNow) deskZoom = dir === 0 ? 1 : Math.min(4, Math.max(1, deskZoom + dir * 0.25));
+    else if (mode === "check") checkZoom = dir === 0 ? 1 : Math.min(4, Math.max(1, Math.round((checkZoom + dir * 0.25) * 100) / 100));
     else if (mode === "play") stand?.zoomStep(dir);
   }));
   const desk = $derived(edited?.drawing && stand ? {
@@ -431,6 +434,11 @@
   let pin = $state<{ page: number; x: number; y: number } | null>(null);
   let listOpen = $state(false);
   let layoutEl: ReturnType<typeof CheckLayout> | undefined = $state();
+  // How many times larger Check shows the reading (pinch, Ctrl and the wheel,
+  // Ctrl and plus or minus, the zoom buttons: Play's and Edit's ways), and how
+  // wide its page is shown at the whole page, which the original is fitted to.
+  let checkZoom = $state(1);
+  let checkWidth = $state(0);
 
   const whenIdle = (work: () => void): (() => void) => {
     if (typeof requestIdleCallback !== "function") { const t = setTimeout(work, 500); return () => clearTimeout(t); }
@@ -603,13 +611,15 @@
     const tone: Tone = critical ? "critical" : unclear ? "unclear" : ask ? "doubt" : any && !open ? "good" : null;
     return { tone, noted };
   }
-  /** A tap on a bar of the reading: that bar, of the part whose staff it fell on. */
-  function tapMusic(span: Span, staff: number) {
+  /** A tap on a bar of the reading: that bar, of the part whose staff it fell
+   *  on; with Shift (or "Up to…" pressed) the selection up to it; where a
+   *  text waits for its bar, written there (`Checking.tapBar`). */
+  function tapMusic(span: Span, staff: number, extend = false) {
     const c = checking, first = storedOf(origins, span.first);
     if (!c || first === null) return;
     const part = (c.feedback ? partOfStaff(c.feedback.bars, staff) : null) ?? c.version.doubts.find((d) => d.part)?.part ?? "P1";
     pin = null;
-    c.pickBar({ part, measure: first, upTo: Math.max(first, storedOf(origins, span.last) ?? first) });
+    c.tapBar({ part, measure: first, upTo: Math.max(first, storedOf(origins, span.last) ?? first) }, extend);
   }
   const chosenDrawn = $derived(checking?.bar ? draftIndex(origins, checking.bar.measure) : null);
   const checkMarks = $derived(checking && mode === "check" ? { tones: { look: toneOf, chosen: chosenDrawn }, ontapbar: tapMusic } : null);
@@ -627,13 +637,18 @@
     }
     return out;
   });
-  function tapOriginal(span: Span, staff: number) {
+  function tapOriginal(span: Span, staff: number, extend = false) {
     const c = checking;
     if (!c) return;
     const part = (c.feedback ? partOfStaff(c.feedback.bars, staff) : null) ?? "P1";
     pin = null;
-    c.pickBar({ part, measure: span.first, upTo: span.last });
+    c.tapBar({ part, measure: span.first, upTo: span.last }, extend);
   }
+  /** Where the bars selected are on the original, for the sidebar's picture of them. */
+  const barPlace = $derived.by(() => {
+    const b = checking?.bar;
+    return b && shownCheck ? onScan(shownCheck.bars.boxes, b.part, b.measure, b.upTo) : null;
+  });
   // What is marked on the original's page shown: what the selected doubt is
   // about, else the selected bar.
   const scanMarks = $derived.by(() => {
@@ -774,7 +789,7 @@
 {/snippet}
 {#snippet sidebar()}
   {#if checking}
-    <CheckSidebar {checking} active={mode === "check"} editing={editingInCheck} {session} bar={editedBar} scanUrl={scanUrl} {scanPage}
+    <CheckSidebar {checking} active={mode === "check"} editing={editingInCheck} {session} bar={editedBar} scanUrl={scanUrl} {scanPage} place={barPlace}
       offline={line.startsWith("Not sent yet")} {pin} onunpin={() => (pin = null)} onfix={fix} onhistory={() => (historyOpen = true)} />
   {/if}
 {/snippet}
@@ -785,7 +800,7 @@
   <Stand bind:this={stand} {entries} {stack} active={mode === "play" && !older} opens={standOpens} check={standCheck} checkPage={deskAt} {checkMarks} {bar}>
     {#if layout}
       <PageStack bind:this={stack} drawing={layout.drawing} arrangement={editNow ? "desk" : "stand"} leaves={layout.leaves} list={layout.list} screen={layout.screen}
-        half={layout.half} fold={layout.fold} zoom={layout.zoom} bind:deskZoom {perPage} {desk} inset={stackInset} check={mode === "check"} />
+        half={layout.half} fold={layout.fold} zoom={layout.zoom} bind:deskZoom bind:checkZoom bind:checkWidth {perPage} {desk} inset={stackInset} check={mode === "check"} />
     {/if}
   </Stand>
 
@@ -803,6 +818,7 @@
 
   {#if shownCheck && checking}
     <CheckLayout bind:this={layoutEl} active={mode === "check"} editing={checkEditing} head={checkBar} scan={scanCount ? original : null} tools={originalPages} {sidebar}
+      bind:readingZoom={checkZoom} fitWidth={checkWidth}
       boxes={scanRows} page={scanPage} {named} ontapbar={tapOriginal} onplace={(at) => (pin = { page: scanPage, ...at })} bind:hole />
   {:else if mode === "check"}
     <div class="over">{@render checkBar()}<p class="gate">Opening…</p></div>

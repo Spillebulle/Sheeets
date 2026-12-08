@@ -117,15 +117,17 @@ export function neighbour(order: Doubt[], current: number | null, by: 1 | -1): D
 
 export type Key =
   | { do: "choose"; card: number }      // the n-th card, 0 first
-  | { do: "right" } | { do: "wrong" } | { do: "unclear" }
+  | { do: "right" } | { do: "wrong" } | { do: "corrected" }
   | { do: "move"; by: 1 | -1 }
   | { do: "undo" } | { do: "larger" } | { do: "close" };
 
 /**
  * What a key means on the review screen.  With cards shown, 1 to 9 choose
- * one (1 is always the bar as the file has it); with none, 1 is "right".
- * 0 or N is "neither" (wrong), U "the page is unclear", the arrows move
- * between doubts, Z undoes the last choice, Enter opens the larger view.
+ * one (1 is always the bar as the file has it: "Reading 1 is correct"); with
+ * none, 1 is "Reading is correct".  0 or N is "Reading is wrong", C "I have
+ * corrected the reading", the arrows move between doubts, Z undoes the last
+ * choice, Enter opens the larger view.  (U, "the original is unclear", went
+ * with its button: the owner's list of answers, 2026-12-08, has no such one.)
  */
 export function keyMeaning(key: string, cards: number): Key | null {
   if (/^[1-9]$/.test(key)) {
@@ -135,7 +137,7 @@ export function keyMeaning(key: string, cards: number): Key | null {
   }
   switch (key.length === 1 ? key.toLowerCase() : key) {
     case "0": case "n": return { do: "wrong" };
-    case "u": return { do: "unclear" };
+    case "c": return { do: "corrected" };
     case "z": return { do: "undo" };
     case "ArrowRight": case "ArrowDown": case "j": return { do: "move", by: 1 };
     case "ArrowLeft": case "ArrowUp": case "k": return { do: "move", by: -1 };
@@ -178,6 +180,7 @@ export function doneLine(done: Done): string {
     right: "the reading is right", wrong: "marked wrong, to fix",
     suggestion: "the suggestion is right; the bar is still to fix",
     unclear: "the original is unclear", open: "answer taken back",
+    corrected: "corrected in the reading",
   };
   return `${done.where}: ${said[done.after] ?? done.after}.`;
 }

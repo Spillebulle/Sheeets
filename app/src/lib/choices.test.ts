@@ -96,10 +96,13 @@ describe("the keys", () => {
     expect(keyMeaning("2", 0)).toBeNull();
   });
 
-  it("0 or N is neither, U unclear, Z undo, Enter the larger view, Escape closes it", () => {
+  it("0 or N is wrong, C corrected, Z undo, Enter the larger view, Escape closes it", () => {
     expect(keyMeaning("0", 2)).toEqual({ do: "wrong" });
     expect(keyMeaning("N", 2)).toEqual({ do: "wrong" });
-    expect(keyMeaning("u", 0)).toEqual({ do: "unclear" });
+    expect(keyMeaning("c", 0)).toEqual({ do: "corrected" });
+    expect(keyMeaning("C", 2)).toEqual({ do: "corrected" });
+    // "the original is unclear" is no longer one of the answers (2026-12-08)
+    expect(keyMeaning("u", 0)).toBeNull();
     expect(keyMeaning("z", 2)).toEqual({ do: "undo" });
     expect(keyMeaning("Enter", 2)).toEqual({ do: "larger" });
     expect(keyMeaning("Escape", 2)).toEqual({ do: "close" });
@@ -134,6 +137,7 @@ describe("undo", () => {
     expect(doneLine({ ...at, after: "right" })).toBe("Bar 5: the reading is right.");
     expect(doneLine({ ...at, after: "wrong" })).toBe("Bar 5: marked wrong, to fix.");
     expect(doneLine({ ...at, after: "unclear" })).toBe("Bar 5: the original is unclear.");
+    expect(doneLine({ ...at, after: "corrected" })).toBe("Bar 5: corrected in the reading.");
     expect(doneLine({ kind: "take", version: "v2", parent: "v1", doubt: 3, where: "Bar 5", what: "the bar was put in" }))
       .toBe("Bar 5: the bar was put in.");
   });

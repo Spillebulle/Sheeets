@@ -64,7 +64,7 @@
     /** The page of the reading Check opens on where Play shows the original. */
     checkPage?: number;
     /** What Check puts on every page of the reading: its colours and its taps. */
-    checkMarks?: { tones: PageTones; ontapbar: (bars: Span, staff: number) => void } | null;
+    checkMarks?: { tones: PageTones; ontapbar: (bars: Span, staff: number, extend?: boolean) => void } | null;
     /** The piece's bar, given what Play puts in it and the line under the title. */
     bar: Snippet<[{ tools: Snippet; sub: string }]>;
     /** What stands at the foot of the screen, given whether the bar is shown
