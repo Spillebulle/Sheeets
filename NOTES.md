@@ -15166,3 +15166,45 @@ outside the repository (`fleet/reading-campaign-private.md`,
 wall time: a round's re-read of the finding side's drawn pages is minutes.
 On the server, a one-engine rescan took about 1 minute a page on fridge's
 GPU worker and about 3 on pancake's CPU worker.
+
+**Baseline, the finding side's drawn pieces read before round 6 was in the
+code, read again from cache with round 6** (52 of the 57 pieces, the five the
+backup chain had not finished left for later; the same figures under the
+frozen scorer and HEAD's, as they must be):
+
+| | before round 6 (42b41b1) | round 0 (round 6 in) |
+|---|---|---|
+| measures | 7,778 | 7,673 |
+| agree with the drawing | 4,453 | 4,605 |
+| differ | 87 | 38 |
+| could not be checked | 586 | 622 |
+| not lined up | 2,652 | 2,408 |
+| heads in agreeing bars | 11,435 of 12,086 | 11,626 of 12,181 |
+| printed line heads on a line head of the reading | 406 of 754 | 458 of 754 |
+| open doubts | 1,706 | 1,667 |
+
+88 measures that agreed before round 6 no longer do (58 now unchecked, 24
+not lined up); none differs. On round 0 the measures not lined up are, by
+the page's first cause: more staves found than the file has lines 951 (24
+pages), bars differ 733 (29), staves without barlines 379 (7); 17 pages of 14
+pieces carry a multi-bar rest's staff with no barline (883 measures), 10
+pages of 9 pieces a staff taken as one-line staves (504), 25 pages of 22
+pieces a rest count the drawing could not read (1,046). Of the bars that
+could not be checked: clef not certain 190, a character with no name 182, a
+sign that changes what is played 81, an accidental under a percussion clef 26.
+
+**The engraved sets** read again from copies of their caches, all four runs
+exactly round 6's "after", so the copies and the snapshot are right: tuning
+17,765 (as the server reads) and 17,799 (both engines) of 18,576 notes, bars
+exact by place 2,168 and 2,200 of 2,508; unseen 16,374 and 16,414 of 17,067,
+1,790 and 1,806 of 2,351 (kit-04 and u-snare-07 fail in the benchmark's own
+engraving, as before). (`percussion.py`'s own
+total counts notes another way, 17,546 of 18,357; the figures quoted in
+rounds 4-6 are `percussion_compare.py`'s.)
+
+**Server against local.** The first 28 drawn pieces read on the server match
+the local reading in measures and notes on 25; each server reading has one
+more open doubt, a `front-matter` doubt, because the worker passes the
+upload's file name where the local read passes the set's id. Three pieces,
+all read on fridge, differ by more than 2 % of their measures (68 / 71, 32 /
+38, 59 / 61): not yet looked into.
