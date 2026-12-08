@@ -657,6 +657,16 @@ read differently, while all 90 bars they agreed on were right. So:
   engine's values filling them only where the drawing reads each whole and
   each lays (`drawn_bars._sure_of`). Tuning 32 and 12 bars better, unseen 52
   and 44, none worse.
+- **A fifth round: what a note sounds** (2026-12-08; `NOTES.md`, "A fifth
+  reading round"). A bar the drawing says differs only in its accidentals,
+  which `_write` cannot lay, has each note given the alter of the head drawn
+  at its place where the bar then agrees with the drawing in everything
+  (`confirm.sounds_drawn`, `drawn_whole._sounds`); never a note tied over a
+  barline, never under a key the drawing does not share. A bar the drawing
+  cannot hold whose heads sound otherwise gets an open `drawing-differs`
+  doubt (`sounds_apart`). Tuning 11 bars better both ways, unseen and the
+  owner's first part unchanged, none worse. A measuring script that imports
+  `tools/roundtrip.py` runs the `src` beside it, whatever `PYTHONPATH` says.
 - `--engine audiveris` (or any engine) still runs one engine as before.
 
 Where it stands at the end of 2026-11-10 (figures in `NOTES.md`, per-file

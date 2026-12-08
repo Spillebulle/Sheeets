@@ -14645,3 +14645,119 @@ machine, it took six minutes.)
   until `drawn_whole` writes it as drawn. `_sure_of` asks the same reading
   and the same `lay` first, so the two should agree; if a bar is ever found
   cut and not rewritten, that is where to look.
+
+## A fifth reading round: what a note sounds (2026-12-08)
+
+What round 4 left on pitched percussion, "wrong in pitch rather than voice",
+and the accidental faults of the owner's two parts. Measured as round 4: the
+45 tuning pieces (`dev45-rr5`) and the 38 unseen ones (`h4-new3`), clean,
+read as the server reads (`--alone`) and with both engines, and the owner's
+two parts from their original PDFs. Each "before" is the code at the start
+of the round run again on copies of the sets' caches, and came out exactly
+as round 4's "after" on all four engraved runs (17,527 / 2,156; 16,251 /
+1,790; 16,291 / 1,806 notes / bars; one piece of each set fails to engrave
+on every run, as before).
+
+**What is wrong, by bar.** Of the wrong bars before the round, those whose
+only fault is what a note sounds (the same heads at the same times and
+values, an accidental not as in the key): tuning set as the server reads 19
+of 218, with both engines 17 of 189; unseen set none (0 of 185 and 0 of
+167). They are five pieces:
+
+- glockenspiel-03 (8 bars): B for B flat, C and G for C flat and G flat. No
+  key, no sign on the page; the first engine wrote flats the drawing does not
+  have. Five bars were judged "differs" by the drawing (an accidental only)
+  and not written, because `drawn_whole._write` could not lay them: two
+  voices with chords of two values. Bar 14 the drawing could not hold at all
+  (the file's chords stand otherwise than the stems), bar 7 is under a clef
+  the drawing is not sure of, bar 31 is on a line whose key signature it
+  could not read. Bars 7, 14 and 31 had no doubt at all.
+- xylophone-01 (6 bars): F sharp for F, C sharp for C, in bars of two
+  voices, judged "differs" for an accidental only, not laid.
+- vibraphone-01 (3 bars): the file changes the key to one sharp at bar 28,
+  where the page prints no key (a `printed-signature` doubt said so), so
+  every F after it sounds F sharp. The drawing reads its key as none, says
+  "differs" on the three bars with an F, and each has an open doubt.
+  Writing the bar is refused because the key drawn is not the file's.
+- xylophone-02 and -05 (the same piece twice), bar 24, as the server reads
+  only: C flat for C, with no doubt. Not looked into.
+
+No courtesy accidental was among them, and no sign the drawing held too
+long or too short: `confirm._alters` holds a sign to the end of its bar at
+its place, and every bar it judged here it judged right.
+
+**What each note sounds, written as drawn** (`confirm.sounds_drawn`,
+`drawn_whole._sounds`). A bar the drawing says differs and `_write` did not
+write: each note of the file is given the alter of the head drawn at its
+place (and the sign drawn on it, where there is one), and the altered bar
+must then agree with the drawing in everything (`hold` says nothing), and
+does again when written (`judge` is held against the file afterwards; a bar
+that does not is put back). Refused: a note tied over a barline (what it
+sounds is carried, not drawn), heads that do not stand where the file's
+notes do, and a file whose key is not the key drawn (the `hold` guard is not
+loosened, so vibraphone-01 keeps its doubts). A resolved
+`written-as-printed` doubt names each note: "Bb4 at beat 1 is B4".
+
+**An open doubt where the drawing cannot hold the bar** (`confirm.sounds_apart`,
+`drawn_whole._apart`). A bar not held against the drawing as a whole whose
+heads are at the file's places, a note tied in from the bar before left out,
+and sound otherwise: a `drawing-differs` doubt naming what is drawn and what
+the file has. Nothing written: which note is which head is not certain.
+
+| set | before | after | bars better / worse |
+|---|---|---|---|
+| 45 tuning, as the server reads | 17,527 of 18,357 notes, 2,156 of 2,508 bars | 17,545, 2,167 | 11 / 0 |
+| 45 tuning, both engines | 17,562, 2,189 | 17,580, 2,200 | 11 / 0 |
+| 38 unseen, as the server reads | 16,251 of 16,941, 1,790 of 2,351 | same | 0 / 0 |
+| 38 unseen, both engines | 16,291 of 16,941, 1,806 of 2,351 | same | 0 / 0 |
+
+The 11 are glockenspiel-03's bars 8, 9, 11, 23, 24 and xylophone-01's 17,
+19, 20, 21, 24, 25, each written by `_sounds`; no bar changed anywhere else.
+Accidental-only wrong bars on the tuning set: 19 -> 8 as the server reads,
+17 -> 6 with both engines. Open doubts added: one on each set in each
+mode, both on wrong bars (glockenspiel-03 bar 14, which had none; bar 70 of
+the unseen vibraphonep-02, which had two open already). glockenspiel-03's bars 7 and 31 and
+xylophone-02/05's bar 24 stay wrong with no doubt; vibraphone-01's three
+keep theirs.
+
+**The owner's parts.** The first part's 13 accidental faults from its
+proofread (`fleet/perc2-findings.md`) are all written as drawn by the code
+before this round ("the note sounds natural by the signs drawn and the
+reading has it flat; it is written as drawn"): the server's version was read
+before `drawn_whole`, so reading it again is the repair, as for its lost
+heads in round 3. As the server reads, before and after: 601 measures, no
+bar differs, 4 open doubts each; with both engines the same, 58 open each
+(round 4's figure). The second part has one
+accidental fault, a C sharp tied from bar 553 into a C natural in 554: the
+drawing gives the tied note no sign of its own, so it reads natural there
+and the bar "agrees". A tie that joins two pitches is not looked for; left,
+and still silent. The second part's after-run could not be compared: its
+cached first reading of page 9 had been cut short when the disk filled
+(below), and with it read again the workdir took the second engine alone
+(547 measures, before and after alike, no bar differing). On the ten other
+pages of the cut-short run nothing of this round was written or said.
+
+**How the round went wrong, for the next one.**
+
+- *A measuring script imports `tools/roundtrip.py`, which puts the `src`
+  beside it first on the path*: the first "after" runs, made with a copy of
+  the new `src` on `PYTHONPATH` and the old `tools/`, ran the old code. They
+  are kept as a check that a re-run is exact (30 pieces, the same bar for
+  bar). Measure a snapshot with its own `tools/`.
+- *The disk filled* (another task's 4.6 GB log, deleted). While it was full
+  `tesseract` calls hung at 0% CPU and never returned, one cached reading was
+  written cut short, and one unseen piece's "before" came out different
+  (u-snarep-01 with both engines; run again, it is the "after" exactly). Look for
+  `[Errno 28]` and for files that do not parse before believing a figure.
+
+**Rejected or left.**
+
+- *Writing the pitch where the file's key is not the key drawn*
+  (vibraphone-01, the key changed at 28 that the page does not print). The
+  drawing is sure of both, but `hold` refuses a bar under another key and
+  that guard is not loosened here. Setting the key itself as drawn would be
+  the next step; it was not tried.
+- *A tie between two pitches* (the second part's 554): not looked for.
+- glockenspiel-03's bars 7 (a clef the drawing is not sure of) and 31 (a key
+  signature it could not read), and xylophone-02's bar 24.
+
