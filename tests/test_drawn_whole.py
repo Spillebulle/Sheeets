@@ -302,3 +302,74 @@ def test_a_rest_written_again_keeps_the_fermata_over_the_rest_it_is_drawn_over()
     tree = a_file(b2=[(None, "whole", {})])                 # none in the file: none put in
     write(page, tree)
     assert tree.getroot().find("part/measure[3]").find(".//fermata") is None
+
+
+# ------------------------------------------- what a note sounds, as drawn
+
+def alters(tree, index):
+    notes = tree.getroot().findall("part/measure")[index].findall("note")
+    return [(n.findtext("pitch/step"), n.findtext("pitch/alter"), n.findtext("accidental")) for n in notes]
+
+
+def test_a_bar_that_cannot_be_laid_and_only_sounds_otherwise_has_its_pitches_written_as_drawn(monkeypatch):
+    """Engraved pitched percussion, round 5: glockenspiel-03 and xylophone-01
+    had bars in two voices that `_write` could not lay and whose only fault
+    was a flat or a sharp the drawing does not have (Bb4 for B4, F#4 for F4):
+    11 bars on the two pieces, every one right once the drawing's alters were
+    written.  Here `_write` is made to fail and the sharp on G4 goes."""
+    page, tree = a_page(), a_file(b1=[("G4", "quarter", dict(alter=1)), ("A4", "quarter", {}),
+                                      ("B4", "quarter", {}), ("C5", "quarter", {})])
+    monkeypatch.setattr(drawn_whole, "_write", lambda *a, **k: False)
+    found = write(page, tree)
+    assert alters(tree, 1) == [("G", None, None), ("A", None, None), ("B", None, None), ("C", None, None)]
+    assert [(d["measure"], d["resolved"]) for d in found] == [(1, drawn_whole.SOUNDS)]
+    assert "G#4 at beat 1 is G4" in found[0]["detail"]
+    assert held(page, tree)[1].what == confirm.AGREES
+
+
+def test_a_sign_drawn_on_a_note_whose_alter_is_written_is_written_too(monkeypatch):
+    """The fourth bar draws its G with a sharp; a file with G natural there
+    gets the sharp and its sign."""
+    page = a_page()
+    tree = a_file(b3=[("G4", "quarter", dict(dot=1)), (None, "eighth", {}), ("A4", "half", {})])
+    monkeypatch.setattr(drawn_whole, "_write", lambda *a, **k: False)
+    found = write(page, tree)
+    assert alters(tree, 3)[0] == ("G", "1", "sharp")
+    assert [d["measure"] for d in found] == [3]
+
+
+def test_a_bar_wrong_in_more_than_what_its_notes_sound_is_not_given_alters(monkeypatch):
+    """A head at another place as well: the drawing does not have the file's
+    notes, so only `_write` may write the bar."""
+    page, tree = a_page(), a_file(b1=[("G4", "quarter", dict(alter=1)), ("A4", "quarter", {}),
+                                      ("B4", "quarter", {}), ("D5", "quarter", {})])
+    monkeypatch.setattr(drawn_whole, "_write", lambda *a, **k: False)
+    assert write(page, tree) == []
+    assert alters(tree, 1)[0] == ("G", "1", None)
+
+
+def test_a_tied_note_does_not_have_what_it_sounds_changed(monkeypatch):
+    """What a tie carries over a barline is not in the bar's own signs
+    (`confirm._one`): the note keeps its sharp and the bar its doubt."""
+    import xml.etree.ElementTree as ET
+
+    page, tree = a_page(), a_file(b1=[("G4", "quarter", dict(alter=1)), ("A4", "quarter", {}),
+                                      ("B4", "quarter", {}), ("C5", "quarter", {})])
+    tree.getroot().findall("part/measure")[1].find("note").append(ET.Element("tie", type="start"))
+    monkeypatch.setattr(drawn_whole, "_write", lambda *a, **k: False)
+    assert write(page, tree) == []
+    assert alters(tree, 1)[0] == ("G", "1", None)
+
+
+def test_a_bar_whose_chords_are_not_the_drawing_s_but_whose_notes_sound_otherwise_gets_an_open_doubt(monkeypatch):
+    """glockenspiel-03, bar 14 (round 5): the file's chords stand otherwise
+    than the stems drawn, so the bar could not be held against the drawing
+    and nothing said that its B was a B flat.  The heads are at the file's
+    places, so what sounds otherwise is named; nothing is written."""
+    page = a_page()
+    tree = a_file(b1=[("G4 A4", "quarter", dict(alter=1)), ("B4", "quarter", {}), ("C5", "half", {})])
+    monkeypatch.setattr(drawn_whole, "_write", lambda *a, **k: False)
+    found = write(page, tree)
+    assert [(d["measure"], d["kind"], d["resolved"]) for d in found] == [(1, confirm.DRAWN, "")]
+    assert "sound G4, A4 where the reading has G#4, A#4" in found[0]["detail"]
+    assert alters(tree, 1)[0] == ("G", "1", None)

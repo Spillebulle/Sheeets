@@ -448,11 +448,13 @@ def as_drawn(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.
         trial = copy.deepcopy(part)
         tried = [index for index in wrong if _one(trial, index, of[index], classes, staff, staffed)]
         held = confirm.file_bars(trial, staff) if tried else []
+        done = set()
         for index in tried:
             one = of[index]
             if confirm.judge(one, held)[0] != confirm.AGREES \
                     or not _one(part, index, one, classes, staff, staffed):
                 continue
+            done.add(index)
             cue = " (a cue: small notes, with the player's own rest)" if one.page.cue else ""
             voices = {n.findtext("voice") for n in measures[index].findall("note")
                       if n.find("rest") is None and (not staffed or n.findtext("staff") == str(staff))}
@@ -463,7 +465,92 @@ def as_drawn(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.
                         "resolved": WRITTEN, "suggestions": [],
                         "detail": f"the original's own drawing has another bar here than the reading had: "
                                   f"{wrong[index]}; it is written as drawn{cue}.  The reading held {was[index]}"})
+        sounded = _sounds(part, measures, [index for index in wrong if index not in done], of, staff, staffed)
+        done |= {fields["measure"] for fields in sounded}
+        out += sounded
+        out += _apart(part, measures, [index for index in of if index not in done], of, staff, staffed)
     return out
+
+
+def _apart(part: ET.Element, measures: Sequence[ET.Element], indices: Sequence[int],
+           of: Mapping[int, confirm.Printed], staff: int, staffed: bool) -> list[dict]:
+    """A bar the drawing could not be held against as a whole (its chords
+    stand otherwise than the file's, say) whose heads are at the file's
+    places and sound otherwise: an open doubt naming what is drawn, so the
+    bar is not left unsaid.  Nothing is written: which note of the file is
+    which head drawn is not certain.  On glockenspiel-03 (round 5) a bar
+    of two voices with a B the file had as B flat had no doubt at all."""
+    held = None
+    out = []
+    for index in indices:
+        one = of[index]
+        if one.count != 1 or one.page is None or one.why or one.turns or not one.page.events:
+            continue
+        held = held or confirm.file_bars(part, staff)
+        if confirm.judge(one, held)[0] != confirm.UNCHECKED:
+            continue
+        drawn, file = confirm.sounds_apart(one.page, held[index])
+        if not drawn:
+            continue
+        out.append({"page": one.line.page, "part": part.get("id"), "staff": staff if staffed else None,
+                    "measure": index, "number": measures[index].get("number"), "kind": confirm.DRAWN,
+                    "resolved": "", "suggestions": [f"{', '.join(drawn)} where the reading has {', '.join(file)}"],
+                    "detail": f"the original's own drawing has heads where the reading's notes are, but by the "
+                              f"key and the accidentals drawn they sound {', '.join(drawn)} where the reading has "
+                              f"{', '.join(file)}; the bar could not be held against the drawing as a whole, so "
+                              f"nothing is written"})
+    return out
+
+
+#: A bar whose notes only sounded otherwise than drawn, now as drawn.
+SOUNDS = "what each note sounds is written as the original draws it"
+
+
+def _sounds(part: ET.Element, measures: Sequence[ET.Element], indices: Sequence[int],
+            of: Mapping[int, confirm.Printed], staff: int, staffed: bool) -> list[dict]:
+    """A bar not written whole whose notes are the ones drawn but for what
+    some of them sound (an accidental the file lacks or holds on, or one of
+    its own where the drawing has none): each such note given the alter of
+    the head drawn at its place, and the sign drawn on it, where the bar then
+    agrees with the drawing in everything else (`confirm.sounds_drawn`).  A
+    bar `_write` could not lay (two voices, a chord of two values) had its
+    pitches held against the drawing and only said; now they are written."""
+    if not indices:
+        return []
+    held = confirm.file_bars(part, staff)
+    out = []
+    for index in indices:
+        one = of[index]
+        changed = confirm.sounds_drawn(one.page, held[index], one.metre)
+        if not changed:
+            continue
+        saved, said = copy.deepcopy(measures[index]), []
+        for note, alters, signs in changed:
+            for node, alter, sign, (_place, old, _clef) in zip(note.nodes, alters, signs, note.heads):
+                height = rhythm._height(node)
+                if alter == old or height is None:
+                    continue
+                said.append(f"{_spelled(height, old)} at beat {float(note.onset) + 1:g} is "
+                            f"{_spelled(height, alter)}")
+                drawn_notes._pitch(node, height, alter, sign is not None)
+        if said and confirm.judge(one, confirm.file_bars(part, staff))[0] != confirm.AGREES:
+            at = list(part).index(measures[index])      # held against the drawing again: put back
+            part.remove(measures[index])
+            part.insert(at, saved)
+            measures[index] = saved
+            continue
+        if said:
+            out.append({"page": one.line.page, "part": part.get("id"), "staff": staff if staffed else None,
+                        "measure": index, "number": measures[index].get("number"), "kind": KIND,
+                        "resolved": SOUNDS, "suggestions": [],
+                        "detail": "the original's own drawing has the reading's notes in this bar, but by the "
+                                  "key and the accidentals drawn " + "; ".join(said) + ": written as drawn"})
+    return out
+
+
+def _spelled(height: int, alter: int) -> str:
+    return drawn_notes._STEPS[height % 7] + {1: "#", -1: "b", 2: "##", -2: "bb"}.get(alter, "") \
+        + str(height // 7)
 
 
 # Why a bar could not be held against the drawing, where writing it may settle that.
