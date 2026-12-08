@@ -14486,3 +14486,121 @@ Rejected or not done:
   (snare-06, vibraphone-01).
 - The merged 598-599 on the second part, and page 8's line from 396, whose
   rest count was not read, so its seven bars are given no measure.
+
+## A fourth reading round: two voices, a font's own names, two bars run into one (2026-12-08)
+
+What the third round left, in the order it was asked for: heads lost in a
+second voice, bars refused for a character with no name, and the owner's
+second part's bars 598-599, run into one bar of 17/4. Measured as in the round
+before: the 45 tuning pieces (`dev45-rr5`) and the 38 unseen ones (`h4-new3`),
+clean, read as the server reads (`--alone`) and with both engines; the owner's
+two parts read from their original PDFs. Every "before" is the code at the
+start of the round run again, and came out exactly as the third round's
+"after" on all four engraved runs.
+
+**What the doubts said before.** A bar whose head is lost in a second voice
+was not silent: `confirm.hold` said "the original draws N head(s) in this bar
+and the reading has M note(s)", or, where the file has two voices, named the
+heads ("the original draws 16th B4, 16th B4 where the reading has eighth B4,
+eighth B4"), and `drawn_bars` named the head by its place from the left. What
+it could not do was write the bar: `confirm.lay` lays one voice, and two notes
+at one time are closer than any one voice's notes may be.
+
+**Two voices** (`drawn_whole._two_voices`). Where one voice cannot be laid,
+the notes with their stems up and the rests over the middle line are one
+voice, the stems down and the rests under it the other, and each is laid
+alone; the bar is written in voices 1 and 2 and kept only where it then agrees
+with the drawing, as every bar `drawn_whole` writes. Refused, and the bar left
+as it was: a tuplet's number (which voice it counts is not drawn), a grace
+note, a head with no stem (a whole note is either voice's), a rest within
+three quarters of a space of the middle line, a voice that does not fill the
+bar or fills it two ways, or either voice empty. A drum kit writes its hands
+stems up and its feet stems down; so do the two lines of a mallet part.
+
+**A dynamic inside a note.** A bar written anew kept what hangs between its
+notes at the times the old notes gave it. Where that time falls inside a
+note written now (the second part's bar 598, whose triplets had been plain
+eighths when its "p" was hung), `streams.write` put it behind a `<backup>`,
+which `confirm.file_bars` reads as a second voice, and the bar was never
+confirmed. Such a thing now goes to the note it fell in, and one past the
+bar's end to the end (a `<forward>` past it made bar 599 add up to 25/16).
+
+**A font's own names** (`vector.Glyph.name`, `confirm._font_names`). LilyPond's
+music font gives most of its characters no code, but its embedded program
+names every one: "rests.1", "rests.2", "dots.dot", "noteheads.s2" (PyMuPDF:
+the glyph number from `get_texttrace`, the name from
+`mupdf.fz_get_glyph_name2` on the extracted font). The bars refused for a
+character with no name were: vibraphone-01, a half rest seen twice and a
+quarter rest seen once; snare-06, a dot seen once and a 6 in the italic text
+font over a sextuplet, seen once. The vote wants three sightings. A character
+it left unnamed now takes its font's name where that name is one of a short
+list (LilyPond's and SMuFL's heads, rests, dots and accidentals), the
+detector boxed it at least once, and every box it stands in is that sort of
+sign; a digit of a text font where every box is a tuplet's number. The font
+alone names nothing: kit-05's first bar stays unread, its unnamed character
+being the note of a metronome mark the detector never boxed.
+
+**Two printed bars run into one** (`drawn_bars._sure_of`, `_cut(timed=False)`).
+The cut already existed and asked that the first engine's values fill each
+printed bar. On 598 (a quarter rest, then three triplets of eighths with a
+drag before seven of them) they did not: the triplets counted as plain
+eighths, and 599's dotted quarter rest was read with two dots. Now, where
+that fails, the bar is still cut where the page's own drawing reads both
+printed bars whole (`confirm.read(every=True)`, `read_bar`) and each fills the
+metre the page has in force in one way (`confirm.lay`, with its tuplets).
+The notes go to their bars one for one as before, at the first engine's
+values with no tuplet, and `drawn_whole` writes each bar as drawn afterwards.
+The fermatas the file's rests carried go on the rests written anew under a
+fermata, no more than there were (one was lost with the old rest).
+
+| set | before | after | bars better / worse |
+|---|---|---|---|
+| 45 tuning, as the server reads | 17,481 of 18,357 notes, 2,124 of 2,508 bars | 17,527, 2,156 | 32 / 0 |
+| 45 tuning, both engines | 17,538, 2,177 | 17,562, 2,189 | 12 / 0 |
+| 39 unseen, as the server reads | 15,848 of 16,941, 1,738 of 2,351 | 16,251, 1,790 | 52 / 0 |
+| 39 unseen, both engines | 15,903, 1,762 | 16,291, 1,806 | 44 / 0 |
+
+One piece of each set fails before and after (no reading). Of the better
+bars, 16, 4, 47 and 38 were written in two voices; the rest are one-voice
+bars written as drawn once a character had its font's name or a hung
+dynamic went to its note, and a few changed downstream of those. No bar is
+worse on any set, and no existing guard was loosened.
+
+**The owner's parts.** The second part, both ways of reading: 598 is cut in
+two and each bar is written as drawn (a quarter rest, then 6/4 of triplets
+with their drags; 599 the rests the page prints), so the part has 601 bars
+and every bar from 599 on carries its printed number, where before it had
+600 and every bar after 597 was one short. "lunga" stays on 599, "Splash"
+and "a tempo" on 600. One of 599's three fermatas comes through: the file's
+old rest carried one, and no more are put on than there were. Open doubts
+16 -> 11 as the server reads, 65 -> 39 with both engines; nothing else
+differs. The first part with both engines: no bar differs, open doubts
+68 -> 58, from characters named by their font. As the server reads it: no
+bar and no doubt differs. (A first try at that "before" sat at 0% CPU for an
+hour after Audiveris had run out of memory elsewhere; read again on a quiet
+machine, it took six minutes.)
+
+**Rejected or left.**
+
+- *Two voices where the drawing does not say which voice a thing is in*:
+  a tuplet's number, a grace, a stemless head, a rest at the middle line.
+  Each would be a guess; those bars keep their doubt. Of the wrong bars with
+  stems both ways left after the round (38 on the tuning set, 12 unseen,
+  both engines), most are refused for one of these (vibraphone-06's tuplets
+  and chords of two values, vibraphone-04's numbers) or are wrong in pitch
+  rather than voice (an accidental: vibraphone-01, glockenspiel-03,
+  xylophone-01), which this round did not touch; kit-02's four are faults
+  in the key, as before.
+- *kit-05's first bar*: its unnamed character is a metronome mark's note the
+  detector never boxed. The font names it, but a name with no box behind it
+  is not used.
+- *The second part's bar 565*, two printed bars read as one, stays refused:
+  "a line stands in the bar that is no stem". Nothing was loosened for it.
+- *The other two fermatas on 599* are not put in: the file carried one, and
+  a fermata the file never had would be an addition.
+- *`tools/percussion.py --jobs` runs threads*, so the Python half of a
+  reading holds the interpreter lock: four chunks in separate processes ran
+  a set about three times faster than `--jobs 4`. Audiveris under that load
+  ran out of memory (Java `hs_err` files); its readings are cached, so the
+  cost was a re-run, not a wrong figure, and every "before" came out exactly
+  as round 3's "after".
