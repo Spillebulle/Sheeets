@@ -272,6 +272,34 @@ def test_a_symbol_fonts_digits_are_learned_from_the_counts_the_printed_numbers_p
         [1], [1, 11], [1, 10], [1, 7], [1, 1]]
 
 
+def test_one_proved_count_is_enough_where_the_characters_code_is_that_digit():
+    """A part (a TrueType copy of a music font, its bytes from U+F000) whose
+    only count the numbers proved was a 7, at U+F037: the code is the second
+    witness, and the font's other digits follow (five counts unread before)."""
+    page = Page()
+    page.line(0, [2])
+    page.line(1, [2, ("thick", 7)], number=2)
+    page.line(2, [2, ("thick", 5), ("thick", 2)], number=10)
+    page.line(3, [2, 2], number=18)
+    page.layer.glyphs[:] = [replace(g, code=0xF000 + g.code)
+                            if g.font == MUSIC and 48 <= g.code <= 57 else g
+                            for g in page.layer.glyphs]
+    assert [[bar.count for bar in line.bars] for line in lines(page)] == [
+        [1], [1, 7], [1, 5, 2], [1, 1]]
+
+
+def test_one_proved_count_in_a_renumbered_font_is_not_enough():
+    """Codes of the font's own numbering say nothing of which digit it is."""
+    page = Page()
+    page.line(0, [2])
+    page.line(1, [2, ("thick", 7)], number=2)
+    page.line(2, [2, 2], number=10)
+    page.layer.glyphs[:] = [replace(g, code=0xF0000 + g.code)
+                            if g.font == MUSIC and 48 <= g.code <= 57 else g
+                            for g in page.layer.glyphs]
+    assert ruled.digits({1: page.layer}, {1: page.boxes}) == {}
+
+
 def test_a_smufl_fonts_other_digits_follow_the_time_signature_digits_it_shows():
     """Finale's Maestro draws its digits as SMuFL's time signature digits,
     U+E080 to U+E089.  A part on one-line staves showed a 4 and an 8 in its

@@ -368,7 +368,14 @@ def _by_the_sum(known: Mapping[Key, int], layers: Mapping[int, vector.Layer], bo
                 for glyph, digit in zip(over, str(bar.count)):
                     if glyph.key not in known:
                         votes[glyph.key][int(digit)] += 1
-    for key, digit in _elected(votes, 2, 1.0).items():
+    # Once is enough where the character's own code is that digit's: the
+    # code is a second witness (a part whose only proved count was one 7).
+    elected = _elected(votes, 2, 1.0)
+    elected.update({key: digit for key, digit in _elected(votes, 1, 1.0).items()
+                    if any(key[1] == nought + digit for nought in _NOUGHTS)
+                    and key not in elected and digit not in
+                    {d for (f, _c), d in elected.items() if f == key[0]}})
+    for key, digit in elected.items():
         if digit in missing.get(key[0], ()):
             known[key] = digit
     return known
