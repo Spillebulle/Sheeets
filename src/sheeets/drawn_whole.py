@@ -68,6 +68,11 @@ def _note(head: confirm.Head, event: confirm.Event, chord: bool, cue: bool, key:
     accidental = note.find("accidental")
     if accidental is not None:
         note.remove(accidental)
+    elif head.clef == "percussion" and head.accidental is not None:
+        # A small head of another player's on the percussion staff with a
+        # sign of its own (`confirm._alters`): drawn as printed.
+        accidental = ET.Element("accidental")
+        accidental.text = drawn_notes._NAMES[head.accidental]
     ET.SubElement(note, "duration").text = "0"
     for tie in old.findall("tie") if old is not None else ():
         note.append(copy.deepcopy(tie))

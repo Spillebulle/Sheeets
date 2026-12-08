@@ -174,7 +174,7 @@ def _pitch(note: ET.Element, count: int, alter: int | None, printed: bool) -> No
     `alter` is None.  An accidental is written where one is `printed`."""
     old = next((e for e in note if e.tag in ("pitch", "unpitched")), None)
     at = list(note).index(old) if old is not None else sum(
-        1 for e in note if e.tag in ("grace", "chord"))
+        1 for e in note if e.tag in ("grace", "cue", "chord"))
     if old is not None:
         note.remove(old)
     step, octave = _STEPS[count % 7], str(count // 7)

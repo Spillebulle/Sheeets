@@ -70,6 +70,38 @@ def test_small_notes_over_the_player_s_own_rest_are_a_cue():
     assert notes[-1].find("rest") is not None and notes[-1].findtext("voice") == "2"
 
 
+def test_another_player_s_flat_on_the_percussion_staff_is_read_and_drawn_as_printed():
+    """The owner's second part, bar 349: a glockenspiel's notes, small, over
+    the player's own whole rest on the percussion staff, one with a flat.  An
+    accidental under a percussion clef left the bar unread and the E flat
+    lost (the bar added up to 5/4 with a rest the reading did not draw).  A
+    head of the page's own size with one is still not read.  And `<cue/>`
+    stands before the pitch, as MusicXML orders it: all 63 cue notes of the
+    owner's two parts had it after."""
+    from sheeets import vector
+
+    signs = confirm.Signs(names={("M", 1): "accid_flat"}, size=40.0)
+    flat = vector.Glyph("M", 1, 90.0, 0.0, 40.0, 98.0)
+
+    def head(size):
+        return confirm.Head(vector.Glyph("M", 2, 100.0, 0.0, size, 112.0), 1, "black", False,
+                            clef="percussion")
+
+    small = head(28.0)
+    confirm._alters([small], [flat], signs, 0, 10.0)
+    assert (small.accidental, small.alter) == (-1, 0)
+    try:
+        confirm._alters([head(40.0)], [flat], signs, 0, 10.0)
+    except confirm.Unsure as unsure:
+        assert "percussion" in str(unsure)
+    else:
+        raise AssertionError("a full-size head took an accidental under a percussion clef")
+    event = confirm.Event(100.0, False, "eighth", heads=[small], small=True)
+    note = drawn_whole._note(small, event, False, True, drawn_whole.MAIN, None)
+    assert [child.tag for child in note][:2] == ["cue", "unpitched"]
+    assert note.findtext("accidental") == "flat" and note.find("pitch") is None
+
+
 def test_where_only_the_clef_was_wrong_the_notes_stay_as_they_are():
     """Two engraved pieces: the notes were the treble clef's and the file said
     bass.  Moved with the clef, every one was wrong."""
