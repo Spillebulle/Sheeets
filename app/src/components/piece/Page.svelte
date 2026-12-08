@@ -273,8 +273,13 @@
     const layer = current;
     const work = () => { if (!gone && current === layer && !layer.geo) measure(layer); };
     if (typeof requestIdleCallback !== "function") { const t = setTimeout(work, 500); return () => clearTimeout(t); }
-    const id = requestIdleCallback(work, { timeout: 3000 });
-    return () => cancelIdleCallback(id);
+    // Not before the pages have stood still a while: the desk's page follows
+    // the stand's, and measured unrendered it is laid out for the purpose
+    // (about 19 ms on the tablet), which the first idle moment put inside the
+    // turn's own frames (turn median 59 ms against 28-30, 2026-12-08).
+    let id = 0;
+    const wait = setTimeout(() => { id = requestIdleCallback(work, { timeout: 3000 }); }, 1200);
+    return () => { clearTimeout(wait); if (id) cancelIdleCallback(id); };
   });
   function placesNow() {
     if (!current || current.kind !== "dom") return;
