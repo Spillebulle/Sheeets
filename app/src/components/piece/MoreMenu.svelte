@@ -2,8 +2,10 @@
   // What the piece screen keeps under More, in every mode: the files of the
   // reading, reading the original again, deleting the piece, and its history;
   // in Check, everything said about the piece and sending it.
-  import { Download, History, ClipboardList, RotateCw, ScanSearch, Trash2 } from "@lucide/svelte";
-  import { api } from "../../lib/client.svelte";
+  import { CopyPlus, Download, History, ClipboardList, RotateCw, ScanSearch, Trash2 } from "@lucide/svelte";
+  import { api, go, route } from "../../lib/client.svelte";
+  import { HOW, duplicatePiece, whyNot } from "../../lib/duplicate";
+  import { link } from "../../lib/offline/link.svelte";
   import { canRescan, deleteQuestion, removePiece, rescan } from "../../lib/pieces";
   import type { Piece, Version } from "../../lib/types";
   import type { Job } from "../../lib/progress";
@@ -43,11 +45,19 @@
         : "The original is being read again. The reading shown stays until the new one is ready.");
     } catch (e) { onerror((e as Error).message); }
   }
+  // The copy is opened in the same mode, as a new piece is when it is made.
+  async function duplicate() {
+    try {
+      const made = await duplicatePiece(api, piece);
+      if (made) go(`piece/${made.id}/${route.parts[2] ?? "play"}`);
+    } catch (e) { onerror((e as Error).message); }
+  }
   async function remove() {
     if (!confirm(deleteQuestion(piece))) return;
     try { await removePiece(api, piece.id); ondeleted(); } catch (e) { onerror((e as Error).message); }
   }
   const scanned = $derived((piece.scan_pages ?? 0) > 0);
+  const notNow = $derived(whyNot(piece, link.online));
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -63,6 +73,7 @@
     <button disabled={!canRescan(piece)} onclick={() => again(true)}
       title="Let a second engine read the original as well. It takes about three times as long and lists more bars to check, many of them right."><ScanSearch size={18} strokeWidth={1.5} />Read the original again, more thoroughly</button>
   {/if}
+  <button disabled={!!notNow} onclick={duplicate} title={notNow || HOW} data-duplicate><CopyPlus size={18} strokeWidth={1.5} />Duplicate</button>
   {#if onhistory}<button onclick={onhistory}><History size={18} strokeWidth={1.5} />History</button>{/if}
   <button class="bad" onclick={remove} title="Delete this piece, its original and every reading of it"><Trash2 size={18} strokeWidth={1.5} />Delete the piece</button>
 </div>

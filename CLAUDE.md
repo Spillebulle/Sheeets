@@ -981,6 +981,15 @@ of a drum-kit part: `docs/formats.md`. Local only; not deployed.
   effect on the kept answers, and the server taking the same id twice) or it
   needs the server. Run `app/tools/offline-walk.mjs`, and before a release
   `tools/android_offline.py`.
+- **A piece is duplicated whole, on the server** (2026-12-08;
+  `server/duplicate.py` says what goes and why): new rows naming the same
+  blobs, every version (a marking is anchored to the version it was drawn
+  on), its answers, proofread marks, reading jobs, details, viewer settings
+  and history; markings only when the person says so in the dialog
+  (`DuplicateDialog.svelte`); never a set list. It needs the server (no
+  device can name the copy's versions), so the button is disabled offline.
+  A copied version's provenance carries `copied_from`, which keeps a copy of
+  a written-out part from being taken for the part.
 - `app/tools/tablet-walk.mjs <url> <token-file> <piece> <out>` is a tablet,
   upright and lying: the editor's panes, the page filling the screen, two
   fingers on a page and a stroke drawn while it is held closer.
@@ -1022,7 +1031,7 @@ thing never has two icons. Change the table first, then the screens.
 | `Undo2` / `Redo2` | undo / redo |
 | `ArrowLeft`, `ChevronLeft` / `ChevronRight` | back, previous / next page |
 | `Type` / `TextCursor` | a text marking / rename |
-| `Copy` / `CopyPlus` | copy what is selected / make another of this (a set list, a bar) |
+| `Copy` / `CopyPlus` | copy what is selected / make another of this (a set list, a piece, a bar) |
 
 Every other icon and its meaning is in `icons.ts`. A new icon gets a row there
 with one meaning, or an existing icon is used instead.

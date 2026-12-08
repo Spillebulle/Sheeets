@@ -10,6 +10,7 @@ export type Piece = {
   scan_pages?: number;
   origin?: "written" | "part" | "import";      // for a piece with no scan
   unsent?: boolean;        // uploaded with no network: it is on this device only
+  markings?: number;       // the markings drawn on it now (a copy asks whether they go too)
   // The piece's details (lib/details.ts).  `read` is what the page was read
   // as saying, by the file's names for the fields; `edited` the fields a
   // person has set, which no later reading overwrites.
