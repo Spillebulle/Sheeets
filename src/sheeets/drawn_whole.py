@@ -24,7 +24,9 @@ Also the clef a bar stands under, where it is certain and the file has
 another: a clef in the middle of a line that `drawn_notes` had to leave because
 a head of its first bar was not in the file.
 
-One part of one staff.  Pure functions over a tree, layers and boxes.
+One part; where it has several staves (a marimba on two), each staff's bars
+are held and written on their own and the clefs are left alone.  Pure
+functions over a tree, layers and boxes.
 """
 
 from __future__ import annotations
@@ -91,7 +93,7 @@ def _note(head: confirm.Head, event: confirm.Event, chord: bool, cue: bool, key:
     return note
 
 
-def _grace(event: confirm.Event, old: list[ET.Element]) -> list[ET.Element]:
+def _grace(event: confirm.Event, old: list[ET.Element], key: tuple[str, int] = MAIN) -> list[ET.Element]:
     """A small note before another: the file's own where it has it, else one
     with the slash nearly all have.  (`drawn_signs.graces` looks at the slash
     and the flag afterwards.)"""
@@ -109,7 +111,7 @@ def _grace(event: confirm.Event, old: list[ET.Element]) -> list[ET.Element]:
                                head.accidental is not None)
             out.append(mine)
             continue
-        note = _note(head, event, k > 0, False, MAIN, None)
+        note = _note(head, event, k > 0, False, key, None)
         note.remove(note.find("duration"))
         note.insert(0, ET.Element("grace", {"slash": "yes"}))
         note.find("type").text = "eighth" if event.value == "quarter" else event.value
@@ -234,10 +236,23 @@ def _rest_fermatas(written: Sequence[tuple[confirm.Event, list[ET.Element]]], on
             most -= 1
 
 
+def _keys(staff: int) -> tuple[tuple[str, int], tuple[str, int]]:
+    """The voice a staff's notes are written in, and its silent rest's: 1 and
+    2 on the first staff, 5 and 6 on the second, as a file has them."""
+    first = 4 * (staff - 1) + 1
+    return (str(first), staff), (str(first + 1), staff)
+
+
+# What stands before a note's <staff>.
+_BEFORE_STAFF = tuple(tag for tag in drawn_notes._STEM if tag != "staff")
+
+
 def _write(part: ET.Element, measure: ET.Element, held: "edits.Frame", one: confirm.Printed,
-           classes: Mapping[ruled.Key, str] | None = None) -> bool:
-    """Write one bar as it is drawn; False, and nothing changed, where it is
-    not one voice that fills the metre in one way."""
+           classes: Mapping[ruled.Key, str] | None = None, staff: int = 1, staffed: bool = False) -> bool:
+    """Write one bar of one staff as it is drawn; False, and nothing changed,
+    where it is not one voice that fills the metre in one way.  The other
+    staves' voices stay as they are; `staffed` gives each note written its
+    staff."""
     page = one.page
     if page is None or one.metre is None:
         return False
@@ -258,7 +273,9 @@ def _write(part: ET.Element, measure: ET.Element, held: "edits.Frame", one: conf
     if row is None:
         return False
     bar = streams.read(measure, held)
-    bar.voices = {k: v for k, v in bar.voices.items() if k[1] == 1}
+    others = {k: v for k, v in bar.voices.items() if k[1] != staff}
+    bar.voices = {k: v for k, v in bar.voices.items() if k[1] == staff}
+    main, other = _keys(staff)
     places = [(at, _height(h.clef, h.place)) for event, at, _long, _group in row
               for h in sorted(event.heads, key=lambda h: h.place)]
     old = iter(_old_of(bar, places))
@@ -270,16 +287,16 @@ def _write(part: ET.Element, measure: ET.Element, held: "edits.Frame", one: conf
         before = [e for e in small if e.x < event.x]
         small = small[len(before):]
         if event.rest:
-            notes = [_rest(event, MAIN)]
+            notes = [_rest(event, main)]
             if not played and len(row) == 1:
                 notes[0].find("rest").set("measure", "yes")
         else:
             notes = []
             for k, head in enumerate(sorted(event.heads, key=lambda h: h.place)):
                 mine = next(old)
-                notes.append(_note(head, event, k > 0, page.cue, MAIN, mine))
+                notes.append(_note(head, event, k > 0, page.cue, main, mine))
                 _notations(notes[-1], mine, event.strokes if k == 0 else 0)
-        slots.append(streams.Slot(at, long, notes, [note for e in before for note in _grace(e, graces)]))
+        slots.append(streams.Slot(at, long, notes, [note for e in before for note in _grace(e, graces, main)]))
         written.append((event, notes))
     for group in sorted({g for *_rest_, g in row if g is not None}):
         mine = [k for k, r in enumerate(row) if r[3] == group]
@@ -303,16 +320,23 @@ def _write(part: ET.Element, measure: ET.Element, held: "edits.Frame", one: conf
         above = not any(e.stem is not None and not e.stem.up for e in (first, last))
         _tuplet(written[mine[0]][1][0], "start", above, not joined)
         _tuplet(written[mine[-1]][1][0], "stop", above, not joined)
+    if staffed:
+        for slot in slots:
+            for note in [*slot.notes, *slot.graces]:
+                rhythm._set(note, "staff", str(staff), _BEFORE_STAFF)
     _beams(written)
     if held_over and one.bar is not None:
         _rest_fermatas(written, one, classes or {}, held_over)
-    bar.voices = {MAIN: slots}
+    bar.voices = {**others, main: slots}
     if silent:
-        rest = _rest(silent[0], OTHER)
+        rest = _rest(silent[0], other)
         rest.find("rest").set("measure", "yes")
-        bar.voices[OTHER] = [streams.Slot(Fraction(0), length, [rest])]
+        if staffed:
+            rhythm._set(rest, "staff", str(staff), _BEFORE_STAFF)
+        bar.voices[other] = [streams.Slot(Fraction(0), length, [rest])]
     for one_ in bar.hung:
-        one_.voice = MAIN
+        if one_.voice is None or one_.voice[1] == staff:
+            one_.voice = main
     streams.write(part, bar)
     return True
 
@@ -330,40 +354,48 @@ def as_drawn(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.
     """Write every bar the drawing contradicts and is sure of, in place;
     returns the fields of each doubt, all resolved."""
     parts = tree.getroot().findall("part")
-    if len(parts) != 1 or len(witness._staves(tree)) != 1 or not layers:
+    staves = witness._staves(tree)
+    if len(parts) != 1 or not staves or not layers:
         return []
     part = parts[0]
-    printed = confirm.read(tree, spans, layers, boxes).get(0) or []
-    if not printed:
+    found = confirm.read(tree, spans, layers, boxes)
+    if not any(found.values()):
         return []
     measures = part.findall("measure")
-    of = {one.indices[0]: one for one in printed if len(one.indices) == 1}
-    was = {index: rhythm._say(rhythm._as_written(measure, 1, held.divisions))
-           for index, (measure, held) in enumerate(zip(measures, edits.frames(part)))}
     classes = ruled.classes_of(layers, boxes)
-    out = _clefs(part, measures, printed, classes)
-    held = confirm.file_bars(part, 1)
-    wrong: dict[int, str] = {}
-    for index, one in sorted(of.items()):
-        if one.count != 1 or one.page is None or one.why or one.turns:
-            continue
-        what, why = confirm.judge(one, held)
-        if what == confirm.DIFFERS or what == confirm.UNCHECKED and why and any(w in why[0] for w in _MAY_BE):
-            wrong[index] = why[0]
-    # Tried on a copy first: only a bar that agrees with the drawing when it is
-    # written is written.
-    trial = copy.deepcopy(part)
-    tried = [index for index in wrong if _one(trial, index, of[index], classes)]
-    held = confirm.file_bars(trial, 1) if tried else []
-    for index in tried:
-        one = of[index]
-        if confirm.judge(one, held)[0] != confirm.AGREES or not _one(part, index, one, classes):
-            continue
-        cue = " (a cue: small notes, with the player's own rest)" if one.page.cue else ""
-        out.append({"page": one.line.page, "part": part.get("id"), "staff": None, "measure": index,
-                    "number": measures[index].get("number"), "kind": KIND, "resolved": WRITTEN, "suggestions": [],
-                    "detail": f"the original's own drawing has another bar here than the reading had: {wrong[index]}; "
-                              f"it is written as drawn{cue}.  The reading held {was[index]}"})
+    staffed = len(staves) > 1
+    out = [] if staffed else _clefs(part, measures, found.get(0) or [], classes)
+    # Staff by staff: a marimba on two staves, each held against its own
+    # drawing and written without touching the other.
+    for row, (_part, staff) in enumerate(staves):
+        printed = found.get(row) or []
+        of = {one.indices[0]: one for one in printed if len(one.indices) == 1}
+        was = {index: rhythm._say(rhythm._as_written(measure, staff, held.divisions))
+               for index, (measure, held) in enumerate(zip(measures, edits.frames(part)))}
+        held = confirm.file_bars(part, staff)
+        wrong: dict[int, str] = {}
+        for index, one in sorted(of.items()):
+            if one.count != 1 or one.page is None or one.why or one.turns:
+                continue
+            what, why = confirm.judge(one, held)
+            if what == confirm.DIFFERS or what == confirm.UNCHECKED and why and any(w in why[0] for w in _MAY_BE):
+                wrong[index] = why[0]
+        # Tried on a copy first: only a bar that agrees with the drawing when
+        # it is written is written.
+        trial = copy.deepcopy(part)
+        tried = [index for index in wrong if _one(trial, index, of[index], classes, staff, staffed)]
+        held = confirm.file_bars(trial, staff) if tried else []
+        for index in tried:
+            one = of[index]
+            if confirm.judge(one, held)[0] != confirm.AGREES \
+                    or not _one(part, index, one, classes, staff, staffed):
+                continue
+            cue = " (a cue: small notes, with the player's own rest)" if one.page.cue else ""
+            out.append({"page": one.line.page, "part": part.get("id"), "staff": staff if staffed else None,
+                        "measure": index, "number": measures[index].get("number"), "kind": KIND,
+                        "resolved": WRITTEN, "suggestions": [],
+                        "detail": f"the original's own drawing has another bar here than the reading had: "
+                                  f"{wrong[index]}; it is written as drawn{cue}.  The reading held {was[index]}"})
     return out
 
 
@@ -373,9 +405,10 @@ _MAY_BE = ("a voice of rest", "the voices could not", "does not fill", "are not 
 
 
 def _one(part: ET.Element, index: int, one: confirm.Printed,
-         classes: Mapping[ruled.Key, str] | None = None) -> bool:
+         classes: Mapping[ruled.Key, str] | None = None, staff: int = 1, staffed: bool = False) -> bool:
     held = edits.frames(part)[index]
-    return held.lines.get(1, 5) == 5 and _write(part, part.findall("measure")[index], held, one, classes)
+    return held.lines.get(staff, 5) == 5 and _write(part, part.findall("measure")[index], held, one, classes,
+                                                    staff, staffed)
 
 
 def _clefs(part: ET.Element, measures: Sequence[ET.Element], printed: Sequence[confirm.Printed],
