@@ -14631,3 +14631,8 @@ machine, it took six minutes.)
   ran out of memory (Java `hs_err` files); its readings are cached, so the
   cost was a re-run, not a wrong figure, and every "before" came out exactly
   as round 3's "after".
+- *Review note (merge, 2026-12-08)*: a cut made without the first engine's
+  values (`_cut(timed=False)`) leaves each bar at those values with no tuplet
+  until `drawn_whole` writes it as drawn. `_sure_of` asks the same reading
+  and the same `lay` first, so the two should agree; if a bar is ever found
+  cut and not rewritten, that is where to look.
