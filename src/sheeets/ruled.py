@@ -24,6 +24,7 @@ of the file.
 
 from __future__ import annotations
 
+import bisect
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -165,16 +166,30 @@ def barlines(layer: vector.Layer, line: Line) -> list[tuple[float, float]]:
     line is drawn; two or three close together are one.  A stem can stand
     exactly so high: where the page's other uprights are nearly all of one
     thickness and some of these have another thin one, the ones as thick as a
-    stem are left out."""
+    stem are left out.
+
+    What is counted for the stems' thickness leaves out the barlines of the
+    other staves (an upright from a staff's top line to its bottom one): on
+    a page of rests they were most of its uprights, the stems' thickness
+    was taken to be the barlines', and every line with a multi-bar rest on
+    it lost all its barlines, keeping only the strokes that end the rest's
+    thick line (the owner's new part B, page 2: five lines of nine)."""
     slack = 0.12 * line.space
     here, stems = [], Counter()
+    rows = sorted(s.y0 for s in _level(layer))
+
+    def on_a_line(y: float) -> bool:
+        at = bisect.bisect_left(rows, y - slack)
+        return at < len(rows) and rows[at] <= y + slack
+
     for s in _upright(layer):
         tall = abs(s.y0 - line.top) <= slack and abs(s.y1 - line.bottom) <= slack
         short = abs(s.y0 - line.y + line.space) <= slack \
             and abs(s.y1 - line.y - line.space) <= slack
         if (tall or short) and line.x0 - line.space <= s.x0 <= line.x1 + line.space:
             here.append((s, tall))
-        else:
+        elif not (abs(s.y1 - s.y0 - 4 * line.space) <= 2 * slack
+                  and on_a_line(s.y0) and on_a_line(s.y1)):
             stems[round(s.width / layer.scale, 2)] += 1
     if stems:
         stem = stems.most_common(1)[0][0]

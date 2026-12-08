@@ -521,6 +521,7 @@ def glyph_classes(layer_by_page: Mapping[int, Layer],
     """
     votes: dict[tuple[str, int], Counter] = defaultdict(Counter)
     offsets: dict[tuple[str, int], list] = defaultdict(list)
+    pages = []
     for page, layer in layer_by_page.items():
         boxes = [(cls, box) for cls, box in (boxes_by_page.get(page) or ())
                  if not cls.startswith(HOLDERS)]
@@ -529,11 +530,34 @@ def glyph_classes(layer_by_page: Mapping[int, Layer],
         array = np.array([list(box) for _cls, box in boxes], dtype=float).reshape(-1, 4)
         names = [cls for cls, _box in boxes]
         areas = (array[:, 2] - array[:, 0]) * (array[:, 3] - array[:, 1])
+        pages.append((layer, array, names, areas))
         for glyph in layer.glyphs:
             slack = 0.08 * glyph.size
             inside = np.nonzero((array[:, 0] - slack <= glyph.x) & (glyph.x <= array[:, 2])
                                 & (array[:, 1] - slack <= glyph.y)
                                 & (glyph.y <= array[:, 3] + slack))[0]
+            if not len(inside):
+                continue
+            best = inside[np.argmin(areas[inside])]
+            votes[glyph.key][names[best]] += 1
+            offsets[glyph.key].append((names[best], array[best] - [glyph.x, glyph.y] * 2))
+    # A character whose pen stands in no box anywhere may be a rest drawn
+    # off its pen: a rest's box a quarter of the font's height from the pen,
+    # over its middle, is then its box (as `confirm._over` looks with `wide`).
+    # The whole-bar rest of one notation program's font stands 7 px over its
+    # pen (55 px font), and with no class the bars of rest the first engine
+    # dropped at the end of a line were not put in (the owner's new part A,
+    # bars 167-168).
+    seen = set(votes)
+    for layer, array, names, areas in pages:
+        rests = np.array([name.startswith(("mRest", "rest")) for name in names])
+        for glyph in layer.glyphs:
+            if glyph.key in seen:
+                continue
+            middle = (glyph.x + glyph.right) / 2
+            inside = np.nonzero(rests & (array[:, 0] <= middle) & (middle <= array[:, 2])
+                                & (array[:, 1] - 0.25 * glyph.size <= glyph.y)
+                                & (glyph.y <= array[:, 3] + 0.25 * glyph.size))[0]
             if not len(inside):
                 continue
             best = inside[np.argmin(areas[inside])]
