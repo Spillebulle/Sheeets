@@ -637,6 +637,16 @@ read differently, while all 90 bars they agreed on were right. So:
   and outlines closed over their ticks (LilyPond's beams: 90 false bars
   without that guard) are not, and one that cannot be placed is an open
   doubt. Beat groupings ("2+2+3") are words, not digits.
+- **A third round: heads lost from a group** (2026-12-08; `NOTES.md`, "A
+  third reading round"). A drawn line that `lay` cannot fit whole is lined
+  up from both ends while each printed bar and its measure are the same size
+  (`confirm._ends`); where bars are missing, only as many too-long bars as
+  are missing may be where it stops. A drawn line whose neighbour was not
+  found is paired by the number printed at its head. A small head under a
+  percussion clef may carry an accidental (a pitched cue), written on the
+  unpitched note; a full-size one still stops the bar. `<cue/>` comes before
+  the pitch. `drawn_whole` reads and writes each staff of a two-staff file
+  alone, in that staff's voice.
 - `--engine audiveris` (or any engine) still runs one engine as before.
 
 Where it stands at the end of 2026-11-10 (figures in `NOTES.md`, per-file

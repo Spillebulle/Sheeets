@@ -14353,3 +14353,92 @@ pedal lines and groupings, nothing else.
 Not done: the 598-599 merge and what rides on it ("lunga"; the three
 fermatas of 599), the lost sixteenth heads, the coda-like sign at 14, and the
 stop of a pedal before a rest the file does not hold as drawn.
+
+## A third reading round: heads lost from a group (2026-12-08)
+
+The faults of the owner's two parts where one head of a beamed group or a
+chord was lost and no rule put it back: on the second part bars 349, 562
+and 597; on the first (`mx7sk50p00avewda`) the cue bars 148-156 and 223 and
+the player's own bars 5, 360, 560, 580 and 581. Before and after are local
+readings of the original PDFs, two engines, the cached pages reused, as in
+the two rounds before.
+
+**The first part was already right.** Every one of its target bars comes out
+as printed from the code as it stands; the server's version of that piece
+was read before `drawn_whole` existed (`NOTES.md`, "The bars a drawn page
+draws, written whole"), and that is all its lost heads were. Checked against
+the page: 148-151 (the cue's sixteenths, four heads a beat) and 580-581.
+Reading the piece again on the server is the repair.
+
+**562 and 597: a line the reading holds otherwise is lined up from both
+ends** (`confirm._ends`). Each is a triplet that lost a head, on a line
+where the page's bars and the file's part: on 562's line a rest the first
+engine counted differently, on 597's two printed bars run into one bar too
+long. `confirm._given` gave a line's bars only where `lay` fitted the whole
+line, so neither line had a bar held against the drawing and nothing was
+written. Now, where `lay` fails, the line is paired from its first bar
+forwards and from its last bar backwards while each printed bar and its
+file measure are the same size (one bar each, or a rest of the same count),
+and the bars between are left out. Where the file is short and as many
+single bars are too long as there are bars missing, those too-long bars are
+where the pairing stops; a line with a bar lost and none too long is not
+lined up (it cannot be told where the bar went).
+
+**349: another player's flat on the percussion staff.** A glockenspiel cue,
+small heads over the player's whole rest under the percussion clef, one an E
+flat. Any accidental under a percussion clef made the bar unreadable
+(`confirm._alters` raised), and the bar had been read as 5/4 with a rest
+nobody drew. A head under 0.85 of the music font's size (`confirm._CUE`, the
+same figure `_is_cue` already used) may now carry one, and it is written on
+the unpitched note as `<accidental>flat</accidental>` with no `<alter>`. A
+full-size head with an accidental under a percussion clef still stops the
+bar. The tie from the E flat into 350 is put in by `drawn_signs` as for any
+other tie.
+
+**`<cue/>` was after the pitch.** MusicXML puts it first; `drawn_notes._pitch`
+inserted the pitch before everything but `grace` and `chord`. All 63 cue
+notes of the two parts had it in the wrong place. Verovio drew them anyway.
+
+**Engraved pages with a line not found** (`confirm._given`, the numbers at
+the line heads). On two snare pieces words close over a staff hid it from
+the drawing's staff finder: the page had one line fewer than the file, and
+`_given` then gave no bar of the page at all. Where the counts differ, a
+drawn line is now paired with the file's line that starts at the bar number
+printed at its head, if the next drawn line's number says the line holds the
+bars drawn on it (the last line needs no next number), and `lay` fits it.
+
+**Marimba and xylophone on two staves** (`drawn_whole`, staff by staff).
+`drawn_whole` looked only at files of one staff, so a piece on a grand staff
+never had a bar written as drawn. Each staff is now read against its own
+rows of the drawing (`witness._staves`) and written alone: its own voice
+(voice 1 or 5, as the file numbers them), `<staff>` on every note written,
+the other staff's notes and voices left as they were. The clef check runs
+only on a file of one staff.
+
+| set | before | after |
+|---|---|---|
+| owner's second part | 349, 562, 597 each a head short; 21 open doubts | the three as printed; 16 open doubts; no other bar changed |
+| owner's first part | its targets already right | no bar changed (the `<cue/>` order only) |
+| 45 engraved, tuning (`dev45-rr5`), as the server reads (`--alone`) | 17,442 of 18,357 notes, 2,105 of 2,508 bars | 17,481, 2,124: 19 bars better (9 by the line heads, 10 on two staves), 8 the same (on two staves), none worse |
+| 38 engraved, unseen (`h4-new3`), `--alone` | 15,766 of 16,941, 1,730 of 2,351 | 15,848, 1,738: 8 better (the line heads), none worse; no two-staff bar changed |
+| 45 engraved, tuning, both engines (thorough) | 17,517, 2,168 | 17,538, 2,177: 9 better (5 by the line heads, 4 on two staves), 9 the same, none worse |
+| 38 engraved, unseen, thorough | 15,831, 1,755 | 15,903, 1,762: 7 better, 1 the same, none worse |
+| 23 fresh engraved pieces, `--alone` | 6,860 of 8,335, 707 of 1,129 | 6,861, 708: one bar better (marimba-01 13), one changed and the same (8), none worse |
+
+(The round before quoted figures read with both engines; the server reads
+with Copisteria alone, lower on both sets, so both are given, and each
+"before" is that mode's own run of the code before this round. Lining up
+from both ends and the cue's flat moved no engraved bar: they are for the
+owner's parts. The 23 fresh pieces were picked from PDMX for this round,
+none used by any earlier set; scratch only, now deleted.)
+
+Rejected or not done:
+
+- Bars where the lost head is in a second voice (kit-05, a kit piece of the
+  unseen set, vibraphone-06, a timpani piece with a clef the reading doubts):
+  `confirm.lay` fits one voice and refuses these. Not attempted, and what
+  their doubts say was not checked.
+- Bars refused because a character in them has no name in the font's table
+  (snare-06, vibraphone-01).
+- The merged 598-599 on the second part, and page 8's line from 396, whose
+  rest count was not read, so its seven bars are given no measure.
