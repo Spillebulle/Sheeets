@@ -482,7 +482,7 @@ def score_piece(root: Path, pid: str) -> dict | None:
     them, those in bars that agree."""
     from xml.etree import ElementTree as ET
 
-    from sheeets import confirm, drawn, noteheads
+    from sheeets import confirm, drawn, noteheads, ruled
     from sheeets.transcribe import PageRead
     from sheeets.two_engines import seen_boxes
 
@@ -513,13 +513,47 @@ def score_piece(root: Path, pid: str) -> dict | None:
         return names[v.measure] if v.measure < len(names) else str(v.measure)
 
     drawn_heads = agreeing_heads = 0
+    lining: list[dict] = []
     try:
-        printed = confirm.read(tree, spans, layers, boxes) if layers else {}
+        printed = confirm.read(tree, spans, layers, boxes, every=True) if layers else {}
         agree = {(v.staff, v.measure) for v in verdicts if v.what == confirm.AGREES}
+        # Why a drawn page's measures were given no printed bar: the lines
+        # the drawing's staff finder found against the file's lines there.
+        first = staves[0][0] if staves else None
+        for span in spans:
+            if span.page not in layers or first is None:
+                continue
+            mine = [one for one in printed.get(0, []) if one.number == span.page]
+            given = sum(len(one.indices) for one in mine)
+            lines = len({id(one.line) for one in mine})
+            rows = len(confirm._file_lines(first, span.first_measure, span.measures))
+            bars = sum(one.count or 0 for one in mine)
+            layer = layers[span.page]
+            found = ruled.staves(layer, span.page)
+            ys = sorted(f.y for f in found)
+            # A five-line staff taken as five one-line staves: neighbours a
+            # staff space apart (a multi-bar rest's bar drawn as a thick line
+            # a little off the middle line breaks the five rows, 2026-12-08).
+            split = sum(1 for k, y in enumerate(ys) if any(
+                abs(y - o) <= 1.5 * found[0].space for o in ys[max(0, k - 1):k] + ys[k + 1:k + 2]))
+            # A staff with a multi-bar rest's bar on it and no barline found.
+            rest_lines = sum(1 for f in found if ruled._thick(layer, f) and not ruled.barlines(layer, f))
+            lining.append({"page": span.page, "lines_drawn": lines, "lines_file": rows,
+                           # what the staff finder saw: staves, and those with a barline
+                           "staves": len(found),
+                           "staves_with_bars": sum(1 for f in found if ruled.barlines(layer, f)),
+                           "one_line_neighbours": split, "rest_lines_without_bars": rest_lines,
+                           "bars_drawn": bars, "measures": span.measures, "given": given,
+                           "why": ("whole" if given >= span.measures else
+                                   "no staff found" if not lines and not found else
+                                   "more staves found than the file has lines" if len(found) > rows else
+                                   "fewer staves found than the file has lines" if len(found) < rows else
+                                   "staves without barlines" if lines != rows else
+                                   "bars differ" if bars != span.measures else "part")})
         for row, bars in printed.items():
             staff = staves[row][1]
             for one in bars:
-                if one.page is None or one.count != 1:
+                if one.page is None or one.count != 1 or not one.indices:
                     continue
                 heads = sum(len(e.heads) for e in one.page.events if not e.rest)
                 drawn_heads += heads
@@ -540,6 +574,7 @@ def score_piece(root: Path, pid: str) -> dict | None:
         "faults": [{"bar": number(v), "staff": v.staff, "page": v.page, "class": fault_of(v.why),
                     "why": v.why[:2]} for v in differs],
         "reasons": dict(Counter(reason_of(v.why) for v in unchecked)),
+        "lining": lining,
         "warnings": report.get("warnings", [])[:10],
     }
 
@@ -570,6 +605,22 @@ def summarise(rows: list[dict], faults: bool) -> None:
             "notes_drawn", "notes_in_agreeing_bars", "open_doubts")
     sums = {k: sum(max(0, r.get(k) or 0) for r in good) for k in keys}
     print(f"{len(rows)} pieces, {len(rows) - len(good)} with no reading; {sums}")
+    lined: Counter = Counter()
+    lost: Counter = Counter()
+    for r in good:
+        for page in r.get("lining", []):
+            lined[page["why"]] += 1
+            lost[page["why"]] += page["measures"] - page["given"]
+    print("  drawn pages by how they were lined up (pages, measures given no printed bar): "
+          + ", ".join(f"{k} {lined[k]} ({lost[k]})" for k, _ in lined.most_common()))
+    pages = [(r["id"], page) for r in good for page in r.get("lining", [])]
+    split = [(i, p) for i, p in pages if p.get("one_line_neighbours")]
+    rests = [(i, p) for i, p in pages if p.get("rest_lines_without_bars")]
+    print(f"  pages with a staff taken as one-line staves: {len(split)} in "
+          f"{len({i for i, _ in split})} pieces ({sum(p['measures'] - p['given'] for _, p in split)} "
+          f"measures not lined up); with a multi-bar rest's staff and no barline: {len(rests)} pages in "
+          f"{len({i for i, _ in rests})} pieces ({sum(p['rest_lines_without_bars'] for _, p in rests)} staves, "
+          f"{sum(p['measures'] - p['given'] for _, p in rests)} measures not lined up)")
     if not faults:
         return
     by: Counter = Counter()
