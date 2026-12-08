@@ -294,9 +294,12 @@ def cmd_wrap(args) -> int:
 def cmd_pause(args) -> int:
     """`--only NAME` stops that one entry of the queue and nothing else (no
     chain, no sweep of the work folder's processes): the same code, for a
-    test that must not touch the readings that are running."""
+    test that must not touch the readings that are running.  It leaves no
+    `PAUSE` file: every other `read` loop stops at that file before its next
+    piece (round 7 stopped one entry this way, and the file it left held up
+    the owner set's reading for half a minute until it was deleted)."""
     ps = psutil()
-    if not args.dry_run:
+    if not args.dry_run and not args.only:
         PAUSE.write_text(time.strftime("%Y-%m-%d %H:%M:%S"), encoding="utf-8")
     keep = protected()
     flying = in_flight()               # before anything is killed: the read-one command lines
