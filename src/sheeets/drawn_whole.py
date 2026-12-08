@@ -34,7 +34,7 @@ from fractions import Fraction
 from typing import Mapping, Sequence
 from xml.etree import ElementTree as ET
 
-from . import confirm, drawn_notes, edits, frame, rhythm, ruled, streams, vector, witness
+from . import confirm, drawn_notes, edits, frame, rhythm, ruled, stems, streams, vector, witness
 
 KIND = frame.KIND
 WRITTEN = "the bar is written as the original draws it"
@@ -256,7 +256,8 @@ def _write(part: ET.Element, measure: ET.Element, held: "edits.Frame", one: conf
         mine = [k for k, r in enumerate(row) if r[3] == group]
         total = sum((row[k][0].length for k in mine), Fraction(0))
         ratio = sum((row[k][2] for k in mine), Fraction(0)) / total
-        number = next(n for n, played_at in confirm._PLAYED.items() if played_at == ratio
+        number = next(n for n in sorted({*confirm._PLAYED, *stems.OTHER})
+                      if ratio in confirm._ratios(n, True)
                       and confirm._power_of_two(total / n) and _numbered(page, row, mine, n))
         unit = _UNITS.get(total / number)
         for k in mine:

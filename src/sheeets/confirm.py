@@ -42,7 +42,7 @@ from fractions import Fraction
 from typing import Mapping, Sequence
 from xml.etree import ElementTree as ET
 
-from . import drawn, frame, rhythm, ruled, vector, witness
+from . import drawn, frame, rhythm, ruled, stems, vector, witness
 
 AGREES, DIFFERS, UNCHECKED = "agrees", "differs", "unchecked"
 RESOLVED = "the original's own drawing agrees with the reading"
@@ -986,6 +986,29 @@ def lay(events: Sequence[Event], numbers: Sequence[tuple[int, float]], length: F
     row = sorted((e for e in events if not e.small), key=lambda e: e.x)
     if not row or any(b.x - a.x < 0.9 * space for a, b in zip(row, row[1:])):
         return None
+    # The usual span under each number first; the others (`stems.OTHER`: five
+    # quarters in 3/4, seven eighths in 3/4) only where that fills nothing.
+    for loose in (False, True):
+        out = _lay(row, numbers, length, space, loose)
+        if out != []:
+            return out
+    return None
+
+
+def _ratios(number: int, loose: bool) -> list[Fraction]:
+    """What a tuplet of this number may make of its notes' length: the usual,
+    and with `loose` the other spans it is printed over (`stems.OTHER`)."""
+    out = [_PLAYED[number]] if number in _PLAYED else []
+    return out + [Fraction(m, number) for m in stems.OTHER.get(number, ()) if loose]
+
+
+def _beamed(a: Event, b: Event) -> bool:
+    return a.stem is not None and b.stem is not None and bool(set(a.stem.slabs) & set(b.stem.slabs))
+
+
+def _lay(row: Sequence[Event], numbers: Sequence[tuple[int, float]], length: Fraction,
+         space: float, loose: bool) -> list | None:
+    """`lay` with these ratios: [] where nothing fills the bar."""
     choices = []
     for number, middle in numbers:
         mine = []
@@ -993,13 +1016,18 @@ def lay(events: Sequence[Event], numbers: Sequence[tuple[int, float]], length: F
             total = Fraction(0)
             for b in range(a, len(row)):
                 total += row[b].length
-                if b == a or number not in _PLAYED or not _power_of_two(total / number)                         or total / number < min(e.length for e in row[a:b + 1]):
+                if b == a or not _ratios(number, loose) or not _power_of_two(total / number) \
+                        or total / number < min(e.length for e in row[a:b + 1]):
                     continue
                 off = min(abs((row[a].x + row[b].x) / 2 - middle), abs((row[a].at + row[b].at) / 2 - middle))
+                # Given another span, a group is all that its beam ties.
+                if loose and ((a > 0 and _beamed(row[a - 1], row[a]))
+                              or (b + 1 < len(row) and _beamed(row[b], row[b + 1]))):
+                    continue
                 if off <= 0.8 * space:
-                    mine.append((a, b, total * _PLAYED[number], total))
+                    mine.extend((a, b, total * ratio, total) for ratio in _ratios(number, loose))
         if not mine:
-            return None
+            return []
         choices.append(mine)
     plain, found = sum((e.length for e in row), Fraction(0)), []
 
@@ -1015,6 +1043,8 @@ def lay(events: Sequence[Event], numbers: Sequence[tuple[int, float]], length: F
                 pick(k + 1, [*taken, one])
 
     pick(0, [])
+    if not found:
+        return []
     if len(found) != 1:
         return None
     groups = sorted(found[0])
@@ -1343,7 +1373,7 @@ def _tuplets(events: Sequence[tuple[Event, Note]], numbers: Sequence[tuple[int, 
             total += events[end][0].length
             a, b = events[at][0], events[end][0]
             middles = ((a.x + b.x) / 2, (a.at + b.at) / 2)      # of the heads, of the stems
-            hit = [n for n in left if _PLAYED.get(n[0]) == note.ratio
+            hit = [n for n in left if note.ratio in _ratios(n[0], True)
                    and _power_of_two(total / n[0])
                    and min(abs(n[1] - m) for m in middles) <= 0.8 * space]
             if hit and end > at:

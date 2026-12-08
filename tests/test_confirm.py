@@ -521,3 +521,37 @@ def test_a_character_seen_too_seldom_to_vote_on_takes_the_name_of_the_same_shape
     assert signs.names[("Music", 13)] == "harmless"                # its bracket alone
     assert ("Music", 14) not in signs.names                        # a shape nobody named
 
+
+
+# ------------------------------------------------------- tuplets in `lay`
+
+def _row(values, step=30.0, beam=None):
+    """Events of these values left to right; `beam` gives each a stem crossed
+    by that drawn beam (one index for all, or None)."""
+    out = []
+    for k, value in enumerate(values):
+        stem = None if beam is None else confirm.Stem(k * step, 0.0, 10.0, slabs=[beam])
+        out.append(confirm.Event(k * step, False, value, at=k * step, stem=stem))
+    return out
+
+
+def test_seven_eighths_under_a_7_that_fill_three_quarters_are_seven_in_the_time_of_six():
+    """The owner's second percussion part: the usual 7:4 left the bar unread."""
+    row = _row(["eighth"] * 7, beam=0) + [confirm.Event(240.0, True, "quarter", at=240.0)]
+    laid = confirm.lay(row, [(7, 90.0)], confirm.Fraction(4), 10.0)
+    assert laid is not None
+    assert sum(long for _e, _at, long, group in laid if group == 0) == 3
+
+
+def test_the_usual_span_is_taken_where_it_fills_the_bar():
+    row = _row(["16th"] * 5, beam=0) + [confirm.Event(200.0, True, "quarter", at=200.0),
+                                       confirm.Event(240.0, True, "half", at=240.0)]
+    laid = confirm.lay(row, [(5, 60.0)], confirm.Fraction(4), 10.0)
+    assert sum(long for _e, _at, long, group in laid if group == 0) == 1
+
+
+def test_another_span_is_not_given_to_part_of_a_beam():
+    """Five of six beamed sixteenths under a 5 fill 4/4 as 5:3 with the sixth plain."""
+    row = _row(["16th"] * 6, beam=0) + [confirm.Event(220.0, True, "quarter", at=220.0),
+                                       confirm.Event(260.0, True, "half", at=260.0)]
+    assert confirm.lay(row, [(5, 60.0)], confirm.Fraction(4), 10.0) is None
