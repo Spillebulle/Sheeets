@@ -10,6 +10,7 @@
     type ReadChoice as Choice, type Staged } from "../lib/uploads";
   import { APPS, importProgress, sending, summaryLines, type Import } from "../lib/imports";
   import { deleteQuestion, removePiece, rescan } from "../lib/pieces";
+  import { listed } from "../lib/library";
 
   let pieces: Piece[] = $state([]);
   let error = $state("");
@@ -20,7 +21,7 @@
 
   async function load() {
     try {
-      pieces = await api.get<Piece[]>("/api/pieces");
+      pieces = listed(await api.get<Piece[]>("/api/pieces"));
       for (const piece of pieces) follow(piece);
     } catch (e) {
       error = (e as Error).message;

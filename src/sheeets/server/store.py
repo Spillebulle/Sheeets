@@ -108,7 +108,33 @@ MIGRATIONS = [
     ("pieces", "movements_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("pieces", "read_json", "TEXT NOT NULL DEFAULT '{}'"),
     ("pieces", "edited_json", "TEXT NOT NULL DEFAULT '{}'"),
+    # The part's name, apart from the instruments (`details.split_part`).
+    ("pieces", "part", "TEXT NOT NULL DEFAULT ''"),
+    # A piece the app's measuring run made for itself (`app/src/lib/measurepiece.ts`):
+    # not shown in the library, and not counted.
+    ("pieces", "measuring", "INTEGER NOT NULL DEFAULT 0"),
 ]
+
+# The names the measuring run gave its pieces before they were marked.
+MEASURING_TITLES = ("Measuring run (part)", "Measuring run (score)", "Measuring run")
+
+
+def _fill_parts(connection: sqlite3.Connection) -> None:
+    from . import details      # details reads the file name with the reader: only when needed
+    details.fill_existing(connection)
+
+
+def _mark_measuring(connection: sqlite3.Connection) -> None:
+    """The run's pieces made before the mark: by their title, and only where
+    every original they hold is the run's own drawn "original.pdf"."""
+    connection.execute(
+        f"UPDATE pieces SET measuring = 1 WHERE title IN ({','.join('?' * len(MEASURING_TITLES))}) "
+        "AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.piece_id = pieces.id "
+        "AND u.filename != 'original.pdf')", MEASURING_TITLES)
+
+
+# What is done once, in the same transaction, when a column first arrives.
+FILLS = {("pieces", "part"): _fill_parts, ("pieces", "measuring"): _mark_measuring}
 
 
 class Store:
@@ -123,10 +149,13 @@ class Store:
         try:
             connection.execute("PRAGMA journal_mode=WAL")
             connection.executescript(SCHEMA)
+            connection.execute("BEGIN")
             for table, column, definition in MIGRATIONS:
                 have = {row[1] for row in connection.execute(f"PRAGMA table_info({table})")}
                 if column not in have:
                     connection.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+                    if (table, column) in FILLS:
+                        FILLS[table, column](connection)
             connection.commit()
         finally:
             connection.close()

@@ -258,6 +258,8 @@ def create_app(settings: Settings) -> FastAPI:
             "versions": [dict(v) for v in versions],
             # how a piece with no scan came to be
             "origin": "part" if begun.get("part_of") else "written" if begun.get("written") else "import",
+            # made by the app's measuring run for itself: not listed in the library
+            "measuring": bool(row["measuring"]),
             "job": job.as_dict() if job else None,
         }
 
@@ -364,12 +366,13 @@ def create_app(settings: Settings) -> FastAPI:
         wanted = str(form.get("id") or "") or None
         if wanted is not None and not PIECE_ID.match(wanted):
             raise HTTPException(422, "That is not an id a piece can have.")
+        for_run = str(form.get("measuring") or "") == "1"     # the measuring run's own
         # Opening PDFs, hashing and writing are slow; off the event loop, so
         # one upload does not stall every other request.
-        return await run_in_threadpool(store_piece, device, arrived, title, read, wanted)
+        return await run_in_threadpool(store_piece, device, arrived, title, read, wanted, for_run)
 
     def store_piece(device: auth.Device, arrived: list[tuple[str, bytes]], title: str,
-                    read: str | None, wanted: str | None) -> dict:
+                    read: str | None, wanted: str | None, for_run: bool = False) -> dict:
         if wanted:
             with store.db(write=False) as db:
                 taken = db.execute("SELECT * FROM pieces WHERE id = ?", (wanted,)).fetchone()
@@ -397,11 +400,15 @@ def create_app(settings: Settings) -> FastAPI:
         # prints is offered beside it when the reading arrives.
         chosen = bool(title)
         title = title or Path(received[0][0]).stem
+        # the part's name a file's name ends in ("<title> - Percussion 2.pdf"),
+        # until a reading of the page or a person says another
+        part = details.part_of_name(received[0][0]) if len(received) == 1 else ""
         piece = wanted or store.new_id()
         now = time.time()
         with store.db() as db:
-            db.execute("INSERT INTO pieces (id, account_id, title, created) VALUES (?,?,?,?)",
-                       (piece, device.account_id, title, now))
+            db.execute("INSERT INTO pieces (id, account_id, title, created, part, measuring) "
+                       "VALUES (?,?,?,?,?,?)",
+                       (piece, device.account_id, title, now, part, int(for_run)))
             events_routes.mark_filled(db, piece)    # its history begins here
             if chosen:
                 details.mark_edited(db, piece, ["title"])
