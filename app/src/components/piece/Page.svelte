@@ -653,11 +653,21 @@
    *  bar as drawn, staff, left, right, top, bottom, in page widths) and a
    *  staff's height: what Play places markings, doubts and the bar heard by.
    *  Only the staff lines are measured, once a drawing.  A page drawn as a
-   *  flat picture has its drawing laid out aside for this, which is a whole
-   *  page's layout: timed as "staff boxes aside" (`tools/turn-latency.mjs`). */
+   *  flat picture has them read off its drawing's text (`svgBoxes`, as the
+   *  server's page index and Check read them): laid out aside, as it was, it
+   *  was a whole page's layout, 126-144 ms on the tablet a quarter of a second
+   *  after every turn ("staff boxes aside", 2026-12-08).  Compared on ten
+   *  pages of the stress part: the same boxes, within 0.0006 page widths, a
+   *  one-line staff given the five lines' height round its line, which places
+   *  a marking where the line alone did (`marks.band`). */
   export function staffBoxes(): { boxes: PageIndex["boxes"]; unit: number } | null {
     const layer = current;
     if (!layer || !root || !stack || !w) return null;
+    if (!layer.boxes && layer.kind === "picture") {
+      const began = performance.now(), read = svgBoxes(layer.svg, preview.page);
+      performance.measure?.("staff boxes read", { start: began });
+      if (read?.boxes.length) layer.boxes = read;
+    }
     if (!layer.boxes) {
       let geo = layer.kind === "dom" ? layer.geo : null, at = layer.at;
       if (!geo) {

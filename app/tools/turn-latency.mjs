@@ -26,7 +26,9 @@
 //          those in the 3 s after the last turn, where the desk's page for
 //          Edit is made ready ("desk" says whether it was).  "aside": the
 //          time Play spent laying a picture's drawing out aside to find its
-//          staves ("staff boxes aside"), since the open.  "pictures": pages
+//          staves ("staff boxes aside"), since the open, and "read" the time
+//          spent reading them off the drawing's text instead ("staff boxes
+//          read", 2026-12-08).  "pictures": pages
 //          rasterized from their drawing in the turns, and those put back
 //          from the pictures kept (lib/piece/pictures.ts).
 // The processor is slowed 1, 4 and 6 times with Chrome's own throttle to
@@ -104,8 +106,9 @@ async function run(label, options, hash, slow, prepare) {
     await page.waitForTimeout(450);
   }
   await page.waitForTimeout(3000 - 450);
-  const { turns, nexts, paints, settled, keys, long, aside, desk, made, madeAll, keptBack } = await page.evaluate(() => ({ turns: window.__turns, nexts: window.__nexts, paints: window.__paints, settled: window.__settled,
+  const { turns, nexts, paints, settled, keys, long, aside, read, desk, made, madeAll, keptBack } = await page.evaluate(() => ({ turns: window.__turns, nexts: window.__nexts, paints: window.__paints, settled: window.__settled,
     keys: window.__keys, long: window.__long, aside: performance.getEntriesByName("staff boxes aside").map((e) => e.duration),
+    read: performance.getEntriesByName("staff boxes read").map((e) => e.duration),
     made: performance.getEntriesByName("picture painted").map((e) => e.duration), madeAll: performance.getEntriesByName("picture made").length,
     keptBack: performance.getEntriesByName("picture kept").map((e) => e.duration),
     desk: performance.getEntriesByName("sheeets-desk-made-ready").map((e) => e.startTime) }));
@@ -123,7 +126,7 @@ async function run(label, options, hash, slow, prepare) {
   const painted = paints.length ? `${paints.length} of 24 reported: ${summary(paints)}` : "all 24 <16";
   const still = settled.length ? `   settled (${settled.length} of 24): ${summary(settled)}` : "";
   console.log(`${label.padEnd(46)} x${slow}  first ${first?.toFixed(0).padStart(3)}  frame: ${summary(turns)}   after: ${summary(nexts)}   paint: ${painted}   quick: ${summary(quick)}${still}`);
-  console.log(`${"".padEnd(46)}      long in the 1 s after a turn: ${summary(perTurn)}, ${perTurn.filter((v) => v > 0).length} of ${perTurn.length} turns with any   still (3 s after the last): ${stillLong.length} long, ${stillLong.reduce((n, [, d]) => n + d, 0).toFixed(0)} ms, largest ${Math.max(0, ...stillLong.map(([, d]) => d)).toFixed(0)}   desk ${deskAfter.length ? deskAfter.map((v) => `+${v}`).join(" ") + " ms" : "not made ready"}   aside (since the open): ${aside.length} x, ${aside.reduce((n, v) => n + v, 0).toFixed(0)} ms, largest ${Math.max(0, ...aside).toFixed(0)}   pictures made in the turns: ${madeAll}, drawn in ${made.length ? summary(made) : "-"}; put back from those kept: ${keptBack.length}${keptBack.length ? ", " + summary(keptBack) : ""}`);
+  console.log(`${"".padEnd(46)}      long in the 1 s after a turn: ${summary(perTurn)}, ${perTurn.filter((v) => v > 0).length} of ${perTurn.length} turns with any   still (3 s after the last): ${stillLong.length} long, ${stillLong.reduce((n, [, d]) => n + d, 0).toFixed(0)} ms, largest ${Math.max(0, ...stillLong.map(([, d]) => d)).toFixed(0)}   desk ${deskAfter.length ? deskAfter.map((v) => `+${v}`).join(" ") + " ms" : "not made ready"}   aside (since the open): ${aside.length} x, ${aside.reduce((n, v) => n + v, 0).toFixed(0)} ms, largest ${Math.max(0, ...aside).toFixed(0)}   read: ${read.length} x, ${read.reduce((n, v) => n + v, 0).toFixed(0)} ms, largest ${Math.max(0, ...read).toFixed(0)}   pictures made in the turns: ${madeAll}, drawn in ${made.length ? summary(made) : "-"}; put back from those kept: ${keptBack.length}${keptBack.length ? ", " + summary(keptBack) : ""}`);
   await context.close();
 }
 
