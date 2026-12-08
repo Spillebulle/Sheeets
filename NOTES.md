@@ -13462,6 +13462,26 @@ is marked); a row that says the same is now last time's object. A turn on
 the stress part: about 1,500 marks; on the owner's piece about 640, from
 23,176.
 
+**What a turn's frame is made of on the tablet** (beta.22, stress part,
+traced, medians of 8 turns, pages already drawn): the app's flush after the
+key about 15 ms, layout 3, prepaint 3, paint 9, layerize 11, commit 3; the
+frame committed 44-48 ms after the press. beta.19 traced the same way is the
+same (flush 14-24, layerize ~10, commit at 43-55 ms), so the measuring run's
+28 ms (beta.19) against 32 (beta.22, 32 turns) is spread between runs, not a
+change. Two things found by profiling with a marker before each press
+(`profile-names.mjs --marker`): Stand's `fold` ran `foldAt` over every staff
+of the piece on every turn though only a part turn uses it (1.5 ms a turn,
+now skipped without `halves`); and most of the paint was the page turned to,
+painted in the turn's own frame because a page waiting beside the stand was
+moved 300vh off, outside what Chrome paints ahead. Tried by injecting styles
+over the bridge: hiding the markings took paint 9.2 to 2.5 ms; hiding the
+desk page (Edit's, transparent on the stand) took layerize 11 to 7 and
+layout 2.8 to 0.6, but it is what makes entering Edit draw nothing, so it
+stays; `will-change: translate` and `contain: strict` round the desk changed
+nothing. Waiting pages now stand in place, transparent (`opacity: 0`, in a
+layer of their own), except where pages are taller than the stage: paint 9.2
+to 1.8 ms, prepaint 2.8 to 0.6, the frame about 6 ms sooner.
+
 The mode walk's "-> edit drew 3 pages" after c4a0ec3 did not come back on a
 second run (0), and the base drew 0 as well; the Edit first-entry check (25
 ms) fails on the base too. The walk now names what it counted as drawn.

@@ -606,9 +606,11 @@ function tools(page) {
     await page.waitForTimeout(450);
     const rest = await page.evaluate(() => ({ moving: document.getAnimations().length,
       styled: [...document.querySelectorAll(".spot")].filter((el) => el.style.transform || el.style.visibility || el.style.zIndex || el.style.translate).length,
-      // a page waiting is moved aside (PageStack), not hidden; the desk's page
+      // a page waiting stands transparent where it will be shown (PageStack;
+      // moved aside where pages are taller than the stage); the desk's page
       // (Edit's, made ready) lies transparent under the stand and is not counted
-      seen: [...document.querySelectorAll(".spot:not(.desk-row)")].filter((el) => getComputedStyle(el).translate === "none" && getComputedStyle(el).visibility === "visible").length }));
+      seen: [...document.querySelectorAll(".spot:not(.desk-row)")].filter((el) => { const c = getComputedStyle(el);
+        return c.translate === "none" && c.visibility === "visible" && c.opacity !== "0"; }).length }));
     check(`${kind}: and then stands still, one page showing`, rest.moving === 0 && rest.styled === 0 && rest.seen === 1, JSON.stringify(rest));
     await page.keyboard.press("PageUp"); await page.keyboard.press("PageDown"); await page.keyboard.press("PageDown");
     await page.waitForTimeout(450);
@@ -693,7 +695,7 @@ function tools(page) {
   for (const x of [880, 820, 760, 700]) { await touch("touchMove", x, 903); await page.waitForTimeout(30); }
   const held = await page.evaluate(() => {
     const shown = document.querySelector(".spot.seen"), next = document.querySelector(`.spot[data-screen="${Number(shown.dataset.screen) + 1}"]`);
-    return { here: shown.style.transform, next: next?.style.transform ?? "", nextSeen: next && getComputedStyle(next).translate === "none" ? "visible" : "aside" };
+    return { here: shown.style.transform, next: next?.style.transform ?? "", nextSeen: next && getComputedStyle(next).translate === "none" && getComputedStyle(next).opacity !== "0" ? "visible" : "aside" };
   });
   check("a dragged page follows the finger, with the next page beside it",
     /translateX\(-200px\)/.test(held.here) && /translateX\(101[0-9]px\)/.test(held.next) && held.nextSeen === "visible", JSON.stringify(held));

@@ -17,7 +17,12 @@ const { SourceMapConsumer } = require("source-map-js");
 
 const args = process.argv.slice(2);
 const flag = (n, d) => { const i = args.indexOf(`--${n}`); return i >= 0 ? Number(args.splice(i, 2)[1]) : d; };
-const top = flag("top", 30), from = flag("from", -Infinity), to = flag("to", Infinity);
+const top = flag("top", 30), from = flag("from", -Infinity), to = flag("to", Infinity), window = flag("window", 40);
+// --marker NAME: keep only the samples in the --window ms (default 40) after each call of a function
+// named NAME, which the script being profiled calls just before each press (it spins a few ms so the
+// sampler sees it), e.g. `function __press(){const t=performance.now();while(performance.now()-t<3);}`.
+// The profile's clock is not performance.now()'s, so this is how a press is found in it.
+const mi = args.indexOf("--marker"), marker = mi >= 0 ? args.splice(mi, 2)[1] : null;
 const [file, maps] = args;
 if (!file || !maps) { console.error("profile-names.mjs <profile> <maps dir>"); process.exit(2); }
 
@@ -48,11 +53,27 @@ const byId = new Map(prof.nodes.map((n) => [n.id, n]));
 const parent = new Map();
 for (const n of prof.nodes) for (const ch of n.children ?? []) parent.set(ch, n.id);
 const self = new Map(), total = new Map(), files = new Map();
+// Where each marker call ends, in ms from the start.
+const presses = [];
+if (marker) {
+  let tm = prof.startTime, last = -Infinity;
+  for (let i = 0; i < prof.samples.length; i++) {
+    tm += prof.timeDeltas[i];
+    let hit = false;
+    for (let id = prof.samples[i]; id !== undefined && !hit; id = parent.get(id)) hit = byId.get(id).callFrame.functionName === marker;
+    if (!hit) continue;
+    const ms = (tm - prof.startTime) / 1000;
+    if (ms - last > 100) presses.push(ms); else presses[presses.length - 1] = ms;
+    last = ms;
+  }
+  console.log(`${presses.length} presses of ${marker} found; ${window} ms after each kept`);
+}
+const inWindow = (ms) => !marker || presses.some((p) => ms > p && ms <= p + window);
 let t = prof.startTime, kept = 0;
 for (let i = 0; i < prof.samples.length; i++) {
   t += prof.timeDeltas[i];
   const ms = (t - prof.startTime) / 1000;
-  if (ms < from || ms > to) continue;
+  if (ms < from || ms > to || !inWindow(ms)) continue;
   const dt = (prof.timeDeltas[i + 1] ?? prof.timeDeltas[i]) / 1000;
   kept += dt;
   let id = prof.samples[i];

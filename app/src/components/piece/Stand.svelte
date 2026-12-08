@@ -140,6 +140,10 @@
   // Where a part turn cuts: how far down the page, and how far down the screen.
   const fold = $derived.by(() => {
     const target = (trying ?? cur.part) / 100;
+    // Only a part turn cuts (`half`, the cut shown: both need `halves`): otherwise
+    // `foldAt` looked through every staff of the piece on every turn, 1.5 ms of
+    // a turn on the tablet's stress part (2026-12-08).
+    if (!halves) return { f: target, px: stageH * target };
     const next = all[list[screen + 1]?.[0] ?? -1];
     if (!leaf || leaf.kind !== "page") return { f: target, px: stageH * target };
     const e = pieces[leaf.entry];
