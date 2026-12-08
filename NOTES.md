@@ -13637,6 +13637,15 @@ presses, each build run twice).
   `:has()` or universal rule reaches the drawing (one `*` for box-sizing).
   The desk's first measure of a newly opened piece is 121-123 ms each time,
   traced 86 ms of style and 22 of layout: not a once-only cost.
+- *beta.39's full pass* (2026-12-08 12:00, both stress pieces, server idle;
+  round 4 and the session made when quiet): turn 23 part / 25 score (p95
+  170 / 57; 0.6.2 24), write 506 / 315, undo 66 / 65, pinch 20 / 20, noop
+  16 / 17, mode 107 / 57 (the desk's first layout inside it, as before).
+  Every action but mode at or under 0.6.2 on both pieces. Its first try
+  stopped at once: started as the app opened, the stress piece was read back
+  with no current version and every marking was refused ("A marking on the
+  engraving names the version it was drawn on"); `asReading` now takes the
+  version from the import's own answer and stops plainly if there is none.
 - *A run of write and undo alone stopped* ("No screen offers write"): Edit's
   screen offers them only once it has mounted, after the mode change has
   drawn. The run now waits up to 10 s for the offer (`offered`).

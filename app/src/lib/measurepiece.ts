@@ -130,8 +130,14 @@ async function original(api: Api, pdf: Blob, title: string): Promise<string> {
 async function asReading(api: Api, piece: string, musicxml: string): Promise<{ scan_pages?: number; current_version_id?: string | null }> {
   const file = new FormData();
   file.append("file", new Blob([musicxml], { type: "application/vnd.recordare.musicxml+xml" }), "reading.musicxml");
-  await api.post(`/api/pieces/${piece}/versions/import`, file);
-  return api.get(`/api/pieces/${piece}`);
+  // The version the import made, from its own answer: a run started as the
+  // app opened read the piece back with no current version, and every
+  // marking was refused for naming none (beta.39 on the tablet).
+  const made = await api.post<{ version?: string } | undefined>(`/api/pieces/${piece}/versions/import`, file);
+  const row = await api.get<{ scan_pages?: number; current_version_id?: string | null }>(`/api/pieces/${piece}`);
+  const version = made?.version || row.current_version_id;
+  if (!version) throw new Error("The stress piece's reading was not stored; nothing was measured.");
+  return { ...row, current_version_id: version };
 }
 
 async function makeStress(api: Api, kind: "part" | "score", say: (line: string) => Promise<void> | void): Promise<Made> {
