@@ -40,6 +40,22 @@
   let details = $state<Piece | null>(null);     // the piece whose details are open
 
   const shown = $derived(arrange(pieces, query, order));
+  // Rows are drawn a screenful first and the rest a few at a time while the
+  // device is idle: all 171 at once (nine icons a row) held the owner's
+  // tablet 1.1-1.4 s before the library showed (2026-12-09).
+  const FIRST = 24, MORE = 12;
+  let limit = $state(FIRST);
+  const drawn = $derived(shown.slice(0, limit));
+  $effect(() => {
+    if (limit >= shown.length) return;
+    const grow = () => { limit = Math.min(shown.length, limit + MORE); };
+    if (typeof requestIdleCallback === "function") {
+      const id = requestIdleCallback(grow, { timeout: 300 });
+      return () => cancelIdleCallback(id);
+    }
+    const id = setTimeout(grow, 16);
+    return () => clearTimeout(id);
+  });
 
   async function load() {
     try {
@@ -111,6 +127,7 @@
       pieces = [made, ...pieces.filter((p) => p.id !== made.id)];
       note = `${made.title} was made. It is open below, and in no set list.`;
       open = made.id;
+      limit = Math.max(limit, shown.findIndex((p) => p.id === made.id) + 1);
       await tick();
       document.querySelector(`[data-piece="${made.id}"]`)?.scrollIntoView({ block: "nearest" });
       await loadVersions(made.id);
@@ -220,7 +237,7 @@
 
 {#if shown.length}
   <div class="card list">
-    {#each shown as piece (piece.id)}
+    {#each drawn as piece (piece.id)}
       {@const state = piece.job?.state}
       {@const who = byline(piece)}
       {@const printed = offeredTitle(piece)}
