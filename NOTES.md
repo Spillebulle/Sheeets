@@ -16606,3 +16606,39 @@ The owner: "the library takes quite some time just to load all the pieces". Two 
   icons: 171 rows of nine icons. Rows are now drawn 24 first and 12 at a time in idle callbacks: a full screen in
   177-184 ms (873 ms after a restart, which includes the fetch), every row by about 1.8 s. A list kept from the last
   opening in this session is shown at once while a fresh one is fetched.
+
+## Into Edit: the desk's page no longer hidden by content-visibility (2026-12-09, 0.7.1-beta.3)
+
+The tablet's measuring run on 0.7.1-beta.2 (stress part, `actions=mode`):
+into Edit 140-166 ms, back to Play 27-32. A trace of the press into Edit
+(`tablet.mjs trace`) had one forced `UpdateLayoutTree` of **5,121 elements**
+and a `Layout` of 5,772 of 6,201 objects, forced at Piece.svelte `toDesk`'s
+scroll placement (it reads the page's size; the read only brings forward
+what the next frame would do). With `timeline.invalidationTracking` the
+invalidations named a dozen nodes, none with `subtree: true`: the browser
+itself restyled the desk's page because it came out of
+`content-visibility: hidden` (PageStack, the rule from 2026-12-08). Measuring
+the page ahead (`Page.measure` lifted the rule for the measuring) did not
+spare it.
+
+A/B on the tablet, the rule overridden by a style put in through
+`tablet.mjs eval`, two runs of five rounds each, alternated (ms, medians):
+
+| | rule (as shipped) | no rule |
+|---|---|---|
+| into Edit | 145, 150 | 75, 76 |
+| back to Play | 31, 30 | 41, 43 |
+| turn (n 20) | 24, 23 | 28, 25 |
+| into Check (one run each, put back on beta.3) | 51, 53 | 73 |
+| write / undo | 517 / 57 | 548-588 / 54-57 (noise: the rule never applies in Edit) |
+
+The rule is gone (beta.3 measured: into Edit 76 and 69, Play 42 and 43,
+turn 27 and 29). Into Edit is now script 13 ms, style 7, layout 3, then one
+frame of prepaint 11, paint 12, layerize 8. What the rule bought (Check 20
+ms, the way back 12, a turn 2-4) is the desk's page prepainted, painted and
+layerized with everything else when the stage changes: entering Check moves
+the stage (its insets), so every frame there walks the desk's page too.
+Getting that back means the desk's page out of the stage's subtree while it
+rests, a larger change; not done. `Page.measure` no longer lifts anything,
+and must never measure a page under `content-visibility: hidden` (heads
+measured as boxes of nothing at 0,0).
