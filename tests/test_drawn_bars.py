@@ -152,6 +152,38 @@ def test_a_break_after_a_line_does_not_fall_among_the_bars_of_its_last_rest():
     assert _breaks(tree) == [4, 6] and not written.put_in
 
 
+def test_a_page_count_of_missing_bars_is_settled_where_each_is_said_at_its_place():
+    """Every line of the page given its bars, and the one bar with notes that
+    no reading holds named where it stands: the page-wide count of missing
+    bars says nothing more.  On a finding piece (2026-12-09) the drawing named
+    three bars of two lines and the page's doubts stayed open beside them, so
+    the bars missing were said twice."""
+    page = Page()
+    page.line(0, [4, 4, 4], first=(4, 4), unread=(1,))
+    page.line(1, [4], number=4)
+    page.line(2, [4], number=5)
+    tree = score([FOUR, FOUR], [FOUR], [FOUR])
+    written = write(page, tree)
+    placed = [d for d in written.doubts if d["kind"] == "missing-bars"]
+    assert len(placed) == 1 and placed[0]["number"] == "2" and written.named == {1}
+    counts = [Doubt("missing-bars", "about 1 bar of this page may be missing", page=1),
+              Doubt("bar-count", "page 1 system 1: 1 bar(s) the original has", page=1)]
+    drawn_bars.settle(counts, written)
+    assert all(d.resolved for d in counts)
+
+
+def test_a_page_count_of_missing_bars_stays_where_a_line_was_not_given():
+    page = Page()
+    page.line(0, [4, 4, 4], first=(4, 4), unread=(1,))
+    page.line(1, [4], number=7)              # its number does not add up: the line is not given
+    page.line(2, [4], number=8)
+    tree = score([FOUR, FOUR], [FOUR], [FOUR])
+    written = write(page, tree)
+    counts = [Doubt("missing-bars", "about 1 bar of this page may be missing", page=1)]
+    drawn_bars.settle(counts, written)
+    assert not written.named and not counts[0].resolved
+
+
 def test_a_file_with_line_breaks_is_not_broken_again():
     page = Page()
     page.line(0, [4, 4], first=(4, 4))

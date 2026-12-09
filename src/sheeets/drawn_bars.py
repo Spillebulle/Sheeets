@@ -83,7 +83,9 @@ class Written:
     bars went in, in order: (index before, how many, page), those bars
     standing before the measure that had that index; a bar taken out is -1 at
     the index it had.  `whole` are the pages
-    every line of which now holds the bars the page draws, `timed` those of
+    every line of which now holds the bars the page draws, `named` those
+    every line of which was given its bars and each printed bar the file
+    still lacks is named in its place by a doubt here, `timed` those of
     them where the metre drawn is known at every bar, `silent` the measures
     (as they now stand) the page draws with no note in them, `repeated` those
     under a sign that repeats several bars which hold nothing or the very bar
@@ -95,6 +97,7 @@ class Written:
     timed: set[int] = field(default_factory=set)
     silent: set[int] = field(default_factory=set)
     repeated: set[int] = field(default_factory=set)
+    named: set[int] = field(default_factory=set)
 
 
 def _middle(box: Sequence[float]) -> tuple[float, float]:
@@ -912,6 +915,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     doubts: list[dict] = []
     alike: list[tuple[list[Event], list]] = []            # bars whose notes are the heads drawn
     whole = {span.page for span in spans if span.page in layers}
+    unsaid: set[int] = set()                              # pages where a bar was left and not said
     short: dict[int, list[ET.Element]] = {}               # id of a first bar -> its bars
     of_bar: dict[int, ET.Element] = {}                    # id(printed bar) -> its measure
     taken_out: list[tuple[int, int, int]] = []            # as `Written.put_in`, of bars gone
@@ -947,6 +951,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     for line, placed in given:
         if placed is None:
             whole.discard(line.page)
+            unsaid.add(line.page)
             continue
         where = f"line {placed[0].row + 1} of page {line.page}"
         for k, one in enumerate(placed):
@@ -1130,6 +1135,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                         ["one bar of rest, as the first engine wrote it"] if held == 1 else []))
                 elif held > one.bar.count:
                     whole.discard(line.page)
+                    unsaid.add(line.page)
                 elif held > 1:
                     _close_after(measure, measures[index + held - 1])
                 for rest in measures[index:index + held]:
@@ -1138,6 +1144,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                 continue
             if held > 1:
                 whole.discard(line.page)
+                unsaid.add(line.page)
                 continue
             if metre is None or ticks is None:
                 continue
@@ -1219,7 +1226,10 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             k = at.get(id(of_bar.get(id(placed.bar))), -1)
             if k >= count and (_silent(now[k]) or _plays(now[k]) == _plays(now[k - count])):
                 repeated.add(k)
-    return Written(doubts, sorted(put_in + taken_out), whole, timed, {at[id(m)] for m in silent}, repeated)
+    named = {span.page for span in spans if span.page in layers and span.page not in unsaid
+             and any(line.page == span.page for line in lines)} - whole
+    return Written(doubts, sorted(put_in + taken_out), whole, timed, {at[id(m)] for m in silent}, repeated,
+                   named)
 
 
 def _plays(measure: ET.Element) -> list[tuple]:
@@ -1264,6 +1274,13 @@ def settle(doubts: Sequence, written: Written) -> None:
         if doubt.page in written.whole and doubt.kind in (
                 "bar-count", "rest-count-unread", "rest-count-differs", missing_bars.KIND):
             doubt.resolved = "the reading now holds every bar the original draws here"
+        elif doubt.page in written.named and doubt.kind in ("bar-count", missing_bars.KIND):
+            # A page's count of bars missing, said again bar by bar: every
+            # line was given its bars, so each bar still missing has a doubt
+            # of its own at its place (2026-12-09: on one finding piece the
+            # drawing named 3 bars of a line and the page-wide doubts stayed).
+            doubt.resolved = ("each bar the original draws here and the reading lacks is said at its "
+                              "place by a doubt of its own")
         elif doubt.page in written.timed and doubt.kind == frame.PRINTED \
                 and TIME_SAID.search(doubt.detail):
             doubt.resolved = "the reading's time signatures are the ones the original draws"
