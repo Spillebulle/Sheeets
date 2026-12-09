@@ -4,6 +4,26 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.7.0
+
+- A piece is one screen. Play and Edit are one view with a switch to write, and the doubts and the proofreading are one Check view: the bar you picked at the top of the side bar, the doubts under it, the original or the reading a press away.
+- In Check you can mark several bars at once, as in Edit, and answer them together. Every doubt opens on its bar, zoomed, and none leads nowhere.
+- A piece can be copied, with or without its markings.
+- A piece keeps its file's name as its title until you choose another, and "Keep this title" stops a reading offering one. The part's name has a field of its own, and the original file's name is out of the way.
+- Pieces and set lists are sorted by title to begin with. Pieces the app makes to measure itself are not in the library.
+- The library opens much faster, and at once when you come back to it.
+- Libraries from other apps can be imported, set lists included.
+- A white correction pen takes the colour of the paper in the reading.
+- In Play a pen set on the page draws straight away, and a finger still turns, scrolls and pinches.
+- Pinch, Ctrl and the wheel, or Ctrl and plus and minus make the piece larger or smaller, never the whole app, and a page held closer stays sharp.
+- Playback speed can be anything from 10 to 400 a minute.
+- A multi-bar rest is drawn as one bar with its number unless you choose the rest signs, for everything, a set list or a piece.
+- The settings are in tabs, grouped most used first, and each says where its value comes from.
+- Edits made offline are sent when the connection is back, without opening the piece again.
+- Page turns, changes of mode and writing are faster on a tablet.
+- Reading a born-digital PDF is better, above all on percussion parts: multi-bar rests, line breaks, bars the first engine ran together or dropped, one head for two lengths, signs named by their shape, rehearsal marks and pitches are taken from the PDF's own drawing. The measurements are in `NOTES.md`.
+- The server has to be updated to this release too.
+
 ## 0.6.2
 
 - Select and Write are a switch at the top of the editor, one tap either way.

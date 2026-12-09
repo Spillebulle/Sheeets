@@ -11,23 +11,23 @@
 
 ## Download
 
-**Sheeets 0.6.2** · [All files and checksums](https://github.com/Spillebulle/Sheeets/releases/latest)
+**Sheeets 0.7.0** · [All files and checksums](https://github.com/Spillebulle/Sheeets/releases/latest)
 
 | System | x86-64 | ARM64 |
 |---|---|---|
-| Windows | [Installer](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/sheeets-setup-0.6.2-x64.exe) | [Installer](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/sheeets-setup-0.6.2-arm64.exe) |
-| Debian, Ubuntu, Mint | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/sheeets_0.6.2_amd64.deb) | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/sheeets_0.6.2_arm64.deb) |
-| Fedora, openSUSE | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/sheeets-0.6.2-1.x86_64.rpm) | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/sheeets-0.6.2-1.aarch64.rpm) |
-| Any other Linux | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/Sheeets-0.6.2-x86_64.AppImage) | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/Sheeets-0.6.2-aarch64.AppImage) |
-| Android | | [`.apk`](https://github.com/Spillebulle/Sheeets/releases/download/v0.6.2/sheeets-0.6.2.apk) |
+| Windows | [Installer](https://github.com/Spillebulle/Sheeets/releases/download/v0.7.0/sheeets-setup-0.7.0-x64.exe) | [Installer](https://github.com/Spillebulle/Sheeets/releases/download/v0.7.0/sheeets-setup-0.7.0-arm64.exe) |
+| Debian, Ubuntu, Mint | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.7.0/sheeets_0.7.0_amd64.deb) | [`.deb`](https://github.com/Spillebulle/Sheeets/releases/download/v0.7.0/sheeets_0.7.0_arm64.deb) |
+| Fedora, openSUSE | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.7.0/sheeets-0.7.0-1.x86_64.rpm) | [`.rpm`](https://github.com/Spillebulle/Sheeets/releases/download/v0.7.0/sheeets-0.7.0-1.aarch64.rpm) |
+| Any other Linux | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.7.0/Sheeets-0.7.0-x86_64.AppImage) | [AppImage](https://github.com/Spillebulle/Sheeets/releases/download/v0.7.0/Sheeets-0.7.0-aarch64.AppImage) |
+| Android | | [`.apk`](https://github.com/Spillebulle/Sheeets/releases/download/v0.7.0/sheeets-0.7.0.apk) |
 
 ## Install
 
 | System | After downloading |
 |---|---|
-| Ubuntu, Debian, Mint | `sudo apt install ./sheeets_0.6.2_amd64.deb` |
-| Fedora, openSUSE | `sudo dnf install ./sheeets-0.6.2-1.x86_64.rpm` |
-| Any other Linux | `chmod +x Sheeets-0.6.2-x86_64.AppImage`, then open it |
+| Ubuntu, Debian, Mint | `sudo apt install ./sheeets_0.7.0_amd64.deb` |
+| Fedora, openSUSE | `sudo dnf install ./sheeets-0.7.0-1.x86_64.rpm` |
+| Any other Linux | `chmod +x Sheeets-0.7.0-x86_64.AppImage`, then open it |
 | Windows | Open the installer |
 | Android | Open the `.apk` and allow the install when asked |
 | The server | Build the image and start it as [`docker/README.md`](docker/README.md) says |
