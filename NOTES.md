@@ -16374,3 +16374,220 @@ list a moved mark at its old bar (evidence only).  And round 12's list:
 the unproved lines (473 printed bars), X3's empty bar 367, the clef with
 15 over it, "Ped." for an 8vb line, two-bar repeat signs, the six
 rest-and-notes places, bk-121 line 1's rest of 11 where 12 is printed.
+
+## The reading campaign: results (2026-12-09)
+
+Phase 3 of the plan (`docs/superpowers/plans/2026-12-09-reading-campaign.md`):
+the code after rounds 7-13 (apps-merge 8fa3779, measured from its snapshot
+b5eed51, whose `src` and `tools` are the same) held against round 0 (the
+code with round 6 in: readings from d9e4c11, round-0 scorer ffb5194). No
+reading code was changed in this phase. Each set is scored three ways where
+it can be, because **the drawing grades its own pupil**: the bars the
+drawing's reader writes are written to agree with it, and rounds 7-13
+changed the scorer as well as the reader.
+
+- *each round's own scorer*: round 0's reading scored by round 0's code,
+  the final reading by the final code: what the rounds reported;
+- *the same scorer*: both readings scored by the final code, so only the
+  reading changed;
+- *frozen*: both scored by round 0's code (`campaign\scorer-r0`).
+
+Readings were made from cache (no engine ran) except where said. Ledger
+lines "PHASE 3" in `D:\sheeets-work\campaign\ledger.md` hold every figure.
+
+### Backup set, finding side (52 drawn and font-drawn pieces)
+
+| | round 0, own | final, own | round 0, same scorer | final, same | round 0, frozen | final, frozen |
+|---|---|---|---|---|---|---|
+| measures | 7,673 | 7,861 | 7,673 | 7,861 | 7,673 | 7,861 |
+| agree with the drawing | 4,605 | 6,457 | 5,839 | 6,457 | 4,605 | 4,902 |
+| differ | 38 | 41 | 117 | 41 | 38 | 53 |
+| could not be checked | 622 | 723 | 555 | 723 | 622 | 751 |
+| not lined up | 2,408 | 640 | 1,162 | 640 | 2,408 | 2,155 |
+| heads in agreeing bars | 11,626 of 12,181 | 14,961 of 15,404 | 13,379 of 14,234 | 14,961 of 15,404 | 11,626 of 12,181 | 12,378 of 12,953 |
+| printed line heads on a line head of the reading | 458 of 754 | 593 of 819 | 485 of 819 | 593 of 819 | 458 of 754 | 544 of 754 |
+| pieces at their last printed bar | 14 of 34 | 29 of 46 | 19 of 46 | 29 of 46 | 14 of 34 | 18 of 34 |
+| measures off the last printed bar, summed | 234 | 130 | 312 | 130 | 234 | 107 |
+| open doubts | 1,667 | 1,174 | | | | |
+
+Measure by measure (`backup_set.py compare`, by bar number): of the
+measures that agreed in round 0, 10 differ now under the final scorer and 5
+under the frozen. Every one but one is on a piece where bars were put in
+earlier on the page (rounds 7, 8, 10, 12), so its number now names another
+bar; each round paired them by place and found none. The one is a bar where
+round 9 writes the natural the page prints and the frozen scorer still
+reads a flat (ruled on in round 9). One piece is farther from its last
+printed bar under the final scorer (3 bars, ruled on in round 10); the
+frozen scorer's four are its own misread last lines (round 7).
+
+The reading changed on 32 of the 52 pieces. Under the same scorer agrees
+rose on 27 and fell on none, differs fell on 17 and rose on 2, not lined up
+fell on 20 and rose on 2 (bars put in on pages the scorer does not line
+up), could not be checked rose on 11 (bars now lined up whose characters
+or clef the drawing cannot name), and printed line heads on a line head
+rose on 18 and fell on 2 (one numbers its pickup 0, ruled on in round 10;
+one loses one head of 23 after round 11's cut, not looked into). The
+largest gains (40-100 measures a piece) are pages of multi-bar rests with
+no barline in the drawing (round 7) and pages where the first engine wrote
+no line breaks (round 8). Under the frozen scorer agrees rose on 15 and
+fell on 1 (the natural above), and not lined up rose on 10: the frozen
+scorer cannot line up the bars put in.
+
+### Held-out halves (totals only, never opened)
+
+Half B was spent here, once; half A was spent at checkpoint A (after
+round 9) and read again here for the record.
+
+| | half B, round 0 | half B, final | half A, round 0 | half A, checkpoint A | half A, final |
+|---|---|---|---|---|---|
+| pieces (drawn) | 14 | 14 | 19 | 19 | 19 |
+| measures | 3,247 | 3,255 | 2,721 | 2,738 | 2,848 |
+| agree, frozen | 306 | 322 | 810 | 853 | 867 |
+| agree, same scorer (final) | 428 | 468 | 1,138 | 1,249 | 1,283 |
+| differ, frozen | 28 | 30 | 9 | 11 | 11 |
+| differ, same scorer | 51 | 37 | 20 | 11 | 11 |
+| not lined up, frozen | 2,860 | 2,849 | 1,537 | 1,394 | 1,270 |
+| not lined up, same scorer | 2,668 | 2,556 | 1,225 | 1,034 | 900 |
+| heads in agreeing bars, same scorer | 1,317 of 1,508 | 1,659 of 1,679 | 3,958 of 4,250 | 4,417 of 4,666 | 4,683 of 4,932 |
+| line heads at printed number, frozen | 26 of 73 | 26 of 73 | 97 of 217 | 97 of 217 | 134 of 217 |
+| line heads, same scorer | 33 of 161 | 57 of 161 | 103 of 228 | 103 of 228 | 145 of 228 |
+| open doubts | 673 | 653 | 1,189 | 1,140 | 906 |
+
+(Checkpoint A was scored by its own code, 7bd2686, in the "same scorer"
+row.) Half B is the hard half: most of its measures are on pages the
+drawing cannot line up at all, under any scorer, and rounds 7-13 moved
+that by 4 %. On half A, rounds 10-13 (measured on it for the first time
+here) kept the direction checkpoint A showed: not lined up down another
+124 (frozen), line heads at their printed number 97 -> 134. Under the
+frozen scorer differs rose by 2 on each half; held out, they cannot be
+opened.
+
+### The owner's eight parts
+
+As the worker reads (Copisteria, three readings, the upload's file name as
+`name`), round 0 against final:
+
+| | round 0, own | final, own | round 0, final's scorer | final, frozen scorer |
+|---|---|---|---|---|
+| measures | 3,989 | 4,027 | 3,989 | 4,027 |
+| agree | 3,607 | 3,841 | 3,681 | 3,734 |
+| differ | 4 | 5 | 28 | 4 |
+| could not be checked | 206 | 116 | 108 | 224 |
+| not lined up | 172 | 65 | 172 | 65 |
+| heads in agreeing bars | 9,249 of 9,302 | 9,634 of 9,691 | 9,406 of 9,523 | 9,407 of 9,460 |
+| printed line heads on a line head of the reading | 387 of 470 | 423 of 470 | 387 | 423 |
+| measures off the last printed bar, summed | 55 | 19 | 55 | 19 |
+| open doubts | 303 | 201 | | |
+
+Four readings changed and a fifth changed only in its doubts; three are
+as they were (they already agreed with the drawing in 97 % of their
+measures or more). Line heads at their printed number fewer on none.
+The two parts that gained most are the two whose pages of rests the first
+engine ran together, wrote without line breaks or dropped a line of.
+
+With both engines (the second engine reads every page, three
+preparations), final code only: there is no round-0 both-engine reading of
+these parts. Read four at a time from copies of their work folders, about
+17-49 minutes a part. Every measure's verdict is the one-engine reading's
+under both scorers (agree 3,841, not lined up 65, line heads 423 of 470);
+the open doubts go from 201 to 438, nearly all `not-checked` (+220: lines
+where the two engines' staves could not be matched) and `engines-differ`
+(+38). Audiveris wrote nothing on 11
+pages of four parts, on every preparation, and those 11 are exactly the
+pages Copisteria found no music on (front matter, a page with no staff).
+Audiveris has failed on a different set of music pages each run under
+memory pressure before (round 6); at four readings at once with about
+30 GB of memory free it lost none.
+
+### Engraved sets (a real answer key)
+
+`tools/percussion_compare.py --bars`, clean pages, round 0 against final:
+
+| set | mode | notes right, round 0 | final | bars better | worse | bars exact by place |
+|---|---|---|---|---|---|---|
+| tuning (`dev45-rr5`) | as the server reads | 17,765 of 18,576 | 17,765 | 0 | 0 | 2,168 -> 2,168 of 2,508 |
+| tuning | both engines | 17,799 | 17,799 | 0 | 0 | 2,200 -> 2,200 |
+| unseen (`h4-new3`) | as the server reads | 16,374 of 17,067 | 16,375 | 1 | 0 | 1,790 -> 1,791 of 2,351 |
+| unseen | both engines | 16,414 | 16,414 | 0 | 0 | 1,806 -> 1,806 |
+| **fresh-final** (29 pieces, read once, here) | as the server reads | 13,903 of 15,114 | 13,914 | 5 | 0 | 1,640 -> 1,645 of 2,176 |
+| fresh-final | both engines | 13,943 | 13,950 | 3 | 0 | 1,668 -> 1,671 |
+
+Fresh-final's round-0 figure as the server reads is round 0's code
+(ffb5194) reading the same cache in a copy; its both-engine figure is the
+overnight reading made with round 0's code before anyone scored the set.
+No piece failed in any of the four fresh-final runs.
+
+### Scans (robustness, no key)
+
+`backup_set.py robust`, round 0 against final. The scans had been read
+locally only for the 15-piece sample; the other 41 finding scans and the
+17 held-out ones were read here first with round 0's code (engines run,
+so the caches were made then) and then from those caches with the final
+code.
+
+| | pieces, pages | crashed | pages failed | `missing-bars` | `bar-count` | bars short of the printed numbers | open doubts |
+|---|---|---|---|---|---|---|---|
+| finding sample | 15, 31 | 0 -> 0 | 0 -> 0 | 20 -> 20 | 29 -> 29 | 197 -> 197 of 2,525 | 1,057 -> 1,057 |
+| finding, the other 41 | 41, 80 | 0 -> 0 | 0 -> 0 | 39 -> 39 | 32 -> 32 | 441 -> 441 of 4,776 | 2,241 -> 2,241 |
+| held-out | 17, 28 | 0 -> 0 | 0 -> 0 | 15 -> 15 | 8 -> 8 | 69 -> 69 of 1,744 | 1,119 -> 1,119 |
+
+Every scan's MusicXML is byte for byte the same before and after: rounds
+7-13 all work through the PDF's own drawing, which a scan does not have.
+
+### The rounds, one line each
+
+| round | class | gain (finding side, own scorer, unless said) |
+|---|---|---|
+| 7 | the multi-bar rest in the drawing's reading | not lined up 2,408 -> 1,027, agree +1,252 (frozen +51); owner parts unchanged |
+| 8 | line breaks from the drawing where the first engine wrote none; the line-up steps over empty reading bars | agree 5,857 -> 6,049, not lined up 1,027 -> 824 (frozen 2,398 -> 2,251); an owner part 366 -> 398 measures of 410 |
+| 9 | characters with no single name (one head for two values, a roll's strokes as characters, rare music-font characters) | could not be checked 851 -> 575, agree 6,049 -> 6,322; 30 owner bars rewritten as drawn |
+| 10 | one-bar repeat signs the reading had no bar for, put in and written out | not lined up 824 -> 703, line heads 534 -> 561; 54 bars put in, 62 written out |
+| 11 | a rest drawn in a bar of its own, run into a bar of notes, cut off | not lined up 703 -> 685; an owner part's missing bar written |
+| 12 | a drawn line the first engine read nothing on | not lined up 685 -> 640; owner line heads 407 -> 423 of 470 |
+| 13 | rehearsal marks lost or misplaced after the drawing placed them | 17 marks back on their printed bar on 11 works; no verdict changed |
+
+On the engraved sets every round was 0 bars worse in all four runs.
+
+### Rejected, and left
+
+Each round's section has its own list. Left after round 13, largest
+first: lines whose bar count the printed numbers do not prove (60 lines,
+473 printed bars, no one cause); more staves found than the file has lines
+(268 measures, several causes); the treble clef with 15 over it (81 bars,
+one work); music drawn as outlines with no font (58 measures); "Ped." taken
+for an 8vb line; two-bar repeat signs the first engine dropped; the places
+where a rest and a bar of notes ran together and the bar lost heads (not
+cut: which notes stood where is a guess). Rejected on the way: breaking a
+line after a rest's first measure (round 8), lines from heads and rests
+alone where three cuts fit (round 8), naming a lone character by where it
+stands (round 7, measured wrong), resolving a page-wide doubt because one
+line of it is whole (round 11). Not used: a round 14; phase 3 started
+early instead.
+
+### How much of the gain is the drawing grading itself
+
+Measures that agree with the drawing, round 0 to final, three ways:
+
+| set | each round's own scorer | same scorer (final) | frozen |
+|---|---|---|---|
+| finding side, 52 pieces | +1,852 | +618 | +297 |
+| owner's eight | +234 | +160 | +127 |
+| held-out half A | +473 | +145 | +57 |
+| held-out half B | +162 | +40 | +16 |
+
+So about two thirds of the gain the rounds reported is the scorer
+changing: the final code, given round 0's own reading, already finds
+5,839 measures agreeing where round 0's code found 4,605 (it lines up and
+names more of the drawing). The reading's own gain is the middle column,
+and the frozen scorer sees two fifths to four fifths of that (least on
+the backup pieces, most on the owner's parts), mostly because it cannot
+line up the bars that were put in. Two checks owe nothing to the drawing's
+reader and agree with the middle column: the page's printed bar numbers
+(line heads at their printed number 485 -> 593 of 819 under the final
+scorer, 458 -> 544 of 754 under the frozen; measures off the last printed
+bar 312 -> 130), and the engraved keys, which gained 1 note on the two
+gate sets and 11 and 7 on fresh-final, with no bar worse anywhere. The
+engraved sets cannot show more: their pages have none of the faults these
+rounds fixed (drawn multi-bar rests, missing line breaks, dropped repeat
+signs and lines, rehearsal marks), so on them the rounds can only prove
+they did no harm, which they did not.
