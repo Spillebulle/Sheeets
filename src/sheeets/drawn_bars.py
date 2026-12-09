@@ -42,11 +42,12 @@ from fractions import Fraction
 from typing import Mapping, Sequence
 from xml.etree import ElementTree as ET
 
-from . import drawn, frame, missing_bars, rhythm, ruled, vector, witness
+from . import drawn, frame, missing_bars, repeat_signs, rhythm, ruled, vector, witness
 
 KIND = frame.KIND
 COUNTED = "rest count written as the original draws it"
 PUT_IN = "put in as the original draws it"
+SIGN_PUT_IN = "put in as the original draws it: a bar-repeat sign, written out as the bar before"
 CUT = "cut where the original draws the barline"
 TIMED = "time signature written as the original draws it"
 VALUED = "written at the printed note values"
@@ -936,6 +937,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             "has on it", BROKEN))
     drawing: dict = {}                                    # what `confirm` reads, once, where needed
     page_of: dict[int, int] = {}                          # id(bar put in) -> its page
+    signed: set[int] = set()                              # ids of bars put in for a one-bar sign
     silent: list[ET.Element] = []                         # drawn with no note in them
 
     def put(fresh: Sequence[ET.Element], before: int) -> None:
@@ -974,6 +976,32 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             if index is None:
                 repeated = any(one is p for _n, mine in repeats for p in mine)
                 count = one.bar.count
+                source = None if notes or rests or repeated or one.bar.metre \
+                    or not _one_bar_sign(one, classes) else \
+                    _bar_before(part, measures, one.before)
+                if source is not None:
+                    fresh_bar = ET.Element("measure")
+                    repeat_signs._copy_bar(fresh_bar, source)
+                    mark(fresh_bar)
+                    if metre:
+                        want[id(fresh_bar)] = metre
+                    if k == 0 and one.before < len(measures):    # the line's break moves to it
+                        for at, node in enumerate(measures[one.before].findall("print")):
+                            measures[one.before].remove(node)
+                            fresh_bar.insert(at, node)
+                        _marks_to_head(measures[one.before], fresh_bar, line, placed,
+                                       layers.get(line.page))
+                    put([fresh_bar], one.before)
+                    of_bar[id(one.bar)] = fresh_bar
+                    signed.add(id(fresh_bar))
+                    doubts.append(_bar_fields(
+                        line.page, part, fresh_bar, KIND,
+                        f"a bar-repeat sign: the original draws it in {where} (bar {number} as the "
+                        f"original counts) and the reading had no bar there; put in, written out as the "
+                        f"bar before it (bar {source.get('number')} of the reading), and marked with the "
+                        "sign.  The barlines are drawn in the original, and the bar numbers the original "
+                        "prints add up with it", SIGN_PUT_IN))
+                    continue
                 if notes or ticks is None or not (one.bar.line or count > 1 or empty or repeated):
                     whole.discard(line.page)
                     doubts.append(_bar_fields(
@@ -1193,6 +1221,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     _small_heads(alike)
     doubts.extend(_write_times(part, want, shown, in_force, old, spans))
     _mark_repeats(part, repeats, of_bar, doubts, divisions, want)
+    _mark_signs(part, signed)
     now = part.findall("measure")
     added = {k for k, m in enumerate(now) if id(m) not in old}
     put_in: list[tuple[int, int, int]] = []
@@ -1328,6 +1357,70 @@ def _rest_only(placed: Placed, classes: Mapping[ruled.Key, str]) -> bool:
     if placed.bar.count > 1:
         return all(classes[g.key].startswith(("rest_whole", "mRest")) for g in rests)
     return len(rests) == 1 and classes[rests[0].key].startswith(("rest_whole", "mRest"))
+
+
+def _one_bar_sign(placed: Placed, classes: Mapping[ruled.Key, str]) -> bool:
+    """A printed bar that holds a sign to play the bar before again and
+    nothing else that is played: a character the detector boxes as that sign
+    (`mRpt`) standing on the staff wholly inside the bar, and no note, rest or
+    sign over several bars.  (A sign over two bars stands across a barline.)"""
+    bar, line = placed.bar, placed.line
+    if bar.count != 1 or bar.line:
+        return False
+    if any(classes.get(g.key, "").startswith(("note", "rest", "mRest", "multiRpt")) for g in bar.glyphs):
+        return False
+    return any(classes.get(g.key, "").startswith("mRpt") and bar.x0 < g.x and g.right < bar.x1
+               and abs(g.y - line.y) <= 2.5 * line.space for g in bar.glyphs)
+
+
+def _bar_before(part: ET.Element, measures: Sequence[ET.Element], before: int) -> ET.Element | None:
+    """The bar a sign put in before the file's measure `before` (an index
+    into `measures`, the file as it was) repeats: the nearest bar before it,
+    as the file now stands, that holds anything, where that is a bar of notes
+    and no rest of several bars; None otherwise.  A sign after a bar of rest
+    is not written out (`repeat_signs.fill` asks the same).  The bar before
+    may be on the page before: a sign at the head of a page plays the last
+    bar of the one before (one finding piece opens three lines of a page so;
+    Copisteria, which reads a page at a time, looks no further than its page)."""
+    now = part.findall("measure")
+    at = now.index(measures[before]) if before < len(measures) else len(now)
+    for k in range(at - 1, -1, -1):
+        held = now[k]
+        if not held.findall("note"):
+            continue
+        if _silent(held) or held.find("attributes/measure-style/multiple-rest") is not None:
+            return None
+        return held
+    return None
+
+
+def _mark_signs(part: ET.Element, signed: set[int]) -> None:
+    """`<measure-repeat>` on the bars put in for a one-bar sign: a run opened
+    on its first bar, unless it is already inside a run the file has, and
+    closed on the bar after its last, as `repeat_signs.mark` writes them."""
+    if not signed:
+        return
+    now = part.findall("measure")
+    inside = False
+    for k, measure in enumerate(now):
+        kinds = [node.get("type") for node in measure.findall("attributes/measure-style/measure-repeat")]
+        mine = id(measure) in signed
+        if mine:
+            if not inside:
+                style = ET.SubElement(repeat_signs._style(measure), "measure-style")
+                ET.SubElement(style, "measure-repeat", type="start").text = "1"
+                inside = True
+            if k + 1 < len(now) and id(now[k + 1]) not in signed:
+                after = now[k + 1]
+                held = [node.get("type") for node in after.findall("attributes/measure-style/measure-repeat")]
+                if not held:
+                    style = ET.SubElement(repeat_signs._style(after), "measure-style")
+                    ET.SubElement(style, "measure-repeat", type="stop")
+            continue
+        if "stop" in kinds:
+            inside = False
+        if "start" in kinds:
+            inside = True
 
 
 def _sure_of(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.Layer],
