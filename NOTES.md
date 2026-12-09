@@ -15531,3 +15531,143 @@ cached page (`mark_systems`), so pausing one throws its page caches away and
 the next read runs Copisteria again (here on the same card, with the same
 result); and two reading runs over the same pieces at once share their work
 folders, so a before-and-after pair of runs has to go one after the other.
+
+## The reading campaign, round 9: characters with no single name (2026-12-09)
+
+After round 8 the finding side's drawn pieces had 287 bars the drawing left
+unchecked for "a character that has no name" and 265 for "the clef is not
+certain" (round 8's own scorer). A character the drawing cannot name stops
+its bar, and where it stands before the bar's first note or after its last,
+`confirm.read_bar` took it for a possible clef or key signature and made the
+clef unknown for the rest of the line. Triage (every such bar of the 30
+pieces that had them, with the unnamed characters, where they stand and what
+the detector boxed them as) found these, none keyed to one piece:
+
+| what the character is | where |
+|---|---|
+| one head for two values: a cross head the detector calls half and black (OpusStd 0x4f), a circled cross it calls half and whole (Opus 0x59) | XT (18 bars), bk-055, bk-056, bk-101, bk-163, bk-164 |
+| a roll's three strokes drawn as three characters, stacked on the stem, in a font that draws no heads (OpusSpecialStd 0xe6) | bk-023, bk-027, bk-043, bk-055, bk-056, bk-101, bk-103, bk-164 |
+| a standard-layout (SMuFL) character seen once or twice: treble clef, quarter and half rests, naturals, a three-stroke tremolo | bk-001, bk-003, bk-058, bk-064, bk-152 (Finale's newer Maestro) |
+| a natural boxed 8 times as one and 3 times inside a key signature's box | bk-122 (Finale's older Maestro) |
+| a tempo mark "q = 108" half a space over the staff, its note and its number in two text fonts | XT, bk-163 |
+| the digits of a line's head number in a text font the drawing knows no digits of | bk-044 |
+| a wavy line (glissando, aleatoric box) drawn as a chain of one short wave | bk-163 |
+| after any of these before a bar's notes: the rest of the line "clef not certain" | most of the 265 |
+
+Not this class, left: bk-089, bk-090 and bk-091 (one work, 81 bars) have a
+treble clef with "15" over it, which `confirm` does not read (and the file's
+clef name with its octave is not one `file_bars` reads either); bk-060's and
+bk-088's lines open the same way; bk-044's slash heads (a jazz font's "'",
+boxed as quarter notes and quarter rests) still have no name.
+
+What was done, all in `confirm.py`:
+
+1. **A head of two values** (`learn`, `_stems`, `read_bar`, `one_value`).
+   Where the detector's boxes over a head character are mixed (no value
+   four in five, each of two at least one in five), the character is
+   `either`, with the values it was boxed as. Each sighting is told apart
+   on the page: no stem, a whole note; a beam or a flag, black; between half
+   and quarter, the one choice with which the bar fills its metre in one
+   voice (`_lay`), tried over every head of the bar (at most eight); two
+   choices that fill, or none, leave the bar unchecked with its own reason,
+   "a head drawn alike for two values".
+2. **A nameless character stops the rest of its line only where it may be
+   a clef or a key signature** (`_may_be_clef`): its pen within five and a
+   half steps of the middle line, the detector's boxes over it at least one
+   in five a clef or an accidental (or none at all), and no copy of it
+   standing over or under it at the same place. Otherwise only its own bar
+   is unchecked, as before.
+3. **SMuFL codes** (`_smufl`): in a font where at least three characters the
+   vote named are what the standard layout says (four in five), a character
+   nobody named is named by its code where the detector boxed it at least
+   once as that sort (a tremolo's strokes and a fermata need no box). The
+   table is checked against Verovio's Bravura; Opus uses U+E0xx for other
+   signs, which the font check keeps out.
+4. **Stacked strokes in a font of no heads** (`_strokes`): a character
+   nearly always on a stem, with a copy of itself over or under it on the
+   same stem in four of five sightings, and boxed as nothing but a flag, is
+   a roll's stroke there too (before, only fonts that draw heads were looked
+   at, since a lone character at a stem's tip may be a flag).
+5. **A key signature's votes go to the accidental the character's own boxes
+   call it** (`learn`), where those call it one, four in five.
+6. **Text** (`_in_text`, `_head_digit`): a character of a run of text in
+   fonts that draw no heads, the run holding a letter or "=", and the digits
+   of the line's head number, over its first bar, stop nothing. A number
+   alone still does: it may count a tuplet.
+7. **A chain of one character's copies** (`_chains`), each drawn where the
+   one before ends, three or more, four in five of its sightings so: a line,
+   harmless. Digits never.
+
+Why they should hold for other parts: the two-valued head and the stacked
+strokes are how two notation programs' fonts draw them on every page; SMuFL
+is the layout of Finale's newer fonts, Dorico's and MuseScore 4's; a key
+signature box over cancelling naturals, a tempo mark over the staff and a
+line number are on any part; the clef rule changes only which bars after an
+unread character are read, never how one is read.
+
+**Finding side** (52 drawn pieces, read again from their cached pages with
+this round's code, `read-r9`; before is round 8's `read-r8c`):
+
+| | round 8 | round 9 |
+|---|---|---|
+| own scorer: agrees / differs / unchecked | 6,049 / 38 / 851 | 6,322 / 41 / 575 |
+| own scorer: "clef not certain" + "no name" | 265 + 287 = 552 | 147 + 131 = 278 |
+| own scorer: notes drawn | 14,204 | 14,957 |
+| frozen scorer: agrees / differs / unchecked | 4,802 / 52 / 657 | 4,801 / 53 / 657 |
+| open doubts | 1,418 | 1,314 |
+| printed line heads at the reading's (own) | 534 of 819 | 534 of 819 |
+| failed pieces | 5 | 5 (the same) |
+
+No piece's measure count changed, so `compare` by bar number is exact. Own
+scorer: 273 bars unchecked -> agrees and 3 unchecked -> differs, nothing that
+agreed does anything else. The three are reading faults the page shows, now
+seen: bk-122 36-37, where the page changes key (cancelling naturals and one
+sharp) and the reading keeps six flats until bar 40; bk-044 22, a cross
+missing from a chord at a line's opening (the line number used to stop it).
+Frozen scorer: one bar agrees -> differs, bk-011 76, a bass-clef E with a
+natural drawn before it, after a C sharp: round 8's reading had E flat (the
+natural boxed inside a key signature's box was named a flat, change 5), the
+drawing now names it and the bar is written as drawn; the frozen scorer still
+calls that character a flat. The bar is right now and was wrong before.
+
+Readings changed byte-wise in 9 finding pieces, every changed bar looked at
+beside the page and right as drawn: bk-002 31-34 (a flat carried through the
+bar; the cymbal bars' percussion clef and three-stroke rolls), bk-003 27 (a
+quarter rest the reading lacked), bk-011 76, bk-055 155 and 160-162 (an F
+clef the reading invented after chimes; the page keeps the percussion clef),
+bk-060 54 (a clef the page does not print removed), bk-064 48 (an F sharp),
+bk-122 19 (a B natural sixteenth the reading lacked), bk-163 186, 199, 224,
+237 (naturals for flats, three rests, and two triplets that are the page's
+5:4).
+
+**Owner's parts** (`owner-set\read-r9`): X1, X3, Y1, Y2 and YT byte for byte
+round 8's; X2 4 bars, XT 15, Y3 11. Agrees 3,684 -> 3,786 of 4,021, differs 4
+-> 5, unchecked 207 -> 104; line heads the same on every part (395 of 470);
+no measure that agreed does anything else, by either scorer. XT: every bar
+with the two-valued cross head (1-4, 8-11, 15-23, 161-164, 269-270) agrees
+with the drawing; 15 of them rewritten from a quarter and a rest, or a half
+read as two, to the half the page prints. Its line 271-275 is still not
+lined up. X2: 186, 199, 224 and 237 as on bk-163 (the same part). Y3 (newer
+Finale font): 36, 359, 360 a half note's open triangle head written half
+(before quarter and rest), 503-504 a half with three strokes tied over, 513
+-517 the circled crosses on G5 (before B3, an unknown clef); its bar 8 now
+differs, a whole note in 5/4 the reading pads with a rest the page does not
+print.
+
+**Engraved sets** (copies of round 8's caches, `eng\r9`): dev45 alone and
+both engines, clean and photocopy, every reading byte for byte round 8's;
+h4 the same except u-kit-04 alone, clean, bar 59: 9 -> 10 of 10 notes.
+
+**Scans** (the 15-piece finding sample, `read-r9s` against round 8's
+`read-r8s`): all 15 files byte for byte the same, and every sidecar the same
+but for its own folder's name. Every change is in `confirm.py`, which a page
+with no drawing never reaches. No `Errno` or `STARVED` in any sidecar or log
+of the round.
+
+**Rejected or not done:** the 15ma treble clef (bk-089/090/091, one work,
+81 bars) is a clef `confirm` cannot read and the file's octave clef is not
+one `file_bars` reads; both are a clef class, not this one. A two-valued
+head in a bar that fills both ways is left unchecked with its reason, never
+guessed (no bar on the sets so far). A nameless character inside a bar
+still stops that bar: naming it from where it stands alone would be the
+"head or rest by position" guess round 7 measured wrong.
