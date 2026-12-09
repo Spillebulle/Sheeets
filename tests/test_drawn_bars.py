@@ -461,6 +461,23 @@ def test_a_bar_of_rest_the_file_dropped_before_a_bar_of_notes_is_put_back_where_
     assert "a bar of rest is drawn in its own bar" in said(written, drawn_bars.CUT)[0]["detail"]
 
 
+def test_a_whole_rest_that_fills_its_metre_at_its_value_is_cut_as_it_was_before():
+    """Under 4/4 a whole rest fills the bar at a whole note's value, and
+    `_cut` already wrote it as a whole rest; that stays (one finding piece
+    had such a cut, byte for byte the same after round 11)."""
+    page = Page()
+    page.line(0, [4, "rest", 4], first=(4, 4))
+    page.line(1, ["rest"], number=4)
+    page.line(2, ["rest"], number=5)
+    _run_together(page, 2)
+    tree = score([FOUR, FOUR], [rest()], [rest()])
+    written = write(page, tree)
+    now = measures(tree)
+    assert len(now) == 5 and now[1].findtext("note/type") == "whole"
+    assert now[1].find("note/rest[@measure='yes']") is None
+    assert "drawn in its own bar" not in said(written, drawn_bars.CUT)[0]["detail"]
+
+
 def test_a_rest_run_into_a_bar_whose_heads_the_file_has_not_all_read_is_not_cut():
     """Six of the ten such places on the finding side: a head of the bar of
     notes no reading holds (or the drawing has no name for), so the notes
