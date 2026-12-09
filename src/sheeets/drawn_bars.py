@@ -53,6 +53,10 @@ CUT = "cut where the original draws the barline"
 TIMED = "time signature written as the original draws it"
 VALUED = "written at the printed note values"
 MARKED = "repeat sign marked as the original draws it"
+MARK_PUT = "rehearsal mark put on the bar the original draws it over, a bar made here"
+#: The marks a drawn page's doubt says were not written (`drawn.place_rehearsal_marks`).
+MARKS_LOST = re.compile(r"^rehearsal mark\(s\) (.+?) are drawn on this page|"
+                        r"^the original draws \d+ rehearsal mark\(s\) \((.+?)\) and they are drawn over")
 BROKEN = "line breaks written as the original draws them"
 REPEAT = "multi-bar-repeat"
 #: A printed-signature doubt about a time signature, as `two_engines` and `frame` write it.
@@ -92,7 +96,8 @@ class Written:
     them where the metre drawn is known at every bar, `silent` the measures
     (as they now stand) the page draws with no note in them, `repeated` those
     under a sign that repeats several bars which hold nothing or the very bar
-    they repeat, `signed` those that hold a one-bar sign written out here."""
+    they repeat, `signed` those that hold a one-bar sign written out here,
+    `marked` (page, text) of each rehearsal mark put on a bar made here."""
 
     doubts: list[dict] = field(default_factory=list)
     put_in: list[tuple[int, int, int]] = field(default_factory=list)
@@ -102,6 +107,7 @@ class Written:
     repeated: set[int] = field(default_factory=set)
     named: set[int] = field(default_factory=set)
     signed: set[int] = field(default_factory=set)
+    marked: set[tuple[int, str]] = field(default_factory=set)
 
 
 def _middle(box: Sequence[float]) -> tuple[float, float]:
@@ -935,6 +941,119 @@ def _marks_to_head(was: ET.Element, fresh: ET.Element, line: ruled.Line,
             at += 1
 
 
+def _bar_marked(mark: drawn.Mark, page: int,
+                given: Sequence[tuple[ruled.Line, list[Placed] | None]]) -> Placed | None:
+    """The printed bar a drawn rehearsal mark of `page` stands over, among
+    the lines given their bars: the nearest line of that page whose top it
+    is above by no more than eight staff spaces, and on it the bar whose left
+    barline is within two staff spaces and half the box of the mark's middle;
+    at the head of a line, its first bar, as `drawn.bar_under` takes it.
+    None where the nearest such line was not given its bars."""
+    rows = [(line, placed) for line, placed in given
+            if line.page == page and line.top - 8 * line.space <= mark.y <= line.top]
+    if not rows:
+        return None
+    line, placed = min(rows, key=lambda row: row[0].top - mark.y)
+    if not placed:
+        return None
+    reach = 2 * line.space + mark.width / 2
+    near = min(placed, key=lambda one: abs(one.bar.x0 - mark.x))
+    if abs(near.bar.x0 - mark.x) <= reach:
+        return near
+    first = placed[0]
+    if first.bar.x0 - 12 * line.space <= mark.x and mark.x - mark.width / 2 <= first.bar.x0 + 10 * line.space \
+            and mark.x < first.bar.x1 - reach:
+        return first
+    return None
+
+
+def _marks_to_bars(part: ET.Element, given: Sequence[tuple[ruled.Line, list[Placed] | None]],
+                   of_bar: Mapping[int, ET.Element], old: Mapping[int, int],
+                   page_of: Mapping[int, int], spans: Sequence,
+                   layers: Mapping[int, vector.Layer]) -> tuple[list[dict], set[tuple[int, str]]]:
+    """A rehearsal mark the page draws over a bar put in or cut off here, put
+    on that bar.  The marks are placed (`drawn.place_rehearsal_marks`, and the
+    words of a PDF's own text, `staff_text`) before this step gives the page
+    its bars, so a mark over a bar the file did not have then was not
+    written, or was written on the bar it had been run into (2026-12-09:
+    rehearsal D over a rest of 11 cut off a bar of notes, on the bar of notes;
+    a boxed 42 over a rest of 8 put in, not written).  Only a mark whose text
+    is drawn once on its page, over a printed bar given a bar made here, and
+    only where the bar keeps the page's marks in their drawn order.  Returns
+    the fields of a resolved doubt per mark moved or put in, and (page, text)
+    of each."""
+    measures = list(part.findall("measure"))
+    order = {id(m): k for k, m in enumerate(measures)}
+
+    def page_of_measure(measure: ET.Element) -> int | None:
+        if id(measure) in page_of:
+            return page_of[id(measure)]
+        k = old.get(id(measure))
+        return next((span.page for span in spans
+                     if k is not None and span.first_measure <= k < span.first_measure + span.measures),
+                    None)
+
+    def held(measure: ET.Element) -> list[ET.Element]:
+        return [d for d in measure.findall("direction") if drawn._only(d, "rehearsal")]
+
+    out: list[dict] = []
+    moved: set[tuple[int, str]] = set()
+    for page in sorted({line.page for line, placed in given if placed}):
+        layer = layers.get(page)
+        if layer is None:
+            continue
+        marks = drawn.rehearsal_marks(layer)
+        texts = Counter(mark.text for mark in marks)
+        mine = [m for m in measures if page_of_measure(m) == page]
+        where: dict[str, ET.Element] = {}             # text -> the measure of the page holding it
+        for measure in mine:
+            for direction in held(measure):
+                where.setdefault("".join(direction.itertext()).strip(), measure)
+        tops = sorted(line.top for line, _placed in given if line.page == page)
+
+        def row_of(mark: drawn.Mark) -> float:
+            """The top of the line a mark stands over: the first at or below it."""
+            return next((top for top in tops if top >= mark.y), mark.y)
+
+        marks.sort(key=lambda mark: (row_of(mark), mark.x))
+        drawn_order = []                              # (mark, its printed bar, its measure)
+        for mark in marks:
+            one = _bar_marked(mark, page, given) if texts[mark.text] == 1 else None
+            target = of_bar.get(id(one.bar)) if one is not None else None
+            drawn_order.append((mark, one, target))
+        for k, (mark, one, target) in enumerate(drawn_order):
+            if target is None or id(target) in old and not one.cut:
+                continue                              # a bar the file had: placed before
+            had = where.get(mark.text)
+            if had is target:
+                continue
+            # Between the marks either side of it on the page, as the file holds them.
+            before = [where.get(m.text) for m, _o, _t in drawn_order[:k] if texts[m.text] == 1]
+            after = [where.get(m.text) for m, _o, _t in drawn_order[k + 1:] if texts[m.text] == 1]
+            at = order[id(target)]
+            if any(m is not None and m is not had and order[id(m)] >= at for m in before) \
+                    or any(m is not None and m is not had and order[id(m)] <= at for m in after):
+                continue
+            if had is not None:
+                for direction in held(had):
+                    if "".join(direction.itertext()).strip() == mark.text:
+                        had.remove(direction)
+            spot = 1 + max((k for k, child in enumerate(target) if child.tag in ("print", "attributes")),
+                           default=-1)
+            target.insert(spot, drawn._rehearsal(mark.text))
+            where[mark.text] = target
+            moved.add((page, mark.text))
+            out.append(_bar_fields(
+                page, part, target, drawn.MARKS,
+                f"rehearsal mark {mark.text}: the original draws it over this bar, which "
+                + ("was cut off the bar before it here" if one.cut else "was put in here")
+                + ("; it had been written on @was" if had is not None else "; it had not been written")
+                + ", and is written on this bar", MARK_PUT))
+            if had is not None:
+                out[-1]["was"] = had
+    return out, moved
+
+
 def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                layers: Mapping[int, vector.Layer],
                boxes: Mapping[int, Sequence[tuple[str, Sequence[float]]]]
@@ -1293,6 +1412,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     doubts.extend(_write_times(part, want, shown, in_force, old, spans))
     _mark_repeats(part, repeats, of_bar, doubts, divisions, want)
     _mark_signs(part, signed)
+    marked, moved = _marks_to_bars(part, given, of_bar, old, page_of, spans, layers)
+    doubts.extend(marked)
     now = part.findall("measure")
     added = {k for k, m in enumerate(now) if id(m) not in old}
     put_in: list[tuple[int, int, int]] = []
@@ -1312,6 +1433,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
         fields["measure"], fields["number"] = at[id(measure)], measure.get("number")
         if "bars" in fields:
             fields["detail"] = fields["detail"].replace("@bars", _named(fields.pop("bars")))
+        if "was" in fields:
+            fields["detail"] = fields["detail"].replace("@was", _named([fields.pop("was")]))
         if "again" in fields:
             fields["suggestions"] = [fix.replace("@bars", _named(fields["again"]))
                                      for fix in fields["suggestions"]]
@@ -1329,7 +1452,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     named = {span.page for span in spans if span.page in layers and span.page not in unsaid
              and any(line.page == span.page for line in lines)} - whole
     return Written(doubts, sorted(put_in + taken_out), whole, timed, {at[id(m)] for m in silent}, repeated,
-                   named, {at[id(m)] for m in now if id(m) in signed})
+                   named, {at[id(m)] for m in now if id(m) in signed}, moved)
 
 
 def _line_head(measures: Sequence[ET.Element], one: Placed, fresh: ET.Element,
@@ -1394,6 +1517,12 @@ def settle(doubts: Sequence, written: Written) -> None:
     bar and every metre it draws, and of an empty bar the page draws empty."""
     for doubt in doubts:
         if doubt.resolved:
+            continue
+        if doubt.kind == drawn.MARKS and written.marked:
+            named = MARKS_LOST.search(doubt.detail or "")
+            if named and all((doubt.page, text) in written.marked
+                             for text in (named.group(1) or named.group(2)).split()):
+                doubt.resolved = MARK_PUT
             continue
         if doubt.page in written.whole and doubt.kind in (
                 "bar-count", "rest-count-unread", "rest-count-differs", missing_bars.KIND):
