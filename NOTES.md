@@ -15363,3 +15363,171 @@ bk-082, a piece of two staves to a system read as one), "bars differ" 436
 lines), bk-040 drawn as outlines 58. Of the bars that could not be checked,
 "a character that has no name" 182 -> 257 and "the clef is not certain" 190
 -> 255 grew with the bars now lined up: round 9's class.
+
+## The reading campaign, round 8: line breaks from the drawing (2026-12-09)
+
+Round 7 left 500 measures of the finding side not lined up under "more
+staves found than the file has lines", most of them pages where Copisteria
+wrote no line breaks at all: `mark_systems` writes them only where its own
+lines (or its barlines) count exactly the measures it wrote, and a page with
+none could not be given to the drawing, neither by `drawn_bars.place` (one
+file line, so only the drawn line most of the page's tokens stood on was
+tried, and it failed) nor by `confirm._given`. A rest of several bars read
+as one then stayed one bar. Triage over the finding side's drawn pieces and
+the owner's parts: pages whose file holds one line where the drawing holds
+several are bk-004 p5, bk-044 p1 and p4, bk-055 p2 and X2 p2 (and its copy
+in the backup), four works; bk-119 p1 (a page read as one bar) is another
+fault.
+
+Two changes:
+
+1. **Each bar goes to the drawn line it stands on** (`drawn_bars._by_where`,
+   `_break_lines`). On a page the file holds as one line, every bar of the
+   file is given to the drawn line its own heads and rests stand on in the
+   first engine's reading (where it has none, its closing barline); the
+   lines must run top to bottom or nothing is done. A bar nothing was seen
+   in goes with its neighbours where both stand on one line, and between
+   two lines only where exactly one way of dealing it out lets both lines be
+   given their bars (`_give`); otherwise both lines are left out. A line
+   break is written at the head of every line given its bars and after its
+   last bar (a line given holds exactly its own bars), one resolved
+   `written-as-printed` doubt a page; the existing cuts then write each
+   rest's count and put in bars of rest, as on any other page. The closing
+   barline was needed on bk-044 p1: two bars of whole rest nobody read lay
+   between two lines and three ways of dealing them out all fitted, so both
+   lines were refused; their barlines put them on the first.
+2. **An empty box of Copisteria's reading is no bar of its file**
+   (`lineup.candidates`). Copisteria writes two boxes of one staff under one
+   bar column as one bar (`write.build`), so an empty box vanishes from its
+   MusicXML. X2 p2: 67 bars read, 62 written, 5 of the 67 empty; with them
+   stepped over the other 62 hold the file's notes in 15 of the 15 bars that
+   have any, where before the page lined up with nothing (so neither the
+   rest counts printed nor the drawing could reach it). Stepped over only
+   where the surplus is exactly the empty boxes, and the heads' check of
+   `partly` still has to pass; of the 303 pages of the finding side and the
+   owner's parts, one other had empty boxes, and its file wrote them (48 and
+   48), so it is not touched.
+
+Why they should hold elsewhere: the missing breaks are Copisteria's own
+habit (it writes none where its count fails, on any page), and the line a
+bar's heads stand on is the page's geometry, not arithmetic; the empty box
+is how its writer joins columns.
+3. **A page's count of missing bars is settled where each is said in
+   place** (`drawn_bars.settle`, `Written.named`). The first measurement put
+   `bar-count` + `missing-bars` up on bk-044 and bk-055: the drawing now
+   named each missing bar at its place and the page-wide doubts ("page 2
+   system 7: 3 bars the original has", "about 2 bars of this page may be
+   missing") stayed beside them. Where every line of a page was given its
+   bars and every bar the file still lacks has its own doubt, the page-wide
+   ones are resolved. It also settles doubts left stale on pages whose
+   reading did not change: bk-032 page 1 has six system shortfalls (2, 4, 1,
+   1, 1, 3) and exactly those twelve bars named in place; bk-043's four
+   system shortfalls were rests already written in by their counts. Doubts
+   only: the file is not touched.
+
+**Measured.** The 52 finding pieces of round 7, read again from their
+cached engine pages with round 8's code (`read-r8c`, snapshot c9ebd20;
+`read-r8`, snapshot 9a3a458 without change 3, has byte-identical MusicXML),
+scored by round 8's scorer and the frozen one:
+
+| | round 7 | round 8, own scorer | round 7, frozen | round 8, frozen |
+|---|---|---|---|---|
+| measures | 7,720 | 7,762 | 7,720 | 7,762 |
+| agree with the drawing | 5,857 | 6,049 | 4,656 | 4,802 |
+| differ | 36 | 38 | 51 | 52 |
+| could not be checked | 800 | 851 | 615 | 657 |
+| not lined up | 1,027 | 824 | 2,398 | 2,251 |
+| heads in agreeing bars | 13,394 of 13,767 | 13,817 of 14,204 | 11,904 of 12,435 | 12,029 of 12,567 |
+| printed line heads on a line head of the reading | 519 of 819 | 534 of 819 | 474 of 754 | 489 of 754 |
+| open doubts | 1,539 | 1,418 | 1,539 | 1,418 |
+
+The readings changed on four pieces of four works: bk-044 (agree 58 ->
+105, not lined up 117 -> 47, one bar of rest put in), bk-055 (148 -> 216,
+108 -> 21, 9 bars put in, page 2 now ten lines for ten), bk-163 (the
+backup's copy of X2: 263 -> 340, 70 -> 24, 32 bars put in) and bk-004 (line
+breaks on page 5, no verdict changed: the piece numbers each movement from
+1 and its lines do not line up by number). `bar-count` + `missing-bars`
+161 -> 122, down on 11 pieces of 9 works, up on one (bk-044, 1 -> 2: bar 37,
+the first bar of a line under a two-bar repeat sign, now named in place;
+lines 1-3 of its page hold uprights the drawing takes for barlines, so they
+are not given and the page-wide doubt stays). No piece's measure count moved
+away from its last printed bar.
+
+**No measure that agreed now differs.** Matched page by page (on each page
+the bars the first engine wrote, a bar put in and a rest's later measures
+left out, paired in order; all 115 pages had as many before and after): 0
+measures that agreed under round 7 do anything else under round 8, by
+either scorer. By bar number `compare` lists 71 (own) and 60 (frozen), all
+on bk-044, bk-055 and bk-163, where bars were put in and the numbers moved.
+
+**Engraved sets** (copies of round 7's caches, `D:\sheeets-work\eng\r8`):
+0 better and 0 worse bars in all four runs; notes right 17,765 and 17,799 of
+18,576 (tuning, as the server reads and both engines), 16,374 and 16,414 of
+17,067 (unseen), as round 7. One reading changed byte-wise, kit-02 in both
+modes: its file had no line breaks on a page, and now has the drawing's,
+with a time signature written where drawn; its notes are the same. So the
+class is on an engraved page too.
+
+**The owner's eight parts** (`owner-set`, read again from their cached
+pages; `read-r8c`): seven readings byte for byte round 7's; X2 changed.
+X2: 366 -> 398 measures (410 printed), drawing agrees 263 -> 340, not lined
+up 70 -> 24, open doubts 79 -> 50, printed line heads on the reading's 13 ->
+21 of 45, and every printed head from 1 to 149 at its number (page 2's 67,
+79, 88, 99, 108, 124, 138, 144, 149 were all wrong before). The other 12
+bars are on pages 3 and 4, where Copisteria's own reading lacks them (line
+175 of page 3: 2 bars read of 6 printed, three of them rests of 4, 3 and 2;
+page 4 lines 2 and 5): its open `bar-count` doubts say so, and every head
+from 187 on is 7, then 12, short. So the plan's "measures within 2 of the
+printed count" is not met, and it is not this class. Over all eight: line
+heads 387 -> 395 of 470, fewer on none; matched page by page, no measure
+that agreed does anything else (both scorers). X3 is unchanged: its bar
+short between 142 and 149 is two printed bars read as one (bar 146), named
+there by an open doubt since round 6's code; its page-wide doubts about page
+3 are now settled beside it (open doubts 83 -> 79). Y1's page caches were
+lost to a pause during this round (below) and read again on the same card:
+its reading came out byte for byte the same.
+
+**Scans** (the 15-piece finding sample, read from cache with round 7's code
+and round 8's, one run after the other): all 15 readings byte for byte the
+same; crashes 0, pages failed 0, `missing-bars` 20, `bar-count` 29, open
+doubts 1,057 over 31 pages, before and after. Neither change can reach a
+scan's file (no drawing; and no scan page of the finding side has empty
+boxes in its reading), which this confirms. No sidecar or log of any run of
+the round has `Errno` or `STARVED`.
+
+**Looked at** (each printed bar cropped from the page image the engine read,
+beside the reading's measure as text): X2 page 2, bars 72 (a rest of 5),
+79 (the line's head, a bar's rest, a break there now), 96 and 97 (3/16 and
+3/8, a bar's rest each), 109 (4/4 and a rest of 9), 149 (the line's head,
+4/4 and a rest of 7) and 158 (a rest of 2); bk-055 page 2, the rests of 7
+(bar 82, after a double bar) and 5 (bar 91) and bars 141 and 142, which the
+drawing now holds and wrote whole (9 and 10 heads; 142 the reading had
+empty) -- each head and value as printed; bk-044 page 1, bars 35-37: 35 and
+36 lie under one two-bar repeat sign, and 35, the bar put in, is written as
+a bar with nothing in it under the marked sign, as `drawn_bars` does for
+such bars (36 holds the bar Copisteria wrote out from the sign); 37 is an
+empty bar under the next two-bar sign, not put in and named by an open
+`missing-bars` doubt. All fourteen are the page's bar and count.
+
+**Rejected on the way.** Breaking "after a line's last bar" at its last
+index plus one: where an earlier step had written a rest of several bars as
+that many measures, the break fell after the rest's first measure (a line
+of one bar on bk-055); the break now goes before the next bar the reading
+has. Lines from the heads and rests alone: on bk-044 two bars of whole rest
+nobody read lay between two lines and three cuts all fitted, so both lines
+were refused; the closing barline places them. Without change 3 the
+round's own gate on missing-bars doubts failed (bk-044 1 -> 2, bk-055 19 ->
+22) although no reading had got worse.
+
+**Left.** X2's pages 3 and 4 (bars Copisteria's reading lacks, under rests
+whose counts it did not see); bk-044 page 1 lines 1-3, where the drawing
+finds more uprights than the printed numbers allow, so they are not given;
+`confirm._given` pairing lines by printed number when the file's lines are
+still fewer than the drawing's and an earlier page has moved its numbers
+(bk-055 before change 1 completed its breaks); bk-082 (two staves read as
+one), untouched. The pause tool (`campaign.py pause`) deletes what a cut-off
+re-read wrote into its work folder, and a cached re-read rewrites every
+cached page (`mark_systems`), so pausing one throws its page caches away and
+the next read runs Copisteria again (here on the same card, with the same
+result); and two reading runs over the same pieces at once share their work
+folders, so a before-and-after pair of runs has to go one after the other.

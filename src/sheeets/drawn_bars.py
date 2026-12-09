@@ -51,6 +51,7 @@ CUT = "cut where the original draws the barline"
 TIMED = "time signature written as the original draws it"
 VALUED = "written at the printed note values"
 MARKED = "repeat sign marked as the original draws it"
+BROKEN = "line breaks written as the original draws them"
 REPEAT = "multi-bar-repeat"
 #: A printed-signature doubt about a time signature, as `two_engines` and `frame` write it.
 TIME_SAID = re.compile(r"\d/\d+ time signature|changes the time to")
@@ -82,7 +83,9 @@ class Written:
     bars went in, in order: (index before, how many, page), those bars
     standing before the measure that had that index; a bar taken out is -1 at
     the index it had.  `whole` are the pages
-    every line of which now holds the bars the page draws, `timed` those of
+    every line of which now holds the bars the page draws, `named` those
+    every line of which was given its bars and each printed bar the file
+    still lacks is named in its place by a doubt here, `timed` those of
     them where the metre drawn is known at every bar, `silent` the measures
     (as they now stand) the page draws with no note in them, `repeated` those
     under a sign that repeats several bars which hold nothing or the very bar
@@ -94,6 +97,7 @@ class Written:
     timed: set[int] = field(default_factory=set)
     silent: set[int] = field(default_factory=set)
     repeated: set[int] = field(default_factory=set)
+    named: set[int] = field(default_factory=set)
 
 
 def _middle(box: Sequence[float]) -> tuple[float, float]:
@@ -137,6 +141,117 @@ def _line_of(tokens: Sequence[dict], lines: Sequence[ruled.Line]) -> int | None:
         if abs(lines[near].y - y) <= 8 * lines[near].space:
             votes[near] += 1
     return votes.most_common(1)[0][0] if votes else None
+
+
+def _by_where(printed: Sequence[int], bars: Mapping[int, Sequence[dict]],
+              lines: Sequence[ruled.Line], classes: Mapping[ruled.Key, str]
+              ) -> list[list[int] | None] | None:
+    """For a page the file holds as one line and the drawing as several: the
+    file's bars of each drawn line, by the line their own heads and rests
+    stand on in the first engine's reading, or None for a line that is not
+    certain.  None for the page where those lines do not run top to bottom.
+
+    Copisteria writes no line breaks where its barline count is not its
+    measure count (`recognize.engines.mark_systems`), and a page with none
+    could not be given to the drawing at all (2026-12-09: four works of the
+    finding side's drawn pieces, six pages, and the owner's second part's
+    page 2, where eight rests of several bars each stayed one bar).
+
+    A bar nothing was seen in goes with its neighbours where both stand on
+    one line, and with the first or last line at the page's ends.  Between
+    two neighbouring lines, it is placed only where exactly one way of
+    dealing it out lets both lines be given (`_give`); otherwise both lines
+    are left out, and so are lines nothing stands on."""
+    def where(tokens: Sequence[dict]) -> int | None:
+        # A bar with no head or rest read stands where its closing barline was read.
+        found = _line_of(tokens, lines)
+        if found is None:
+            closing = [{**t, "cls": {"v": "rest_"}} for t in tokens if "box" in t
+                       and witness._real(t) >= witness.REAL
+                       and str(witness._value(t, "cls") or "").startswith("barLine")]
+            found = _line_of(closing, lines)
+        return found
+
+    on = [where(bars.get(index) or ()) for index in printed]
+    known = [k for k in on if k is not None]
+    if not known or known != sorted(known):
+        return None
+    groups: list[list[int] | None] = [[] for _ in lines]
+    open_runs: list[tuple[int, int, list[int]]] = []      # (line before, line after, bars)
+    at = 0
+    while at < len(on):
+        if on[at] is not None:
+            groups[on[at]].append(printed[at])
+            at += 1
+            continue
+        end = at
+        while end < len(on) and on[end] is None:
+            end += 1
+        run = list(printed[at:end])
+        left = on[at - 1] if at else (0 if on[end] == 0 else -1)
+        right = on[end] if end < len(on) else (left if left == len(lines) - 1 else len(lines))
+        if left == right:
+            groups[left].extend(run)
+        else:
+            open_runs.append((left, right, run))
+        at = end
+    unsure: set[int] = set()
+    touched = Counter(k for left, right, _run in open_runs for k in (left, right))
+    for left, right, run in open_runs:
+        if right != left + 1 or min(left, right) < 0 or right >= len(lines) \
+                or touched[left] > 1 or touched[right] > 1:
+            unsure.update(range(max(left, 0), min(right, len(lines) - 1) + 1))
+            continue
+        def fits(k: int, group: list[int]) -> bool:
+            return bool(group) and lines[k].checked \
+                and _give(lines[k], k, sorted(group), bars, classes) is not None
+
+        ways = [cut for cut in range(len(run) + 1)
+                if fits(left, groups[left] + run[:cut]) and fits(right, run[cut:] + groups[right])]
+        if len(ways) != 1:
+            unsure.update((left, right))
+            continue
+        groups[left] = sorted(groups[left] + run[:ways[0]])
+        groups[right] = sorted(run[ways[0]:] + groups[right])
+    return [None if k in unsure or not group else group for k, group in enumerate(groups)]
+
+
+def _break_lines(part: ET.Element, measures: Sequence[ET.Element], spans: Sequence,
+                 given: Sequence[tuple[ruled.Line, list[Placed] | None]], unbroken: set[int]
+                 ) -> dict[int, tuple[int, int]]:
+    """Write a line break at the head of each drawn line given its bars on a
+    page the file held as one line (`unbroken`), and after its last bar: a
+    line given holds exactly its own bars (`_give`), so the bar after it
+    opens a later line whatever is known of that one.  A bar put in at a
+    line's head later takes the break with it (`as_printed`).  page -> (index
+    of the first bar broken, breaks written)."""
+    out: dict[int, tuple[int, int]] = {}
+    for span in spans:
+        if span.page not in unbroken:
+            continue
+        first, end = span.first_measure, span.first_measure + span.measures
+        # The bars a reading has a token for: a rest's later bars, written
+        # in by an earlier step, are not, and a break never goes among them.
+        printed = witness.printed_bars(part, first, span.measures)
+        heads: set[int] = set()
+        for line, placed in given:
+            if line.page != span.page or not placed:
+                continue
+            indices = [p.index for p in placed if p.index is not None]
+            head = placed[0].index if placed[0].index is not None else placed[0].before
+            heads.add(head)
+            if indices:
+                heads.add(next((k for k in printed if k > max(indices)), end))
+        heads = {k for k in heads if first < k < end}
+        for k in sorted(heads):
+            printing = measures[k].find("print")
+            if printing is None:
+                printing = ET.Element("print")
+                measures[k].insert(0, printing)
+            printing.set("new-system", "yes")
+        if heads:
+            out[span.page] = (min(heads), len(heads))
+    return out
 
 
 def _give(line: ruled.Line, row: int, indices: Sequence[int], bars: Mapping[int, Sequence[dict]],
@@ -220,6 +335,13 @@ def place(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
             continue
         bars = {index: tokens for (_row, index), tokens in found.items()}
         held = _file_lines(parts[0], printed)
+        if len(held) == 1 < len(mine):
+            groups = _by_where(printed, bars, mine, classes)
+            if groups is not None:
+                out += [(line, _give(line, k, group, bars, classes)
+                         if group and line.checked else None)
+                        for k, (line, group) in enumerate(zip(mine, groups))]
+                continue
         on = [_line_of([t for i in group for t in bars.get(i) or ()], mine) for group in held]
         if len(held) == len(mine):         # a line with nothing seen on it is in its place
             on = [k if where is None else where for k, where in enumerate(on)]
@@ -774,10 +896,14 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     lines = ruled.lines_of(layers, boxes, [span.page for span in spans])
     digits = ruled.digits(layers, boxes)
     classes = ruled.classes_of(layers, boxes)
+    unbroken = {span.page for span in spans
+                if len(_file_lines(part, range(span.first_measure,
+                                               span.first_measure + span.measures))) == 1}
     given = place(tree, spans, readings, lines, classes)
     metres = _metres(given)
     repeats = _repeats(given, readings, digits, classes, layers)
     measures = part.findall("measure")
+    broke = _break_lines(part, measures, spans, given, unbroken)
     old = {id(m): k for k, m in enumerate(measures)}
     divisions = frame._divisions([part])[0]
     in_force: list[tuple[int, int] | None] = []
@@ -789,6 +915,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     doubts: list[dict] = []
     alike: list[tuple[list[Event], list]] = []            # bars whose notes are the heads drawn
     whole = {span.page for span in spans if span.page in layers}
+    unsaid: set[int] = set()                              # pages where a bar was left and not said
     short: dict[int, list[ET.Element]] = {}               # id of a first bar -> its bars
     of_bar: dict[int, ET.Element] = {}                    # id(printed bar) -> its measure
     taken_out: list[tuple[int, int, int]] = []            # as `Written.put_in`, of bars gone
@@ -801,6 +928,12 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
         measure.set("id", f"{witness.PUT_IN}{serial}")
         serial += 1
 
+    for page, (first, count) in sorted(broke.items()):
+        doubts.append(_bar_fields(
+            page, part, measures[first], KIND,
+            f"the first engine wrote no line breaks on page {page}; {count} written where the "
+            "original's lines begin, each line holding the bars whose heads and rests the reading "
+            "has on it", BROKEN))
     drawing: dict = {}                                    # what `confirm` reads, once, where needed
     page_of: dict[int, int] = {}                          # id(bar put in) -> its page
     silent: list[ET.Element] = []                         # drawn with no note in them
@@ -818,6 +951,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     for line, placed in given:
         if placed is None:
             whole.discard(line.page)
+            unsaid.add(line.page)
             continue
         where = f"line {placed[0].row + 1} of page {line.page}"
         for k, one in enumerate(placed):
@@ -1001,6 +1135,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                         ["one bar of rest, as the first engine wrote it"] if held == 1 else []))
                 elif held > one.bar.count:
                     whole.discard(line.page)
+                    unsaid.add(line.page)
                 elif held > 1:
                     _close_after(measure, measures[index + held - 1])
                 for rest in measures[index:index + held]:
@@ -1009,6 +1144,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                 continue
             if held > 1:
                 whole.discard(line.page)
+                unsaid.add(line.page)
                 continue
             if metre is None or ticks is None:
                 continue
@@ -1090,7 +1226,10 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             k = at.get(id(of_bar.get(id(placed.bar))), -1)
             if k >= count and (_silent(now[k]) or _plays(now[k]) == _plays(now[k - count])):
                 repeated.add(k)
-    return Written(doubts, sorted(put_in + taken_out), whole, timed, {at[id(m)] for m in silent}, repeated)
+    named = {span.page for span in spans if span.page in layers and span.page not in unsaid
+             and any(line.page == span.page for line in lines)} - whole
+    return Written(doubts, sorted(put_in + taken_out), whole, timed, {at[id(m)] for m in silent}, repeated,
+                   named)
 
 
 def _plays(measure: ET.Element) -> list[tuple]:
@@ -1135,6 +1274,13 @@ def settle(doubts: Sequence, written: Written) -> None:
         if doubt.page in written.whole and doubt.kind in (
                 "bar-count", "rest-count-unread", "rest-count-differs", missing_bars.KIND):
             doubt.resolved = "the reading now holds every bar the original draws here"
+        elif doubt.page in written.named and doubt.kind in ("bar-count", missing_bars.KIND):
+            # A page's count of bars missing, said again bar by bar: every
+            # line was given its bars, so each bar still missing has a doubt
+            # of its own at its place (2026-12-09: on one finding piece the
+            # drawing named 3 bars of a line and the page-wide doubts stayed).
+            doubt.resolved = ("each bar the original draws here and the reading lacks is said at its "
+                              "place by a doubt of its own")
         elif doubt.page in written.timed and doubt.kind == frame.PRINTED \
                 and TIME_SAID.search(doubt.detail):
             doubt.resolved = "the reading's time signatures are the ones the original draws"
