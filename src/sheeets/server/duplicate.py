@@ -50,6 +50,14 @@ def live_markings(db, piece_id: str) -> int:
                       (piece_id,)).fetchone()[0]
 
 
+def live_markings_of(db, piece_ids: list[str]) -> dict[str, int]:
+    """`live_markings` of many pieces in one query; a piece with none is left out."""
+    marks = ",".join("?" * len(piece_ids))
+    return {row[0]: row[1] for row in db.execute(
+        f"SELECT piece_id, COUNT(*) FROM annotations WHERE piece_id IN ({marks}) AND removed = 0 "
+        "GROUP BY piece_id", piece_ids)}
+
+
 def _copy(db, table: str, where: str, args: tuple, change) -> int:
     """Insert a changed copy of each row the query finds; `change` returns
     the columns to change, or None to leave the row out.  Every column is

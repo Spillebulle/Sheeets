@@ -100,6 +100,15 @@ def latest_for(store: Store, piece_id: str) -> Job | None:
     return _job(row) if row else None
 
 
+def latest_for_many(db, piece_ids: list[str]) -> dict[str, Job]:
+    """`latest_for` of many pieces in one query, inside an open read."""
+    marks = ",".join("?" * len(piece_ids))
+    rows = db.execute(f"SELECT * FROM jobs AS j WHERE piece_id IN ({marks}) AND id = "
+                      "(SELECT id FROM jobs WHERE piece_id = j.piece_id ORDER BY created DESC LIMIT 1)",
+                      piece_ids).fetchall()
+    return {row["piece_id"]: _job(row) for row in rows}
+
+
 def counts(store: Store) -> dict[str, int]:
     with store.db(write=False) as db:
         rows = db.execute("SELECT state, COUNT(*) FROM jobs GROUP BY state").fetchall()

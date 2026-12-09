@@ -247,21 +247,46 @@ def create_app(settings: Settings) -> FastAPI:
                               (piece_id,)).fetchall()
 
     def describe_piece(row) -> dict:
-        job = jobs.latest_for(store, row["id"])
+        return describe_pieces([row])[0]
+
+    def describe_pieces(rows) -> list[dict]:
+        """What the API says of each piece, from a few queries over all of
+        them.  The library lists every piece at once: asked piece by piece
+        (five queries and four connections each, two of them reading the
+        whole versions and jobs tables) it took 1.2 s for 173 pieces on the
+        server (2026-12-09)."""
+        if not rows:
+            return []
+        ids = [row["id"] for row in rows]
+        marks = ",".join("?" * len(ids))
         with store.db(write=False) as db:
-            versions = db.execute("SELECT id, created, parent_id FROM versions WHERE piece_id = ? "
-                                  "ORDER BY created", (row["id"],)).fetchall()
-            begun = db.execute("SELECT provenance_json FROM versions WHERE piece_id = ? ORDER BY created LIMIT 1",
-                               (row["id"],)).fetchone()
-            drawn = duplicate.live_markings(db, row["id"])
-        begun = json.loads(begun[0]) if begun else {}
+            versions: dict[str, list[dict]] = {i: [] for i in ids}
+            for v in db.execute("SELECT id, piece_id, created, parent_id FROM versions "
+                                f"WHERE piece_id IN ({marks}) ORDER BY created", ids):
+                versions[v["piece_id"]].append({"id": v["id"], "created": v["created"],
+                                                "parent_id": v["parent_id"]})
+            begun = {v["piece_id"]: v["provenance_json"] for v in db.execute(
+                "SELECT piece_id, provenance_json FROM versions AS v "
+                f"WHERE piece_id IN ({marks}) AND id = (SELECT id FROM versions "
+                "WHERE piece_id = v.piece_id ORDER BY created LIMIT 1)", ids)}
+            latest = jobs.latest_for_many(db, ids)
+            drawn = duplicate.live_markings_of(db, ids)
+            uploads: dict[str, list] = {i: [] for i in ids}
+            for u in db.execute(f"SELECT * FROM uploads WHERE piece_id IN ({marks}) "
+                                "ORDER BY position", ids):
+                uploads[u["piece_id"]].append(u)
+        return [_described(row, versions[row["id"]], json.loads(begun[row["id"]])
+                           if row["id"] in begun else {}, latest.get(row["id"]),
+                           drawn.get(row["id"], 0), uploads[row["id"]]) for row in rows]
+
+    def _described(row, versions: list[dict], begun: dict, job, drawn: int, uploads) -> dict:
         return {
             "id": row["id"], "title": row["title"], "created": row["created"],
             "current_version_id": row["current_version_id"],
             **details.of_row(row),
             "uploads": [{"position": u["position"], "filename": u["filename"],
-                         "media_type": u["media_type"]} for u in uploads_of(row["id"])],
-            "versions": [dict(v) for v in versions],
+                         "media_type": u["media_type"]} for u in uploads],
+            "versions": versions,
             # how a piece with no scan came to be
             "origin": "part" if begun.get("part_of") else "written" if begun.get("written") else "import",
             # made by the app's measuring run for itself: not listed in the library
@@ -433,7 +458,7 @@ def create_app(settings: Settings) -> FastAPI:
         with store.db(write=False) as db:
             rows = db.execute("SELECT * FROM pieces WHERE account_id = ? ORDER BY created DESC",
                               (device.account_id,)).fetchall()
-        return [describe_piece(row) for row in rows]
+        return describe_pieces(rows)
 
     def scan_count(piece_id: str) -> int:
         uploads = uploads_of(piece_id)

@@ -1,10 +1,18 @@
+<script module lang="ts">
+  import type { Piece as Listed } from "../lib/types";
+  // The last list this session had: shown at once when the library opens
+  // again, while a fresh one is fetched (whose token it was, so another
+  // sign-in never sees it).
+  let last: { token: string | null; pieces: Listed[] } | null = null;
+</script>
+
 <script lang="ts">
   import { tick } from "svelte";
   import { BookOpen, ChevronDown, ChevronRight, CopyPlus, Download, FileInput, FileMusic, FilePlus2, Info, ListChecks, Search, Settings2, TextCursor, Trash2 } from "@lucide/svelte";
   import PieceDetails from "../components/PieceDetails.svelte";
   import { byline, offeredTitle } from "../lib/details";
   import { bare, byName, entryFor, type Setlist } from "../lib/setlists";
-  import { api } from "../lib/client.svelte";
+  import { api, session } from "../lib/client.svelte";
   import { link } from "../lib/offline/link.svelte";
   import { canRescan, deleteQuestion, removePiece, rescan } from "../lib/pieces";
   import { HOW, duplicatePiece, whyNot } from "../lib/duplicate";
@@ -13,8 +21,9 @@
   import { full, relative } from "../lib/time";
   import type { Piece } from "../lib/types";
 
-  let pieces = $state<Piece[]>([]);
-  let loaded = $state(false);
+  const kept = last && last.token === session.token ? last.pieces : null;
+  let pieces = $state<Piece[]>(kept ?? []);
+  let loaded = $state(kept !== null);
   let query = $state("");
   let order: Order = $state(loadOrder());
   let error = $state("");
@@ -35,6 +44,7 @@
   async function load() {
     try {
       pieces = listed(await api.get<Piece[]>("/api/pieces"));
+      last = { token: session.token, pieces };
       loaded = true;
       formats ??= await api.get<Formats>("/api/formats");
       setlists = await api.get<Setlist[]>("/api/setlists");

@@ -64,6 +64,8 @@ CREATE TABLE IF NOT EXISTS annotation_ops (
     annotation_id TEXT NOT NULL, op TEXT NOT NULL, at REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS annotation_ops_piece ON annotation_ops (piece_id, seq);
 CREATE INDEX IF NOT EXISTS annotations_piece ON annotations (piece_id);
+CREATE INDEX IF NOT EXISTS versions_piece ON versions (piece_id, created);
+CREATE INDEX IF NOT EXISTS jobs_piece ON jobs (piece_id, created);
 CREATE TABLE IF NOT EXISTS setlists (
     id TEXT PRIMARY KEY, account_id TEXT NOT NULL, name TEXT NOT NULL,
     items_json TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL,

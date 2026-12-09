@@ -552,3 +552,38 @@ def test_a_browser_asks_for_the_interface_again_and_keeps_its_named_files(client
     for path in ("/", "/index.html"):
         assert client.get(path).headers["cache-control"] == "no-cache"
     assert "immutable" in client.get("/assets/index-abc.js").headers["cache-control"]
+
+
+def test_the_library_list_says_of_each_piece_what_the_piece_says_of_itself(signed_in):
+    """The list is built from a few queries over every piece (it was five
+    queries a piece, 1.2 s for 173 pieces on the server, 2026-12-09); each
+    entry must still be exactly what asking for that piece alone gives: its
+    latest job, its versions in order, how its first version began, its live
+    markings, its uploads."""
+    store = signed_in.app.state.store
+    ids = [upload(signed_in, title=t).json()["piece"]["id"] for t in ("One", "Two", "Three")]
+    with store.db() as db:
+        account = db.execute("SELECT id FROM accounts").fetchone()[0]
+        for n, (v, piece, at, prov) in enumerate([
+                ("v1", ids[0], 10.0, {"part_of": "x"}), ("v2", ids[0], 20.0, {}),
+                ("v3", ids[1], 5.0, {"written": True})]):
+            db.execute("INSERT INTO versions (id, piece_id, parent_id, created, provenance_json, "
+                       "musicxml_sha, doubts_sha) VALUES (?,?,?,?,?,?,?)",
+                       (v, piece, None if n != 1 else "v1", at, json.dumps(prov), "m", "d"))
+        db.execute("INSERT INTO jobs (id, piece_id, state, created) VALUES ('late', ?, 'done', 1e12)",
+                   (ids[1],))
+        for k, removed in enumerate([0, 0, 1]):
+            db.execute("INSERT INTO annotations (id, piece_id, account_id, surface, layer, body_json, "
+                       "created, removed) VALUES (?,?,?,?,?,?,?,?)",
+                       (f"a{k}", ids[0], account, "scan", "mine", "{}", 1.0, removed))
+    listed = {p["id"]: p for p in signed_in.get("/api/pieces").json()}
+    for piece in ids:
+        alone = signed_in.get(f"/api/pieces/{piece}").json()
+        alone.pop("scan_pages")
+        assert listed[piece] == alone
+    assert [v["id"] for v in listed[ids[0]]["versions"]] == ["v1", "v2"]
+    assert listed[ids[0]]["origin"] == "part" and listed[ids[1]]["origin"] == "written"
+    assert listed[ids[2]]["origin"] == "import" and listed[ids[2]]["versions"] == []
+    assert listed[ids[1]]["job"]["id"] == "late"
+    assert listed[ids[0]]["markings"] == 2 and listed[ids[2]]["markings"] == 0
+    assert listed[ids[2]]["uploads"][0]["filename"] == "scan.pdf"
