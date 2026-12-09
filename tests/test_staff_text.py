@@ -315,6 +315,19 @@ def test_a_rehearsal_letter_the_page_s_text_does_not_have_is_taken_out_and_said(
     assert any("'Z' taken out of bar 4" in d["detail"] for d in doubts)
 
 
+def test_a_rehearsal_mark_the_page_s_text_frames_where_no_bar_is_known_is_not_taken_out():
+    """Campaign round 13 (2026-12-09): 12 marks the PDF's drawing had put on
+    their bars, on 8 pieces, were taken out here as "not printed", and every
+    one was a framed line of the page's text that was not placed among its
+    letters (R beside a tempo's words, boxed bar numbers).  Printed is
+    printed: the mark stays where it is."""
+    tree = _file(extra={3: _letter("Z")})
+    tree, doubts, _b = _write([_line("A", 290, 190, bold=True, boxed=True),
+                               _line("Z", 290, 5000, bold=True, boxed=True)], tree=tree)
+    assert sorted(d.findtext("direction-type/rehearsal") for _n, d in _directions(tree)) == ["A", "Z"]
+    assert not any("'Z' taken out" in d["detail"] for d in doubts)
+
+
 def test_rehearsal_letters_are_left_alone_where_the_page_s_text_carries_none():
     """They may be drawn and not set as text: what was read off the picture
     stands."""

@@ -1081,7 +1081,7 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
         lost: list[str] = []
         offered: list[tuple[int, str]] = []
         replaced: list[tuple[int, str, str]] = []
-        moved = letters_as_printed(tree, span, placed, on)
+        moved = letters_as_printed(tree, span, placed, on, lines)
         # Nearest the staff first: that is the order an engraver stacks them in.
         placed.sort(key=lambda p: -p.printed.box[3] if p.above else p.printed.box[1])
         for item in placed:
@@ -1231,7 +1231,7 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
 
 
 def letters_as_printed(tree: ET.ElementTree, span, placed: Sequence[Placed],
-                       on: Sequence) -> list[str]:
+                       on: Sequence, lines: Sequence[Printed] = ()) -> list[str]:
     """Take out of a page's bars the rehearsal letters that are not where the
     PDF's own text has them, and say each: one the page does not print at
     all, and one printed over another bar (its right bar is then written like
@@ -1242,8 +1242,17 @@ def letters_as_printed(tree: ET.ElementTree, span, placed: Sequence[Placed],
     The letters read off the picture are a run closed over what was not
     read, and the first real part showed both ways that goes wrong against
     its own text: B two bars late, and Y and Z put on a page that ends at X.
+
+    A mark the page's text holds as a framed line of its own (`lines`) is
+    printed, though not placed among the page's letters, and stays where it
+    is: campaign round 13 (2026-12-09) found 12 marks the PDF's drawing had
+    put on their bars taken out here as "not printed" on 8 pieces of the
+    finding side and the owner's parts, every one of them a framed line of
+    the page's text (R beside a tempo's words, boxed bar numbers 18, 32, 37,
+    93, letters D, I, T, BB).
     """
     printed = {p.printed.text.strip(): p for p in placed if p.kind == "rehearsal"}
+    boxed = {line.text.strip() for line in lines if line.boxed and line.text.strip()}
     if not printed or not on:
         return []
     part = on[0][0]
@@ -1259,6 +1268,8 @@ def letters_as_printed(tree: ET.ElementTree, span, placed: Sequence[Placed],
                 continue
             number = measure.get("number") or str(index + 1)
             mine = printed.get(letter)
+            if mine is None and letter in boxed:
+                continue          # printed in its frame; where, the text did not say
             if mine is None:
                 measure.remove(node)
                 said.append(f"{letter!r} taken out of bar {number} (this page does not "
