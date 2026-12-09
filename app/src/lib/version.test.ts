@@ -43,7 +43,7 @@ describe("the version", () => {
       expect(tag).toBe(declared);
       expect(file).toContain(declared!);
     }
-    expect(readme).toContain(`**Sheeets ${declared}.**`);
+    expect(readme).toContain(`**Sheeets ${declared}**`);
   });
 
   it("has release notes, and they are the newest", () => {

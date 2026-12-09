@@ -1149,7 +1149,7 @@ are quiet — a wrong number of staves, not an exception. So:
 - When you learn something (a dpi, a skew, a threshold that separates two
   things), put the number in `NOTES.md`, not in a commit message.
 - Never state that something works against a real score unless a real score has
-  been through it. The README's "verified / not verified" split is load-bearing;
+  been through it. `docs/command-line.md`'s "verified / not verified" split (moved out of the README, 2026-12-07) is load-bearing;
   keep it honest.
 
 ## Two halves, and the difference between them
