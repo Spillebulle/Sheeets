@@ -15945,8 +15945,9 @@ Pages now lined up whole: bk-102 page 2 (52 of 52) and bk-164 page 3 (38 of
 not lined up; it cannot read the page's numbered rests), which is why its
 figure moves least.
 
-Compared by place (measures paired by content, a changed run one for one
-where both sides hold as many; `byplace.py` in the round's scratch), **no
+Compared by place (each piece's measures paired by content with difflib
+over the measures less their id and line break, a changed run one for one
+where both sides hold as many, the rest listed with their verdicts), **no
 measure that agreed does anything else** under either scorer: 14 not lined
 up -> agrees (own), 11 (frozen), and the four changed runs.  `compare` by
 bar number lists 29 (own) and 39 (frozen) "agreed and no longer do", all on
