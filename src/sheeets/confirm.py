@@ -35,6 +35,7 @@ Pure functions over a tree, the pages' layers and the detector's boxes.
 
 from __future__ import annotations
 
+import bisect
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
@@ -65,6 +66,8 @@ _CHANGES = ("octave", "mRpt", "multiRpt", "fTrem", "gliss")
 _HARMLESS = ("artic", "dynam", "fermata", "hairpin", "trill", "mordent", "turn", "breath",
              "caesura", "arpeg", "pedal", "ending", "repeatMark", "curve", "spanEnd", "beam",
              "barLine", "multiRest", "tuplet")
+# What a character a head stands for may be called.
+_HEADS = ("black", "half", "whole", "either")
 
 
 # ------------------------------------------------------- what a character is
@@ -84,6 +87,11 @@ class Signs:
     digits: dict[Key, int] = field(default_factory=dict)
     number_size: float = 0.0                                   # the font of a tuplet's number
     strokes: dict[Key, int] = field(default_factory=dict)      # how many strokes of a roll it is
+    # A head the detector calls by two values (`either`): which, of black,
+    # half and whole; its stem, beams and the metre say which it is each time.
+    kinds: dict[Key, frozenset] = field(default_factory=dict)
+    # The sorts of sign the detector boxed each character as, and how often.
+    boxed: dict[Key, Counter] = field(default_factory=dict)
 
 
 def _sort(name: str) -> str:
@@ -163,12 +171,16 @@ def _strokes(layers: Mapping[int, vector.Layer], signs: Signs) -> None:
     one, and nearly every one of them lies across a stem or over a whole
     note's head.  Its pen stands at its left or on the stem, and one
     character can be all three strokes: its outline is as many pieces."""
-    seen: dict[Key, list[int]] = defaultdict(lambda: [0, 0])
+    seen: dict[Key, list[int]] = defaultdict(lambda: [0, 0, 0])
     for layer in layers.values():
         upright = ruled._upright(layer)
-        wholes = [m for m in layer.marks if signs.names.get(m.key) == "whole"]
+        wholes = [m for m in layer.marks if signs.names.get(m.key) == "whole"
+                  or "whole" in signs.kinds.get(m.key, ())]
+        alike: dict[Key, list[vector.Glyph]] = defaultdict(list)
         for mark in layer.marks:
-            if mark.key in signs.names or mark.font not in signs.fonts:
+            alike[mark.key].append(mark)
+        for mark in layer.marks:
+            if mark.key in signs.names:
                 continue
             middle, near = (mark.x + mark.right) / 2, 0.05 * mark.size
             on = any(min(abs(s.x0 - middle), abs(s.x0 - mark.x)) <= near
@@ -176,10 +188,20 @@ def _strokes(layers: Mapping[int, vector.Layer], signs: Signs) -> None:
                      and s.y0 - near <= mark.y <= s.y1 + near for s in upright) \
                 or any(h.x <= middle <= h.right and abs(h.y - mark.y) <= 1.5 * mark.size
                        for h in wholes)
+            stacked = on and mark.font not in signs.fonts and any(
+                o is not mark and abs(o.x - mark.x) <= 0.1 * mark.size
+                and 0.05 * mark.size <= abs(o.y - mark.y) <= 0.6 * mark.size for o in alike[mark.key])
             seen[mark.key][0] += on
             seen[mark.key][1] += 1
+            seen[mark.key][2] += stacked
     pieces = {m.key: m.outline.count("M") for layer in layers.values() for m in layer.marks}
-    for key, (on, total) in seen.items():
+    for key, (on, total, stacked) in seen.items():
+        # In a font that draws no heads, only strokes drawn one over another on
+        # their stem: three characters for a roll's three strokes stopped 22
+        # bars of a timpani part (2026-12-09), and a lone one may be a flag.
+        if key[0] not in signs.fonts and (stacked < PURE * total or any(
+                not sort.startswith(("flag", "harmless")) for sort in signs.boxed.get(key, ()))):
+            continue
         if total >= LEAST and on >= 0.9 * total:
             signs.names[key] = "stroke"
             signs.strokes[key] = min(max(1, pieces.get(key, 1)), 5)
@@ -210,9 +232,24 @@ def learn(layers: Mapping[int, vector.Layer],
         sorts: Counter = Counter()
         for name, n in counted.items():
             sorts[_sort(name)] += n
+        signs.boxed[key] = Counter(sorts)
         total = sum(sorts.values())
         if sorts.get("dot") and sorts["dot"] + sorts["harmless"] >= PURE * total:
             sorts = Counter({"dot": total})        # the dots of a repeat sign, a staccato
+        # A key signature's box holds every accidental drawn in it, the
+        # naturals that cancel the old key too: its votes go to the accidental
+        # the character's own boxes call it, where they call it one.  A natural
+        # boxed 8 times as one and 3 times inside a signature of flats had no
+        # name, and stopped 10 bars of a part (2026-12-09).
+        signature = sum(n for name, n in counted.items() if name.startswith("keySig"))
+        if signature and signature < total:
+            own = Counter()
+            for name, n in counted.items():
+                if not name.startswith("keySig"):
+                    own[_sort(name)] += n
+            best, n = own.most_common(1)[0]
+            if best.startswith("accid_") and n >= PURE * sum(own.values()):
+                sorts = Counter({best: n + signature, **{k: v for k, v in own.items() if k != best}})
         if not total:
             continue
         sort, n = sorts.most_common(1)[0]
@@ -228,14 +265,26 @@ def learn(layers: Mapping[int, vector.Layer],
             elif half + whole <= 0.1 * heads:
                 sort = "black"
             else:
-                continue
+                # One character for heads of two values: a notation program's
+                # cross head drawn alike for a half note and a quarter (the
+                # detector called one 38 times half, 33 black), or for a whole
+                # note and a half.  Each sighting is told by its stem, its beams
+                # and the metre (`_stems`, `read_bar`, `one_value`).
+                kinds = frozenset(kind for kind, n in (
+                    ("black", heads - half - whole), ("half", half), ("whole", whole))
+                    if n >= SEEN * heads)
+                if len(kinds) < 2:
+                    continue
+                sort = "either"
+                signs.kinds[key] = kinds
         signs.names[key] = sort
     _font_names(layers, votes, signs)
+    _smufl(layers, signs)
     sizes: Counter = Counter()
     by_font: Counter = Counter()
     for layer in layers.values():
         for mark in layer.marks:
-            if signs.names.get(mark.key) in ("black", "half", "whole"):
+            if signs.names.get(mark.key) in _HEADS:
                 sizes[round(mark.size, 1)] += 1
                 by_font[mark.font] += 1
     if sizes:
@@ -252,6 +301,7 @@ def learn(layers: Mapping[int, vector.Layer],
     _digits_of_time(layers, known, signs)
     _strokes(layers, signs)
     _same_shapes(layers, signs)
+    _chains(layers, signs)
     # A number printed in a font of text is its own code.
     for key, name in signs.names.items():
         if name == "number" and 48 <= key[1] <= 57:
@@ -315,7 +365,7 @@ def _font_names(layers: Mapping[int, vector.Layer], votes: Mapping[Key, Counter]
     for layer in layers.values():
         for mark in layer.marks:
             names[mark.key].add(mark.name)
-    music = {key[0] for key, name in signs.names.items() if name in ("black", "half", "whole")}
+    music = {key[0] for key, name in signs.names.items() if name in _HEADS}
     for key, counted in votes.items():
         seen = {detected(name) for name, n in counted.items() if name is not None and n}
         if key in signs.names or not seen:
@@ -326,6 +376,59 @@ def _font_names(layers: Mapping[int, vector.Layer], votes: Mapping[Key, Counter]
             sort = "number"
         if sort is not None and seen == {sort}:
             signs.names[key] = sort
+
+
+# The standard music font layout (SMuFL), which Finale's newer Maestro,
+# Bravura, Leland and Petaluma follow: the code of a character says what it
+# is, whatever the font calls it.  Checked against Verovio's own Bravura table.
+_SMUFL = {
+    0xE050: "clef_G2", 0xE062: "clef_F4", 0xE069: "clef_perc",
+    0xE0A2: "whole", 0xE0A3: "half", 0xE0A4: "black", 0xE0A9: "black",
+    0xE1E7: "dot",
+    0xE240: "flag", 0xE241: "flag", 0xE242: "flag", 0xE243: "flag", 0xE244: "flag", 0xE245: "flag",
+    0xE220: "stroke", 0xE221: "stroke", 0xE222: "stroke", 0xE223: "stroke", 0xE224: "stroke",
+    0xE260: "accid_flat", 0xE261: "accid_natural", 0xE262: "accid_sharp",
+    0xE4E3: "rest_whole", 0xE4E4: "rest_half", 0xE4E5: "rest_quarter", 0xE4E6: "rest_eighth",
+    0xE4E7: "rest_16th", 0xE4E8: "rest_32nd", 0xE4E9: "rest_64th",
+    0xE4C0: "harmless", 0xE4C1: "harmless", 0xE4CE: "harmless",
+}
+_SMUFL_FLAGS = {0xE240: 1, 0xE241: 1, 0xE242: 2, 0xE243: 2, 0xE244: 3, 0xE245: 3}
+_SMUFL_STROKES = {0xE220: 1, 0xE221: 2, 0xE222: 3, 0xE223: 4, 0xE224: 5}
+
+
+def _smufl(layers: Mapping[int, vector.Layer], signs: Signs) -> None:
+    """Name a character nobody named by its code, in a font whose characters
+    the vote did name are what the standard layout says they are (at least
+    three, four in five).  The detector must have boxed it at least once as
+    that sort of sign; a roll's stroke and a fermata need not be, since it
+    has no word for one and the other says nothing of the notes.  A Finale
+    part's treble clef, quarter rest and naturals, each seen once or twice,
+    stopped 20 bars of five pieces and the bars after them on their lines
+    (2026-12-09)."""
+    named: dict[str, list[bool]] = defaultdict(list)
+    for key, name in signs.names.items():
+        if key[1] in _SMUFL:
+            named[key[0]].append(_SMUFL[key[1]] == name
+                                 or name == "either" and _SMUFL[key[1]] in signs.kinds.get(key, ()))
+    fonts = {font for font, agree in named.items()
+             if len(agree) >= LEAST and sum(agree) >= PURE * len(agree)}
+    if not fonts:
+        return
+    for layer in layers.values():
+        for mark in layer.marks:
+            key = mark.key
+            if key in signs.names or key[0] not in fonts or key[1] not in _SMUFL:
+                continue
+            sort = _SMUFL[key[1]]
+            boxed = signs.boxed.get(key, Counter())
+            if sort not in ("stroke", "harmless") and (
+                    "head" if sort in ("black", "half", "whole") else sort) not in boxed:
+                continue
+            signs.names[key] = sort
+            if key[1] in _SMUFL_FLAGS:
+                signs.flags[key] = _SMUFL_FLAGS[key[1]]
+            if key[1] in _SMUFL_STROKES:
+                signs.strokes[key] = _SMUFL_STROKES[key[1]]
 
 
 _PATH = re.compile(r"[MLHVCSQTAZmlhvcsqtaz]|-?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
@@ -430,6 +533,52 @@ def _same_shapes(layers: Mapping[int, vector.Layer], signs: Signs) -> None:
             signs.names[key] = "harmless"
 
 
+#: Copies of one character, each set where the one before ends, that make one line.
+_CHAIN = 3
+
+
+def _chains(layers: Mapping[int, vector.Layer], signs: Signs) -> None:
+    """Name as harmless a character nobody named that is nearly always one
+    link of a chain of its own copies, each drawn where the one before it
+    ends: the wavy line of a glissando or of an aleatoric box, which a font
+    draws as a row of one short wave.  It says nothing of which notes are
+    played or how long; nameless, it stopped 15 bars of a percussion part
+    (2026-12-09).  A digit is never one: "111" is a number."""
+    links: Counter = Counter()
+    seen: Counter = Counter()
+    for layer in layers.values():
+        mine: dict[Key, list[vector.Glyph]] = defaultdict(list)
+        for mark in layer.marks:
+            if mark.key not in signs.names and mark.key not in signs.digits \
+                    and not (mark.code < 128 and chr(mark.code).isdigit()) and mark.right > mark.x:
+                mine[mark.key].append(mark)
+        for key, marks in mine.items():
+            seen[key] += len(marks)
+            marks.sort(key=lambda m: m.x)
+            xs = [m.x for m in marks]
+            after = {}
+            for k, a in enumerate(marks):
+                slack = 0.25 * (a.right - a.x)
+                lo, hi = bisect.bisect_left(xs, a.right - slack), bisect.bisect_right(xs, a.right + slack)
+                after[k] = [j for j in range(lo, hi) if abs(marks[j].y - a.y) <= 0.5 * a.size]
+            joined = {k: set(js) for k, js in after.items()}
+            for k, js in after.items():
+                for j in js:
+                    joined[j].add(k)
+            left = set(range(len(marks)))
+            while left:                     # each chain, and how many links it has
+                todo, chain = [left.pop()], set()
+                while todo:
+                    k = todo.pop()
+                    chain.add(k)
+                    todo += [j for j in joined[k] if j in left]
+                    left -= joined[k]
+                links[key] += len(chain) if len(chain) >= _CHAIN else 0
+    for key, n in seen.items():
+        if n >= LEAST and links[key] >= PURE * n:
+            signs.names[key] = "harmless"
+
+
 def _thin(piece: str) -> bool:
     """A piece at least three times as tall as it is wide; curved, a bracket."""
     tokens = piece.split()
@@ -462,6 +611,7 @@ class Head:
     alter: int | None = None                # what it sounds, with the key and the bar's accidentals
     dots: int = 0
     clef: str = ""
+    kinds: frozenset = frozenset()          # of an `either` head: what it may be
 
     @property
     def x(self) -> float:
@@ -498,6 +648,7 @@ class Event:
     at: float = 0.0                         # its stem, or its own middle
     y: float | None = None                  # how high a rest stands
     stem: Stem | None = None
+    choices: tuple[str, ...] = ()           # the values its head may have, until the metre says (`one_value`)
 
     @property
     def length(self) -> Fraction:
@@ -529,13 +680,14 @@ def _heads(bar: ruled.Bar, line: ruled.Line, marks: Sequence[vector.Glyph], sign
     out = []
     for mark in marks:
         kind = signs.names.get(mark.key)
-        if kind not in ("black", "half", "whole"):
+        if kind not in _HEADS:
             continue
         steps = (line.y - mark.y) / (line.space / 2)
         place = round(steps)
         if abs(steps - place) > 0.3:
             raise Unsure("a head stands between a line and a space")
-        out.append(Head(mark, place, kind, mark.size < _CUE * signs.size))
+        out.append(Head(mark, place, kind, mark.size < _CUE * signs.size,
+                        kinds=signs.kinds.get(mark.key, frozenset())))
     if out and all(head.small for head in out):
         # Nothing for them to be grace notes to: a passage set in small heads
         # (a whole publisher's percussion staff is, 2026-12-04) or another player's
@@ -571,6 +723,9 @@ def _stems(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer, heads: Sequenc
                 if head.mark.x - 0.25 * space <= s.x <= head.mark.right + 0.25 * space
                 and s.top - 0.6 * space <= head.mark.y <= s.bottom + 0.6 * space]
         if not near:
+            if head.kind == "either" and "whole" in head.kinds:
+                head.kind = "whole"         # a head of two values with no stem is the whole
+                continue
             raise Unsure("a head has no stem")
         if len(near) == 1:
             near[0].heads.append(head)
@@ -598,6 +753,13 @@ def _stems(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer, heads: Sequenc
                     and stem.bottom >= line.top - space:
                 raise Unsure("a line stands in the bar that is no stem")
             continue
+        for head in stem.heads:             # with a stem it is no whole note
+            if head.kind == "either":
+                left = head.kinds - {"whole"}
+                if not left:
+                    raise Unsure("a head of a whole note has a stem")
+                if len(left) == 1:
+                    head.kind = next(iter(left))
         ys = [h.mark.y for h in stem.heads]
         above, below = min(ys) - stem.top, stem.bottom - max(ys)
         if max(above, below) < 1.2 * space or min(above, below) > 0.7 * space:
@@ -844,12 +1006,44 @@ def _in_word(mark: vector.Glyph, layer: vector.Layer) -> bool:
         for o in layer.marks)
 
 
+def _in_text(mark: vector.Glyph, layer: vector.Layer, signs: Signs) -> bool:
+    """A character of a run of text in fonts that draw no heads, the run
+    holding a letter or an equals sign: a tempo mark "q = 108" just over the
+    staff, its note in one font and its number in another, stopped three bars
+    of a timpani part and two of a percussion part (2026-12-09).  A number
+    alone is not text: it may count a tuplet."""
+    if mark.code >= 128 or not chr(mark.code).strip():
+        return False
+    level = [o for o in layer.marks if o.font not in signs.fonts and o.code < 128
+             and chr(o.code).strip() and abs(o.y - mark.y) < 0.1 * max(o.size, mark.size)]
+    run, grew = [mark], True
+    while grew:
+        grew = False
+        for o in level:
+            if any(o is r for r in run):
+                continue
+            if any(-0.1 * r.size <= o.x - r.right <= 0.5 * r.size
+                   or -0.1 * r.size <= r.x - o.right <= 0.5 * r.size for r in run):
+                run.append(o)
+                grew = True
+    return len(run) > 1 and any(chr(r.code).isalpha() or chr(r.code) == "=" for r in run)
+
+
+def _head_digit(mark: vector.Glyph, line: ruled.Line, signs: Signs) -> bool:
+    """A digit of the bar number printed over the head of the line, in a
+    font that draws no heads."""
+    space = line.space
+    return line.number is not None and mark.font not in signs.fonts and mark.code < 128 \
+        and chr(mark.code) in str(line.number) and mark.y < line.top \
+        and mark.x <= line.x0 + 6 * space
+
+
 def _may_sound(mark: vector.Glyph, line: ruled.Line, layer: vector.Layer, signs: Signs) -> bool:
     """A character nobody has named may be a head or lie on one: it stands on
     the staff, at a stem, or on a ledger line.  (A word's letters and the
     small circle a hairpin starts from do none of these.)"""
     space = line.space
-    if mark.font not in signs.fonts and _in_word(mark, layer):
+    if mark.font not in signs.fonts and (_in_word(mark, layer) or _in_text(mark, layer, signs)):
         return False        # a letter of a word, which may stand low over the staff
     if line.top - 0.6 * space <= mark.y <= line.bottom + 0.6 * space:
         return True
@@ -864,6 +1058,28 @@ def _may_sound(mark: vector.Glyph, line: ruled.Line, layer: vector.Layer, signs:
     return any(abs(s.y1 - s.y0) < 0.05 * space and space <= s.length <= 3.5 * space
                and s.x0 <= (mark.x + mark.right) / 2 <= s.x1 and abs(s.y0 - mark.y) <= 0.6 * space
                for s in layer.strokes)
+
+
+def _may_be_clef(mark: vector.Glyph, marks: Sequence[vector.Glyph], signs: Signs,
+                 line: ruled.Line) -> bool:
+    """Whether a character nobody named may be a clef or a key signature,
+    which would change every bar after it on the line.  Not where it stands
+    off the staff (a clef's pen is on it, a signature's at most a step over or
+    under it); not where the detector, boxing it, mostly called it another
+    sort of sign; not where copies of it stand one over another (the three
+    strokes of a roll, an upright wavy line).  Before this, one such
+    character made the clef unknown for the rest of its line: 265 bars of the
+    finding side said "the clef is not certain", most of them after a roll's
+    strokes, a multi-bar rest's sign or a slash head (2026-12-09)."""
+    space = line.space
+    if abs(line.y - mark.y) > 5.5 * space / 2:
+        return False
+    boxed = signs.boxed.get(mark.key, Counter())
+    clefs = sum(n for sort, n in boxed.items() if sort.startswith(("clef_", "accid_")))
+    if sum(boxed.values()) and clefs < SEEN * sum(boxed.values()):
+        return False
+    return not any(o is not mark and o.key == mark.key and abs(o.x - mark.x) <= 0.5 * space
+                   and abs(o.y - mark.y) >= 0.5 * space for o in marks)
 
 
 def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
@@ -889,7 +1105,7 @@ def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
     changes.sort(key=lambda one: one[0])
     if clefs:
         state.clef = changes[-1][1]
-    sounds = [m.x for m, name in named if name and (name in ("black", "half", "whole") and m.font in signs.fonts
+    sounds = [m.x for m, name in named if name and (name in _HEADS and m.font in signs.fonts
                                                     or name.startswith("rest_"))] or [(bar.x0 + bar.x1) / 2]
     state.opens = [name for x, name in changes if x < min(sounds)][-1]
     state.changes = any(min(sounds) <= x <= max(sounds) for x, _name in changes)
@@ -898,19 +1114,22 @@ def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
                 and line.top - 1.2 * space <= m.y <= line.bottom + 1.2 * space]
     held_key, state.key = state.key, None if accidentals else state.key    # until it is read
     heads = [h for h in _heads(bar, line, [
-        m for m, name in named if name in ("black", "half", "whole") and m.font in signs.fonts],
+        m for m, name in named if name in _HEADS and m.font in signs.fonts],
         signs) if not _metronome(h, layer, space)]
     first = min([h.mark.x for h in heads]
                 + [m.x for m, name in named if name and name.startswith("rest_")], default=bar.x1)
     last = max([h.mark.x for h in heads]
                + [m.x for m, name in named if name and name.startswith("rest_")], default=bar.x0)
-    if any(m.x > last or m.x < first and not any(
-            -0.4 * space <= h.mark.x - m.right <= 0.8 * space
-            and abs(h.mark.y - m.y) <= 0.3 * space for h in heads) for m in nameless):
+    outside = [m for m in nameless if m.x > last or m.x < first and not any(
+        -0.4 * space <= h.mark.x - m.right <= 0.8 * space
+        and abs(h.mark.y - m.y) <= 0.3 * space for h in heads)]
+    if outside:
         # A clef or a signature the detector never named: not only this bar is
         # unsure but every one after it on the line.  (A lone natural took the
         # key back in one bar, and the next was held against the old key.)
-        state.clef = state.key = None
+        # Anything else stops only its own bar.
+        if any(_may_be_clef(m, marks, signs, line) for m in outside):
+            state.clef = state.key = None
         raise Unsure("a character that has no name")
     for head in heads:
         clef = [name for x, name in changes if x < head.mark.x][-1]
@@ -941,8 +1160,9 @@ def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
     for mark, name in named:                # nothing may be left over
         if name == "changes":
             raise Unsure("a sign that changes what is played")
-        if name is None and mark.key not in signs.digits and _may_sound(mark, line, layer, signs):
-                raise Unsure("a character that has no name")
+        if name is None and mark.key not in signs.digits and _may_sound(mark, line, layer, signs) \
+                and not (opens and _head_digit(mark, line, signs)):
+            raise Unsure("a character that has no name")
     stems = _stems(bar, line, layer, heads)
     _beams(line, layer, stems)
     over_wholes = []
@@ -986,6 +1206,14 @@ def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
             if mark.key not in signs.flags:
                 raise Unsure("a flag that has no name")
             halved += signs.flags[mark.key]
+        choices: tuple[str, ...] = ()
+        if kind == "either":                # half or black: a beam or a flag says black
+            if halved:
+                for head in stem.heads:
+                    head.kind = "black"
+                kind = "black"
+            else:
+                choices = ("half", "quarter")
         if kind == "half":
             if halved:
                 raise Unsure("a hollow head with a beam")
@@ -999,7 +1227,8 @@ def read_bar(bar: ruled.Bar, line: ruled.Line, layer: vector.Layer,
             raise Unsure("a dot that may belong to more than one sign")
         xs = sorted(h.x for h in stem.heads)
         out.events.append(Event(xs[len(xs) // 2], False, value, dots.pop(), list(stem.heads),
-                                stem.strokes, stem.heads[0].small, stem.x, stem=stem))
+                                stem.strokes, stem.heads[0].small, stem.x, stem=stem,
+                                choices=choices))
     wholes = sorted((h for h in heads if h.kind == "whole"), key=lambda h: h.x)
     groups: list[list[Head]] = []
     for head in wholes:
@@ -1055,6 +1284,57 @@ def lay(events: Sequence[Event], numbers: Sequence[tuple[int, float]], length: F
         if out != []:
             return out
     return None
+
+
+#: The most heads of two values one bar is tried with (two ways each).
+_CHOICES = 8
+TWO_VALUES = "a head drawn alike for two values"
+
+
+def _fills(events: Sequence[Event], numbers: Sequence[tuple[int, float]], length: Fraction,
+           space: float) -> int:
+    """How many ways (0, 1, or 2 for more) the events of one voice fill a bar
+    of `length`, as `lay` lays them."""
+    row = sorted((e for e in events if not e.small), key=lambda e: e.x)
+    if not row or any(b.x - a.x < 0.9 * space for a, b in zip(row, row[1:])):
+        return 0
+    for loose in (False, True):
+        out = _lay(row, numbers, length, space, loose)
+        if out != []:
+            return 1 if out else 2
+    return 0
+
+
+def one_value(page: DrawnBar, metre: tuple[int, int] | None) -> None:
+    """Give each head of two values (`Event.choices`: half or quarter, where
+    no beam or flag says) the value with which the bar fills its metre, where
+    exactly one way of choosing does; raises `Unsure` otherwise.  A notation
+    program draws one cross head for a half note and a quarter, so its value
+    is not in the character; on a timpani part the detector called it half 38
+    times, quarter 17 and eighth 16 (2026-12-09)."""
+    import itertools
+
+    open_ = [e for e in page.events if e.choices]
+    if not open_:
+        return
+    if metre is None or len(open_) > _CHOICES:
+        raise Unsure(TWO_VALUES)
+    length = Fraction(metre[0] * 4, metre[1])
+    voice = [e for e in page.events if not _silent(e)]
+    found: list[tuple[str, ...]] = []
+    for values in itertools.product(*(e.choices for e in open_)):
+        for event, value in zip(open_, values):
+            event.value = value
+        ways = _fills(voice, page.numbers, length, page.space)
+        found += [values] * ways
+        if len(found) > 1:
+            break
+    if len(found) != 1:
+        raise Unsure(TWO_VALUES)
+    for event, value in zip(open_, found[0]):
+        event.value, event.choices = value, ()
+        for head in event.heads:
+            head.kind = "half" if value == "half" else "black"
 
 
 def _ratios(number: int, loose: bool) -> list[Fraction]:
@@ -1198,6 +1478,8 @@ def _fills_with(line, layer, bars, k: int, signs: Signs, metre: tuple[int, int])
     for n, (bar, marks) in enumerate(bars[:k + 1]):
         try:
             page = read_bar(bar, line, layer, marks, signs, state, n == 0)
+            if n == k:
+                one_value(page, metre)
         except Unsure:
             page = None
     return page is not None and lay([e for e in page.events if not _silent(e)], page.numbers,
@@ -1942,7 +2224,7 @@ def _share(layer: vector.Layer, lines: Sequence[ruled.Line], count: int, signs: 
 
     for mark in layer.marks if lines else ():
         pair = between(mark) if count > 1 else None
-        if pair is None or signs.names.get(mark.key) not in ("black", "half", "whole"):
+        if pair is None or signs.names.get(mark.key) not in _HEADS:
             rest.append(mark)
             continue
         middle = (mark.x + mark.right) / 2
@@ -1956,7 +2238,7 @@ def _share(layer: vector.Layer, lines: Sequence[ruled.Line], count: int, signs: 
     def nearest(mark: vector.Glyph) -> ruled.Line:
         return min(lines, key=lambda one: abs(one.y - mark.y))
 
-    heads = [h for h in rest if signs.names.get(h.key) in ("black", "half", "whole")]
+    heads = [h for h in rest if signs.names.get(h.key) in _HEADS]
     for mark in rest:
         if signs.names.get(mark.key) == "dot" and not between(mark):
             line = nearest(mark)
@@ -2020,7 +2302,9 @@ def read(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.Laye
                                   line=line, bar=bar)
                     state.opens, state.changes = state.clef, False
                     try:
-                        one.page = read_bar(bar, line, layer, marks, signs, state, k == 0)
+                        page = read_bar(bar, line, layer, marks, signs, state, k == 0)
+                        one_value(page, metre)
+                        one.page = page
                         one.page.cue = _is_cue(one.page, signs)
                         if octave:
                             raise Unsure("the line is played an octave from where it is written")
@@ -2028,7 +2312,7 @@ def read(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.Laye
                         one.why = str(unsure)
                     one.clef, one.turns = state.opens, state.changes
                     if one.count != 1 and any(
-                            signs.names.get(m.key) in ("black", "half", "whole")
+                            signs.names.get(m.key) in _HEADS
                             and m.font in signs.fonts for m in marks):
                         one.count = 0
                         one.why = "notes are drawn under the count of a rest"
