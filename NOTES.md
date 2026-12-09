@@ -15844,3 +15844,173 @@ whatever its bar before holds. A sign standing among a bar's own notes (a
 drum part's top voice over a groove sign, bk-061) is not this class
 (`repeat-sign-in-notes`). Two-bar signs Copisteria dropped (bk-055 pages
 2-3, bk-030) are not put in: `_repeats` wants the digit over them.
+
+## The reading campaign, round 11: a rest drawn in a bar of its own, run into a bar of notes (2026-12-09)
+
+**Triage.** What round 10 left on the finding side's drawn pieces, in
+measures not lined up with the drawing (round 10's own scorer, `read-r10b`):
+
+| class | measures | works | a general rule? |
+|---|---|---|---|
+| more staves found than the file has lines | 272 | 6 (bk-004 139, bk-164 69, bk-044 39) | several causes; the largest piece is one part |
+| lines whose bar count the printed numbers do not prove | 139 | 12 | no one cause |
+| the treble clef with 15 over it | 81 | 1 (bk-089/090/091) | one work, three copies |
+| a rest of several bars and a bar of notes the file ran into one | 75 | 5 | yes: the first engine's habit |
+| no music font learnt (bk-040, outlines) | 58 | 1 | needs outline matching |
+| "Ped." taken for an 8vb line | 24 | 1 (bk-030) | in `confirm._ottava`, the check; one work here |
+| two-bar repeat signs dropped | (in "bars differ") | 2 (bk-055, bk-030) | the digit over them is wanted |
+
+The fourth row is general (a habit of Copisteria, which every percussion
+part with a multi-bar rest beside a bar of notes can meet) and the round 10
+notes named it next, so it was taken.  A read of the 8 pieces with a dump of
+every printed run `drawn_bars` could not cut found 13 places that say "the
+reading holds them as one ... not cut", 10 of them with a printed bar that
+holds a rest and nothing else:
+
+| piece, place | printed bars | the file's bar | cut now? |
+|---|---|---|---|
+| bk-121 p1 l2 (2/4) | quarter, quarter rest; rest of 11 | the notes, a hidden rest of a bar | yes |
+| bk-102 p2 l6 | 7/8 of nine notes; 4/4 rest of 6 | the notes, a hidden rest | yes |
+| bk-054 p1 l8 (2/2) | a whole note; rest of 7 | the note, a hidden rest of a bar | yes |
+| bk-164 p3 l1 (X3's copy) | 2/4 whole rest; 4/4 two rests and five eighths | the notes only (the rest bar dropped) | yes |
+| bk-054 p1 l9 | rest of 7; eight eighths | a bar's rest, a backup, 2 of the 6 heads | no: heads lost |
+| bk-102 p3 l4 | whole rest; rests and two eighths | rests only | no: heads lost |
+| bk-102 p3 l8 | rest of 5; a whole note | a hidden rest only | no: head lost |
+| bk-043 p1 l6, bk-056 p2 l4, p3 l6 | rest of 2 or 3; a bar whose head the drawing has no name for | a bar's rest, a backup, one note or none | no: head not named |
+| bk-004 p3 l3 | rest of 8 read as a chord of two whole notes; a whole rest | the chord, a hidden rest | no |
+
+(bk-119's six bars held as one are the one-line page class; bk-004 p3 l4
+holds two bars of notes, a head of the second unread.)
+
+What the first engine does: where it misses the barline between a rest of
+several bars and the bar beside it, it writes the bar of notes and then a
+rest of one bar's length, mostly hidden; where the rest comes first, a
+bar's rest, a `<backup>` and the next bar's notes over its end; and a whole
+rest in a 2/4 bar before a bar of notes simply goes.  Why `_cut` refused
+every one: it cut only where each printed bar's events fill the metre drawn,
+and a rest of several bars has no note value (`mRest`), while a whole rest
+counted as four quarters fills only 4/4.
+
+**What was done** (`drawn_bars._cut`): a printed bar that holds a rest and
+nothing else (`_rest_only`) takes none of the file's notes and is written as
+that many bars of rest, the first carrying `<multiple-rest>` where the count
+drawn over it is more than one.  The bar or bars of notes are cut as before:
+every drawn head has a note of the file on it and every note a head
+(`events`, `_fits`), their printed values fill the metre drawn, and the
+notes are laid at those values.  Whatever rests the file held in the bar go,
+as every rest of a bar cut here has always been written from the drawing.
+The line must be one `place` gave its bars, so the printed numbers prove
+the count.  A whole rest that fills its metre at a whole note's value is
+laid as before, so a 4/4 whole rest cut before is written the same way
+(one finding piece; checked byte for byte).  Where a head is lost, nothing
+is cut and the doubt says so, as before: the rest is certain, but where the
+lost notes stood is not.
+
+Why it should hold elsewhere: the habit is the first engine's, seen on four
+works here (and at six more places where the bar of notes also lost heads),
+and a multi-bar rest beside a bar of notes is in every orchestral or band
+percussion part.
+
+Target, stated in the ledger before the measurement: the 4 places cut on 4
+works; on bk-054/102/121/164 measures not lined up down by a sixth (the
+ledger's "129" was mis-added; the true before is 168, so at most 139);
+finding side 703 -> at most 690; X3's line heads after 149 at their printed
+numbers; nothing that agreed does anything else.
+
+**Finding side** (52 drawn pieces read again from their cached pages,
+`read-r11`, snapshot cb120b8; before is round 10's `read-r10b`): 48 of the
+52 files byte for byte round 10's; bk-054, bk-102, bk-121 and bk-164
+changed, each at exactly its place.
+
+| | round 10 | round 11 |
+|---|---|---|
+| measures | 7,816 | 7,841 |
+| own scorer: agrees / differs / unchecked / not lined up | 6,361 / 41 / 711 / 703 | 6,403 / 41 / 712 / 685 |
+| frozen scorer: agrees / differs / unchecked / not lined up | 4,826 / 53 / 734 / 2,203 | 4,853 / 53 / 735 / 2,200 |
+| printed line heads at the reading's (own; frozen) | 561 of 819; 512 of 754 | 577 of 819; 528 of 754 |
+| open doubts | 1,191 | 1,181 |
+| failed pieces | 5 | 5 (the same) |
+
+On the four pieces: measures 1,070 -> 1,095 (bk-054 312 -> 319 of 326
+printed, bk-102 197 -> 203 of 205, bk-121 156 -> 167 of 167, bk-164 405 ->
+406 of 410), agrees 853 -> 895, not lined up 168 -> 150 (target 139: not
+met), line heads 42 -> 58.  Why the measures not lined up fell so little:
+on each page another line is still out (bk-121 line 1, where the reading's
+third rest is 11, set from the printed numbers, and the page draws 12 over
+it; bk-054 line 9,
+one of the six places with heads lost; bk-102 page 3), and the scorer lines
+a page up whole or line by line from its ends, so the lines between stay out.
+Pages now lined up whole: bk-102 page 2 (52 of 52) and bk-164 page 3 (38 of
+38).  The frozen scorer does not line bk-121's page up at all (147 -> 158
+not lined up; it cannot read the page's numbered rests), which is why its
+figure moves least.
+
+Compared by place (measures paired by content, a changed run one for one
+where both sides hold as many; `byplace.py` in the round's scratch), **no
+measure that agreed does anything else** under either scorer: 14 not lined
+up -> agrees (own), 11 (frozen), and the four changed runs.  `compare` by
+bar number lists 29 (own) and 39 (frozen) "agreed and no longer do", all on
+the four pieces after the bars put in; no piece's measures moved away from
+its last printed bar.  bk-102's line heads 5 -> 4: its printed 135 (page 2)
+landed before on a page-3 line the reading numbered 135 seven bars too low;
+the metric counts a printed number found anywhere among the reading's line
+heads.  Page 2's own heads are now one low, as on page 1, not seven.
+
+**Owner's parts** (`owner-set\read-r11`): seven readings and sidecars byte
+for byte round 10's.  X3 (op-3) is bk-164's page: its one bar short between
+printed 142 and 149, open since round 6 as a `missing-bars` doubt at bar 146,
+is the 2/4 bar of rest, now written; line heads 27 -> 39 of 62 (every head
+from 149 to the end of page 4 at its number), 405 -> 406 measures, open
+doubts 79 -> 75.  All eight: line heads 395 -> 407 of 470, fewer on none;
+agrees 3,786 -> 3,787 (own), 3,684 -> 3,685 (frozen); by place nothing that
+agreed does anything else.  X3 has no proofread list; no part with one
+changed.
+
+**Engraved sets** (`eng\r11`, copies of round 10's caches, snapshot
+cb120b8, `percussion_compare --bars` against `eng\r10`), clean pages, as
+the server reads and with both engines: every reading byte for byte round
+10's (0 of 133 files differ in each dev45 copy, 0 of 115 in each h4), 0 bars
+better, 0 worse (dev45 17,765 alone, 17,799 both, of 18,576; h4 16,375 and
+16,414 of 17,067).  No benchmark piece has a rest run into a bar of notes
+that the old cut refused, so they guard against harm and measure nothing
+here.
+
+**Scans** (the 15-piece finding sample, `read-r11s`): all 15 files and
+sidecars byte for byte round 10's (`robust`: crashed 0, pages failed 0,
+missing-bars 20, bar-count 29, open doubts 1,057 over 31 pages).  No `Errno` or `STARVED` in any sidecar
+or log of the round.
+
+**Looked at** beside the page (the printed line cropped from the PDF, the
+reading's bars listed): bk-121 bars 35-39 (a bar of B flat quarter and
+quarter rest, then the rest of 11 under rehearsal D with its double barline:
+written 38, 39-49, the barline after 49); bk-054 line 8 (a whole note under
+2/2 after a time change, a let-ring curve, then the rest of 7: 74, 75-81,
+the next line opening at 82); bk-102 page 2 line 6 (a 7/8 bar of an eighth,
+four sixteenths and four eighths, then the rest of 6 under 4/4 at J: the
+time signature now on the rest, not on the next line's first bar);
+bk-164 page 3 line 1 (142-148: a 2/4 bar of rest, then 4/4 two rests and
+five eighths, then 3/4: 146 the rest, 147 the notes, 149 opening line 2).
+Every bar is the page's.  Two things seen there that are other faults: the
+vibraphone's notes on bk-164 are unpitched (the treble clef at the change of
+instrument is not in the file), and bk-121's rehearsal D is not written:
+`staff_text` places letters before the bars are cut, when no bar stood
+under it.
+
+**Rejected or not done.**
+
+- The six places where the bar of notes lost heads (or has one the drawing
+  cannot name) are not cut.  The rest is certain, but the first engine
+  writes what it kept of the next bar's notes after a `<backup>` over the
+  rest, and which notes those are and where they stood is not.  Writing the
+  rest and keeping the file's notes as read would put the numbering right
+  and make those bars differ; that is a guess about the notes, so it stays a
+  doubt.
+- Resolving the first engine's `missing-bars` doubt for a line every bar of
+  which the drawing now gives (bk-121 line 2 still says "holds 4 and the
+  original shows 5"): the doubt is the page's and can name several lines, so
+  one line being whole does not answer it.  Left; it is resolved where the
+  page is whole, as before.
+- `campaign_eng.py` reads the clean pages only; the photocopy readings in
+  `eng\r10` and `eng\r11` are older copies (04:12), so a photocopy compare
+  between rounds compares the same files.  Round 10's photocopy figures
+  were of those copies.
