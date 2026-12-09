@@ -266,7 +266,7 @@ def test_a_line_of_rest_the_first_engine_read_nothing_on_is_put_in_as_a_line_of_
     assert now[2].findtext("attributes/measure-style/multiple-rest") == "5"
     assert _breaks(tree) == [2, 7]
     (doubt,) = said(written, drawn_bars.PUT_IN)
-    assert "nothing of this line" in doubt["detail"] and written.whole == {1}
+    assert "no bar of the reading stands on this line" in doubt["detail"] and written.whole == {1}
 
 
 def test_a_line_the_first_engine_read_nothing_on_has_its_rests_put_in_and_its_notes_named():

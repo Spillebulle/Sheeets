@@ -1089,7 +1089,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                         + (", the thick line and the number over it" if count > 1 else "")
                         + " are drawn in the original, and the bar numbers the original prints add up "
                           "with it"
-                        + ("; the reading has nothing of this line at all" if one.alone else ""), PUT_IN))
+                        + ("; no bar of the reading stands on this line" if one.alone else ""), PUT_IN))
                 continue
             measure = measures[index]
             if not one.cut and _no_repeat(measure, one, layers[line.page], classes):
