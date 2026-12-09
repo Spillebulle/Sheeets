@@ -650,15 +650,13 @@
      painted in place under the page shown did not help a turn (32 against
      29) and slowed entering Check (148 against 44): not kept. */
   .stage:not(.desk) .spot.desk-row { will-change: opacity, transform; }
-  /* Not rendered while it rests, though it stays laid out in the document:
-     its 3,927 elements were layerized at every turn (layerize 7.5-10 ms, 1.8
-     without) and laid out again (2.8 ms, 0.8), and it was painted again at
-     each change of mode back to the stand.  Traced on the tablet's stress
-     part with the markings already a picture (2026-12-08): the turn's frame
-     committed at 28 ms against 36-38; back to Play two frames in 44-47 ms
-     against about 70; into Edit about as before, its page painted at the
-     press (paint 17 ms). */
-  .stage:not(.desk) > .deskroom > .spot.desk-row { content-visibility: hidden; }
+  /* Rendered while it rests, not `content-visibility: hidden`.  Hidden so, it
+     cost the turn a little less (23-24 ms against 25-28 on the owner's
+     tablet) and the way back to Play less (30 against 42), but showing it
+     again restyled all 5,121 elements and laid the whole document out again
+     (5,772 of 6,201 objects) in the press into Edit, whether or not it had
+     been measured ahead: into Edit 145-150 ms with it, 75-76 without
+     (0.7.1-beta.2, stress part, two runs of five each, 2026-12-09). */
   /* Check: the page shown is read down by a finger in the room it has (its
      pictures hold a handful of elements, so this restyles little), and
      what Play draws over its pages is not shown: kept, so that Play comes

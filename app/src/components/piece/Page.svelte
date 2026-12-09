@@ -240,16 +240,12 @@
   function measure(layer: Layer) {
     if (layer.geo || layer.kind !== "dom" || !root || !w) return;
     const began = performance.now();
-    // The desk's page rests unrendered under Play (`content-visibility:
-    // hidden`, PageStack), and there the browser gives every head a box of
-    // nothing at 0,0: measured so, a tap in Edit after a save picked no note
-    // (mode-switch.mjs, 2026-12-08).  The skip is lifted for the measuring.
-    const skip = layer.el.closest<HTMLElement>(".deskroom > .spot");
-    const lift = skip && getComputedStyle(skip).contentVisibility === "hidden";
-    if (lift) skip.style.contentVisibility = "visible";
-    // (the page's own scale read with the skip lifted too, not from a box the browser may keep from before)
-    try { const k = root.getBoundingClientRect().width / w || 1; layer.geo = scaled(measured(layer.el, bars, through), 1 / k); }
-    finally { if (lift) skip.style.contentVisibility = ""; }
+    // (Never measure a page the browser does not render: under
+    // `content-visibility: hidden` it gives every head a box of nothing at
+    // 0,0, and a tap in Edit after a save picked no note, mode-switch.mjs,
+    // 2026-12-08.  The desk's page is rendered under Play: see PageStack.)
+    const k = root.getBoundingClientRect().width / w || 1;
+    layer.geo = scaled(measured(layer.el, bars, through), 1 / k);
     layer.at = w;
     // (`desk`: the desk's page, which mode-switch.mjs wants measured ahead of the first entry into Edit)
     performance.measure?.("page measured", { start: began, detail: { desk: ahead } });
@@ -267,11 +263,9 @@
   // Laid out ahead (the desk's page under Play): measured in idle time too,
   // so that entering Edit finds it measured.  Measured at the first entry,
   // it was most of what made that entry slower than the next (about 40 ms of
-  // script at x6 on the PC, `measured`; Task 21).  It rests unrendered
-  // (PageStack's `content-visibility: hidden`), so measuring it lays it out,
-  // and that layout is what keeps the entry quick on the tablet: measured
-  // ahead (beta.32) a mode change took 45-55 ms in the measuring run, seldom
-  // measured ahead (beta.34) 94-96 (2026-12-08).
+  // script at x6 on the PC, `measured`; Task 21).  (While it rested
+  // unrendered under `content-visibility: hidden`, measuring it also laid it
+  // out; that rule is gone, 2026-12-09: see PageStack.)
   //   The first time, the layout is from nothing, 135-143 ms on the tablet:
   // not before the reader has left the stand alone for 3 s, counted from
   // their last key, touch or wheel (after the desk's own last drawing, it fell
