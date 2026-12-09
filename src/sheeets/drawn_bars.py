@@ -1115,22 +1115,31 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                         "was not cut and the bars after it are numbered too low",
                         suggestions=[f"cut this bar into {len(over)} at the barlines drawn"]))
                     continue
-                put(cut, index + 1)
-                for fresh, other in zip(cut, over[1:]):
-                    mark(fresh)
-                    of_bar[id(other.bar)] = fresh
-                    if metres.get(id(other.bar)):
-                        want[id(fresh)] = metres[id(other.bar)]
+                fresh_bars = [m for mine, _rest in cut for m in mine][1:]
+                put(fresh_bars, index + 1)
+                for (mine, _rest), other in zip(cut, over):
+                    for fresh in mine:
+                        if fresh is not measure:
+                            mark(fresh)
+                        if metres.get(id(other.bar)):
+                            want[id(fresh)] = metres[id(other.bar)]
+                    of_bar[id(other.bar)] = mine[0]
                     if other.bar.metre:
-                        shown.add(id(fresh))
-                short[id(measure)] = [measure, *cut]
-                for other, bar in zip(over, [measure, *cut]):
-                    alike.append((events(other, classes)[0], _groups(bar)[:-1]))
+                        shown.add(id(mine[0]))
+                short[id(measure)] = [measure, *fresh_bars]
+                rested = [(other, mine) for other, (mine, rest) in zip(over, cut) if rest]
+                for other, (mine, rest) in zip(over, cut):
+                    if not rest:
+                        alike.append((events(other, classes)[0], _groups(mine[0])[:-1]))
                 doubts.append(_bar_fields(
                     line.page, part, measure, KIND,
                     f"the original draws {len(over)} bars here, in {where}, and the reading held their "
                     "notes as one bar: cut where the barline is drawn, each note in the bar its "
                     "head stands in, at its printed value; none was added or left out"
+                    + ("".join(
+                        f"; {'a rest of %d bars' % other.bar.count if other.bar.count > 1 else 'a bar of rest'}"
+                        " is drawn in its own bar there and written so" for other, _mine in rested)
+                       + (", the rests the reading held in that bar giving way to it" if rested else ""))
                     + ("; the original's own drawing reads each of them whole and each fills the metre "
                        "it draws, so each is then written as drawn" if drawn_whole else ""), CUT))
                 continue
@@ -1487,26 +1496,55 @@ def _sure_of(tree: ET.ElementTree, spans: Sequence, layers: Mapping[int, vector.
 
 
 def _cut(measure: ET.Element, over: Sequence[Placed], metres: Mapping[int, tuple[int, int]],
-         divisions: int, classes: Mapping[ruled.Key, str], timed: bool = True) -> list[ET.Element] | None:
+         divisions: int, classes: Mapping[ruled.Key, str], timed: bool = True
+         ) -> list[tuple[list[ET.Element], bool]] | None:
     """Cut a measure that holds the notes of several printed bars into those
-    bars: the measure is left the first, the others are returned.  None, and
-    nothing changed, unless the file's notes are the heads drawn, one for
-    one, and every printed bar's fill the metre drawn.  Without `timed` the
-    last is not asked (`_sure_of` has asked the drawing instead): the notes
-    go to their bars at the first engine's printed values with no tuplet, and
-    each bar is written as drawn afterwards (`drawn_whole`)."""
+    bars: the measures of each printed bar in turn, the first of the first
+    the measure itself, each with whether it was written as a rest drawn in
+    a bar of its own (below).  None, and nothing changed, unless the file's notes
+    are the heads drawn, one for one, and every printed bar's fill the metre
+    drawn.  Without `timed` the last is not asked (`_sure_of` has asked the
+    drawing instead): the notes go to their bars at the first engine's
+    printed values with no tuplet, and each bar is written as drawn
+    afterwards (`drawn_whole`).
+
+    A printed bar that holds a rest and nothing else (`_rest_only`: a rest of
+    several bars under its count, or one bar's whole rest) takes none of the
+    file's notes and is written as that many bars of rest; whatever rests the
+    file held for it go, as every rest of a bar cut here is written from the
+    drawing.  The first engine runs such a rest into the bar of notes beside
+    it as a rest of one bar's length, hidden or not, or drops it altogether
+    (2026-12-09: four works of the finding side's drawn pieces, the owner's
+    third part among them, where it was the one bar short)."""
     groups = _groups(measure)
     read = [events(placed, classes) for placed in over]
-    if groups is None or any(found is None or found[1] for found in read):
+
+    def fills(placed: Placed, found) -> bool:
+        metre = metres.get(id(placed.bar))
+        return found is not None and not found[1] and metre is not None \
+            and sum(e.length for e in found[0]) == Fraction(metre[0] * 4, metre[1])
+
+    # A whole rest that fills its metre at its own value is laid as any rest.
+    resting = [_rest_only(placed, classes) and not (placed.bar.count == 1 and fills(placed, found))
+               for placed, found in zip(over, read)]
+    if all(resting) or any(resting) and not timed:
         return None
-    columns = [found[0] for found in read]
-    if not all(_holds(c, divisions) for c in columns):
+    read = [None if rest else found for found, rest in zip(read, resting)]
+    if groups is None or any(not rest and (found is None or found[1])
+                             for rest, found in zip(resting, read)):
+        return None
+    columns = [[] if found is None else found[0] for found in read]
+    if not all(_holds(c, divisions) for c, rest in zip(columns, resting) if not rest):
         return None
     if not _fits([event for c in columns for event in c], groups[:-1]):
         return None
-    for placed, c in zip(over, columns):
+    for placed, c, rest in zip(over, columns, resting):
         metre = metres.get(id(placed.bar))
-        if metre is None or timed and sum(e.length for e in c) != Fraction(metre[0] * 4, metre[1]):
+        if metre is None:
+            return None
+        if rest and _ticks_of(metre, divisions) is None:
+            return None
+        if not rest and timed and sum(e.length for e in c) != Fraction(metre[0] * 4, metre[1]):
             return None
     notes, after = groups[:-1], groups[-1][0]
     if not timed:
@@ -1522,16 +1560,25 @@ def _cut(measure: ET.Element, over: Sequence[Placed], metres: Mapping[int, tuple
         measure.remove(node)
     held = sum(1 for n in measure.findall("note") if n.find("rest") is not None
                and n.find("notations/fermata") is not None) if not timed else 0
+    # What stood after the last note goes with the last bar that has notes.
+    last = max(k for k, rest in enumerate(resting) if not rest)
     out, at = [], 0
     for k, c in enumerate(columns):
         count = sum(1 for e in c if e.played)
         target = measure if k == 0 else ET.Element("measure")
-        _lay(target, c, notes[at:at + count], after if k == len(columns) - 1 else [], divisions)
-        held = _rest_fermatas(target, c, over[k], classes, held)
+        _lay(target, c, notes[at:at + count], after if k == last else [], divisions)
+        mine = [target]
+        if resting[k]:
+            ticks = _ticks_of(metres[id(over[k].bar)], divisions)
+            _to_rest(target, ticks)
+            mine += [_rest_bar(ticks) for _ in range(over[k].bar.count - 1)]
+            if over[k].bar.count > 1:
+                _set_count(target, over[k].bar.count)
+        else:
+            held = _rest_fermatas(target, c, over[k], classes, held)
         at += count
-        if k:
-            out.append(target)
-    out[-1].extend(closing)
+        out.append((mine, resting[k]))
+    out[-1][0][-1].extend(closing)
     return out
 
 
