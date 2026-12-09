@@ -391,6 +391,92 @@ def test_two_printed_rests_the_file_ran_into_one_bar_are_cut_with_their_counts()
     assert len(said(written, drawn_bars.CUT)) == 1
 
 
+def _run_together(page, at):
+    """The first engine read no barline before printed bar `at` of the
+    first line: drop that barline and that bar's opening."""
+    heads = [k for k, t in enumerate(page.tokens) if t["cls"]["v"] == "measure"]
+    del page.tokens[heads[at] - 1:heads[at] + 1]
+
+
+def hidden_rest(quarters=4):
+    return (f'<note print-object="no"><rest/><duration>{int(quarters * DIVISIONS)}</duration>'
+            "<voice>1</voice></note>")
+
+
+def test_a_rest_of_several_bars_the_file_ran_into_the_bar_of_notes_before_it_is_cut_with_its_count():
+    """A finding piece in 2/4 (round 11, 2026-12-09): a bar of a quarter and
+    a quarter rest, then a rest of 11 bars, which the first engine wrote as
+    one bar with a hidden rest of a bar's length after the notes; 12 bars
+    short on its page and nothing on the page lined up.  Of the ten places
+    on the finding side where it ran a rest-only bar into a bar of notes,
+    four had every drawn head read and filling its metre (four works), and
+    each is now cut: the rest written with the count drawn over it, the
+    notes at their printed values."""
+    page = Page()
+    page.line(0, [4, 4, ("thick", 11), 4], first=(4, 4))
+    page.line(1, [4], number=15)
+    page.line(2, [4], number=16)
+    _run_together(page, 2)
+    tree = score([FOUR, FOUR + hidden_rest() + CLOSED, FOUR], [FOUR], [FOUR])
+    written = write(page, tree)
+    now = measures(tree)
+    assert [m.get("number") for m in now] == [str(k) for k in range(1, 17)]
+    assert values(now[1]) == ["quarter"] * 4 and not now[1].findall("note/rest")
+    assert now[2].findtext("attributes/measure-style/multiple-rest") == "11"
+    assert all(drawn_bars._silent(m) and m.find("note/rest[@measure='yes']") is not None
+               for m in now[2:13])
+    # The double barline drawn after the rest stands after its last bar.
+    assert now[1].find("barline") is None and now[12].find("barline") is not None
+    assert all(m.get("id", "").startswith(witness.PUT_IN) for m in now[2:13])
+    (cut,) = said(written, drawn_bars.CUT)
+    assert "a rest of 11 bars is drawn in its own bar" in cut["detail"]
+    assert written.put_in == [(2, 11, 1)]
+
+
+def test_a_bar_of_rest_the_file_dropped_before_a_bar_of_notes_is_put_back_where_it_is_drawn():
+    """The owner's third part, between printed bars 142 and 149: a bar of
+    rest under 2/4 and a bar of notes in 4/4 that the first engine read as
+    one bar holding only the notes, so every line head after it was one bar
+    low (12 heads of 62 on its copy in the backup).  The whole rest, a bar's
+    rest in any metre, did not fill 2/4 at a whole note's value, so nothing
+    was cut.  It is drawn in a bar of its own between drawn barlines; it is
+    written there, and the notes stay as they were read."""
+    page = Page()
+    y = page.line(0, [4, "rest", 4], first=(4, 4))
+    page.metre(LEFT + WIDE + 20, y, 2, 4)
+    page.metre(LEFT + 2 * WIDE + 20, y, 4, 4)
+    page.line(1, ["rest"], number=4)       # the rest's character, seen often enough to be named
+    page.line(2, ["rest"], number=5)
+    _run_together(page, 2)
+    tree = score([FOUR, FOUR], [rest()], [rest()])
+    written = write(page, tree)
+    now = measures(tree)
+    assert [m.get("number") for m in now] == ["1", "2", "3", "4", "5"]
+    # A whole rest is a bar's rest whatever the metre: here two quarters.
+    assert now[1].find("note/rest[@measure='yes']") is not None and not values(now[1])
+    assert now[1].findtext("note/duration") == str(2 * DIVISIONS)
+    assert now[1].findtext("attributes/time/beats") == "2"
+    assert values(now[2]) == ["quarter"] * 4 and now[2].findtext("attributes/time/beats") == "4"
+    assert not now[1].get("id") and now[2].get("id").startswith(witness.PUT_IN)
+    assert "a bar of rest is drawn in its own bar" in said(written, drawn_bars.CUT)[0]["detail"]
+
+
+def test_a_rest_run_into_a_bar_whose_heads_the_file_has_not_all_read_is_not_cut():
+    """Six of the ten such places on the finding side: a head of the bar of
+    notes no reading holds (or the drawing has no name for), so the notes
+    could not be given to their bars one for one.  Nothing is cut, and the
+    doubt says the bars after it are numbered too low."""
+    page = Page()
+    page.line(0, [4, ["quarter", "quarter", "?half"], ("thick", 3), 4], first=(4, 4))
+    page.line(1, [4], number=7)
+    page.line(2, [4], number=8)
+    _run_together(page, 2)
+    tree = score([FOUR, note() * 2 + hidden_rest(6) + CLOSED, FOUR], [FOUR], [FOUR])
+    written = write(page, tree)
+    assert len(measures(tree)) == 5 and not said(written, drawn_bars.CUT)
+    assert any("not cut" in d["detail"] for d in written.doubts)
+
+
 def test_a_bar_is_written_at_its_printed_values_under_the_metre_drawn():
     """Every bar of a passage in changing metres was filled up to 4/4 with
     rests and gaps the page does not print."""
