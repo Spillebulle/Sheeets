@@ -1000,9 +1000,10 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                         line.page, part, fresh_bar, KIND,
                         f"a bar-repeat sign: the original draws it in {where} (bar {number} as the "
                         f"original counts) and the reading had no bar there; put in, written out as the "
-                        f"bar before it (bar {source.get('number')} of the reading), and marked with the "
-                        "sign.  The barlines are drawn in the original, and the bar numbers the original "
-                        "prints add up with it", SIGN_PUT_IN))
+                        "bar before it (@bars of the reading), and marked with the sign.  The barlines "
+                        "are drawn in the original, and the bar numbers the original prints add up with "
+                        "it", SIGN_PUT_IN))
+                    doubts[-1]["bars"] = [source]
                     continue
                 if notes or ticks is None or not (one.bar.line or count > 1 or empty or repeated):
                     whole.discard(line.page)
@@ -1188,8 +1189,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                         line.page, part, measure, KIND,
                         f"a bar-repeat sign: the original draws it in {where} (bar {number} as the "
                         f"original counts) and the reading held the bar empty; written out as the bar "
-                        f"before it (bar {source.get('number')} of the reading), and marked with the sign",
-                        SIGN_WRITTEN))
+                        "before it (@bars of the reading), and marked with the sign", SIGN_WRITTEN))
+                    doubts[-1]["bars"] = [source]
                 continue
             if metre is None or ticks is None:
                 continue
@@ -1388,8 +1389,11 @@ def _one_bar_sign(placed: Placed, classes: Mapping[ruled.Key, str]) -> bool:
         return False
     if any(classes.get(g.key, "").startswith(("note", "rest", "mRest", "multiRpt")) for g in bar.glyphs):
         return False
-    return any(classes.get(g.key, "").startswith("mRpt") and bar.x0 < g.x and g.right < bar.x1
-               and abs(g.y - line.y) <= 2.5 * line.space for g in bar.glyphs)
+    signs = sorted(g.x for g in bar.glyphs if classes.get(g.key, "").startswith("mRpt")
+                   and bar.x0 < g.x and g.right < bar.x1 and abs(g.y - line.y) <= 2.5 * line.space)
+    # One sign: several apart are beat repeats, which the detector boxes as the
+    # same class (NOTES, "Bar-repeat signs") and which do not repeat the bar.
+    return bool(signs) and signs[-1] - signs[0] <= 1.5 * line.space
 
 
 def _bar_before(part: ET.Element, measures: Sequence[ET.Element], before: int) -> ET.Element | None:

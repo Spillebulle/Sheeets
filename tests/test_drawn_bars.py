@@ -544,6 +544,9 @@ def test_a_bar_repeat_sign_the_file_has_no_bar_for_is_put_in_written_out_as_the_
     assert now[5].find("attributes/measure-style/measure-repeat").get("type") == "stop"
     assert written.put_in == [(2, 3, 1)] and len(said(written, drawn_bars.SIGN_PUT_IN)) == 3
     assert 1 in written.whole
+    # each names the bar it repeats by its number as the file now stands
+    assert [d["detail"].split("written out as the bar before it (")[1][:6]
+            for d in said(written, drawn_bars.SIGN_PUT_IN)] == ["bar 2 ", "bar 3 ", "bar 4 "]
 
 
 def test_a_bar_repeat_sign_the_file_holds_as_an_empty_bar_is_written_out_and_its_doubt_answered():
@@ -574,6 +577,26 @@ def test_a_bar_repeat_sign_the_file_holds_as_an_empty_bar_is_written_out_and_its
                    detail="nothing was read in this bar")
     drawn_bars.settle([unread], written)
     assert unread.resolved == drawn_bars.SIGN_WRITTEN
+
+
+def test_a_bar_of_several_repeat_signs_apart_is_not_written_out():
+    """Beat repeats: the detector boxes a beat's slash as the same class as a
+    bar's sign (NOTES, "Bar-repeat signs": 16 of 30 such bars), and four of
+    them across a bar do not play the bar before.  Every sign bar written on
+    the finding side and the owner's parts in round 10 held one sign."""
+    page = Page()
+    page.line(0, [4, 4, 0, 4], first=(4, 4), unread=(2,))
+    page.line(1, [4], number=5)
+    page.line(2, [4], number=6)
+    y = TOP
+    for k in range(4):
+        x = LEFT + 2 * WIDE + 40 + 60 * k
+        page.glyph("Music", SIGN, x, y, 56.0, 20.0)
+        page.boxes.append(("mRpt", [x, y - 15, x + 20, y + 15]))
+    tree = score([FOUR, FOUR, FOUR], [FOUR], [FOUR])
+    written = write(page, tree)
+    assert len(measures(tree)) == 5 and not written.put_in
+    assert [d["kind"] for d in written.doubts] == ["missing-bars"]
 
 
 def test_a_bar_repeat_sign_after_a_bar_of_rest_is_said_and_not_written():
