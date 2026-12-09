@@ -16591,3 +16591,18 @@ engraved sets cannot show more: their pages have none of the faults these
 rounds fixed (drawn multi-bar rests, missing line breaks, dropped repeat
 signs and lines, rehearsal marks), so on them the rounds can only prove
 they did no harm, which they did not.
+
+## The library opening, 2026-12-09 (0.7.0 and after)
+
+The owner: "the library takes quite some time just to load all the pieces". Two halves, measured apart.
+
+- **The server's list** (`GET /api/pieces`, 173 pieces): 1.2 s on pancake. `describe_piece` ran five queries and
+  opened four connections a piece, and `versions` and `jobs` had no index on `piece_id`, so two of the five read the
+  whole table. Now `describe_pieces` asks one query per kind over all pieces in one connection, with indexes
+  `versions_piece` and `jobs_piece`: 1,064 -> 31 ms on a made library of 173 pieces (3 versions, 8 jobs, 20 markings
+  each) on this PC; live on pancake after 0.7.0's deploy 1.2 s -> 0.10 s.
+- **The tablet drawing the rows**: with the list already in memory, opening the library still took 1.06-1.22 s on the
+  owner's tablet (1.38 s after a restart). A CPU profile put it in Svelte's attribute and prop work and the Lucide
+  icons: 171 rows of nine icons. Rows are now drawn 24 first and 12 at a time in idle callbacks: a full screen in
+  177-184 ms (873 ms after a restart, which includes the fetch), every row by about 1.8 s. A list kept from the last
+  opening in this session is shown at once while a fresh one is fetched.
