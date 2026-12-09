@@ -557,6 +557,168 @@ def test_a_character_seen_too_seldom_to_vote_on_takes_the_name_its_font_gives_it
                            ("C059-Italic", 54): "number"}
 
 
+# ------------------------------------- characters with no single name (round 9)
+
+CROSS = 450
+HALF_BAR = [("G4", "half", {}), (None, "quarter", {}), (None, "quarter", {})]
+
+
+def _cross(p, x, y, name, box):
+    """A cross head on a stem going up, boxed by the detector as `box`."""
+    at = y - height(name) * SPACE / 2
+    p.glyph(MUSIC, CROSS, x, at)
+    p.boxes.append((box, [x, at - 7, x + 16, at + 7]))
+    p.layer.strokes.append(vector.Stroke(x + 15, at - 3.2 * SPACE, x + 15, at, 1.0))
+
+
+def crosses(p, x, y):
+    for k, name in enumerate(("G4", "A4", "B4", "C5")):
+        _cross(p, x + 50 * k, y, name, "note_quarter")
+
+
+def cross_half(p, x, y):
+    _cross(p, x, y, "G4", "note_half")
+    p.rested(x + 70, y)
+    p.rested(x + 120, y)
+
+
+def cross_two(p, x, y):
+    """Two cross heads and a quarter rest: a half and a quarter either way round."""
+    _cross(p, x, y, "G4", "note_half")
+    _cross(p, x + 60, y, "A4", "note_quarter")
+    p.rested(x + 120, y)
+
+
+def _crossed(third=cross_half):
+    out = Drawn()
+    out.staff_of(crosses, cross_half, third)
+    out.staff_of(known, known, known)
+    out.staff_of(mixed, mixed, fours)
+    return out
+
+
+def test_a_head_drawn_alike_for_a_half_and_a_quarter_takes_the_value_that_fills_the_bar():
+    """A notation program draws one cross head for half notes and quarters;
+    on a timpani part the detector called it half 38 times, quarter 17 and
+    eighth 16, so it had no name and 18 bars were never held against the
+    drawing.  Each sighting is now the value with which its bar fills the
+    metre, where only one way of choosing does: on that part 4 more bars
+    agree and 11 differ, each a half the reading has where a quarter is
+    drawn (2026-12-09)."""
+    page = _crossed()
+    signs = confirm.learn({1: page.layer}, {1: page.boxes})
+    assert signs.names[(MUSIC, CROSS)] == "either"
+    assert signs.kinds[(MUSIC, CROSS)] == frozenset({"black", "half"})
+    tree = score(FOURS, HALF_BAR, HALF_BAR, KNOWN, KNOWN, KNOWN, MIXED, MIXED, FOURS)
+    assert [v.what for v in held(page, tree)] == [confirm.AGREES] * 9
+    wrong = [("G4", "quarter", {}), (None, "quarter", {}), (None, "half", {})]
+    tree = score(FOURS, wrong, HALF_BAR, KNOWN, KNOWN, KNOWN, MIXED, MIXED, FOURS)
+    found = held(page, tree)
+    assert found[1].what == confirm.DIFFERS and "draws a half" in found[1].why[0]
+
+
+def test_a_head_of_two_values_that_fills_the_bar_two_ways_is_not_checked():
+    """A half and a quarter, or a quarter and a half: the metre cannot say."""
+    page = _crossed(cross_two)
+    two = [("G4", "half", {}), ("A4", "quarter", {}), (None, "quarter", {})]
+    found = held(page, score(FOURS, HALF_BAR, two, KNOWN, KNOWN, KNOWN, MIXED, MIXED, FOURS))
+    assert found[2].what == confirm.UNCHECKED and found[2].why == [confirm.TWO_VALUES]
+    assert found[1].what == confirm.AGREES
+
+
+def test_a_sign_with_no_name_the_detector_called_something_else_stops_only_its_own_bar(page):
+    """Before, one nameless character before a bar's notes made the clef
+    unknown for the rest of its line; 265 bars of the owner's backup said
+    "the clef is not certain", most after a roll's strokes, a multi-bar
+    rest's sign or a slash head.  What the detector boxed as another sort
+    of sign, or what stands in copies one over another, is no clef."""
+    page.glyph(MUSIC, 998, LEFT + WIDE + 20, TOP)
+    page.boxes.append(("flag", [LEFT + WIDE + 18, TOP - 8, LEFT + WIDE + 40, TOP + 8]))
+    found = held(page, file())
+    assert [v.what for v in found[:3]] == [confirm.AGREES, confirm.UNCHECKED, confirm.AGREES]
+    page = Drawn()
+    page.staff_of(mixed, fours, known)
+    page.staff_of(known, known, known)
+    page.staff_of(mixed, mixed, fours)
+    for k in range(3):                      # three strokes one over another, never boxed
+        page.glyph(MUSIC, 997, LEFT + WIDE + 20, TOP - SPACE + 1.5 * k * SPACE / 2)
+    found = held(page, file())
+    assert [v.what for v in found[:3]] == [confirm.AGREES, confirm.UNCHECKED, confirm.AGREES]
+
+
+def test_a_standard_music_font_s_character_seen_too_seldom_takes_the_name_its_code_has():
+    """Finale's newer Maestro, Bravura and Leland follow the standard layout
+    (SMuFL).  A treble clef, a quarter rest and naturals seen once or twice
+    stopped 20 bars of five Finale parts.  Taken only in a font whose named
+    characters the layout already names alike, and only where the detector
+    boxed the character once as that sort (a stroke of a roll excepted: it
+    has no word for one)."""
+    from collections import Counter
+    from types import SimpleNamespace
+
+    def mark(font, code):
+        return vector.Glyph(font, code, 0.0, 0.0, 20.0, 5.0)
+
+    fin, other = "FinaleMaestro", "OpusSpecialStd"
+    codes = (0xE050, 0xE4E5, 0xE261, 0xE222, 0xE4E4)
+    layer = SimpleNamespace(marks=[mark(fin, c) for c in codes] + [mark(other, 0xE4E5)])
+    signs = confirm.Signs(
+        names={(fin, 0xE0A4): "black", (fin, 0xE262): "accid_sharp", (fin, 0xE4E6): "rest_eighth",
+               (other, 0xE0A4): "flag", (other, 0xE262): "dot", (other, 0xE4E6): "black"},
+        boxed={(fin, 0xE050): Counter(clef_G2=2), (fin, 0xE4E5): Counter(rest_quarter=1),
+               (fin, 0xE261): Counter(accid_natural=3, accid_sharp=3), (fin, 0xE4E4): Counter(),
+               (other, 0xE4E5): Counter(rest_quarter=1)})
+    confirm._smufl({1: layer}, signs)
+    assert signs.names[(fin, 0xE050)] == "clef_G2" and signs.names[(fin, 0xE4E5)] == "rest_quarter"
+    assert signs.names[(fin, 0xE261)] == "accid_natural"
+    assert signs.names[(fin, 0xE222)] == "stroke" and signs.strokes[(fin, 0xE222)] == 3
+    assert (fin, 0xE4E4) not in signs.names            # never boxed
+    assert (other, 0xE4E5) not in signs.names          # a font that does not follow the layout
+
+
+def test_a_tempo_mark_over_the_staff_is_text_and_a_number_alone_is_not():
+    """"q = 108", its note in one font and its number in another, stood half
+    a space over the staff and stopped three bars of a timpani part."""
+    from types import SimpleNamespace
+
+    def mark(font, char, x, size=30.0, y=100.0):
+        return vector.Glyph(font, ord(char), x, y, size, x + 0.5 * size)
+
+    tempo = [mark("OpusTextStd", "q", 0), mark("Arial", "=", 22), mark("Arial", "1", 44),
+             mark("Arial", "0", 59), mark("Arial", "8", 74)]
+    alone = mark("Arial", "3", 300)
+    layer = SimpleNamespace(marks=tempo + [alone])
+    signs = confirm.Signs(fonts={"Opus"})
+    assert all(confirm._in_text(m, layer, signs) for m in tempo)
+    assert not confirm._in_text(alone, layer, signs)
+
+
+def test_a_natural_boxed_inside_a_key_signature_is_still_the_natural_its_own_boxes_say(page):
+    """A signature's box holds the naturals that cancel the old key: a
+    natural boxed 8 times as one and 3 times inside a signature of flats had
+    no name and stopped 10 bars of a part."""
+    for k in range(11):
+        x, y = LEFT + 60 * k, TOP + 4 * DOWN
+        page.glyph(MUSIC, 600, x, y)
+        page.boxes.append(("accid_natural" if k < 8 else "keySig_2f", [x - 2, y - 12, x + 12, y + 12]))
+    assert confirm.learn({1: page.layer}, {1: page.boxes}).names[(MUSIC, 600)] == "accid_natural"
+
+
+def test_a_character_that_is_always_a_link_of_a_chain_of_its_copies_is_a_line():
+    """A glissando's wavy line drawn as a row of one short wave stopped 15
+    bars of a percussion part.  Copies set apart are not a line, nor digits."""
+    from types import SimpleNamespace
+
+    def mark(code, x, y=100.0, wide=6.0):
+        return vector.Glyph("Opus", code, x, y, 40.0, x + wide)
+
+    wave = [mark(126, 100 + 6 * k, 100 + 2 * k) for k in range(8)]
+    apart = [mark(127, 100 + 40 * k) for k in range(5)]
+    ones = [mark(ord("1"), 100 + 6 * k, 300) for k in range(4)]
+    signs = confirm.Signs()
+    confirm._chains({1: SimpleNamespace(marks=wave + apart + ones)}, signs)
+    assert signs.names == {("Opus", 126): "harmless"}
+
 
 # ------------------------------------------------------- tuplets in `lay`
 
