@@ -546,6 +546,36 @@ def test_a_bar_repeat_sign_the_file_has_no_bar_for_is_put_in_written_out_as_the_
     assert 1 in written.whole
 
 
+def test_a_bar_repeat_sign_the_file_holds_as_an_empty_bar_is_written_out_and_its_doubt_answered():
+    """The same pages hold signs the first engine gave a bar and nothing in
+    it (a `<forward>`, with a `repeat-sign-unread` doubt offering the bar
+    before): on one finding piece five of them beside the two it dropped.
+    `repeat_signs.fill` writes such a bar out where Audiveris read the sign;
+    the drawing's sign is that witness here.  A run the file closed on the
+    bar goes on through it."""
+    page = Page()
+    page.line(0, [4, 4, 0, 0, 0], first=(4, 4))
+    page.line(1, [4], number=6)
+    page.line(2, [4], number=7)
+    for k in (2, 3, 4):
+        _signed(page, 0, k)
+    empty = "<forward><duration>16</duration></forward>"
+    stop = '<attributes><measure-style><measure-repeat type="stop"/></measure-style></attributes>'
+    tree = score([FOUR, note("half") * 2, empty, stop + empty, empty], [FOUR], [FOUR])
+    written = write(page, tree)
+    now = measures(tree)
+    assert len(now) == 7 and not written.put_in
+    assert values(now[2]) == values(now[3]) == values(now[4]) == ["half", "half"]
+    assert now[2].find("attributes/measure-style/measure-repeat").get("type") == "start"
+    assert now[3].find("attributes/measure-style") is None
+    assert now[5].find("attributes/measure-style/measure-repeat").get("type") == "stop"
+    assert written.signed == {2, 3, 4} and len(said(written, drawn_bars.SIGN_WRITTEN)) == 3
+    unread = Doubt(page=1, part="P1", staff=1, measure=3, number="4", kind="repeat-sign-unread",
+                   detail="nothing was read in this bar")
+    drawn_bars.settle([unread], written)
+    assert unread.resolved == drawn_bars.SIGN_WRITTEN
+
+
 def test_a_bar_repeat_sign_after_a_bar_of_rest_is_said_and_not_written():
     """`repeat_signs.fill` writes out only a bar that holds a note, and so
     does this: a sign after a rest is not one the tests ever saw."""

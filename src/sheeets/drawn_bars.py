@@ -48,6 +48,7 @@ KIND = frame.KIND
 COUNTED = "rest count written as the original draws it"
 PUT_IN = "put in as the original draws it"
 SIGN_PUT_IN = "put in as the original draws it: a bar-repeat sign, written out as the bar before"
+SIGN_WRITTEN = "written out as the bar before: the original draws a bar-repeat sign in it"
 CUT = "cut where the original draws the barline"
 TIMED = "time signature written as the original draws it"
 VALUED = "written at the printed note values"
@@ -90,7 +91,7 @@ class Written:
     them where the metre drawn is known at every bar, `silent` the measures
     (as they now stand) the page draws with no note in them, `repeated` those
     under a sign that repeats several bars which hold nothing or the very bar
-    they repeat."""
+    they repeat, `signed` those that hold a one-bar sign written out here."""
 
     doubts: list[dict] = field(default_factory=list)
     put_in: list[tuple[int, int, int]] = field(default_factory=list)
@@ -99,6 +100,7 @@ class Written:
     silent: set[int] = field(default_factory=set)
     repeated: set[int] = field(default_factory=set)
     named: set[int] = field(default_factory=set)
+    signed: set[int] = field(default_factory=set)
 
 
 def _middle(box: Sequence[float]) -> tuple[float, float]:
@@ -1174,6 +1176,21 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                 whole.discard(line.page)
                 unsaid.add(line.page)
                 continue
+            if not notes and not rests and not one.bar.metre and not measure.findall("note") \
+                    and _one_bar_sign(one, classes):
+                # The first engine wrote the bar and nothing in it: the sign
+                # its detector saw and its reading set aside.
+                source = _bar_before(part, measures, index)
+                if source is not None:
+                    repeat_signs._copy_bar(measure, source)
+                    signed.add(id(measure))
+                    doubts.append(_bar_fields(
+                        line.page, part, measure, KIND,
+                        f"a bar-repeat sign: the original draws it in {where} (bar {number} as the "
+                        f"original counts) and the reading held the bar empty; written out as the bar "
+                        f"before it (bar {source.get('number')} of the reading), and marked with the sign",
+                        SIGN_WRITTEN))
+                continue
             if metre is None or ticks is None:
                 continue
             if empty and _silent(measure):
@@ -1258,7 +1275,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     named = {span.page for span in spans if span.page in layers and span.page not in unsaid
              and any(line.page == span.page for line in lines)} - whole
     return Written(doubts, sorted(put_in + taken_out), whole, timed, {at[id(m)] for m in silent}, repeated,
-                   named)
+                   named, {at[id(m)] for m in now if id(m) in signed})
 
 
 def _plays(measure: ET.Element) -> list[tuple]:
@@ -1315,6 +1332,8 @@ def settle(doubts: Sequence, written: Written) -> None:
             doubt.resolved = "the reading's time signatures are the ones the original draws"
         elif doubt.measure in written.silent and doubt.kind == "repeat-sign-unread":
             doubt.resolved = "what the original draws in this bar is written"
+        elif doubt.measure in written.signed and doubt.kind == "repeat-sign-unread":
+            doubt.resolved = SIGN_WRITTEN
         elif doubt.measure in written.silent and doubt.kind == "two-bar-repeat" and any(
                 fields["kind"] == REPEAT for fields in written.doubts):
             doubt.resolved = "the sign is marked over every bar it is drawn over"
@@ -1406,6 +1425,14 @@ def _mark_signs(part: ET.Element, signed: set[int]) -> None:
         kinds = [node.get("type") for node in measure.findall("attributes/measure-style/measure-repeat")]
         mine = id(measure) in signed
         if mine:
+            # A run the file had closed here goes on through this bar.
+            for attributes in measure.findall("attributes"):
+                for style in attributes.findall("measure-style"):
+                    for node in style.findall("measure-repeat"):
+                        if node.get("type") == "stop":
+                            style.remove(node)
+                    if not len(style):
+                        attributes.remove(style)
             if not inside:
                 style = ET.SubElement(repeat_signs._style(measure), "measure-style")
                 ET.SubElement(style, "measure-repeat", type="start").text = "1"
