@@ -76,6 +76,7 @@ class Placed:
     cut: int = 0
     tokens: list[dict] = field(default_factory=list)
     before: int = 0                        # the file's bar it stands before, where it has none
+    alone: bool = False                    # on a line the file holds nothing of (`_nothing_read`)
 
 
 @dataclass
@@ -341,9 +342,10 @@ def place(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
         if len(held) == 1 < len(mine):
             groups = _by_where(printed, bars, mine, classes)
             if groups is not None:
-                out += [(line, _give(line, k, group, bars, classes)
+                page = [(line, _give(line, k, group, bars, classes)
                          if group and line.checked else None)
                         for k, (line, group) in enumerate(zip(mine, groups))]
+                out += _nothing_read(page, parts[0], span, printed, bars)
                 continue
         on = [_line_of([t for i in group for t in bars.get(i) or ()], mine) for group in held]
         if len(held) == len(mine):         # a line with nothing seen on it is in its place
@@ -352,11 +354,60 @@ def place(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
         if known != sorted(set(known)):
             out += [(line, None) for line in mine]
             continue
+        page = []
         for k, line in enumerate(mine):
             group = held[on.index(k)] if k in on else None
-            out.append((line, _give(line, k, group, bars, classes)
-                        if group and line.checked else None))
+            page.append((line, _give(line, k, group, bars, classes)
+                         if group and line.checked else None))
+        out += _nothing_read(page, parts[0], span, printed, bars)
     return out
+
+
+def _nothing_read(page: list[tuple[ruled.Line, list[Placed] | None]], part: ET.Element, span,
+                  printed: Sequence[int], bars: Mapping[int, Sequence[dict]]
+                  ) -> list[tuple[ruled.Line, list[Placed] | None]]:
+    """A drawn line the first engine read nothing on, given its place: every
+    printed bar of it a bar the file has none for (`Placed.alone`), standing
+    before the first bar of the line after.
+
+    Copisteria drops a whole staff now and then, and the ones it dropped on
+    the finding side are lines of rests: a rest of 5 bars alone at the head
+    of a page (the owner's third part, page 5, and its copy in the backup:
+    every bar after it five low, the page's 60 measures not lined up), a bar
+    of one note between rests of 7 and 8, a rest of 2 and a bar of slashes
+    (another work).  Only where the line's count is proved by the printed
+    numbers (`checked`), no bar of the file stands on it, and the lines either
+    side of it are given (or it is first or last on its page) with no bar of
+    the file between them that the line before does not account for.  What
+    each printed bar then gets is `as_printed`'s, as for any bar the file has
+    none for: a rest is put in with its count, a bar of notes is named in its
+    place and nothing is invented."""
+    lines = [line for line, _placed in page]
+    measures = part.findall("measure")
+    end = span.first_measure + span.measures
+    for k, (line, placed) in enumerate(page):
+        if placed is not None or not line.checked or not line.bars \
+                or any(bar.count is None for bar in line.bars):
+            continue
+        if any(_line_of(bars.get(index) or (), lines) == k for index in printed):
+            continue
+        before = page[k - 1][1] if k else None
+        after = page[k + 1][1] if k + 1 < len(page) else None
+        if k and before is None or k + 1 < len(page) and after is None:
+            continue
+        # The last bar of the line before, and every bar of the file its rest covers.
+        low = span.first_measure - 1
+        if before is not None:
+            last = max((p.index for p in before if p.index is not None), default=None)
+            if last is None:
+                continue
+            low = last + int(measures[last].findtext("attributes/measure-style/multiple-rest") or 1) - 1
+        high = end if after is None else after[0].index if after[0].index is not None else after[0].before
+        # (Not before the file's first bar, which holds its divisions and clef.)
+        if high != low + 1 or high == 0 or any(low < index < high for index in printed):
+            continue
+        page[k] = (line, [Placed(line, bar, line.page, k, before=high, alone=True) for bar in line.bars])
+    return page
 
 
 # --------------------------------------------------------------- writing a bar
@@ -987,12 +1038,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                     mark(fresh_bar)
                     if metre:
                         want[id(fresh_bar)] = metre
-                    if k == 0 and one.before < len(measures):    # the line's break moves to it
-                        for at, node in enumerate(measures[one.before].findall("print")):
-                            measures[one.before].remove(node)
-                            fresh_bar.insert(at, node)
-                        _marks_to_head(measures[one.before], fresh_bar, line, placed,
-                                       layers.get(line.page))
+                    if k == 0:                  # the line's break moves to it
+                        _line_head(measures, one, fresh_bar, placed, layers)
                     put([fresh_bar], one.before)
                     of_bar[id(one.bar)] = fresh_bar
                     signed.add(id(fresh_bar))
@@ -1028,12 +1075,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                         want[id(measure)] = metre
                 if one.bar.metre:
                     shown.add(id(fresh[0]))
-                if k == 0 and one.before < len(measures):    # the line's break moves to it
-                    for at, node in enumerate(measures[one.before].findall("print")):
-                        measures[one.before].remove(node)
-                        fresh[0].insert(at, node)
-                    _marks_to_head(measures[one.before], fresh[0], line, placed,
-                                   layers.get(line.page))
+                if k == 0:                      # the line's break moves to it
+                    _line_head(measures, one, fresh[0], placed, layers)
                 put(fresh, one.before)
                 of_bar[id(one.bar)] = fresh[0]
                 short[id(fresh[0])] = fresh
@@ -1045,7 +1088,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                         "put in.  The barlines"
                         + (", the thick line and the number over it" if count > 1 else "")
                         + " are drawn in the original, and the bar numbers the original prints add up "
-                          "with it", PUT_IN))
+                          "with it"
+                        + ("; no bar of the reading stands on this line" if one.alone else ""), PUT_IN))
                 continue
             measure = measures[index]
             if not one.cut and _no_repeat(measure, one, layers[line.page], classes):
@@ -1286,6 +1330,30 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
              and any(line.page == span.page for line in lines)} - whole
     return Written(doubts, sorted(put_in + taken_out), whole, timed, {at[id(m)] for m in silent}, repeated,
                    named, {at[id(m)] for m in now if id(m) in signed})
+
+
+def _line_head(measures: Sequence[ET.Element], one: Placed, fresh: ET.Element,
+               placed: Sequence[Placed], layers: Mapping[int, vector.Layer]) -> None:
+    """The first printed bar of a line, put in: it takes the line's break.
+    On a line the file holds nothing of (`Placed.alone`) the bar it stands
+    before opens the next line or page and keeps a break of its own; the
+    first line of a page takes the page's break from it."""
+    after = measures[one.before] if one.before < len(measures) else None
+    if not one.alone:
+        if after is not None:
+            for at, node in enumerate(after.findall("print")):
+                after.remove(node)
+                fresh.insert(at, node)
+            _marks_to_head(after, fresh, one.line, placed, layers.get(one.line.page))
+        return
+    if one.row == 0 and after is not None:
+        for at, node in enumerate(after.findall("print")):
+            after.remove(node)
+            fresh.insert(at, node)
+    if fresh.find("print") is None:
+        fresh.insert(0, ET.Element("print", {"new-system": "yes"}))
+    if after is not None and after.find("print") is None:
+        after.insert(0, ET.Element("print", {"new-system": "yes"}))
 
 
 def _plays(measure: ET.Element) -> list[tuple]:

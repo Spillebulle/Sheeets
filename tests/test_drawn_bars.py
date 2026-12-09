@@ -246,6 +246,58 @@ def test_a_rest_the_file_has_no_bar_for_is_put_in_and_the_line_break_moves_to_it
     assert len(said(written, drawn_bars.PUT_IN)) == 1
 
 
+def test_a_line_of_rest_the_first_engine_read_nothing_on_is_put_in_as_a_line_of_its_own():
+    """Copisteria dropped the whole staff of a line holding only a rest of 5
+    bars, at the head of a page of the owner's third part (and its copy in the
+    backup, campaign round 12): every bar after it five low, and the 60
+    measures of the page not lined up with the drawing.  The line's count is
+    proved by the numbers printed either side, nothing of the file stands on
+    it, and the lines either side are given: the rest goes in with its count,
+    a line of its own."""
+    page = Page()
+    page.line(0, [4, 4], first=(4, 4))
+    page.line(1, [("thick", 5)], number=3, unread=(0,))
+    page.line(2, [4], number=8)
+    tree = score([FOUR, FOUR], [FOUR])
+    written = write(page, tree)
+    now = measures(tree)
+    assert [m.get("number") for m in now] == [str(k) for k in range(1, 9)]
+    assert written.put_in == [(2, 5, 1)]
+    assert now[2].findtext("attributes/measure-style/multiple-rest") == "5"
+    assert _breaks(tree) == [2, 7]
+    (doubt,) = said(written, drawn_bars.PUT_IN)
+    assert "no bar of the reading stands on this line" in doubt["detail"] and written.whole == {1}
+
+
+def test_a_line_the_first_engine_read_nothing_on_has_its_rests_put_in_and_its_notes_named():
+    """Another work dropped a line of a bar of one note between rests of 7 and
+    8: the rests are what the page prints and go in, the bar of notes nobody
+    read is named in its place and not invented."""
+    page = Page()
+    page.line(0, [4, 4], first=(4, 4))
+    page.line(1, [("thick", 3), 4], number=3, unread=(0, 1))
+    page.line(2, [4], number=7)
+    tree = score([FOUR, FOUR], [FOUR])
+    written = write(page, tree)
+    now = measures(tree)
+    assert len(now) == 6 and written.put_in == [(2, 3, 1)]
+    assert now[2].findtext("attributes/measure-style/multiple-rest") == "3"
+    assert _breaks(tree) == [2, 5]
+    (missing,) = [d for d in written.doubts if d["kind"] == "missing-bars"]
+    assert "bar 6 as the original counts" in missing["detail"] and not missing["resolved"]
+
+
+def test_a_line_nothing_was_read_on_is_left_where_the_lines_beside_it_are_not_given():
+    """Where the bars round it are not certain, neither is where it goes."""
+    page = Page()
+    page.line(0, [4], first=(4, 4))
+    page.line(1, [("thick", 5)], number=2, unread=(0,))
+    page.line(2, [4], number=7)
+    tree = score([FOUR, rest()], [FOUR])         # a bar the drawing does not hold: line 0 is not given
+    written = write(page, tree)
+    assert len(measures(tree)) == 3 and not written.put_in
+
+
 def test_a_rehearsal_mark_over_the_head_of_a_line_goes_to_the_bar_put_in_there():
     """The owner's second part: mark 26 is drawn over the head of a line whose
     first bar, a rest, the file lacked; it was put on the bar after, and

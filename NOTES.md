@@ -16015,3 +16015,187 @@ under it.
   `eng\r10` and `eng\r11` are older copies (04:12), so a photocopy compare
   between rounds compares the same files.  Round 10's photocopy figures
   were of those copies.
+
+## The reading campaign, round 12: a drawn line the first engine read nothing on (2026-12-09)
+
+**Triage.** What round 11 left on the finding side's drawn pieces (52) and
+the owner's eight parts, in measures not lined up with the drawing (round
+11's own scorer, `read-r11`), and the two faults round 11 saw that no count
+measures:
+
+| class | measures | works | a general rule? |
+|---|---|---|---|
+| more staves found than the file has lines | 268 | 6 | several causes (below) |
+| lines whose bar count the printed numbers do not prove | 139 | 12 | no one cause |
+| the treble clef with 15 over it | 81 (unchecked) | 1 (bk-089/090/091) | one work |
+| no music font learnt (bk-040) | 58 | 1 | outline matching |
+| "Ped." taken for an 8vb line | 24 (unchecked) | 2 (bk-030; bk-092/093) | the scorer's check, mostly |
+| two-bar repeat signs dropped | (in "bars differ") | 2 | the digit over them is wanted |
+| a clef the drawing shows that the reading lacks | 7 (6 with notes) | 5 pieces | almost none (below) |
+| rehearsal letters placed before bars are cut | 1 letter (bk-121 D) | 1 | not in any figure |
+
+*The missing clef at an instrument change.*  Counted with `confirm.read`
+over every lined-up bar of the 52 pieces and the 8 parts: the drawing's
+clef in force (`Printed.clef`, where certain) against the clef the reading
+has in force at that measure.  Only 7 measures differ (6 with notes):
+bk-055 162, bk-056 234, bk-112 50, bk-159 462 and 536 (380 holds no
+notes), bk-164 188.  The vibraphone bars 147-149 of bk-164 (the owner's
+third part) are not among them: the page itself prints no treble clef
+there.  The vibraphone enters at 144 under a double barline with a key
+signature of two flats and the percussion clef still in force, and line
+149 opens with the percussion clef and the two flats again; the treble
+clef first appears at 165.  The drawing reads it so ("an accidental under
+a percussion clef", 3 bars), and bk-060 page 2 prints a pitched line the
+same way (24 bars).  So the reading's unpitched notes there are what the
+page prints, and the class is 6 bars on 5 pieces: not taken.
+
+*More staves than the file has lines* is several causes: staves with no
+bars (an instrument legend, a cue line: bk-030, bk-163 p3-4, bk-164 p6,
+X2 p3-4), lines `place` could not give because their counts are not
+proved (bk-004 p3/p5, bk-044 p1), and drawn lines the first engine read
+nothing on at all.  Over every drawn line `place` gives no bars
+(`drawn_bars.place` on the r11 readings, each line asked whether any of
+the reading's bars stands on it):
+
+| what the line is | lines | printed bars |
+|---|---|---|
+| read, but its count not proved by the printed numbers | 60 | 473 |
+| read and proved, not given | 6 | 45 |
+| nothing read on it, a bar of notes on it | 17 | 158 |
+| nothing read on it, rests only | 1 (bk-164 p5 l1 = X3 p5 l1) | 5 |
+
+Most of the 17 are pages a later step rewrote, so the r11 file no longer
+lines up with the page's reading there; the lines genuinely dropped are
+bk-004 p3 l5, p4 l2 and p8.  The last two rows are one habit of
+Copisteria: it drops a whole staff, and the staves it dropped hold
+rests: a rest of 5 alone at the head of X3's page 5 (every bar after it
+five low, the page's 60 measures not lined up, every line head from 245 on
+wrong), a bar of one note between rests of 7 and 8 (bk-004 p3 l5), a rest
+of 2 and a bar of slashes (bk-004 p4 l2).  That was taken: it is the
+owner's own part, it is general by its cause (a staff with no heads on it
+is the one a staff detector misses, and a multi-bar rest alone on a line
+is common in orchestral and band percussion parts), and it is seen on two
+works.
+
+Target, stated in the ledger before the measurement: X3's rest of 5 put in
+(on bk-164 and op-3), measures not lined up there 68 -> at most 15, X3's
+line heads 39 -> at least 50 of 62; bk-004's two lines given their rests
+and each bar of notes named; finding side not lined up 685 -> at most 630;
+nothing that agreed does anything else; no piece farther from its last
+printed bar.
+
+**What was done** (`drawn_bars._nothing_read`, called at the end of
+`place` for each page).  A drawn line `place` gave no bars is given its
+place where
+
+*   its count is proved by the printed numbers (`Line.checked`) and every
+    bar's count is read;
+*   no bar of the reading stands on it (`_line_of`, the line most of a
+    bar's heads and rests stand on);
+*   the lines either side are given (or it is first or last on its page),
+    and no bar of the file lies between the last bar of the line before
+    (with the bars its rest covers) and the first of the line after;
+*   it is not before the file's first bar, which holds its divisions.
+
+Each printed bar is then one the file has none for (`Placed.alone`,
+`before` the first bar of the line after), and `as_printed` does with it
+what it does with any such bar: a rest is put in with its count, a bar of
+notes is named in its place by an open `missing-bars` doubt and nothing is
+invented.  Its first bar takes a line break of its own (`_line_head`): at
+the head of a page it takes the page's break and the bar after it keeps a
+new line; elsewhere the bar after keeps its own.
+
+Not done: a line whose neighbour is not given (bk-004 p4 l2, after a line
+whose counts the numbers do not prove), and the whole of bk-004 page 8,
+whose reading does not line up with its file at all.
+
+**Finding side** (52 drawn pieces read again from their cached pages,
+`read-r12`, snapshot 4fc1292; before is round 11's `read-r11`): 50 of the
+52 files and sidecars byte for byte round 11's; bk-004 and bk-164 changed.
+
+| | round 11 | round 12 |
+|---|---|---|
+| measures | 7,841 | 7,861 |
+| own scorer: agrees / differs / unchecked / not lined up | 6,403 / 41 / 712 / 685 | 6,457 / 41 / 723 / 640 |
+| own scorer: heads in agreeing bars | 14,820 of 15,263 | 14,961 of 15,404 |
+| frozen scorer: agrees / differs / unchecked / not lined up | 4,853 / 53 / 735 / 2,200 | 4,902 / 53 / 751 / 2,155 |
+| printed line heads at the reading's (own; frozen) | 577 of 819; 528 of 754 | 593 of 819; 544 of 754 |
+| open doubts | 1,181 | 1,175 |
+| failed pieces | 5 | 5 (the same) |
+
+bk-164: the rest of 5 put in as line 1 of page 5 (245-249); measures 406
+-> 411, agrees 301 -> 355, not lined up 68 -> 8, line heads 39 -> 55 of 62
+(every head of page 5 and 6 at its number now: 245 250 256 261 264 270 275
+284 294 302, 310 ... 365).  The measure count is now one over the printed
+410: page 7's heads are each one high (373 for 372 ...).  That bar was
+there before: in round 11 page 7's heads were 4 low with 5 bars missing.
+It is on page 6's last line (365: a rest of 2 and the vibraphone's bars),
+another fault, and the count moved nearer the printed last bar (4 short ->
+1 over).  bk-004: the rests of 7 and 8 of page 3 line 5 put in (223 -> 238
+measures), its bar 34 (one eighth note) named in place; its first note had
+been run by the first engine into the last bar of the line before, which
+already has a doubt saying it holds two printed bars as one.  bk-004's not
+lined up rose 139 -> 154: the 15 bars put in stand on a page the scorer
+does not line up (lines 1, 7-9 are not proved).  So the finding side's
+figure fell 685 -> 640 and **the target of 630 is not met**; the other
+targets are.
+
+Compared by place (each changed piece's measures paired by content with
+difflib, less id, number and print, a changed run one for one where both
+sides hold as many), **no measure that agreed does anything else** under
+either scorer: 49 not lined up -> agrees (own; 44 frozen), 11 -> unchecked
+(16), and the 20 bars put in (5 agree, 15 not lined up).  `compare` by bar
+number lists 9 (own) and 8 (frozen) "agreed and no longer do", all on
+bk-164 after the five bars put in; no piece's measures moved away from its
+last printed bar.
+
+**Owner's parts** (`owner-set\read-r12`): seven readings and sidecars byte
+for byte round 11's.  X3 (op-3) is bk-164's music and changed the same
+way: 406 -> 411 measures, agrees 3,787 -> 3,841 over the eight (own; 3,685
+-> 3,734 frozen), not lined up 125 -> 65, line heads 407 -> 423 of 470
+(X3 39 -> 55), fewer on none; by place nothing that agreed does anything
+else.  X3 has no proofread list; no part with one changed.
+
+**Engraved sets** (`eng\r12`, copies of round 11's caches, snapshot
+4fc1292, `percussion_compare --bars` against `eng\r11`), clean pages, as
+the server reads and with both engines: every reading byte for byte round
+11's (44 of 44 clean files in each dev45 copy, 38 of 38 in each h4), 0
+bars better, 0 worse (dev45 17,765 alone, 17,799 both, of 18,576; h4
+16,375 and 16,414 of 17,067; u-snare-07 fails as it did in round 11).  No
+benchmark page has a line its first engine read nothing on, so they guard
+against harm and measure nothing here.
+
+**Scans** (the 15-piece finding sample, `read-r12s`): all 15 files and
+sidecars byte for byte round 11's (`robust`: crashed 0, pages failed 0,
+missing-bars 20, bar-count 29, open doubts 1,057 over 31 pages).  No
+`Errno` or `STARVED` in any sidecar or log of the round.
+
+The doubt's wording was changed after the measurement (b336f17: "no bar of
+the reading stands on this line", where it said the reading had nothing of
+the line: on bk-004 a note of the line had been run into the bar before);
+bk-004, bk-164 and op-3 read again with it give byte for byte the same
+MusicXML.
+
+**Looked at** beside the page (the printed lines cropped from the PDF, the
+reading's bars listed): bk-164 page 5 lines 1-3 (and op-3, the same
+music): 245-249 the rest of 5 alone on its line, 250-252 the rest of 3,
+253 (half and quarter rest, a rolled quarter tied on), 254 (an eighth let
+ring, rests), 255 (a bar's rest under "To S. D."), 256 (a bar's rest under
+Q), 257 (half rest, four accented 32nds, rests), 258 (half rest, a rolled
+half under "Fast roll."); the line breaks at 245, 250 and 256 as printed.
+bk-004 page 3 line 5: bar 34 (one eighth note, rests: named by its open
+doubt), 35-41 the rest of 7, 42-49 the rest of 8, line 6 opening at 50.
+Every bar is the page's.  Seen there and not this class: the boxed
+rehearsal number 42 over bk-004's rest of 8 is not written, because
+rehearsal marks are placed before bars are put in, as bk-121's D (round
+11); and X3's page 6 last line holds one bar more than the page prints
+(367, an empty measure, a `<forward>`, at the vibraphone's entry, where
+the page draws its clef and key after the rest of 2), which
+puts page 7's heads one high.
+
+**Left.** The rehearsal marks over bars put in or cut (two works now:
+bk-121, bk-004); X3's empty bar at a change of instrument; lines whose
+counts the printed numbers do not prove (60 lines, 473 printed bars, the
+largest class left); the clef with 15 over it; "Ped." for an 8vb line;
+two-bar repeat signs dropped; the six rest-and-notes places with heads
+lost; bk-121 line 1's rest of 11 where the page prints 12.
