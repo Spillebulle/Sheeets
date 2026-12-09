@@ -16199,3 +16199,178 @@ counts the printed numbers do not prove (60 lines, 473 printed bars, the
 largest class left); the clef with 15 over it; "Ped." for an 8vb line;
 two-bar repeat signs dropped; the six rest-and-notes places with heads
 lost; bk-121 line 1's rest of 11 where the page prints 12.
+
+## The reading campaign, round 13: rehearsal marks lost or misplaced after the drawing placed them (2026-12-09)
+
+**Triage.** What round 12 left (finding side's 52 drawn pieces and the
+owner's eight parts, `read-r12`, round 12's own scorer), with the two
+classes no not-lined-up count can see counted another way:
+
+| class | at stake | works | a general rule? |
+|---|---|---|---|
+| lines whose bar count the printed numbers do not prove | 473 printed bars on 60 lines | 12 | no one cause found |
+| more staves found than the file has lines | 268 measures | 6 | several causes (round 12) |
+| the treble clef with 15 over it | 81 unchecked | 1 (bk-089/090/091) | one work |
+| no music font learnt (bk-040) | 58 | 1 | outline matching |
+| "Ped." taken for an 8vb line | 24 unchecked | 2 | the scorer's check, mostly |
+| an empty measure (a `<forward>` only) at an instrument entry | 1 bar (bk-164 367 = op-3) | 1 | no: see below |
+| **rehearsal marks the drawing finds, not on their bar in the file** | **51 marks of 1,001** | **16 pieces, 5 owner parts** | **yes: two steps' order and one wrong test** |
+
+*Empty measures.* Over the 52 pieces and 8 parts, 37 measures hold a
+`<forward>` and nothing else, on 10 works; nearly all stand under a
+two-bar repeat sign (marked since round 10) or carry a
+`repeat-sign-unread` doubt.  The one at an instrument entry with no sign
+is bk-164's (and op-3's) bar 367 alone: one place, not taken.
+
+*Rehearsal marks.* Counted from the sidecars: `drawn.place_rehearsal_marks`
+found 1,001 marks on the drawn pages and put 962 on a bar.  Of the 39 it
+did not, 13 stayed unwritten (open doubts) and 26 were written later by
+the PDF's own text (`staff_text`), at a bar it chose before
+`drawn_bars` put bars in or cut them: bk-121's D on 38, the bar of notes,
+where the page draws it over the rest of 11 that round 11 cut off (39).
+And of the 962 placed, 12 were then taken out again by
+`staff_text.letters_as_printed` as "this page does not print it" (bk-001
+18 and 32, bk-002 37 and 93, bk-058 D, bk-064 I, bk-153 37, bk-164 and
+op-3 R and BB, op-4 T); every one of them is a framed line of the page's
+own PDF text that the text step had not placed among its letters (R
+beside a tempo's words, boxed bar numbers at line heads).  Both are
+general by cause: any part with a rehearsal mark over a multi-bar rest
+the first engine dropped or ran into the bar before, and any framed mark
+the text step files as something else.  A player trusts a mark, so a
+missing one, or one a bar early, is a real fault, and no bar count can
+see it.  Counted in marks; the numbered ones (a boxed bar number) check
+themselves: they must stand on the bar of that number where the file's
+numbering is right.
+
+Target, stated in the ledger before the measurement: each mark drawn once
+on its page over a bar `drawn_bars` puts in or cuts on that bar (at least
+bk-121's D and bk-004's boxed 42, two works), the open "not written"
+doubt answered; the 12 marks taken out kept; numbered marks on their own
+bar not fewer on any piece; no other change in any MusicXML; nothing that
+agreed does anything else.
+
+**What was done.**
+
+*   `drawn_bars._marks_to_bars`, at the end of `as_printed`: for each
+    drawn page, each mark whose text is drawn once on the page is held
+    against that page's lines (`_bar_marked`: the nearest line it stands
+    over by no more than eight staff spaces, the bar whose left barline is
+    within two spaces and half the box of the mark's middle, or the line's
+    first bar at its head, as `drawn.bar_under`).  Where that printed bar
+    was given a bar made here (put in, or cut off the one before), the mark
+    goes on it, taken off the bar of the page it had been written on, if
+    that keeps the page's marks in their drawn order.  A resolved
+    `rehearsal-marks` doubt says which bar it was taken from;
+    `drawn_bars.settle` answers the open "not written" doubt that named it.
+*   `staff_text.letters_as_printed`: a mark the page's text holds as a
+    framed line of its own is printed, and is not taken out though the
+    text step did not place it.  It still moves a letter its text places
+    over another bar, and still takes out one the page's text does not
+    have at all (round 1's Y and Z on a page that ends at X).  Only what has
+    a mark's shape (`_mark_shaped`: a number, one capital, or one capital
+    two or three times): the first measurement (snapshot d21e9c2) kept a
+    boxed "BD" on bk-112, an instrument change in a frame that the drawing
+    takes for a mark and the text step used to take out; b5eed51 takes it
+    out again, and the figures below are b5eed51's.
+
+The first version of `_bar_marked` held a mark against every page's lines;
+a notation program sets its pages on one grid, so page 3's marks found
+page 1's bars (seen on the dev read of bk-004, before any measurement).
+Fixed, with a test.
+
+**Finding side** (52 drawn pieces read again from their cached pages,
+`read-r13b`, snapshot b5eed51; before is round 12's `read-r12`): 41 of
+the 52 files and sidecars are round 12's; the other 11 differ in
+rehearsal directions only (each file held against round 12's with every
+`<rehearsal>` direction taken out: the same, byte for byte).
+
+| piece | mark | round 12 | round 13 | how |
+|---|---|---|---|---|
+| bk-001 | 18, 32 | taken out | on 18, 32 | framed text |
+| bk-002 | 37, 93 | taken out | on 37, 93 | framed text |
+| bk-004 | 42 | not written | on the rest of 8 (file 110) | put in |
+| bk-044 | 97 | not written | on the rest of 4 (file 96, the file one low from 40) | put in |
+| bk-054 | R | on the G.P. bar | on the rest of 4 after it | cut |
+| bk-058 | D | taken out | on the rest of 14 (35) | framed text |
+| bk-064 | I | taken out | on the line's head (58, one low) | framed text |
+| bk-102 | J | on the 7/8 bar | on the rest of 6 after it | cut |
+| bk-121 | D | on 38 (notes) | on 39, the rest of 11 | cut |
+| bk-153 | 37 | taken out | on 37 | framed text |
+| bk-164 | R, BB | taken out | on 264, 373 (page 7 one high since round 12) | framed text |
+
+So 17 marks on 11 works (12 framed, 5 over bars made); numbered marks
+on their own bar 4 -> 6 (bk-001), 10 -> 12 (bk-002), 3 -> 4 (bk-153),
+fewer on none.  Of the 51 marks at stake the other 34 are left: marks
+the PDF's text wrote later and that stay where it put them, not checked
+one by one (op-4's U and W are right, the file 6 low there; bk-163's K
+and L, on two adjacent bars of an unproved line, are not), marks over
+lines `drawn_bars` does not give or over a bar the file lacks and only
+names (bk-004's 34), and pages that do not line up at all (bk-004 p8,
+bk-119's one-line page).
+
+| | round 12 | round 13 |
+|---|---|---|
+| measures | 7,861 | 7,861 |
+| own scorer: agrees / differs / unchecked / not lined up | 6,457 / 41 / 723 / 640 | the same, measure for measure |
+| frozen scorer: agrees / differs / unchecked / not lined up | 4,902 / 53 / 751 / 2,155 | the same, measure for measure |
+| printed line heads at the reading's (own; frozen) | 593 of 819; 544 of 754 | the same |
+| open doubts | 1,175 | 1,174 (bk-044's "not written" answered) |
+| failed pieces | 5 | 5 (the same) |
+
+`compare`: no measure changes verdict under either scorer, no piece moves
+from its last printed bar.  No bar moves at all, so no pairing by place
+was needed.
+
+**Owner's parts** (`owner-set\read-r13b`): six readings and sidecars
+round 12's.  op-3 (X3, bk-164's music) keeps R and BB as bk-164; op-4 (the
+timpani part) keeps T on the head of the line the page numbers 284 (the
+file's 278: it is 6 low there, as its other marks are).  Every verdict the
+same under both scorers (agrees 3,841 own, 3,734 frozen; not lined up
+65), line heads 423 of 470, fewer on none.  No bar a proofread lists
+changes: a mark is added to two bars of op-4 and op-3, the notes of none.
+
+**Engraved sets** (`eng\r13`, copies of round 12's caches, clean pages,
+as the server reads and with both engines, against `eng\r12`): read
+with d21e9c2 and again with b5eed51, every clean reading and sidecar byte
+for byte round 12's both times (44 of 44 in each dev45 copy, 38 of 38 in
+each h4), 0 bars better, 0 worse (dev45 17,765 alone, 17,799 both, of
+18,576; h4 16,375 and 16,414 of 17,067; u-snare-07 fails as before).  No
+benchmark page draws a mark over a bar `drawn_bars` makes, or a framed
+mark its text step would take out: they guard against harm and measure
+nothing here.
+
+**Scans** (the 15-piece finding sample, `read-r13bs`): all 15 files and
+sidecars byte for byte round 12's (`robust`: crashed 0, pages failed 0,
+missing-bars 20, bar-count 29, open doubts 1,057 over 31 pages).  No
+`Errno` or `STARVED` in any sidecar or log of the round.
+
+**Looked at** beside the page (each page rendered from the PDF, the
+reading's bars listed): bk-121 line 2 (35-38, then D over the rest of 11:
+on 39); bk-102 page 2 line 7 (111-113, J over the rest of 6 under 4/4: on
+the rest); bk-054 page 2 line 8 (181-185, the G.P. bar, R over the rest of
+4 in 3/4: on the rest, the file 7 low there as K and L are); bk-044 page 2
+line 6 (91-96, the boxed 97 over the rest of 4: on it, line 101 opening
+after); bk-004 page 3 line 5 (34 a bar of notes the file names, the rest
+of 7, the boxed 42 over the rest of 8: on the rest; 34 is not written, its
+bar is not in the file); bk-058 (D over the rest of 14 at a line head: on
+35); bk-001 (boxed 18 and 32 at line heads: on 18 and 32); bk-064 page 2
+(I at the head of line 3, after H's rest of 4 and a 2/4 bar); bk-164
+page 5 (R over line 264's head, under "Everyone back to parts": on 264);
+op-4 page 4 (T at the head of the third movement's first line).  Every
+mark is where the page draws it.  Seen there and not this class: bk-112's
+framed instrument changes ("BD", "timp.", "gl. sp.") beside circled
+rehearsal numbers, and bk-164 page 5's treble clef at the vibraphone
+entry on line 269.
+
+**Left.**  `drawn.rehearsal_marks` takes a framed instrument change
+("BD", "A2" on bk-112, bar 23 since before this round) for a mark: the
+same shape test belongs there, unmeasured.  Marks over lines `drawn_bars`
+does not give (bk-163's K and L on page 3's unproved line, written by the
+text at 179 and 180, two adjacent bars); a mark over a printed bar the
+file lacks and only names (bk-004's 34);
+bk-004 page 8 (not lined up at all); op-6's 568, bk-060's 78 and bk-112's
+BD (open doubts, other causes); the sidecar's `staff_text` items still
+list a moved mark at its old bar (evidence only).  And round 12's list:
+the unproved lines (473 printed bars), X3's empty bar 367, the clef with
+15 over it, "Ped." for an 8vb line, two-bar repeat signs, the six
+rest-and-notes places, bk-121 line 1's rest of 11 where 12 is printed.

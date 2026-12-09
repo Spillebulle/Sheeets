@@ -1081,7 +1081,7 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
         lost: list[str] = []
         offered: list[tuple[int, str]] = []
         replaced: list[tuple[int, str, str]] = []
-        moved = letters_as_printed(tree, span, placed, on)
+        moved = letters_as_printed(tree, span, placed, on, lines)
         # Nearest the staff first: that is the order an engraver stacks them in.
         placed.sort(key=lambda p: -p.printed.box[3] if p.above else p.printed.box[1])
         for item in placed:
@@ -1230,8 +1230,15 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
     return doubts, block
 
 
+def _mark_shaped(text: str) -> bool:
+    """A rehearsal mark's shape: a number, one capital letter, or one capital
+    letter two or three times (AA, BBB)."""
+    return text.isascii() and (text.isdigit() or text.isalpha() and text.isupper()
+                               and len(text) <= 3 and len(set(text)) == 1)
+
+
 def letters_as_printed(tree: ET.ElementTree, span, placed: Sequence[Placed],
-                       on: Sequence) -> list[str]:
+                       on: Sequence, lines: Sequence[Printed] = ()) -> list[str]:
     """Take out of a page's bars the rehearsal letters that are not where the
     PDF's own text has them, and say each: one the page does not print at
     all, and one printed over another bar (its right bar is then written like
@@ -1242,8 +1249,21 @@ def letters_as_printed(tree: ET.ElementTree, span, placed: Sequence[Placed],
     The letters read off the picture are a run closed over what was not
     read, and the first real part showed both ways that goes wrong against
     its own text: B two bars late, and Y and Z put on a page that ends at X.
+
+    A mark the page's text holds as a framed line of its own (`lines`) is
+    printed, though not placed among the page's letters, and stays where it
+    is: campaign round 13 (2026-12-09) found 12 marks the PDF's drawing had
+    put on their bars taken out here as "not printed" on 8 pieces of the
+    finding side and the owner's parts, every one of them a framed line of
+    the page's text (R beside a tempo's words, boxed bar numbers 18, 32, 37,
+    93, letters D, I, T, BB).  Only what has the shape of a mark: a
+    number, one capital letter, or one letter twice or thrice (AA).  A framed
+    instrument's name is not one: on the same pieces a boxed "BD" (bass drum)
+    the drawing had taken for a mark would have been kept.
     """
     printed = {p.printed.text.strip(): p for p in placed if p.kind == "rehearsal"}
+    boxed = {text for line in lines if line.boxed
+             for text in [line.text.strip()] if _mark_shaped(text)}
     if not printed or not on:
         return []
     part = on[0][0]
@@ -1259,6 +1279,8 @@ def letters_as_printed(tree: ET.ElementTree, span, placed: Sequence[Placed],
                 continue
             number = measure.get("number") or str(index + 1)
             mine = printed.get(letter)
+            if mine is None and letter in boxed:
+                continue          # printed in its frame; where, the text did not say
             if mine is None:
                 measure.remove(node)
                 said.append(f"{letter!r} taken out of bar {number} (this page does not "

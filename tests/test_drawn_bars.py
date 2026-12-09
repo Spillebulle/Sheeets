@@ -886,3 +886,102 @@ def test_a_bar_put_in_at_the_head_of_a_line_keeps_the_line_apart_from_the_one_be
     printed = witness.printed_bars(part, 0, 5)
     assert 2 not in printed
     assert drawn_bars._file_lines(part, printed) == [[0, 1], [3, 4]]
+
+
+MARKED = '<direction placement="above"><direction-type><rehearsal>{}</rehearsal></direction-type></direction>'
+
+
+def _mark(page, text, x, y):
+    """A boxed rehearsal mark drawn over the staff whose middle line is at
+    `y`, its middle at `x`."""
+    top = y - 2 * SPACE - 100       # clear of the bar number
+    page.layer.boxes.append(vector.Box(x - 15, top, x + 15, top + 30))
+    page.glyph("Text", ord(text), x - 6, top + 24, 24.0, 12.0)
+
+
+def test_a_rehearsal_mark_over_a_rest_cut_off_a_bar_of_notes_goes_to_the_rest():
+    """Campaign round 13 (2026-12-09): rehearsal D is drawn over a rest of 11
+    the first engine ran into the bar of notes before it.  The marks are
+    placed before the rest is cut off, so D went on the bar of notes, one
+    bar early, and the doubt that it had not been written was closed by the
+    PDF's text writing it there.  Put on the rest, where it is drawn."""
+    page = Page()
+    y = page.line(0, [4, 4, ("thick", 11), 4], first=(4, 4))
+    page.line(1, [4], number=15)
+    page.line(2, [4], number=16)
+    _run_together(page, 2)
+    _mark(page, "D", LEFT + 2 * WIDE, y)
+    tree = score([FOUR, MARKED.format("D") + FOUR + hidden_rest() + CLOSED, FOUR], [FOUR], [FOUR])
+    written = write(page, tree)
+    now = measures(tree)
+    assert [r.text for r in now[2].iter("rehearsal")] == ["D"]
+    assert not list(now[1].iter("rehearsal"))
+    (moved,) = said(written, drawn_bars.MARK_PUT)
+    assert moved["number"] == "3" and "written on bar 2" in moved["detail"]
+    assert written.marked == {(1, "D")}
+
+
+def test_a_rehearsal_mark_over_a_rest_put_in_inside_a_line_is_written_on_it():
+    """Campaign round 13: a boxed 42 is drawn over a rest of 8 the first
+    engine had no bar for, inside a line; the marks were placed before it
+    was put in, the mark had no bar under it and was not written.  Written
+    on the rest, and the doubt that said it was not is answered."""
+    page = Page()
+    page.line(0, [4, 4], first=(4, 4))
+    y = page.line(1, [4, ("thick", 3), 4], number=3, unread=(1,))
+    page.line(2, [4], number=8)
+    _mark(page, "F", LEFT + WIDE, y)
+    tree = score([FOUR, FOUR], [FOUR, FOUR], [FOUR])
+    written = write(page, tree)
+    now = measures(tree)
+    assert len(now) == 8 and now[3].findtext("attributes/measure-style/multiple-rest") == "3"
+    assert [r.text for r in now[3].iter("rehearsal")] == ["F"]
+    assert sum(1 for _ in tree.getroot().iter("rehearsal")) == 1
+    (put,) = said(written, drawn_bars.MARK_PUT)
+    assert "had not been written" in put["detail"]
+    lost = Doubt(kind="rehearsal-marks", page=1, detail="rehearsal mark(s) F are drawn on this page "
+                 "over a place the reading has no known bar for (a bar may be missing there); not written")
+    drawn_bars.settle([lost], written)
+    assert lost.resolved == drawn_bars.MARK_PUT
+
+
+def test_a_rehearsal_mark_drawn_twice_on_its_page_or_over_a_bar_the_file_had_is_not_moved():
+    """Only a mark whose text is drawn once on its page is placed here, and
+    only over a bar this step made: the others were placed before, by the
+    drawing (`drawn.place_rehearsal_marks`), on bars the file already had."""
+    page = Page()
+    page.line(0, [4, 4], first=(4, 4))
+    y = page.line(1, [4, ("thick", 3), 4], number=3, unread=(1,))
+    page.line(2, [4], number=8)
+    _mark(page, "B", LEFT + WIDE, y)
+    _mark(page, "B", LEFT + 2 * WIDE, y)
+    _mark(page, "C", LEFT + WIDE, y - DOWN)
+    tree = score([FOUR, MARKED.format("C") + FOUR], [FOUR, FOUR], [FOUR])
+    written = write(page, tree)
+    now = measures(tree)
+    assert len(now) == 8 and not said(written, drawn_bars.MARK_PUT)
+    assert [r.text for r in now[1].iter("rehearsal")] == ["C"]
+
+
+def test_a_rehearsal_mark_is_held_against_the_lines_of_its_own_page_only():
+    """A notation program sets every page on one grid, so a mark on one page
+    stands where a line of another page stands too.  The first version of
+    this step looked at every page's lines and, on a book of parts, put the
+    marks of page 3 on the bars of page 1 (seen on the dev read, before any
+    measurement); a mark is held against its own page's lines only."""
+    one, two = Page(), Page()
+    one.line(0, [4, 4], first=(4, 4))
+    one.line(1, [4, ("thick", 3), 4], number=3, unread=(1,))
+    one.line(2, [4], number=8)
+    two.line(0, [4, 4], number=9)
+    y = two.line(1, [4, 4], number=11)
+    _mark(two, "G", LEFT + WIDE, y)                # over a bar the file had, on page 2
+    tree = score([FOUR, FOUR], [FOUR, FOUR], [FOUR], [FOUR, FOUR], [MARKED.format("G") + FOUR, FOUR])
+    spans = [PageRead(page=1, first_measure=0, measures=5, parts=1),
+             PageRead(page=2, first_measure=5, measures=4, parts=1)]
+    written = drawn_bars.as_printed(tree, spans, {1: one.reading(), 2: two.reading()},
+                                    {1: one.layer, 2: two.layer}, {1: one.boxes, 2: two.boxes})
+    now = measures(tree)
+    assert len(now) == 12 and not said(written, drawn_bars.MARK_PUT)
+    assert [r.text for r in now[10].iter("rehearsal")] == ["G"]
+    assert not list(now[3].iter("rehearsal"))
