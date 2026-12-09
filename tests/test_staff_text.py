@@ -328,6 +328,20 @@ def test_a_rehearsal_mark_the_page_s_text_frames_where_no_bar_is_known_is_not_ta
     assert not any("'Z' taken out" in d["detail"] for d in doubts)
 
 
+def test_a_framed_instrument_name_taken_for_a_mark_is_still_taken_out():
+    """The measurement of round 13 found one piece where a boxed "BD" (bass
+    drum, an instrument change in a frame) had been taken for a mark by the
+    drawing; the text takes it out as before.  Only a number, one capital or
+    a doubled capital has the shape of a mark."""
+    tree = _file(extra={3: _letter("BD")})
+    tree, doubts, _b = _write([_line("A", 290, 190, bold=True, boxed=True),
+                               _line("BD", 290, 5000, bold=True, boxed=True)], tree=tree)
+    assert [d.findtext("direction-type/rehearsal") for _n, d in _directions(tree)] == ["A"]
+    assert any("'BD' taken out of bar 4" in d["detail"] for d in doubts)
+    assert [staff_text._mark_shaped(t) for t in ("18", "R", "BB", "BD", "A2", "a")] == [
+        True, True, True, False, False, False]
+
+
 def test_rehearsal_letters_are_left_alone_where_the_page_s_text_carries_none():
     """They may be drawn and not set as text: what was read off the picture
     stands."""

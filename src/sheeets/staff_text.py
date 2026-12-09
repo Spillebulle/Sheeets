@@ -1230,6 +1230,13 @@ def write(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, Mapping]
     return doubts, block
 
 
+def _mark_shaped(text: str) -> bool:
+    """A rehearsal mark's shape: a number, one capital letter, or one capital
+    letter two or three times (AA, BBB)."""
+    return text.isascii() and (text.isdigit() or text.isalpha() and text.isupper()
+                               and len(text) <= 3 and len(set(text)) == 1)
+
+
 def letters_as_printed(tree: ET.ElementTree, span, placed: Sequence[Placed],
                        on: Sequence, lines: Sequence[Printed] = ()) -> list[str]:
     """Take out of a page's bars the rehearsal letters that are not where the
@@ -1249,10 +1256,14 @@ def letters_as_printed(tree: ET.ElementTree, span, placed: Sequence[Placed],
     put on their bars taken out here as "not printed" on 8 pieces of the
     finding side and the owner's parts, every one of them a framed line of
     the page's text (R beside a tempo's words, boxed bar numbers 18, 32, 37,
-    93, letters D, I, T, BB).
+    93, letters D, I, T, BB).  Only what has the shape of a mark: a
+    number, one capital letter, or one letter twice or thrice (AA).  A framed
+    instrument's name is not one: on the same pieces a boxed "BD" (bass drum)
+    the drawing had taken for a mark would have been kept.
     """
     printed = {p.printed.text.strip(): p for p in placed if p.kind == "rehearsal"}
-    boxed = {line.text.strip() for line in lines if line.boxed and line.text.strip()}
+    boxed = {text for line in lines if line.boxed
+             for text in [line.text.strip()] if _mark_shaped(text)}
     if not printed or not on:
         return []
     part = on[0][0]
