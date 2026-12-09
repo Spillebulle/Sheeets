@@ -15671,3 +15671,176 @@ head in a bar that fills both ways is left unchecked with its reason, never
 guessed (no bar on the sets so far). A nameless character inside a bar
 still stops that bar: naming it from where it stands alone would be the
 "head or rest by position" guess round 7 measured wrong.
+
+## The reading campaign, round 10: bar-repeat signs the reading has no bar for (2026-12-09)
+
+**Triage.** After round 9 the finding side's drawn pieces had 824 measures
+not lined up with the drawing (round 9's own scorer), by the page's first
+cause (`backup_set.py score`, `lining.why`; measures the file holds on the
+page minus those given a printed bar):
+
+| cause | measures | pages | pieces |
+|---|---|---|---|
+| bars differ: lines and counts read, totals unequal | 461 | 33 | 25 |
+| more staves found than the file has lines | 272 | 14 | 6 (bk-004 139, bk-164 69, bk-044 39) |
+| no music font learnt (bk-040, outlines) | 58 | 1 | 1 |
+| part | 21 | 1 | 1 |
+
+Then line by line over the 27 pieces with such pages (each drawn line held
+against the file's line, and `drawn_bars.place` asked why it did not mend
+the line):
+
+| what the line has | lines | measures (file) | works |
+|---|---|---|---|
+| printed bars the file has no bar for, line otherwise given | 36 | 181 | 11 |
+| a line the printed numbers do not prove | 26 | 139 | 12 |
+| a rest of several bars and a bar the file ran into one | 9 | 75 | 5 (bk-004, bk-043, bk-054/056, bk-102, bk-121) |
+| the drawing's bars not given in one way | 4 | 29 | 4 |
+| other (a count written as one bar, a bar too many) | 22 | 20 | 5 |
+
+Of the printed bars in the first row, 54 on 8 works hold nothing but a
+character the detector boxes as a one-bar repeat sign (`mRpt`): bk-004,
+bk-019, bk-030, bk-032, bk-055, bk-060, bk-061, bk-152. The rest are
+two-bar signs (`multiRpt`, 5), characters with no name, and a rest. On the
+same lines the first engine held more signs as an empty bar (a `<forward>`,
+with a `repeat-sign-unread` doubt offering the bar before). That is the
+class: Copisteria's detector sees this sign faintly inside a line, and
+where it sets it aside it drops the bar (at the end of a line, "Bar-repeat
+signs", 2026-11-12: 10 of 15) or writes it empty (18 of 36 inside a line);
+one line of the finding side has two printed bars, two signs dropped and
+two held empty. Other candidates, smaller or one work: the treble clef with
+15 over it (bk-089/090/091, one work, 81 bars unchecked), "Ped." taken for
+an 8vb line (24 bars, bk-030 10), the one-line pages left (bk-119 1 measure
+now), XT 271-275, X2 pages 3-4.
+
+Target, stated in the ledger before the final measurement: at least 40 of
+the 54 put in; on the 8 pieces, measures not lined up 354 -> at most 236;
+finding side 824 -> at most 740; nothing that agreed does anything else.
+
+**What was done** (`drawn_bars.as_printed`, three helpers):
+
+1. **A printed bar the file has no bar for, holding a one-bar sign** is put
+   in (`_one_bar_sign`, `_bar_before`): only on a line `place` gave its bars
+   (the printed numbers prove its count, and the first engine's own heads
+   put each file bar in one printed bar), only where the bar draws no note,
+   no rest, no time signature and no sign over several bars, and holds a
+   character the detector boxes `mRpt` standing on the staff wholly inside
+   the bar (a two-bar sign stands across a barline). It is written as
+   Copisteria writes a sign it keeps: the nearest bar before it that holds
+   anything, copied without ties, slurs, beams or words
+   (`repeat_signs._copy_bar`), marked `<measure-repeat>` (`_mark_signs`:
+   a run opened on its first bar unless the file already has one open,
+   closed on the bar after its last). A sign after a bar of rest is said
+   and not written, as `repeat_signs.fill` refuses it. The bar before may
+   be on the page before: three lines of bk-152's second page open with a
+   sign.
+2. **The same sign in a bar the file holds empty** (no note at all) is
+   written out the same way; its `repeat-sign-unread` doubt is answered
+   (`Written.signed`, `settle`). `repeat_signs.fill` writes such a bar out
+   where Audiveris read the sign (40 of 40 printed signs, 38 the key's bar);
+   the drawing's character, boxed by the detector, is that witness here.
+3. A bar of several such characters apart is not a bar's sign (beat
+   repeats, which the detector boxes as the same class) and is left.
+
+Why it should hold elsewhere: the sign is the commonest abbreviation in
+drum and percussion parts, and Copisteria's weakness on it is its
+detector's, measured on engraved pages in November; here it was found on
+eight works by two notation programs. The guards are the ones the
+two-engine path already uses.
+
+**Finding side** (52 drawn pieces, read again from their cached pages with
+this round's code, `read-r10b`, snapshot 673c315; before is round 9's
+`read-r9`):
+
+| | round 9 | round 10 |
+|---|---|---|
+| measures | 7,762 | 7,816 |
+| own scorer: agrees / differs / unchecked / not lined up | 6,322 / 41 / 575 / 824 | 6,361 / 41 / 711 / 703 |
+| own scorer: heads in agreeing bars | 14,550 of 14,957 | 14,775 of 15,218 |
+| frozen scorer: agrees / differs / unchecked / not lined up | 4,801 / 53 / 657 / 2,251 | 4,826 / 53 / 734 / 2,203 |
+| printed line heads at the reading's (own; frozen) | 534 of 819; 489 of 754 | 561 of 819; 512 of 754 |
+| open doubts (missing-bars; repeat-sign-unread) | 1,314 (100; 86) | 1,191 (46; 24) |
+| failed pieces | 5 | 5 (the same) |
+
+Bars written: 54 put in where the reading had none, 62 written out where it
+held the bar empty (76 `repeat-sign-unread` doubts answered), on 7 pieces of
+7 works (bk-004 9, bk-019 19, bk-032 21, bk-055 19, bk-060 7, bk-061 24,
+bk-152 17). Every one of the 116 printed bars holds one sign. bk-030's two
+are a two-bar sign and a character with no name, and are left. On the 8
+pieces, measures not lined up 354 -> 233 (target 236); bk-032 30 -> 0, bk-061
+36 -> 0, bk-055 21 -> 4, bk-152 28 -> 8, bk-019 46 -> 32. The written bars
+are themselves "unchecked" (a sign that changes what is played), so agrees
+rise only by the other bars of the lines now lined up: 39 measures went not
+lined up -> agrees and 86 -> unchecked.
+
+Compared by place (the bars this round put in taken out of the after list,
+the rest paired one for one; the counts match on every piece), **no measure
+that agreed does anything else**, under either scorer. `compare` by bar
+number lists 91 "agreed and no longer do": all on the 7 pieces, where every
+bar after a put-in bar has a new number. Measures against the last printed
+bar: nearer on 5 pieces (bk-032 45 -> 57 of 57, bk-061 107 -> 116 of 116,
+bk-055 311 -> 323 of 326, bk-060 142 -> 147 of 149, bk-152 140 -> 148 of
+147), and `compare` says one moved away: bk-019 145 -> 150 against a last
+printed bar of 147. That 147 is the scorer's misreading: the drawing reads
+the last line's number as 143 (a boxed rehearsal 143 stands over the line
+before), and the page's last line is numbered 149 and holds 5 bars, so the
+piece ends at 153; the drawing's own bar count is 152. bk-152's one bar too
+many (148 of 147) was there before (a line on page 2 where the file holds a
+bar the page does not draw). Printed line heads: more on 6 pieces, fewer on
+bk-061 (1 -> 0): its reading numbers its first bar 0, so with every line now
+whole each head is one below the page's; the one that landed before did so
+because a line was a bar short (as bk-044 in round 7).
+
+**Owner's parts** (`owner-set\read-r10b`): all eight readings and their
+sidecars byte for byte round 9's (but for the folder's name), so every
+figure is round 9's (3,786 of 4,021 measures agree, line heads 395 of 470).
+None of the eight has a printed bar holding only a one-bar sign that the
+first engine dropped or held empty.
+
+**Engraved sets** (copies of round 9's caches, `eng\r10`, snapshot 673c315,
+`percussion_compare --bars` against `eng\r9`): dev45 and h4, as the server
+reads and with both engines, clean and photocopied: every reading byte for
+byte round 9's (0 of 266 and 0 of 230 files differ), 0 bars better, 0 worse
+(dev45 17,765 / 17,613 alone, 17,799 / 17,613 both; h4 16,375 / 15,904
+alone, 16,414 / 15,904 both). No benchmark piece prints a one-bar sign the
+first engine drops, so they guard against harm and measure nothing here.
+
+The first fix alone (b3f68d1, put in, without writing out the empty bars)
+was measured over the finding side first: the same figures but open doubts
+1,253, since the empty bars stayed empty. The last commit (3f3abc4: a bar of
+several signs apart is left; the doubt names the bar it repeats by its new
+number) changes no reading of the round: every one of the 116 bars holds
+one sign, and bk-032 and bk-152 read again with it are byte for byte the
+same files.
+
+**Scans** (the 15-piece finding sample, `read-r10s`, read with b3f68d1
+against round 9's `read-r9s`): all 15 files byte for byte the same, every
+sidecar the same but for its folder's name. Everything this round changes
+is inside `drawn_bars.as_printed`, which returns at once for a page with no
+drawing. No `Errno` or `STARVED` in any sidecar or log of the round.
+
+**Looked at** beside the page (the printed line cropped from the engine's
+page picture, the reading's bars listed): bk-032 line 4 (bar 23 put in,
+25 and 27 written out, between Copisteria's own written-out 24, 26, 28: a
+groove and six signs), bk-019 lines 2-3 (8, 10, 14, 15, 17 written out, 12
+and 19 put in), bk-061 line 8 (61-63 put in after a bar of a drum part's top
+voice), bk-055 line 1 (5-9 put in: four bars of wood block and five signs
+with counting numbers 2, 4, 6 over them), bk-152 (119-120 put in, and 121-125,
+a whole line of signs at the head of page 2, repeating the last bar of page
+1), bk-060 line 10 (71-74 put in, after a bar of slashes). Every one is a
+printed sign at its printed place, and holds the bar before as the reading
+has it. Two carry that bar's own faults: bk-019's Copisteria-written bar 13
+has round heads where the bar it repeats has crosses, and 14-15 copy it;
+bk-060's slash bar is read as notes of the values Copisteria gave them.
+
+**Rejected or not done.** A rest of several bars and a bar the file ran
+into one bar (75 measures, 5 works) is the next class: `_cut` cuts only
+bars that each fill a metre, and a rest of 11 drawn after a bar of notes
+is one bar's length in the file (bk-121 38: a quarter, a rest and a hidden
+rest of a bar). Copisteria's own written-out bars carry plain heads where
+the bar they repeat has crosses (bk-019 13 to 15): the heads are read only
+where they are drawn, and a sign has none; a bar written out here copies
+whatever its bar before holds. A sign standing among a bar's own notes (a
+drum part's top voice over a groove sign, bk-061) is not this class
+(`repeat-sign-in-notes`). Two-bar signs Copisteria dropped (bk-055 pages
+2-3, bk-030) are not put in: `_repeats` wants the digit over them.

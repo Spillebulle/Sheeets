@@ -508,6 +508,112 @@ def test_a_sign_over_four_bars_is_marked_on_four_and_not_written_out():
     assert under.resolved and not beside.resolved
 
 
+SIGN = 212                          # the character of a one-bar repeat sign, in the tests' music font
+
+
+def _signed(page, row, k):
+    """A one-bar repeat sign drawn in bar `k` of line `row`, boxed by the
+    detector as one; the first engine wrote no bar for it."""
+    y, x = TOP + row * DOWN, LEFT + WIDE * k + 130
+    page.glyph("Music", SIGN, x, y, 56.0, 30.0)
+    page.boxes.append(("mRpt", [x, y - 15, x + 30, y + 15]))
+
+
+def test_a_bar_repeat_sign_the_file_has_no_bar_for_is_put_in_written_out_as_the_bar_before():
+    """On the finding side of the owner's backup (round 9's readings) 54
+    printed bars of eight works held only a one-bar repeat sign that the
+    first engine wrote no bar for: the line came out short, nothing on it
+    could be lined up with the drawing, and every bar after it was numbered
+    too low.  The page's bar numbers prove the bar is there; the sign says
+    what it plays."""
+    page = Page()
+    page.line(0, [4, 4, 0, 0, 0], first=(4, 4), unread=(2, 3, 4))
+    page.line(1, [4], number=6)
+    page.line(2, [4], number=7)
+    for k in (2, 3, 4):              # a character the detector boxed three times has its name
+        _signed(page, 0, k)
+    tree = score([FOUR, note("half") * 2], [FOUR], [FOUR])
+    written = write(page, tree)
+    now = measures(tree)
+    assert [m.get("number") for m in now] == ["1", "2", "3", "4", "5", "6", "7"]
+    assert values(now[2]) == values(now[3]) == values(now[4]) == ["half", "half"]
+    assert all(m.get("id", "").startswith(witness.PUT_IN) for m in now[2:5])
+    start = now[2].find("attributes/measure-style/measure-repeat")
+    assert (start.get("type"), start.text) == ("start", "1")
+    assert all(m.find("attributes/measure-style/measure-repeat") is None for m in now[3:5])
+    assert now[5].find("attributes/measure-style/measure-repeat").get("type") == "stop"
+    assert written.put_in == [(2, 3, 1)] and len(said(written, drawn_bars.SIGN_PUT_IN)) == 3
+    assert 1 in written.whole
+    # each names the bar it repeats by its number as the file now stands
+    assert [d["detail"].split("written out as the bar before it (")[1][:6]
+            for d in said(written, drawn_bars.SIGN_PUT_IN)] == ["bar 2 ", "bar 3 ", "bar 4 "]
+
+
+def test_a_bar_repeat_sign_the_file_holds_as_an_empty_bar_is_written_out_and_its_doubt_answered():
+    """The same pages hold signs the first engine gave a bar and nothing in
+    it (a `<forward>`, with a `repeat-sign-unread` doubt offering the bar
+    before): on one finding piece five of them beside the two it dropped.
+    `repeat_signs.fill` writes such a bar out where Audiveris read the sign;
+    the drawing's sign is that witness here.  A run the file closed on the
+    bar goes on through it."""
+    page = Page()
+    page.line(0, [4, 4, 0, 0, 0], first=(4, 4))
+    page.line(1, [4], number=6)
+    page.line(2, [4], number=7)
+    for k in (2, 3, 4):
+        _signed(page, 0, k)
+    empty = "<forward><duration>16</duration></forward>"
+    stop = '<attributes><measure-style><measure-repeat type="stop"/></measure-style></attributes>'
+    tree = score([FOUR, note("half") * 2, empty, stop + empty, empty], [FOUR], [FOUR])
+    written = write(page, tree)
+    now = measures(tree)
+    assert len(now) == 7 and not written.put_in
+    assert values(now[2]) == values(now[3]) == values(now[4]) == ["half", "half"]
+    assert now[2].find("attributes/measure-style/measure-repeat").get("type") == "start"
+    assert now[3].find("attributes/measure-style") is None
+    assert now[5].find("attributes/measure-style/measure-repeat").get("type") == "stop"
+    assert written.signed == {2, 3, 4} and len(said(written, drawn_bars.SIGN_WRITTEN)) == 3
+    unread = Doubt(page=1, part="P1", staff=1, measure=3, number="4", kind="repeat-sign-unread",
+                   detail="nothing was read in this bar")
+    drawn_bars.settle([unread], written)
+    assert unread.resolved == drawn_bars.SIGN_WRITTEN
+
+
+def test_a_bar_of_several_repeat_signs_apart_is_not_written_out():
+    """Beat repeats: the detector boxes a beat's slash as the same class as a
+    bar's sign (NOTES, "Bar-repeat signs": 16 of 30 such bars), and four of
+    them across a bar do not play the bar before.  Every sign bar written on
+    the finding side and the owner's parts in round 10 held one sign."""
+    page = Page()
+    page.line(0, [4, 4, 0, 4], first=(4, 4), unread=(2,))
+    page.line(1, [4], number=5)
+    page.line(2, [4], number=6)
+    y = TOP
+    for k in range(4):
+        x = LEFT + 2 * WIDE + 40 + 60 * k
+        page.glyph("Music", SIGN, x, y, 56.0, 20.0)
+        page.boxes.append(("mRpt", [x, y - 15, x + 20, y + 15]))
+    tree = score([FOUR, FOUR, FOUR], [FOUR], [FOUR])
+    written = write(page, tree)
+    assert len(measures(tree)) == 5 and not written.put_in
+    assert [d["kind"] for d in written.doubts] == ["missing-bars"]
+
+
+def test_a_bar_repeat_sign_after_a_bar_of_rest_is_said_and_not_written():
+    """`repeat_signs.fill` writes out only a bar that holds a note, and so
+    does this: a sign after a rest is not one the tests ever saw."""
+    page = Page()
+    page.line(0, [4, "rest", 0, 4], first=(4, 4), unread=(2,))
+    page.line(1, [4, 0, 0], number=5)
+    page.line(2, [4], number=8)
+    for row, k in ((0, 2), (1, 1), (1, 2)):
+        _signed(page, row, k)
+    tree = score([FOUR, rest(), FOUR], [FOUR, FOUR, FOUR], [FOUR])
+    written = write(page, tree)
+    assert len(measures(tree)) == 7 and not written.put_in
+    assert [d["kind"] for d in written.doubts] == ["missing-bars"]
+
+
 def test_a_repeat_the_page_draws_no_thick_line_for_is_taken_out():
     opened = '<barline location="left"><repeat direction="forward"/></barline>'
     page = Page()
