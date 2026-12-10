@@ -161,7 +161,49 @@ def on_page(tree: ET.ElementTree, span, reading: Mapping | None) -> list[Bar]:
         return []
     printed = witness.printed_bars(staves[0][0], span.first_measure, span.measures)
     by_bar = witness.tokens_by_bar(reading, len(staves), printed, witness.staves_on(staves, span))
-    return bars(reading, by_bar) if by_bar else []
+    return cut_off(staves[0][0], bars(reading, by_bar)) if by_bar else []
+
+
+_SIGNS = ("mRest", "multiRest")
+
+
+def cut_off(part: ET.Element, found: list[Bar]) -> list[Bar]:
+    """`found` with each bar the reading holds as a rest and the next bar's
+    first notes, where `reconcile` cut the file's measure in two (round s8),
+    split between the rest's sign and the first note after it: the right
+    part is the bar cut off.  Without it a dynamic under that bar's first
+    note went onto the rest (bk-102, a `p` five bars early).  Where the
+    split cannot be seen the bar is left whole."""
+    from .reconcile import CUT_OFF
+
+    measures = part.findall("measure")
+    out: list[Bar] = []
+    for bar in found:
+        out.append(bar)
+        if not 0 <= bar.index < len(measures):
+            continue
+        held = measures[bar.index].findtext("attributes/measure-style/multiple-rest") or ""
+        at = bar.index + max(int(held) if held.strip().isdigit() else 1, 1)
+        if at >= len(measures) or not (measures[at].get("id") or "").startswith(CUT_OFF):
+            continue
+        signs = [t["box"] for t in bar.tokens if "box" in t
+                 and str(witness._value(t, "cls") or "").startswith(_SIGNS)]
+        if not signs:
+            continue
+        end = max(box[2] for box in signs)
+        later = [t["box"] for t in bar.tokens if "box" in t and t["box"][0] > end
+                 and witness._real(t) >= witness.REAL
+                 and str(witness._value(t, "cls") or "").startswith(("note_", "rest_"))]
+        if not later:
+            continue
+        split = (end + min(box[0] for box in later)) / 2
+        if not bar.x0 < split < bar.x1:
+            continue
+        right = [t for t in bar.tokens if "box" in t and _centre(t["box"])[0] > split]
+        out.append(Bar(bar.row, at, split, bar.x1, bar.top, bar.bottom, right))
+        bar.tokens = [t for t in bar.tokens if t not in right]
+        bar.x1 = split
+    return sorted(out, key=lambda bar: (round(bar.top / max(bar.bottom - bar.top, 1.0)), bar.x0))
 
 
 def lines(found: Sequence[Bar]) -> list[list[Bar]]:

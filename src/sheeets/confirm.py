@@ -2403,10 +2403,13 @@ DRAWN = "drawing-differs"                   # a bar the drawing contradicts and 
 _OF_NOTES = re.compile(r"different notes here|writes a tuplet in this bar|saw a tuplet")
 _BARS = re.compile(r"this file has (\d+) bars of rest here")
 _BEFORE = re.compile(r" has \d+ bar\(s\) just before this one")
+# A bar of notes cut out of the rest the reading ran it into (`transcribe._cut_doubts`):
+# what it says is lost from the bar, the drawing answers where it confirms the bar.
+_CUT_FROM_REST = re.compile(r"were read in the bar of the rest before it")
 
 
 def _answers(kind: str, detail: str) -> bool:
-    return kind in (*DIFFERING, RHYTHM, *VOICES, HEADS, ROLL) or kind == FLICKER and detail.startswith("the clef ")         or kind == SAW and bool(_OF_NOTES.search(detail))
+    return kind in (*DIFFERING, RHYTHM, *VOICES, HEADS, ROLL) or kind == FLICKER and detail.startswith("the clef ")         or kind == SAW and bool(_OF_NOTES.search(detail))         or kind == "bar-count" and bool(_CUT_FROM_REST.search(detail))
 
 
 def _bars_of(doubt) -> list[int]:

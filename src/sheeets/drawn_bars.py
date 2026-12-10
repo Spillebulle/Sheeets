@@ -1264,6 +1264,18 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                         "barlines are drawn, each with the count drawn over it.  The bar numbers the "
                         "original prints add up with it", CUT))
                     continue
+            after = _cut_by_reconcile(measures, index) if len(over) == 2 else None
+            if after is not None:
+                # A rest the first engine ran into the bar after it, already
+                # cut where the barline is by `reconcile` (round s8): the
+                # reading holds both in one bar, and the bar after the rest's
+                # is the second drawn bar.
+                of_bar[id(over[1].bar)] = after
+                if metres.get(id(over[1].bar)):
+                    want[id(after)] = metres[id(over[1].bar)]
+                if over[1].bar.metre:
+                    shown.add(id(after))
+                continue
             if len(over) > 1:
                 cut = _cut(measure, over, metres, divisions[index], classes)
                 drawn_whole = False
@@ -1477,6 +1489,19 @@ def _line_head(measures: Sequence[ET.Element], one: Placed, fresh: ET.Element,
         fresh.insert(0, ET.Element("print", {"new-system": "yes"}))
     if after is not None and after.find("print") is None:
         after.insert(0, ET.Element("print", {"new-system": "yes"}))
+
+
+def _cut_by_reconcile(measures: Sequence[ET.Element], index: int) -> ET.Element | None:
+    """The bar `reconcile` cut off the rest at `index`, where it did: the
+    measure after the rest's own measures, marked as one the reading has no
+    bar for (`reconcile.CUT_OFF`)."""
+    from .reconcile import CUT_OFF
+
+    held = measures[index].findtext("attributes/measure-style/multiple-rest") or ""
+    at = index + max(int(held) if held.strip().isdigit() else 1, 1)
+    if at < len(measures) and (measures[at].get("id") or "").startswith(CUT_OFF):
+        return measures[at]
+    return None
 
 
 def _plays(measure: ET.Element) -> list[tuple]:
