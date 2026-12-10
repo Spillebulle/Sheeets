@@ -109,7 +109,11 @@ def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int
     the time was not set from there on (the clean pictures of the backup's
     drawn pieces, 2026-12-10: 10 of the 25 changes the detector saw at 0.5
     or more and the file did not have; `NOTES.md`, "The scan campaign, round
-    s4").
+    s4").  A signature the detector hardly saw (under `witness.SEEN`) that
+    the reader kept says that something is printed there, so the metre from
+    there is not known: ignored, the metre before it was carried over it,
+    and once bars of rest were set that carried 4/4 over a 6/4 and 6/8 over
+    a 9/8 the writer had right (both boxed at 0.49).
     """
     said: dict[int, list[tuple[int, Metre | None]]] = {}
     bare = []
@@ -117,10 +121,12 @@ def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int
         sounding = [k for k, token in enumerate(tokens) if _holds(token)]
         for at, token in enumerate(tokens):
             match = _TIME.match(witness._detected(token))
-            if not match or witness._confidence(token) < witness.SEEN \
-                    or witness._real(token) < witness.REAL:
+            if not match or witness._real(token) < witness.REAL:
                 continue
-            metre = (int(match[1]), int(match[2]))
+            # Hardly seen, it is still a signature printed there: what the
+            # page prints from there on is not known.
+            metre = (int(match[1]), int(match[2])) \
+                if witness._confidence(token) >= witness.SEEN else None
             if not sounding:
                 bare.append((row, index, metre))
             elif at < sounding[0]:

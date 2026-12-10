@@ -271,6 +271,21 @@ def test_a_signature_after_a_bars_rest_at_the_end_of_a_line_is_for_the_next_bar(
     assert _shape(_measure(tree, 2)) == [("note", 4)]
 
 
+def test_a_signature_hardly_seen_leaves_the_metre_from_there_unknown():
+    """A 6/4 boxed at 0.49 over a bar's rest, kept by the reader; the writer
+    wrote the bar 6/4, as printed.  Skipped as unseen, the 4/4 of the bar
+    before was carried over it, and once bars of rest could be set that made
+    the bar 4/4 (one piece of the backup, clean picture; a 9/8 at 0.49 the
+    same way).  On the engraved sets the faint sighting changed no page."""
+    tree = _score([(_time(4, 4), EIGHT), (_time(6, 4), _bar_rest(12)), (_time(4, 4), EIGHT)],
+                  time=None)
+    reading = _reading([[_mark("meterSig_4_4")] + [_seen()] * 8,
+                        [_mark("meterSig_6_4", det=0.49), _mark("mRest_measure")],
+                        [_mark("meterSig_4_4")] + [_seen()] * 8])
+    assert frame.as_printed(tree, _one_page(3), {1: reading}) == []
+    assert _times(tree) == [(0, 4, 4, True), (1, 6, 4, True), (2, 4, 4, True)]
+
+
 def test_a_stretch_of_rest_not_written_as_bars_rests_changes_nothing():
     """Only a bar's rest fills any metre.  A bar with a plain rest and a gap,
     or nothing but a gap, says nothing for a metre of another length."""
