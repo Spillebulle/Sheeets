@@ -175,3 +175,14 @@ def test_a_triplet_put_in_restates_the_file_in_divisions_that_hold_it():
     assert gap_fill.fill(tree, again)
     assert tree.getroot().findtext("part/measure/attributes/divisions") == "12"
     assert events(tree) == [("C", 12), ("D", 4), ("E", 4), ("F", 4), ("C", 24)]
+
+
+def test_a_bar_with_nothing_read_in_it_is_left_to_the_repeat_signs():
+    """bk-055 bar 31, bk-060 bar 80, bk-061 bar 29 on their drawn pages: an
+    empty bar where the page prints a bar-repeat sign, which the second
+    reading writes out with no mark; filled, the sign's doubt stayed open
+    and said nothing was read."""
+    tree = score([("f", 16)])
+    again = score([("n", "C", 4), ("n", "C", 4), ("n", "C", 4), ("n", "C", 4)])
+    assert gap_fill.fill(tree, again) == []
+    assert events(tree) == [("f", 16)]

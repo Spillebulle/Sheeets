@@ -9,7 +9,10 @@ that detector often has the box the first one lacked.
 A gap is filled where all of this holds, on one staff:
 
 *   the file's bar is one voice on that staff: no `<backup>`, no other
-    staff's notes, and at least one `<forward>` on it;
+    staff's notes, at least one `<forward>` on it, and at least one note or
+    rest besides: a bar with nothing read in it is left to `repeat_signs`
+    (a bar-repeat sign the first detector missed is such a bar, and the
+    second reading writes it out without saying it is one);
 *   the second reading's bar it is paired with (`notes.pair_bars`) is one
     voice too, and stands under the same clef, key and time;
 *   the second reading holds every note and rest of the file's bar, at the
@@ -148,6 +151,8 @@ def found(tree: ET.ElementTree, again: ET.ElementTree
             if (bar.clef, bar.key or 0, bar.time) != (there.clef, there.key or 0, there.time):
                 continue
             wrote = Counter(_key(e) for e in bar.events if not e.grace)
+            if not wrote:
+                continue
             read = Counter(_key(e) for e in there.events if not e.grace)
             if wrote - read:
                 continue
