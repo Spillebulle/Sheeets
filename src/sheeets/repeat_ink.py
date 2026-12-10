@@ -99,19 +99,40 @@ def load(readings: str | Path, pages: str | Path, spans: Sequence
 
 def _same_confidence(reading: dict, dets: Sequence[dict]) -> dict:
     """`reading` without the box of a token whose detection at its index has
-    another confidence than the token's own.  Past a point the reading's
-    index runs a few places off the page's detections (it leaves some of the
-    low `measure` boxes out), and where the detection there is of the same
-    class `boxed` takes its box: on the 56 real finding scans 60 tokens of
-    50,965 (44 kept by the reading), among them a two-bar sign at 0.183 given
-    the box of the one at 0.19 beside it."""
+    another confidence than the token's own, and with the box of the one
+    detection of its class and confidence for a repeat sign that has none.
+
+    Past a point the reading's index runs a few places off the page's
+    detections (it leaves some of the low `measure` boxes out): where the
+    detection there is of the same class `boxed` takes its box, and
+    otherwise gives none.  On the 56 real finding scans 60 tokens of 50,965
+    had another detection's box (44 kept by the reading; among them a
+    two-bar sign at 0.183 given the box of the one at 0.19 beside it) and
+    768 had none; 804 of the 828 have exactly one detection of their class
+    and confidence, 29 of them two-bar signs the reading kept.  Only the
+    signs are given theirs: `seen` places a bar by every barline box in it,
+    and was measured with the boxes as `boxed` gives them."""
+    index: dict[tuple, list[int]] = {}
+    for at, found in enumerate(dets):
+        if isinstance(found, dict) and len(found.get("xyxy") or ()) == 4:
+            index.setdefault((found.get("cls"), round(float(found.get("conf", 0)), 3)),
+                             []).append(at)
     for key, token in (reading.get("tokens") or {}).items():
-        if not isinstance(token, dict) or "box" not in token or not str(key).isdigit():
+        if not isinstance(token, dict) or not str(key).isdigit():
             continue
-        found = dets[int(key)]
         said = (token.get("real") or {}).get("det")
-        if said is not None and abs(float(found.get("conf", said)) - float(said)) > 0.0015:
+        if said is None:
+            continue
+        if "box" in token:
+            found = dets[int(key)]
+            if abs(float(found.get("conf", said)) - float(said)) <= 0.0015:
+                continue
             del token["box"]
+        if witness._detected(token) not in repeat_signs.CLASSES:
+            continue
+        same = index.get((witness._detected(token), round(float(said), 3)), [])
+        if len(same) == 1:
+            token["box"] = list(dets[same[0]]["xyxy"])
     return reading
 
 

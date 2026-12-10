@@ -403,6 +403,27 @@ def test_a_counted_sign_over_a_bar_holding_other_notes_keeps_its_doubt():
     assert done == [] and looked == [] and not doubts[0].resolved
 
 
+def test_a_sign_s_box_is_the_detection_of_its_class_and_confidence_not_of_its_index():
+    """Past a point the reading's token keys run a few places off the page's
+    detections: on the real scans 60 tokens of 50,965 took another
+    detection's box (a two-bar sign at 0.183 the box of the one at 0.19) and
+    768 got none, among them 29 two-bar signs the reading kept."""
+    dets = [{"cls": "measure", "conf": 0.3, "xyxy": [0, 0, 1, 1]},
+            {"cls": "multiRpt", "conf": 0.19, "xyxy": [10, 10, 20, 20]},
+            {"cls": "multiRpt", "conf": 0.183, "xyxy": [30, 10, 40, 20]},
+            {"cls": "barLine_single", "conf": 0.2, "xyxy": [50, 0, 52, 30]}]
+    reading = {"tokens": {
+        "1": {"real": {"det": 0.183, "p": 0.9}, "cls": {"v": "multiRpt", "det": "multiRpt"},
+              "box": [10, 10, 20, 20]},
+        "0": {"real": {"det": 0.19, "p": 0.9}, "cls": {"v": "multiRpt", "det": "multiRpt"}},
+        "2": {"real": {"det": 0.2, "p": 0.9}, "cls": {"v": "barLine_single",
+                                                     "det": "barLine_single"}}}}
+    out = repeat_ink._same_confidence(reading, dets)["tokens"]
+    assert out["1"]["box"] == [30, 10, 40, 20]
+    assert out["0"]["box"] == [10, 10, 20, 20]
+    assert "box" not in out["2"]     # only the signs are looked up again
+
+
 def test_a_counted_sign_after_a_bar_of_rest_keeps_its_doubt():
     page, reading = _counted_page()
     tree = _score(A, REST, EMPTY)
