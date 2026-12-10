@@ -56,6 +56,7 @@ PLAIN = "tuplet taken out"
 SET_KEY = "set to the key signature the original prints"
 
 _TIME = re.compile(r"meterSig_(\d+)_(\d+)$")
+_FAINT = ("faint",)                 # a signature the detector hardly saw (`printed_metres`)
 _QUARTERS = {"long": Fraction(16), "breve": Fraction(8), "whole": Fraction(4),
              "half": Fraction(2), "quarter": Fraction(1), "eighth": Fraction(1, 2),
              "16th": Fraction(1, 4), "32nd": Fraction(1, 8), "64th": Fraction(1, 16),
@@ -87,7 +88,37 @@ def _sounds(token: dict) -> bool:
     return witness._detected(token).startswith(("note", "rest"))
 
 
-def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int
+def _holds(token: dict) -> bool:
+    """A token that is the bar's music: a note or rest, or the sign of a
+    whole-bar or multi-bar rest (`mRest_measure`, `multiRest`), which
+    `_sounds` does not count.  A signature before it is the bar's own.  The
+    rest's sign only where the reader kept it (`witness.REAL`): a
+    `multiRest` boxed at 0.33 that the reader put at 0.31, in front of a
+    line's double barline, made the 4/4 after that barline fall between the
+    bar's music, and a 4/4 the file needed was lost (one picture)."""
+    if _sounds(token):
+        return True
+    return witness._detected(token).startswith(("mRest", "multiRest")) \
+        and witness._real(token) >= witness.REAL
+
+
+def _off_staff(token: dict, bars: Mapping[tuple[int, int], list[dict]], row: int, index: int
+               ) -> bool:
+    """A time signature that stands level with none of the barlines of its
+    own bar and the bars beside it is not on the staff: a real scan's circled
+    rehearsal number over a rest was boxed `meterSig_2_2` at 0.81 (another
+    at 0.50).  Only where the token and some barline have boxes (`rhythm.boxed`);
+    otherwise it is the staff's, as before."""
+    box = token.get("box")
+    if not box:
+        return False
+    lines = [t["box"] for i in (index - 1, index, index + 1) for t in bars.get((row, i), ())
+             if t.get("box") and witness._detected(t).startswith("barLine")]
+    return bool(lines) and not any(_level(box, line) for line in lines)
+
+
+def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int,
+                   printed: Sequence[int] | None = None, end: int | None = None
                    ) -> dict[int, Metre | None]:
     """measure index -> the metre the page prints from that bar on, from the
     time signatures the detector saw there; None where they do not say one
@@ -96,31 +127,64 @@ def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int
     A signature before a bar's first note is that bar's; after its last, the
     next bar's -- that is how a change at a line break is announced.  Between
     notes it is not a signature.  In a bar with nothing else read it is the
-    bar's own unless the next bar opens with the same one.
+    bar's own unless the next bar opens with the same one.  The sign of a
+    whole-bar or multi-bar rest counts as the bar's music here (`_holds`):
+    counted as nothing, every signature over such a rest was "unknown" and
+    the time was not set from there on (the clean pictures of the backup's
+    drawn pieces, 2026-12-10: 10 of the 25 changes the detector saw at 0.5
+    or more and the file did not have; `NOTES.md`, "The scan campaign, round
+    s4").  A signature the detector hardly saw (under `witness.SEEN`) that
+    the reader kept says that something is printed there, so the metre from
+    there is not known: ignored, the metre before it was carried over it,
+    and once bars of rest were set that carried 4/4 over a 6/4 and 6/8 over
+    a 9/8 the writer had right (both boxed at 0.49).  Where a signature
+    surely seen says the same bar's metre, it stands: a line's 4/4 seen at
+    0.88 after the line before and at 0.21 at its own head was a 4/4 the
+    file needed (one picture, written before and lost when the faint one
+    made the bar unknown).
+
+    "The next bar" is the next printed bar (`printed`, the measure index of
+    each bar the page prints) or, after the page's last, `end`: a multi-bar
+    rest is several measures of the file, and a 5/8 printed after one at the
+    foot of a page was put on the rest's second measure, which made the
+    rest's six other bars 5/8 (one picture, 2026-12-10).  Without them it is
+    the next measure, as before.
     """
+    following = sorted(set(printed)) if printed is not None else None
+
+    def next_of(index: int) -> int:
+        if following is None:
+            return index + 1
+        later = [i for i in following if i > index]
+        return later[0] if later else (end if end is not None else index + 1)
+
     said: dict[int, list[tuple[int, Metre | None]]] = {}
     bare = []
     for (row, index), tokens in bars.items():
-        sounding = [k for k, token in enumerate(tokens) if _sounds(token)]
+        sounding = [k for k, token in enumerate(tokens) if _holds(token)]
         for at, token in enumerate(tokens):
             match = _TIME.match(witness._detected(token))
-            if not match or witness._confidence(token) < witness.SEEN \
-                    or witness._real(token) < witness.REAL:
+            if not match or witness._real(token) < witness.REAL or _off_staff(token, bars, row, index):
                 continue
-            metre = (int(match[1]), int(match[2]))
+            # Hardly seen, it is still a signature printed there: what the
+            # page prints from there on is not known, unless a signature
+            # surely seen says it for the same bar.
+            metre = (int(match[1]), int(match[2])) \
+                if witness._confidence(token) >= witness.SEEN else _FAINT
             if not sounding:
                 bare.append((row, index, metre))
             elif at < sounding[0]:
                 said.setdefault(index, []).append((row, metre))
             elif at > sounding[-1]:
-                said.setdefault(index + 1, []).append((row, metre))
+                said.setdefault(next_of(index), []).append((row, metre))
             else:
                 said.setdefault(index, []).append((row, None))
     for row, index, metre in bare:
-        if (row, metre) not in said.get(index + 1, []):
-            said.setdefault(index, []).append((row, None))
+        if (row, metre) not in said.get(next_of(index), []):
+            said.setdefault(index, []).append((row, _FAINT if metre is _FAINT else None))
     out: dict[int, Metre | None] = {}
     for index, sightings in said.items():
+        sightings = [(row, metre) for row, metre in sightings if metre is not _FAINT] or [(-1, None)]
         metres = {metre for _row, metre in sightings}
         rows = {row for row, _metre in sightings}
         out[index] = metres.pop() if len(metres) == 1 and None not in metres \
@@ -172,6 +236,15 @@ def _voices(measure: ET.Element) -> tuple[list[list[ET.Element]], list[ET.Elemen
                 cursor -= _ticks(element)
                 runs[-1].append(element)
     return runs, backs
+
+
+def _lone_bar_rest(measure: ET.Element) -> bool:
+    """A measure that is one whole-bar rest and nothing else.  A bar of rests
+    and gaps closed up is said as gaps taken out, as before (one engraved
+    marimba bar; the file the same either way)."""
+    counted = [n for n in measure.findall("note") if _counts(n)]
+    return len(counted) == 1 and counted[0].find("rest") is not None \
+        and counted[0].find("rest").get("measure") == "yes" and measure.find("forward") is None
 
 
 def close_up(measure: ET.Element, divisions: int, metre: Metre,
@@ -328,7 +401,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence,
         printed = witness.printed_bars(parts[0], span.first_measure, span.measures)
         bars = witness.tokens_by_bar(reading, len(staves), printed,
                                      witness.staves_on(staves, span)) if reading else None
-        seen = printed_metres(bars, len(staves)) if bars else {}
+        seen = printed_metres(bars, len(staves), printed,
+                              span.first_measure + span.measures) if bars else {}
         # a printed bar the reading was not lined up with: what it prints was not seen
         unread = {i for i in printed if any((row, i) not in bars for row in range(len(staves)))} \
             if bars else set()
@@ -372,11 +446,18 @@ def as_printed(tree: ET.ElementTree, spans: Sequence,
             end += 1
         stretch = range(index, end + 1)
         if _length(have) != _length(want):
+            def fits(p: int, i: int) -> bool:
+                return bool(close_up(measures[p][i], divisions[p][i], want, apply=False)
+                            or _adds_up(measures[p][i], divisions[p][i], want))
+
             closing = [(p, i) for p in range(len(parts)) for i in stretch if has_notes(p, i)]
-            fit = sum(1 for p, i in closing
-                      if close_up(measures[p][i], divisions[p][i], want, apply=False)
-                      or _adds_up(measures[p][i], divisions[p][i], want))
-            if not closing or fit * 2 <= len(closing):
+            fit = sum(1 for p, i in closing if fits(p, i))
+            # Bars of rest alone have no notes to vouch for the metre; a
+            # bar's rest fills any metre, so such a stretch is set where
+            # every one of its bars is one rest the length of the bar
+            # (`close_up` stretches it), and refused otherwise.
+            rests = not closing and all(fits(p, i) for p in range(len(parts)) for i in stretch)
+            if not rests and (not closing or fit * 2 <= len(closing)):
                 index = end + 1
                 continue
         for i in stretch:
@@ -423,7 +504,13 @@ def as_printed(tree: ET.ElementTree, spans: Sequence,
             mine = [number for which, number in staves if which is part]
             measure = measures[p][index]
             if other:
-                if close_up(measure, divisions[p][index], want):
+                if _lone_bar_rest(measure):
+                    if close_up(measure, divisions[p][index], want):
+                        say(KIND, index,
+                            f"a bar's rest, written {_text(file_metre[index])} long; it is now "
+                            f"as long as the {_text(want)} the original prints", CLOSED_UP,
+                            part.get("id"))
+                elif close_up(measure, divisions[p][index], want):
                     say(KIND, index,
                         f"written out to {_text(file_metre[index])} with gaps between its "
                         f"notes; the notes as read add up to the {_text(want)} the original "

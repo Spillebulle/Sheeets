@@ -16866,3 +16866,130 @@ doubts are false. Real scans hold 420 empty measures but only 213
 unread-sign doubts: on pages whose reading does not line up with the file
 nothing is said (one page, 17 sign bars with no doubt). Signs Copisteria
 wrote no bar for are not attempted.
+
+## The scan campaign, round s4: time signatures on pictures (2026-12-10)
+
+**The fault.** The finding side's drawn pieces, rendered to clean 300 dpi
+pictures (`raster-clean`, reading `read-r0`, code 53d8486), lose changes of
+time that the drawn reading has: one piece's 3/4, 3/8 and a run of 4/8 3/8
+3/16 4/8 come back as 4/4 throughout.  On a drawn page the fix comes from
+the PDF's digit glyphs (`ruled._metre`); a picture has none, so the
+detector's box is the only witness, and `frame.as_printed` is the only step
+that reads it.
+
+**Diagnosis** (57 finding pieces, 1,220 changes of time in the drawn
+reading; each held against the picture's file at the lined-up bar, and
+against every `meterSig` box near it in the first reading's detections):
+
+| at the drawn change | count |
+|---|---|
+| picture's file right | 932 |
+| picture's bar not lined up with the drawing | 232 |
+| **picture's file wrong** | **56** |
+| -- boxed right at 0.5 or more | 25 |
+| ---- over a bar's rest or multi-bar rest (the rest's sign counted as nothing, so "unknown") | 10 |
+| ---- over notes the first engine wrote too short or long for the printed metre (the length guard) | 15 |
+| -- boxed right under 0.5 | 3 |
+| -- boxed as another class (10 of them 3/16 or 2/8, which have no class) | 14 |
+| -- not boxed (7 of them with no class) | 14 |
+
+Over all 1,220 the detector boxed the right signature at 0.5 or more 1,141
+times (93.5%).  Ten of the 25 the reader classed otherwise (a dotted
+barline, a 32nd note, 3/4 for 5/4); `frame` uses the detector's class, so
+that did not matter.  The backup-set readings run Copisteria alone, so
+Audiveris said nothing either way.
+
+**What was done** (`frame.printed_metres`, `frame.as_printed`), each step
+from a measurement on these pictures, each with a test:
+
+1. The sign of a whole-bar or multi-bar rest (`mRest_measure`, `multiRest`)
+   holds the bar (`_holds`): a signature before it is that bar's, and a
+   stretch the page prints in another metre whose bars are all bars' rests
+   is set, the rest taking the printed length (a resolved
+   `written-as-printed`, "a bar's rest, written X long; it is now as long as
+   the Y the original prints").  Only a rest's sign the reader kept counts:
+   a `multiRest` boxed at 0.33, reader 0.31, in front of a line's double
+   barline put the 4/4 after that barline between the bar's music and lost
+   a write.
+2. A signature the detector hardly saw (under `witness.SEEN`) that the
+   reader kept makes the metre from that bar unknown instead of being
+   skipped: skipped, it let a 4/4 be carried over a 6/4 and 6/8 over a 9/8
+   (both boxed at 0.49) once rest bars could be set.  It gives way to a
+   signature surely seen for the same bar (a line's 4/4 at 0.88 as a
+   courtesy and at 0.21 at its head; the faint one alone lost two right
+   writes on one piece).
+3. A signature level with none of the barlines of its bar or the bars
+   beside it is not the staff's (`_off_staff`): a real scan's circled
+   rehearsal number over a rest, boxed `meterSig_2_2` at 0.81.
+4. "The next bar" after a bar's last note is the next *printed* bar: a
+   multi-bar rest is several file measures and one printed bar, and a 5/8
+   printed after one at a page's foot went onto the rest's second measure
+   (four pieces).
+
+The 15 bars over notes stay refused: the length guard wants more than half
+of a stretch's bars with notes to close up to the printed metre, and there
+the first engine's notes do not (one-line passages in 4/8 3/8 3/16, 32nd
+tuplets).  Setting the metre over them would put a thing in because the
+signature wants it; they stay open `printed-signature` doubts.
+
+**Guards.**
+
+*Unit tests*: 2,328 passed (run with `PYTHONPATH=src` from a worktree: the
+venv's editable install points at the main checkout).  Eight new tests in
+`tests/test_frame.py`; each of the seven that pins a rule fails on the
+version before it.
+
+Reads were made from cache (no engine ran), each piece with a step of the
+change that, held page by page against the final frame on every cached
+page of that piece, does the same.
+
+*Pictures* (57 finding pieces, frozen scorer b5eed51; the 17 pieces where
+the frame differs on some cached page read again, the rest the same):
+
+| | before | after |
+|---|---|---|
+| measures | 15,960 | 15,960 |
+| metre faults (lined-up bars under a wrong metre) | 97 | 77 |
+| agree with the drawing | 6,820 | 6,838 |
+| differ | 919 | 901 |
+| could not be checked | 730 | 730 |
+| not lined up | 7,491 | 7,491 |
+| heads in agreeing bars | 14,133 | 14,179 |
+| open doubts | 5,152 | 5,108 |
+
+Ten pieces change a count; on each, every count is the same or better.
+The signatures newly written, held against the drawing where the bar lines
+up: 20 right, 0 wrong, 14 on bars that do not line up (one piece's, right
+by the drawn sequence a few bars off).  Of the old reading's writes one is
+gone: a "not known, 4/4 put back" that is now a 4/4 written in.
+
+*Drawn* (52 finding pieces, `read-r13b` against the same pieces read with
+the change, both under b5eed51): measures 7,861, agrees 6,457, differs 41,
+unchecked 723, not lined up 640, heads in agreeing bars 14,961, metre
+faults 0, all the same; open doubts 1,174 -> 1,170.  Eight files differ:
+bars of rest the frame now sets from the detections that the drawing's own
+metre step set before; no scored count moves.
+
+*Engraved* (percussion dev and held-out 4, each with and without the
+second engine): the new frame held against the old on every cached page,
+0 of 1,781 differ.  The 21 pieces that hold a signature beside a
+bar's or multi-bar rest read again whole with the old code and the new,
+clean and photocopied, with and without the second engine (84 readings):
+every MusicXML byte for byte the same, 0 bars better, 0 worse.  One doubt
+was worded otherwise (a bar of rests and gaps closed up, said as a bar's
+rest stretched); its wording is back as it was.
+
+*Real scans* (41 finding scans, `read-p3s` against the change, `backup_set.py
+robust`): crashed 0, pages failed 0, bars short of the printed numbers 441
+both, open doubts 2,241 -> 2,240.  One file changed: a 4/4 written at the
+head over a bar's rest and a courtesy 3/4 at a line's end, both right on
+the picture.  The false 2/2 of rule 3 was never in the old file (it came
+with rule 1) and is not in the new.
+
+**What is left.** The 15 bars over notes (the first engine's rhythm, not the
+signature); signatures with no class (3/16, 2/8: 17 of the 56); the 232
+changes on bars that do not line up, which no frame rule sees; and the check
+`two_engines` makes of the file's signatures against the printed ones in
+order, which pairs them by sequence: one signature more or fewer early in a
+long piece shifts the pairing and turns dozens of right signatures into "a
+bar may be on the wrong page" doubts.
