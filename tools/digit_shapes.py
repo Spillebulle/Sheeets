@@ -6,8 +6,11 @@ a count's digits by their shape.
 
 Only free fonts are drawn, so the result may be committed: the time
 signature digits (SMuFL U+E080-E089) of Bravura, Leland, Petaluma,
-Gootville and Leipzig as Verovio ships them (SIL Open Font License), and
-LilyPond's Emmentaler and the TeX Gyre / URW text faces LilyPond installs.
+Gootville and Leipzig as Verovio ships them (SIL Open Font License),
+LilyPond's Emmentaler and the TeX Gyre / URW text faces LilyPond installs,
+and Liberation Serif (OFL), which Verovio carries for its text: some
+publishers print the counts in a Times-like bold, whose 2 the music fonts
+called a 7.
 Nothing learnt from a real piece goes in (pieces are copyright; NOTES.md,
 "The scan campaign, round s2").
 
@@ -62,6 +65,26 @@ def otf(path: str, digit: int) -> np.ndarray:
     return _ink(np.asarray(im))
 
 
+def liberation(scratch: Path) -> list[tuple[str, str]]:
+    """Liberation Serif's four faces (a Times metric clone, OFL), which
+    Verovio ships as WOFF2 inside `Liberation.css`: (name, file written)."""
+    import re
+    import verovio
+
+    css = (Path(verovio.__file__).parent / "data" / "Liberation.css").read_text(encoding="utf-8")
+    out = []
+    for face in re.findall(r"@font-face\s*\{(.*?)\}", css, re.S):
+        weight = re.search(r"font-weight:\s*(\w+)", face).group(1)
+        style = re.search(r"font-style:\s*(\w+)", face).group(1)
+        if (weight, style) == ("normal", "italic"):
+            continue                    # a light italic: no count is printed so
+        data = base64.b64decode(re.search(r"base64,([^)]+)\)", face).group(1))
+        path = scratch / f"liberation-{weight}-{style}.woff2"
+        path.write_bytes(data)
+        out.append((f"Liberation-{weight}-{style}", str(path)))
+    return out
+
+
 def lilypond_fonts() -> str:
     found = glob.glob(os.path.expandvars(
         r"%LOCALAPPDATA%/Microsoft/WinGet/Packages/LilyPond*/*/share/lilypond/*/fonts/otf/"))
@@ -80,6 +103,12 @@ def main() -> int:
     for name, file in OTF:
         for d in range(10):
             rows.append((name, d, otf(where + file, d)))
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as scratch:
+        for name, file in liberation(Path(scratch)):
+            for d in range(10):
+                rows.append((name, d, otf(file, d)))
     lines = []
     for name, d, ink in rows:
         bits = digits.shape_of(ink) > 0.5
