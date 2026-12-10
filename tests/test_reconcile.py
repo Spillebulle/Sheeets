@@ -387,6 +387,28 @@ def test_a_rest_run_into_the_bar_after_it_is_cut_out_and_given_the_count_printed
     assert fresh.find("backup") is None
 
 
+def test_each_cut_is_said_at_its_bars_and_the_drawing_settles_the_bar_of_notes():
+    """The rest is a record (its count is what the page prints); the bar of
+    notes after it holds only what the reading had of it (an eighth rest and
+    an eighth of a bar of 2/4), so it is open until something confirms it.
+    On a drawn page the drawing wrote the whole bar (bk-054 bar 106 in round
+    s8: six heads where the reading had two), and then it is answered."""
+    from sheeets import confirm, transcribe
+    from sheeets.reconcile import reconcile
+
+    tree = _system_with_a_rest_run_into_notes()
+    tree.getroot().find("part").set("id", "P1")
+    cut: list = []
+    reconcile(tree, [_run_fact()], {(0, 0): 7}, 0, pad=False, cut=cut)
+    rest, notes = transcribe._cut_doubts(tree, cut, 0)
+    assert (rest.kind, rest.measure, rest.part) == (transcribe.AS_PRINTED, 3, "P1") and rest.resolved
+    assert "a rest of 3 bars" in rest.detail
+    assert (notes.kind, notes.measure, notes.resolved) == (transcribe.BAR_COUNT, 6, "")
+    assert "do not fill it" in notes.detail
+    confirm.settle([notes], [confirm.Verdict("P1", 1, 6, 1, confirm.AGREES)], {})
+    assert notes.resolved
+
+
 def test_a_rest_run_into_notes_is_not_cut_where_it_does_not_explain_the_shortfall():
     """The cut is the shortfall only where the numbers want exactly one bar
     more per such bar.  Two bars short is something else (bk-101's rests of

@@ -1745,7 +1745,7 @@ def _cut_doubts(tree: ET.ElementTree, cut: list, page_index: int) -> list[Doubt]
             f"in one bar.  The bar numbers the original prints want exactly one bar more than "
             f"the counts read give, so it was cut in two where the barline is missing and the "
             f"rest written with its count",
-            page=page_index + 1, measure=at,
+            page=page_index + 1, part=part.get("id"), measure=at,
             suggestions=["one bar holding the rest and the notes after it, as the reading had it"],
             resolved=CUT_RESOLVED))
         played = [n for n in fresh.findall("note") if n.find("chord") is None]
@@ -1760,7 +1760,7 @@ def _cut_doubts(tree: ET.ElementTree, cut: list, page_index: int) -> list[Doubt]
             + ("" if full else
                "; they do not fill it, so the reading lost the rest of what the original "
                "prints in this bar"),
-            page=page_index + 1, measure=after,
+            page=page_index + 1, part=part.get("id"), measure=after,
             suggestions=[] if full else ["enter the notes of this bar from the original"],
             resolved="the notes fill the bar" if full else ""))
     return out
