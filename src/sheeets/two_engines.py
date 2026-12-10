@@ -2674,6 +2674,16 @@ def read_with_two_engines(
             doubts, silent = nothing_read(tree, main.pages, doubts, again,
                                           holder / "first" / "xml")
             unchecked = [*unchecked, *silent]
+        if again is not None:
+            try:  # a gap the first reading left in a voice, where its second fills it
+                from . import gap_fill
+                filled = gap_fill.fill(tree, again)
+                if filled:
+                    gap_fill.resolve(doubts, tree, filled, Doubt, number_doubts)
+                    say(f"{len(filled)} bar(s) filled where {FIRST} left part of the bar "
+                        "unread and its second reading holds the bar and the rest of it")
+            except Exception as exc:
+                warnings.append(f"no gap was filled from {FIRST}'s second reading ({exc})")
         if sign_bars:  # last, so that a bar taken above is not marked as its old self
             try:
                 sign_bars, stale = repeat_signs.follow(tree, main.pages, sign_bars, sign_shapes)
