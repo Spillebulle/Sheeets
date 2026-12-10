@@ -211,9 +211,18 @@ def images(readings: str | Path, pages: str | Path, spans: Sequence) -> dict:
 
 
 def _only_rest(measure: ET.Element) -> bool:
+    """A bar of nothing but rest, and not one standing for a repeated bar.
+    A `<measure-repeat type="stop">` closes the run of repeats before it: the
+    bar that carries it is not a repeat (a rest straight after a run of
+    one-bar repeat signs lost its count over it)."""
     notes = measure.findall("note")
     return bool(notes) and all(n.find("rest") is not None for n in notes) \
-        and measure.find("attributes/measure-style/measure-repeat") is None
+        and all(r.get("type") == "stop"
+                for r in measure.findall("attributes/measure-style/measure-repeat"))
+
+
+def _closes_repeats(style: ET.Element) -> bool:
+    return any(r.get("type") == "stop" for r in style.findall("measure-repeat"))
 
 
 def _held(measure: ET.Element) -> int | None:
@@ -356,7 +365,8 @@ def _make(part: ET.Element, measure: ET.Element, count: int) -> list[ET.Element]
         attributes = ET.Element("attributes")
         measure.insert(1 if measure.find("print") is not None else 0, attributes)
     for style in list(attributes.findall("measure-style")):
-        attributes.remove(style)
+        if not _closes_repeats(style):      # the run of repeats before still ends here
+            attributes.remove(style)
     ET.SubElement(ET.SubElement(attributes, "measure-style"), "multiple-rest").text = str(count)
     at = list(part).index(measure)
     fresh = []
