@@ -238,6 +238,15 @@ def _voices(measure: ET.Element) -> tuple[list[list[ET.Element]], list[ET.Elemen
     return runs, backs
 
 
+def _lone_bar_rest(measure: ET.Element) -> bool:
+    """A measure that is one whole-bar rest and nothing else.  A bar of rests
+    and gaps closed up is said as gaps taken out, as before (one engraved
+    marimba bar; the file the same either way)."""
+    counted = [n for n in measure.findall("note") if _counts(n)]
+    return len(counted) == 1 and counted[0].find("rest") is not None \
+        and counted[0].find("rest").get("measure") == "yes" and measure.find("forward") is None
+
+
 def close_up(measure: ET.Element, divisions: int, metre: Metre,
              plain: Sequence[str] = (), apply: bool = True) -> str:
     """Take the gaps out of a measure when every voice then adds up to `metre`
@@ -495,7 +504,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence,
             mine = [number for which, number in staves if which is part]
             measure = measures[p][index]
             if other:
-                if not has_notes(p, index):
+                if _lone_bar_rest(measure):
                     if close_up(measure, divisions[p][index], want):
                         say(KIND, index,
                             f"a bar's rest, written {_text(file_metre[index])} long; it is now "
