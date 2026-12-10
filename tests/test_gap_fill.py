@@ -186,3 +186,15 @@ def test_a_bar_with_nothing_read_in_it_is_left_to_the_repeat_signs():
     again = score([("n", "C", 4), ("n", "C", 4), ("n", "C", 4), ("n", "C", 4)])
     assert gap_fill.fill(tree, again) == []
     assert events(tree) == [("f", 16)]
+
+
+def test_a_bar_written_out_from_a_sign_is_left_for_its_source_to_say():
+    """bk-149 bar 119 read as a scan: Copisteria wrote the bar before out
+    again under a one-bar sign it kept, gap and all.  Filled on its own, the
+    bar stopped being the bar before and lost its sign; its notes were never
+    a reading of their own."""
+    tree = score([("n", "C", 4), ("f", 4), ("n", "C", 8)], [("n", "C", 4), ("f", 4), ("n", "C", 8)])
+    again = score([("n", "C", 4), ("n", "D", 4), ("n", "C", 8)], [("n", "C", 4), ("n", "E", 4), ("n", "C", 8)])
+    done = gap_fill.fill(tree, again, {("P1", 1, 1)})
+    assert [index for _part, _staff, index, _put in done] == [0]
+    assert events(tree, 1) == [("C", 4), ("f", 4), ("C", 8)]

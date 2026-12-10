@@ -2676,8 +2676,11 @@ def read_with_two_engines(
             unchecked = [*unchecked, *silent]
         if again is not None:
             try:  # a gap the first reading left in a voice, where its second fills it
-                from . import gap_fill
-                filled = gap_fill.fill(tree, again)
+                from . import gap_fill, witness
+                rows = witness._staves(tree)
+                copies = {(rows[row][0].get("id"), rows[row][1], index)
+                          for row, index in sign_bars if row < len(rows)}
+                filled = gap_fill.fill(tree, again, copies)
                 if filled:
                     gap_fill.resolve(doubts, tree, filled, Doubt, number_doubts)
                     say(f"{len(filled)} bar(s) filled where {FIRST} left part of the bar "

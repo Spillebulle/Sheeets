@@ -12,7 +12,10 @@ A gap is filled where all of this holds, on one staff:
     staff's notes, at least one `<forward>` on it, and at least one note or
     rest besides: a bar with nothing read in it is left to `repeat_signs`
     (a bar-repeat sign the first detector missed is such a bar, and the
-    second reading writes it out without saying it is one);
+    second reading writes it out without saying it is one), and so is a bar
+    Copisteria wrote out from a sign it kept (`repeat_signs.written_out`):
+    its notes are a copy of the bar before, not a reading, and where that
+    bar is filled `repeat_signs.follow` says the copy is stale;
 *   the second reading's bar it is paired with (`notes.pair_bars`) is one
     voice too, and stands under the same clef, key and time;
 *   the second reading holds every note and rest of the file's bar, at the
@@ -28,11 +31,13 @@ doubt saying what was put in.
 Measured on 57 drawn percussion pieces made image-only and read as scans,
 against each piece's own drawing (2026-12-10, `NOTES.md`, "The scan
 campaign, round s3"): a one-voice bar with a gap agreed with the drawing 0
-times in 390.  Filled this way: 154 bars the drawing judges, 142 then agree
+times in 313.  Filled this way: 154 bars the drawing judges, 142 then agree
 (101 of 112 filled with notes, 41 of 42 with rests), none that agreed before
-was touched.  The ones still different differ for something else (a clef or
-time signature in force, an accidental), and one bar the reading already
-held five notes too many in took one more.
+was touched; on the same pictures blurred and grained, 45 of 48.  The ones
+still different differ mostly for something else (a clef or time signature
+in force, an accidental); one bar the reading already held five notes too
+many in took one more.  On the engraved percussion sets, against their keys:
+clean 70 bars better, photocopied 67, none worse.
 
 Pure functions over trees; the caller has both readings.
 """
@@ -115,11 +120,12 @@ def _fits(gaps: list[tuple[Fraction, Fraction]], extra: list[notes_mod.Event]) -
     return True
 
 
-def found(tree: ET.ElementTree, again: ET.ElementTree
+def found(tree: ET.ElementTree, again: ET.ElementTree, skip=frozenset()
           ) -> list[tuple[str, int, int, int, list[notes_mod.Event]]]:
     """(part id, staff number, measure index in `tree`, measure index in
     `again`, the events put in) of every bar whose gaps the second reading
-    fills, by the rule in the module's docstring."""
+    fills, by the rule in the module's docstring.  A bar in `skip` (part id,
+    staff number, measure index) is left: a bar written out from a sign."""
     mine, twice = notes_mod.staves(tree), notes_mod.staves(again)
     if not mine or len(mine) != len(twice) or any(
             (a.part, a.number) != (b.part, b.number) for a, b in zip(mine, twice)):
@@ -137,7 +143,7 @@ def found(tree: ET.ElementTree, again: ET.ElementTree
         held, held_other = _divisions_in_force(part), _divisions_in_force(other)
         for i, bar in enumerate(staff.bars):
             j = to.get(i)
-            if j is None or j >= len(b[s]):
+            if j is None or j >= len(b[s]) or (staff.part, staff.number, bar.source) in skip:
                 continue
             there = b[s][j]
             if not (0 <= bar.source < len(measures) and 0 <= there.source < len(others)):
@@ -171,12 +177,12 @@ def found(tree: ET.ElementTree, again: ET.ElementTree
     return out
 
 
-def fill(tree: ET.ElementTree, again: ET.ElementTree
+def fill(tree: ET.ElementTree, again: ET.ElementTree, skip=frozenset()
          ) -> list[tuple[str, int, int, list[notes_mod.Event]]]:
     """Fill every gap `found` gives, in place: each `<forward>` of the bar
     replaced by the second reading's notes and rests over its beats.
     Returns (part id, staff number, measure index, events put in) per bar."""
-    todo = found(tree, again)
+    todo = found(tree, again, skip)
     if not todo:
         return []
     source = again
