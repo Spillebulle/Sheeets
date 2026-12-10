@@ -23,7 +23,7 @@ from .. import edits, staff_text, streams
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
-LAYOUT = "16"         # 16: a hairpin begun after the dynamic at its start
+LAYOUT = "17"         # 17: triangle and square noteheads drawn as their shapes
 
 
 # ------------------------------------------------------ drawing in processes
@@ -856,6 +856,112 @@ def with_cue_rolls(svg: str, rolls: dict[str, int]) -> str:
     return ET.tostring(root, encoding="unicode") if changed else svg
 
 
+# Noteheads Verovio 6.4.1 reads from MusicXML and draws as another shape,
+# measured on every head the editor offers: `triangle` as an ordinary head,
+# `inverted triangle` as a slash, `square` as an ordinary head.  None of its
+# fonts has a triangle head at all; Leipzig has the square (black, white).
+_ODD_HEAD = re.compile(r"<notehead\b[^>]*>\s*(?:triangle|inverted triangle|square)\s*<")
+_SQUARE = {True: "E0B9", False: "E0B8"}
+# The ordinary heads Verovio draws in their place: filled or not, and their
+# width in Leipzig's units (`_glyph`; the device has no font files).
+_ORDINARY = {"E0A4": (True, 314.0), "E0A3": (False, 314.0), "E0A2": (False, 405.0)}
+_TRIANGLE_HALF_HEIGHT = 133.0       # as high as the ordinary head, Leipzig's E0A4
+_TRIANGLE_LINE = 36.0               # the stroke of a hollow one, about a half note's
+
+
+def odd_heads(musicxml: str) -> tuple[str, dict[str, str]]:
+    """The file with each head Verovio would draw as another shape written
+    ordinary, and those notes by an id they are drawn with, with the shape
+    the file has (`with_odd_heads` draws it).  The owner, choosing them in
+    the editor: "upwards triangle does nothing, and downwards sets slash
+    notehead instead"; the file had the right head both times."""
+    if not _ODD_HEAD.search(musicxml):
+        return musicxml, {}
+    root = ET.fromstring(musicxml)
+    found: dict[str, str] = {}
+    for number, note in enumerate(root.iter("note")):
+        head = note.find("notehead")
+        shape = (head.text or "").strip() if head is not None else ""
+        if shape not in ("triangle", "inverted triangle", "square"):
+            continue
+        head.text = "normal"            # its parentheses and filling stay
+        note.set("id", note.get("id") or f"odd-head-{number}")
+        found[note.get("id")] = shape
+    return (ET.tostring(root, encoding="unicode"), found) if found else (musicxml, {})
+
+
+def _triangle(width: float, up: bool, filled: bool) -> str:
+    """A triangle head's outline in the font's units (y upwards), on the
+    ordinary head's box; a hollow one has its inside cut out."""
+    h = _TRIANGLE_HALF_HEIGHT
+    tip = h if up else -h
+    corners = [(0.0, -tip), (width, -tip), (width / 2, tip)]
+
+    def outline(points) -> str:
+        return "M" + "L".join(f"{round(x, 1):g} {round(y, 1):g}" for x, y in points) + "Z"
+
+    if filled:
+        return outline(corners)
+    sides = [math.dist(corners[(k + 1) % 3], corners[(k + 2) % 3]) for k in range(3)]
+    middle = tuple(sum(s * c[i] for s, c in zip(sides, corners)) / sum(sides) for i in (0, 1))
+    area = abs(corners[1][0] - corners[0][0]) * abs(corners[2][1] - corners[0][1]) / 2
+    shrink = 1 - _TRIANGLE_LINE / (2 * area / sum(sides))
+    inside = [(middle[0] + (x - middle[0]) * shrink, middle[1] + (y - middle[1]) * shrink)
+              for x, y in reversed(corners)]
+    return outline(corners) + outline(inside)
+
+
+def with_odd_heads(svg: str, heads: dict[str, str]) -> str:
+    """Each head `odd_heads` wrote ordinary drawn as the shape the file has,
+    over the ordinary head Verovio drew and as wide.  A triangle's stem
+    starts on its flat side, where the head is widest: Verovio puts it
+    beside the middle of an ordinary head, which on a triangle is in the
+    air."""
+    mine = [name for name in heads if f'id="{name}"' in svg]
+    if not mine:
+        return svg
+    ET.register_namespace("", "http://www.w3.org/2000/svg")
+    ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
+    root = ET.fromstring(svg)
+    notes = {g.get("id"): g for g in root.iter(f"{_SVG}g") if g.get("id") in heads}
+    changed = False
+    for name in mine:
+        note = notes.get(name)
+        group = next((g for g in note if g.get("class") == "notehead"), None) if note is not None else None
+        if group is None:
+            continue
+        drawn = next((u for u in group.findall(f"{_SVG}use") if (u.get("{http://www.w3.org/1999/xlink}href")
+                      or u.get("href") or "")[1:5] in _ORDINARY), None)
+        place = _PLACED.search(drawn.get("transform", "")) if drawn is not None else None
+        if place is None:
+            continue
+        filled, width = _ORDINARY[(drawn.get("{http://www.w3.org/1999/xlink}href") or drawn.get("href"))[1:5]]
+        x, y, scale = (float(v) for v in place.groups())
+        shape = heads[name]
+        if shape == "square":
+            outline, wide = _glyph(_SQUARE[filled])
+            x += (width - wide) / 2 * scale
+            attrs = {"d": outline}
+        else:
+            attrs = {"d": _triangle(width, shape == "triangle", filled)}
+            if not filled:
+                attrs["style"] = "fill-rule:evenodd"
+            stem = next((g for g in note if g.get("class") == "stem"), None)
+            path = stem.find(f"{_SVG}path") if stem is not None else None
+            line = _line(path) if path is not None else None
+            if line is not None and line[0] == line[2]:
+                flat = y + scale * _TRIANGLE_HALF_HEIGHT * (1 if shape == "triangle" else -1)
+                near = 1 if abs(line[1] - y) <= abs(line[3] - y) else 3
+                line[near] = flat
+                path.set("d", f"M{line[0]:g} {line[1]:g} L{line[2]:g} {line[3]:g}")
+        attrs["transform"] = f"translate({x:g} {y:g}) scale({scale:g} {-scale:g})"
+        at = list(group).index(drawn)
+        group.remove(drawn)
+        group.insert(at, ET.Element(f"{_SVG}path", attrs))
+        changed = True
+    return ET.tostring(root, encoding="unicode") if changed else svg
+
+
 def with_repeat_signs(pages: list[str], signs: list) -> tuple[list[str], frozenset]:
     """The pages with each sign in the middle of its bars and its number over
     it, as they are printed, and the signs that could not be: their bars are
@@ -1183,6 +1289,7 @@ def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
     music, signs = repeats_apart(musicxml, said)
     music, one_line = five_for_one(for_verovio(music))
     music, rolls = cue_rolls(music)
+    music, odd = odd_heads(music)
     if not made.loadData(music):
         raise ValueError("The reading could not be drawn.")
 
@@ -1203,4 +1310,5 @@ def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
     pages, missed = with_repeat_signs(pages, signs) if signs else (pages, frozenset())
     pages = [off_the_page(svg, one_line) for svg in pages] if one_line else pages
     pages = [with_cue_rolls(svg, rolls) for svg in pages] if rolls else pages
+    pages = [with_odd_heads(svg, odd) for svg in pages] if odd else pages
     return ([with_rests_on_every_staff(svg) for svg in pages] if "<staves" in music else pages), missed
