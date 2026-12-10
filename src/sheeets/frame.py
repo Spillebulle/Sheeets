@@ -91,8 +91,15 @@ def _sounds(token: dict) -> bool:
 def _holds(token: dict) -> bool:
     """A token that is the bar's music: a note or rest, or the sign of a
     whole-bar or multi-bar rest (`mRest_measure`, `multiRest`), which
-    `_sounds` does not count.  A signature before it is the bar's own."""
-    return _sounds(token) or witness._detected(token).startswith(("mRest", "multiRest"))
+    `_sounds` does not count.  A signature before it is the bar's own.  The
+    rest's sign only where the reader kept it (`witness.REAL`): a
+    `multiRest` boxed at 0.33 that the reader put at 0.31, in front of a
+    line's double barline, made the 4/4 after that barline fall between the
+    bar's music, and a 4/4 the file needed was lost (one picture)."""
+    if _sounds(token):
+        return True
+    return witness._detected(token).startswith(("mRest", "multiRest")) \
+        and witness._real(token) >= witness.REAL
 
 
 def _off_staff(token: dict, bars: Mapping[tuple[int, int], list[dict]], row: int, index: int

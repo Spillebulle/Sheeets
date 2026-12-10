@@ -341,6 +341,22 @@ def test_a_signature_hardly_seen_gives_way_to_one_surely_seen_for_the_same_bar()
     assert _times(tree) == [(0, 2, 2, True), (2, 4, 4, True)]
 
 
+def test_a_rests_sign_the_reader_did_not_keep_does_not_hold_the_bar():
+    """A line's head on a picture: clef, a `multiRest` boxed at 0.33 that the
+    reader put at 0.31, the line's double barline, a 4/4 and the notes.  The
+    rest's sign counted as the bar's music, so the 4/4 fell between music and
+    the bar's metre was unknown: a 4/4 the file needed was not written (one
+    picture, 2026-12-10).  Kept by the reader, the same sign would hold the
+    bar and the 4/4 is between music."""
+    for real, written in ((0.31, True), (1.0, False)):
+        tree = _score([(_time(2, 2), EIGHT), EIGHT], time=None)
+        reading = _reading([[_mark("meterSig_2_2")] + [_seen()] * 8],
+                           [[_mark("multiRest", det=0.33, real=real), _mark("barLine_double"),
+                             _mark("meterSig_4_4")] + [_seen()] * 8])
+        frame.as_printed(tree, _one_page(2), {1: reading})
+        assert ((1, 4, 4, True) in _times(tree)) is written
+
+
 def test_a_stretch_of_rest_not_written_as_bars_rests_changes_nothing():
     """Only a bar's rest fills any metre.  A bar with a plain rest and a gap,
     or nothing but a gap, says nothing for a metre of another length."""
