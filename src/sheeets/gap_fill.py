@@ -174,24 +174,32 @@ def fill(tree: ET.ElementTree, again: ET.ElementTree
     todo = found(tree, again)
     if not todo:
         return []
-    source = copy.deepcopy(again)
-    target = _common_divisions([tree.getroot(), source.getroot()])
-    for part in tree.getroot().findall("part"):
-        _rescale(part, target)
-    for part in source.getroot().findall("part"):
-        _rescale(part, target)
+    source = again
+    if not _exact(tree, again, todo):
+        # A note of the second reading has no whole length in the file's
+        # divisions (a triplet in a file of plain quarters): both are restated
+        # in one, as `decisions.move_bar` does.
+        source = copy.deepcopy(again)
+        target = _common_divisions([tree.getroot(), source.getroot()])
+        for part in tree.getroot().findall("part"):
+            _rescale(part, target)
+        for part in source.getroot().findall("part"):
+            _rescale(part, target)
     parts = {p.get("id"): p for p in tree.getroot().findall("part")}
     theirs = {p.get("id"): p for p in source.getroot().findall("part")}
+    held = {k: _divisions_in_force(p) for k, p in parts.items()}
+    held_other = {k: _divisions_in_force(p) for k, p in theirs.items()}
     done = []
     for part_id, number, index, other_index, put in todo:
         measure = parts[part_id].findall("measure")[index]
         other = theirs[part_id].findall("measure")[other_index]
-        mine = one_voice(measure, number, _divisions_in_force(parts[part_id])[index])
-        there = one_voice(other, number, _divisions_in_force(theirs[part_id])[other_index])
+        mine = one_voice(measure, number, held[part_id][index])
+        there = one_voice(other, number, held_other[part_id][other_index])
         if not mine or there is None:
             continue
+        ratio = Fraction(held[part_id][index], held_other[part_id][other_index])
         for start, length, forward in mine[0]:
-            inside = [copy.deepcopy(note) for onset, note in there[1]
+            inside = [_restated(note, ratio) for onset, note in there[1]
                       if start <= onset < start + length]
             position = list(measure).index(forward)
             measure.remove(forward)
@@ -199,6 +207,30 @@ def fill(tree: ET.ElementTree, again: ET.ElementTree
                 measure.insert(position + k, note)
         done.append((part_id, number, index, put))
     return done
+
+
+def _exact(tree: ET.ElementTree, again: ET.ElementTree, todo) -> bool:
+    """Whether every note to be put in has a whole duration in the divisions
+    the file has in force at its bar."""
+    parts = {p.get("id"): p for p in tree.getroot().findall("part")}
+    theirs = {p.get("id"): p for p in again.getroot().findall("part")}
+    for part_id, number, index, other_index, _put in todo:
+        mine_held = _divisions_in_force(parts[part_id])[index]
+        their_held = _divisions_in_force(theirs[part_id])[other_index]
+        there = one_voice(theirs[part_id].findall("measure")[other_index], number, their_held)
+        for _onset, note in there[1] if there else ():
+            if (frame._ticks(note) * mine_held) % their_held:
+                return False
+    return True
+
+
+def _restated(note: ET.Element, ratio: Fraction) -> ET.Element:
+    """A copy of `note` with its duration in the file's divisions."""
+    fresh = copy.deepcopy(note)
+    node = fresh.find("duration")
+    if node is not None and ratio != 1:
+        node.text = str(int(frame._ticks(note) * ratio))
+    return fresh
 
 
 def resolve(doubts: list, tree: ET.ElementTree, done, make, number) -> None:

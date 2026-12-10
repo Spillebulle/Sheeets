@@ -8,9 +8,11 @@ from sheeets import gap_fill
 from sheeets.transcribe import Doubt
 
 TYPES = {1: "16th", 2: "eighth", 4: "quarter", 6: "quarter", 8: "half", 16: "whole"}
+# in divisions of 12 a quarter: the triplet eighth, and the plain values
+TYPES12 = {4: "eighth", 6: "eighth", 12: "quarter", 24: "half", 48: "whole"}
 
 
-def _note(spec, chord=False):
+def _note(spec, chord=False, types=TYPES):
     kind = spec[0]
     if kind == "f":
         node = ET.Element("forward")
@@ -29,20 +31,22 @@ def _note(spec, chord=False):
         duration = spec[2]
     ET.SubElement(node, "duration").text = str(duration)
     ET.SubElement(node, "voice").text = "1"
-    ET.SubElement(node, "type").text = TYPES[duration]
+    ET.SubElement(node, "type").text = types[duration]
     return node
 
 
-def score(*bars, time=(4, 4), words=None):
+def score(*bars, time=(4, 4), words=None, divisions=4):
     """One part; each bar a list of ("n", step, duration) / ("r", duration) /
-    ("f", duration) / ("b", duration) for a backup, in divisions of 4 a quarter."""
+    ("f", duration) / ("b", duration) for a backup, in `divisions` a quarter
+    (4 or 12)."""
+    types = TYPES if divisions == 4 else TYPES12
     root = ET.Element("score-partwise")
     part = ET.SubElement(root, "part", id="P1")
     for k, bar in enumerate(bars):
         measure = ET.SubElement(part, "measure", number=str(k + 1))
         if k == 0:
             attributes = ET.SubElement(measure, "attributes")
-            ET.SubElement(attributes, "divisions").text = "4"
+            ET.SubElement(attributes, "divisions").text = str(divisions)
             stated = ET.SubElement(attributes, "time")
             ET.SubElement(stated, "beats").text = str(time[0])
             ET.SubElement(stated, "beat-type").text = str(time[1])
@@ -58,9 +62,9 @@ def score(*bars, time=(4, 4), words=None):
                 ET.SubElement(backup, "duration").text = str(spec[1])
                 continue
             if spec[0] == "c":                   # a chord note on the one before
-                measure.append(_note(("n", spec[1], spec[2]), chord=True))
+                measure.append(_note(("n", spec[1], spec[2]), chord=True, types=types))
                 continue
-            measure.append(_note(spec))
+            measure.append(_note(spec, types=types))
     return ET.ElementTree(root)
 
 
@@ -151,3 +155,23 @@ def test_the_filled_bar_resolves_its_open_doubt_and_a_rest_gets_one_of_its_own()
     assert "Listed before: the two differ" in doubts[0].detail
     assert len(doubts) == 2 and doubts[1].measure == 1 and doubts[1].resolved == gap_fill.RESOLVED
     assert numbered == [doubts[1]]
+
+
+def test_a_second_reading_in_other_divisions_is_put_in_without_restating_the_file():
+    """Copisteria's two readings can state different divisions; where every
+    note put in has a whole length in the file's, nothing else of the file
+    changes."""
+    tree = score([("r", 4), ("n", "G", 4), ("f", 4), ("n", "G", 4)])
+    again = score([("r", 12), ("n", "G", 12), ("r", 12), ("n", "G", 12)], divisions=12)
+    assert gap_fill.fill(tree, again)
+    assert tree.getroot().findtext("part/measure/attributes/divisions") == "4"
+    assert events(tree) == [("r", 4), ("G", 4), ("r", 4), ("G", 4)]
+
+
+def test_a_triplet_put_in_restates_the_file_in_divisions_that_hold_it():
+    tree = score([("n", "C", 4), ("f", 4), ("n", "C", 8)])
+    again = score([("n", "C", 12), ("n", "D", 4), ("n", "E", 4), ("n", "F", 4), ("n", "C", 24)],
+                  divisions=12)
+    assert gap_fill.fill(tree, again)
+    assert tree.getroot().findtext("part/measure/attributes/divisions") == "12"
+    assert events(tree) == [("C", 12), ("D", 4), ("E", 4), ("F", 4), ("C", 24)]
