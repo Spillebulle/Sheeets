@@ -17514,3 +17514,85 @@ drawing on a blurred thin-lined page, which hides one piece from every
 damaged-picture figure. The long piece above was read again on the
 damaged pictures only (its base reading takes most of an hour); the
 pieces the rule does not change were not read again on any set.
+
+## The scan campaign, round s8: a rest the first engine ran into the bar after it (2026-12-10)
+
+Round s2 stopped `reconcile._fit_counts` correcting a count that was read,
+and named one cost: on two pieces the count used to be "corrected" to one
+more, which hid a bar the first engine had run together; refused, the rest
+was written as one bar and every later bar was numbered too low. Here every
+refused sum on every finding set was looked at, by cause.
+
+**Every refused sum, by cause** (the readings with s1-s4, `read-m3*`, and
+the same refusals in the s1-s6 readings `read-m5*`; the scans in
+`read-m5s`, all 56). A count that was read is refused where the counts and
+the bars the reading wrote do not make the bars the printed numbers want.
+
+| cause | where | does the page print the count | after the refusal |
+|---|---|---|---|
+| the rest and the next bar's first notes in one measure: the system one bar short | four drawn pieces, on their pictures too (counts 7, 14, 5, 3), and one of the owner's parts (3; the same piece as one of the four) | yes, each looked at | the rest stayed one bar (its bar holds notes, so `rest_counts` does not take it): every later bar the count too low |
+| the span is wrong: a line's bar number misread or taken from a frame, or two lines' numbers off by the same amount both ways | seven drawn pieces (one also an owner's part), two scans (a 16 read as 6 on one, with rests the detector missed) | yes, looked at except where two lines' errors cancel | `rest_counts` writes the count read over the sign: nothing lost |
+| the page numbers its bars as if the rest were one shorter | two drawn pieces (round s2) | yes | written by `rest_counts` |
+| a count the page does not print there | two scans (a fourth 2 where three are printed; a tempo's 60 over a rest of 8) | no | refused and said; the right rests written by `rest_counts` |
+| the fleet | one case, 22 bars short, not a merged bar | | unchanged |
+
+So the cost s2 named is one cause only, and it is exact: in all five the
+sum was one bar short, every count read was the page's, and the rest's
+measure was the whole-bar rest, a `<backup>` and the next bar's first notes
+(an eighth rest and an eighth; a roll read as a quarter; a quarter rest;
+two eighths). No refusal of another cause had such a measure, and no
+refusal one bar short had another cause. Where the rest's bar holds only
+the rest, `rest_counts` already writes the count from the sign, so "write
+the count as read where the sum is refused" was already true there; the
+count was lost only where the rest shares its measure with the next bar.
+
+**The rule** (`reconcile._run_together`, `score_xml.rest_run_into_notes`,
+`cut_rest_from_notes`). Where every count of a system is read, the sum is
+refused, and the bars it is short are exactly the system's rest bars whose
+measure is such a rest-then-notes measure, each of those measures is cut in
+two at the `<backup>`: the rest keeps the measure and the count read over
+it, the notes go into a new measure after it. The count is never changed.
+Only the cut rest is given its count there; the system's other rests are
+left to `rest_counts` and their own signs, because on one piece the
+detections missed a different barline than the file and a rest of 2 landed
+a bar late once the bars were renumbered. Each cut is said twice: the rest
+as a resolved `written-as-printed` doubt (the suggestion: keep it one bar),
+and the bar of notes as a `bar-count` doubt, open unless its notes fill the
+bar, because they are only the start of it. On a drawn PDF `confirm`
+settles that doubt where the drawing writes the bar. The new measure's id
+starts `not-read-` (`witness.PUT_IN`), so the token line-up steps over it
+(without that, one page no longer lined up and lost a rest count and a
+drawn bar); `drawn_bars` takes it as the second printed bar instead of
+saying the two are held as one; `places.cut_off` splits the reading's one
+bar box at the midpoint between the rest sign and the first head after it,
+so a dynamic over the notes is not put on the rest (a `p` and a hairpin's
+end were).
+
+**Read again** (fe656fc against the base a8a3446, same cached engine
+pages, frozen b5eed51 scorer, faults matched by page, class and words
+because the bars put in shift every later number). A piece where no cut
+fires is unchanged by construction: every new path needs a `not-read-rest-`
+measure or the cut's own words.
+
+| set | before -> after |
+|---|---|
+| drawn PDFs, 56 finding pieces read with the rule | the cut fired on the four pieces above and on no other |
+| drawn PDFs, those four | agrees 1,184 -> 1,254; measures 1,313 -> 1,342 against 1,351 printed (two pieces now end on their last printed bar); differs 0 -> 1, open doubts 59 -> 37. The one differing bar was not lined up before: a page now lines up whole (58 -> 63 measures for 63 drawn bars) and shows an older fault (1 head drawn, 5 notes read). No other fault changed |
+| the owner's eight parts | one changed, the same piece: agrees 564 -> 571, measures 598 -> 601 of 601, open doubts 12 -> 6, no fault changed. The other owner refusal (a span misread) has no such measure |
+| clean pictures, the same four (against `read-m5`) | agrees 1,015 -> 1,078, notes in agreeing bars 2,254 -> 2,290, not lined up 131 -> 82, measures 1,289 -> 1,318, differs 91 -> 99 (the cut-off bars hold only the start of their bar, and older faults on bars lined up for the first time), open doubts 272 -> 273 |
+| clean pictures, rest counts | each piece gains exactly its cut count, the count the drawn reading writes; the pictures' other differences from the drawing (four rests on three pieces) are older and unchanged |
+| real finding scans, 56 (`read-m5s`) | four refused sums on three scans, none one bar short and none with a rest run into notes: the cut fires on none, so before = after: crashed 0, pages failed 0, measures 6,795, `missing-bars` 59, `bar-count` 69, bars short of the printed numbers 666 |
+| the fleet's timpani part (system 6, 4/16/24/14/34/3) | MusicXML byte-identical, 398 measures |
+
+Each cut was looked at on the page: the count is the printed one, the bar
+of notes begins where the reading's `<backup>` began, and on a drawn PDF
+the drawing then writes that bar whole where it can.
+
+**Left.** The bar of notes holds only what the reader wrote after the
+`<backup>`; on a picture the rest of that bar is lost and said, not found.
+A 4/4 the reading states before one cut rest (the page prints 5/8 there)
+was there before and is unchanged. The four pieces' other shortfalls (7
+bars on one, 2 on another) have other causes. The 52 drawn pieces with no
+cut were not scored against an a8a3446 reading (the base was read for the
+four only); they are unchanged by construction, not by measurement. Unit
+tests: 2,401 pass, 9 of them new (`test_reconcile.py`).
