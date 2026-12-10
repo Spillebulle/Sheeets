@@ -30,6 +30,7 @@ and `forgive` change what they are given and nothing else.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Mapping, Sequence
 from xml.etree import ElementTree as ET
@@ -496,8 +497,35 @@ def written_doubts(tree: ET.ElementTree, spans: Sequence, bars: Sequence[tuple[i
     return out
 
 
+def signed_pages(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict]
+                 ) -> set[int]:
+    """The pages whose reading kept a one-bar sign but does not line up with
+    the file's bars (`witness.tokens_by_bar`), so that `seen` places none of
+    them.  On the 56 real finding scans 4 pages, with 36 empty bars after
+    music and no word said of them (35 of them a one-bar sign on the page,
+    the other most likely one bar of a two-bar sign; `NOTES.md`, "The scan
+    campaign, round s5"): one clef head the reading missed is enough to
+    merge two of its lines."""
+    staves = witness._staves(tree)
+    out: set[int] = set()
+    if not staves:
+        return out
+    for span in spans:
+        reading = readings.get(span.page)
+        if not reading or not any(
+                witness._detected(t) == "mRpt" and witness._real(t) >= KEPT
+                for t in (reading.get("tokens") or {}).values() if isinstance(t, dict)):
+            continue
+        printed = witness.printed_bars(staves[0][0], span.first_measure, span.measures)
+        if not witness.tokens_by_bar(reading, len(staves), printed,
+                                     witness.staves_on(staves, span)):
+            out.add(span.page)
+    return out
+
+
 def unread_doubts(tree: ET.ElementTree, spans: Sequence,
-                  signs: Mapping[tuple[int, int], Sign]) -> list[dict]:
+                  signs: Mapping[tuple[int, int], Sign],
+                  signed: Sequence[int] = ()) -> list[dict]:
     """A doubt (as the fields of one) for each bar the file holds with nothing
     in it on a staff -- no note and no rest -- where a bar-repeat sign may
     stand:
@@ -505,7 +533,8 @@ def unread_doubts(tree: ET.ElementTree, spans: Sequence,
     * the detector saw a sign in the bar and the reading set it aside, or
       kept it and had no bar to repeat (the first bar of a page);
     * or the page has a sign somewhere, and the bar follows a bar of music or
-      a sign, with only such empty bars between.
+      a sign, with only such empty bars between.  A page in `signed`
+      (`signed_pages`) has a sign though none is placed in a bar.
 
     The candidate is to repeat the bar before; a whole-bar rest the detector
     missed looks the same from here and is said too.  Nothing is changed."""
@@ -518,7 +547,8 @@ def unread_doubts(tree: ET.ElementTree, spans: Sequence,
         for row, (part, number) in enumerate(staves):
             on_page = [index for (r, index) in signs
                        if r == row and span.first_measure <= index < stop]
-            if not on_page:
+            unplaced = span.page in signed
+            if not on_page and not unplaced:
                 continue
             measures = part.findall("measure")
             printed = witness.printed_bars(part, span.first_measure, span.measures)
@@ -550,7 +580,10 @@ def unread_doubts(tree: ET.ElementTree, spans: Sequence,
                     why = ("nothing was read in this bar, no note and no rest, on a page "
                            "where copisteria saw bar-repeat signs; it follows "
                            + ("a bar of music" if source == index - 1 else "such bars")
-                           + " and may be a sign its detector missed")
+                           + " and may be a sign its detector missed"
+                           + ("; its reading of this page does not line up with these bars, "
+                              "so which bars its signs stand in is not known" if unplaced
+                              else ""))
                 bar = next((b for s in all_notes if s.part == part.get("id")
                             and s.number == number for b in s.bars if b.source == source), None)
                 from .transcribe import _describe as describe
@@ -652,6 +685,39 @@ def inside_doubts(tree: ET.ElementTree, spans: Sequence,
             "suggestions": ["check the bar against the original for beats printed as slashes"]})
     return out
 
+
+
+KINDS = (WRITTEN, UNREAD, TWO_BAR, INSIDE)
+# "bar 87", "bars 3, 4 and 5" -- not the count in "and 4 more".
+_BARS = re.compile(r"\b(bars? )(\d+(?:(?:, | and )\d+(?!\d| more))*)")
+
+
+def renumber(doubts: Sequence, numbers: Mapping[str, str]) -> int:
+    """Say the bars these doubts name by the numbers they print now.
+
+    Every doubt here is made before the multi-bar rests are given their
+    counts (`rest_counts`), which puts bars in and numbers every later bar
+    afresh; a doubt keeps its own bar (`measure`, `number`), but a bar it
+    names in its words kept the old number: one scan's doubt said "repeat bar
+    87" of what is bar 118 in the reading, and an open doubt's "repeat the
+    previous bar (bar N)" is what the take route checks the bar before
+    against (`repeat_previous`), so it refused.  `numbers` is old number ->
+    new, for the numbers that named one bar each.  Returns how many doubts
+    changed."""
+    def again(found: re.Match) -> str:
+        return found.group(1) + re.sub(r"\d+", lambda n: numbers.get(n.group(0), n.group(0)),
+                                       found.group(2))
+
+    changed = 0
+    for doubt in doubts:
+        if getattr(doubt, "kind", None) not in KINDS:
+            continue
+        detail = _BARS.sub(again, doubt.detail)
+        said = [_BARS.sub(again, s) for s in doubt.suggestions]
+        if detail != doubt.detail or said != list(doubt.suggestions):
+            doubt.detail, doubt.suggestions = detail, said
+            changed += 1
+    return changed
 
 
 def repeat_previous(tree: ET.ElementTree, part_id: str | None, measure: int,

@@ -307,3 +307,126 @@ def test_a_sign_just_before_a_bar_of_rest_is_left_to_its_doubt():
     assert filled == [(0, 2)]
     assert doubts[0].resolved and not doubts[1].resolved
     assert [entry.get("rest_after", False) for entry in looked] == [False, True]
+
+
+# ---------------------------------------------------------------- counted signs
+
+
+def _count(page, x, y=TOP - 30):
+    """A counting number printed over the staff above x: a block of ink the
+    size of a digit."""
+    page[y - 10:y + 10, x - 6:x + 6] = 0
+    page[y - 6:y + 6, x - 2:x + 2] = 255
+
+
+def _two_bar(measure, page=1):
+    return Doubt(repeat_signs.TWO_BAR, "copisteria saw a two-bar repeat sign here",
+                 page=page, part="P1", measure=measure, number=str(measure + 1),
+                 suggestions=["replace this bar with bars 1 and 2 again"])
+
+
+def _counted_page(slashes=1, through=False):
+    """Bar 1 notes, bar 2 the page's one-bar sign (the template), bar 3 a
+    sign with a counting number over it, boxed as a two-bar sign over both."""
+    page = _page()
+    kept = _token("mRpt", _sign(page, 550), det=0.99)
+    box = _sign(page, 850, slashes=slashes)
+    _count(page, 850 + 7 * (slashes - 1))
+    if through:
+        page[TOP:BOTTOM + 2, 856:859] = 0
+    sign = _token("multiRpt", [box[0], TOP - 42, box[2], box[3]], det=0.9)
+    return page, _reading(_groove(page), [kept], [sign])
+
+
+def _counted(tree, page, reading, doubts):
+    count = len(tree.getroot().find("part").findall("measure"))
+    return repeat_ink.counted(tree, _spans(count), {1: (reading, page)}, doubts)
+
+
+def test_a_two_bar_sign_that_is_a_one_bar_sign_with_a_count_over_it_is_a_one_bar_sign():
+    """Percussion parts count a run of one-bar signs with a number over each,
+    and the detector calls such a sign a two-bar sign: 77 of the 98 `multiRpt`
+    boxes on the backup set's real scans were that, scoring 0.73-1.0 against
+    the page's own one-bar sign, the true two- and four-bar signs 0.39-0.57.
+    Copisteria wrote the bar before into it, as for a one-bar sign (74 of the
+    94 doubts): the bar stays, it joins the bars written out from a sign, and
+    the doubt that the reading is a bar short is answered."""
+    page, reading = _counted_page()
+    tree = _score(A, A, A)
+    doubts = [_two_bar(2)]
+    done, looked = _counted(tree, page, reading, doubts)
+    assert done == [(0, 2)]
+    assert doubts[0].resolved and "one-bar repeat sign" in doubts[0].resolved
+    assert doubts[0].suggestions == []
+    assert looked[0]["score"] >= repeat_ink.MATCH and not looked[0]["empty"]
+    assert len(_notes(tree, 2)) == 4
+
+
+def test_an_empty_bar_under_a_counted_one_bar_sign_is_written_out_as_the_bar_before():
+    page, reading = _counted_page()
+    tree = _score(A, A, EMPTY)
+    doubts = [_two_bar(2)]
+    done, looked = _counted(tree, page, reading, doubts)
+    assert done == [(0, 2)] and looked[0]["empty"]
+    assert len(_notes(tree, 2)) == 4 and doubts[0].resolved
+
+
+def test_a_sign_with_a_barline_through_it_is_a_two_bar_sign_and_keeps_its_doubt():
+    """A two-bar sign stands on the barline between its two bars.  On the real
+    scans a column of every two- and four-bar sign's middle was dark over
+    0.82-1.0 of the staff's height, a one-bar sign's at most 0.66 (its slash
+    and the staff lines), whatever its ink scored."""
+    page, reading = _counted_page(through=True)
+    tree = _score(A, A, A)
+    doubts = [_two_bar(2)]
+    done, looked = _counted(tree, page, reading, doubts)
+    assert done == [] and not doubts[0].resolved
+    assert looked[0]["upright"] >= repeat_ink.UPRIGHT
+    assert doubts[0].suggestions == ["replace this bar with bars 1 and 2 again"]
+
+
+def test_a_two_bar_sign_of_two_slashes_on_its_barline_is_not_taken_for_a_one_bar_sign():
+    page, reading = _counted_page(slashes=2, through=True)
+    tree = _score(A, A, A)
+    doubts = [_two_bar(2)]
+    done, _looked = _counted(tree, page, reading, doubts)
+    assert done == [] and not doubts[0].resolved
+
+
+def test_a_counted_sign_over_a_bar_holding_other_notes_keeps_its_doubt():
+    """The file's bar is neither the bar before nor empty: something was read
+    there, and which is right is the doubt's to say."""
+    page, reading = _counted_page()
+    tree = _score(A, A, _n("D") * 4)
+    doubts = [_two_bar(2)]
+    done, looked = _counted(tree, page, reading, doubts)
+    assert done == [] and looked == [] and not doubts[0].resolved
+
+
+def test_a_sign_s_box_is_the_detection_of_its_class_and_confidence_not_of_its_index():
+    """Past a point the reading's token keys run a few places off the page's
+    detections: on the real scans 60 tokens of 50,965 took another
+    detection's box (a two-bar sign at 0.183 the box of the one at 0.19) and
+    768 got none, among them 29 two-bar signs the reading kept."""
+    dets = [{"cls": "measure", "conf": 0.3, "xyxy": [0, 0, 1, 1]},
+            {"cls": "multiRpt", "conf": 0.19, "xyxy": [10, 10, 20, 20]},
+            {"cls": "multiRpt", "conf": 0.183, "xyxy": [30, 10, 40, 20]},
+            {"cls": "barLine_single", "conf": 0.2, "xyxy": [50, 0, 52, 30]}]
+    reading = {"tokens": {
+        "1": {"real": {"det": 0.183, "p": 0.9}, "cls": {"v": "multiRpt", "det": "multiRpt"},
+              "box": [10, 10, 20, 20]},
+        "0": {"real": {"det": 0.19, "p": 0.9}, "cls": {"v": "multiRpt", "det": "multiRpt"}},
+        "2": {"real": {"det": 0.2, "p": 0.9}, "cls": {"v": "barLine_single",
+                                                     "det": "barLine_single"}}}}
+    out = repeat_ink._same_confidence(reading, dets)["tokens"]
+    assert out["1"]["box"] == [30, 10, 40, 20]
+    assert out["0"]["box"] == [10, 10, 20, 20]
+    assert "box" not in out["2"]     # only the signs are looked up again
+
+
+def test_a_counted_sign_after_a_bar_of_rest_keeps_its_doubt():
+    page, reading = _counted_page()
+    tree = _score(A, REST, EMPTY)
+    doubts = [_two_bar(2)]
+    assert _counted(tree, page, reading, doubts) == ([], [])
+    assert not doubts[0].resolved

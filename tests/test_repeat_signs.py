@@ -264,6 +264,34 @@ def test_an_empty_bar_on_a_page_with_no_sign_seen_is_not_a_doubt():
     assert repeat_signs.unread_doubts(tree, _page(3), {}) == []
 
 
+def test_an_empty_bar_on_a_page_whose_reading_does_not_line_up_is_a_doubt_when_signs_were_kept():
+    """Where one clef head the reading missed merges two of its lines, no
+    sign of the page is placed in a bar, and its empty bars were said
+    nothing of: on the 56 real finding scans 4 such pages held 36 empty bars
+    after music, 35 of them a one-bar sign on the page (one most likely a
+    bar of a two-bar sign).  The page's kept sign is the witness; which bar
+    it stands in is not known, and the doubt says so."""
+    tree = _score(A, A, EMPTY, B, EMPTY, REST, EMPTY)
+    reading = _reading([_note()] * 4, [_sign()], [], [_note()] * 4)   # four bars of seven
+    readings = {1: reading}
+    assert repeat_signs.seen(tree, _page(7), readings) == {}
+    signed = repeat_signs.signed_pages(tree, _page(7), readings)
+    assert signed == {1}
+    found = repeat_signs.unread_doubts(tree, _page(7), {}, signed)
+    assert [d["measure"] for d in found] == [2, 4]
+    assert "does not line up" in found[0]["detail"]
+    assert repeat_signs.unread_doubts(tree, _page(7), {}) == []
+
+
+def test_a_page_whose_reading_kept_no_sign_or_lines_up_is_not_signed():
+    tree = _score(A, A, EMPTY)
+    assert repeat_signs.signed_pages(tree, _page(3), {1: _reading([_note()] * 4, [])}) == set()
+    assert repeat_signs.signed_pages(
+        tree, _page(3), {1: _reading([_note()] * 4, [_sign(real=0.1)])}) == set()
+    lined = _reading([_note()] * 4, [_sign()], [])
+    assert repeat_signs.signed_pages(tree, _page(3), {1: lined}) == set()
+
+
 def test_an_empty_bar_after_a_bar_of_rest_is_not_a_doubt():
     tree = _score(A, A, REST, EMPTY)
     signs = _seen(tree, [_note()] * 4, [_sign()], [], [])
@@ -486,3 +514,64 @@ def test_an_empty_bar_under_the_second_engine_s_two_bar_sign_says_which_sign():
     doubts = [Doubt(repeat_signs.UNREAD, "nothing was read in this bar", part="P1", measure=2)]
     assert repeat_signs.second_saw(doubts, tree, other) == 1
     assert "two-bar repeat sign" in doubts[0].detail
+
+
+# ------------------------------------------- bar numbers named in the words
+
+
+def test_the_bars_a_repeat_doubt_names_are_said_by_their_numbers_after_the_rests():
+    """The doubts here are made before the multi-bar rests are given their
+    counts, which number every later bar afresh: one scan's stale-copy doubt
+    said "repeat bar 87" of what is bar 118 in the reading, and an open
+    "repeat the previous bar (bar N)" was then refused by the take route,
+    which checks N against the bar before as it now stands."""
+    stale = Doubt(repeat_signs.UNREAD, "this bar ... holds bar 87 as copisteria first read it",
+                  suggestions=["repeat bar 87 as it now stands"])
+    unread = Doubt(repeat_signs.UNREAD, "nothing was read",
+                   suggestions=["repeat the previous bar (bar 87): C5@0+1",
+                                "or a whole-bar rest, if that is what the original prints"])
+    written = Doubt(repeat_signs.WRITTEN, "3 bars of page 2 are printed as a bar-repeat sign, "
+                    "as an engine read it: bars 87, 88 and 90 and 2 more. Each holds")
+    other = Doubt("missing-bars", "bar 87 again")
+    changed = repeat_signs.renumber([stale, unread, written, other],
+                                    {"87": "118", "88": "119", "90": "121", "2": "9"})
+    assert changed == 3
+    assert stale.suggestions == ["repeat bar 118 as it now stands"]
+    assert "holds bar 118 as" in stale.detail
+    assert unread.suggestions[0].startswith("repeat the previous bar (bar 118):")
+    assert "bars 118, 119 and 121 and 2 more" in written.detail
+    assert "page 2" in written.detail
+    assert other.detail == "bar 87 again"
+
+
+def test_the_rest_counts_renumber_the_bars_a_repeat_doubt_names(monkeypatch, tmp_path):
+    """`two_engines.rests_as_printed`: a rest given its count of three puts
+    two bars in before the doubt's bar, and the bar it offers to repeat is
+    named by its new number, as the doubt's own bar is."""
+    from sheeets import rest_counts, two_engines
+    from sheeets.transcribe import TranscribeResult
+
+    tree = ET.ElementTree(ET.fromstring(
+        '<score-partwise><part id="P1">' + "".join(
+            f'<measure number="{n}"/>' for n in (1, 2, 3, 4)) + "</part></score-partwise>"))
+
+    def as_printed(tree, *args, **kwargs):
+        part = tree.getroot().find("part")
+        for _k in range(2):
+            part.insert(1, ET.Element("measure"))
+        for n, measure in enumerate(part.findall("measure"), 1):
+            measure.set("number", str(n))
+        return [], [(0, 2)]
+
+    monkeypatch.setattr(rest_counts, "as_printed", as_printed)
+    doubt = Doubt(repeat_signs.UNREAD, "nothing was read", page=1, part="P1", measure=3,
+                  number="4", suggestions=["repeat the previous bar (bar 3): C5@0+1"])
+    main = TranscribeResult(source="piece", engine="copisteria", musicxml=tmp_path / "x",
+                            report=tmp_path / "y", preview=None, parts=[], measures=4,
+                            pages=[PageRead(page=1, first_measure=0, measures=4, parts=1)],
+                            doubts=[], warnings=[])
+    warnings: list[str] = []
+    two_engines.rests_as_printed(tree, tmp_path, main, [doubt], warnings, lambda _: None)
+    assert not warnings
+    assert (doubt.measure, doubt.number) == (5, "6")
+    assert doubt.suggestions == ["repeat the previous bar (bar 5): C5@0+1"]

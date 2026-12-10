@@ -34,6 +34,7 @@ import numpy as np
 from . import repeat_signs, witness
 
 KIND = repeat_signs.UNREAD
+TWO = repeat_signs.TWO_BAR
 # A box the detector was this sure of, kept by the reading and alone in its
 # bar, is the page's own sign.
 TEMPLATE_CONF = 0.9
@@ -50,6 +51,12 @@ EXTRA = 1.0
 # something other than the sign (a whole rest it set aside, a rest of
 # several bars).
 OTHER = 0.6
+# A column of the middle half of a box the detector called a two-bar sign
+# dark over this much of the staff's height is a barline through the sign:
+# a two-bar sign stands on the barline between its two bars (real scans:
+# two-bar signs 0.82-1.0, one-bar signs with a counting number over them
+# 0.39-0.66, their slash and the staff lines).
+UPRIGHT = 0.75
 # Two templates this alike are one sign.
 ALIKE = 0.8
 # A template from another page is used only where the two pages' staves are
@@ -86,8 +93,47 @@ def load(readings: str | Path, pages: str | Path, spans: Sequence
         except (OSError, ValueError):
             continue
         if isinstance(reading, dict) and isinstance(dets, list):
-            out[span.page] = (boxed(reading, dets), gray)
+            out[span.page] = (_same_confidence(boxed(reading, dets), dets), gray)
     return out
+
+
+def _same_confidence(reading: dict, dets: Sequence[dict]) -> dict:
+    """`reading` without the box of a token whose detection at its index has
+    another confidence than the token's own, and with the box of the one
+    detection of its class and confidence for a repeat sign that has none.
+
+    Past a point the reading's index runs a few places off the page's
+    detections (it leaves some of the low `measure` boxes out): where the
+    detection there is of the same class `boxed` takes its box, and
+    otherwise gives none.  On the 56 real finding scans 60 tokens of 50,965
+    had another detection's box (44 kept by the reading; among them a
+    two-bar sign at 0.183 given the box of the one at 0.19 beside it) and
+    768 had none; 804 of the 828 have exactly one detection of their class
+    and confidence, 29 of them two-bar signs the reading kept.  Only the
+    signs are given theirs: `seen` places a bar by every barline box in it,
+    and was measured with the boxes as `boxed` gives them."""
+    index: dict[tuple, list[int]] = {}
+    for at, found in enumerate(dets):
+        if isinstance(found, dict) and len(found.get("xyxy") or ()) == 4:
+            index.setdefault((found.get("cls"), round(float(found.get("conf", 0)), 3)),
+                             []).append(at)
+    for key, token in (reading.get("tokens") or {}).items():
+        if not isinstance(token, dict) or not str(key).isdigit():
+            continue
+        said = (token.get("real") or {}).get("det")
+        if said is None:
+            continue
+        if "box" in token:
+            found = dets[int(key)]
+            if abs(float(found.get("conf", said)) - float(said)) <= 0.0015:
+                continue
+            del token["box"]
+        if witness._detected(token) not in repeat_signs.CLASSES:
+            continue
+        same = index.get((witness._detected(token), round(float(said), 3)), [])
+        if len(same) == 1:
+            token["box"] = list(dets[same[0]]["xyxy"])
+    return reading
 
 
 def _tokens(reading: dict) -> list[dict]:
@@ -261,6 +307,58 @@ def seen(reading: dict, gray: np.ndarray, tokens: Sequence[dict],
     return best
 
 
+def _kept_barlines(reading: dict) -> list[dict]:
+    return [t for t in _tokens(reading) if "box" in t and witness._real(t) >= witness.REAL
+            and witness._detected(t).startswith("barLine")]
+
+
+def at_box(reading: dict, gray: np.ndarray, box: Sequence[float],
+           found: Sequence[np.ndarray]) -> dict | None:
+    """How the ink of a box the detector called a two-bar sign (`multiRpt`)
+    matches the page's one-bar sign: the best correlation with a template on
+    the staff's middle under the box (`score`), whether a barline the reading
+    kept stands in the box's middle half (`through`: a two-bar sign stands on
+    the barline between its two bars, a one-bar sign inside one bar), and
+    the ink on the staff in the bar beside the match (`extra`, as `seen`).
+    None where no barline of the box's staff places it on the picture.
+
+    The box is placed on its staff by the barlines either side of it that the
+    reading kept, overlapping it in height; a box that holds a counting
+    number over the sign stands higher than the sign, so the staff, not the
+    box, gives the sign's middle."""
+    x0, y0, x1, y1 = box
+    lines = [t["box"] for t in _kept_barlines(reading)
+             if not (t["box"][3] < y0 or t["box"][1] > y1)]
+    left = [b for b in lines if b[2] <= x0 + 0.25 * (x1 - x0)]
+    right = [b for b in lines if b[0] >= x1 - 0.25 * (x1 - x0)]
+    if not left or not right or not found:
+        return None
+    opens, closes = max(left, key=lambda b: b[2]), min(right, key=lambda b: b[0])
+    top, bottom = closes[1], closes[3]
+    h, middle = bottom - top, (top + bottom) / 2
+    through = any(x0 + 0.25 * (x1 - x0) < (b[0] + b[2]) / 2 < x1 - 0.25 * (x1 - x0)
+                  for b in lines)
+    band = _dark(gray[int(top):int(bottom) + 1,
+                      int(x0 + 0.25 * (x1 - x0)):int(x1 - 0.25 * (x1 - x0)) + 1])
+    upright = float(band.mean(axis=0).max()) if band.size else 0.0
+    best = None
+    for template in found:
+        th = template.shape[0]
+        region = gray[max(int(round(middle - th / 2 - 0.15 * h)), 0):
+                      int(round(middle + th / 2 + 0.15 * h)),
+                      max(int(x0 - 0.3 * h), 0):int(x1 + 0.3 * h)]
+        scores = correlation(region, template)
+        if scores is None:
+            continue
+        k = np.unravel_index(int(np.argmax(scores)), scores.shape)
+        score = float(scores[k])
+        if best is None or score > best["score"]:
+            x = max(int(x0 - 0.3 * h), 0) + int(k[1])
+            best = {"score": score, "x": x, "through": through, "upright": upright,
+                    "extra": _extra(gray, opens[2], closes[0], top, bottom, x, template)}
+    return best
+
+
 def is_sign(tokens: Sequence[dict], match: dict | None) -> bool:
     """The bar is the page's sign: it matches one (`MATCH`), holds no other
     ink on its staff (`EXTRA`), and the detector saw nothing else in it
@@ -283,6 +381,103 @@ def _rest_after(measures: Sequence[ET.Element], index: int, number: int) -> bool
     notes = repeat_signs._of_staff(after, number)
     return bool(notes) and all(n.find("rest") is not None for n in notes) \
         and after.find("attributes/measure-style/multiple-rest") is None
+
+
+def is_counted(tokens: Sequence[dict], sign: dict, match: dict | None) -> bool:
+    """The two-bar sign the detector boxed (`sign`) is the page's one-bar
+    sign: its ink matches one (`MATCH`), no upright line crosses the staff
+    in the box's middle (`UPRIGHT`: a two-bar sign stands on the barline
+    between its bars), nothing else is on the staff in the bar (`EXTRA`),
+    and the detector saw nothing else in the bar (`OTHER`), another
+    two-bar sign included."""
+    if match is None or match["score"] < MATCH or match["upright"] >= UPRIGHT \
+            or match["extra"] > EXTRA:
+        return False
+    return not any(t is not sign and _family(t) in _OTHER and witness._confidence(t) >= OTHER
+                   for t in tokens)
+
+
+def counted(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict, np.ndarray]],
+            doubts: list) -> tuple[list[tuple[int, int]], list[dict]]:
+    """Each bar an open `two-bar-repeat` doubt names whose sign is the page's
+    one-bar sign (`is_counted`): on real parts a run of one-bar signs is
+    often counted with a number over each (2, 3, 4 ... or 4, 8), and the
+    detector calls such a sign a two-bar sign (77 of 98 such boxes on the
+    backup set's real scans; `NOTES.md`, "The scan campaign, round s5").
+
+    Copisteria writes the bar before into such a bar, as for a one-bar sign;
+    where the file holds exactly that, nothing is written; where the bar is
+    empty it is written out as `fill` does.  Either way the bar is one of
+    the bars written out from a sign (returned, (staff from 0, measure
+    index), to be marked and followed like them) and its doubt is resolved.
+    A bar holding anything else keeps its doubt.  One-staff parts, and only
+    where the bar before holds notes and the bar after is not a rest still
+    waiting for its count (`_rest_after`).  Also returns what was looked at
+    in each bar a doubt names (for measuring)."""
+    staves = witness._staves(tree)
+    if not staves or len(staves) != len(tree.getroot().findall("part")):
+        return [], []
+    shapes = templates(pages)
+    done: list[tuple[int, int]] = []
+    looked: list[dict] = []
+    for span in spans:
+        if span.page not in pages or span.page not in shapes:
+            continue
+        reading, gray = pages[span.page]
+        printed = witness.printed_bars(staves[0][0], span.first_measure, span.measures)
+        bars = witness.tokens_by_bar(reading, len(staves), printed, witness.staves_on(staves, span))
+        if not bars:
+            continue
+        for doubt in doubts:
+            if doubt.kind != TWO or doubt.resolved or doubt.page != span.page \
+                    or doubt.measure is None:
+                continue
+            row = next((r for r, (part, _n) in enumerate(staves)
+                        if part.get("id") == doubt.part), None)
+            if row is None or (row, doubt.measure) not in bars:
+                continue
+            tokens = bars[(row, doubt.measure)]
+            signs = [t for t in tokens if witness._detected(t) == "multiRpt" and "box" in t
+                     and witness._real(t) >= witness.REAL]
+            if len(signs) != 1:
+                continue
+            part, number = staves[row]
+            measures = part.findall("measure")
+            measure = measures[doubt.measure]
+            if measure.find("attributes/measure-style/multiple-rest") is not None:
+                continue
+            source = repeat_signs.before(measures, number, doubt.measure, span.first_measure)
+            if source is None:
+                continue
+            was = repeat_signs._of_staff(measures[source], number)
+            if not any(n.find("rest") is None for n in was):
+                continue
+            here = repeat_signs._of_staff(measure, number)
+            if here and repeat_signs._shape(here) != repeat_signs._shape(was):
+                continue
+            match = at_box(reading, gray, signs[0]["box"], shapes[span.page])
+            sign = is_counted(tokens, signs[0], match)
+            closes = _rest_after(measures, doubt.measure, number)
+            looked.append({"page": span.page, "measure": doubt.measure,
+                           "number": measure.get("number"), "sign": sign and not closes,
+                           "empty": not here, **({"rest_after": True} if closes else {}),
+                           **({k: (round(v, 3) if isinstance(v, float) else v)
+                               for k, v in match.items()} if match else {})})
+            if not sign or closes:
+                continue
+            if not here:
+                repeat_signs._copy_bar(measure, measures[source])
+            done.append((row, doubt.measure))
+            doubt.detail += (
+                "; but the ink in this bar is the one-bar repeat sign as this page prints it "
+                "elsewhere, inside one bar with no barline through it: the number over it "
+                "counts the bars of a run of one-bar signs, so the bar is the bar before it "
+                f"(bar {measures[source].get('number')}) again"
+                + ("" if here else ", written out"))
+            doubt.suggestions = []
+            doubt.resolved = ("a one-bar repeat sign with a number over it: the bar holds the "
+                              "bar before it again")
+    return done, looked
 
 
 def fill(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict, np.ndarray]],
