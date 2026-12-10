@@ -232,6 +232,58 @@ def test_a_signature_in_an_empty_bar_before_the_same_one_is_the_announcement():
     assert _shape(_measure(tree, 3)) == [("note", 7)]
 
 
+def _bar_rest(ticks):
+    return _note(ticks, value=None, rest=True, whole_bar=True)
+
+
+def test_a_signature_over_a_bars_rest_is_that_bars_and_the_rest_takes_its_length():
+    """A part counting rests through changes of metre: 2/4 printed over a
+    bar's rest in 3/4, then 3/4 again.  The detector boxed the 2/4 at 0.98
+    and the reader kept it, but its bar held only the rest's sign
+    (`mRest_measure`), which counted as nothing, so the signature was
+    "unknown" and the file kept 3/4.  On the clean pictures of the backup's
+    drawn pieces (2026-12-10) that was 10 of the 25 changes the detector saw
+    at 0.5 or more and the file did not have, on 6 pieces."""
+    six = _note() * 6
+    tree = _score([(_time(3, 4), six), _bar_rest(6), six], time=None)
+    reading = _reading([[_mark("meterSig_3_4")] + [_seen()] * 6,
+                        [_mark("meterSig_2_4"), _mark("mRest_measure")],
+                        [_mark("meterSig_3_4")] + [_seen()] * 6])
+    found = frame.as_printed(tree, _one_page(3), {1: reading})
+    assert _times(tree) == [(0, 3, 4, True), (1, 2, 4, True), (2, 3, 4, True)]
+    assert _shape(_measure(tree, 1)) == [("note", 4)]
+    assert _shape(_measure(tree, 2)) == [("note", 1)] * 6
+    rest = [d for d in found if d["kind"] == frame.KIND]
+    assert [d["measure"] for d in rest] == [1] and "bar's rest" in rest[0]["detail"]
+
+
+def test_a_signature_after_a_bars_rest_at_the_end_of_a_line_is_for_the_next_bar():
+    """The 2/4 a line ends with, after its last bar's rest, announces the next
+    line; the bar's rest stays in the old metre."""
+    six = _note() * 6
+    tree = _score([(_time(3, 4), six), _bar_rest(6), _bar_rest(6)], time=None)
+    reading = _reading([[_mark("meterSig_3_4")] + [_seen()] * 6,
+                        [_mark("mRest_measure"), _mark("meterSig_2_4")]],
+                       [[_mark("meterSig_2_4"), _mark("multiRest")]])
+    frame.as_printed(tree, _one_page(3), {1: reading})
+    assert _times(tree) == [(0, 3, 4, True), (2, 2, 4, True)]
+    assert _shape(_measure(tree, 1)) == [("note", 6)]
+    assert _shape(_measure(tree, 2)) == [("note", 4)]
+
+
+def test_a_stretch_of_rest_not_written_as_bars_rests_changes_nothing():
+    """Only a bar's rest fills any metre.  A bar with a plain rest and a gap,
+    or nothing but a gap, says nothing for a metre of another length."""
+    six = _note() * 6
+    for bar in (_note(2, value="quarter", rest=True) + _forward(4), _forward(6)):
+        tree = _score([(_time(3, 4), six), bar, six], time=None)
+        reading = _reading([[_mark("meterSig_3_4")] + [_seen()] * 6,
+                            [_mark("meterSig_2_4"), _mark("mRest_measure")],
+                            [_mark("meterSig_3_4")] + [_seen()] * 6])
+        frame.as_printed(tree, _one_page(3), {1: reading})
+        assert _times(tree) == [(0, 3, 4, True)]
+
+
 def test_a_signature_seen_on_one_staff_of_two_changes_nothing():
     """Every staff of a system prints the signature.  One staff alone is a
     misread digit or a fingering: 8 of the 8 unclear sightings on the

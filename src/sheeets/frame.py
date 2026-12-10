@@ -87,6 +87,13 @@ def _sounds(token: dict) -> bool:
     return witness._detected(token).startswith(("note", "rest"))
 
 
+def _holds(token: dict) -> bool:
+    """A token that is the bar's music: a note or rest, or the sign of a
+    whole-bar or multi-bar rest (`mRest_measure`, `multiRest`), which
+    `_sounds` does not count.  A signature before it is the bar's own."""
+    return _sounds(token) or witness._detected(token).startswith(("mRest", "multiRest"))
+
+
 def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int
                    ) -> dict[int, Metre | None]:
     """measure index -> the metre the page prints from that bar on, from the
@@ -96,12 +103,18 @@ def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int
     A signature before a bar's first note is that bar's; after its last, the
     next bar's -- that is how a change at a line break is announced.  Between
     notes it is not a signature.  In a bar with nothing else read it is the
-    bar's own unless the next bar opens with the same one.
+    bar's own unless the next bar opens with the same one.  The sign of a
+    whole-bar or multi-bar rest counts as the bar's music here (`_holds`):
+    counted as nothing, every signature over such a rest was "unknown" and
+    the time was not set from there on (the clean pictures of the backup's
+    drawn pieces, 2026-12-10: 10 of the 25 changes the detector saw at 0.5
+    or more and the file did not have; `NOTES.md`, "The scan campaign, round
+    s4").
     """
     said: dict[int, list[tuple[int, Metre | None]]] = {}
     bare = []
     for (row, index), tokens in bars.items():
-        sounding = [k for k, token in enumerate(tokens) if _sounds(token)]
+        sounding = [k for k, token in enumerate(tokens) if _holds(token)]
         for at, token in enumerate(tokens):
             match = _TIME.match(witness._detected(token))
             if not match or witness._confidence(token) < witness.SEEN \
@@ -372,11 +385,18 @@ def as_printed(tree: ET.ElementTree, spans: Sequence,
             end += 1
         stretch = range(index, end + 1)
         if _length(have) != _length(want):
+            def fits(p: int, i: int) -> bool:
+                return bool(close_up(measures[p][i], divisions[p][i], want, apply=False)
+                            or _adds_up(measures[p][i], divisions[p][i], want))
+
             closing = [(p, i) for p in range(len(parts)) for i in stretch if has_notes(p, i)]
-            fit = sum(1 for p, i in closing
-                      if close_up(measures[p][i], divisions[p][i], want, apply=False)
-                      or _adds_up(measures[p][i], divisions[p][i], want))
-            if not closing or fit * 2 <= len(closing):
+            fit = sum(1 for p, i in closing if fits(p, i))
+            # Bars of rest alone have no notes to vouch for the metre; a
+            # bar's rest fills any metre, so such a stretch is set where
+            # every one of its bars is one rest the length of the bar
+            # (`close_up` stretches it), and refused otherwise.
+            rests = not closing and all(fits(p, i) for p in range(len(parts)) for i in stretch)
+            if not rests and (not closing or fit * 2 <= len(closing)):
                 index = end + 1
                 continue
         for i in stretch:
@@ -423,7 +443,13 @@ def as_printed(tree: ET.ElementTree, spans: Sequence,
             mine = [number for which, number in staves if which is part]
             measure = measures[p][index]
             if other:
-                if close_up(measure, divisions[p][index], want):
+                if not has_notes(p, index):
+                    if close_up(measure, divisions[p][index], want):
+                        say(KIND, index,
+                            f"a bar's rest, written {_text(file_metre[index])} long; it is now "
+                            f"as long as the {_text(want)} the original prints", CLOSED_UP,
+                            part.get("id"))
+                elif close_up(measure, divisions[p][index], want):
                     say(KIND, index,
                         f"written out to {_text(file_metre[index])} with gaps between its "
                         f"notes; the notes as read add up to the {_text(want)} the original "
