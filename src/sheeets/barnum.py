@@ -323,10 +323,12 @@ ALONE = 0.88
 MARGIN = 0.08
 # tesseract is sure of a count where it reads the same digits at both
 # enlargements (`TARGET_HEIGHTS`), each time with at least this confidence.
-# Measured on the owner's real scans and pictures (`NOTES.md`, "The scan
-# campaign, round s7"): a copyist's plainly printed digits came to 58-95,
-# words and stems read as digits either differed between the two
-# enlargements or came to 0-17 where they did not.
+# Measured on the owner's real scans (`NOTES.md`, "The scan campaign, round
+# s7"): of 19 counts tesseract read right and the shapes could not vouch
+# for, 17 were read alike at 51-96.  Words and signs read alike come to
+# anything from 0 to 88, so the confidence alone does not tell them apart:
+# of the 14 of 134 over this, 10 had more digits than pieces of ink, 2 were
+# a 0 and 2 had ink beside them, and none was taken.
 TESS_SURE = 50.0
 
 
