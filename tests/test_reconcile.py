@@ -421,6 +421,28 @@ def test_the_drawing_takes_a_bar_reconcile_cut_off_a_rest_as_already_cut():
     assert _cut_by_reconcile(measures, 2) is None
 
 
+def test_a_place_over_the_bar_cut_off_a_rest_is_that_bar_and_not_the_rest():
+    """The reading's one bar box holds the rest's sign and the next bar's
+    first notes; marks are given their bar by that box, so on bk-102 (round
+    s8) the `p` under the whole note after a rest of 5 went onto the rest.
+    The box is split between the sign and the first note after it."""
+    from sheeets import places
+    from sheeets.reconcile import reconcile
+
+    tree = _system_with_a_rest_run_into_notes()
+    reconcile(tree, [_run_fact()], {(0, 0): 7}, 0, pad=False)
+    part = tree.getroot().find("part")
+    sign = {"cls": {"v": "multiRest"}, "real": {"det": 0.9}, "box": [110, 40, 160, 60]}
+    head = {"cls": {"v": "note_quarter"}, "real": {"det": 0.9}, "box": [190, 40, 200, 50]}
+    rest = places.Bar(0, 3, 100.0, 220.0, 30.0, 70.0, [sign, head])
+    before = places.Bar(0, 2, 40.0, 100.0, 30.0, 70.0, [])
+    found = places.cut_off(part, [before, rest])
+    assert [(b.index, b.x0, b.x1) for b in found] == [(2, 40.0, 100.0), (3, 100.0, 175.0),
+                                                      (6, 175.0, 220.0)]
+    assert found[2].tokens == [head] and found[1].tokens == [sign]
+    assert places.bar_at(found, 195.0).index == 6
+
+
 def test_only_the_rest_cut_out_is_given_its_count_and_the_others_are_left_to_their_signs():
     """The rests' places come from the first engine's detections, which can
     miss a barline elsewhere in the line than its file did: on bk-057 (round
