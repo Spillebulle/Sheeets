@@ -68,8 +68,8 @@
   {/if}
   {#if why}<p class="hint why" data-why>{why}</p>{/if}
 
-  <!-- Wide and low (the tablet upright, the sidebar under the music): the original left and the readings
-       right of it, so that what answers is in sight; anywhere narrower the readings under it. -->
+  <!-- Wide and low (the tablet upright, the sidebar under the music) and readings to choose: the original
+       left of them, so that what answers is in sight; anywhere else the readings under it. -->
   <div class="evidence" class:side={places.length === 1 && cards.length > 0 && open}>
   <div class="about">
   {#if places.length}
@@ -153,12 +153,12 @@
   .place + .place { padding-top: var(--s2); border-top: 1px solid var(--line-soft); }
   .words { overflow-wrap: anywhere; }
   .evidence, .about { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
-  @container (min-width: 600px) {
-    .evidence.side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; gap: var(--s3); }
-    /* (no cards: the reading, and the second reading, beside the original as cards would be) */
-    .place:has(.readings) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); column-gap: var(--s3); align-items: start; }
-    .place:has(.readings) > :not(.readings) { grid-column: 1; }
-    .place:has(.readings) > .readings { grid-column: 2; grid-row: 1 / span 3; padding-top: 0; }
+  /* Only where the sidebar is wide and low, under the music on a screen held upright: a sidebar
+     dragged wide beside the music keeps the original above the readings (the owner, 2026-12-11). */
+  @media (orientation: portrait) {
+    @container (min-width: 600px) {
+      .evidence.side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; gap: var(--s3); }
+    }
   }
   .readings { display: grid; gap: var(--s2); grid-template-columns: minmax(0, 1fr); padding-top: var(--s1); }
   /* Two bars side by side from 320 px, as the cards are. */

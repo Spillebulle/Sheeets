@@ -32,8 +32,12 @@ from .. import decisions, edits, streams, witness
 from ..recognize.engines import opens_line, systems_from_reading
 from . import offers, render
 
-# Part of the cache key: change it when what is drawn, or how, changes.
-DRAWN = "5"
+# Part of the cache key: change it when what is offered or drawn changes.  The
+# drawing's own number is in it, so that a change to how pages are drawn
+# (`render.LAYOUT`) draws the choices again too: 0.7.2 offered the other
+# reading on more doubts and drew noteheads anew, and the owner was still
+# served the choices kept from before it (2026-12-11).
+DRAWN = f"6.{render.LAYOUT}"
 
 FILE = "file"
 # The words on each card.  "file" is always the first.

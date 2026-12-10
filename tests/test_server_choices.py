@@ -374,3 +374,12 @@ def test_neither_is_wrong_and_unclear_is_unclear(signed_in, worker):
     signed_in.put(f"/api/versions/{first}/doubts/0", json={"state": "open"})
     signed_in.put(f"/api/versions/{first}/doubts/1", json={"state": "open"})
     assert truth(signed_in, piece) == {"right": [], "wrong": [], "unclear": []}
+
+
+def test_choices_kept_from_before_a_change_to_the_drawing_are_not_served():
+    """The owner, 2026-12-11: after 0.7.2 a doubt still came as a yes or no,
+    because its choices were kept under the old key, and the new noteheads would
+    have been drawn the old way in them too.  The key carries the drawing's number."""
+    from sheeets.server import choices, render
+
+    assert choices.DRAWN.endswith(f".{render.LAYOUT}")
