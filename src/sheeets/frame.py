@@ -94,6 +94,21 @@ def _holds(token: dict) -> bool:
     return _sounds(token) or witness._detected(token).startswith(("mRest", "multiRest"))
 
 
+def _off_staff(token: dict, bars: Mapping[tuple[int, int], list[dict]], row: int, index: int
+               ) -> bool:
+    """A time signature that stands level with none of the barlines of its
+    own bar and the bars beside it is not on the staff: a real scan's circled
+    rehearsal number over a rest was boxed `meterSig_2_2` at 0.81 (another
+    at 0.50).  Only where the token and some barline have boxes (`rhythm.boxed`);
+    otherwise it is the staff's, as before."""
+    box = token.get("box")
+    if not box:
+        return False
+    lines = [t["box"] for i in (index - 1, index, index + 1) for t in bars.get((row, i), ())
+             if t.get("box") and witness._detected(t).startswith("barLine")]
+    return bool(lines) and not any(_level(box, line) for line in lines)
+
+
 def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int
                    ) -> dict[int, Metre | None]:
     """measure index -> the metre the page prints from that bar on, from the
@@ -121,7 +136,7 @@ def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int
         sounding = [k for k, token in enumerate(tokens) if _holds(token)]
         for at, token in enumerate(tokens):
             match = _TIME.match(witness._detected(token))
-            if not match or witness._real(token) < witness.REAL:
+            if not match or witness._real(token) < witness.REAL or _off_staff(token, bars, row, index):
                 continue
             # Hardly seen, it is still a signature printed there: what the
             # page prints from there on is not known.

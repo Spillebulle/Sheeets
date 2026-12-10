@@ -286,6 +286,28 @@ def test_a_signature_hardly_seen_leaves_the_metre_from_there_unknown():
     assert _times(tree) == [(0, 4, 4, True), (1, 6, 4, True), (2, 4, 4, True)]
 
 
+def _boxed(token, box):
+    return {**token, "box": list(box)}
+
+
+def test_a_signature_standing_level_with_no_barline_is_not_the_staffs():
+    """A real scan's circled rehearsal number over a multi-bar rest was boxed
+    `meterSig_2_2` at 0.81; counted as the rest bar's own it renamed the 4/4
+    there (2026-12-10).  It stood wholly over the staff, level with none of
+    the barlines of its bar or the bars beside it.  The same 2/4 on the staff
+    is taken."""
+    staff = (300, 1000, 320, 1080)            # a barline: the staff's height
+    for top, taken in ((880, False), (1002, True)):
+        tree = _score([(_time(4, 4), EIGHT), _bar_rest(8), EIGHT], time=None)
+        sign = _boxed(_mark("meterSig_2_2"), (500, top, 560, top + 80))
+        reading = _reading([[_mark("meterSig_4_4")] + [_seen()] * 8
+                            + [_boxed(_mark("barLine_single"), staff)],
+                            [sign, _mark("mRest_measure"), _boxed(_mark("barLine_single"), staff)],
+                            [_mark("meterSig_4_4")] + [_seen()] * 8])
+        frame.as_printed(tree, _one_page(3), {1: reading})
+        assert ((1, 2, 2, True) in _times(tree)) is taken
+
+
 def test_a_stretch_of_rest_not_written_as_bars_rests_changes_nothing():
     """Only a bar's rest fills any metre.  A bar with a plain rest and a gap,
     or nothing but a gap, says nothing for a metre of another length."""
