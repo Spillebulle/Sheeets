@@ -387,6 +387,24 @@ def test_a_rest_run_into_the_bar_after_it_is_cut_out_and_given_the_count_printed
     assert fresh.find("backup") is None
 
 
+def test_the_bar_cut_off_a_rest_is_one_the_first_engines_reading_has_no_bar_for():
+    """The reading of the page holds the rest and those notes as one bar.
+    Every later step that lines the page's tokens up with the file's bars
+    found one bar more in the file and lined up nothing on the page: on
+    bk-057 in round s8 the count over a later rest of 2 went unwritten.  The
+    bar carries the mark that steps over it, as a bar the drawing puts in
+    does."""
+    from sheeets import reconcile as reconcile_mod
+    from sheeets import witness
+
+    assert reconcile_mod.NOT_READ == witness.PUT_IN
+    tree = _system_with_a_rest_run_into_notes()
+    reconcile_mod.reconcile(tree, [_run_fact()], {(0, 0): 7}, 0, pad=False)
+    part = tree.getroot().find("part")
+    assert witness.printed_bars(part, 0, 7) == [0, 1, 2, 3]
+    assert part.findall("measure")[6].get("id").startswith(witness.PUT_IN)
+
+
 def test_only_the_rest_cut_out_is_given_its_count_and_the_others_are_left_to_their_signs():
     """The rests' places come from the first engine's detections, which can
     miss a barline elsewhere in the line than its file did: on bk-057 (round

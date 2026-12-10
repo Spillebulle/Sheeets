@@ -24,6 +24,10 @@ from __future__ import annotations
 from . import score_xml
 from .model import Extraction
 
+# `witness.PUT_IN`, not imported (this module stays pure over the tree): the
+# `id` of a measure the first engine's reading has no bar of its own for.
+NOT_READ = "not-read-"
+
 
 def staves_by_page(extraction: Extraction) -> dict[int, int]:
     """Which staff of each page the part is being cut from.
@@ -224,7 +228,9 @@ def reconcile(tree, facts, wanted, page_index: int,
             # the shortfall, and they are cut out again (`_run_together`).
             for bar in reversed(run):
                 rest_measure = tree.getroot().find("part").findall("measure")[printed[bar][0]]
-                fresh = score_xml.cut_rest_from_notes(tree, printed[bar][0])
+                fresh = score_xml.cut_rest_from_notes(
+                    tree, printed[bar][0],
+                    f"{NOT_READ}rest-p{page_index + 1}-s{fact.system_index + 1}-b{bar + 1}")
                 grew[position] += 1
                 if cut is not None:
                     cut.append((rest_measure, fresh,

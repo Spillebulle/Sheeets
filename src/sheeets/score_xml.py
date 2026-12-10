@@ -1299,7 +1299,7 @@ def rest_run_into_notes(measure: ET.Element) -> int | None:
     return back if held == over else None
 
 
-def cut_rest_from_notes(tree: ET.ElementTree, index: int) -> ET.Element | None:
+def cut_rest_from_notes(tree: ET.ElementTree, index: int, mark: str = "") -> ET.Element | None:
     """Cut a measure that `rest_run_into_notes` describes into two: the bar
     of rest, keeping what stands before its rest, and after it a measure of
     the notes and words that followed the backup, from its start.  Returns
@@ -1307,7 +1307,14 @@ def cut_rest_from_notes(tree: ET.ElementTree, index: int) -> ET.Element | None:
 
     No note is made, dropped or changed: the notes move to the start of the
     bar they were read from.  What the reading lost of that bar is still
-    lost, so it does not add up, and the caller says so."""
+    lost, so it does not add up, and the caller says so.
+
+    `mark` is the new measure's `id`.  The first engine's reading of the
+    page has no bar of its own for it, so whoever lines the file up with
+    that reading must step over it (`witness.PUT_IN`, `witness.printed_bars`):
+    without it every later step that reads the page's tokens by bar found
+    one bar more in the file than in the reading and lined up nothing on
+    that page (bk-057 in round s8 lost a rest count written there)."""
     part = tree.getroot().find("part")
     if part is None:
         return None
@@ -1320,6 +1327,8 @@ def cut_rest_from_notes(tree: ET.ElementTree, index: int) -> ET.Element | None:
         return None
     children = list(measure)
     fresh = ET.Element("measure", {"number": measure.get("number", "")})
+    if mark:
+        fresh.set("id", mark)
     for child in children[back:]:
         measure.remove(child)
         if child.tag != "backup":

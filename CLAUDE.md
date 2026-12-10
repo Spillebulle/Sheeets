@@ -1199,7 +1199,16 @@ Rules that keep it honest, and that must survive a refactor:
   sums are the recognition's, the weaker witness. A count is read off the
   digits' shapes as well as by tesseract (`barnum.count_digits`); counts that
   do not add up are refused and reported. On the fleet no count was lost and
-  the timpani part's system 6 came right (375 -> 398 of 401 bars).
+  the timpani part's system 6 came right (375 -> 398 of 401 bars). One
+  refusal is not the count's fault (round s8, `NOTES.md`, "The scan
+  campaign, round s8"): the first engine ran the rest into the bar after it
+  (a whole-bar rest, a `<backup>`, that bar's first notes, all in one
+  measure), so the system is a bar short. Where every count is read and the
+  shortfall is exactly one bar per such measure, the measure is cut in two
+  at the missing barline (`reconcile._run_together`,
+  `score_xml.cut_rest_from_notes`): the rest gets the count the page prints,
+  the notes a bar of their own, and both are said at their bars. The count
+  is still never changed to fit.
 - **A restored rest is not a guess** — a multi-measure rest has no content
   beyond its length — but changing a rest's length silently would be. Every
   change is reported and lands in the report's warnings.
