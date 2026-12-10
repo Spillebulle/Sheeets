@@ -68,6 +68,10 @@
   {/if}
   {#if why}<p class="hint why" data-why>{why}</p>{/if}
 
+  <!-- Wide and low (the tablet upright, the sidebar under the music): the original left and the readings
+       right of it, so that what answers is in sight; anywhere narrower the readings under it. -->
+  <div class="evidence" class:side={places.length === 1 && cards.length > 0 && open}>
+  <div class="about">
   {#if places.length}
     <div class="strip">
       <span class="name">On the original{places[0].page ? ` · Page ${places[0].page}` : ""}</span>
@@ -81,7 +85,7 @@
       {@const again = !!place.again && againBeside(look, place) && !done}
       <figure class="place" data-place>
         {#if places.length > 1}<figcaption class="name">{place.label}{place.text ? `: “${place.text}”` : ""}</figcaption>{/if}
-        {#if place.box}<ScanCrop url={scanUrl} box={place.box} mark={place.mark} tall={large} label={`The original at: ${place.label || "this bar"}`} />{/if}
+        {#if place.box}<ScanCrop url={scanUrl} box={place.box} mark={place.mark} tall={large} low={!large && cards.length > 0} label={`The original at: ${place.label || "this bar"}`} />{/if}
         {#if place.text}<p class="hint words">{places.length > 1 ? "" : `“${place.text}” is `}{places.length > 1 ? `${place.where ?? ""}`.replace(/^./, (c) => c.toUpperCase()) : place.where}.</p>{/if}
         {#if mine || again}
           <!-- Under the original, side by side where both fit (the owner, 2026-12-10). -->
@@ -107,11 +111,13 @@
   {:else}
     <p class="hint">Finding the place…</p>
   {/if}
+  </div>
 
   {#if open && cards.length}
     <ReadingAnswers {cards} {picked} state={doubt.state} {edited} {busy} {large} {onchoose} onanswer={(s) => answer(s)}
       onfix={doubt.measure !== null ? onfix : undefined} />
   {/if}
+  </div>
 
   {#if open}
     {#if doubt.take === "instrument"}
@@ -146,6 +152,14 @@
   .place { margin: 0; display: flex; flex-direction: column; gap: 6px; }
   .place + .place { padding-top: var(--s2); border-top: 1px solid var(--line-soft); }
   .words { overflow-wrap: anywhere; }
+  .evidence, .about { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+  @container (min-width: 600px) {
+    .evidence.side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; gap: var(--s3); }
+    /* (no cards: the reading, and the second reading, beside the original as cards would be) */
+    .place:has(.readings) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); column-gap: var(--s3); align-items: start; }
+    .place:has(.readings) > :not(.readings) { grid-column: 1; }
+    .place:has(.readings) > .readings { grid-column: 2; grid-row: 1 / span 3; padding-top: 0; }
+  }
   .readings { display: grid; gap: var(--s2); grid-template-columns: minmax(0, 1fr); padding-top: var(--s1); }
   /* Two bars side by side from 320 px, as the cards are. */
   @container (min-width: 320px) {

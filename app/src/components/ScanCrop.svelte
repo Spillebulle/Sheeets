@@ -4,8 +4,10 @@
   // The page is content, so the frame is paper in both themes.
   import { cropStyle, wholePage, within, type Box } from "../lib/choices";
 
-  let { url, box, mark = null, label = "The bar on the original", tall = false }: {
+  let { url, box, mark = null, label = "The bar on the original", tall = false, low = false }: {
     url: string; box: Box; mark?: Box | null; label?: string; tall?: boolean;
+    /** Lower: readings to choose between stand under it, and every answer is to stay in sight. */
+    low?: boolean;
   } = $props();
 
   let ratio = $state(0.707);     // the page's width over its height, until the picture says
@@ -20,7 +22,7 @@
 </script>
 
 <!-- The frame keeps the box's shape; a tall box is made narrower, never cut. -->
-<div class="crop" class:tall class:page={wholePage(box)} style:aspect-ratio={shape.aspect} style:--shape={shape.shape} role="img" aria-label={label}>
+<div class="crop" class:tall class:low class:page={wholePage(box)} style:aspect-ratio={shape.aspect} style:--shape={shape.shape} role="img" aria-label={label}>
   {#if url}
     <img src={url} alt="" onload={measured} style:width={shape.width} style:left={shape.left} style:top={shape.top} />
     {#if at && size}
@@ -38,6 +40,8 @@
     margin: 0 auto; background: #ffffff; outline: 1px solid var(--line); border-radius: var(--r-ctl);
   }
   .crop.tall { --most: min(34vh, 360px); }
+  /* (at 1440 x 900 and 800 x 1280 "Reading is wrong" under two readings is then in sight) */
+  .crop.low { --most: 130px; }
   .crop.page { --most: min(56vh, 520px); }
   .crop.page.tall { --most: min(70vh, 900px); }
   .mark { position: absolute; border: 2px solid var(--accent); border-radius: 3px; margin: -4px; padding: 2px; box-sizing: content-box; pointer-events: none; }

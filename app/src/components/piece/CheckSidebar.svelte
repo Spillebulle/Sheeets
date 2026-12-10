@@ -287,13 +287,14 @@
 
 <style>
   .sidebar { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .top { flex: 0 1 auto; max-height: 66%; overflow: auto; border-bottom: 1px solid var(--line); }
+  .top { flex: 0 1 auto; max-height: 72%; overflow: auto; border-bottom: 1px solid var(--line); }
   .pad { padding: var(--s2) var(--s3); }
   .row-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); color: var(--text-strong); font-size: var(--text-body); }
   .row-head.pad { padding-bottom: 0; }
   .which { flex: 1; min-width: 0; }
   /* Correcting: what, and the way out, before anything else. */
-  .fixing { display: flex; flex-direction: column; gap: var(--s2); padding-bottom: var(--s2); border-bottom: 1px solid var(--line-soft); background: var(--window); }
+  .fixing { display: flex; flex-direction: column; gap: var(--s2); padding-bottom: var(--s2); border-bottom: 1px solid var(--line-soft); background: var(--window);
+    position: sticky; top: 0; z-index: 2; }
   .fix-line { margin: 0; font-size: var(--text-small); color: var(--text-strong); }
   .fix-acts { display: flex; flex-wrap: wrap; gap: var(--s2); }
   .fix-acts .btn { min-height: var(--h-button); gap: 6px; flex: 1 1 140px; justify-content: center; }
