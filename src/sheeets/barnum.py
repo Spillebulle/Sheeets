@@ -198,6 +198,60 @@ def _ocr_digits(
     return _digits_in(inside.tobytes(), inside.shape, modes)
 
 
+# A count's digits are taken where tesseract and their shapes say the same,
+# every digit at least AGREE like a font's; or from the shapes alone where
+# tesseract said something else and every digit is at least ALONE like a
+# font's and MARGIN more like it than like any other digit.  Measured on the
+# owner's backup made into pictures (`NOTES.md`, "The scan campaign, round
+# s2"): real digits come to 0.85-0.99, words and signs read as digits to
+# 0.2-0.89 with at least one piece under 0.8.
+AGREE = 0.8
+ALONE = 0.88
+MARGIN = 0.08
+
+
+def count_digits(image: np.ndarray, box: tuple[int, int, int, int], pad: int) -> str | None:
+    """The digits of the count over a multi-bar rest; "" where nothing is
+    read as digits or the ink is not digit-shaped (a word), None where
+    digit-shaped ink cannot be vouched for (the caller looks no further: the
+    next piece of ink is not the count).
+
+    tesseract reads text, and a music font's 7 is not a text 7: on the
+    owner's parts made into pictures it read the 7 as 4 on eight works, and
+    a wrong count written in renumbers every bar after it.  So what it reads
+    is held against the shape of each piece of ink (`digits`), and a count
+    is given only where the two agree -- or, where tesseract said another
+    thing, where the shapes alone are beyond doubt."""
+    from . import digits
+
+    text = _ocr_digits(image, box, pad, COUNT_MODES)
+    x, y, w, h = box
+    inside = image[max(0, y - pad): y + h + pad, max(0, x - pad): x + w + pad]
+    if inside.size == 0:
+        return ""
+    seen = digits.read(_only_what_is_inside(inside, THRESHOLD_FOR_EDGES), THRESHOLD_FOR_EDGES)
+    shape = "".join(str(d.digit) for d in seen)
+    digit_like = bool(seen) and all(d.score >= AGREE for d in seen)
+    if seen and _one_number(seen):
+        if text == shape and digit_like:
+            return text
+        if all(d.score >= ALONE and d.margin >= MARGIN for d in seen):
+            return shape
+    # Digits that cannot be vouched for stop the search; a word tesseract
+    # made digits of does not (a count printed under "poco piu" was found
+    # only past the words).
+    return None if text and digit_like else ""
+
+
+def _one_number(seen) -> bool:
+    """Whether the pieces stand as the digits of one number do: as tall as
+    one another and level.  A stem, a hairpin's end or a bar number's digit
+    beside the count is not (9 read as 19, 2 as 12, 4 as 140)."""
+    tall = max(d.box[3] for d in seen)
+    top = min(d.box[1] for d in seen)
+    return all(d.box[3] >= 0.8 * tall and d.box[1] - top <= 0.2 * tall for d in seen)
+
+
 @lru_cache(maxsize=4096)
 def _digits_in(pixels: bytes, shape: tuple[int, int], modes: tuple[str, ...]) -> str:
     """The digits in one crop, as tesseract reads them.  Kept by what is in
@@ -427,7 +481,9 @@ def multi_rests(
             continue
         count = None
         for box in _clusters_between(image, x0, x1, int(lines[0]), space, threshold):
-            text = _ocr_digits(image, box, pad, COUNT_MODES)
+            text = count_digits(image, box, pad)
+            if text is None:
+                break           # digits there that cannot be vouched for: not the next ink
             if text and text.isdigit() and 2 <= int(text) <= 999:
                 count = int(text)
                 break

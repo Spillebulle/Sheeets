@@ -132,8 +132,9 @@ def count_over(gray, box: Sequence[float], top: float, space: float) -> int | No
                   and o[3] >= 0.6 * found[3]]
         if beside:
             return None
-        text = barnum._ocr_digits(gray, found, max(1, int(round(0.4 * space))),
-                                  barnum.COUNT_MODES)
+        text = barnum.count_digits(gray, found, max(1, int(round(0.4 * space))))
+        if text is None:
+            return None     # digits over the sign that cannot be vouched for
         if not text.isdigit() or not 1 <= int(text) <= 999:
             continue
         low, high = SHAPES.get(len(text), (0, 0))
