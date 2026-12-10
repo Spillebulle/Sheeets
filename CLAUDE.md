@@ -1192,9 +1192,14 @@ Rules that keep it honest, and that must survive a refactor:
   number in the wrong place and it spoils *two* spans, not one.
 - **Arithmetic before OCR.** Once the printed bars are counted, the total of a
   system's rests is forced by the bar numbers. One unreadable count is solved
-  for; one wrong count is corrected only if a single change fixes the sum *and*
-  the new value looks like a misreading of what was read. Anything less certain
-  is refused and reported.
+  for. A count that was read is **not** corrected to fit the sum (changed
+  2026-12-10, `NOTES.md`, "The scan campaign, round s2"): the old rule (one
+  change that fixes the sum and looks like a misreading) set 10 counts on the
+  pictures and 7 of them were right counts made wrong, because the bars it
+  sums are the recognition's, the weaker witness. A count is read off the
+  digits' shapes as well as by tesseract (`barnum.count_digits`); counts that
+  do not add up are refused and reported. On the fleet no count was lost and
+  the timpani part's system 6 came right (375 -> 398 of 401 bars).
 - **A restored rest is not a guess** — a multi-measure rest has no content
   beyond its length — but changing a rest's length silently would be. Every
   change is reported and lands in the report's warnings.

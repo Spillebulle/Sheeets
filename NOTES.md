@@ -17154,3 +17154,10 @@ pieces with the readings unchanged).
   11, 16, 16 and 9 at its bar-number lines, and prints a 2 over the end of
   a line for an `R1*3` broken there. `tools/rests.py` counts the key's
   source, not the page.
+- The fleet, transcribed from its cached engine pages before (53d8486) and
+  after (s2) on the seven cases that read: no rest count lost on any. The
+  timpani part went 375 -> 398 of 401 bars: system 6's printed
+  4/16/24/14/34/3, the fault the old correction could not settle, now
+  reads with the 24 from its shapes. The bound score gained one right count
+  of 2. `tools/fleet.py` overwrites its own baseline, so this was run with
+  `sheeets transcribe --reuse` on copies of each case's cache.
