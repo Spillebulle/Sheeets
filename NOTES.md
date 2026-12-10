@@ -16866,3 +16866,208 @@ doubts are false. Real scans hold 420 empty measures but only 213
 unread-sign doubts: on pages whose reading does not line up with the file
 nothing is said (one page, 17 sign bars with no doubt). Signs Copisteria
 wrote no bar for are not attempted.
+
+## The scan campaign, round s5: a counted one-bar sign is not a two-bar sign (2026-12-10)
+
+Round s1 left three leads on the real scans: Copisteria's two-bar sign
+(`multiRpt`) often a one-bar sign with a counting number over it; empty
+bars said nothing of on pages whose reading does not line up; and a stale
+bar number in `repeat_signs.follow`'s doubt.
+
+### What the boxes are
+
+Every `multiRpt` box in the first reading of the 56 real finding scans
+(`backup-set`, `klass: scan`, `side: finding`), cropped from the page and
+looked at: 101 boxes on 7 pieces (97 kept by the reading), giving 94 open
+`two-bar-repeat` doubts on 6 pieces (read-p3s and read-r13bs).
+
+| what the page prints at the box | boxes | pieces |
+|---|---|---|
+| a one-bar sign with a counting number over it (2, 3, 4 ... or 4, 8, or 2, 4, 6) | 77 | 4 |
+| a one-bar sign alone | 0 | - |
+| a true two-bar sign ("2" over a double slash standing on a barline) | 16 | 2 (one hand-copied) |
+| a four-bar sign (four slashes, "4") | 5 | 1 |
+| something else: an old-style multi-bar rest with its count | 3 | 1 |
+
+The box holds the number as well as the sign (1.0-1.4 staff heights tall,
+the number above the staff), which is presumably why it is called a
+two-bar sign. **How the file has the bar:** of the 94 doubts, 74 bars hold
+the bar before written out (Copisteria writes the bar before into a
+`multiRpt` bar, one bar for one box, as for a one-bar sign), 17 hold other
+notes, 3 a rest; none is empty. So for the counted signs the notes were
+already what the page means; what was wrong is the open doubt saying the
+reading is a bar short, and the bar being no sign bar (no `<measure-repeat>`,
+not followed when its bar before is replaced, not named on the page's
+`repeat-signs` record).
+
+Two measures separate the classes, each on its own:
+
+- the ink at the box against the page's own one-bar sign (`repeat_ink`
+  templates, searched on the staff's middle under the box, not the box's
+  middle, which the number lifts): counted one-bar signs 0.73-1.0, two- and
+  four-bar signs 0.39-0.57 on the scans; but the engraved two-bar signs of
+  one drawn piece made into a picture (raster-clean) score 0.70-0.70,
+  right at `MATCH`;
+- a barline through the box's middle half: the darkest column there,
+  between the staff's top and bottom lines, is dark over 0.82-1.0 of the
+  height on every two- and four-bar sign (the hand-copied ones too, and the
+  engraved 0.97-1.0), over 0.39-0.66 on a one-bar sign (its slash and the
+  staff lines). The reading's own barline tokens do not say it: it kept a
+  barline at the slash of 7 one-bar signs.
+
+### What was done: `repeat_ink.counted`
+
+For each open `two-bar-repeat` doubt on a scanned page (drawn pages are
+skipped, as for s1), the bar's one kept `multiRpt` box is placed on its
+staff by the kept barlines either side and is the page's one-bar sign when
+its ink scores `MATCH` (0.7) or more against a template, no column of its
+middle is dark over `UPRIGHT` (0.75) of the staff, the ink beside it in the
+bar is at most `EXTRA`, and the detector saw nothing else in the bar at
+`OTHER` (another `multiRpt` included). Then, if the file's bar is the bar
+before (`_shape`) it is left; if it is empty it is written out as the bar
+before (`_copy_bar`); anything else keeps its doubt. The bar joins
+`sign_bars` (marked, followed, named on the page's record) and its doubt is
+resolved with its candidate cleared. Same guards as s1 besides: the bar
+before holds notes; the bar after is not a rest still waiting for its
+count. Run after s1's `fill` in `two_engines.signs_in_ink`, so it repeats
+the bar just before it as it now stands.
+
+**Boxes looked up by confidence.** Copisteria's reading-token keys drift a
+few places off its detections file at low confidence (it leaves some low
+`measure` boxes out): on the 56 scans 768 tokens of 50,965 got no box from
+`rhythm.boxed` and 60 got another detection's (same class, other
+confidence; a two-bar sign at 0.183 given the box of the one at 0.19 beside
+it). 804 of those 828 have exactly one detection of their class and
+confidence. `repeat_ink.load` now drops a box whose confidence differs and
+gives a repeat-sign token (only) the box of its one detection: 29 kept
+two-bar signs had none. The other classes keep `boxed`'s boxes, because
+`seen` places a bar by every barline box in it and was measured so; a
+general fix in `rhythm.boxed` is left for a round that can measure every
+rule that uses it.
+
+**Measured on the 56 real finding scans** (read from a copy of their work
+folders; "before" is the base a66f7ba's reading of the same pieces:
+read-m1s for the 16 with sign doubts, read-s3s for the 40 others, which
+s1 cannot touch; scored with the frozen b5eed51 `robust`):
+
+| | before | after |
+|---|---|---|
+| measures | 7,301 | 7,301 |
+| missing-bars doubts | 59 | 59 |
+| bar-count doubts (bars short of the printed numbers) | 61 (638) | 61 (638) |
+| crashed / pages failed | 0 / 0 | 0 / 0 |
+| open `two-bar-repeat` | 94 | 31 |
+| open `repeat-sign-unread` | 92 | 128 (Part B below) |
+| open doubts | 3,112 | 3,085 |
+| bars whose notes differ | - | 0 |
+| bars whose `<measure-repeat>` marks differ | - | 78, on 4 pieces |
+
+63 bars were taken as counted one-bar signs, on 4 pieces (40, 2, 9, 12),
+all of them bars that already held the bar before; none was empty, so no
+note changed. Each was cropped from its page at the box and looked at:
+**63 of 63 a one-bar sign with a counting number over it**, none a two-bar
+sign. The 31 left: 20 true two- and four-bar signs (15 + 5; every one
+turned away, by both measures), and 11 counted one-bar signs the guards
+refused: the file's bar holds other notes or a rest (4), the bar before
+is a rest (2; the file has rests where the page prints signs), no box for
+the sign (2), two signs in one reading bar (1), not placed between two
+kept barlines (1), ink beside the sign at a crooked line end (1). The
+first run, before boxes were looked up by confidence, took 52; the lookup
+added 12 and lost 1 of those (a reading bar running over several printed
+bars, where both its signs now have a box; it was a counted sign).
+
+### Part B: empty bars on a page that does not line up
+
+Of the 298 empty measures on the scans (after s1 and s3), 91 carry an open
+`repeat-sign-unread` doubt, 47 another doubt, 160 none. Most of the silent
+ones are on pages whose reading does not line up with the file
+(`witness.tokens_by_bar` gives nothing), so `seen` places no sign and
+`unread_doubts` never looks at the page: 94 empty bars on such pages. The
+reading's lines are refused there because one clef head it missed merges
+two of its lines (11 lines for 12 systems on one page).
+
+`repeat_signs.signed_pages`: a page that does not line up and whose
+reading kept a one-bar sign anywhere counts as a page with signs, and its
+empty bars after music get the same doubt, saying that which bars its
+signs stand in is not known. Open doubts only; s1's `fill` cannot place
+them and does not write them. On the scans 4 pages, 36 doubts (17, 8, 7,
+4). Checked page by page, the file's run of bars (empty, copy of the bar
+before, notes, rest) laid against the page: 35 are one-bar signs; 1 is the
+first bar of a two-bar sign (Copisteria wrote the pair as an empty bar
+and a copy), where the doubt's candidate "repeat the previous bar" is
+wrong but the doubt is right that a sign stands there. The 57 empty bars
+on non-lining pages with no kept sign are left (one part's 17 are a page of
+rests, `bar-length` doubts already on them).
+
+### Part C: bar numbers in the words of a repeat doubt
+
+Every doubt `repeat_signs` makes is made before the multi-bar rests are
+given their counts, which number every later bar afresh (`rests_as_printed`
+moved each doubt's own `measure` and `number`, not the numbers in its
+words). Worse than the stale-copy doubt's "repeat bar 87" for bar 118: an
+open `repeat-sign-unread` doubt's candidate "repeat the previous bar (bar
+N)" is what the take route checks the bar before against
+(`server/offers._REPEAT`, `repeat_previous(named=)`), so a person choosing
+it was refused. `repeat_signs.renumber`, called in `rests_as_printed` with
+old number -> new for the numbers that named one bar, rewrites "bar N" and
+"bars N, M and K" in the detail and suggestions of the repeat kinds
+(`repeat-signs`, `repeat-sign-unread`, `two-bar-repeat`,
+`repeat-sign-in-notes`). On the scans, open unread doubts naming the bar
+the take route would check: 51 of 91 before, 113 of 127 after. The 14 left
+name a bar that was the nearest bar with anything in it when the doubt was
+made and has had an empty bar before it filled since (by s1's `fill` or
+`gap_fill`); that is the stale-copy case again, not a numbering one, and
+is left. Other modules' doubts that name a bar in their words before the
+rests are counted (`missing_bars`' "bar N again" and others) are not
+touched; not measured.
+
+### Guards
+
+- **Unit tests**: 2,357 pass (2,346 at the base; 11 new, in
+  `test_repeat_ink.py` and `test_repeat_signs.py`, each with its
+  measurement).
+- **Real finding scans**: the table above; every bar the rule took looked
+  at (63 of 63 right); Part B checked page by page (35 of 36 a one-bar sign,
+  the other the first bar of a two-bar sign).
+- **Drawn finding pieces** (`backup-set` drawn and font-drawn): drawn pages
+  are skipped by `counted` as by s1, so only Part B and Part C can reach
+  them. The 12 pieces with any repeat doubt (no page of any drawn piece is
+  `signed`) read with the base a66f7ba and with this round on one copy of
+  their work folders: every MusicXML byte-identical, every bar verdict of
+  the frozen scorer identical (agrees 1,869, differs 25, unchecked 449, not
+  lined up 327), open doubts 600 = 600; only the words of repeat doubts
+  changed (open unread doubts naming the bar the take route checks: 8 of
+  24 -> 24 of 24). The other drawn pieces have no repeat doubt and nothing
+  here runs on them.
+- **raster-clean** (the drawn pieces as clean pictures, with a key): the 14
+  pieces with a repeat doubt or a `signed` page read on a copy of their
+  work, the other 43 untouched by construction, against read-m1 (the base):
+  every bar verdict identical (measures 9,474, agrees 2,353, differs 342,
+  unchecked 418, not lined up 6,361, notes in agreeing bars 5,933); open
+  doubts 3,281 -> 3,304. One counted sign taken (a one-bar sign with "4"
+  over it, looked at; the bar already held the bar before). The engraved
+  two-bar signs of one piece scored 0.70 by template and were turned away
+  by `UPRIGHT` (0.97-1.0), which is why that guard is there. 24 Part B
+  doubts, all on one multi-instrument book part whose reading lines up on
+  none of its 8 signed pages; laid against the pages: 19 of 21 placeable
+  bars are one-bar signs, 2 are not (a multi-bar rest, and an empty bar in
+  a stretch the reading muddled), and 3 on a page where Copisteria wrote
+  no line breaks and dropped a third of the bars could not be placed.
+- **Engraved sets**: cannot fire. The rule needs a two-bar-sign box (and
+  Part B a one-bar-sign box) in the *first* reading; in `eng/s3` (dev45 and
+  held-out 4, clean and photocopy, alone and two engines) no first reading
+  holds an `mRpt` or `multiRpt` token; the only ones are in second
+  readings (`again/`, the 2m detector), which nothing here reads.
+
+### Left
+
+- The 20 true two- and four-bar signs keep their open doubt: Copisteria
+  writes one bar for a two-bar sign (holding the bar before) and the
+  candidate "replace this bar with bars X and Y" is not applied; a
+  four-bar sign's doubt still says "two-bar".
+- `rhythm.boxed` gives 768 tokens of the scans no box and 60 another
+  detection's; only the repeat signs are looked up by confidence here.
+  A general fix would touch every rule that reads a box.
+- An open unread doubt whose bar before was empty when it was made and has
+  been filled since names the old bar (14 on the scans); the take route
+  then refuses it.
