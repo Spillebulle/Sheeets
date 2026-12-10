@@ -17140,6 +17140,16 @@ pieces with the readings unchanged).
   LilyPond's fonts lifts one of three over 0.8, not added), and two digits
   touch the staff line below them, so the crop's edge cleaning whitens them
   and the shapes see nothing at all. Each is a `rest-count-unread` doubt.
+- **Missed in that comparison, found when s1-s4 were read together:** a
+  second hand-lettered part (a copyist's pen) lost all eight of its counts
+  (six 2s, a 10 and a 6, each looked at on the page and each printed
+  plainly; bars 175 -> 155). tesseract read every one right. The shapes
+  know no pen hand: they call its 2 a 1 at 0.60-0.67, its 6 a 6 at 0.78 and
+  its 10 a 1 and a 0 at 0.83 and 0.70, so nothing reaches 0.80 and agreement
+  is never reached. Over the 56 real scans s2 is then 10 right counts
+  gained, 3 wrong ones gone and 12 right ones lost to `rest-count-unread`.
+  The shapes veto tesseract even where they are sure of nothing; that is
+  the fault to mend, not the threshold.
 - Still taken: a metronome mark's "96" and "60" over a rest (tesseract and
   the shapes agree; the "=" before them is not in the crop). The sum
   refused them on that page; nothing else would.
