@@ -17138,7 +17138,10 @@ pieces with the readings unchanged).
   between 16 and 14; a 12 written as 510; two 7s and a 3 over thick lines;
   and four more), three wrong counts gone (a 19 where 17 is printed, now
   unread; a dynamic "f." read as 5; a bar number over a half rest read as
-  9), and four right counts lost, all on one part printed in a sans hand
+  9 -- looked at again in round s7, this one is a count: that copyist draws
+  every multi-bar rest as a short dash on the middle line with its count
+  over it, 9, 13, 9 and 6 on the same page, so s2 lost a right count
+  there), and four right counts lost, all on one part printed in a sans hand
   lettering: its open 4 comes to 0.79-0.80 like a font's (`NimbusSans` from
   LilyPond's fonts lifts one of three over 0.8, not added), and two digits
   touch the staff line below them, so the crop's edge cleaning whitens them
@@ -17152,7 +17155,12 @@ pieces with the readings unchanged).
   is never reached. Over the 56 real scans s2 is then 10 right counts
   gained, 3 wrong ones gone and 12 right ones lost to `rest-count-unread`.
   The shapes veto tesseract even where they are sure of nothing; that is
-  the fault to mend, not the threshold.
+  the fault to mend, not the threshold. Round s7 mended it: all 12 are back
+  (the sans hand's two digits on the staff line through the shapes, the others
+  through tesseract's own certainty). That comparison also left out four
+  pieces whose counts s2 changed: one gained a 5 (a "53"), one a 2, one
+  had a 7 read as 4 corrected and a 4 put in and lost a 10, one lost an 8;
+  the 10 and the 8 are not refusals of `count_digits` (round s7's logs).
 - Still taken: a metronome mark's "96" and "60" over a rest (tesseract and
   the shapes agree; the "=" before them is not in the crop). The sum
   refused them on that page; nothing else would.
@@ -17596,3 +17604,106 @@ bars on one, 2 on another) have other causes. The 52 drawn pieces with no
 cut were not scored against an a8a3446 reading (the base was read for the
 four only); they are unchanged by construction, not by measurement. Unit
 tests: 2,401 pass, 9 of them new (`test_reconcile.py`).
+
+## The scan campaign, round s7: a hand the digit shapes do not know (2026-12-10)
+
+Round s2's digit shapes (`digits.py`) are a second witness for tesseract's
+reading of a rest's count, and they know only the fonts they were made
+from. On a copyist's pen part they called every plainly printed 2 a "1" at
+0.60-0.67 and refused eight counts tesseract had read right; on a sans
+hand they refused four. The shapes vetoed tesseract where they were sure
+of nothing.
+
+**Every count crop of the 56 real finding scans, looked at.** A probe
+round `barnum.count_digits`, on cached engine pages with s1-s6's code,
+saved each crop it was asked about; tesseract was asked again for its
+confidence at each enlargement. Crops deduplicated by place; the crops
+where the shapes agree with tesseract were checked on a sample (39 of 40
+right, the 40th a metronome mark's 96):
+
+| tesseract \ shapes | agree with it | sure of another digit | unsure |
+|---|---|---|---|
+| right | 465 | 0 | 19 |
+| wrong (a printed count misread) | 0 | 9 | 31 |
+| junk (a word, a sign, a boxed letter read as digits) | (the 96) | 5 | 134 |
+
+"Unsure" is where s2 refused. The 19 right ones are the pen part's 2s, 6
+and 10, the sans hand's 4s, and a serif part's 15 and 13 whose thin 1 is a
+bare stroke to the shapes. The 9 wrong ones the shapes are sure of are s2's
+wins (a 7 read as 4, a 5 as 53, 4s read as 1 and 7) and stay. Of the 31
+wrong and unsure, most are one publisher's counts printed low with the
+staff's top line through them: the box stops at the band above the staff,
+and what is left is no digit to either witness.
+
+**What tells the hand from the junk is tesseract's own certainty, held
+against the ink.** tesseract is read at its two enlargements as before,
+now as TSV (`_count_answers`, the same calls; `-c tessedit_create_tsv=1`,
+as the `tsv` config file is not installed everywhere; the voted text is
+the old one on all 890 crops): 17 of the 19 right ones came back the same
+at both with confidence 51-96. Junk read the same at both comes to
+anything from 0 to 88, so confidence alone is no test; but of the 14 junk
+crops over 50, 10 had more digits than pieces of ink ("110111" from
+"meno"), 2 were a 0 (never a count) and 2 had ink level beside them (the
+last "e" of a tempo word as a 6, a dynamic "f." as 5). So a count is now
+also taken (`barnum.count_digits`) where tesseract is sure (the same digits
+at every enlargement, each at `TESS_SURE` 50 or more), one piece of ink
+stands for each digit, no piece is like a font's other digit (`AGREE`
+0.80: the shapes still overrule where they say something else), the number
+is not in a frame, and no other ink stands level with it within half its
+height (`BESIDE`, `_alone`; ink joined to the number's own is the number,
+since the box can cut off a digit's tail). Every guard after it
+(`_one_number`, `_framed`, the sum in `reconcile`, the rest-sign checks in
+`rest_counts.py`) is unchanged. Considered and not needed: teaching the
+shapes the hand from digits the page's own witnesses agree on (the pen
+part has none the shapes agree on).
+
+**A digit standing on the staff line** (the sans hand's 4 and 5): the
+crop's edge cleaning whitened the digit with the line it touched. The
+shapes' crop (`_count_crop(lines=True)`) now looks a little below the box
+for rows of ink all across and makes them white, with the rows under them,
+only where nothing of the digit goes on below the line: taking the line
+out of the low-printed counts above made a 13 read as 12 and an 11 as 4.
+tesseract's crop is unchanged (with the line gone it read "TRI" as 791).
+
+**Measured** (s7 at 9bcad2b against s1-s6 at a8a3446, the same cached
+engine pages, frozen b5eed51 scorer):
+
+- Real finding scans, 56: rest counts 300 -> 314, each new one looked at
+  on the picture and each printed so: the pen part's eight (the counts and
+  bars it had before round s2, bars 155 -> 175), the sans part's five (its
+  four lost by s2 and a 3 never read before), and an 8 over a thick line.
+  No count lost, none changed. Crashed 0, pages failed 0, `missing-bars`
+  59 = 59, `bar-count` 69 = 69, bars short of the printed numbers 666 =
+  666, measures 6,795 -> 6,837, open doubts 3,052 -> 3,038
+  (`rest-count-unread` 55 -> 41). 24 crops were decided otherwise than by
+  s2's rule, each looked at: 17 are those 14 counts (two readers see the
+  same ink), 6 are right numbers the later steps did not write (a 1, the
+  serif 15 and 13, two more), and the "f." now stops the search (None)
+  instead of letting it go on; no count stood past it.
+- raster-clean finding (57 pictures, one read by neither version): of
+  1,731 count crops 13 were decided otherwise than by s2's rule, each
+  looked at: 11 bold 5s and a 7 printed over their rests that the shapes
+  held at 0.76-0.80, two letter o's (below), and a word over a staff now
+  stopping the search instead of letting it go on. Nothing written
+  changed: rest counts against the drawn reading 576 same / 41 unread /
+  4 misread before and after, and the frozen scorer's figures equal piece
+  for piece (agrees 7,553, differs 787, open doubts 4,919).
+- **No count starts with 0** (`a02c696`): the o's of "Poco" came back
+  from tesseract as 00 and the o of "tempo" as 0, sure, one piece of ink
+  each, nothing level beside them. Neither was written (a later step
+  refused both), but the rule took them, so a leading 0 is now refused.
+  No count it took on the scans starts with 0, so their figures stand.
+- The owner's eight parts (every count decision of s7 held against s2's
+  rule as it was made): 1,412 crops, one decided otherwise (the same
+  word, now stopping the search); rest counts 323 = 323 and measures
+  equal in all eight against the m3 reading.
+- The fleet, the same way: the timpani part and two percussion
+  parts, 151 crops, none decided otherwise, so their files are
+  s2's. The other four cases and the engraved sets (clean and photocopy)
+  were not finished when the round was reported and are unchecked.
+
+**Left.** The low-printed counts with the staff's top line through them
+(31 crops, one publisher): an extended crop, the box and as much again
+below, with the rows that are 0.8 ink across made white, gave the shapes
+sure readings on a quick look; not checked against the pictures and not
+built.
