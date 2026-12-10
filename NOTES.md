@@ -16811,3 +16811,58 @@ whole-bar rest not boxed at all (23 bars). The second reading cannot be the
 source for a bar of two voices, a bar under another frame, or a bar where it
 lost a note the first had, and those are left as they were (most still
 listed as `second-reading-differs`).
+
+## The scan campaign, round s1: one-bar repeat signs found in the page's own ink (2026-12-10)
+
+On the drawn pieces read as pictures (`raster-clean`, round s0) the drawn
+path's bars inside `<measure-repeat>` runs fell from 251 to 107 on the 52
+pieces read both ways, and open `repeat-sign-unread` doubts rose from 24 to
+129: on a picture nothing reads the drawing's sign, and Copisteria boxes a
+faint or thin sign too weakly to keep. Every page that loses one also has
+signs Copisteria boxed surely, and on one page every sign is the same shape.
+
+**The rule** (`repeat_ink.py`, called as `two_engines.signs_in_ink` just
+before the bar-repeat marks are written; drawn pages are skipped and left to
+`drawn_bars`). Templates are the page's own `mRpt` boxes the reader kept at
+detector confidence 0.9 or more, alone in their bar; each shape is its own
+template; a page with none borrows from a page of the same piece whose
+staves are within 10% of its height, scaled. An open `repeat-sign-unread`
+bar is placed on the picture from its reading tokens (its closing barline
+and the barline or clef before it on the staff; a bar ending in two barlines
+is refused) and written out as the bar before (`repeat_signs._copy_bar`,
+resolved, joins `sign_bars`) only when:
+
+- the normalised cross-correlation with a template is 0.7 or more;
+- the ink on the staff beside the match (lines removed) is at most the
+  template's own ink;
+- the detector saw no note, rest, multi-bar rest or two-bar sign in the bar
+  at 0.6 or more, kept or set aside;
+- the bar before holds notes (as `repeat_signs.fill`);
+- the bar after is not a bar of rest still waiting for its count. Without
+  that guard one piece lost three printed rests of 3 (measures 1,516 ->
+  1,510): the run's `<measure-repeat type="stop">` landed on the rest bar
+  and `rest_counts._only_rest` refuses a bar carrying it.
+
+**Measured.**
+
+| set | before -> after |
+|---|---|
+| raster-clean, 56 pieces, frozen scorer | 90 bars written on 7 pieces; by what the drawing has at the matched place: 90 one-bar signs, 0 anything else; every bar verdict of the other 49 pieces equal, their files byte-identical where nothing was written |
+| raster-clean, the 7 pieces, with the rest guard | every verdict equal (agrees 1,224, differs 86, measures 2,477), open doubts 763 -> 677 |
+| drawn PDFs, the 11 pieces with unread-sign doubts | every verdict identical (agrees 1,718, differs 20) |
+| real finding scans, the 16 with unread-sign doubts | measures 2,691 = 2,691, missing bars 24 = 24, bars short of the printed numbers 105 = 105; `repeat-sign-unread` 213 -> 91, open doubts 1,537 -> 1,415 |
+| real scans, looked at | the 32 lowest-scoring written bars and 40 more on eight other pieces: 72 one-bar signs |
+| engraved sets | cannot fire: no repeat-sign doubt and no `mRpt` box in any clean or photocopy page of either set |
+
+Refused bars scoring 0.5-0.7 on real scans: true negatives (two-bar signs
+across a barline, whole rests, a two-bar rest with its number) score 0.56 at
+most; the rest are heavy hand-copied signs. 0.6 would win about 25 bars with
+a margin of 0.04, so 0.7 stays.
+
+**Left, for later rounds.** On real scans Copisteria's two-bar sign
+(`multiRpt`) is often a one-bar sign with a counting number over it (score
+0.8-0.9 against the page's one-bar template), so those `two-bar-repeat`
+doubts are false. Real scans hold 420 empty measures but only 213
+unread-sign doubts: on pages whose reading does not line up with the file
+nothing is said (one page, 17 sign bars with no doubt). Signs Copisteria
+wrote no bar for are not attempted.
