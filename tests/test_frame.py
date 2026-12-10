@@ -308,6 +308,27 @@ def test_a_signature_standing_level_with_no_barline_is_not_the_staffs():
         assert ((1, 2, 2, True) in _times(tree)) is taken
 
 
+def test_a_signature_after_a_multi_bar_rest_is_for_the_next_printed_bar_not_the_rests_second():
+    """A rest of 3 bars ends page 1 with a 5/8 printed after it for page 2.
+    The rest is three measures of the file and one printed bar; taken as the
+    next measure's, the 5/8 went onto the rest's second measure and made two
+    bars of 4/4 rest 5/8 (seven, on one clean picture, 2026-12-10)."""
+    five = _note() * 5
+    tree = _score([(_time(4, 4), EIGHT), _bar_rest(8), _bar_rest(8), _bar_rest(8),
+                   (_time(5, 8), five), five], time=None)
+    tree.getroot().find("part").findall("measure")[1].insert(
+        0, ET.fromstring('<attributes><measure-style><multiple-rest>3</multiple-rest>'
+                         '</measure-style></attributes>'))
+    spans = [PageRead(page=1, first_measure=0, measures=4, parts=1),
+             PageRead(page=2, first_measure=4, measures=2, parts=1)]
+    page1 = _reading([[_mark("meterSig_4_4")] + [_seen()] * 8,
+                      [_mark("multiRest"), _mark("meterSig_5_8")]])
+    page2 = _reading([[_mark("meterSig_5_8")] + [_seen()] * 5, [_seen()] * 5])
+    frame.as_printed(tree, spans, {1: page1, 2: page2})
+    assert _times(tree) == [(0, 4, 4, True), (4, 5, 8, True)]
+    assert [_shape(_measure(tree, i)) for i in (1, 2, 3)] == [[("note", 8)]] * 3
+
+
 def test_a_stretch_of_rest_not_written_as_bars_rests_changes_nothing():
     """Only a bar's rest fills any metre.  A bar with a plain rest and a gap,
     or nothing but a gap, says nothing for a metre of another length."""

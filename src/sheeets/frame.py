@@ -109,7 +109,8 @@ def _off_staff(token: dict, bars: Mapping[tuple[int, int], list[dict]], row: int
     return bool(lines) and not any(_level(box, line) for line in lines)
 
 
-def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int
+def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int,
+                   printed: Sequence[int] | None = None, end: int | None = None
                    ) -> dict[int, Metre | None]:
     """measure index -> the metre the page prints from that bar on, from the
     time signatures the detector saw there; None where they do not say one
@@ -129,7 +130,22 @@ def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int
     there is not known: ignored, the metre before it was carried over it,
     and once bars of rest were set that carried 4/4 over a 6/4 and 6/8 over
     a 9/8 the writer had right (both boxed at 0.49).
+
+    "The next bar" is the next printed bar (`printed`, the measure index of
+    each bar the page prints) or, after the page's last, `end`: a multi-bar
+    rest is several measures of the file, and a 5/8 printed after one at the
+    foot of a page was put on the rest's second measure, which made the
+    rest's six other bars 5/8 (one picture, 2026-12-10).  Without them it is
+    the next measure, as before.
     """
+    following = sorted(set(printed)) if printed is not None else None
+
+    def next_of(index: int) -> int:
+        if following is None:
+            return index + 1
+        later = [i for i in following if i > index]
+        return later[0] if later else (end if end is not None else index + 1)
+
     said: dict[int, list[tuple[int, Metre | None]]] = {}
     bare = []
     for (row, index), tokens in bars.items():
@@ -147,11 +163,11 @@ def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int
             elif at < sounding[0]:
                 said.setdefault(index, []).append((row, metre))
             elif at > sounding[-1]:
-                said.setdefault(index + 1, []).append((row, metre))
+                said.setdefault(next_of(index), []).append((row, metre))
             else:
                 said.setdefault(index, []).append((row, None))
     for row, index, metre in bare:
-        if (row, metre) not in said.get(index + 1, []):
+        if (row, metre) not in said.get(next_of(index), []):
             said.setdefault(index, []).append((row, None))
     out: dict[int, Metre | None] = {}
     for index, sightings in said.items():
@@ -362,7 +378,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence,
         printed = witness.printed_bars(parts[0], span.first_measure, span.measures)
         bars = witness.tokens_by_bar(reading, len(staves), printed,
                                      witness.staves_on(staves, span)) if reading else None
-        seen = printed_metres(bars, len(staves)) if bars else {}
+        seen = printed_metres(bars, len(staves), printed,
+                              span.first_measure + span.measures) if bars else {}
         # a printed bar the reading was not lined up with: what it prints was not seen
         unread = {i for i in printed if any((row, i) not in bars for row in range(len(staves)))} \
             if bars else set()
