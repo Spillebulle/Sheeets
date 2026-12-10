@@ -29,6 +29,8 @@ SOFTEN = 1.0
 # The narrowest a digit's ink is for its height in the fonts known: a 1 0.40
 # (Petaluma) to 0.66, every other digit 0.66 or more.
 NARROWEST = 0.3
+# The widest: 0.94 (Petaluma's 2); 37 printed single digits measured 0.46-0.89.
+WIDEST = 1.1
 
 
 def shape_of(ink: np.ndarray) -> np.ndarray:
@@ -114,7 +116,40 @@ def pieces(gray: np.ndarray, threshold: int = 160) -> list[np.ndarray]:
             groups[-1][2].append(label)
         else:
             groups.append([x0, x1, [label]])
-    return [np.isin(labels, group[2]) for group in groups]
+    out = []
+    for group in groups:
+        out.extend(_apart(np.isin(labels, group[2])))
+    return out
+
+
+def _apart(ink: np.ndarray) -> list[np.ndarray]:
+    """One piece, or two where it is as wide as two digits joined by a thin
+    neck: a scan's grey joins the foot of a 1 to its neighbour's by one
+    pixel (a "12" over a rest went unread).  No font's digit is wider than
+    WIDEST of its height; the cut is at the thinnest column of the middle
+    half, and only where that column holds under a quarter of the height."""
+    ys, xs = np.nonzero(ink)
+    x0, x1, h = int(xs.min()), int(xs.max()) + 1, int(ys.max() - ys.min() + 1)
+    if x1 - x0 <= WIDEST * h:
+        return [ink]
+    columns = ink[:, x0:x1].sum(axis=0)
+    lo, hi = (x1 - x0) // 4, 3 * (x1 - x0) // 4
+    cut = lo + int(np.argmin(columns[lo:hi]))
+    if columns[cut] > 0.25 * h:
+        return [ink]
+    # The neck itself goes with neither: from the cut outwards, columns as
+    # thin as it are left out of both halves.
+    thin = columns <= 0.25 * h
+    a = cut
+    while a > 0 and thin[a - 1]:
+        a -= 1
+    b = cut
+    while b < len(columns) - 1 and thin[b + 1]:
+        b += 1
+    left, right = ink.copy(), ink.copy()
+    left[:, x0 + a:] = False
+    right[:, :x0 + b + 1] = False
+    return [p for p in (left, right) if p.any()]
 
 
 def read(gray: np.ndarray, threshold: int = 160) -> list[Digit]:

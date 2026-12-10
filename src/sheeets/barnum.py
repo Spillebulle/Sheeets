@@ -56,8 +56,11 @@ class Candidate:
 
 def _clusters(
     image: np.ndarray, left: int, right: int, top: int, space: float, threshold: int,
+    joined: bool = False,
 ) -> list[tuple[int, int, int, int]]:
-    """Digit-sized ink in the band above a staff, grouped into numbers."""
+    """Digit-sized ink in the band above a staff, grouped into numbers.
+    `joined`: a piece may be two digits touching (a rest's count, whose
+    digits' shapes are checked after, `count_digits`)."""
     from scipy import ndimage
 
     y1 = max(0, int(top - 0.3 * space))
@@ -83,9 +86,9 @@ def _clusters(
         # itself, a slur, a hairpin, and the frame of a rehearsal box.
         if not (0.6 * space <= height <= 2.6 * space):
             continue
-        if not (0.15 * space <= width <= 2.0 * space):
+        if not (0.15 * space <= width <= (3.6 if joined else 2.0) * space):
             continue
-        if width > 1.4 * height:
+        if width > (2.4 if joined else 1.4) * height:
             continue
         pieces.append((int(xs.start), int(ys.start), int(width), int(height)))
     if not pieces:
@@ -497,7 +500,7 @@ def _clusters_between(
     """Digit-sized ink above one span of staff, nearest its middle first."""
     centre = (x0 + x1) / 2
     found = _clusters(image, int(centre - 3.0 * space), int(centre + 3.0 * space),
-                      top, space, threshold)
+                      top, space, threshold, joined=True)
     return sorted(found, key=lambda b: abs(b[0] + b[2] / 2 - centre))
 
 

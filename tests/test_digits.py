@@ -79,6 +79,33 @@ def test_a_digit_a_scan_broke_in_two_is_one_digit():
     assert [d.digit for d in digits.read(seven)] == [7]
 
 
+def test_two_digits_a_scan_joined_at_their_feet_are_two_digits():
+    """A "12" over a rest went unread: the foot of the 1 touched the 2 by one
+    pixel, and the piece was too wide to be a digit."""
+    picture = _joined("12")
+    assert [d.digit for d in digits.read(picture)] == [1, 2]
+
+
+def _joined(text):
+    """`text` in Bravura with a thin line along the digits' feet, joining
+    them as a scan's grey does."""
+    picture = _number("Bravura", text)
+    ys, xs = np.nonzero(picture < 160)
+    picture[ys.max() - 2, xs.min():xs.max()] = 0
+    return picture
+
+
+def test_a_joined_pair_is_found_as_a_count_over_the_staff():
+    """`barnum._clusters` drops a piece wider than two spaces as no digit; a
+    count's search lets a joined pair through for its shapes to judge."""
+    page = np.full((200, 300), 255, np.uint8)
+    pair = _joined("12")
+    page[50:50 + pair.shape[0], 80:80 + pair.shape[1]] = pair
+    wide = lambda found: [c for c in found if c[2] > 2 * 20]
+    assert not wide(barnum._clusters(page, 50, 250, 125, 20.0, 160))
+    assert wide(barnum._clusters(page, 50, 250, 125, 20.0, 160, joined=True))
+
+
 def _stub(monkeypatch, text):
     monkeypatch.setattr(barnum, "_ocr_digits", lambda *a, **k: text)
 
