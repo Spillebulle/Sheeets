@@ -17612,8 +17612,8 @@ engine pages, frozen b5eed51 scorer):
   rule as it was made): 1,412 crops, one decided otherwise (the same
   word, now stopping the search); rest counts 323 = 323 and measures
   equal in all eight against the m3 reading.
-- The fleet, the same way: timpani, the light-percussion part and the
-  castle piece, 151 crops, none decided otherwise, so their files are
+- The fleet, the same way: the timpani part and two percussion
+  parts, 151 crops, none decided otherwise, so their files are
   s2's. The other four cases and the engraved sets (clean and photocopy)
   were not finished when the round was reported and are unchecked.
 
