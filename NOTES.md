@@ -17158,6 +17158,6 @@ pieces with the readings unchanged).
   after (s2) on the seven cases that read: no rest count lost on any. The
   timpani part went 375 -> 398 of 401 bars: system 6's printed
   4/16/24/14/34/3, the fault the old correction could not settle, now
-  reads with the 24 from its shapes. The bound score gained one right count
+  reads with the 24 from its shapes. The crooked scan gained one right count
   of 2. `tools/fleet.py` overwrites its own baseline, so this was run with
   `sheeets transcribe --reuse` on copies of each case's cache.
