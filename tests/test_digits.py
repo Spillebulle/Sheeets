@@ -241,6 +241,19 @@ def test_a_sure_reading_with_more_digits_than_pieces_of_ink_is_not_taken(monkeyp
     assert barnum.count_digits(picture, _box(picture), 6) == ""
 
 
+def test_a_sure_reading_that_starts_with_0_is_a_letter_o_not_a_count(monkeypatch):
+    """On the drawn pictures the o's of "Poco" came back from tesseract as 00
+    and the o of "tempo" as 0, sure at both enlargements, one piece of ink
+    each and nothing level beside them; the shapes said 6 at 0.72 and 0 at
+    0.89, and 0 at 0.48.  No count starts with 0."""
+    picture = _pen(monkeypatch, (6, 0.72, 0.05), (0, 0.89, 0.05))
+    _stub(monkeypatch, "00", sure=True)
+    assert barnum.count_digits(picture, _box(picture), 6) == ""
+    picture = _pen(monkeypatch, (0, 0.48, 0.05))
+    _stub(monkeypatch, "0", sure=True)
+    assert barnum.count_digits(picture, _box(picture), 6) == ""
+
+
 def test_a_sure_reading_of_a_letter_in_a_word_is_not_a_count(monkeypatch):
     """The last "e" of "Andante" over a rest of 5 came back from tesseract as
     a 6 at 71 at both enlargements, and the shapes said 6 at 0.61, as they

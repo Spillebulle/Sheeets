@@ -328,7 +328,8 @@ MARGIN = 0.08
 # for, 17 were read alike at 51-96.  Words and signs read alike come to
 # anything from 0 to 88, so the confidence alone does not tell them apart:
 # of the 14 of 134 over this, 10 had more digits than pieces of ink, 2 were
-# a 0 and 2 had ink beside them, and none was taken.
+# a 0 and 2 had ink beside them, and none was taken.  On the drawn pictures
+# two letter o's came through as 0 and 00, so a leading 0 is refused too.
 TESS_SURE = 50.0
 
 
@@ -367,7 +368,9 @@ def count_digits(image: np.ndarray, box: tuple[int, int, int, int], pad: int) ->
             return text
         if all(d.score >= ALONE and d.margin >= MARGIN for d in seen):
             return shape
-        if sure and len(seen) == len(text) \
+        # No count starts with 0; a letter o does (raster-clean: "Poco" read
+        # as 00 and "tempo" as 0, sure, one piece each, nothing beside).
+        if sure and len(seen) == len(text) and not text.startswith("0") \
                 and not any(d.score >= AGREE and str(d.digit) != c for d, c in zip(seen, text)):
             if _framed(image, box, 2 * pad):
                 return None
