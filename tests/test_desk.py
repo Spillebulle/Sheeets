@@ -92,5 +92,8 @@ def test_what_the_device_runs_needs_nothing_but_python():
 def test_the_signs_the_device_draws_itself_are_the_engravers():
     pytest.importorskip("verovio")
     packed = json.loads((ROOT / "app" / "src" / "desk" / "glyphs.json").read_text(encoding="utf-8"))
-    wanted = [*render._REPEAT_SIGNS.values(), *(f"E08{n}" for n in render._REPEAT_SIGNS), *render._STROKES.values()]
+    wanted = [*render._REPEAT_SIGNS.values(), *(f"E08{n}" for n in render._REPEAT_SIGNS), *render._STROKES.values(),
+              *render._SQUARE.values()]
     assert {code: tuple(packed[code]) for code in packed} == {code: render._glyph(code) for code in wanted}
+    assert {code: width for code, (_, width) in render._ORDINARY.items()} == {
+        code: render._glyph(code)[1] for code in render._ORDINARY}

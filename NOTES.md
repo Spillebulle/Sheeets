@@ -17730,3 +17730,31 @@ m5 (the s8 cut renumbers bars after it, which the scorer pairs by number).
 The held-out scanned pictures (`raster-heldout-scan`) were not read at
 the end of this campaign: their before-and-after totals are still owed.
 Not run for s7: four fleet cases and the engraved sets (its section).
+
+## Triangle and square noteheads drawn as their shapes (2026-12-10)
+
+The owner: "In edit mode or correct mode, the triangle note heads don't work
+at all: upwards triangle does nothing, and downwards sets slash notehead
+instead."  The file was right every time (`edits._op_head` writes
+`<notehead>triangle</notehead>`, `inverted triangle`, `square`); the drawing
+was wrong.  Every head the editor offers, drawn by Verovio 6.4.1 from
+MusicXML, quarter / half / whole:
+
+| file | MEI Verovio makes | drawn |
+|---|---|---|
+| normal, x, circle-x, cross, diamond, slash | as named | right (cross: the black plus at every length) |
+| `triangle` | `head.shape="isotriangle"` | an ordinary head (E0A4 / E0A3 / E0A2): its case is commented out |
+| `inverted triangle` | `head.shape="slash"` | a slash (E101 / E103 / E102) |
+| `square` | `head.shape="square"` | an ordinary head |
+| none | `head.visible="false"` | nothing, right |
+
+No font Verovio carries (Leipzig, Bravura, Leland, Gootville, Petaluma) has a
+triangle head; Leipzig has the square (E0B9 black, E0B8 white).  A `smufl`
+attribute becomes `glyph.name`, which is drawn only for a few other heads.
+So `render.odd_heads` writes those three heads ordinary in the copy that is
+drawn, and `with_odd_heads` draws over Verovio's ordinary head: the square
+from Leipzig, a triangle as a path on the ordinary head's box (hollow for a
+half or whole note), its stem moved to start on the flat side (Verovio puts
+it beside the middle of the head, which on a triangle is in the air; in a
+chord the stem is the chord's and is left).  `LAYOUT` 17.  A file with none
+of the three is not parsed (one regular expression).

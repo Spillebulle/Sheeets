@@ -519,6 +519,90 @@ def test_a_full_size_roll_is_left_to_verovio():
     assert 'class="stemMod"' not in svg and "#E222" in svg
 
 
+def _heads_drawn(head, kind="quarter", beats=1):
+    """The editor's notehead written on one note of a bar of four, the file
+    that comes out, and that note's head as it is drawn: the parts of its
+    `g class="notehead"` and the note's stem."""
+    from sheeets import edits
+    note = ('<note id="n{k}"><unpitched><display-step>C</display-step><display-octave>5</display-octave>'
+            '</unpitched><duration>{d}</duration><voice>1</voice><type>{t}</type></note>')
+    bar = (note.format(k=0, d=4 * beats, t=kind) + "".join(
+        note.format(k=k, d=4, t="quarter") for k in range(1, 5 - beats)))
+    tree = ET.ElementTree(ET.fromstring(_score_text(_one_bar(bar).replace(
+        "<sign>G</sign><line>2</line>", "<sign>percussion</sign>"))))
+    edits.apply(tree, {"op": "head", "part": "P1", "measure": 0, "notes": [0], "head": head})
+    written = ET.tostring(tree.getroot(), encoding="unicode")
+    svg = render.draw_pages(written)[0]
+    root = ET.fromstring(svg)
+    g = next(e for e in root.iter("{http://www.w3.org/2000/svg}g") if e.get("id") == "n0")
+    shape = next(e for e in g.iter("{http://www.w3.org/2000/svg}g") if e.get("class") == "notehead")
+    stem = next((e for e in g.iter("{http://www.w3.org/2000/svg}g") if e.get("class") == "stem"), None)
+    return written, list(shape), stem
+
+
+def _corners(path):
+    """The corners of a drawn head's outline, in the font's units (y up), and
+    where it is placed on the page."""
+    numbers = [float(n) for n in re.findall(r"-?[\d.]+", path.get("d"))]
+    points = list(zip(numbers[0::2], numbers[1::2]))
+    place = re.search(r"translate\(([-\d.]+)[ ,]+([-\d.]+)\)\s*scale\(([-\d.]+)", path.get("transform"))
+    return points, tuple(float(v) for v in place.groups())
+
+
+@pytest.mark.parametrize("head, up", [("triangle", True), ("inverted triangle", False)])
+def test_a_triangle_notehead_from_the_editor_is_drawn_as_a_triangle_pointing_its_way(head, up):
+    """The owner: "the triangle note heads don't work at all: upwards triangle
+    does nothing, and downwards sets slash notehead instead."  The file was
+    right both times; Verovio 6.4.1 reads `triangle` as a head shape it never
+    draws (an ordinary head), reads `inverted triangle` as a slash, and its
+    fonts have no triangle at all.  So the head is drawn here."""
+    pytest.importorskip("verovio")
+    written, parts, stem = _heads_drawn(head)
+    assert f"<notehead>{head}</notehead>" in written
+    hrefs = [p.get("{http://www.w3.org/1999/xlink}href") or "" for p in parts]
+    assert not any(h.startswith(("#E0A4", "#E101", "#E102", "#E103")) for h in hrefs)
+    outline = [p for p in parts if p.tag.endswith("path")]
+    assert len(outline) == 1
+    points, (x, y, scale) = _corners(outline[0])
+    ys = sorted({py for _, py in points[:3]})
+    assert len(points[:3]) == 3 and len(ys) == 2
+    tip = next(py for _, py in points[:3] if [q for _, q in points[:3]].count(py) == 1)
+    assert (tip == max(ys)) is up                          # the font's y runs upwards
+    # The stem starts on the triangle's flat side, where the head is widest.
+    numbers = [float(n) for n in re.findall(r"-?[\d.]+", stem.find("{http://www.w3.org/2000/svg}path").get("d"))]
+    base = y - scale * (min(ys) if up else max(ys))
+    assert min(abs(numbers[1] - base), abs(numbers[3] - base)) < 1
+
+
+@pytest.mark.parametrize("kind, beats", [("half", 2), ("whole", 4)])
+def test_a_triangle_on_a_half_or_whole_note_is_drawn_hollow(kind, beats):
+    pytest.importorskip("verovio")
+    _, parts, _ = _heads_drawn("triangle", kind, beats)
+    outline = [p for p in parts if p.tag.endswith("path")]
+    points, _ = _corners(outline[0])
+    assert len(outline) == 1 and len(points) == 6           # an inside to the outside
+    assert "evenodd" in (outline[0].get("style") or "")
+
+
+def test_a_square_notehead_from_the_editor_is_drawn_square():
+    """Verovio 6.4.1 reads `square` and draws an ordinary head; its music font
+    has the square, so that character is drawn in its place."""
+    pytest.importorskip("verovio")
+    written, parts, _ = _heads_drawn("square")
+    assert "<notehead>square</notehead>" in written
+    assert not any((p.get("{http://www.w3.org/1999/xlink}href") or "").startswith("#E0A4") for p in parts)
+    outline = [p for p in parts if p.tag.endswith("path")]
+    assert len(outline) == 1 and outline[0].get("d") == render._glyph("E0B9")[0]
+
+
+@pytest.mark.parametrize("head, code", [("normal", "E0A4"), ("x", "E0A9"), ("circle-x", "E0B3"),
+                                        ("cross", "E0AF"), ("diamond", "E0DB"), ("slash", "E101")])
+def test_the_other_noteheads_of_the_editor_are_left_to_verovio(head, code):
+    pytest.importorskip("verovio")
+    _, parts, _ = _heads_drawn(head)
+    assert [(p.get("{http://www.w3.org/1999/xlink}href") or "")[:5] for p in parts] == [f"#{code}"]
+
+
 def _score_text(measures):
     return ('<score-partwise><part-list><score-part id="P1"><part-name>Snare</part-name>'
             f'</score-part></part-list><part id="P1">{measures}</part></score-partwise>')
