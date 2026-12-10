@@ -16642,3 +16642,172 @@ Getting that back means the desk's page out of the stage's subtree while it
 rests, a larger change; not done. `Page.measure` no longer lifts anything,
 and must never measure a page under `content-visibility: hidden` (heads
 measured as boxes of nothing at 0,0).
+
+## The scan campaign, round s3: heads and rests the first engine did not write (2026-12-10)
+
+The drawn pieces of the backup set's finding side made image-only
+(`tools/raster_set.py`, `raster-clean`) and read as scans give a scan with a
+key: each piece's own drawing (ledger, "SCAN s0"). On those pictures 547
+bars differ from the drawing in their heads or rests (377 heads, 170 rests,
+all 57 pieces). Most hold fewer than the page prints. This round asked
+where each missing head and rest went.
+
+**How it was counted.** For every such bar, `confirm.read` gives the drawn
+heads and rests with their place on the picture (the drawing registers on
+the picture the first engine read), and each was matched one for one to the
+nearest box of its kind in the page's `dets_*.json` (within 0.3 of a space
+round the box), with the reading's token for that box (`.reading.json`,
+keyed by the box's index) saying whether the reader kept it (`real` 0.5 or
+more). The second reading (`again/`, Copisteria's 2m detector, made on every
+page of these readings) was asked the same, and Audiveris was not needed.
+
+**Heads.** 338 bars hold fewer heads than drawn, 529 heads in all (39 bars
+hold more):
+
+| where the head went | heads |
+|---|---|
+| no detector box of a note class at 0.05 or more | 342 |
+| - a `tuplet_3` box sits on the head instead (centre 0.03 of a space off, IoU median 0.69, confidence about 0.6; the reader sets it aside) | 187 (174 of them the triplets of three parts of one work) |
+| - nothing at all | 155 |
+| - of the 342, the second reading keeps it / has a box not kept / has nothing | 250 / 4 / 88 |
+| - v7 run again with candidates down to 0.01 (308 of them): a candidate at 0.01-0.05 / found at 0.05 or more | 8 / 3 (297 nothing) |
+| a box, set aside by the reader | 4 |
+| a box whose token is of another class | 2 |
+| kept by the reader, not in the file | 183 |
+| - a two-staff part (bk-071) whose second staff's notes are written on the first | 91, in 50 bars |
+| - a silent second voice's whole-bar rest printed mid-bar: Copisteria's own writer drops the bar's second half and closes it with a hidden rest (the reader had every head, at the right beats) | 77, in 23 bars of three parts of one work |
+| - other | about 15 |
+
+So the first engine's detector, not its reader, loses most heads, and a
+lower threshold would not find them: they are not candidates at all. Where
+it does see something on a triplet's head it calls it the triplet.
+
+**Rests.** 88 bars hold fewer rests than drawn (89 rests; 82 bars hold
+more): no box at 0.05 or more 79 (the second reading keeps 43), a box set
+aside by the reader 7, kept and not written 3. 26 of the 88 are an empty
+bar in the file where the page prints a whole-bar rest (23 of them unseen by
+the second reading too).
+
+**Where the reading says it.** Copisteria places what it read at its beats,
+so a head or rest it did not see is often a `<forward>` in the file: the
+voice is silent there and nothing is printed. A one-voice bar holding a
+`<forward>` (313 bars, 390 gaps) agreed with the drawing **0 times**: 295
+differ, 18 unchecked. Bars whose lost heads the second reading holds already
+carry a `second-reading-differs` doubt (184 of 184), but that doubt compares
+notes only: of the 48 bars whose lost rests the second reading holds, 37 had
+no open doubt at all.
+
+### What was done: `gap_fill`
+
+A `<forward>` in a one-voice bar is replaced by the second reading's notes
+and rests over its beats where that reading's bar (paired by
+`notes.pair_bars`) is one voice, stands under the same clef, key and time,
+holds every note and rest of the file's bar at the same beat, length, line
+or pitch and tie, and holds besides exactly what covers each gap from its
+first beat to its last. Nothing else in the bar is touched (words,
+dynamics, marks stay); the notes come over at the file's own divisions
+where they have a whole length in them, and the file is restated in common
+divisions only where they do not (restating every file made noisy diffs
+for nothing). A bar with nothing read in it but the gap is left alone:
+that is what a bar-repeat sign the first detector missed looks like, the
+second reading writes such a bar out without saying it is a repeat, and on
+the drawn read three of them (bk-055, bk-060, bk-061) were filled while
+their `repeat-sign-unread` doubt stayed open; no such fill had been judged
+better on either picture set. The bar's open `second-reading-differs` doubt
+is resolved with what was put in, or one is added resolved (a rest). Run in
+`two_engines` after the taking rules and dropped bars, before the bar-repeat
+signs are marked, the drawing is held against the bars and the rest counts
+are written.
+
+It is not a vote between the two readings (rejected before: 15 percussion
+bars better, 3 worse): the first reading itself says it read nothing there,
+and the second agrees with it on everything else in the bar.
+
+**Offline** on the s0 readings (the module on the reading and
+`again/as-compared.musicxml`, each changed bar judged again by the drawing):
+
+| set | bars judged | then agree | still differ | agreed before and touched |
+|---|---|---|---|---|
+| raster-clean, 57 pieces | 154 | 142 (notes 101 of 112, rests 41 of 42) | 10 (+2 now unchecked) | 0 |
+| raster-scan (blur, grain), 48 pieces | 48 | 45 (notes 28 of 30, rests 17 of 18) | 3 | 0 |
+
+The 142 are on 16 works (58 on the work with the triplets). What still
+differs, clean: a clef in force already wrong (3), a time signature (1), an
+accidental (4: three earlier faults now shown, and one note put in that the
+second reading has flat by the key where the page prints a natural, bk-159
+bar 282), an extra rest already there (1), and one bar the reading already
+held five notes too many in that took one more (bk-154 bar 91, the one fill
+made worse). Scan: an earlier accidental, a clef, and one note put in with
+a roll stroke the page does not draw (bk-054 bar 119).
+
+**Read again with the rule** (9d12190; the guard below changes none of
+these figures but two pieces' fills), each scored by the frozen b5eed51
+scorer:
+
+- raster-clean, 57 pieces (31 with a fill re-read, the rest unchanged by
+  construction): against s0, differs -> agrees 146, differs -> unchecked 2,
+  agrees -> anything 0. Agree 6,820 -> 6,966, differ 919 -> 771, notes in
+  agreeing bars 14,133 -> 15,217 of 19,410, open doubts 5,152 -> 5,018.
+  Faults: heads 377 -> 264, rests 170 -> 128, clef 75 -> 78 and accidental
+  54 -> 58 (earlier faults now shown in a bar whose heads are complete).
+  24 pieces gained, none lost.
+- The drawn finding reading (52 pieces, 27 with a fill re-read) against
+  round 13's head finding (`r13-head-finding.json`): every measure verdict
+  the same (6,457 / 41 / 723 / 640), heads on heads 593 = 593, at their last
+  printed bar 29 = 29. The drawing settles those bars before a gap matters.
+  Open doubts 1,174 -> 1,168: second-reading-differs -7, head-not-read -3,
+  notehead-differs +2, drawing-differs +1, repeat-sign-unread +1 (bk-060: a
+  bar a bar-repeat copies was filled, and its copy is now listed as stale,
+  which it is).
+- Engraved percussion, against the keys (`percussion_compare --bars`, notes
+  only: rests are not counted, so the 41 rest fills above show as nothing):
+
+| set | reading | notes right | bars better / worse | bars exact |
+|---|---|---|---|---|
+| dev45 clean | alone | 17,765 -> 17,794 | 21 / 0 | 2,168 -> 2,189 |
+| dev45 clean | two engines | 17,799 -> 17,802 | 3 / 0 | 2,200 -> 2,203 |
+| held-out 4 clean | alone | 16,375 -> 16,402 | 24 / 0 | 1,791 -> 1,815 |
+| held-out 4 clean | two engines | 16,414 -> 16,439 | 22 / 0 | 1,806 -> 1,828 |
+| dev45 photocopy | alone | 17,474 -> 17,515 | 39 / 0 | 2,004 -> 2,042 |
+| held-out 4 photocopy | alone | 15,639 -> 15,672 | 28 / 0 | 1,642 -> 1,670 |
+
+- The 56 real finding scans (no key; `backup_set.py robust` against
+  read-p3s for 41 and read-r13bs for 15): 132 bars filled on 28 pieces, and
+  in every piece the MusicXML differs from the earlier reading in exactly the
+  filled bars and nowhere else, but one: bk-149, where a bar Copisteria wrote
+  out from a one-bar sign it kept was filled on its own and so lost its
+  `<measure-repeat>` mark without a word (`repeat_signs.follow` drops a sign
+  bar that was itself replaced). Crashed 0, pages failed 0, missing-bars 59
+  = 59, bar-count 61 = 61 (638 bars short = 638), measures 7,301 = 7,301;
+  open doubts 3,298 -> 3,232, all of it `second-reading-differs` (-66).
+
+**One guard added after.** A bar written out from a sign Copisteria kept
+(`repeat_signs.written_out`) is not filled: its notes are a copy of the bar
+before, not a reading, and where the bar before is filled `follow` already
+says the copy is stale with "repeat bar N as it now stands" (bk-060 on the
+drawn read). Over every reading above, 2 fills of 616 were such bars
+(bk-149 bar 119 on the scans, bk-008 bar 582 on raster-clean, unchecked
+there); none on the engraved sets or the drawn read, so those figures stand
+as measured. Both pieces read again with the guard
+(b25f933): on bk-149 bar 119 keeps its copy and gets the stale doubt, open
+doubts on the scans 3,298 -> 3,234 (`second-reading-differs` -65,
+`repeat-sign-unread` +1); on bk-008 bar 582 likewise, and the copy after it
+(bar 584) keeps the sign mark it had lost; raster-clean verdicts identical
+to the read before the guard (differs -> agrees 146 against s0, agrees ->
+other 0). One fault seen on the way, in `repeat_signs.follow` and not
+touched here: its stale doubt names the bar to repeat by the number the bar
+had *before* the rest counts were written (bk-149 bar 119's says "repeat
+bar 87" for bar 118; bk-008 bar 582's "bar 332"), because the rest counts
+renumber afterwards and the text is fixed by then. The `measure` index is
+right.
+
+**Left for the first engine.** What a rule here cannot reach, and a
+retraining could: heads its detector never sees (155 here, and 88 of the
+342 that the second detector misses too); a triplet's heads boxed as the
+triplet (187, one publisher's triplets above all); a silent voice's
+whole-bar rest in the middle of a bar ending the bar in its writer (77
+heads); a grand staff's lower notes written on the upper staff (91); and a
+whole-bar rest not boxed at all (23 bars). The second reading cannot be the
+source for a bar of two voices, a bar under another frame, or a bar where it
+lost a note the first had, and those are left as they were (most still
+listed as `second-reading-differs`).
