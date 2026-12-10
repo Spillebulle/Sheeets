@@ -17595,9 +17595,27 @@ engine pages, frozen b5eed51 scorer):
   same ink), 6 are right numbers the later steps did not write (a 1, the
   serif 15 and 13, two more), and the "f." now stops the search (None)
   instead of letting it go on; no count stood past it.
-- raster-clean finding, the owner's parts, the fleet and the engraved
-  sets: being read when the PC was paused; their figures follow below
-  when measured.
+- raster-clean finding (57 pictures, one read by neither version): of
+  1,731 count crops 13 were decided otherwise than by s2's rule, each
+  looked at: 11 bold 5s and a 7 printed over their rests that the shapes
+  held at 0.76-0.80, two letter o's (below), and a word over a staff now
+  stopping the search instead of letting it go on. Nothing written
+  changed: rest counts against the drawn reading 576 same / 41 unread /
+  4 misread before and after, and the frozen scorer's figures equal piece
+  for piece (agrees 7,553, differs 787, open doubts 4,919).
+- **No count starts with 0** (`a02c696`): the o's of "Poco" came back
+  from tesseract as 00 and the o of "tempo" as 0, sure, one piece of ink
+  each, nothing level beside them. Neither was written (a later step
+  refused both), but the rule took them, so a leading 0 is now refused.
+  No count it took on the scans starts with 0, so their figures stand.
+- The owner's eight parts (every count decision of s7 held against s2's
+  rule as it was made): 1,412 crops, one decided otherwise (the same
+  word, now stopping the search); rest counts 323 = 323 and measures
+  equal in all eight against the m3 reading.
+- The fleet, the same way: timpani, the light-percussion part and the
+  castle piece, 151 crops, none decided otherwise, so their files are
+  s2's. The other four cases and the engraved sets (clean and photocopy)
+  were not finished when the round was reported and are unchecked.
 
 **Left.** The low-printed counts with the staff's top line through them
 (31 crops, one publisher): an extended crop, the box and as much again
