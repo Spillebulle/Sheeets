@@ -2687,6 +2687,18 @@ def read_with_two_engines(
                         "unread and its second reading holds the bar and the rest of it")
             except Exception as exc:
                 warnings.append(f"no gap was filled from {FIRST}'s second reading ({exc})")
+        try:  # an empty bar whose ink is the page's own bar-repeat sign; see `repeat_ink`
+            inked = signs_in_ink(tree, holder, main.pages, source, doubts)
+        except Exception as exc:
+            warnings.append(f"the empty bars were not held against the original's own "
+                            f"bar-repeat signs ({exc})")
+        else:
+            if inked:
+                from . import repeat_signs
+                say(f"{len(inked)} empty bar(s) written out as the bar before: each holds the "
+                    "bar-repeat sign as the page prints it elsewhere")
+                sign_bars = sorted({*sign_bars, *inked}, key=lambda bar: (bar[1], bar[0]))
+                sign_shapes.update(repeat_signs.shapes(tree, inked))
         if sign_bars:  # last, so that a bar taken above is not marked as its old self
             try:
                 sign_bars, stale = repeat_signs.follow(tree, main.pages, sign_bars, sign_shapes)
@@ -2877,6 +2889,26 @@ def dynamics_as_printed(tree: ET.ElementTree, spans: Sequence[PageRead], reading
         root[:] = list(was)
         warnings.append(f"the dynamics were not put on the notes they are printed at ({exc})")
         return []
+
+
+def signs_in_ink(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], source,
+                 doubts: list[Doubt]) -> list[tuple[int, int]]:
+    """The bars `repeat_ink.fill` writes out: on the pages that are scanned,
+    not drawn (a drawn page's signs are its drawing's, `drawn_bars`), each
+    empty bar a `repeat-sign-unread` doubt names whose ink is the sign as the
+    page prints it elsewhere.  Returns them, (staff from 0, measure index)."""
+    from . import drawn, noteheads, repeat_ink
+
+    if not any(d.kind == repeat_ink.KIND and not d.resolved for d in doubts):
+        return []
+    readings, pages = holder / "first" / "xml", holder / "first" / "pages"
+    layers = drawn.layers(source, spans, noteheads.page_images(readings, pages, spans))
+    scanned = [span for span in spans if span.page not in layers]
+    if not scanned:
+        return []
+    filled, _looked = repeat_ink.fill(tree, scanned, repeat_ink.load(readings, pages, scanned),
+                                      doubts)
+    return filled
 
 
 def seen_boxes(pages: str | Path, spans: Sequence[PageRead]
