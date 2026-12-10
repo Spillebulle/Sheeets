@@ -17707,3 +17707,26 @@ engine pages, frozen b5eed51 scorer):
 below, with the rows that are 0.8 ink across made white, gave the shapes
 sure readings on a quick look; not checked against the pictures and not
 built.
+
+## The scan campaign: what rounds s1 to s8 bought together (2026-12-10)
+
+Eight rounds, each in its own section above, merged as `scan-m2` and
+read once more together (`m5`, code a8a3446 with s1 to s6; s7 and s8 were
+measured on their own against the same base). All figures by the frozen
+scorer (b5eed51) against the original's drawing where there is one.
+
+| set | before the campaign | after | |
+|---|---|---|---|
+| drawn pieces as scanned pictures, agreeing bars | 6,493 (s0) | 7,462 (m5) | +969; drawn bar total 15,422, the pictures 15,884 -> 15,417 |
+| the same as clean pictures | 6,820 (s0) | 7,553 (m5) | +733; the gap to the scanned pictures 327 -> 91 |
+| s8 on its four pieces, clean pictures | 1,015 | 1,078 | rest counts written as printed, every one equal to the drawing's |
+| drawn pieces from the PDF | 8,942 (m3d) | 8,952 (m5d) | +10, none lost; s8's four +70 on its own |
+| owner's parts | 3,838 (m3o) | 3,838 (m5o) | identical; s8 on one part +7, 601 of 601 bars |
+| real finding scans (no key) | two-bar-repeat doubts 94 | 34 | s5; s7 then adds 14 rest counts, all looked at and right |
+
+What none of it changed: on the real scans 59 missing-bars doubts before
+and after, crashed 0, pages failed 0; no agreeing bar lost on any set by
+m5 (the s8 cut renumbers bars after it, which the scorer pairs by number).
+The held-out scanned pictures (`raster-heldout-scan`) were not read at
+the end of this campaign: their before-and-after totals are still owed.
+Not run for s7: four fleet cases and the engraved sets (its section).
