@@ -50,7 +50,7 @@ def test_a_clef_head_not_read_at_a_line_s_first_bar_is_found_from_where_the_bars
     page got no line breaks: its printed bar numbers and rehearsal letters
     could not be used and none of its 109 bars was lined up with the page
     (101 agreed on the clean picture).  Of 861 page readings whose clef heads
-    give their lines, the places give the same lines on 809 and other lines
+    give their lines, the places give the same lines on 833 and other lines
     of that count on none."""
     reading, boxes = _page(3, 4, 2, heads=[(0, 0), (2, 0)])
     assert systems_from_reading(reading) is None
@@ -88,6 +88,26 @@ def _empty(reading, *made):
 def test_bars_with_no_place_between_two_lines_go_with_the_line_before_until_a_clef_head():
     reading, boxes = _page(3, 4, 2, unboxed=[(0, 2), (1, 0)])
     _empty(reading, 0, 1)
+    assert lines_by_place(reading, boxes) == [3, 4, 2]
+
+
+def test_a_bar_with_no_box_is_not_stood_by_a_dynamic_under_the_staff():
+    """A bar of rests with an 'mf' under it stood by the middle of what it held
+    on a line of its own, and the page was refused (raster pages: 809 -> 833 of
+    861 readings given their own lines once only what stands on the staff
+    counts)."""
+    reading, boxes = _page(3, 4, 2, heads=[(0, 0), (2, 0)], unboxed=[(1, 2)])
+    keys = list(reading["tokens"])
+    made = next(k for k in keys if int(k) >= 1000)
+    after = keys[keys.index(made) + 1]
+    x0, top, x1, _bottom = boxes[int(after)]["xyxy"]
+    tokens = list(reading["tokens"].items())
+    at = [k for k, _t in tokens].index(after) + 1
+    for kind in ("dynam_mf", "hairpin_cresc"):
+        boxes.append({"cls": kind, "conf": 0.8, "xyxy": [x0, top + 120, x1, top + 150]})
+        tokens.insert(at, (str(len(boxes) - 1), {"cls": {"v": kind, "det": kind},
+                                                 "real": {"det": 0.8, "p": 1.0}}))
+    reading["tokens"] = dict(tokens)
     assert lines_by_place(reading, boxes) == [3, 4, 2]
 
 

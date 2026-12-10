@@ -457,12 +457,19 @@ def _token_box(key: str, token: dict, detections: Sequence[dict]) -> list[float]
     return [float(v) for v in box["xyxy"]]
 
 
+# What stands on a staff, not over or under it: where a bar with no box is.
+_ON_THE_STAFF = ("note", "rest", "mRest", "multiRest", "mRpt", "multiRpt", "barLine", "clef",
+                 "keySig", "meterSig", "accid")
+
+
 def lines_by_place(reading: dict, detections: Sequence[dict]) -> list[int] | None:
     """Bars per line of copisteria's reading, from where its bars stand.
 
     A bar stands where its measure box is, or, for a bar the reader made with
-    no box, over what is written in it (the boxes of the tokens after its
-    measure token: left edge, and the middle of their tops and bottoms).  A
+    no box, over what is written in it on the staff (the boxes of the heads,
+    rests, barlines, clefs and signs after its measure token: left edge, and
+    the middle of their tops and bottoms; a dynamic under the staff stood a
+    bar of rests on a line of its own).  A
     bar whose middle is lower than the last placed bar's by more than the
     page's measure boxes are tall (the middle of their heights: a staff)
     opens a line; one as much higher refuses the page.  Bars with no place
@@ -479,9 +486,10 @@ def lines_by_place(reading: dict, detections: Sequence[dict]) -> list[int] | Non
         if not isinstance(token, dict):
             continue
         box = _token_box(key, token, detections)
-        if (token.get("cls") or {}).get("v") == "measure":
+        kind = str((token.get("cls") or {}).get("v") or "")
+        if kind == "measure":
             bars.append([token, box, []])
-        elif bars and box is not None:
+        elif bars and box is not None and kind.startswith(_ON_THE_STAFF):
             bars[-1][2].append(box)
     heights = sorted(box[3] - box[1] for _token, box, _inside in bars if box is not None)
     if not heights:
@@ -536,8 +544,8 @@ def place_lines(reading: dict, detections: Sequence[dict], staves: int,
     counts and rehearsal letters could not be used.  Measured on the cached
     readings of the backup set's drawn pages made pictures, clean and with
     mild scan damage (2026-12-10): of 861 page readings whose clef heads
-    give their lines, the places give the same lines on 809 and refuse or
-    give another count of lines on 52 (never other lines of that count); of
+    give their lines, the places give the same lines on 833 and refuse or
+    give another count of lines on 28 (never other lines of that count); of
     the 135 whose heads do not, they give lines that make up the measures
     written on 124.  NOTES.md, "The scan campaign, round s6".
     """
