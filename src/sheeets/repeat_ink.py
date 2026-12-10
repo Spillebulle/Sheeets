@@ -1,0 +1,328 @@
+"""Bar-repeat signs found in a bar's ink, learnt from the page's own signs.
+
+Copisteria's detector sees the one-bar repeat sign faintly: on a page where
+it boxed some signs surely, it sets others aside or misses them, and its
+reading writes those bars empty (a `<forward>`).  `repeat_signs.unread_doubts`
+lists each such bar with "repeat the bar before" as the candidate.  From a
+PDF's drawing, round 10 of the reading campaign wrote them out (`drawn_bars`);
+a scan has no drawing, and on the server no second engine reads the sign
+either, so the bars stayed empty (the backup set's drawn pieces made into
+pictures: one-bar repeats written 170 -> 106, `repeat-sign-unread` doubts 24
+-> 100; `NOTES.md`, "The scan campaign, round s1").
+
+The page itself says what its sign looks like.  Where the reading kept a
+sign surely, alone in its bar, that box of the picture is a template; an
+empty bar whose ink on the staff matches one (normalised cross-correlation,
+the same scale since it is the same page), with nothing else on the staff
+in it, is that sign, and is written out as `repeat_signs.fill` writes a sign
+the second engine read: Copisteria's own bar before again.  Measured
+thresholds and what each guard turned away are in `NOTES.md`.
+
+`templates` and `seen` work on arrays; `fill` changes the tree it is given
+and the doubts; `load` is the one that reads files.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Mapping, Sequence
+from xml.etree import ElementTree as ET
+
+import numpy as np
+
+from . import repeat_signs, witness
+
+KIND = repeat_signs.UNREAD
+# A box the detector was this sure of, kept by the reading and alone in its
+# bar, is the page's own sign.
+TEMPLATE_CONF = 0.9
+# The least normalised cross-correlation of a bar's ink with a template that
+# makes it the sign (see NOTES: true signs on real scans 0.5-0.98, whole rests
+# and two-bar signs at most 0.55, bars of notes and rests on the simulated
+# scans at most 0.65).
+MATCH = 0.7
+# Ink on the staff in the bar beside the match, over the template's own ink:
+# a bar of notes or rests has 2 and more; a sign alone 0, up to 1.5 where a
+# scan's staff lines are thick or bent and are not all taken off.
+EXTRA = 1.0
+# Anything else the detector saw in the bar this surely, kept or not, is
+# something other than the sign (a whole rest it set aside, a rest of
+# several bars).
+OTHER = 0.6
+# Two templates this alike are one sign.
+ALIKE = 0.8
+# A template from another page is used only where the two pages' staves are
+# this near in height (the same piece, one scale).
+SCALE = 0.1
+
+_OTHER = ("note", "rest", "mRest", "multiRest", "multiRpt")
+
+
+def load(readings: str | Path, pages: str | Path, spans: Sequence
+         ) -> dict[int, tuple[dict, np.ndarray]]:
+    """page -> (its reading with boxes, `rhythm.boxed`; the grey picture the
+    boxes are in), for the pages that have a reading, detections and picture."""
+    from PIL import Image
+
+    from .recognize.engines import page_file
+    from .rhythm import boxed
+
+    out = {}
+    for span in spans:
+        path = page_file(Path(readings), span.page, ".reading.json")
+        if path is None:
+            continue
+        stem = path.name[:-len(".reading.json")]
+        found = sorted(Path(pages).glob(f"{stem}.dets_*.json"), key=lambda p: p.stat().st_mtime)
+        picture = Path(pages) / f"{stem}.png"
+        if not found or not picture.exists():
+            continue
+        try:
+            reading = json.loads(path.read_text(encoding="utf-8"))
+            dets = json.loads(found[-1].read_text(encoding="utf-8"))
+            with Image.open(picture) as image:
+                gray = np.asarray(image.convert("L"), dtype=np.float32)
+        except (OSError, ValueError):
+            continue
+        if isinstance(reading, dict) and isinstance(dets, list):
+            out[span.page] = (boxed(reading, dets), gray)
+    return out
+
+
+def _tokens(reading: dict) -> list[dict]:
+    return [t for t in (reading.get("tokens") or {}).values() if isinstance(t, dict)]
+
+
+def _bars(reading: dict) -> list[list[dict]]:
+    """The reading's bars in its order, each the tokens written after its
+    measure token (as `witness.tokens_by_bar` deals them out)."""
+    out: list[list[dict]] = []
+    for token in _tokens(reading):
+        if witness._value(token, "cls") == "measure":
+            out.append([])
+        elif out:
+            out[-1].append(token)
+    return out
+
+
+def _family(token: dict) -> str:
+    return witness._detected(token).split("_", 1)[0]
+
+
+def _closing(tokens: Sequence[dict]) -> list[dict]:
+    return [t for t in tokens if witness._detected(t).startswith("barLine") and "box" in t]
+
+
+def _staff_height(reading: dict) -> float | None:
+    heights = [t["box"][3] - t["box"][1] for t in _tokens(reading)
+               if witness._detected(t).startswith("barLine") and "box" in t]
+    return float(np.median(heights)) if heights else None
+
+
+def _resized(crop: np.ndarray, width: int, height: int) -> np.ndarray:
+    from PIL import Image
+
+    return np.asarray(Image.fromarray(crop).resize((max(1, width), max(1, height)),
+                                                   Image.BILINEAR), dtype=np.float32)
+
+
+def _alike(a: np.ndarray, b: np.ndarray) -> float:
+    b = _resized(b, a.shape[1], a.shape[0])
+    x, y = a - a.mean(), b - b.mean()
+    return float((x * y).sum() / np.sqrt((x * x).sum() * (y * y).sum() + 1e-6))
+
+
+def crops(reading: dict, gray: np.ndarray) -> list[tuple[float, np.ndarray]]:
+    """(confidence, the picture in its box) of each one-bar sign the reading
+    kept surely and alone in its bar: no note or rest kept beside it (a sign
+    among notes is a beat repeat, `repeat_signs.inside_doubts`)."""
+    out = []
+    for bar in _bars(reading):
+        kept = [t for t in bar if witness._real(t) >= witness.REAL]
+        if any(_family(t) in ("note", "rest", "mRest", "multiRest") for t in kept):
+            continue
+        for token in kept:
+            if witness._detected(token) != "mRpt" or "box" not in token \
+                    or witness._confidence(token) < TEMPLATE_CONF:
+                continue
+            x0, y0, x1, y1 = (int(round(v)) for v in token["box"])
+            crop = gray[max(y0, 0):y1, max(x0, 0):x1]
+            if crop.shape[0] >= 4 and crop.shape[1] >= 4 and crop.std() > 1:
+                out.append((witness._confidence(token), crop))
+    return out
+
+
+def templates(pages: Mapping[int, tuple[dict, np.ndarray]]) -> dict[int, list[np.ndarray]]:
+    """page -> the sign as that page prints it: one template per shape among
+    its surest signs (`crops`), the surest of each.  A page with none of its
+    own borrows the other pages' where their staves are the same height,
+    scaled to it."""
+    own = {page: crops(reading, gray) for page, (reading, gray) in pages.items()}
+    height = {page: _staff_height(reading) for page, (reading, _gray) in pages.items()}
+    out = {}
+    for page in pages:
+        pool = list(own[page])
+        if not pool and height[page]:
+            for other, found in own.items():
+                if other == page or not found or not height[other] \
+                        or abs(height[other] / height[page] - 1) > SCALE:
+                    continue
+                scale = height[page] / height[other]
+                pool += [(conf, _resized(crop, round(crop.shape[1] * scale),
+                                         round(crop.shape[0] * scale))) for conf, crop in found]
+        chosen: list[np.ndarray] = []
+        for _conf, crop in sorted(pool, key=lambda item: -item[0]):
+            if not any(abs(crop.shape[1] / known.shape[1] - 1) < 0.2 and
+                       _alike(known, crop) >= ALIKE for known in chosen):
+                chosen.append(crop)
+        if chosen:
+            out[page] = chosen
+    return out
+
+
+def correlation(region: np.ndarray, template: np.ndarray) -> np.ndarray | None:
+    """Normalised cross-correlation of `template` at every place it fits
+    wholly inside `region`.  A window much flatter than the template (white
+    paper) is held to a floor, so it cannot score by its noise."""
+    from scipy.signal import fftconvolve
+
+    th, tw = template.shape
+    if region.shape[0] < th or region.shape[1] < tw:
+        return None
+    t = template - template.mean()
+    energy = float((t * t).sum())
+    if energy <= 0:
+        return None
+    ones = np.ones_like(template)
+    num = fftconvolve(region, t[::-1, ::-1], mode="valid")
+    s1 = fftconvolve(region, ones, mode="valid")
+    s2 = fftconvolve(region * region, ones, mode="valid")
+    var = np.maximum(s2 - s1 * s1 / (th * tw), 0.25 * energy)
+    return num / (np.sqrt(var) * np.sqrt(energy))
+
+
+def _dark(a: np.ndarray) -> np.ndarray:
+    return a < 160
+
+
+def _extra(gray: np.ndarray, left: float, right: float, top: float, bottom: float,
+           at: int, template: np.ndarray) -> float:
+    """Ink on the staff in the bar beside the match at x `at`, staff lines
+    taken off, over the template's own ink off its staff lines."""
+    h = bottom - top
+    margin = int(0.08 * h)
+    band = _dark(gray[max(int(top - 0.1 * h), 0):int(bottom + 0.1 * h),
+                      int(left) + margin:max(int(right) - margin, int(left) + margin)]).copy()
+    if not band.size:
+        return float("inf")
+    for row in np.where(band.mean(axis=1) > 0.5)[0]:
+        band[max(row - 1, 0):row + 2] = False
+    start = at - (int(left) + margin) - 4
+    band[:, max(start, 0):max(start + template.shape[1] + 8, 0)] = False
+    ink = _dark(template)
+    lines = ink.mean(axis=1) > 0.5
+    own = ink[~lines].sum() if (~lines).any() else ink.sum()
+    return float(band.sum()) / max(1.0, float(own))
+
+
+def seen(reading: dict, gray: np.ndarray, tokens: Sequence[dict],
+         found: Sequence[np.ndarray]) -> dict | None:
+    """How the bar whose reading is `tokens` matches the page's signs: the
+    best correlation, where, and the ink beside it (`score`, `x`, `extra`);
+    None where the bar cannot be placed on the picture -- it does not end in
+    exactly one barline, or nothing on its staff opens it."""
+    closing = _closing(tokens)
+    if len(closing) != 1 or not found:
+        return None
+    right = closing[0]["box"]
+    top, bottom = right[1], right[3]
+    opens = [t["box"][2] for t in _tokens(reading) if "box" in t
+             and (witness._detected(t).startswith(("barLine", "clef")))
+             and t["box"][2] < right[0] - 5 and not (t["box"][3] < top or t["box"][1] > bottom)]
+    if not opens:
+        return None
+    left, middle, h = max(opens), (top + bottom) / 2, bottom - top
+    best = None
+    for template in found:
+        th = template.shape[0]
+        # The sign stands on the middle of the staff.
+        y0 = int(round(middle - th / 2 - 0.15 * h))
+        region = gray[max(y0, 0):int(round(middle + th / 2 + 0.15 * h)), int(left):int(right[0])]
+        scores = correlation(region, template)
+        if scores is None:
+            continue
+        k = np.unravel_index(int(np.argmax(scores)), scores.shape)
+        score = float(scores[k])
+        if best is None or score > best["score"]:
+            x = int(left) + int(k[1])
+            best = {"score": score, "x": x, "y": middle, "width": template.shape[1],
+                    "extra": _extra(gray, left, right[0], top, bottom, x, template)}
+    return best
+
+
+def is_sign(tokens: Sequence[dict], match: dict | None) -> bool:
+    """The bar is the page's sign: it matches one (`MATCH`), holds no other
+    ink on its staff (`EXTRA`), and the detector saw nothing else in it
+    (`OTHER`)."""
+    if match is None or match["score"] < MATCH or match["extra"] > EXTRA:
+        return False
+    return not any(_family(t) in _OTHER and witness._confidence(t) >= OTHER for t in tokens)
+
+
+def fill(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict, np.ndarray]],
+         doubts: list) -> tuple[list[tuple[int, int]], list[dict]]:
+    """Write out each bar an open `repeat-sign-unread` doubt names where its
+    ink is the page's own sign (`is_sign`), as the bar before it on its page
+    (`repeat_signs._copy_bar`); its doubt is resolved.  One-staff parts, and
+    only where the bar before holds notes (`repeat_signs.fill` asks the same).
+    Returns the bars written, (staff from 0, measure index), and what was
+    looked at in each bar a doubt names (for measuring)."""
+    staves = witness._staves(tree)
+    if not staves or len(staves) != len(tree.getroot().findall("part")):
+        return [], []
+    shapes = templates(pages)
+    filled: list[tuple[int, int]] = []
+    looked: list[dict] = []
+    for span in spans:
+        if span.page not in pages or span.page not in shapes:
+            continue
+        reading, gray = pages[span.page]
+        printed = witness.printed_bars(staves[0][0], span.first_measure, span.measures)
+        bars = witness.tokens_by_bar(reading, len(staves), printed, witness.staves_on(staves, span))
+        if not bars:
+            continue
+        for doubt in doubts:
+            if doubt.kind != KIND or doubt.resolved or doubt.page != span.page \
+                    or doubt.measure is None:
+                continue
+            row = next((r for r, (part, _n) in enumerate(staves)
+                        if part.get("id") == doubt.part), None)
+            if row is None or (row, doubt.measure) not in bars:
+                continue
+            part, number = staves[row]
+            measures = part.findall("measure")
+            measure = measures[doubt.measure]
+            if repeat_signs._of_staff(measure, number) or \
+                    measure.find("attributes/measure-style/multiple-rest") is not None:
+                continue
+            source = repeat_signs.before(measures, number, doubt.measure, span.first_measure)
+            if source is None or not any(n.find("rest") is None
+                                         for n in repeat_signs._of_staff(measures[source], number)):
+                continue
+            tokens = bars[(row, doubt.measure)]
+            match = seen(reading, gray, tokens, shapes[span.page])
+            sign = is_sign(tokens, match)
+            looked.append({"page": span.page, "measure": doubt.measure,
+                           "number": measure.get("number"), "sign": sign,
+                           **({k: round(v, 3) for k, v in match.items()} if match else {})})
+            if not sign:
+                continue
+            repeat_signs._copy_bar(measure, measures[source])
+            filled.append((row, doubt.measure))
+            doubt.detail += (f"; the ink in this bar is the bar-repeat sign as this page prints "
+                             f"it elsewhere, so it is written out as the bar before it "
+                             f"(bar {measures[source].get('number')}) again")
+            doubt.resolved = ("written out as the bar before: the bar holds the bar-repeat sign "
+                              "as the original prints it elsewhere")
+    return filled, looked
