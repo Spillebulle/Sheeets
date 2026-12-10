@@ -85,6 +85,9 @@ class Taken(BaseModel):
     part: str | None = None
     measure: int | None = None
     text: str | None = None
+    # The card a person chose where it is not the doubt's own offer: the first
+    # engine's other reading of the bar (`offers.chosen_offer`).
+    offer: str | None = None
 
 
 class Rescan(BaseModel):
@@ -738,7 +741,7 @@ def create_app(settings: Settings) -> FastAPI:
         if not 0 <= index < len(doubts):
             raise HTTPException(404, "There is no such doubt.")
         doubt = doubts[index]
-        action = offered(doubt) or written_at(doubt, body)
+        action = offers.chosen_offer(doubt, body.offer if body else None) or written_at(doubt, body)
         needs = OFFERS.get(action or "second-engine-bar")
         kept = extra_file(version_id, needs) if needs else None
         if needs in (SECOND_READING, OWN_SECOND_READING) and kept is None:
@@ -840,7 +843,7 @@ def create_app(settings: Settings) -> FastAPI:
         doubts = report_of(row).get("doubts", [])
         if not 0 <= index < len(doubts):
             return None
-        action = offered(dict(doubts[index])) or written_at(dict(doubts[index]), body)
+        action = offers.chosen_offer(dict(doubts[index]), body.offer) or written_at(dict(doubts[index]), body)
         if action is None or (action == "instrument" and not body.instrument):
             return None
         if json.loads(found["provenance_json"]).get("decision") !=                 f"doubt {index}: {offers.SAID[action][1]}":

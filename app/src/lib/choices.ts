@@ -67,18 +67,19 @@ export type State = Doubt["state"];
 
 /** What choosing a card asks of the server. */
 export type Request =
-  | { kind: "take"; doubt: number }
+  | { kind: "take"; doubt: number; offer: string }
   | { kind: "answer"; doubt: number; state: State };
 
 /**
  * The request a chosen card is.  The file's own bar is the answer "right";
  * a candidate that can be taken is a take (on the doubt that offers it, which
- * may be another doubt on the same bar); one that can only be seen is the
+ * may be another doubt on the same bar, naming the card: the first engine's
+ * other reading is offered on doubts whose own offer it is not); one that can only be seen is the
  * answer "suggestion": the file is wrong and that bar is what the page prints.
  * Choosing the answer already given takes it back.
  */
 export function request(choice: Choice, doubt: Doubt): Request {
-  if (choice.take) return { kind: "take", doubt: choice.doubt };
+  if (choice.take) return { kind: "take", doubt: choice.doubt, offer: choice.id };
   const state: State = choice.answer === "taken" ? "suggestion" : choice.answer;
   return { kind: "answer", doubt: doubt.index, state: doubt.state === state ? "open" : state };
 }
@@ -268,4 +269,13 @@ export function cropStyle(box: Box, ratio: number): { aspect: string; shape: str
 /** What the coloured notes and rests of a card are; "" where none is marked. */
 export function differsLine(count: number): string {
   return count > 0 ? `${count} coloured: the other reading has ${count === 1 ? "it" : "them"} differently, or not at all` : "";
+}
+
+/** An engraved bar's width over its height, from its `viewBox`; null where it
+ *  has none.  Verovio's excerpts are cut tight round the music, so the paper
+ *  drawn behind one can be its own size (`Music.svelte`). */
+export function musicRatio(svg: string): number | null {
+  const box = /<svg\b[^>]*\bviewBox="\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)\s*"/.exec(svg);
+  const w = box ? Number(box[1]) : 0, h = box ? Number(box[2]) : 0;
+  return w > 0 && h > 0 ? w / h : null;
 }

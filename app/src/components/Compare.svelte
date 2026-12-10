@@ -14,7 +14,7 @@
     /** Its bar was changed since the reading. */
     edited?: boolean;
     onchoose: (choice: Choice) => void; onstate: (state: "open" | Answer) => void; oninstrument: (key: string) => void;
-    onmove: (by: 1 | -1) => void; onclose: () => void; onfix: () => void;
+    onmove: (by: 1 | -1) => void; onclose: () => void; onfix: (from: Choice | null) => void;
   } = $props();
 
   const said = $derived(about(doubt));

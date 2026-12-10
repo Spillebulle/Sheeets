@@ -455,6 +455,42 @@ def test_the_other_reading_of_a_bar_read_two_ways_can_be_taken(signed_in, worker
     assert signed_in.post(f"/api/versions/{bare}/doubts/0/take").status_code == 409
 
 
+def test_a_doubt_on_a_bar_the_other_reading_has_otherwise_is_a_choice_between_the_two(
+        signed_in, worker):
+    """The owner, 2026-12-10, on doubt 3 of a percussion part ("the original
+    draws 1 rest in this bar and the reading has 0", the other reading with the
+    rest): "this should be an A or B reading selection, not a yes no, as the two
+    readings don't agree".  Any open doubt about the notes of one bar is shown
+    the first engine's other reading as a card where that reading differs, and
+    choosing it takes that bar; where it has the same there is no card, a doubt
+    about words is never offered it, and a take not asked for it is refused."""
+    tree, again = score([A, B, C]), score([A, D, C])
+    doubts = [asdict(Doubt("drawing-differs", "the original draws 1 rest(s) in this bar and the "
+                           "reading has 0", part="P1", measure=1, number="2")),
+              asdict(Doubt("drawing-differs", "the original draws 0 rest(s) in this bar and the "
+                           "reading has 1", part="P1", measure=2, number="3")),
+              asdict(Doubt("staff-text", "words over bar 2", part="P1", measure=1, number="2"))]
+    piece = upload(signed_in).json()["piece"]["id"]
+    first = finish(signed_in, worker, tree, doubts, again=again)
+    cards = lambda n: [(c["id"], c["take"]) for c in signed_in.get(  # noqa: E731
+        f"/api/versions/{first}/doubts/{n}/choices").json()["choices"]]
+    assert cards(0) == [("file", False), ("second-reading-bar", True)]
+    assert cards(1) == [] and cards(2) == []
+    assert signed_in.post(f"/api/versions/{first}/doubts/0/take", json={}).status_code == 409
+    assert signed_in.post(f"/api/versions/{first}/doubts/2/take",
+                          json={"offer": "second-reading-bar"}).status_code == 409
+    taken = signed_in.post(f"/api/versions/{first}/doubts/0/take",
+                           json={"offer": "second-reading-bar", "previous": first})
+    assert taken.status_code == 200, taken.text
+    made = current(signed_in, piece)
+    assert made != first and pitches(music(signed_in, made)) == pitches(again)
+    assert shown(signed_in, made)["doubts"][0]["state"] == "taken"
+    # (sent again after its answer was lost: the version it made, not a second one)
+    again_sent = signed_in.post(f"/api/versions/{first}/doubts/0/take",
+                                json={"offer": "second-reading-bar", "previous": first})
+    assert again_sent.json()["version"] == made
+
+
 # ------------------------------------------- a text with no bar, and a bar corrected
 
 

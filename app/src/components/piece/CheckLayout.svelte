@@ -34,6 +34,7 @@
   import { keepOut } from "../../lib/piece/pastlayer";
   import { pinches } from "../../lib/touch";
   import { wheelZooms } from "../../lib/pc";
+  import { holds } from "../../lib/hold";
   import { clampSide, loadSide, saveSide } from "../../lib/sidesize";
   import ResizeHandle from "../ResizeHandle.svelte";
 
@@ -165,6 +166,15 @@
     if (b) ontapbar({ first: b[1], last: b[1] }, b[2], e.shiftKey);
     else onplace?.({ x, y });
   }
+  // A bar of the original held reaches the selection up to it, as Shift and a click does.
+  $effect(() => {
+    if (!sheet) return;
+    const el = sheet;
+    return holds(el, (cx, cy) => {
+      const r = el.getBoundingClientRect(), b = barAt((cx - r.left) / r.width, (cy - r.top) / r.height);
+      if (b) ontapbar({ first: b[1], last: b[1] }, b[2], true);
+    });
+  });
   /** Resting, a control of Check reached by the keyboard passes the focus on
    *  past Check, the way it was going, as `inert` would have (`pastlayer.ts`). */
   function rest(e: FocusEvent) { if (!active && root) keepOut(e, root); }

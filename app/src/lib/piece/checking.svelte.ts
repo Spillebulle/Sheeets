@@ -24,7 +24,7 @@ import type { Piece, Version } from "../types";
 import { CURRENT_MOVED, type Autosave } from "./autosave.svelte";
 
 /** Stored bars of the saved version: `measure` to `upTo` of `part`.  `wide`:
- *  several bars the owner selected together (Shift, or "Up to…"), answered
+ *  several bars the owner selected together (Shift, or a bar held), answered
  *  as one; a multi-bar rest tapped is one bar and is not. */
 export type Selected = { part: string; measure: number; upTo: number; wide?: boolean };
 
@@ -34,6 +34,10 @@ export type BarsSaid = "right" | "wrong" | "corrected";
 
 /** A text a doubt left out for want of a bar, waiting for the bar the owner taps. */
 export type Writing = { doubt: number; text: string };
+
+/** What is being corrected in place, once said to be wrong: the doubt it was
+ *  started from (or none, for bars proofread) and its bar. */
+export type Correcting = { doubt: number | null; bar: Selected };
 
 type Deps = {
   api: Pick<Api, "get" | "put" | "post" | "del">; piece: Piece; version: Version;
@@ -64,8 +68,8 @@ export class Checking {
   note = $state("");
   /** Doubts whose choice is handed to autosave and not yet made (offline it waits). */
   waiting = $state.raw<number[]>([]);
-  /** The next bar tapped reaches the selection up to it, as Edit's "Up to…". */
-  extending = $state(false);
+  /** Correcting in place, from "Reading is wrong": "Done" says the bar is now right. */
+  correcting = $state.raw<Correcting | null>(null);
   /** A text waiting for the bar the owner taps, to be written there. */
   writing = $state.raw<Writing | null>(null);
 
@@ -174,18 +178,16 @@ export class Checking {
   }
 
   /** A bar tapped on the music or the original: written to where a text waits
-   *  for its bar; else the selection reaching up to it (Shift, or "Up to…"
-   *  pressed first: Edit's own way, `select.joined`); else that bar alone. */
+   *  for its bar; else the selection reaching up to it (Shift and a click, or
+   *  a bar held: Edit's own way, `select.joined`); else that bar alone. */
   tapBar(b: Selected, extend = false): void {
     if (this.writing) { void this.writeAt(b.part, b.measure); return; }
     const was = this.bar;
-    if ((extend || this.extending) && was && was.part === b.part) {
+    if (extend && was && was.part === b.part) {
       const r = joined(barsRange(0, 0, was.measure, was.upTo), barsRange(0, 0, b.measure, b.upTo));
-      this.extending = false;
       this.pickBar({ part: b.part, measure: r.measure, upTo: r.last, wide: r.last > r.measure });
       return;
     }
-    this.extending = false;
     this.pickBar(b);
   }
 
@@ -229,6 +231,9 @@ export class Checking {
 
   // ------------------------------------------------------------ doubts
 
+  /** An answer; on to the next doubt after it, but never after "wrong" (the
+   *  owner, 2026-12-10: "it should let the user do the correct if they want,
+   *  and move to the next on their own"). */
   answer(d: Doubt, state: Doubt["state"], advance = true): void {
     if (this.busy) return;
     this.error = "";
@@ -240,7 +245,7 @@ export class Checking {
     this.done = [...this.done, { kind: "answer", version: this.versionId, doubt: d.index, before: d.state, after: state, where: whereOf(d) }];
     this.setState(d.index, state);
     // An answer taken back leaves the doubt open, here, to answer again.
-    if (state !== "open" && advance) void this.advance(d.index);
+    if (state !== "open" && state !== "wrong" && state !== "suggestion" && advance) void this.advance(d.index);
   }
 
   // ------------------------------------------------------------ bars
@@ -318,7 +323,6 @@ export class Checking {
   /** Wait for the bar the owner taps, to write one of a doubt's texts there. */
   startWrite(d: Doubt, text: string): void {
     if (!d.write?.includes(text)) return;
-    this.extending = false;
     this.writing = { doubt: d.index, text };
   }
   cancelWrite(): void { this.writing = null; }
@@ -338,24 +342,68 @@ export class Checking {
     const current = this.version.doubts.find((d) => d.index === this.selected);
     if (!current) return;
     const asked = request(choice, current);
-    if (asked.kind === "take") await this.take(asked.doubt);
+    if (asked.kind === "take") await this.take(asked.doubt, undefined, undefined, asked.offer);
     else this.answer(current, asked.state);
   }
+
+  // ------------------------------------------------------------ correcting in place
+
+  /** Correcting the bar of doubt `d` (or the bars selected, for none) begins,
+   *  from "Reading is wrong"; `from`, a card of another reading, is taken
+   *  first, to correct from (the owner, 2026-12-10: "first select which reading
+   *  was closest to start from").  False where there is no bar, or the take was
+   *  refused. */
+  async startCorrecting(d: Doubt | null, from: Choice | null = null): Promise<boolean> {
+    const part = d?.part ?? this.bar?.part ?? this.feedback?.bars[0]?.part ?? null;
+    const bar: Selected | null = d ? (d.measure !== null && part !== null ? { part, measure: d.measure, upTo: d.measure } : null) : this.bar;
+    if (!bar || this.busy) return false;
+    if (from?.take) {
+      const before = this.done.length;
+      await this.take(from.doubt, undefined, undefined, from.id, true);
+      if (this.done.length === before) return false;      // refused: said in `error`
+    }
+    this.correcting = { doubt: d?.index ?? null, bar };
+    return true;
+  }
+
+  /** Correcting is done: the bar is said to be right as it now stands,
+   *  "corrected" where it was changed since the reading, and its doubts with
+   *  it.  The host has sent the edits and followed the version they made. */
+  async doneCorrecting(): Promise<void> {
+    const c = this.correcting;
+    this.correcting = null;
+    if (!c) return;
+    // (what is said is the version's the edits made: its changes and its marks;
+    // asked once what was said here before has gone, or the answer is not taken)
+    await this.idle();
+    await this.refresh().catch(() => {});
+    const said: BarsSaid = this.edited(c.bar) ? "corrected" : "right";
+    this.bar = c.bar;
+    if (this.barsState(c.bar) !== said) this.sayBars(said);
+    // (a doubt said wrong, or whose other reading was taken to correct from, is settled too)
+    for (const d of doubtsOn(this.order, c.bar.part, c.bar.measure, c.bar.upTo)) {
+      if (d.state === "wrong" || d.state === "suggestion" || d.state === "taken") this.answer(d, said, false);
+    }
+    if (c.doubt !== null) void this.advance(c.doubt);
+  }
+
+  /** Correcting stops with nothing said: the bar stays as it was answered. */
+  stopCorrecting(): void { this.correcting = null; }
 
   /** Take what doubt `index` offers, through autosave: after the edits not yet
    *  sent and on top of them.  Settles when the version is made or refused;
    *  offline it waits, listed in `waiting`. */
-  async take(index: number, instrument?: string, write?: { part: string; measure: number; text: string }): Promise<void> {
+  async take(index: number, instrument?: string, write?: { part: string; measure: number; text: string }, offer?: string, stay = false): Promise<void> {
     const d = this.version.doubts.find((x) => x.index === index);
     if (!d || this.busy) return;
     this.error = "";
     const numbered = (m: number) => this.feedback?.bars.find((b) => b.part === write?.part)?.numbers[m] || String(m + 1);
     const what = write ? `“${write.text}” written at bar ${numbered(write.measure)}`
       : instrument ? `${percussion(instrument)?.name.toLowerCase() ?? "the instrument"} from here on`
-      : OFFERS[d.take ?? "second-engine-bar"]?.done ?? "the suggestion was put in the reading";
+      : OFFERS[offer ?? d.take ?? "second-engine-bar"]?.done ?? "the suggestion was put in the reading";
     const from = this.versionId, before = d.state;
     const mine: Extract<Done, { kind: "take" }> = { kind: "take", version: from, parent: from, doubt: index, where: whereOf(d), what };
-    const inPlace = write ? true : staysPut(d.take);
+    const inPlace = write ? true : staysPut(offer ?? d.take);
     let made: string | null = null;
     this.taking = [...this.taking, d];
     this.done = [...this.done, mine];
@@ -364,7 +412,7 @@ export class Checking {
     for (const x of this.version.doubts) if (x.index !== index && sameBar(x, d)) this.looks.delete(x.index);
     this.answers.send(async () => {
       const parent = this.versionId;
-      made = await this.autosave.take(index, instrument, write ? { part: write.part, measure: write.measure } : { part: d.part, measure: d.measure }, write);
+      made = await this.autosave.take(index, instrument, write ? { part: write.part, measure: write.measure } : { part: d.part, measure: d.measure }, write, offer);
       this.waiting = this.waiting.filter((i) => i !== index);
       this.taking = this.taking.filter((t) => t !== d);
       if (made === null) {
@@ -389,7 +437,7 @@ export class Checking {
     });
     if (inPlace) {
       this.setState(index, "taken");
-      void this.advance(index);
+      if (!stay) void this.advance(index);
       await this.answers.idle();
       return;
     }
@@ -397,7 +445,7 @@ export class Checking {
     // the version the choice made.
     this.busy = true;
     this.looks.clear();
-    this.then = () => { this.busy = false; void this.advance(index); };
+    this.then = () => { this.busy = false; if (!stay) void this.advance(index); };
     await this.answers.idle();
     if (made === null) this.then = null;
     else if (this.busy) this.awaited = made;

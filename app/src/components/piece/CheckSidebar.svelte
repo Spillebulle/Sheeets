@@ -7,10 +7,13 @@
   // over all of them (`BarFeedback`).  With editing on, the bar's facts too;
   // under a line, the list of doubts, with the last answer and Undo.  What it
   // does is `Checking`'s (`lib/piece/checking.svelte.ts`); this is how it looks.
+  // Correcting in place (from "Reading is wrong"), a strip at the top says
+  // what is being corrected, with "Done" for when the bar matches the
+  // original (the owner, 2026-12-10).
   import { tick } from "svelte";
-  import { History, Undo2, X } from "@lucide/svelte";
+  import { Check, History, Undo2, X } from "@lucide/svelte";
   import { about, warningsSaid } from "../../lib/about";
-  import { doneLine, headings, keyMeaning, neighbour, placesOf, wholePage } from "../../lib/choices";
+  import { doneLine, headings, keyMeaning, neighbour, placesOf, wholePage, type Choice } from "../../lib/choices";
   import { correctedSince, doubtsOn, numberOf as doubtNo, type Doubt } from "../../lib/doubts";
   import { lengthLine, type Bar } from "../../lib/editor";
   import { MISSING, type Remark } from "../../lib/feedback";
@@ -22,7 +25,7 @@
   import DoubtRow from "../DoubtRow.svelte";
   import ScanCrop from "../ScanCrop.svelte";
 
-  let { checking, active, editing, session, bar, scanUrl, scanPage, place = null, offline = false, pin = null, onunpin, onfix, onhistory, onoriginal }: {
+  let { checking, active, editing, session, bar, scanUrl, scanPage, pictureOf, place = null, offline = false, pin = null, onunpin, onfix, ondone, onstop, onhistory }: {
     checking: Checking;
     /** Check is on the screen (its keys are taken only then). */
     active: boolean;
@@ -33,6 +36,8 @@
     bar: Bar | null;
     /** The original's page shown, as a picture, and its number: the bars of it the choices are cut out of. */
     scanUrl: string; scanPage: number;
+    /** Any page of the original, as a picture: a doubt's place on a page not shown. */
+    pictureOf?: (page: number) => Promise<string>;
     /** Where the bars selected are on the original: its page and their box. */
     place?: { page: number; box: [number, number, number, number] } | null;
     /** No connection: a choice made waits to be sent. */
@@ -40,12 +45,15 @@
     /** A place tapped on the original away from its bars, to say what the reading lacks there. */
     pin?: { page: number; x: number; y: number } | null;
     onunpin?: () => void;
-    /** "Correct it now": editing in place, at a doubt's bar (or, null, the bar selected). */
-    onfix: (d: Doubt | null) => void;
+    /** "Correct it now": editing in place, at a doubt's bar (or, null, the bar selected),
+     *  from the reading or from another reading's card. */
+    onfix: (d: Doubt | null, from?: Choice | null) => void;
+    /** Correcting is done: the bar matches the original now. */
+    ondone?: () => void;
+    /** Correcting stops, nothing said. */
+    onstop?: () => void;
     /** The piece's history; not offered while nothing opens it (Task 18). */
     onhistory?: () => void;
-    /** Show the original where the reading is shown (a doubt whose place is a whole page). */
-    onoriginal?: () => void;
   } = $props();
 
   let rowsBox: HTMLDivElement | undefined = $state();
@@ -64,9 +72,23 @@
   const feedback = $derived(checking.feedback);
   // The doubts on the bar selected; a doubt about no bar is the selection by itself.
   const here = $derived(picked ? doubtsOn(order, picked.part, picked.measure, picked.upTo) : current ? [current] : []);
-  /** Its own pictures of the original are cut out of the page shown: none from another page. */
-  const placeUrl = $derived((placesOf(look)[0]?.page ?? scanPage) === scanPage ? scanUrl : "");
   const numberOf = (part: string, measure: number) => feedback?.bars.find((b) => b.part === part)?.numbers[measure] ?? String(measure + 1);
+  // Its own pictures of the original are cut out of its page: the page shown,
+  // or the page fetched for it (a whole page left unread is another page than
+  // the one shown, and was a blank before: the owner, 2026-12-10).
+  const placePage = $derived(placesOf(look)[0]?.page ?? scanPage);
+  let fetched = $state<{ page: number; url: string } | null>(null);
+  $effect(() => {
+    const page = placePage;
+    if (page === scanPage || !pictureOf || fetched?.page === page) return;
+    let live = true;
+    pictureOf(page).then((url) => { if (live) fetched = { page, url }; }, () => {});
+    return () => { live = false; };
+  });
+  const placeUrl = $derived(placePage === scanPage ? scanUrl : fetched?.page === placePage ? fetched.url : "");
+  const fixing = $derived(editing ? checking.correcting : null);
+  const fixingName = $derived(!fixing ? "" : fixing.bar.upTo > fixing.bar.measure
+    ? `bars ${numberOf(fixing.bar.part, fixing.bar.measure)} to ${numberOf(fixing.bar.part, fixing.bar.upTo)}` : `bar ${numberOf(fixing.bar.part, fixing.bar.measure)}`);
   const named = $derived(!picked ? "" : picked.upTo > picked.measure
     ? `Bars ${numberOf(picked.part, picked.measure)} to ${numberOf(picked.part, picked.upTo)}` : `Bar ${numberOf(picked.part, picked.measure)}`);
   /** How many bars are selected together; 1 for one bar or a multi-bar rest. */
@@ -110,7 +132,7 @@
   // The keys: 1 to 9 choose a reading where they differ, else 1 is "Reading
   // is correct"; 0 or N "Reading is wrong", C "I have corrected the reading"
   // (where it is offered); the arrows move, Z undoes, Enter the larger view,
-  // Esc calls off "Up to…" or a text waiting for its bar.  The same keys for
+  // Esc calls off a text waiting for its bar.  The same keys for
   // a doubt and for bars with none shown.  Never while typing, with Ctrl, Alt
   // or the command key, or while editing.
   function onkey(event: KeyboardEvent) {
@@ -125,7 +147,6 @@
     if (meant.do === "close") {
       if (larger) larger = false;
       else if (checking.writing) checking.cancelWrite();
-      else if (checking.extending) checking.extending = false;
       else return;
       event.preventDefault();
       return;
@@ -153,6 +174,17 @@
 
 <div class="sidebar" data-sidebar>
   <section class="top" data-selected={picked ? `${picked.part}.${picked.measure}` : ""}>
+    {#if editing}
+      <div class="fixing pad" data-correcting>
+        <p class="fix-line">{fixing ? `Correcting ${fixingName}. Press Done when it matches the original.` : "Correcting the reading."} It is saved by itself as you go.</p>
+        <div class="fix-acts">
+          {#if fixing && ondone}<button class="btn primary" onclick={ondone} disabled={checking.busy} data-done
+            title="The bar now matches the original: it is marked corrected, and on to the next doubt."><Check size={16} strokeWidth={1.75} />Done, it matches</button>{/if}
+          {#if onstop}<button class="btn outline" onclick={onstop} data-stop
+            title={fixing ? "Stop correcting. What you changed is kept, and the bar stays marked wrong." : "Stop correcting. What you changed is kept."}>Stop correcting</button>{/if}
+        </div>
+      </div>
+    {/if}
     {#if pin}
       <div class="pad form" data-pin>
         <div class="row-head"><b>What is printed here that the reading lacks?</b>
@@ -168,12 +200,7 @@
     {:else if picked || current}
       <div class="row-head pad">
         <b class="which">{picked ? named : current?.number ? `Bar ${current.number}` : current?.page ? `Page ${current.page}` : "The whole piece"}{partName(picked?.part ?? null)}{#if count > 1}<span class="count" data-count> · {count} bars selected</span>{/if}</b>
-        {#if picked && !editing}
-          <button class="btn outline upto" class:on={checking.extending} aria-pressed={checking.extending} onclick={() => (checking.extending = !checking.extending)} data-upto
-            title="Select up to the next bar tapped, to answer them all at once. Shift and a tap do it too.">Up to…</button>
-        {/if}
       </div>
-      {#if checking.extending}<p class="hint pad tip" data-extending>Tap the last bar to select, on the reading or on the original.</p>{/if}
       {#if editing && bar && line}
         <div class="facts pad" data-bar-facts>
           <p class="fact" class:warn={line.warn}>{line.text}</p>
@@ -187,9 +214,9 @@
         <div class="doubt on" data-bar-doubt={d.index}>
           <div class="d-title">{#if d.no}<span class="no">{doubtNo(d)} </span>{/if}{about(d).title}</div>
           <DoubtChoices doubt={d} {look} scanUrl={placeUrl} busy={checking.busy} waiting={waits(d)} edited={editedHere(d)} writing={checking.writing}
-            why={about(d).text} {onoriginal}
+            why={about(d).text}
             onchoose={(c) => void checking.choose(c)} onstate={(state) => checking.answer(d, state)} oninstrument={(key) => void checking.take(d.index, key)}
-            onlarger={() => (larger = true)} onfix={editing ? undefined : () => onfix(d)}
+            onlarger={() => (larger = true)} onfix={editing ? undefined : (from) => onfix(d, from)}
             onwrite={(text) => checking.startWrite(d, text)} oncancelwrite={() => checking.cancelWrite()} />
         </div>
         {#if picked && feedback}
@@ -204,7 +231,7 @@
             {feedback} onsay={(next, send) => checking.tell(next, send)} answered={barsState} edited={barsEdited} busy={checking.busy}
             onanswer={(said) => checking.sayBars(said)} onfix={editing ? undefined : () => onfix(null)}>
             {#if crop && !wholePage(crop)}
-              <span class="eyebrow">On the original · page {scanPage}</span>
+              <span class="name">On the original · Page {scanPage}</span>
               <ScanCrop url={scanUrl} box={crop} label={`The original at ${named.toLowerCase()}`} />
             {/if}
           </BarFeedback>
@@ -216,7 +243,7 @@
         </div>
       {/each}
     {:else}
-      <p class="hint pad">Tap a bar of the reading or of the original to say whether it is correct. Shift and a tap, or “Up to…”, select several bars at once. Tap the original away from its bars to mark something the reading lacks.</p>
+      <p class="hint pad">Tap a bar of the reading or of the original to say whether it is correct. To answer several bars at once, tap the first and press and hold the last (Shift and a click on a computer). Tap the original away from its bars to mark something the reading lacks.</p>
     {/if}
   </section>
 
@@ -255,7 +282,7 @@
 {#if larger && current && active}
   <Compare doubt={current} {look} scanUrl={placeUrl} busy={checking.busy} left={checking.left} edited={editedHere(current)} onchoose={(c) => void checking.choose(c)}
     onstate={(state) => checking.answer(current, state)} oninstrument={(key) => void checking.take(current.index, key)} onmove={move}
-    onclose={() => (larger = false)} onfix={() => { larger = false; onfix(current); }} />
+    onclose={() => (larger = false)} onfix={(from) => { larger = false; onfix(current, from); }} />
 {/if}
 
 <style>
@@ -265,13 +292,15 @@
   .row-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); color: var(--text-strong); font-size: var(--text-body); }
   .row-head.pad { padding-bottom: 0; }
   .which { flex: 1; min-width: 0; }
-  .upto { height: var(--h-button); padding: 0 var(--s3); flex: none; }
-  .upto.on { background: var(--control); color: var(--text-strong); border-color: var(--accent); }
+  /* Correcting: what, and the way out, before anything else. */
+  .fixing { display: flex; flex-direction: column; gap: var(--s2); padding-bottom: var(--s2); border-bottom: 1px solid var(--line-soft); background: var(--window); }
+  .fix-line { margin: 0; font-size: var(--text-small); color: var(--text-strong); }
+  .fix-acts { display: flex; flex-wrap: wrap; gap: var(--s2); }
+  .fix-acts .btn { min-height: var(--h-button); gap: 6px; flex: 1 1 140px; justify-content: center; }
   .count { color: var(--text-muted); font-weight: 400; }
-  .tip { padding-top: 4px; padding-bottom: 0; color: var(--text-strong); }
   /* (the space after the number is the margin: Svelte trims one inside the span) */
   .no { color: var(--text-dim); font-weight: 400; margin-right: 0.3em; }
-  .said .eyebrow { display: block; margin-bottom: 4px; }
+  .said .name { display: block; margin-bottom: 4px; color: var(--text-strong); font-size: var(--text-control); font-weight: 600; }
   .said :global(.crop) { margin-bottom: var(--s2); }
   .shut { height: var(--h-button); padding: 0 8px; flex: none; }
   .facts { padding-bottom: 0; }
@@ -307,6 +336,6 @@
   .heading p { margin: 4px 0 0; font-size: var(--text-small); color: var(--text-muted); }
   .empty { color: var(--text-dim); padding: var(--s3); margin: 0; }
   /* A finger's size on a touch device: the house's touch row (--h-nav, 38 px at web scale). */
-  :global(html.tablet) .last .btn, :global(html.tablet) .upto, :global(html.tablet) .shut, :global(html.tablet) .list-head .btn { height: var(--h-nav); }
+  :global(html.tablet) .last .btn, :global(html.tablet) .fix-acts .btn, :global(html.tablet) .shut, :global(html.tablet) .list-head .btn { height: var(--h-nav); }
   :global(html.tablet) .chips .btn, :global(html.tablet) .note .btn, :global(html.tablet) .note .field { min-height: var(--h-nav); }
 </style>

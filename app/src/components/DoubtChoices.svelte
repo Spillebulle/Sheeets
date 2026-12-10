@@ -1,31 +1,32 @@
 <script lang="ts">
-  // The work on one doubt.  The answers first (`ReadingAnswers`, the same as
-  // for proofreading: the owner wanted them to be the top of the sidebar):
-  // where the readings differ, each engraved, a tap on the one that matches
-  // the original is the whole answer.  Then what it is about, the part of the
-  // original it is about (a bar, a line, words; a whole page only in the
-  // larger view, otherwise a line naming the page) and what the reading has
-  // there, each picture capped in height; then what the doubt asks besides:
-  // which instrument is played from a text, or the bar to write a text at
-  // that no bar of the reading was known for.  No doubt is a dead end (the
-  // owner, 2026-12-08): every one can be answered with the buttons.
+  // The work on one doubt.  The original always first and the readings under
+  // it (the owner, 2026-12-10: "Can we always have the original on top, and
+  // readings below?").  Where the readings differ they are the answers, each
+  // engraved, and a tap on the one that matches the original is the whole
+  // answer, so the question comes first, then the original, then the cards.
+  // Where they agree the answers stay at the top (`ReadingAnswers`, the same
+  // as for proofreading), then the original, then what the reading has there
+  // (and the second reading beside it, where it differs and cannot be chosen).
+  // A whole page is shown where no closer place is known.  Then what the doubt
+  // asks besides: which instrument is played from a text, or the bar to write
+  // a text at that no bar of the reading was known for.  No doubt is a dead
+  // end (the owner, 2026-12-08): every one can be answered with the buttons.
   import { Maximize2, X } from "@lucide/svelte";
   import InstrumentPicker from "./InstrumentPicker.svelte";
+  import Music from "./Music.svelte";
   import ReadingAnswers from "./ReadingAnswers.svelte";
   import ScanCrop from "./ScanCrop.svelte";
-  import { againBeside, chosen, placesOf, wholePage, type Choice, type Look } from "../lib/choices";
+  import { againBeside, chosen, placesOf, type Choice, type Look } from "../lib/choices";
   import { about } from "../lib/about";
   import { taken, type Doubt } from "../lib/doubts";
   import type { Answer } from "../lib/feedback";
   import type { Writing } from "../lib/piece/checking.svelte";
 
   let { doubt, look, scanUrl, large = false, busy = false, waiting = false, edited = false, writing = null, why = "",
-    onchoose, onstate, oninstrument, onlarger, onfix, onwrite, oncancelwrite, onoriginal }: {
+    onchoose, onstate, oninstrument, onlarger, onfix, onwrite, oncancelwrite }: {
     doubt: Doubt; look: Look | null; scanUrl: string; large?: boolean; busy?: boolean;
     /** What the doubt is about, in a sentence: under the answers, over the pictures. */
     why?: string;
-    /** Show the original's page, where no closer place on it is known. */
-    onoriginal?: () => void;
     /** Its choice is made and waits to be sent (no connection). */
     waiting?: boolean;
     /** Its bar was changed since the reading: "I have corrected the reading" is offered. */
@@ -33,14 +34,15 @@
     /** A text waiting for the bar to be tapped, to be written there. */
     writing?: Writing | null;
     onchoose: (choice: Choice) => void; onstate: (state: "open" | Answer) => void; oninstrument: (key: string) => void; onlarger?: () => void;
-    /** Correct the bar in place, once it is said to be wrong. */
-    onfix?: () => void;
+    /** Correct the bar in place, once it is said to be wrong: from the reading (null) or from another reading's card. */
+    onfix?: (from: Choice | null) => void;
     /** Wait for the bar to be tapped, to write `text` there. */
     onwrite?: (text: string) => void;
     oncancelwrite?: () => void;
   } = $props();
 
   const done = $derived(taken(doubt));
+  const open = $derived(!waiting && !done);
   const cards = $derived(done ? [] : look?.choices ?? []);
   const picked = $derived(chosen(look, doubt));
   const places = $derived(placesOf(look));
@@ -49,6 +51,7 @@
   const answer = (state: Answer) => onstate(doubt.state === state ? "open" : state);
   const writes = $derived(done ? [] : doubt.write ?? []);
   const waitsHere = (text: string) => writing?.doubt === doubt.index && writing.text === text;
+  const most = $derived(large ? 210 : 124);
 </script>
 
 <div class="work" class:large>
@@ -56,38 +59,42 @@
     <p class="hint" data-waiting><span class="badge">Waiting to be sent</span> The choice is made here and goes to the server once it can be reached.</p>
   {:else if done}
     <p class="hint"><span class="badge good">{done}</span> The reading was changed on your choice.</p>
+  {:else if cards.length}
+    <p class="ask">Which reading matches the original?</p>
   {:else}
-    <!-- (where the readings differ their cards say it, "Reading 1 is correct": no question over them) -->
-    {#if cards.length && large}<p class="ask">Which reading matches the original?</p>{:else if !cards.length && said.ask}<p class="ask">{said.ask}</p>{/if}
-    <ReadingAnswers {cards} {picked} state={doubt.state} {edited} {busy} {onchoose} onanswer={(s) => answer(s)}
+    {#if said.ask}<p class="ask">{said.ask}</p>{/if}
+    <ReadingAnswers state={doubt.state} {edited} {busy} {large} onanswer={(s) => answer(s)}
       onfix={doubt.measure !== null ? onfix : undefined} />
   {/if}
   {#if why}<p class="hint why" data-why>{why}</p>{/if}
 
   {#if places.length}
     <div class="strip">
-      <span class="eyebrow">On the original{places[0].page ? ` · page ${places[0].page}` : ""}</span>
+      <span class="name">On the original{places[0].page ? ` · Page ${places[0].page}` : ""}</span>
       {#if onlarger}
         <button class="btn ghost larger" onclick={(e) => { e.stopPropagation(); onlarger?.(); }}
           title="Look at this larger (Enter)" aria-label="Look at this larger"><Maximize2 size={16} strokeWidth={1.5} /></button>
       {/if}
     </div>
     {#each places as place, i (i)}
+      {@const mine = !cards.length && !!place.svg}
+      {@const again = !!place.again && againBeside(look, place) && !done}
       <figure class="place" data-place>
         {#if places.length > 1}<figcaption class="name">{place.label}{place.text ? `: “${place.text}”` : ""}</figcaption>{/if}
-        {#if place.box && !large && wholePage(place.box) && !place.mark}
-          <!-- No closer place is known: a whole page in the sidebar would push the answers away. -->
-          <p class="hint" data-whole-page>Its place on page {place.page} is not known more closely.
-            {#if onoriginal}<button class="link" onclick={(e) => { e.stopPropagation(); onoriginal?.(); }} data-show-page>Show page {place.page}</button>{/if}</p>
-        {:else if place.box}<ScanCrop url={scanUrl} box={place.box} mark={place.mark} tall={large} label={`The original at: ${place.label || "this bar"}`} />{/if}
+        {#if place.box}<ScanCrop url={scanUrl} box={place.box} mark={place.mark} tall={large} label={`The original at: ${place.label || "this bar"}`} />{/if}
         {#if place.text}<p class="hint words">{places.length > 1 ? "" : `“${place.text}” is `}{places.length > 1 ? `${place.where ?? ""}`.replace(/^./, (c) => c.toUpperCase()) : place.where}.</p>{/if}
-        {#if !cards.length && place.svg}
-          <div class="version" data-version="file"><span class="name">In the reading{places.length === 1 && place.label ? ` · ${place.label}` : ""}</span><span class="music">{@html place.svg}</span></div>
-        {/if}
-        {#if place.again && againBeside(look, place) && !done}
-          <div class="version" data-version="again"><span class="name">Second reading</span>
-            {#if place.again.svg}<span class="music">{@html place.again.svg}</span>{:else}<span class="nodraw">This bar could not be drawn.</span>{/if}
-            <span class="diff"><i></i>What differs is coloured.</span></div>
+        {#if mine || again}
+          <!-- Under the original, side by side where both fit (the owner, 2026-12-10). -->
+          <div class="readings" class:two={mine && again}>
+            {#if mine}
+              <div class="version" data-version="file"><span class="name">In the reading{places.length === 1 && place.label ? ` · ${place.label}` : ""}</span><Music svg={place.svg} {most} /></div>
+            {/if}
+            {#if again && place.again}
+              <div class="version" data-version="again"><span class="name">Second reading</span>
+                {#if place.again.svg}<Music svg={place.again.svg} {most} />{:else}<span class="nodraw">This bar could not be drawn.</span>{/if}
+                <span class="diff"><i></i>What differs is coloured.</span></div>
+            {/if}
+          </div>
         {:else if place.agree && !cards.length}
           <p class="hint">The second reading has the same.</p>
         {/if}
@@ -101,7 +108,12 @@
     <p class="hint">Finding the place…</p>
   {/if}
 
-  {#if !waiting && !done}
+  {#if open && cards.length}
+    <ReadingAnswers {cards} {picked} state={doubt.state} {edited} {busy} {large} {onchoose} onanswer={(s) => answer(s)}
+      onfix={doubt.measure !== null ? onfix : undefined} />
+  {/if}
+
+  {#if open}
     {#if doubt.take === "instrument"}
       <div class="more" data-instrument>
         <p class="ask">What is played from here{doubt.text ? `, at “${doubt.text}”` : ""}?</p>
@@ -130,28 +142,22 @@
 
 <style>
   .work { display: flex; flex-direction: column; gap: var(--s2); margin-top: 6px; cursor: default; container-type: inline-size; }
-  .strip { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
-  .place { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .strip { display: flex; align-items: center; justify-content: space-between; min-height: 28px; padding-top: var(--s1); }
+  .place { margin: 0; display: flex; flex-direction: column; gap: 6px; }
   .place + .place { padding-top: var(--s2); border-top: 1px solid var(--line-soft); }
   .words { overflow-wrap: anywhere; }
-  .version { display: flex; flex-direction: column; gap: 4px; }
+  .readings { display: grid; gap: var(--s2); grid-template-columns: minmax(0, 1fr); padding-top: var(--s1); }
+  /* Two bars side by side from 320 px, as the cards are. */
+  @container (min-width: 320px) {
+    .readings.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .version { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .larger { height: var(--h-button); width: var(--h-button); padding: 0; justify-content: center; }
   .hint { margin: 0; font-size: var(--text-small); color: var(--text-muted); }
   .why { color: var(--text); overflow-wrap: anywhere; }
-  /* Below the answers: what it is about, then the pictures. */
-  .strip { padding-top: var(--s1); }
-  .link { background: transparent; border: 0; padding: 0; color: var(--text-strong); font: inherit; text-decoration: underline; cursor: pointer; }
   .ask { margin: var(--s1) 0 0; font-size: var(--text-control); color: var(--text-strong); font-weight: 600; }
-  @container (min-width: 320px) {
-    .place:has(.version + .version) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .place:has(.version + .version) > :not(.version) { grid-column: 1 / -1; }
-  }
+  /* Every picture's name alike: the original's and each reading's (the owner, 2026-12-10). */
   .name { color: var(--text-strong); font-size: var(--text-control); font-weight: 600; }
-  /* The music is content: paper-white in both themes, like the original. */
-  .music { display: block; background: #ffffff; border-radius: var(--r-ctl); padding: 2px 4px; overflow: hidden; }
-  .music :global(svg) { display: block; width: 100%; height: auto; max-height: 124px; color: #000; }
-  .work.large .music :global(svg) { max-height: 210px; }
-  .music :global(g.differs) { fill: var(--differs); color: var(--differs); }
   .work { --differs: oklch(0.56 0.22 350); }
   .nodraw { font-size: var(--text-small); color: var(--text-muted); }
   .diff { display: flex; align-items: center; gap: 6px; font-size: var(--text-tiny); color: var(--text-muted); }

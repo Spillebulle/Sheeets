@@ -32,6 +32,8 @@
   // on a picture can be pressed; where its staves are is measured once from
   // the drawing laid out aside and taken out again (`staffBoxes`).
   import { untrack } from "svelte";
+  import { FileMusic } from "@lucide/svelte";
+  import { holds } from "../../lib/hold";
   import { foretold, ghostsOf, halfStep, heldBy, measured, scaled, signAt, type Drawn, type Ghost, type Held } from "../../lib/drawn";
   import type { Op, Preview } from "../../lib/editor";
   import { anchorAt, type PageIndex, type Placed, type Rect as PageRect } from "../../lib/marks";
@@ -73,7 +75,7 @@
   /** Check's colours on the bars, by the page's own (drawn) bars: what is said
    *  of a span of them, and the bar chosen (up to `chosenTo` where several
    *  are selected together).  Laid over a flat picture too. */
-  export type PageTones = { look: (b: Span) => { tone: Tone; noted?: boolean }; chosen: number | null; chosenTo?: number | null };
+  export type PageTones = { look: (b: Span) => { tone: Tone; noted?: boolean; corrected?: boolean }; chosen: number | null; chosenTo?: number | null };
 
   let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar, ahead = false }: {
     preview: Preview; width: number; paper: Paper; presentation: "dom" | "picture";
@@ -430,14 +432,25 @@
   const markPicture = $derived(!!marks && marks.still === true && !marks.hide && presentation === "picture" && marks.items.length > 0);
   const handle = $derived(w > 0 ? (11 / w) * K : 10);
 
-  function tapBar(e: MouseEvent) {
-    if (edit || !ontapbar || !index || !root) return;
+  /** The bar (its span, and the staff) under a point of the screen. */
+  function barUnder(x: number, y: number): { span: Span; staff: number } | null {
+    if (!index || !root) return null;
     const r = root.getBoundingClientRect();
-    const at = anchorAt({ surface: "score", version: "", index, maps: {} }, preview.page, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.width);
-    if (at?.surface !== "score") return;
-    const span = spans.find((s) => s.first <= at.measure && at.measure <= s.last) ?? { first: at.measure, last: at.measure };
-    ontapbar(span, at.staff, e.shiftKey);
+    const at = anchorAt({ surface: "score", version: "", index, maps: {} }, preview.page, (x - r.left) / r.width, (y - r.top) / r.width);
+    if (at?.surface !== "score") return null;
+    return { span: spans.find((s) => s.first <= at.measure && at.measure <= s.last) ?? { first: at.measure, last: at.measure }, staff: at.staff };
   }
+  function tapBar(e: MouseEvent) {
+    if (edit || !ontapbar) return;
+    const b = barUnder(e.clientX, e.clientY);
+    if (b) ontapbar(b.span, b.staff, e.shiftKey);
+  }
+  // A bar held reaches the selection up to it (`lib/hold.ts`), as Shift and a click does.
+  $effect(() => {
+    if (edit || !ontapbar || !root) return;
+    const tap = ontapbar;
+    return holds(root, (x, y) => { const b = barUnder(x, y); if (b) tap(b.span, b.staff, true); });
+  });
 
   // ------------------------------------------------------------- pointers
   //
@@ -791,10 +804,16 @@
   <!-- (always there, empty but for Check: Check entered puts nothing new on the page) -->
   <svg class="tones" viewBox={`0 0 1 ${aspect}`} preserveAspectRatio="none" aria-hidden="true">
     {#each toned as m (m.span.first)}
-      <rect class={`bar ${m.tone ?? ""}`} class:noted={m.noted} class:on={m.on} data-bar={m.span.first} data-upto={m.span.last} data-tone={m.tone ?? ""}
+      <rect class={`bar ${m.tone ?? ""}`} class:noted={m.noted} class:on={m.on} class:corrected={m.corrected} data-bar={m.span.first} data-upto={m.span.last} data-tone={m.tone ?? ""}
         x={m.x} y={m.y} width={m.w} height={m.h} rx="0.004" />
     {/each}
   </svg>
+  <!-- A bar you corrected: green as a right one, with Edit's sign in its corner (the owner, 2026-12-10:
+       "corrected bars by the user green with a little pen icon or something"; the pen draws on the page). -->
+  {#each toned as m (m.span.first)}
+    {#if m.corrected}<span class="fixed-mark" data-corrected={m.span.first} style:left={`${(m.x + m.w) * 100}%`} style:top={`${(m.y / aspect) * 100}%`}
+      title="You corrected this bar."><FileMusic size={11} strokeWidth={2.25} /></span>{/if}
+  {/each}
 
   <!-- (always there on a page laid out: Edit entered puts nothing new on the page) -->
   {#if edit || presentation === "dom"}
@@ -872,6 +891,10 @@
   .bar.noted { stroke: #4b5563; stroke-width: 1.5px; stroke-dasharray: 6 4; }
   .bar.on { stroke: var(--accent); stroke-width: 2.5px; stroke-dasharray: none; }
   .bar.on:not(.good, .critical, .unclear) { fill: var(--accent); fill-opacity: .13; }
+  /* Corrected: a right bar's green, a solid edge of it, and the sign in its top right corner. */
+  .bar.good.corrected:not(.on) { stroke: var(--good); stroke-width: 1.5px; stroke-dasharray: none; }
+  .fixed-mark { position: absolute; z-index: 1; translate: -70% -30%; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--good); color: var(--good-bg); box-shadow: 0 0 0 1.5px #ffffff; pointer-events: none; }
 
   /* Edit: the selection, the place the next note goes, notes about to be written */
   .over { position: absolute; inset: 0; overflow: visible; pointer-events: none; }

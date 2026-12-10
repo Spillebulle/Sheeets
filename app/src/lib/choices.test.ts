@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canUndo, checkerAgrees, chosen, cropStyle, differsLine, doneLine, headings, keyMeaning, neighbour,
-  nextToAnswer, request, toAnswer, type Choice, type Look, againBeside, marksOn, placesOf, wholePage, within, type Place } from "./choices";
+  nextToAnswer, request, toAnswer, type Choice, type Look, againBeside, marksOn, musicRatio, placesOf, wholePage, within, type Place } from "./choices";
 import type { Doubt } from "./doubts";
 
 const base: Doubt = {
@@ -21,11 +21,11 @@ describe("a choice is the request the old buttons made", () => {
   });
 
   it("a bar that can be taken is a take", () => {
-    expect(request(second, doubt(3))).toEqual({ kind: "take", doubt: 3 });
+    expect(request(second, doubt(3))).toEqual({ kind: "take", doubt: 3, offer: second.id });
   });
 
   it("another doubt's offer on the same bar is taken on that doubt", () => {
-    expect(request(rhythm, doubt(3))).toEqual({ kind: "take", doubt: 9 });
+    expect(request(rhythm, doubt(3))).toEqual({ kind: "take", doubt: 9, offer: "rhythm-as-printed" });
   });
 
   it("a bar that can only be seen is the answer suggestion: wrong, and still to fix", () => {
@@ -239,5 +239,13 @@ describe("what a doubt is about, on the page", () => {
     expect(againBeside(look([differs], [file]), differs)).toBe(true);
     expect(againBeside(look([differs], [file, { ...file, id: "second-reading-bar" }]), differs)).toBe(false);
     expect(againBeside(look([place({ agree: true })]), place({ agree: true }))).toBe(false);
+  });
+});
+
+describe("an engraved bar's shape", () => {
+  it("is read from its viewBox, and is none where it has none", () => {
+    expect(musicRatio('<svg viewBox="0 0 223 157" version="1.1">')).toBeCloseTo(223 / 157);
+    expect(musicRatio('<svg width="10" height="5">')).toBeNull();
+    expect(musicRatio("")).toBeNull();
   });
 });

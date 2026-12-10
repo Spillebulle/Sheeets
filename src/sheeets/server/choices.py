@@ -277,6 +277,14 @@ def choices(tree: ET.ElementTree, report: dict, index: int,
         if action and (needs is None or have.get(needs) is not None) \
                 and action not in [a for _i, a in wanted]:
             wanted.append((i, action))
+    # The first engine's own other reading of the bar, for a doubt that offers
+    # nothing of its own: a reading to choose where it has the bar otherwise
+    # (`offers.other_reading`), and nothing where it has the same.
+    besides = None
+    if own is not None and offers.other_reading(doubt) \
+            and "second-reading-bar" not in [a for _i, a in wanted]:
+        besides = (index, "second-reading-bar")
+        wanted.append(besides)
 
     # (id, doubt, take, note, tree, first, last, bars that are the difference
     # on the file's side, and on this side: None for "compare the notes";
@@ -334,7 +342,7 @@ def choices(tree: ET.ElementTree, report: dict, index: int,
             continue
         if ours is None:
             a, b = differing(mine[1], drawn[1])
-            if not take and not a and not b:
+            if (not take or (i, name) == besides) and not a and not b:
                 continue    # nothing a person could tell apart, and nothing to take
         else:
             a = {n for n, m, _w in mine[1] if m in ours}

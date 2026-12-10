@@ -10,11 +10,13 @@
   // hidden, while Play shows the stand, so that Edit only shows it.
   //
   // Check shows the stand's own pages, flat pictures, one a screen, in the
-  // room between the original and the sidebar; its "Correct" switch turns
-  // Edit on in that room, on the desk's page, the original and the sidebar
-  // kept (the one-screen plan: "Check's editing is a switch inside Check").
+  // room between the original and the sidebar.  A bar said to be wrong is
+  // corrected there: Edit's tools in that room, on the desk's page, the
+  // original and the sidebar kept, until "Done" says the bar matches the
+  // original (the owner, 2026-12-10, who also had the "Correct" switch in the
+  // bar taken away: correcting begins at "Reading is wrong").
   import { tick, untrack } from "svelte";
-  import { ChevronLeft, ChevronRight, FileMusic } from "@lucide/svelte";
+  import { ChevronLeft, ChevronRight } from "@lucide/svelte";
   import { api, before, go, replaceRoute } from "../lib/client.svelte";
   import { offer, until } from "../lib/measure.svelte";
   import { step as timed } from "../lib/timing";
@@ -23,7 +25,7 @@
   import { describe as describeJob, type Job } from "../lib/progress";
   import { canRescan } from "../lib/pieces";
   import { loadBookmark, saveBookmark } from "../lib/viewer";
-  import { toAnswer, marksOn } from "../lib/choices";
+  import { toAnswer, marksOn, type Choice } from "../lib/choices";
   import type { Doubt } from "../lib/doubts";
   import { draftIndex, type Bar } from "../lib/editor";
   import { columnState, onScan, partOfStaff, type ScanBoxes } from "../lib/feedback";
@@ -305,7 +307,7 @@
       // (Check's editing into Edit: already on the desk, at the page edited)
       if (now === "edit" && !(was === "check" && checkEditing)) toDesk();
       if (was === "edit") fromDesk(now);
-      if (was === "check") { checkEditing = false; pin = null; listOpen = false; }
+      if (was === "check") { checkEditing = false; pin = null; listOpen = false; checking?.stopCorrecting(); }
       if (pieceId) void editing.flush(pieceId);
       timed("mode: handed over");
       was = now;
@@ -572,7 +574,7 @@
   });
   // What is said about each stored bar, worked out once per change of what is
   // said rather than once per span per page drawn: a span's tone is its bars'.
-  type BarSaid = { state: string | null; critical: boolean; ask: boolean; noted: boolean };
+  type BarSaid = { state: string | null; critical: boolean; ask: boolean; noted: boolean; edited?: boolean };
   const barsSaid = $derived.by(() => {
     const c = checking, out = new Map<number, BarSaid>();
     if (!c) return out;
@@ -589,27 +591,29 @@
       if (toAnswer(d)) b.ask = true;
     }
     if (f) for (const r of f.remarks) if (r.version_id === f.version_id && r.measure !== null && r.measure !== undefined) at(r.measure).noted = true;
+    // (changed since the reading: a right bar among them is one the owner corrected)
+    if (f) for (const ch of f.changes ?? []) if (typeof ch.new === "number") at(ch.new).edited = true;
     return out;
   });
   // Held behind Play from the time Check is made ready, so that what the idle
   // work above fills in (`toneOf`) is still there at the first entry: a
   // derived nothing reads is worked out again when it is next read.
   $effect(() => { if (checking) void barsSaid; });
-  function toneOf(span: Span): { tone: Tone; noted: boolean } {
+  function toneOf(span: Span): { tone: Tone; noted: boolean; corrected: boolean } {
     const c = checking, first = storedOf(origins, span.first);
-    if (!c || first === null) return { tone: null, noted: false };
+    if (!c || first === null) return { tone: null, noted: false, corrected: false };
     const last = Math.max(first, storedOf(origins, span.last) ?? first), f = c.feedback, said = barsSaid;
-    let critical = false, unclear = false, ask = false, noted = false, open = false, any = false;
+    let critical = false, unclear = false, ask = false, noted = false, open = false, any = false, edited = false;
     for (let m = first; m <= last; m++) {
       // (a bar nothing is said of has its column's state worked out once, here)
       let b = said.get(m);
       if (!b && f) said.set(m, b = { state: columnState(f, m), critical: false, ask: false, noted: false });
       const state = b ? b.state : null;
       if (state !== null) { any = true; if (state === "wrong") critical = true; else if (state === "unclear") unclear = true; else if (state === "open") open = true; }
-      if (b) { critical ||= b.critical; ask ||= b.ask; noted ||= b.noted; }
+      if (b) { critical ||= b.critical; ask ||= b.ask; noted ||= b.noted; edited ||= !!b.edited; }
     }
     const tone: Tone = critical ? "critical" : unclear ? "unclear" : ask ? "doubt" : any && !open ? "good" : null;
-    return { tone, noted };
+    return { tone, noted, corrected: tone === "good" && edited };
   }
   /** A tap on a bar of the reading: that bar, of the part whose staff it fell
    *  on; with Shift (or "Up to…" pressed) the selection up to it; where a
@@ -707,22 +711,35 @@
     if (top < 0) box.scrollTop += top; else if (bottom > box.clientHeight) box.scrollTop += Math.min(top, bottom - box.clientHeight);
   }
 
-  // "Correct": Edit's tools in Check's room, on the desk's page, the original
-  // and the sidebar kept.  "Correct this bar": the same, at that doubt or bar.
+  // Correcting: Edit's tools in Check's room, on the desk's page, the
+  // original and the sidebar kept, at the doubt or bar said to be wrong.
   function setEditing(on: boolean) {
     if (on === checkEditing) return;
     if (on) { toDesk(); checkEditing = true; }
     else { fromDesk("check"); checkEditing = false; if (pieceId) void editing.flush(pieceId); }
   }
-  function fix(d: Doubt | null) {
-    const b = checking?.bar;
+  /** "Correct it now", or "Correct from reading N" (that reading put in first). */
+  async function fix(d: Doubt | null, from: Choice | null = null) {
+    const c = checking;
+    if (!c || !(await c.startCorrecting(d, from))) return;
+    const b = c.correcting?.bar ?? null;
     setEditing(true);
-    void tick().then(() => {
-      if (d) return surface?.toDoubt(String(d.index));
-      const m = b ? draftIndex(origins, b.measure) : null, p = Math.max(0, checking?.feedback?.bars.findIndex((x) => x.part === b?.part) ?? 0);
-      if (m !== null) return surface?.jumpTo(p, m);
-    });
+    await tick();
+    if (d) return surface?.toDoubt(String(d.index));
+    const m = b ? draftIndex(origins, b.measure) : null, p = Math.max(0, c.feedback?.bars.findIndex((x) => x.part === b?.part) ?? 0);
+    if (m !== null) return surface?.jumpTo(p, m);
   }
+  /** "Done": the edits sent and their version followed, then the bar said to match the original. */
+  async function doneCorrecting() {
+    const c = checking, id = pieceId;
+    if (!c) return;
+    setEditing(false);
+    if (id) { await editing.flush(id); await editing.saves.get(id)?.flush(); }
+    await tick();
+    if (entry?.versionId && entry.versionId !== c.versionId) c.follow(entry.versionId);
+    await c.doneCorrecting();
+  }
+  function stopCorrecting() { checking?.stopCorrecting(); setEditing(false); }
   /** The bar selected, in a few words, for the sidebar folded to one line. */
   const named = $derived.by(() => {
     const c = checking, b = c?.bar;
@@ -768,13 +785,9 @@
     <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={edit.sub || said || readingLine} {mode} {modes} {onmode} {onback} tools={edit.tools} more={piece ? more : undefined} />
   {/if}
 {/snippet}
-{#snippet checkTools()}
-  <button class="vbtn correct" class:on={checkEditing} aria-pressed={checkEditing} onclick={() => setEditing(!checkEditing)} data-check-editing
-    title={checkEditing ? "Stop correcting: the reading is saved by itself." : "Correct the reading here. The original is a press away, under Original."}><FileMusic size={20} strokeWidth={1.75} /><span>Correct</span></button>
-{/snippet}
 {#snippet checkBar()}
   <PieceBar title={entry?.title ?? piece?.title ?? ""} sub={said || readingLine || (line === "Saved" ? (checking ? `${checking.left} to answer` : "") : line)} {mode} {modes} {onmode} {onback}
-    tools={checkTools} more={piece ? more : undefined} />
+    more={piece ? more : undefined} />
 {/snippet}
 {#snippet original()}
   {#if scanUrl}<img src={scanUrl} alt={`The original, page ${scanPage}`} draggable="false" />{/if}
@@ -792,8 +805,9 @@
 {#snippet sidebar()}
   {#if checking}
     <CheckSidebar {checking} active={mode === "check"} editing={editingInCheck} {session} bar={editedBar} scanUrl={scanUrl} {scanPage} place={barPlace}
-      offline={line.startsWith("Not sent yet")} {pin} onunpin={() => (pin = null)} onfix={fix} onhistory={() => (historyOpen = true)}
-      onoriginal={() => layoutEl?.toOriginal()} />
+      pictureOf={(page) => shownCheck?.scans.page(page) ?? Promise.reject(new Error("No original."))}
+      offline={line.startsWith("Not sent yet")} {pin} onunpin={() => (pin = null)} onfix={(d, from) => void fix(d, from)}
+      ondone={() => void doneCorrecting()} onstop={stopCorrecting} onhistory={() => (historyOpen = true)} />
   {/if}
 {/snippet}
 

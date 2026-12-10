@@ -167,6 +167,31 @@ def offered(doubt: dict) -> str | None:
     return None
 
 
+# Doubts about words, not the notes of a bar: another reading of the bar's
+# notes is no answer to them.
+_ABOUT_WORDS = {"instrument", "text", "staff-text", "front-matter", "rehearsal-marks",
+                "one-instrument"}
+
+
+def other_reading(doubt: dict) -> bool:
+    """Whether the first engine's own other reading of the doubt's bar may be
+    offered beside it as a reading to choose (`choices` shows it only where
+    that reading has the bar otherwise): an open doubt about the notes of one
+    bar that offers nothing of its own.  The owner, 2026-12-10, on a rest the
+    two readings counted differently: "this should be an A or B reading
+    selection, not a yes no, as the two readings don't agree"."""
+    return (doubt.get("measure") is not None and bool(doubt.get("part"))
+            and not doubt.get("resolved") and doubt.get("kind") not in _ABOUT_WORDS
+            and offered(doubt) is None)
+
+
+def chosen_offer(doubt: dict, asked: str | None) -> str | None:
+    """What a take asks for: the doubt's own offer, else the other reading of
+    its bar where the person chose that card (`other_reading`)."""
+    return offered(doubt) or ("second-reading-bar" if asked == "second-reading-bar"
+                              and other_reading(doubt) else None)
+
+
 def _repeated(doubt: dict) -> str | None:
     """The number of the bar an unread sign's doubt offers to repeat."""
     found = next((m for m in map(_REPEAT.match, doubt.get("suggestions") or []) if m), None)

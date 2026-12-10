@@ -197,6 +197,34 @@ describe("choices waiting or refused", () => {
 });
 
 describe("answers", () => {
+  it("\"Reading is wrong\" stays on the doubt, to correct it; \"Reading is correct\" goes on to the next", async () => {
+    // The owner, 2026-12-10: "When marking a bar wrong it should not immediately
+    // move to the next doubt, it should let the user do the correct if they want".
+    const c = checking();
+    await c.pick(byIndex(c, 1));
+    c.answer(byIndex(c, 1), "wrong");
+    await Promise.resolve();
+    expect(c.selected).toBe(1);
+    c.answer(byIndex(c, 1), "suggestion");
+    await Promise.resolve();
+    expect(c.selected).toBe(1);
+    c.answer(byIndex(c, 1), "right");
+    await Promise.resolve();
+    expect(c.selected).toBe(2);
+  });
+
+  it("a card of the other reading is taken naming it, and correcting from it stays on the doubt", async () => {
+    const takes: unknown[][] = [];
+    const auto = { ...fakeAutosaveOf(), take: (...a: unknown[]) => { takes.push(a); return Promise.resolve("v5"); } };
+    const c = checking({ autosave: auto as unknown as ReturnType<typeof fakeAutosaveOf> });
+    await c.pick(byIndex(c, 1));
+    const card = { id: "second-reading-bar", label: "Second reading", doubt: 1, take: true, answer: "taken" as const, svg: "", note: "", differs: 1 };
+    expect(await c.startCorrecting(byIndex(c, 1), card)).toBe(true);
+    expect(takes[0][0]).toBe(1);
+    expect(takes[0][4]).toBe("second-reading-bar");
+    expect([c.selected, c.correcting]).toEqual([1, { doubt: 1, bar: { part: "P1", measure: 2, upTo: 2 } }]);
+  });
+
   it("answers go out in the order they were given", async () => {
     const c = checking();
     let release = () => {};
@@ -279,13 +307,6 @@ describe("several bars at once, and the three answers (2026-12-08)", () => {
     expect(c.bar).toEqual({ part: "P1", measure: 9, upTo: 9 });
   });
 
-  it("\"Up to…\" makes the next tap reach the selection, once", async () => {
-    const { c } = await loaded();
-    c.tapBar({ part: "P1", measure: 4, upTo: 4 });
-    c.extending = true;
-    c.tapBar({ part: "P1", measure: 8, upTo: 8 });
-    expect([c.bar, c.extending]).toEqual([{ part: "P1", measure: 4, upTo: 8, wide: true }, false]);
-  });
 
   it("\"Reading is correct\" on several bars marks every one and answers their open doubts", async () => {
     const { c } = await loaded();
@@ -331,6 +352,29 @@ describe("several bars at once, and the three answers (2026-12-08)", () => {
     expect([byIndex(c, 2).state, c.feedback!.remarks.length, c.barsState()]).toEqual(["corrected", 0, "corrected"]);
   });
 
+  it("\"Done\" after correcting says the bar corrected, settles its doubt and goes on", async () => {
+    // (bar 4 differs from the reading in the version the edits made: the refresh brings it)
+    const edited = { ...counted, changes: [{ part: "P1", staff: 1, old: 4, new: 4, old_number: "5", new_number: "5", what: ["notes"], was: "", now: "" }] } as PieceFeedback;
+    const { c } = await loaded();
+    await c.pick(byIndex(c, 2));
+    c.sayBars("wrong");
+    expect(await c.startCorrecting(byIndex(c, 2))).toBe(true);
+    const get = api.get.bind(api);
+    api.get = (async (path: string) => (path.endsWith("/feedback") ? { ...edited, remarks: c.feedback!.remarks } : get(path))) as typeof api.get;
+    await c.doneCorrecting();
+    expect([byIndex(c, 2).state, c.correcting, c.barsState({ part: "P1", measure: 4, upTo: 4 })]).toEqual(["corrected", null, "corrected"]);
+    expect(c.selected).not.toBe(2);
+  });
+
+  it("\"Done\" with nothing changed says the bar right", async () => {
+    const { c } = await loaded();
+    await c.pick(byIndex(c, 2));
+    c.sayBars("wrong");
+    await c.startCorrecting(byIndex(c, 2));
+    await c.doneCorrecting();
+    expect([byIndex(c, 2).state, c.barsState({ part: "P1", measure: 4, upTo: 4 })]).toEqual(["right", "right"]);
+  });
+
   it("a bar nobody changed is not corrected", async () => {
     const { c } = await loaded();
     c.tapBar({ part: "P1", measure: 4, upTo: 4 });
@@ -349,7 +393,7 @@ describe("a text with no bar, written at the bar tapped", () => {
     expect(c.writing).toEqual({ doubt: 9, text: "Xyloph." });
     c.tapBar({ part: "P1", measure: 7, upTo: 7 });
     await c.idle();
-    expect(takes).toEqual([[9, undefined, { part: "P1", measure: 7 }, { part: "P1", measure: 7, text: "Xyloph." }]]);
+    expect(takes).toEqual([[9, undefined, { part: "P1", measure: 7 }, { part: "P1", measure: 7, text: "Xyloph." }, undefined]]);
     // the tap wrote, it did not select bar 7; on to the next doubt, as after any choice
     expect([c.writing, c.bar?.measure, byIndex(c, 9).state, c.done.at(-1)?.kind]).toEqual([null, 2, "taken", "take"]);
   });
