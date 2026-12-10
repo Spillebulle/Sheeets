@@ -405,6 +405,22 @@ def test_the_bar_cut_off_a_rest_is_one_the_first_engines_reading_has_no_bar_for(
     assert part.findall("measure")[6].get("id").startswith(witness.PUT_IN)
 
 
+def test_the_drawing_takes_a_bar_reconcile_cut_off_a_rest_as_already_cut():
+    """The drawing sees two printed bars over the reading's one (the rest and
+    the bar after it) and, finding its notes could not be given to them,
+    said "the reading holds them as one ... not cut" on bk-160 in round s8,
+    of a bar that had been cut.  It now finds the bar after the rest's own
+    measures and takes it for the second printed bar."""
+    from sheeets.drawn_bars import _cut_by_reconcile
+    from sheeets.reconcile import reconcile
+
+    tree = _system_with_a_rest_run_into_notes()
+    reconcile(tree, [_run_fact()], {(0, 0): 7}, 0, pad=False)
+    measures = tree.getroot().find("part").findall("measure")
+    assert _cut_by_reconcile(measures, 3) is measures[6]
+    assert _cut_by_reconcile(measures, 2) is None
+
+
 def test_only_the_rest_cut_out_is_given_its_count_and_the_others_are_left_to_their_signs():
     """The rests' places come from the first engine's detections, which can
     miss a barline elsewhere in the line than its file did: on bk-057 (round

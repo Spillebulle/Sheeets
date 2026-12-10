@@ -17125,8 +17125,11 @@ pieces with the readings unchanged).
   to 6 and 4 put the missing bar back as a longer rest, so the bars after it
   lined up. Now the count is refused, the rest is written as one bar, and
   the bars after it are 5 and 3 low until a person looks: the refusal is in
-  the doubts. Writing the count as read where the sum is refused would
-  leave them one bar low instead; that is a separate change, not measured.
+  the doubts. Measured in round s8 (below): where the sum is refused and
+  the rest's bar is a plain bar of rest, `rest_counts` already writes the
+  count as read; it was lost only where the rest shares its bar with the
+  next bar's notes, and there the bar is now cut in two and the count
+  written, so the bars after it are numbered right.
 - The 56 real finding scans against the same pieces read with b5eed51:
   crashed 0, pages failed 0, missing-bars doubts 59 = 59, bar-count 61 = 61,
   bars short of the printed numbers 638 = 638. Counts changed on ten
