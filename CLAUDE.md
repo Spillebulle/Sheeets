@@ -729,6 +729,18 @@ touched only with their OK.
   `node tools/doubts-walk.mjs <url> <token-file> <piece>` (in `app/`, on a
   **copy** of a two-engine piece: it answers doubts) and look at
   `tools/shots-doubts.mjs`'s pictures at all four sizes.
+- **Check's sidebar, as the owner arranged it on 2026-12-10**: the original
+  always above the readings (left of them where the sidebar is wide and low,
+  the tablet upright, so every answer stays in sight); a whole page shown in
+  the sidebar where no closer place is known; any open doubt about one bar's
+  notes offers the first engine's other reading as card 2 where it differs
+  (`offers.other_reading`, the take names the card in `offer`). "Reading is
+  wrong" never moves on; correcting starts from it ("Correct from reading N"
+  takes that reading first) and ends with "Done, it matches", which says the
+  bar corrected (right where nothing changed) and moves on. "C, I have
+  corrected the reading" stays for edits made outside Check. No "Correct"
+  switch and no "Up to…": a bar held on a touch screen reaches the selection
+  (`lib/hold.ts`). A corrected bar is green with `FileMusic` in its corner.
 - **Every doubt shows what it is about, and says it in words** (the owner,
   2026-12-04: "always show the relevant part", "I can't figure out what it's
   actually doubting"). `server/evidence.py` finds the place (words quoted, the
