@@ -1241,6 +1241,94 @@ def make_multi_rest(tree: ET.ElementTree, index: int, count: int) -> int:
     return count - 1
 
 
+# What may stand in a bar before its whole-bar rest, and after the notes run
+# into it from the bar after.
+_BEFORE_REST = {"print", "attributes", "direction", "barline"}
+_AFTER_NOTES = {"note", "direction", "barline"}
+
+
+def rest_run_into_notes(measure: ET.Element) -> int | None:
+    """Where a whole-bar rest and the first notes of the bar after it share
+    one measure, the position (among the measure's children) of the
+    `<backup>` between them; None otherwise.
+
+    The first engine writes a multi-bar rest it ran into the next bar this
+    way when it misses the barline between them: the whole-bar rest, then a
+    `<backup>` over the end of the bar and the notes it read of the next bar,
+    as many as that backup holds.  Seen on five pieces (2026-12-10; `NOTES.md`,
+    "The scan campaign, round s8"), and in each the notes were the first of
+    the printed bar after the rest.  Only that shape: the rest the measure's
+    first note, nothing but notes and words after the backup, all in the
+    rest's voice, adding up to the backup and to less than the bar."""
+    children = list(measure)
+    notes = [k for k, child in enumerate(children) if child.tag == "note"]
+    if len(notes) < 2:
+        return None
+    first = children[notes[0]]
+    rest = first.find("rest")
+    if rest is None or rest.get("measure") != "yes" or first.find("chord") is not None:
+        return None
+    if any(child.tag not in _BEFORE_REST for child in children[:notes[0]]):
+        return None
+    back = notes[0] + 1
+    while back < len(children) and children[back].tag == "direction":
+        back += 1
+    if back >= len(children) or children[back].tag != "backup":
+        return None
+    try:
+        whole = int((first.findtext("duration") or "").strip())
+        over = int((children[back].findtext("duration") or "").strip())
+    except ValueError:
+        return None
+    after = children[back + 1:]
+    if not 0 < over < whole or any(child.tag not in _AFTER_NOTES for child in after) \
+            or any(child.tag == "barline" and child.get("location") == "left" for child in after):
+        return None
+    voice = first.findtext("voice")
+    held = 0
+    for child in after:
+        if child.tag != "note":
+            continue
+        if child.findtext("voice") != voice or child.find("grace") is not None:
+            return None
+        if child.find("chord") is None:
+            try:
+                held += int((child.findtext("duration") or "").strip())
+            except ValueError:
+                return None
+    return back if held == over else None
+
+
+def cut_rest_from_notes(tree: ET.ElementTree, index: int) -> ET.Element | None:
+    """Cut a measure that `rest_run_into_notes` describes into two: the bar
+    of rest, keeping what stands before its rest, and after it a measure of
+    the notes and words that followed the backup, from its start.  Returns
+    the new measure, or None where the measure is not of that shape.
+
+    No note is made, dropped or changed: the notes move to the start of the
+    bar they were read from.  What the reading lost of that bar is still
+    lost, so it does not add up, and the caller says so."""
+    part = tree.getroot().find("part")
+    if part is None:
+        return None
+    measures = part.findall("measure")
+    if not 0 <= index < len(measures):
+        return None
+    measure = measures[index]
+    back = rest_run_into_notes(measure)
+    if back is None:
+        return None
+    children = list(measure)
+    fresh = ET.Element("measure", {"number": measure.get("number", "")})
+    for child in children[back:]:
+        measure.remove(child)
+        if child.tag != "backup":
+            fresh.append(child)
+    part.insert(list(part).index(measure) + 1, fresh)
+    _renumber(part)
+    return fresh
+
+
 def _divisions_before(part: ET.Element, index: int) -> int:
     """A whole bar's worth of divisions, as the part has said so far."""
     divisions, beats, beat_type = 0, 4, 4

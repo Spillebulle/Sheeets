@@ -80,10 +80,45 @@ def _fit_counts(read: list[int | None], target: int) -> tuple[list[int] | None, 
                   f"where the bar numbers want {target}")
 
 
+def _run_together(tree, printed: list, fact, want: int) -> list[int]:
+    """The written bars of a system (indexes into `printed`) that hold a
+    multi-bar rest run into the bar after it, where that is exactly why the
+    counts read do not add up; [] otherwise.
+
+    The first engine misses the barline after a multi-bar rest now and then
+    and writes the rest and the next bar's first notes as one measure
+    (`score_xml.rest_run_into_notes`).  The system is then a bar short, the
+    printed bar numbers want one bar more than the counts read give, and the
+    sum refuses a count that is right.  Until 2026-12-10 the count was
+    "corrected" to one more, which hid the lost bar inside the rest and wrote
+    the rest over that bar's notes; since round s2 the count was refused, the
+    rest stayed one bar and every bar after it was numbered the whole count
+    too low.  On every set read in round s8 (`NOTES.md`, "The scan campaign,
+    round s8"), five refused sums were one bar short and each was this: the
+    page prints the count read (3, 5, 7, 14 and 3, each looked at), and the
+    bar of the rest held the next bar's first notes.  No refused sum that was
+    short for another reason had such a bar.
+
+    So: every count read (none unread), the shortfall exactly the number of
+    such bars, and each of them a bar the page's rests are counted in."""
+    if not fact.rests or any(count is None for count in fact.rests):
+        return []
+    part = tree.getroot().find("part")
+    if part is None:
+        return []
+    measures = part.findall("measure")
+    short = want - len(printed) + len(fact.rests) - sum(int(c) for c in fact.rests)
+    run = sorted(bar for bar in set(fact.rest_bars)
+                 if 0 <= bar < len(printed) and printed[bar][1] is None
+                 and score_xml.rest_run_into_notes(measures[printed[bar][0]]) is not None)
+    return run if run and short == len(run) else []
+
+
 def reconcile(tree, facts, wanted, page_index: int,
               shaky: set[int] | None = None,
               used: list | None = None,
-              pad: bool = True) -> list[str]:
+              pad: bool = True,
+              cut: list | None = None) -> list[str]:
     """Make the recognised bars agree with the numbers printed on the page.
 
     An engine reads a multi-measure rest by reading the number over it, and
@@ -114,6 +149,11 @@ def reconcile(tree, facts, wanted, page_index: int,
     (`transcribe`, whose file is the reading as it is): a rest's count is
     still set to what the page prints, which is a reading of the page, but
     where bars are simply missing the shortfall is reported and left.
+
+    `cut` collects, for each bar where a rest the reading ran into the bar
+    after it was cut out again (`_run_together`), (the rest's measure, the
+    new measure of notes after it, the rest's count, which system), so the
+    caller can say each at its bar.
     """
     shaky = shaky if shaky is not None else set()
     if used is not None:
@@ -176,6 +216,31 @@ def reconcile(tree, facts, wanted, page_index: int,
             grew[position] += _pad(tree, span, want, where, notes, pad)
             continue
         counts, note = _fit_counts(fact.rests, want - len(printed) + len(fact.rests))
+        rest_bars = list(fact.rest_bars)
+        run = _run_together(tree, printed, fact, want) if counts is None else []
+        if run:
+            # The counts as read leave the system exactly as many bars short
+            # as it has rests run into the bar after them: those bars are
+            # the shortfall, and they are cut out again (`_run_together`).
+            for bar in reversed(run):
+                rest_measure = tree.getroot().find("part").findall("measure")[printed[bar][0]]
+                fresh = score_xml.cut_rest_from_notes(tree, printed[bar][0])
+                grew[position] += 1
+                if cut is not None:
+                    cut.append((rest_measure, fresh,
+                                int(fact.rests[fact.rest_bars.index(bar)]), where))
+            printed = score_xml.written_bars(tree, (span[0], span[1] + len(run)))
+            rest_bars = [b + sum(1 for r in run if r < b) for b in fact.rest_bars]
+            counts = [int(c) for c in fact.rests]
+            ran = ", ".join(f"bar {bar + 1 + k}" for k, bar in enumerate(run))
+            notes.append(
+                f"{where}: the multi-bar rests {counts} as the original prints them leave "
+                f"the system {len(run)} bar(s) short of the {want} the bar numbers want, "
+                f"and {ran} held a rest and, after it, the first notes of the bar after: "
+                f"the reading ran the rest into that bar.  Cut in two where the barline is "
+                f"missing; the rest has the count the original prints and the notes are a "
+                f"bar of their own, from its start.  What the reading lost of that bar is "
+                f"not there: check it against the original")
         if counts is None:
             notes.append(f"{where}: the original says {want} bar(s) and "
                          f"{span[1] - span[0]} were read, but {note}")
@@ -184,7 +249,7 @@ def reconcile(tree, facts, wanted, page_index: int,
             continue
         if note:
             notes.append(f"{where}: {note}")
-        by_bar = dict(zip(fact.rest_bars, counts))
+        by_bar = dict(zip(rest_bars, counts))
         for bar in reversed(range(len(printed))):
             index, was = printed[bar]
             now = by_bar.get(bar)

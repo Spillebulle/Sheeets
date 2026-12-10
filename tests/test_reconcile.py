@@ -296,3 +296,129 @@ def test_bars_nobody_read_are_put_in_for_a_part_and_only_reported_for_a_transcri
     assert len(as_read.getroot().find("part").findall("measure")) == 5
     assert any("3 bar(s) the original has" in line and "nothing was put in" in line
                for line in lines)
+
+
+def _system_with_a_rest_run_into_notes(notes_after: int = 2, unit: int = 420):
+    """Three bars of a percussion part as the first engine wrote them, and
+    the rest of 3 the page prints after them run into the next bar: the
+    whole-bar rest, a `<backup>` over the end of the bar, and that bar's
+    first notes (an eighth rest and an eighth), as it wrote one on
+    2026-12-10."""
+    import xml.etree.ElementTree as ET
+
+    root = ET.Element("score-partwise")
+    part = ET.SubElement(root, "part")
+    for n in range(3):
+        measure = ET.SubElement(part, "measure", {"number": str(n + 1)})
+        if n == 0:
+            ET.SubElement(measure, "print").set("new-system", "yes")
+            attributes = ET.SubElement(measure, "attributes")
+            ET.SubElement(attributes, "divisions").text = str(unit)
+            time = ET.SubElement(attributes, "time")
+            ET.SubElement(time, "beats").text = "2"
+            ET.SubElement(time, "beat-type").text = "4"
+        note = ET.SubElement(measure, "note")
+        ET.SubElement(ET.SubElement(note, "pitch"), "step").text = "C"
+        ET.SubElement(note, "duration").text = str(2 * unit)
+        ET.SubElement(note, "voice").text = "1"
+    merged = ET.SubElement(part, "measure", {"number": "4"})
+    words = ET.SubElement(merged, "direction")
+    ET.SubElement(ET.SubElement(words, "direction-type"), "words").text = "Broad"
+    rest = ET.SubElement(merged, "note")
+    ET.SubElement(rest, "rest").set("measure", "yes")
+    ET.SubElement(rest, "duration").text = str(2 * unit)
+    ET.SubElement(rest, "voice").text = "1"
+    backup = ET.SubElement(merged, "backup")
+    ET.SubElement(backup, "duration").text = str(notes_after * unit // 2)
+    dynamic = ET.SubElement(merged, "direction")
+    ET.SubElement(ET.SubElement(dynamic, "direction-type"), "dynamics")
+    for k in range(notes_after):
+        note = ET.SubElement(merged, "note")
+        if k == 0:
+            ET.SubElement(note, "rest")
+        else:
+            ET.SubElement(ET.SubElement(note, "pitch"), "step").text = "F"
+        ET.SubElement(note, "duration").text = str(unit // 2)
+        ET.SubElement(note, "voice").text = "1"
+    return ET.ElementTree(root)
+
+
+def _written(tree):
+    part = tree.getroot().find("part")
+    return [(m.findtext("attributes/measure-style/multiple-rest") or "",
+             ["R" if n.find("rest") is not None else n.findtext("pitch/step")
+              for n in m.findall("note")])
+            for m in part.findall("measure")]
+
+
+def _run_fact(rests=(3,)):
+    from sheeets.barnum import SystemFacts
+
+    return SystemFacts(page_index=0, system_index=0, number=562, rests=list(rests),
+                       rest_bars=[3], written=4)
+
+
+def test_a_rest_run_into_the_bar_after_it_is_cut_out_and_given_the_count_printed():
+    """Seen on five pieces in scan round s8 (2026-12-10), drawn and as
+    pictures: the first engine missed the barline after a multi-bar rest and
+    wrote the rest and the next bar's first notes as one bar, so the system
+    was a bar short and the printed bar numbers wanted one bar more than the
+    count read (3, 5, 7, 14 and 3, each the number the page prints).  Round
+    s2 refused the count and left the rest one bar, every later bar the whole
+    count too low; the old correction made it 4 and wrote the rest over the
+    notes.  The bar numbers want 7 here: three bars, a rest of 3, the bar."""
+    from sheeets.reconcile import reconcile
+
+    tree = _system_with_a_rest_run_into_notes()
+    cut: list = []
+    lines = reconcile(tree, [_run_fact()], {(0, 0): 7}, 0, pad=False, cut=cut)
+    bars = _written(tree)
+    assert [count for count, _ in bars[:7]] == ["", "", "", "3", "", "", ""]
+    assert bars[3][1] == ["R"]                     # the rest bar keeps the rest alone
+    assert bars[6][1] == ["R", "F"]                # the notes are a bar of their own
+    assert len(bars) == 7
+    assert any("ran the rest into that bar" in line for line in lines)
+    assert not any("nothing was put in" in line for line in lines)
+    part = tree.getroot().find("part").findall("measure")
+    rest, fresh, count, _where = cut[0]
+    assert count == 3 and rest is part[3] and fresh is part[6]
+    assert fresh.find("direction/direction-type/dynamics") is not None   # its dynamic went with it
+    assert rest.find("direction/direction-type/words").text == "Broad"   # the rest's words stayed
+    assert fresh.find("backup") is None
+
+
+def test_a_rest_run_into_notes_is_not_cut_where_it_does_not_explain_the_shortfall():
+    """The cut is the shortfall only where the numbers want exactly one bar
+    more per such bar.  Two bars short is something else (bk-101's rests of
+    7 and 12 in round s8, with no bar run together), and the count stays
+    refused and said."""
+    from sheeets.reconcile import reconcile
+
+    tree = _system_with_a_rest_run_into_notes()
+    lines = reconcile(tree, [_run_fact()], {(0, 0): 8}, 0, pad=False)
+    assert len(tree.getroot().find("part").findall("measure")) == 4
+    assert any("add up to 3 where the bar numbers want 5" in line for line in lines)
+
+
+def test_an_unread_count_is_not_a_reason_to_cut_a_bar():
+    """A bar run into the rest is cut only where every count was read: no
+    such rest with its count unread was seen, so nothing says what solving
+    for it would give."""
+    from sheeets import score_xml
+    from sheeets.reconcile import _run_together
+
+    tree = _system_with_a_rest_run_into_notes()
+    printed = score_xml.written_bars(tree, (0, 4))
+    assert _run_together(tree, printed, _run_fact([None]), 7) == []
+
+
+def test_notes_as_long_as_the_bar_beside_a_whole_bar_rest_are_not_a_rest_run_into_notes():
+    """The shape seen was a backup over the end of the bar only: notes as
+    long as the bar beside a whole-bar rest are another voice or another
+    fault, and are left to the doubts that say so."""
+    from sheeets import score_xml
+
+    full = _system_with_a_rest_run_into_notes(notes_after=4)
+    short = _system_with_a_rest_run_into_notes(notes_after=2)
+    assert score_xml.rest_run_into_notes(full.getroot().find("part").findall("measure")[3]) is None
+    assert score_xml.rest_run_into_notes(short.getroot().find("part").findall("measure")[3]) == 2

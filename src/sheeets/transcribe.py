@@ -1435,6 +1435,7 @@ def transcribe(
     # way, before the readings are compared — so that a multi-bar rest whose
     # count one reading got and another did not is not a disagreement about
     # the music.
+    cut_doubts: dict[int, list[Doubt]] = {}    # bars a rest was cut out of, by page
     if page_numbers and resolve:
         # Where the pages were read with a staff drawn round their one-line
         # stretches, the staves are counted on the page as drawn: the staff
@@ -1455,18 +1456,20 @@ def transcribe(
                 for rank, (_label, tree) in enumerate(ranked[index]):
                     shaky: set[int] = set()
                     used: list = []
+                    cut: list = []
                     try:
                         # pad=False: a rest's count corrected from the
                         # page is a reading; bars nobody read are not, and
                         # under "as is" they are a suggestion, not a change.
                         lines = reconcile_mod.reconcile(tree, facts, wanted, index,
-                                                        shaky, used, pad=False)
+                                                        shaky, used, pad=False, cut=cut)
                     except Exception as exc:
                         lines = []
                         shaky.add(-1)
                         warnings.append(f"page {index + 1}: the printed bar numbers "
                                         f"could not be applied: {_brief(exc)}")
                     if rank == 0:
+                        cut_doubts[index] = _cut_doubts(tree, cut, index)
                         _place_letters(tree, letters.get(index), shaky, used,
                                        index, doubts, say)
                         for line in lines:
@@ -1479,7 +1482,8 @@ def transcribe(
                             say(line)
 
     main_pages: list[tuple[int, ET.ElementTree]] = []
-    page_doubts: dict[int, list[Doubt]] = {}
+    page_doubts: dict[int, list[Doubt]] = {index: list(found)
+                                           for index, found in cut_doubts.items() if found}
     compared = agreed = 0
     for index in indices:
         if not ranked[index]:
@@ -1713,6 +1717,53 @@ class _StretchesDrawn:
         except Exception:
             return page
         return page if drawn is page.array else _replace(page, array=drawn)
+
+
+AS_PRINTED = "written-as-printed"     # `frame.KIND`, not imported: frame imports later stages
+CUT_RESOLVED = "rest count written in, cut from the bar after"
+
+
+def _cut_doubts(tree: ET.ElementTree, cut: list, page_index: int) -> list[Doubt]:
+    """What `reconcile` said in one line about a rest cut out of the bar the
+    reading ran it into, said again at each bar: the rest, with the count the
+    original prints (resolved), and the bar of notes after it, which holds
+    only what the reading had of it (open where it does not fill the rest's
+    bar).  Their `measure` is an index into this page's tree."""
+    part = tree.getroot().find("part")
+    if part is None or not cut:
+        return []
+    measures = part.findall("measure")
+    out: list[Doubt] = []
+    for rest, fresh, count, where in cut:
+        if rest not in measures or fresh not in measures:
+            continue
+        at, after = measures.index(rest), measures.index(fresh)
+        out.append(Doubt(
+            AS_PRINTED,
+            f"a rest of {count} bars ({where}): the original prints one bar with {count} over "
+            f"it, and the reading ran it into the bar after, the rest and that bar's first notes "
+            f"in one bar.  The bar numbers the original prints want exactly one bar more than "
+            f"the counts read give, so it was cut in two where the barline is missing and the "
+            f"rest written with its count",
+            page=page_index + 1, measure=at,
+            suggestions=["one bar holding the rest and the notes after it, as the reading had it"],
+            resolved=CUT_RESOLVED))
+        played = [n for n in fresh.findall("note") if n.find("chord") is None]
+        held = sum(int((n.findtext("duration") or "0").strip() or 0) for n in played)
+        whole = next((int((n.findtext("duration") or "0").strip() or 0)
+                      for n in rest.findall("note") if n.find("rest") is not None), 0)
+        full = bool(whole) and held >= whole
+        out.append(Doubt(
+            BAR_COUNT,
+            f"this bar's notes were read in the bar of the rest before it ({where}), and are "
+            f"put here from the start of the bar"
+            + ("" if full else
+               "; they do not fill it, so the reading lost the rest of what the original "
+               "prints in this bar"),
+            page=page_index + 1, measure=after,
+            suggestions=[] if full else ["enter the notes of this bar from the original"],
+            resolved="the notes fill the bar" if full else ""))
+    return out
 
 
 def _page_evidence(src, indices: list[int], dpi: float,
