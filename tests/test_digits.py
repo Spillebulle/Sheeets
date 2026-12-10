@@ -172,3 +172,19 @@ def test_digits_over_a_sign_that_cannot_be_vouched_for_stop_the_search(monkeypat
     monkeypatch.setattr(barnum, "count_digits", lambda *a, **k: next(answers))
     gray = np.full((200, 300), 255, np.uint8)
     assert rest_counts.count_over(gray, (60, 100, 140, 110), 60.0, 10.0) is None
+
+
+def test_a_number_in_a_frame_over_a_rest_is_not_its_count(monkeypatch):
+    """A bar number printed in an oval over a rest of 4 was written as a
+    rest of 140 bars.  A frame close round the digits makes them a mark."""
+    page = np.full((140, 200), 255, np.uint8)
+    number = _number("Leland", "14")
+    page[40:40 + number.shape[0], 60:60 + number.shape[1]] = number
+    box = _box(page)
+    _stub(monkeypatch, "14")
+    assert barnum.count_digits(page, box, 6) == "14"
+    x, y, w, h = box
+    page[y - 8:y - 6, x - 9:x + w + 9] = 0                  # the frame's top
+    page[y - 8:y + h + 8, x - 9:x - 7] = 0                  # and sides
+    page[y - 8:y + h + 8, x + w + 7:x + w + 9] = 0
+    assert barnum.count_digits(page, box, 6) is None

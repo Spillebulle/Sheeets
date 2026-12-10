@@ -235,6 +235,8 @@ def count_digits(image: np.ndarray, box: tuple[int, int, int, int], pad: int) ->
     seen = digits.read(_only_what_is_inside(inside, THRESHOLD_FOR_EDGES), THRESHOLD_FOR_EDGES)
     shape = "".join(str(d.digit) for d in seen)
     digit_like = bool(seen) and all(d.score >= AGREE for d in seen)
+    if digit_like and _framed(image, box, 2 * pad):
+        return None
     if seen and _one_number(seen):
         if text == shape and digit_like:
             return text
@@ -244,6 +246,19 @@ def count_digits(image: np.ndarray, box: tuple[int, int, int, int], pad: int) ->
     # made digits of does not (a count printed under "poco piu" was found
     # only past the words).
     return None if text and digit_like else ""
+
+
+def _framed(image: np.ndarray, box: tuple[int, int, int, int], reach: int) -> bool:
+    """Whether ink stands close left of, right of and above the number: a
+    frame round it.  A number in a frame or an oval is a mark (a bar number,
+    a rehearsal number), not a rest's count: one in an oval over a rest of 4
+    was written as a rest of 140."""
+    x, y, w, h = box
+    ink = image < THRESHOLD_FOR_EDGES
+    left = ink[y:y + h, max(0, x - reach):max(0, x - 1)]
+    right = ink[y:y + h, x + w + 1:x + w + reach]
+    above = ink[max(0, y - reach):max(0, y - 1), x:x + w]
+    return all(part.size and part.any() for part in (left, right, above))
 
 
 def _one_number(seen) -> bool:
