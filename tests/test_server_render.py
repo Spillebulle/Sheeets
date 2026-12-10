@@ -737,3 +737,98 @@ def test_two_dynamics_verovio_set_on_one_another_are_left_alone(monkeypatch):
     with monkeypatch.context() as patched:
         _as_verovio_draws(patched)
         assert [_named_alike(p) for p in render.draw_pages(music)] == [_named_alike(p) for p in page]
+
+
+def _circled_bar():
+    """A percussion bar: a black head and circled crosses, stems up and down,
+    one in a chord beside a black head and one on a ledger line."""
+    def note(step, octave, head, stem, chord=False):
+        return (f"<note>{'<chord/>' if chord else ''}<unpitched><display-step>{step}</display-step>"
+                f"<display-octave>{octave}</display-octave></unpitched><duration>1</duration>"
+                f"<voice>1</voice><type>quarter</type><stem>{stem}</stem>"
+                + (f"<notehead>{head}</notehead>" if head else "") + "</note>")
+    notes = (note("F", 5, None, "up") + note("F", 5, "circle-x", "up") + note("C", 5, "circle-x", "down")
+             + note("F", 4, None, "up") + note("G", 5, "circle-x", "up", chord=True)
+             + note("A", 5, "circle-x", "up"))
+    return ("<score-partwise><part-list><score-part id='P1'><part-name/></score-part></part-list>"
+            "<part id='P1'><measure number='1'><attributes><divisions>1</divisions><time><beats>4</beats>"
+            "<beat-type>4</beat-type></time><clef><sign>percussion</sign></clef></attributes>"
+            f"{notes}</measure></part></score-partwise>")
+
+
+def _heads_and_stems(svg):
+    """Each head drawn: (glyph, left, right, y, the stem's left and right or None)."""
+    root = ET.fromstring(svg)
+    found = []
+    in_chords = {id(g) for c in root.iter(f"{_SVG_NS}g") if c.get("class") == "chord" for g in c}
+    for group in root.iter(f"{_SVG_NS}g"):
+        if group.get("class") not in ("note", "chord") or id(group) in in_chords:
+            continue
+        stem = next((g for g in group if g.get("class") == "stem"), None)
+        edges = None
+        if stem is not None:
+            path = stem.find(f"{_SVG_NS}path")
+            x = float(re.match(r"M(-?[\d.]+)", path.get("d")).group(1))
+            edges = (x - float(path.get("stroke-width")) / 2, x + float(path.get("stroke-width")) / 2)
+        notes = [group] if group.get("class") == "note" else [g for g in group if g.get("class") == "note"]
+        for note in notes:
+            for use in note.iter(f"{_SVG_NS}use"):
+                glyph = (use.get("{http://www.w3.org/1999/xlink}href") or use.get("href"))[1:5]
+                if glyph not in render._HEAD_WIDTH:
+                    continue
+                x, y, scale = (float(v) for v in render._PLACED.search(use.get("transform")).groups())
+                found.append((glyph, x, x + render._HEAD_WIDTH[glyph] * scale, y, edges))
+    return found
+
+
+def test_a_circled_cross_is_drawn_as_wide_as_a_black_head_and_still_meets_its_stem(monkeypatch):
+    """The owner, of a suspended-cymbal part: "Circle cross note heads look a
+    bit small.  Aren't they supposed to be the size of normal note heads,
+    just with a cross inside?"  Leipzig's noteheadCircleX (E0B3) is 249
+    units wide, a staff space; its black head (E0A4) 314, 1.26 spaces.
+    Drawn at a space of 180 the circle was 179 wide beside a head of 226.
+    Now it is 226, its right edge on an up-stem's right edge and its left
+    edge on a down-stem's left edge, as a black head's are."""
+    pytest.importorskip("verovio")
+    page = render.draw_pages(_circled_bar())[0]
+    heads = _heads_and_stems(page)
+    black = [right - left for glyph, left, right, _, _ in heads if glyph == "E0A4"]
+    circled = [h for h in heads if h[0] == "E0B3"]
+    assert len(circled) == 4 and black
+    for _, left, right, y, stem in circled:
+        assert abs((right - left) - black[0]) < 0.5, (left, right, black)
+        assert stem is not None
+        assert abs(right - stem[1]) < 0.5 or abs(left - stem[0]) < 0.5, (left, right, stem)
+    with monkeypatch.context() as patched:
+        patched.setattr(render, "circled_heads_full_size", lambda svg: svg)
+        before = [h for h in _heads_and_stems(render.draw_pages(_circled_bar())[0]) if h[0] == "E0B3"]
+    assert all(round(right - left) == 179 for _, left, right, _, _ in before)
+    assert [round(y) for *_, y, _ in before] == [round(y) for *_, y, _ in circled]   # nothing moved up or down
+
+
+def test_a_ledger_line_reaches_past_a_grown_circled_cross_as_far_as_before():
+    """An up-stem circle on a ledger line grows to the left; the ledger line
+    had reached 0.26 of a space past the small head on both sides, and still
+    does past the larger one, instead of stopping at its edge."""
+    pytest.importorskip("verovio")
+    page = render.draw_pages(_circled_bar())[0]
+    ledger = re.search(r'class="ledgerLines[^"]*">\s*<path d="M(-?[\d.]+) (-?[\d.]+) L(-?[\d.]+) ', page)
+    left, y, right = float(ledger.group(1)), float(ledger.group(2)), float(ledger.group(3))
+    (_, head_left, head_right, _, _), = [h for h in _heads_and_stems(page) if h[0] == "E0B3" and h[3] == y]
+    assert abs((head_left - left) - (right - head_right)) < 1
+    assert head_left - left > 0.2 * _SPACE
+
+
+def test_a_page_with_no_circled_cross_is_handed_back_as_it_came():
+    pytest.importorskip("verovio")
+    page = render.draw_pages(_circled_bar().replace("circle-x", "x"))[0]
+    assert render.circled_heads_full_size(page) is page
+
+
+def test_the_head_widths_written_into_render_are_leipzigs_own():
+    """A Verovio with another Leipzig is caught here, not on the page."""
+    verovio = pytest.importorskip("verovio")
+    import os
+    path = os.path.join(os.path.dirname(verovio.__file__), "data", "Leipzig.xml")
+    font = {g.get("c"): float(g.get("w")) for g in ET.parse(path).iter("g") if g.get("c") in render._HEAD_WIDTH}
+    assert font == render._HEAD_WIDTH

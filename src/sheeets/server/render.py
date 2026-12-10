@@ -23,7 +23,7 @@ from .. import edits, staff_text, streams
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
-LAYOUT = "16"         # 16: a hairpin begun after the dynamic at its start
+LAYOUT = "17"         # 17: a circled cross the width of a black head
 
 
 # ------------------------------------------------------ drawing in processes
@@ -1114,6 +1114,98 @@ def _after_its_dynamic(pin: dict, dynams: list[dict], pins: list[dict], staff_en
     return True
 
 
+# ------------------------------------------------- circled crosses, full size
+#
+# Leipzig's circled cross (noteheadCircleX, E0B3) is 249 units wide and high,
+# a staff space, where its black head (E0A4) is 314 wide: the circle drew at
+# 79% of a note's width, and the owner, holding a suspended-cymbal part,
+# asked why it was smaller than the other heads on the page (2026-12-10).  A
+# printed circled cross is the width of a normal head (Opus on that part;
+# Leland's is 325 to its black head's 325, Gootville's 360 to 316, Petaluma's
+# 344 to 334; only Bravura's, which Leipzig's copies, fits inside a space).
+# Verovio has no option for a head's size, and MusicXML none for this one, so
+# each circled cross is drawn larger where Verovio put it: grown to a black
+# head's width from the side its stem is on, so the stem still meets it (a
+# head left of its stem keeps its right edge, one right of it its left edge,
+# one with no stem its middle).  By pattern, like the hairpins: a page with
+# no circled cross is handed back as it came.
+
+_HEAD_WIDTH = {"E0A4": 314.0, "E0B3": 249.0}       # Leipzig.xml's w, in its units
+_CIRCLED = re.compile(r'(<use (?:xlink:)?href="#E0B3-[^"]*" transform=")translate\((-?[\d.]+),\s*(-?[\d.]+)\)'
+                      r'\s*scale\((-?[\d.]+),\s*(-?[\d.]+)\)"')
+_G_EDGE = re.compile(r'<g\b|</g>')
+_STEM = re.compile(r'class="stem">\s*<path d="M(-?[\d.]+) [-\d.]+ L\1 [-\d.]+"(?: stroke-width="([\d.]+)")?')
+
+
+def _closes(svg: str, start: int) -> int:
+    """Where the group opened at `start` ends."""
+    depth = 0
+    for edge in _G_EDGE.finditer(svg, start):
+        depth += 1 if edge.group() == "<g" else -1
+        if depth == 0:
+            return edge.end()
+    return len(svg)
+
+
+def _stem_of(svg: str, at: int) -> tuple[float, float] | None:
+    """The stem (x, thickness) of the note whose head is drawn at `at`, its
+    own or its chord's; None for a note with none."""
+    note = svg.rfind('class="note"', 0, at)
+    if note < 0:
+        return None
+    note = svg.rfind("<g", 0, note)
+    end = _closes(svg, note)
+    found = _STEM.search(svg, note, end)
+    if found is None:
+        chord = svg.rfind('class="chord"', 0, note)
+        chord = svg.rfind("<g", 0, chord) if chord >= 0 else -1
+        if chord >= 0 and _closes(svg, chord) > end:
+            found = _STEM.search(svg, chord, note)
+    return (float(found.group(1)), float(found.group(2) or 0)) if found else None
+
+
+_LEDGERS = re.compile(r'(<g class="ledgerLines[^"]*">)(.*?)</g>', re.S)
+_LEDGER = re.compile(r'<path d="M(-?[\d.]+) (-?[\d.]+) L(-?[\d.]+) \2"')
+
+
+def circled_heads_full_size(svg: str) -> str:
+    """Each circled cross drawn the width of a black head, against its stem,
+    and the ledger lines through it or between it and its staff reaching as
+    far past the larger head as they reached past the small one."""
+    if "#E0B3-" not in svg:
+        return svg
+    grow = _HEAD_WIDTH["E0A4"] / _HEAD_WIDTH["E0B3"]
+    grown: list[tuple[float, float, float, float, float, float]] = []
+
+    def larger(found: re.Match) -> str:
+        x, y, sx, sy = (float(found.group(n)) for n in range(2, 6))
+        small, large = _HEAD_WIDTH["E0B3"] * sx, _HEAD_WIDTH["E0A4"] * sx
+        was = x
+        stem = _stem_of(svg, found.start())
+        if stem is None:
+            x -= (large - small) / 2
+        elif x + small / 2 < stem[0]:
+            x = stem[0] + stem[1] / 2 - large
+        else:
+            x = stem[0] - stem[1] / 2
+        grown.append((was, was + small, x, x + large, y, 250 * sy))
+        return f'{found.group(1)}translate({x:g}, {y:g}) scale({sx * grow:g}, {sy * grow:g})"'
+
+    svg = _CIRCLED.sub(larger, svg)
+
+    def reaching(found: re.Match) -> str:
+        left, y, right = float(found.group(1)), float(found.group(2)), float(found.group(3))
+        for old_left, old_right, new_left, new_right, at, space in grown:
+            if left <= (old_left + old_right) / 2 <= right and abs(y - at) <= 5 * space:
+                past = max(0.0, min(old_left - left, right - old_right))
+                left, right = min(left, new_left - past), max(right, new_right + past)
+        return f'<path d="M{left:g} {found.group(2)} L{right:g} {found.group(2)}"'
+
+    if "ledgerLines" in svg:
+        svg = _LEDGERS.sub(lambda g: g.group(1) + _LEDGER.sub(reaching, g.group(2)) + "</g>", svg)
+    return svg
+
+
 def draw_pages(musicxml: str, page_width_px: int = 2100,
                page_height_px: int = 2970, options: dict | None = None,
                most: int | None = None) -> list[str]:
@@ -1194,7 +1286,7 @@ def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
             following = next((name for name in _BAR_ID.findall(music)
                               if made.getPageWithElement(name) == most + 1), None)
             drawn.append(f'<svg><g id="{following}"/></svg>' if following else made.renderToSVG(most + 1))
-        return [hairpins_after_dynamics(svg) for svg in drawn]
+        return [circled_heads_full_size(hairpins_after_dynamics(svg)) for svg in drawn]
 
     pages = render_all()
     fewer = without_lines_undrawn(made, music, pages)

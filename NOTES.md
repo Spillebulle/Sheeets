@@ -17730,3 +17730,46 @@ m5 (the s8 cut renumbers bars after it, which the scorer pairs by number).
 The held-out scanned pictures (`raster-heldout-scan`) were not read at
 the end of this campaign: their before-and-after totals are still owed.
 Not run for s7: four fleet cases and the engraved sets (its section).
+
+## A circled cross the width of a black head (2026-12-10)
+
+The owner, of a suspended-cymbal part: "Circle cross note heads look a bit
+small. Aren't they supposed to be the size of normal note heads, just with a
+cross inside?" On the scan the circled cross is a normal head's width.
+
+Verovio draws `<notehead>circle-x</notehead>` as SMuFL `noteheadCircleX`
+(U+E0B3) from Leipzig, the font every drawing here uses. Sizes from
+Verovio 6.4.1's `data/*.xml` (units of 1000 to the em, 250 to a staff space):
+
+| font | noteheadBlack (E0A4) w x h | noteheadCircleX (E0B3) w x h | circle / black width |
+|---|---|---|---|
+| Leipzig (drawn here) | 314 x 266 (1.26 x 1.06 sp) | 249 x 250 (1.00 x 1.00 sp) | 0.79 |
+| Bravura | 295 x 250 (1.18 x 1.00) | 249 x 250 (1.00 x 1.00) | 0.84 |
+| Leland | 325 x 265 | 325 x 325 | 1.00 |
+| Gootville | 316 x 270 | 360 x 360 | 1.14 |
+| Petaluma | 334 x 328 | 344 x 354 | 1.03 |
+
+So at a space of 180 units the circle was 179 wide beside black heads 226
+wide. SMuFL's description ("Circle X notehead") says nothing about size,
+and its larger circled heads (E0E8-E0EC, "...in large circle") are not in
+Verovio's fonts. Behind Bars was not checked (not to hand); the printed
+part, and three of the five SMuFL fonts, make the circle at least a black
+head's width. Bravura's, which Leipzig's follows, fits inside one space.
+
+Verovio has no option for one head's size, MusicXML has no larger circled
+cross, and a custom font (`fontAddCustom`) would rename the music font that
+`hairpins_after_dynamics` reads by name. So the drawing is changed after
+Verovio, by pattern (`render.circled_heads_full_size`, run on every page in
+`_drawn`, so the server's pages, the viewer, Check's excerpts and the desk
+in Pyodide all get it): each E0B3 is scaled by 314/249 and grown from the
+side its stem is on (a head left of its stem keeps its right edge on the
+stem's right edge, one right of it its left edge on the stem's left edge, a
+stemless one its middle), so stems, beams and flags meet it as before; a
+ledger line through it or between it and its staff reaches as far past the
+larger head as it reached past the small one (0.26 sp each side). The file
+is not touched. Cost: 0.05 ms a page with no circled cross, 9.4 ms on a page
+of 384 of them (the PC). `render.LAYOUT` 16 -> 17.
+
+Not done: the export formats (`formats/builtin.py` SVG and PDF) draw with
+their own toolkit and none of `render`'s corrections, so they keep the small
+circle, as they keep the hairpins through dynamics.
