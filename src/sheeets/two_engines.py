@@ -2505,12 +2505,13 @@ def read_with_two_engines(
         sign_bars, sign_shapes, forgiven = [], {}, False
         try:  # bar-repeat signs copisteria saw, and empty bars where one may stand
             from . import repeat_signs, witness
-            signs = repeat_signs.seen(tree, main.pages, witness.readings(
-                holder / "first" / "xml", main.pages))
+            page_readings = witness.readings(holder / "first" / "xml", main.pages)
+            signs = repeat_signs.seen(tree, main.pages, page_readings)
             sign_bars = repeat_signs.written_out(tree, main.pages, signs)
             sign_shapes = repeat_signs.shapes(tree, sign_bars)
             doubts.extend(Doubt(**found) for found in repeat_signs.unread_doubts(
-                tree, main.pages, signs))
+                tree, main.pages, signs,
+                repeat_signs.signed_pages(tree, main.pages, page_readings)))
             doubts.extend(Doubt(**found) for found in repeat_signs.two_bar_doubts(
                 tree, main.pages, signs))
             doubts.extend(Doubt(**found) for found in repeat_signs.inside_doubts(
@@ -2695,8 +2696,8 @@ def read_with_two_engines(
         else:
             if inked:
                 from . import repeat_signs
-                say(f"{len(inked)} empty bar(s) written out as the bar before: each holds the "
-                    "bar-repeat sign as the page prints it elsewhere")
+                say(f"{len(inked)} bar(s) hold the bar-repeat sign as the page prints it "
+                    "elsewhere: each is the bar before again")
                 sign_bars = sorted({*sign_bars, *inked}, key=lambda bar: (bar[1], bar[0]))
                 sign_shapes.update(repeat_signs.shapes(tree, inked))
         if sign_bars:  # last, so that a bar taken above is not marked as its old self
@@ -2896,19 +2897,23 @@ def signs_in_ink(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], 
     """The bars `repeat_ink.fill` writes out: on the pages that are scanned,
     not drawn (a drawn page's signs are its drawing's, `drawn_bars`), each
     empty bar a `repeat-sign-unread` doubt names whose ink is the sign as the
-    page prints it elsewhere.  Returns them, (staff from 0, measure index)."""
+    page prints it elsewhere; and then each bar a `two-bar-repeat` doubt
+    names whose sign is the page's one-bar sign with a counting number over
+    it (`repeat_ink.counted`), after those so that it repeats the bar just
+    before it as it now stands.  Returns them, (staff from 0, measure index)."""
     from . import drawn, noteheads, repeat_ink
 
-    if not any(d.kind == repeat_ink.KIND and not d.resolved for d in doubts):
+    if not any(d.kind in (repeat_ink.KIND, repeat_ink.TWO) and not d.resolved for d in doubts):
         return []
     readings, pages = holder / "first" / "xml", holder / "first" / "pages"
     layers = drawn.layers(source, spans, noteheads.page_images(readings, pages, spans))
     scanned = [span for span in spans if span.page not in layers]
     if not scanned:
         return []
-    filled, _looked = repeat_ink.fill(tree, scanned, repeat_ink.load(readings, pages, scanned),
-                                      doubts)
-    return filled
+    loaded = repeat_ink.load(readings, pages, scanned)
+    filled, _looked = repeat_ink.fill(tree, scanned, loaded, doubts)
+    counted, _looked = repeat_ink.counted(tree, scanned, loaded, doubts)
+    return sorted({*counted, *filled}, key=lambda bar: (bar[1], bar[0]))
 
 
 def seen_boxes(pages: str | Path, spans: Sequence[PageRead]
@@ -3189,6 +3194,12 @@ def rests_as_printed(tree: ET.ElementTree, holder: Path, main: TranscribeResult,
             doubt.measure = where(index)
             if doubt.number == was[index]:
                 doubt.number = now[doubt.measure]
+        # and the bars a repeat sign's doubt names in its words
+        from . import repeat_signs
+        once = {number for number, many in Counter(was).items() if many == 1}
+        repeat_signs.renumber([d for d in doubts if d.part in (None, part.get("id"))],
+                              {number: now[where(index)] for index, number in enumerate(was)
+                               if number in once and number})
         pages, before = [], 0
         for span in main.pages:
             more = sum(added for at, added in put
