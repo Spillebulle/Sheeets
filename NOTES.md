@@ -16746,3 +16746,60 @@ and counts whose digits do not reach the vouching (one publisher's 4 at
 the way: letting a refusal stop the search after a word (the count under
 "poco piu" was lost); a frame test before the shapes (it stopped the search
 after words in a line of text).
+
+**A rest straight after a run of one-bar repeat signs** (a lead from round
+s1). Its bar carries `<measure-repeat type="stop">`, which closes the run
+before it; `rest_counts._only_rest` took the bar for a repeat and read no
+count over it, and `_make` took the stop away with the other measure styles
+when a count was written. Now a stop does not make a bar a repeat, and it
+stays when the count is written. On raster-clean it fired twice, a 4 and a
+3, each the number the picture prints (bk-055, bk-008).
+
+**The guards** (snapshot 1360c69, before the repeat-stop fix; every reading
+scored with the frozen scorer b5eed51 on the same copy of the set as its
+baseline: a score file made in another state of the set differed on most
+pieces with the readings unchanged).
+
+- Drawn finding pieces against round 13's reading, 52 pieces: agrees
+  6,457 -> 6,502, differs 41 -> 42, not lined up 640 -> 584, open doubts
+  1,174 -> 1,159, printed line-head numbers on line heads 593 -> 597. The
+  drawn pages read their counts off the rendered page too. Better: bk-060's
+  two 5s (+15 agreeing bars), bk-121's 12 (+34; its line-head numbers now
+  miss by one, 5 -> 0 of 5: the page prints 12 and numbers its bars as if it
+  were 11). Worse: bk-102 (-4).
+- The owner's eight parts: identical but one, op-6, -3 agreeing bars.
+- bk-102 and op-6 are the same thing, and it is the one cost of not
+  correcting a read count. Copisteria ran a bar into its neighbour (a bar
+  short), the page prints 5 and 3 (looked at), and reconcile's "correction"
+  to 6 and 4 put the missing bar back as a longer rest, so the bars after it
+  lined up. Now the count is refused, the rest is written as one bar, and
+  the bars after it are 5 and 3 low until a person looks: the refusal is in
+  the doubts. Writing the count as read where the sum is refused would
+  leave them one bar low instead; that is a separate change, not measured.
+- The 56 real finding scans against the same pieces read with b5eed51:
+  crashed 0, pages failed 0, missing-bars doubts 59 = 59, bar-count 61 = 61,
+  bars short of the printed numbers 638 = 638. Counts changed on ten
+  pieces, and each was looked at on the picture: ten counts right that
+  were wrong or missing (a 7 read as 4; the timpani part's 24, missing
+  between 16 and 14; a 12 written as 510; two 7s and a 3 over thick lines;
+  and four more), three wrong counts gone (a 19 where 17 is printed, now
+  unread; a dynamic "f." read as 5; a bar number over a half rest read as
+  9), and four right counts lost, all on one part printed in a sans hand
+  lettering: its open 4 comes to 0.79-0.80 like a font's (`NimbusSans` from
+  LilyPond's fonts lifts one of three over 0.8, not added), and two digits
+  touch the staff line below them, so the crop's edge cleaning whitens them
+  and the shapes see nothing at all. Each is a `rest-count-unread` doubt.
+- Still taken: a metronome mark's "96" and "60" over a rest (tesseract and
+  the shapes agree; the "=" before them is not in the crop). The sum
+  refused them on that page; nothing else would.
+- Engraved sets (real answer keys; snapshot 4bf2f4c, with the repeat-stop
+  fix). Clean pages against round 13's readings, dev45 and h4, alone and
+  with both engines: 0 bars better, 0 worse, notes identical; h4's rests
+  written with the key's count 24 -> 26, wrong 7 -> 6. Photocopied pages
+  against the same pieces read with b5eed51: 0 better, 0 worse, notes
+  identical (17,255 and 15,516); rests with the key's count 10 -> 12 and
+  16 -> 24. Two more rests are in the file with a count the key does not
+  have, and both are what the page prints: LilyPond splits one `R1*52` into
+  11, 16, 16 and 9 at its bar-number lines, and prints a 2 over the end of
+  a line for an `R1*3` broken there. `tools/rests.py` counts the key's
+  source, not the page.
