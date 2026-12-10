@@ -201,6 +201,116 @@ def _ocr_digits(
     return _digits_in(inside.tobytes(), inside.shape, modes)
 
 
+# A row of the crop this much ink across is a staff line, not a digit's stroke.
+LINE_ROW = 0.8
+
+
+def _count_crop(image: np.ndarray, box: tuple[int, int, int, int], pad: int,
+                lines: bool = False) -> np.ndarray:
+    """A count's digits and the margin round them, with the ink that runs off
+    the crop's edge made white (`_only_what_is_inside`).  `lines`: first make
+    white the rows a staff line crosses the whole crop on below the digits,
+    where the digits stand on the line and do not go through it: a hand's
+    digit standing on the staff's top line went white with the line, and the
+    shapes saw nothing.  Digits the line goes through are cut by the crop's
+    foot, and what is left of them is no digit (a 13 through the line read
+    as 12 once the line was gone)."""
+    x, y, w, h = box
+    top, left = max(0, y - pad), max(0, x - pad)
+    inside = image[top: y + h + pad, left: x + w + pad]
+    if inside.size == 0:
+        return inside
+    plain = _only_what_is_inside(inside, THRESHOLD_FOR_EDGES)
+    if not lines:
+        return plain
+    # The box can stop short of the digits' foot (the band they are found in
+    # ends above the staff), so the line is looked for a little further down.
+    deeper = image[top: y + h + pad + h // 2, left: x + w + pad] < THRESHOLD_FOR_EDGES
+    rows = np.nonzero(deeper.mean(axis=1) >= LINE_ROW)[0]
+    rows = rows[rows >= y - top + h // 2]
+    if not rows.size:
+        return plain
+    first = last = int(rows[0])
+    while last + 1 < deeper.shape[0] and deeper[last + 1].mean() >= LINE_ROW:
+        last += 1
+    while top + last + 1 < image.shape[0] \
+            and (image[top + last + 1, left: x + w + pad] < THRESHOLD_FOR_EDGES).mean() >= LINE_ROW:
+        last += 1
+    below = top + last + 1
+    if (image[below: below + max(2, h // 4), x: x + w] < THRESHOLD_FOR_EDGES).any():
+        return plain            # the line goes through the digits
+    above = image[top: below, left: x + w + pad].copy()
+    above[first:] = 255         # the line, and the crop ends with it
+    return _only_what_is_inside(above, THRESHOLD_FOR_EDGES)
+
+
+def _ocr_count(image: np.ndarray, box: tuple[int, int, int, int], pad: int) -> tuple[str, bool]:
+    """tesseract's reading of a rest's count, as `_ocr_digits` gives it with
+    `COUNT_MODES`, and whether tesseract is sure of it: the same digits at
+    every enlargement, each with confidence at least TESS_SURE."""
+    if not shutil.which("tesseract"):
+        return "", False
+    inside = _count_crop(image, box, pad)
+    if inside.size == 0:
+        return "", False
+    answers = _count_answers(inside.tobytes(), inside.shape)
+    texts = [t for t, _ in answers if t]
+    if not texts:
+        return "", False
+    text = max(set(texts), key=lambda a: (texts.count(a), -texts.index(a)))
+    sure = len(answers) >= 2 and all(t == text and c >= TESS_SURE for t, c in answers)
+    return text, sure
+
+
+@lru_cache(maxsize=4096)
+def _count_answers(pixels: bytes, shape: tuple[int, int]) -> tuple[tuple[str, float], ...]:
+    """(digits, least confidence of its words) for each enlargement of one
+    count's crop, nearest the first target height first, read as
+    `_digits_in` reads them with `COUNT_MODES`."""
+    from PIL import Image
+
+    inside = np.frombuffer(pixels, dtype=np.uint8).reshape(shape)
+    scales: list[int] = []
+    for want in TARGET_HEIGHTS:
+        scale = max(2, int(round(want / max(1, inside.shape[0]))))
+        if scale not in scales:
+            scales.append(scale)
+
+    def ask(path: Path, mode: str) -> tuple[str, float]:
+        result = subprocess.run(
+            ["tesseract", str(path), "stdout", "--psm", mode,
+             "-c", "tessedit_char_whitelist=0123456789", "-c", "tessedit_create_tsv=1"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+        if result.returncode != 0:
+            return "", -1.0
+        words = []
+        for line in result.stdout.splitlines()[1:]:
+            cells = line.split("\t")
+            if len(cells) >= 12 and cells[11].strip():
+                try:
+                    words.append((cells[11].strip(), float(cells[10])))
+                except ValueError:
+                    continue
+        text = "".join(c for word, _ in words for c in word if c.isdigit())
+        return text, min((conf for _, conf in words), default=-1.0)
+
+    asked: list[tuple[Path, str]] = []
+    with tempfile.TemporaryDirectory(prefix="sheeets-barnum-") as tmp:
+        for scale in scales:
+            picture = Image.fromarray(inside)
+            picture = picture.resize(
+                (picture.width * scale, picture.height * scale), Image.LANCZOS
+            )
+            path = Path(tmp) / f"n{scale}.png"
+            canvas = Image.new("L", (picture.width + 60, picture.height + 60), 255)
+            canvas.paste(picture, (30, 30))
+            canvas.save(path)
+            asked += [(path, mode) for mode in COUNT_MODES]
+        with ThreadPoolExecutor(max_workers=len(asked)) as pool:
+            return tuple(pool.map(lambda one: ask(*one), asked))
+
+
 # A count's digits are taken where tesseract and their shapes say the same,
 # every digit at least AGREE like a font's; or from the shapes alone where
 # tesseract said something else and every digit is at least ALONE like a
@@ -211,6 +321,13 @@ def _ocr_digits(
 AGREE = 0.8
 ALONE = 0.88
 MARGIN = 0.08
+# tesseract is sure of a count where it reads the same digits at both
+# enlargements (`TARGET_HEIGHTS`), each time with at least this confidence.
+# Measured on the owner's real scans and pictures (`NOTES.md`, "The scan
+# campaign, round s7"): a copyist's plainly printed digits came to 58-95,
+# words and stems read as digits either differed between the two
+# enlargements or came to 0-17 where they did not.
+TESS_SURE = 50.0
 
 
 def count_digits(image: np.ndarray, box: tuple[int, int, int, int], pad: int) -> str | None:
@@ -223,16 +340,22 @@ def count_digits(image: np.ndarray, box: tuple[int, int, int, int], pad: int) ->
     owner's parts made into pictures it read the 7 as 4 on eight works, and
     a wrong count written in renumbers every bar after it.  So what it reads
     is held against the shape of each piece of ink (`digits`), and a count
-    is given only where the two agree -- or, where tesseract said another
-    thing, where the shapes alone are beyond doubt."""
+    is given where the two agree, or, where tesseract said another thing,
+    where the shapes alone are beyond doubt.
+
+    The shapes know the fonts they were made from and no hand: a copyist's
+    pen 2 is a "1" at 0.6 like a font's.  So where tesseract is sure of its
+    reading (`_ocr_count`), one piece of ink stands for each digit it read,
+    and no piece is like a font's digit (AGREE) other than the one tesseract
+    read there, its reading stands: the shapes overrule tesseract only where
+    they say another digit, not where they say nothing."""
     from . import digits
 
-    text = _ocr_digits(image, box, pad, COUNT_MODES)
-    x, y, w, h = box
-    inside = image[max(0, y - pad): y + h + pad, max(0, x - pad): x + w + pad]
+    text, sure = _ocr_count(image, box, pad)
+    inside = _count_crop(image, box, pad, lines=True)
     if inside.size == 0:
         return ""
-    seen = digits.read(_only_what_is_inside(inside, THRESHOLD_FOR_EDGES), THRESHOLD_FOR_EDGES)
+    seen = digits.read(inside, THRESHOLD_FOR_EDGES)
     shape = "".join(str(d.digit) for d in seen)
     digit_like = bool(seen) and all(d.score >= AGREE for d in seen)
     if digit_like and _framed(image, box, 2 * pad):
@@ -242,6 +365,12 @@ def count_digits(image: np.ndarray, box: tuple[int, int, int, int], pad: int) ->
             return text
         if all(d.score >= ALONE and d.margin >= MARGIN for d in seen):
             return shape
+        if sure and len(seen) == len(text) \
+                and not any(d.score >= AGREE and str(d.digit) != c for d, c in zip(seen, text)):
+            if _framed(image, box, 2 * pad):
+                return None
+            if _alone(image, box):
+                return text
     # Digits that cannot be vouched for stop the search; a word tesseract
     # made digits of does not (a count printed under "poco piu" was found
     # only past the words).
@@ -259,6 +388,29 @@ def _framed(image: np.ndarray, box: tuple[int, int, int, int], reach: int) -> bo
     right = ink[y:y + h, x + w + 1:x + w + reach]
     above = ink[max(0, y - reach):max(0, y - 1), x:x + w]
     return all(part.size and part.any() for part in (left, right, above))
+
+
+# How far either side of a count no other ink may stand, for its height.
+BESIDE = 0.5
+
+
+def _alone(image: np.ndarray, box: tuple[int, int, int, int]) -> bool:
+    """Whether no ink stands within BESIDE of the number's height either
+    side of it, level with it: a letter of a word does not stand alone (the
+    last "e" of "Andante" read as a 6 that tesseract was sure of)."""
+    from scipy import ndimage
+
+    x, y, w, h = box
+    reach = max(1, int(round(BESIDE * h)))
+    x0, y0 = max(0, x - reach), max(0, y - reach)
+    labels, _ = ndimage.label(image[y0:y + h + reach, x0:x + w + reach] < THRESHOLD_FOR_EDGES,
+                              structure=np.ones((3, 3), dtype=int))
+    bx, by = x - x0, y - y0
+    mine = set(np.unique(labels[by:by + h, bx:bx + w])) - {0}
+    # Ink joined to the number's own is the number: the box can be cut short
+    # of a digit's tail, which then stands beside it.
+    beside = np.concatenate([labels[by:by + h, :bx].ravel(), labels[by:by + h, bx + w:].ravel()])
+    return not (set(np.unique(beside)) - {0} - mine)
 
 
 def _one_number(seen) -> bool:
