@@ -56,6 +56,7 @@ PLAIN = "tuplet taken out"
 SET_KEY = "set to the key signature the original prints"
 
 _TIME = re.compile(r"meterSig_(\d+)_(\d+)$")
+_FAINT = ("faint",)                 # a signature the detector hardly saw (`printed_metres`)
 _QUARTERS = {"long": Fraction(16), "breve": Fraction(8), "whole": Fraction(4),
              "half": Fraction(2), "quarter": Fraction(1), "eighth": Fraction(1, 2),
              "16th": Fraction(1, 4), "32nd": Fraction(1, 8), "64th": Fraction(1, 16),
@@ -129,7 +130,11 @@ def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int,
     the reader kept says that something is printed there, so the metre from
     there is not known: ignored, the metre before it was carried over it,
     and once bars of rest were set that carried 4/4 over a 6/4 and 6/8 over
-    a 9/8 the writer had right (both boxed at 0.49).
+    a 9/8 the writer had right (both boxed at 0.49).  Where a signature
+    surely seen says the same bar's metre, it stands: a line's 4/4 seen at
+    0.88 after the line before and at 0.21 at its own head was a 4/4 the
+    file needed (one picture, written before and lost when the faint one
+    made the bar unknown).
 
     "The next bar" is the next printed bar (`printed`, the measure index of
     each bar the page prints) or, after the page's last, `end`: a multi-bar
@@ -155,9 +160,10 @@ def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int,
             if not match or witness._real(token) < witness.REAL or _off_staff(token, bars, row, index):
                 continue
             # Hardly seen, it is still a signature printed there: what the
-            # page prints from there on is not known.
+            # page prints from there on is not known, unless a signature
+            # surely seen says it for the same bar.
             metre = (int(match[1]), int(match[2])) \
-                if witness._confidence(token) >= witness.SEEN else None
+                if witness._confidence(token) >= witness.SEEN else _FAINT
             if not sounding:
                 bare.append((row, index, metre))
             elif at < sounding[0]:
@@ -168,9 +174,10 @@ def printed_metres(bars: Mapping[tuple[int, int], list[dict]], staves: int,
                 said.setdefault(index, []).append((row, None))
     for row, index, metre in bare:
         if (row, metre) not in said.get(next_of(index), []):
-            said.setdefault(index, []).append((row, None))
+            said.setdefault(index, []).append((row, _FAINT if metre is _FAINT else None))
     out: dict[int, Metre | None] = {}
     for index, sightings in said.items():
+        sightings = [(row, metre) for row, metre in sightings if metre is not _FAINT] or [(-1, None)]
         metres = {metre for _row, metre in sightings}
         rows = {row for row, _metre in sightings}
         out[index] = metres.pop() if len(metres) == 1 and None not in metres \

@@ -329,6 +329,18 @@ def test_a_signature_after_a_multi_bar_rest_is_for_the_next_printed_bar_not_the_
     assert [_shape(_measure(tree, i)) for i in (1, 2, 3)] == [[("note", 8)]] * 3
 
 
+def test_a_signature_hardly_seen_gives_way_to_one_surely_seen_for_the_same_bar():
+    """A 4/4 seen at 0.88 after the last note of a line and again, at 0.21,
+    at the head of the next: the bar is 4/4.  Taking the faint one for
+    "unknown" lost a 4/4 the file needed (one picture, 2026-12-10)."""
+    tree = _score([(_time(2, 2), EIGHT), EIGHT, EIGHT], time=None)
+    reading = _reading([[_mark("meterSig_2_2")] + [_seen()] * 8,
+                        [_seen()] * 8 + [_mark("meterSig_4_4", det=0.88)]],
+                       [[_mark("meterSig_4_4", det=0.21)] + [_seen()] * 8])
+    frame.as_printed(tree, _one_page(3), {1: reading})
+    assert _times(tree) == [(0, 2, 2, True), (2, 4, 4, True)]
+
+
 def test_a_stretch_of_rest_not_written_as_bars_rests_changes_nothing():
     """Only a bar's rest fills any metre.  A bar with a plain rest and a gap,
     or nothing but a gap, says nothing for a metre of another length."""
