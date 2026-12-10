@@ -163,22 +163,21 @@ def test_the_counts_are_made_to_add_up_to_what_the_page_says():
     counts, note = _fit_counts([4, 16, None, 14, 34, 3], 95)
     assert counts == [4, 16, 24, 14, 34, 3] and "24" in note
 
-    # One misread, and the correction looks like the misreading.
-    counts, note = _fit_counts([44, 16], 20)
-    assert counts == [4, 16] and "44" in note
-
-    # Two unreadable, or a sum that no single change explains: refused.
+    # Two unreadable, or counts read that do not add up: refused.
     assert _fit_counts([None, None, 3], 30)[0] is None
     assert _fit_counts([7, 5], 40)[0] is None
 
 
-def test_a_correction_has_to_look_like_the_misreading():
-    from sheeets.reconcile import _plausible_misread
+def test_a_count_that_was_read_is_not_changed_to_make_the_sum_come_out():
+    """On the owner's parts made into pictures (2026-12-10) the correction
+    that once turned 44 into 4 turned a 9 both tesseract and the digit's
+    shape read into 19, 2 into 12, 3 into 8 and two 5s into 4: the bars it
+    counted were the recognition's, and on a scan they are the weaker
+    witness.  A count read is now refused, not rewritten."""
+    from sheeets.reconcile import _fit_counts
 
-    assert _plausible_misread("44", "4")       # a digit doubled
-    assert _plausible_misread("2", "27")       # a digit lost
-    assert _plausible_misread("16", "18")      # one digit confused
-    assert not _plausible_misread("3", "97")   # nothing in common
+    counts, note = _fit_counts([9, 4], 23)
+    assert counts is None and "[9, 4]" in note and "23" in note
 
 
 def test_a_scatter_of_digits_is_not_a_numbering():

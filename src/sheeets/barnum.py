@@ -56,8 +56,11 @@ class Candidate:
 
 def _clusters(
     image: np.ndarray, left: int, right: int, top: int, space: float, threshold: int,
+    joined: bool = False,
 ) -> list[tuple[int, int, int, int]]:
-    """Digit-sized ink in the band above a staff, grouped into numbers."""
+    """Digit-sized ink in the band above a staff, grouped into numbers.
+    `joined`: a piece may be two digits touching (a rest's count, whose
+    digits' shapes are checked after, `count_digits`)."""
     from scipy import ndimage
 
     y1 = max(0, int(top - 0.3 * space))
@@ -83,9 +86,9 @@ def _clusters(
         # itself, a slur, a hairpin, and the frame of a rehearsal box.
         if not (0.6 * space <= height <= 2.6 * space):
             continue
-        if not (0.15 * space <= width <= 2.0 * space):
+        if not (0.15 * space <= width <= (3.6 if joined else 2.0) * space):
             continue
-        if width > 1.4 * height:
+        if width > (2.4 if joined else 1.4) * height:
             continue
         pieces.append((int(xs.start), int(ys.start), int(width), int(height)))
     if not pieces:
@@ -196,6 +199,75 @@ def _ocr_digits(
         return ""
     inside = _only_what_is_inside(inside, THRESHOLD_FOR_EDGES)
     return _digits_in(inside.tobytes(), inside.shape, modes)
+
+
+# A count's digits are taken where tesseract and their shapes say the same,
+# every digit at least AGREE like a font's; or from the shapes alone where
+# tesseract said something else and every digit is at least ALONE like a
+# font's and MARGIN more like it than like any other digit.  Measured on the
+# owner's backup made into pictures (`NOTES.md`, "The scan campaign, round
+# s2"): real digits come to 0.85-0.99, words and signs read as digits to
+# 0.2-0.89 with at least one piece under 0.8.
+AGREE = 0.8
+ALONE = 0.88
+MARGIN = 0.08
+
+
+def count_digits(image: np.ndarray, box: tuple[int, int, int, int], pad: int) -> str | None:
+    """The digits of the count over a multi-bar rest; "" where nothing is
+    read as digits or the ink is not digit-shaped (a word), None where
+    digit-shaped ink cannot be vouched for (the caller looks no further: the
+    next piece of ink is not the count).
+
+    tesseract reads text, and a music font's 7 is not a text 7: on the
+    owner's parts made into pictures it read the 7 as 4 on eight works, and
+    a wrong count written in renumbers every bar after it.  So what it reads
+    is held against the shape of each piece of ink (`digits`), and a count
+    is given only where the two agree -- or, where tesseract said another
+    thing, where the shapes alone are beyond doubt."""
+    from . import digits
+
+    text = _ocr_digits(image, box, pad, COUNT_MODES)
+    x, y, w, h = box
+    inside = image[max(0, y - pad): y + h + pad, max(0, x - pad): x + w + pad]
+    if inside.size == 0:
+        return ""
+    seen = digits.read(_only_what_is_inside(inside, THRESHOLD_FOR_EDGES), THRESHOLD_FOR_EDGES)
+    shape = "".join(str(d.digit) for d in seen)
+    digit_like = bool(seen) and all(d.score >= AGREE for d in seen)
+    if digit_like and _framed(image, box, 2 * pad):
+        return None
+    if seen and _one_number(seen):
+        if text == shape and digit_like:
+            return text
+        if all(d.score >= ALONE and d.margin >= MARGIN for d in seen):
+            return shape
+    # Digits that cannot be vouched for stop the search; a word tesseract
+    # made digits of does not (a count printed under "poco piu" was found
+    # only past the words).
+    return None if text and digit_like else ""
+
+
+def _framed(image: np.ndarray, box: tuple[int, int, int, int], reach: int) -> bool:
+    """Whether ink stands close left of, right of and above the number: a
+    frame round it.  A number in a frame or an oval is a mark (a bar number,
+    a rehearsal number), not a rest's count: one in an oval over a rest of 4
+    was written as a rest of 140."""
+    x, y, w, h = box
+    ink = image < THRESHOLD_FOR_EDGES
+    left = ink[y:y + h, max(0, x - reach):max(0, x - 1)]
+    right = ink[y:y + h, x + w + 1:x + w + reach]
+    above = ink[max(0, y - reach):max(0, y - 1), x:x + w]
+    return all(part.size and part.any() for part in (left, right, above))
+
+
+def _one_number(seen) -> bool:
+    """Whether the pieces stand as the digits of one number do: as tall as
+    one another and level.  A stem, a hairpin's end or a bar number's digit
+    beside the count is not (9 read as 19, 2 as 12, 4 as 140)."""
+    tall = max(d.box[3] for d in seen)
+    top = min(d.box[1] for d in seen)
+    return all(d.box[3] >= 0.8 * tall and d.box[1] - top <= 0.2 * tall for d in seen)
 
 
 @lru_cache(maxsize=4096)
@@ -427,7 +499,9 @@ def multi_rests(
             continue
         count = None
         for box in _clusters_between(image, x0, x1, int(lines[0]), space, threshold):
-            text = _ocr_digits(image, box, pad, COUNT_MODES)
+            text = count_digits(image, box, pad)
+            if text is None:
+                break           # digits there that cannot be vouched for: not the next ink
             if text and text.isdigit() and 2 <= int(text) <= 999:
                 count = int(text)
                 break
@@ -441,7 +515,7 @@ def _clusters_between(
     """Digit-sized ink above one span of staff, nearest its middle first."""
     centre = (x0 + x1) / 2
     found = _clusters(image, int(centre - 3.0 * space), int(centre + 3.0 * space),
-                      top, space, threshold)
+                      top, space, threshold, joined=True)
     return sorted(found, key=lambda b: abs(b[0] + b[2] / 2 - centre))
 
 

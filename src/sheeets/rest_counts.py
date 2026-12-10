@@ -132,8 +132,9 @@ def count_over(gray, box: Sequence[float], top: float, space: float) -> int | No
                   and o[3] >= 0.6 * found[3]]
         if beside:
             return None
-        text = barnum._ocr_digits(gray, found, max(1, int(round(0.4 * space))),
-                                  barnum.COUNT_MODES)
+        text = barnum.count_digits(gray, found, max(1, int(round(0.4 * space))))
+        if text is None:
+            return None     # digits over the sign that cannot be vouched for
         if not text.isdigit() or not 1 <= int(text) <= 999:
             continue
         low, high = SHAPES.get(len(text), (0, 0))
@@ -210,9 +211,18 @@ def images(readings: str | Path, pages: str | Path, spans: Sequence) -> dict:
 
 
 def _only_rest(measure: ET.Element) -> bool:
+    """A bar of nothing but rest, and not one standing for a repeated bar.
+    A `<measure-repeat type="stop">` closes the run of repeats before it: the
+    bar that carries it is not a repeat (a rest straight after a run of
+    one-bar repeat signs lost its count over it)."""
     notes = measure.findall("note")
     return bool(notes) and all(n.find("rest") is not None for n in notes) \
-        and measure.find("attributes/measure-style/measure-repeat") is None
+        and all(r.get("type") == "stop"
+                for r in measure.findall("attributes/measure-style/measure-repeat"))
+
+
+def _closes_repeats(style: ET.Element) -> bool:
+    return any(r.get("type") == "stop" for r in style.findall("measure-repeat"))
 
 
 def _held(measure: ET.Element) -> int | None:
@@ -355,7 +365,8 @@ def _make(part: ET.Element, measure: ET.Element, count: int) -> list[ET.Element]
         attributes = ET.Element("attributes")
         measure.insert(1 if measure.find("print") is not None else 0, attributes)
     for style in list(attributes.findall("measure-style")):
-        attributes.remove(style)
+        if not _closes_repeats(style):      # the run of repeats before still ends here
+            attributes.remove(style)
     ET.SubElement(ET.SubElement(attributes, "measure-style"), "multiple-rest").text = str(count)
     at = list(part).index(measure)
     fresh = []

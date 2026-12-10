@@ -16993,3 +16993,164 @@ changes on bars that do not line up, which no frame rule sees; and the check
 order, which pairs them by sequence: one signature more or fewer early in a
 long piece shifts the pairing and turns dozens of right signatures into "a
 bar may be on the wrong page" doubts.
+
+## The scan campaign, round s2: multi-bar rest counts on pictures (2026-12-10)
+
+Round s0 made the 57 drawn pieces of the backup set's finding side into
+pictures (`tools/raster_set.py`, 300 dpi grey, no rotation) and read them
+as scans, scored against the original's drawing. Against the same pieces
+read from the PDF, the multi-bar rests of both readings lined up page by
+page in order: 551 counts the same, 16 misread, 54 rests of the drawn
+reading with no rest in the picture's reading, 2 the other way. A wrong
+count renumbers every bar after it; it is a large part of why the printed
+line-head numbers land on the reading's line heads 257 times of 819 on the
+pictures against 593 from the PDF.
+
+**What tesseract was given.** A debug copy of `rest_counts.count_over` and
+`barnum.multi_rests` saved every crop it read (39 pieces). They are clean:
+the number 35-44 px tall, nothing touching it. The music font's 7 (a
+curved, swelling stem) came back from `--psm 7` as 4 at every enlargement
+but the smallest (`--psm 8` said 7). The same crops showed the unread
+rests: a clear 5 read as 53 or 33 (the rests of 5 on bk-055, bk-056,
+bk-057, then refused by the width check), a 4 as 1; and words over the
+staff ("piu", "Maestoso", "poco rit.", a tempo's "= 160)") read as digits.
+
+**The digits' shapes as a second witness** (`digits.py`,
+`barnum.count_digits`, used by `multi_rests` and `count_over`). Each piece
+of ink in the crop is scaled to 24 x 24 keeping its proportions, softened
+(sigma 1) and correlated with the ten digits of free fonts only
+(`digit_shapes.py`, written by `tools/digit_shapes.py`): the SMuFL time
+signature digits of Bravura, Leland, Petaluma, Gootville and Leipzig from
+Verovio's data, Emmentaler, C059 Bold and Bold Italic, TeX Gyre Schola
+Bold and Heros Bold, and Liberation Serif (three faces, inside Verovio's
+`Liberation.css`). No template is learnt from a real piece. A count is
+taken where tesseract and the shapes give the same digits, every one at
+least 0.80 like a font's (`AGREE`), or from the shapes alone where
+tesseract said something else and every digit is at least 0.88 like a
+font's and 0.08 ahead of any other digit (`ALONE`, `MARGIN`). Real digits
+on the crops came to 0.85-0.99; words and signs read as digits had at
+least one piece under 0.80. Digit-shaped ink that cannot be vouched for
+stops the search; a word does not (one count stood under "poco piu", found
+only past the words). Also:
+
+- a piece narrower than 0.3 of its height is a stroke, not a 1 (no font's
+  1 is under 0.40; a sans 1 matched a bare stem once scaled);
+- the pieces must stand as one number: as tall as one another, level;
+- two digits a scan joined by one pixel at their feet ("12": `_clusters`
+  dropped it as wider than two spaces) are let through for a count's
+  search (`_clusters(joined=True)`) and cut at a thin neck
+  (`digits._apart`, a piece wider than 1.1 of its height; the widest digit
+  known is 0.94);
+- digit-shaped ink with ink close to its left, right and above is in a
+  frame: a bar number in an oval over a rest of 4 had been written as a
+  rest of 140 bars (`barnum._framed`);
+- Liberation Serif was added after one publisher's Times-like counts
+  failed: its 3s came to 0.79 against the music fonts and its 2s were taken
+  for 7s, so eight counts on one part went unread.
+
+**`reconcile` no longer corrects a count that was read** (`_fit_counts`).
+It used to change one count where a single change made the printed bar
+numbers add up and looked like a misreading (4 for 44, 3 for 8). On the
+pictures it did so 10 times; looked at on the page, the three it set right
+were counts tesseract had misread (a 5 read as 53, two 7s read as 4),
+which the shapes now read right themselves, and the other seven changed a
+right count: 9 to 19 (bk-039), 2 to 12 (bk-095), 3 to 8 (bk-163), 5 to 6
+(bk-102), 3 to 4 (bk-160) and two 5s to 4 (bk-060). The bars it counts are
+the recognition's, and on a scan those are the weaker witness. One unread
+count is still solved for; counts read that do not add up are refused and
+said. The drawn reading had the same wrong corrections (bk-060's 5s, the
+bk-121 rest of 12 it solved as 11), so a picture's count that differs from
+the drawn reading's is not always the wrong one.
+
+**Measured on the pictures** (`raster-clean`, read from cached engine pages
+with snapshot 1360c69 into `read-s2e`; 52 pieces compared, the four long
+pieces with no drawn reading not re-read):
+
+| | s0 (b5eed51) | s2 |
+|---|---|---|
+| rest counts the same as the drawn reading's | 551 | 575 |
+| misread | 16 | 4 |
+| drawn rests with no rest in the picture's reading | 54 | 42 |
+| picture rests with none in the drawn reading | 2 | 0 |
+| open `rest-count-differs` / `rest-count-unread` | 15 / 39 | 0 / 33 |
+
+The four left were each looked at on the page, and the picture's reading
+is the page's every time: bk-004 page 3's first rest of 2 (the drawn
+reading has no rest there to pair it with), bk-060's two 5s and bk-121's
+12 (the drawn reading has reconcile's 4, 4 and 11). Frozen scorer
+(`gap.py`, s0 -> s2): agrees 4,969 -> 5,301, differs 541 -> 557, not lined
+up 1,713 -> 1,217, unchecked 538 -> 559, printed line-head numbers on the
+reading's line heads 257 -> 311 of 819, pieces at their last printed bar
+12 -> 19, open doubts 2,642 -> 2,616. The 16 more differing bars are bars
+lined up for the first time (bk-057's second page: rests and clefs the
+reading has wrong on its first page too), not bars that agreed. Agrees fell
+on one piece only, bk-102 (159 -> 155): Copisteria ran a rest of 5 into
+the next bar of notes, reconcile used to make that bar a rest of 6 (wrong,
+and a rest written over a bar of notes), and now refuses; the bar the
+reading lacks is said by the refusal.
+
+**Left.** The 42 rests still unmatched: old block signs of 2-4 bars with
+no number printed over them (bk-122, 11; the count is the sign's shape,
+not a digit), rests Copisteria ran into a neighbouring bar or did not box,
+and counts whose digits do not reach the vouching (one publisher's 4 at
+0.95 as a 4 and 0.87 as a 1: margin under 0.08, left unread). Rejected on
+the way: letting a refusal stop the search after a word (the count under
+"poco piu" was lost); a frame test before the shapes (it stopped the search
+after words in a line of text).
+
+**A rest straight after a run of one-bar repeat signs** (a lead from round
+s1). Its bar carries `<measure-repeat type="stop">`, which closes the run
+before it; `rest_counts._only_rest` took the bar for a repeat and read no
+count over it, and `_make` took the stop away with the other measure styles
+when a count was written. Now a stop does not make a bar a repeat, and it
+stays when the count is written. On raster-clean it fired twice, a 4 and a
+3, each the number the picture prints (bk-055, bk-008).
+
+**The guards** (snapshot 1360c69, before the repeat-stop fix; every reading
+scored with the frozen scorer b5eed51 on the same copy of the set as its
+baseline: a score file made in another state of the set differed on most
+pieces with the readings unchanged).
+
+- Drawn finding pieces against round 13's reading, 52 pieces: agrees
+  6,457 -> 6,502, differs 41 -> 42, not lined up 640 -> 584, open doubts
+  1,174 -> 1,159, printed line-head numbers on line heads 593 -> 597. The
+  drawn pages read their counts off the rendered page too. Better: bk-060's
+  two 5s (+15 agreeing bars), bk-121's 12 (+34; its line-head numbers now
+  miss by one, 5 -> 0 of 5: the page prints 12 and numbers its bars as if it
+  were 11). Worse: bk-102 (-4).
+- The owner's eight parts: identical but one, op-6, -3 agreeing bars.
+- bk-102 and op-6 are the same thing, and it is the one cost of not
+  correcting a read count. Copisteria ran a bar into its neighbour (a bar
+  short), the page prints 5 and 3 (looked at), and reconcile's "correction"
+  to 6 and 4 put the missing bar back as a longer rest, so the bars after it
+  lined up. Now the count is refused, the rest is written as one bar, and
+  the bars after it are 5 and 3 low until a person looks: the refusal is in
+  the doubts. Writing the count as read where the sum is refused would
+  leave them one bar low instead; that is a separate change, not measured.
+- The 56 real finding scans against the same pieces read with b5eed51:
+  crashed 0, pages failed 0, missing-bars doubts 59 = 59, bar-count 61 = 61,
+  bars short of the printed numbers 638 = 638. Counts changed on ten
+  pieces, and each was looked at on the picture: ten counts right that
+  were wrong or missing (a 7 read as 4; the timpani part's 24, missing
+  between 16 and 14; a 12 written as 510; two 7s and a 3 over thick lines;
+  and four more), three wrong counts gone (a 19 where 17 is printed, now
+  unread; a dynamic "f." read as 5; a bar number over a half rest read as
+  9), and four right counts lost, all on one part printed in a sans hand
+  lettering: its open 4 comes to 0.79-0.80 like a font's (`NimbusSans` from
+  LilyPond's fonts lifts one of three over 0.8, not added), and two digits
+  touch the staff line below them, so the crop's edge cleaning whitens them
+  and the shapes see nothing at all. Each is a `rest-count-unread` doubt.
+- Still taken: a metronome mark's "96" and "60" over a rest (tesseract and
+  the shapes agree; the "=" before them is not in the crop). The sum
+  refused them on that page; nothing else would.
+- Engraved sets (real answer keys; snapshot 4bf2f4c, with the repeat-stop
+  fix). Clean pages against round 13's readings, dev45 and h4, alone and
+  with both engines: 0 bars better, 0 worse, notes identical; h4's rests
+  written with the key's count 24 -> 26, wrong 7 -> 6. Photocopied pages
+  against the same pieces read with b5eed51: 0 better, 0 worse, notes
+  identical (17,255 and 15,516); rests with the key's count 10 -> 12 and
+  16 -> 24. Two more rests are in the file with a count the key does not
+  have, and both are what the page prints: LilyPond splits one `R1*52` into
+  11, 16, 16 and 9 at its bar-number lines, and prints a 2 over the end of
+  a line for an `R1*3` broken there. `tools/rests.py` counts the key's
+  source, not the page.

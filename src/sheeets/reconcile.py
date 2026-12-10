@@ -48,12 +48,18 @@ def _fit_counts(read: list[int | None], target: int) -> tuple[list[int] | None, 
     checked against it, which turns a pile of small OCR answers into one
     arithmetic question with a right answer.
 
-    One unreadable count is solved for.  One *wrong* count can also be solved
-    for, but only when a single position can be changed to fix the sum and the
-    new value looks like a misreading of what was read there — 4 for 44, 3 for
-    8 — rather than an unrelated number.  Anything less certain is refused and
-    reported, because a part with a rest of the wrong length is worse than a
-    part that says it does not know.
+    One unreadable count is solved for.  A count that was read is not changed
+    to make the sum come out: anything else is refused and reported, because
+    a part with a rest of the wrong length is worse than a part that says it
+    does not know.  Until 2026-12-10 one wrong count was "corrected" where a
+    single change fixed the sum and looked like a misreading (4 for 44, 3 for
+    8).  Since a count is taken only where tesseract and the digits' shapes
+    vouch for it (`barnum.count_digits`), that changed right counts: on the
+    owner's parts made into pictures 9 became 19, 2 became 12, 3 became 8 and
+    two 5s became 4, while every count it set right the shapes now read right
+    themselves (a 5 tesseract read as 53, 7s read as 4; `NOTES.md`, "The scan
+    campaign, round s2").  The written bars it trusts are the recognition's,
+    and on a scan those are the weaker witness.
     """
     if not read:
         return ([], "") if target == 0 else (None, "there are no multi-bar rests")
@@ -70,30 +76,8 @@ def _fit_counts(read: list[int | None], target: int) -> tuple[list[int] | None, 
     counts = [int(count) for count in read]
     if sum(counts) == target:
         return counts, ""
-    fixes = []
-    for i, count in enumerate(counts):
-        value = target - (sum(counts) - count)
-        if 2 <= value <= 200 and _plausible_misread(str(count), str(value)):
-            fixes.append((i, value))
-    if len(fixes) == 1:
-        i, value = fixes[0]
-        out = list(counts)
-        was = out[i]
-        out[i] = value
-        return out, f"a multi-bar rest read as {was}; the bar numbers make it {value}"
     return None, (f"its multi-bar rests {counts} add up to {sum(counts)} "
                   f"where the bar numbers want {target}")
-
-
-def _plausible_misread(read: str, wanted: str) -> bool:
-    """Could `wanted` have been read as `read` by an OCR of small digits?"""
-    if read == wanted:
-        return True
-    if wanted in read or read in wanted:       # 4 read as 44, 27 read as 2
-        return True
-    if len(read) == len(wanted):               # one digit confused for another
-        return sum(a != b for a, b in zip(read, wanted)) == 1
-    return False
 
 
 def reconcile(tree, facts, wanted, page_index: int,

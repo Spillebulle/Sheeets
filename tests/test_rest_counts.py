@@ -299,3 +299,29 @@ def test_on_a_drawn_page_a_count_the_drawn_bars_deny_is_not_taken():
     assert run([(200, 400, 1)])[1] == [(1, 59)]                # no number read in the drawing
     assert run([(200, 400, None)])[1] == [(1, 59)]             # one not known
     assert run([(200, 280, 2), (280, 400, 3)], page=2)[1] == [(1, 59)]
+
+
+REPEAT_START = ('<attributes><measure-style><measure-repeat type="start">1</measure-repeat>'
+                "</measure-style></attributes>")
+REPEAT_STOP = '<attributes><measure-style><measure-repeat type="stop"/></measure-style></attributes>'
+
+
+def test_a_rest_straight_after_a_run_of_repeat_signs_gets_its_count_and_still_ends_the_run():
+    """A `<measure-repeat type="stop">` closes the run before it; the bar
+    holding it is a rest, not a repeat.  Three printed rests of 3 after runs
+    of one-bar repeat signs went without their count, and writing the count
+    took the stop away with the old styles (bk-008, scan round s2)."""
+    tree = _score(NOTE, REPEAT_START + NOTE, REPEAT_STOP + REST, NOTE)
+    doubts, put = _run(tree, [[_head(100)], [_head(300)], [_sign(500)], [_head(700)]], {500: 3})
+    measures = tree.getroot().find("part").findall("measure")
+    assert put == [(2, 2)] and len(measures) == 6
+    styles = measures[2].findall("attributes/measure-style")
+    assert [r.get("type") for s in styles for r in s.findall("measure-repeat")] == ["stop"]
+    assert measures[2].findtext("attributes/measure-style/multiple-rest") == "3"
+    assert all(m.find("attributes") is None for m in measures[3:5])
+
+
+def test_a_bar_that_stands_for_a_repeated_bar_is_not_a_rest_to_count():
+    tree = _score(NOTE, REPEAT_START + REST, NOTE)
+    doubts, put = _run(tree, [[_head(100)], [_sign(300)], [_head(500)]], {300: 3})
+    assert put == [] and doubts == []
