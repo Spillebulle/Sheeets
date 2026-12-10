@@ -230,17 +230,30 @@ def reconcile(tree, facts, wanted, page_index: int,
                     cut.append((rest_measure, fresh,
                                 int(fact.rests[fact.rest_bars.index(bar)]), where))
             printed = score_xml.written_bars(tree, (span[0], span[1] + len(run)))
+            # Only the rests that were cut out are given their counts here.
+            # Where the rests' places come from the first engine's detections
+            # (`transcribe.take_bars_from_detections`), its detections can
+            # miss a barline elsewhere in the line than its file did, so the
+            # other rests' places need not be the file's bars: on bk-057 a
+            # rest of 2 went onto the bar of rest after it.  They are left for
+            # the count read over each rest's own sign (`rest_counts`), and
+            # nothing is placed by bar in the system.
+            kept = {bar + k for k, bar in enumerate(run)}
             rest_bars = [b + sum(1 for r in run if r < b) for b in fact.rest_bars]
             counts = [int(c) for c in fact.rests]
-            ran = ", ".join(f"bar {bar + 1 + k}" for k, bar in enumerate(run))
+            rest_bars, counts = zip(*[(b, c) for b, c in zip(rest_bars, counts) if b in kept])
+            note = ""
+            if len(kept) < len(fact.rests):
+                shaky.add(fact.system_index)
+            ran = ", ".join(f"bar {bar + 1}" for bar in sorted(kept))
             notes.append(
-                f"{where}: the multi-bar rests {counts} as the original prints them leave "
-                f"the system {len(run)} bar(s) short of the {want} the bar numbers want, "
-                f"and {ran} held a rest and, after it, the first notes of the bar after: "
-                f"the reading ran the rest into that bar.  Cut in two where the barline is "
-                f"missing; the rest has the count the original prints and the notes are a "
-                f"bar of their own, from its start.  What the reading lost of that bar is "
-                f"not there: check it against the original")
+                f"{where}: the multi-bar rests {[int(c) for c in fact.rests]} as the original "
+                f"prints them leave the system {len(run)} bar(s) short of the {want} the bar "
+                f"numbers want, and {ran} held a rest and, after it, the first notes of the bar "
+                f"after: the reading ran the rest into that bar.  Cut in two where the barline "
+                f"is missing; the rest has the count the original prints and the notes are a "
+                f"bar of their own, from its start.  What the reading lost of that bar is not "
+                f"there: check it against the original")
         if counts is None:
             notes.append(f"{where}: the original says {want} bar(s) and "
                          f"{span[1] - span[0]} were read, but {note}")
@@ -253,7 +266,7 @@ def reconcile(tree, facts, wanted, page_index: int,
         for bar in reversed(range(len(printed))):
             index, was = printed[bar]
             now = by_bar.get(bar)
-            if now == was:
+            if now == was or run and now is None:
                 continue
             if now is None:
                 notes.append(f"{where}: bar {bar + 1} was read as a rest of {was} bar(s) "

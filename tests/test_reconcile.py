@@ -387,6 +387,36 @@ def test_a_rest_run_into_the_bar_after_it_is_cut_out_and_given_the_count_printed
     assert fresh.find("backup") is None
 
 
+def test_only_the_rest_cut_out_is_given_its_count_and_the_others_are_left_to_their_signs():
+    """The rests' places come from the first engine's detections, which can
+    miss a barline elsewhere in the line than its file did: on bk-057 (round
+    s8) they put the rest of 2 one bar late, onto the bar of rest after it,
+    and writing it there moved the rest of 2 a bar.  So only the rest that
+    was cut out is written; the others are for the count read over their
+    own sign, and nothing is placed by bar in the system."""
+    import xml.etree.ElementTree as ET
+
+    from sheeets.barnum import SystemFacts
+    from sheeets.reconcile import reconcile
+
+    tree = _system_with_a_rest_run_into_notes()
+    part = tree.getroot().find("part")
+    for _ in range(2):                              # a rest of 2 and a bar of rest
+        bar = ET.SubElement(part, "measure", {"number": "9"})
+        rest = ET.SubElement(bar, "note")
+        ET.SubElement(rest, "rest").set("measure", "yes")
+        ET.SubElement(rest, "duration").text = "840"
+        ET.SubElement(rest, "voice").text = "1"
+    fact = SystemFacts(page_index=0, system_index=0, number=562, rests=[3, 2],
+                       rest_bars=[3, 5], written=6)  # the 2 is in bar 5, not 6
+    shaky: set[int] = set()
+    lines = reconcile(tree, [fact], {(0, 0): 10}, 0, shaky, pad=False)
+    bars = _written(tree)
+    assert [count for count, _ in bars] == ["", "", "", "3", "", "", "", "", ""]
+    assert shaky == {0}
+    assert not any("add up to" in line for line in lines)
+
+
 def test_each_cut_is_said_at_its_bars_and_the_drawing_settles_the_bar_of_notes():
     """The rest is a record (its count is what the page prints); the bar of
     notes after it holds only what the reading had of it (an eighth rest and
