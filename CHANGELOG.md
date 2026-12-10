@@ -4,6 +4,18 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.7.2
+
+- In Check, the original is always shown first and the readings under it, side by side. On a tablet held upright the original stands to their left, so every answer is in sight.
+- Where the two readings of a bar differ, a doubt about that bar is a choice between them, not a yes or no.
+- A page the reading could not read is shown in the side bar, so it can be answered without going to it.
+- A bar of the reading is shown on paper the size of the bar, without white space beside it.
+- "Reading is wrong" stays on the doubt. "Correct it now", or "Correct from reading 1" or "2", opens the editor on that bar, and "Done, it matches" marks it corrected and goes on to the next doubt. The "Correct" switch is gone.
+- A bar you corrected is green, with a small mark in its corner.
+- To select several bars on a touch screen, tap the first and press and hold the last. "Up to…" is gone.
+- Triangle and square noteheads are drawn as their shapes, and a circled cross is as wide as a normal notehead.
+- The server has to be updated to this release too.
+
 ## 0.7.1
 
 - The library opens faster: the first screenful of pieces is drawn at once and the rest while the device is idle.
