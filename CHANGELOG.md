@@ -4,6 +4,17 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.7.1
+
+- The library opens faster: the first screenful of pieces is drawn at once and the rest while the device is idle.
+- Switching a piece to writing no longer redraws the whole page, which was slow on a tablet.
+- Scans and photos read better. On pieces made into scanned pictures and checked against the original, about 15% more bars now come out as printed. The measurements are in `NOTES.md`.
+- On a scan, line breaks are found from where the bars stand, so the page's bar numbers and rest counts can be used on more pages.
+- Rest counts are read on scans, hand-written ones included, and a rest the reading ran into the next bar is cut off and given its printed count.
+- One-bar repeat signs are found in the page's own ink, a one-bar sign with a number over it is no longer taken for a two-bar sign, and changes of time are read on more scans.
+- Notes and rests the first engine missed in a one-voice bar are filled in from its second reading.
+- The server has to be updated to this release too.
+
 ## 0.7.0
 
 - A piece is one screen. Play and Edit are one view with a switch to write, and the doubts and the proofreading are one Check view: the bar you picked at the top of the side bar, the doubts under it, the original or the reading a press away.
