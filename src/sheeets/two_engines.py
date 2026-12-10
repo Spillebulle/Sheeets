@@ -2893,14 +2893,8 @@ def signs_in_ink(tree: ET.ElementTree, holder: Path, spans: Sequence[PageRead], 
     scanned = [span for span in spans if span.page not in layers]
     if not scanned:
         return []
-    filled, looked = repeat_ink.fill(tree, scanned, repeat_ink.load(readings, pages, scanned),
-                                     doubts)
-    import os
-    dump = os.environ.get("SHEEETS_SIGN_DUMP")
-    if dump:
-        with open(dump, "a", encoding="utf-8") as out:
-            for entry in looked:
-                out.write(json.dumps({"holder": str(holder), **entry}) + "\n")
+    filled, _looked = repeat_ink.fill(tree, scanned, repeat_ink.load(readings, pages, scanned),
+                                      doubts)
     return filled
 
 

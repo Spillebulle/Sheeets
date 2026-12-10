@@ -284,3 +284,26 @@ def test_a_resolved_doubt_or_a_bar_no_longer_empty_is_left():
     assert _fill(tree, {1: (reading, page)}, [done]) == ([], [])
     tree = _score(A, A, A)
     assert _fill(tree, {1: (reading, page)}, [_unread(2)]) == ([], [])
+
+
+def test_a_sign_just_before_a_bar_of_rest_is_left_to_its_doubt():
+    """The run of signs would be closed on the rest bar, and a bar carrying
+    that close is not given its printed count of bars (a finding piece lost
+    three counts of 3 so); the sign stays a doubt.  The sign before it, whose
+    run would close on the empty bar, is written."""
+    BARLINES.append(1600)
+    try:
+        page = _page(width=1700)
+        kept = _token("mRpt", _sign(page, 550), det=0.99)
+        _sign(page, 850)
+        _sign(page, 1150)
+        rest = _token("rest_whole", _whole_rest(page, 1450))
+        reading = _reading(_groove(page), [kept], [], [], [rest])
+        tree = _score(A, A, EMPTY, EMPTY, REST)
+        doubts = [_unread(2), _unread(3)]
+        filled, looked = _fill(tree, {1: (reading, page)}, doubts)
+    finally:
+        BARLINES.pop()
+    assert filled == [(0, 2)]
+    assert doubts[0].resolved and not doubts[1].resolved
+    assert [entry.get("rest_after", False) for entry in looked] == [False, True]

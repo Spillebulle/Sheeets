@@ -270,6 +270,21 @@ def is_sign(tokens: Sequence[dict], match: dict | None) -> bool:
     return not any(_family(t) in _OTHER and witness._confidence(t) >= OTHER for t in tokens)
 
 
+def _rest_after(measures: Sequence[ET.Element], index: int, number: int) -> bool:
+    """The bar after `index` holds only rests and no count yet.  A run of
+    signs is closed by `<measure-repeat type="stop">` on the bar after its
+    last (`repeat_signs.mark`), and `rest_counts` does not give a bar that
+    carries one its printed count: on one finding piece three rests of 3
+    bars lost their count after bars written out here (1,516 measures ->
+    1,510), so such a sign is left to its doubt."""
+    if index + 1 >= len(measures):
+        return False
+    after = measures[index + 1]
+    notes = repeat_signs._of_staff(after, number)
+    return bool(notes) and all(n.find("rest") is not None for n in notes) \
+        and after.find("attributes/measure-style/multiple-rest") is None
+
+
 def fill(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict, np.ndarray]],
          doubts: list) -> tuple[list[tuple[int, int]], list[dict]]:
     """Write out each bar an open `repeat-sign-unread` doubt names where its
@@ -313,9 +328,12 @@ def fill(tree: ET.ElementTree, spans: Sequence, pages: Mapping[int, tuple[dict, 
             tokens = bars[(row, doubt.measure)]
             match = seen(reading, gray, tokens, shapes[span.page])
             sign = is_sign(tokens, match)
+            closes = _rest_after(measures, doubt.measure, number)
             looked.append({"page": span.page, "measure": doubt.measure,
-                           "number": measure.get("number"), "sign": sign,
+                           "number": measure.get("number"), "sign": sign and not closes,
+                           **({"rest_after": True} if closes else {}),
                            **({k: round(v, 3) for k, v in match.items()} if match else {})})
+            sign = sign and not closes
             if not sign:
                 continue
             repeat_signs._copy_bar(measure, measures[source])
