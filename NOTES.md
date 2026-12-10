@@ -16866,3 +16866,138 @@ doubts are false. Real scans hold 420 empty measures but only 213
 unread-sign doubts: on pages whose reading does not line up with the file
 nothing is said (one page, 17 sign bars with no doubt). Signs Copisteria
 wrote no bar for are not attempted.
+
+## The scan campaign, round s6: why pieces collapse under mild scan damage, and line breaks from where the bars stand (2026-12-10)
+
+The backup set's drawn finding pieces made pictures twice (`tools/raster_set.py`):
+clean 300 dpi, and the same pages with mild scan damage (blur 0.6, grain 6,
+greys squeezed to 30-235). Read with the same code (round s0, `read-r0`) and
+scored against the drawing by the frozen scorer, 56 pieces, clean -> damaged:
+agrees 6,820 -> 6,493, notes in agreeing bars 14,133 -> 13,531, not lined up
+7,491 -> 7,691, open doubts 5,152 -> 5,264. Six pieces lost 28 to 183
+agreeing bars each, and others gained up to 42. This round asked where.
+
+**How it was counted.** Per page (236 pages read both ways), the agreeing
+bars on each picture, and the first structural difference between the two
+readings: whether the page's file got line breaks, the staves Copisteria's
+reading counts, the bars its page file holds, the measures that page has in
+the final file (rest counts applied), else the bars' contents.
+
+| first difference | pages | agrees net | lost | gained |
+|---|---|---|---|---|
+| line breaks lost on the damaged picture | 12 | -329 | -331 | +2 |
+| line breaks lost on the clean picture | 7 | +83 | 0 | +83 |
+| Copisteria wrote another number of bars on the page | 73 | -99 | -302 | +203 |
+| same bars written, other measures in the final file | 32 | +81 | -101 | +182 |
+| staves found differ | 8 | -71 | -71 | 0 |
+| the scorer could not lay the drawing on the picture | 1 | -41 | -41 | 0 |
+| same frame, the bars' contents | 104 | +49 | -31 | +80 |
+
+**Line breaks** (the one cause that is all loss, and the largest).
+Copisteria writes none; `mark_systems` takes them from its reading's lines,
+which `systems_from_reading` splits at each measure token whose clef head
+was read, and uses only where they come to the reading's own count of
+staves. On the damaged picture the reader missed the clef head at a line's
+first bar (two lines run into one: [5, 4, 5, 5, 5, 5, 10, 5, 4] on a page of
+ten lines; the head there read at `p` 0.38), or read one on a bar inside a
+line (a page of nine lines cut into eleven, at bars the reader itself judged
+not real, `real` 0.0002 and 0.24), and the barline count
+(`systems_by_alignment`) did not rescue it. The page then had no breaks at
+all: none of its bars could be lined up with the drawing, and its printed
+bar numbers, rest counts and rehearsal letters could not be used. Six pages
+lost 329 agreeing bars that way (101, 89, 71, 55, 43, 29). The clean
+picture loses other pages the same way (7 pages, 83 bars), so this is not
+damage as such but a step that fails whole on one head, and damage moves
+it about. Over the cached first and second readings of both picture sets,
+135 page readings of 996 had clef heads short of their own count of lines;
+on the 56 real finding scans 41 of 212; engraved percussion 61 of 894.
+
+**Bars written.** Where Copisteria wrote another count of bars on a page
+it is nearly always two bars run together: a barline the reader saw and
+kept sits as a token inside one measure, more often than not beside a
+multi-bar or whole-bar rest (`| notes | 16-bar rest |` written as one
+bar). The clean and damaged pictures hold as many such bars (320 and 319
+on first readings), so damage moves them rather than adds them, and each
+move costs or wins the bars after it on that line. No rule here: it would
+cut a written bar at a barline on a picture with no drawing, round 11's
+`drawn_bars._cut` without its witness. A lead for the first engine.
+
+**Measures in the final file.** Rest counts read off the picture with
+tesseract (round s2's digit shapes are not in this base): counts read or
+missed differently under blur, and `reconcile`'s one-count correction (s2
+removed it) firing on one picture and not the other. Round s2's subject.
+
+**Staves.** Seven of the eight pages are one-line staves read with four
+lines drawn round them (`render` `oneline`), where `detect.single` found
+other lines on the damaged picture (those pages were not lined up on either
+picture); the eighth (-71) lost a staff holding one bar of rest, and every
+bar after it on the page moved.
+
+**The scorer.** One piece (41 -> 0 agreeing bars) is the frozen scorer's:
+`vector.registered` wants ink darker than 128 within 2 px at three points
+of 90% of the drawing's 200 longest strokes, and blur and the squeezed
+greys lift a thin printed line past 128, so the page counted as having no
+drawing. Its reading was not judged.
+
+### What was done: `place_lines`
+
+Copisteria's reading says where every bar stands. A measure token's key is
+the index of its detector box, but only where the token's class and
+`real.det` confidence are the box's: bars the reader made up have `det` 0.5
+and take keys after its boxes, which can be the indices of boxes it set
+aside (one named a measure box at 0.052 two lines down the page). A bar
+with no box of its own stands over the heads, rests, barlines, clefs and
+signs written in it, not the dynamics under the staff (one stood a bar of
+rests on a line of its own: 809 -> 833 below once left out). A bar whose
+middle is lower than the last placed bar's by more than the page's median
+measure-box height opens a line; as much higher refuses the page; bars with
+no place between two lines go with the line before up to the first whose
+clef head was read, and none read there refuses. Box edges are not used: a
+sliver of a set-aside measure box (30 px against the staff's 87) stood
+clear of its own line.
+
+`mark_systems` uses the places only where the clef heads do not give the
+reading's own count of lines and the places do, and add up to every part's
+measures; the reading is told (`sheeets_line` on each measure token,
+written back beside the page's MusicXML), so every walk of its lines
+(`engines.opens_line`: `systems_from_reading`, `_reading_lines`,
+`drop_warned_bars`, `witness.tokens_by_bar`, `lineup._bars`, `staff_text`,
+`server/choices`) finds the same lines.
+
+Offline, on every cached page reading:
+
+| set | heads give the lines | places: the same / refuse or another count / other lines of that count | heads short | places mark |
+|---|---|---|---|---|
+| raster pictures, clean and damaged | 861 | 833 / 28 / 0 | 135 | 124 |
+| real finding scans | 171 | 162 / 9 / 0 | 41 | 35 |
+| engraved percussion (dev45, held-out 4) | 833 | 788 / 45 / 0 | 61 | 50 |
+
+**Read again** (807aa6e against the base a66f7ba, on the same cached
+engine pages; only the pieces whose page readings the rule changes, every
+other piece unchanged by construction), frozen b5eed51 scorer:
+
+| set | before -> after |
+|---|---|
+| damaged pictures, the 14 pieces it changes most | agrees 2,887 -> 3,282, notes in agreeing bars 7,704 -> 8,796, not lined up 1,620 -> 1,201, differs +5, unchecked +19, open doubts +5 (`bar-count` +4, `signature-flicker` +1); no bar that agreed is anything else now. Biggest pieces: 57 -> 161, 757 -> 901, 96 -> 151, 171 -> 225, 11 -> 49 |
+| damaged pictures, two more | a short piece 14 -> 28 agrees (measures 99 -> 105, open doubts +7); a long one every verdict identical, open doubts +14 (`not-checked` +44, `key-change-late` -29, `signature-flicker` -1) |
+| the collapse, same 15 pieces, clean against damaged | before 3,159 against 2,901 agreeing bars (notes 8,423 against 7,717); after 3,298 against 3,310 (8,934 against 8,847): gone on these pieces |
+| damaged pictures, what the page's own evidence did | first-reading pages with no line breaks 12 -> 5, rehearsal letters 72 -> 85, rests put back 147 -> 158 |
+| clean pictures, 13 pieces (against `read-m1`) | agrees 3,001 -> 3,140, notes in agreeing bars 7,107 -> 7,618, not lined up 1,634 -> 1,480, measures 5,095 -> 5,103, differs +16, open doubts -1. One piece's agrees -> not lined up are bar numbers moved by 8 rests put back on one page; its other pages' counts are identical |
+| drawn PDFs, 13 pieces | agrees 4,054 -> 4,064, differs 11 = 11, not lined up 352 -> 341, notes in agreeing bars +39, open doubts 699 -> 696, no agreeing bar lost |
+| engraved percussion, dev45 and held-out 4, alone and two engines, clean and photocopy (`percussion_compare --bars`) | 0 bars better, 0 worse in all six (1,540, 1,539, 1,544, 2,274, 2,257, 2,291 notes); the files differ only in `<print new-system>` |
+| real finding scans, 21 pieces (`robust`) | measures 3,250 -> 3,266, pages failed 0 = 0, `missing-bars` 28 = 28, `bar-count` 23 -> 31, bars short of the printed numbers 287 -> 315, open doubts 922 -> 949; pages with no line breaks 6 -> 2, letters 40 -> 47, rests put back 25 -> 27, one-bar signs written out 35 -> 66 |
+
+The added `bar-count` doubts and bars short on real scans are pages that
+now have lines, so their printed numbers are checked at all; on one piece
+`two-bar-repeat` doubts went 17 -> 27, round s1's false two-bar signs
+(a counting number over a one-bar sign) on lines now said. Three rests put
+back on two real pieces (3, 6 and 8 bars) were checked on the picture: all
+three right. Unit tests: 2,357 pass, 11 of them new (`test_place_lines.py`).
+
+**Left.** Bars run together (the largest cause left, both ways), one-line
+staves found differently, and a staff of one bar lost are the first
+engine's. The rest counts are round s2's. The frozen scorer cannot lay a
+drawing on a blurred thin-lined page, which hides one piece from every
+damaged-picture figure. The long piece above was read again on the
+damaged pictures only (its base reading takes most of an hour); the
+pieces the rule does not change were not read again on any set.
