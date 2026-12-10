@@ -406,7 +406,7 @@ def systems_from_reading(reading: dict, staves: int = 1) -> list[int] | None:
     for token in (reading.get("tokens") or {}).values():
         if ((token.get("cls") or {}).get("v")) != "measure":
             continue
-        if (token.get("clef") or {}).get("v") or not lines:
+        if opens_line(token) or not lines:
             lines.append(0)
         lines[-1] += 1
     if not lines or len(lines) % staves or len(lines) != reading.get("staves")             or len(lines) // staves != reading.get("systems"):
@@ -420,6 +420,159 @@ def systems_from_reading(reading: dict, staves: int = 1) -> list[int] | None:
     return systems
 
 
+# In a page's reading: on every measure token, whether it opens a line, where
+# `place_lines` took the lines from where the bars stand (`opens_line`).
+LINE = "sheeets_line"
+
+
+def opens_line(token: dict) -> bool:
+    """Whether a measure token of copisteria's reading opens a line: its
+    clef head, or where `place_lines` placed the lines, what it said."""
+    if LINE in token:
+        return bool(token[LINE])
+    clef = token.get("clef")
+    return bool(clef.get("v")) if isinstance(clef, dict) else False
+
+
+def _token_box(key: str, token: dict, detections: Sequence[dict]) -> list[float] | None:
+    """The detector's box a token was read from, or None.  A token's key is
+    the index of its box in the detections file, except for what the reader
+    made with no box of its own (its `real.det` is 0.5): those take the next
+    keys, which can be the indices of boxes it set aside.  So the box is the
+    token's only where its class and its confidence are the box's: 383,873 of
+    the 386,466 tokens of the picture sets (below) whose key is inside the
+    detections file."""
+    try:
+        index = int(key)
+    except (TypeError, ValueError):
+        return None
+    if not 0 <= index < len(detections):
+        return None
+    box, said = detections[index], token.get("real") or {}
+    confidence = said.get("det") if isinstance(said, dict) else None
+    if not isinstance(box, dict) or box.get("cls") != (token.get("cls") or {}).get("det") \
+            or not isinstance(confidence, (int, float)) \
+            or abs(float(box.get("conf", -1.0)) - float(confidence)) > 0.0015:
+        return None
+    return [float(v) for v in box["xyxy"]]
+
+
+# What stands on a staff, not over or under it: where a bar with no box is.
+_ON_THE_STAFF = ("note", "rest", "mRest", "multiRest", "mRpt", "multiRpt", "barLine", "clef",
+                 "keySig", "meterSig", "accid")
+
+
+def lines_by_place(reading: dict, detections: Sequence[dict]) -> list[int] | None:
+    """Bars per line of copisteria's reading, from where its bars stand.
+
+    A bar stands where its measure box is, or, for a bar the reader made with
+    no box, over what is written in it on the staff (the boxes of the heads,
+    rests, barlines, clefs and signs after its measure token: left edge, and
+    the middle of their tops and bottoms; a dynamic under the staff stood a
+    bar of rests on a line of its own).  A
+    bar whose middle is lower than the last placed bar's by more than the
+    page's measure boxes are tall (the middle of their heights: a staff)
+    opens a line; one as much higher refuses the page.  Bars with no place
+    between two lines go with the line before, from the first whose clef head
+    was read on, which opens the line; none read between two lines refuses
+    the page.  None where no bar has a place.
+
+    A box's own edges are not the measure: a bar the reader made of a few
+    heads is as tall as they are, and a measure box set aside can be a sliver
+    (30 px against the staff's 87 on one page), so two bars of one line can
+    stand clear of each other."""
+    bars: list[list] = []
+    for key, token in (reading.get("tokens") or {}).items():
+        if not isinstance(token, dict):
+            continue
+        box = _token_box(key, token, detections)
+        kind = str((token.get("cls") or {}).get("v") or "")
+        if kind == "measure":
+            bars.append([token, box, []])
+        elif bars and box is not None and kind.startswith(_ON_THE_STAFF):
+            bars[-1][2].append(box)
+    heights = sorted(box[3] - box[1] for _token, box, _inside in bars if box is not None)
+    if not heights:
+        return None
+    staff = heights[len(heights) // 2]
+    lines: list[int] = []
+    last: list[float] | None = None
+    waiting: list[bool] = []          # bars of no place since `last`: clef head read
+    for token, box, inside in bars:
+        if box is None and inside:
+            tops, bottoms = sorted(b[1] for b in inside), sorted(b[3] for b in inside)
+            box = [min(b[0] for b in inside), tops[len(tops) // 2],
+                   max(b[2] for b in inside), bottoms[len(bottoms) // 2]]
+        if box is None:
+            clef = token.get("clef")
+            waiting.append(bool(clef.get("v")) if isinstance(clef, dict) else False)
+            continue
+        if last is None:
+            lines.append(len(waiting) + 1)
+        else:
+            drop = (box[1] + box[3]) / 2 - (last[1] + last[3]) / 2
+            if drop > staff:
+                cut = next((k for k, head in enumerate(waiting) if head), len(waiting))
+                if waiting and cut == len(waiting):
+                    return None
+                lines[-1] += cut
+                lines.append(len(waiting) - cut + 1)
+            elif drop < -staff:
+                return None
+            else:
+                lines[-1] += len(waiting) + 1
+        waiting = []
+        last = box
+    if not lines:
+        return None
+    lines[-1] += len(waiting)
+    return lines
+
+
+def place_lines(reading: dict, detections: Sequence[dict], staves: int,
+                measures: Sequence[int]) -> bool:
+    """Copisteria's lines from where its bars stand (`lines_by_place`), where
+    its clef heads do not give its own count of lines and these do: every
+    measure token is told whether it opens a line (`LINE`), so everything
+    that walks the reading's lines (`opens_line`) walks these.  Only where
+    they make up its own count of staves and systems (`systems_from_reading`)
+    and every part's `measures`; True where the reading was changed.
+
+    On a picture a clef head the reader did not read at a line's first bar
+    runs two lines into one, and one read on a bar inside a line cuts it, and
+    either way the page got no line breaks, so its printed bar numbers, rest
+    counts and rehearsal letters could not be used.  Measured on the cached
+    readings of the backup set's drawn pages made pictures, clean and with
+    mild scan damage (2026-12-10): of 861 page readings whose clef heads
+    give their lines, the places give the same lines on 833 and refuse or
+    give another count of lines on 28 (never other lines of that count); of
+    the 135 whose heads do not, they give lines that make up the measures
+    written on 124.  NOTES.md, "The scan campaign, round s6".
+    """
+    if systems_from_reading(reading, staves) is not None:
+        return False
+    lines = lines_by_place(reading, detections)
+    if not lines or not measures or any(count != sum(lines) for count in measures):
+        return False
+    tokens = [t for t in (reading.get("tokens") or {}).values()
+              if isinstance(t, dict) and (t.get("cls") or {}).get("v") == "measure"]
+    opening, at = set(), 0
+    for count in lines:
+        opening.add(at)
+        at += count
+    before = {id(t): t.get(LINE) for t in tokens if LINE in t}
+    for index, token in enumerate(tokens):
+        token[LINE] = index in opening
+    if systems_from_reading(reading, staves) is None:
+        for token in tokens:
+            if id(token) in before:
+                token[LINE] = before[id(token)]
+            else:
+                token.pop(LINE, None)
+        return False
+    return True
+
+
 def _reading_lines(reading: dict) -> list[list[int]]:
     """Copisteria's lines as `systems_from_reading` splits them, each as the
     places (measures from the line's start, never 0) where a clef *symbol*
@@ -431,7 +584,7 @@ def _reading_lines(reading: dict) -> list[list[int]]:
     for token in (reading.get("tokens") or {}).values():
         kind = (token.get("cls") or {}).get("v") or ""
         if kind == "measure":
-            if (token.get("clef") or {}).get("v") or not counts:
+            if opens_line(token) or not counts:
                 counts.append(0)
                 lines.append([])
             counts[-1] += 1
@@ -722,7 +875,7 @@ def drop_warned_bars(tree, reading: dict, detections: list[dict], staves: int) -
             bars[-1][1].append(key)
     lines: list[list[list[str]]] = []
     for token, keys in bars:
-        if (token.get("clef") or {}).get("v") or not lines:
+        if opens_line(token) or not lines:
             lines.append([])
         lines[-1].append(keys)
     parts = [part.findall("measure") for part in tree.getroot().findall("part")]
@@ -804,9 +957,15 @@ def mark_systems(musicxml: Path, image: Path | None = None) -> bool:
         # the wrong bars of its file (see `systems_from_reading`).
         try:
             read = json.loads(reading.read_text(encoding="utf-8"))
-            if found and drop_warned_bars(
-                    tree, read, json.loads(found[0].read_text(encoding="utf-8")), staves):
+            detections = json.loads(found[0].read_text(encoding="utf-8")) if found else None
+            # Where its clef heads lose a line, where its bars stand (and the
+            # reading says so, for everything that walks its lines after).
+            placed = isinstance(detections, list) and place_lines(
+                read, detections, staves, [len(m) for m in (p.findall("measure") for p in parts)])
+            if found and drop_warned_bars(tree, read, detections, staves):
                 tree.write(musicxml, encoding="UTF-8", xml_declaration=True)
+                placed = True
+            if placed:
                 reading.write_text(json.dumps(read), encoding="utf-8")
             counts = systems_from_reading(read, staves)
             # Where its lines fall short of its own count of systems, the

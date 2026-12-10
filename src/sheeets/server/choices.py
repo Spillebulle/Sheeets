@@ -29,7 +29,7 @@ from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
 from .. import decisions, edits, streams, witness
-from ..recognize.engines import systems_from_reading
+from ..recognize.engines import opens_line, systems_from_reading
 from . import offers, render
 
 # Part of the cache key: change it when what is drawn, or how, changes.
@@ -440,7 +440,7 @@ def _bar_tokens(reading: dict, staves: int, printed: list[int], written) -> dict
         line = bar = -1
         for token in tokens:
             if witness._value(token, "cls") == "measure":
-                if witness._value(token, "clef") or line < 0:
+                if opens_line(token) or line < 0:
                     line, bar = line + 1, 0
                 else:
                     bar += 1
