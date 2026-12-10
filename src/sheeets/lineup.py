@@ -50,6 +50,8 @@ from collections import Counter
 from typing import Sequence
 from xml.etree import ElementTree as ET
 
+from .recognize.engines import opens_line
+
 # Ways of choosing the lines' first bars that are tried before giving up.
 _LIMIT = 2000
 _STEPS = "CDEFGAB"
@@ -69,7 +71,7 @@ def _bars(reading: dict) -> list[tuple[bool, list[dict]]]:
         if not isinstance(token, dict):
             continue
         if _value(token, "cls") == "measure":
-            out.append((bool(_value(token, "clef")) or not out, []))
+            out.append((opens_line(token) or not out, []))
         elif out:
             out[-1][1].append(token)
     return out

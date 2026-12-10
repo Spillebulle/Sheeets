@@ -46,7 +46,7 @@ from typing import Any, Mapping, Sequence
 from xml.etree import ElementTree as ET
 
 from . import front_matter, instruments, witness
-from .recognize.engines import systems_from_reading
+from .recognize.engines import opens_line, systems_from_reading
 
 KIND = "staff-text"
 ID = "text-"                    # <direction id="text-<kind>-<n>">: what `write` put in
@@ -492,7 +492,7 @@ def bars_of(tree: ET.ElementTree, span, reading: Mapping) -> list[Bar]:
             for token in tokens:
                 if _value(token, "cls") != "measure":
                     continue
-                if _value(token, "clef") or line < 0:
+                if opens_line(token) or line < 0:
                     line, bar = line + 1, 0
                 else:
                     bar += 1
@@ -512,7 +512,7 @@ def bars_of(tree: ET.ElementTree, span, reading: Mapping) -> list[Bar]:
     for token in tokens:
         if _value(token, "cls") != "measure":
             continue
-        if _value(token, "clef") or not lines:
+        if opens_line(token) or not lines:
             lines.append([])
         lines[-1].append(token)
     edge = max((b[2] for b in map(_box, tokens) if b is not None), default=0.0)

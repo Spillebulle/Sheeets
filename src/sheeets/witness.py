@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 from xml.etree import ElementTree as ET
 
-from .recognize.engines import page_file, systems_from_reading
+from .recognize.engines import opens_line, page_file, systems_from_reading
 
 KIND = "detections-differ"
 
@@ -141,7 +141,7 @@ def tokens_by_bar(reading: dict, staves: int, bars: Sequence[int],
         if not isinstance(token, dict):
             continue
         if _value(token, "cls") == "measure":
-            if _value(token, "clef") or line < 0:
+            if opens_line(token) or line < 0:
                 line, bar = line + 1, 0
             else:
                 bar += 1
