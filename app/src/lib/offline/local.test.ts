@@ -64,9 +64,10 @@ function world() {
     if (state.mute) throw new TypeError("network changed");
     return answer;
   };
-  const tell = { back: 0, written: 0 };
+  const tell = { back: 0, written: 0, queued: 0 };
   const device = async (shelf: Shelf) => {
-    const local = new Local(shelf, network, () => "https://s", () => "token", { changed() {}, back: () => { tell.back++; }, written: () => { tell.written++; } });
+    const local = new Local(shelf, network, () => "https://s", () => "token", { changed() {}, back: () => { tell.back++; },
+      written: (queued) => { tell.written++; if (queued) tell.queued++; } });
     await local.open();
     return { local, api: new Api("https://s", () => "token", () => {}, local.fetch) };
   };
@@ -134,6 +135,17 @@ describe("with no network", () => {
     expect(again.local.waiting).toBe(0);
     expect(w.state.lists).toMatchObject([{ id: made.id, name: "Saturday", items: [{ piece_id: "bbbbbb" }] }]);
     expect(w.tell.written).toBe(1);
+    expect(w.tell.queued).toBe(1);
+  });
+
+  it("a change sent while online is not told as what waited, so the library is not loaded again for it", async () => {
+    // Library loads everything again when what waited has been sent
+    // (`link.sent`); every rename sent online did that too (2026-12-11).
+    const w = world();
+    const { api } = await w.device(memoryShelf());
+    await api.get("/api/setlists");
+    await api.post<Setlist>("/api/setlists", { name: "Friday" });
+    expect([w.tell.written, w.tell.queued]).toEqual([1, 0]);
   });
 
   it("the server is not asked how things are until it has been told", async () => {

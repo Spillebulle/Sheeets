@@ -59,7 +59,10 @@ export class Local {
 
   constructor(private shelf: Shelf, private network: Fetcher, private base: () => string,
     private token: () => string | null,
-    private tell: { changed(): void; back(): void; written(): void } = { changed() {}, back() {}, written() {} }) {}
+    /** `written(queued)`: the server holds something new said here; `queued`
+     *  where it is what waited in the queue (said with no network), which a
+     *  screen has to fetch again to see as the server has it. */
+    private tell: { changed(): void; back(): void; written(queued: boolean): void } = { changed() {}, back() {}, written() {} }) {}
 
   async open(): Promise<void> {
     for (const [path, row] of await this.shelf.all<Listed>("listed")) { this.listed.set(String(path), row); this.size += row.size; }
@@ -250,14 +253,14 @@ export class Local {
       // It is of things as they are here, and they have to be so there.
       if (this.waiting) await this.flush();
       const answer = await this.network(this.base() + path, init);
-      if (answer.ok) this.tell.written();
+      if (answer.ok) this.tell.written(false);
       return answer;
     }
     if (this.online && !this.waiting) {
       try {
         const answer = await this.ask(path, { ...init, body: bodyOf(change) }, change.form ? 0 : 8000);
         if (!down(answer.status)) {
-          if (answer.ok) { await this.here(change).catch(() => {}); this.tell.written(); }
+          if (answer.ok) { await this.here(change).catch(() => {}); this.tell.written(false); }
           return answer;
         }
       } catch { /* not there: it waits */ }
@@ -312,7 +315,7 @@ export class Local {
       sent = true;
       this.tell.changed();
     }
-    if (sent) this.tell.written();
+    if (sent) this.tell.written(true);
   }
 
   async seen(): Promise<void> {

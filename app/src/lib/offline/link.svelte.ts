@@ -1,12 +1,14 @@
 // The app's copy of the library, running: when it is brought up to date, when
 // what was said with no network is sent, and what the screens say about it.
 // In a browser none of this starts and every request goes straight out.
-import { api, server, session, shell, way } from "../client.svelte";
+import { Api } from "../api";
+import { api, route, server, session, shell, signOut, way } from "../client.svelte";
 import { keepMarkingsIn, markingsKept, type Kept, type Seen } from "../markstore";
 import { forgetUnsent, sendUnsent, signOutWarning, unsentEdits } from "../piece/sender.svelte";
 import { loadPrefs } from "../prefstore";
 import { keepAll, lookAgain, type Shape } from "./keep";
 import { Local, type Refusal } from "./local";
+import { calm, type Calm } from "./polite";
 import { memoryShelf, openShelf, type Shelf } from "./shelf";
 
 const ON = "sheeets.offline";
@@ -14,6 +16,8 @@ const SHAPES = "sheeets.shapes";
 const OLD_MARKS = "sheeets.marks.";
 const CHECK = 15_000;
 const LOOK = 15 * 60 * 1000;
+/** The first look after a start: the first screen has the server to itself. */
+const FIRST_LOOK = 25_000;
 
 export const link = $state({
   here: false,                       // there is a copy (the app), or could be
@@ -21,7 +25,7 @@ export const link = $state({
   online: true,
   waiting: 0,                        // things said here that the server does not know
   refused: [] as Refusal[],
-  sent: 0,                           // goes up when what waited has been sent
+  sent: 0,                           // goes up when what waited (said with no network) has been sent
   size: 0, pieces: 0,
   busy: false, done: 0, total: 0,
   checked: 0,                        // when everything was last here, ms
@@ -29,6 +33,8 @@ export const link = $state({
 });
 
 let local: Local | null = null, shelf: Shelf | null = null;
+/** The copy's own way to the server, past the count of what screens ask. */
+let copyApi: Api | null = null;
 const marks = new Map<string, Kept>();          // drawn here and not sent, by piece
 
 function tally(): void {
@@ -78,15 +84,17 @@ export async function startCopy(): Promise<void> {
     const made = new Local(shelf, (input, init) => fetch(input, init), () => server.base, () => session.token, {
       changed: tally,
       back: () => { sendMarks().finally(() => soon(1000)); },
-      written: () => { link.sent++; soon(20_000); },
+      // (an edit sent while online changes nothing a screen does not know)
+      written: (queued) => { if (queued) link.sent++; soon(20_000); },
     });
     await made.open();
     await openMarks(shelf);
     made.keeping = link.on;
     local = made;
-    way.fetch = made.fetch;
+    copyApi = new Api(() => server.base, () => session.token, (why) => signOut(why), (input, init) => made.fetch(input, init));
+    way.fetch = (input, init) => screens(made, input, init);
     way.forget = forget;
-    way.entered = () => soon(500);       // the first look is not at a quarter past
+    way.entered = () => soon(5000);      // the first look is not at a quarter past
     link.here = true;
     link.checked = (await made.fact<number>("checked")) ?? 0;
     link.pieces = (await made.fact<number>("pieces")) ?? 0;
@@ -108,8 +116,33 @@ export async function startCopy(): Promise<void> {
     else if (marks.size) sendMarks();
   }, CHECK);
   setInterval(() => soon(0), LOOK);
-  soon(4000);
+  for (const kind of ["pointerdown", "keydown", "wheel"]) addEventListener(kind, () => { busyAt = Date.now(); }, { capture: true, passive: true });
+  addEventListener("hashchange", () => { busyAt = Date.now(); });
+  soon(FIRST_LOOK);
 }
+
+// ------------------------------------------------- what the owner is doing
+
+let asking = 0, busyAt = 0, eager = false;
+/** Not what a screen waits for: the server's health, asked every few
+ *  seconds, and a job followed, which stays open. */
+const BACKGROUND = /\/api\/health$|\/events$/;
+
+/** A screen's request, counted while it is on its way (`polite.ts`). */
+function screens(made: Local, input: string, init?: RequestInit): Promise<Response> {
+  if (BACKGROUND.test(input.split("?")[0])) return made.fetch(input, init);
+  asking++; busyAt = Date.now();
+  return made.fetch(input, init).finally(() => { asking--; busyAt = Date.now(); });
+}
+
+const signals: Calm = {
+  now: () => Date.now(),
+  hidden: () => document.visibilityState === "hidden",
+  onPiece: () => route.parts[0] === "piece" || route.parts[0] === "play",
+  asking: () => asking,
+  busyAt: () => busyAt,
+  eager: () => eager,
+};
 
 /** The markings of every piece, whichever is open, and the viewer's settings. */
 async function sendMarks(): Promise<void> {
@@ -166,8 +199,9 @@ async function look(): Promise<void> {
   try {
     await here.flush();
     await sendUnsent().catch(() => {});        // edits kept for pieces not open
-    const whole = await keepAll(api, here, shapes(), (p) => { link.done = p.done; link.total = p.total; tally(); },
-      () => !link.on || session.token !== token);
+    const stop = () => !link.on || session.token !== token;
+    const whole = await keepAll(copyApi ?? api, here, shapes(), (p) => { link.done = p.done; link.total = p.total; tally(); },
+      stop, () => calm(signals, stop));
     if (session.token !== token) return;
     link.pieces = link.total;
     if (whole) link.checked = Date.now();
@@ -178,13 +212,14 @@ async function look(): Promise<void> {
     if (local.online) link.trouble = (error as Error).message;
   } finally {
     link.busy = false;
+    eager = false;
     tally();
     if (again) { again = false; soon(5000); }
   }
 }
 
 /** Asked for in Settings. */
-export function lookNow(): void { lookAgain(); soon(0); }
+export function lookNow(): void { eager = true; void lookAgain(local).then(() => soon(0)); }
 
 export async function setKeeping(on: boolean): Promise<void> {
   link.on = on;
@@ -192,7 +227,7 @@ export async function setKeeping(on: boolean): Promise<void> {
   if (!local) return;
   local.keeping = on;
   if (on) { lookNow(); return; }
-  lookAgain();
+  await lookAgain(local);
   await local.clear(false);
   link.checked = 0; link.pieces = 0;
 }
@@ -201,7 +236,7 @@ export async function refusalsSeen(): Promise<void> { await local?.seen(); }
 
 /** Somebody signed out: nothing of theirs stays on the device. */
 async function forget(): Promise<void> {
-  lookAgain();
+  await lookAgain(local);
   marks.clear();
   forgetUnsent();
   await local?.clear(true);

@@ -17818,3 +17818,64 @@ in the owner's library on the test server.
 3. **A multi-bar rest whose count stands between two parts' staves**, on a
    page holding several parts, is read wrongly: the number is as near the
    staff below as the one above, so which staff it belongs to is the question.
+
+## The offline copy out of the way (2026-12-11)
+
+Measured on the owner's tablet (Lenovo Tab M11, the app) against the live
+server: about 4 s after every start the offline copy (`offline/keep.ts`,
+`keepAll`) asked the server again for every piece, two at a time, because
+what it had looked at was kept in memory only (`looked`, 30 min). With 171
+pieces that is a burst starting at 4.4 s and lasting minutes; `/view` is a
+whole-piece Verovio layout when not cached (none are after a release that
+changes the drawing), `/sound` and `/bars` are worked out on every call, the
+one-process server's health took 3.5-6.8 s, and a 90-page piece opened then
+took 15-30 s with requests of 4-8 s each.
+
+Counted with a fake server (`keep.test.ts`, "asks four things on a start
+with 171 unchanged pieces"): 171 pieces, two pages of original each, forty in
+a set list, everything already kept. **A start asked 1,757 requests before
+(10.3 a piece: the piece, its versions, its version, two feedbacks, the
+editor's start, an index per print, bars, sound, markings, plus the list, the
+set list, the settings and the editor's zip), and asks 4 now** (`/api/health`,
+`/api/pieces`, `/api/setlists`, `/api/viewer-settings`). The first look on a
+device is unchanged (about 2,100 here).
+
+What changed, and which path each is on (none is on a page turn or a press):
+
+- **What was looked at is kept on the device** (the shelf's fact `looked`): a
+  hash of each piece's row as the list gives it with its prints, and when. A
+  piece whose row and prints are the same, and whose piece, versions,
+  version, editor's start and every print's index are still kept, is not
+  asked for. It is looked at again after one to two days (spread by its id),
+  so what a row does not show (a doubt answered on another device) still
+  arrives; a piece screen asks afresh when opened anyway. A **new server
+  version looks at everything again**, editor's zip included: the device
+  draws with the server's editor code and the index says where its pages and
+  lines begin, so an index kept from before a release that changes the
+  drawing could place pages the new code no longer draws. Settings' "Fetch
+  now" and turning the copy off forget the memo.
+- **One request at a time**, and each waits its turn (`offline/polite.ts`):
+  never while the app is hidden or a screen's request is on its way (the
+  server's health and a followed job do not count), and only after 5 s with
+  no touch, key or screen request, 30 s on a piece's screen (`#/piece/...`,
+  `#/play/...`), where the device itself draws the music. The first look is
+  25 s after a start instead of 4 s. The copy has its own `Api` so its
+  requests are not counted as a screen's.
+- **The library is not loaded again for a change sent online.** `link.sent`
+  went up on every write the server took, and Library and Upload load
+  everything again on it; now it goes up only when what waited in the queue
+  (said with no network) has been sent. Library's own writes already change
+  its list in place. The second `/api/setup` + `/api/pieces` + `/api/setlists`
+  + `/api/formats` seen at 4.4 s in the trace was the copy's own start, not
+  Library: `/api/setup` and `/api/formats` are now asked only when not kept or
+  the server is another version.
+- **An edit kept for a piece the server no longer has is let go of** in the
+  app. The trace's POST `/api/versions/xYocNBTeVKQ6/edits`, 404 at every
+  start, was the headless sender (`piece/sender.svelte.ts`) retrying an
+  `Autosave` left on the device; a 404 there was kept for a screen that can
+  never open. Versions go only with their piece, so on a 404 the piece is
+  asked for, and only a 404 for it too lets the edits go (`dropsGone`, the
+  app only: a browser keeps them for whoever signs in next). No answer, or
+  the piece still there, keeps them as before.
+
+Not measured on the tablet: the main session builds and puts it there.

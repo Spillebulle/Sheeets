@@ -71,6 +71,50 @@ describe("the app's sender", () => {
     expect(kept("p1")).toBeNull();
   });
 
+  it("lets go in the app of edits kept for a piece the server no longer has, instead of posting them at every start", async () => {
+    // On the owner's tablet an edit of a version that no longer exists was
+    // posted, and answered 404, at every start (trace, 2026-12-11).
+    const gone = { get: async () => { throw new ApiError("There is no such piece.", 404); },
+      post: async () => { throw new ApiError("There is no such version.", 404); }, put: async () => ({}) };
+    keep("p1", 2);
+    const app = new Sender({ api: gone as never, storage: localStorage, dropsGone: true });
+    await app.send();
+    expect(kept("p1")).toBeNull();
+    expect(unsentEdits(localStorage)).toBe(0);
+    app.close();
+  });
+
+  it("keeps edits whose version is not found while the piece itself is still there, or in a browser", async () => {
+    const asked: string[] = [];
+    const there = { get: async (path: string) => { asked.push(path); return {}; },
+      post: async () => { throw new ApiError("There is no such version.", 404); }, put: async () => ({}) };
+    keep("p1", 2);
+    const app = new Sender({ api: there as never, storage: localStorage, dropsGone: true });
+    await app.send();
+    expect(new Set(asked)).toEqual(new Set(["/api/pieces/p1"]));
+    expect(kept("p1")?.history.done).toHaveLength(2);
+    app.close();
+    asked.length = 0;
+    // a browser keeps what it has for whoever signs in next, and asks nothing
+    const gone = { get: async (path: string) => { asked.push(path); throw new ApiError("There is no such piece.", 404); },
+      post: async () => { throw new ApiError("There is no such version.", 404); }, put: async () => ({}) };
+    const browser = new Sender({ api: gone as never, storage: localStorage });
+    await browser.send();
+    expect(asked).toEqual([]);
+    expect(kept("p1")?.history.done).toHaveLength(2);
+    browser.close();
+  });
+
+  it("keeps edits kept for a gone version where the server cannot be asked about the piece", async () => {
+    const away = { get: async () => { throw new ApiError("The server could not be reached.", 0); },
+      post: async () => { throw new ApiError("There is no such version.", 404); }, put: async () => ({}) };
+    keep("p1", 2);
+    const app = new Sender({ api: away as never, storage: localStorage, dropsGone: true });
+    await app.send();
+    expect(kept("p1")?.history.done).toHaveLength(2);
+    app.close();
+  });
+
   it("leaves another device's save for the piece's screen to ask about, and resolves nothing", async () => {
     keep("p1", 2);
     api.moved = "v-other";
