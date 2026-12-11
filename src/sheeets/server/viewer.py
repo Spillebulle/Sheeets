@@ -933,6 +933,22 @@ def index_of(pages: list[str], tree: ET.ElementTree) -> dict:
             "boxes": boxes, "numbers": numbers}
 
 
+def laid_out(musicxml: str, how: Print, title: str) -> tuple[list[str], bytes]:
+    """A version's file (its path) laid out one way: the pages, and their
+    index as the JSON it is kept as.  Done in a laying-out process
+    (`render.lay_out`): everything here holds Python's lock, and on the
+    server it was a tenth of a whole drawing even with Verovio elsewhere."""
+    tree = ET.parse(musicxml)
+    pages = how.pages(tree, title)
+    return pages, json.dumps(index_of(pages, tree)).encode()
+
+
+def warm() -> None:
+    """What a laying-out process does first, so the first piece asked for
+    does not wait for it: this module and the engraver loaded."""
+    render.toolkit()
+
+
 # ---------------------------------------------------------------- markings
 
 def bar_map(old: ET.ElementTree, new: ET.ElementTree) -> list[int | None]:
@@ -1192,6 +1208,11 @@ def install(app: FastAPI, store: Store, require_device) -> None:
             return store.blob_path(row["sha"]).read_bytes()
         return None
 
+    # One drawing at a time of a version one way: two devices that ask for it
+    # at once wait for the same one.
+    flights: dict[tuple[str, str], threading.Lock] = {}
+    flights_lock = threading.Lock()
+
     def drawn(row, how: Print) -> str:
         """Draw a version one way, once: every page and the index are kept
         from the one layout.  Returns what they are kept under."""
@@ -1200,20 +1221,30 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         # under: renaming the piece draws it again.
         title = title_of(row)
         kind = how.kind(title)
-        if kept(row["id"], kind, 0) is None:
-            tree = ET.parse(store.blob_path(row["musicxml_sha"]))
-            try:
-                pages = how.pages(tree, title)
-            except ValueError as exc:
-                raise HTTPException(422, str(exc)) from None
-            index = json.dumps(index_of(pages, tree)).encode()
-            shas = [store.put_blob(svg.encode()) for svg in pages]
-            with store.db() as db:
-                for number, sha in enumerate(shas, start=1):
-                    db.execute("INSERT OR REPLACE INTO renders VALUES (?,?,?,?,?)",
-                               (row["id"], kind, number, 0, sha))
-                db.execute("INSERT OR REPLACE INTO renders VALUES (?,?,?,?,?)",
-                           (row["id"], kind, 0, 0, store.put_blob(index)))
+        if kept(row["id"], kind, 0) is not None:
+            return kind
+        key = (row["id"], kind)
+        with flights_lock:
+            mine = flights.setdefault(key, threading.Lock())
+        try:
+            with mine:
+                if kept(row["id"], kind, 0) is None:
+                    try:
+                        pages, index = render.lay_out(laid_out, str(store.blob_path(row["musicxml_sha"])),
+                                                      how, title)
+                    except ValueError as exc:
+                        raise HTTPException(422, str(exc)) from None
+                    shas = [store.put_blob(svg.encode()) for svg in pages]
+                    with store.db() as db:
+                        for number, sha in enumerate(shas, start=1):
+                            db.execute("INSERT OR REPLACE INTO renders VALUES (?,?,?,?,?)",
+                                       (row["id"], kind, number, 0, sha))
+                        db.execute("INSERT OR REPLACE INTO renders VALUES (?,?,?,?,?)",
+                                   (row["id"], kind, 0, 0, store.put_blob(index)))
+        finally:
+            with flights_lock:
+                if flights.get(key) is mine:
+                    del flights[key]
         return kind
 
     def title_of(row) -> str:

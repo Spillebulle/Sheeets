@@ -17818,3 +17818,66 @@ in the owner's library on the test server.
 3. **A multi-bar rest whose count stands between two parts' staves**, on a
    page holding several parts, is read wrongly: the number is as near the
    staff below as the one above, so which staff it belongs to is the question.
+
+## The server answering while it draws (2026-12-11)
+
+After a release that changed `render.LAYOUT` every drawing kept on the live
+server was stale, and every device's offline copy (`app/src/lib/offline/keep.ts`,
+two lanes a device) asked for every piece again: `/view/{profile}` for each
+print, `/bars`, `/sound`. The API is one process; `top` showed it at 100 % of
+one core, and for over ten minutes `/api/health` took 3.5 to 6.8 s and
+`GET /api/versions/{id}` 20 to 30 s. Verovio already drew in processes of its
+own (`draw_apart`, 2026-12-02), so the lock was held by everything around it,
+measured here for a part of 400 bars (7 pages) with Verovio elsewhere: 0.03 s
+dressing the file and 0.05 s reading every page's bar boxes back out of its
+SVG per layout, and 0.2 to 0.3 s working out `/sound`, which was not kept, was
+worked out on every call and was then walked by FastAPI's encoder.
+
+What was done:
+
+- **Whole layouts in processes of their own** (`render.lay_out_apart`,
+  `SHEEETS_LAYOUT_PROCESSES`, 2): `viewer.laid_out` (parse, `Print.pages`,
+  `index_of`) and `Drawings.pages` (`score_pages_svg` with its dressing). In
+  that process Verovio draws in the same process. They are apart from the
+  three that draw one page for the editor, which therefore never waits behind
+  a device's offline copy. The server keeps the database writes; what crosses
+  is a path, a `Print` and the title one way, the pages and the index's JSON
+  back.
+- **One drawing of a version one way at a time**: a second request for the
+  same pages waits for the first (`drawn`'s `flights`).
+- **`/sound` kept** in `renders` under `editing.SOUND`, made from the code of
+  `sounding` and the five modules it names, so a change to how a piece sounds
+  is never served from before it and a release that changes nothing there
+  works nothing out again; worked out in a laying-out process and sent as the
+  JSON kept.
+- **`/bars` kept under `choices.BOXES`**, not `choices.DRAWN`: the boxes are
+  the scan's and do not change with how pages are drawn; sent as kept.
+
+Measured on this PC with `sheeets serve` on a fresh data folder, four
+invented parts of 400 bars imported, six lanes asking for 16 uncached screen
+shapes (each with `/sound` and `/bars`) while `/api/health`, `/api/pieces`
+and `/api/versions/{id}` were each asked every 100 ms; two runs each, median
+/ worst in ms:
+
+| | before | after |
+|---|---|---|
+| health under load | 84-156 / 579-624 | 6-8 / 35 |
+| pieces under load | 103-184 / 963-1030 | 14-19 / 56-69 |
+| version under load | 206-280 / 1143-1306 | 28 / 78-80 |
+| health, nothing else running | 7 | 5-7 |
+| one uncached `/view` alone | 0.52-0.56 s | 0.50-0.63 s |
+| `/sound` first / again | 0.43-0.60 / 0.29-0.35 s | 0.31-0.35 / 0.016-0.022 s |
+| the 16 drawings, wall | 7.8-8.0 s | 5.0-5.4 s |
+
+The cold drawing is the same within the noise of four runs: the hand-off is
+a path out and 2 to 3 MB of SVG back. Each laying-out process is 100 to
+130 MB (Windows, after drawing); the drawing ones fell from 71 to 63 MB. The
+pancake server's cores are about three times slower, so expect its figures
+scaled, not these.
+
+Not done: the editor's preview, Check's choices and the boxes themselves are
+still worked out in the server's process (each is a closure over the store,
+and is kept or is one press); feedback is kept in memory only and is worked
+out again after a restart. A request waiting for a laying-out process holds
+one of the 40 threads FastAPI runs routes in; six devices' offline copies are
+twelve.
