@@ -703,6 +703,17 @@ port 38431, HomeLab Manager service 46 (DNS, NPM proxy host 136, Let's
 Encrypt) and Kuvasz monitor 48 on `/api/health`. The owner's servers are still
 touched only with their OK.
 
+**The pieces on the server are the owner's own now (2026-12-11): never change
+one.** No edit, rescan or delete of an existing piece, the measuring run's
+stress pieces included. In the owner's words: "Still use the data to improve,
+just make duplicates when testing instead of editing them or changing them."
+Measure on a duplicate (`POST /api/pieces/<id>/duplicate`) or an invented
+piece, and delete it afterwards. Updating the server's software in a release
+is allowed ("Feel free to update the servers too"). And: "If there are certain
+pieces that would in the future pay off a lot on re-reading after ingest
+improvements, let me know": after a reading round, name them to the owner (in
+the message, never in a committed file) and let the owner start the re-read.
+
 - `src/sheeets/server/` is wiring like `cli.py`: `store.py` (SQLite + blobs by
   sha256), `auth.py` (argon2id, one token per device, sha256 stored, sign-in
   limit per address and overall), `jobs.py` (queue, leases, attempt cap),
