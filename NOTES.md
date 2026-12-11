@@ -18516,3 +18516,87 @@ answer is used):
 On the 200-bar part every note written re-spaces its line and every system
 below it moves down, the case left out above: that is where a patch moving
 kept systems would pay most (a 600 ms frame on a part of ordinary size).
+
+## Systems that only moved, kept and moved (2026-12-11)
+
+The case "Writes that re-break the lines" left out: on the device's page
+(`s2100x3350`, `viewer.FILLED`, `justifyVertically`) the lines are spread
+over the page's height, so a write that makes its line taller or shorter
+(a note under or over the staff) moves every other line by a few units,
+each by its own (the stress part: +11, then -71, -60 ... -5 down the page).
+Every y in such a system differs, so it was put in whole, and past 75 % the
+page was laid out whole.
+
+**What changed** (`patch.ts`, `putin.ts`): a system is drawn alike when its
+first bar's first staff line is at the same x, and the rest of its piece of
+the frame (after its first bar) is the old one with every y moved by as much
+(`shifted`); its bars are compared moved the same way. Such a system is
+kept and moved as a whole, `transform="translate(0 by)"` on its `g.system`,
+the moves adding up over patches. Its **head** (what stands before its first
+bar: the part's name and the hidden placeholders) may differ and is then put
+in alone: the page a write makes gives no `sb` placeholder from the line
+written into on, and the page shown has one on every line. That alone used to
+put those systems in whole even where nothing moved. A bar later put into a
+moved system has its places taken back by the system's move. `shifted` reads
+`d` (`M`/`L`/`C`/`S`/`Q`/`T`/`V`, a first `m`), `points`, `y`/`cy`/`y1`/`y2`,
+a glyph's `translate(x, y) scale(...)` and the server's `data-span` (where
+the five lines of a one-line staff stood, `render.off_the_page`); anything
+else (an unknown attribute, a translate on a group or on an element with
+places of its own, an arc, a whole-number move not given) refuses, and the
+system is put in as before.
+
+**`data-span` was found on the walk, not in the tests**: the stress part's
+kit staff carries it, every bar of it was put in again, and `putIn` then
+refused, so bars 6 and 38 were still laid out whole. Caught by recording, in
+a throw-away build, every pair `patched()` turned down.
+
+**Checked**: vitest on pages drawn by Verovio's WebAssembly at the device's
+page size (`SCREEN` in `drawings.fixture.ts`, a new `lower` bar with a note
+under the staff): a write early on the page moves all 12 systems below and
+puts none in; moves up and down at once; a bar patch into a moved system; four
+patches that move and move back (no transform left); a refusal that touches
+nothing. In the tests the patched page, each moved system written where its
+transform puts it, is the page laid out whole. **In Edge** (the patch code
+bundled, 800 x 1280 at 1.5): five fixture sequences and the stress part's two
+pairs, the page patched against the page laid out whole, `getBoundingClientRect`
+of every element in the systems: all 3,777-4,270 elements with a size within
+0.0001 px. Empty groups (a `keySig` with nothing in it) report their place
+as the group's origin, which the transform moves; `measured()` skips rects
+with no size, so nothing reads them.
+
+**In the app** (`write-walk.mjs`, Edge x6, 800 x 1280 at 1.5, two local
+servers on copies of one fresh data folder: `699d904` and this branch;
+before and after interleaved; "first write after the undos" is rounds 1 on,
+round 0 being the first write of the session):
+
+| | before | after |
+|---|---|---|
+| 200-bar part of eighths (bars 2, 5, 8, 11, 30, 50; 2 runs each): first write after the undos, how | systems put in 10 (2-7 each) | bars and heads 10 |
+| the same, longest frame median / max | 125 / 205 ms | 60 / 70 ms |
+| its second undo, median | 116 ms | 94 ms |
+| stress part (8 bars; 3 runs before, 2 after): first write after the undos, how | whole 6, systems 15 | moved 4, systems 6, bars and heads 4 |
+| the same, median / max | 114 / 246 ms | 84 / 146 ms |
+| stress part, bars 6 and 38 alone | 216-246 ms (whole) | 127-146 ms (moved 8 and 3) |
+| stress part, second write at bar 24 | whole, 202-229 ms | moved 7, 118-146 ms |
+| stress part, second undo, median | 106 ms (5 kept layers) | 96 ms |
+
+The 200-bar part's writes on this PC **move nothing**: the G written stays
+within the staff's reach, and every first write after the undos put in the
+2-7 systems whose only difference was the head. The 572-609 ms frame measured
+on the tablet (the section before) is not what this PC shows for the same
+part and bars (whole only for bar 2, the first line, before and after); not
+known why, and not measured on the tablet (not allowed in this task). A write
+in the first line still re-breaks every line after it and is laid out whole
+(bar 2: 288-316 ms before and after).
+
+**`patchOf` on a moved page** (Edge x6, the fixture's write at bar 3 and the
+stress pairs, medians of 5): 21-31 ms before (then laid out whole, 142-177
+ms), 34-50 ms now, then put in and laid out 16-49 ms. A first `shifted` that
+went through every tag and attribute cost 77-83 ms; now three searches over
+the piece, and only the attributes holding a y are gone through. The walk's
+"after" figures above were taken with the slower one.
+
+**Left**: a write in the first line (every line after it re-breaks for
+real); the tablet's whole frames on the 200-bar part, to be measured there;
+`shifted` could be cheaper still (the bars of a moved system are moved and
+compared one by one: about 25 ms of the 46-50 at x6).
