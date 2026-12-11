@@ -68,7 +68,13 @@ type Deps = { api: Pick<Api, "get" | "post" | "put">; storage: Keeper; pieceId: 
    *  owner sends it in one batch with the presses still queued (`editing.svelte.ts`). */
   sendsOnLeave?: boolean;
   /** No screen shows the piece (`leave`). */
-  headless?: boolean };
+  headless?: boolean;
+  /** Edits of a piece the server no longer has (deleted, here or on another
+   *  device) are let go of where no screen shows it, instead of being tried
+   *  at every start.  Only where every edit kept on the device is the signed-in
+   *  owner's (the app forgets them at sign-out; a browser keeps them for
+   *  whoever signs in next, and does not set this). */
+  dropsGone?: boolean };
 
 export const TAKEN_NOTE = "Undo starts again from the choice just taken.";
 export const TAKES_DROPPED = "The choice waiting to be sent was dropped, and the other device's version kept.";
@@ -192,10 +198,12 @@ export class Autosave {
   private stop: () => void = () => {};
   private sendsOnLeave: boolean;
   private headless: boolean;
+  private dropsGone: boolean;
 
   constructor(deps: Deps) {
     this.sendsOnLeave = deps.sendsOnLeave ?? true;
     this.headless = deps.headless ?? false;
+    this.dropsGone = deps.dropsGone ?? false;
     this.api = deps.api;
     this.storage = deps.storage;
     this.pieceId = deps.pieceId;
@@ -365,8 +373,8 @@ export class Autosave {
     const status = e instanceof ApiError ? e.status : -1;
     if (status === 0) { this.offline(); return false; }
     if (status >= 500 || status === 408 || status === 429) { this.waitForServer(); return false; }
-    if (this.headless) return this.leftForScreen();
-    const detail = (e instanceof ApiError ? e.detail : undefined) as { moved?: unknown; op?: unknown } | undefined;
+    if (this.headless) return status === 404 ? this.goneOrLeft() : this.leftForScreen();
+    const detail =(e instanceof ApiError ? e.detail : undefined) as { moved?: unknown; op?: unknown } | undefined;
     if (status === 409 && typeof detail?.moved === "string") return this.moved(detail.moved, h);
     if (typeof detail?.op === "number" && posted[detail.op] && this.drop(posted[detail.op], (e as Error).message)) {
       return this.changes ? this.batch() : (this.sentOk(), true);
@@ -457,8 +465,8 @@ export class Autosave {
       const status = e instanceof ApiError ? e.status : -1;
       if (status === 0) { this.offline(); return false; }
       if (status >= 500 || status === 408 || status === 429) { this.waitForServer(); return false; }
-      if (this.headless) return this.leftForScreen();
-      const moved = (e instanceof ApiError ? e.detail as { moved?: unknown } | undefined : undefined)?.moved;
+      if (this.headless) return status === 404 ? this.goneOrLeft() : this.leftForScreen();
+      const moved =(e instanceof ApiError ? e.detail as { moved?: unknown } | undefined : undefined)?.moved;
       if (status === 409 && typeof moved === "string") {
         return this.moved(moved, h, [t.part !== undefined && t.measure !== undefined ? { op: "take", part: t.part, measure: t.measure } : { op: "take" }]);
       }
@@ -545,6 +553,29 @@ export class Autosave {
     this.keep();
     this.trying(false);
     return false;
+  }
+
+  /** The server has no such version (a 404).  Versions go only with their
+   *  piece, so where the server says the piece is gone too, what was kept for
+   *  it is let go of (`dropsGone`): on the owner's tablet one such edit was
+   *  posted, and refused, at every start (2026-12-11).  Anything else (no
+   *  answer, the piece still there) keeps it for the piece's screen. */
+  private async goneOrLeft(): Promise<boolean> {
+    if (!this.dropsGone) return this.leftForScreen();
+    try {
+      await this.api.get(`/api/pieces/${this.pieceId}`);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        console.info(`autosave: piece ${this.pieceId} is gone from the server; its unsent edits are let go of`);
+        const dropped = this.takes.splice(0);
+        this.history = emptyHistory(); this.posted = []; this.sent = 0;
+        this.count();
+        this.settle();
+        for (const t of dropped) t.done?.(null);
+        return false;
+      }
+    }
+    return this.leftForScreen();
   }
 
   /** On the device where anything is unsent, gone from it where nothing is. */

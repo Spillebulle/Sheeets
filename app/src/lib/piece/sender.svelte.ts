@@ -11,7 +11,7 @@
 // something unsent hands its autosave here (`release`), so that one piece is
 // never sent by two.
 import type { Api } from "../api";
-import { api as appApi, session } from "../client.svelte";
+import { api as appApi, session, shell } from "../client.svelte";
 import type { Keeper } from "../editor";
 import type { Version } from "../types";
 import { Autosave, changesKept, readUnsent, UNSENT } from "./autosave.svelte";
@@ -19,7 +19,9 @@ import { Autosave, changesKept, readUnsent, UNSENT } from "./autosave.svelte";
 type Store = Keeper & Pick<Storage, "length" | "key">;
 type Deps = { api: Pick<Api, "get" | "post" | "put">; storage: Store;
   /** Somebody is signed in: nothing is sent otherwise. */
-  ready?: () => boolean };
+  ready?: () => boolean;
+  /** Edits of a piece the server no longer has are let go of (`Autosave`'s `dropsGone`): the app. */
+  dropsGone?: boolean };
 
 /** The pieces with edits kept on the device. */
 function piecesKept(storage: Store): string[] {
@@ -104,7 +106,8 @@ export class Sender {
       let a = this.left.get(id);
       if (!a) {
         if (!readUnsent(storage, id)) continue;
-        a = new Autosave({ api, storage, pieceId: id, base: { id: "" } as Version, headless: true, ask: () => Promise.resolve("later") });
+        a = new Autosave({ api, storage, pieceId: id, base: { id: "" } as Version, headless: true, ask: () => Promise.resolve("later"),
+          dropsGone: this.deps.dropsGone });
         this.left.set(id, a);
       }
       await a.flush();
@@ -123,7 +126,7 @@ let shared: Sender | null = null;
 
 /** The app's one sender. */
 export function appSender(): Sender {
-  shared ??= new Sender({ api: appApi, storage: localStorage, ready: () => !!session.token });
+  shared ??= new Sender({ api: appApi, storage: localStorage, ready: () => !!session.token, dropsGone: shell });
   return shared;
 }
 
