@@ -4,6 +4,12 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.7.3
+
+- A doubt about a bar the two readings have differently is a choice between them on every piece, also on pieces read before 0.7.2.
+- With the side bar dragged wide beside the music, the original stays above the readings and the readings stand side by side under it.
+- The server has to be updated to this release too.
+
 ## 0.7.2
 
 - In Check, the original is always shown first and the readings under it, side by side. On a tablet held upright the original stands to their left, so every answer is in sight.
