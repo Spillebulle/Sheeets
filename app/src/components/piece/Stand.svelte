@@ -506,9 +506,13 @@
   });
 
   const measure = () => ({ width: frame?.clientWidth || innerWidth, height: frame?.clientHeight || innerHeight });
+  // Only going full screen moves the screen's size (a tablet takes a few
+  // frames to hide its bars): otherwise one frame, so the stand is laid out.
+  // Waiting for three steady measurements every time was 170-180 ms of every
+  // open on the owner's tablet, already full screen (2026-12-11).
   async function settled() {
-    if (settings.full && !full) await setFull(true);
-    await steady(measure);
+    if (settings.full && !full && await setFull(true)) await steady(measure);
+    else await new Promise((r) => requestAnimationFrame(() => r(null)));
   }
   // Opened the first time Play is shown: Edit and Check opened straight from
   // a link do not wait for the stand's drawing, nor pay for it (Task 9 fix round 1).
