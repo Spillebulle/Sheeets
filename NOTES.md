@@ -18691,3 +18691,30 @@ to be changed, CLAUDE.md):
   the one saved (the server had answered those presses and the device's desk
   had not replayed them) or the time is a queue behind the desk's other work;
   not looked into yet. On the 200-bar part 238 and 806 ms.
+
+## A refused page left blank in Play (0.7.4, fixed in 0.7.5)
+
+The owner's first piece opened on 0.7.4 showed white pages in Play with only
+the doubt boxes on them; Edit was fine (it draws the DOM, not a picture).
+Traced on the tablet: the worker answered both pages `refused: "<tspan
+xml:space>"` within 35 ms, and no blob URL and no `Image.decode` followed, so
+the old way never began. `flatpic.ts` measured the refusal with
+`performance.measure(name, { detail })`; Chrome throws a TypeError for a
+measure's options with neither `start` nor `end` (Node does not, which is why
+no test saw it), and the throw came before the page was answered. Every
+refused page waited for ever. The stress part's pages were never refused, so
+none of the measuring above could see it.
+
+- The page is answered first now, the measures sit in a `try`, and a worker
+  silent for 5 s while pages wait (`SILENCE_MS`) is let go and those pages
+  drawn the old way. `flatpic.test.ts` holds all three; the one that fails
+  on 0.7.4 makes `performance.measure` throw.
+- The refusal was Verovio's bold tempo text (`<tspan class="rend"
+  font-weight="bold" xml:space="preserve">`). Edge, measured: inside a
+  preserved tspan the spaces stay, none collapsed or trimmed, newlines go;
+  Verovio's indentation there is at 0 px and takes no room, and "Allegro "
+  keeps its last space (which moves a centred mark by half a space). `flat.ts`
+  draws it that way now instead of refusing it.
+- The lesson for the picture path: a fallback that only a refusal reaches
+  has to be tested with a refusal, on the device. Run a piece with tempo
+  text (any real part) through `turn-white.mjs`, not only the stress part.

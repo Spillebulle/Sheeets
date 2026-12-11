@@ -4,6 +4,14 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.7.5
+
+- In Play and Check, some pages stayed white with only the doubt boxes showing, while Edit showed them as they should be. This came in with 0.7.4 and hit pages with a bold tempo marking such as "Allegro". Fixed: those pages are drawn again, and a page that cannot be drawn in the background is now always drawn the old way instead of being left blank.
+- More pages are drawn in the background, also those with dashed lines or chord names.
+- "Correct from reading 2" no longer marks the doubt whose reading was put in as handled. The bar's doubts stay to fix until you press Done.
+- Undoing "Correct from reading 2" puts the bar back fully: it no longer counts as corrected, "Correct from reading" is offered again, and the doubt you were on stays selected.
+- The server has to be updated to this release too.
+
 ## 0.7.4
 
 - The library opens much faster on a tablet: on the test tablet all pieces were in the list after about 1.7 seconds, against 5.5.
