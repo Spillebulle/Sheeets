@@ -26,19 +26,45 @@ function bench(): Worker | null {
   }
   worker.onmessage = (e: MessageEvent<Answer>) => {
     const { id, bitmap, refused, ms } = e.data;
-    if (refused) performance.measure?.("picture refused", { detail: refused });
-    else if (ms !== undefined) performance.measure?.("picture drawn aside", { start: performance.now() - ms, detail: ms });
-    waiting.get(id)?.(bitmap ?? null);
+    // The page is answered first: nothing below may keep it waiting.  (0.7.4
+    // measured a refusal with `detail` alone, which the User Timing spec makes
+    // a TypeError; the throw came before the answer, and every refused page
+    // stayed blank in Play for good.)
+    const done = waiting.get(id);
     waiting.delete(id);
+    heard();
+    done?.(bitmap ?? null);
+    try {
+      const now = performance.now();
+      if (refused) performance.measure?.("picture refused", { start: now, detail: refused });
+      else if (ms !== undefined) performance.measure?.("picture drawn aside", { start: now - ms, end: now, detail: ms });
+    } catch { /* a measure is never worth a page */ }
   };
   // A worker that cannot start (its script refused, say) is not asked again.
-  worker.onerror = () => {
-    worker?.terminate();
-    worker = null;
-    for (const done of waiting.values()) done(null);
-    waiting.clear();
-  };
+  worker.onerror = () => giveUp();
   return worker;
+}
+
+/** The worker is let go and every page waiting on it is drawn the old way;
+ *  it is not asked again this session. */
+function giveUp(): void {
+  clearTimeout(watch);
+  watch = undefined;
+  worker?.terminate();
+  worker = null;
+  const all = [...waiting.values()];
+  waiting.clear();
+  for (const done of all) done(null);
+}
+
+/** A worker that stays silent this long while pages wait for it is taken to
+ *  be stuck.  It answers a page in 85-440 ms on the owner's tablet; a whole
+ *  part queued at once is a few seconds, and each answer starts the clock again. */
+export const SILENCE_MS = 5000;
+let watch: ReturnType<typeof setTimeout> | undefined;
+function heard(): void {
+  clearTimeout(watch);
+  watch = waiting.size ? setTimeout(giveUp, SILENCE_MS) : undefined;
 }
 
 /** Started ahead, so that the first page does not wait for the worker's script. */
@@ -55,6 +81,16 @@ export function flatPicture(svg: string, width: number, height: number): Promise
   const id = ++asked;
   return new Promise((done) => {
     waiting.set(id, done);
-    w.postMessage({ id, svg, width, height });
+    if (watch === undefined) heard();
+    try { w.postMessage({ id, svg, width, height }); } catch { giveUp(); }
   });
+}
+
+/** For tests: forget the worker so the next page starts a new one. */
+export function resetPictures(): void {
+  clearTimeout(watch);
+  watch = undefined;
+  worker?.terminate();
+  worker = undefined;
+  waiting.clear();
 }

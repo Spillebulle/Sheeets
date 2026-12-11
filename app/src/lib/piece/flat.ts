@@ -123,7 +123,7 @@ const KNOWN: Record<string, Set<string>> = {
   rect: new Set(["id", "class", "x", "y", "width", "height", "rx", "ry", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "transform"]),
   use: new Set(["xlink:href", "href", "transform", "x", "y", "width", "height", "id", "class"]),
   text: new Set(["x", "y", "text-anchor", "font-size", "font-style", "font-weight", "font-family", "id", "class", "xml:space", "fill"]),
-  tspan: new Set(["id", "class", "font-size", "font-weight", "font-style", "font-family", "text-anchor", "x", "y", "fill"]),
+  tspan: new Set(["id", "class", "font-size", "font-weight", "font-style", "font-family", "text-anchor", "x", "y", "fill", "xml:space"]),
   defs: new Set([]), style: new Set(["type"]), desc: new Set([]), title: new Set([]),
 };
 
@@ -308,13 +308,13 @@ function draw(root: Node, ctx: Ctx, width: number, height: number, loaded: Recor
   /** A text element: its runs laid end to end from x, y, whitespace
    *  collapsed as SVG does by default, placed by its anchor. */
   function text(n: Node, s: State) {
-    if (n.a["xml:space"] === "preserve") throw new Refused("preserved spaces");
     // A tspan given its own x or y begins a chunk of its own there, placed by its own anchor.
     const chunks = [{ x: +(n.a.x ?? 0), y: +(n.a.y ?? 0), anchor: s.anchor }];
-    const runs: { text: string; s: State; chunk: number }[] = [];
-    const walk = (node: Node, st: State) => {
+    const runs: { text: string; s: State; chunk: number; keep: boolean }[] = [];
+    const spaces = (node: Node, keep: boolean) => node.a["xml:space"] === undefined ? keep : node.a["xml:space"] === "preserve";
+    const walk = (node: Node, st: State, keep: boolean) => {
       for (const k of node.kids) {
-        if (k.tag === "#text") runs.push({ text: k.text ?? "", s: st, chunk: chunks.length - 1 });
+        if (k.tag === "#text") runs.push({ text: k.text ?? "", s: st, chunk: chunks.length - 1, keep });
         else if (k.tag === "tspan") {
           const ks = styled(k, st);
           if (k.a.x !== undefined || k.a.y !== undefined) {
@@ -322,20 +322,26 @@ function draw(root: Node, ctx: Ctx, width: number, height: number, loaded: Recor
             if (/[\s,]/.test((k.a.x ?? "").trim()) || /[\s,]/.test((k.a.y ?? "").trim())) throw new Refused("a tspan placed letter by letter");
             chunks.push({ x: k.a.x !== undefined ? +k.a.x : last.x, y: k.a.y !== undefined ? +k.a.y : last.y, anchor: ks.anchor });
           }
-          walk(k, ks);
+          walk(k, ks, spaces(k, keep));
         } else throw new Refused(`<${k.tag}> in a text`);
       }
     };
-    walk(n, s);
+    walk(n, s, spaces(n, false));
     // Collapse: newlines go, tabs are spaces, runs of spaces one, none at either end.
+    // Under xml:space="preserve" (Verovio's bold tempo text) the spaces stay, none
+    // collapsed or trimmed, newlines still go: as Edge lays it out (measured
+    // 2026-12-11; the indentation there is at font size 0 and takes no width).
     let all = "";
     for (const r of runs) { r.text = r.text.replace(/[\r\n]/g, "").replace(/\t/g, " "); }
     for (const r of runs) {
-      let t = r.text.replace(/ {2,}/g, " ");
-      if (all.endsWith(" ") || !all) t = t.replace(/^ /, "");
+      let t = r.text;
+      if (!r.keep) {
+        t = t.replace(/ {2,}/g, " ");
+        if (all.endsWith(" ") || !all) t = t.replace(/^ /, "");
+      }
       r.text = t; all += t;
     }
-    for (let i = runs.length - 1; i >= 0; i--) { if (!runs[i].text) continue; runs[i].text = runs[i].text.replace(/ $/, ""); if (runs[i].text) break; }
+    for (let i = runs.length - 1; i >= 0; i--) { if (!runs[i].text) continue; if (runs[i].keep) break; runs[i].text = runs[i].text.replace(/ $/, ""); if (runs[i].text) break; }
     const drawn = runs.filter((r) => r.text && r.s.visible);
     if (!drawn.length) return;
     const family = (st: State) => {

@@ -80,6 +80,21 @@ describe("a Verovio page drawn flat", () => {
     expect(log).toEqual(['text "Title" 737px Times, serif at 9975,488 [1 0 0 1 500 500]', 'text "Perc" 300px Times, serif at 200,900 [1 0 0 1 500 500]']);
   });
 
+  it("keeps the spaces of a tempo Verovio marks xml:space=\"preserve\", as Edge does", () => {
+    // 0.7.4 refused this (a tempo mark's bold run) and the refusal hung the page blank in Play.
+    // Edge (2026-12-11): the indentation stays but at 0 px takes no room; "Allegro " keeps its last space.
+    const { ctx, log } = recorder();
+    drawFlat(page(`<g class="tempo"><text x="1000" y="2000" text-anchor="middle" font-size="0px">
+         <tspan class="rend" font-style="normal" font-weight="bold" xml:space="preserve">
+            <tspan class="text">
+               <tspan font-size="405px">Allegro </tspan>
+            </tspan>
+         </tspan>
+      </text></g>`), ctx, 21000, 33500);
+    // "Allegro " is 80 wide with its space, so it starts 40 left of x (collapsed it would be 35)
+    expect(log).toEqual(['text "Allegro " bold 405px Times, serif at 960,2000 [1 0 0 1 500 500]']);
+  });
+
   it("turns a mark about its point as rotate says", () => {
     const { ctx, log } = recorder();
     drawFlat(page(`<g transform="rotate(90 100,100)"><path d="M0 0" /></g>`), ctx, 21000, 33500);
