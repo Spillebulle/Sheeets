@@ -181,6 +181,8 @@ describe("a piece of a drawing moved down", () => {
     expect(shifted('<ellipse cx="1195" cy="-810" rx="90" ry="90" />', 10)).toBe('<ellipse cx="1195" cy="-800" rx="90" ry="90" />');
     expect(shifted('<polygon points="10,20 30,40.5" />', 1)).toBe('<polygon points="10,21 30,41.5" />');
     expect(shifted('<path d="M10 20 C11 21 12 22 13 23 V30 H5 l1 1 Z" />', 100)).toBe('<path d="M10 120 C11 121 12 122 13 123 V130 H5 l1 1 Z" />');
+    // (where the five lines of a staff drawn with one stood: `render.off_the_page`, the stress part's kit)
+    expect(shifted('<g class="staff" data-span="24083 24803.5">', 11)).toBe('<g class="staff" data-span="24094 24814.5">');
   });
 
   it("moves nothing it cannot read for certain", () => {
@@ -189,6 +191,8 @@ describe("a piece of a drawing moved down", () => {
     expect(shifted('<use transform="rotate(90)" />', 5)).toBeNull();
     expect(shifted('<path d="M0 0 A5 5 0 0 1 10 10" />', 5)).toBeNull();                                 // an arc
     expect(shifted('<rect x="0" y="0" data-y="4" />', 5)).toBeNull();                                    // an attribute not known
+    expect(shifted('<text x="0" y="0">a y="4"</text>', 5)).toBeNull();                                    // text that reads as one
+    expect(shifted('<text x="0" y="0">a</text>', 0.5)).toBeNull();                                        // not a whole number of units
   });
 });
 

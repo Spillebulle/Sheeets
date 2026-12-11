@@ -157,23 +157,37 @@ export function compared(svg: string, id: string): string {
  *  path drawn in a way not read here, and the piece is not moved
  *  (`shifted` is null): Verovio 6.4.1 writes staff lines, stems and bar
  *  lines as `M x y L x y` paths, glyphs as `<use transform="translate(x, y)
- *  scale(a, b)">`, text at `x`/`y` and the hidden placeholders as ellipses. */
+ *  scale(a, b)">`, text at `x`/`y` and the hidden placeholders as ellipses;
+ *  the server writes where the five lines of a staff drawn with one stood
+ *  as `data-span="top bottom"` (`render.off_the_page`). */
 const YS = new Set(["y", "cy", "y1", "y2"]);
 const NO_Y = new Set(["class", "id", "xlink:href", "href", "x", "cx", "x1", "x2", "dx", "dy", "rx", "ry", "width", "height",
   "stroke-width", "stroke", "fill", "color", "font-size", "font-family", "font-style", "font-weight", "text-anchor",
   "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "stroke-opacity", "fill-opacity", "opacity", "visibility",
-  "xml:space", "data-n", "lang", "xml:lang"]);
+  "xml:space", "data-n", "data-id", "data-related", "lang", "xml:lang"]);
 const NUMBER = /^-?(?:\d+\.?\d*|\.\d+)$/;
+const PLACING = ["d", "points", "transform", "data-span"];
+/** An attribute in neither list. */
+const UNKNOWN = new RegExp(String.raw`\s(?!(?:${[...YS, ...NO_Y, ...PLACING].join("|")})=")[\w:-]+="`);
+/** A translate on a group or on anything that holds places of its own: they would be moved twice. */
+const TWICE = /<(?:g|svg)\b[^>]*\stransform="|<[^>]*\stransform="[^>]*\s(?:d|points|x|y|cx|cy|y1|y2|data-span)="|<[^>]*\s(?:d|points|x|y|cx|cy|y1|y2|data-span)="[^>]*\stransform="/;
+/** Text between tags that looks like an attribute: never in a drawing, and it would be read as one. */
+const LOOKS = />[^<]*="/;
+const PLACED = /\s(y|cy|y1|y2|d|points|transform|data-span)="([^"]*)"/g;
+const LINE = /^M(-?\d+) (-?\d+) L(-?\d+) (-?\d+)$/;
 
-/** A number moved by `dy`, written with as many decimals as it had. */
+/** A number moved by `dy` (a whole number), written with as many decimals as it had. */
 function plus(v: string, dy: number): string {
-  const dot = v.indexOf("."), decimals = dot < 0 ? 0 : v.length - dot - 1;
-  const r = (Number(v) + dy).toFixed(decimals);
-  return r === "-0" ? "0" : r.replace(/^-(0\.?0*)$/, "$1");
+  const dot = v.indexOf(".");
+  if (dot < 0) return String(Number(v) + dy);
+  const r = (Number(v) + dy).toFixed(v.length - dot - 1);
+  return /^-0\.?0*$/.test(r) ? r.slice(1) : r;
 }
 
 /** A path's `d` with every absolute y moved; null where it is not read. */
 function pathMoved(d: string, dy: number): string | null {
+  const line = LINE.exec(d);                                  // (a staff line, stem or bar line: nearly all)
+  if (line) return `M${line[1]} ${Number(line[2]) + dy} L${line[3]} ${Number(line[4]) + dy}`;
   let cmd = "", k = 0, first = true, bad = false;
   const out = d.replace(/[A-Za-z]|-?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g, (t) => {
     if (/[A-Za-z]/.test(t)) {
@@ -189,30 +203,36 @@ function pathMoved(d: string, dy: number): string | null {
   return bad ? null : out;
 }
 
+/** One attribute that holds a y, moved; null where it is not read. */
+function placed(name: string, v: string, dy: number): string | null {
+  switch (name) {
+    case "d": return pathMoved(v, dy);
+    case "transform": {
+      const m = /^translate\((-?[\d.]+)(,\s*|\s+)(-?[\d.]+)\)(\s+scale\([-\d., ]+\))?$/.exec(v);
+      return m && NUMBER.test(m[3]) ? `translate(${m[1]}${m[2]}${plus(m[3], dy)})${m[4] ?? ""}` : null;
+    }
+    case "points": {
+      const n = v.trim().split(/[\s,]+/);
+      return n.length % 2 || !n.every((t) => NUMBER.test(t)) ? null : v.replace(/-?(?:\d*\.\d+|\d+\.?)/g, ((k) => (t: string) => (k++ % 2 ? plus(t, dy) : t))(0));
+    }
+    case "data-span": { const n = v.split(" "); return n.every((t) => NUMBER.test(t)) ? n.map((t) => plus(t, dy)).join(" ") : null; }
+    default: return NUMBER.test(v) ? plus(v, dy) : null;    // y, cy, y1, y2
+  }
+}
+
+/** A piece of a drawing with every y it holds moved down by `dy` (a whole
+ *  number of units); null where anything in it is not read for certain.
+ *  (Checked first by three searches over the whole piece, and only the
+ *  attributes that hold a y gone through one by one: going through every
+ *  tag and attribute cost a page moved 80 ms of `patchOf` at x6, 2026-12-11.) */
 export function shifted(text: string, dy: number): string | null {
   if (!dy) return text;
+  if (!Number.isInteger(dy) || UNKNOWN.test(text) || TWICE.test(text) || LOOKS.test(text)) return null;
   let bad = false;
-  const out = text.replace(/<([a-zA-Z][\w:-]*)(\s[^>]*?)?(\/?)>/g, (all, tag: string, attrs: string | undefined) => {
-    if (bad || !attrs) return all;
-    const names = [...attrs.matchAll(/\s([\w:-]+)="/g)].map((m) => m[1]);
-    // (a glyph is placed by its own translate: a translate on anything that holds places of its own, or on a group, moves them twice)
-    if (names.includes("transform") && (tag === "g" || tag === "svg" || names.some((n) => n === "d" || n === "points" || YS.has(n) || n === "x" || n === "cx"))) { bad = true; return all; }
-    const moved = attrs.replace(/(\s)([\w:-]+)="([^"]*)"/g, (one, sp: string, name: string, v: string) => {
-      if (NO_Y.has(name)) return one;
-      let w: string | null = null;
-      if (YS.has(name)) w = NUMBER.test(v) ? plus(v, dy) : null;
-      else if (name === "d") w = pathMoved(v, dy);
-      else if (name === "points") {
-        const n = v.trim().split(/[\s,]+/);
-        w = n.length % 2 || !n.every((t) => NUMBER.test(t)) ? null : v.replace(/-?(?:\d*\.\d+|\d+\.?)/g, ((k) => (t: string) => (k++ % 2 ? plus(t, dy) : t))(0));
-      } else if (name === "transform") {
-        const m = /^translate\((-?[\d.]+)(,\s*|\s+)(-?[\d.]+)\)(\s+scale\([-\d., ]+\))?$/.exec(v);
-        w = m && NUMBER.test(m[3]) ? `translate(${m[1]}${m[2]}${plus(m[3], dy)})${m[4] ?? ""}` : null;
-      }
-      if (w === null) bad = true;
-      return w === null ? one : `${sp}${name}="${w}"`;
-    });
-    return `<${tag}${moved}${all.endsWith("/>") ? "/" : ""}>`;
+  const out = text.replace(PLACED, (all, name: string, v: string) => {
+    const w = bad ? null : placed(name, v, dy);
+    if (w === null) { bad = true; return all; }
+    return `${all[0]}${name}="${w}"`;
   });
   return bad ? null : out;
 }
@@ -284,16 +304,16 @@ const elements = (text: string) => (text.match(/<[a-zA-Z]/g) ?? []).length;
 /** Where the first line of a bar's staff begins. */
 const lineAt = (bar: string | undefined) => (bar ? /<path d="M(-?\d+) (-?\d+) L/.exec(bar) : null);
 
-/** How far a system of the old drawing (its piece of the frame, `old`) was
- *  moved down to be drawn as `now`, but for its bars: 0 where it was not,
- *  null where it is not drawn alike.  A write that gives its bar room makes
- *  that line taller or shorter, and on a page whose lines are spread over
- *  its height (the device's own, `justifyVertically`) every other system then
- *  moves by a few units, each by its own: on the 200-bar part every one, and
- *  the page was laid out whole (NOTES.md, "Systems that only moved, kept and
- *  moved").  Measured from the first line of its first bar: the same bar
- *  must begin it, at the same x, and the rest of the piece must be the old
- *  one moved by as much. */
+/** How a system of the old drawing (its piece of the frame, `old`) is drawn
+ *  as `now` but for its bars: how far down it was moved, and whether its
+ *  head is drawn otherwise; null where it is not drawn alike.  A write that
+ *  makes its line taller or shorter (a note under or over the staff) moves
+ *  every other line of a page whose lines are spread over its height (the
+ *  device's own, `justifyVertically`), each by its own few units, and every
+ *  such system used to be put in again (NOTES.md, "Systems that only moved,
+ *  kept and moved").  Measured from the first line of its first bar: the
+ *  same bar must begin it, at the same x, and the rest of the piece must be
+ *  the old one moved by as much. */
 function movedBy(old: string, now: string, was: Map<string, string>, is: Map<string, string>): Alike | null {
   // (measured even where the pieces are the same, as a system's piece of the frame may hold no place at
   // all; where it cannot be, the same pieces are drawn alike and their bars, if they moved, put in)
