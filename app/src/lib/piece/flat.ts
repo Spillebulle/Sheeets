@@ -81,6 +81,23 @@ export function facesIn(svg: string): Face[] {
   return out;
 }
 
+const DATA = /^url\(\s*(['"]?)data:[^,;]*(?:;[^,;]*)*;base64,([A-Za-z0-9+/=\s]*)\1\s*\)$/;
+
+/** A carried font's bytes, read out of its `url(data:…;base64,…)`.  The
+ *  worker makes its FontFace from these and never from the url: a FontFace
+ *  given a data: url in a worker kills the whole tab in Edge 160, before any
+ *  answer or error (Chrome 158 loads it; NOTES.md, "A tab killed by a font in
+ *  the worker").  Any other source is refused, and the page is drawn the old way. */
+export function fontBytes(src: string): ArrayBuffer {
+  const m = DATA.exec(src.trim());
+  if (!m) throw new Refused("a font not carried as base64 data");
+  let bin: string;
+  try { bin = atob(m[2].replace(/\s+/g, "")); } catch { throw new Refused("a font whose data does not read"); }
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
 /** Verovio's own style sheet: rules of `#page tag.class` selectors. */
 function rules(css: string, id: string): Rule[] {
   const out: Rule[] = [];

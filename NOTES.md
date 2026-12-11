@@ -18328,7 +18328,8 @@ done, so resvg was timed on the main thread.)
 matrix or rotate; paths, polygons, polylines, ellipses, rects; glyphs used by
 reference; text and tspans in "Times, serif" or a font the page carries as
 `@font-face` (Verovio's Leipzig, for a symbol inside text: loaded in the
-worker with `FontFace`, by its source); the page's own style sheet of
+worker with `FontFace` from its bytes, never its data url: see "A tab killed
+by a font in the worker"); the page's own style sheet of
 `#page tag.class` rules (bold and italic by class, `visibility:hidden` for
 placeholders, `stroke:currentColor` on every shape, a glyph's paths too, as
 the browser does). Anything else is `Refused` and the page is drawn the old
@@ -18691,3 +18692,43 @@ to be changed, CLAUDE.md):
   the one saved (the server had answered those presses and the device's desk
   had not replayed them) or the time is a queue behind the desk's other work;
   not looked into yet. On the 200-bar part 238 and 806 ms.
+
+## A tab killed by a font in the worker (2026-12-11)
+
+Opening Check on a duplicate of a long percussion part (500+ bars) in Edge
+killed the tab ("Target crashed") before the sidebar showed, with 0.7.4 from
+the server and with this branch built locally (its assets routed to the build
+in Playwright, the `/api/` calls left to the server). With
+`sheeets.pictures = "here"` it opened. Not memory: one page had been asked of
+the worker (564 x 900, 352 KB of SVG) and the tab died 290-400 ms later, the
+first page's picture. That page's tempo, "Lento (♩ = 54)", has its note in
+Leipzig, so Verovio carries the font as `@font-face` with a 58 KB
+`url(data:application/font-woff2;…;base64,…)`.
+
+Narrowed in a page of its own (the worker bundled alone, the page's SVG
+posted to it): without the `@font-face` it draws (138 ms); with it, and
+nothing drawn in Leipzig, it dies. A worker doing nothing but
+`new FontFace(name, src)` dies *at the constructor* for any `url(data:…)`
+src: quoted, without the charset, even cut to 200 characters and invalid.
+The same font from an `ArrayBuffer`, a blob URL or `local()` loads; an http
+url fails politely. Edge 160.0.4443.8 dies; Chrome 158.0.8127.109 loads the
+data url and draws the page (213 ms), which fits the owner seeing no crash in
+Chrome. A renderer fault, so no answer, `onerror` or the 5 s silence timer
+sees it: the whole tab goes, the worker with it.
+
+What was done:
+- `flat.fontBytes` reads the base64 out of the url and the worker makes the
+  FontFace from those bytes. Any other source is `Refused`, and the page goes
+  the old way. In Chrome the two make the same picture pixel for pixel
+  (1128 x 1800, the page above); in Edge the page draws in 88 ms.
+- A mark is kept while pages are out with the worker
+  (`localStorage["sheeets.pictures.drawing"]`), removed when the last answer
+  comes back, when the worker is given up on and on `pagehide`. A tab that
+  starts and finds it died drawing: the worker is not used in that browser
+  again until its user agent changes (`sheeets.pictures.crashed`), and a
+  measure "pictures made here: the tab died drawing aside" says so. Measured
+  with the mark and without the font fix: the first opening died, the second
+  and third opened with every page drawn the old way. So an unknown fault of
+  this kind costs one tab, not every opening.
+- With both, the piece opens in Check (twice, in one context): five pages
+  drawn aside, 21-89 ms each, no mark left behind.

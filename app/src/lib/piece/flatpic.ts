@@ -16,9 +16,48 @@ function madeHere(): boolean {
   try { return localStorage.getItem("sheeets.pictures") === "here"; } catch { return false; }
 }
 
+// A worker's fault can take the whole tab with it, not only the worker: Edge
+// 160 dies for a FontFace made from a data: url in a worker, which no answer,
+// error or timer here can see (NOTES.md, "A tab killed by a font in the
+// worker").  So a mark is left while the worker holds pages, and taken away
+// when it has none and when the page is left.  A tab that finds it on
+// starting died drawing: this browser's pages are made the old way from then
+// on, until it is another version (its user agent).  (Two of the app's tabs
+// drawing at once could leave a mark the other finds; that costs speed only.)
+export const DRAWING = "sheeets.pictures.drawing";
+export const CRASHED = "sheeets.pictures.crashed";
+
+function storage(): Storage | null {
+  try { return typeof localStorage === "undefined" ? null : localStorage; } catch { return null; }
+}
+
+/** The worker was drawing when this browser last died, and it is the same browser. */
+function diedDrawing(): boolean {
+  const s = storage();
+  if (!s) return false;
+  try {
+    const browser = typeof navigator === "undefined" ? "" : navigator.userAgent;
+    if (s.getItem(DRAWING) !== null) { s.removeItem(DRAWING); s.setItem(CRASHED, browser); }
+    const died = s.getItem(CRASHED);
+    if (died === null) return false;
+    if (died === browser) return true;
+    s.removeItem(CRASHED);
+  } catch { /* nothing kept: the worker is tried */ }
+  return false;
+}
+
+/** The mark set when the first page goes to the worker, and taken away when the last comes back. */
+function mark(on: boolean): void {
+  try { const s = storage(); if (on) s?.setItem(DRAWING, String(Date.now())); else s?.removeItem(DRAWING); } catch { /* see diedDrawing */ }
+}
+
 function bench(): Worker | null {
   if (worker !== undefined) return worker;
   if (madeHere() || typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined" || typeof ImageBitmap === "undefined") return (worker = null);
+  if (diedDrawing()) {
+    try { performance.measure?.("pictures made here: the tab died drawing aside", { start: performance.now() }); } catch { /* never worth a page */ }
+    return (worker = null);
+  }
   try {
     worker = new Worker(new URL("./flat.worker.ts", import.meta.url), { type: "module" });
   } catch {
@@ -32,6 +71,7 @@ function bench(): Worker | null {
     // stayed blank in Play for good.)
     const done = waiting.get(id);
     waiting.delete(id);
+    if (!waiting.size) mark(false);
     heard();
     done?.(bitmap ?? null);
     try {
@@ -42,6 +82,11 @@ function bench(): Worker | null {
   };
   // A worker that cannot start (its script refused, say) is not asked again.
   worker.onerror = () => giveUp();
+  // (left with pages still out: not a death; back from the page cache with them, marked again)
+  if (typeof addEventListener === "function") {
+    addEventListener("pagehide", () => mark(false));
+    addEventListener("pageshow", () => { if (waiting.size) mark(true); });
+  }
   return worker;
 }
 
@@ -54,6 +99,7 @@ function giveUp(): void {
   worker = null;
   const all = [...waiting.values()];
   waiting.clear();
+  mark(false);
   for (const done of all) done(null);
 }
 
@@ -80,6 +126,7 @@ export function flatPicture(svg: string, width: number, height: number): Promise
   if (!w) return null;
   const id = ++asked;
   return new Promise((done) => {
+    if (!waiting.size) mark(true);
     waiting.set(id, done);
     if (watch === undefined) heard();
     try { w.postMessage({ id, svg, width, height }); } catch { giveUp(); }
@@ -93,4 +140,5 @@ export function resetPictures(): void {
   worker?.terminate();
   worker = undefined;
   waiting.clear();
+  mark(false);
 }
