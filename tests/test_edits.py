@@ -240,6 +240,184 @@ def test_sixteenths_beside_an_eighth_get_their_second_beam_as_a_hook_or_a_pair()
     assert state(tree)["adds_up"]
 
 
+# ------------------------------------------------- beams and tuplet brackets
+#
+# The owner's bar 551 (2026-12-11), as the original prints it in 4/4: a
+# sixteenth, a sixteenth rest and an eighth under one beam over the rest; a
+# quarter; then an eighth and three sixteenth triplets, and two more, all
+# under one beam to the end of the bar, the second beam broken between the
+# triplets, and the 3s with no brackets.  Quarter = 12 ticks.
+
+
+def trip(start=False, stop=False, pitch="x:B4", beams=""):
+    marks = ('<tuplet type="start"/>' if start else "") + ('<tuplet type="stop"/>' if stop else "")
+    return note(pitch, "16th", 2, extra="<time-modification><actual-notes>3</actual-notes>"
+                "<normal-notes>2</normal-notes></time-modification>" + beams
+                + (f"<notations>{marks}</notations>" if marks else ""))
+
+
+def triplets(groups=3):
+    return "".join(trip(True) + trip() + trip(stop=True) for _ in range(groups))
+
+
+BAR_551 = (note("x:B4", "16th", 3) + note("rest", "16th", 3) + note("x:B4", "eighth", 6)
+           + note("x:B4", "quarter", 12) + note("x:B4", "eighth", 6) + triplets(3))
+
+
+def beams(tree, index=0):
+    """Each note's beams, level by level ("" for none)."""
+    return [" ".join(b.text for b in n.findall("beam")) for n in bar(tree, index).findall("note")]
+
+
+def brackets(tree, index=0):
+    return [t.get("bracket") for t in bar(tree, index).iter("tuplet") if t.get("type") == "start"]
+
+
+def rebeamed(tree, index=0):
+    part = tree.getroot().find("part")
+    edits.rebeam(part.findall("measure")[index], edits.frames(part)[index])
+    return tree
+
+
+def test_a_rest_inside_a_beat_is_beamed_over_as_engravers_do():
+    """The first beat of bar 551: the rest broke the beam in the app."""
+    tree = rebeamed(score(BAR_551, clef="percussion", divisions=12))
+    assert beams(tree)[:3] == ["begin forward hook", "", "end"]
+
+
+def test_a_rest_at_either_end_of_a_beat_is_left_outside_the_beam():
+    tree = rebeamed(score(note("rest", "16th", 1) + note("C4", "16th", 1) + note("D4", "16th", 1)
+                          + note("rest", "16th", 1) + note("E4", "eighth", 2) + note("rest", "eighth", 2)
+                          + note("F4", "half", 8)))
+    assert beams(tree) == ["", "begin begin", "end end", "", "", "", ""]
+
+
+def test_tuplets_one_after_another_share_one_beam_to_the_middle_or_end_of_the_bar():
+    """Beats 3 and 4 of bar 551: one first beam over the eighth and the nine
+    triplets, the second beam broken between the triplets."""
+    tree = rebeamed(score(BAR_551, clef="percussion", divisions=12))
+    assert beams(tree)[4:] == ["begin",
+                               "continue begin", "continue continue", "continue end",
+                               "continue begin", "continue continue", "continue end",
+                               "continue begin", "continue continue", "end end"]
+
+
+def test_tuplets_are_not_joined_across_the_middle_of_a_bar_of_four():
+    tree = rebeamed(score(note("C4", "quarter", 12) + triplets(4) + note("D4", "quarter", 12),
+                          divisions=12))
+    first = beams(tree)[1:]
+    assert [first[k].split()[0] for k in (0, 5, 6, 11)] == ["begin", "end", "begin", "end"]
+
+
+def test_plain_notes_after_a_tuplet_are_not_joined_to_it_across_a_beat():
+    """Bar 550 of the same part: the triplet beat and the next beat apart."""
+    tree = rebeamed(score(note("C4", "quarter", 12) + note("C4", "quarter", 12) + note("C4", "eighth", 6)
+                          + trip(True, pitch="C4") + trip(pitch="C4") + trip(stop=True, pitch="C4")
+                          + note("C4", "eighth", 6) + note("C4", "eighth", 6), divisions=12))
+    assert [b.split()[0] if b else "" for b in beams(tree)] == [
+        "", "", "begin", "continue", "continue", "end", "begin", "end"]
+
+
+def test_a_tuplet_under_one_beam_has_no_bracket_and_one_beamed_apart_has_one():
+    """Verovio draws a bracket where the file says nothing unless the
+    tuplet's notes are a beam of their own, so the stored bar had a bracket
+    on two of its three triplets: what the editor writes says which."""
+    tree = rebeamed(score(BAR_551, clef="percussion", divisions=12))
+    assert brackets(tree) == ["no", "no", "no"]
+    tree = rebeamed(score(note("C4", "half", 24) + trip(True, pitch="rest") + trip() + trip(stop=True)
+                          + note("C4", "eighth", 6) + note("C4", "quarter", 12), divisions=12))
+    assert brackets(tree) == ["yes"]
+
+
+def test_a_bracket_a_person_chose_stays_while_the_tuplets_beams_stay():
+    tree = rebeamed(score(BAR_551, clef="percussion", divisions=12))
+    do(tree, "bracket", notes=[5], on=True)
+    do(tree, "duration", notes=[3], type="quarter")         # draws the bar's beams again
+    assert brackets(tree) == ["yes", "no", "no"]
+    do(tree, "beam", notes=[8], on=False)                    # the second, out of the beam in part
+    assert brackets(tree) == ["yes", "yes", "no"]
+
+
+def test_a_tuplet_the_editor_writes_has_a_bracket_only_where_its_beam_does_not_hold_it():
+    tree = score(note("C4", "eighth", 2) * 3 + note("D4", "eighth", 2) + note("E4", "half", 8))
+    do(tree, "tuplet", notes=[0, 1, 2], actual=3)
+    assert brackets(tree) == ["no"]
+    assert beams(tree)[:3] == ["begin", "continue", "end"]
+
+
+def test_joining_notes_makes_them_one_beam_and_cuts_them_out_of_the_beams_they_were_in():
+    tree = score(note("C4", "eighth", 2) * 4 + note("D4", "half", 8))
+    do(tree, "beam", notes=[1, 2], on=True)
+    assert beams(tree) == ["", "begin", "end", "", ""]
+    done = do(tree, "beam", notes=[0, 3], on=True)
+    assert beams(tree) == ["begin", "continue", "continue", "end", ""]
+    assert done.said == "4 notes joined by one beam in bar 1"
+
+
+def test_taking_notes_out_of_a_beam_leaves_the_rest_of_it_joined():
+    tree = rebeamed(score(note("C4", "16th", 1) * 4 + note("D4", "half", 8) + note("E4"), divisions=4))
+    do(tree, "beam", notes=[1], on=False)
+    assert beams(tree) == ["", "", "begin begin", "end end", "", ""]
+    with pytest.raises(Refused, match="under a beam"):
+        do(tree, "beam", notes=[0], on=False)
+
+
+def test_a_beam_is_refused_over_a_quarter_over_two_voices_and_on_one_note():
+    tree = score(note("C4", "eighth", 2) + note("D4") + note("E4", "eighth", 2) + note("F4", "half", 8))
+    with pytest.raises(Refused, match="eighth notes and shorter"):
+        do(tree, "beam", notes=[0, 2], on=True)
+    with pytest.raises(Refused, match="two notes or more"):
+        do(tree, "beam", notes=[0], on=True)
+    two = score(note("C4", "eighth", 2) * 2 + note("C4", "half", 8) + note("C4") + "<backup><duration>16</duration></backup>"
+                + note("G4", "eighth", 2, voice="2") * 2 + note("G4", "half", 8, voice="2") + note("G4", voice="2"))
+    with pytest.raises(Refused, match="one voice"):
+        do(two, "beam", notes=[0, 4], on=True)
+
+
+def test_joining_a_tuplet_to_its_neighbours_takes_its_bracket_away_and_parting_them_gives_it_back():
+    tree = score(note("C4", "eighth", 6) + note("C4", "eighth", 6) + triplets(1) + note("C4", "half", 24),
+                 divisions=12)
+    do(tree, "beam", notes=[1, 4], on=True)        # the eighth and the triplet
+    assert brackets(tree) == ["no"]
+    do(tree, "beam", notes=[3], on=False)          # its middle note
+    assert brackets(tree) == ["yes"]
+
+
+def test_a_beam_holds_a_tuplet_whole_or_lies_inside_it():
+    """Verovio drew a beam that held part of a triplet and went on past it
+    as one beam over everything, stems turned (2026-12-11)."""
+    tree = score(note("C4", "eighth", 6) + note("C4", "eighth", 6) + triplets(2) + note("C4", "quarter", 12),
+                 divisions=12)
+    with pytest.raises(Refused, match="whole tuplet"):
+        do(tree, "beam", notes=[1, 2], on=True)
+    do(tree, "beam", notes=[1, 7], on=True)        # the eighth and both triplets
+    do(tree, "beam", notes=[3], on=False)          # the first triplet's middle note
+    assert beams(tree) == ["", "", "", "", "", "begin begin", "continue continue", "end end", ""]
+    do(tree, "beam", notes=[3, 4], on=True)        # inside one tuplet is fine
+    assert beams(tree)[3:5] == ["begin begin", "end end"]
+
+
+def test_the_bracket_is_drawn_or_left_off_on_every_tuplet_a_selected_note_is_in():
+    tree = score(BAR_551, clef="percussion", divisions=12)
+    done = do(tree, "bracket", notes=[6, 9], on=True)
+    assert brackets(tree) == ["yes", "yes", None] and done.said == "2 tuplets in bar 1 drawn with a bracket"
+    do(tree, "bracket", notes=[5, 6, 7, 8, 9, 10, 11, 12, 13], on=False)
+    assert brackets(tree) == ["no", "no", "no"]
+    with pytest.raises(Refused, match="in a tuplet"):
+        do(tree, "bracket", notes=[0], on=True)
+
+
+def test_a_reading_keeps_its_beams_through_an_edit_that_changes_no_length():
+    """Ingest as is: a pitch moved does not draw the bar's beams again."""
+    read = (note("C4", "16th", 1, extra='<beam number="1">begin</beam><beam number="2">begin</beam>')
+            + note("rest", "16th", 1)
+            + note("D4", "16th", 1, extra='<beam number="1">end</beam><beam number="2">end</beam>')
+            + note("E4", "16th", 1) + note("F4", "half", 8) + note("G4"))
+    tree = score(read)
+    do(tree, "move", notes=[0], steps=1)
+    assert beams(tree) == ["begin begin", "", "end end", "", "", ""]
+
+
 # ------------------------------------------------------- rests and notes
 
 

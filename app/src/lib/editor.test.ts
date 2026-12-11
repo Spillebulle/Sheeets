@@ -267,9 +267,17 @@ describe("the keys", () => {
     expect(keyAction({ key: "<", shiftKey: true })).toEqual({ do: "line", kind: "crescendo" });
   });
 
+  it("joins notes with a beam on J and parts them on Shift+J, and draws a tuplet's bracket on K and leaves it off on Shift+K", () => {
+    expect(keyAction({ key: "j" })).toEqual({ do: "beam", on: true });
+    expect(keyAction({ key: "J", shiftKey: true })).toEqual({ do: "beam", on: false });
+    expect(keyAction({ key: "k" })).toEqual({ do: "bracket", on: true });
+    expect(keyAction({ key: "K", shiftKey: true })).toEqual({ do: "bracket", on: false });
+    expect(keyAction({ key: "k", ctrlKey: true })).toEqual({ do: "ask", what: "chord" });
+  });
+
   it("leaves every other key to the browser", () => {
     expect(keyAction({ key: "F5" })).toBeNull();
-    expect(keyAction({ key: "j" })).toBeNull();
+    expect(keyAction({ key: "h" })).toBeNull();
     expect(keyAction({ key: "q" })).toEqual({ do: "cue" });
     expect(keyAction({ key: "Tab" })).toBeNull();
     expect(keyAction({ key: "f", ctrlKey: true })).toBeNull();

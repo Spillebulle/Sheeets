@@ -10,6 +10,8 @@ export type Ev = {
   alter: number | null; accidental: string | null; type: string | null; dots: number;
   head: string; cue: boolean; tie_start: boolean; tie_stop: boolean; tuplet: [number, number] | null;
   tremolo: number; fermata: boolean; onset: string; length: string;
+  /** The beam it is under ("<bar id>:<n>") and whether its tuplet is drawn with a bracket; absent from older answers. */
+  beam?: string | null; bracket?: boolean | null;
   /** Which voice of its staff: 1 the upper, 2 the lower. */
   layer: number;
   marks: string[]; slur_start: boolean; slur_stop: boolean; gliss: boolean; sticking: string; lyrics: Record<string, string>;
@@ -357,6 +359,8 @@ export function keyAction(e: Pressed): Command | null {
     case "q": return { do: "cue" };
     case "n": return { do: "write" };
     case "t": return { do: "tie" };
+    case "j": return { do: "beam", on: !e.shiftKey };
+    case "k": return { do: "bracket", on: !e.shiftKey };
     case "x": return { do: "head", head: "x" };
     case "r": return { do: "roll" };
     case "s": return { do: "curve", kind: "slur" };

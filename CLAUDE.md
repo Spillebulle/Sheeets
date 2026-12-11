@@ -912,6 +912,11 @@ Design: `docs/superpowers/specs/2026-12-03-full-editor-design.md`; use:
   `passages.py`, new pieces and instruments in `blank.py`; each registers in
   `edits._APPLY`. `streams.py` is a voice as a row of events. A refusal is a
   sentence the person reads.
+- **Beams and tuplet brackets are the file's** (Verovio neither beams nor
+  decides a bracket by itself beyond "none over a beam of the tuplet's own"):
+  `edits.rebeam` draws them as engravers do, only on bars a person edits; a
+  reading keeps what it was read with (NOTES, "Beams that follow the
+  original's habits"). A beam holds a tuplet whole or lies inside it.
 - **Joined rests are printing, not music** (`rests: joined`). `multi-rest`
   writes `<multiple-rest>` in the file; that one is an edit.
 - **"Keep bars full"** is on for a piece written here and off for one with a

@@ -39,7 +39,7 @@ _MEASURE_ID = re.compile(r'id="(m-\d+-\d+)"')
 # trusted to the list.
 QUICK = frozenset({"pitch", "move", "duration", "rest", "note", "head", "cue", "tie", "tuplet", "tremolo",
                    "accidental", "insert", "delete", "fermata", "write", "length", "divide", "clear",
-                   "grace", "mark", "sticking"})
+                   "grace", "mark", "sticking", "beam", "bracket"})
 
 
 class Stopped(Exception):

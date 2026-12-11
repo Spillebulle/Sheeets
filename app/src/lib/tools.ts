@@ -11,6 +11,7 @@ export type Command =
   | { do: "move"; steps: number } | { do: "length"; type: string } | { do: "dot" }
   | { do: "rest" } | { do: "cue" } | { do: "drum"; at: number | null } | { do: "delete" } | { do: "tie" } | { do: "head"; head: string }
   | { do: "roll"; strokes?: number } | { do: "accidental"; alter: number } | { do: "tuplet"; actual: number; normal?: number }
+  | { do: "beam"; on: boolean } | { do: "bracket"; on: boolean }
   | { do: "letter"; step: string; chord: boolean } | { do: "voice"; layer: number } | { do: "grace"; slash: boolean } | { do: "full" }
   | { do: "mark"; mark: string } | { do: "fermata" } | { do: "curve"; kind: "slur" | "glissando" | "slide" } | { do: "trill-line" }
   | { do: "sticking"; text: string } | { do: "dynamic"; value: string } | { do: "line"; kind: string }
@@ -64,6 +65,10 @@ const staff = (extra: Part[], w = 1.1): StampDef =>
 const V = (x: number, sw = 0.04) => line(`M${x} 0 L${x} 1`, sw);
 const dots = (x: number) => solid(`M${x - 0.06} 0.375 a0.06 0.06 0 1 0 0.12 0 a0.06 0.06 0 1 0 -0.12 0 M${x - 0.06} 0.625 a0.06 0.06 0 1 0 0.12 0 a0.06 0.06 0 1 0 -0.12 0`);
 
+// Three notes under one beam, for the tuplet bracket's two buttons.
+const beamed3: Part[] = [glyph("E0A4", 0.6, -0.42, 0.72), glyph("E0A4", 0.6, -0.09, 0.72), glyph("E0A4", 0.6, 0.24, 0.72),
+  line("M-0.255 0.7 L-0.255 0.33 M0.075 0.7 L0.075 0.33 M0.405 0.7 L0.405 0.33", 0.035), solid("M-0.272 0.25 L0.422 0.25 L0.422 0.33 L-0.272 0.33 Z")];
+
 export const TABS: Tab[] = [
   { id: "notes", label: "Notes", groups: [
     { label: "Length", tools: [
@@ -85,7 +90,20 @@ export const TABS: Tab[] = [
       ...([[3, "Triplet"], [2, "Duplet"], [4, "Quadruplet"], [5, "Quintuplet"], [6, "Sextuplet"], [7, "Septuplet"], [9, "Nonuplet"]] as const).map(([n, name]) =>
         tool(`tuplet-${n}`, `${name} (Alt+${n})`, { do: "tuplet", actual: n },
           art([line("M-0.5 0.1 L-0.5 -0.1 L-0.2 -0.1 M0.2 -0.1 L0.5 -0.1 L0.5 0.1", 0.045), { t: String(n), x: 0, y: -0.1, size: 0.46, style: "italic" }]), "writing")),
-      tool("tuplet-0", "No tuplet: one plain note again (Alt+1)", { do: "tuplet", actual: 0 }, "Plain") ] },
+      tool("tuplet-0", "No tuplet: one plain note again (Alt+1)", { do: "tuplet", actual: 0 }, "Plain"),
+      // A tuplet's figure with its bracket, and alone; Verovio draws a bracket
+      // unless the file says not, except over a beam of the tuplet's own.
+      tool("bracket", "Draw the tuplet with a bracket round its number (K).", { do: "bracket", on: true },
+        art([line("M-0.5 0.1 L-0.5 -0.1 L-0.2 -0.1 M0.2 -0.1 L0.5 -0.1 L0.5 0.1", 0.045), { t: "3", x: 0, y: -0.1, size: 0.46, style: "italic" }, ...beamed3])),
+      tool("no-bracket", "Draw the tuplet's number alone, without a bracket (Shift+K).", { do: "bracket", on: false },
+        art([{ t: "3", x: 0, y: -0.1, size: 0.46, style: "italic" }, ...beamed3])) ] },
+    { label: "Beam", tools: [
+      // Drawn as notation, like the tie and the tuplets beside them: Lucide has no beam.
+      tool("beam", "Join the selected notes with one beam (J).", { do: "beam", on: true },
+        art([glyph("E0A4", 0.8, 0, 0), glyph("E0A4", 0.8, 0.75, 0), line("M0.222 -0.02 L0.222 -0.7 M0.972 -0.02 L0.972 -0.7", 0.04),
+          solid("M0.202 -0.72 L0.992 -0.72 L0.992 -0.6 L0.202 -0.6 Z")])),
+      tool("no-beam", "Take the selected notes out of their beam (Shift+J).", { do: "beam", on: false },
+        art([glyph("E1D7", 0.8, 0, 0), glyph("E1D7", 0.8, 0.75, 0)])) ] },
     { label: "Voice", tools: [1, 2, 3, 4].map((n) => tool(`voice-${n}`, `Write in voice ${n} of the staff${n === 1 ? " (stems up where there are two)" : n === 2 ? " (stems down)" : ""}`, { do: "voice", layer: n }, `V${n}`, null)) },
     { label: "Grace", tools: [
       tool("grace", "Grace note before the note, with a stroke", { do: "grace", slash: true }, art([glyph("E1D7", 0.6), line("M-0.02 -0.2 L0.3 -0.48", 0.04)])),

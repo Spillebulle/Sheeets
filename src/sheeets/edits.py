@@ -72,7 +72,7 @@ WAS, EDITED = "sheeets-was", "sheeets-edited"
 # the edits that leave every bar as wide as it is.
 WIDER = "wider"
 _AS_WIDE = {"pitch", "move", "head", "tie", "tremolo", "fermata", "text", "front", "mark", "sticking",
-            "dynamic", "line", "slur", "trill-line", "chord-symbol", "jump", "sign"}
+            "dynamic", "line", "slur", "trill-line", "chord-symbol", "jump", "sign", "bracket"}
 BAR_OPS = {"insert-bar", "delete-bar", "duplicate-bar"}
 
 
@@ -418,53 +418,405 @@ def flags(tree: ET.ElementTree, only_edited: bool = False) -> list[dict]:
 # ------------------------------------------------------------------- beams
 
 
-def rebeam(measure: ET.Element, frame: Frame) -> None:
-    """Draw a bar's beams again by the beat: notes of an eighth or shorter
-    that follow one another inside one beat are joined.  Presentation only."""
-    for note in measure.findall("note"):
-        if not _is_grace(note):
-            _drop(note, "beam")
-    beat = Fraction(1)
-    if frame.time:
-        beats, kind = frame.time
-        beat = Fraction(3, 2) if kind == 8 and beats % 3 == 0 and beats > 3 else Fraction(4, kind)
+#
+# Verovio (6.4.1) beams a MusicXML file only where `<beam>` says so: a bar
+# with none is drawn with a flag on every note.  And it draws a tuplet's
+# bracket, where `<tuplet>` has no `bracket`, unless the tuplet's notes are
+# one beam of their own: three triplets inside a beam of six get a bracket
+# each (the owner's bar 551, 2026-12-11).  So what the editor writes says
+# both, and what was read keeps what it was read with.
+
+
+@dataclass
+class _Ev:
+    """One thing a voice plays, as the beams see it: a note (the head of its
+    chord) or a rest."""
+    note: ET.Element
+    at: Fraction
+    end: Fraction
+    flags: int                  # the beams a note of its value takes; 0 for a rest
+    rest: bool
+    tuplet: int | None          # which tuplet of the bar it is in
+
+
+def _beat(frame: Frame) -> Fraction:
+    if not frame.time:
+        return Fraction(1)
+    beats, kind = frame.time
+    return Fraction(3, 2) if kind == 8 and beats % 3 == 0 and beats > 3 else Fraction(4, kind)
+
+
+def _half_bar(frame: Frame) -> Fraction:
+    """How far one beam may join tuplets: half a bar of four beats or more
+    (two beats of 4/4), else one beat."""
+    beat = _beat(frame)
+    if not frame.time:
+        return beat
+    count = int(frame.expected / beat) if frame.expected else 1
+    return beat * (count // 2) if count >= 4 and count % 2 == 0 else beat
+
+
+def _rows(measure: ET.Element, frame: Frame) -> dict[tuple, list[_Ev]]:
+    """Each voice of a bar in time order, its tuplets told apart by their
+    `<tuplet>` start and stop (a run of time-modified notes with no marks is
+    one tuplet)."""
+    rows: dict[tuple, list[_Ev]] = {}
+    open_: dict[tuple, int | None] = {}
+    made = 0
     cursor = Fraction(0)
-    runs: dict[tuple, list[list[tuple[ET.Element, int]]]] = {}
-    last: dict[tuple, tuple[Fraction, int]] = {}   # where the voice's last beamable note ended
+    head_voice = None
     for element in measure:
         if element.tag == "backup":
             cursor = max(Fraction(0), cursor - Fraction(_int(element.findtext("duration"), 0) or 0,
                                                         frame.divisions))
         elif element.tag == "forward":
             cursor += Fraction(_int(element.findtext("duration"), 0) or 0, frame.divisions)
-        elif element.tag == "note" and not _is_grace(element) and not _is_chord(element):
-            length = Fraction(_int(element.findtext("duration"), 0) or 0, frame.divisions)
-            voice = _voice(element)
-            count = _FLAGS.get((element.findtext("type") or "").strip(), 0)
-            if count and not _is_rest(element):
-                which = int(cursor // beat)
-                group = runs.setdefault(voice, [])
-                if group and last.get(voice) == (cursor, which):
-                    group[-1].append((element, count))
-                else:
-                    group.append([(element, count)])
-                last[voice] = (cursor + length, which)
-            else:
-                last.pop(voice, None)
-            cursor += length
-    for groups in runs.values():
-        for group in groups:
-            if len(group) < 2:
+        elif element.tag == "note" and not _is_grace(element):
+            marks = [t.get("type") for t in element.iter("tuplet")]
+            if _is_chord(element):
+                if "stop" in marks and head_voice is not None:
+                    open_[head_voice] = None
                 continue
-            for k, (note, count) in enumerate(group):
-                for level in range(1, count + 1):
-                    before = k > 0 and group[k - 1][1] >= level
-                    after = k + 1 < len(group) and group[k + 1][1] >= level
-                    word = ("continue" if before and after else "begin" if after else "end"
-                            if before else "backward hook" if k > 0 else "forward hook")
-                    beam = ET.Element("beam", {"number": str(level)})
-                    beam.text = word
-                    _place(note, beam)
+            voice = head_voice = _voice(element)
+            length = Fraction(_int(element.findtext("duration"), 0) or 0, frame.divisions)
+            which = None
+            if element.find("time-modification") is not None:
+                if open_.get(voice) is None or "start" in marks:
+                    made += 1
+                    open_[voice] = made
+                which = open_[voice]
+            else:
+                open_[voice] = None
+            if "stop" in marks:
+                open_[voice] = None
+            rest = _is_rest(element)
+            rows.setdefault(voice, []).append(_Ev(
+                element, cursor, cursor + length,
+                0 if rest else _FLAGS.get((element.findtext("type") or "").strip(), 0), rest, which))
+            cursor += length
+    return rows
+
+
+def _trim(run: list[_Ev]) -> list[_Ev] | None:
+    """A run of a voice without the rests at its ends; None where fewer than
+    two notes are left for a beam to join."""
+    notes_ = [k for k, ev in enumerate(run) if not ev.rest]
+    if len(notes_) < 2:
+        return None
+    return run[notes_[0]:notes_[-1] + 1]
+
+
+def _by_beat(row: list[_Ev], frame: Frame) -> list[list[_Ev]]:
+    """The beams an engraver draws: notes of an eighth or shorter that follow
+    one another inside one beat, over a rest between them, and tuplets one
+    after another joined by one beam within half a bar."""
+    beat, half = _beat(frame), _half_bar(frame)
+    runs: list[list[_Ev]] = []
+    now: list[_Ev] = []
+
+    def close():
+        kept = _trim(now)
+        if kept:
+            runs.append(kept)
+        now.clear()
+
+    for ev in row:
+        if now and (ev.at != now[-1].end or ev.at // beat != now[0].at // beat):
+            close()
+        if ev.rest and now and ev.note.find("type") is not None and not _whole_bar(ev.note):
+            now.append(ev)                  # it may be inside a beam: kept unless last
+        elif not ev.rest and ev.flags:
+            now.append(ev)
+        else:
+            close()
+    close()
+    joined: list[list[_Ev]] = []
+    for run in runs:
+        last = joined[-1][-1] if joined else None
+        if (last is not None and last.end == run[0].at and last.tuplet is not None
+                and run[0].tuplet is not None and joined[-1][0].at // half == run[-1].at // half):
+            joined[-1] = joined[-1] + run
+        else:
+            joined.append(run)
+    return joined
+
+
+def _tuplets_of(row: list[_Ev]) -> list[list[_Ev]]:
+    found: dict[int, list[_Ev]] = {}
+    for ev in row:
+        if ev.tuplet is not None:
+            found.setdefault(ev.tuplet, []).append(ev)
+    return list(found.values())
+
+
+def _astride(run: list[_Ev], members: list[_Ev]) -> list[bool] | None:
+    """Which of a run's notes are in a tuplet, where the run holds part of the
+    tuplet and goes on past it; None where the two nest."""
+    ids = {id(ev.note) for ev in members}
+    inside = [id(ev.note) in ids for ev in run]
+    if all(inside) or not any(inside) or ids <= {id(ev.note) for ev in run}:
+        return None
+    return inside
+
+
+def _nested(runs: list[list[_Ev]], row: list[_Ev]) -> list[list[_Ev]]:
+    """Runs cut where they reach into a tuplet without holding it whole.
+
+    Verovio (6.4.1) draws a beam that holds part of a tuplet and goes on past
+    it as one beam over both, stems turned and the tuplet's figure moved
+    (seen 2026-12-11, a note taken out of the middle of a triplet under a
+    longer beam): a beam lies inside a tuplet or holds it whole."""
+    pieces = [list(run) for run in runs]
+    for members in _tuplets_of(row):
+        cut: list[list[_Ev]] = []
+        for piece in pieces:
+            inside = _astride(piece, members)
+            if inside is None:
+                cut.append(piece)
+                continue
+            now: list[_Ev] = []
+            for k, ev in enumerate(piece):
+                if k and inside[k] != inside[k - 1]:
+                    cut.append(now)
+                    now = []
+                now.append(ev)
+            cut.append(now)
+        pieces = cut
+    return [kept for kept in map(_trim, pieces) if kept]
+
+
+def _beamed(row: list[_Ev]) -> list[list[_Ev]]:
+    """The runs a voice's `<beam number="1">` join as the file stands, with
+    any rest between their notes."""
+    runs: list[list[_Ev]] = []
+    now: list[_Ev] = []
+
+    def close():
+        kept = _trim(now)
+        if kept:
+            runs.append(kept)
+        now.clear()
+
+    for ev in row:
+        word = next(((b.text or "").strip() for b in ev.note.findall("beam")
+                     if (b.get("number") or "1") == "1"), None)
+        if ev.rest:
+            if now:
+                now.append(ev)
+        elif word == "begin":
+            close()
+            now.append(ev)
+        elif word == "continue" and now:
+            now.append(ev)
+        elif word == "end" and now:
+            now.append(ev)
+            close()
+        else:
+            close()
+    close()
+    return runs
+
+
+def _write_beams(run: list[_Ev], frame: Frame) -> None:
+    """One beam over a run: the first beam over all its notes, a further beam
+    between neighbours that have it, in the same beat and tuplet and with no
+    rest between them, and a hook where a note has it alone."""
+    beat = _beat(frame)
+    notes_ = [ev for ev in run if not ev.rest]
+
+    def same(a: _Ev, b: _Ev, level: int) -> bool:
+        first, second = (a, b) if a.at <= b.at else (b, a)
+        return (b.flags >= level and first.end == second.at
+                and (a.at // beat, a.tuplet) == (b.at // beat, b.tuplet))
+
+    for k, ev in enumerate(notes_):
+        before_ev = notes_[k - 1] if k else None
+        after_ev = notes_[k + 1] if k + 1 < len(notes_) else None
+        for level in range(1, ev.flags + 1):
+            if level == 1:
+                before, after = before_ev is not None, after_ev is not None
+            else:
+                before = before_ev is not None and same(ev, before_ev, level)
+                after = after_ev is not None and same(ev, after_ev, level)
+            if before or after:
+                word = "continue" if before and after else "begin" if after else "end"
+            else:
+                # A hook points into its own beat and tuplet: forward where it
+                # opens them, backward where it closes them.
+                opens = before_ev is None or (before_ev.at // beat, before_ev.tuplet) != (ev.at // beat, ev.tuplet)
+                follows = after_ev is not None and (after_ev.at // beat, after_ev.tuplet) == (ev.at // beat, ev.tuplet)
+                word = "forward hook" if before_ev is None or (opens and follows) else "backward hook"
+            beam = ET.Element("beam", {"number": str(level)})
+            beam.text = word
+            _place(ev.note, beam)
+
+
+def _unbeam(row: list[_Ev], measure: ET.Element) -> None:
+    heads = {id(ev.note) for ev in row}
+    notes_ = measure.findall("note")
+    for k, note in enumerate(notes_):
+        if id(note) in heads:
+            for i in _group(notes_, k):
+                if not _is_grace(notes_[i]):
+                    _drop(notes_[i], "beam")
+
+
+def _tuplet_mark(measure: ET.Element, members: list[_Ev]) -> ET.Element | None:
+    """The `<tuplet type="start">` of a tuplet, on its first note or chord."""
+    notes_ = measure.findall("note")
+    for ev in members:
+        k = next((i for i, n in enumerate(notes_) if n is ev.note), None)
+        for i in (_group(notes_, k) if k is not None else []):
+            for mark in notes_[i].iter("tuplet"):
+                if mark.get("type") == "start":
+                    return mark
+    return None
+
+
+def _together(members: list[_Ev], runs: list[list[_Ev]]) -> bool:
+    inside = {id(ev.note): r for r, run in enumerate(runs) for ev in run}
+    return len({inside.get(id(ev.note)) for ev in members}) == 1 and id(members[0].note) in inside
+
+
+def _brackets(measure: ET.Element, row: list[_Ev], before: list[list[_Ev]],
+              after: list[list[_Ev]]) -> None:
+    """A tuplet's bracket as engravers set it: none where one beam holds all
+    its notes, one otherwise.  A tuplet that says already keeps what it says
+    unless its beaming changed."""
+    for members in _tuplets_of(row):
+        mark = _tuplet_mark(measure, members)
+        if mark is None:
+            continue
+        now = _together(members, after)
+        if mark.get("bracket") is None or _together(members, before) != now:
+            mark.set("bracket", "no" if now else "yes")
+
+
+def rebeam(measure: ET.Element, frame: Frame) -> None:
+    """Draw a bar's beams again as engravers do (`_by_beat`), and its
+    tuplets' brackets with them (`_brackets`).  Presentation only: called
+    on a bar a person changed, never on a reading as it was read."""
+    for voice, row in _rows(measure, frame).items():
+        before = _beamed(row)
+        _unbeam(row, measure)
+        after = _nested(_by_beat(row, frame), row)
+        for run in after:
+            _write_beams(run, frame)
+        _brackets(measure, row, before, after)
+
+
+def _looks(measure: ET.Element, frame: Frame, name: str) -> dict[int, tuple[str | None, bool | None]]:
+    """By `id` of a voice's note or rest: the beam it is under ("<bar id>:<n>",
+    None for none) and whether the tuplet it is in is drawn with a bracket
+    (None outside a tuplet), what Verovio does where the file says nothing
+    included."""
+    out: dict[int, tuple[str | None, bool | None]] = {}
+    made = 0
+    for row in _rows(measure, frame).values():
+        runs = _beamed(row)
+        under = {id(ev.note): made + r for r, run in enumerate(runs) for ev in run}
+        made += len(runs)
+        shown: dict[int, bool | None] = {}
+        for members in _tuplets_of(row):
+            mark = _tuplet_mark(measure, members)
+            said = mark.get("bracket") if mark is not None else None
+            if mark is None:
+                drawn = None
+            elif said in ("yes", "no"):
+                drawn = said == "yes"
+            else:
+                run = under.get(id(members[0].note))
+                drawn = run is None or {id(ev.note) for ev in members} != {
+                    id(ev.note) for ev in runs[run - (made - len(runs))]}
+            for ev in members:
+                shown[id(ev.note)] = drawn
+        for ev in row:
+            beam = under.get(id(ev.note))
+            out[id(ev.note)] = (None if beam is None else f"{name}:{beam}", shown.get(id(ev.note)))
+    return out
+
+
+def _heads(notes: list[ET.Element], picked: list[int]) -> set[int]:
+    return {id(notes[_group(notes, i)[0]]) for i in picked}
+
+
+def _op_beam(tree, op) -> Done:
+    """The selected notes joined by one beam (`on`), cutting them out of any
+    beam they were in, or taken out of every beam (`on` false)."""
+    part, index, measure, notes, picked = _targets(tree, op)
+    on = bool(op.get("on", True))
+    frame = frames(part)[index]
+    heads = _heads(notes, picked)
+    rows = {v: row for v, row in _rows(measure, frame).items()
+            if any(id(ev.note) in heads for ev in row)}
+    if on and len(rows) != 1:
+        raise Refused("A beam joins notes of one voice. Select notes of one voice only.")
+    touched = 0
+    for row in rows.values():
+        before = _beamed(row)
+        if on:
+            inside = [k for k, ev in enumerate(row) if id(ev.note) in heads]
+            span = _trim(row[min(inside):max(inside) + 1])
+            if span is None:
+                raise Refused("A beam joins two notes or more. Select them.")
+            if any(not ev.rest and not ev.flags for ev in span):
+                raise Refused("Only eighth notes and shorter take a beam.")
+            if any(span[k].at != span[k - 1].end for k in range(1, len(span))):
+                raise Refused("A beam cannot reach over a gap in the voice.")
+            if any(_astride(span, members) is not None for members in _tuplets_of(row)):
+                raise Refused("A beam holds a tuplet whole or lies inside it. Select the whole tuplet.")
+            first, end = span[0].at, span[-1].end
+            runs = [span] + _nested([piece for run in before for piece in (
+                [ev for ev in run if ev.end <= first], [ev for ev in run if ev.at >= end])], row)
+            touched = sum(not ev.rest for ev in span)
+        else:
+            pieces: list[list[_Ev]] = []
+            found = 0
+            for run in before:
+                piece: list[_Ev] = []
+                for ev in [*run, None]:
+                    if ev is None or id(ev.note) in heads:
+                        pieces.append(piece)
+                        piece = []
+                        found += ev is not None
+                    else:
+                        piece.append(ev)
+            if not found:
+                continue
+            touched += found
+            runs = _nested(pieces, row)
+        runs.sort(key=lambda r: r[0].at)
+        _unbeam(row, measure)
+        for run in runs:
+            _write_beams(run, frame)
+        _brackets(measure, row, before, runs)
+    if not on and not touched:
+        raise Refused("None of the selected notes is under a beam.")
+    said = (f"{_count(touched, 'note')} joined by one beam in {_bar_name(measure, index)}" if on
+            else f"{_count(touched, 'note')} in {_bar_name(measure, index)} taken out of the beam")
+    return Done(said, [(part.get("id"), index)], [(part.get("id"), index, i) for i in picked])
+
+
+def _op_bracket(tree, op) -> Done:
+    """The bracket of every tuplet a selected note is in drawn (`on`) or
+    not: the number alone."""
+    part, index, measure, notes, picked = _targets(tree, op)
+    on = bool(op.get("on", True))
+    heads = _heads(notes, picked)
+    done = 0
+    for row in _rows(measure, frames(part)[index]).values():
+        for members in _tuplets_of(row):
+            if not any(id(ev.note) in heads for ev in members):
+                continue
+            mark = _tuplet_mark(measure, members)
+            if mark is not None:
+                mark.set("bracket", "yes" if on else "no")
+                done += 1
+    if not done:
+        raise Refused("None of the selected notes is in a tuplet.")
+    said = f"{_count(done, 'tuplet')} in {_bar_name(measure, index)} " + (
+        "drawn with a bracket" if on else "drawn with the number alone")
+    return Done(said, [(part.get("id"), index)], [(part.get("id"), index, i) for i in picked])
 
 
 # --------------------------------------------------------------- operations
@@ -828,7 +1180,7 @@ def _op_tuplet(tree, op) -> Done:
     if not plain:
         heads = [k for k in members if not _is_chord(notes[k])]
         _notations(notes[heads[0]]).append(
-            ET.Element("tuplet", {"type": "start", "number": "1", "bracket": "yes"}))
+            ET.Element("tuplet", {"type": "start", "number": "1"}))     # its bracket: `rebeam`
         _notations(notes[heads[-1]]).append(ET.Element("tuplet", {"type": "stop", "number": "1"}))
     rebeam(measure, frames(part)[index])
     said = (f"{_count(len(picked), 'note')} in {_bar_name(measure, index)} written plain" if plain
@@ -1527,7 +1879,7 @@ _APPLY = {"pitch": _op_pitch, "move": _op_pitch, "duration": _op_duration, "rest
           "delete": _op_delete, "insert-bar": _op_insert_bar, "delete-bar": _op_delete_bar,
           "duplicate-bar": _op_duplicate_bar, "time": _op_time, "clef": _op_clef,
           "key": _op_key, "front": _op_front, "movement": _op_movement,
-          "fermata": _op_fermata, "text": _op_text}
+          "fermata": _op_fermata, "text": _op_text, "beam": _op_beam, "bracket": _op_bracket}
 
 
 # ------------------------------------------------------------- a whole edit
@@ -1810,6 +2162,7 @@ def model(tree: ET.ElementTree, only: set[str] | None = None, kept: dict | None 
             events = []
             above = raised(part, m) if octaves else {}
             every = measure.findall("note")
+            looks = _looks(measure, frame, measure_id(p, m))
             cursor = Fraction(0)
             last = Fraction(0)
             index = -1
@@ -1856,6 +2209,8 @@ def model(tree: ET.ElementTree, only: set[str] | None = None, kept: dict | None 
                     if mod is not None else None,
                     "tremolo": (_int(roll.text, 3) or 3) if roll is not None else 0,
                     "fermata": note.find("notations/fermata") is not None,
+                    "beam": looks.get(id(every[_group(every, index)[0]]), (None, None))[0],
+                    "bracket": looks.get(id(every[_group(every, index)[0]]), (None, None))[1],
                     "onset": str(onset), "length": str(length),
                     **signs.on_note([every[k] for k in _group(every, index)])})
             out.append({
