@@ -916,6 +916,105 @@ def test_the_head_widths_written_into_render_are_leipzigs_own():
     path = os.path.join(os.path.dirname(verovio.__file__), "data", "Leipzig.xml")
     font = {g.get("c"): float(g.get("w")) for g in ET.parse(path).iter("g") if g.get("c") in render._HEAD_WIDTH}
     assert font == render._HEAD_WIDTH
+    widths = {g.get("c"): float(g.get("w")) for g in ET.parse(path).iter("g") if g.get("c") in render._HEAD_WIDTHS}
+    assert widths == render._HEAD_WIDTHS
+
+
+# ------------------------------------------------------ let ring, to the bar's end
+
+def _ringing(notes, divisions=840):
+    """One percussion bar of 4/4 at `divisions`; `notes` as (value in
+    quarters, what: "ring", "tie-start", "tie-stop", "plain" or "rest", head)."""
+    body = ""
+    for quarters, what, head in notes:
+        length = round(quarters * divisions)
+        value = {4: "whole", 2: "half", 1: "quarter"}[quarters]
+        if what == "rest":
+            body += f"<note><rest/><duration>{length}</duration><voice>1</voice><type>{value}</type></note>"
+            continue
+        tie = {"tie-start": '<tie type="start"/>', "tie-stop": '<tie type="stop"/>'}.get(what, "")
+        tied = {"ring": '<tied type="let-ring"/>', "tie-start": '<tied type="start"/>',
+                "tie-stop": '<tied type="stop"/>'}.get(what)
+        body += (f"<note><unpitched><display-step>{'G' if head else 'C'}</display-step>"
+                 f"<display-octave>5</display-octave></unpitched><duration>{length}</duration>{tie}"
+                 f"<voice>1</voice><type>{value}</type>" + (f"<notehead>{head}</notehead>" if head else "")
+                 + (f"<notations>{tied}</notations>" if tied else "") + "</note>")
+    return _score_text(f'<measure number="1"><attributes><divisions>{divisions}</divisions><time><beats>4</beats>'
+                       f'<beat-type>4</beat-type></time><clef><sign>percussion</sign></clef></attributes>'
+                       f'{body}</measure>')
+
+
+def _arcs(svg, kind="lv"):
+    """Each arc of the kind drawn: (left, right, its line's height)."""
+    found = []
+    for path in re.findall(rf'class="{kind}">\s*<path d="([^"]+)"', svg):
+        numbers = [float(v) for v in re.findall(r"-?[\d.]+", path)]
+        found.append((min(numbers[0], numbers[6]), max(numbers[0], numbers[6]), numbers[1]))
+    return found
+
+
+def _heads(svg):
+    return [(float(x), float(y)) for x, y in re.findall(
+        r'class="notehead">\s*<use [^>]*translate\((-?[\d.]+),\s*(-?[\d.]+)\)', svg)]
+
+
+def _barline(svg):
+    return float(re.search(r'class="barLine">\s*<path d="M(-?[\d.]+)', svg).group(1))
+
+
+def test_a_let_ring_arc_runs_from_its_head_to_the_end_of_its_bar(monkeypatch):
+    """The owner, of a circled cross let ring in a percussion part: the
+    original prints the arc going right from the head, the reading drew "a
+    tiny cap just above the notehead".  Verovio 6.4.1 ends a let-ring 1.25
+    of the file's divisions after the note begins; at 840 to a quarter (that
+    part's) the arc was 86 units wide over a head 227 wide, drawn backwards.
+    Now it starts right of the head and stops half a space before the
+    barline, over a rest as well (the note rings through it)."""
+    pytest.importorskip("verovio")
+    for notes in ([(4, "ring", "circle-x")], [(1, "ring", None), (1, "rest", None), (2, "rest", None)]):
+        page = render.draw_pages(_ringing(notes))[0]
+        (left, right, _y), = _arcs(page)
+        (head_x, _), = _heads(page)
+        assert left > head_x + _SPACE                     # right of the head, not over it
+        assert _barline(page) - right == pytest.approx(_SPACE / 2, abs=2)
+        with monkeypatch.context() as patched:
+            patched.setattr(render, "let_ring_to_bar_end", lambda svg: svg)
+            (was_left, was_right, _), = _arcs(render.draw_pages(_ringing(notes))[0])
+        assert was_right - was_left < _SPACE              # what the owner saw
+
+
+def test_a_let_ring_stops_short_of_the_next_note_of_its_voice():
+    """An arc that reaches the next head reads as a tie to it: with a note
+    after it in the bar, the arc stops a space before that note and is two
+    and a half spaces long at most."""
+    pytest.importorskip("verovio")
+    page = render.draw_pages(_ringing([(1, "ring", None), (1, "rest", None), (1, "plain", None),
+                                       (1, "rest", None)]))[0]
+    (left, right, _), = _arcs(page)
+    first, second = sorted(x for x, _ in _heads(page))
+    assert left > first and second - right >= _SPACE - 1
+    assert _SPACE <= right - left <= 2.5 * _SPACE + 1
+
+
+def test_a_tie_to_a_following_note_is_drawn_as_verovio_draws_it(monkeypatch):
+    """Only the let-ring arcs are drawn again: a tie between two notes, in
+    the same bar as a let ring, comes out exactly as Verovio drew it."""
+    pytest.importorskip("verovio")
+    music = _ringing([(1, "ring", None), (1, "rest", None), (1, "tie-start", None), (1, "tie-stop", None)])
+    page = render.draw_pages(music)[0]
+    with monkeypatch.context() as patched:
+        patched.setattr(render, "let_ring_to_bar_end", lambda svg: svg)
+        alone = render.draw_pages(music)[0]
+    tie = re.compile(r'<g [^>]*class="tie">.*?</g>', re.S)
+    assert len(tie.findall(page)) == 1
+    assert [_named_alike(t) for t in tie.findall(page)] == [_named_alike(t) for t in tie.findall(alone)]
+    assert _arcs(page) != _arcs(alone)
+
+
+def test_a_page_with_no_let_ring_is_handed_back_as_it_came():
+    pytest.importorskip("verovio")
+    page = render.draw_pages(_ringing([(2, "tie-start", None), (2, "tie-stop", None)]))[0]
+    assert render.let_ring_to_bar_end(page) is page
 
 
 # ------------------------------------------- a page drawn with less writing out
