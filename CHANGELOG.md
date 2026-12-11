@@ -4,6 +4,16 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.7.6
+
+- A note left to ring on (a tie with no next note) is drawn as an arc to the end of its bar, or up to the next note, instead of a small cap over the note.
+- Notes you write or edit are beamed as engravers do: over a rest within a beat, and across triplets one after another up to the middle of the bar. A triplet under one beam of its own has no bracket; otherwise it has one.
+- New in Edit, Notes: join the selected notes under one beam or take them out of it (J, Shift+J), and show or hide a triplet's bracket (K, Shift+K).
+- Setting a clef replaces the clef at that point, also one left at the end of the line before, and setting the clef already in force adds nothing.
+- Joining empty bars into a multi-bar rest no longer squeezes several lines into one.
+- New in Edit, Bars: begin a new line or a new page at a bar (Enter, Ctrl+Enter), or keep the selected bars on the line before (Shift+Enter). Ten bars of rest across a page turn can now go on either page.
+- The server has to be updated to this release too.
+
 ## 0.7.5
 
 - In Play and Check, some pages stayed white with only the doubt boxes showing, while Edit showed them as they should be. This came in with 0.7.4 and hit pages with a bold tempo marking such as "Allegro". Fixed: those pages are drawn again, and a page that cannot be drawn in the background is now always drawn the old way instead of being left blank.
