@@ -112,11 +112,16 @@ describe("where the editor's work is done", () => {
     const { desk, went, asked } = made({ saved: () => true });
     await desk.open("v", {});
     const before = went.length;
-    await desk.saved("v", [op], "w");
+    const saving = desk.saved("v", [op], "w");
+    // a press meanwhile is the server's: the workers would count it from "w"
+    expect(desk.ready("v", {}) || desk.ready("w", {})).toBe(false);
+    await saving;
     await desk.open("w", {});
     expect(desk.ready("w", {})).toBe(true);
     expect(went.length).toBe(before);
     expect(asked.filter((a) => a.endsWith(" saved"))).toEqual(["edit saved", "draw saved"]);
+    // and each has the copy ready that the first press on it is made on
+    expect(asked.filter((a) => a.endsWith(" ready_for"))).toEqual(["edit ready_for", "draw ready_for"]);
   });
   it("lays a version out once when it is opened twice at once", async () => {
     // the live drawing and the edit session may both open it

@@ -181,6 +181,29 @@ def _part_context(state: dict, part_id: str) -> dict:
     return held[part_id]
 
 
+def _marked_anew(tree: ET.ElementTree) -> ET.ElementTree:
+    """`edits.begin(edits.finish(tree))` where the tree lies, with no copy:
+    the marks of a saved version, each bar's attributes in the same order."""
+    edits.begin(edits.finish(tree))
+    return tree
+
+
+def _carried(state: dict) -> dict:
+    """What a saved version's state is told by the state it was saved from:
+    what is read off the music and not off the marks.  Which voice is which
+    and the ends that reach over a barline (`context`), and the bars that do
+    not add up, now none of them written into since the save.  Counted again,
+    and the file copied again, they made the first press after a save 72 ms
+    against 43 for its `quick` in node Pyodide on the stress part (42 now);
+    `tests/test_desk_saved.py` holds them against a full count."""
+    out: dict = {}
+    if "context" in state:
+        out["context"] = dict(state["context"])
+    if "flags" in state or (state.get("flags_before") is not None and state.get("quick") is not None):
+        out["flags"] = [{**flag, "edited": False} for flag in flagged(state)]
+    return out
+
+
 class Desk:
     """The last few lists of edits replayed, so that one more edit, or one
     undone, does not replay the whole list and lay the score out again."""
@@ -219,13 +242,31 @@ class Desk:
     def kept(self, version_id: str, ops: list[dict]) -> dict | None:
         return self.get(self.keys(version_id, ops)[-1])
 
-    def renamed(self, state: dict, version_id: str) -> dict:
+    def renamed(self, state: dict, version_id: str, own: bool = False) -> dict:
         """A version with its edits, saved: it lies here as the new version,
-        at the page it was on, without the whole piece being drawn first."""
-        tree = edits.finish(copied(state["tree"]))
-        fresh = {"tree": edits.begin(tree), "origin": tree, "said": [], "select": []}
+        at the page it was on, without the whole piece being drawn first.
+
+        `own`: the state's file becomes the new version's, marked again where
+        it lies, and the state is let go of; its copy made ahead goes with it.
+        Only where nothing else can be using the state (a device's worker,
+        one call at a time): on the stress part a save copied the file twice
+        and wrote it out, 185 ms a worker in node Pyodide, 1.0-1.6 s on the
+        owner's tablet, and the press after it copied it again (2026-12-11).
+        What does not change with the marks goes over too (`_carried`)."""
+        fresh = {"said": [], "select": [], **_carried(state)}
         if "spans" in state:
             fresh["spans"] = edits.spans(state["spans"], state["tree"]) if state["spans"] else []
+        if own:
+            with self.lock:
+                for key in [key for key, value in self.held.items() if value is state]:
+                    del self.held[key]
+            tree = _marked_anew(state["tree"])
+            spare = state.pop("spare", None)
+            if spare is not None:
+                fresh["spare"] = _marked_anew(spare)
+        else:
+            tree = edits.begin(edits.finish(copied(state["tree"])))
+        fresh["tree"] = fresh["origin"] = tree
         if "views" in state:
             # (no page is "as it was": the new version has not been drawn)
             fresh["views"] = {how: {**view, "was": []} for how, view in state["views"].items()}
