@@ -49,6 +49,8 @@ const script = `(async () => {
   location.hash = "#/piece/${piece}/play";
   const opened = await until(() => document.querySelector(".piece .spot.seen") && !white(), 60000);
   const firstPage = Math.round(performance.now() - asked);
+  // from the first page: a piece opens where it was left
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
   await sleep(${Number(rest)});
   const log = []; let on = true;
   const loop = () => { if (!on) return; log.push([performance.now(), white(), where()]); requestAnimationFrame(loop); };

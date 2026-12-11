@@ -13,6 +13,7 @@ services:
     image: sheeets:gpu
     command: ["sheeets", "worker", "--server", "https://sheeets.blarrowtv.com", "--workdir", "/work", "--jobs", "3"]
     restart: unless-stopped
+    init: true
     environment:
       SHEEETS_WORKER_TOKEN: ${SHEEETS_WORKER_TOKEN:-}
       # cuda, held to float32: bfloat16 is faster and reads differently.
