@@ -82,11 +82,15 @@ def engraver(made) -> None:
 class Shelf:
     """A version as the app was sent it."""
 
-    def __init__(self, version: str, music: str, title: str, spans: str) -> None:
+    def __init__(self, version: str, music, title: str, spans: str) -> None:
         self.id, self._music, self._title = version, music, title
         self._spans, self.indexes = json.loads(spans), {}
 
     def source(self) -> ET.ElementTree:
+        if not isinstance(self._music, str):
+            # A version saved here: its file, written out only when it is
+            # read again from the start (an undo back past what is kept).
+            self._music = ET.tostring(edits.finish(desk.copied(self._music)).getroot(), encoding="unicode")
         return ET.ElementTree(ET.fromstring(self._music))
 
     def spans(self) -> list:
@@ -161,10 +165,14 @@ def saved(asked: str) -> bool:
         state = _desk.replay(_shelf, body["ops"])
     except desk.Stopped:
         return False
-    fresh = _desk.renamed(state, body["version"])
-    music = ET.tostring(edits.finish(desk.copied(fresh["tree"])).getroot(), encoding="unicode")
+    # The state's own file becomes the new version's, and is written out
+    # only if it is asked for (`Shelf.source`): a save copied the stress part
+    # twice and wrote it out, 185 ms a worker in node Pyodide and 1.0-1.6 s
+    # on the owner's tablet, while a press waited (2026-12-11).  Nothing else
+    # holds the state here, so it may be taken (`Desk.renamed`'s `own`).
+    fresh = _desk.renamed(state, body["version"], own=True)
     indexes = _shelf.indexes
-    _shelf = Shelf(body["version"], music, _shelf.title(), json.dumps(fresh.get("spans", [])))
+    _shelf = Shelf(body["version"], fresh["tree"], _shelf.title(), json.dumps(fresh.get("spans", [])))
     _shelf.indexes = indexes        # how it can be drawn; where its pages begin is in the state
     return True
 

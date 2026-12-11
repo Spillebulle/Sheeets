@@ -18516,3 +18516,77 @@ answer is used):
 On the 200-bar part every note written re-spaces its line and every system
 below it moves down, the case left out above: that is where a patch moving
 kept systems would pay most (a 600 ms frame on a part of ordinary size).
+
+
+## A save that does not stall the device's desk (2026-12-11)
+
+On the owner's tablet, after each autosave the app's `saved` took 1.0-1.6 s
+on *each* of the device's two workers (stress part: 1,313 bars, 1.55 MB),
+and a press arriving meanwhile waited behind it. What it did, per worker:
+the state replayed (kept, so nothing), the whole file copied, marks taken
+off and put back, then **copied a second time and written out** to a string
+for the new version's shelf (`boot.saved`). The press after it paid again:
+the new state had no copy made ahead (the whole part copied while the page
+waited), no `context` (which voice is which, the ends over barlines) and no
+flags, so all three were counted afresh.
+
+**What changed** (`Desk.renamed(..., own=True)`, `boot.saved`, `desk.ts`):
+
+- On the device the state's own file becomes the saved version's: marked
+  again where it lies (`_marked_anew`: `begin(finish(tree))` in place, each
+  bar's attributes in the same order), and the old state is dropped from
+  what is kept, since its file is no longer its own. Its copy made ahead is
+  marked again the same way and carried, so the first press has its copy.
+  Only on the device, where one call runs at a time: the server's desk is
+  shared between requests (a `copy_ahead` may be running in the background
+  on the same state), so there it still copies.
+- What is read off the music and not off the marks goes over on both
+  (`_carried`): `context`, and the flags with `edited` false (the marks of
+  what was written into are gone after a save, which is the only thing a
+  full count would say differently).
+- `boot.Shelf` holds the saved tree and writes the file out only when it is
+  read from the start (an undo back past what is kept), as it was before.
+- `desk.ts`: after a save both workers are asked `ready_for` with no edits
+  (a copy for a draw worker that had not drawn the last press, and the
+  `gc.freeze`); and while a save is moving the workers no press goes to them
+  (`moving`). **That was a fault, older than this:** the workers are not told
+  which version a press counts from, so a press made during the save's
+  round trip reached them after the move with its edits counted from the old
+  version, the saved edits made twice. The window was the save's 1-1.6 s on
+  the tablet; it is now a few ms plus whatever drawing is in the queue, and
+  such a press goes to the server.
+
+**Measured**, the stress part, rounds of three `write` presses (G4 quarter at
+the head of the next bar) and a save, two node Pyodide 314.0.8 desks as the
+app's two workers (`quick` + `ready_for` on one, `preview` + `ready_for` on
+the other), Verovio 6.4.1, medians of 7-16, ms on the PC:
+
+| | before | after |
+|---|---|---|
+| `saved`, edit worker | 185 | 4 |
+| `saved`, draw worker | 184 | 4 |
+| first press after a save: `quick` / its `ready_for` | 72 / 31 | 42 / 19 |
+| first press after a save: page (`preview`) / `ready_for` | 230 / 29 | 181 / 22 |
+| a press before a save: `quick` / page | 43 / 181 | 40 / 181 |
+
+CPython, the same rounds on one desk (`quick` only; "before" emulated by the
+copying path with nothing carried): save 237 -> 3.6 ms, the press after it
+69.5 -> 34.8 against 34-37 for any other. The tablet was 5 to 9 times the
+PC's Pyodide on this (185 ms against 1.0-1.6 s), so a save there should now
+be some 20-40 ms a worker; not measured on the tablet.
+
+**Checked**: the 25 answers of the Pyodide run (8 saves; `quick` and
+`preview`, the page compared with Verovio's made-up ids left out as
+`tools/desk_check.py` does) are the same before and after.
+`tests/test_desk_saved.py`: four seeds of eighty presses at random with a
+save every few, undos, bars put in and taken out, half the saves losing the
+new version's first state so the file is read from the start; after every
+press the device's desk, a server's and a desk given only the saved file
+tell the same `quick`, file, flags (and a full count), bars, pages and
+voices. It fails if the flags keep `edited` or the tree is not marked again.
+Every desk in it keeps everything: what `quick` tells depends on the longest
+run of edits kept, so two desks that keep different things tell different
+(equally right) sets of bars.
+
+Not done: the server's save still copies (it is already a long request);
+the first press of a session still parses and copies the file.

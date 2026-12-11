@@ -198,7 +198,7 @@ export class Desk {
   }
 
   ready(version: string, view?: Record<string, string>): boolean {
-    return !this.broken && this.on === version && (view === undefined || this.laid.has(JSON.stringify(view)));
+    return !this.broken && !this.moving && this.on === version && (view === undefined || this.laid.has(JSON.stringify(view)));
   }
 
   /** What one more press changed, before its page is drawn: the bars it
@@ -269,12 +269,22 @@ export class Desk {
   }
 
   /** A version's edits were saved as a new one: what lies here is that one. */
+  // While the workers move onto a saved version, a press is the server's: the
+  // workers do not know which version a press is counted from, and one sent
+  // meanwhile reached them after the move with its edits counted from the old
+  // one, the saved edits made twice (2026-12-11).
+  private moving = false;
+
   async saved(from: string, ops: unknown[], to: string): Promise<void> {
     if (!this.ready(from)) return;
+    this.moving = true;
     try {
       const [edit, draw] = await this.both<boolean>("saved", JSON.stringify({ ops, version: to }));
       this.on = edit && draw ? to : "";
-    } catch { this.on = ""; }
+      // The copy the first press on it is made on, where the save had none
+      // to carry over (a draw worker that had not drawn the last press).
+      if (this.on === to) void this.both("ready_for", JSON.stringify({ ops: [] })).catch(() => {});
+    } catch { this.on = ""; } finally { this.moving = false; }
   }
 }
 
