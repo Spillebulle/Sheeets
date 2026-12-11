@@ -17818,6 +17818,15 @@ in the owner's library on the test server.
 3. **A multi-bar rest whose count stands between two parts' staves**, on a
    page holding several parts, is read wrongly: the number is as near the
    staff below as the one above, so which staff it belongs to is the question.
+4. **A reading Verovio cannot draw at all** (found while timing the tablet,
+   not by the owner): a 90-page percussion part read into one part of 2,704
+   bars (3.7 MB) declares two staves once, and Verovio's MusicXML import
+   warns "Staff 2 cannot be found" hundreds of times and then crashes the
+   process (a segmentation fault in plain `verovio.toolkit().loadData`; in the
+   server's drawing process it surfaces as "The reading could not be
+   drawn."). The reading cannot be played, edited or checked. A failed
+   drawing is now remembered (`viewer.refused`), so it no longer costs
+   14-20 s on every open; the reading itself is still wrong.
 
 ## The offline copy out of the way (2026-12-11)
 
