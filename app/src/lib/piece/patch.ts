@@ -140,9 +140,13 @@ export function glyphsOf(svg: string): { glyphs: Map<string, string>; rest: stri
 }
 
 /** A drawing as compared: its own name as one mark, the names Verovio gives
- *  afresh at every drawing as none. */
+ *  afresh at every drawing as none, and without the engraver's `<desc>`,
+ *  which draws nothing and says which build drew it: the server's Verovio
+ *  writes "6.4.1[undefined]", the device's "6.4.1-fbe8f46", and a page shown
+ *  from one and a write's page from the other were never patched (measured
+ *  in Edge on the stress part, 2026-12-11). */
 export function compared(svg: string, id: string): string {
-  return svg.replaceAll(id, "\u0001")
+  return svg.replace(/<desc>[^<]*<\/desc>/, "<desc></desc>").replaceAll(id, "\u0001")
     .replace(/ id="([^"]*)"/g, (all, name: string) => (/^(?:[mn]-|E[0-9A-F]+-\u0001$)/.test(name) ? all : ' id=""'))
     .replace(/class="((?:system|page)MilestoneEnd) [^"]*"/g, 'class="$1"');
 }

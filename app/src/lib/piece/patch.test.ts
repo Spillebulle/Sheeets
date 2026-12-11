@@ -128,6 +128,17 @@ describe("a page whose lines were broken again", () => {
     expect(p.bars.map((b) => b.id)).toEqual(["m-0-2"]);
   });
 
+  it("patches a page the server drew with one the device drew: the engraver's description says which build drew it, and draws nothing", () => {
+    // (the server's Verovio writes "6.4.1[undefined]", the device's "6.4.1-fbe8f46"; a write's page comes
+    // from either, and none was patched where the two met: measured in Edge on the stress part)
+    const server = (svg: string) => svg.replace(/<desc>[^<]*<\/desc>/, "<desc>Engraved by Verovio 6.4.1[undefined]</desc>");
+    const was = server(e.shown(40, LINES)), now = e.written(40, LINES, 25, { eighths: [27] });
+    expect(now).toContain("<desc>Engraved by Verovio 6.4.1-");
+    expect(patchOf(was, now)?.systems).toHaveLength(1);
+    const then = e.written(40, LINES, 25, { eighths: [27, 28] });
+    expect(patchOf(server(now), then)?.bars.map((b) => b.id)).toContain("m-0-28");
+  });
+
   it("keeps the patch by bars first where the lines are the same", () => {
     const was = e.written(40, LINES, 25, { eighths: [27] }), now = e.written(40, LINES, 25, { eighths: [27, 28] });
     const p = patchOf(was, now)!;
