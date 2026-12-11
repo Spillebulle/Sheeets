@@ -916,3 +916,69 @@ def test_the_head_widths_written_into_render_are_leipzigs_own():
     path = os.path.join(os.path.dirname(verovio.__file__), "data", "Leipzig.xml")
     font = {g.get("c"): float(g.get("w")) for g in ET.parse(path).iter("g") if g.get("c") in render._HEAD_WIDTH}
     assert font == render._HEAD_WIDTH
+
+
+# ------------------------------------------- a page drawn with less writing out
+
+
+def _one_line_page():
+    music, bars = render.five_for_one(CHANGES)
+    made = render.toolkit()
+    assert made.loadData(music)
+    return made.renderToSVG(1), bars
+
+
+def test_a_page_with_a_staff_on_one_line_is_written_as_the_tree_would_write_it_without_the_tree():
+    """Reading the page into a tree and writing it out again was 25 ms of
+    every page the editor drew of a part with a staff on one line, in
+    Pyodide (2026-12-11); the text is changed in place and comes out the
+    same to the byte."""
+    raw, bars = _one_line_page()
+    quick = render._off_the_page_as_text(raw, bars)
+    assert quick is not None
+    assert quick == render._off_the_page_as_tree(raw, bars)
+    assert render.off_the_page(raw, bars) == quick
+    # and again on a page another pass has written out already
+    assert render._off_the_page_as_text(quick, bars) == render._off_the_page_as_tree(quick, bars)
+
+
+def test_a_page_the_quick_way_cannot_be_sure_of_is_written_by_the_tree():
+    raw, bars = _one_line_page()
+    for odd in (raw.replace("<desc>", "<desc>&#160;", 1),            # ElementTree writes the character
+                raw.replace("</defs>", '<g class="x"></g></defs>', 1),  # ... and the element shut in one
+                raw.replace("</defs>", "</defs><!-- a note -->", 1),     # ... and no comment
+                raw.replace("<desc>", "<desc>a > b", 1)):                # ... and the > as &gt;
+        assert render._off_the_page_as_text(odd, bars) is None
+        assert render.off_the_page(odd, bars) == render._off_the_page_as_tree(odd, bars)
+
+
+def test_the_passes_made_on_one_tree_hand_verovio_what_they_made_one_after_another():
+    """The file was read three times and written out two or three for every
+    page the editor drew (2026-12-11); now once each, with the same result."""
+    rolled = CHANGES.replace(
+        "<type>whole</type></note>",
+        "<type>whole</type><cue/><notations><ornaments><tremolo>3</tremolo></ornaments></notations></note>", 1)
+    odd = CHANGES.replace("<type>whole</type></note>",
+                          "<type>whole</type><notehead>triangle</notehead></note>", 1)
+    timed = _marked("<words>Allegro</words>", METRONOME)
+    for music in (CHANGES, rolled, odd, timed, _again(), _percussion((None, "F4"), (5, "F4")), "<score-partwise/>"):
+        assert render._prepared(music, frozenset()) == render._prepared_apart(music, frozenset())
+    assert render._prepared(timed, frozenset())[0] == render.for_verovio(timed)
+
+
+def test_the_page_after_the_ones_drawn_is_found_from_the_end_as_it_was_from_the_start():
+    pages = {"m-0-0": 1, "m-0-1": 1, "m-0-2": 0, "m-0-3": 1, "m-0-4": 2, "m-0-5": 2, "m-0-6": 3,
+             "m-1-0": 0, "m-1-4": 0}
+
+    class Made:
+        asked = 0
+
+        def getPageWithElement(self, name):
+            Made.asked += 1
+            return pages[name]
+
+    music = "".join(f'<measure id="{name}">' for name in pages)
+    assert render._following(Made(), music, 1) == "m-0-4"
+    assert Made.asked < len(pages)
+    assert render._following(Made(), music, 2) == "m-0-6"
+    assert render._following(Made(), music, 3) is None

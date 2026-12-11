@@ -50,19 +50,18 @@ class Stopped(Exception):
         self.op = op
 
 
-def _clone(element: ET.Element) -> ET.Element:
-    """A deep copy of an element: `copy.deepcopy` keeps a memo of every
-    object it meets, and took 41 ms of a 963-bar score in the browser where
-    this takes 25 (2026-12-05)."""
-    out = ET.Element(element.tag, element.attrib.copy()) if element.attrib else ET.Element(element.tag)
-    out.text, out.tail = element.text, element.tail
-    out.extend([_clone(child) for child in element])
-    return out
-
-
 def copied(tree: ET.ElementTree) -> ET.ElementTree:
     """A deep copy, made a bar at a time: in one go nothing else on the
-    server could run until it was done."""
+    server could run until it was done.
+
+    Each bar by `copy.deepcopy`, which for an element is the C accelerator's
+    own copy.  A copy written in Python was used from 2026-12-05 (a deepcopy
+    of the whole tree had measured slower in the browser then); on the
+    1,313-bar stress part, bar by bar, it took 78 to 92 ms in Pyodide 3.14 and
+    47 ms in CPython where `copy.deepcopy` takes 22 to 24 and 21 (2026-12-11).
+    The first write after an undo copies the whole part while the page waits
+    (the undo is answered by the app and its state's spare was taken): half
+    of why every other write of the measuring run was slow."""
     def bare(element: ET.Element) -> ET.Element:
         out = ET.Element(element.tag, dict(element.attrib))
         out.text, out.tail = element.text, element.tail
@@ -73,8 +72,7 @@ def copied(tree: ET.ElementTree) -> ET.ElementTree:
             root.append(copy.deepcopy(child))
             continue
         part = bare(child)
-        for measure in child:
-            part.append(_clone(measure))
+        part.extend([copy.deepcopy(measure) for measure in child])
         root.append(part)
     return ET.ElementTree(root)
 
@@ -92,6 +90,16 @@ def copy_ahead(state: dict) -> None:
     server (2026-12-05); between two presses there is time for it."""
     if "spare" not in state:
         state["spare"] = copied(state["tree"])
+
+
+def counted(state: dict, key: str = "tree") -> list[int | None]:
+    """`edits.origins` of a state's file (or of its `origin`), counted once:
+    a state's file is not changed after the state is made, and a press asked
+    for it eight times (2.5 ms each in Pyodide on the stress part)."""
+    held = state.setdefault("counted", {})
+    if key not in held:
+        held[key] = edits.origins(state[key])
+    return held[key]
 
 
 def flagged(state: dict) -> list[dict]:
@@ -145,9 +153,15 @@ def _bar_context(measure: ET.Element) -> tuple:
 def _reaching(part: ET.Element) -> tuple:
     """Every end of whatever reaches over a barline, in the whole part.  An
     edit may tidy one away in a bar it does not name: a tie to nothing at the
-    end of the piece went when a rest was written two bars before it."""
-    return tuple(tuple((node.get("type"), node.get("number")) for node in part.iter(tag))
-                 for tag in sorted(_REACHING))
+    end of the piece went when a rest was written two bars before it.  In
+    one walk of the part, not one a kind (16 ms against 10 in Pyodide on the
+    stress part, every press)."""
+    found: dict[str, list] = {tag: [] for tag in _REACHING}
+    for node in part.iter():
+        ends = found.get(node.tag)
+        if ends is not None:
+            ends.append((node.get("type"), node.get("number")))
+    return tuple(tuple(found[tag]) for tag in sorted(_REACHING))
 
 
 def _voices(measure: ET.Element) -> set:
@@ -244,7 +258,7 @@ class Desk:
             select = done.select
             changed.update(done.bars)
         made = {"tree": tree, "origin": state["origin"], "said": said, "select": select}
-        context = self._still_read_so(state, tree, changed) if all(
+        context = self._still_read_so(state, made, changed) if all(
             op.get("op") in QUICK for op in ops[start:]) else None
         if context is not None:
             made["quick"], made["context"] = sorted(changed), context
@@ -254,14 +268,14 @@ class Desk:
         if "spans" in state:
             made["spans"] = state["spans"]
         if "views" in state:
-            was, now = edits.origins(state["tree"]), edits.origins(tree)
+            was, now = counted(state), counted(made)
             made["views"] = {how: {"starts": one_page.moved(view["starts"], was, now), "pages": {},
                                    "lines": one_page.moved(view["lines"], was, now), "was": view["was"]}
                              for how, view in state["views"].items()}
         return self.put(keys[-1], made)
 
     @staticmethod
-    def _still_read_so(state: dict, tree: ET.ElementTree, changed: set) -> dict | None:
+    def _still_read_so(state: dict, made: dict, changed: set) -> dict | None:
         """Whether every bar not in `changed` is read now as it was in
         `state`, and if so what the new state's parts are counted as.  Only
         the changed bars are looked at, so a press on a long piece costs no
@@ -269,7 +283,7 @@ class Desk:
         hundred presses at random and holds every bar against a full count."""
         if not changed:
             return None
-        context = {}
+        tree, context = made["tree"], {}
         for part_id in {p for p, _m in changed}:
             was, now = edits._part(state["tree"], part_id), edits._part(tree, part_id)
             old, new = was.findall("measure"), now.findall("measure")
@@ -291,7 +305,7 @@ class Desk:
             if _reaching(now) != held["reaching"]:
                 return None
             context[part_id] = held
-        if len(edits.origins(tree)) != len(edits.origins(state["tree"])):
+        if len(counted(made)) != len(counted(state)):
             return None
         return {**state.get("context", {}), **context}
 
@@ -312,7 +326,7 @@ class Desk:
         if len(self.bars) > 4000:
             self.bars.clear()
         return {"bars": bars, "said": state["said"], "flags": flagged(state),
-                "measures": len(edits.origins(tree)),
+                "measures": len(counted(state)),
                 "select": [edits.note_id(parts.index(p), m, n) for p, m, n in state["select"] if p in parts]}
 
     def laid_out(self, shelf, state: dict, how: viewer.Print) -> dict:
@@ -327,7 +341,7 @@ class Desk:
                 if bar not in lines and (seen is None or page != seen[0] or left < seen[1] - 1e-6):
                     lines.append(bar)
                 seen = (page, left)
-            was, now = list(range(len(index["numbers"]))), edits.origins(state["tree"])
+            was, now = list(range(len(index["numbers"]))), counted(state)
             first = sorted(starts.values()) or [0]
             views[how] = {"starts": one_page.moved(first, was, now), "pages": {},
                           "lines": one_page.moved(lines, was, now), "was": first}
@@ -338,7 +352,7 @@ class Desk:
         """The page asked for, or the one a bar is on: its number from 0 and
         the drawing.  Only that page is drawn (`one_page`)."""
         tree = state["tree"]
-        if not edits.origins(tree):
+        if not counted(state):
             return 0, ""
         view = self.laid_out(shelf, state, how)
         while True:
@@ -347,9 +361,9 @@ class Desk:
                      len(starts) - 1)
             first = starts[at]
             if first not in view["pages"]:
-                bars = len(edits.origins(tree))
+                bars = len(counted(state))
                 end = starts[at + 1] if at + 1 < len(starts) else bars
-                before = [*view["was"], len(edits.origins(state["origin"]))]
+                before = [*view["was"], len(counted(state, "origin"))]
                 if (first, end) in zip(before, before[1:]) and one_page.same(
                         tree, state["origin"], first, end):
                     as_was = shelf.page(how, before.index(first) + 1)
@@ -392,7 +406,7 @@ class Desk:
             # to show: without this every such press went back to page 1.
             at = ops[-1].get("to", ops[-1].get("measure"))
             if isinstance(at, int):
-                measure = min(max(at, 0), len(edits.origins(tree)) - 1)
+                measure = min(max(at, 0), len(counted(state)) - 1)
         try:
             how = viewer.Print.of(**{"profile": "page", **(view or {})})
         except TypeError:
@@ -422,19 +436,19 @@ class Desk:
     def whole(self, shelf, state: dict, parts: list[str]) -> dict:
         """What the editor is told of the whole file, whichever page it shows."""
         tree = state["tree"]
-        root, counted = tree.getroot(), edits.origins(tree)
+        root, bars = tree.getroot(), counted(state)
         if "spans" not in state:
             state["spans"] = shelf.spans()
         spans = edits.spans(state["spans"], tree) if state["spans"] else []
 
         def called(tag: str) -> list[str]:
             return [(root.findtext(f"part-list//score-part[@id='{p}']/{tag}") or "").strip() for p in parts]
-        scanned: list[int | None] = [None] * len(counted) if spans else []
+        scanned: list[int | None] = [None] * len(bars) if spans else []
         for span in reversed(spans):        # the first that holds a bar has it
             for k in range(max(span["first_measure"], 0),
-                           min(span["first_measure"] + span["measures"], len(counted))):
+                           min(span["first_measure"] + span["measures"], len(bars))):
                 scanned[k] = span.get("page")
-        return {"measures": len(counted), "parts": parts, "origins": counted,
+        return {"measures": len(bars), "parts": parts, "origins": bars,
                 "names": called("part-name"), "shorts": called("part-abbreviation"),
                 "numbers": [m.get("number") for m in root.find("part").findall("measure")]
                 if parts else [],

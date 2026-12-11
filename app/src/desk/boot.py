@@ -7,6 +7,7 @@ picture libraries, the engines) is stood in for by `Absent`; the engraver is
 Verovio's own build for browsers, which JavaScript hands over.
 """
 
+import gc
 import json
 import os
 import sys
@@ -173,6 +174,12 @@ def ready_for(asked: str) -> None:
     state = _desk.kept(_shelf.id, json.loads(asked)["ops"])
     if state is not None:
         desk.copy_ahead(state)
+    # What is kept now (a dozen copies of the file, 70,000 elements each on
+    # the stress part) is left out of every later collection: Python went
+    # through all of it again while a press waited, up to 137 ms in Pyodide
+    # (2026-12-11).  Elements hold no cycles, so what is let go of later is
+    # still freed when the last name for it goes.
+    gc.freeze()
 
 
 def sound(asked: str) -> str:
