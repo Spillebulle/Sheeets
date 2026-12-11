@@ -18941,3 +18941,87 @@ new: old, bass+treble stacked at the end of bar 536, treble at 537, 538 and
 bar 542 on the same line as before. The same result in either order the
 owner tried. Tests: `tests/test_edits.py`, the clef tests after
 `test_a_clef_can_be_written_keeping_the_pitches_instead`.
+
+
+## Joined rests and lost line starts (2026-12-11)
+
+The owner, joining empty bars into multi-bar rests in Edit: "everything
+shrinks a lot". The staff did not shrink: measured on every page of the
+replayed session (the 53 edits and 27 joins of the day, through the desk in
+CPython and in the device's Pyodide with Verovio's WebAssembly, at seven page
+shapes and print sizes 75-160 %, and in this branch's UI on a duplicate at
+1440 x 900) the staff stays 720 of 21000 units and the `viewBox` the page
+asked for (`shrinkToFit` adds at most 1.3 %). What shrank were the bars: a
+line start that falls inside a joined rest is lost, since the engraver cannot
+begin a line inside a rest it draws as one, and two or three lines ran
+together, every bar squeezed narrow. The editor keeps the lines of the page
+it was opened on (`desk.laid_out`, `one_page.window_tree`), with `breaks:
+"line"` wherever the part's name stands beside the staff (`Print.page`,
+`named`): nothing then re-breaks a line that holds too much. Play drew the
+same file with the reading's own `<print new-system>` breaks, which the joins
+had put inside the rests too.
+
+Page 1 of the owner's part, lines as file bars (first-last), 10x16 page,
+movements run:
+
+| | editor (line starts kept) | Play (the saved file) |
+|---|---|---|
+| before the joins | 0-5, 6-12, 13-21, 22-24, 25-34, 35-59, 60-77 ... | the same |
+| after, before this change | 0-21 (13 drawn bars), 22-24, 25-34, 35-127 (14: nine rests, five bars) | 0-8, 14-22, 23-34, 35-116 (ten) |
+| after, with it | 0-2, 3-8, 14-21, 22-24, 25-34, 35-49, 64-86, 96-127 | 0-8, 14-23, 24-35, 36-116 |
+
+`breaks.off_rests`, in `render.for_verovio` (so in every drawing, the file
+untouched): a line start inside a multi-bar rest moves to the rest's first bar
+or the bar after it, whichever leaves the two lines it divides nearer (sum of
+squares, in bars drawn, a joined rest being one) the widths they had with that
+rest still single bars; a line left holding one rest and nothing else is
+joined by the line after it (moving each start alone made lines of one rest
+stretched across the page, 64-64 and 74-74 above). Play's lines barely move:
+Verovio's `breaksSmartSb` 0.6 drops a start whose line is short anyway.
+
+Unedited readings: of the owner's 169 pieces (current versions) the pass
+changes the file drawn for two, this one and an imported 11-part score whose
+own breaks stood inside every part's rest at bars 45 and 61; that score's
+lines are the same before and after (Verovio had already started the lines at
+the rests). Cost: 0.03-1.5 ms a whole piece in CPython, 1.0-2.7 ms in node
+Pyodide (a 600-bar part, the 11-part score); the editor's page is a window of
+a few dozen bars. `LAYOUT` 20 (19 is let ring, on another branch).
+
+## Lines and pages a person chooses (2026-12-11)
+
+The owner: "I have 10 bars of rest crossing to the next page. I can set the
+first 6 bars on the first page to multi-bar rests, but can't bring the
+remaining 4 to the previous page, or bring the 6 bars to the next page."
+Edit's Bars tab now has *Lines and pages*: a new line at the bar (Enter), a
+new page (Ctrl+Enter), and the selected bars kept on the line before
+(Shift+Enter); the same again takes each out. It is an edit like any other
+(`breaks._op_break`, op `break`), saved in the file as a `<print>` whose `id`
+begins `sheeets-break-`, so a reading's own breaks and a person's are told
+apart; kept bars carry `<print new-system="no">` and a chosen line after them.
+
+What Verovio 6.4.1 does with breaks, measured on drawn pages:
+
+- `breaks: "smart"` (every drawing here) ignores an encoded page break, and
+  drops an encoded line break whose line would be under `breaksSmartSb` full
+  (0.6 in `viewer.LINES`). A reading's break at bar 10 of a 40-bar part of
+  quarters was not drawn; a chosen one must be.
+- `breaks: "line"` keeps exactly the encoded line starts and fills pages by
+  itself, squeezing an over-full line rather than breaking it.
+
+So `render._drawn` draws as before and, only where the file has a chosen break
+or kept bars, checks the drawing (`breaks.held_lines`): if every chosen line
+starts a line and no kept bar does, nothing more happens; otherwise the file is
+drawn again with `breaks: "line"` and the lines the first drawing made, less
+those at kept bars, plus the chosen ones. A chosen page is a page break in
+`viewer.page_breaks` in every movements mode. The editor keeps the lines of
+the page it opened on (`one_page.window_tree`), with a chosen line added and
+a kept bar's start removed. A chosen break inside a multi-bar rest, or at the
+first bar, is refused; `off_rests` never moves a chosen break.
+
+Invented 130-bar part, ten bars of rest (78-87) across the page turn (page 2
+began at bar 81): kept with page 1 and joined, page 1 ends with the rest of
+10 and page 2 begins at 88; a new page at 78 and joined, page 2 opens with the
+rest. Cost of a whole drawing (130 bars, CPython): 40 ms plain, 44 with a
+chosen line the engraver kept anyway, 83 where it had to be drawn again; the
+check itself 0.04 ms on a file with no chosen break (a text search), 1.4 ms
+with one.

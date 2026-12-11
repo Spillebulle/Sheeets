@@ -42,6 +42,10 @@ export const ICONS: Record<string, { meaning: string }> = {
   ChevronDown: { meaning: "Open a section" },
   GripVertical: { meaning: "Drag to reorder" },
   Hash: { meaning: "Go to a page or a bar" },
+  // Where the music's lines and pages begin (Edit, Bars).
+  WrapText: { meaning: "A new line of music begins at this bar" },
+  SeparatorHorizontal: { meaning: "A new page of music begins at this bar" },
+  CornerLeftUp: { meaning: "Keep bars on the line before" },
   // Doing and undoing.
   X: { meaning: "Close, or take away" },
   Check: { meaning: "Chosen, or right" },

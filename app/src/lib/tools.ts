@@ -4,6 +4,8 @@
 import { PERCUSSION, search } from "./percussion";
 import { GLYPHS } from "./glyphs";
 import type { Part, StampDef } from "./stamps";
+import type { Component } from "svelte";
+import { CornerLeftUp, SeparatorHorizontal, WrapText } from "@lucide/svelte";
 
 export type Command =
   | { do: "undo" } | { do: "redo" } | { do: "play" } | { do: "save" } | { do: "escape" } | { do: "write" }
@@ -16,7 +18,7 @@ export type Command =
   | { do: "mark"; mark: string } | { do: "fermata" } | { do: "curve"; kind: "slur" | "glissando" | "slide" } | { do: "trill-line" }
   | { do: "sticking"; text: string } | { do: "dynamic"; value: string } | { do: "line"; kind: string }
   | { do: "barline"; kind: string } | { do: "ending"; number: string } | { do: "jump"; kind: string }
-  | { do: "joined-rest" } | { do: "single-rests" } | { do: "simile" }
+  | { do: "joined-rest" } | { do: "single-rests" } | { do: "simile" } | { do: "break"; kind: "line" | "page" | "keep" }
   | { do: "copy" } | { do: "cut" } | { do: "paste"; new?: "before" | "after" } | { do: "repeat" } | { do: "bars-out" }
   | { do: "transpose"; steps?: number; semitones?: number } | { do: "extend" } | { do: "gather" }
   | { do: "ask"; what: Asking };
@@ -25,7 +27,7 @@ export type Asking = "tempo" | "expression" | "instrument" | "rehearsal" | "lyri
 
 /** What a button needs to have selected before it can be pressed. */
 export type Needs = "notes" | "writing" | "bar" | "range" | "kept" | null;
-export type Tool = { id: string; title: string; cmd: Command; art?: StampDef; word?: string; needs: Needs; wide?: boolean };
+export type Tool = { id: string; title: string; cmd: Command; art?: StampDef; word?: string; icon?: Component; needs: Needs; wide?: boolean };
 export type Group = { label: string; tools: Tool[] };
 export type Tab = { id: string; label: string; groups: Group[] };
 
@@ -161,6 +163,12 @@ export const TABS: Tab[] = [
     { label: "Bars", tools: [
       tool("bars", "Put in empty bars", { do: "ask", what: "bars" }, "Add bars…", "bar"), tool("bars-out", "Take the selected bars out, with what is in them, in every instrument (Ctrl+Delete)", { do: "bars-out" }, "Remove bars", "bar"),
       tool("pickup", "Make the bar a pickup, shorter than the others", { do: "ask", what: "pickup" }, "Pickup…", "bar") ] },
+    // Where lines and pages begin (owner, 2026-12-11: "I can't see a good way
+    // to set if a bar should go to the next or previous page").
+    { label: "Lines and pages", tools: [
+      { id: "break-line", title: "Begin a new line at this bar, or no longer (Enter).", cmd: { do: "break", kind: "line" }, icon: WrapText as Component, needs: "bar" },
+      { id: "break-page", title: "Begin a new page at this bar, or no longer (Ctrl+Enter).", cmd: { do: "break", kind: "page" }, icon: SeparatorHorizontal as Component, needs: "bar" },
+      { id: "break-keep", title: "Keep the selected bars on the line before, and so on its page (Shift+Enter).", cmd: { do: "break", kind: "keep" }, icon: CornerLeftUp as Component, needs: "bar" } ] },
     { label: "From this bar on", tools: [
       tool("time", "Time signature", { do: "ask", what: "time" }, art([{ t: "4", x: 0, y: -0.22, size: 0.6, style: "digit" }, { t: "4", x: 0, y: 0.24, size: 0.6, style: "digit" }]), "bar"),
       tool("key", "Key signature", { do: "ask", what: "key" }, art([glyph("E262", 0.8, 0, -0.1), glyph("E262", 0.8, 0.26, 0.12)]), "bar"),

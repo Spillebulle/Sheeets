@@ -233,6 +233,12 @@ describe("the keys", () => {
     expect(keyAction({ key: "E", shiftKey: true })).toEqual({ do: "letter", step: "E", chord: true });
   });
 
+  it("begins a line with Enter, a page with Ctrl and Enter, and keeps bars on the line before with Shift and Enter", () => {
+    expect(keyAction({ key: "Enter" })).toEqual({ do: "break", kind: "line" });
+    expect(keyAction({ key: "Enter", ctrlKey: true })).toEqual({ do: "break", kind: "page" });
+    expect(keyAction({ key: "Enter", shiftKey: true })).toEqual({ do: "break", kind: "keep" });
+  });
+
   it("keeps deleting and resting apart: Delete takes a note out, 0 makes it a rest", () => {
     expect(keyAction({ key: "Delete" })).toEqual({ do: "delete" });
     expect(keyAction({ key: "Backspace" })).toEqual({ do: "delete" });

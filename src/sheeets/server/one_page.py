@@ -20,7 +20,7 @@ from bisect import bisect_right
 from typing import Callable
 from xml.etree import ElementTree as ET
 
-from .. import edits
+from .. import breaks, edits
 from .choices import in_force
 from .choices import _ATTRIBUTES, _leading
 
@@ -101,9 +101,13 @@ def window_tree(tree: ET.ElementTree, first: int, end: int, opens: bool = False,
             if index == first and first:
                 _open(measure, in_force(measures, first), opens)
             if lines and (until is None or index <= until):
+                # The lines shown are kept, but a line a person chose still
+                # begins and a bar kept on the line before begins none.
+                how = breaks.chosen_at(measure)
                 for printing in measure.findall("print"):
-                    measure.remove(printing)
-                if index in lines and index != first:
+                    if how is None or not (breaks.chosen(printing) or printing.get("new-system") == "no"):
+                        measure.remove(printing)
+                if index in lines and index != first and how is None:
                     measure.insert(0, ET.Element("print", {"new-system": "yes"}))
             fresh.append(measure)
     return out

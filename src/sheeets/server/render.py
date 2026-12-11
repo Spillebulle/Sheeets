@@ -18,12 +18,12 @@ from xml.etree import ElementTree as ET
 import fitz
 from PIL import Image
 
-from .. import edits, staff_text, streams
+from .. import breaks, edits, staff_text, streams
 
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
-LAYOUT = "19"         # 19: let ring drawn to the end of its bar; 18: a circled cross the width of a black head; 17: triangle and square noteheads drawn as their shapes
+LAYOUT = "20"         # 20: a line start inside a joined rest moved out of it, chosen lines and pages; 19: let ring drawn to the end of its bar; 18: a circled cross the width of a black head; 17: triangle and square noteheads drawn as their shapes
 
 
 # ------------------------------------------------------ drawing in processes
@@ -230,6 +230,9 @@ def options(page_width_px: int = 2100, page_height_px: int = 2970) -> dict:
         # player's (`viewer.Print.reststyle`).
         "multiRestStyle": "block",
     }
+
+
+_options = options
 
 
 def toolkit(page_width_px: int = 2100, page_height_px: int = 2970):
@@ -520,6 +523,7 @@ def _for_verovio(root: ET.Element, signed: bool) -> bool:
     changed = said_repeats(root) or changed
     changed = lines_over_rests(root) or changed
     changed = broken_rests(root) or changed
+    changed = breaks.off_rests(root) or changed
     for measure in root.iter("measure"):
         for node in measure.findall("direction"):
             kinds = [kind for kind in node.findall("direction-type")
@@ -1722,8 +1726,14 @@ def _draw_pages(musicxml: str, page_width_px: int, page_height_px: int,
     if options:
         made.setOptions(options)
     pages, missed = _drawn(made, musicxml, frozenset(), most)
-    # A sign whose bars came on two lines is said in words instead.
-    return _drawn(made, musicxml, missed, most)[0] if missed else pages
+    if not missed:
+        return pages
+    # A sign whose bars came on two lines is said in words instead, from the
+    # options given (a chosen line may have set the breaks to "line").
+    made.setOptions(_options(page_width_px, page_height_px))
+    if options:
+        made.setOptions(options)
+    return _drawn(made, musicxml, missed, most)[0]
 
 
 def with_rests_on_every_staff(svg: str) -> str:
@@ -1846,6 +1856,16 @@ def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
         return [let_ring_to_bar_end(circled_heads_full_size(hairpins_after_dynamics(svg))) for svg in drawn]
 
     pages = render_all()
+    # A line or a page a person chose that the engraver's own layout did not
+    # keep: the same lines again, with theirs (`breaks.held_lines`).
+    lined = breaks.held_lines(music, pages)
+    if lined is not None:
+        made.setOptions({"breaks": "line"})
+        if made.loadData(lined):
+            music = lined
+            pages = render_all()
+        else:
+            made.loadData(music)
     fewer = without_lines_undrawn(made, music, pages)
     if fewer is not None and made.loadData(fewer):
         pages = render_all()
