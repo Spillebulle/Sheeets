@@ -7,7 +7,7 @@
 </script>
 
 <script lang="ts">
-  import { tick } from "svelte";
+  import { flushSync, tick, untrack } from "svelte";
   import { BookOpen, ChevronDown, ChevronRight, CopyPlus, Download, FileInput, FileMusic, FilePlus2, Info, ListChecks, Search, Settings2, TextCursor, Trash2 } from "@lucide/svelte";
   import PieceDetails from "../components/PieceDetails.svelte";
   import { byline, offeredTitle } from "../lib/details";
@@ -18,6 +18,7 @@
   import { HOW, duplicatePiece, whyNot } from "../lib/duplicate";
   import { accepts, arrange, doubtsLine, fileName, listed, loadOrder, saveOrder, source, type Formats, type Order, type VersionRow } from "../lib/library";
   import { describe } from "../lib/progress";
+  import { takeEarly } from "../lib/early";
   import { full, relative } from "../lib/time";
   import type { Piece } from "../lib/types";
 
@@ -40,30 +41,48 @@
   let details = $state<Piece | null>(null);     // the piece whose details are open
 
   const shown = $derived(arrange(pieces, query, order));
-  // Rows are drawn a screenful first and the rest a few at a time while the
-  // device is idle: all 171 at once (nine icons a row) held the owner's
-  // tablet 1.1-1.4 s before the library showed (2026-12-09).
-  const FIRST = 24, MORE = 12;
+  // Rows are drawn a screenful first: all 171 at once (nine icons a row) held
+  // the owner's tablet 1.1-1.4 s before the library showed (2026-12-09).  A
+  // row is at least 64 px tall, so this many fill the window (20 on the
+  // tablet upright, where 14 are seen).  The rest follow after each frame, as
+  // many as fit in BUDGET ms of script a task, so a pedal or a scroll waits
+  // for one such task at most.  Not in idle time: the tablet's WebView ran an
+  // idle callback only on its timeout, 230-390 ms apart, while it was idle
+  // 2.3 s of the 4 s the list took (2026-12-11).
+  const FIRST = Math.max(8, Math.ceil((typeof innerHeight === "number" ? innerHeight : 1280) / 64)), STEP = 4, BUDGET = 70;
   let limit = $state(FIRST);
   const drawn = $derived(shown.slice(0, limit));
   $effect(() => {
     if (limit >= shown.length) return;
-    const grow = () => { limit = Math.min(shown.length, limit + MORE); };
-    if (typeof requestIdleCallback === "function") {
-      const id = requestIdleCallback(grow, { timeout: 300 });
-      return () => cancelIdleCallback(id);
-    }
-    const id = setTimeout(grow, 16);
-    return () => clearTimeout(id);
+    let task: ReturnType<typeof setTimeout> | undefined;
+    if (typeof requestAnimationFrame !== "function") { task = setTimeout(grow, 16); return () => clearTimeout(task); }
+    const frame = requestAnimationFrame(() => { task = setTimeout(grow, 0); });
+    return () => { cancelAnimationFrame(frame); clearTimeout(task); };
   });
+  function grow() {
+    const start = performance.now();
+    do { limit = Math.min(shown.length, limit + STEP); flushSync(); }
+    while (limit < shown.length && performance.now() - start < BUDGET);
+  }
 
+  /** What was asked as the app started (`lib/early.ts`), the first time; else asked now. */
+  function ask<T>(path: string): Promise<T> {
+    const early = takeEarly<T>(path);
+    return early ? early.then((answer) => answer ?? api.get<T>(path)) : api.get<T>(path);
+  }
+
+  // The three asked together: one after another they took 540 ms on the tablet.
   async function load() {
     try {
-      pieces = listed(await api.get<Piece[]>("/api/pieces"));
+      // (untracked: read here, it made the effect that calls this load the list again when they came)
+      const kinds = untrack(() => formats) ? null : ask<Formats>("/api/formats");
+      const lists = ask<Setlist[]>("/api/setlists");
+      kinds?.catch(() => {}); lists.catch(() => {});
+      pieces = listed(await ask<Piece[]>("/api/pieces"));
       last = { token: session.token, pieces };
       loaded = true;
-      formats ??= await api.get<Formats>("/api/formats");
-      setlists = await api.get<Setlist[]>("/api/setlists");
+      if (kinds) formats ??= await kinds;
+      setlists = await lists;
     } catch (e) { error = (e as Error).message; }
   }
   $effect(() => { void link.sent; load(); });
