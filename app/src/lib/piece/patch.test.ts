@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { drawingId, patchOf, splitBars } from "./patch";
+import { beforeAll, describe, expect, it } from "vitest";
+import { engraver, type Engraver } from "./drawings.fixture";
+import { drawingId, patchOf, splitBars, splitSystems, SYSTEMS_AT_MOST } from "./patch";
 
 // Shaped as the editor's drawings are (Verovio 6.4): glyphs named after the
 // drawing in <defs>, bars as `g.measure` with the version's ids, notes with
@@ -49,7 +50,7 @@ describe("a drawing put right in place", () => {
     expect(patchOf(was, redrawn)).toBeNull();
   });
 
-  it("lays the page out whole where a bar moved to another system", () => {
+  it("lays the page out whole where every system was broken again", () => {
     const was = drawn("aaa", [[bar("m-0-0", 10), bar("m-0-1", 20)], [bar("m-0-2", 10), bar("m-0-3", 20)]]);
     const now = drawn("bbb", [[bar("m-0-0", 10)], [bar("m-0-1", 10), bar("m-0-2", 20), bar("m-0-3", 30)]]);
     expect(patchOf(was, now)).toBeNull();
@@ -84,5 +85,77 @@ describe("a drawing put right in place", () => {
     expect(splitBars(`<svg id="x"><g id="m-0-0" class="measure"><g id="m-0-1" class="measure"></g></g></svg>`)).toBeNull();
     expect(s.bars.map((b) => b.text)).toEqual([one, `<g id="m-0-1" class="measure"></g>`]);
     expect(s.frame).toBe('<svg id="x">\u00000\u0000\u00001\u0000</svg>');
+  });
+});
+
+// Drawn by the engraver itself (`drawings.fixture.ts`): forty bars, a line
+// every five, and a write that gives its bar room re-breaking the lines from
+// that bar's line on, as the desk does (`viewer.Print.page`).  On the
+// measuring run's stress part every first write after an undo was such a
+// page and was laid out whole: one frame of 340-470 ms on the tablet.
+describe("a page whose lines were broken again", () => {
+  let e: Engraver;
+  beforeAll(async () => { e = await engraver(); });
+  const LINES = [0, 5, 10, 15, 20, 25, 30, 35];
+  const count = (svg: string) => splitSystems(svg)!.systems.length;
+
+  it("puts in whole the systems from the line written into on, and keeps the systems before it", () => {
+    const was = e.shown(40, LINES), now = e.written(40, LINES, 25, { eighths: [27] });
+    expect([count(was), count(now)]).toEqual([8, 8]);
+    const p = patchOf(was, now)!;
+    expect(p.systems!.map(({ from, to, count }) => ({ from, to, count }))).toEqual([{ from: 5, to: 8, count: 3 }]);
+    expect(p.had).toBe(8);
+    expect(p.bars).toEqual([]);
+    // as the page in the document names its glyphs, with the bars it put in
+    const a = drawingId(was)!, b = drawingId(now)!;
+    expect(p.systems![0].text).not.toContain(b);
+    expect(p.systems![0].text).toContain(`#E0A4-${a}`);
+    expect(p.systems![0].text.match(/class="measure"/g)!.length).toBe(15);
+    expect(p.systems![0].text).toContain('id="m-0-25"');
+  });
+
+  it("puts in the systems between where the page has another count of systems", () => {
+    const was = e.shown(40, LINES), now = e.written(40, LINES, 10, { eighths: [12] });
+    expect([count(was), count(now)]).toEqual([8, 7]);
+    const p = patchOf(was, now)!;
+    expect(p.systems!.map(({ from, to, count }) => ({ from, to, count }))).toEqual([{ from: 2, to: 8, count: 5 }]);
+  });
+
+  it("puts in the bars changed in a system drawn alike beside the systems put in whole", () => {
+    const was = e.shown(40, LINES), now = e.written(40, LINES, 25, { eighths: [27], higher: [2] });
+    const p = patchOf(was, now)!;
+    expect(p.systems!.map((s) => s.from)).toEqual([5]);
+    expect(p.bars.map((b) => b.id)).toEqual(["m-0-2"]);
+  });
+
+  it("keeps the patch by bars first where the lines are the same", () => {
+    const was = e.written(40, LINES, 25, { eighths: [27] }), now = e.written(40, LINES, 25, { eighths: [27, 28] });
+    const p = patchOf(was, now)!;
+    expect(p.systems).toBeUndefined();
+    expect(p.bars.map((b) => b.id)).toContain("m-0-28");
+  });
+
+  it("lays the page out whole where the systems put in would be most of it", () => {
+    // From the first line on: every system.  (Measured in Edge at x6 on the
+    // stress part's page: 188 ms laid out whole, 6 + about 22 ms a system of
+    // eight put in again, 135 for six, 196 for seven.)
+    const was = e.shown(40, LINES), now = e.written(40, LINES, 0, { eighths: [2] });
+    expect(patchOf(was, now)).toBeNull();
+    expect(SYSTEMS_AT_MOST).toBeLessThan(7 / 8);
+  });
+
+  it("lays the page out whole where anything outside the systems differs", () => {
+    const was = e.shown(40, LINES), now = e.written(40, LINES, 25, { eighths: [27] });
+    expect(patchOf(was, now.replace('class="page-margin"', 'class="page-margin" data-x="1"'))).toBeNull();
+    expect(patchOf(was, now.replace(/(<\/svg>\s*<\/svg>\s*)$/, '<g class="pgFoot"></g>$1'))).toBeNull();
+  });
+
+  it("lays the page out whole where a bar is named twice or a system is not whole by itself", () => {
+    const was = e.shown(40, LINES), now = e.written(40, LINES, 25, { eighths: [27] });
+    expect(patchOf(was, now.replace('id="m-0-26"', 'id="m-0-3"'))).toBeNull();
+    // a system put in that leaves a text open
+    const sixth = [...now.matchAll(/class="system"/g)][5].index!, cut = now.indexOf("<g ", sixth);
+    expect(patchOf(was, now)).not.toBeNull();
+    expect(patchOf(was, now.slice(0, cut) + "<text>" + now.slice(cut))).toBeNull();
   });
 });
