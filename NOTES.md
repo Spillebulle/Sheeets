@@ -18675,3 +18675,19 @@ the piece, and only the attributes holding a y are gone through. The walk's
 real); the tablet's whole frames on the 200-bar part, to be measured there;
 `shifted` could be cheaper still (the bars of a moved system are moved and
 compared one by one: about 25 ms of the 46-50 at x6).
+
+**On the tablet, beta.6 against beta.7** (both changes above; `edit-time.mjs`
+four rounds, on a duplicate of the stress part and an invented 200-bar part
+of eighths, both deleted afterwards; the pieces already on the server are not
+to be changed, CLAUDE.md):
+- Stress part, first write after the undos: patched 4 of 4, longest frame
+  70-104 ms (beta.6: 116-119 median frames, patched about 3 of 4).
+- 200-bar part, the same write: still a 539-584 ms frame in 3 of 4 rounds.
+  Those pages came from the server (`desk there`), and the one the tablet's
+  own desk drew was patched (36 ms): the server's page differs from the one
+  shown in some way the patch does not forgive. Not found yet.
+- `saved` on the tablet, stress part: still 1.07-2.14 s (beta.6 1.05-2.28),
+  not the 20-40 ms the PC figures promise. Either the device's state was not
+  the one saved (the server had answered those presses and the device's desk
+  had not replayed them) or the time is a queue behind the desk's other work;
+  not looked into yet. On the 200-bar part 238 and 806 ms.
