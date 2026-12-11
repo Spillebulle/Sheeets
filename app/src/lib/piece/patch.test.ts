@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { engraver, type Engraver } from "./drawings.fixture";
-import { drawingId, patchOf, splitBars, splitSystems, SYSTEMS_AT_MOST } from "./patch";
+import { engraver, SCREEN, type Engraver } from "./drawings.fixture";
+import { drawingId, patchOf, shifted, splitBars, splitSystems, SYSTEMS_AT_MOST } from "./patch";
 
 // Shaped as the editor's drawings are (Verovio 6.4): glyphs named after the
 // drawing in <defs>, bars as `g.measure` with the version's ids, notes with
@@ -150,7 +150,9 @@ describe("a page whose lines were broken again", () => {
     // From the first line on: every system.  (Measured in Edge at x6 on the
     // stress part's page: 188 ms laid out whole, 6 + about 22 ms a system of
     // eight put in again, 135 for six, 196 for seven.)
-    const was = e.shown(40, LINES), now = e.written(40, LINES, 0, { eighths: [2] });
+    // (every line written into from the first on: the lines all fall elsewhere.  One bar of eighths in the
+    // first line alone leaves the last line drawn alike a line higher, and it is moved, not put in)
+    const was = e.shown(40, LINES), now = e.written(40, LINES, 0, { eighths: [2, 3, 7, 8, 12, 13, 17, 18, 22, 23, 27, 28, 32, 33, 37, 38] });
     expect(patchOf(was, now)).toBeNull();
     expect(SYSTEMS_AT_MOST).toBeLessThan(7 / 8);
   });
@@ -168,5 +170,51 @@ describe("a page whose lines were broken again", () => {
     const sixth = [...now.matchAll(/class="system"/g)][5].index!, cut = now.indexOf("<g ", sixth);
     expect(patchOf(was, now)).not.toBeNull();
     expect(patchOf(was, now.slice(0, cut) + "<text>" + now.slice(cut))).toBeNull();
+  });
+});
+
+describe("a piece of a drawing moved down", () => {
+  it("moves every y Verovio writes, and no x", () => {
+    expect(shifted('<path d="M1195 540 L6724 540" stroke-width="13" />', 33)).toBe('<path d="M1195 573 L6724 573" stroke-width="13" />');
+    expect(shifted('<use xlink:href="#E0A4-a" transform="translate(1285, 1080) scale(0.72, 0.72)" />', -20)).toBe('<use xlink:href="#E0A4-a" transform="translate(1285, 1060) scale(0.72, 0.72)" />');
+    expect(shifted('<text x="1015" y="990" font-size="0px"><tspan font-size="405px">Flute</tspan></text>', 10)).toBe('<text x="1015" y="1000" font-size="0px"><tspan font-size="405px">Flute</tspan></text>');
+    expect(shifted('<ellipse cx="1195" cy="-810" rx="90" ry="90" />', 10)).toBe('<ellipse cx="1195" cy="-800" rx="90" ry="90" />');
+    expect(shifted('<polygon points="10,20 30,40.5" />', 1)).toBe('<polygon points="10,21 30,41.5" />');
+    expect(shifted('<path d="M10 20 C11 21 12 22 13 23 V30 H5 l1 1 Z" />', 100)).toBe('<path d="M10 120 C11 121 12 122 13 123 V130 H5 l1 1 Z" />');
+    // (where the five lines of a staff drawn with one stood: `render.off_the_page`, the stress part's kit)
+    expect(shifted('<g class="staff" data-span="24083 24803.5">', 11)).toBe('<g class="staff" data-span="24094 24814.5">');
+  });
+
+  it("moves nothing it cannot read for certain", () => {
+    expect(shifted('<g transform="translate(0, 10)"><path d="M0 0 L1 1" /></g>', 5)).toBeNull();      // a group moved as a whole
+    expect(shifted('<use x="5" transform="translate(1, 2)" />', 5)).toBeNull();                        // places twice over
+    expect(shifted('<use transform="rotate(90)" />', 5)).toBeNull();
+    expect(shifted('<path d="M0 0 A5 5 0 0 1 10 10" />', 5)).toBeNull();                                 // an arc
+    expect(shifted('<rect x="0" y="0" data-y="4" />', 5)).toBeNull();                                    // an attribute not known
+    expect(shifted('<text x="0" y="0">a y="4"</text>', 5)).toBeNull();                                    // text that reads as one
+    expect(shifted('<text x="0" y="0">a</text>', 0.5)).toBeNull();                                        // not a whole number of units
+  });
+});
+
+// The device's own page (`SCREEN`, `viewer.FILLED`): its lines spread over
+// its height.  A bar written into that makes its line taller moves every
+// other line, each by its own few units (the 200-bar part of eighths: every
+// first write after the undos laid out whole, 572-609 ms on the tablet).
+describe("a page whose lines are spread over it", () => {
+  let e: Engraver;
+  beforeAll(async () => { e = await engraver(SCREEN); });
+
+  it("moves the systems that are drawn alike but lower or higher, and puts none in again", () => {
+    const all = Array.from({ length: 60 }, (_, k) => k), lines = [0, 4, 9, 14, 19, 24, 29, 34, 39, 44, 49, 54, 59];
+    const was = e.shown(60, lines, { eighths: all }), now = e.written(60, lines, 0, { eighths: all, lower: [3] });
+    const tops = (svg: string) => splitSystems(svg)!.systems.map((s) => Number(/<path d="M\d+ (\d+) L/.exec(s)![1]));
+    const moved = tops(now).map((y, k) => y - tops(was)[k]);
+    expect(moved.filter((by) => by).length).toBe(12);                                 // every line but the first
+    const p = patchOf(was, now)!;
+    expect(p.systems).toEqual([]);
+    expect(p.moved!.map((m) => m.by)).toEqual(moved);
+    expect(p.bars.map((b) => b.id)).toEqual(["m-0-0", "m-0-1", "m-0-2", "m-0-3"]);   // the line written into
+    // (the hidden placeholders of the lines given are not on the page written: each line's head put in)
+    expect(p.moved!.every((m) => m.head !== undefined)).toBe(true);
   });
 });

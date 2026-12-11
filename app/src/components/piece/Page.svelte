@@ -248,8 +248,9 @@
   /** The drawing a laid-out layer holds made into `text` in place, where
    *  only some of its bars differ (those bars put in), or where the lines
    *  were broken again only from some system on (those systems put in whole
-   *  and the bars changed in the others), and any glyph it lacks.  False,
-   *  and nothing touched, where that cannot be done for certain. */
+   *  and the bars changed in the others; systems drawn alike but lower or
+   *  higher moved as a whole), and any glyph it lacks.  False, and nothing
+   *  touched, where that cannot be done for certain. */
   function patched(layer: Layer, text: string): boolean {
     wholeNow(layer);
     const began = performance.now();
@@ -260,10 +261,10 @@
     layer.geo = null;
     layer.at = 0;
     layer.boxes = undefined;
-    // (a patch by bars: how many bars; by systems: the systems put in, those taken out, and the bars)
+    // (a patch by bars: how many bars; by systems: the systems put in, those taken out, those moved, and the bars)
     const runs = p.systems ?? [];
-    performance.measure?.("page patched", { start: began, detail: runs.length
-      ? { systems: runs.reduce((n, r) => n + r.count, 0), out: runs.reduce((n, r) => n + r.to - r.from, 0), bars: p.bars.length }
+    performance.measure?.("page patched", { start: began, detail: p.systems
+      ? { systems: runs.reduce((n, r) => n + r.count, 0), out: runs.reduce((n, r) => n + r.to - r.from, 0), moved: (p.moved ?? []).filter((m) => m.by).length, bars: p.bars.length }
       : p.bars.length });
     return true;
   }
