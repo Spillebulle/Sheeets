@@ -11,6 +11,7 @@ function recorder() {
   const log: string[] = [];
   let m = [1, 0, 0, 1, 0, 0];
   const stack: number[][] = [];
+  let dash: number[] = [];
   const mul = (n: number[]) => { const [a, b, c, d, e, f] = m; m = [a * n[0] + c * n[1], b * n[0] + d * n[1], a * n[2] + c * n[3], b * n[2] + d * n[3], a * n[4] + c * n[5] + e, b * n[4] + d * n[5] + f]; };
   const at = () => m.map((v) => Math.round(v * 1000) / 1000).join(" ");
   const ctx = {
@@ -20,7 +21,8 @@ function recorder() {
     transform(a: number, b: number, c: number, d: number, e: number, f: number) { mul([a, b, c, d, e, f]); },
     translate(x: number, y: number) { mul([1, 0, 0, 1, x, y]); }, scale(x: number, y: number) { mul([x, 0, 0, y, 0, 0]); },
     fill(p: FakePath) { log.push(`fill ${ctx.fillStyle} [${at()}] ${p.ops.join(" ")}`); },
-    stroke(p: FakePath) { log.push(`stroke ${ctx.strokeStyle} w${ctx.lineWidth} [${at()}] ${p.ops.join(" ")}`); },
+    stroke(p: FakePath) { log.push(`stroke ${ctx.strokeStyle} w${ctx.lineWidth}${dash.length ? ` dash ${dash.join(",")}` : ""} [${at()}] ${p.ops.join(" ")}`); },
+    setLineDash(d: number[]) { dash = d; },
     measureText(t: string) { return { width: t.length * 10 }; },
     fillText(t: string, x: number, y: number) { log.push(`text "${t}" ${ctx.font} at ${x},${y} [${at()}]`); },
   };
@@ -95,6 +97,19 @@ describe("a Verovio page drawn flat", () => {
     expect(log).toEqual(['text "Allegro " bold 405px Times, serif at 960,2000 [1 0 0 1 500 500]']);
   });
 
+  it("dashes a line as its dasharray says, and only that line", () => {
+    const { ctx, log } = recorder();
+    drawFlat(page(`<path d="M0 0L90 0" stroke-dasharray="36 18" stroke-width="9" /><path d="M0 9L90 9" />`), ctx, 21000, 33500);
+    expect(log.filter((l) => l.startsWith("stroke"))).toEqual([
+      "stroke black w9 dash 36,18 [1 0 0 1 500 500] d M0 0L90 0", "stroke black w1 [1 0 0 1 500 500] d M0 9L90 9"]);
+  });
+
+  it("draws nothing of a title, inside a text too", () => {
+    const { ctx, log } = recorder();
+    drawFlat(page(`<text x="0" y="0" font-size="0px"><title class="labelAttr">chord</title><tspan font-size="300px">C</tspan></text>`), ctx, 21000, 33500);
+    expect(log).toEqual(['text "C" 300px Times, serif at 0,0 [1 0 0 1 500 500]']);
+  });
+
   it("turns a mark about its point as rotate says", () => {
     const { ctx, log } = recorder();
     drawFlat(page(`<g transform="rotate(90 100,100)"><path d="M0 0" /></g>`), ctx, 21000, 33500);
@@ -122,13 +137,15 @@ describe("a Verovio page drawn flat", () => {
     refuses(`<text x="0" y="0" font-family="Comic Sans" font-size="10px">a</text>`);
     refuses(`<text x="0" y="0" font-size="10px"><tspan x="1 2 3">abc</tspan></text>`);
     refuses(`<rect x="0" y="0" width="1" height="1" rx="1" />`);
-    refuses(`<polyline points="0,0 1,1" stroke-dasharray="2" />`);
+    refuses(`<path d="M0 0" stroke-dasharray="10%" />`);
   });
 
   it("lets attributes it has no use for through: names and data", () => {
     const { ctx, log } = recorder();
     drawFlat(page(`<g id="m1" class="measure" data-n="3" data-span="x"><path d="M0 0" data-head="y" /></g>`), ctx, 21000, 33500);
     expect(log).toHaveLength(2);
+    // a title is never drawn, whatever it carries (Verovio gives one a class)
+    expect(() => drawFlat(page(`<g class="harm"><title class="labelAttr">G</title><path d="M0 0" /></g>`), recorder().ctx, 100, 100)).not.toThrow();
   });
 
   it("reads entities and keeps text only where text is drawn", () => {

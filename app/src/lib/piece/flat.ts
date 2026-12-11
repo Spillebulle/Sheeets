@@ -111,12 +111,12 @@ const STYLE_PROPS = new Set(["font-weight", "font-style", "stroke", "fill", "col
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 type State = { fill: string; stroke: string; strokeWidth: number; color: string; visible: boolean; weight: string; style: string; size: number; family: string;
-  fillOpacity: number; strokeOpacity: number; cap: CanvasLineCap; join: CanvasLineJoin; anchor: string };
+  fillOpacity: number; strokeOpacity: number; cap: CanvasLineCap; join: CanvasLineJoin; anchor: string; dash: number[] | null };
 
 const KNOWN: Record<string, Set<string>> = {
   svg: new Set(["xmlns", "xmlns:xlink", "width", "height", "version", "overflow", "id", "class", "color", "font-family", "viewBox"]),
   g: new Set(["id", "class", "transform", "data-n", "visibility", "xml:lang", "data-id", "data-related", "color", "fill", "stroke"]),
-  path: new Set(["id", "class", "transform", "d", "stroke-width", "stroke-linecap", "stroke-linejoin", "fill", "stroke", "style", "fill-opacity", "stroke-opacity"]),
+  path: new Set(["id", "class", "transform", "d", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "fill", "stroke", "style", "fill-opacity", "stroke-opacity"]),
   polygon: new Set(["id", "class", "points", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "stroke-linejoin"]),
   polyline: new Set(["id", "class", "points", "fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "fill-opacity", "stroke-opacity"]),
   ellipse: new Set(["id", "class", "cx", "cy", "rx", "ry", "fill", "stroke", "stroke-width", "fill-opacity", "stroke-opacity", "transform"]),
@@ -130,6 +130,8 @@ const KNOWN: Record<string, Set<string>> = {
 function checked(n: Node) {
   const known = KNOWN[n.tag];
   if (!known) throw new Refused(`<${n.tag}>`);
+  // Never drawn, so nothing they carry can be drawn wrong (Verovio gives a title a class: 2 of 25 real pages).
+  if (n.tag === "title" || n.tag === "desc") return;
   for (const k in n.a) if (!known.has(k) && !k.startsWith("data-")) throw new Refused(`<${n.tag} ${k}>`);
 }
 
@@ -192,7 +194,7 @@ function draw(root: Node, ctx: Ctx, width: number, height: number, loaded: Recor
   ctx.save();
   ctx.setTransform(width / W, 0, 0, height / H, 0, 0);
   const state: State = { fill: "black", stroke: "none", strokeWidth: 1, color: "black", visible: true, weight: "normal", style: "normal", size: 16,
-    family: FAMILY, fillOpacity: 1, strokeOpacity: 1, cap: "butt", join: "miter", anchor: "start" };
+    family: FAMILY, fillOpacity: 1, strokeOpacity: 1, cap: "butt", join: "miter", anchor: "start", dash: null };
   children(root, state);
   ctx.restore();
 
@@ -225,7 +227,13 @@ function draw(root: Node, ctx: Ctx, width: number, height: number, loaded: Recor
     const anchor = get("text-anchor"); if (anchor) t.anchor = anchor;
     if (get("opacity") && get("opacity") !== "1") throw new Refused("opacity");
     if (get("display") === "none") t.visible = false;
-    if (get("stroke-dasharray")) throw new Refused("dashes");
+    const dash = get("stroke-dasharray");
+    if (dash) {
+      // In user units, as the canvas's own dashes are; a list of odd length is repeated by both.
+      const d = dash.trim() === "none" ? [] : nums(dash);
+      if (dash.trim() !== "none" && (!d.length || d.some((v) => !(v >= 0)) || !d.some((v) => v > 0) || /%|[a-oq-z]/i.test(dash))) throw new Refused(`dashes "${dash}"`);
+      t.dash = d.length ? d : null;
+    }
     return t;
   }
 
@@ -248,7 +256,9 @@ function draw(root: Node, ctx: Ctx, width: number, height: number, loaded: Recor
     if (f) { ctx.globalAlpha = s.fillOpacity; ctx.fillStyle = f; ctx.fill(path); }
     if (st && s.strokeWidth > 0) {
       ctx.globalAlpha = s.strokeOpacity; ctx.strokeStyle = st; ctx.lineWidth = s.strokeWidth; ctx.lineCap = s.cap; ctx.lineJoin = s.join;
+      if (s.dash) ctx.setLineDash(s.dash);
       ctx.stroke(path);
+      if (s.dash) ctx.setLineDash([]);
     }
     ctx.globalAlpha = 1;
   }
@@ -315,6 +325,7 @@ function draw(root: Node, ctx: Ctx, width: number, height: number, loaded: Recor
     const walk = (node: Node, st: State, keep: boolean) => {
       for (const k of node.kids) {
         if (k.tag === "#text") runs.push({ text: k.text ?? "", s: st, chunk: chunks.length - 1, keep });
+        else if (k.tag === "title" || k.tag === "desc") continue; // never drawn (Verovio names a harmony so: 10 of 60 real pages)
         else if (k.tag === "tspan") {
           const ks = styled(k, st);
           if (k.a.x !== undefined || k.a.y !== undefined) {
