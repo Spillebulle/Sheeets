@@ -18987,6 +18987,19 @@ the rests). Cost: 0.03-1.5 ms a whole piece in CPython, 1.0-2.7 ms in node
 Pyodide (a 600-bar part, the 11-part score); the editor's page is a window of
 a few dozen bars. `LAYOUT` 20 (19 is let ring, on another branch).
 
+Joining selected bars split nowhere (owner: "a 30 bar part of a piece gets
+turned into a single 30 bar multi-bar rest, even though it's filled with
+double lines, even time signature changes"). A rest of many bars hides every
+bar inside it, so a time change there is not drawn at all. `signs.rest_breaks`
+now begins a rest again where a printed part does: a change of time, key or
+clef (one written after the bar's notes counts for the bar after), after a
+double, final or heavy barline, a repeat or an ending's end, at a repeat or
+ending begun, at a rehearsal mark, segno, coda, tempo or words, and after
+Fine, D.C., D.S. or To Coda. Used by the join (`multi-rest` with
+`to_measure`; across parts, a break in any part splits all) and when a rest
+an edit touched is formed again (`kept_rests`). A rest no edit touched is
+left as it is. Line and page starts do not split (see above).
+
 ## Lines and pages a person chooses (2026-12-11)
 
 The owner: "I have 10 bars of rest crossing to the next page. I can set the

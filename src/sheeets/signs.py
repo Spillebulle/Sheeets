@@ -749,6 +749,64 @@ def _join(part: ET.Element, index: int, count: int) -> None:
         edits._sort_attributes(attributes)
 
 
+# Where a printed part begins a rest of many bars again, though every bar is
+# empty (owner, 2026-12-11: "a 30 bar part of a piece gets turned into a
+# single 30 bar multi-bar rest, even though it's filled with double lines, even
+# time signature changes").  Lines and pages are not among them: a rest that
+# crosses one is laid out on one line (`breaks.off_rests`).
+_DIVIDING = {"light-light", "light-heavy", "heavy-light", "heavy-heavy", "heavy"}
+_REST_ENDS_AT = {"rehearsal", "segno", "coda", "words", "metronome"}
+_JUMP_AFTER = ("fine", "dacapo", "dalsegno", "tocoda")
+
+
+def _stated_after_notes(measure: ET.Element) -> bool:
+    """A change of time, key or clef written after the bar's notes: it is for
+    the bar after (a clef at the end of a line)."""
+    children = list(measure)
+    last_note = max((i for i, c in enumerate(children) if c.tag == "note"), default=-1)
+    changes = [i for i, c in enumerate(children)
+               if c.tag == "attributes" and any(c.find(t) is not None for t in ("time", "key", "clef"))]
+    return bool(changes) and last_note >= 0 and min(changes) > last_note
+
+
+def rest_breaks(part: ET.Element, start: int, last: int) -> set[int]:
+    """The bars from `start + 1` to `last` at which a rest of many bars begins
+    again: a change of time, key or clef; after a double, final or heavy
+    barline, a repeat or the end of an ending; at a repeat or an ending begun;
+    at a rehearsal mark, segno, coda, tempo or words; after Fine, D.C., D.S.
+    or To Coda."""
+    measures, shapes = part.findall("measure"), edits.frames(part)
+    frame = lambda k: (shapes[k].time, shapes[k].keys, shapes[k].clefs)
+    out: set[int] = set()
+    for k in range(start + 1, last + 1):
+        if frame(k - 1) != frame(k):
+            out.add(k + 1 if _stated_after_notes(measures[k]) else k)
+        if k - 2 >= start and frame(k - 2) != frame(k - 1) and _stated_after_notes(measures[k - 1]):
+            out.add(k)
+        for line in measures[k - 1].findall("barline"):
+            if line.get("location", "right") == "right" and (
+                    (line.findtext("bar-style") or "").strip() in _DIVIDING or line.find("repeat") is not None
+                    or any(e.get("type") in ("stop", "discontinue") for e in line.findall("ending"))):
+                out.add(k)
+        for line in measures[k].findall("barline"):
+            if line.get("location") == "left" and (
+                    line.find("repeat") is not None or line.find("ending") is not None
+                    or (line.findtext("bar-style") or "").strip() in _DIVIDING):
+                out.add(k)
+        for direction in measures[k].findall("direction"):
+            sound = direction.find("sound")
+            if sound is not None and any(sound.get(a) for a in _JUMP_AFTER):
+                continue
+            said = {c.tag for kind in direction.findall("direction-type") for c in kind}
+            if said & _REST_ENDS_AT or (sound is not None and sound.get("tempo")):
+                out.add(k)
+        for direction in measures[k - 1].findall("direction"):
+            sound = direction.find("sound")
+            if sound is not None and any(sound.get(a) for a in _JUMP_AFTER):
+                out.add(k)
+    return {k for k in out if start < k <= last}
+
+
 def snapshot_rests(tree: ET.ElementTree) -> list[tuple[ET.Element, list[ET.Element]]]:
     out = []
     for part in edits._parts(tree):
@@ -778,14 +836,15 @@ def kept_rests(before: list[tuple[ET.Element, list[ET.Element]]]) -> None:
         for k in span:
             if k in stated:
                 _join(part, k, 1)
+        cuts = rest_breaks(part, span.start, span.stop - 1)
         run: list[int] = []
         for k in [*span, None]:
+            if k is None or not _silent(measures[k]) or k in cuts:
+                if len(run) > 1:
+                    _join(part, run[0], len(run))
+                run = []
             if k is not None and _silent(measures[k]):
                 run.append(k)
-                continue
-            if len(run) > 1:
-                _join(part, run[0], len(run))
-            run = []
 
 
 def _op_multi_rest(tree, op) -> Done:
@@ -836,10 +895,18 @@ def _op_multi_rest(tree, op) -> Done:
         for part in parts:
             if not all(_silent(m) for m in part.findall("measure")[start:last + 1]):
                 raise Refused("Only bars in which nothing is played can be one rest.")
+        # Split as a printed part is, at what any of the parts shows.
+        cuts = sorted({start, last + 1, *(k for part in parts for k in rest_breaks(part, start, last))})
+        spans = [(a, b - a) for a, b in zip(cuts, cuts[1:])]
         for part in parts:
             for k in range(start, last + 1):
                 _join(part, k, 1)
-            _join(part, start, count)
+            for at, many in spans:
+                _join(part, at, many)
+        if len(spans) > 1:
+            many = [str(n) for _, n in spans]
+            return Done(f"rests of {', '.join(many[:-1])} and {many[-1]} bars from {name}",
+                        [(p.get("id"), start) for p in parts], [(first, start, 0)])
     else:
         count, start = op.get("count"), had[0]
         if not isinstance(count, int) or not 1 <= count <= 999:

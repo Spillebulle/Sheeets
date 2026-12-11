@@ -237,6 +237,34 @@ def test_empty_bars_that_are_there_are_joined():
         do(tree, "multi-rest", measure=0, to_measure=2)
 
 
+def test_empty_bars_are_joined_as_a_printed_part_splits_them():
+    """The owner's 30 empty bars, with double barlines and a time change among
+    them, became one rest of 30 (2026-12-11)."""
+    tree = score(FOUR, *[EMPTY] * 9, FOUR)
+    do(tree, "barline", measure=2, kind="double")          # ends bar 2: a rest begins at 3
+    do(tree, "time", measure=5, beats=3, beat_type=4)       # a new time at 5
+    do(tree, "jump", measure=7, kind="segno")               # a sign at 7
+    done = do(tree, "multi-rest", measure=1, to_measure=9)
+    assert joined(tree) == [(1, 2), (3, 2), (5, 2), (7, 3)]
+    assert done.said.startswith("rests of 2, 2, 2 and 3 bars")
+
+
+def test_a_clef_at_the_end_of_a_bar_splits_the_rest_after_it():
+    tree = score(FOUR, *[EMPTY] * 4, FOUR)
+    measure = tree.getroot().find("part").findall("measure")[2]
+    clef = ET.SubElement(ET.SubElement(measure, "attributes"), "clef")
+    ET.SubElement(clef, "sign").text = "F"; ET.SubElement(clef, "line").text = "4"
+    do(tree, "multi-rest", measure=1, to_measure=4)
+    assert joined(tree) == [(1, 2), (3, 2)]
+
+
+def test_a_line_or_page_begun_inside_does_not_split_the_rest():
+    tree = score(FOUR, *[EMPTY] * 4, FOUR)
+    do(tree, "break", measure=3, kind="line")
+    do(tree, "multi-rest", measure=1, to_measure=4)
+    assert joined(tree) == [(1, 4)]
+
+
 def test_a_rest_of_many_bars_stays_true_when_bars_go_and_music_comes():
     """Its count went on being what it was, and swallowed a bar of music."""
     tree = score(FOUR, EMPTY, EMPTY, EMPTY, EMPTY, FOUR)
