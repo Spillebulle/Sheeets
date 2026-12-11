@@ -12,6 +12,12 @@
 // live drawing), not fetched as pictures.  For a piece with an original, its
 // doubts and what was said about its bars too: Check loads them in idle time
 // and must find them with no network.
+//
+// It runs behind whatever the owner is doing (`link.svelte.ts` gives it
+// `turn`), one request at a time, and what it looked at is kept on the device
+// (`looked`, a fact on the shelf), so that a start of the app does not ask
+// again for 171 pieces that have not changed (2026-12-11: 1,757 requests a
+// cold start before, NOTES "The offline copy out of the way").
 import type { Api } from "../api";
 import { markingsKept } from "../markstore";
 import { indexPath, SCAN_WIDTH, scanPath } from "../pages";
@@ -24,12 +30,41 @@ import type { Local } from "./local";
 export type Shape = { width: number; height: number };
 export type Progress = { done: number; total: number; pieces: number };
 
-/** A piece as the list had it when all of it was last looked at.  Looking
- *  again for nothing is a hundred questions for a hundred pieces. */
-const looked = new Map<string, { row: string; at: number }>();
-const LOOK_AGAIN = 30 * 60 * 1000;
+/** What was looked at, kept on the device: by piece (and `list:` set list),
+ *  a hash of the row the list gave with its prints, and when.  `server`: the
+ *  server's version then.  A release can change how a reading is drawn, and
+ *  the index of a print kept from before it would not fit the editor this
+ *  device runs after it (the editor's code is fetched again with it), so a
+ *  new server version looks at everything again. */
+export type Looked = { server: string; at: Record<string, [string, number]> };
+const LOOKED = "looked";
+/** A piece unchanged in the list is looked at again after a day or two
+ *  (spread by its id, so that they do not all come due at once): what its row
+ *  does not show (a doubt answered on another device) still arrives.  A piece
+ *  screen asks afresh when opened anyway. */
+export const LOOK_AGAIN = 24 * 3600 * 1000;
+/** The memo is written down every so many pieces, so that a run cut short
+ *  (the app closed) is not done again from the start. */
+const SAVE_EVERY = 10;
 
 const gone = (error: unknown) => (error as { status?: number }).status === 0;
+
+/** A short hash of a string (53 bits, cyrb53): a row is a kilobyte or two,
+ *  and the memo is written often. */
+export function hashOf(text: string): string {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+}
+
+/** How long after it was looked at this one is due again: one to two days. */
+const dueAfter = (key: string) => LOOK_AGAIN * (1 + (parseInt(hashOf(key).slice(-4), 36) % 1000) / 1000);
 
 export function printsOf(piece: string, prefs: AllPrefs, lists: Setlist[], shapes: Shape[]): string[] {
   const within = [null, ...lists.filter((l) => l.items.some((i) => i.piece_id === piece)).map((l) => l.id)];
@@ -42,72 +77,126 @@ export function printsOf(piece: string, prefs: AllPrefs, lists: Setlist[], shape
 /**
  * One whole look at the library.  Answers whether everything there is here
  * now.  Throws where the server is not there; a piece that could not be had
- * for another reason is left for the next time.
+ * for another reason is left for the next time.  `turn` is waited for before
+ * each request: the owner's own work goes first.
  */
-export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: Progress) => void, stop: () => boolean): Promise<boolean> {
+export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: Progress) => void, stop: () => boolean,
+  turn: () => Promise<void> = async () => {}): Promise<boolean> {
   const started = Date.now(), wanted = new Set<string>();
   let whole = true;
 
-  const ask = async <T>(path: string): Promise<T> => { wanted.add(path); return api.get<T>(path); };
+  const ask = async <T>(path: string): Promise<T> => { wanted.add(path); await turn(); return api.get<T>(path); };
   /** Fetched only where it is not here. */
   const once = async (path: string) => {
     wanted.add(path);
-    if (!local.has(path)) await (await api.request("GET", path)).arrayBuffer();
+    if (local.has(path)) return;
+    await turn();
+    await (await api.request("GET", path)).arrayBuffer();
   };
-  const each = async <T>(list: T[], work: (item: T) => Promise<unknown>, lanes = 3) => {
-    const left = list.slice();
-    await Promise.all(Array.from({ length: lanes }, async () => {
-      for (let item = left.shift(); item !== undefined && !stop(); item = left.shift()) {
-        try { await work(item); } catch (error) { if (gone(error)) throw error; whole = false; }
-      }
-    }));
-  };
-
-  await ask("/api/setup");
-  const pieces = await ask<Piece[]>("/api/pieces");
-  const lists = await ask<Setlist[]>("/api/setlists");
-  await ask("/api/formats");
-  // the editor this device runs: asked every time, kept as it passes
-  wanted.add("/desk/sheeets.zip");
-  // (a server with no editor to run here, or one that fails, stops nothing else)
-  await api.request("GET", "/desk/sheeets.zip", undefined, true).then((r) => r.arrayBuffer()).catch(() => {});
-  const prefs = await loadPrefs(api);
-  await each(lists, (l) => ask(`/api/setlists/${l.id}`));
-
-  let done = 0;
-  const tell = () => say({ done, total: pieces.length, pieces: pieces.length });
-  tell();
-
-  await each(pieces, async (row) => {
-    const prints = printsOf(row.id, prefs, lists, shapes);
-    const mark = JSON.stringify([row, prints]), last = looked.get(row.id);
-    const all: string[] = [];
-    if (last?.row === mark && Date.now() - last.at < LOOK_AGAIN) {
-      const mine = [`/api/pieces/${row.id}`, `/api/versions/${row.current_version_id}`];
-      for (const path of local.paths()) if (mine.some((m) => path.startsWith(m))) wanted.add(path);
-    } else {
-      const piece = await ask<Piece>(`/api/pieces/${row.id}`);
-      await ask(`/api/pieces/${row.id}/versions`);
-      const current = piece.current_version_id;
-      for (let p = 1; p <= (piece.scan_pages ?? 0); p++) all.push(scanPath(row.id, p, SCAN_WIDTH));
-      if (current) {
-        await ask<Version>(`/api/versions/${current}`);
-        if ((piece.scan_pages ?? 0) > 0) {
-          await ask(`/api/pieces/${row.id}/feedback`);
-          await ask(`/api/versions/${current}/feedback`);
-        }
-        await ask(`/api/versions/${current}/edit/desk`);
-        for (const print of prints) await ask(indexPath(current, print));
-        await ask(`/api/versions/${current}/bars`).catch((e) => { if (gone(e)) throw e; });     // a server from before 0.3 has none
-        await ask(`/api/versions/${current}/sound`).catch((e) => { if (gone(e)) throw e; });    // nor one from before 0.4
-      }
-      for (const path of all) { if (stop()) return; await once(path); }
-      await markingsKept(api, row.id, current);
-      looked.set(row.id, { row: mark, at: Date.now() });
+  /** Kept and the server has not changed since: not asked again. */
+  const keptAlready = (path: string) => same && local.has(path);
+  const each = async <T>(list: T[], work: (item: T) => Promise<unknown>) => {
+    for (const item of list) {
+      if (stop()) return;
+      try { await work(item); } catch (error) { if (gone(error)) throw error; whole = false; }
     }
-    done++;
+  };
+
+  // The server's version: a new one draws differently (`Looked`).
+  await turn();
+  const health = await api.get<{ version?: string }>("/api/health").catch((e): { version?: string } => { if (gone(e)) throw e; return {}; });
+  const server = health.version ?? "";
+  const kept = await local.fact<Looked>(LOOKED).catch(() => undefined);
+  const same = !!server && kept?.server === server;
+  const memo: Looked = { server, at: same ? { ...kept!.at } : {} };
+  let unsaved = 0;
+  const save = async (force = false) => {
+    if (!unsaved || (!force && unsaved < SAVE_EVERY)) return;
+    unsaved = 0;
+    await local.setFact(LOOKED, memo).catch(() => {});
+  };
+  const fresh = (key: string, mark: string) => {
+    const last = memo.at[key];
+    return !!last && last[0] === mark && Date.now() - last[1] < dueAfter(key);
+  };
+  const looked = (key: string, mark: string) => { memo.at[key] = [mark, Date.now()]; unsaved++; };
+  const seen = new Set<string>();
+
+  try {
+    for (const path of ["/api/setup", "/api/formats"]) {
+      if (keptAlready(path)) wanted.add(path); else await ask(path);
+    }
+    const pieces = await ask<Piece[]>("/api/pieces");
+    const lists = await ask<Setlist[]>("/api/setlists");
+    // the editor this device runs: asked when the server is another or it is not here, kept as it passes
+    wanted.add("/desk/sheeets.zip");
+    if (!keptAlready("/desk/sheeets.zip")) {
+      await turn();
+      // (a server with no editor to run here, or one that fails, stops nothing else)
+      await api.request("GET", "/desk/sheeets.zip", undefined, true).then((r) => r.arrayBuffer()).catch(() => {});
+    }
+    await turn();
+    const prefs = await loadPrefs(api);
+    await each(lists, async (l) => {
+      const key = `list:${l.id}`, mark = hashOf(JSON.stringify(l)), path = `/api/setlists/${l.id}`;
+      seen.add(key);
+      if (fresh(key, mark) && local.has(path)) { wanted.add(path); return; }
+      await ask(path);
+      looked(key, mark);
+    });
+
+    // What is kept, by the piece or version its address names: found once,
+    // not by walking every kept address for each piece.
+    const byOwner = new Map<string, string[]>();
+    for (const path of local.paths()) {
+      const owner = /^\/api\/(?:pieces|versions)\/([^/?]+)/.exec(path)?.[1];
+      if (owner) { const all = byOwner.get(owner); if (all) all.push(path); else byOwner.set(owner, [path]); }
+    }
+
+    let done = 0;
+    const tell = () => say({ done, total: pieces.length, pieces: pieces.length });
     tell();
-  }, 2);
+
+    await each(pieces, async (row) => {
+      const prints = printsOf(row.id, prefs, lists, shapes);
+      const mark = hashOf(JSON.stringify([row, prints])), current = row.current_version_id;
+      seen.add(row.id);
+      // What a piece needs to open with no network is still here.
+      const needed = [`/api/pieces/${row.id}`, `/api/pieces/${row.id}/versions`,
+        ...(current ? [`/api/versions/${current}`, `/api/versions/${current}/edit/desk`, ...prints.map((p) => indexPath(current, p))] : [])];
+      if (fresh(row.id, mark) && needed.every((p) => local.has(p))) {
+        for (const owner of current ? [row.id, current] : [row.id]) for (const path of byOwner.get(owner) ?? []) wanted.add(path);
+      } else {
+        const all: string[] = [];
+        const piece = await ask<Piece>(`/api/pieces/${row.id}`);
+        await ask(`/api/pieces/${row.id}/versions`);
+        const current = piece.current_version_id;
+        for (let p = 1; p <= (piece.scan_pages ?? 0); p++) all.push(scanPath(row.id, p, SCAN_WIDTH));
+        if (current) {
+          await ask<Version>(`/api/versions/${current}`);
+          if ((piece.scan_pages ?? 0) > 0) {
+            await ask(`/api/pieces/${row.id}/feedback`);
+            await ask(`/api/versions/${current}/feedback`);
+          }
+          await ask(`/api/versions/${current}/edit/desk`);
+          for (const print of prints) await ask(indexPath(current, print));
+          await ask(`/api/versions/${current}/bars`).catch((e) => { if (gone(e)) throw e; });     // a server from before 0.3 has none
+          await ask(`/api/versions/${current}/sound`).catch((e) => { if (gone(e)) throw e; });    // nor one from before 0.4
+        }
+        for (const path of all) { if (stop()) return; await once(path); }
+        await turn();
+        await markingsKept(api, row.id, current);
+        looked(row.id, mark);
+        await save();
+      }
+      done++;
+      tell();
+    });
+    // (pieces and set lists that are gone are not remembered)
+    if (!stop()) for (const key of Object.keys(memo.at)) if (!seen.has(key)) { delete memo.at[key]; unsaved++; }
+  } finally {
+    await save(true);
+  }
 
   if (stop()) return false;
   // What nothing asked for and nobody has opened since yesterday.
@@ -115,4 +204,8 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
   return whole;
 }
 
-export function lookAgain(): void { looked.clear(); }
+/** Everything is looked at again on the next run: asked for in Settings, or
+ *  the copy thrown away. */
+export async function lookAgain(local: Local | null): Promise<void> {
+  await local?.setFact(LOOKED, null).catch(() => {});
+}
