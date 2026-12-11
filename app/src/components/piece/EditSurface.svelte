@@ -17,7 +17,8 @@
   // (`lib/desk.ts`).  They are done in the order they were pressed, so typing
   // faster than the page is drawn loses nothing (`queue`).
   import type { Snippet } from "svelte";
-  import { tick, untrack } from "svelte";
+  import { flushSync, tick, untrack } from "svelte";
+  import { AFTER_PRESS, inSlices } from "../../lib/quiet";
   import { ChevronLeft, ChevronRight, ClipboardPaste, Copy, MousePointer2, PanelRight, Music2, Redo2, Scissors, Trash2, Undo2, ZoomIn, ZoomOut } from "@lucide/svelte";
   import { desk } from "../../lib/client.svelte";
   import { clipNow, keepClip, type Passage } from "../../lib/clip";
@@ -79,6 +80,20 @@
     /** Ctrl+S: what is unsent sent now, with a press still on its way to the device (`Editing.flush`). */
     onsave?: () => void;
   } = $props();
+
+  // Mounted resting behind Play, Edit's bar and its palette are made in tasks
+  // of their own after the rest (`inSlices`): made with it, the whole was a
+  // 170 ms task on the tablet (EditSurface 152, the palette 73, the bar 57),
+  // 1.7 s after a piece opened, and a turn could wait behind it (2026-12-11).
+  // Entered before they are made, they are made at once.
+  let stage = $state(untrack(() => (active ? 2 : 0)));
+  $effect(() => {
+    if (active) { stage = 2; return; }   // (and kept when it rests again)
+    if (untrack(() => stage) >= 2) return;
+    const steps = (function* () { while (stage < 2) { stage += 1; flushSync(); yield; } })();
+    const run = inSlices(steps, { quiet: AFTER_PRESS });
+    return () => run.stop();
+  });
 
   const NO_HISTORY: History = emptyHistory();
   const shownPage = $derived(session.preview?.page ?? page);
@@ -1195,7 +1210,7 @@
 {/snippet}
 
 <div class="editor" class:resting={!active} aria-hidden={!active} onfocusin={(e) => { if (!active) keepOut(e, e.currentTarget); }} data-desk-page={preview?.page} data-bar={barAt ? `${barAt.p}.${barAt.measure}` : ""} data-writing={write} data-busy={session.busy || session.redrawing}>
-  <div class="top" bind:this={top}>{@render head({ tools, sub })}</div>
+  <div class="top" bind:this={top}>{#if active || stage >= 1}{@render head({ tools, sub })}{/if}</div>
 
   <div class="hole">
     {#if sidesMenu}
@@ -1247,7 +1262,7 @@
       </div>
     {/if}
     {#if question}<Ask {question} onclose={() => (question = null)} />{/if}
-    <Palette {write} {full} on={pressed} {can} {run} {hint} {drums} {follow} />
+    {#if active || stage >= 2}<Palette {write} {full} on={pressed} {can} {run} {hint} {drums} {follow} />{/if}
   </div>
 </div>
 

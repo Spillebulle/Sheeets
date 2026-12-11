@@ -44,6 +44,8 @@
   import { keepPicture, keptPicture } from "../../lib/piece/pictures";
   import { density } from "../../lib/density.svelte";
   import { drawingId, patchOf } from "../../lib/piece/patch";
+  import { inParts } from "../../lib/piece/inparts";
+  import { AFTER_PRESS, inSlices, pictureMaking, type Slices } from "../../lib/quiet";
   import MarkArt from "../viewer/MarkArt.svelte";
   import MarkCanvas from "../viewer/MarkCanvas.svelte";
 
@@ -120,6 +122,8 @@
     name?: string;
     /** Its staves in page widths, once asked for (`staffBoxes`). */
     boxes?: { boxes: PageIndex["boxes"]; unit: number };
+    /** Its systems still being put in, a few at a time behind Play (`inParts`). */
+    building?: Slices | null;
     /** The paint last begun: one begun earlier that finishes later draws nothing. */
     ticket: number };
   let layers: Layer[] = [];
@@ -162,7 +166,7 @@
     // (`patch.ts`): parsing and styling a whole page was most of a write.
     if (!layer && kind === "dom" && current?.kind === "dom" && patched(current, text)) layer = current;
     if (!layer) {
-      let el: HTMLElement, name: string | undefined;
+      let el: HTMLElement, name: string | undefined, parts: ReturnType<typeof inParts> = null, whole = "";
       if (kind === "picture") el = document.createElement("canvas");
       else {
         el = document.createElement("div");
@@ -171,17 +175,24 @@
         // from a glyph in a page that is hidden.
         const id = /<svg[^>]*\sid="([^"]+)"/.exec(text)?.[1];
         const plain = text.replace(OWN_STYLE, "");
-        el.innerHTML = id ? plain.replaceAll(id, (name = `${id}-${++made}`)) : plain;
+        const named = id ? plain.replaceAll(id, (name = `${id}-${++made}`)) : plain;
+        // The desk's page resting under Play is put in a system at a time,
+        // in slices that give way to a turn (`inParts`); wanted at once (Edit,
+        // a mode that needs its places), the rest goes in there and then.
+        parts = ahead && !edit && !needsPlaces ? inParts(named) : null;
+        el.innerHTML = parts ? parts.first : named;
+        if (parts) whole = named;
       }
       el.className = "ink";
       stack!.append(el);
       layer = { svg: text, kind, el, geo: null, at: 0, painted: 0, ticket: 0, name };
-      if (kind === "dom") performance.mark?.("page laid out whole");
+      if (parts) build(layer, parts.rest, parts.measures, whole);
+      if (kind === "dom") performance.mark?.(parts ? "page laid out in parts" : "page laid out whole");
     }
     layers = [...layers.filter((l) => l !== layer), layer];
     // the page being edited keeps four for undo; any other page, the one shown
     const keep = edit ? 4 : 1;
-    while (layers.length > keep) layers.shift()!.el.remove();
+    while (layers.length > keep) { const gone = layers.shift()!; gone.building?.stop(); gone.el.remove(); }
     for (const l of layers) l.el.classList.toggle("off", l !== layer);
     current = layer;
     ghosts = [];
@@ -201,10 +212,42 @@
     shown += 1;
     onpresented();
   }
+  /** The systems before a layer's last put in before it, one a step, behind
+   *  Play (`inSlices`).  Checked when done: a page with another count of bars
+   *  than its drawing is put in again whole. */
+  function build(layer: Layer, rest: string[], measures: number, text: string) {
+    const began = performance.now();
+    const steps = (function* () {
+      const last = layer.el.querySelector("g.system"), holder = document.createElement("div");
+      for (const piece of rest) {
+        if (!last) break;
+        holder.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">${piece}</svg>`;
+        last.before(...holder.firstElementChild!.childNodes);
+        yield;
+      }
+      layer.building = null;
+      if (!last || layer.el.querySelectorAll('g[class="measure"]').length !== measures) {
+        console.warn("The desk's page was put in again whole: its parts did not make the drawing.");
+        layer.el.innerHTML = text;
+      }
+      performance.measure?.("page built in parts", { start: began, detail: rest.length + 1 });
+    })();
+    layer.building = inSlices(steps, { quiet: AFTER_PRESS });
+  }
+  /** A layer whole now, if it is still being put in. */
+  function wholeNow(layer: Layer | null) { layer?.building?.finish(); }
+  // Shown (the desk in Edit) or worked on: whole before the frame that shows it.
+  $effect.pre(() => {
+    if (ahead && !edit && !needsPlaces) return;
+    void shown;
+    untrack(() => wholeNow(current));
+  });
+
   /** The drawing a laid-out layer holds made into `text` in place, where
    *  only some of its bars differ: those bars put in, and any glyph it lacks.
    *  False, and nothing touched, where that cannot be done for certain. */
   function patched(layer: Layer, text: string): boolean {
+    wholeNow(layer);
     const began = performance.now();
     const was = drawingId(layer.svg), name = layer.name;
     const p = was && name ? patchOf(layer.svg, text) : null;
@@ -241,6 +284,7 @@
    *  page is drawn scaled, so what is measured is scaled back. */
   function measure(layer: Layer) {
     if (layer.geo || layer.kind !== "dom" || !root || !w) return;
+    wholeNow(layer);
     const began = performance.now();
     // (Never measure a page the browser does not render: under
     // `content-visibility: hidden` it gives every head a box of nothing at
@@ -307,7 +351,7 @@
    *  screen's density changes (the window moved to a screen of another
    *  scaling: the width in CSS px stays, and the old picture was stretched). */
   function paint(layer: Layer) {
-    const target = w, dense = density.now, canvas = layer.el as HTMLCanvasElement;
+    const target = w, dense = density.now, canvas = layer.el as HTMLCanvasElement, page = preview.page;
     if (!target || (layer.painted === target && layer.dense === dense)) { if (layer.painted) { shown += 1; onpresented(); } return; }
     const size = canvasSize(target, Math.round(target * aspect), dense);
     const had = keptPicture(layer.svg, size.width, size.height);
@@ -328,6 +372,8 @@
       `<svg${attrs.replace(/\s(width|height)="[^"]*"/g, "")} width="${size.width}" height="${size.height}">`);
     const ticket = ++layer.ticket;
     layer.making = `${target}@${dense}`;
+    // (work behind Play waits for it: `quiet.ts`)
+    const madeNow = pictureMaking();
     const url = URL.createObjectURL(new Blob([sized], { type: "image/svg+xml" }));
     const image = new Image();
     image.decoding = "async";
@@ -341,7 +387,8 @@
       canvas.width = size.width; canvas.height = size.height;
       canvas.getContext("2d")?.drawImage(image, 0, 0, size.width, size.height);
       performance.measure?.("picture painted", { start: drawing });
-      performance.measure?.("picture made", { start: began });
+      // (which page and width: a trace names the page each picture was for)
+      performance.measure?.("picture made", { start: began, detail: { page, width: target } });
       keepPicture(layer.svg, size.width, size.height, canvas);
       layer.painted = target;
       layer.dense = dense;
@@ -350,7 +397,7 @@
     }, (error) => {
       if (ticket === layer.ticket) layer.making = undefined;
       if (!gone) console.warn("The page could not be drawn as a picture:", error);
-    }).finally(() => URL.revokeObjectURL(url));
+    }).finally(() => { madeNow(); URL.revokeObjectURL(url); });
   }
   // Painted again for a new width or density, and painted at all once there
   // is a width: a picture put on the page while its width was still 0 (the
@@ -370,6 +417,7 @@
     void shown;
     const ids = edit?.selection ?? [], el = current?.kind === "dom" ? current.el : null;
     if (!el) return;
+    if (ids.length) wholeNow(current);
     el.querySelectorAll(".sel").forEach((n) => n.classList.remove("sel"));
     for (const id of ids) el.querySelector(`#${CSS.escape(id)}`)?.classList.add("sel");
   });
@@ -689,6 +737,7 @@
   export function staffBoxes(): { boxes: PageIndex["boxes"]; unit: number } | null {
     const layer = current;
     if (!layer || !root || !stack || !w) return null;
+    if (layer.kind === "dom") wholeNow(layer);
     if (!layer.boxes && layer.kind === "picture") {
       const began = performance.now(), read = svgBoxes(layer.svg, preview.page);
       performance.measure?.("staff boxes read", { start: began });
@@ -735,6 +784,7 @@
     fresh();
     const layer = current, at = presents;
     if (!layer || layer.kind !== "dom" || !root) return () => {};
+    wholeNow(layer);
     const p = (op: Op) => rows.find((r) => r.part === op.part)?.p ?? 0;
     const undo = foretold(layer.el, ops, (op: Op, note) => `n-${p(op)}-${op.measure}-${note}`);
     if (!drawn) { undos.push(undo); return () => { if (presents === at) undo(); }; }

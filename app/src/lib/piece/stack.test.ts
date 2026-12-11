@@ -23,24 +23,24 @@ const drawnTwoBars: Drawn = {
 };
 
 describe("the pages kept ready", () => {
-  it("a single-page stand keeps the page shown and the one either side ready", () =>
-    expect(readyPages(single(10), leaves10, 4, false).map((l) => l.page)).toEqual([5, 4, 6]));
+  it("a single-page stand keeps the page shown and the one either side ready, the next before the one behind", () =>
+    expect(readyPages(single(10), leaves10, 4, false).map((l) => l.page)).toEqual([5, 6, 4]));
   it("two pages a screen keep six ready and no more", () => expect(readyPages(twos(10), leaves10, 2, false)).toHaveLength(6));
   it("a half turn on a one-page stand keeps the next page as its other half, and no more", () => {
     const ready = readyPages(single(10), leaves10, 4, true);
-    expect(ready.map((l) => l.page)).toEqual([5, 4, 6]); expect(ready).toHaveLength(3);   // the half-turn page is page 6, already the next
+    expect(ready.map((l) => l.page)).toEqual([5, 6, 4]); expect(ready).toHaveLength(3);   // the half-turn page is page 6, already the next
   });
   it("with only the page shown switched on, nothing either side is kept ready", () =>
     expect(readyPages(twos(10), leaves10, 2, false, true)).toHaveLength(2));
   it("a 600-bar piece keeps no more pages ready than a short one", () =>
     expect(readyPages(single(120), leaves120, 60, false)).toHaveLength(3));
-  it("each page kept ready says its leaf and its screen, the shown screen's first", () =>
-    expect(readyPages(twos(10), leaves10, 2, false).map((l) => [l.leaf, l.screen])).toEqual([[4, 2], [5, 2], [2, 1], [3, 1], [6, 3], [7, 3]]));
+  it("each page kept ready says its leaf and its screen, the shown screen's first, then the next screen's, then the one before", () =>
+    expect(readyPages(twos(10), leaves10, 2, false).map((l) => [l.leaf, l.screen])).toEqual([[4, 2], [5, 2], [6, 3], [7, 3], [2, 1], [3, 1]]));
   it("at the first page there is nothing before it to keep", () =>
     expect(readyPages(single(10), leaves10, 0, false).map((l) => l.page)).toEqual([1, 2]));
   it("a set list's card between two pieces is kept ready as a leaf of its own", () => {
     const all = leaves([2, 2]), list = screens(all, false);
-    expect(readyPages(list, all, 1, false).map((l) => l.kind)).toEqual(["page", "page", "card"]);
+    expect(readyPages(list, all, 1, false).map((l) => l.kind)).toEqual(["page", "card", "page"]);
   });
   it("never more than the most there can be", () => expect(READY_MOST).toBe(6));
 });

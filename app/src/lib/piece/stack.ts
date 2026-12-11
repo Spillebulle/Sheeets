@@ -23,11 +23,16 @@ export const READY_MOST = 6;
 export type Ready = (Extract<Leaf, { kind: "page" }> | (Extract<Leaf, { kind: "card" }> & { page?: undefined })) & { leaf: number; screen: number };
 
 /** The leaves a turn can reach, the shown screen's first: the screen shown,
- *  the screen before, the screen after (the half-turn page is the next
- *  screen's first).  `onlyShown`: the screen shown alone (the measuring
- *  switch "Only the page shown kept ready"). */
+ *  the screen after, the screen before (the half-turn page, `half`, is the
+ *  next screen's first, so it adds nothing).  The next before the one behind:
+ *  pages are asked and drawn in this order, and on the tablet the page before
+ *  was drawn first and the first turn forward after opening found its page
+ *  white for about 750 ms while the main thread was busy (2026-12-11).
+ *  `onlyShown`: the screen shown alone (the measuring switch "Only the page
+ *  shown kept ready"). */
 export function readyPages(list: number[][], all: Leaf[], screen: number, half: boolean, onlyShown = false): Ready[] {
-  const order = onlyShown ? [screen] : [screen, screen - 1, screen + 1, ...(half ? [screen + 1] : [])];
+  void half;
+  const order = onlyShown ? [screen] : [screen, screen + 1, screen - 1];
   const out: Ready[] = [], seen = new Set<number>();
   for (const s of order) {
     for (const leaf of list[s] ?? []) {

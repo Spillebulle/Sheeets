@@ -10,7 +10,7 @@
   // Correcting in place (from "Reading is wrong"), a strip at the top says
   // what is being corrected, with "Done" for when the bar matches the
   // original (the owner, 2026-12-10).
-  import { tick } from "svelte";
+  import { flushSync, tick, untrack } from "svelte";
   import { Check, History, Undo2, X } from "@lucide/svelte";
   import { about, warningsSaid } from "../../lib/about";
   import { doneLine, headings, keyMeaning, neighbour, placesOf, wholePage, type Choice } from "../../lib/choices";
@@ -24,6 +24,7 @@
   import DoubtChoices from "../DoubtChoices.svelte";
   import DoubtRow from "../DoubtRow.svelte";
   import ScanCrop from "../ScanCrop.svelte";
+  import { AFTER_PRESS, inSlices } from "../../lib/quiet";
 
   let { checking, active, editing, session, bar, scanUrl, scanPage, pictureOf, place = null, offline = false, pin = null, onunpin, onfix, ondone, onstop, onhistory }: {
     checking: Checking;
@@ -106,10 +107,35 @@
   // (a choice online is made within a round trip: said only while it really waits)
   const waits = (d: Doubt) => offline && checking.waiting.includes(d.index);
 
+  // The list's rows are made a screenful first and the rest a few at a time,
+  // in slices that give way to a turn (`inSlices`): made behind Play in one
+  // go, the sidebar was 510 ms of a 1,011 ms task on the tablet (DoubtRow
+  // 393 ms for 300 doubts), and a turn waited behind it (2026-12-11).
+  // Made behind Play, even the first screenful comes in slices; on the screen
+  // (opened straight into Check, or entered before they are made) a
+  // screenful is made at once.
+  const FIRST_ROWS = 20, MORE_ROWS = 4;
+  let rowsMade = $state(untrack(() => (active ? FIRST_ROWS : 0)));
+  $effect.pre(() => { if (active && untrack(() => rowsMade) < FIRST_ROWS) rowsMade = FIRST_ROWS; });
+  $effect(() => {
+    const n = order.length;
+    if (untrack(() => rowsMade) >= n) return;
+    const steps = (function* () {
+      while (rowsMade < n) { rowsMade = Math.min(n, rowsMade + MORE_ROWS); flushSync(); yield; }
+    })();
+    // (on the screen nothing is waited for but a press; behind Play, the stand's pictures and a quiet moment)
+    const run = inSlices(steps, { quiet: untrack(() => active) ? 0 : AFTER_PRESS });
+    return () => run.stop();
+  });
+  const rows = $derived(rowsMade >= order.length ? order : order.slice(0, rowsMade));
+
   // The selected doubt's row is brought to the top of the list, the page left as it is.
   $effect(() => {
     const at = checking.selected;
     if (at === null) return;
+    // (made at once where it is not yet: a doubt picked far down the list)
+    const k = untrack(() => order.findIndex((d) => d.index === at));
+    if (k >= untrack(() => rowsMade)) rowsMade = k + MORE_ROWS;
     void tick().then(() => {
       const row = rowsBox?.querySelector<HTMLElement>(`[data-doubt="${at}"]`);
       if (!row || !rowsBox) return;
@@ -266,7 +292,7 @@
           {#each warnings as warning}<p>{warning}</p>{/each}
         </details>
       {/if}
-      {#each order as d (d.index)}
+      {#each rows as d (d.index)}
         {@const head = heads.get(d.index)}
         {#if head}<div class="heading"><div class="heading-title">{head.title}</div><p>{head.text}</p></div>{/if}
         <DoubtRow doubt={d} {parts} selected={checking.selected === d.index} look={null} scanUrl="" busy={checking.busy} choices={false}

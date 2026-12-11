@@ -114,9 +114,9 @@ afterEach(() => {
 });
 
 describe("the page stack", () => {
-  it("keeps in the document only the page shown and the pages a turn reaches, and asks the drawing for those, the shown first", async () => {
+  it("keeps in the document only the page shown and the pages a turn reaches, and asks the drawing for those, the shown first and the next before the one behind", async () => {
     const s = stack();
-    expect(s.asked.at(-1)).toEqual([5, 4, 6]);
+    expect(s.asked.at(-1)).toEqual([5, 6, 4]);
     expect(s.seen()).toEqual([4]);
     // the page shown at once, the pages either side after its frame (Task 9)
     expect(s.pages().map((el) => Number(el.dataset.page))).toEqual([5]);
@@ -249,10 +249,10 @@ describe("the page stack", () => {
   it("the desk's page is laid out as music in both arrangements, and asked for after the stand's on the stand and first on the desk", () => {
     const s = stack({ desk: 9 });
     expect(s.deskEl()?.querySelector(".ink svg g.music")?.getAttribute("data-of")).toBe("9");
-    expect(s.asked.at(-1)).toEqual([5, 4, 6, 9]);
+    expect(s.asked.at(-1)).toEqual([5, 6, 4, 9]);
     s.props.arrangement = "desk";
     flushSync();
-    expect(s.asked.at(-1)).toEqual([9, 5, 4, 6]);
+    expect(s.asked.at(-1)).toEqual([9, 5, 6, 4]);
   });
 
   it("the desk's box scrolls and the stand's does not", () => {
@@ -276,7 +276,7 @@ describe("the page stack", () => {
     // put in or moved in the turn made its frame 226 ms; 0.6.2's was 14.
     expect(s.pages()).toEqual([four, five, six]);
     expect(s.seen()).toEqual([5]);
-    expect(s.asked.at(-1)).toEqual([6, 5, 7]);
+    expect(s.asked.at(-1)).toEqual([6, 7, 5]);
     await afterTurn();
     const now = s.pages();
     expect(now.map((el) => Number(el.dataset.page))).toEqual([5, 6, 7]);
@@ -354,7 +354,7 @@ describe("the page stack", () => {
     const other = fakeDrawing();
     s.props.drawing = other.drawing;
     flushSync();
-    expect(other.asked.at(-1)).toEqual([5, 4, 6]);
+    expect(other.asked.at(-1)).toEqual([5, 6, 4]);
     expect(s.asked.at(-1)).toEqual([]);
   });
 });
