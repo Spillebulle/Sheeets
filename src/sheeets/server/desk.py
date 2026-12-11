@@ -396,6 +396,7 @@ class Desk:
         if not counted(state):
             return 0, ""
         view = self.laid_out(shelf, state, how)
+        view["starts"] = one_page.unkept(tree, view["starts"])
         while True:
             starts = view["starts"]
             at = min(max(page if measure is None else one_page.page_of(starts, measure), 0),

@@ -53,6 +53,25 @@ def tidy(starts: list[int], bars: int) -> list[int]:
     return [0, *sorted({s for s in starts if 0 < s < bars})]
 
 
+def unkept(tree: ET.ElementTree, starts: list[int]) -> list[int]:
+    """`starts` with none at a bar kept on the line before: such a page
+    begins at the first bar after the kept ones.  A start is otherwise put
+    right only by drawing the page before it, and the page with the bar is
+    drawn first: the bar kept was then drawn on both pages (owner,
+    2026-12-11: "the part of the piece that gets added to the previous page
+    where the break was, gets duplicated")."""
+    lead = next(iter(tree.getroot().findall("part")), None)
+    if lead is None:
+        return starts
+    measures = lead.findall("measure")
+    out = []
+    for s in starts:
+        while 0 < s < len(measures) and breaks.chosen_at(measures[s]) == "keep":
+            s += 1
+        out.append(s)
+    return tidy(out, len(measures))
+
+
 def page_of(starts: list[int], measure: int) -> int:
     """The page (from 0) a bar is on."""
     return max(bisect_right(starts, measure) - 1, 0)
@@ -151,7 +170,8 @@ def draw(tree: ET.ElementTree, starts: list[int], page: int,
     begin a page whatever is before them.  `lines` are the bars the lines
     begin with, kept up to the bar `until` (all of them where it is None)."""
     bars = max((len(part.findall("measure")) for part in tree.getroot().findall("part")), default=0)
-    starts = tidy([*starts, *breaks], bars)
+    starts = tidy([*unkept(tree, starts), *breaks], bars)
+    page = min(page, len(starts) - 1)
     first = starts[page]
     stop = next((b for b in sorted(breaks) if b > first), bars)
     expected = min(starts[page + 1] if page + 1 < len(starts) else bars, stop)
@@ -166,8 +186,7 @@ def draw(tree: ET.ElementTree, starts: list[int], page: int,
     following = bar_of(after) if after else stop
     if following is None:
         return svg, starts
-    return svg, tidy([*starts[:page + 1], following, *(s for s in starts[page + 1:] if s > following)],
-                     bars)
+    return svg, unkept(tree, [*starts[:page + 1], following, *(s for s in starts[page + 1:] if s > following)])
 
 
 def _whole_rest(tree: ET.ElementTree, end: int) -> int:

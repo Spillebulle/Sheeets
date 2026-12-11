@@ -19038,3 +19038,15 @@ rest. Cost of a whole drawing (130 bars, CPython): 40 ms plain, 44 with a
 chosen line the engraver kept anyway, 83 where it had to be drawn again; the
 check itself 0.04 ms on a file with no chosen break (a text search), 1.4 ms
 with one.
+
+Bars kept on the line before were drawn twice in the editor (owner: "the part
+of the piece that gets added to the previous page where the break was, gets
+duplicated"). The file was right (410 bars before and after, on the Ulrik
+part). The editor draws one page at a time and puts a page's start right only
+by drawing the page before it; after Shift+Enter on the first bar of page 3
+the page shown is page 3, drawn from its old start, and page 2 drawn after it
+ended with the same bar. `one_page.unkept` now moves any page start off a bar
+kept on the line before, before and after every page is drawn. On the Ulrik
+part (page 3 at bar 196), keeping one bar and two, in either drawing order:
+bar 196 on both pages before, on page 2 only after; the start of page 3
+moves to the first bar not kept.

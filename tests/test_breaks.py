@@ -233,3 +233,25 @@ def test_a_line_chosen_in_the_editor_begins_there_on_its_page():
         ops = [{"op": "break", "measure": at, "kind": "line"}]
         lines = [line[0] for line in _lines(work.preview(shelf, ops, page=1, view={"profile": how.profile})["svg"])]
         assert at in lines and plain[1] in lines, (plain, lines)
+
+
+def test_a_bar_kept_on_the_page_before_is_drawn_on_that_page_only():
+    """The owner's report (2026-12-11): bars taken back onto the page before
+    were drawn on both pages.  The page the bar was on is drawn first, and
+    its start was put right only by drawing the page before it."""
+    how = viewer.Print.of("page")
+    music = part(160, set(), None, set(range(160)))
+    shelf = Shelf(music, how)
+    starts = desk.Desk().preview(shelf, [], page=1)["starts"]
+    assert len(starts) > 2
+    at = starts[1]
+    for kept in ([at], [at, at + 1]):
+        ops = [{"op": "break", "measure": at, "to_measure": kept[-1], "kind": "keep"}]
+        for order in ((2, 1), (1, 2)):
+            work = desk.Desk()
+            for page in order:
+                work.preview(shelf, [], page=page)
+            shown = {page: {k for line in _lines(work.preview(shelf, ops, page=page)["svg"]) for k in line}
+                     for page in order}
+            assert not shown[1] & shown[2], (kept, order, sorted(shown[1] & shown[2]))
+            assert set(kept) <= shown[1] and min(shown[2]) == kept[-1] + 1, (kept, order)
