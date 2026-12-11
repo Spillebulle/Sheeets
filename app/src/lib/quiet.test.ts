@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { whenQuiet } from "./quiet";
+import { inSlices, pictureMaking, picturesMaking, whenQuiet } from "./quiet";
 
 describe("work run when the person has stopped pressing", () => {
   beforeEach(() => { vi.useFakeTimers(); });
@@ -39,6 +39,17 @@ describe("work run when the person has stopped pressing", () => {
     expect(work).toHaveBeenCalledTimes(1);
   });
 
+  it("waits while a picture of a page is being made, and runs once it is done", () => {
+    const work = vi.fn(), done = pictureMaking();
+    whenQuiet(work, 300, 400);
+    vi.advanceTimersByTime(2000);
+    expect(work).not.toHaveBeenCalled();
+    done(); done();   // (twice counts once)
+    expect(picturesMaking()).toBe(0);
+    vi.advanceTimersByTime(60);
+    expect(work).toHaveBeenCalledTimes(1);
+  });
+
   it("cancelled, it never runs and stops listening", () => {
     const work = vi.fn(), gone = vi.spyOn(window, "removeEventListener");
     const cancel = whenQuiet(work, 100, 100);
@@ -47,5 +58,73 @@ describe("work run when the person has stopped pressing", () => {
     expect(work).not.toHaveBeenCalled();
     expect(gone).toHaveBeenCalledTimes(3);
     gone.mockRestore();
+  });
+});
+
+describe("work behind Play in slices that give way", () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  /** Steps counted as they run. */
+  function counted(n: number) {
+    const ran: number[] = [];
+    const steps = (function* () { for (let k = 0; k < n; k++) { ran.push(k); yield; } })();
+    return { ran, steps };
+  }
+
+  it("does one step a task where a step takes the whole budget, and one such task a frame", () => {
+    const { ran, steps } = counted(5);
+    inSlices(steps, { quiet: 0, budget: 0 });
+    expect(ran).toEqual([]);                      // (nothing in the task that asked for it)
+    vi.advanceTimersToNextTimer();
+    expect(ran).toEqual([0]);
+    vi.advanceTimersToNextTimer();                // (the next frame: nothing yet)
+    expect(ran).toEqual([0]);
+    vi.advanceTimersToNextTimer();                // (the task after it)
+    expect(ran).toEqual([0, 1]);
+    vi.runAllTimers();
+    expect(ran).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it("a press holds the next slice back until nothing has been pressed for the quiet time", () => {
+    const { ran, steps } = counted(3);
+    inSlices(steps, { quiet: 400, budget: 0 });
+    vi.advanceTimersToNextTimer();
+    expect(ran).toEqual([0]);
+    dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+    vi.advanceTimersByTime(350);
+    expect(ran).toEqual([0]);
+    vi.advanceTimersByTime(100);
+    expect(ran.length).toBeGreaterThan(1);
+  });
+
+  it("waits while a picture of a page is being made: the turn's own work goes first", () => {
+    const { ran, steps } = counted(2);
+    const done = pictureMaking();
+    inSlices(steps, { quiet: 0, budget: 0 });
+    vi.advanceTimersByTime(1000);
+    expect(ran).toEqual([]);
+    done();
+    vi.advanceTimersByTime(60);
+    expect(ran.length).toBeGreaterThan(0);
+  });
+
+  it("finished, every step left runs at once; it is then done", async () => {
+    const { ran, steps } = counted(4);
+    const run = inSlices(steps, { quiet: 0, budget: 0 });
+    vi.advanceTimersToNextTimer();
+    run.finish();
+    expect(ran).toEqual([0, 1, 2, 3]);
+    await expect(run.done).resolves.toBe(true);
+  });
+
+  it("stopped, no step runs after it, and it says it did not run to the end", async () => {
+    const { ran, steps } = counted(4);
+    const run = inSlices(steps, { quiet: 0, budget: 0 });
+    vi.advanceTimersToNextTimer();
+    run.stop();
+    vi.runAllTimers();
+    expect(ran).toEqual([0]);
+    await expect(run.done).resolves.toBe(false);
   });
 });

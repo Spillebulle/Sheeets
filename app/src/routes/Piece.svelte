@@ -21,7 +21,7 @@
   import { offer, until } from "../lib/measure.svelte";
   import { step as timed } from "../lib/timing";
   import { relative } from "../lib/time";
-  import { whenQuiet } from "../lib/quiet";
+  import { AFTER_PRESS, whenQuiet } from "../lib/quiet";
   import { describe as describeJob, type Job } from "../lib/progress";
   import { canRescan } from "../lib/pieces";
   import { loadBookmark, saveBookmark } from "../lib/viewer";
@@ -258,7 +258,7 @@
     // (a set list's card: nothing to edit there; the piece before it stays ready)
     if (!p || !d || p.card || ((mode === "edit" || editingInCheck) && session)) return;
     void d.starts; void d.pages;
-    let timer: ReturnType<typeof setTimeout> | undefined, idle = 0;
+    let cancel = () => {};
     const ready = () => untrack(() => {
       const to = Math.min(Math.max(1, deskPage(p, d.starts, bookmarkBar())), Math.max(1, d.pages));
       // as large as Play's, already: a page laid out again at another width at the change was most of it
@@ -267,13 +267,12 @@
       editedAt = p.entry; deskAt = to; deskZoom = zoom;
       performance.mark?.("sheeets-desk-made-ready");
     });
-    const whenIdle = () => {
-      if (down) { timer = setTimeout(whenIdle, 250); return; }
-      if (typeof requestIdleCallback !== "function") { ready(); return; }
-      idle = requestIdleCallback(() => { idle = 0; if (down) timer = setTimeout(whenIdle, 250); else ready(); }, { timeout: 2000 });
-    };
-    timer = setTimeout(whenIdle, STILL_MS);
-    return () => { clearTimeout(timer); if (idle) cancelIdleCallback(idle); };
+    // (on a timer once quiet, not in an idle callback, which the tablet's
+    // WebView runs almost only on its timeout; and after the stand's own
+    // pictures: `whenQuiet`.  The page itself goes in in slices: `Page.build`.)
+    const after = (ms: number) => { cancel = whenQuiet(() => { if (down) after(250); else ready(); }, ms, AFTER_PRESS); };
+    after(STILL_MS);
+    return () => cancel();
   });
   // Edit's session, and Edit itself mounted, resting: at once when Edit is
   // wanted, otherwise once Play has shown its page and the device is idle, so
@@ -409,7 +408,11 @@
     else if (mode === "check") checkZoom = dir === 0 ? 1 : Math.min(4, Math.max(1, Math.round((checkZoom + dir * 0.25) * 100) / 100));
     else if (mode === "play") stand?.zoomStep(dir);
   }));
-  const desk = $derived(edited?.drawing && stand ? {
+  // Not before it has been made ready once (`editedAt`) or Edit is wanted: at
+  // the opening it was page 1, laid out whole in the task that showed the
+  // stand's first page and ahead of its picture (402 ms at x6 on the PC,
+  // 2026-12-11), and then laid out again for the page Play stood on.
+  const desk = $derived(edited?.drawing && stand && (editedAt >= 0 || editNow) ? {
     page: editNow && session?.preview ? session.preview.page : deskAt, drawing: edited.drawing,
     preview: editNow ? session?.preview ?? null : null,
     extras: { ...stand.deskSize(), edit: editNow && surface ? surface.editing() : null },
@@ -441,12 +444,10 @@
   // wide its page is shown at the whole page, which the original is fitted to.
   let checkZoom = $state(1);
   let checkWidth = $state(0);
-
-  const whenIdle = (work: () => void): (() => void) => {
-    if (typeof requestIdleCallback !== "function") { const t = setTimeout(work, 500); return () => clearTimeout(t); }
-    const id = requestIdleCallback(work, { timeout: 2000 });
-    return () => cancelIdleCallback(id);
-  };
+  // Behind Play: once nothing has been pressed for a second (`AFTER_PRESS`)
+  // and the stand's pictures are made (`whenQuiet`), not in an idle callback,
+  // which the tablet's WebView runs almost only on its timeout (2026-12-11).
+  const whenIdle = (work: () => void): (() => void) => whenQuiet(work, 300, AFTER_PRESS);
   $effect(() => {
     const e = entry, p = piece, canCheck = modes.includes("check"), wanted = mode === "check";
     if (!e || !p || !e.version || !e.versionId || !canCheck || entries.loading) return;

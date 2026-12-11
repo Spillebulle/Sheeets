@@ -83,9 +83,12 @@
   $effect(() => {
     if (!box) return;
     const el = box;
+    // (sizes as the observer hands them, once laid out: read here they forced
+    // the layout of the whole of Check in the task that made it, 337 ms of a
+    // 1,011 ms task behind Play on the tablet, 2026-12-11)
     const read = () => { boxW = el.clientWidth; boxH = el.clientHeight; };
     const watch = new ResizeObserver(read);
-    watch.observe(el); read();
+    watch.observe(el);
     // the picture's own shape once it is in (a load does not bubble: caught on the way down)
     const loaded = (e: Event) => { const img = e.target as HTMLImageElement; if (img?.naturalWidth) aspect = img.naturalHeight / img.naturalWidth; };
     el.addEventListener("load", loaded, true);
@@ -137,9 +140,9 @@
       const next = { top: Math.round(h.top - r.top), left: Math.round(h.left - r.left), right: Math.round(r.right - h.right), bottom: Math.round(r.bottom - h.bottom) };
       if (!hole || next.top !== hole.top || next.left !== hole.left || next.right !== hole.right || next.bottom !== hole.bottom) hole = next;
     };
+    // (first measured when the observer first reports, after the frame lays it out: not forced here)
     const watch = new ResizeObserver(measure);
     watch.observe(root); watch.observe(room);
-    measure();
     return () => watch.disconnect();
   });
   $effect(() => {
