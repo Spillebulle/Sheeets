@@ -943,8 +943,10 @@
   // ------------------------------------------------------------- questions
 
   const count = (text: string): number | null => (/^\d+$/.test(text.trim()) ? Number(text) : null);
-  const ANY_CLEF: [string, string][] = [["G/2/0", "Treble"], ["F/4/0", "Bass"], ["percussion/0/0", "Percussion"], ["C/3/0", "Alto"], ["C/4/0", "Tenor"],
-    ["G/2/-1", "Treble, an octave lower"], ["G/2/1", "Treble, an octave higher"], ["F/4/-1", "Bass, an octave lower"]];
+  // Each with its sign (a Bravura code point), drawn beside its name in the list.
+  const ANY_CLEF: [string, string, string][] = [["G/2/0", "Treble", "E050"], ["F/4/0", "Bass", "E062"], ["percussion/0/0", "Percussion", "E069"],
+    ["C/3/0", "Alto", "E05C"], ["C/4/0", "Tenor", "E05C"],
+    ["G/2/-1", "Treble, an octave lower", "E052"], ["G/2/1", "Treble, an octave higher", "E053"], ["F/4/-1", "Bass, an octave lower", "E064"]];
   const answer = (work: () => unknown) => { question = null; queue(work); };
 
   /** What is written at one note after another: the question goes along. */

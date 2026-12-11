@@ -4,6 +4,10 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.7.7
+
+- In Edit, the clef list shows each clef's sign beside its name, the octave clefs with their 8. Where the browser cannot draw in a list (Firefox, the Linux app), the names alone.
+
 ## 0.7.6
 
 - A note left to ring on (a tie with no next note) is drawn as an arc to the end of its bar, or up to the next note, instead of a small cap over the note.
