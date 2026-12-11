@@ -46,11 +46,12 @@ export function warmPictures(): void {
   bench();
 }
 
-/** The page's picture at this size, drawn in the worker; null where it is
- *  drawn the old way. */
-export function flatPicture(svg: string, width: number, height: number): Promise<ImageBitmap | null> {
+/** The page's picture at this size, drawn in the worker; it comes as null
+ *  where the worker could not draw it.  Null at once where there is no
+ *  worker: the old way is then begun in the same task, as before. */
+export function flatPicture(svg: string, width: number, height: number): Promise<ImageBitmap | null> | null {
   const w = bench();
-  if (!w) return Promise.resolve(null);
+  if (!w) return null;
   const id = ++asked;
   return new Promise((done) => {
     waiting.set(id, done);

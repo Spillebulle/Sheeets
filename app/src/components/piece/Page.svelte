@@ -373,7 +373,9 @@
     const stale = () => gone || current !== layer || ticket !== layer.ticket || target !== w || dense !== density.now;
     // Drawn in the worker (`flatpic.ts`): the main thread only puts the bitmap
     // on the canvas.  Made the old way below where the worker cannot draw it.
-    flatPicture(layer.svg, size.width, size.height).then((bitmap) => {
+    const aside = flatPicture(layer.svg, size.width, size.height);
+    if (!aside) theOldWay();
+    else aside.then((bitmap) => {
       if (!bitmap) { theOldWay(); return; }
       if (ticket === layer.ticket) layer.making = undefined;
       // (kept even when no longer wanted here: the same page at this size may be asked for again)

@@ -116,6 +116,9 @@ for (let k = 0; k < n; k++) { await timed("redo", () => key("y", { ctrl: true })
 // Writing: N, then letters at the caret
 await key("n"); await idle();
 for (let k = 0; k < n; k++) await timed("write a note", () => key("cdefgab"[k % 7]));
+// The first write after an undo: the bar written into is made wider and the lines after it break
+// again, so its page is not the one shown with only a bar changed (`patch.ts`, patched by systems).
+for (let k = 0; k < n; k++) { await timed("undo", () => key("z", { ctrl: true })); await timed("write after undo", () => key("cdefgab"[k % 7])); }
 
 // Typed as fast as a person types: a key every 80 ms; each note should show at once and the page come once.
 const burst = await evaluate(`(async () => {
