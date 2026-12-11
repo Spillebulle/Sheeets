@@ -1,4 +1,4 @@
-﻿// A Verovio page drawn straight onto a canvas, in a worker.
+// A Verovio page drawn straight onto a canvas, in a worker.
 //
 // The page's picture was the SVG handed to the browser as an image and drawn
 // onto a canvas: 180-300 ms of the main thread on the owner's tablet for a

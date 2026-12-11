@@ -7,7 +7,9 @@
 //   SHEEETS_TABLET=<ip:port> node app/tools/turn-white.mjs <piece id> [turns=8] [gap=1500] [rest=3000] [--cold]
 //
 // --cold forgets the pages kept on the device first (its IndexedDB "sheeets-drawings"), as for a piece
-// never opened on this tablet.  Nothing is written to the server.
+// never opened on this tablet.  --here makes the pages' pictures on the main thread, the old way, and
+// --aside in the worker (`flatpic.ts`); either reloads the app first.  Nothing is written to the server.
+// Each turn also says the longest frame after it and the time frames over 50 ms took past 50 ms.
 import { execFileSync } from "node:child_process";
 
 const ADB = process.env.ADB ?? "C:/Program Files/platform-tools/adb.exe";
@@ -16,6 +18,7 @@ const PORT = Number(process.env.SHEEETS_TABLET_CDP ?? 9229);
 const S = process.env.SHEEETS_TABLET;
 const args = process.argv.slice(2).filter((a) => !a.startsWith("--"));
 const cold = process.argv.includes("--cold");
+const pictures = process.argv.includes("--here") ? "here" : process.argv.includes("--aside") ? "aside" : "";
 const [piece, turns = "8", gap = "1500", rest = "3000"] = args;
 if (!S || !piece) throw new Error("SHEEETS_TABLET=<ip:port> node turn-white.mjs <piece> [turns] [gap] [rest] [--cold]");
 const adb = (...a) => execFileSync(ADB, ["-s", S, ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -34,6 +37,10 @@ const evaluate = (expression) => new Promise((ok, no) => {
   ws.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
 });
 
+if (pictures) {
+  await evaluate(`(() => { if (${JSON.stringify(pictures)} === "here") localStorage.setItem("sheeets.pictures", "here"); else localStorage.removeItem("sheeets.pictures"); location.reload(); return true; })()`).catch(() => {});
+  await new Promise((r) => setTimeout(r, 6000));
+}
 const script = `(async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const until = async (f, ms) => { const end = performance.now() + ms; while (!f()) { if (performance.now() > end) return false; await sleep(20); } return true; };
@@ -52,6 +59,8 @@ const script = `(async () => {
   // from the first page: a piece opens where it was left
   window.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
   await sleep(${Number(rest)});
+  const long = [];
+  new PerformanceObserver((l) => { for (const e of l.getEntries()) long.push([e.startTime, e.duration]); }).observe({ type: "long-animation-frame" });
   const log = []; let on = true;
   const loop = () => { if (!on) return; log.push([performance.now(), white(), where()]); requestAnimationFrame(loop); };
   requestAnimationFrame(loop);
@@ -67,13 +76,15 @@ const script = `(async () => {
     const frames = log.filter(([at]) => at >= t && at < next);
     const whiteFrames = frames.filter(([, w]) => w > 0);
     const lastWhite = whiteFrames.at(-1)?.[0];
+    const mine = long.filter(([at]) => at >= t && at < next);
     return { turn: k + 1, where: frames.at(-1)?.[2] ?? "", frames: frames.length, whiteFrames: whiteFrames.length,
+      longest: Math.round(Math.max(0, ...mine.map(([, d]) => d))), blocking: Math.round(mine.reduce((a, [, d]) => a + Math.max(0, d - 50), 0)),
       whiteUntil: lastWhite === undefined ? 0 : Math.round(lastWhite - t), stillWhite: (frames.at(-1)?.[1] ?? 0) > 0 };
   });
   return { opened, firstPage, out, surface: surface() };
 })()`;
 const r = await evaluate(script);
 console.log(`${r.surface}: first page shown ${r.firstPage} ms after asking${r.opened ? "" : " (timed out)"}${cold ? " (pages forgotten first)" : ""}`);
-for (const t of r.out) console.log(`turn ${t.turn} -> ${t.where}: white in sight ${t.whiteFrames} of ${t.frames} frames, last ${t.whiteUntil} ms after the press${t.stillWhite ? ", STILL WHITE" : ""}`);
+for (const t of r.out) console.log(`turn ${t.turn} -> ${t.where}: white in sight ${t.whiteFrames} of ${t.frames} frames, last ${t.whiteUntil} ms after the press${t.stillWhite ? ", STILL WHITE" : ""}; longest frame ${t.longest} ms, blocking ${t.blocking} ms`);
 ws.close();
 process.exit(0);

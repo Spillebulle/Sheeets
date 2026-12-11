@@ -9,9 +9,16 @@ let worker: Worker | null | undefined;
 let asked = 0;
 const waiting = new Map<number, (bitmap: ImageBitmap | null) => void>();
 
+/** `localStorage["sheeets.pictures"] = "here"` makes pictures the old way, on
+ *  the main thread: to hold the two against each other in one build
+ *  (`tools/turn-white.mjs --here`). */
+function madeHere(): boolean {
+  try { return localStorage.getItem("sheeets.pictures") === "here"; } catch { return false; }
+}
+
 function bench(): Worker | null {
   if (worker !== undefined) return worker;
-  if (typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined" || typeof ImageBitmap === "undefined") return (worker = null);
+  if (madeHere() || typeof Worker === "undefined" || typeof OffscreenCanvas === "undefined" || typeof ImageBitmap === "undefined") return (worker = null);
   try {
     worker = new Worker(new URL("./flat.worker.ts", import.meta.url), { type: "module" });
   } catch {
