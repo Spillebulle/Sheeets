@@ -45,6 +45,7 @@
   import { flatPicture } from "../../lib/piece/flatpic";
   import { density } from "../../lib/density.svelte";
   import { drawingId, patchOf } from "../../lib/piece/patch";
+  import { putIn } from "../../lib/piece/putin";
   import { inParts } from "../../lib/piece/inparts";
   import { AFTER_PRESS, inSlices, pictureMaking, type Slices } from "../../lib/quiet";
   import MarkArt from "../viewer/MarkArt.svelte";
@@ -245,30 +246,25 @@
   });
 
   /** The drawing a laid-out layer holds made into `text` in place, where
-   *  only some of its bars differ: those bars put in, and any glyph it lacks.
-   *  False, and nothing touched, where that cannot be done for certain. */
+   *  only some of its bars differ (those bars put in), or where the lines
+   *  were broken again only from some system on (those systems put in whole
+   *  and the bars changed in the others), and any glyph it lacks.  False,
+   *  and nothing touched, where that cannot be done for certain. */
   function patched(layer: Layer, text: string): boolean {
     wholeNow(layer);
     const began = performance.now();
     const was = drawingId(layer.svg), name = layer.name;
     const p = was && name ? patchOf(layer.svg, text) : null;
-    if (!p || !was || !name) return false;
-    const bars = new Map<string, Element>(), twice = new Set<string>();
-    for (const el of layer.el.querySelectorAll("g.measure")) { if (bars.has(el.id)) twice.add(el.id); bars.set(el.id, el); }
-    const defs = layer.el.querySelector("defs");
-    if ((p.glyphs.length && !defs) || p.bars.some((b) => !bars.has(b.id) || twice.has(b.id))) return false;
-    const holder = document.createElement("div");
-    const named = (t: string) => t.replaceAll(was, name);
-    holder.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><defs>${p.glyphs.map(named).join("")}</defs>${p.bars.map((b) => named(b.text)).join("")}</svg>`;
-    const made = [...holder.querySelectorAll(":scope > svg > g.measure")];
-    if (made.length !== p.bars.length || made.some((el, k) => el.id !== p.bars[k].id)) return false;
-    if (p.glyphs.length) defs!.append(...holder.querySelectorAll(":scope > svg > defs > *"));
-    made.forEach((el, k) => bars.get(p.bars[k].id)!.replaceWith(el));
+    if (!p || !was || !name || !putIn(layer.el, p, was, name)) return false;
     layer.svg = text;
     layer.geo = null;
     layer.at = 0;
     layer.boxes = undefined;
-    performance.measure?.("page patched", { start: began, detail: p.bars.length });
+    // (a patch by bars: how many bars; by systems: the systems put in, those taken out, and the bars)
+    const runs = p.systems ?? [];
+    performance.measure?.("page patched", { start: began, detail: runs.length
+      ? { systems: runs.reduce((n, r) => n + r.count, 0), out: runs.reduce((n, r) => n + r.to - r.from, 0), bars: p.bars.length }
+      : p.bars.length });
     return true;
   }
 
