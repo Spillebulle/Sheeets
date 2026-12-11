@@ -36,12 +36,20 @@ export async function setFull(on: boolean): Promise<boolean> {
 }
 
 /** When the screen has had the same size for a moment: hiding a tablet's
- *  bars takes it a few frames. */
-export async function steady(measure: () => { width: number; height: number }): Promise<void> {
+ *  bars takes it a few frames.  Once it has the whole screen (`whole`) it
+ *  is not going to grow: on the owner's tablet the stand had all 800 x 1280
+ *  45 ms after going full screen, and three more steady looks were another
+ *  130 ms of every open (2026-12-11). */
+export async function steady(measure: () => { width: number; height: number },
+  whole?: { width: number; height: number }): Promise<void> {
   let was = measure();
-  for (let same = 0, tries = 0; same < 3 && tries < 20; tries++) {
-    await new Promise((r) => setTimeout(r, 40));
+  const all = (s: { width: number; height: number }) => !!whole && s.width >= whole.width && s.height >= whole.height;
+  if (all(was)) return;
+  // (looked at every 20 ms; otherwise 120 ms the same, as before)
+  for (let same = 0, tries = 0; same < 6 && tries < 40; tries++) {
+    await new Promise((r) => setTimeout(r, 20));
     const now = measure();
+    if (all(now)) return;
     same = now.width === was.width && now.height === was.height ? same + 1 : 0;
     was = now;
   }

@@ -511,7 +511,7 @@
   // Waiting for three steady measurements every time was 170-180 ms of every
   // open on the owner's tablet, already full screen (2026-12-11).
   async function settled() {
-    if (settings.full && !full && await setFull(true)) await steady(measure);
+    if (settings.full && !full && await setFull(true)) await steady(measure, { width: window.screen.width, height: window.screen.height });
     else await new Promise((r) => requestAnimationFrame(() => r(null)));
   }
   // Opened the first time Play is shown: Edit and Check opened straight from
