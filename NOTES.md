@@ -18234,3 +18234,70 @@ the SVG instead of a canvas (the parse stays, the raster moves to the raster
 threads), or the SVG rasterized in a worker (resvg in WebAssembly). Also left:
 the screen made after the library (131 ms), the first doubt's choices drawn
 behind Play (one task), and `createObjectURL` once taking 186 ms.
+
+## The overnight run on the tablet, summed up (2026-12-11)
+
+The owner: the library slow to load on the tablet, pieces slow to open, the
+next page sometimes white until it loaded; "go through the full test, all
+functions, and really dig deep". Everything measured on the owner's tablet
+(Lenovo Tab M11) over wireless adb, 0.7.3 against 0.7.4-beta.3. The sections
+above this one (the offline copy, the server answering while it draws, the
+library drawn faster, a write's page drawn faster, the first seconds of a
+piece) each hold their own figures; this is what they add up to.
+
+New tools: `app/tools/boot-time.mjs` (a cold start to the library, rows
+counted every 40 ms through DevTools, then the page's own timeline) and
+`app/tools/turn-white.mjs` (pages turned forward with the pedal's key, white
+in sight counted per frame), `app/tools/open-walk.mjs` (PC).
+
+| | 0.7.3 | 0.7.4-beta.3 |
+|---|---|---|
+| cold start: first rows of the library in the page | 1,166 ms | ~940 ms |
+| cold start: all 171 rows | 5,517 ms | ~1,750 ms |
+| requests the offline copy makes on a start, nothing changed | ~1,757 | 4 |
+| a 90-page piece opened on its original | 15-19 s (30 s with the server busy) | 1.0-1.3 s |
+| first turn after a fresh start: white in sight | ~750 ms | ~150 ms (2 frames) |
+| frames drawn in the 1.5 s after the first turns | 10-55 | 54-96 |
+| open, cold / warm (measuring run, stress part) | 413 / 409 ms | 286 / 278 ms |
+| write / undo | 630 / 63 ms | 553 / 64 ms |
+| turn / mode / Check / turn in Check / pinch | 28 / 58 / 79 / 25 / 21 ms | 28 / 55 / 70 / 26 / 25 ms |
+| server health while a release's drawings are made again | 3.5-6.8 s | (local: worst 35 ms, was 600) |
+
+What turned out to matter, in order of what it bought:
+- **The server, not the tablet, for the worst waits.** After a release that
+  changes `render.LAYOUT` every device's offline copy asked for every piece
+  again, the one API process sat at 100% of a core for about 15 minutes, and
+  every request waited behind it. And a reading Verovio cannot draw was laid
+  out again on every open (14-20 s) for the same 422, while the original
+  waited for it. Both fixed; the reading itself is in "Reading faults the
+  owner found".
+- **`requestIdleCallback` in this WebView fires on its timeout**, not when
+  the thread is idle (gaps of 230-390 ms with timeout 300 while the thread
+  was idle 2.3 s of 4): the library's rows, Check behind Play and other
+  idle-time work waited the whole timeout. Use slices that yield
+  (`quiet.ts` `inSlices`), not idle callbacks, for work the owner waits on.
+- **Lucide's icon component** was 76% of making a library row; icons are now
+  rewritten at build time into static markup (`lightIcons` in vite.config.ts).
+- **The settle wait at every open**: three steady looks after going full
+  screen, 177 ms; the stand has the whole screen after 45 ms, so it is now
+  49-59 ms (`steady` with `whole`). The first page is painted ~80 ms sooner.
+- **The font** was asked for only when the first text was laid out; now at
+  boot (`document.fonts.load`). It did not move the first paint measurably on
+  its own (the rows and the heading now paint together at about 1.3 s after
+  navigation, where 0.7.3 painted the heading alone at 0.76 s and the rows
+  later); the paint timing is not comparable across the two builds.
+
+Not done, and worth doing next:
+- **A page picture costs 150-400 ms of the main thread on the tablet** (the
+  SVG parsed as an image document), in one task that cannot be cut up. Off
+  the main thread it needs a rasteriser in a worker (resvg as WebAssembly) or
+  pages as `<img>` decoded by the browser; either is a larger change.
+- **The first write after an undo** inserts its page whole (the bar written
+  into is made wider and the lines after it break again, so `patch.ts`
+  cannot patch it): a patch that swaps whole systems would remove that frame.
+- The live stack files on Portainer do not yet have `init: true` (in
+  `docker/compose*.yaml`): `stack-up` sends Portainer's own copy back, and
+  changing it was left to the owner.
+- A cold start filmed with `adb screenrecord` varied 1.1-5.1 s from the app's
+  first frame to the finished library: too noisy to compare builds without
+  many rounds, and a beta cannot be put back over a newer one to film the old.
