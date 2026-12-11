@@ -18301,3 +18301,92 @@ Not done, and worth doing next:
 - A cold start filmed with `adb screenrecord` varied 1.1-5.1 s from the app's
   first frame to the finished library: too noisy to compare builds without
   many rounds, and a beta cannot be put back over a newer one to film the old.
+
+
+## A page's picture drawn in a worker, and every edit timed on the tablet (2026-12-11)
+
+**The picture.** In Play a page is a flat picture on a canvas. It was made by
+handing the page's SVG to the browser as an image and drawing that onto the
+canvas: on the owner's tablet (Lenovo Tab M11) 180-300 ms of the main thread
+for one page of the stress part, in one task (the image document parsed,
+styled, laid out, then rastered), measured by the browser's long-task records
+over three rounds. Other ways measured on the tablet first, same page,
+1200 px wide:
+
+| way | main thread | the picture ready after |
+|---|---|---|
+| SVG as an image, drawn on a canvas (what it was) | 179-298 ms | 192-327 ms |
+| the SVG as an `<img>` in the page | 132-148 ms (parse, style, layout stay) | 206-235 ms |
+| resvg 2.6.2 as WebAssembly (render alone, main thread as a stand-in for a worker) | (0 in a worker) | 279-298 ms, text not drawn |
+| Verovio's SVG read and drawn with the canvas's own paths and text (`flat.ts`) | (0 in a worker) | 85-102 ms, parse included |
+
+(A worker cannot be made from a blob URL under the app's policy,
+`worker-src 'self'`; lifting the policy for a test through DevTools was not
+done, so resvg was timed on the main thread.)
+
+`flat.ts` reads the part of SVG Verovio writes: groups with translate, scale,
+matrix or rotate; paths, polygons, polylines, ellipses, rects; glyphs used by
+reference; text and tspans in "Times, serif" or a font the page carries as
+`@font-face` (Verovio's Leipzig, for a symbol inside text: loaded in the
+worker with `FontFace`, by its source); the page's own style sheet of
+`#page tag.class` rules (bold and italic by class, `visibility:hidden` for
+placeholders, `stroke:currentColor` on every shape, a glyph's paths too, as
+the browser does). Anything else is `Refused` and the page is drawn the old
+way. Checked against the browser's own picture of 32 pages kept on the tablet
+(the stress part, title pages, a glissando turned by `rotate`, a page carrying
+Leipzig), pixel by pixel at 1200 px: 0-218 pixels differ by more than half
+their ink on music pages and 1,896 on a title page, all of it sub-pixel
+placement of text and stems (looked at, enlarged: the same glyphs, weight and
+size); ink in all 0.4-0.8 % apart. `flat.worker.ts` draws on an
+OffscreenCanvas and hands back the bitmap (`flatpic.ts`); `Page.paint` puts
+it on the canvas (0-1 ms) and keeps the bitmap itself (`keepBitmap`, no copy).
+The worker is started with the piece's screen.
+
+On the tablet, beta 0.7.4-beta.5, the stress part, six turns 1.5 s apart,
+the two ways alternated twice in one build (`turn-white.mjs --here/--aside`,
+which sets `localStorage["sheeets.pictures"]`):
+
+| after each turn | old way | in the worker |
+|---|---|---|
+| longest frame | 159-306 ms | 52-128 ms |
+| time frames spent past 50 ms | 113-345 ms | 2-143 ms (10 of 12 under 62) |
+| frames drawn in the 1.5 s after (90 Hz screen) | 69-103 | 86-117 |
+| first page shown after asking | 497, 616 ms | 362, 441 ms |
+
+In the worker a page takes 85-440 ms (the first after an opening the
+longest). White pages on a first visit were not the picture: the page's
+drawing came from the server's `edit/preview` 0.6-1 s after it was asked
+(7.5 s once, while the server laid out the whole part for the device's
+desk, 11.8 s), and the picture followed within 150 ms of it.
+
+**Every edit, timed** (`app/tools/edit-time.mjs`: a tap picks a note, then
+each edit's key a few times, every change undone at the end; for each press
+the first change on the page, the page drawn again, the longest frame, and
+each call to the device's desk workers). Tablet, beta 0.7.4-beta.5, medians
+(worst), ms after the press:
+
+| | shown | page drawn again, 200-bar part | page drawn again, stress part (1,313 bars), page 9 of 15 |
+|---|---|---|---|
+| pick a note | 25-30 | (nothing to draw) | |
+| pitch up / down | 4-5 | 665 (812) / 614 (628) | 680-1,106 (1,794) |
+| length | 5 | 700 (864) | 610-2,451 (8,589) |
+| accidental | 4 | 638 (648) | (unpitched: nothing) |
+| dot / tie | 4-5 | 673 / 807 | 1,650-2,240 / 1,858-2,022 |
+| delete | 5 | 184 (872) | 1,142-4,497 (12,339) |
+| write a note | 8-14 | 712 (726) | 2,164-2,776 |
+| undo / redo | 51-59 | 51 / 52 | 40-72 / 25-52 |
+
+Every press shows at once (the bar as the desk's `quick` answer has it, a
+faded note); the page drawn again is the device's desk (`preview` on its
+"draw" worker: 560-800 ms on the 200-bar part, never the server) or the
+server, whichever answers first. On the stress part the device's `preview`
+took 1.4-4.5 s and the server (0.5-1 s) usually won; once it took 12.8 s.
+Undo and redo are answered from the app's kept pages. Seen on the stress
+part only: after each autosave both desk workers rebuild their copy of the
+piece (`saved`), 1.0-1.6 s each, and a press in that time waits for it.
+Writing typed fast (a key every 80 ms) showed the first note at 12-18 ms and
+the next after 52 ms or not within the 80 ms.
+
+What is left: the device's desk on a long part (`preview` and `saved` on the
+stress part, several times the 200-bar part's), and the server's drawing of
+pages not yet kept, which is what a first visit waits for.

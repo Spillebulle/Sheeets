@@ -46,7 +46,18 @@ await evaluate(`location.hash = "#/piece/${piece}/edit"; true`);
 await until(`!!document.querySelector(".spot.desk-row .ink:not(.off) g.measure")`, 60000);
 await sleep(9000);                                     // the device's desk starts in a few seconds
 await evaluate(`(() => {
-  const t = window.__edit = { press: 0, first: 0, frame: 0, swap: 0, frames: [] };
+  const t = window.__edit = { press: 0, first: 0, frame: 0, swap: 0, frames: [], calls: [] };
+  // Every call to the device's desk (its two workers, "edit" and "draw": the same calls go to
+  // both), with when its answer came.
+  const post = Worker.prototype.postMessage, named = new WeakMap(); let workers = 0;
+  Worker.prototype.postMessage = function (message, ...rest) {
+    if (!named.has(this)) {
+      named.set(this, "w" + workers++);
+      this.addEventListener("message", (e) => { const c = t.calls.find((c) => c.w === this && c.id === e.data?.id && !c.end); if (c) c.end = performance.now(); });
+    }
+    if (message && typeof message === "object" && "call" in message) t.calls.push({ w: this, lane: named.get(this), id: message.id, call: message.call, at: performance.now() });
+    return post.call(this, message, ...rest);
+  };
   addEventListener("keydown", () => { t.press = performance.now(); t.first = t.frame = t.swap = 0; }, true);
   addEventListener("pointerdown", () => { t.press = performance.now(); t.first = t.frame = t.swap = 0; }, true);
   new PerformanceObserver((l) => { for (const e of l.getEntries()) t.frames.push([e.startTime, e.duration]); }).observe({ type: "long-animation-frame" });
@@ -70,7 +81,7 @@ async function tap(selector, nth = 0) {
 
 const rows = [];
 async function timed(what, press, { waitDrawn = true } = {}) {
-  await evaluate(`window.__edit.frames.length = 0; performance.clearMeasures(); true`);
+  await evaluate(`window.__edit.frames.length = 0; window.__edit.calls.length = 0; performance.clearMeasures(); true`);
   await press();
   const end = Date.now() + 8000;
   while (Date.now() < end) {
@@ -83,6 +94,7 @@ async function timed(what, press, { waitDrawn = true } = {}) {
     const long = t.frames.filter(([s]) => s >= t.press - 5 && s <= upto).map(([, d]) => d);
     return { first: t.first ? t.first - t.press : null, frame: t.frame ? t.frame - t.press : null, swap: t.swap ? t.swap - t.press : null,
       longest: long.length ? Math.max(...long) : 0,
+      calls: t.calls.map((c) => c.lane + ":" + c.call + " " + (c.end ? Math.round(c.end - c.at) : "?") + " (+" + Math.round(c.at - t.press) + ")").join(", "),
       by: performance.getEntriesByType("measure").filter((m) => /^(desk|page|picture)/.test(m.name)).map((m) => m.name + " " + Math.round(m.duration)).join(", ") }; })()`);
   rows.push({ what, ...t });
 }
@@ -139,7 +151,7 @@ for (const what of [...new Set(rows.map((r) => r.what))]) {
   const col = (k) => `${show(median(mine.map((r) => r[k])))} (${show(Math.max(...mine.map((r) => r[k] ?? 0)))})`;
   console.log(`${what.padEnd(13)} ${col("first")} | ${col("frame")} | ${col("swap")} | ${col("longest")}   n=${mine.length}`);
 }
-if (process.env.VERBOSE) for (const r of rows) console.log(`  ${r.what.padEnd(13)} drawn ${show(r.swap)}  longest ${show(r.longest)}  ${r.by}`);
+if (process.env.VERBOSE) for (const r of rows) console.log(`  ${r.what.padEnd(13)} drawn ${show(r.swap)}  longest ${show(r.longest)}  ${r.by}\n                desk calls: ${r.calls}`);
 console.log(`five notes typed 80 ms apart: each shown after ${burst.map((v) => v ?? "-").join(", ")} ms`);
 console.log(left ? "WARNING: changes are left to undo" : "every change undone");
 ws.close();
