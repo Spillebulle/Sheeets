@@ -17818,3 +17818,110 @@ in the owner's library on the test server.
 3. **A multi-bar rest whose count stands between two parts' staves**, on a
    page holding several parts, is read wrongly: the number is as near the
    staff below as the one above, so which staff it belongs to is the question.
+
+## The first seconds of a piece (2026-12-11)
+
+Measured on the owner's tablet (Lenovo Tab M11, beta 0.7.3-beta.1, a 6-page
+percussion part with many doubts, drawn on the device): right after a fresh
+app start the first turn showed a white page for about 750 ms, and only 10-30
+frames were drawn in the 1.5 s after each of the first turns. A trace with CPU
+samples (`T open` = 0, `T home` 1409, turns at 2157, 4529, 6049, 7556) put
+every main-thread task over 50 ms in the first 6 s down to:
+
+| ms after open | ms | what | from |
+|---|---|---|---|
+| 48 | 131 | the library taken down (effects destroyed 46, nodes removed 22) and the piece's screen made | the route change |
+| 449 | 108 | the stand's pages mounted (PageStack 30), the first picture begun | open |
+| 565 | 197 | a picture: the page's SVG parsed as an image document 71, its style 49, layout 25; drawImage 31, `keepPicture`'s bitmap 12 | `Page.paint`, the page shown |
+| 951 | 235 | a kept page read from IndexedDB and its picture begun: `createObjectURL` 186 ms by itself (a synchronous call to the browser) | `Page.paint` |
+| 1190 | 201 | that picture: parse 65, style 48, layout 26, drawImage 37 | `Page.paint`, the page beside |
+| 1465 | 160 | the desk's page laid out whole (ParseHTML 87) | `Piece.svelte` desk made ready (1 s still, then idle) |
+| 1626 | 179 | its frame: style 93, layout 47, paint 23 | the same |
+| 1805, 1986 | 134, 160 | two pictures begun at 1622 and 1976 (parse 64 and 84, style 65 and 70), painted only at 2341 and 2436, after the turn at 2157 | `Page.paint` |
+| 2628 | 246 | the picture of the page the first turn brought into reach | `Page.paint`, ahead |
+| 3170 | 170 | Edit mounted resting: EditSurface 152 (the palette 73, Edit's bar 57) | `whenQuiet(1500, 1000)`, Edit's session |
+| 3457 | 1,011 | Check made behind Play: CheckLayout 594 (a forced layout in `read`, `clientWidth`, 337 self), the sidebar's list 510 (DoubtRow 393, `about()` 81) | `prepare`, 500 ms then `requestIdleCallback` |
+| 4722 | 408 | the picture of the page the second turn brought into reach: parse 140, style 120, layout 49 | `Page.paint`, ahead |
+| 5235 | 229 | Check's first doubt picked: DoubtChoices 35, ReadingAnswers 21, `about()` 27, a derived in every DoubtRow 29 | `prepare`, `checking.pick` |
+
+The turn pressed at 4529 waited behind Check's 1,011 ms. The trace does not
+say which page each picture was; `picture made` now carries `{ page, width }`
+so that the next one does. Two of its pictures (begun 1622 and 1976) were
+painted only after the first turn, behind the desk's page; the page before was
+asked and drawn before the page after (`readyPages`: shown, before, after).
+
+**What changed** (each change says which hot path it is on):
+
+- **Work behind Play waits for the stand and gives way** (`quiet.ts`).
+  `whenQuiet` also waits while a picture of a page is being made
+  (`pictureMaking`, set by `Page.paint`): the stand's pictures go first. Work
+  that would be one long task is done in slices (`inSlices`): a few steps a
+  task, as many as fit in 6 ms, one group a frame, and none within
+  `AFTER_PRESS` (1 s) of a key, touch or wheel or while a picture is being
+  made. Idle callbacks are gone from the piece's screen (the WebView runs them
+  on their timeout). At 400-600 ms after a press the slices fell in the 1.5 s
+  after a turn (frames in it 81 -> 26 at x6); at 1 s, 66 -> 82. Hot path: none
+  (behind Play); a press waits for one group at most.
+- **Check behind Play** (background; into Check): its list's rows are made in
+  slices, four at a time, none in the task that mounts Check; a screenful is
+  made at once if Check is shown first, and a doubt picked further down is made
+  at once. CheckLayout no longer reads sizes when it is made (the
+  ResizeObserver hands them over after the frame lays it out), so mounting it
+  forces no layout. Mounting Check's layout only at the first entry instead
+  (the other option) was measured: see the figures.
+- **The desk's page** (background; into Edit): not made at the opening any
+  more (it was page 1, laid out in the task that showed the stand's first
+  page, ahead of its picture: 402 ms at x6), only once Play has stood still
+  (`editedAt`) or Edit is wanted; made ready on a timer once quiet, not in an
+  idle callback; and put into the document a system at a time
+  (`inparts.ts`, `Page.build`): the head and the last system first, a whole
+  drawing, then each earlier system before it, checked by its count of bars
+  when done (put in again whole if it differs). Shown (Edit) or worked on
+  before it is whole, the rest goes in at once. Into Edit after it is built:
+  unchanged.
+- **Edit mounted resting** (background; into Edit): its bar and its palette
+  are made in two later slices. Entered before then, they are made in the
+  change (about 130 ms on the tablet, only in the first seconds).
+- **The page after before the page before** (turn): `readyPages` is shown,
+  next, before. Cost: none.
+
+**Figures** (PC, Edge headless at x6, 800 x 1280 at 1.5, the stress part with
+301 doubts, 1,468 bars; its pages kept from an earlier opening; four rounds of
+each, before and after interleaved, medians; `tools/open-walk.mjs`). PC
+figures with a slowed processor, never the tablet's; one round's long tasks
+varied twofold with other work on the PC.
+
+| | before (135b35b) | after |
+|---|---|---|
+| long frames holding no picture, first 6 s: the longest | 309 ms | 158 |
+| the same, blocking time in all | 727 ms | 248 |
+| frames holding a page's picture: blocking time | 1,850 ms | 1,565 |
+| long tasks in 6 s: total (longest, a picture) | 3,104 ms (613) | 2,580 (576) |
+| frames in the 1.5 s after the first turn | 66 | 82 |
+| press to the next frame, first turn, worst of four | 454 ms | 26 |
+| the same, turns 2 to 4, worst of four | 22, 22, 17 | 182, 98, 54 (all in one round, a page's picture under way) |
+| into Check (press to its page shown) | 143 ms | 151 |
+
+`tools/mode-switch.mjs --worker` at x6 after the change: every check passes
+up to "Correct this bar" (first entries: Check 95-120 ms, Edit 59-74, the
+desk's page measured before each entry into Edit, nothing drawn or fetched
+on a mode change). That check fails the same way on 135b35b: the walk still
+looks for `[data-fix]` straight after picking a doubt, and correcting now
+begins at "Reading is wrong" (2026-12-10).
+
+A press waits for whatever task it falls in, so its figure is luck: an earlier
+set of four (slices 400-600 ms after a press) had the before build's turns 2
+to 4 at worst 333, 270, 167 and the after's at 23, 40, 21. The long frames
+are the steadier figure.
+
+The other option for Check, its layout mounted only at the first entry (data still made ready behind Play), measured the same way, three rounds each on the after build: into Check 258 ms (222, 279, 258) against 126 (183, 117, 126) with it mounted behind Play in slices. Kept mounted: on the tablet the entry was 51-53 ms, and the late mount would add about the difference.
+
+**What is left**, the largest first: the page's picture. Each picture is
+150-400 ms of the main thread on the tablet (the SVG parsed as an image
+document, its style and layout, then drawImage), cannot be cut in slices, and
+comes right after each turn for the page it brings into reach. No turn can be
+held to 50 ms while that is so. Ways out, not tried: the page as an `<img>` of
+the SVG instead of a canvas (the parse stays, the raster moves to the raster
+threads), or the SVG rasterized in a worker (resvg in WebAssembly). Also left:
+the screen made after the library (131 ms), the first doubt's choices drawn
+behind Play (one task), and `createObjectURL` once taking 186 ms.
