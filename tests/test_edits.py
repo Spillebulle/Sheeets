@@ -1276,6 +1276,72 @@ def test_a_dashed_line_goes_with_its_text_and_not_behind_where_it_ends():
     assert lines(other) == []
 
 
+def dashed(tree, index):
+    return edits.model(tree, {f"m-0-{index}"})[0].get("dashed")
+
+
+def test_a_bar_says_the_dashed_lines_that_begin_or_end_in_it_and_whose_they_are():
+    """The owner could not find what drew "poco accel. - - -" over bars 184
+    to 187, nor take it out (2026-12-11): the bar that holds only the end must
+    say whose line it is."""
+    tree = score(LASTS + FOUR, FOUR, FOUR + ENDS, LASTS + FOUR + ENDS)
+    line = {"from": 0, "i": 0, "text": "rit.", "to": 2}
+    assert dashed(tree, 0) == [line] and dashed(tree, 2) == [line]
+    assert dashed(tree, 1) is None
+    assert dashed(tree, 3) == [{"from": 3, "i": 0, "text": "rit.", "to": 3}]
+
+
+def test_a_line_that_nothing_ends_is_said_to_end_nowhere():
+    tree = score(LASTS + FOUR, FOUR)
+    assert dashed(tree, 0) == [{"from": 0, "i": 0, "text": "rit.", "to": None}]
+
+
+def test_a_kept_bar_says_again_what_the_text_of_its_line_says_now():
+    tree = score(LASTS + FOUR, FOUR + ENDS)
+    kept: dict = {}
+    edits.model(tree, {"m-0-1"}, kept)
+    do(tree, "text", index=0, text="molto rall.")
+    assert edits.model(tree, {"m-0-1"}, kept)[0]["dashed"][0]["text"] == "molto rall."
+
+
+def test_a_bold_text_with_a_line_is_taken_out_with_the_end_in_a_later_bar_and_no_other():
+    words = ('<direction placement="above" id="text-tempo-1"><direction-type><words font-weight="bold" '
+             'font-style="normal">poco accel.</words></direction-type><direction-type>'
+             '<dashes type="start" number="1" /></direction-type></direction>')
+    tree = score(words + FOUR, FOUR, FOUR + ENDS, LASTS + FOUR + ENDS)
+    assert said(tree) == [("tempo", "above", "poco accel.", None)]
+    do(tree, "text", index=0, remove=True)
+    assert said(tree) == [] and lines(tree) == [("4", "start"), ("4", "stop")]
+
+
+def test_the_line_after_a_text_is_made_to_end_elsewhere_taken_out_and_written_again():
+    tree = score(LASTS + FOUR, FOUR, FOUR + ENDS, FOUR)
+    do(tree, "text", index=0, line=3)
+    assert lines(tree) == [("1", "start"), ("4", "stop")]
+    stop = next(d for d in bar(tree, 3).findall("direction"))
+    assert stop.get("id", "").startswith("text-tempo-") and list(bar(tree, 3))[-1] is stop
+    do(tree, "text", index=0, line=0)
+    assert lines(tree) == [("1", "start"), ("1", "stop")]
+    assert [c.tag for c in bar(tree, 0)][-1] == "direction"      # after the notes it lasts over
+    do(tree, "text", index=0, line=None)
+    assert lines(tree) == [] and said(tree) == [("tempo", "above", "rit.", None)]
+    do(tree, "text", index=0, line=1)
+    assert lines(tree) == [("1", "start"), ("2", "stop")] and dashed(tree, 1)[0]["text"] == "rit."
+
+
+@pytest.mark.parametrize("fields", [{"line": None}, {"line": 5}, {"line": -1}, {"line": True}])
+def test_a_line_that_cannot_be_is_refused(fields):
+    tree = score(FOUR, FOUR + '<direction placement="above"><direction-type><words>poco</words>'
+                 '</direction-type></direction>')
+    with pytest.raises(Refused):
+        do(tree, "text", measure=1, index=0, **fields)
+    do(tree, "text", measure=1, index=0, line=1)
+    with pytest.raises(Refused):
+        do(tree, "text", measure=1, index=0, line=0)          # before its text
+    with pytest.raises(Refused):
+        do(tree, "text", measure=1, index=0, line=1)          # there already
+
+
 def test_a_bar_taken_out_gives_the_end_of_a_dashed_line_to_the_bar_before():
     tree = score(LASTS + FOUR, FOUR, ENDS + FOUR, FOUR)
     edits.apply(tree, {"op": "delete-bar", "part": "P1", "measure": 2})

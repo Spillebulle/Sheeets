@@ -19038,3 +19038,58 @@ rest. Cost of a whole drawing (130 bars, CPython): 40 ms plain, 44 with a
 chosen line the engraver kept anyway, 83 where it had to be drawn again; the
 check itself 0.04 ms on a file with no chosen break (a text search), 1.4 ms
 with one.
+
+## Texts over a bar: found, listed and taken out with their lines (2026-12-11)
+
+The owner, on a real part: "poco accel." with its dashed line over bars 184 to
+187 could not be selected or taken out ("Same issue with Molto rall"), and a
+press on bar 180, under "Alla Marcia pesante. (quarter) = 112" beside a
+rehearsal box, selected the tempo instead of the bar.
+
+**The dashed text.** Python listed it and took it out with its end
+(`staff_text.mend_lines`, by `number`, wherever the end is): all 22 lines of
+the part paired, and each taken out left the other 21 whole. The fault was in
+the app: Verovio draws words with `<dashes>` as a `dir`, and `drawn.heldBy`
+looked for a text of kind `tempo` (the file's id says `text-tempo-76`) only
+under `tempo`. Words are now one family, `dir`, `tempo` and `repeatMark`,
+matched by what they say first. A line carried on to the next line of music
+is drawn as a part of the system, `g.system > g.dir.spanning`, named by its
+first part's id (`id-<id>` among its classes): `measured` now gives it that
+part's bar and words, so pressing the dashes selects the text.
+
+**The tempo's box.** Measured in Edge at 1.5 times the size (bar 180, the
+staff 26 px high from y 366): Verovio's group box for the tempo was
+177 x 76 px from y 314 to 390, over the whole staff. The words are 16 px high
+(348-364); the metronome mark's note is a Leipzig character at font size 720
+in a text of 405, and the browser gives a text its font's line: Leipzig's is
+about three of its ems, 76 px. Not the rehearsal box (18 x 18, its own) and no
+padding. A music-font character in a sign's words now counts as SMuFL's
+metronome note covers, 0.7 em over its baseline to 0.15 under
+(`drawn.textBox`); the tempo's box is 177 x 22 from y 343 to 365, clear of the
+top line. Only signs with such a character pay for more than one box. And a
+press on a staff's lines now takes a sign only if it is on the sign itself,
+not near it (`drawn.signAt`); beside the staff a finger's reach still counts.
+On a duplicate of the owner's piece, the live build took the tempo for a
+press in the middle of bar 180; this one takes the bar, and the tempo is
+selected by pressing its words.
+
+**The list.** With one bar selected, a row under the music lists what is
+written over and under it (`lib/beside.ts`): its texts ("poco accel. (line to
+bar 187)"), the end of a line begun in a bar before ("poco accel. (line from
+bar 184)", which selects that text), and its signs (dynamics, hairpins, lines,
+chords, segno, coda). Pressing one selects it on the page, W steps through
+them (Shift+W back; also "Next in the bar" on the Text tab), and the existing
+row of actions changes, moves or takes it out; a text taken out takes its line
+with it. "Line..." ends the line with another bar or takes it out, and "Add a
+line..." draws one after any text (`edits._text_line`, op `text` with `line`).
+The bar model carries `dashed` for a bar holding an end of a line
+(`texts.line_ends`), said again on every call because the other end is in
+another bar. Cost, CPython, 60 bars of the owner's 410-bar part: 0.28 ms of a
+6-7 ms model; the test alone over all 410 bars 0.7 ms. A hairpin carried on to
+the next line selects its first part too. A syllable pressed selects its note
+(its words are changed there, Text, Lyrics); the list does not hold lyrics,
+fermatas or endings, which belong to notes and barlines. The Bar panel's text
+editor (pieces with no original) stays as it was. Bars told by code from
+before this (the live server on 2026-12-11, a page kept on a device) carry no
+`dashed`: on them the bar a line ends in lists nothing and a text shows no
+"(line to ...)" until the bar is told again; selecting and taking out work.

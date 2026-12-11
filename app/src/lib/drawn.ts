@@ -3,7 +3,8 @@
 import { positionOf, type Bar, type Said, type Sign } from "./editor";
 import { cmp, parse, xOf, type Geo, type Rect, type Row, type StaffBox } from "./select";
 
-export type DrawnSign = { cls: string; measure: number; text: string; rect: Rect };
+/** `same`: the first part of a sign drawn on two lines of music, for its other part. */
+export type DrawnSign = { cls: string; measure: number; text: string; rect: Rect; same?: DrawnSign };
 export type Drawn = Geo & { signs: DrawnSign[] };
 
 const SIGNS = ["dynam", "hairpin", "octave", "pedal", "harm", "repeatMark", "dir", "tempo", "reh"];
@@ -14,7 +15,7 @@ const SIGNS = ["dynam", "hairpin", "octave", "pedal", "harm", "repeatMark", "dir
 export function measured(page: HTMLElement, bars: Bar[], through: number, only: "all" | "staves" = "all"): Drawn {
   const corner = page.getBoundingClientRect();
   const of = (el: Element): Rect => { const r = el.getBoundingClientRect(); return { x: r.left - corner.left, y: r.top - corner.top, w: r.width, h: r.height }; };
-  const staves: StaffBox[] = [], signs: DrawnSign[] = [];
+  const staves: StaffBox[] = [], signs: DrawnSign[] = [], firsts = new Map<string, DrawnSign>();
   const heads = new Map<string, Rect>();
   const groups = [...page.querySelectorAll<SVGGElement>("g.measure")]
     .map((el) => ({ el, measure: Number(/^m-\d+-(\d+)$/.exec(el.id)?.[1] ?? NaN) })).filter((g) => !Number.isNaN(g.measure));
@@ -38,11 +39,21 @@ export function measured(page: HTMLElement, bars: Bar[], through: number, only: 
       }
       const cls = only === "all" ? SIGNS.find((name) => child.classList.contains(name)) : undefined;
       if (cls) {
-        const r = of(child);
-        if (r.w || r.h) signs.push({ cls, measure, text: (child.textContent ?? "").replace(/\s+/g, " ").trim(), rect: r });
+        const r = signRect(child, of);
+        const one = { cls, measure, text: (child.textContent ?? "").replace(/\s+/g, " ").trim(), rect: r };
+        if (r.w || r.h) signs.push(one);
+        if (child.id) firsts.set(child.id, one);
       }
     }
   });
+  // What runs on into the next line of music (a dashed line, a hairpin) is
+  // drawn there as a part of the system, named by its first part's id
+  // ("dir id-<id> spanning"): pressing it is pressing that one.
+  if (only === "all") for (const el of page.querySelectorAll("g.system > g.spanning")) {
+    const first = firsts.get([...el.classList].find((c) => c.startsWith("id-"))?.slice(3) ?? "");
+    const r = first && of(el);
+    if (first && r && (r.w || r.h)) signs.push({ ...first, rect: r, same: first });
+  }
   // Found by one walk, not one search for each: with the drawings before it
   // kept hidden beside it the same ids stand more than once in the document,
   // and the browser then walks the whole drawing for every `#id` asked for
@@ -57,6 +68,49 @@ export function measured(page: HTMLElement, bars: Bar[], through: number, only: 
   return { space, staves, heads, signs };
 }
 
+/** A note in a text's line: where it stands across, its baseline and its
+ *  font's em, in the page's pixels. */
+export type Glyph = { x: number; w: number; base: number; em: number };
+
+/**
+ * The box of a sign drawn with words and music-font characters in one line,
+ * such as "Alla Marcia pesante. (quarter) = 112".  A browser gives a text the
+ * height of its font's line, and the music font's line is about three of its
+ * ems: the metronome mark's note made a tempo 52 px tall over a staff 17 px
+ * high (2026-12-11), so a press on the staff under it took the tempo.  A
+ * music-font character counts here as what SMuFL's metronome note with its
+ * stem covers: 0.7 of an em over its baseline to 0.15 under.
+ */
+export function textBox(plain: Rect[], glyphs: Glyph[]): Rect | null {
+  const all = [...plain.filter((r) => r.w || r.h), ...glyphs.map((g) => ({ x: g.x, y: g.base - 0.7 * g.em, w: g.w, h: 0.85 * g.em }))];
+  if (!all.length) return null;
+  const x = Math.min(...all.map((r) => r.x)), y = Math.min(...all.map((r) => r.y));
+  return { x, y, w: Math.max(...all.map((r) => r.x + r.w)) - x, h: Math.max(...all.map((r) => r.y + r.h)) - y };
+}
+
+/** Where a sign is drawn.  Its group's box, unless a music-font character
+ *  stands in its words (`textBox`); only those signs pay for more than one box. */
+function signRect(el: Element, of: (el: Element) => Rect): Rect {
+  if (!el.querySelector("text tspan[font-family]")) return of(el);
+  const plain: Rect[] = [], glyphs: Glyph[] = [];
+  for (const part of el.children) {
+    if (part.tagName !== "text") { plain.push(of(part)); continue; }
+    const ctm = (part as SVGTextElement).getScreenCTM?.(), base = Number(part.getAttribute("y"));
+    const corner = of(part), box = part.getBoundingClientRect();
+    // (from the screen to the page: the same shift `of` makes)
+    const shiftY = corner.y - box.top;
+    for (const leaf of part.querySelectorAll("tspan")) {
+      if (leaf.querySelector("tspan") || !(leaf.textContent ?? "").trim()) continue;
+      const music = leaf.getAttribute("font-family"), r = of(leaf);
+      if (!music || !ctm) { plain.push(r); continue; }
+      const size = parseFloat(leaf.getAttribute("font-size") ?? "") || 0;
+      const y = new DOMPoint(0, base).matrixTransform(ctm).y + shiftY;
+      glyphs.push({ x: r.x, w: r.w, base: y, em: size * Math.abs(ctm.d) });
+    }
+  }
+  return textBox(plain, glyphs) ?? of(el);
+}
+
 /** The same places on the page drawn `k` times as large.  A page made larger
  *  or smaller is the same drawing scaled, so its places are worked out, not
  *  measured again: measuring every head and line of a page took 85 ms of each
@@ -64,11 +118,13 @@ export function measured(page: HTMLElement, bars: Bar[], through: number, only: 
 export function scaled(drawn: Drawn, k: number): Drawn {
   if (k === 1) return drawn;
   const r = (x: Rect): Rect => ({ x: x.x * k, y: x.y * k, w: x.w * k, h: x.h * k });
+  const signs = drawn.signs.map((s) => ({ ...s, rect: r(s.rect) }));
+  for (const s of signs) if (s.same) s.same = signs[drawn.signs.indexOf(s.same)];
   return {
     space: drawn.space * k,
     staves: drawn.staves.map((s) => ({ ...s, ys: s.ys.map((y) => y * k), left: s.left * k, right: s.right * k, ...(s.inner === undefined ? {} : { inner: s.inner * k }) })),
     heads: new Map([...drawn.heads].map(([id, x]) => [id, r(x)])),
-    signs: drawn.signs.map((s) => ({ ...s, rect: r(s.rect) })),
+    signs,
   };
 }
 
@@ -173,17 +229,22 @@ export function ghostsOf(geo: Geo, bars: Bar[], rows: Row[], ops: Placing[]): { 
 
 export type Held = { p: number; part: string; measure: number } & ({ what: "sign"; sign: Sign } | { what: "text"; said: Said });
 
+// Words are drawn as `dir`, `tempo` or `repeatMark` by what they hold, not by
+// what the file says they are: a tempo's "poco accel." with its dashed line
+// is a `dir`, and was not found under `tempo` (the owner, 2026-12-11: it
+// could not be selected or taken out).  So all three are one family.
+const WORDS = (h: Held) => h.what === "text" ? h.said.kind !== "rehearsal" : ["words", "other", "segno", "coda"].includes(h.sign.kind);
 const CLASS: Record<string, (held: Held) => boolean> = {
   dynam: (h) => h.what === "sign" && h.sign.kind === "dynamic",
   hairpin: (h) => h.what === "sign" && (h.sign.kind === "crescendo" || h.sign.kind === "diminuendo"),
   octave: (h) => h.what === "sign" && /^(8|15|22)v|^(8|15|22)m|octave/.test(h.sign.kind),
   pedal: (h) => h.what === "sign" && h.sign.kind === "pedal",
   harm: (h) => h.what === "sign" && h.sign.kind === "chord",
-  repeatMark: (h) => h.what === "sign" && ["segno", "coda", "words"].includes(h.sign.kind),
-  dir: (h) => h.what === "text" ? h.said.kind === "expression" || h.said.kind === "instrument" : h.sign.kind === "words" || h.sign.kind === "other",
-  tempo: (h) => h.what === "text" && h.said.kind === "tempo",
+  repeatMark: WORDS, dir: WORDS, tempo: WORDS,
   reh: (h) => h.what === "text" && h.said.kind === "rehearsal",
 };
+const FAMILY: Record<string, string> = { repeatMark: "dir", tempo: "dir" };
+const family = (cls: string) => FAMILY[cls] ?? cls;
 const words = (h: Held) => (h.what === "text" ? h.said.text : h.sign.text);
 const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
@@ -192,26 +253,42 @@ const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "
  * the ones of a bar are drawn in the order the file has them, so it is the
  * one that says the same, and among several the one at the same place in line.
  */
-export function heldBy(drawn: DrawnSign[], one: DrawnSign, bars: Bar[]): Held | null {
+export function heldBy(drawn: DrawnSign[], pressed: DrawnSign, bars: Bar[]): Held | null {
+  const one = pressed.same ?? pressed;
   const of = (bar: Bar) => ({ p: bar.p, part: bar.part, measure: bar.measure });
   const all: Held[] = bars.filter((b) => b.measure === one.measure).sort((a, b) => a.p - b.p).flatMap((bar) => [
     ...bar.texts.map((said): Held => ({ ...of(bar), what: "text", said })), ...bar.signs.map((sign): Held => ({ ...of(bar), what: "sign", sign }))]);
+  // A dashed line carried on to the next line of music is drawn with no
+  // words: it is the text's whose line runs through its bar.
+  if (!one.text && family(one.cls) === "dir") {
+    const line = bars.flatMap((bar) => (bar.dashed ?? []).map((d) => ({ bar, d })))
+      .filter(({ d }) => d.from < one.measure && (d.to === null || one.measure <= d.to)).sort((a, b) => b.d.from - a.d.from)[0];
+    if (line) {
+      const said = bars.find((b) => b.p === line.bar.p && b.measure === line.d.from)?.texts[line.d.i]
+        ?? { i: line.d.i, kind: "tempo" as const, text: line.d.text, placement: "above" as const, note: null, staff: 1 };
+      return { p: line.bar.p, part: line.bar.part, measure: line.d.from, what: "text", said };
+    }
+  }
   const mine = all.filter(CLASS[one.cls] ?? (() => false));
-  const beside = drawn.filter((d) => d.measure === one.measure && d.cls === one.cls);
+  const beside = drawn.filter((d) => !d.same && d.measure === one.measure && family(d.cls) === family(one.cls));
   const same = one.text ? mine.filter((h) => plain(words(h)) === plain(one.text)) : [];
   if (same.length) return same[Math.min(beside.filter((d) => plain(d.text) === plain(one.text)).indexOf(one), same.length - 1)];
   return mine[Math.min(beside.indexOf(one), mine.length - 1)] ?? null;
 }
 
-/** The sign at a point, or within a finger's width of it. */
+/** The sign at a point, or within a finger's width of it.  On a staff's
+ *  lines only a sign drawn there is: near is not enough, a press on the
+ *  staff is for its bar or its notes. */
 export function signAt(drawn: Drawn, x: number, y: number, reach: number): DrawnSign | null {
-  let best: DrawnSign | null = null, gap = reach;
+  const onStaff = drawn.staves.some((s) => s.left <= x && x <= s.right && s.ys[0] <= y && y <= s.ys[s.ys.length - 1]);
+  let best: DrawnSign | null = null, gap = onStaff ? 0 : reach;
   for (const s of drawn.signs) {
     const dx = Math.max(s.rect.x - x, 0, x - s.rect.x - s.rect.w), dy = Math.max(s.rect.y - y, 0, y - s.rect.y - s.rect.h);
     const d = Math.hypot(dx, dy);
     // Of two that are both under the finger the smaller is meant: a dynamic
     // stands inside the box of its hairpin.
-    if (d < gap || (best && d === gap && s.rect.w * s.rect.h < best.rect.w * best.rect.h)) { gap = d; best = s; }
+    if (d > gap) continue;
+    if (!best || d < gap || s.rect.w * s.rect.h < best.rect.w * best.rect.h) { gap = d; best = s; }
   }
   return best;
 }
