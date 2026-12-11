@@ -9,6 +9,11 @@ import { askEarly } from "./lib/early";
 import { startSender } from "./lib/piece/sender.svelte";
 
 document.getElementById("unstarted")?.remove();
+// The font asked for now, not when the first text is laid out: with the
+// library's questions sent early its rows were in the page at 888 ms on the
+// owner's tablet, and painted only at 1,250 ms, after the 658 KB font asked
+// for at 825 ms had come and been read (2026-12-11).
+document.fonts?.load?.('1em "Archivo"').catch(() => {});
 guardUnsent(window);
 // The app has its copy of the library at hand before the first question.
 // Not mounted before it: in the app every request goes through the copy once
