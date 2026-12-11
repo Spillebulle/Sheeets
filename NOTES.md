@@ -18768,3 +18768,48 @@ What was done:
   this kind costs one tab, not every opening.
 - With both, the piece opens in Check (twice, in one context): five pages
   drawn aside, 21-89 ms each, no mark left behind.
+
+## Let ring drawn to the end of its bar (2026-12-11)
+
+The owner, of a circled cross let ring in bar 17 of a percussion part: the
+original prints the arc going right from the head, the reading drew "a tiny
+arc just above the notehead". The reading was right; only the drawing was
+wrong. "Can we make it render properly and just go to the end of the bar?"
+
+**How the readings spell it.** Every current version on the server (173,
+read only): `<tied type="let-ring"/>` on 229 notes in 23 files, never with a
+`<tie>` of its own (twice beside the `<tied type="stop"/>` of a real tie
+ending on that note). Ties whose start Verovio's import finds no stop for:
+27 in 11 files (13 in one score), which Verovio draws as nothing at all
+("There are N ties left open", on stderr, not in `getLog()`). Those are a
+different fault (a tie whose other end was read as another pitch or voice),
+not let ring, and were left alone.
+
+**What Verovio 6.4.1 does with `let-ring`.** Its MusicXML import makes an
+MEI `<lv>` with `tstamp2` = the note's onset + 1.25 of the file's
+`<divisions>` (measured: 2.25 for a note on beat 1 at divisions 1, 1.3125 at
+divisions 4, 3.3125 for beat 3). At divisions 840 (the owner's part) the arc
+ends where the note begins, so it is drawn backwards over its own head: 86
+units wide over a head of 227, the cap the owner saw. The length depends on
+nothing but `<divisions>`, and MusicXML has no way to say where the arc ends.
+
+**What was done.** The stored file is not changed (ingest as is). After
+Verovio draws a page, `render.let_ring_to_bar_end` draws each `lv` path
+again by pattern, like the hairpins: from 0.3 space right of its head to half
+a space before the bar's barline (over rests: the note rings through them),
+or, where its voice has another note later in the bar, a space short of that
+note and 2.5 spaces long at most (an arc reaching the next head read as a tie
+to it, on a bass drum part of quarters let ring). Height and thickness are
+Verovio's own (its ties are 0.85 and 0.58 spaces high at every length from 1
+to 9 spaces). An arc Verovio already drew forwards keeps its start. Ties
+(class `tie`) are never touched. The server and the device's desk both draw
+through `render._drawn`, so it is one change; `tools/desk_check.py` on the
+owner's part: "the same". `LAYOUT` 19. Cost: 3 ms on a page of 26 arcs, 0.08
+ms on a page with none.
+
+Looked at, before and after, on four real readings (the owner's part, a bass
+drum part with 26 let rings, a pitched part with chords let ring, and a score
+whose vibraphone is let ring): every arc now runs right from its head. Not
+known: how this compares with an engraver's l.v. on a long bar (the owner
+asked for the bar's end; on a whole-bar note the arc is 10-12 spaces long and
+flat).

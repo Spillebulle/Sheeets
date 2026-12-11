@@ -23,7 +23,7 @@ from .. import edits, staff_text, streams
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
-LAYOUT = "18"         # 18: a circled cross the width of a black head; 17: triangle and square noteheads drawn as their shapes
+LAYOUT = "19"         # 19: let ring drawn to the end of its bar; 18: a circled cross the width of a black head; 17: triangle and square noteheads drawn as their shapes
 
 
 # ------------------------------------------------------ drawing in processes
@@ -1573,6 +1573,138 @@ def circled_heads_full_size(svg: str) -> str:
     return svg
 
 
+# ------------------------------------------------------- let ring, to the bar's end
+#
+# A note let ring is `<tied type="let-ring"/>`, an arc from the note to
+# nothing.  Verovio 6.4.1 reads it as an MEI `<lv>` that ends 1.25 of the
+# file's `<divisions>` after the note begins (tstamp2 onset + 1.25/divisions
+# beats, measured at divisions 1 and 4): at divisions 840, the owner's
+# part, that is where the note itself stands, and the arc came out drawn
+# backwards over its own head, a cap a third of a space wide, as if the
+# note were tied to itself (2026-12-11).  An engraver draws let ring from
+# the right of the head out towards the end of the bar, and the owner asked
+# for that: "make it render properly and just go to the end of the bar".
+# MusicXML has no way to say where the arc ends, and the file is not
+# changed, so each arc is drawn again where Verovio put it, by pattern like
+# the hairpins: from the right of its head to half a space before the
+# bar's barline, or before the next note of its voice where one comes
+# first, as high and as thick as Verovio drew it (its ties are the same
+# height from 1 to 9 spaces long).  An arc Verovio already drew forwards
+# keeps its start.
+
+_LV = re.compile(r'<g\b[^>]*\bclass="lv"[^>]*>\s*<path d="([^"]+)"')
+_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
+_HEAD_AT = re.compile(r'class="notehead">\s*<use (?:xlink:)?href="#(E[0-9A-F]{3})-[^"]*" transform="translate\('
+                      r'(-?[\d.]+),\s*(-?[\d.]+)\)\s*scale\((-?[\d.]+)')
+_STAFF_AT = re.compile(r'<g\b[^>]*\bclass="staff"[^>]*>')
+_LAYER_AT = re.compile(r'<g\b[^>]*\bclass="layer"[^>]*>')
+_BARLINE_AT = re.compile(r'<g\b[^>]*\bclass="barLine[^"]*"[^>]*>')
+_STAFF_LINE_AT = re.compile(r'\s*<path d="M(-?[\d.]+) (-?[\d.]+) L(-?[\d.]+) \2"[^>]*/>')
+_X_OF = re.compile(r'(?:\bM|translate\()(-?[\d.]+)')
+_HEAD_WIDTHS = {"E0A2": 405.0, "E0A3": 314.0, "E0A4": 314.0, "E0A9": 290.0, "E0B3": 249.0,
+                "E0FA": 405.0, "E0FB": 314.0, "E0A0": 545.0, "E0A1": 348.0}   # Leipzig.xml's w
+
+
+def let_ring_to_bar_end(svg: str) -> str:
+    """The page with each let-ring arc drawn from the right of its head to
+    the end of its bar (or the next note of its voice); a page with none is
+    handed back as it came."""
+    if 'class="lv"' not in svg:
+        return svg
+    edits = []
+    for found in _LV.finditer(svg):
+        drawn = _rung(svg, found)
+        if drawn is not None:
+            edits.append((found.start(1), found.end(1), drawn))
+    if not edits:
+        return svg
+    out, last = [], 0
+    for start, stop, text in edits:
+        out += [svg[last:start], text]
+        last = stop
+    return "".join(out) + svg[last:]
+
+
+def _staves_of(svg: str, measure: int, before: int) -> list[tuple[int, int, float, float, float, float]]:
+    """Each staff of the measure opened at `measure` that comes before
+    `before`: (where it starts, ends, its top and bottom line, its right end,
+    a staff space)."""
+    staves = []
+    for staff in _STAFF_AT.finditer(svg, measure, before):
+        lines, at = [], staff.end()
+        while (line := _STAFF_LINE_AT.match(svg, at)) is not None:
+            lines.append((float(line.group(2)), float(line.group(3))))
+            at = line.end()
+        if len(lines) >= 2:
+            top, bottom = min(y for y, _ in lines), max(y for y, _ in lines)
+            staves.append((staff.start(), _closes(svg, staff.start()), top, bottom,
+                           max(x for _, x in lines), (bottom - top) / (len(lines) - 1)))
+    return staves
+
+
+def _rung(svg: str, found: re.Match) -> str | None:
+    """The path of one let-ring arc as it should be drawn, or None to leave
+    it as Verovio drew it."""
+    numbers = [float(v) for v in _NUMBER.findall(found.group(1))]
+    if len(numbers) != 14:
+        return None
+    x1, y1, _a1, b1, _a2, _b2, x2, _y2, _c1, d1 = numbers[:10]
+    measure = svg.rfind('class="measure"', 0, found.start())
+    if measure < 0:
+        return None
+    measure = svg.rfind("<g", 0, measure)
+    staves = _staves_of(svg, measure, found.start())
+    if not staves:
+        return None
+    start, end, top, bottom, right, space = min(
+        staves, key=lambda s: 0.0 if s[2] <= y1 <= s[3] else min(abs(y1 - s[2]), abs(y1 - s[3])))
+    left = min(x1, x2)
+    heads = [(float(h.group(2)), float(h.group(3)), _HEAD_WIDTHS.get(h.group(1), 314.0) * float(h.group(4)), h.start())
+             for h in _HEAD_AT.finditer(svg, start, end)]
+    beside = [h for h in heads if h[0] <= left + space / 2 and h[0] + h[2] >= left - 0.6 * space
+              and abs(h[1] - y1) <= 1.5 * space]
+    if not beside:
+        return None
+    head_x, head_y, width, at = min(beside, key=lambda h: (abs(h[1] - y1), -h[0]))
+    # The next note of its voice: in its layer, after its note (or chord).
+    layer = max((one.start() for one in _LAYER_AT.finditer(svg, start, at)), default=-1)
+    if layer < 0:
+        return None
+    note = svg.rfind("<g", 0, svg.rfind('class="note"', 0, at))
+    after = _closes(svg, note)
+    chord = svg.rfind('class="chord"', layer, note)
+    if chord >= 0:
+        chord = svg.rfind("<g", 0, chord)
+        if _closes(svg, chord) > after:
+            after = _closes(svg, chord)
+    layer_end = _closes(svg, layer)
+    later = [h[0] for h in heads if after <= h[3] < layer_end and h[0] > head_x]
+    barline = _BARLINE_AT.search(svg, found.end(), _closes(svg, measure))
+    xs = [float(x) for x in _X_OF.findall(svg, barline.end(), _closes(svg, barline.start()))] if barline else []
+    outward = 1.0 if (b1 - y1) + (d1 - y1) > 0 else -1.0
+    if x2 > x1 and x1 >= head_x + width - 0.1 * space:
+        begin, y = x1, y1                       # Verovio's own start, already right of the head
+    else:
+        begin, y = head_x + width + 0.3 * space, head_y + outward * space / 4
+    if later:
+        # Short of the next note by a space, and two and a half long at
+        # most: an arc that reaches the next head reads as a tie to it.
+        stop = min(min(later) - space, begin + 2.5 * space)
+        if stop - begin < space:
+            stop = min(later) - 0.3 * space
+    else:
+        stop = (min(xs) if xs else right) - space / 2
+    if stop - begin < 0.6 * space:
+        return None
+    reach, o1, o2 = stop - begin, b1 - y1, d1 - y1
+    near, far = begin + 0.27 * reach, stop - 0.27 * reach
+
+    def point(x: float, y_: float) -> str:
+        return f"{round(x)},{round(y_)}"
+    return (f"M{point(begin, y)} C{point(near, y + o1)} {point(far, y + o1)} {point(stop, y)} "
+            f"C{point(far, y + o2)} {point(near, y + o2)} {point(begin, y)}")
+
+
 def draw_pages(musicxml: str, page_width_px: int = 2100,
                page_height_px: int = 2970, options: dict | None = None,
                most: int | None = None) -> list[str]:
@@ -1711,7 +1843,7 @@ def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
             # A bar inside a multi-bar rest is on no page.
             following = _following(made, music, most)
             drawn.append(f'<svg><g id="{following}"/></svg>' if following else made.renderToSVG(most + 1))
-        return [circled_heads_full_size(hairpins_after_dynamics(svg)) for svg in drawn]
+        return [let_ring_to_bar_end(circled_heads_full_size(hairpins_after_dynamics(svg))) for svg in drawn]
 
     pages = render_all()
     fewer = without_lines_undrawn(made, music, pages)
