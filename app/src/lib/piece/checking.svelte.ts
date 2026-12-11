@@ -361,6 +361,12 @@ export class Checking {
       const before = this.done.length;
       await this.take(from.doubt, undefined, undefined, from.id, true);
       if (this.done.length === before) return false;      // refused: said in `error`
+      // The reading put in is where correcting starts, not an answer: the doubt
+      // that offered it is still to fix until "Done" (the owner, 2026-12-11: it
+      // was "marked as handled with second reading and complete, instead of some
+      // pending correction status"). Part of the take: one undo takes both back.
+      this.quietly(from.doubt, "wrong");
+      if (d && d.index !== from.doubt && d.state !== "wrong") this.quietly(d.index, "wrong");
     }
     this.correcting = { doubt: d?.index ?? null, bar };
     return true;
@@ -385,6 +391,17 @@ export class Checking {
       if (d.state === "wrong" || d.state === "suggestion" || d.state === "taken") this.answer(d, said, false);
     }
     if (c.doubt !== null) void this.advance(c.doubt);
+  }
+
+  /** A state set as part of something else (no entry of its own to undo). */
+  private quietly(index: number, state: Doubt["state"]): void {
+    const at = this.versionId;
+    this.unsentStates.set(index, state);
+    this.answers.send(async () => {
+      await this.api.put(`/api/versions/${at}/doubts/${index}`, { state });
+      if (this.unsentStates.get(index) === state) this.unsentStates.delete(index);
+    });
+    this.setState(index, state);
   }
 
   /** Correcting stops with nothing said: the bar stays as it was answered. */
@@ -434,6 +451,8 @@ export class Checking {
       this.done = [...this.done];
       this.versionId = made;
       this.tellHost(made);
+      // (set here, not by `follow`: which bars differ from the reading is asked here)
+      this.refresh().catch(() => {});
     });
     if (inPlace) {
       this.setState(index, "taken");
@@ -490,10 +509,19 @@ export class Checking {
         if (!this.autosave.setBack(top.parent)) { this.busy = false; return; }
         this.looks.clear();
         this.versionId = top.parent;
+        // Which bars differ from the reading is the parent's again: the host
+        // does not `follow` a version set here, and the bar went on counting
+        // as corrected, with no "Correct from reading N" (the owner, 2026-12-11).
+        this.refresh().catch(() => {});
         // (the version comes back later, through the host: selecting the doubt
-        // then must not wipe what the undo said)
-        const said = `Undone: ${top.where} is as it was.`;
-        this.then = (v) => { const back = v.doubts.find((d) => d.index === top.doubt); if (back) { void this.pick(back); this.note = said; } };
+        // then must not wipe what the undo said; the doubt shown stays shown
+        // where it is on the same bar, as when the take was another doubt's offer)
+        const said = `Undone: ${top.where} is as it was.`, shown = this.selected;
+        this.then = (v) => {
+          const taken = v.doubts.find((d) => d.index === top.doubt), here = v.doubts.find((d) => d.index === shown);
+          const back = here && taken && sameBar(here, taken) ? here : taken;
+          if (back) { void this.pick(back); this.note = said; }
+        };
         this.tellHost(top.parent);
       }
       this.done = this.done.slice(0, -1);

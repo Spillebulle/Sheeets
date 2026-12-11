@@ -92,8 +92,9 @@ describe("choices", () => {
   it("a choice taken hands on the new version's id and fetches nothing itself", async () => {
     const ids: string[] = [];
     const c = checking({ autosave: fakeAutosave, onversion: (id) => ids.push(id) });   // the take answers "v5"
-    // The next doubt's choices are asked for as after any answer; the version is not.
-    const gets = () => api.gets.filter((p) => !p.endsWith("/choices")).length, before = gets();
+    // The next doubt's choices are asked for as after any answer, and which bars now differ
+    // from the reading (`/feedback`); the version is not.
+    const gets = () => api.gets.filter((p) => !p.endsWith("/choices") && !p.endsWith("/feedback")).length, before = gets();
     await c.take(3);
     expect([ids, c.versionId, gets()]).toEqual([["v5"], "v5", before]);
     expect(c.waiting).toEqual([]);
@@ -131,7 +132,19 @@ describe("choices", () => {
     await c.undo();
     expect(api.puts).toEqual([["/api/pieces/p1", { current_version_id: "v4", previous: "v5" }]]);
     expect([fakeAutosave.backs, ids, c.versionId]).toEqual([["v4"], ["v5", "v4"], "v4"]);
-    expect(api.gets.filter((p) => !p.endsWith("/choices"))).toEqual([]);
+    expect(api.gets.filter((p) => !p.endsWith("/choices") && !p.endsWith("/feedback"))).toEqual([]);
+  });
+
+  it("undoing a choice reads again which bars differ from the reading", async () => {
+    // The owner, 2026-12-11: after undoing "Correct from reading 2" the bar went on
+    // counting as corrected, and "Correct from reading N" was not offered again.
+    // The host does not `follow` a version Checking set itself, so nothing asked.
+    const c = checking();
+    await c.take(3);
+    await c.idle();
+    const before = api.gets.filter((p) => p.endsWith("/feedback")).length;
+    await c.undo();
+    expect(api.gets.filter((p) => p.endsWith("/feedback")).length).toBe(before + 1);
   });
 });
 
@@ -223,6 +236,34 @@ describe("answers", () => {
     expect(takes[0][0]).toBe(1);
     expect(takes[0][4]).toBe("second-reading-bar");
     expect([c.selected, c.correcting]).toEqual([1, { doubt: 1, bar: { part: "P1", measure: 2, upTo: 2 } }]);
+  });
+
+  it("correcting from another doubt's reading leaves both doubts to fix, not handled, and one undo takes it back", async () => {
+    // The owner, 2026-12-11: the doubt whose reading was put in was "marked as handled
+    // with second reading and complete, instead of some pending correction status".
+    const c = checking();
+    await c.pick(byIndex(c, 1));
+    const card = { id: "second-reading-bar", label: "Second reading", doubt: 3, take: true, answer: "taken" as const, svg: "", note: "", differs: 1 };
+    expect(await c.startCorrecting(byIndex(c, 1), card)).toBe(true);
+    await c.idle();
+    expect([byIndex(c, 1).state, byIndex(c, 3).state, c.done.length, c.selected]).toEqual(["wrong", "wrong", 1, 1]);
+    expect(api.puts).toEqual([["/api/versions/v5/doubts/3", { state: "wrong" }], ["/api/versions/v5/doubts/1", { state: "wrong" }]]);
+    // "Done" then settles both (`doneCorrecting`); undo instead goes back to the version before the take
+    await c.undo();
+    expect([c.versionId, c.done.length]).toEqual(["v4", 0]);
+  });
+
+  it("undoing a choice of another doubt's offer on the same bar stays on the doubt shown", async () => {
+    const ds = [doubt(1, { measure: 8 }), doubt(2, { measure: 8, can_take: true, take: "second-engine-bar" }), doubt(3)];
+    const c = new Checking({ api, piece, version: version("v4", ds), autosave: fakeAutosave as unknown as Autosave, onversion: () => {} });
+    await c.pick(c.version.doubts[0]);
+    const card = { id: "second-reading-bar", label: "Second reading", doubt: 2, take: true, answer: "taken" as const, svg: "", note: "", differs: 1 };
+    await c.startCorrecting(c.version.doubts[0], card);
+    await c.idle();
+    await c.undo();
+    c.setVersion(version("v4", ds));
+    await Promise.resolve();
+    expect(c.selected).toBe(1);
   });
 
   it("answers go out in the order they were given", async () => {
