@@ -17827,6 +17827,15 @@ in the owner's library on the test server.
    drawn."). The reading cannot be played, edited or checked. A failed
    drawing is now remembered (`viewer.refused`), so it no longer costs
    14-20 s on every open; the reading itself is still wrong.
+5. **Diamond noteheads are not read consistently** (the owner, 2026-12-11:
+   "Like with triangle heads, diamond heads don't get read consistently").
+   Some printed diamonds come back as ordinary heads. Unlike the triangle,
+   both engines have a diamond class and the editor and drawing already
+   handle it (the head table above), so the question is where the reading
+   loses it: the first engine's detection, `noteheads.as_printed`'s second
+   witness (a diamond is written only where Audiveris or the staff's other
+   notes on that line agree), or a hollow diamond read as a half note. Start
+   with the same parts as item 1 and count printed against written per page.
 
 ## The offline copy out of the way (2026-12-11)
 
