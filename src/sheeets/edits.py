@@ -262,9 +262,15 @@ def frames(part: ET.Element) -> list[Frame]:
     for node in part.iter("staves"):
         now.staves = max(now.staves, _int(node.text, 1) or 1)
     for measure in part.findall("measure"):
-        now = Frame(now.divisions, now.time, dict(now.keys), dict(now.clefs), now.staves,
-                    dict(now.lines))
-        for attributes in measure.findall("attributes"):
+        stated = measure.findall("attributes")
+        if stated or not out:
+            # A bar that states nothing shares the frame of the bar before:
+            # nothing changes a frame once it is made, and a press on the
+            # 1,313-bar stress part counted the frames nine times (4.7 ms
+            # each in Pyodide, 2.4 sharing; 2026-12-11).
+            now = Frame(now.divisions, now.time, dict(now.keys), dict(now.clefs), now.staves,
+                        dict(now.lines))
+        for attributes in stated:
             value = _int(attributes.findtext("divisions"))
             if value and value > 0:
                 now.divisions = value
@@ -1760,6 +1766,21 @@ def with_ids(tree: ET.ElementTree) -> ET.ElementTree:
     return drawn
 
 
+def _as_is(element: ET.Element) -> str:
+    """An element and everything in it written out, the same for two
+    elements only where `ET.tostring` writes them the same (it is a little
+    stricter: an empty text is not no text).  What `model` knows a bar it
+    has gone through before by: `ET.tostring` of the bars of a page took
+    11.6 ms a press in Pyodide on the stress part, this 7 (2026-12-11).  A
+    string and not the tuples, which would be kept for every bar."""
+    return repr(_parts_of(element))
+
+
+def _parts_of(element: ET.Element) -> tuple:
+    return (element.tag, tuple(element.attrib.items()), element.text, element.tail,
+            tuple(map(_parts_of, element)))
+
+
 def model(tree: ET.ElementTree, only: set[str] | None = None, kept: dict | None = None,
           known: dict | None = None) -> list[dict]:
     """Bars as the editor needs them: what each is read under, whether it
@@ -1781,7 +1802,7 @@ def model(tree: ET.ElementTree, only: set[str] | None = None, kept: dict | None 
                 continue
             # (what stands under an octave line is told by the bars before)
             key = None if kept is None or octaves else (
-                p, m, joined.get(m, 0), repr(frame), repr(names), ET.tostring(measure))
+                p, m, joined.get(m, 0), repr(frame), repr(names), _as_is(measure))
             if key is not None and key in kept:
                 out.append(kept[key])
                 continue

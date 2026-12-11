@@ -17942,3 +17942,115 @@ and is kept or is one press); feedback is kept in memory only and is worked
 out again after a restart. A request waiting for a laying-out process holds
 one of the 40 threads FastAPI runs routes in; six devices' offline copies are
 twelve.
+
+## A write's page drawn faster on the device (2026-12-11)
+
+The owner's tablet (0.7.3-beta.1, the measuring run's stress part: one
+percussion staff, 1,313 bars, 1.55 MB) took 567-630 ms from a written note
+to its page measured, 517 in 0.7.1-beta.3, the samples going ~430 / ~670 in
+turn. The main thread's script was ~24 ms; the time was the "draw" worker
+(277-396 ms) and one long frame (341-466 ms) putting the page in.
+
+**Measured off the tablet**: the draw worker's path for the measuring run's
+writes (`write` G4 quarter at the head of bars 0, 1, 2, ... of page 1; two
+writes a round, undone from the app's snaps, so the worker is not asked) in
+node Pyodide 314.0.8 with Verovio 6.4.1's WebAssembly, the device's own
+`boot.py` and bundle, and in CPython, with every stage timed. Medians over 20
+writes, ms (PC; the tablet is slower by about two for Pyodide):
+
+| stage | Pyodide before | after | CPython before | after |
+|---|---|---|---|---|
+| whole press | 314 (worst 496) | 207 (worst 271) | 217 (483) | 148 (341) |
+| `Desk.replay` (the op, the copy, the checks) | 87 | 44 | 61 | 29 |
+| of it `edits.apply` | 35 | 24 | 25 | 17 |
+| the base copied, first write after an undo | 0, worst 158 | 0, worst 26 | | |
+| `edits.model` of the page's bars | 22 | 14 | 13 | 9 |
+| the file made ready for Verovio (`for_verovio`, `five_for_one`, ...) | 49 | 28 | 27 | 15 |
+| Verovio `loadData` / `renderToSVG` | 40 / 26 | the same | 30 / 23 | the same |
+| the next page's first bar (`getPageWithElement`) | 5 (86 calls) | 1 (13) | 2 | 1 |
+| `off_the_page` | 25 | 14 | 14 | 8 |
+| garbage collection | 0, worst 137 | 1, worst 12 | | |
+| `ready_for` after the answer (the worker is busy) | 73 | 24 | 45 | 14 |
+
+ET serialisation was 41 % of the Pyodide profile: the window written out
+for Verovio, then read and written again by `for_verovio`, again by
+`five_for_one`, each bar of the page written out as `model`'s cache key, and
+the page read and written by `off_the_page`.
+
+**Why the samples alternate**, two causes, both on the first write of each
+round (the one after the two undos):
+
+- `Desk.replay` makes an edit on the state's spare copy, made ahead by
+  `ready_for`. An undo is answered from the app's snaps and the worker is not
+  told, so the state written on next has had its spare taken: the whole
+  part was copied while the page waited, 80-230 ms in Pyodide with the
+  collection it set off. Now 12-26 ms (below).
+- **The app could not patch that page in** (`patch.ts`). The first write
+  marks its bar `wider`, and from that bar's line on the engraver breaks the
+  lines again (`Print.page`, `until`): the systems are not the ones on the
+  page shown, `patchOf`'s frame differs and the page is laid out whole (the
+  long frame). The second write's page has the same systems as the first's
+  and is patched (4 bars). Measured by porting `patchOf` to Python over the
+  drawn pages: frame differs on every first write, "4 bars" on every second.
+  The drawing rule is the owner's (a bar written into gets room), so this
+  stays; a patch by systems (systems whose bars all changed put in whole)
+  would take the long frame away and is not built.
+
+**What changed**, every page byte for byte the same:
+
+- `desk.copied` copies each bar with `copy.deepcopy`, the C accelerator's
+  copy: 22-24 ms in Pyodide 3.14 for the part against 78-92 for the Python
+  `_clone` (21 against 47 in CPython). The note of 2026-12-05 that deepcopy
+  was slower in the browser does not hold now.
+- `render._prepared`: the five passes over the file (`repeats_apart`,
+  `for_verovio`, `five_for_one`, `cue_rolls`, `odd_heads`) change one tree,
+  read once and written once. Each pass's question of the file is asked of
+  the file as it came; where an earlier pass could change the answer (a sign
+  for several bars takes notes away; a staff changed with no bar drawn on
+  one line) it is done the old way, a pass at a time (`_prepared_apart`).
+  The string functions stay, as wrappers of the tree ones.
+- `render.off_the_page` changes the page's text where the tree would and
+  writes it as `ET.tostring` does. A Verovio page and ElementTree's writing
+  of it differ only in the root's namespace order and the line end after it
+  (measured line by line on the stress part); anything else ElementTree would
+  write otherwise (another entity, a comment, a `>` or line end inside a
+  value, an empty element written open and shut, a namespace inside) goes to
+  the tree as before. Took the quick way on 27 of 27 pages with a one-line
+  staff (stress part, stress score, three of the owner's parts), each
+  checked against the tree.
+- `edits.model` knows a bar by `repr` of its tag/attributes/text/tail tuple,
+  not `ET.tostring` (11.6 ms a page in Pyodide against 7); a string, because
+  the tuples would be kept 4,000 at a time.
+- `edits.frames` shares one frame among the bars that state nothing (4.7
+  against 2.4 ms in Pyodide; nine calls a press). Nothing changes a frame
+  once it is made (looked for over `src/`).
+- `desk.counted`: a state's `edits.origins`, counted once (eight a press).
+- `desk._reaching` in one walk of the part (16 against 10 ms in Pyodide).
+- `render._following`: the next page's first bar looked for from the end of
+  the file, not from its first bar (13 questions to Verovio, not 86).
+- `boot.ready_for` freezes what is kept (`gc.freeze`) so later collections do
+  not go through a dozen copies of the file.
+
+**Checked**: pages and desk answers (preview and quick, four writes per
+file) of the stress part, the stress score and five of the owner's and the
+backup's readings, both print shapes, with `xmlIdSeed` fixed so the bytes
+compare: 172 files, 0 differ from `apps-merge`. `tools/desk_check.py` on the
+stress part and an owner part: device and server the same. Whole suite
+passes; `tests/test_desk_speed.py` and four tests at the end of
+`test_server_render.py` hold the equivalences.
+
+**The page itself** (page 1 after a write): 366 kB, 3,885 elements (1,772
+`g`, 751 `path`, 552 `use`, 335 `tspan`, 240 `polygon`), 145 kB of it the
+indentation between tags. Without that indentation (outside `<text>`) it
+is 242 kB, and put into Edge with the CPU slowed four times it took 111 ms
+to the next frame against 113 (parse 31 against 37): the elements are the
+cost, not the bytes, so nothing was changed. What would shrink it: fewer
+elements per note (Verovio's `g` for every note, notehead, stem), which is
+Verovio's; or patching more often (above).
+
+**What to measure on the tablet** (the main session): the measuring run's
+`write` on the stress part, "As it is": the "desk there" mark (277-396
+before) and its spread between first and second writes of a round; the
+longest frame should still alternate (whole page / patched), as explained.
+Not done: the first write of a session still parses the 1.5 MB file and
+copies it (the state with no edits is not kept until then).

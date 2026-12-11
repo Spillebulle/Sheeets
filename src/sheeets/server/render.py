@@ -498,10 +498,24 @@ def for_verovio(musicxml: str) -> str:
         too, so that the two are the same to it and stack as the file has
         them, the nearer to the staff first.
     """
-    signed = "<alter" in musicxml or _KEYED.search(musicxml) is not None
-    if not signed and not any(tag in musicxml for tag in ("<multiple-rest", "<metronome", "<measure-repeat")):
+    signed = _signed(musicxml)
+    if not _for_verovio_wanted(musicxml, signed):
         return musicxml
     root = ET.fromstring(musicxml)
+    return ET.tostring(root, encoding="unicode") if _for_verovio(root, signed) else musicxml
+
+
+def _signed(musicxml: str) -> bool:
+    return "<alter" in musicxml or _KEYED.search(musicxml) is not None
+
+
+def _for_verovio_wanted(musicxml: str, signed: bool) -> bool:
+    return signed or any(tag in musicxml for tag in ("<multiple-rest", "<metronome", "<measure-repeat"))
+
+
+def _for_verovio(root: ET.Element, signed: bool) -> bool:
+    """`for_verovio` on the file as a tree; whether anything changed (and
+    nothing is changed where it says not)."""
     changed = signed and signs_heard(root)
     changed = said_repeats(root) or changed
     changed = lines_over_rests(root) or changed
@@ -565,7 +579,7 @@ def for_verovio(musicxml: str) -> str:
             changed = True
             break
         changed = in_order(measure) or changed
-    return ET.tostring(root, encoding="unicode") if changed else musicxml
+    return changed
 
 
 rests_last = for_verovio
@@ -622,6 +636,15 @@ def five_for_one(musicxml: str) -> tuple[str, dict[str, set[int]]]:
     if "<staff-lines>" not in musicxml:
         return musicxml, {}
     root = ET.fromstring(musicxml)
+    found, _changed = _five_for_one(root)
+    return (ET.tostring(root, encoding="unicode"), found) if found else (musicxml, {})
+
+
+def _five_for_one(root: ET.Element) -> tuple[dict[str, set[int]], bool]:
+    """`five_for_one` on the file as a tree: the bars, and whether the tree
+    was changed (which it can be with no bar found, for a bar past the first
+    part's last)."""
+    changed = False
     parts = root.findall("part")
     drawn = parts[0].findall("measure") if parts else []
     found: dict[str, set[int]] = {}
@@ -649,6 +672,7 @@ def five_for_one(musicxml: str) -> tuple[str, dict[str, set[int]]]:
                 held.append(lines)
             if 1 not in held or len(set(held)) == 1:
                 continue
+            changed = True
             # The clef is said again at such a change, and the page prints it
             # no second time inside a line.
             for attributes, mark in same:
@@ -669,7 +693,7 @@ def five_for_one(musicxml: str) -> tuple[str, dict[str, set[int]]]:
                     drawn[at].set("id", name)
                 found.setdefault(name, set()).add(above + staff - 1)
         above += staves
-    return (ET.tostring(root, encoding="unicode"), found) if found else (musicxml, {})
+    return found, changed
 
 
 def _line(path: ET.Element) -> list[float] | None:
@@ -685,6 +709,11 @@ def off_the_page(svg: str, bars: dict[str, set[int]]) -> str:
     outline laid on it (`viewer.page_boxes`)."""
     if not any(f'id="{name}"' in svg for name in bars):
         return svg
+    fast = _off_the_page_as_text(svg, bars)
+    return fast if fast is not None else _off_the_page_as_tree(svg, bars)
+
+
+def _off_the_page_as_tree(svg: str, bars: dict[str, set[int]]) -> str:
     ET.register_namespace("", "http://www.w3.org/2000/svg")
     ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
     root = ET.fromstring(svg)
@@ -722,6 +751,174 @@ def off_the_page(svg: str, bars: dict[str, set[int]]) -> str:
     return ET.tostring(root, encoding="unicode")
 
 
+# `off_the_page` without reading the page into a tree and writing it out
+# again, which was 25 ms of every page the editor drew of a part with a staff
+# on one line, in Pyodide (2026-12-11).  The text is changed where the tree
+# would be, and written as `ET.tostring` writes the tree: Verovio's page and
+# ElementTree's writing of it differ only in where the root names its
+# namespaces and the line end after the root (measured on the pages of the
+# stress part).  Where a page holds anything else ElementTree would write
+# otherwise (an entity other than these three, a comment, a declaration, a
+# `>` or a line end inside a value, an empty element written open and shut,
+# a namespace named again inside), the tree is used as before.
+# (each a pattern of its own, which starts with a letter it can look for:
+# one pattern of them all took 3.9 ms a page, these 2.6)
+_UNSAFE = (re.compile(r"&(?!amp;|lt;|gt;)"), re.compile(r">[^<>]*>"), re.compile(r'="[^"]*[\t\n\r]'))
+_TAG = re.compile(r"<(/?)([A-Za-z][\w:.-]*)([^>]*?)(/?)>")
+_ROOT_ATTR = re.compile(r'\s([^\s=]+)="([^"]*)"')
+_SVG_NS, _XLINK_NS = "http://www.w3.org/2000/svg", "http://www.w3.org/1999/xlink"
+
+
+def _as_written(svg: str) -> str | None:
+    """The page as ElementTree writes it, or None where that cannot be told
+    here."""
+    head = _TAG.match(svg)
+    if (head is None or head.group(2) != "svg" or head.group(1) or head.group(4) or "<!" in svg or "<?" in svg
+            or any(unsafe.search(svg) for unsafe in _UNSAFE) or _open_and_shut(svg) or svg.count("xmlns") != 2 or "xlink:" not in svg[head.end():]):
+        return None
+    attrs = _ROOT_ATTR.findall(head.group(3))
+    if dict(attrs).get("xmlns") != _SVG_NS or dict(attrs).get("xmlns:xlink") != _XLINK_NS:
+        return None
+    rest = "".join(f' {k}="{v}"' for k, v in attrs if k not in ("xmlns", "xmlns:xlink"))
+    return f'<svg xmlns="{_SVG_NS}" xmlns:xlink="{_XLINK_NS}"{rest}>' + svg[head.end():].rstrip()
+
+
+def _open_and_shut(svg: str) -> bool:
+    """Whether an element with nothing in it is written with an end tag of
+    its own (ElementTree writes it shut in one): a start tag and straight
+    after it an end tag.  An end tag after an end tag, or after an element
+    shut in one, is not that."""
+    at = svg.find("></")
+    while at >= 0:
+        if svg[at - 1] != "/" and svg[svg.rfind("<", 0, at) + 1] != "/":
+            return True
+        at = svg.find("></", at + 3)
+    return False
+
+
+def _classes(attrs: str) -> list[str]:
+    found = re.search(r'\sclass="([^"]*)"', attrs)
+    return found.group(1).split() if found else []
+
+
+def _off_the_page_as_text(svg: str, bars: dict[str, set[int]]) -> str | None:
+    """`off_the_page` on the page as text; None where it cannot be done so."""
+    written = _as_written(svg)
+    if written is None:
+        return None
+    svg = written
+    edits: list[tuple[int, int, str]] = []
+    for opened in re.finditer(r'<g\b[^>]*\sid="([^"]+)"[^>]*>', svg):
+        one = bars.get(opened.group(1))
+        if one is None:
+            continue
+        tag = _TAG.match(svg, opened.start())
+        if tag is None or tag.group(4) or "measure" not in _classes(tag.group(3)):
+            continue
+        measure = _element_at(svg, tag)
+        if measure is None:
+            return None
+        ends: list[tuple[float, float]] = []
+        staves = [c for c in measure["children"] if "staff" in c["class"]]
+        for at in one:
+            if at >= len(staves):
+                continue
+            staff = staves[at]
+            paths = sorted(((line[1], c) for c in staff["children"] if c["tag"] == "path"
+                            and (line := _line_of(c)) and line[1] == line[3]), key=lambda p: p[0])
+            if len(paths) != 5:
+                continue
+            ys = [y for y, _ in paths]
+            for k, (_, path) in enumerate(paths):
+                if k != 2:
+                    edits.append((path["start"], path["tail"], ""))
+            edits.append(_set_attribute(svg, staff, "data-span", f"{ys[0]:g} {ys[4]:g}"))
+            ends += [(ys[0], ys[1]), (ys[4], ys[3])]
+        for barline in _descendants(measure):
+            if barline["tag"] != "g" or "barLine" not in barline["class"]:
+                continue
+            for path in _descendants(barline):
+                line = _line_of(path) if path["tag"] == "path" else None
+                if line is None or line[0] != line[2]:
+                    continue
+                for old, new in ends:
+                    for k in (1, 3):
+                        if abs(line[k] - old) < 12:
+                            line[k] = new
+                edits.append(_set_attribute(svg, path, "d", f"M{line[0]:g} {line[1]:g} L{line[2]:g} {line[3]:g}"))
+    if len({(a, b) for a, b, _ in edits}) != len(edits):
+        return None         # one thing changed twice (a barline in a barline): the tree knows the order
+    out, last = [], 0
+    for start, stop, text in sorted(edits):
+        if start < last:
+            return None
+        out += [svg[last:start], text]
+        last = stop
+    return "".join(out) + svg[last:]
+
+
+def _element_at(svg: str, tag: re.Match) -> dict | None:
+    """The element whose tag is `tag`, with everything in it, as dicts:
+    tag, start, end (of the element), tail (the end of the text after it),
+    attrs (the text of its attributes, and where), class, children."""
+    def made(match: re.Match) -> dict:
+        return {"tag": match.group(2).split(":")[-1], "start": match.start(), "open": match,
+                "class": _classes(match.group(3)), "children": []}
+    top = made(tag)
+    if tag.group(4):
+        top["end"] = tag.end()
+    else:
+        held = [top]
+        for found in _TAG.finditer(svg, tag.end()):
+            if found.group(1):
+                if found.group(2).split(":")[-1] != held[-1]["tag"]:
+                    return None
+                held.pop()["end"] = found.end()
+                if not held:
+                    break
+                continue
+            child = made(found)
+            held[-1]["children"].append(child)
+            if found.group(4):
+                child["end"] = found.end()
+            else:
+                held.append(child)
+        if held:
+            return None
+    _tails(svg, top)
+    return top
+
+
+def _tails(svg: str, element: dict) -> None:
+    following = svg.find("<", element["end"])
+    element["tail"] = following if following >= 0 else len(svg)
+    for child in element["children"]:
+        _tails(svg, child)
+
+
+def _descendants(element: dict):
+    yield element
+    for child in element["children"]:
+        yield from _descendants(child)
+
+
+def _line_of(element: dict) -> list[float] | None:
+    found = re.search(r'\sd="([^"]*)"', element["open"].group(3))
+    met = _STAFF_LINE.match(found.group(1).strip()) if found else None
+    return [float(v) for v in met.groups()] if met else None
+
+
+def _set_attribute(svg: str, element: dict, name: str, value: str) -> tuple[int, int, str]:
+    """The change that sets an attribute as ElementTree does: in its place,
+    or after the others."""
+    tag = element["open"]
+    found = re.search(rf'\s{re.escape(name)}="([^"]*)"', tag.group(3))
+    if found:
+        return tag.start(3) + found.start(1), tag.start(3) + found.end(1), value
+    at = tag.start(3) + len(tag.group(3).rstrip())
+    return at, at, f' {name}="{value}"'
+
+
 # The signs that repeat several bars, by how many: the music font's characters
 # for them, dots and all.
 _REPEAT_SIGNS = {2: "E501", 4: "E502"}
@@ -754,6 +951,13 @@ def repeats_apart(musicxml: str, said: frozenset = frozenset()
     if "<measure-repeat" not in musicxml:
         return musicxml, []
     root = ET.fromstring(musicxml)
+    signs = _repeats_apart(root, said)
+    return (ET.tostring(root, encoding="unicode"), signs) if signs else (musicxml, [])
+
+
+def _repeats_apart(root: ET.Element, said: frozenset) -> list[tuple[int, list[str], range]]:
+    """`repeats_apart` on the file as a tree, which is changed only where a
+    sign is found."""
     parts = root.findall("part")
     drawn = parts[0].findall("measure") if parts else []
     signs, above = [], 0
@@ -792,7 +996,7 @@ def repeats_apart(musicxml: str, said: frozenset = frozenset()
                     names.append(drawn[bar].get("id"))
                 signs.append((count, names, range(above, above + staves), (above, at)))
         above += staves
-    return (ET.tostring(root, encoding="unicode"), signs) if signs else (musicxml, [])
+    return signs
 
 
 def _glyph(code: str) -> tuple[str, float]:
@@ -840,9 +1044,20 @@ def cue_rolls(musicxml: str) -> tuple[str, dict[str, int]]:
     how many strokes it has.  Verovio 6.4.1 leaves the strokes off any note
     it draws small, `<cue/>` or `<type size="cue">`: a real part's rolled cue
     in a bar of another player's music came out as plain notes."""
-    if "<cue" not in musicxml or "tremolo" not in musicxml:
+    if not _cue_rolls_wanted(musicxml):
         return musicxml, {}
     root = ET.fromstring(musicxml)
+    found = _cue_rolls(root)
+    return (ET.tostring(root, encoding="unicode"), found) if found else (musicxml, {})
+
+
+def _cue_rolls_wanted(musicxml: str) -> bool:
+    return "<cue" in musicxml and "tremolo" in musicxml
+
+
+def _cue_rolls(root: ET.Element) -> dict[str, int]:
+    """`cue_rolls` on the file as a tree, which is changed only where a
+    note is found."""
     found: dict[str, int] = {}
     for number, note in enumerate(root.iter("note")):
         roll = note.find("notations/ornaments/tremolo")
@@ -854,7 +1069,7 @@ def cue_rolls(musicxml: str) -> tuple[str, dict[str, int]]:
             continue
         note.set("id", note.get("id") or f"cue-roll-{number}")
         found[note.get("id")] = strokes
-    return (ET.tostring(root, encoding="unicode"), found) if found else (musicxml, {})
+    return found
 
 
 def with_cue_rolls(svg: str, rolls: dict[str, int]) -> str:
@@ -917,6 +1132,13 @@ def odd_heads(musicxml: str) -> tuple[str, dict[str, str]]:
     if not _ODD_HEAD.search(musicxml):
         return musicxml, {}
     root = ET.fromstring(musicxml)
+    found = _odd_heads(root)
+    return (ET.tostring(root, encoding="unicode"), found) if found else (musicxml, {})
+
+
+def _odd_heads(root: ET.Element) -> dict[str, str]:
+    """`odd_heads` on the file as a tree, which is changed only where a
+    head is found."""
     found: dict[str, str] = {}
     for number, note in enumerate(root.iter("note")):
         head = note.find("notehead")
@@ -926,7 +1148,7 @@ def odd_heads(musicxml: str) -> tuple[str, dict[str, str]]:
         head.text = "normal"            # its parentheses and filling stay
         note.set("id", note.get("id") or f"odd-head-{number}")
         found[note.get("id")] = shape
-    return (ET.tostring(root, encoding="unicode"), found) if found else (musicxml, {})
+    return found
 
 
 def _triangle(width: float, up: bool, filled: bool) -> str:
@@ -1414,13 +1636,71 @@ def with_rests_on_every_staff(svg: str) -> str:
 _BAR_ID = re.compile(r'<measure\b[^>]*?\bid="(m-\d+-\d+)"')
 
 
-def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
-           ) -> tuple[list[str], frozenset]:
-    """The pages, and the signs for several bars that could not be drawn."""
+def _prepared_apart(musicxml: str, said: frozenset) -> tuple[str, list, dict, dict, dict]:
+    """The file as Verovio is handed it, a pass at a time, each reading the
+    file the one before wrote: what `_prepared` does where it cannot be sure
+    of doing the same in one go."""
     music, signs = repeats_apart(musicxml, said)
     music, one_line = five_for_one(for_verovio(music))
     music, rolls = cue_rolls(music)
     music, odd = odd_heads(music)
+    return music, signs, one_line, rolls, odd
+
+
+def _prepared(musicxml: str, said: frozenset) -> tuple[str, list, dict, dict, dict]:
+    """The file as Verovio is handed it, and what each pass found: the signs
+    for several bars, the bars on one line, the rolled cues and the odd heads.
+
+    The passes read and wrote the file one after another: for every page the
+    editor drew, the file was read three times and written out two or three
+    (in Pyodide 50 to 100 ms of `for_verovio` and 30 to 100 of `five_for_one`
+    on a page of the stress part, 2026-12-11).  Here it is read once, every
+    pass changes the one tree, and it is written once.  Each pass's question
+    of the file (does it hold a multi-bar rest, a staff of other lines, ...)
+    is asked of the file as it came, which is the same answer as of the file
+    the pass before wrote: none of them puts in or takes out what a later one
+    looks for.  The two that can, a sign for several bars taking its bars'
+    notes away and a staff changed with no bar found to draw on one line,
+    are done the old way (`_prepared_apart`)."""
+    signed = _signed(musicxml)
+    wanted = ("<measure-repeat" in musicxml, _for_verovio_wanted(musicxml, signed),
+              "<staff-lines>" in musicxml, _cue_rolls_wanted(musicxml),
+              _ODD_HEAD.search(musicxml) is not None)
+    if not any(wanted):
+        return musicxml, [], {}, {}, {}
+    root = ET.fromstring(musicxml)
+    if wanted[0] and _repeats_apart(root, said):
+        return _prepared_apart(musicxml, said)
+    changed = wanted[1] and _for_verovio(root, signed)
+    one_line, touched = _five_for_one(root) if wanted[2] else ({}, False)
+    if touched and not one_line:
+        return _prepared_apart(musicxml, said)
+    rolls = _cue_rolls(root) if wanted[3] else {}
+    odd = _odd_heads(root) if wanted[4] else {}
+    changed = changed or bool(one_line or rolls or odd)
+    return (ET.tostring(root, encoding="unicode") if changed else musicxml), [], one_line, rolls, odd
+
+
+def _following(made, music: str, most: int) -> str | None:
+    """The first bar of the page after the first `most`, looked for from the
+    end: not every bar of the pages drawn asked about in turn (86 questions
+    a press on the stress part, 10 ms in Pyodide).  Bars come on the pages in
+    order; one inside a multi-bar rest, or of a part after the first, is on
+    no page (0)."""
+    found = None
+    for name in reversed(_BAR_ID.findall(music)):
+        page = made.getPageWithElement(name)
+        if page == most + 1:
+            found = name
+        elif 1 <= page <= most:
+            break
+    return found
+
+
+def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
+           ) -> tuple[list[str], frozenset]:
+    """The pages, and the signs for several bars that could not be drawn."""
+    music, signs, one_line, rolls, odd = _prepared(musicxml, said)
     if not made.loadData(music):
         raise ValueError("The reading could not be drawn.")
 
@@ -1429,8 +1709,7 @@ def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
         drawn = [made.renderToSVG(n) for n in range(1, min(count, most or count) + 1)]
         if most and count > most:
             # A bar inside a multi-bar rest is on no page.
-            following = next((name for name in _BAR_ID.findall(music)
-                              if made.getPageWithElement(name) == most + 1), None)
+            following = _following(made, music, most)
             drawn.append(f'<svg><g id="{following}"/></svg>' if following else made.renderToSVG(most + 1))
         return [circled_heads_full_size(hairpins_after_dynamics(svg)) for svg in drawn]
 
