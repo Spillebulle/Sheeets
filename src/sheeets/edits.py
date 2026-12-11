@@ -1324,6 +1324,73 @@ def _op_time(tree, op) -> Done:
     return Done(f"{beats}/{kind} written at bar {name}", bars, [])
 
 
+def _clef_staff(clef: ET.Element) -> int:
+    return _int(clef.get("number"), 1) or 1
+
+
+def _clef_value(clef: ET.Element) -> tuple[str, int, int]:
+    """A clef as `Frame.clefs` holds it."""
+    return ((clef.findtext("sign") or "G").strip(), _int(clef.findtext("line"), 2) or 2,
+            _int(clef.findtext("clef-octave-change"), 0) or 0)
+
+
+_SOUNDING = ("note", "forward", "backup")
+
+
+def _leading(measure: ET.Element) -> list[ET.Element]:
+    """The bar's `<attributes>` before its first note."""
+    out = []
+    for child in measure:
+        if child.tag in _SOUNDING:
+            break
+        if child.tag == "attributes":
+            out.append(child)
+    return out
+
+
+def _trailing(measure: ET.Element) -> list[ET.Element]:
+    """The bar's `<attributes>` after its last note: where its end is, the
+    next bar begins.  None in a bar with nothing in it."""
+    children = list(measure)
+    last = max((k for k, c in enumerate(children) if c.tag in _SOUNDING), default=None)
+    return [] if last is None else [c for c in children[last + 1:] if c.tag == "attributes"]
+
+
+def _take_clefs(measure: ET.Element, staff: int, holders: list[ET.Element]) -> bool:
+    """Take the staff's clefs out of these `<attributes>` of the bar, and an
+    `<attributes>` left empty with them; whether there was one."""
+    taken = False
+    for holder in holders:
+        mine = [c for c in holder.findall("clef") if _clef_staff(c) == staff]
+        for clef in mine:
+            holder.remove(clef)
+        if mine and not len(holder):
+            measure.remove(holder)
+        taken = taken or bool(mine)
+    return taken
+
+
+def _clef_before(measures: list[ET.Element], index: int, staff: int) -> tuple[str, int, int]:
+    """The staff's clef in force where bar `index` begins (treble where none is stated)."""
+    for k in range(index - 1, -1, -1):
+        for holder in reversed(measures[k].findall("attributes")):
+            for clef in reversed(holder.findall("clef")):
+                if _clef_staff(clef) == staff:
+                    return _clef_value(clef)
+    return ("G", 2, 0)
+
+
+def _next_clef(measures: list[ET.Element], index: int, staff: int
+               ) -> tuple[int, ET.Element, ET.Element] | None:
+    """The staff's first clef from bar `index` on: its bar, itself and its `<attributes>`."""
+    for k in range(index, len(measures)):
+        for holder in measures[k].findall("attributes"):
+            for clef in holder.findall("clef"):
+                if _clef_staff(clef) == staff:
+                    return k, clef, holder
+    return None
+
+
 def _op_clef(tree, op) -> Done:
     part = _part(tree, op.get("part"))
     index = op.get("measure")
@@ -1340,34 +1407,57 @@ def _op_clef(tree, op) -> Done:
     old = (made[index - 1].clefs.get(staff) if index > 0 else None) or \
         made[index].clefs.get(staff) or ("G", 2, 0)
     stated = [c for a in measure.findall("attributes") for c in a.findall("clef")
-              if (_int(c.get("number"), 1) or 1) == staff]
+              if _clef_staff(c) == staff]
     if stated:
         old = made[index].clefs.get(staff) or old
-    attributes = _attributes(measure)
-    for clef in [c for c in attributes.findall("clef") if (_int(c.get("number"), 1) or 1) == staff]:
-        attributes.remove(clef)
-    clef = ET.SubElement(attributes, "clef")
-    if made[index].staves > 1:
-        clef.set("number", str(staff))
-    ET.SubElement(clef, "sign").text = sign
-    if line:
-        ET.SubElement(clef, "line").text = str(line)
-    if shift:
-        ET.SubElement(clef, "clef-octave-change").text = str(shift)
-    _sort_attributes(attributes)
     new = (sign, line or 2, shift)
     bars = [(part.get("id"), index)]
+    # A clef at the head of the bar and one after the last note of the bar
+    # before stand at the same moment (a reading puts the next line's clef
+    # there, where the page shows it in advance): the one written replaces
+    # both, or the page draws the old one beside it (2026-12-11).
+    _take_clefs(measure, staff, _leading(measure))
+    if index > 0 and _take_clefs(measures[index - 1], staff, _trailing(measures[index - 1])):
+        bars.append((part.get("id"), index - 1))
+    # The staff's next clef, as the reading has it.
+    following = _next_clef(measures, index, staff)
+    # The clef already in force is not written again: a change from treble
+    # to treble is no change.  The first bar always states its clef.
+    before = _clef_before(measures, index, staff)
+    if index == 0 or new != before:
+        attributes = _attributes(measure)
+        clef = ET.SubElement(attributes, "clef")
+        if made[index].staves > 1:
+            clef.set("number", str(staff))
+        ET.SubElement(clef, "sign").text = sign
+        if line:
+            ET.SubElement(clef, "line").text = str(line)
+        if shift:
+            ET.SubElement(clef, "clef-octave-change").text = str(shift)
+        _sort_attributes(attributes)
+    # That next clef, where it is the one now in force and was not before
+    # this edit, says nothing any more.  One the reading already
+    # repeated is left: only what the edit touches is changed.
+    gone, stop = None, len(measures)
+    if following is not None:
+        there, node, holder = following
+        # The notes from there on were read under that clef: they stay as
+        # they are even where it goes.
+        stop = max(there, index + 1)
+        was = made[there - 1].clefs.get(staff, ("G", 2, 0)) if there > index else old
+        if _clef_value(node) == new and was != new:
+            holder.remove(node)
+            if not len(holder):
+                measures[there].remove(holder)
+            bars.append((part.get("id"), there))
+            gone = _bar_name(measures[there], there)
     moved = 0
     if op.get("keep", "positions") == "positions":
         # The engine read where each head sits; under the clef the page prints
         # the same heads are other notes.  Up to the staff's next clef.
         delta = top_line(new) - top_line(old)
         to_unpitched, to_pitched = sign == "percussion", old[0] == "percussion"
-        for k in range(index, len(measures)):
-            if k > index and any((_int(c.get("number"), 1) or 1) == staff
-                                 for a in measures[k].findall("attributes")
-                                 for c in a.findall("clef")):
-                break
+        for k in range(index, stop):
             changed = False
             for note in measures[k].findall("note"):
                 if _voice(note)[1] != staff or _is_rest(note):
@@ -1400,7 +1490,10 @@ def _op_clef(tree, op) -> Done:
             if changed and k != index:
                 bars.append((part.get("id"), k))
     name = {"G": "treble", "F": "bass", "C": "C", "percussion": "percussion"}[sign]
-    said = f"a {name} clef written at {_bar_name(measure, index)}"
+    said = (f"a {name} clef written at {_bar_name(measure, index)}" if index == 0 or new != before
+            else f"{_bar_name(measure, index)} left under the {name} clef already in force")
+    if gone:
+        said += f"; the {name} clef at {gone} taken out, as it no longer changes anything"
     if moved:
         said += f"; {_count(moved, 'note')} kept on the lines they are printed on"
     return Done(said, bars, [])

@@ -646,6 +646,119 @@ def test_a_clef_changes_notes_only_as_far_as_the_staffs_next_clef():
     assert spelled(tree, 1)[0][0] == "E2"
 
 
+def clefs(tree, part=0):
+    """Every clef of a part as (bar index, sign, at the end of its bar)."""
+    out = []
+    for k, measure in enumerate(tree.getroot().findall("part")[part].findall("measure")):
+        sounding = False
+        for child in measure:
+            if child.tag in ("note", "forward", "backup"):
+                sounding = True
+            for clef in child.findall("clef") if child.tag == "attributes" else ():
+                later = list(measure)[list(measure).index(child) + 1:]
+                out.append((k, clef.findtext("sign"), sounding and not any(
+                    c.tag in ("note", "forward", "backup") for c in later)))
+    return out
+
+
+BASS_AT_THE_END = "<attributes><clef><sign>F</sign><line>4</line></clef></attributes>"
+
+
+def test_a_clef_written_at_a_line_s_first_bar_replaces_the_one_read_at_the_end_of_the_line_before():
+    """The owner's part, 2026-12-11: the reading put a bass clef after the last
+    rest of the bar before a line (where the page shows the next line's clef
+    in advance).  Treble written at the line's first bar left that bass clef
+    in the file, and the page drew a bass clef and a treble clef on top of
+    each other at the end of the line.  Both stand at the same moment: the
+    one written replaces the one read."""
+    tree = score(FOUR, note("bar", ticks=16), FOUR, FOUR)
+    bar(tree, 1).append(ET.fromstring(BASS_AT_THE_END))
+    done = edits.apply(tree, {"op": "clef", "part": "P1", "measure": 2, "sign": "G"})
+    assert clefs(tree) == [(0, "G", False)]          # treble was in force already
+    assert ("P1", 1) in done.bars and "bar 3" in done.said
+    # The notes were read under the bass clef: they stay on their lines.
+    assert [p for p, _ in spelled(tree, 2)] == ["A5", "B5", "C6", "D6"]
+    assert spelled(tree, 0) == spelled(score(FOUR))
+
+
+def test_a_clef_unlike_the_one_in_force_still_replaces_the_one_read_at_the_end_of_the_bar_before():
+    tree = score(FOUR, note("bar", ticks=16), FOUR)
+    bar(tree, 1).append(ET.fromstring(BASS_AT_THE_END))
+    edits.apply(tree, {"op": "clef", "part": "P1", "measure": 2, "sign": "C"})
+    assert clefs(tree) == [(0, "G", False), (2, "C", False)]
+
+
+def test_writing_the_clef_already_in_force_writes_nothing():
+    """The owner's part, 2026-12-11: treble written at a bar under a treble
+    clef put a change from treble to treble on the page."""
+    tree = score(FOUR, FOUR)
+    done = edits.apply(tree, {"op": "clef", "part": "P1", "measure": 1, "sign": "G"})
+    assert clefs(tree) == [(0, "G", False)]
+    assert spelled(tree, 1) == spelled(score(FOUR)) and "already" in done.said
+    assert bar(tree, 1).find("attributes") is None
+
+
+def test_writing_the_clef_already_in_force_takes_out_a_change_that_now_says_nothing():
+    tree = score(FOUR, FOUR, FOUR)
+    bar(tree, 1).insert(0, ET.fromstring(BASS_AT_THE_END))
+    edits.apply(tree, {"op": "clef", "part": "P1", "measure": 1, "sign": "G"})
+    assert clefs(tree) == [(0, "G", False)]
+    assert [p for p, _ in spelled(tree, 1)] == ["A5", "B5", "C6", "D6"]
+
+
+def test_a_clef_written_before_the_same_clef_takes_out_the_one_that_no_longer_changes_anything():
+    """In the owner's order: treble at the second bar of the line first, then
+    at the first.  The treble at the second bar then follows a treble."""
+    tree = score(FOUR, note("bar", ticks=16), FOUR, FOUR, FOUR)
+    bar(tree, 1).append(ET.fromstring(BASS_AT_THE_END))
+    edits.apply(tree, {"op": "clef", "part": "P1", "measure": 3, "sign": "G"})
+    assert clefs(tree) == [(0, "G", False), (1, "F", True), (3, "G", False)]
+    later = [spelled(tree, k) for k in (3, 4)]
+    done = edits.apply(tree, {"op": "clef", "part": "P1", "measure": 2, "sign": "G"})
+    assert clefs(tree) == [(0, "G", False)]
+    assert ("P1", 3) in done.bars and "bar 4" in done.said
+    assert [p for p, _ in spelled(tree, 2)] == ["A5", "B5", "C6", "D6"]
+    assert [spelled(tree, k) for k in (3, 4)] == later      # already under the treble
+
+
+def test_a_clef_the_reading_repeats_is_left_where_the_edit_does_not_change_its_meaning():
+    """Ingest as is: a treble the reading states under a treble stays,
+    unless the owner's edit is what made it say nothing."""
+    tree = score(FOUR, FOUR, FOUR)
+    bar(tree, 2).insert(0, ET.fromstring(
+        "<attributes><clef><sign>G</sign><line>2</line></clef></attributes>"))
+    edits.apply(tree, {"op": "clef", "part": "P1", "measure": 1, "sign": "G"})
+    assert clefs(tree) == [(0, "G", False), (2, "G", False)]
+
+
+def test_a_clef_in_the_middle_of_the_bar_before_is_not_replaced():
+    tree = score(FOUR, note("C4") * 2 + BASS_AT_THE_END + note("C4") * 2, FOUR)
+    edits.apply(tree, {"op": "clef", "part": "P1", "measure": 2, "sign": "C"})
+    assert clefs(tree) == [(0, "G", False), (1, "F", False), (2, "C", False)]
+
+
+def test_a_clef_written_at_the_first_bar_is_always_stated():
+    tree = score(FOUR, FOUR)
+    edits.apply(tree, {"op": "clef", "part": "P1", "measure": 0, "sign": "G"})
+    assert clefs(tree) == [(0, "G", False)]
+
+
+def test_a_clef_edit_is_undone_by_replaying_the_edits_before_it():
+    """Undo replays the list from the saved version (`server.desk`)."""
+    base = score(FOUR, note("bar", ticks=16), FOUR, FOUR)
+    bar(base, 1).append(ET.fromstring(BASS_AT_THE_END))
+    first = {"op": "clef", "part": "P1", "measure": 3, "sign": "G"}
+    second = {"op": "clef", "part": "P1", "measure": 2, "sign": "G"}
+    one, both = copy.deepcopy(base), copy.deepcopy(base)
+    edits.apply(one, first)
+    for op in (first, second):
+        edits.apply(both, op)
+    undone = copy.deepcopy(base)
+    edits.apply(undone, first)
+    assert ET.tostring(undone.getroot()) == ET.tostring(one.getroot())
+    assert clefs(both) != clefs(one)
+
+
 def test_a_percussion_clef_makes_pitched_notes_unpitched_where_they_sit_and_back():
     tree = score(note("C5") + note("G5") + note("F4") + note("rest"))
     edits.apply(tree, {"op": "clef", "part": "P1", "measure": 0, "sign": "percussion"})

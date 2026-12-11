@@ -18691,3 +18691,45 @@ to be changed, CLAUDE.md):
   the one saved (the server had answered those presses and the device's desk
   had not replayed them) or the time is a queue behind the desk's other work;
   not looked into yet. On the 200-bar part 238 and 806 ms.
+
+## A clef written in the editor replaces the one at the same moment (2026-12-11)
+
+The owner's report, on one of their percussion parts: treble written at the
+first bar of a line left a bass clef drawn at the end of the line before,
+and treble then written at the line's second bar put a change from treble to
+treble on the page.
+
+**What the files held** (the saved versions, read through the API; no piece
+changed). The reading had put the next line's bass clef *after the last rest
+of the bar before the line* (an `<attributes>` with only the clef, after the
+notes), where the page shows it in advance. `edits._op_clef` replaced only a
+clef at the head of the bar it was given, so after treble at the line's first
+bar the file held bass at the end of the bar before and treble at the head of
+the next. Verovio draws both at the end of the line, one over the other. The
+second edit wrote treble under the treble already in force, and the
+reading's own return to treble fifteen bars later (bass to treble when read)
+was by then treble to treble too, drawn as a third clef.
+
+**What it does now** (`_op_clef`, Python only, so the server and the device's
+desk alike):
+- A clef written at a bar takes out the staff's clefs at the head of that bar
+  *and* after the last note of the bar before (`_trailing`: no note, forward or
+  backup after it). A clef in the middle of the bar before is another moment
+  and stays.
+- Where the clef wanted is the one in force once those are out, nothing is
+  written ("bar N left under the treble clef already in force"). The first
+  bar always states its clef.
+- The staff's next clef, where it equals the one now in force and did not
+  before this edit, is taken out and said. One the reading already repeated
+  is left (ingest as is: only what the edit makes say nothing).
+- The notes still move as before (they stay on their lines, from the clef
+  they were read under), and now stop where the next clef was even where that
+  clef goes: those notes were read under it already.
+- Undo is the edit list replayed from the saved version, unchanged.
+
+The owner's three edits replayed on the version before them, old code and
+new: old, bass+treble stacked at the end of bar 536, treble at 537, 538 and
+552; new, no clef from 463 to 557 except the one the page prints, the note in
+bar 542 on the same line as before. The same result in either order the
+owner tried. Tests: `tests/test_edits.py`, the clef tests after
+`test_a_clef_can_be_written_keeping_the_pitches_instead`.
