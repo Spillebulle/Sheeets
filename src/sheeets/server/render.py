@@ -18,12 +18,12 @@ from xml.etree import ElementTree as ET
 import fitz
 from PIL import Image
 
-from .. import edits, staff_text, streams
+from .. import breaks, edits, staff_text, streams
 
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
-LAYOUT = "18"         # 18: a circled cross the width of a black head; 17: triangle and square noteheads drawn as their shapes
+LAYOUT = "20"         # 20: a line start inside a joined rest moved out of it (19: let ring, another branch); 18: a circled cross the width of a black head; 17: triangle and square noteheads drawn as their shapes
 
 
 # ------------------------------------------------------ drawing in processes
@@ -520,6 +520,7 @@ def _for_verovio(root: ET.Element, signed: bool) -> bool:
     changed = said_repeats(root) or changed
     changed = lines_over_rests(root) or changed
     changed = broken_rests(root) or changed
+    changed = breaks.off_rests(root) or changed
     for measure in root.iter("measure"):
         for node in measure.findall("direction"):
             kinds = [kind for kind in node.findall("direction-type")

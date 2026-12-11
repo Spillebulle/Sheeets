@@ -18768,3 +18768,48 @@ What was done:
   this kind costs one tab, not every opening.
 - With both, the piece opens in Check (twice, in one context): five pages
   drawn aside, 21-89 ms each, no mark left behind.
+
+
+## Joined rests and lost line starts (2026-12-11)
+
+The owner, joining empty bars into multi-bar rests in Edit: "everything
+shrinks a lot". The staff did not shrink: measured on every page of the
+replayed session (the 53 edits and 27 joins of the day, through the desk in
+CPython and in the device's Pyodide with Verovio's WebAssembly, at seven page
+shapes and print sizes 75-160 %, and in this branch's UI on a duplicate at
+1440 x 900) the staff stays 720 of 21000 units and the `viewBox` the page
+asked for (`shrinkToFit` adds at most 1.3 %). What shrank were the bars: a
+line start that falls inside a joined rest is lost, since the engraver cannot
+begin a line inside a rest it draws as one, and two or three lines ran
+together, every bar squeezed narrow. The editor keeps the lines of the page
+it was opened on (`desk.laid_out`, `one_page.window_tree`), with `breaks:
+"line"` wherever the part's name stands beside the staff (`Print.page`,
+`named`): nothing then re-breaks a line that holds too much. Play drew the
+same file with the reading's own `<print new-system>` breaks, which the joins
+had put inside the rests too.
+
+Page 1 of the owner's part, lines as file bars (first-last), 10x16 page,
+movements run:
+
+| | editor (line starts kept) | Play (the saved file) |
+|---|---|---|
+| before the joins | 0-5, 6-12, 13-21, 22-24, 25-34, 35-59, 60-77 ... | the same |
+| after, before this change | 0-21 (13 drawn bars), 22-24, 25-34, 35-127 (14: nine rests, five bars) | 0-8, 14-22, 23-34, 35-116 (ten) |
+| after, with it | 0-2, 3-8, 14-21, 22-24, 25-34, 35-49, 64-86, 96-127 | 0-8, 14-23, 24-35, 36-116 |
+
+`breaks.off_rests`, in `render.for_verovio` (so in every drawing, the file
+untouched): a line start inside a multi-bar rest moves to the rest's first bar
+or the bar after it, whichever leaves the two lines it divides nearer (sum of
+squares, in bars drawn, a joined rest being one) the widths they had with that
+rest still single bars; a line left holding one rest and nothing else is
+joined by the line after it (moving each start alone made lines of one rest
+stretched across the page, 64-64 and 74-74 above). Play's lines barely move:
+Verovio's `breaksSmartSb` 0.6 drops a start whose line is short anyway.
+
+Unedited readings: of the owner's 169 pieces (current versions) the pass
+changes the file drawn for two, this one and an imported 11-part score whose
+own breaks stood inside every part's rest at bars 45 and 61; that score's
+lines are the same before and after (Verovio had already started the lines at
+the rests). Cost: 0.03-1.5 ms a whole piece in CPython, 1.0-2.7 ms in node
+Pyodide (a 600-bar part, the 11-part score); the editor's page is a window of
+a few dozen bars. `LAYOUT` 20 (19 is let ring, on another branch).
