@@ -46,7 +46,11 @@ export function saveOrder(order: Order): void {
   try { localStorage.setItem(ORDER_KEY, order); } catch { /* this visit only */ }
 }
 
-export const alphabetical = (a: string, b: string) => a.localeCompare(b, "en-GB", { sensitivity: "base", numeric: true });
+// One collator, not one a comparison: `localeCompare` with options makes its
+// own each call, 121 ms of sorting the library's 171 pieces at 6x slowdown
+// (2026-12-11).  The same order (`library.test.ts`).
+const COLLATOR = new Intl.Collator("en-GB", { sensitivity: "base", numeric: true });
+export const alphabetical = (a: string, b: string) => COLLATOR.compare(a, b);
 
 /** By a detail, pieces without it last; within the same, by title.  A piece
  * whose heading names its part and no instruments ("Percussion 3") goes by

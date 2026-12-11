@@ -17951,3 +17951,66 @@ and is kept or is one press); feedback is kept in memory only and is worked
 out again after a restart. A request waiting for a laying-out process holds
 one of the 40 threads FastAPI runs routes in; six devices' offline copies are
 twelve.
+
+
+## The library drawn faster (2026-12-11)
+
+The tablet's cold start to the library (median of 5, measured by the main
+session): app shown 582 ms, first 24 rows 1,166 ms, all 171 rows 5,517 ms.
+A CPU profile of the rows being made put Lucide's `Icon.svelte` at 162 ms of
+the 213 ms spent on the first 24 (76%), `relative()` at 86 ms over the list,
+and showed the rest of the list waiting on `requestIdleCallback`, which the
+WebView ran only on its 300 ms timeout while idle 2.3 s of 4 s. What changed:
+
+- **Icons.** `vite.config.ts` (`lightIcons`) rewrites each file of
+  `@lucide/svelte/dist/icons/` as it is built (`lib/iconsource.ts`): the svg
+  and its paths go into the icon's own markup, which Svelte parses once per
+  icon and clones, setting only width, height, stroke, stroke-width and class
+  (`LucideIcon.svelte`, `plainIcon`). Any other prop goes to
+  `LucideIcon.svelte` (the same attributes in Lucide's order, worked out once
+  per icon and props and copied), and children, handlers, a style or Lucide's
+  context to Lucide's own component. Same attributes and values as Lucide's,
+  paths identical; only the order of the svg's own attributes differs on the
+  rewritten path (`lucideIcon.test.ts`, which also holds every icon file of
+  the installed Lucide to the rewrite, so a Lucide of another shape fails a
+  test instead of quietly going slow). Tried first and dropped: the markup as
+  a string through `{@html}` (parsing was 0.36 ms an icon at 6x slowdown).
+- **Formatters and the collator** made once (`time.ts`, `library.ts`
+  `alphabetical`): `toLocaleDateString` and `localeCompare` with options make
+  one per call. The sort was 121 ms at 6x. Same text and order (tests).
+- **Rows**: a window's height of rows first (`innerHeight / 64`, 20 on the
+  tablet upright, where 14 are seen), then after each frame as many as fit in
+  70 ms of script a task (4 at a time, `flushSync`). No idle callbacks.
+- **Boot**: `lib/early.ts` asks pieces, formats and set lists as soon as the
+  copy is up, beside `/api/setup`, when a token is saved and the app opens on
+  the library; the library takes the answers once (20 s at most). Through
+  `way.fetch`, not `api`: a refused token there signs nobody out (the library
+  asks again and that does). Formats and set lists are asked together. The
+  library's load had come to read `formats` inside its effect, which loaded
+  the whole list a second time when they arrived: `untrack`.
+- **Not done: mounting before `startCopy()`.** In the app every request goes
+  through the copy once it is up; one sent before would miss the pieces and
+  edits said with no network. In a browser it returns at once anyway.
+
+Measured on this PC (Edge, Playwright, 171 invented pieces, 800 x 1280,
+before and after runs interleaved, median of 5), navigation to the first rows
+and to all of them:
+
+| | first rows | all rows | between |
+|---|---|---|---|
+| before, 6x CPU slowdown | 1,636 ms | 4,305 ms | 2,669 ms |
+| after, 6x | 973 ms | 2,742 ms | 1,778 ms |
+| before, no slowdown | 328 ms | 790 ms | 463 ms |
+| after, no slowdown | 242 ms | 502 ms | 243 ms |
+
+At 6x a growing task is 70-88 ms of script and the frame after it 80-100 ms,
+about half of that the desktop repainting the visible list (desktop scrolling
+here is not composited; the tablet's is). The longest task after the first
+rows, 170-250 ms at 6x, is the relayout of the whole page when Archivo
+arrives (requested at the first layout, 3,309 objects): it was there before,
+elsewhere in the timeline. `content-visibility: auto` on the rows took the
+frames from about 85 to 30 ms at 6x and was left out: until a row is drawn
+its height is a guess, so the scroll bar and where `scrollIntoView` puts a
+newly copied piece would differ from now. Rows are
+still about 0.35 ms each on this PC, mostly Svelte making the row itself.
+Not yet measured on the tablet.

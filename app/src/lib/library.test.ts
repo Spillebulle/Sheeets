@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { accepts, arrange, doubtsLine, fileName, listed, matches, pickOrder, source, type VersionRow } from "./library";
+import { accepts, alphabetical, arrange, doubtsLine, fileName, listed, matches, pickOrder, source, type VersionRow } from "./library";
 import type { Piece } from "./types";
+
+describe("the collator kept", () => {
+  it("compares as localeCompare did, case, accents, numbers and all", () => {
+    const words = ["Amber March No. 2", "amber march no. 10", "Ämber", "amber", "Zebra", "zebra", "Étude", "etude", "No. 9", "No. 10",
+      "Percussion 3", "percussion 12", "", " ", "Ø", "o", "Œuvre", "oeuvre", "ß", "ss", "1", "01", "a-b", "a b", "ab"];
+    for (const a of words) for (const b of words)
+      expect(Math.sign(alphabetical(a, b))).toBe(Math.sign(a.localeCompare(b, "en-GB", { sensitivity: "base", numeric: true })));
+  });
+});
 
 const piece = (title: string, created: number, more: Partial<Piece> = {}): Piece => ({
   id: title, title, created, current_version_id: "v", job: null,

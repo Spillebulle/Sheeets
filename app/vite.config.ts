@@ -1,7 +1,9 @@
 import { mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
+import { lightIconSource } from "./src/lib/iconsource.ts";
 
 const OUT = "../src/sheeets/server/web";
 
@@ -31,9 +33,45 @@ function mapsAside(): Plugin {
   };
 }
 
+// Lucide's icons made cheaply: its own `Icon.svelte` was 76% of the time the
+// tablet took to make the library's first rows (2026-12-11).  Each icon file
+// in `@lucide/svelte/dist/icons/` is rewritten to carry its svg in its own
+// markup (`src/lib/iconsource.ts`), and its `../Icon.svelte`, used for props
+// that markup cannot say, is pointed at our `src/lib/LucideIcon.svelte`, which
+// uses Lucide's own where it must.  In the build, under the tests and in the
+// development server's prebundling of Lucide alike (`optimizeDeps`, which
+// runs plugins of its own; `order: "pre"` to come before Svelte's compiling).
+const LIGHT_ICON = fileURLToPath(new URL("./src/lib/LucideIcon.svelte", import.meta.url));
+const ICON_FILE = /[\\/]@lucide[\\/]svelte[\\/]dist[\\/]icons[\\/][^\\/]+$/;
+const lightIconHooks = {
+  name: "sheeets-light-icons",
+  resolveId: {
+    order: "pre" as const,
+    handler(source: string, importer: string | undefined) {
+      if (source === "../Icon.svelte" && importer && ICON_FILE.test(importer.split("?")[0])) return LIGHT_ICON;
+      return null;
+    },
+  },
+  transform: {
+    order: "pre" as const,
+    handler(code: string, id: string) {
+      const file = id.split("?")[0];
+      if (!file.endsWith(".svelte") || !ICON_FILE.test(file)) return null;
+      return lightIconSource(code);
+    },
+  },
+};
+function lightIcons(): Plugin {
+  return {
+    ...lightIconHooks,
+    enforce: "pre",
+    config: () => ({ optimizeDeps: { rolldownOptions: { plugins: [lightIconHooks] } } }),
+  };
+}
+
 // The build lands inside the Python package, which serves it at `/`.
 export default defineConfig({
-  plugins: [svelte(), mapsAside()],
+  plugins: [lightIcons(), svelte(), mapsAside()],
   base: "./",
   build: { outDir: OUT, emptyOutDir: true, sourcemap: "hidden" },
   server: { proxy: { "/api": "http://localhost:8765" } },
