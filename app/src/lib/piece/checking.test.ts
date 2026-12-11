@@ -29,10 +29,16 @@ function fakeApi() {
   const api = {
     gets: [] as string[], puts: [] as [string, unknown][], posts: [] as string[], dels: [] as string[],
     hold: null as Promise<void> | null,         // the next PUT waits for this
+    late: new Map<string, Promise<void>>(),     // a GET of these choices waits for its promise
+    cards: new Map<string, unknown[]>(),        // the choices a path answers (none otherwise)
     current: null as string | null,             // the piece's current version, where another device moved it
     async get<T>(path: string): Promise<T> {
       api.gets.push(path);
-      if (path.endsWith("/choices")) return { index: Number(path.split("/").at(-2)), choices: [], scan: null } as T;
+      if (path.endsWith("/choices")) {
+        const late = api.late.get(path);
+        if (late) await late;
+        return { index: Number(path.split("/").at(-2)), choices: api.cards.get(path) ?? [], scan: null } as T;
+      }
       if (path.endsWith("/feedback")) return feedback as T;
       return version(path.split("/").at(-1)!) as T;
     },
@@ -264,6 +270,26 @@ describe("answers", () => {
     c.setVersion(version("v4", ds));
     await Promise.resolve();
     expect(c.selected).toBe(1);
+  });
+
+  it("choices asked of a version left since are asked again of the one shown, not shown", async () => {
+    // The owner, 2026-12-11: after undoing "Correct from reading 2" the bar offered no reading
+    // to correct from. The take's version (where the bar is the other reading, so nothing
+    // differs) answered last, and its choices were shown on the version undone to.
+    const c = checking();
+    await c.pick(byIndex(c, 1));
+    const card = { id: "second-reading-bar", label: "Second reading", doubt: 1, take: true, answer: "taken" as const, svg: "", note: "", differs: 1 };
+    api.cards.set("/api/versions/v4/doubts/1/choices", [card]);
+    let release!: () => void;
+    api.late.set("/api/versions/v5/doubts/1/choices", new Promise((r) => { release = r; }));
+    await c.startCorrecting(byIndex(c, 1), card);
+    await c.idle();
+    c.follow("v5");                     // the host hands the take's version on: its choices are asked for
+    c.follow("v4");                     // ...and the take is undone before they come
+    release();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(c.look?.choices.map((x) => x.id)).toEqual(["second-reading-bar"]);
   });
 
   it("answers go out in the order they were given", async () => {

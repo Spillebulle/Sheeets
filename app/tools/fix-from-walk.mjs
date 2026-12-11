@@ -69,17 +69,29 @@ try {
   await page.waitForTimeout(1500);
   await where("reading is wrong");
   const from = page.locator(`[data-fix]:not([data-fix="file"])`).first();
+  const before = (await api("GET", `/api/pieces/${dup.id}`)).current_version_id;
   await from.click();
-  await page.waitForTimeout(4000);
+  const settled = async (test) => { for (let i = 0; i < 60; i++) { if (await test()) return; await page.waitForTimeout(500); } throw new Error("never settled"); };
+  await settled(async () => (await api("GET", `/api/pieces/${dup.id}`)).current_version_id !== before && await page.locator(".edit-strip").count() > 0);
+  await page.waitForTimeout(1500);
   await where("correct from reading N");
   if (rest.includes("--undo")) {
     // Check's own undo (the button in its strip), as the owner did: not the editor's
-    const undo = page.locator("[data-undo], button[aria-label*='Undo' i]").first();
-    if (await undo.count()) await undo.click(); else await page.keyboard.press("z");
-    await page.waitForTimeout(3000);
+    await settled(async () => await page.locator("button", { hasText: /^\s*Undo\s*$/ }).first().isEnabled());
+    await page.locator("button", { hasText: /^\s*Undo\s*$/ }).first().click();
+    await settled(async () => (await api("GET", `/api/pieces/${dup.id}`)).current_version_id === before);
+    await page.waitForTimeout(2000);
     await where("undo");
-    const done = page.locator("button:has-text('Done')").first();
-    if (await done.count()) { await done.click(); await page.waitForTimeout(2500); await where("after leaving correcting"); }
+    // Stop correcting, as the owner would after an undo, then "Reading is wrong" again: is the offer back?
+    await page.locator("button", { hasText: "Stop correcting" }).first().click();
+    await page.waitForTimeout(2500);
+    await where("stopped correcting");
+    const wrong = page.locator(`[data-bar-doubt="${doubt}"] [data-answer="wrong"]`);
+    if ((await wrong.getAttribute("aria-pressed")) !== "true") await wrong.click();
+    await page.waitForTimeout(1500);
+    await where("reading is wrong again");
+    const fb = await api("GET", `/api/pieces/${dup.id}/feedback`);
+    console.log("server's changes now:", JSON.stringify((fb.changes ?? []).map((c) => `${c.part}:${c.old}->${c.new}`)), "for", fb.version_id);
   }
 } finally {
   await browser.close();

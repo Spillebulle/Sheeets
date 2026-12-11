@@ -52,6 +52,9 @@ export const UNDO_WAITS = "Undo waits until what is not sent yet has been saved.
 
 const whereOf = (d: Doubt): string => (d.number ? `Bar ${d.number}` : d.page ? `Page ${d.page}` : "The whole piece");
 
+/** A doubt's choices, with the version they were asked of. */
+type Asked = Look & { asked?: string };
+
 export class Checking {
   /** The version answers and remarks go to: set at once by a choice, or by `follow`. */
   versionId = $state("");
@@ -80,7 +83,7 @@ export class Checking {
   private piece: Piece;
   private autosave: Deps["autosave"];
   private tellHost: Deps["onversion"];
-  private looks = new Map<number, Promise<Look>>();
+  private looks = new Map<number, Promise<Asked>>();
   /** Doubts taken here and not yet in the version shown. */
   private taking: Doubt[] = [];
   /** Answers given here and not yet sent: kept over a version row that lands meanwhile. */
@@ -202,20 +205,31 @@ export class Checking {
     this.look = null;
   }
 
-  private async showLook(d: Doubt): Promise<void> {
-    const asked = this.lookOf(d).catch(() => ({ index: d.index, choices: [], scan: null }) as Look);
+  private async showLook(d: Doubt, again = 2): Promise<void> {
+    const promise = this.lookOf(d);
+    const asked = promise.catch(() => ({ index: d.index, choices: [], scan: null }) as Asked);
     const ahead = this.order.slice(this.order.findIndex((x) => x.index === d.index) + 1).filter(toAnswer).slice(0, 3);
     void asked.then(async () => { for (const next of ahead) await this.lookOf(next).catch(() => {}); });
     const found = await asked;
-    if (this.selected === d.index && !this.closed) this.look = found;
+    if (this.selected !== d.index || this.closed) return;
+    // Asked of a version left since (a take undone while its choices were on
+    // their way): they are that version's, and are asked again of this one.
+    // (After an undo the bar offered no reading to correct from: the take's
+    // version, where the bar is the other reading, answered last.)
+    if (found.asked && found.asked !== this.versionId) {
+      if (this.looks.get(d.index) === promise) this.looks.delete(d.index);
+      if (again > 0) void this.showLook(d, again - 1);
+      return;
+    }
+    this.look = found;
   }
 
-  private lookOf(d: Doubt): Promise<Look> {
+  private lookOf(d: Doubt): Promise<Asked> {
     let found = this.looks.get(d.index);
     if (!found) {
       // A bar just changed is drawn from the version that is being made.
       found = (this.taking.some((t) => sameBar(t, d)) ? this.answers.idle() : Promise.resolve())
-        .then(() => this.api.get<Look>(`/api/versions/${this.versionId}/doubts/${d.index}/choices`));
+        .then(async () => { const at = this.versionId; return { ...(await this.api.get<Look>(`/api/versions/${at}/doubts/${d.index}/choices`)), asked: at }; });
       this.looks.set(d.index, found);
       found.catch(() => this.looks.delete(d.index));
     }
