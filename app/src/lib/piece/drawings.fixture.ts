@@ -21,6 +21,8 @@ export type Written = {
   eighths?: number[];
   /** Bars whose first note is a step higher. */
   higher?: number[];
+  /** Bars whose first note is an octave and more lower, under the staff. */
+  lower?: number[];
 };
 
 export function musicxml(bars: number, lines: number[], written: Written = {}): string {
@@ -32,7 +34,7 @@ export function musicxml(bars: number, lines: number[], written: Written = {}): 
     const eighths = written.eighths?.includes(m), notes = eighths ? 8 : 4;
     for (let k = 0; k < notes; k++) {
       const step = (m + k + (k === 0 && written.higher?.includes(m) ? 1 : 0)) % 7;
-      out += `<note id="n-0-${m}-${k}"><pitch><step>${STEPS[step]}</step><octave>5</octave></pitch><duration>${8 / notes}</duration><type>${eighths ? "eighth" : "quarter"}</type></note>`;
+      out += `<note id="n-0-${m}-${k}"><pitch><step>${STEPS[step]}</step><octave>${k === 0 && written.lower?.includes(m) ? 3 : 5}</octave></pitch><duration>${8 / notes}</duration><type>${eighths ? "eighth" : "quarter"}</type></note>`;
     }
     out += `</measure>`;
   }
@@ -53,11 +55,16 @@ export type Engraver = {
 };
 
 let seed = 0;
-export async function engraver(): Promise<Engraver> {
+/** A page in the shape of the device's screen, as the desk draws it there
+ *  (`viewer.FILLED`, `s2100x3350`): its lines spread over its height. */
+export const SCREEN = { pageHeight: 3350, justifyVertically: true };
+
+export async function engraver(page: Record<string, unknown> = {}): Promise<Engraver> {
   const module = await createVerovioModule();
   module.cwrap("enableLog", null, ["number"])(1);              // errors only, as the desk's worker
   const made = new VerovioToolkit(module);
   const draw = (music: string, options: Record<string, unknown>) => {
+    options = { ...page, ...options };
     made.resetOptions();
     // (a seed of its own for every drawing, as every drawing of the desk is named afresh)
     made.setOptions({ ...OPTIONS, ...options, xmlIdSeed: ++seed } as Parameters<VerovioToolkit["setOptions"]>[0]);

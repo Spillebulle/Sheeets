@@ -151,6 +151,72 @@ export function compared(svg: string, id: string): string {
     .replace(/class="((?:system|page)MilestoneEnd) [^"]*"/g, 'class="$1"');
 }
 
+/** Where every y a piece of a drawing holds is read and moved by `dy`: the
+ *  attributes that hold one, and those that hold none.  An attribute in
+ *  neither list, a `<g>` or `<svg>` moved as a whole (`transform`), or a
+ *  path drawn in a way not read here, and the piece is not moved
+ *  (`shifted` is null): Verovio 6.4.1 writes staff lines, stems and bar
+ *  lines as `M x y L x y` paths, glyphs as `<use transform="translate(x, y)
+ *  scale(a, b)">`, text at `x`/`y` and the hidden placeholders as ellipses. */
+const YS = new Set(["y", "cy", "y1", "y2"]);
+const NO_Y = new Set(["class", "id", "xlink:href", "href", "x", "cx", "x1", "x2", "dx", "dy", "rx", "ry", "width", "height",
+  "stroke-width", "stroke", "fill", "color", "font-size", "font-family", "font-style", "font-weight", "text-anchor",
+  "stroke-linecap", "stroke-linejoin", "stroke-dasharray", "stroke-opacity", "fill-opacity", "opacity", "visibility",
+  "xml:space", "data-n", "lang", "xml:lang"]);
+const NUMBER = /^-?(?:\d+\.?\d*|\.\d+)$/;
+
+/** A number moved by `dy`, written with as many decimals as it had. */
+function plus(v: string, dy: number): string {
+  const dot = v.indexOf("."), decimals = dot < 0 ? 0 : v.length - dot - 1;
+  const r = (Number(v) + dy).toFixed(decimals);
+  return r === "-0" ? "0" : r.replace(/^-(0\.?0*)$/, "$1");
+}
+
+/** A path's `d` with every absolute y moved; null where it is not read. */
+function pathMoved(d: string, dy: number): string | null {
+  let cmd = "", k = 0, first = true, bad = false;
+  const out = d.replace(/[A-Za-z]|-?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g, (t) => {
+    if (/[A-Za-z]/.test(t)) {
+      if (!"MLCSQTHVZmlcsqthvz".includes(t)) bad = true;
+      first = cmd === ""; cmd = t; k = 0; return t;
+    }
+    if (/[eE]/.test(t) || !cmd) { bad = true; return t; }
+    const at = k++;
+    // (a path's first `m` moves to where it says; every other small letter is from where the pen is)
+    const y = "MLCSQT".includes(cmd) ? at % 2 === 1 : cmd === "V" ? true : cmd === "m" && first ? at === 1 : false;
+    return y ? plus(t, dy) : t;
+  });
+  return bad ? null : out;
+}
+
+export function shifted(text: string, dy: number): string | null {
+  if (!dy) return text;
+  let bad = false;
+  const out = text.replace(/<([a-zA-Z][\w:-]*)(\s[^>]*?)?(\/?)>/g, (all, tag: string, attrs: string | undefined) => {
+    if (bad || !attrs) return all;
+    const names = [...attrs.matchAll(/\s([\w:-]+)="/g)].map((m) => m[1]);
+    // (a glyph is placed by its own translate: a translate on anything that holds places of its own, or on a group, moves them twice)
+    if (names.includes("transform") && (tag === "g" || tag === "svg" || names.some((n) => n === "d" || n === "points" || YS.has(n) || n === "x" || n === "cx"))) { bad = true; return all; }
+    const moved = attrs.replace(/(\s)([\w:-]+)="([^"]*)"/g, (one, sp: string, name: string, v: string) => {
+      if (NO_Y.has(name)) return one;
+      let w: string | null = null;
+      if (YS.has(name)) w = NUMBER.test(v) ? plus(v, dy) : null;
+      else if (name === "d") w = pathMoved(v, dy);
+      else if (name === "points") {
+        const n = v.trim().split(/[\s,]+/);
+        w = n.length % 2 || !n.every((t) => NUMBER.test(t)) ? null : v.replace(/-?(?:\d*\.\d+|\d+\.?)/g, ((k) => (t: string) => (k++ % 2 ? plus(t, dy) : t))(0));
+      } else if (name === "transform") {
+        const m = /^translate\((-?[\d.]+)(,\s*|\s+)(-?[\d.]+)\)(\s+scale\([-\d., ]+\))?$/.exec(v);
+        w = m && NUMBER.test(m[3]) ? `translate(${m[1]}${m[2]}${plus(m[3], dy)})${m[4] ?? ""}` : null;
+      }
+      if (w === null) bad = true;
+      return w === null ? one : `${sp}${name}="${w}"`;
+    });
+    return `<${tag}${moved}${all.endsWith("/>") ? "/" : ""}>`;
+  });
+  return bad ? null : out;
+}
+
 /** What to put in to make the drawing `was` into `now`: the bars that
  *  changed, by id, and the glyphs `was` lacks, all as `now` draws them and
  *  named as `was` names its glyphs; null where the page is laid out whole. */
@@ -162,6 +228,13 @@ export type Patch = {
   systems?: { from: number; to: number; count: number; text: string }[];
   /** How many systems the drawing had: a patch by systems is for that drawing only. */
   had?: number;
+  /** Systems kept that the new drawing draws lower by `by` units (higher where
+   *  it is less than 0), counting from 0 in the old drawing: moved as they
+   *  are (`putin.ts`), not put in again; `head`, where what stands in it
+   *  before its first bar is drawn otherwise (the hidden placeholders where a
+   *  line was given: a write's page gives none from the line written into
+   *  on), as the new drawing draws it.  Only on a patch by systems. */
+  moved?: { system: number; by: number; head?: string }[];
 };
 
 export function patchOf(was: string, now: string): Patch | null {
@@ -208,6 +281,46 @@ const barsOf = (piece: string) => [...piece.matchAll(/\u0000([^\u0000]+)\u0000/g
 
 const elements = (text: string) => (text.match(/<[a-zA-Z]/g) ?? []).length;
 
+/** Where the first line of a bar's staff begins. */
+const lineAt = (bar: string | undefined) => (bar ? /<path d="M(-?\d+) (-?\d+) L/.exec(bar) : null);
+
+/** How far a system of the old drawing (its piece of the frame, `old`) was
+ *  moved down to be drawn as `now`, but for its bars: 0 where it was not,
+ *  null where it is not drawn alike.  A write that gives its bar room makes
+ *  that line taller or shorter, and on a page whose lines are spread over
+ *  its height (the device's own, `justifyVertically`) every other system then
+ *  moves by a few units, each by its own: on the 200-bar part every one, and
+ *  the page was laid out whole (NOTES.md, "Systems that only moved, kept and
+ *  moved").  Measured from the first line of its first bar: the same bar
+ *  must begin it, at the same x, and the rest of the piece must be the old
+ *  one moved by as much. */
+function movedBy(old: string, now: string, was: Map<string, string>, is: Map<string, string>): Alike | null {
+  // (measured even where the pieces are the same, as a system's piece of the frame may hold no place at
+  // all; where it cannot be, the same pieces are drawn alike and their bars, if they moved, put in)
+  const otherwise = old === now ? { by: 0, head: false } : null;
+  const p = headOf(old), q = headOf(now);
+  if (!p || !q || p.first !== q.first || p.open !== q.open) return otherwise;
+  const a = lineAt(was.get(p.first)), b = lineAt(is.get(p.first));
+  if (!a || !b || a[1] !== b[1]) return otherwise;
+  const by = Number(b[2]) - Number(a[2]);
+  if (shifted(p.rest, by) !== q.rest) return otherwise;
+  const head = shifted(p.head, by) !== q.head;
+  return head && !whole(q.head) ? null : { by, head };
+}
+
+/** How a system of the new drawing is drawn like one of the old: moved by
+ *  `by`, and with another head (what stands in it before its first bar). */
+type Alike = { by: number; head: boolean };
+
+/** A system's piece cut at its first bar: its opening tag, what stands
+ *  before the first bar (the head: the hidden placeholders where a line or
+ *  page was given, and the part's name), that bar's name, and the rest. */
+function headOf(piece: string): { open: string; head: string; first: string; rest: string } | null {
+  const close = piece.indexOf(">") + 1, mark = /\u0000([^\u0000]+)\u0000/.exec(piece);
+  if (!close || !mark) return null;
+  return { open: piece.slice(0, close), head: piece.slice(close, mark.index), first: mark[1], rest: piece.slice(mark.index) };
+}
+
 /** Where a write broke the lines again (a bar written into is given room,
  *  and the engraver breaks the lines from that bar's line on): what is
  *  round the systems the same, systems drawn alike but for their bars kept
@@ -221,7 +334,15 @@ function bySystems(x: Split, y: Split, now: string, a: string, b: string, glyphs
   const was = new Map(x.bars.map((bar) => [bar.id, bar.text])), is = new Map(y.bars.map((bar) => [bar.id, bar.text]));
   if (was.size !== x.bars.length || is.size !== y.bars.length) return null;
   const n = fx.systems.length, m = fy.systems.length;
-  const same = (k: number, j: number) => fx.systems[k] === fy.systems[j];
+  // How system k of the old drawing is drawn as system j of the new but for
+  // its bars (moved, another head), null where it is not (asked once a pair).
+  const asked = new Map<number, Alike | null>();
+  const alike = (k: number, j: number): Alike | null => {
+    const key = k * 4096 + j;
+    if (!asked.has(key)) asked.set(key, movedBy(fx.systems[k], fy.systems[j], was, is));
+    return asked.get(key)!;
+  };
+  const same = (k: number, j: number) => alike(k, j) !== null;
   let lead = 0, trail = 0;
   while (lead < Math.min(n, m) && same(lead, lead)) lead++;
   while (trail < Math.min(n, m) - lead && same(n - 1 - trail, m - 1 - trail)) trail++;
@@ -236,7 +357,7 @@ function bySystems(x: Split, y: Split, now: string, a: string, b: string, glyphs
     }
   } else runs.push({ from: lead, to: n - trail, at: lead, count: m - trail - lead });
   for (let k = 0; k < trail; k++) pairs.push([n - trail + k, m - trail + k]);
-  if (!runs.length) return null;                               // drawn alike throughout: for the bars to say
+  if (!runs.length && pairs.every(([k, j]) => { const s = alike(k, j)!; return !s.by && !s.head; })) return null;   // drawn alike throughout: for the bars to say
   const size = (piece: string) => elements(piece) + barsOf(piece).reduce((sum, id) => sum + elements(is.get(id)!), 0);
   const put = runs.reduce((sum, r) => sum + fy.systems.slice(r.at, r.at + r.count).reduce((t, piece) => t + size(piece), 0), 0);
   const all = elements(fy.head) + elements(fy.tail) + fy.systems.reduce((t, piece) => t + size(piece), 0);
@@ -245,16 +366,24 @@ function bySystems(x: Split, y: Split, now: string, a: string, b: string, glyphs
   if (!runs.every((r) => fy.systems.slice(r.at, r.at + r.count).every(whole) && fx.systems.slice(r.from, r.to).every(whole))) return null;
   const raw = splitSystems(now);
   if (!raw || raw.systems.length !== m) return null;
-  const changed: Patch["bars"] = [];
-  for (const [, j] of pairs) {
-    const which = barsOf(fy.systems[j]).flatMap((id, i) => (was.get(id) === is.get(id) ? [] : [i]));
+  const changed: Patch["bars"] = [], moved: NonNullable<Patch["moved"]> = [];
+  for (const [k, j] of pairs) {
+    const { by, head } = alike(k, j)!;
+    if (by || head) {
+      const opened = raw.systems[j].indexOf(">") + 1;
+      BAR.lastIndex = opened;
+      const bar = BAR.exec(raw.systems[j]);
+      if (!bar) return null;
+      moved.push({ system: k, by, ...(head ? { head: raw.systems[j].slice(opened, bar.index).replaceAll(b, a) } : {}) });
+    }
+    const which = barsOf(fy.systems[j]).flatMap((id, i) => ((by ? shifted(was.get(id)!, by) : was.get(id)) === is.get(id) ? [] : [i]));
     if (!which.length) continue;
     const drawn = splitBars(raw.systems[j]);
     if (!drawn || drawn.bars.length !== barsOf(fy.systems[j]).length) return null;
     for (const i of which) changed.push({ id: drawn.bars[i].id, text: drawn.bars[i].text.replaceAll(b, a) });
   }
   return {
-    bars: changed, glyphs, had: n,
+    bars: changed, glyphs, had: n, ...(moved.length ? { moved } : {}),
     systems: runs.map((r) => ({ from: r.from, to: r.to, count: r.count, text: raw.systems.slice(r.at, r.at + r.count).join("").replaceAll(b, a) })),
   };
 }
