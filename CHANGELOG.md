@@ -4,6 +4,15 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.7.8
+
+- In Edit, a text with a dashed line after it, such as "poco accel." or "molto rall.", can be pressed and is selected, also on its dashes. Taking it out takes its line with it, "Line…" moves where the line ends or takes only the line out, and "Add a line…" draws one after any text.
+- In Edit, a selected bar lists what is written over and under it: texts, a line begun in an earlier bar, dynamics, hairpins, octave and pedal lines, chord symbols, segno and coda. Press one to select it; W and Shift+W step through them.
+- In Edit, pressing a bar under a tempo with a metronome mark selects the bar, not the tempo.
+- Bars kept on the line before (Shift+Enter) at the top of a page were drawn on both pages in Edit. Fixed; the piece itself was never changed.
+- Joining empty bars into a multi-bar rest splits it where a printed part does: at a change of time, key or clef, after a double or final barline, at repeats, endings, rehearsal marks, tempo and other text.
+- The server has to be updated to this release too.
+
 ## 0.7.7
 
 - In Edit, the clef list shows each clef's sign beside its name, the octave clefs with their 8. Where the browser cannot draw in a list (Firefox, the Linux app), the names alone.
