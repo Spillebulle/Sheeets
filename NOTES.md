@@ -18301,3 +18301,113 @@ Not done, and worth doing next:
 - A cold start filmed with `adb screenrecord` varied 1.1-5.1 s from the app's
   first frame to the finished library: too noisy to compare builds without
   many rounds, and a beta cannot be put back over a newer one to film the old.
+
+
+## Writes that re-break the lines, patched by systems (2026-12-11)
+
+"A write's page drawn faster on the device" left one long frame: the first
+write after an undo marks its bar `wider`, the engraver breaks the lines
+again from that bar's line on (`Print.page`, `until`), `patch.ts` found the
+frame changed and the page went into the document whole (341-466 ms on the
+tablet). Now `patchOf` tries a **patch by systems** where the bar patch is
+refused: what is round the systems (the head, `<defs>` aside, and what follows
+the last system) must be the same; systems are paired by place from the top
+and from the bottom; a pair whose piece of the frame is the same (bars named
+in it) is kept and its changed bars put in; the others are put in whole,
+each with what stands after it up to the next system (the last system
+alone), the count on each side free where the pages have another number of
+systems. Refused past 75 % of the page's elements (`SYSTEMS_AT_MOST`), on a
+glyph drawn differently, a bar named twice, or a piece put in or taken out
+that is not whole by itself. The DOM half moved to `lib/piece/putin.ts`.
+
+**What the pages really do** (the measuring run's write, G4 quarter at the
+head of a bar, two writes and two undos a round, replayed in CPython with the
+desk, page 1 compared with `patchOf` in node; scratch `pages.py`):
+
+| stress part, 20 rounds, bars 0-39 | before | after |
+|---|---|---|
+| first write after the undos | whole 20 | systems 19 (1-6 of 8 put in, 9-72 % of the elements), whole 1 (bar 0) |
+| second write | bars 8, whole 12 | bars 8, systems 12 |
+
+The stress score's page 1 is one system of two bars: every first write
+re-spaces the whole page (its `viewBox` changes), whole before and after.
+
+Three things the drawings showed that the NOTES above did not:
+
+- **Most "re-broken" pages keep their systems.** The frame differed on a
+  first write because the hidden `sb` placeholders (`g.sb.placeholder`) are
+  where the lines were given, not where they fell, and only a system or two
+  really changed. Systems with anything new are put in whole,
+  placeholders and all.
+- **The server's and the device's Verovio write a different `<desc>`**
+  (`6.4.1[undefined]` and `6.4.1-fbe8f46`), and a write's page comes from
+  whichever answers (the device's desk or the server's preview): where a page
+  from one met a page from the other neither patch was ever made. `compared`
+  leaves `<desc>` out (it draws nothing).
+- **Some systems below the re-broken ones move down** by a few units (33 on
+  the device's 2100 x 3350 page): every y in them differs, so they are put in
+  whole, and when that is most of the page it is laid out whole. In the walk
+  below that was writes at bars 6 and 38. A patch that moved a kept system
+  (a `transform` on it) would catch these and leave the document unlike a
+  whole layout; not done.
+
+The measuring run's `write` writes bars 0 and 1 **every** round (Edit is
+mounted again each round, so `probed` starts at 0): its first write re-breaks
+from the first line and is laid out whole before and after. The run cannot
+show this change; `app/tools/write-walk.mjs` writes further down.
+
+**Where the threshold is** (Edge headless at x6, 800 x 1280 at 1.5, the
+stress part's page 1 of 8 systems, 3,457 elements; the page put in whole
+against its first N systems put in again; medians of 8, press to the frame
+after): whole 188 ms; 1 system 42, 2 75, 3 84, 4 97, 5 117, 6 135, 7 196.
+About 6 ms and 22 a system: seven of eight is no cheaper, so 75 % of the
+elements.
+
+**`patchOf` itself** (Edge x6, the 40 pairs the app was given in the walk):
+the bar patch 20-22 ms as before; a refused patch 17-24 ms before, 19-25
+after; a patch by systems 21-22. A first version cut each system at its bars
+again and cost 48-59 ms on a refusal; now the systems are compared on the
+one cut at the bars (`framed`), a string compare a system.
+
+**In the app** (`tools/write-walk.mjs`: two local servers on fresh data,
+`e3293c1` and this branch, the stress part imported; Edge at x6, 800 x 1280
+at 1.5; in Edit a note selected in bar 3, 6, 10, 24, 26, 30, 34, 38 (one with
+a note: 14-22 hold none), N, G, G, Ctrl+Z twice; the longest frame from each
+press to the next; three runs each, before and after interleaved, then the
+whole set again with the final build; the second set's figures):
+
+| | before | after |
+|---|---|---|
+| first write after the undos: how it went in | whole 21 | systems 15, whole 6 |
+| the same: longest frame, median (all 21) | 238 ms | 124 ms |
+| first write of the session (bar 3) | 360 ms, whole | 145 ms, systems |
+| a page patched by systems: frame / its rendering / its script | | 111 / 17 / 87 ms (44 such) |
+| a page laid out whole: frame / rendering / script | 243 / 127 / 115 ms | 230 / 127 / 101 ms |
+| a page patched by bars: frame | 63 ms | 63 ms |
+| second write: how / median frame | bars 15, whole 9 / 74 ms | bars 18, systems 3, whole 3 / 67 ms |
+| second undo (back to the page first shown) | kept layer 22, whole 2 / 94 ms | systems 20, kept 4 / 113 ms |
+
+The second undo is a little slower: the page first shown was patched in place
+by the first write, so its layer is no longer kept as it was and the undo is
+patched back by systems (~110 ms) where it used to find a kept layer (~95).
+The first set (the slower first version) gave 270 -> 134 ms on the first
+write after the undos.
+
+**Checked**: every page patched is the page laid out whole. In Edge, 108 pairs
+(the 12 and 40 CPython writes, the 40 pages the app was given in the walk,
+the score's 16) patched with `putIn` and laid out whole: the serialised page,
+fresh names left out and only the glyphs it uses compared, the same on all
+88 that patched; screenshots within 10 pixels by one level of 255, the same
+noise as a patch that changes nothing (a glyph no longer used stays in
+`<defs>`, as it always has for the bar patch). In vitest: `patch.test.ts`
+and `putin.test.ts` on pages drawn by Verovio's own WebAssembly with the
+desk's options (`drawings.fixture.ts`, 150 ms to load), patched in jsdom and
+compared with the page laid out whole, systems put in at the bottom and in
+the middle too. The selection, the measured places and the staff boxes are
+redone after a patch as after the bar patch (`layer.geo`, `boxes`, `shown`).
+
+**What is left**: systems moved down (above); a write in the first line of a
+page (everything after it re-breaks); a page of one system (a score); the
+measuring run writing bars 0 and 1 only, so the tablet's figure for `write`
+will not move: read it with `write-walk.mjs` or a run that writes further
+down.
