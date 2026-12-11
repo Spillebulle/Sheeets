@@ -40,7 +40,11 @@ export type Bar = {
   signs: Sign[]; barlines: Barlines; multi_rest: number; pickup: boolean;
   /** A line or page a person chose to begin here, or the bar kept on the line before. */
   break?: "line" | "page" | "keep" | null;
+  /** The dashed lines after texts ("poco accel. - - -") that begin or end in this bar:
+   *  the text's bar and place among its texts, what it says, the bar the line ends in. */
+  dashed?: Dashed[];
 };
+export type Dashed = { from: number; i: number; text: string; to: number | null };
 
 export type Flag = {
   part: string; measure: number; number: string | null; expected: string; length: string;
@@ -362,6 +366,7 @@ export function keyAction(e: Pressed): Command | null {
     case "0": return { do: "rest" };
     case "q": return { do: "cue" };
     case "n": return { do: "write" };
+    case "w": return { do: "sign", by: e.shiftKey ? -1 : 1 };
     case "t": return { do: "tie" };
     case "j": return { do: "beam", on: !e.shiftKey };
     case "k": return { do: "bracket", on: !e.shiftKey };

@@ -227,6 +227,61 @@ def put(measure: ET.Element, direction: ET.Element, note: int | None = None) -> 
     measure.insert(at, direction)
 
 
+REACH = 200                                # bars looked through for the other end of a line
+
+
+def _marks(measure: ET.Element):
+    """(direction, number, type) of every end of a dashed line in a bar, in file order."""
+    for node in measure.findall("direction"):
+        for mark in node.iterfind("direction-type/dashes"):
+            yield node, mark.get("number", "1"), mark.get("type")
+
+
+def line_ends(measures: list[ET.Element], m: int) -> list[dict]:
+    """The dashed lines after texts ("poco accel. - - -") that begin or end in
+    bar `m`: where the text is (`from`, its bar; `i`, its place among that
+    bar's texts), what it says, and the bar the line ends in (`to`; None
+    where nothing ends it).  The ends pair by `number` in file order, as
+    `staff_text.mend_lines` pairs them.  Only a bar that holds an end pays
+    for the walk, and only as far as the other end."""
+    out = []
+    for node, number, kind in _marks(measures[m]):
+        if kind == "start":
+            start, at, to = node, m, None
+            for k in range(m, min(len(measures), m + REACH)):
+                seen = k > m
+                for other, n, t in _marks(measures[k]):
+                    if other is node:
+                        seen = True
+                    elif seen and n == number and t in ("stop", "start"):
+                        to = k if t == "stop" else None
+                        break
+                else:
+                    continue
+                break
+        elif kind == "stop":
+            start, at, to = None, None, m
+            for k in range(m, max(-1, m - REACH), -1):
+                marks = list(_marks(measures[k]))
+                if k == m:
+                    marks = marks[:next(j for j, (o, _, _) in enumerate(marks) if o is node)]
+                found = next(((o, t) for o, n, t in reversed(marks) if n == number), None)
+                if found is not None:
+                    start, at = (found[0], k) if found[1] == "start" else (None, None)
+                    break
+            if start is None:
+                continue
+        else:
+            continue
+        here = of_bar(measures[at])
+        if start not in here:
+            continue
+        one = {"from": at, "i": here.index(start), "text": spelled(start), "to": to}
+        if one not in out:                 # (both ends in one bar)
+            out.append(one)
+    return out
+
+
 def listing(measure: ET.Element) -> list[dict]:
     """The texts of a bar as a screen needs them."""
     return [{"i": i, "kind": kind_of(node), "text": spelled(node),

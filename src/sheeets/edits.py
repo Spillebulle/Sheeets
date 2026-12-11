@@ -1236,6 +1236,57 @@ _TEXT_NAMES = {"tempo": "tempo", "expression": "text", "instrument": "change of 
                texts.REHEARSAL: "rehearsal mark"}
 
 
+def _text_line(tree, part: ET.Element, index: int, old: ET.Element, to) -> Done:
+    """The dashed line after a text ("rall. - - -"): made to end with bar `to`,
+    or taken out where `to` is None.  The words stay as they are."""
+    measures = part.findall("measure")
+    said, name = texts.spelled(old), part.get("id")
+    if texts.kind_of(old) == texts.REHEARSAL:
+        raise Refused("A rehearsal mark has no line after it.")
+    i = texts.of_bar(measures[index]).index(old)
+    was = next((e["to"] for e in texts.line_ends(measures, index) if (e["from"], e["i"]) == (index, i)), None)
+    had = any(g.find("dashes") is not None for g in old.findall("direction-type"))
+    if to is not None and (isinstance(to, bool) or not isinstance(to, int) or not index <= to < len(measures)):
+        raise Refused("A line ends in the bar of its text or a later one.")
+    if to is None and not had:
+        raise Refused("The text has no line after it.")
+    if had and to == was:
+        raise Refused("The line ends there already.")
+    for group in old.findall("direction-type"):
+        if group.find("dashes") is not None:
+            old.remove(group)
+    staff_text.mend_lines(tree)                 # its end goes with it
+    where = _bar_name(measures[index], index)
+    changed = range(index, max(index, to if to is not None else index, was if was is not None else index) + 1)
+    if to is None:
+        return Done(f"the line after “{said}” in {where} taken out", [(name, k) for k in changed], [])
+    used = {mark.get("number", "1") for k in range(max(0, index - texts.REACH), min(len(measures), to + 1))
+            for mark in measures[k].iter("dashes")}
+    number = next(str(n) for n in range(1, 40) if str(n) not in used)
+    last = max((k for k, child in enumerate(old) if child.tag == "direction-type"), default=-1)
+    group = ET.Element("direction-type")
+    ET.SubElement(group, "dashes", {"type": "start", "number": number})
+    old.insert(last + 1, group)
+    stop = ET.Element("direction", {"placement": old.get("placement", "above")})
+    ident = old.get("id") or ""
+    if ident.startswith(staff_text.ID):         # hidden with its text (`staff_text.without`)
+        stop.set("id", f"{staff_text.ID}{ident[len(staff_text.ID):].split('-')[0]}-0")
+    ET.SubElement(stop, "direction-type").append(ET.Element("dashes", {"type": "stop", "number": number}))
+    if old.findtext("staff"):
+        ET.SubElement(stop, "staff").text = old.findtext("staff")
+    # At the end of the bar it lasts to: before the first backup, or the barline.
+    end = measures[to]
+    children = list(end)
+    k = next((k for k, c in enumerate(children) if c.tag == "backup"
+              or c.tag == "barline" and c.get("location", "right") == "right"), len(children))
+    if to == index:
+        k = max(k, children.index(old) + 1)
+    end.insert(k, stop)
+    staff_text.renumber(tree)
+    return Done(f"the line after “{said}” in {where} {'made to end with' if had else 'written to the end of'} "
+                f"{_bar_name(end, to)}", [(name, k) for k in changed], [])
+
+
 def _op_text(tree, op) -> Done:
     """Words beside the staff or a rehearsal mark: write one (`text`, `kind`,
     `placement`, and `note`, the note it stands before), or name one by its
@@ -1256,6 +1307,8 @@ def _op_text(tree, op) -> Done:
         staff_text.mend_lines(tree)
         staff_text.renumber(tree)
         return Done(f"\u201c{texts.spelled(old)}\u201d taken out of {where}", [(name, index)], [])
+    if old is not None and "line" in op:
+        return _text_line(tree, part, index, old, op.get("line"))
     if old is not None and "to" in op:
         to = op.get("to")
         target = _measure(part, to)
@@ -2242,7 +2295,8 @@ def model(tree: ET.ElementTree, only: set[str] | None = None, kept: dict | None 
         joined = counted["joined"] if counted else dict(signs.rests_joined(part))
         octaves = part.find(".//octave-shift") is not None
         names = counted["layers"] if counted else passages.layers(part)
-        for m, (measure, frame) in enumerate(zip(part.findall("measure"), frames(part))):
+        measures = part.findall("measure")
+        for m, (measure, frame) in enumerate(zip(measures, frames(part))):
             if only is not None and measure_id(p, m) not in only:
                 continue
             # (what stands under an octave line is told by the bars before)
@@ -2250,6 +2304,7 @@ def model(tree: ET.ElementTree, only: set[str] | None = None, kept: dict | None 
                 p, m, joined.get(m, 0), repr(frame), repr(names), _as_is(measure))
             if key is not None and key in kept:
                 out.append(kept[key])
+                _lines_of(out[-1], measures, m)
                 continue
             state = bar_state(measure, frame)
             events = []
@@ -2322,9 +2377,20 @@ def model(tree: ET.ElementTree, only: set[str] | None = None, kept: dict | None 
                 "signs": signs.of_bar(part, m, frame), "barlines": signs.barlines_of(measure),
                 "multi_rest": joined.get(m, 0), "pickup": measure.get("implicit") == "yes",
                 "break": breaks.chosen_at(measure)})
+            _lines_of(out[-1], measures, m)
             if key is not None:
                 kept[key] = out[-1]
     return out
+
+
+def _lines_of(one: dict, measures: list[ET.Element], m: int) -> None:
+    """The dashed lines after texts that begin or end in a bar (`texts.line_ends`),
+    as `dashed`.  Said again on every call, kept bar or not: the other end
+    is in another bar, which may have changed."""
+    if measures[m].find("direction/direction-type/dashes") is not None:
+        one["dashed"] = texts.line_ends(measures, m)
+    elif "dashed" in one:
+        del one["dashed"]
 
 
 # The operations that keep a bar full, the ones over a whole passage and the

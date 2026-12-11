@@ -21,6 +21,7 @@ export type Command =
   | { do: "joined-rest" } | { do: "single-rests" } | { do: "simile" } | { do: "break"; kind: "line" | "page" | "keep" }
   | { do: "copy" } | { do: "cut" } | { do: "paste"; new?: "before" | "after" } | { do: "repeat" } | { do: "bars-out" }
   | { do: "transpose"; steps?: number; semitones?: number } | { do: "extend" } | { do: "gather" }
+  | { do: "sign"; by: 1 | -1 }
   | { do: "ask"; what: Asking };
 export type Asking = "tempo" | "expression" | "instrument" | "rehearsal" | "lyric" | "chord" | "sticking" | "time" | "key" | "clef"
   | "rest" | "open" | "pickup" | "bars" | "ending" | "repeat-end" | "transpose";
@@ -196,7 +197,8 @@ export const TABS: Tab[] = [
     { label: "Over or under the staff", tools: [
       tool("rehearsal", "Rehearsal mark (Ctrl+M)", { do: "ask", what: "rehearsal" }, "[A] Rehearsal mark", "bar"), tool("tempo", "Tempo (Ctrl+Alt+T)", { do: "ask", what: "tempo" }, "Tempo", "bar"),
       tool("expression", "How to play, at the selected note (Ctrl+T)", { do: "ask", what: "expression" }, "How to play", "bar"),
-      tool("instrument", "Change of instrument or sticks", { do: "ask", what: "instrument" }, "Change of instrument", "bar") ] },
+      tool("instrument", "Change of instrument or sticks", { do: "ask", what: "instrument" }, "Change of instrument", "bar"),
+      tool("next-sign", "Select the next text or sign of the selected bar, to change or take it out (W; Shift+W the one before)", { do: "sign", by: 1 }, "Next in the bar", "bar") ] },
     { label: "At a note", tools: [
       tool("lyric", "Words that are sung (Ctrl+L)", { do: "ask", what: "lyric" }, "Lyrics"), tool("chord", "Chord symbol (Ctrl+K)", { do: "ask", what: "chord" }, "Chord symbol") ] } ] },
   { id: "passage", label: "Selection", groups: [

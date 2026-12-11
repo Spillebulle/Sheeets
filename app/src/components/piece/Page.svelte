@@ -710,7 +710,10 @@
     // unless a sign is nearer still; a whole-bar rest is meant where it is drawn.
     const on = headUnder(drawn, x, y, was.kind === "mouse" ? 1 : 3);
     const target = on ? null : (e.target as Element).closest?.("g.rest, g.mRest");
-    const direct = on ?? (target && drawn.heads.has(target.id) ? target.id : null);
+    // A syllable is its note's: its words are changed at the note.
+    const sung = on || target ? null : (e.target as Element).closest?.("g.verse")?.closest("g.note, g.chord");
+    const lyric = sung ? [sung, ...sung.querySelectorAll("g.note")].find((n) => drawn.heads.has(n.id))?.id ?? null : null;
+    const direct = on ?? (target && drawn.heads.has(target.id) ? target.id : null) ?? lyric;
     const near = reach(was.kind);
     const found = direct ? null : signAt(drawn, x, y, near / 2);
     const note = direct ?? (found ? null : headUnder(drawn, x, y, around(was.kind)));

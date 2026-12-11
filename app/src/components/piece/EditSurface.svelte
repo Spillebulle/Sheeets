@@ -23,6 +23,7 @@
   import { desk } from "../../lib/client.svelte";
   import { clipNow, keepClip, type Passage } from "../../lib/clip";
   import { stemOf, type Drawn, type Held } from "../../lib/drawn";
+  import { besideBar, isHeld, signName, stepped, type Beside } from "../../lib/beside";
   import { barOf, type Doubt } from "../../lib/doubts";
   import { beatName, drumAt, headAt, KIT, nextDrum, overBottom, placeName, staffKind } from "../../lib/kit";
   import type { Piece } from "../../lib/types";
@@ -144,6 +145,28 @@
     : cursor ? { p: rows[cursor.row]?.p ?? 0, measure: cursor.measure } : null);
   const bar = $derived(barAt ? all.find((b) => b.p === barAt.p && b.measure === barAt.measure) ?? null : null);
   const line = $derived(bar ? lengthLine(bar) : null);
+  // What is written over and under the bar selected, to choose from.  A text
+  // chosen from the list keeps the list it was chosen from (the end of a line
+  // in bar 187 chooses its text in bar 184).
+  let listFor = $state.raw<{ p: number; measure: number } | null>(null);
+  const knownBar = (p: number, m: number) => all.find((b) => b.p === p && b.measure === m);
+  const oneBar = $derived(!!sign || (!!stretch && stretch.measure === stretch.last));
+  const listed = $derived.by(() => {
+    if (!oneBar) return { at: null, items: [] as Beside[] };
+    const from = sign && listFor ? knownBar(listFor.p, listFor.measure) : undefined;
+    const there = from ? besideBar(from, knownBar, (m) => barName(m)) : [];
+    // (back to the text's own bar where the list it was chosen from no longer holds it)
+    if (from && there.some((item) => isHeld(item, sign))) return { at: from, items: there };
+    return { at: bar, items: bar ? besideBar(bar, knownBar, (m) => barName(m)) : [] };
+  });
+  const listBar = $derived(listed.at);
+  const items = $derived(listed.items);
+  /** The line after the text selected, where it has one: the bar it ends in. */
+  const lineOf = $derived.by(() => {
+    if (sign?.what !== "text") return null;
+    const held = sign, there = all.find((b) => b.p === held.p && b.measure === held.measure);
+    return there?.dashed?.find((d) => d.from === held.measure && d.i === held.said.i) ?? null;
+  });
   const flags = $derived(preview?.flags ?? []);
   $effect(() => { const b = bar; untrack(() => onbar?.(b)); });
 
@@ -377,7 +400,7 @@
       extending = false;
       return;
     }
-    if (tap.sign && !tap.note) { ids = []; range = null; sign = tap.sign; return; }
+    if (tap.sign && !tap.note) { ids = []; range = null; sign = tap.sign; listFor = null; return; }
     if (tap.note) {
       const ev = findEvent(all, tap.note)?.ev;
       if (ev?.whole_bar && where) pickRange(barHere());
@@ -748,6 +771,7 @@
       case "write": gathering = false; if (write) write = false; else start(); return;
       case "extend": extending = !extending; gathering = false; return;
       case "gather": gathering = !gathering; extending = false; write = false; return;
+      case "sign": if (!write) stepSign(cmd.by); return;
       case "voice": palette = { ...palette, layer: cmd.layer }; if (!write) start(); return;
       case "play": listen?.toggle(); return;
       case "full": full = !full; remember(`sheeets.full.${piece.id}`, full ? "1" : "0"); return;
@@ -1073,6 +1097,41 @@
       } };
   }
 
+  /** A text or sign chosen from the bar's list: selected, as a tap on it selects it. */
+  function chooseItem(item: Beside) {
+    if (!listBar) return;
+    listFor = { p: listBar.p, measure: listBar.measure };
+    ids = []; range = null; sign = item.held;
+    if (!bars.some((b) => b.measure === item.held.measure)) sheet()?.show(item.held.measure);
+  }
+  function stepSign(by: 1 | -1) {
+    const next = stepped(items, sign, by);
+    if (next) chooseItem(next);
+    else note = bar ? `Nothing is written over or under bar ${barName(bar.measure)}.` : "Select a bar first.";
+  }
+  /** Where the dashed line after the text selected ends, or that it has none. */
+  function askLine() {
+    if (sign?.what !== "text" || !preview) return;
+    const held = sign, now = lineOf, most = preview.measures;
+    question = { title: `The line after “${held.said.text}”`, done: "Write",
+      hint: now ? "Leave it empty to take the line out. The words stay." : "A dashed line from the words to the end of the bar given.",
+      fields: [{ name: "to", label: "To the end of bar", value: now?.to != null ? barName(now.to) : "", like: barName(Math.min(held.measure + 2, most - 1)) }],
+      go: ({ to }) => {
+        const typed = to.trim();
+        if (!typed && !now) return;
+        let end: number | null = null;
+        if (typed) {
+          for (let k = held.measure; k < most; k++) if (barName(k) === typed) { end = k; break; }
+          if (end === null) { note = `There is no bar ${typed} from the text's bar on.`; return; }
+        }
+        // (the text stays selected, to see where its line goes now)
+        answer(() => act([textOp(held, { index: held.said.i, line: end })], { then: (got) => {
+          const text = got.bars.find((b) => b.p === held.p && b.measure === held.measure)?.texts[held.said.i];
+          ids = []; range = null; sign = text ? { ...held, said: text } : null;
+        } }));
+      } };
+  }
+
   function keyed(event: KeyboardEvent) {
     // Alt+number is a tuplet here; Alt+Shift+1 to 3 change the mode (`modes.modeKey`).
     if (!active || modeKey(event, true) || (event.target as HTMLElement).closest("input, select, textarea") || !preview) return;
@@ -1266,10 +1325,22 @@
   <div class="foot" bind:this={foot}>
     {#if sign}
       <div class="signs">
-        <b>{sign.what === "text" ? `“${sign.said.text}”` : sign.sign.text}</b>
-        {#if sign.what === "text"}<button class="btn outline" onclick={changeSign}>Change…</button>{/if}
-        <button class="btn outline" onclick={() => queue(otherSide)}>{(sign.what === "text" ? sign.said.placement : sign.sign.placement) === "above" ? "Put it below" : "Put it above"}</button>
-        <button class="btn danger" onclick={() => run({ do: "delete" })}><Trash2 size={16} strokeWidth={1.5} />Take it out</button>
+        <b>{sign.what === "text" ? `“${sign.said.text}”` : signName(sign.sign)}</b>
+        {#if sign.what === "text"}<button class="btn outline" onclick={changeSign} title="Say it differently">Change…</button>{/if}
+        {#if sign.what === "text" && sign.said.kind !== "rehearsal"}
+          <button class="btn outline" onclick={askLine} title={lineOf ? "End its dashed line with another bar, or take the line out" : "Draw a dashed line after it, to the end of a bar"}>{lineOf ? "Line…" : "Add a line…"}</button>
+        {/if}
+        <button class="btn outline" onclick={() => queue(otherSide)} title="Put it on the other side of the staff">{(sign.what === "text" ? sign.said.placement : sign.sign.placement) === "above" ? "Put it below" : "Put it above"}</button>
+        <button class="btn danger" onclick={() => run({ do: "delete" })} title={lineOf ? "Take it out with its line (Delete)" : "Take it out (Delete)"}><Trash2 size={16} strokeWidth={1.5} />Take it out</button>
+      </div>
+    {/if}
+    {#if items.length && !question && !write && listBar}
+      <div class="beside" role="group" aria-label={`Written over or under bar ${barName(listBar.measure)}`} data-beside>
+        <span class="beside-head">Bar {barName(listBar.measure)}</span>
+        {#each items as item (item.key)}
+          <button class="chip" class:on={isHeld(item, sign)} aria-pressed={isHeld(item, sign)} title={`${item.title} (W steps through them)`}
+            onclick={() => chooseItem(item)}>{item.label}</button>
+        {/each}
       </div>
     {/if}
     {#if resting && !question && !write}
@@ -1317,6 +1388,14 @@
   .signs { flex: none; display: flex; align-items: center; gap: var(--s2); padding: 8px 12px; background: var(--popover); border-top: 1px solid var(--line-popover); flex-wrap: wrap; }
   .signs b { margin-right: var(--s2); color: var(--text-strong); font-weight: 600; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .signs .btn { height: 42px; }
+  /* What is written over and under the bar: one row, scrolled sideways where it is long. */
+  .beside { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: var(--popover); border-top: 1px solid var(--line-popover);
+    overflow-x: auto; scrollbar-width: thin; }
+  .beside-head { flex: none; color: var(--text-dim); font-size: var(--text-small); margin-right: 4px; }
+  .chip { flex: none; min-height: 36px; max-width: 60vw; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--text-muted);
+    font: var(--text-control) var(--font-ui); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  :global(:where(html:not(.tablet))) .chip:hover { background: var(--control-hover); }
+  .chip.on { background: var(--popover-selected); border-color: transparent; color: var(--text-strong); }
   @media (max-width: 820px) { .roomy, .top :global(.sep) { display: none; } }
   /* Held upright the bar has no room for the three names: one button, and a list under it. */
   .sides-one { display: none; }
