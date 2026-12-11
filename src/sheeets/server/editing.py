@@ -26,11 +26,12 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import blank, edits, formats, front_matter, one_part, passages, sounding
+from .. import __version__, blank, edits, formats, front_matter, instruments, one_part, passages
+from .. import sounding, streams, texts
 from .. import notes as notes_mod
 from ..review import numbered
 from ..review import order as reading_order
-from . import auth, desk, details, viewer
+from . import auth, desk, details, render, viewer
 from .drawings import Drawings
 from .store import Store
 
@@ -39,6 +40,32 @@ from .store import Store
 EDITS = "edits.json"
 NOT_READ = ("This piece was imported, not read from an original: no engine checked it, so it "
             "has no doubts of its own.")
+
+
+def made_by(*modules) -> str:
+    """A word that changes whenever the code of any of these modules does."""
+    digest = hashlib.sha256()
+    for module in modules:
+        try:
+            digest.update(Path(module.__file__).read_bytes())
+        except (OSError, TypeError, AttributeError):
+            digest.update(__version__.encode())
+    return digest.hexdigest()[:12]
+
+
+# What a version's times are kept under (`version_sound`).  `sounding.sound`
+# changed ten times in its first eight days, so the key is made from its code
+# and the modules it names rather than a number to remember to change.  It is
+# 0.2 to 0.3 s of Python's lock for a part of 400 bars on this PC, asked for
+# every piece by every device's offline copy, and was worked out every time.
+SOUND = "sound." + made_by(sounding, edits, front_matter, instruments, streams, texts)
+
+
+def sound_of(musicxml: str) -> bytes:
+    """A version's file (its path) as the times it sounds at, as the JSON
+    that is sent.  Done in a laying-out process (`render.lay_out`)."""
+    return json.dumps(sounding.sound(ET.parse(musicxml)), ensure_ascii=False, allow_nan=False,
+                      separators=(",", ":")).encode()
 
 
 def moved_since(db, piece_id: str, previous: str) -> None:
@@ -342,9 +369,20 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
 
     @app.get("/api/versions/{version_id}/sound")
     def version_sound(version_id: str, device: auth.Device = Depends(require_device)):
-        """A version as times, to be played back (`sounding.sound`)."""
+        """A version as times, to be played back (`sounding.sound`): worked
+        out once, in a laying-out process, and kept (`SOUND`)."""
         row = version_row(device, version_id)
-        return sounding.sound(ET.parse(store.blob_path(row["musicxml_sha"])))
+        with store.db(write=False) as db:
+            found = db.execute("SELECT sha FROM renders WHERE version_id = ? AND kind = ? AND "
+                               "page = 0 AND width = 0", (version_id, SOUND)).fetchone()
+        if found and store.blob_path(found["sha"]).exists():
+            data = store.blob_path(found["sha"]).read_bytes()
+        else:
+            data = render.lay_out(sound_of, str(store.blob_path(row["musicxml_sha"])))
+            with store.db() as db:
+                db.execute("INSERT OR REPLACE INTO renders VALUES (?,?,?,?,?)",
+                           (version_id, SOUND, 0, 0, store.put_blob(data)))
+        return Response(data, media_type="application/json")
 
     @app.post("/api/versions/{version_id}/edit/sound")
     def sounds(version_id: str, body: Sounded, device: auth.Device = Depends(require_device)):

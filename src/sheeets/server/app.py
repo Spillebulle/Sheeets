@@ -206,6 +206,7 @@ def create_app(settings: Settings) -> FastAPI:
     store = Store(settings)
     drawings = Drawings(store, ahead=settings.draw_processes > 0)
     render.draw_apart(settings.draw_processes)
+    render.lay_out_apart(settings.layout_processes, viewer_routes.warm)
     app = FastAPI(title="Sheeets", version=__version__, openapi_url="/api/openapi.json",
                   docs_url="/api/docs", redoc_url=None)
     # No credentials: sign-in is the Authorization header the app writes, and
@@ -910,6 +911,12 @@ def create_app(settings: Settings) -> FastAPI:
         each bar of this version is on its scan page, as fractions of the
         page.  Empty where the first engine's view of the pages was not kept,
         and a page whose boxes cannot be pixels of the scan has none."""
+        return json.loads(boxes_kept(row))
+
+    def boxes_kept(row) -> bytes:
+        """`boxes_of` as the JSON it is kept as.  It depends on the version's
+        files and the scan, not on how pages are drawn, so its key does not
+        carry `render.LAYOUT` (`choices.BOXES`)."""
         def make() -> bytes:
             if extra_file(row["id"], PAGE_READINGS) is None:
                 return b"{}"
@@ -940,7 +947,7 @@ def create_app(settings: Settings) -> FastAPI:
                     out.setdefault(part, {})[str(measure)] = [box[0], *placed]
             return json.dumps(out, separators=(",", ":")).encode()
 
-        return json.loads(cached(row["id"], f"boxes{choices.DRAWN}", 0, 0, make))
+        return cached(row["id"], f"boxes{choices.BOXES}", 0, 0, make)
 
     def scan_of(doubt: dict, boxes: dict, wide: bool) -> dict | None:
         """Where a doubt's bar is on the scan: {"page", "box"}; the box is
@@ -970,8 +977,9 @@ def create_app(settings: Settings) -> FastAPI:
     @app.get("/api/versions/{version_id}/bars")
     def bars_on_scan(version_id: str, device: auth.Device = Depends(require_device)):
         """Where every bar is on the scan (`boxes_of`), for showing the bar a
-        person has chosen in the reading on the page it was read from."""
-        return boxes_of(version_row(device, version_id))
+        person has chosen in the reading on the page it was read from.
+        Sent as kept, not parsed and written out again."""
+        return Response(boxes_kept(version_row(device, version_id)), media_type="application/json")
 
     @app.get("/api/versions/{version_id}/doubts/{index}/choices")
     def doubt_choices(version_id: str, index: int,

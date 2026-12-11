@@ -32,51 +32,90 @@ LAYOUT = "18"         # 18: a circled cross the width of a black head; 17: trian
 # did nothing else on the server was answered: a request of 0.1 s took 1.8
 # behind one drawing (2026-12-02).  So the server draws in processes of its
 # own (`draw_apart`, called by `sheeets serve`); anything else draws here.
+#
+# That left the work around the engraver in the server's own process: a whole
+# version laid out for the viewer (the file dressed, every page's bar boxes
+# read back out of its SVG) and the times a version sounds at.  After a
+# release that changed `LAYOUT` every device asked for every piece again and
+# the server answered its health check in 3.5 to 6.8 s for ten minutes
+# (2026-12-11).  So whole layouts and other long answers that depend only on
+# a version's files go to processes of their own too (`lay_out_apart`),
+# apart from the ones that draw one page for the editor, which then never
+# waits behind them.
 
-_processes = 0
-_pool = None
-_pool_lock = threading.Lock()
+
+class Apart:
+    """Work done in processes of their own, started when first needed.  The
+    work is a function at the top of a module and its arguments plain values:
+    they cross to the other process by pickling."""
+
+    def __init__(self) -> None:
+        self.processes = 0
+        self.pool = None
+        self.lock = threading.Lock()
+
+    def start(self, processes: int, warm=None) -> None:
+        """This many processes from now on (0: the work is done in the caller)."""
+        with self.lock:
+            if self.pool is not None:
+                self.pool.shutdown(wait=False, cancel_futures=True)
+            self.processes, self.pool = processes, None
+        if warm is not None:
+            for _ in range(processes):
+                self._executor().submit(warm)
+
+    def _executor(self):
+        import multiprocessing
+        from concurrent.futures import ProcessPoolExecutor
+
+        with self.lock:
+            if self.pool is None:
+                # spawn: the server has threads, which a forked child cannot use
+                self.pool = ProcessPoolExecutor(self.processes,
+                                                mp_context=multiprocessing.get_context("spawn"))
+            return self.pool
+
+    def run(self, work, *args):
+        if not self.processes:
+            return work(*args)
+        from concurrent.futures.process import BrokenProcessPool
+
+        for again in (True, False):
+            pool = self._executor()
+            try:
+                return pool.submit(work, *args).result()
+            except BrokenProcessPool:       # the engraver crashed, on this score or another's
+                with self.lock:
+                    if self.pool is pool:
+                        self.pool = None
+                if not again:
+                    raise ValueError("The reading could not be drawn.") from None
+
+
+_drawing = Apart()      # pages drawn by Verovio: one for the editor, or any
+_laying = Apart()       # a whole version laid out, and other long answers
 
 
 def draw_apart(processes: int) -> None:
     """Draw in this many processes from now on (0: in this one), and start them."""
-    global _processes, _pool
-    with _pool_lock:
-        if _pool is not None:
-            _pool.shutdown(wait=False, cancel_futures=True)
-        _processes, _pool = processes, None
-    for _ in range(processes):
-        _executor().submit(toolkit)
+    _drawing.start(processes, toolkit)
 
 
-def _executor():
-    global _pool
-    import multiprocessing
-    from concurrent.futures import ProcessPoolExecutor
+def lay_out_apart(processes: int, warm=None) -> None:
+    """Lay whole versions out in this many processes from now on (0: in the
+    one that asks, which still draws with `draw_apart`'s), and start them,
+    each doing `warm` first (`toolkit` where none is given)."""
+    _laying.start(processes, warm or toolkit)
 
-    with _pool_lock:
-        if _pool is None:
-            # spawn: the server has threads, which a forked child cannot use
-            _pool = ProcessPoolExecutor(_processes, mp_context=multiprocessing.get_context("spawn"))
-        return _pool
+
+def lay_out(work, *args):
+    """`work(*args)` in a laying-out process, or here where there are none.
+    In that process `draw_pages` draws in the same process."""
+    return _laying.run(work, *args)
 
 
 def _elsewhere(work, *args):
-    global _pool
-    if not _processes:
-        return work(*args)
-    from concurrent.futures.process import BrokenProcessPool
-
-    for again in (True, False):
-        pool = _executor()
-        try:
-            return pool.submit(work, *args).result()
-        except BrokenProcessPool:       # the engraver crashed, on this score or another's
-            with _pool_lock:
-                if _pool is pool:
-                    _pool = None
-            if not again:
-                raise ValueError("The reading could not be drawn.") from None
+    return _drawing.run(work, *args)
 
 
 class UnreadableUpload(ValueError):

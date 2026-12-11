@@ -20,6 +20,10 @@ class Settings:
     # How many processes draw scores (`render.draw_apart`).  0: the server
     # itself does, and answers nothing else meanwhile.
     draw_processes: int = 0
+    # How many processes lay whole versions out and work out other long
+    # answers (`render.lay_out_apart`).  0: the server itself does the work
+    # around the engraver, holding Python's lock meanwhile.
+    layout_processes: int = 0
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -31,4 +35,5 @@ class Settings:
             max_pages=int(env.get("SHEEETS_MAX_PAGES", "300")),
             lease_seconds=int(env.get("SHEEETS_LEASE_SECONDS", "600")),
             draw_processes=int(env.get("SHEEETS_DRAW_PROCESSES", "3")),
+            layout_processes=int(env.get("SHEEETS_LAYOUT_PROCESSES", "2")),
         )

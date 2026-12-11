@@ -56,8 +56,9 @@ class Drawings:
             shas = self._kept(row["id"], kind)
             if shas:
                 return shas
-            svgs = render.score_pages_svg(self.store.blob_path(row["musicxml_sha"]),
-                                          dress=partial(viewer.as_on_the_stand, title=title))
+            # in a laying-out process: dressing the file holds Python's lock
+            svgs = render.lay_out(render.score_pages_svg, str(self.store.blob_path(row["musicxml_sha"])),
+                                  2100, 2970, partial(viewer.as_on_the_stand, title=title))
             shas = [self.store.put_blob(svg.encode()) for svg in svgs]
             count = self.store.put_blob(str(len(shas)).encode())
             with self.store.db() as db:

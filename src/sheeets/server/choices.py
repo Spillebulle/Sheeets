@@ -38,6 +38,12 @@ from . import offers, render
 # reading on more doubts and drew noteheads anew, and the owner was still
 # served the choices kept from before it (2026-12-11).
 DRAWN = f"6.{render.LAYOUT}"
+# Part of the key where every bar is on the scan is kept under (`bar_boxes`,
+# `fits`, `on_page`): change it when what they give changes.  It does not
+# carry `render.LAYOUT`, which says nothing about the scan: with it, every
+# release that drew pages anew worked every piece's boxes out again while
+# devices were asking for everything at once (2026-12-11).
+BOXES = "6"
 
 FILE = "file"
 # The words on each card.  "file" is always the first.
