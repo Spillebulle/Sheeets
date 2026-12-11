@@ -1,5 +1,5 @@
 // Pages drawn as pictures off the main thread (`flat.ts`, `flatpic.ts`).
-import { drawFlat, facesIn } from "./flat";
+import { drawFlat, facesIn, fontBytes } from "./flat";
 
 type Ask = { id: number; svg: string; width: number; height: number };
 type Fonts = { add(face: FontFace): void };
@@ -17,7 +17,8 @@ self.onmessage = async (e: MessageEvent<Ask>) => {
       let name = loaded.get(face.src);
       if (!name) {
         name = `carried${loaded.size}`;
-        const font = new FontFace(name, face.src);
+        // (from its bytes, never its data: url, which kills the tab in Edge 160: `fontBytes`)
+        const font = new FontFace(name, fontBytes(face.src));
         await font.load();
         (self as unknown as { fonts: Fonts }).fonts.add(font);
         loaded.set(face.src, name);

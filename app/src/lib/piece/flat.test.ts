@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { drawFlat, facesIn, parse, Refused } from "./flat";
+import { drawFlat, facesIn, fontBytes, parse, Refused } from "./flat";
 
 // No canvas in node: a context that writes down what it is asked to draw.
 class FakePath { ops: string[] = []; constructor(d?: string) { if (d) this.ops.push(`d ${d}`); }
@@ -126,6 +126,16 @@ describe("a Verovio page drawn flat", () => {
     drawFlat(svg, ctx, 21000, 33500, { Leipzig: "carried0" });
     expect(log).toEqual(['text "" 400px "carried0" at 0,0 [1 0 0 1 500 500]']);
     expect(() => drawFlat(svg, recorder().ctx, 21000, 33500)).toThrow(Refused);
+  });
+
+  it("hands the worker a carried font as its bytes, never as the data url that kills an Edge tab", () => {
+    // Edge 160 died at `new FontFace(name, "url(data:…)")` in a worker, before any answer or error
+    // (a long percussion part's first page, its tempo's note in Leipzig; 2026-12-11).  From bytes it drew.
+    expect([...new Uint8Array(fontBytes("url(data:application/font-woff2;charset=utf-8;base64,AAEC/w==)"))]).toEqual([0, 1, 2, 255]);
+    expect([...new Uint8Array(fontBytes(`url("data:font/woff2;base64,AA\n EC")`))]).toEqual([0, 1, 2]);
+    expect(() => fontBytes("url(https://example.com/Leipzig.woff2)")).toThrow(Refused);
+    expect(() => fontBytes("url(data:font/woff2,%00%01)")).toThrow(Refused);
+    expect(() => fontBytes("url(data:font/woff2;base64,A)")).toThrow(Refused);
   });
 
   it("refuses what it does not know rather than draw it wrong", () => {
