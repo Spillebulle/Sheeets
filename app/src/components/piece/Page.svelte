@@ -41,7 +41,8 @@
   import { aspectOf, boxesOf, spannedOf, svgBoxes, type Span, type Tone } from "../../lib/piece/stack";
   import { boxesOf as rangeBoxes, cmp, headUnder, joined, rowsOf, spanChosen, spotSpan, staffAt, xOf, type Frac, type Range, type Rect } from "../../lib/select";
   import type { Paper } from "../../lib/viewer";
-  import { keepPicture, keptPicture } from "../../lib/piece/pictures";
+  import { keepBitmap, keepPicture, keptPicture } from "../../lib/piece/pictures";
+  import { flatPicture } from "../../lib/piece/flatpic";
   import { density } from "../../lib/density.svelte";
   import { drawingId, patchOf } from "../../lib/piece/patch";
   import { inParts } from "../../lib/piece/inparts";
@@ -368,21 +369,42 @@
       onpresented();
       return;
     }
-    const sized = layer.svg.replace(/<svg\b([^>]*)>/, (_, attrs: string) =>
-      `<svg${attrs.replace(/\s(width|height)="[^"]*"/g, "")} width="${size.width}" height="${size.height}">`);
     const ticket = ++layer.ticket;
     layer.making = `${target}@${dense}`;
     // (work behind Play waits for it: `quiet.ts`)
     const madeNow = pictureMaking();
+    const began = performance.now();
+    const stale = () => gone || current !== layer || ticket !== layer.ticket || target !== w || dense !== density.now;
+    // Drawn in the worker (`flatpic.ts`): the main thread only puts the bitmap
+    // on the canvas.  Made the old way below where the worker cannot draw it.
+    flatPicture(layer.svg, size.width, size.height).then((bitmap) => {
+      if (!bitmap) { theOldWay(); return; }
+      if (ticket === layer.ticket) layer.making = undefined;
+      // (kept even when no longer wanted here: the same page at this size may be asked for again)
+      if (gone) bitmap.close(); else keepBitmap(layer.svg, size.width, size.height, bitmap);
+      madeNow();
+      if (stale()) return;
+      const drawing = performance.now();
+      canvas.width = size.width; canvas.height = size.height;
+      canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+      performance.measure?.("picture painted", { start: drawing });
+      performance.measure?.("picture made", { start: began, detail: { page, width: target, aside: true } });
+      layer.painted = target;
+      layer.dense = dense;
+      shown += 1;
+      onpresented();
+    });
+    function theOldWay() {
+    const sized = layer.svg.replace(/<svg\b([^>]*)>/, (_, attrs: string) =>
+      `<svg${attrs.replace(/\s(width|height)="[^"]*"/g, "")} width="${size.width}" height="${size.height}">`);
     const url = URL.createObjectURL(new Blob([sized], { type: "image/svg+xml" }));
     const image = new Image();
     image.decoding = "async";
     image.src = url;
-    const began = performance.now();
     image.decode().then(() => {
       // (two zooms settled quickly: the first size's picture can come back last)
       if (ticket === layer.ticket) layer.making = undefined;
-      if (gone || current !== layer || ticket !== layer.ticket || target !== w || dense !== density.now) return;
+      if (stale()) return;
       const drawing = performance.now();
       canvas.width = size.width; canvas.height = size.height;
       canvas.getContext("2d")?.drawImage(image, 0, 0, size.width, size.height);
@@ -398,6 +420,7 @@
       if (ticket === layer.ticket) layer.making = undefined;
       if (!gone) console.warn("The page could not be drawn as a picture:", error);
     }).finally(() => { madeNow(); URL.revokeObjectURL(url); });
+    }
   }
   // Painted again for a new width or density, and painted at all once there
   // is a width: a picture put on the page while its width was still 0 (the

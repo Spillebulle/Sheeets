@@ -34,6 +34,7 @@
   import { Editing } from "../lib/piece/editing.svelte";
   import type { Entry } from "../lib/piece/entries.svelte";
   import { forgetPictures } from "../lib/piece/pictures";
+  import { warmPictures } from "../lib/piece/flatpic";
   import { BarBoxes } from "../lib/piece/barboxes.svelte";
   import { forgetBoxes, keepBoxesFor, spannedOf, spanRect, svgBoxes, type Span, type Tone } from "../lib/piece/stack";
   import type { Piece as PieceRow, Version } from "../lib/types";
@@ -120,6 +121,8 @@
   let standCheck = $state(false);
   $effect.pre(() => { const on = mode === "check"; if (on !== untrack(() => standCheck)) standCheck = on; });
   const autosave = $derived(entry ? editing.saves.get(entry.pieceId) ?? null : null);
+  // The pictures' worker started with the screen, before the first page asks it (`flatpic.ts`).
+  warmPictures();
   $effect(() => () => {
     editing.close(); entries.close();
     for (const c of checks.values()) { c.checking.close(); c.scans.close(); }

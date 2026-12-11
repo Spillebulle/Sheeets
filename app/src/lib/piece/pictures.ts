@@ -32,18 +32,23 @@ export function keptPicture(svg: string, width: number, height: number): ImageBi
 export function keepPicture(svg: string, width: number, height: number, from: CanvasImageSource): void {
   if (typeof createImageBitmap !== "function") return;
   const size = `${width}x${height}`;
-  createImageBitmap(from as ImageBitmapSource).then((bitmap) => {
-    const sizes = kept.get(svg) ?? new Map<string, ImageBitmap>();
-    sizes.get(size)?.close();
-    sizes.set(size, bitmap);
-    kept.set(svg, sizes);
-    touch(svg, size);
-    while (order.length > KEPT) {
-      const [s, z] = order.shift()!, of = kept.get(s);
-      of?.get(z)?.close(); of?.delete(z);
-      if (of && !of.size) kept.delete(s);
-    }
-  }, () => {});
+  createImageBitmap(from as ImageBitmapSource).then((bitmap) => keepBitmap(svg, width, height, bitmap), () => {});
+}
+
+/** Keep a picture made as a bitmap (in the worker, `flatpic.ts`): kept as it is, not copied. */
+export function keepBitmap(svg: string, width: number, height: number, bitmap: ImageBitmap): void {
+  const size = `${width}x${height}`;
+  const sizes = kept.get(svg) ?? new Map<string, ImageBitmap>();
+  const had = sizes.get(size);
+  if (had && had !== bitmap) had.close();
+  sizes.set(size, bitmap);
+  kept.set(svg, sizes);
+  touch(svg, size);
+  while (order.length > KEPT) {
+    const [s, z] = order.shift()!, of = kept.get(s);
+    of?.get(z)?.close(); of?.delete(z);
+    if (of && !of.size) kept.delete(s);
+  }
 }
 
 /** The piece's screen has gone: every picture is let go (about 9 MB each). */
