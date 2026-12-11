@@ -17801,3 +17801,20 @@ of 384 of them (the PC). `render.LAYOUT` 16 -> 17.
 Not done: the export formats (`formats/builtin.py` SVG and PDF) draw with
 their own toolkit and none of `render`'s corrections, so they keep the small
 circle, as they keep the hairpins through dynamics.
+
+## Reading faults the owner found on their own parts, waiting for the next reader round (2026-12-11)
+
+Not worked on yet; written down so the next round on the reading starts here.
+Which pieces they are is in the private `tests.md` (same date); all three are
+in the owner's library on the test server.
+
+1. **Triangle noteheads are not read.** A percussion part printing triangle
+   heads comes back with ordinary heads. Since 0.7.2 the editor writes and
+   draws triangles (above), so this is the reading's half alone: neither
+   engine's head classes were checked for a triangle.
+2. **A multi-bar rest whose count is printed below the staff** is read
+   wrongly. `rest_counts.py` looks for the number over the sign; two parts
+   print it under.
+3. **A multi-bar rest whose count stands between two parts' staves**, on a
+   page holding several parts, is read wrongly: the number is as near the
+   staff below as the one above, so which staff it belongs to is the question.
