@@ -18500,3 +18500,19 @@ page (everything after it re-breaks); a page of one system (a score); the
 measuring run writing bars 0 and 1 only, so the tablet's figure for `write`
 will not move: read it with `write-walk.mjs` or a run that writes further
 down.
+
+**On the tablet** (0.7.4-beta.5 against beta.6, `edit-time.mjs`, which now does
+`write-walk.mjs`'s round: a note picked further down each round, N, G, G,
+two undos; four rounds; the device and the server both draw and the first
+answer is used):
+
+| first write after the undos | beta.5 | beta.6 |
+|---|---|---|
+| stress part, page 9: how it went in | patched 1, whole 3 | patched 3, whole 1 |
+| stress part: longest frame | 68-185 ms | 0-162 ms (median 79) |
+| 200-bar part of eighths: how it went in | whole 4 | whole 4 |
+| 200-bar part: longest frame | 537-632 ms | 572-609 ms |
+
+On the 200-bar part every note written re-spaces its line and every system
+below it moves down, the case left out above: that is where a patch moving
+kept systems would pay most (a 600 ms frame on a part of ordinary size).
