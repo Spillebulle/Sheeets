@@ -56,3 +56,30 @@ describe("an older version left while it opens", () => {
     closed.mockRestore();
   });
 });
+
+describe("a piece that opens on its original", () => {
+  it("is shown without waiting for its reading to be drawn", async () => {
+    // A 90-page part whose reading the server could not draw kept its
+    // original white for 15-19 s on the owner's tablet (2026-12-11).
+    const BOOKMARK = "sheeets.view.";               // (viewer.ts)
+    localStorage.setItem(BOOKMARK + "p1", JSON.stringify({ surface: "scan", page: 3, bar: null }));
+    const asked: string[] = [];
+    const never = {
+      get: (path: string) => {
+        asked.push(path);
+        if (path === "/api/pieces/p1") return Promise.resolve({ id: "p1", title: "", created: 0, current_version_id: "v9", scan_pages: 90, uploads: [], versions: [], job: null });
+        if (path === "/api/viewer-settings") return Promise.resolve({});
+        return new Promise(() => {});           // the reading: never drawn
+      },
+      put: () => Promise.resolve({}), post: () => new Promise(() => {}),
+    } as never;
+    try {
+      const entries = new Entries(never, { pieceId: "p1" });
+      const shown = await Promise.race([entries.open(() => ({ width: 800, height: 1280 }), async () => {}, 0),
+        new Promise((r) => setTimeout(() => r("still waiting"), 500))]);
+      expect(shown).toEqual({ entry: 0, page: 3 });
+      expect([entries.list[0].surface, entries.list[0].scanPages, entries.list[0].problem]).toEqual(["scan", 90, ""]);
+      entries.close();
+    } finally { localStorage.removeItem(BOOKMARK + "p1"); }
+  });
+});

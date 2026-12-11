@@ -143,3 +143,27 @@ def test_where_the_bars_are_is_kept_over_a_change_to_how_pages_are_drawn(read, m
         kept = db.execute("SELECT kind FROM renders WHERE version_id = ? AND kind LIKE 'boxes%'",
                           (version,)).fetchall()
     assert [k[0] for k in kept] == [f"boxes{choices.BOXES}"]
+
+
+def test_a_drawing_that_failed_is_refused_at_once_the_next_time(read, monkeypatch):
+    """A 90-page part whose reading Verovio cannot load was laid out again
+    on every open, 14-20 s on the live server each time, for the same 422
+    ("The reading could not be drawn."), and the original and the editor's
+    preview both waited for it (2026-12-11).  The failure is kept with the
+    drawing's kind, so a release that draws differently tries again."""
+    client, version = read
+    calls = []
+
+    def broken(work, *args):
+        calls.append(work)
+        raise ValueError("The reading could not be drawn.")
+
+    monkeypatch.setattr(render, "lay_out", broken)
+    for _ in range(3):
+        answer = client.get(f"/api/versions/{version}/view/wide")
+        assert answer.status_code == 422
+        assert answer.json()["detail"] == "The reading could not be drawn."
+    assert len(calls) == 1
+    # another way of drawing it is tried on its own
+    assert client.get(f"/api/versions/{version}/view/page").status_code == 422
+    assert len(calls) == 2

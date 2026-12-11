@@ -199,22 +199,29 @@ export class Entries {
       // taken once the entry has its version, which it can arrive before.
       const versionCome = versionId ? remembered<Version>(this.api, `/api/versions/${versionId}`) : null;
       versionCome?.catch(() => {});
-      if (versionId && opened) {
+      // A piece that opens on its original shows it without waiting for the
+      // reading to be drawn: a 90-page part whose reading the server could
+      // not draw kept its original white for 15-19 s on the owner's tablet,
+      // waiting for a drawing it did not show (2026-12-11).  Its drawing is
+      // made after, by `reach`, as for the other entries of a set list.
+      const opens = this.effs[blank.n]?.surface ?? "last";
+      const scanFirst = !this.older && opened && !!versionId && (piece.scan_pages ?? 0) > 0
+        && (opens === "scan" || (opens === "last" && bookmark?.surface === "scan"));
+      if (versionId && opened && !scanFirst) {
         drawing = await this.drawingFor(blank, versionId);
         step("open: drawing made");
         // (the screen went while it was made: an older version left before its first page, review Task 18)
         if (this.closed) { drawing.close(); return; }
         try { await this.first(drawing, bookmark?.surface === "score" ? bookmark.page : 1); step("open: first page drawn"); }
         catch (e) { problem = (e as Error).message; }
-      } else if (versionId) {
+      } else if (versionId && !scanFirst) {
         try { counted = await this.countOf(blank, versionId); }
         catch (e) { problem = (e as Error).message; }
       }
       const drawn = (drawing ? drawing.pages : counted) > 0;
       const scanPages = piece.scan_pages ?? 0;
-      const opens = this.effs[blank.n]?.surface ?? "last";
       let surface: "score" | "scan" = this.older ? "score" : opens === "last" ? bookmark?.surface ?? (drawn ? "score" : "scan") : opens;
-      if (surface === "score" && !drawn) surface = "scan";
+      if (surface === "score" && !drawn && !scanFirst) surface = "scan";
       if (surface === "scan" && !scanPages && drawn) surface = "score";
       // A piece that is in a set list twice is one set of markings.  (An
       // older version has none: the piece's are shared by its screens, and

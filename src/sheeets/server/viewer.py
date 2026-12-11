@@ -130,6 +130,9 @@ ACTION_KINDS = ("pen", "highlight", "stamp", "line", "text", "erase", "clear", "
                 "colour", "layer", "edit", "remove")
 _ID = re.compile(r"^[A-Za-z0-9_-]{6,40}$")
 _SVG = "{http://www.w3.org/2000/svg}"
+# The page number a failed drawing is kept under in `renders`, with why
+# (`refused` in `install`): the index is page 0 and the pages 1 and up.
+FAILED = -1
 _LINE = re.compile(r"M\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*L\s*(-?[\d.]+)[ ,]+(-?[\d.]+)")
 _MEASURE = re.compile(r"^m-(\d+)-(\d+)$")
 _TRANSLATE = re.compile(r"translate\(\s*(-?[\d.]+)[ ,]+(-?[\d.]+)")
@@ -1223,16 +1226,23 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         kind = how.kind(title)
         if kept(row["id"], kind, 0) is not None:
             return kind
+        refused(row["id"], kind)
         key = (row["id"], kind)
         with flights_lock:
             mine = flights.setdefault(key, threading.Lock())
         try:
             with mine:
                 if kept(row["id"], kind, 0) is None:
+                    refused(row["id"], kind)
                     try:
                         pages, index = render.lay_out(laid_out, str(store.blob_path(row["musicxml_sha"])),
                                                       how, title)
                     except ValueError as exc:
+                        # Kept as the answer too: the same file drawn the same
+                        # way fails the same way (`refused`).
+                        with store.db() as db:
+                            db.execute("INSERT OR REPLACE INTO renders VALUES (?,?,?,?,?)",
+                                       (row["id"], kind, FAILED, 0, store.put_blob(str(exc).encode())))
                         raise HTTPException(422, str(exc)) from None
                     shas = [store.put_blob(svg.encode()) for svg in pages]
                     with store.db() as db:
@@ -1246,6 +1256,17 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                 if flights.get(key) is mine:
                     del flights[key]
         return kind
+
+    def refused(version_id: str, kind: str) -> None:
+        """A drawing that failed before fails at once: the reading of a
+        90-page part that Verovio cannot load was laid out again on every
+        open, 14-20 s on pancake each time, for the same 422, and the page
+        and the editor's preview both waited for it (2026-12-11).  `kind`
+        carries the drawing code's version, so a release that draws
+        differently tries again."""
+        why = kept(version_id, kind, FAILED)
+        if why is not None:
+            raise HTTPException(422, why.decode("utf-8", "replace"))
 
     def title_of(row) -> str:
         with store.db(write=False) as db:
