@@ -2,7 +2,7 @@
 name = "sheeets-app"
 # Kept in step with src/sheeets/__init__.py, which is the version;
 # tests/test_versions.py fails when any of the copies disagrees.
-version = "0.7.3"
+version = "0.7.4"
 edition = "2021"
 rust-version = "1.77.2"
 license = "GPL-3.0-or-later"

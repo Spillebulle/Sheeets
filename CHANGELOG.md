@@ -4,6 +4,18 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.7.4
+
+- The library opens much faster on a tablet: on the test tablet all pieces were in the list after about 1.7 seconds, against 5.5.
+- The device's offline copy no longer asks the server about every piece each time the app starts.
+- Pieces open faster, and a piece that opens on its original no longer waits for its reading to be drawn.
+- Turning pages is smoother: the pages are drawn as pictures in the background, and the first turn after opening a piece no longer shows a white page.
+- After writing a note the page is updated faster, also when the note changes where the lines break, and after an undo.
+- Saving while editing does much less work on the device.
+- A note written while the piece was being saved could be written twice. Fixed.
+- The server answers while it draws pages, so the app stays quick while the server redraws, and a reading it cannot draw is refused at once instead of being tried again on every open.
+- The server has to be updated to this release too.
+
 ## 0.7.3
 
 - A doubt about a bar the two readings have differently is a choice between them on every piece, also on pieces read before 0.7.2.
