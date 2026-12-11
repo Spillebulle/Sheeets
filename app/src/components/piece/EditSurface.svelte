@@ -866,6 +866,13 @@
         return act([{ op: "simile", part: bar.part, measure: firstBar, ...(last > firstBar ? { to_measure: last } : {}) }], { keep: true });
       }
       case "single-rests": return bar ? act([{ op: "multi-rest", measure: bar.measure, on: false }], { keep: true }) : undefined;
+      case "break": {
+        // A line or a page begins at the first bar selected; bars kept on the
+        // line before are all those selected.  The same again takes it out.
+        if (!bar) return;
+        const first = stretch?.measure ?? bar.measure, last = stretch?.last ?? bar.measure;
+        return act([{ op: "break", measure: first, kind: cmd.kind, ...(cmd.kind === "keep" && last > first ? { to_measure: last } : {}) }], { keep: true });
+      }
       case "copy": return copy();
       case "cut": return copy(true);
       case "paste": return paste(cmd.new);
@@ -1065,6 +1072,8 @@
   function keyed(event: KeyboardEvent) {
     // Alt+number is a tuplet here; Alt+Shift+1 to 3 change the mode (`modes.modeKey`).
     if (!active || modeKey(event, true) || (event.target as HTMLElement).closest("input, select, textarea") || !preview) return;
+    // Enter on a focused button presses it; it is a new line only over the music.
+    if (event.key === "Enter" && (event.target as HTMLElement).closest("button, a, [role=tab], dialog")) return;
     const cmd = keyAction(event);
     if (!cmd) return;
     event.preventDefault();
@@ -1108,6 +1117,7 @@
       if (bar.barlines.ending) out.add(`ending-${bar.barlines.ending}`);
       if (bar.multi_rest > 1) out.add("multi-rest");
       if (bar.pickup) out.add("pickup");
+      if (bar.break) out.add(`break-${bar.break}`);
     }
     return out;
   });

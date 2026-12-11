@@ -50,6 +50,9 @@
     {#if tool.art}
       {@const s = size(tool)}
       <svg viewBox={tool.art.box.join(" ")} width={s.width} height={s.height} aria-hidden="true"><StampArt def={tool.art} /></svg>
+    {:else if tool.icon}
+      {@const Icon = tool.icon}
+      <Icon size={22} strokeWidth={1.75} aria-hidden="true" />
     {:else}{tool.word}{/if}
   </button>
 {/snippet}

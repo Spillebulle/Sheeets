@@ -3,7 +3,7 @@
 import re
 from xml.etree import ElementTree as ET
 
-from sheeets import breaks
+from sheeets import breaks, edits
 from sheeets.server import desk, viewer
 
 REST = "<note><rest measure='yes'/><duration>4</duration><voice>1</voice></note>"
@@ -77,6 +77,66 @@ def test_a_rest_running_to_the_end_of_the_piece_takes_the_break_to_its_first_bar
     assert starts_of(root) == [8]
 
 
+def _edited(music: str, *ops: dict) -> ET.ElementTree:
+    tree = edits.begin(ET.ElementTree(ET.fromstring(music)))
+    for op in ops:
+        edits.apply(tree, op)
+    return edits.finish(tree)
+
+
+def test_a_new_line_is_a_print_of_its_own_and_the_same_again_takes_it_out():
+    tree = _edited(part(12, set()), {"op": "break", "measure": 5, "kind": "line"})
+    measure = tree.getroot().find("part").findall("measure")[5]
+    assert breaks.chosen_at(measure) == "line"
+    node = measure.find("print")
+    assert node.get("new-system") == "yes" and node.get("id", "").startswith(breaks.CHOSEN)
+    again = _edited(ET.tostring(tree.getroot(), encoding="unicode"), {"op": "break", "measure": 5, "kind": "line"})
+    assert again.getroot().find("part").findall("measure")[5].find("print") is None
+
+
+def test_a_chosen_break_takes_the_place_of_the_readings_own():
+    tree = _edited(part(12, {5}), {"op": "break", "measure": 5, "kind": "page"})
+    prints = tree.getroot().find("part").findall("measure")[5].findall("print")
+    assert len(prints) == 1 and prints[0].get("new-page") == "yes" and breaks.chosen(prints[0])
+
+
+def test_each_chosen_break_has_an_id_of_its_own():
+    tree = _edited(part(12, set()), *({"op": "break", "measure": k, "kind": "line"} for k in (3, 6, 9)))
+    ids = [n.get("id") for n in tree.getroot().iter("print")]
+    assert len(ids) == 3 and len(set(ids)) == 3
+
+
+def test_bars_kept_on_the_line_before_begin_a_line_after_them():
+    """The owner's case: the first four bars of a page are to go back to the
+    page before, to be joined with the six there into one rest."""
+    tree = _edited(part(16, {4, 8, 12}), {"op": "break", "measure": 8, "to_measure": 11, "kind": "keep"})
+    measures = tree.getroot().find("part").findall("measure")
+    assert [breaks.chosen_at(m) for m in measures[8:13]] == ["keep"] * 4 + ["line"]
+    assert not any(breaks.breaking(n) for m in measures[8:12] for n in m.findall("print"))
+
+
+def test_a_break_is_refused_inside_a_multi_bar_rest_and_at_the_first_bar():
+    music = part(16, set(), {4: 6})
+    for op in ({"op": "break", "measure": 6, "kind": "line"}, {"op": "break", "measure": 0, "kind": "page"}):
+        try:
+            _edited(music, op)
+        except edits.Refused:
+            continue
+        raise AssertionError(f"{op} was not refused")
+
+
+def test_the_bars_model_says_which_break_was_chosen():
+    tree = edits.begin(ET.ElementTree(ET.fromstring(part(12, set()))))
+    edits.apply(tree, {"op": "break", "measure": 4, "kind": "page"})
+    assert [b["break"] for b in edits.model(tree)][3:6] == [None, "page", None]
+
+
+def test_a_chosen_new_page_begins_a_page_whatever_the_movements_are_set_to():
+    tree = _edited(part(12, set()), {"op": "break", "measure": 7, "kind": "page"})
+    for movements in viewer.MOVEMENTS:
+        assert 7 in viewer.page_breaks(tree, [], movements)
+
+
 def _lines(svg: str) -> list[list[int]]:
     """The file's bars (`m-0-N`) on each line of a drawn page."""
     cuts = [m.start() for m in re.finditer(r'<g [^>]*class="system"', svg)] + [len(svg)]
@@ -122,3 +182,54 @@ def test_rests_joined_in_the_editor_leave_its_lines_apart():
     after = _lines(work.preview(shelf, ops, page=1)["svg"])
     # No line runs into the next: each holds one or two of the bars of notes.
     assert max(sum(1 for k in line if k in played) for line in after) <= 2, after
+
+
+ALL_PLAYED = set(range(40))
+
+
+def _play_lines(tree: ET.ElementTree, how: viewer.Print) -> list[int]:
+    """The first bar of every line of every page, as Play draws the file."""
+    return [line[0] for svg in how.pages(tree, "") for line in _lines(svg) if line]
+
+
+def test_a_chosen_line_is_kept_where_the_engraver_would_have_run_on():
+    """A reading's break where its line would be short is dropped
+    (`breaksSmartSb`); a person's never is."""
+    how = viewer.Print.of("page")
+    music = part(40, set(), None, ALL_PLAYED)
+    plain = _play_lines(ET.ElementTree(ET.fromstring(music)), how)
+    at = plain[1] + 1                              # one bar into the second line
+    assert at not in plain
+    with_reading = _play_lines(ET.ElementTree(ET.fromstring(part(40, {at}, None, ALL_PLAYED))), how)
+    assert at not in with_reading                  # the reading's own: dropped
+    chosen = _play_lines(_edited(music, {"op": "break", "measure": at, "kind": "line"}), how)
+    assert at in chosen and plain[1] in chosen
+
+
+def test_a_chosen_new_page_begins_a_page_in_play():
+    how = viewer.Print.of("page")
+    tree = _edited(part(40, set(), None, ALL_PLAYED), {"op": "break", "measure": 9, "kind": "page"})
+    pages = how.pages(tree, "")
+    assert len(pages) == 2 and _lines(pages[1])[0][0] == 9
+
+
+def test_bars_kept_on_the_line_before_are_drawn_on_it():
+    how = viewer.Print.of("page")
+    music = part(40, set(), None, ALL_PLAYED)
+    second = _play_lines(ET.ElementTree(ET.fromstring(music)), how)[1]
+    tree = _edited(music, {"op": "break", "measure": second, "to_measure": second + 1, "kind": "keep"})
+    lines = [line for svg in how.pages(tree, "") for line in _lines(svg)]
+    assert lines[0][-1] == second + 1 and lines[1][0] == second + 2
+
+
+def test_a_line_chosen_in_the_editor_begins_there_on_its_page():
+    """The editor keeps the lines of the page it opened on; a chosen one is
+    added to them, whichever way the page is drawn."""
+    music = part(40, set(), None, ALL_PLAYED)
+    for how in (viewer.Print.of("page"), viewer.Print.of("s2100x3350")):
+        shelf, work = Shelf(music, how), desk.Desk()
+        plain = [line[0] for line in _lines(work.preview(shelf, [], page=1, view={"profile": how.profile})["svg"])]
+        at = plain[1] + 2
+        ops = [{"op": "break", "measure": at, "kind": "line"}]
+        lines = [line[0] for line in _lines(work.preview(shelf, ops, page=1, view={"profile": how.profile})["svg"])]
+        assert at in lines and plain[1] in lines, (plain, lines)

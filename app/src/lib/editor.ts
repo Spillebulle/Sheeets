@@ -36,6 +36,8 @@ export type Bar = {
   adds_up: boolean; voices: { voice: string; length: string }[]; events: Ev[];
   texts: Said[];
   signs: Sign[]; barlines: Barlines; multi_rest: number; pickup: boolean;
+  /** A line or page a person chose to begin here, or the bar kept on the line before. */
+  break?: "line" | "page" | "keep" | null;
 };
 
 export type Flag = {
@@ -319,6 +321,8 @@ type Pressed = { key: string; ctrlKey?: boolean; metaKey?: boolean; shiftKey?: b
 export function keyAction(e: Pressed): Command | null {
   const mod = !!(e.ctrlKey || e.metaKey);
   const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  // Where a line or page begins: Enter, as in MuseScore, with Ctrl a page.
+  if (key === "Enter" && !e.altKey) return { do: "break", kind: mod ? "page" : e.shiftKey ? "keep" : "line" };
   if (mod) {
     if (key === "z") return e.shiftKey ? { do: "redo" } : { do: "undo" };
     if (key === "y") return { do: "redo" };

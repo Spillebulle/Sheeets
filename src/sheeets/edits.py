@@ -1872,7 +1872,8 @@ def model(tree: ET.ElementTree, only: set[str] | None = None, kept: dict | None 
                 "length": str(state["length"]), "adds_up": state["adds_up"],
                 "voices": state["voices"], "events": events, "texts": texts.listing(measure),
                 "signs": signs.of_bar(part, m, frame), "barlines": signs.barlines_of(measure),
-                "multi_rest": joined.get(m, 0), "pickup": measure.get("implicit") == "yes"})
+                "multi_rest": joined.get(m, 0), "pickup": measure.get("implicit") == "yes",
+                "break": breaks.chosen_at(measure)})
             if key is not None:
                 kept[key] = out[-1]
     return out
@@ -1880,6 +1881,7 @@ def model(tree: ET.ElementTree, only: set[str] | None = None, kept: dict | None 
 
 # The operations that keep a bar full, the ones over a whole passage and the
 # signs are written with what is above, and put themselves in `_APPLY`.
-from . import blank, passages, signs  # noqa: E402,F401
+from . import blank, breaks, passages, signs  # noqa: E402,F401
 
+_APPLY["break"] = breaks._op_break      # where a line or a page begins, as a person sets it
 OPS = tuple(_APPLY)

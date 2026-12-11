@@ -18813,3 +18813,42 @@ lines are the same before and after (Verovio had already started the lines at
 the rests). Cost: 0.03-1.5 ms a whole piece in CPython, 1.0-2.7 ms in node
 Pyodide (a 600-bar part, the 11-part score); the editor's page is a window of
 a few dozen bars. `LAYOUT` 20 (19 is let ring, on another branch).
+
+## Lines and pages a person chooses (2026-12-11)
+
+The owner: "I have 10 bars of rest crossing to the next page. I can set the
+first 6 bars on the first page to multi-bar rests, but can't bring the
+remaining 4 to the previous page, or bring the 6 bars to the next page."
+Edit's Bars tab now has *Lines and pages*: a new line at the bar (Enter), a
+new page (Ctrl+Enter), and the selected bars kept on the line before
+(Shift+Enter); the same again takes each out. It is an edit like any other
+(`breaks._op_break`, op `break`), saved in the file as a `<print>` whose `id`
+begins `sheeets-break-`, so a reading's own breaks and a person's are told
+apart; kept bars carry `<print new-system="no">` and a chosen line after them.
+
+What Verovio 6.4.1 does with breaks, measured on drawn pages:
+
+- `breaks: "smart"` (every drawing here) ignores an encoded page break, and
+  drops an encoded line break whose line would be under `breaksSmartSb` full
+  (0.6 in `viewer.LINES`). A reading's break at bar 10 of a 40-bar part of
+  quarters was not drawn; a chosen one must be.
+- `breaks: "line"` keeps exactly the encoded line starts and fills pages by
+  itself, squeezing an over-full line rather than breaking it.
+
+So `render._drawn` draws as before and, only where the file has a chosen break
+or kept bars, checks the drawing (`breaks.held_lines`): if every chosen line
+starts a line and no kept bar does, nothing more happens; otherwise the file is
+drawn again with `breaks: "line"` and the lines the first drawing made, less
+those at kept bars, plus the chosen ones. A chosen page is a page break in
+`viewer.page_breaks` in every movements mode. The editor keeps the lines of
+the page it opened on (`one_page.window_tree`), with a chosen line added and
+a kept bar's start removed. A chosen break inside a multi-bar rest, or at the
+first bar, is refused; `off_rests` never moves a chosen break.
+
+Invented 130-bar part, ten bars of rest (78-87) across the page turn (page 2
+began at bar 81): kept with page 1 and joined, page 1 ends with the rest of
+10 and page 2 begins at 88; a new page at 78 and joined, page 2 opens with the
+rest. Cost of a whole drawing (130 bars, CPython): 40 ms plain, 44 with a
+chosen line the engraver kept anyway, 83 where it had to be drawn again; the
+check itself 0.04 ms on a file with no chosen break (a text search), 1.4 ms
+with one.

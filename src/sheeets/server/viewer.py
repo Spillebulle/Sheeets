@@ -50,7 +50,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel
 
-from .. import edits, front_matter, staff_text, texts
+from .. import breaks, edits, front_matter, staff_text, texts
 from .. import notes as notes_mod
 from . import auth, one_page, render
 from .store import Store
@@ -202,17 +202,20 @@ def movement_starts(tree: ET.ElementTree) -> list[int]:
 
 def page_breaks(tree: ET.ElementTree, starts: list[int], movements: str) -> list[int]:
     """The movement starts that begin a new page: all of them, none, or the
-    ones where the file itself asks for a new page."""
-    if movements == "page":
-        return list(starts)
-    if movements == "run":
-        return []
-    asked = set()
+    ones where the file itself asks for a new page; and, whichever, every bar
+    a person began a page at (`breaks`)."""
+    asked, chosen = set(), set()
     for part in tree.getroot().findall("part"):
         for i, measure in enumerate(part.findall("measure")):
             if any(p.get("new-page") == "yes" for p in measure.findall("print")):
                 asked.add(i)
-    return [s for s in starts if s in asked]
+                if breaks.chosen_at(measure) == "page":
+                    chosen.add(i)
+    if movements == "page":
+        return sorted(set(starts) | chosen)
+    if movements == "run":
+        return sorted(chosen)
+    return sorted({s for s in starts if s in asked} | chosen)
 
 
 RESTS = ("source", "joined")
