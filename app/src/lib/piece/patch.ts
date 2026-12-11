@@ -175,14 +175,17 @@ export function patchOf(was: string, now: string): Patch | null {
     if (had === undefined) glyphs.push(text.replaceAll("\u0001", a));
     else if (had !== text) return null;
   }
-  return byBars(p.rest, q.rest, now, a, b, glyphs) ?? bySystems(p.rest, q.rest, now, a, b, glyphs);
+  // (each drawing cut at its bars once, for both: the systems are compared on
+  // that cut, which halved what a refused patch by systems cost)
+  const x = splitBars(p.rest), y = splitBars(q.rest);
+  if (!x || !y) return null;
+  return byBars(x, y, now, a, b, glyphs) ?? bySystems(x, y, now, a, b, glyphs);
 }
 
 /** Only bars put in: the frame round them the same, the same bars in the
  *  same order, and at most half of them changed (the first choice). */
-function byBars(x0: string, y0: string, now: string, a: string, b: string, glyphs: string[]): Patch | null {
-  const x = splitBars(x0), y = splitBars(y0);
-  if (!x || !y || x.frame !== y.frame || x.bars.length !== y.bars.length) return null;
+function byBars(x: Split, y: Split, now: string, a: string, b: string, glyphs: string[]): Patch | null {
+  if (x.frame !== y.frame || x.bars.length !== y.bars.length) return null;
   const ids = new Set<string>(), changed: number[] = [];
   for (let k = 0; k < x.bars.length; k++) {
     const r = x.bars[k], t = y.bars[k];
@@ -198,12 +201,10 @@ function byBars(x0: string, y0: string, now: string, a: string, b: string, glyph
   return { bars: changed.map((k) => ({ id: drawn.bars[k].id, text: drawn.bars[k].text.replaceAll(b, a) })), glyphs };
 }
 
-/** A system cut at its bars; a system with no bars is all frame. */
-const barsIn = (system: string): Split | null => splitBars(system) ?? (BAR.lastIndex = 0, BAR.test(system) ? null : { frame: system, bars: [] });
-
-/** Two systems drawn alike but for what is in their bars: the same frame
- *  and the same bars in the same order. */
-const alike = (r: Split, t: Split) => r.frame === t.frame && r.bars.length === t.bars.length && r.bars.every((bar, k) => bar.id === t.bars[k].id);
+/** A drawing's frame with each bar's mark naming the bar: two systems whose
+ *  pieces of it are the same are drawn alike but for what is in their bars. */
+const framed = (s: Split) => s.frame.replace(/\u0000(\d+)\u0000/g, (_, k: string) => `\u0000${s.bars[Number(k)].id}\u0000`);
+const barsOf = (piece: string) => [...piece.matchAll(/\u0000([^\u0000]+)\u0000/g)].map((m) => m[1]);
 
 const elements = (text: string) => (text.match(/<[a-zA-Z]/g) ?? []).length;
 
@@ -213,19 +214,14 @@ const elements = (text: string) => (text.match(/<[a-zA-Z]/g) ?? []).length;
  *  (their changed bars put in), and the others put in whole.  Systems are
  *  paired by place from the top and from the bottom; where the pages have
  *  another count of systems, all between those pairs are put in. */
-function bySystems(x0: string, y0: string, now: string, a: string, b: string, glyphs: string[]): Patch | null {
-  const x = splitSystems(x0), y = splitSystems(y0);
-  if (!x || !y || x.head !== y.head || x.tail !== y.tail) return null;
-  const n = x.systems.length, m = y.systems.length;
-  // Each system cut at its bars only where it is not the same text.
-  const cut = new Map<string, Split | null>();
-  const bars = (s: string) => { if (!cut.has(s)) cut.set(s, barsIn(s)); return cut.get(s)!; };
-  const same = (k: number, j: number) => {
-    const r = x.systems[k], t = y.systems[j];
-    if (r === t) return true;
-    const u = bars(r), v = bars(t);
-    return !!u && !!v && alike(u, v);
-  };
+function bySystems(x: Split, y: Split, now: string, a: string, b: string, glyphs: string[]): Patch | null {
+  const fx = splitSystems(framed(x)), fy = splitSystems(framed(y));
+  if (!fx || !fy || fx.head !== fy.head || fx.tail !== fy.tail) return null;
+  // Every bar of each drawing named once.
+  const was = new Map(x.bars.map((bar) => [bar.id, bar.text])), is = new Map(y.bars.map((bar) => [bar.id, bar.text]));
+  if (was.size !== x.bars.length || is.size !== y.bars.length) return null;
+  const n = fx.systems.length, m = fy.systems.length;
+  const same = (k: number, j: number) => fx.systems[k] === fy.systems[j];
   let lead = 0, trail = 0;
   while (lead < Math.min(n, m) && same(lead, lead)) lead++;
   while (trail < Math.min(n, m) - lead && same(n - 1 - trail, m - 1 - trail)) trail++;
@@ -241,27 +237,21 @@ function bySystems(x0: string, y0: string, now: string, a: string, b: string, gl
   } else runs.push({ from: lead, to: n - trail, at: lead, count: m - trail - lead });
   for (let k = 0; k < trail; k++) pairs.push([n - trail + k, m - trail + k]);
   if (!runs.length) return null;                               // drawn alike throughout: for the bars to say
-  const put = runs.map((r) => y.systems.slice(r.at, r.at + r.count).join(""));
-  if (put.reduce((sum, text) => sum + elements(text), 0) > SYSTEMS_AT_MOST * elements(y0)) return null;
-  // What is taken out and put in whole by itself, and every bar of the new drawing named once.
-  if (!runs.every((r) => y.systems.slice(r.at, r.at + r.count).every(whole) && x.systems.slice(r.from, r.to).every(whole))) return null;
-  const ids = new Set<string>();
-  BAR.lastIndex = 0;
-  for (let found = BAR.exec(y0); found; found = BAR.exec(y0)) {
-    const id = /\bid="([^"]+)"/.exec(found[0])?.[1];
-    if (!id || ids.has(id)) return null;
-    ids.add(id);
-  }
+  const size = (piece: string) => elements(piece) + barsOf(piece).reduce((sum, id) => sum + elements(is.get(id)!), 0);
+  const put = runs.reduce((sum, r) => sum + fy.systems.slice(r.at, r.at + r.count).reduce((t, piece) => t + size(piece), 0), 0);
+  const all = elements(fy.head) + elements(fy.tail) + fy.systems.reduce((t, piece) => t + size(piece), 0);
+  if (put > SYSTEMS_AT_MOST * all) return null;
+  // What is taken out and put in whole by itself (a bar is: it was cut at its own end).
+  if (!runs.every((r) => fy.systems.slice(r.at, r.at + r.count).every(whole) && fx.systems.slice(r.from, r.to).every(whole))) return null;
   const raw = splitSystems(now);
   if (!raw || raw.systems.length !== m) return null;
   const changed: Patch["bars"] = [];
-  for (const [k, j] of pairs) {
-    if (x.systems[k] === y.systems[j]) continue;
-    const r = bars(x.systems[k])!, t = bars(y.systems[j])!;
-    const which = t.bars.flatMap((bar, i) => (bar.text === r.bars[i].text ? [] : [i]));
-    const drawn = which.length ? barsIn(raw.systems[j]) : null;
-    if (which.length && (!drawn || drawn.bars.length !== t.bars.length)) return null;
-    for (const i of which) changed.push({ id: drawn!.bars[i].id, text: drawn!.bars[i].text.replaceAll(b, a) });
+  for (const [, j] of pairs) {
+    const which = barsOf(fy.systems[j]).flatMap((id, i) => (was.get(id) === is.get(id) ? [] : [i]));
+    if (!which.length) continue;
+    const drawn = splitBars(raw.systems[j]);
+    if (!drawn || drawn.bars.length !== barsOf(fy.systems[j]).length) return null;
+    for (const i of which) changed.push({ id: drawn.bars[i].id, text: drawn.bars[i].text.replaceAll(b, a) });
   }
   return {
     bars: changed, glyphs, had: n,

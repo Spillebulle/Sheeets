@@ -16,10 +16,14 @@ function laid(svg: string, name: string): HTMLElement {
   return el;
 }
 /** A page in the document as compared: a glyph added is appended to the
- *  definitions, so their order and the line ends between them (which draw
- *  nothing) are left out too. */
-const asLaid = (el: HTMLElement, name: string) => compared(el.innerHTML, name)
-  .replace(/<defs>([\s\S]*?)<\/defs>/, (_, inside: string) => `<defs>${[...inside.matchAll(/<g id="[^"]*">[\s\S]*?<\/g>/g)].map((m) => m[0]).sort().join("")}</defs>`);
+ *  definitions, and one no longer used stays there, so only the glyphs the
+ *  drawing uses are compared, in order of name (the order and the line ends
+ *  between them draw nothing). */
+function asLaid(el: HTMLElement, name: string): string {
+  const text = compared(el.innerHTML, name);
+  return text.replace(/<defs>([\s\S]*?)<\/defs>/, (_, inside: string) => `<defs>${[...inside.matchAll(/<g id="([^"]*)">[\s\S]*?<\/g>/g)]
+    .filter((m) => text.includes(`"#${m[1]}"`)).map((m) => m[0]).sort().join("")}</defs>`);
+}
 
 /** The page shown made into `now` by its patch, and the same page laid out whole. */
 function both(was: string, now: string): { patch: Patch | null; patched: string; whole: string; put: boolean } {
