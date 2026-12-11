@@ -40,7 +40,7 @@ type Deps = {
  *  change pages after their own). */
 const INSIDE = new Set(["pitch", "move", "duration", "length", "rest", "note", "head", "cue", "tuplet", "divide", "tremolo", "accidental",
   "insert", "delete", "write", "grace", "fermata", "mark", "sticking", "dynamic", "lyric", "chord-symbol", "sign", "text", "transpose",
-  "clear", "slur", "line", "trill-line"]);
+  "clear", "slur", "line", "trill-line", "beam", "bracket"]);
 const inside = (o: Op): boolean => INSIDE.has(o.op) && (o.to_measure === undefined || o.to_measure === o.measure)
   && !(o.op === "text" && o.kind === "instrument");
 

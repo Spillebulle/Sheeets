@@ -817,6 +817,8 @@
       }
       case "accidental": return none ? undefined : on("accidental", { alter: cmd.alter }, true);
       case "tuplet": return tuplet(cmd.actual);
+      case "beam": return none ? undefined : on("beam", { on: cmd.on });
+      case "bracket": return none ? undefined : on("bracket", { on: cmd.on });
       case "letter": return letter(cmd.step, cmd.chord);
       case "grace": {
         const at = picked.find((e) => !e.grace), of = at && findEvent(all, at.id)!.bar;
@@ -1097,6 +1099,13 @@
     if (picked.length && picked.every((e) => e.fermata)) out.add("fermata");
     const tuple = picked.length ? shared(picked, "tuplet") : null;
     if (tuple) out.add(`tuplet-${tuple[0]}`);
+    // One beam over every note selected; no beam over any of them.
+    const beams = new Set(picked.map((e) => e.beam ?? null));
+    if (picked.length > 1 && beams.size === 1 && !beams.has(null)) out.add("beam");
+    if (heardNotes.length && heardNotes.every((e) => !e.beam)) out.add("no-beam");
+    const inTuplets = picked.filter((e) => e.bracket !== undefined && e.bracket !== null);
+    if (inTuplets.length && inTuplets.every((e) => e.bracket)) out.add("bracket");
+    if (inTuplets.length && inTuplets.every((e) => !e.bracket)) out.add("no-bracket");
     if (extending) out.add("extend");
     if (gathering) out.add("gather");
     if (bar) {

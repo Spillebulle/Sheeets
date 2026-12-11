@@ -17836,6 +17836,22 @@ in the owner's library on the test server.
    witness (a diamond is written only where Audiveris or the staff's other
    notes on that line agree), or a hollow diamond read as a half note. Start
    with the same parts as item 1 and count printed against written per page.
+6. **Beams: whether notes are joined, read from the original** (the owner,
+   2026-12-11: "it should try to figure out if they should be connected or
+   not from the original"). What is read keeps the beams the engine wrote,
+   and the editor beams only what is edited (`edits.rebeam`, "Beams that
+   follow the original's habits", below). The reading could look at the
+   page: a beam over a rest, and one beam over several tuplets to the middle
+   of the bar, are printed and are what the engine's beams lose most. A
+   drawn PDF has every beam as a filled shape; on a scan, Copisteria's own
+   beam boxes. Measure on the owner's part first (`tests.md`).
+7. **A tuplet's bracket, read from the original** (the owner, same day:
+   "What decides if there should be brackets or not?"). Nothing writes
+   `bracket` from the page, so Verovio decides: a bracket unless the
+   tuplet's notes are exactly one beam. A part printing the number alone
+   over triplets inside a longer beam then shows a bracket on each. Read
+   whether the page prints a bracket (a drawn PDF has it as lines; Copisteria
+   boxes the figure) and write `bracket="yes|no"` as printed.
 
 ## The offline copy out of the way (2026-12-11)
 
@@ -18813,3 +18829,73 @@ whose vibraphone is let ring): every arc now runs right from its head. Not
 known: how this compares with an engraver's l.v. on a long bar (the owner
 asked for the bar's end; on a whole-bar note the arc is 10-12 spaces long and
 flat).
+
+## Beams that follow the original's habits, and the tuplet bracket (2026-12-11)
+
+The owner corrected a bar of a percussion part in the editor (4/4) and found
+its beams unlike the original's: the original joins a sixteenth over a
+sixteenth rest to an eighth (a stub on the sixteenth), and joins an eighth and
+nine sixteenth triplets under one beam from the third beat to the end of the
+bar, the second beam broken between the triplets, the 3s with no bracket. The
+app showed the first beat unbeamed and the triplets beamed by the beat, two of
+the three with a bracket. They asked for engraver's beams by default, a
+control to join and part notes, and a control for the bracket.
+
+**How beams were made.** Only by `<beam>` in the file. Verovio 6.4.1 does
+not beam a MusicXML file itself: the same bar with no `<beam>` was drawn with
+a flag on every note. A reading keeps the engine's beams; the editor drew a
+changed bar's beams again by the beat (`edits.rebeam`, run by every edit that
+changes a length, a rest or a tuplet, and by `passages` through `_finish`),
+and that rule broke at every rest and at every beat. The reading of that bar
+had the beam over the rest; the owner's two edits in it drew it again and lost
+it. A pitch moved does not draw a bar's beams again, and neither does
+anything else that keeps the lengths.
+
+**What decides a bracket.** Nothing in Sheeets wrote `bracket` except a new
+tuplet (always "yes"); the reading's tuplets say nothing. Where `<tuplet>`
+has no `bracket`, Verovio draws one unless the tuplet's notes are exactly one
+beam of their own. Measured on the bar: the first triplet, beamed alone, had
+no bracket; the next two, inside one beam of six, had one each; with the
+original's beam over all nine notes, all three had one. `bracket="no"` and
+`"yes"` are obeyed either way.
+
+**What changed** (`edits.py`, presentation only, on bars a person edits):
+
+- `rebeam` beams within a beat over a rest between notes (a rest at either
+  end of the beat stays outside), and joins tuplets one after another under
+  one beam within half a bar of four beats or more (two beats of 4/4; else one
+  beat). The second and further beams join only within a beat and a tuplet,
+  with no rest between; a lone one is a hook pointing into its own beat.
+- A beam must hold a tuplet whole or lie inside it (`_nested`). Verovio drew a
+  beam that held part of a triplet and went on past it as one beam over
+  everything, stems turned and the figure moved: such a run is cut at the
+  tuplet's edge, and the Beam control refuses to make one.
+- A tuplet's bracket follows its beams: "no" where one beam holds all its
+  notes, "yes" otherwise, set where the tuplet says nothing or its beaming
+  changed; a bracket a person chose stays through edits that leave its
+  beams as they were. New tuplets (`tuplet`, `divide`) are written without
+  one and get it this way.
+- Two operations, undoable and saved like every other: `beam` (`on`: the
+  selected notes of one voice under one beam, rests between included, cut out
+  of the beams round them; off: each selected note out of its beam, the rest
+  of the beam kept) and `bracket` (on or off for every tuplet a selected note
+  is in). Both are quick on the desk (`desk.QUICK`) and inside their bar
+  (`editsession` `INSIDE`); `bracket` keeps a bar's width.
+- `model` tells each note its beam and whether its tuplet is drawn with a
+  bracket (Verovio's rule where the file says nothing), for the controls'
+  pressed state: 17 ms for all 601 bars of the owner's part on the PC against
+  122 ms for the whole model, and only bars not already kept are gone
+  through.
+- The Notes tab: Bracket (K) and No bracket (Shift+K) after the tuplets, and a
+  Beam group, Beam (J) and No beam (Shift+J). Drawn as notation like the tie
+  and the tuplets beside them, since Lucide has no beam or bracket.
+
+**Readings stay as read.** No stored bar is beamed or bracketed again unless a
+person edits it. Reading beams and brackets from the original is items 6 and
+7 of "Reading faults the owner found on their own parts".
+
+Checked: the bar drawn by the stored beams and by an edit with the new ones,
+beside the original (the new one matches it); a walk in Edge on an invented
+piece (J, the Beam and Bracket buttons, Shift+J in a triplet, Ctrl+Z after
+each); the palette in both themes at 1440, 800 and 390 px, nothing scrolling
+sideways; `tools/desk_check.py` on the owner's part says "the same".

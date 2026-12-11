@@ -78,7 +78,7 @@ does not add up is marked and never repaired by itself.
 
 | tab | holds |
 |---|---|
-| Notes | lengths, dots, rests, pitch, accidentals, ties, tuplets, four voices, grace notes, noteheads |
+| Notes | lengths, dots, rests, pitch, accidentals, ties, tuplets and their brackets, beams, four voices, grace notes, noteheads |
 | Marks | articulation, rolls, trills and ornaments, slurs, glissandi, sticking, bowing and other playing signs |
 | Dynamics | crescendo and diminuendo, `pppp` to `ffff`, `sfz` and the like, octave lines, pedal |
 | Bars | multi-bar rests, bars in and out, upbeat, time, key, clef, barlines, repeats, endings, segno, coda, D.C. and D.S. |
@@ -97,10 +97,23 @@ does not add up is marked and never repaired by itself.
 | `Q` | small note (a cue), for what is written next or what is selected |
 | `<` `>` | crescendo, diminuendo over what is selected |
 | Alt+`3` | triplet, and the other numbers likewise; Alt+`1` plain again |
+| `J`, Shift+`J` | join the selected notes with one beam, take them out of their beam |
+| `K`, Shift+`K` | draw the tuplet with a bracket, with its number alone |
 | Ctrl+`M` `T` `Alt+T` `L` `K` | rehearsal mark, how to play, tempo, lyrics, chord symbol |
 | Ctrl+`C` `X` `V` `Shift+V` `R` | copy, cut, paste over, paste as new bars, write again |
 | Delete, Ctrl+Delete | empty the selection, take the bars out |
 | Ctrl+`Z` `Y` `S` | undo, redo, save |
+
+## Beams and tuplet brackets
+
+A bar you change gets its beams drawn again as an engraver draws them: notes
+of an eighth or shorter inside one beat are joined, over a rest between them,
+and tuplets that follow one another share one beam up to the middle of a bar
+of four (or the end of it). A tuplet held by one beam has no bracket, only its
+number; one that is not has a bracket. **Beam** joins the selected notes
+(across beats too) and **No beam** takes them out; **Bracket** and **No
+bracket** set the tuplet's bracket. A bar nobody changed keeps the beams it
+was read with, and changing a length in a bar draws its beams again.
 
 ## Empty bars in a row
 

@@ -458,9 +458,8 @@ def _op_divide(tree, op) -> Done:
                 rest.attrib.pop("measure", None)
             streams.valued(note, *written, ratio)
         if k in (0, actual - 1):
+            # Its bracket follows its beams (`edits.rebeam`).
             mark = ET.Element("tuplet", {"type": "stop" if k else "start", "number": "1"})
-            if not k:
-                mark.set("bracket", "yes")
             edits._notations(notes[0]).append(mark)
         made.append(Slot(size * k, size, notes, slot.graces if not k else []))
     put = lay(tree, part, index, slot.at, key, made, slot.length)
