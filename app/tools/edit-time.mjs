@@ -118,7 +118,19 @@ await key("n"); await idle();
 for (let k = 0; k < n; k++) await timed("write a note", () => key("cdefgab"[k % 7]));
 // The first write after an undo: the bar written into is made wider and the lines after it break
 // again, so its page is not the one shown with only a bar changed (`patch.ts`, patched by systems).
-for (let k = 0; k < n; k++) { await timed("undo", () => key("z", { ctrl: true })); await timed("write after undo", () => key("cdefgab"[k % 7])); }
+// As `write-walk.mjs`: a note picked further down each round, N, two notes, both undone; the
+// first of the next round is a write into a fresh bar on the page as it was.
+for (let k = 0; k < n; k++) {
+  await key("Escape"); await idle();
+  await evaluate(`(() => { const b = document.querySelector('[data-mode="select"]'); if (b && b.getAttribute("aria-pressed") !== "true") b.click(); return true; })()`);
+  await idle();
+  await tap(".spot.desk-row .ink:not(.off) g.note .notehead", 20 + 25 * k); await idle();
+  await key("n"); await idle();
+  await timed("write after undos", () => key("g"));
+  await timed("second write", () => key("g"));
+  await timed("undo", () => key("z", { ctrl: true }));
+  await timed("undo", () => key("z", { ctrl: true }));
+}
 
 // Typed as fast as a person types: a key every 80 ms; each note should show at once and the page come once.
 const burst = await evaluate(`(async () => {
