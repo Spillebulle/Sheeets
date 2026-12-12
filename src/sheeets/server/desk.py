@@ -42,6 +42,20 @@ QUICK = frozenset({"pitch", "move", "duration", "rest", "note", "head", "cue", "
                    "grace", "mark", "sticking", "beam", "bracket"})
 
 
+# Edits after which the lines are laid out again from the file as it now is,
+# where the editor otherwise keeps the lines of the page it opened (`laid_out`).
+# Bars pasted over a multi-bar rest, or a rest written as single bars, were
+# drawn on the one line the rest had stood on: 13 bars where there had been 6
+# (the owner, 2026-12-12: "If I paste over a multibar rest it has to fit all
+# that into a single bar").  Not at a save: the page would move under the pen
+# every few seconds of writing.  Not where rests are joined: their lines are
+# kept apart on purpose (`breaks`, `test_rests_joined_in_the_editor_leave_its_lines_apart`).
+def relays(op: dict) -> bool:
+    """Whether an edit has the lines laid out again (above)."""
+    return op.get("op") == "paste" or (op.get("op") == "multi-rest" and (
+        op.get("on", True) is False or "open" in op))
+
+
 class Stopped(Exception):
     """An edit of the list that cannot be made: which, and why not."""
 
@@ -181,6 +195,24 @@ def _part_context(state: dict, part_id: str) -> dict:
     return held[part_id]
 
 
+def _starts(index: dict) -> list[int]:
+    """The bars the pages of a drawing begin with, from its index."""
+    starts: dict[int, int] = {}
+    for page, bar, *_rest in index["boxes"]:
+        starts.setdefault(page, bar)
+    return sorted(starts.values()) or [0]
+
+
+def _lines(index: dict) -> list[int]:
+    """The bars the lines of a drawing begin with, from its index."""
+    lines, seen = [], None
+    for page, bar, _staff, left, _right, _top, _bottom in index["boxes"]:
+        if bar not in lines and (seen is None or page != seen[0] or left < seen[1] - 1e-6):
+            lines.append(bar)
+        seen = (page, left)
+    return lines
+
+
 def _marked_anew(tree: ET.ElementTree) -> ET.ElementTree:
     """`edits.begin(edits.finish(tree))` where the tree lies, with no copy:
     the marks of a saved version, each bar's attributes in the same order."""
@@ -267,6 +299,8 @@ class Desk:
         else:
             tree = edits.begin(edits.finish(copied(state["tree"])))
         fresh["tree"] = fresh["origin"] = tree
+        if state.get("fresh"):
+            fresh["fresh"] = True
         if "views" in state:
             # (no page is "as it was": the new version has not been drawn)
             fresh["views"] = {how: {**view, "was": []} for how, view in state["views"].items()}
@@ -308,7 +342,10 @@ class Desk:
 
         if "spans" in state:
             made["spans"] = state["spans"]
-        if "views" in state:
+        relaid = any(relays(op) for op in ops[start:])
+        if relaid or state.get("fresh"):
+            made["fresh"] = True
+        if "views" in state and not relaid:     # (relaid: found again in `laid_out`)
             was, now = counted(state), counted(made)
             made["views"] = {how: {"starts": one_page.moved(view["starts"], was, now), "pages": {},
                                    "lines": one_page.moved(view["lines"], was, now), "was": view["was"]}
@@ -374,16 +411,16 @@ class Desk:
         """Where the pages of the edited file begin, drawn this way, and the
         pages of it drawn so far."""
         views = state.setdefault("views", {})
+        if how not in views and state.get("fresh"):
+            # Laid out from this file, as the viewer lays out a saved one.
+            tree = edits.finish(copied(state["tree"]))
+            index = viewer.index_of(how.pages(tree, shelf.title()), tree)
+            views[how] = {"starts": _starts(index), "pages": {}, "lines": _lines(index), "was": []}
         if how not in views:
             index = shelf.index(how)
-            starts, lines, seen = {}, [], None
-            for page, bar, _staff, left, _right, _top, _bottom in index["boxes"]:
-                starts.setdefault(page, bar)
-                if bar not in lines and (seen is None or page != seen[0] or left < seen[1] - 1e-6):
-                    lines.append(bar)
-                seen = (page, left)
+            lines = _lines(index)
             was, now = list(range(len(index["numbers"]))), counted(state)
-            first = sorted(starts.values()) or [0]
+            first = _starts(index)
             views[how] = {"starts": one_page.moved(first, was, now), "pages": {},
                           "lines": one_page.moved(lines, was, now), "was": first}
         return views[how]

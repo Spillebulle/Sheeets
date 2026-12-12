@@ -19132,3 +19132,28 @@ editor (pieces with no original) stays as it was. Bars told by code from
 before this (the live server on 2026-12-11, a page kept on a device) carry no
 `dashed`: on them the bar a line ends in lists nothing and a text shows no
 "(line to ...)" until the bar is told again; selecting and taking out work.
+
+## Lines laid out again after a paste or a split rest (2026-12-12)
+
+The owner: "If I paste over a multibar rest it has to fit all that into a
+single bar." The editor keeps the lines of the page it opened (`desk.laid_out`
+from the version's index), and on a part with a name beside the staves it keeps
+*every* line (`viewer.Print.page`, `labelled`). A save does not help: the kept
+lines are carried to the saved version (`Desk.renamed`). Measured on a made-up
+named part (8 busy bars, an 8-bar rest, 4 bars), lines before
+`[1-4] [5-9 + rest] [17-20]`:
+
+| edit | lines in the editor before | after |
+|---|---|---|
+| 8 bars pasted over the rest | one line of 13 bars | `[1-4] [5-9] [10-14] [15-20]`, the viewer's |
+| the rest written as single bars | one line of 13 bars | the viewer's |
+
+So a `paste`, and a `multi-rest` that splits (`on: false`, `open`), lay the
+whole piece out again from the edited file (`desk.relays`, state `fresh`,
+carried through later edits and a save); undone, the old lines are back.
+Joining rests is left out on purpose: its lines are kept apart
+(`test_rests_joined_in_the_editor_leave_its_lines_apart` fails otherwise).
+Not at an autosave: the page would move under the pen every three seconds.
+Cost: 0.32 s for a 400-bar part on the server's CPython (opening it 0.31 s,
+an edit after it 0.06 s); not measured on the tablet in Pyodide, where it
+will be several times that, once per paste.
