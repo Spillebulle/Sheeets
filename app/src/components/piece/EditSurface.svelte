@@ -899,6 +899,7 @@
         const first = stretch?.measure ?? bar.measure, last = stretch?.last ?? bar.measure;
         return act([{ op: "break", measure: first, kind: cmd.kind, ...(cmd.kind === "keep" && last > first ? { to_measure: last } : {}) }], { keep: true });
       }
+      case "relayout": return act([{ op: "relayout" }], { keep: true });
       case "copy": return copy();
       case "cut": return copy(true);
       case "paste": return paste(cmd.new);

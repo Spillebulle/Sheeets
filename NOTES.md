@@ -19157,3 +19157,12 @@ Not at an autosave: the page would move under the pen every three seconds.
 Cost: 0.32 s for a 400-bar part on the server's CPython (opening it 0.31 s,
 an edit after it 0.06 s); not measured on the tablet in Pyodide, where it
 will be several times that, once per paste.
+
+Writing many notes into one bar (same day, made-up 20-bar part of crotchets,
+sixteen semiquavers written into each of bars 6 to 8): with a name beside the
+staves every line stayed where it was, the bars written into widening and the
+rest of their line squeezed; with no name the lines from the edited one on
+were laid out again. So Edit's Bars tab has "Lay out lines again" (`relayout`,
+`breaks._op_relayout`): a step of the history that changes nothing in the file
+and has the desk lay the whole piece out as Play does
+(`test_desk_relaid.py`).

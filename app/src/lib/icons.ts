@@ -46,6 +46,7 @@ export const ICONS: Record<string, { meaning: string }> = {
   WrapText: { meaning: "A new line of music begins at this bar" },
   SeparatorHorizontal: { meaning: "A new page of music begins at this bar" },
   CornerLeftUp: { meaning: "Keep bars on the line before" },
+  ListRestart: { meaning: "Lay out the lines of the piece again" },
   // Doing and undoing.
   X: { meaning: "Close, or take away" },
   Check: { meaning: "Chosen, or right" },

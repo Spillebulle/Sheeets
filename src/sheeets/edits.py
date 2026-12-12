@@ -2398,4 +2398,5 @@ def _lines_of(one: dict, measures: list[ET.Element], m: int) -> None:
 from . import blank, breaks, passages, signs  # noqa: E402,F401
 
 _APPLY["break"] = breaks._op_break      # where a line or a page begins, as a person sets it
+_APPLY["relayout"] = breaks._op_relayout    # the lines laid out again; the file is not changed
 OPS = tuple(_APPLY)

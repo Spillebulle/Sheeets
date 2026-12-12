@@ -196,6 +196,17 @@ def _fresh_id(tree: ET.ElementTree) -> str:
     return f"{CHOSEN}{n}"
 
 
+def _op_relayout(tree: ET.ElementTree, op: dict):
+    """The lines of the piece laid out again, as Play lays them out.  Nothing
+    in the file changes: the editor keeps the lines of the page it opened, and
+    this is a step of its history so that it is drawn anew, saved and undone
+    like any other (`desk.relays`; the owner, 2026-12-12, after writing many
+    notes into one bar squeezed its line where a name stands beside it)."""
+    from . import edits
+
+    return edits.Done("the lines laid out again", [], [])
+
+
 def _op_break(tree: ET.ElementTree, op: dict):
     """Where a line or a page begins, as a person sets it (`kind`): "line" or
     "page" begins one at `measure` (the same again takes it out), "keep"

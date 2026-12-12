@@ -50,9 +50,10 @@ QUICK = frozenset({"pitch", "move", "duration", "rest", "note", "head", "cue", "
 # that into a single bar").  Not at a save: the page would move under the pen
 # every few seconds of writing.  Not where rests are joined: their lines are
 # kept apart on purpose (`breaks`, `test_rests_joined_in_the_editor_leave_its_lines_apart`).
+# And `relayout`, Edit's "Lay out lines again", for everything else.
 def relays(op: dict) -> bool:
     """Whether an edit has the lines laid out again (above)."""
-    return op.get("op") == "paste" or (op.get("op") == "multi-rest" and (
+    return op.get("op") in ("paste", "relayout") or (op.get("op") == "multi-rest" and (
         op.get("on", True) is False or "open" in op))
 
 
