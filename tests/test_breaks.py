@@ -235,6 +235,30 @@ def test_a_line_chosen_in_the_editor_begins_there_on_its_page():
         assert at in lines and plain[1] in lines, (plain, lines)
 
 
+def test_a_page_break_taken_out_shows_its_bar_on_the_page_that_now_holds_it():
+    """The owner's report (2026-12-12, the web app): a page break taken out,
+    and its bars were on "end of page 3 and start of page 4".  The page the
+    bar began was drawn first, from that bar, and only the page before drawn
+    after it said the page now began 36 bars later."""
+    how = viewer.Print.of("page")
+    music = part(160, set(), None, set(range(160)))
+    plain = desk.Desk().preview(Shelf(music, how), [], page=1)["starts"]
+    at = (plain[1] + plain[2]) // 2
+    tree = ET.ElementTree(ET.fromstring(music))
+    edits.apply(tree, {"op": "break", "kind": "page", "measure": at})
+    shelf = Shelf(ET.tostring(tree.getroot(), encoding="unicode"), how)
+    work = desk.Desk()
+    for page in (1, 2, 3):
+        work.preview(shelf, [], page=page)
+    assert at in work.preview(shelf, [], page=1)["starts"]
+    ops = [{"op": "break", "kind": "page", "measure": at}]
+    got = work.preview(shelf, ops)
+    shown = {k for line in _lines(got["svg"]) for k in line}
+    assert at in shown and min(shown) < at, (got["page"], sorted(shown)[:3])
+    after = work.preview(shelf, ops, page=got["page"] + 1)
+    assert not shown & {k for line in _lines(after["svg"]) for k in line}
+
+
 def test_a_bar_kept_on_the_page_before_is_drawn_on_that_page_only():
     """The owner's report (2026-12-11): bars taken back onto the page before
     were drawn on both pages.  The page the bar was on is drawn first, and

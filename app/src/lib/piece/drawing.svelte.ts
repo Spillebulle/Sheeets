@@ -310,7 +310,7 @@ export class Drawing {
     const work = (async () => {
       if (fromKept && !off["no-kept"]) {
         const got = await this.kept.get(key).catch(() => null);
-        if (got) {
+        if (got && !this.movedSince(page, got)) {
           if (current()) { this.hold(page, got, true); this.stored.add(page); }
           return got;
         }
@@ -334,7 +334,24 @@ export class Drawing {
     this.pages = got.pages;
     // a page kept from last time does not overrule where the pages begin as
     // drawn now: the editor finds a page holding less than thought as it draws
-    if (got.starts && (!fromKept || !this.starts.length)) this.starts = got.starts;
+    if (got.starts && (!fromKept || !this.starts.length)) {
+      // A page drawn may hold more or less than was thought, and a page
+      // held whose bars that moves is drawn again: kept as it was, it
+      // showed bars the page before now holds too (the owner, 2026-12-12:
+      // a page break taken out, its bars on "end of page 3 and start of page 4").
+      const total = got.origins.length, again: number[] = [];
+      for (const p of this.shown.keys()) {
+        if (p === page || this.stale.has(p)) continue;
+        const before = span(this.starts, total, p), after = span(got.starts, total, p);
+        if (!before || !after || before[0] !== after[0] || before[1] !== after[1]) {
+          this.stale.add(p);
+          this.stored.delete(p);
+          if (this.ready.includes(p)) again.push(p);
+        }
+      }
+      this.starts = got.starts;
+      if (again.length) this.askAgain(again);
+    }
     if (!fromKept || !this.origins.length) this.origins = got.origins;
     const held = new Map(this.shown);
     held.set(page, got);
@@ -342,6 +359,21 @@ export class Drawing {
     this.touch(page);
     this.shown = held;
     Drawing.makeRoom(this, page);
+  }
+
+  /** A page kept that begins or ends elsewhere than the pages now do. */
+  private movedSince(page: number, got: Preview): boolean {
+    if (!this.starts.length || !got.starts) return false;
+    const total = got.origins.length;
+    const was = span(got.starts, total, page), now = span(this.starts, total, page);
+    return !was || !now || was[0] !== now[0] || was[1] !== now[1];
+  }
+
+  /** Ready pages drawn again after what is still to ask, not in its place. */
+  private askAgain(pages: number[]): void {
+    const more = pages.filter((p) => !this.queue.some((q) => q.page === p)).map((page) => ({ page, kept: false }));
+    if (this.pumping) this.queue.push(...more);
+    else void this.enqueue(more);
   }
 
   private touch(page: number): void {

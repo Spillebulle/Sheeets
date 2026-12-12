@@ -149,12 +149,48 @@ describe("the live drawing", () => {
     d.edited(pageOf(2, evenStarts, [...identity.slice(0, 15), null, ...identity.slice(15, BARS - 1)]), { local: true });
     expect(d.shown.has(3)).toBe(false);
   });
+  it("a page drawn that holds more than thought lets the page after it go, which is drawn again", async () => {
+    // the owner, 2026-12-12, in the web app: a page break at bar 30 taken
+    // out.  Page 4 was drawn first, from bar 30; page 3 then took bars 30-33
+    // and page 4 was still shown from bar 30: "end of page 3 and start of page 4"
+    const d = await drawingWith([3, 4, 5]);
+    unsent = [{ op: "break", kind: "page", measure: 30 } as unknown as Op];
+    const later = evenStarts.map((s) => (s === 30 ? 34 : s));
+    desk.asked.length = 0;
+    desk.post = async (version: string, _work: string, body: { ops: unknown[]; page?: number }) => {
+      desk.asked.push(body.page ?? 1);
+      return pageOf(body.page ?? 1, later);
+    };
+    d.edited({ ...pageOf(4), select: [] });                    // page 4 as first drawn: from bar 30
+    await settle();
+    expect(desk.asked[0]).toBe(3);                              // the page before, which reaches back
+    expect(d.starts[3]).toBe(34);
+    expect(d.now(4)?.svg).toContain('data-first="34"');        // drawn again, from where page 3 ended
+  });
+  it("a page kept from last time is not shown where the pages begin elsewhere now", async () => {
+    const kept = memoryStore();
+    await kept.put(pageKey("v1", "page", 4), pageOf(4));       // from bar 30, as once drawn
+    const later = evenStarts.map((s) => (s === 30 ? 34 : s));
+    const d = drawing({ kept });
+    desk.post = async (_v: string, _w: string, body: { ops: unknown[]; page?: number }) => {
+      desk.asked.push(body.page ?? 1);
+      return pageOf(body.page ?? 1, later);
+    };
+    await d.want(3);
+    expect((await d.want(4)).svg).toContain('data-first="34"');
+  });
   it("an edit takes the edits not sent yet into its state, and asks again only the ready pages it let go", async () => {
     const d = await drawingWith([2, 3, 4]);
     desk.asked.length = 0;
     unsent = [{ op: "insert", part: "P1", measure: 15 }];
     const shifted = evenStarts.map((s) => (s >= 20 ? s + 1 : s));
-    d.edited({ ...pageOf(2, shifted, [...identity.slice(0, 15), null, ...identity.slice(15)]) });
+    const inserted = [...identity.slice(0, 15), null, ...identity.slice(15)];
+    const post = desk.post;
+    desk.post = async (...args: Parameters<typeof post>) => {     // the pages as the edit has them
+      await post(...args);
+      return pageOf(args[2].page ?? 1, shifted, inserted);
+    };
+    d.edited({ ...pageOf(2, shifted, inserted) });
     expect(d.state).toBe(stateKey("v1", unsent));
     await settle();
     expect(desk.asked).toEqual([3, 4]);

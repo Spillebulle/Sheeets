@@ -4,6 +4,10 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.7.9
+
+- Taking out a line or page break in Edit drew the bars that moved up on both pages. They are now on the page that holds them, and Edit shows that page. The piece itself was never changed.
+
 ## 0.7.8
 
 - In Edit, a text with a dashed line after it, such as "poco accel." or "molto rall.", can be pressed and is selected, also on its dashes. Taking it out takes its line with it, "Line…" moves where the line ends or takes only the line out, and "Add a line…" draws one after any text.

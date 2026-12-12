@@ -453,6 +453,16 @@ class Desk:
             how = viewer.Print.of(**{"profile": "page", **(view or {})})
         except TypeError:
             raise ValueError("A page cannot be drawn that way.") from None
+        if measure is not None and ops and ops[-1].get("op") == "break":
+            # A break set or taken out moves where the pages begin, and only
+            # drawing the page before says where the bar now is: drawn first,
+            # the bar is shown on the page that holds it (the owner,
+            # 2026-12-12: a page break taken out, its bars shown on "end of
+            # page 3 and start of page 4").
+            starts = one_page.unkept(tree, self.laid_out(shelf, state, how)["starts"])
+            before = one_page.page_of(starts, measure) - 1
+            if before >= 0:
+                self.drawn(shelf, state, how, before, None)
         at, svg = self.drawn(shelf, state, how, (page or 1) - 1, measure)
         # Verovio draws the parts' bars as one measure carrying the first
         # part's id; the bars of every part at those places are sent.

@@ -19051,6 +19051,19 @@ part (page 3 at bar 196), keeping one bar and two, in either drawing order:
 bar 196 on both pages before, on page 2 only after; the start of page 3
 moves to the first bar not kept.
 
+**Still doubled, a page break taken out (2026-12-12, the web app).** The owner:
+"I still duplicated part of the piece when removing the line break", "end of
+page 3 and start of page 4". `unkept` only covers kept bars; a break taken
+out leaves no mark on the bar. Measured on an invented 160-bar part with a
+page break at bar 117, taken out: the edit showed page 3 from bar 117, and
+page 2 drawn after it held bars 117 to 152 (page 3 then began at 153). The
+server's starts were right after that; the app was not. `Drawing.hold` took
+the new starts and went on showing the page 3 it held. Two changes:
+`Drawing.hold` now redraws any held page whose span the new starts move (and a
+page kept on the device is not used where its span differs), and
+`Desk.preview` draws the page before first after a `break` edit, so the bar
+is shown on the page that now holds it.
+
 ## Texts over a bar: found, listed and taken out with their lines (2026-12-11)
 
 The owner, on a real part: "poco accel." with its dashed line over bars 184 to
