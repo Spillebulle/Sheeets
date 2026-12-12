@@ -224,6 +224,41 @@ RESTS = ("source", "joined")
 REST_STYLES = ("bar", "signs")
 
 
+def texts_at_rest_start(tree: ET.ElementTree) -> ET.ElementTree:
+    """A bar that only rests (whole-bar rests, one a staff or voice) with
+    what is written in it at its start: a text kept at a place inside such a
+    bar has nothing there to stand by, and Verovio drew the bar a quarter of
+    the width of the rests beside it (the owner, 2026-12-12: "Bar 188 is
+    really small", a tempo read after the first sixteenth of a bar whose
+    notes were later made a rest).  The file is not changed."""
+    def resting(measure: ET.Element) -> bool:
+        notes = measure.findall("note")
+        return bool(notes) and any(c.tag in ("backup", "forward") for c in measure) and all(
+            (r := n.find("rest")) is not None and r.get("measure") == "yes" for n in notes)
+
+    found = [(p, m) for p, part in enumerate(tree.getroot().findall("part"))
+             for m, measure in enumerate(part.findall("measure")) if resting(measure)]
+    if not found:
+        return tree
+    tree = ET.ElementTree(copy.deepcopy(tree.getroot()))
+    parts = [part.findall("measure") for part in tree.getroot().findall("part")]
+    for p, m in found:
+        measure = parts[p][m]
+        notes, children = measure.findall("note"), list(measure)
+        ending = [c for c in children if c.tag == "barline" and c.get("location") == "right"]
+        out = [c for c in children if c.tag not in ("note", "backup", "forward") and c not in ending]
+        for k, n in enumerate(notes):
+            if k:
+                back = ET.Element("backup")
+                ET.SubElement(back, "duration").text = notes[k - 1].findtext("duration") or "0"
+                out.append(back)
+            out.append(n)
+        for c in children:
+            measure.remove(c)
+        measure.extend(out + ending)
+    return tree
+
+
 def joined_rests(tree: ET.ElementTree) -> ET.ElementTree:
     """Bars of rest that follow one another drawn as one rest of that many
     bars, whether or not the file says so.
@@ -817,7 +852,7 @@ class Print:
         return instruments_apart(tree) if self.instruments == "lines" else tree
 
     def _dressed(self, tree: ET.ElementTree) -> ET.ElementTree:
-        tree = on_side(without(tree, self.hide), self.texts)
+        tree = texts_at_rest_start(on_side(without(tree, self.hide), self.texts))
         return joined_rests(tree) if self.rests == "joined" else tree
 
     def _draw(self, tree: ET.ElementTree, first: bool, options: dict, most: int | None = None

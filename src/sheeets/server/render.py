@@ -23,7 +23,7 @@ from .. import breaks, edits, staff_text, streams
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
-LAYOUT = "20"         # 20: a line start inside a joined rest moved out of it, chosen lines and pages; 19: let ring drawn to the end of its bar; 18: a circled cross the width of a black head; 17: triangle and square noteheads drawn as their shapes
+LAYOUT = "21"         # 21: what is written in a bar of rest drawn at its start; 20: a line start inside a joined rest moved out of it, chosen lines and pages; 19: let ring drawn to the end of its bar; 18: a circled cross the width of a black head; 17: triangle and square noteheads drawn as their shapes
 
 
 # ------------------------------------------------------ drawing in processes

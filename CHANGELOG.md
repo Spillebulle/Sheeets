@@ -4,6 +4,10 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.7.10
+
+- A bar that only rests is drawn as wide as the rests beside it when a text, such as a tempo, was placed partway into it. It was drawn very narrow, as bar 188 of one part was after its notes were made a rest.
+
 ## 0.7.9
 
 - Taking out a line or page break in Edit drew the bars that moved up on both pages. They are now on the page that holds them, and Edit shows that page. The piece itself was never changed.

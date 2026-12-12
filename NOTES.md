@@ -19064,6 +19064,20 @@ page kept on the device is not used where its span differs), and
 `Desk.preview` draws the page before first after a `break` edit, so the bar
 is shown on the page that now holds it.
 
+## A bar of rest drawn narrow by a text inside it (2026-12-12)
+
+The owner: "Bar 188 is really small for some reason". On the Ulrik part bar
+188 (rehearsal L, "Allegro con fuoco." with a metronome mark) was drawn 518
+wide beside whole-bar rests of 2288. The reading had 33 notes in the bar and
+the tempo after the first sixteenth; between versions 69 and 104 of 138 the
+notes were made a whole-bar rest, and `streams.write` hung the tempo back at
+its place (60 of 960), after the rest, with a `<backup>` of 900. Verovio
+draws a bar of `<rest measure="yes">` with an event inside it at its
+narrowest. With the tempo at the bar's start, before the rest, or gone, all
+four bars were 2088. `viewer.texts_at_rest_start` (in `Print._dressed`, so
+Play and Edit alike) puts what is written in a bar that only rests at its
+start for the drawing; the file is not changed.
+
 ## Texts over a bar: found, listed and taken out with their lines (2026-12-11)
 
 The owner, on a real part: "poco accel." with its dashed line over bars 184 to

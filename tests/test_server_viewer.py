@@ -999,6 +999,33 @@ def test_a_multi_bar_rest_is_a_bar_with_its_number_unless_the_signs_are_chosen()
     assert signs.count('class="multiRest"') == bar.count('class="multiRest"') == 2
 
 
+def _widths(svg: str) -> list[int]:
+    """Each bar's staff width on a drawn page, in order."""
+    out = []
+    for g in re.finditer(r'<g [^>]*class="measure[^"]*"[^>]*>', svg):
+        line = re.search(r'<path d="M(\d+) \d+ L(\d+) \d+"', svg[g.end():g.end() + 3000])
+        out.append(int(line.group(2)) - int(line.group(1)))
+    return out
+
+
+def test_a_text_inside_a_bar_of_rest_does_not_make_the_bar_narrow():
+    """The owner (2026-12-12): "Bar 188 is really small for some reason".  It
+    was read with notes and a tempo after the first sixteenth; the notes were
+    made a whole-bar rest and the tempo kept its place, after the rest (a
+    backup of 900 of 960).  Verovio then drew the bar 518 wide beside rests
+    of 2288; with the tempo at the bar's start, all four were 2088."""
+    rest = note("bar", "whole", 16)
+    tempo = ('<backup><duration>15</duration></backup><direction placement="above"><direction-type>'
+             '<words font-weight="bold">Allegro con fuoco.</words></direction-type></direction>')
+    music = plain(A, rest, rest + tempo, rest, rest)
+    widths = _widths("".join(viewer.Print.of("page").pages(music, "")))
+    assert len(widths) == 5 and min(widths[1:]) > 0.8 * max(widths[1:]), widths
+    assert ET.tostring(music.getroot()).count(b"<backup>") == 1     # the file is not changed
+    moved = viewer.texts_at_rest_start(ET.ElementTree(copy.deepcopy(music.getroot())))
+    bar = moved.getroot().find("part").findall("measure")[2]
+    assert [c.tag for c in bar if c.tag in ("note", "backup", "direction")] == ["direction", "note"]
+
+
 def test_the_rest_signs_are_a_print_of_their_own_and_anything_else_is_refused():
     assert viewer.Print.of("page").reststyle == "bar"
     assert viewer.Print.of("page").kind("") == viewer.Print.of("page", reststyle="bar").kind("")
