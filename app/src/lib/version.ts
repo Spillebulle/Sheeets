@@ -1,1 +1,1 @@
-export const __version__ = "0.7.10";
+export const __version__ = "0.7.11";

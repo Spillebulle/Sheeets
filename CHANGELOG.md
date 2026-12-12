@@ -4,6 +4,11 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.7.11
+
+- After a paste, or a multi-bar rest written as single bars or opened, the editor lays the lines of the piece out again as Play shows them. Bars pasted over a rest were all squeezed onto the line the rest had stood on.
+- Edit, Bars, Lines and pages has "Lay out the lines again" for everything else that crowds a line, such as many notes written into one bar. It changes no note, and Undo takes it back.
+
 ## 0.7.10
 
 - A bar that only rests is drawn as wide as the rests beside it when a text, such as a tempo, was placed partway into it. It was drawn very narrow, as bar 188 of one part was after its notes were made a rest.
