@@ -108,3 +108,35 @@ def test_pressed_again_on_its_bars_the_longer_sign_comes_off():
     edits.apply(tree, {"op": "simile", "part": "P1", "measure": 4, "to_measure": 7, "many": 4})
     edits.apply(tree, {"op": "simile", "part": "P1", "measure": 4, "to_measure": 7, "many": 4})
     assert signs(tree) == []
+
+
+def _held_empty(tree, k):
+    """Bar `k` as the reading writes a bar under a sign: nothing in it but a
+    forward over the bar."""
+    import xml.etree.ElementTree as ET
+    measure = tree.getroot().findall("part/measure")[k]
+    length = sum(int(n.findtext("duration")) for n in measure.findall("note"))
+    for child in [c for c in measure if c.tag in ("note", "backup", "forward")]:
+        measure.remove(child)
+    ET.SubElement(ET.SubElement(measure, "forward"), "duration").text = str(length)
+
+
+def _notes(tree, k):
+    return len([n for n in tree.getroot().findall("part/measure")[k].findall("note") if n.find("rest") is None])
+
+
+def test_a_sign_over_bars_held_empty_under_a_sign_copies_what_they_play_and_comes_off_whole():
+    """The owner put a sign over eight bars (2026-12-13) whose bars before
+    stood under the reading's four-bar signs, held empty as the reading writes
+    them: the first three bars came out empty, and taking the sign off again
+    left them so."""
+    tree = part(6)
+    edits.apply(tree, {"op": "simile", "part": "P1", "measure": 1})
+    _held_empty(tree, 1)
+    edits.apply(tree, {"op": "simile", "part": "P1", "measure": 2, "to_measure": 3, "many": 2})
+    assert [_notes(tree, k) for k in range(4)] == [4, 0, 4, 4]
+    edits.apply(tree, {"op": "simile", "part": "P1", "measure": 2, "to_measure": 3, "many": 2})
+    assert signs(tree) == [(1, "start", "1"), (2, "stop", None)]
+    assert [_notes(tree, k) for k in range(4)] == [4, 0, 4, 4]
+    edits.apply(tree, {"op": "simile", "part": "P1", "measure": 1})
+    assert signs(tree) == [] and _notes(tree, 1) == 4

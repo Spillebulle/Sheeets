@@ -19223,3 +19223,11 @@ one on the barline between the middle two. The number over it is the font's
 time-signature digits, one path each. Twelve bars draws a sign wider than a
 bar, over the barline. The device's `glyphs.json` now holds all ten digits
 and no sign.
+
+0.7.15: a sign put over eight bars whose bars before stood under the
+reading's own four-bar signs (one part, bars 312-319) came out with its first
+three bars empty, and pressed again left them empty. The reading holds a bar
+under a sign as a `<forward>`, and `_op_simile` copied the bar as held. It now
+copies from the bar each source plays (`sounding.copied`), and taking a sign
+off writes its bars out the same way, so the reading's own signs come off
+whole too.

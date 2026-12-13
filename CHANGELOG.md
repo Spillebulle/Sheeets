@@ -4,6 +4,10 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.7.15
+
+- A sign over bars whose bars before stand under another repeat sign plays and writes out those bars. The bars were copied as the file holds them under a sign, empty, so the first bars came out empty, and taking the sign off left them empty.
+
 ## 0.7.14
 
 - A sign that repeats any number of bars is drawn as the sign, with one slash between its dots for each bar it repeats and the number over it. Only two and four bars were signs; three, five or more were written as words.

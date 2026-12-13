@@ -1189,7 +1189,7 @@ def _op_simile(tree, op) -> Done:
     still plays it; playback takes the bars before either way.  A part of one
     staff only, as the reading marks them: the sign is the whole measure's.
     A sign is not put over bars another sign already stands over."""
-    from . import repeat_signs
+    from . import repeat_signs, sounding
 
     part = edits._part(tree, op.get("part"))
     index = op.get("measure")
@@ -1204,6 +1204,9 @@ def _op_simile(tree, op) -> Done:
     if any(edits.frames(part)[k].staves != 1 for k in range(first, last + 1)):
         raise Refused("A bar is repeated with a sign only in a part of one staff.")
     under, longer = _signed(measures)
+    # The bar each bar under a sign plays: such a bar is often held empty (the
+    # reading writes one so), so a copy is made from the bar it plays.
+    played = sounding.copied(measures)
     wanted = set(range(first, last + 1))
     touching = [run for run in longer if wanted & set(range(run[0], run[1]))]
     covered = under | {k for a, b, _ in longer for k in range(a, b)}
@@ -1224,7 +1227,8 @@ def _op_simile(tree, op) -> Done:
         if any(k <= at < k + n for k, n in rests_joined(part) if n > 1 for at in range(first - many, last + 1)):
             raise Refused("A multi-bar rest is not repeated with a sign.")
         for k in range(first, last + 1):
-            repeat_signs._copy_bar(measures[k], measures[first - many + (k - first) % many])
+            source = first - many + (k - first) % many
+            repeat_signs._copy_bar(measures[k], measures[played.get(source, source)])
         if many == 1:
             under |= wanted
         else:
@@ -1232,6 +1236,9 @@ def _op_simile(tree, op) -> Done:
     else:
         if not (under & wanted) and not touching:
             raise Refused("There is no repeat sign there.")
+        for k in sorted((under & wanted) | {k for a, b, _ in touching for k in range(a, b)}):
+            if k in played:
+                repeat_signs._copy_bar(measures[k], measures[played[k]])
         under -= wanted
         longer = [run for run in longer if run not in touching]
     _sign_bars(measures, under, longer)
