@@ -4,6 +4,10 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.7.13
+
+- A sign that repeats several bars, put straight after another such sign, is drawn as a sign. It was written as words ("Repeat the last 4 bars") over empty bars, as at bars 292-295 of one part.
+
 ## 0.7.12
 
 - A line no longer begins inside a sign that repeats several bars: the sign's bars are kept on one line and the sign is drawn over them. A four-bar sign whose bars came on two lines was written as words cut off at the page's edge. A line break set by hand inside such a sign is refused.

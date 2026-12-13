@@ -1083,3 +1083,23 @@ def test_the_page_after_the_ones_drawn_is_found_from_the_end_as_it_was_from_the_
     assert Made.asked < len(pages)
     assert render._following(Made(), music, 2) == "m-0-6"
     assert render._following(Made(), music, 3) is None
+
+
+def test_a_sign_repeating_bars_that_are_themselves_under_a_sign_is_drawn_as_a_sign():
+    """The owner, 2026-12-13: a second four-bar sign put in straight after the
+    first (bars 292-295 repeating 288-291) was said in words, because the
+    first sign's bars had already been emptied when the second was held
+    against them."""
+    note = "<note><pitch><step>{}</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>"
+    empty = "<forward><duration>4</duration></forward>"
+    sign = "<attributes><measure-style><measure-repeat type='{}'>{}</measure-repeat></measure-style></attributes>"
+    bars = [note.format(s) for s in "FGAC"] + ([empty] * 3 + [note.format("C")]) * 2 + [note.format("D")]
+    bars[0] = ("<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>"
+               "<clef><sign>G</sign><line>2</line></clef></attributes>") + bars[0]
+    bars[4] = sign.format("start", "4") + bars[4]
+    bars[8] = sign.format("stop", "") + sign.format("start", "4") + bars[8]
+    bars[12] = sign.format("stop", "") + bars[12]
+    music = ("<score-partwise><part-list><score-part id='P1'><part-name/></score-part></part-list><part id='P1'>"
+             + "".join(f"<measure number='{n}'>{b}</measure>" for n, b in enumerate(bars, 1)) + "</part></score-partwise>")
+    svg = render.draw_pages(music)[0]
+    assert svg.count('class="multiRpt"') == 2 and "Repeat the last" not in svg.replace("\u00a0", " ")

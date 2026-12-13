@@ -19206,3 +19206,9 @@ one-bar signs). It now keeps the longer signs (`signs._signed` returns them,
 `many` puts one sign over the selected bars repeating as many before
 (Bars tab, "simile-bars"). Two and four bars are drawn as signs; three is said
 in words (`said_repeats`), Verovio having no sign for it.
+
+The same evening (0.7.13): a second four-bar sign put in straight after the
+first (bars 292-295 repeating 288-291) was said in words. The drawing
+(`render._repeats_apart`) empties each sign's bars as it goes, and held the
+second sign's bars against bars the first had already emptied. It now holds
+them against the bars as the file has them.
