@@ -19212,3 +19212,14 @@ first (bars 292-295 repeating 288-291) was said in words. The drawing
 (`render._repeats_apart`) empties each sign's bars as it goes, and held the
 second sign's bars against bars the first had already emptied. It now holds
 them against the bars as the file has them.
+
+0.7.14: the owner, "just make it create the sign with 2, 3, 4, 5 diagonal
+lines between the dots". A sign over N bars is now built rather than taken
+from the font (`render._repeat_sign`): Leipzig's repeat1Bar, repeat2Bars and
+repeat4Bars are the same dot, slashes 242 units apart and a dot moved with
+them (checked outline for outline against 1, 2 and 4), so N slashes is
+exact for any N. An odd count stands in the middle of its middle bar, an even
+one on the barline between the middle two. The number over it is the font's
+time-signature digits, one path each. Twelve bars draws a sign wider than a
+bar, over the barline. The device's `glyphs.json` now holds all ten digits
+and no sign.

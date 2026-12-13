@@ -23,7 +23,7 @@ from .. import breaks, edits, staff_text, streams
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
-LAYOUT = "23"         # 23: a sign over bars that are under a sign themselves drawn as a sign; 22: no line begins inside a sign over several bars, and no clef drawn that changes nothing; 21: what is written in a bar of rest drawn at its start; 20: a line start inside a joined rest moved out of it, chosen lines and pages; 19: let ring drawn to the end of its bar; 18: a circled cross the width of a black head; 17: triangle and square noteheads drawn as their shapes
+LAYOUT = "24"         # 24: a sign over any number of bars drawn with as many slashes; 23: a sign over bars that are under a sign themselves drawn as a sign; 22: no line begins inside a sign over several bars, and no clef drawn that changes nothing; 21: what is written in a bar of rest drawn at its start; 20: a line start inside a joined rest moved out of it, chosen lines and pages; 19: let ring drawn to the end of its bar; 18: a circled cross the width of a black head; 17: triangle and square noteheads drawn as their shapes
 
 
 # ------------------------------------------------------ drawing in processes
@@ -925,7 +925,31 @@ def _set_attribute(svg: str, element: dict, name: str, value: str) -> tuple[int,
 
 # The signs that repeat several bars, by how many: the music font's characters
 # for them, dots and all.
-_REPEAT_SIGNS = {2: "E501", 4: "E502"}
+# A sign that repeats N bars is a dot, N slashes and a dot (SMuFL repeat1Bar,
+# repeat2Bars, repeat4Bars are 1, 2 and 4 of them; the owner, 2026-12-13: "just
+# make it create the sign with 2, 3, 4, 5 diagonal lines between the dots").
+# Leipzig's slashes stand 242 units apart; the rest is its repeat1Bar outline.
+_SLASH = "M{x} 242l-362 -484h-146l362 484h146z"
+_DOT = ("M{x} {y}c0 13 4 25 13 34s19 14 32 15c14 0 26 -4 35 -12s14 -19 15 -33c0 -13 -4 -25 -13 -34s-19 -14 "
+        "-32 -15c-14 0 -26 4 -35 12s-14 19 -15 33z")
+
+
+def _repeat_sign(count: int) -> tuple[str, float]:
+    """The outline of the sign that repeats `count` bars, and its width, in
+    the font's units (as `_glyph`)."""
+    slashes = "".join(_SLASH.format(x=508 + 242 * k) for k in range(count))
+    return slashes + _DOT.format(x=52, y=118) + _DOT.format(x=361 + 242 * (count - 1), y=-121), 508 + 242 * (count - 1)
+
+
+def _number(count: int) -> tuple[list[tuple[str, float]], float]:
+    """`count` in the font's time-signature digits: each digit's outline and
+    how far right it stands, and the width of them all."""
+    out, at = [], 0.0
+    for digit in str(count):
+        outline, width = _glyph(f"E08{digit}")
+        out.append((outline, at))
+        at += width
+    return out, at
 
 
 def _sounds(measure: ET.Element) -> list[tuple]:
@@ -982,7 +1006,7 @@ def _repeats_apart(root: ET.Element, said: frozenset) -> list[tuple[int, list[st
             count = int(text) if text.isdigit() else 0
             stop = found[k + 1] if k + 1 < len(found) else None
             end = stop[0] if stop else len(measures)
-            runs = range(at, end, count) if count in _REPEAT_SIGNS else ()
+            runs = range(at, end, count) if count > 1 else ()
             if (sign.get("type") != "start" or style.get("number") or not runs
                     or (end - at) % count or at < count or end > len(drawn)
                     or (above, at) in said or (stop and stop[3].get("type") != "stop")
@@ -1253,8 +1277,9 @@ def with_repeat_signs(pages: list[str], signs: list) -> tuple[list[str], frozens
                 wrong.add(key)
                 continue
             undone.discard(key)
-            # Between the two bars in the middle, which is where the first of them ends.
-            before = [c for c in line[names[count // 2 - 1]] if "staff" in (c.get("class") or "").split()]
+            # Between the two bars in the middle, which is where the first of
+            # them ends; in the middle of the middle bar of an odd number.
+            before = [c for c in line[names[(count - 1) // 2]] if "staff" in (c.get("class") or "").split()]
             for at in staves:
                 if at >= len(before):
                     continue
@@ -1265,14 +1290,17 @@ def with_repeat_signs(pages: list[str], signs: list) -> tuple[list[str], frozens
                 ys = sorted(row[1] for row in rows)
                 space = (ys[-1] - ys[0]) / (len(ys) - 1) if len(ys) > 1 else 180.0
                 middle = (ys[0] + ys[-1]) / 2
-                x, scale = max(row[2] for row in rows), space / 250
+                scale = space / 250
+                x = max(row[2] for row in rows) if count % 2 == 0 else (
+                    min(min(row[0], row[2]) for row in rows) + max(max(row[0], row[2]) for row in rows)) / 2
                 group = ET.SubElement(before[at], f"{_SVG}g", {"class": "multiRpt"})
-                for code, y in ((_REPEAT_SIGNS[count], middle),
-                                (f"E08{count}", middle - 3.4 * space)):
-                    outline, width = _glyph(code)
+                sign, wide = _repeat_sign(count)
+                digits, figure = _number(count)
+                for outline, dx, width, y in ((sign, 0.0, wide, middle),
+                                              *((o, d, figure, middle - 3.4 * space) for o, d in digits)):
                     ET.SubElement(group, f"{_SVG}path", {
                         "d": outline, "style": "stroke:none",
-                        "transform": f"translate({x - width * scale / 2:g} {y:g}) "
+                        "transform": f"translate({x + (dx - width / 2) * scale:g} {y:g}) "
                                      f"scale({scale:g} {-scale:g})"})
         out[number] = ET.tostring(root, encoding="unicode")
     return out, frozenset(wrong | undone)

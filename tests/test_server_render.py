@@ -1103,3 +1103,22 @@ def test_a_sign_repeating_bars_that_are_themselves_under_a_sign_is_drawn_as_a_si
              + "".join(f"<measure number='{n}'>{b}</measure>" for n, b in enumerate(bars, 1)) + "</part></score-partwise>")
     svg = render.draw_pages(music)[0]
     assert svg.count('class="multiRpt"') == 2 and "Repeat the last" not in svg.replace("\u00a0", " ")
+
+
+@pytest.mark.parametrize("count", [3, 5])
+def test_a_sign_over_any_number_of_bars_has_as_many_slashes_between_its_dots(count):
+    """The owner, 2026-12-13: "just make it create the sign with 2, 3, 4, 5
+    diagonal lines between the dots"; three and five were said in words."""
+    note = "<note><pitch><step>{}</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>"
+    bars = [note.format("FGACE"[k]) for k in range(count)] + ["<forward><duration>4</duration></forward>"] * count
+    bars.append(note.format("D"))
+    bars[0] = ("<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>"
+               "<clef><sign>G</sign><line>2</line></clef></attributes>") + bars[0]
+    bars[count] = f"<attributes><measure-style><measure-repeat type='start'>{count}</measure-repeat></measure-style></attributes>" + bars[count]
+    bars[2 * count] = "<attributes><measure-style><measure-repeat type='stop'/></measure-style></attributes>" + bars[2 * count]
+    music = ("<score-partwise><part-list><score-part id='P1'><part-name/></score-part></part-list><part id='P1'>"
+             + "".join(f"<measure number='{n}'>{b}</measure>" for n, b in enumerate(bars, 1)) + "</part></score-partwise>")
+    svg = render.draw_pages(music)[0]
+    assert svg.count('class="multiRpt"') == 1 and "Repeat the last" not in svg.replace("\u00a0", " ")
+    sign = re.search(r'class="multiRpt"><path d="([^"]+)"', svg).group(1)
+    assert sign.count("l-362 -484") == count            # one slash a bar

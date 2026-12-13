@@ -4,6 +4,10 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.7.14
+
+- A sign that repeats any number of bars is drawn as the sign, with one slash between its dots for each bar it repeats and the number over it. Only two and four bars were signs; three, five or more were written as words.
+
 ## 0.7.13
 
 - A sign that repeats several bars, put straight after another such sign, is drawn as a sign. It was written as words ("Repeat the last 4 bars") over empty bars, as at bars 292-295 of one part.
