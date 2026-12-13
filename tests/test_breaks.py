@@ -279,3 +279,53 @@ def test_a_bar_kept_on_the_page_before_is_drawn_on_that_page_only():
                      for page in order}
             assert not shown[1] & shown[2], (kept, order, sorted(shown[1] & shown[2]))
             assert set(kept) <= shown[1] and min(shown[2]) == kept[-1] + 1, (kept, order)
+
+
+def test_a_line_start_inside_a_sign_goes_to_its_nearer_end():
+    # A four-bar sign over bars 8 to 11: a start at 10 is as near either end
+    # and sends the sign on whole; one at 11 brings the last bar back.
+    assert breaks.apart_from({4, 10, 16}, [(8, 11)], 20) == {4, 8, 16}
+    assert breaks.apart_from({4, 11, 16}, [(8, 11)], 20) == {4, 12, 16}
+    # A sign that begins its line already keeps its bars there.
+    assert breaks.apart_from({8, 10, 16}, [(8, 11)], 20) == {8, 12, 16}
+    assert breaks.apart_from({4, 9}, [(8, 11)], 12) == {4, 8}
+
+
+def _signed_part(bars: int, lines: set[int], sign: int, many: int) -> str:
+    """`part` with every bar played and a sign over `many` bars from `sign`."""
+    root = ET.fromstring(part(bars, lines, None, set(range(bars))))
+    measures = root.find("part").findall("measure")
+    for k, kind in ((sign, "start"), (sign + many, "stop")):
+        style = ET.Element("measure-style")
+        node = ET.SubElement(style, "measure-repeat", type=kind)
+        if kind == "start":
+            node.text = str(many)
+        attributes = measures[k].find("attributes")
+        if attributes is None:
+            attributes = ET.Element("attributes")
+            measures[k].insert(1 if measures[k].find("print") is not None else 0, attributes)
+        attributes.append(style)
+    return ET.tostring(root, encoding="unicode")
+
+
+def test_a_sign_over_four_bars_is_drawn_on_one_line_where_the_reading_began_one_inside_it():
+    """The owner, 2026-12-13 (bar 287 of a real part): the line began two
+    bars into a four-bar sign, and the sign was said in words instead."""
+    how = viewer.Print.of("page")
+    for start in (9, 10, 11):
+        music = _signed_part(40, {4, start, 16, 24, 32}, 8, 4)
+        pages = how.pages(ET.ElementTree(ET.fromstring(music)), "")
+        lines = [line for svg in pages for line in _lines(svg) if line]
+        assert any({8, 9, 10, 11} <= set(line) for line in lines), (start, lines)
+        assert not any("Repeat the last" in svg for svg in pages)
+
+
+def test_a_chosen_line_is_refused_inside_a_sign_over_several_bars():
+    music = _signed_part(16, set(), 4, 4)
+    try:
+        _edited(music, {"op": "break", "measure": 6, "kind": "line"})
+    except edits.Refused as no:
+        assert "repeats several bars" in str(no)
+    else:
+        raise AssertionError("a line was begun inside the sign")
+    _edited(music, {"op": "break", "measure": 4, "kind": "line"})

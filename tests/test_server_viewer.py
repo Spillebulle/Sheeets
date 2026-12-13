@@ -1238,3 +1238,50 @@ def test_the_shapes_pages_were_asked_for_in_outlive_a_restart(tmp_path):
     (tmp_path / "views.json").write_text(json.dumps([{"profile": "s2100x3350", "hide": "part,title"}]), encoding="utf-8")
     asked = create_app(Settings(data=tmp_path)).state.view_asked
     assert [(how.profile, how.hide) for how in asked] == [("s2100x3350", ("part", "title"))]
+
+
+def _clefs_part(bars: list[tuple[str | None, bool]], rests: dict[int, int] | None = None) -> ET.ElementTree:
+    """One staff; each bar (a clef sign it states or None, whether it holds a
+    note), and multi-bar rests (first bar: bars)."""
+    lines = {"G": "2", "F": "4", "percussion": "2"}
+    out = []
+    for k, (clef, played) in enumerate(bars):
+        attrs = "<divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>" if k == 0 else ""
+        if clef:
+            attrs += f"<clef><sign>{clef}</sign><line>{lines[clef]}</line></clef>"
+        if k in (rests or {}):
+            attrs += f"<measure-style><multiple-rest>{rests[k]}</multiple-rest></measure-style>"
+        body = ("<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice></note>"
+                if played else "<note><rest measure='yes'/><duration>4</duration><voice>1</voice></note>")
+        out.append(f"<measure number='{k + 1}'>" + (f"<attributes>{attrs}</attributes>" if attrs else "")
+                   + body + "</measure>")
+    return ET.ElementTree(ET.fromstring(
+        "<score-partwise version='4.0'><part-list><score-part id='P1'><part-name>Perc.</part-name>"
+        "</score-part></part-list><part id='P1'>" + "".join(out) + "</part></score-partwise>"))
+
+
+def _clefs_drawn(tree: ET.ElementTree) -> list[tuple[int, str]]:
+    return [(k, c.findtext("sign")) for k, m in enumerate(tree.getroot().find("part").findall("measure"))
+            for c in m.iter("clef")]
+
+
+def test_a_clef_over_rests_only_and_the_same_clef_after_it_are_not_drawn():
+    """The owner, 2026-12-13: a treble clef over another player's bars, now
+    rests, and the bass clef after it drawn as a change nobody could see."""
+    tree = _clefs_part([("F", True), (None, True), ("G", False), (None, False), ("F", True)])
+    assert _clefs_drawn(viewer.clefs_where_seen(tree)) == [(0, "F")]
+    assert len(_clefs_drawn(tree)) == 3                     # the file keeps them
+
+
+def test_a_clef_inside_a_multi_bar_rest_is_not_drawn_and_the_notes_after_keep_the_clef_before():
+    """Verovio draws nothing of a bar inside a rest it joins, and placed a
+    note after one under the bass clef before it: so the bass clef after
+    them is no change."""
+    tree = _clefs_part([("F", True), (None, False), ("G", False), (None, False), (None, True), ("F", True)],
+                       {1: 3})
+    assert _clefs_drawn(viewer.clefs_where_seen(tree)) == [(0, "F")]
+
+
+def test_a_change_of_clef_with_notes_under_it_is_drawn():
+    tree = _clefs_part([("F", True), ("G", False), (None, True), ("F", True), ("percussion", False)])
+    assert _clefs_drawn(viewer.clefs_where_seen(tree)) == [(0, "F"), (1, "G"), (3, "F")]

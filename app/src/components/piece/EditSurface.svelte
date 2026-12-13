@@ -891,6 +891,12 @@
         const firstBar = stretch?.measure ?? bar.measure, last = stretch?.last ?? bar.measure;
         return act([{ op: "simile", part: bar.part, measure: firstBar, ...(last > firstBar ? { to_measure: last } : {}) }], { keep: true });
       }
+      case "simile-bars": {
+        // One sign over every bar selected: they repeat as many bars before them.
+        if (!bar) return;
+        const firstBar = stretch?.measure ?? bar.measure, last = stretch?.last ?? bar.measure;
+        return act([{ op: "simile", part: bar.part, measure: firstBar, to_measure: last, many: Math.max(2, last - firstBar + 1) }], { keep: true });
+      }
       case "single-rests": return bar ? act([{ op: "multi-rest", measure: bar.measure, on: false }], { keep: true }) : undefined;
       case "break": {
         // A line or a page begins at the first bar selected; bars kept on the

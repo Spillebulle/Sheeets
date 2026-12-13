@@ -18,7 +18,7 @@ export type Command =
   | { do: "mark"; mark: string } | { do: "fermata" } | { do: "curve"; kind: "slur" | "glissando" | "slide" } | { do: "trill-line" }
   | { do: "sticking"; text: string } | { do: "dynamic"; value: string } | { do: "line"; kind: string }
   | { do: "barline"; kind: string } | { do: "ending"; number: string } | { do: "jump"; kind: string }
-  | { do: "joined-rest" } | { do: "single-rests" } | { do: "simile" } | { do: "break"; kind: "line" | "page" | "keep" } | { do: "relayout" }
+  | { do: "joined-rest" } | { do: "single-rests" } | { do: "simile" } | { do: "simile-bars" } | { do: "break"; kind: "line" | "page" | "keep" } | { do: "relayout" }
   | { do: "copy" } | { do: "cut" } | { do: "paste"; new?: "before" | "after" } | { do: "repeat" } | { do: "bars-out" }
   | { do: "transpose"; steps?: number; semitones?: number } | { do: "extend" } | { do: "gather" }
   | { do: "sign"; by: 1 | -1 }
@@ -192,7 +192,9 @@ export const TABS: Tab[] = [
       tool("ending", "Another ending, or none", { do: "ask", what: "ending" }, "Ending…", "bar"),
       tool("simile", "Play the bar before again: the sign on the selected bars, or off them", { do: "simile" },
         art([line("M-0.32 0.4 L0.32 -0.4", 0.14), solid("M-0.3 -0.3 m-0.08 0 a0.08 0.08 0 1 0 0.16 0 a0.08 0.08 0 1 0 -0.16 0"),
-          solid("M0.3 0.3 m-0.08 0 a0.08 0.08 0 1 0 0.16 0 a0.08 0.08 0 1 0 -0.16 0")]), "bar") ] },
+          solid("M0.3 0.3 m-0.08 0 a0.08 0.08 0 1 0 0.16 0 a0.08 0.08 0 1 0 -0.16 0")]), "bar"),
+      tool("simile-bars", "Play the bars before again: one sign over the selected bars (2 bars, 4, ...), which repeat as many bars before them; on its bars again, the sign comes off", { do: "simile-bars" },
+        art([glyph("E501", 0.7)]), "bar") ] },
     { label: "Signs on the way", tools: [
       tool("segno", "Segno", { do: "jump", kind: "segno" }, art([glyph("E047", 0.8)]), "bar"), tool("coda", "Coda", { do: "jump", kind: "coda" }, art([glyph("E048", 0.8)]), "bar"),
       ...([["to-coda", "To Coda"], ["fine", "Fine"], ["dc", "D.C."], ["dc-fine", "D.C. al Fine"], ["dc-coda", "D.C. al Coda"], ["ds", "D.S."], ["ds-fine", "D.S. al Fine"], ["ds-coda", "D.S. al Coda"]] as const)

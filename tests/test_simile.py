@@ -63,3 +63,48 @@ def test_the_first_bar_and_a_part_of_two_staves_are_refused():
         edits.apply(part(), {"op": "simile", "part": "P1", "measure": 0})
     with pytest.raises(Refused):
         edits.apply(part(clefs=("G", "F")), {"op": "simile", "part": "P1", "measure": 1})
+
+
+def test_a_sign_over_four_bars_repeats_the_four_before_and_is_one_sign():
+    tree = part(9)
+    done = edits.apply(tree, {"op": "simile", "part": "P1", "measure": 4, "to_measure": 7, "many": 4})
+    assert signs(tree) == [(4, "start", "4"), (8, "stop", None)]
+    assert "the 4 bars before" in done.said
+    measures = tree.getroot().findall("part/measure")
+    assert len([n for n in measures[4].findall("note") if n.find("rest") is None]) == 4
+    played = sounding.sound(edits.finish(tree))
+    assert len(played.get("strokes", [])) + len(played["notes"]) == 8
+
+
+def test_a_one_bar_sign_is_put_in_beside_a_sign_over_four_bars_and_leaves_it_be():
+    """The owner, 2026-12-13: three bars marked in a part that had a four-bar
+    sign elsewhere, and "This part has a sign that repeats two or more bars"."""
+    tree = part(12)
+    edits.apply(tree, {"op": "simile", "part": "P1", "measure": 4, "to_measure": 7, "many": 4})
+    edits.apply(tree, {"op": "simile", "part": "P1", "measure": 9, "to_measure": 11})
+    assert signs(tree) == [(4, "start", "4"), (8, "stop", None), (9, "start", "1")]
+
+
+def test_a_run_of_one_bar_signs_ending_where_a_longer_sign_begins_is_closed_first():
+    tree = part(10)
+    edits.apply(tree, {"op": "simile", "part": "P1", "measure": 1, "to_measure": 4})
+    edits.apply(tree, {"op": "simile", "part": "P1", "measure": 5, "to_measure": 6, "many": 2})
+    assert signs(tree) == [(1, "start", "1"), (5, "stop", None), (5, "start", "2"), (7, "stop", None)]
+
+
+def test_a_longer_sign_is_refused_over_another_sign_too_few_bars_before_or_a_part_of_it():
+    tree = part(12)
+    edits.apply(tree, {"op": "simile", "part": "P1", "measure": 4, "to_measure": 7, "many": 4})
+    with pytest.raises(Refused):
+        edits.apply(tree, {"op": "simile", "part": "P1", "measure": 6, "to_measure": 9, "many": 2, "on": True})
+    with pytest.raises(Refused):
+        edits.apply(part(6), {"op": "simile", "part": "P1", "measure": 2, "to_measure": 5, "many": 4})
+    with pytest.raises(Refused):
+        edits.apply(part(12), {"op": "simile", "part": "P1", "measure": 4, "to_measure": 6, "many": 2})
+
+
+def test_pressed_again_on_its_bars_the_longer_sign_comes_off():
+    tree = part(9)
+    edits.apply(tree, {"op": "simile", "part": "P1", "measure": 4, "to_measure": 7, "many": 4})
+    edits.apply(tree, {"op": "simile", "part": "P1", "measure": 4, "to_measure": 7, "many": 4})
+    assert signs(tree) == []

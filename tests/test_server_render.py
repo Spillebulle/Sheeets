@@ -441,9 +441,11 @@ def test_a_repeat_whose_bars_hold_other_music_hides_none_of_it():
     assert _drawn_notes(_measures(svg)[7]) == 1
 
 
-def test_a_repeat_whose_bars_come_on_two_lines_is_said_in_words():
+def test_a_line_that_would_begin_inside_a_repeat_begins_at_the_repeat_instead():
+    """It was said in words; the owner, 2026-12-13: "Having repeats like this
+    cross to a new line should not be allowed"."""
     svg = render.draw_pages(_again(breaks=(7,)), options={"breaks": "line"})[0]
-    assert "multiRpt" not in svg and "Repeat the last 4 bars" in svg.replace("\u00a0", " ")
+    assert "multiRpt" in svg and "Repeat the last 4 bars" not in svg.replace("\u00a0", " ")
 
 
 def test_the_dashed_line_after_a_rit_is_drawn_and_one_over_a_rest_leaves_the_rest_whole():

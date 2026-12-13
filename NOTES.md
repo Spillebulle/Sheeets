@@ -19166,3 +19166,43 @@ were laid out again. So Edit's Bars tab has "Lay out lines again" (`relayout`,
 `breaks._op_relayout`): a step of the history that changes nothing in the file
 and has the desk lay the whole piece out as Play does
 (`test_desk_relaid.py`).
+
+## Repeat signs over several bars, and clefs over rests (2026-12-13)
+
+Three faults from the owner, on two real parts.
+
+**A four-bar sign cut by a line.** The original's line began two bars into a
+four-bar sign (bars 288-291 of the part). Verovio's smart breaks
+(`breaksSmartSb`) kept that start, `with_repeat_signs` could not draw one sign
+over two lines, and the sign became "Repeat the last 4 bars" in words, cut off
+at the page's right edge. The owner: "Having repeats like this cross to a new
+line should not be allowed." So after the engraver's layout, a line start
+inside a sign's bars is moved to the sign's first bar, or to the bar after it
+where fewer bars move that way or the first bar begins a line already, and the
+page is laid out again with those lines (`breaks.signs_whole`, `apart_from`,
+run in `render._drawn` after `held_lines`). On the part the line became
+`288-296`, the sign drawn whole. A chosen line inside such a sign is refused,
+as one inside a multi-bar rest is. The words are still the fallback.
+
+**Clefs that change nothing.** The owner's own part made from another's keeps
+the original's treble clefs over the other player's bars, now rests: a treble
+clef inside a multi-bar rest (bar 552), the bass clef after it (557) drawn as a
+change. Verovio 6.4.1 draws every `<clef>` it is given, the same clef again
+too, and draws nothing of a bar inside a rest it joins, *and places the notes
+after it by the clef before*: a let-ring note after such a hidden treble clef
+(D3) stood on the bass staff's middle line. So the drawing (`viewer
+.clefs_where_seen`, in `Print._dressed`, before `joined_rests`) leaves out, in
+this order: a clef in a bar hidden in a multi-bar rest; then a clef with no
+note under it before the next one; then a clef that is the one in force as
+drawn. The file keeps them all. Order matters: with the hidden ones not taken
+out first, dropping an empty bass clef at bar 380 let a hidden treble clef at
+421 take over, and every later page turned treble. On the part: 19 clefs in the
+file, 7 drawn, the notes everywhere where they were before.
+
+**A sign over several bars in the editor.** `simile` refused the whole part
+once any sign over two or more bars was in it (it wrote every sign again as
+one-bar signs). It now keeps the longer signs (`signs._signed` returns them,
+`_sign_bars` writes both), refuses only over bars a sign already covers, and
+`many` puts one sign over the selected bars repeating as many before
+(Bars tab, "simile-bars"). Two and four bars are drawn as signs; three is said
+in words (`said_repeats`), Verovio having no sign for it.

@@ -233,6 +233,9 @@ def _op_break(tree: ET.ElementTree, op: dict):
     if kind in ("line", "page"):
         if within is not None:
             raise edits.Refused("A line cannot begin inside a multi-bar rest. Write it as single bars first.")
+        from .signs import _signed
+        if any(first < index < after for first, after, _ in _signed(lead)[1]):
+            raise edits.Refused("A line cannot begin inside a sign that repeats several bars.")
         for part in parts:
             measure = part.findall("measure")[index]
             _unbroken(measure)
@@ -275,6 +278,79 @@ _SYSTEM = re.compile(r'<g [^>]*class="system"')
 _BAR = re.compile(r'<g\b[^>]*\bid="([^"]+)"[^>]*\bclass="measure\b|<g\b[^>]*\bclass="measure\b[^>]*\bid="([^"]+)"')
 
 
+def _drawn_starts(pages: list[str], where: dict[str, int]) -> tuple[set[int], int]:
+    """The bar each drawn line begins with, and the last bar drawn."""
+    drawn: set[int] = set()
+    seen = -1
+    for svg in pages:
+        cuts = [m.start() for m in _SYSTEM.finditer(svg)] + [len(svg)]
+        for a, b in zip(cuts, cuts[1:]):
+            ids = [where[x or y] for x, y in _BAR.findall(svg[a:b]) if (x or y) in where]
+            if ids:
+                drawn.add(min(ids))
+                seen = max(seen, *ids)
+    return drawn, seen
+
+
+def apart_from(starts: set[int], spans: list[tuple[int, int]], bars: int) -> set[int]:
+    """Line starts none of which is inside a span (first bar, last bar): one
+    inside goes to the span's first bar, or to the bar after it where that is
+    nearer or the first bar begins a line already, and is dropped where
+    neither can be."""
+    out = set(starts)
+    for first, last in sorted(spans):
+        inside = sorted(s for s in out if first < s <= last)
+        if not inside:
+            continue
+        out -= set(inside)
+        before = max((s for s in out if s < first), default=0)
+        after = min((s for s in out if s > last), default=bars)
+        pull = last + 1 - inside[0]          # bars brought back to the line before
+        push = inside[-1] - first            # bars sent on to the next line
+        if first not in out and first > before and (push <= pull or last + 1 >= after):
+            out.add(first)
+        elif last + 1 < after and last + 1 < bars:
+            out.add(last + 1)
+    return out
+
+
+def signs_whole(music: str, pages: list[str], signs: list[list[str]]) -> str | None:
+    """The file with its lines given so that no sign repeating several bars
+    is cut by the end of a line, to be laid out with `breaks: "line"`; None
+    where none was.  `signs`: the ids of each sign's bars, in order.
+
+    The engraver's own breaks (`breaksSmartSb`) took the original's line
+    start two bars into a four-bar sign, and a sign cannot be drawn on two
+    lines (the owner, 2026-12-13, "Having repeats like this cross to a new
+    line should not be allowed").  Past the pages drawn the file's own
+    breaks are held to the same."""
+    root = ET.fromstring(music)
+    parts = root.findall("part")
+    lead = parts[0].findall("measure") if parts else []
+    where = {m.get("id"): k for k, m in enumerate(lead) if m.get("id")}
+    spans = [(min(found), max(found)) for names in signs
+             if len(found := [where[n] for n in names if n in where]) > 1]
+    if not spans:
+        return None
+    drawn, seen = _drawn_starts(pages, where)
+    if not any(first < s <= last for s in drawn for first, last in spans):
+        return None
+    starts = drawn | {k for k, m in enumerate(lead) if k > seen
+                      and any(breaking(n) for n in m.findall("print"))}
+    starts = apart_from(starts, spans, len(lead)) - {0}
+    for part in parts:
+        for k, measure in enumerate(part.findall("measure")):
+            for node in measure.findall("print"):
+                if breaking(node) and k not in starts:
+                    for name in ("new-system", "new-page"):
+                        node.attrib.pop(name, None)
+                    if not node.attrib and not len(node):
+                        measure.remove(node)
+            if k in starts and not any(breaking(n) for n in measure.findall("print")):
+                measure.insert(0, ET.Element("print", {"new-system": "yes"}))
+    return ET.tostring(root, encoding="unicode")
+
+
 def held_lines(music: str, pages: list[str]) -> str | None:
     """The file with its lines given where the engraver's own layout (`pages`)
     did not keep a break a person chose, to be laid out with `breaks: "line"`;
@@ -292,15 +368,7 @@ def held_lines(music: str, pages: list[str]) -> str | None:
     where = {m.get("id"): k for k, m in enumerate(lead) if m.get("id")}
     if not where:
         return None
-    drawn: set[int] = set()
-    seen = -1
-    for svg in pages:
-        cuts = [m.start() for m in _SYSTEM.finditer(svg)] + [len(svg)]
-        for a, b in zip(cuts, cuts[1:]):
-            ids = [where[x or y] for x, y in _BAR.findall(svg[a:b]) if (x or y) in where]
-            if ids:
-                drawn.add(min(ids))
-                seen = max(seen, *ids)
+    drawn, seen = _drawn_starts(pages, where)
     marks = {k: chosen_at(m) for k, m in enumerate(lead)}
     wanted = {k for k, how in marks.items() if how in ("line", "page") and k > 0}
     kept = {k for k, how in marks.items() if how == "keep"}

@@ -23,7 +23,7 @@ from .. import breaks, edits, staff_text, streams
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
-LAYOUT = "21"         # 21: what is written in a bar of rest drawn at its start; 20: a line start inside a joined rest moved out of it, chosen lines and pages; 19: let ring drawn to the end of its bar; 18: a circled cross the width of a black head; 17: triangle and square noteheads drawn as their shapes
+LAYOUT = "22"         # 22: no line begins inside a sign over several bars, and no clef drawn that changes nothing; 21: what is written in a bar of rest drawn at its start; 20: a line start inside a joined rest moved out of it, chosen lines and pages; 19: let ring drawn to the end of its bar; 18: a circled cross the width of a black head; 17: triangle and square noteheads drawn as their shapes
 
 
 # ------------------------------------------------------ drawing in processes
@@ -1869,6 +1869,16 @@ def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
     fewer = without_lines_undrawn(made, music, pages)
     if fewer is not None and made.loadData(fewer):
         pages = render_all()
+    # A sign for several bars cut by the end of a line: the lines again, with
+    # its bars on one (`breaks.signs_whole`).
+    whole = breaks.signs_whole(fewer if fewer is not None else music, pages,
+                               [names for _, names, *_ in signs]) if signs else None
+    if whole is not None:
+        made.setOptions({"breaks": "line"})
+        if made.loadData(whole):
+            pages = render_all()
+        else:
+            made.loadData(fewer if fewer is not None else music)
     pages, missed = with_repeat_signs(pages, signs) if signs else (pages, frozenset())
     pages = [off_the_page(svg, one_line) for svg in pages] if one_line else pages
     pages = [with_cue_rolls(svg, rolls) for svg in pages] if rolls else pages

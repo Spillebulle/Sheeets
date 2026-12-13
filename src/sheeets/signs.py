@@ -1117,27 +1117,33 @@ def on_note(group: list[ET.Element]) -> dict:
                 for n in group for x in n.findall("lyric")}}
 
 
-def _signed(measures: list[ET.Element]) -> tuple[set[int], bool]:
-    """The bars under a sign that repeats the one bar before, and whether the
-    part has a sign that repeats more bars than one."""
-    under, many, longer = set(), 0, False
-    for k, measure in enumerate(measures):
-        for sign in measure.iterfind("attributes/measure-style/measure-repeat"):
+def _signed(measures: list[ET.Element]) -> tuple[set[int], list[tuple[int, int, int]]]:
+    """The bars under a sign that repeats the one bar before, and each sign
+    that repeats more bars than one: (first bar, the bar after its last, how
+    many bars it repeats)."""
+    under, longer, many, since = set(), [], 0, 0
+    for k, measure in enumerate(measures + [None]):
+        signs = [] if measure is None else list(measure.iterfind("attributes/measure-style/measure-repeat"))
+        if (measure is None or signs) and many > 1:
+            longer.append((since, k, many))
+        for sign in signs:
             if sign.get("type") == "start":
                 many = edits._int((sign.text or "").strip(), 0) or edits._int(sign.get("slashes"), 1) or 1
-                longer = longer or many > 1
+                since = k
             else:
                 many = 0
-        if many == 1:
+        if many == 1 and measure is not None:
             under.add(k)
     return under, longer
 
 
-def _sign_bars(measures: list[ET.Element], under: set[int]) -> None:
-    """Write the one-bar signs again for exactly the bars `under`: a run is
-    opened on its first bar and closed on the bar after its last, as a reader
-    of MusicXML wants (`repeat_signs.mark`: a start with no stop drew the sign
-    to the end of the piece)."""
+def _sign_bars(measures: list[ET.Element], under: set[int], longer: list[tuple[int, int, int]] = ()) -> None:
+    """Write the signs again: one-bar signs for exactly the bars `under`, and
+    each sign of `longer` (first bar, the bar after its last, bars it
+    repeats).  A run is opened on its first bar and closed on the bar after
+    its last, as a reader of MusicXML wants (`repeat_signs.mark`: a start with
+    no stop drew the sign to the end of the piece); a stop goes before a start
+    in the same bar."""
     for measure in measures:
         for attributes in measure.findall("attributes"):
             for style in attributes.findall("measure-style"):
@@ -1147,12 +1153,22 @@ def _sign_bars(measures: list[ET.Element], under: set[int]) -> None:
                     attributes.remove(style)
             if not len(attributes):
                 measure.remove(attributes)
+    runs = list(longer)
     for k in sorted(under):
         if k - 1 not in under:
-            sign = ET.SubElement(ET.SubElement(_attributes(measures[k]), "measure-style"), "measure-repeat", type="start")
-            sign.text = "1"
-        if k + 1 not in under and k + 1 < len(measures):
-            ET.SubElement(ET.SubElement(_attributes(measures[k + 1]), "measure-style"), "measure-repeat", type="stop")
+            after = k + 1
+            while after in under:
+                after += 1
+            runs.append((k, after, 1))
+    starts = {first: many for first, _, many in runs}
+    stops = {after for _, after, _ in runs if after < len(measures)}
+    for k, measure in enumerate(measures):
+        if k in stops:
+            ET.SubElement(ET.SubElement(_attributes(measure), "measure-style"), "measure-repeat", type="stop")
+        if k in starts:
+            sign = ET.SubElement(ET.SubElement(_attributes(measure), "measure-style"), "measure-repeat",
+                                 type="start")
+            sign.text = str(starts[k])
 
 
 def _attributes(measure: ET.Element) -> ET.Element:
@@ -1164,12 +1180,15 @@ def _attributes(measure: ET.Element) -> ET.Element:
 
 
 def _op_simile(tree, op) -> Done:
-    """The sign that says "play the bar before again", on the bars from
-    `measure` to `to_measure` (`on`), or taken off them.  The bar is written
-    out as the bar before it as well, the way the reading writes one
-    (`repeat_signs._copy_bar`), so a program that does not know the sign
-    still plays it; playback takes the bar before either way.  A part of one
-    staff only, as the reading marks them: the sign is the whole measure's."""
+    """A sign that says "play the bar before again", on the bars from
+    `measure` to `to_measure` (`on`), or taken off them; with `many` (two or
+    more), one sign over those bars that says "play the `many` bars before
+    again", the bars being a whole number of times `many`.  The bars are
+    written out as the bars they repeat as well, the way the reading writes
+    one (`repeat_signs._copy_bar`), so a program that does not know the sign
+    still plays it; playback takes the bars before either way.  A part of one
+    staff only, as the reading marks them: the sign is the whole measure's.
+    A sign is not put over bars another sign already stands over."""
     from . import repeat_signs
 
     part = edits._part(tree, op.get("part"))
@@ -1179,31 +1198,53 @@ def _op_simile(tree, op) -> Done:
     last = op.get("to_measure", index)
     edits._measure(part, last)
     first, last = sorted((index, last))
+    many = op.get("many", 1)
+    if not isinstance(many, int) or many < 1:
+        raise Refused("A sign repeats one bar or more.")
     if any(edits.frames(part)[k].staves != 1 for k in range(first, last + 1)):
         raise Refused("A bar is repeated with a sign only in a part of one staff.")
     under, longer = _signed(measures)
-    if longer:
-        raise Refused("This part has a sign that repeats two or more bars; it is left as it is.")
-    on = op.get("on", not all(k in under for k in range(first, last + 1)))
     wanted = set(range(first, last + 1))
+    touching = [run for run in longer if wanted & set(range(run[0], run[1]))]
+    covered = under | {k for a, b, _ in longer for k in range(a, b)}
+    if many == 1:
+        on = op.get("on", not all(k in under for k in wanted))
+    else:
+        on = op.get("on", not any(run[:2] == (first, last + 1) and run[2] == many for run in touching))
     name, where = part.get("id"), edits._bar_name(measures[first], first) + (
         f" to {edits._bar_name(measures[last], last)}" if last > first else "")
     if on:
-        if first == 0:
-            raise Refused("The first bar has no bar before it to repeat.")
-        if any(k <= at < k + n for k, n in rests_joined(part) if n > 1 for at in range(first - 1, last + 1)):
+        if first < many:
+            raise Refused("The first bar has no bar before it to repeat." if many == 1 else
+                          f"There are not {many} bars before these to repeat.")
+        if many > 1 and (last + 1 - first) % many:
+            raise Refused(f"A sign that repeats {many} bars stands over {many} bars, or {2 * many}, ...")
+        if wanted & covered:
+            raise Refused("Another repeat sign already stands over these bars; take it off first.")
+        if any(k <= at < k + n for k, n in rests_joined(part) if n > 1 for at in range(first - many, last + 1)):
             raise Refused("A multi-bar rest is not repeated with a sign.")
         for k in range(first, last + 1):
-            repeat_signs._copy_bar(measures[k], measures[k - 1])
-        under |= wanted
+            repeat_signs._copy_bar(measures[k], measures[first - many + (k - first) % many])
+        if many == 1:
+            under |= wanted
+        else:
+            longer.append((first, last + 1, many))
     else:
-        if not under & wanted:
+        if not (under & wanted) and not touching:
             raise Refused("There is no repeat sign there.")
         under -= wanted
-    _sign_bars(measures, under)
-    changed = [(name, k) for k in range(first, min(last + 2, len(measures)))]
-    return Done(f"{where} " + ("played as the bar before, with the sign" if on else "written out, the sign taken off"),
-                changed, [])
+        longer = [run for run in longer if run not in touching]
+    _sign_bars(measures, under, longer)
+    ends = [run[1] for run in touching] + [last + 2]
+    changed = [(name, k) for k in range(min([first] + [run[0] for run in touching]),
+                                         min(max(ends), len(measures)))]
+    if not on:
+        said = "written out, the sign taken off"
+    elif many == 1:
+        said = "played as the bar before, with the sign"
+    else:
+        said = f"played as the {many} bars before, with the sign"
+    return Done(f"{where} {said}", changed, [])
 
 
 edits._APPLY.update({

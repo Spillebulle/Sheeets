@@ -259,6 +259,81 @@ def texts_at_rest_start(tree: ET.ElementTree) -> ET.ElementTree:
     return tree
 
 
+def _clef_said(clef: ET.Element) -> tuple:
+    return ((clef.findtext("sign") or "").strip(), (clef.findtext("line") or "").strip(),
+            (clef.findtext("clef-octave-change") or "0").strip())
+
+
+def _rest_hidden(measures: list[ET.Element]) -> set[int]:
+    """The bars inside a multi-bar rest the file joins, after its first: the
+    engraver draws none of what they hold."""
+    out: set[int] = set()
+    for k, measure in enumerate(measures):
+        said = next((a.findtext("measure-style/multiple-rest") for a in measure.findall("attributes")
+                     if a.find("measure-style/multiple-rest") is not None), None)
+        said = (said or "").strip()
+        if said.isdigit():
+            out.update(range(k + 1, k + int(said)))
+    return out
+
+
+def clefs_where_seen(tree: ET.ElementTree) -> ET.ElementTree:
+    """The drawing without the clefs a player could not see change anything:
+    a change of clef with no note under it before the next clef (rests only),
+    one in a bar inside a multi-bar rest (Verovio 6.4.1 draws nothing of such
+    a bar, and places later notes by the clef before it), and one that is
+    the clef in force as drawn.  Verovio draws every `<clef>` it is given as
+    a change, the same clef too, mid-line or as a warning at a line's end.
+
+    The owner, 2026-12-13, bars 547, 557 and 575 of a part a player made
+    from another's: a treble clef over the other player's bars, now rests in
+    a multi-bar rest, and each bass clef after it drawn as a change from a
+    clef nobody could see.  The file is not changed."""
+    root = tree.getroot()
+    doomed: set[int] = set()
+    for part in root.findall("part"):
+        measures = part.findall("measure")
+        hidden = _rest_hidden(measures)
+        events = []                         # (staff, clef or None for a note), in order
+        for m, measure in enumerate(measures):
+            for child in measure:
+                if child.tag == "attributes":
+                    events += [(clef.get("number", "1"), clef, m) for clef in child.findall("clef")]
+                elif child.tag == "note" and child.find("rest") is None:
+                    events.append(((child.findtext("staff") or "1").strip(), None, m))
+        for staff in {e[0] for e in events if e[1] is not None}:
+            mine = [e for e in events if e[0] == staff]
+            # A clef the engraver does not draw goes first: the notes after it
+            # are under the clef before it.
+            doomed.update(id(e[1]) for e in mine[1:] if e[1] is not None and e[2] in hidden)
+            mine = [e for e in mine if id(e[1]) not in doomed]
+            clefs = [k for k, e in enumerate(mine) if e[1] is not None]
+            force = None
+            for n, k in enumerate(clefs):
+                said = _clef_said(mine[k][1])
+                end = clefs[n + 1] if n + 1 < len(clefs) else len(mine)
+                if force is not None and (said == force or all(e[1] is not None for e in mine[k + 1:end])):
+                    doomed.add(id(mine[k][1]))
+                    continue
+                force = said
+    if not doomed:
+        return tree
+    places = {(p, m, i) for p, part in enumerate(root.findall("part"))
+              for m, measure in enumerate(part.findall("measure"))
+              for i, clef in enumerate(measure.iter("clef")) if id(clef) in doomed}
+    tree = ET.ElementTree(copy.deepcopy(root))
+    for p, part in enumerate(tree.getroot().findall("part")):
+        for m, measure in enumerate(part.findall("measure")):
+            for i, clef in enumerate(list(measure.iter("clef"))):
+                if (p, m, i) not in places:
+                    continue
+                holder = next(a for a in measure.findall("attributes") if clef in list(a))
+                holder.remove(clef)
+                if not len(holder):
+                    measure.remove(holder)
+    return tree
+
+
 def joined_rests(tree: ET.ElementTree) -> ET.ElementTree:
     """Bars of rest that follow one another drawn as one rest of that many
     bars, whether or not the file says so.
@@ -852,7 +927,7 @@ class Print:
         return instruments_apart(tree) if self.instruments == "lines" else tree
 
     def _dressed(self, tree: ET.ElementTree) -> ET.ElementTree:
-        tree = texts_at_rest_start(on_side(without(tree, self.hide), self.texts))
+        tree = texts_at_rest_start(clefs_where_seen(on_side(without(tree, self.hide), self.texts)))
         return joined_rests(tree) if self.rests == "joined" else tree
 
     def _draw(self, tree: ET.ElementTree, first: bool, options: dict, most: int | None = None
