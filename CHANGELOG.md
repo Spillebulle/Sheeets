@@ -4,6 +4,12 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.7.12
+
+- A line no longer begins inside a sign that repeats several bars: the sign's bars are kept on one line and the sign is drawn over them. A four-bar sign whose bars came on two lines was written as words cut off at the page's edge. A line break set by hand inside such a sign is refused.
+- A clef that changes nothing for the player is no longer drawn: one over bars that are only rests, one inside a multi-bar rest, or the same clef again. A part made from another player's kept that player's clefs over bars that are now rests, and the clef after them was drawn as a change.
+- Edit, Bars, Repeat can put one sign over several selected bars that repeats as many bars before them, and the one-bar sign works again in a part that already has a sign over several bars.
+
 ## 0.7.11
 
 - After a paste, or a multi-bar rest written as single bars or opened, the editor lays the lines of the piece out again as Play shows them. Bars pasted over a rest were all squeezed onto the line the rest had stood on.
