@@ -18,12 +18,12 @@ from xml.etree import ElementTree as ET
 import fitz
 from PIL import Image
 
-from .. import breaks, edits, staff_text, streams
+from .. import breaks, edits, sounding, staff_text, streams
 
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
 # or every reading already drawn keeps the old pictures.
-LAYOUT = "24"         # 24: a sign over any number of bars drawn with as many slashes; 23: a sign over bars that are under a sign themselves drawn as a sign; 22: no line begins inside a sign over several bars, and no clef drawn that changes nothing; 21: what is written in a bar of rest drawn at its start; 20: a line start inside a joined rest moved out of it, chosen lines and pages; 19: let ring drawn to the end of its bar; 18: a circled cross the width of a black head; 17: triangle and square noteheads drawn as their shapes
+LAYOUT = "25"         # 25: a sign over bars written out drawn as a sign where the bars before are held under a sign; 24: a sign over any number of bars drawn with as many slashes; 23: a sign over bars that are under a sign themselves drawn as a sign; 22: no line begins inside a sign over several bars, and no clef drawn that changes nothing; 21: what is written in a bar of rest drawn at its start; 20: a line start inside a joined rest moved out of it, chosen lines and pages; 19: let ring drawn to the end of its bar; 18: a circled cross the width of a black head; 17: triangle and square noteheads drawn as their shapes
 
 
 # ------------------------------------------------------ drawing in processes
@@ -995,6 +995,11 @@ def _repeats_apart(root: ET.Element, said: frozenset) -> list[tuple[int, list[st
         # repeat bars that are themselves under a sign (the owner's second
         # four-bar sign in a row, 2026-12-13, was said in words).
         sounds = [_sounds(measure) for measure in measures]
+        # and what each plays: a bar under a sign is held empty, so a sign
+        # written out over such bars is held against the bars they play (the
+        # owner's sign over bars 304-307, 2026-12-13, was said in words).
+        played = sounding.copied(measures)
+        plays = [sounds[played.get(b, b)] for b in range(len(measures))]
         staves = max([int(n.text) for n in part.iter("staves") if (n.text or "").isdigit()] or [1])
         found = [(at, attributes, style, style.find("measure-repeat"))
                  for at, measure in enumerate(measures)
@@ -1010,7 +1015,7 @@ def _repeats_apart(root: ET.Element, said: frozenset) -> list[tuple[int, list[st
             if (sign.get("type") != "start" or style.get("number") or not runs
                     or (end - at) % count or at < count or end > len(drawn)
                     or (above, at) in said or (stop and stop[3].get("type") != "stop")
-                    or any(sounds[b] not in ([], sounds[at - count + (b - at) % count])
+                    or any(sounds[b] not in ([], plays[at - count + (b - at) % count])
                            for b in range(at, end))):
                 continue
             for one in (found[k], *([stop] if stop else [])):

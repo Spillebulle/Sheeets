@@ -1105,6 +1105,25 @@ def test_a_sign_repeating_bars_that_are_themselves_under_a_sign_is_drawn_as_a_si
     assert svg.count('class="multiRpt"') == 2 and "Repeat the last" not in svg.replace("\u00a0", " ")
 
 
+
+def test_a_sign_written_out_over_bars_whose_bars_before_are_held_under_a_sign_is_drawn_as_a_sign():
+    """The owner, 2026-12-13: a four-bar sign written out by the editor (bars
+    304-307) after a sign whose bars the reading holds empty was said in
+    words: its notes were held against the empty bars, not what they play."""
+    note = "<note><pitch><step>{}</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>"
+    empty = "<forward><duration>4</duration></forward>"
+    sign = "<attributes><measure-style><measure-repeat type='{}'>{}</measure-repeat></measure-style></attributes>"
+    bars = [note.format(s) for s in "FGAC"] + [empty] * 4 + [note.format(s) for s in "FGAC"] + [note.format("D")]
+    bars[0] = ("<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time>"
+               "<clef><sign>G</sign><line>2</line></clef></attributes>") + bars[0]
+    bars[4] = sign.format("start", "4") + bars[4]
+    bars[8] = sign.format("stop", "") + sign.format("start", "4") + bars[8]
+    bars[12] = sign.format("stop", "") + bars[12]
+    music = ("<score-partwise><part-list><score-part id='P1'><part-name/></score-part></part-list><part id='P1'>"
+             + "".join(f"<measure number='{n}'>{b}</measure>" for n, b in enumerate(bars, 1)) + "</part></score-partwise>")
+    svg = render.draw_pages(music)[0]
+    assert svg.count('class="multiRpt"') == 2 and "Repeat the last" not in svg.replace("\u00a0", " ")
+
 @pytest.mark.parametrize("count", [3, 5])
 def test_a_sign_over_any_number_of_bars_has_as_many_slashes_between_its_dots(count):
     """The owner, 2026-12-13: "just make it create the sign with 2, 3, 4, 5

@@ -19231,3 +19231,9 @@ under a sign as a `<forward>`, and `_op_simile` copied the bar as held. It now
 copies from the bar each source plays (`sounding.copied`), and taking a sign
 off writes its bars out the same way, so the reading's own signs come off
 whole too.
+
+0.7.16: the drawing had the same fault. `render._repeats_apart` held a sign's
+bars against the bars before as held, so a sign the editor had written out
+(bars 304-307, notes in them) over bars held empty under the sign before was
+said in words. It now holds them against what those bars play
+(`sounding.copied`). LAYOUT 25.
