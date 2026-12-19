@@ -731,7 +731,7 @@ def as_drawn(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict]
                                                 for row in rows for here in row})
     doubts += _values(tree, part, rows, classes)
     doubts += _fermatas(part, rows, classes)
-    doubts += _beams(part, rows, layers)
+    doubts += _beams(part, rows, layers, cols)
     return doubts
 
 
@@ -924,18 +924,42 @@ def _fermatas(part: ET.Element, rows: Sequence[Sequence[Here]], classes: Mapping
     return out
 
 
+def _paired(part: ET.Element, here: Here, columns: Sequence[stems.Column]
+            ) -> list[ET.Element | None] | None:
+    """Each column's first note of the file, in a bar whose values were not
+    read whole (`stems.bar_of` found no one way to fill it, or the file has
+    other values) but whose every note is a head drawn, in order
+    (`_match`); None for a column the file has no note for, and None
+    altogether where the bar's notes and the columns do not pair."""
+    measure = part.findall("measure")[here.index]
+    found = _items(measure, 1)
+    if found is None:
+        return None
+    items, _after = found
+    matched = _match(here, items, columns)
+    if matched is None or matched[1]:
+        return None
+    match = matched[0]
+    return [items[match[k]].notes[0] if k in match else None for k in range(len(columns))]
+
+
 def _beams(part: ET.Element, rows: Sequence[Sequence[Here]],
-           layers: Mapping[int, vector.Layer]) -> list[dict]:
-    """The beams drawn, in every bar whose columns are known; then no beam of
-    the file left open."""
+           layers: Mapping[int, vector.Layer], cols: Mapping[int, Sequence[stems.Column]]
+           ) -> list[dict]:
+    """The beams drawn, in every bar whose columns are known and pair with
+    the file's notes (read whole, or every note a head drawn: `_paired`);
+    then no beam of the file left open."""
     touched: dict[int, list[Here]] = {}
     for row in rows:
-        known = [here for here in row if here.file]
-        stems.join(known[0].st, [here.read.columns for here in known]) if known else None
-        for here in known:
+        known = [(here, here.read.columns, here.file) if here.file else
+                 (here, cols[here.index], paired) for here in row
+                 if here.file or here.index in cols
+                 and (paired := _paired(part, here, cols[here.index])) is not None]
+        stems.join(known[0][0].st, [columns for _here, columns, _notes in known]) if known else None
+        for here, columns, firsts in known:
             differs = False
-            for c, note in zip(here.read.columns, here.file):
-                if c.rest is None and _beams_of(note) != c.joined:
+            for c, note in zip(columns, firsts):
+                if note is not None and c.rest is None and _beams_of(note) != c.joined:
                     _set_beams(note, c.joined)
                     differs = True
             if differs:
