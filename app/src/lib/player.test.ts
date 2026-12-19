@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import sounds from "./sounds.json";
+import { forgetContext } from "./audio";
 import { barAt, clicks, firstFrom, MADE, Player, standIn, startOf, tempoAt, type Sound } from "./player";
 
 // bars 0 and 1 played twice, then bar 3 (bar 2 is the first ending)
@@ -32,7 +33,7 @@ describe("where in a piece it plays", () => {
 });
 
 describe("the bar that is told", () => {
-  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+  afterEach(() => { forgetContext(); vi.unstubAllGlobals(); vi.useRealTimers(); });
   it("is the one it begins at, and going on elsewhere is not an end", () => {
     vi.useFakeTimers();
     const knob = () => ({ gain: new Proxy({ value: 0 }, { get: () => () => {}, set: () => true }), connect: (to: unknown) => to, disconnect() {} });

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { forgetContext } from "./audio";
 import { Player, type Sound } from "./player";
 
 // Score playback written down call by call, so that moving its voices out to
@@ -97,7 +98,7 @@ const pieces: Record<string, Sound> = {
 };
 
 describe("score playback, call by call", () => {
-  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
+  afterEach(() => { forgetContext(); vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
   it("plays notes, held notes and stand-ins as before", async () => expect(await traced(pieces.pitched)).toEqual({ hash: "f781ed9b86651ba5", lines: 216 }));
   it("plays strokes, stops what a stroke stops, and stand-in drums as before", async () => expect(await traced(pieces.struck)).toEqual({ hash: "7db5ae3e1b4d6cfc", lines: 179 }));
   it("plays recorded rolls and rolls of single strokes as before", async () => expect(await traced(pieces.rolled)).toEqual({ hash: "bbae381a30ba342c", lines: 603 }));
