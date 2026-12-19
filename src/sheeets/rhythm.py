@@ -179,6 +179,9 @@ def load(readings: str | Path, pages: str | Path, spans: Sequence) -> dict[int, 
                 gray = np.asarray(Image.open(picture).convert("L"))
                 rolled(out[span.page], gray < 128)
                 numbered(out[span.page], gray)
+                from . import tuplet_brackets
+
+                tuplet_brackets.mark(out[span.page], gray < 128)
     return out
 
 
@@ -1238,6 +1241,9 @@ def as_read(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                 suggestions=[f"as the heads stand: {_say(bar.now)}"])
         out.append(doubt)
     out.extend(mark_rolls(tree, spans, readings))
+    from . import tuplet_brackets
+
+    out.extend(tuplet_brackets.as_printed(tree, spans, readings))
     return out
 
 
