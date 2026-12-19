@@ -101,13 +101,15 @@ def build(endpoint: int, tag: str, args: dict[str, str]) -> None:
 
 def run(endpoint: int, image: str, command: list[str], gpu: bool = False, env: dict[str, str] | None = None,
         user: str = "", quiet: bool = False, put: bytes | None = None, put_at: str = "/tmp",
-        get: str | None = None, got: Path | None = None) -> tuple[int, str]:
+        get: str | None = None, got: Path | None = None, binds: list[str] | None = None) -> tuple[int, str]:
     """One command in a fresh container, removed afterwards: (exit code, output).
 
     `put` is a tar unpacked at `put_at` before it starts; `get` is a path in
-    the container fetched afterwards as a tar and written to `got`."""
+    the container fetched afterwards as a tar and written to `got`.  `binds`
+    are Docker's `volume:/path:ro` strings (the release's rehearsal mounts
+    the live data read-only)."""
     docker = f"/api/endpoints/{endpoint}/docker"
-    host: dict = {}
+    host: dict = {"Binds": binds} if binds else {}
     if gpu:
         host["DeviceRequests"] = [{"Driver": "nvidia", "Count": -1, "Capabilities": [["gpu"]]}]
     with client(timeout=None) as http:
@@ -136,6 +138,40 @@ def run(endpoint: int, image: str, command: list[str], gpu: bool = False, env: d
         print(output)
         print(f"exit {code}")
     return code, output
+
+
+def image_of(endpoint: int, container: str) -> str:
+    """The id of the image a container was made from (not its tag, which may have moved since)."""
+    with client() as http:
+        reply = http.get(f"/api/endpoints/{endpoint}/docker/containers/{container}/json")
+        reply.raise_for_status()
+        return reply.json()["Image"]
+
+
+def image_exists(endpoint: int, image: str) -> bool:
+    with client() as http:
+        return http.get(f"/api/endpoints/{endpoint}/docker/images/{image}/json").status_code == 200
+
+
+def tag(endpoint: int, image: str, name: str) -> None:
+    """Give an image (id or tag) another tag, `repo:tag`."""
+    repo, _, label = name.rpartition(":")
+    with client() as http:
+        http.post(f"/api/endpoints/{endpoint}/docker/images/{image}/tag",
+                  params={"repo": repo, "tag": label}).raise_for_status()
+
+
+def exec_in(endpoint: int, container: str, command: list[str], timeout: float = 600) -> tuple[int, str]:
+    """A command in a running container: (exit code, output).  With a terminal,
+    so the output comes back as plain text rather than Docker's framed stream."""
+    docker = f"/api/endpoints/{endpoint}/docker"
+    with client(timeout=timeout) as http:
+        made = http.post(f"{docker}/containers/{container}/exec",
+                         json={"AttachStdout": True, "AttachStderr": True, "Tty": True, "Cmd": command})
+        made.raise_for_status()
+        eid = made.json()["Id"]
+        output = http.post(f"{docker}/exec/{eid}/start", json={"Detach": False, "Tty": True}).text
+        return http.get(f"{docker}/exec/{eid}/json").json()["ExitCode"], output
 
 
 def main(argv: list[str]) -> int:
