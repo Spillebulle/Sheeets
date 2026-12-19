@@ -176,16 +176,18 @@ def _own(measures: list[ET.Element], like: dict[int, int], tells) -> set[int]:
 # (`tools/make_sounds.py`); this is the rest of an orchestra, for hearing a
 # whole score.  (a word in the name, how it sounds)
 _PITCHED = [(re.compile(word), sound) for word, sound in (
-    (r"piano|keyboard|\bpno\b|harpsi|clavin", "piano"), (r"\bharp|harpe", "harp"), (r"organ|accord", "organ"), (r"guitar|banjo|mandolin|ukulele", "harp"),
-    (r"flute|picc|recorder|fl[oø]yte", "flute"), (r"oboe|cor anglais|english horn", "oboe"), (r"clarinet|klarinett", "clarinet"), (r"bassoon|fagott", "bassoon"),
-    (r"sax", "saxophone"), (r"double bass|contrabass(?!oon)|string bass|kontrabass", "contrabass"), (r"cello", "cellos"), (r"violin|viola|string|fiolin|bratsj", "violins"),
+    (r"harpsi|cembal|clavecin", "harpsichord"), (r"piano|keyboard|\bpno\b|clavin", "piano"), (r"\bharp|harpe", "harp"), (r"organ|accord", "organ"),
+    (r"guitar|banjo|mandolin|ukulele", "harp"), (r"picc", "piccolo"), (r"flute|recorder|fl[oø]yte", "flute"), (r"oboe|cor anglais|english horn", "oboe"),
+    (r"bass ?clarinet|bassklarinett|clarinetto basso|clarinette basse", "clarinetbass"), (r"clarinet|klarinett", "clarinet"), (r"bassoon|fagott", "bassoon"),
+    (r"alto ?sax|altsax", "saxophonealto"), (r"sax", "saxophone"), (r"double bass|contrabass(?!oon)|string bass|kontrabass", "contrabass"), (r"cello", "cellos"),
+    (r"viola|bratsj", "violas"), (r"violin|string|fiolin", "violins"),
     (r"voice|sopran(?!o cornet|o sax)|\balto\b(?! (horn|sax))|tenor(?! (horn|sax|tromb))|baritone voice|bass voice|choir", "voice"),
     (r"cornet|trumpet|flug|kornett|trompet", "trumpet"), (r"tromb|posaune", "trombone"), (r"tuba|sousa|\bbass in\b|\b(e ?b|b ?b|e♭|b♭|eb|bb) bass", "tuba"),
     (r"horn|euph|bariton|brass", "horn"))]
 # What a percussionist is asked to play that is no percussion; another of
 # those over a percussion staff is a cue.
-_KEYS = ("piano", "harp", "organ")
-_OWN = {"celesta": "glockenspiel"}        # a name whose recording is another's
+_KEYS = ("piano", "harp", "organ", "harpsichord")
+_OWN: dict[str, str] = {}               # a name whose recording is another's
 
 # A way of playing, and the recording it has for an instrument; "" is the
 # instrument as it is.  What is not here is played as ever.
@@ -194,7 +196,8 @@ _WAYS = {
     "kitsnare": {"snaresoff": "snareoff", "brush": "brush", "soft": "softsnare", "rim": "kitcross", "rimshot": "kitrim"},
     "snareoff": {"snareson": "snare", "brush": "brush", "soft": "softsnare", "rim": "cross", "rimshot": "rim"},
     "piccolosnare": {"snaresoff": "snareoff", "brush": "brush", "rim": "cross", "rimshot": "rim"},
-    "field": {"snaresoff": "tabor", "rim": "cross"}, "bass": {"shut": "bassshut"}, "tom": {"soft": "softtom", "rim": "cross"}, "framedrum": {"shut": "frameshut"},
+    "field": {"snaresoff": "tabor", "rim": "cross"}, "bass": {"shut": "bassshut", "superball": "bassrub"}, "timpani": {"superball": "timpanisuperball"},
+    "brake": {"bow": "brakebow", "soft": "brakesoft"}, "cowbell": {"shut": "cowbellshut"}, "windgong": {"bow": "windgongbow"}, "tom": {"soft": "softtom", "rim": "cross"}, "framedrum": {"shut": "frameshut"},
     "suspended": {"sticks": "cymbalstick", "bow": "cymbalbow", "bell": "cymbalbell", "scrape": "cymbalscrape", "shut": "cymbalshut", "brush": "brushcrash", "edge": ""},
     "crash": {"soft": "softcrash", "brush": "brushcrash", "bow": "cymbalbow", "bell": "ridebell", "scrape": "cymbalscrape", "shut": "cymbalshut"},
     "ride": {"bell": "ridebell", "bow": "cymbalbow", "scrape": "cymbalscrape", "soft": "softcrash"}, "clash": {"shut": "clashshut"},
@@ -203,9 +206,15 @@ _WAYS = {
     "triangle": {"shut": "triangleshut"}, "tambourine": {"edge": "tambourineedge", "thumb": "tambourinethumb", "shake": "tambourineshake"},
     "sleigh": {}, "cabasa": {"edge": "cabasahit"}, "bongo": {"shut": "bongoshut"}, "conga": {"shut": "congashut"},
     "vibraphone": {"bow": "vibraphonebow", "hard": "vibraphonehard", "shut": "vibraphoneshut", "dead": "vibraphoneshut"},
-    "glockenspiel": {"bow": "glockenspielbow", "brass": "glockenspielbrass"}, "crotales": {"bow": "crotalesbow"},
-    "marimba": {"soft": "marimbasoft", "hard": "marimbahard", "dead": "marimbadead"}, "xylophone": {"soft": "xylophonesoft", "medium": "xylophonemedium"},
+    "glockenspiel": {"bow": "glockenspielbow", "brass": "glockenspielbrass", "hard": "glockenspielhard"}, "crotales": {"bow": "crotalesbow"},
+    "marimba": {"soft": "marimbasoft", "medium": "marimbamedium", "hard": "marimbahard", "dead": "marimbadead"},
+    "xylophone": {"soft": "xylophonesoft", "medium": "xylophonemedium"},
+    "violins": {"pizz": "violinspizz", "trem": "violinstrem"}, "violas": {"pizz": "violaspizz", "trem": "violastrem"},
+    "cellos": {"pizz": "cellospizz", "trem": "cellostrem"}, "contrabass": {"pizz": "contrabasspizz", "trem": "contrabasstrem"},
+    "trumpet": {"shut": "trumpetmute"}, "horn": {"shut": "hornmute"},
 }
+# A note of a string section with tremolo strokes: the section's own recording of it.
+_TREM = {"violins": "violinstrem", "violas": "violastrem", "cellos": "cellostrem", "contrabass": "contrabasstrem"}
 
 # How many half tones off an instrument's music is written, by its name: for a
 # file that does not say, as one read off a page does not.  (word, the clef it
@@ -986,6 +995,8 @@ def _play(out, p, slot, begin, end, level, frame, staff, asked, kit, given, ties
         steps = min(12, max(1, round(length / 0.3)))
         for k, note in enumerate(slot.notes):
             pitch, sound, off = what(note)
+            if pitch is not None:
+                sound = _TREM.get(sound, sound)
             line = [[round(length * n / steps, 3), held(level(n / steps) + (more if n == 0 else 0))] for n in range(steps + 1)]
             key = ("roll", staff, sound, pitch, off)
             before = ties.pop(key, None) if tied else None

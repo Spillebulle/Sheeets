@@ -44,6 +44,7 @@ SOURCES = {
     "B": ("sfzinstruments/body_percussion", "4ac9d8966679c648b62fa10a188179e186b97f24"),
     "E": ("sfzinstruments/EthanWiner.Soundfonts", "173e3f897a922dc9fb9b96ae743f82c9d5ad1e19"),
     "T": ("sfzinstruments/jlearman.SteelDrum", "dc15a36ad69a43b0d240fcbd0cc78fbc61b2b47e"),
+    "C": ("Digital-Defiance/copyist-celesta", "b156e4645c686e75b4e742081f220b77414f33bd"),
 }
 # Who recorded them, where, and on what terms; shown in the app's settings.
 TERMS = {
@@ -56,8 +57,9 @@ TERMS = {
     "B": ("Body Percussion", "sfzinstruments", "https://github.com/sfzinstruments/body_percussion", "CC0 1.0"),
     "E": ("Ethan's Original SoundFonts", "Ethan Winer", "https://ethanwiner.com/ewsf2.html", "free for any use"),
     "T": ("jSteelDrum", "Jeff Learman", "https://github.com/sfzinstruments/jlearman.SteelDrum", "Unlicense (public domain)"),
+    "C": ("A Sampled Celesta", "Neil Bickford; whole tones in mono by Digital Defiance", "https://gitlab.com/Nbickford/a-sampled-celesta", "CC0 1.0"),
     "I": ("Musical Instrument Samples", "University of Iowa Electronic Music Studios", "https://theremin.music.uiowa.edu/MIS.html", "free for any use"),
-    "F": ("Single recordings on Freesound", "cmorris035, jfmcrae, Solar01 and cabled_mess", "https://freesound.org", "CC0 1.0"),
+    "F": ("Single recordings on Freesound", "cmorris035, jfmcrae, Solar01, cabled_mess and spt3125", "https://freesound.org", "CC0 1.0"),
     # the one that asks to be named: cut to length and evened out in loudness
     "wind machine": ("Wind machine", "YleArkisto (Yleisradio), on Freesound; shortened and evened out here", "https://freesound.org/people/YleArkisto/sounds/455592/", "CC BY 4.0"),
 }
@@ -197,8 +199,12 @@ SOUNDS: dict[str, Is] = {
     "siren": Is(f"V:Aerophones/Free Aerophones/Siren/Main_SirenWhistle-002.*", rolls=["V:Aerophones/Free Aerophones/Siren/Main_SirenWhistle-009.*"], each=1, long=2.5, held=6.0, loud=0.6, swells=True),
     # ---- mallets
     "glockenspiel": Is(*[f"{VI}/Glockenspiel/glock_{k}_*" for k in ("soft", "medium", "loud")], each=1, long=3.5, release=0.6, loud=0.72, ring=2.5, pitch="bar"),
-    "xylophone": Is(*[f"{VI}/Xylophone/Hard Mallets/Xylo_Hard_*_{k}_01_far.*" for k in ("pp", "ff")], each=1, long=1.0, release=0.15, loud=0.95, ring=9, pitch="bar"),
-    "marimba": Is(*[f"{VI}/Marimba/Marimba_hit_Outrigger_*_{k}_01.*" for k in ("soft", "med", "loud")], each=1, long=2.4, release=0.2, loud=0.95, ring=9, thin=32000, pitch="bar"),
+    "xylophone": Is(*[f"{VI}/Xylophone/Hard Mallets/Xylo_Hard_*_{k}_01_far.*" for k in ("pp", "ff")],
+                    rolls=["I:Xylophone.hardrubber.roll.ff.[CEG][4-8].stereo.aif | I:Xylophone.hardrubber.roll.ff.Bb[4-7].stereo.aif"],
+                    each=1, long=1.0, held=3.0, release=0.15, loud=0.95, ring=9, pitch="bar"),
+    "marimba": Is(*[f"{VI}/Marimba/Marimba_hit_Outrigger_*_{k}_01.*" for k in ("soft", "med", "loud")],
+                  rolls=["I:Marimba.roll.ff.[CEG][2-7].stereo.aif | I:Marimba.roll.ff.Bb[2-6].stereo.aif"],
+                  each=1, long=2.4, held=3.0, release=0.2, loud=0.95, ring=9, thin=32000, pitch="bar"),
     "vibraphone": Is(f"{VI}/Vibraphone/Soft Mallets/Vibes_soft_*_v1_*", f"{VI}/Vibraphone/Soft Mallets/Vibes_soft_*_v2_*", f"{VI}/Vibraphone/Hard Mallets/Vibes_hard_*_v3_*",
                      each=1, long=5.0, release=0.35, loud=0.8, ring=0.5, thin=32000, pitch="bar"),
     "chimes": Is(f"{VI}/Tubular Bells 1/chimes_*_p*_rr?.*", f"{VI}/Tubular Bells 1/chimes_*_f*_rr?.*", each=1, long=6.0, release=0.9, loud=0.8, ring=1.5, pitch="chime"),
@@ -271,7 +277,7 @@ SOUNDS: dict[str, Is] = {
     "thigh": Is("B:Samples/body/bellyside_[lr]_vl1_*", "B:Samples/body/bellyside_[lr]_vl2_*", each=4, long=0.5, loud=0.8),
     "soloclap": Is(f"{VI}/Claps/SoloClap_*", each=4, long=0.5, loud=0.8),
     # ---- more mallets, and other ways of playing them
-    "crotales": Is("I:Crotale.ff.*.stereo.aif", each=1, long=5.0, release=0.8, loud=0.68, ring=4, pitch="named"),
+    "crotales": Is("I:crotale.*.pp.aif", "I:Crotale.ff.*.stereo.aif", each=1, long=5.0, release=0.8, loud=0.68, ring=4, pitch="named"),
     "crotalesbow": Is(rolls=[" | ".join(f"F:254346_2727906@{at}={pitch}" for at, pitch in zip(
         (0, 14.5, 32, 56, 77, 92.5, 108, 125.5, 143, 153, 166, 180, 190), range(84, 97)))], each=1, held=8.0, release=1.2, loud=0.5, ring=3, pitch="named"),
     "vibraphonebow": Is(rolls=["I:Vibraphone.bow.[CEG][3-6].stereo.aif | I:Vibraphone.bow.Bb[345].stereo.aif"], each=1, held=7.0, release=1.0, loud=0.6, ring=1, thin=32000, pitch="named"),
@@ -304,6 +310,34 @@ SOUNDS: dict[str, Is] = {
     "violins": Is(rolls=["O:Strings/Violin Section/susVib/*_v2.*"], held=3.5, release=0.25, loud=0.7, pitch="note"),
     "cellos": Is(rolls=["O:Strings/Cello Section/susvib/*_v3_1.*"], held=3.5, release=0.25, loud=0.75, thin=32000, pitch="note"),
     "contrabass": Is(rolls=["O:Strings/Solo Contrabass/SusNV/*_v3_rr1.*"], held=3.5, release=0.25, loud=0.8, thin=24000, pitch="note"),
+    # ---- 2026-12-19: what the libraries above held and were not taken from
+    "glockenspielhard": Is("I:bells.plastic.ff.[CEG][5-8].stereo.aif | I:bells.plastic.ff.Bb[5-7].stereo.aif", each=1, long=3.5, release=0.6, loud=0.7, ring=2.5, pitch="named"),
+    "marimbamedium": Is("I:Marimba.cord.ff.[CEG][2-7].stereo.aif | I:Marimba.cord.ff.Bb[2-6].stereo.aif", each=1, long=2.2, release=0.2, loud=0.95, ring=9, thin=32000, pitch="named"),
+    "windgongbow": Is(rolls=["I:20windgong.bow.stereo.aif"], each=1, held=10.0, release=1.5, loud=0.36, stereo=True, swells=True),
+    "brakebow": Is(rolls=[f"{VI}/Brake Drum/BrakeDrum[12]_Bowed_rr?_*"], each=2, held=5.0, release=0.8, loud=0.45, swells=True),
+    "brakesoft": Is(*[f"{VI}/Brake Drum/BrakeDrum1_YarnM_v{k}_*" for k in (1, 2, 3)], each=1, long=1.8, release=0.3, loud=0.8),
+    "cowbellshut": Is(*[f"{VI}/Cowbells/Cowbell[12]_Muted_v{k}_*" for k in (2, 3)], each=2, long=0.4, loud=0.7),
+    "kitbuzz": kit("snare", "buzz", [f"vl{k}" for k in (2, 5, 8, 11)], "snaremic", long=0.9, each=1, loud=0.9),
+    "bassrub": Is(rolls=[f"{VM}/Bass Drum 2/bassdrum_rub{k}.*" for k in (2, 7, 12)], each=1, held=4.0, release=0.5, loud=0.8, thin=24000, swells=True),
+    "organ": Is(rolls=["V:Aerophones/Edge-blown Aerophones/Pipe Organ/Quiet/NT5_Man3Quiet_*_rr1.*",
+                       "V:Aerophones/Edge-blown Aerophones/Pipe Organ/Loud/Rode_Man3Open_*"], each=1, held=3.5, release=0.3, loud=0.65, pitch="note"),
+    "harpsichord": Is("V:Chordophones/Zithers/Harpsichord, French/Sustains/Harpsi2_Normal_*_rr1_Main.*", each=1, long=3.0, release=0.15, loud=0.75, ring=1, thin=32000, pitch="note"),
+    "violas": Is(rolls=[f"O:Strings/Viola Section/susvib/*_v{k}_1.*" for k in (1, 2)], held=3.5, release=0.25, loud=0.7, pitch="note"),
+    "violinspizz": Is(*[f"O:Strings/Violin Section/Pizz/*_v{k}_rr1.*" for k in (1, 2)], each=1, long=1.2, release=0.15, loud=0.8, pitch="note"),
+    "violaspizz": Is(*[f"O:Strings/Viola Section/pizz/*_v{k}_rr1.*" for k in (1, 2)], each=1, long=1.2, release=0.15, loud=0.8, pitch="note"),
+    "cellospizz": Is(*[f"O:Strings/Cello Section/pizzT/*_v{k}_RR1.*" for k in (1, 2)], each=1, long=1.6, release=0.15, loud=0.85, thin=32000, pitch="note"),
+    "contrabasspizz": Is(*[f"O:Strings/Solo Contrabass/Pizz/*_v{k}_rr1.*" for k in (1, 3)], each=1, long=1.8, release=0.15, loud=0.9, thin=24000, pitch="note"),
+    "violinstrem": Is(rolls=[f"O:Strings/Violin Section/Trem/*_v{k}.*" for k in (1, 2)], held=3.0, release=0.2, loud=0.7, pitch="note"),
+    "violastrem": Is(rolls=[f"O:Strings/Viola Section/trem/*_v{k}_*" for k in (1, 2)], held=3.0, release=0.2, loud=0.7, pitch="note"),
+    "cellostrem": Is(rolls=[f"O:Strings/Cello Section/trem/*_v{k}_1.*" for k in (1, 2)], held=3.0, release=0.2, loud=0.75, thin=32000, pitch="note"),
+    "contrabasstrem": Is(rolls=[f"O:Strings/Solo Contrabass/Trem/*_v{k}_rr1.*" for k in (1, 2)], held=3.0, release=0.2, loud=0.8, thin=24000, pitch="note"),
+    "trumpetmute": Is(rolls=[f"O:Brass/Trumpet/straightM-sus/*_v{k}_rr1.*" for k in (1, 3)], held=2.6, release=0.1, loud=0.75, pitch="note"),
+    "hornmute": Is(rolls=[f"O:Brass/F Horn/mute/*_v{k}_1.*" for k in (1, 2)], held=2.6, release=0.14, loud=0.75, thin=24000, pitch="note"),
+    "piccolo": Is(rolls=["O:Woodwinds/Piccolo/Sus/*"], held=2.6, release=0.1, loud=0.6, pitch="note"),
+    "clarinetbass": Is(rolls=["I:BassClarinet.ff.[CEG][1-6].stereo.aif | I:BassClarinet.ff.Bb[1-5].stereo.aif"], held=2.6, release=0.12, loud=0.75, thin=24000, pitch="note"),
+    "celesta": Is("C:samples/*", each=1, long=2.2, release=0.3, loud=0.7, ring=1.5, thin=32000, pitch="named"),
+    "timpanisuperball": Is(rolls=[" | ".join(f"F:{n}_164315" for n in (24798, 24799, 24800, 24801))], each=4, held=5.0, release=0.6, loud=0.6, thin=24000, swells=True),
+    "saxophonealto": Is(rolls=["I:AltoSax.NoVib.ff.[CEG][3-6].stereo.aif | I:AltoSax.NoVib.ff.Bb[3-5].stereo.aif"], held=2.6, release=0.1, loud=0.7, pitch="note"),
 }
 
 # A sound that is another at a different pitch.
@@ -356,7 +390,8 @@ class Iowa(Pages):
     """The University of Iowa's recordings, by the names on its pages."""
     HOME = "https://theremin.music.uiowa.edu/"
     PAGES = ("MISbells", "MIScrotales", "MIScymbals", "MISgongtamtams", "MIShandpercussion", "MIStambourines",
-             *(f"MIS-Pitches-2012/MIS{n}2012" for n in ("Marimba", "Vibraphone", "Bells", "Crotales", "Cymbals", "GongsTamTams", "HandPercussion", "Tambourines")))
+             *(f"MIS-Pitches-2012/MIS{n}2012" for n in ("Marimba", "Vibraphone", "Bells", "Crotales", "Cymbals", "GongsTamTams", "HandPercussion", "Tambourines",
+                                                         "xylophone", "BbBassClarinet", "EbAltoSaxophone")))
 
     def __init__(self, key: str, cache: Path):
         super().__init__(key, cache)
@@ -466,6 +501,9 @@ def hz(pitch: float) -> float:
 def labelled(path: str) -> int | None:
     """The pitch in a file's name; its octave may be counted from anywhere."""
     told = re.search(r"@[\d.]+=(\d+)$", path)
+    if told:
+        return int(told[1])
+    told = re.match(r"(\d{2,3})_[A-G]s?\d\.", path.rsplit("/", 1)[-1])     # "070_As4.wav": its MIDI number
     if told:
         return int(told[1])
     found = re.search(r"[_.]([A-G])([#b]?)(-?\d)(?=[_.])", "_" + path.rsplit("/", 1)[-1])
@@ -593,7 +631,7 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
                 pitch = (labelled(path) + sound.up, 0)
             elif sound.pitch:
                 octaves, pitch = octave(raw[begins(raw, 0.05):], labelled(path), sound.pitch)
-                off.append(octaves)
+                off.append((library, octaves))
                 pitch = (labelled(path), pitch)
             clip = trimmed(raw, sound, held)
             if not sound.stereo:
@@ -613,14 +651,15 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
         for c in clips:
             c[4] = c[4][0]
     if off:
-        whole = max(set(off), key=off.count) * 12
-        for c in clips:
+        # each library counts its octaves its own way
+        whole = {key: 12 * max(set(of), key=of.count) for key in {k for k, _ in off} for of in [[o for k, o in off if k == key]]}
+        for c, (library, _) in zip([c for c in clips if c[4] is not None], off):
             label, there = c[4]
-            fine = there - (label + whole)
+            fine = there - (label + whole[library])
             # a name is believed but for its octave; a bar is as high as it is
-            c[4] = label + whole - (12 if sound.pitch == "chime" else 0) + (fine if sound.pitch == "bar" and abs(fine) < 0.6 else 0)
-        wrong = sum(o * 12 != whole for o in off)
-        print(f"    {name}: named {whole:+d} half tones off" + (f", {wrong} of {len(off)} heard otherwise" if wrong else ""))
+            c[4] = label + whole[library] - (12 if sound.pitch == "chime" else 0) + (fine if sound.pitch == "bar" and abs(fine) < 0.6 else 0)
+        wrong = sum(o * 12 != whole[k] for k, o in off)
+        print(f"    {name}: named {', '.join(f'{k} {w:+d}' for k, w in sorted(whole.items()))} half tones off" + (f", {wrong} of {len(off)} heard otherwise" if wrong else ""))
     data = np.concatenate(pile)
     OUT.mkdir(parents=True, exist_ok=True)
     channels = 2 if sound.stereo else 1
