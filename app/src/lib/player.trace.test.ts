@@ -1,0 +1,118 @@
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Player, type Sound } from "./player";
+
+// Score playback written down call by call, so that moving its voices out to
+// be shared with live playing (`instrument.ts`) can be shown to change
+// nothing: every node made, every value set, every start and stop, in order,
+// with the browser's randomness fixed.  The hashes below were taken from the
+// player as it was before the voices were moved (0.7.16, 8c9172d).
+
+type Rec = { lines: string[] };
+const fmt = (v: unknown): string => typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toPrecision(12))
+  : v && typeof v === "object" && "__id" in (v as object) ? (v as { __id: string }).__id : Array.isArray(v) ? `[${v.map(fmt).join(",")}]` : String(v);
+
+function fakeContext(rec: Rec, rate: number) {
+  let n = 0;
+  const node = (kind: string): object => {
+    const id = `${kind}${n++}`, params: Record<string, object> = {};
+    const param = (name: string) => params[name] ??= new Proxy({ __id: `${id}.${name}` } as Record<string, unknown>, {
+      get: (t, p) => p === "__id" ? t.__id : p === "value" ? t.value : (...a: unknown[]) => { rec.lines.push(`${id}.${name}.${String(p)}(${a.map(fmt).join(",")})`); },
+      set: (t, p, v) => { t[p as string] = v; rec.lines.push(`${id}.${name}.${String(p)}=${fmt(v)}`); return true; },
+    });
+    const own: Record<string, unknown> = { __id: id, numberOfChannels: 1 };
+    return new Proxy(own, {
+      get: (t, p) => {
+        if (p === "__id" || p === "numberOfChannels") return t[p as string];
+        if (p === "onended") return t.onended;
+        if (["gain", "playbackRate", "pan", "frequency", "detune", "Q"].includes(p as string)) return param(p as string);
+        if (p === "connect") return (to: { __id: string }) => { rec.lines.push(`${id}->${to.__id}`); return to; };
+        if (p === "getChannelData") return () => new Float32Array(Math.round(rate * 1.5));
+        if (p === "then") return undefined;
+        return (...a: unknown[]) => { rec.lines.push(`${id}.${String(p)}(${a.map(fmt).join(",")})`); };
+      },
+      set: (t, p, v) => { t[p as string] = v; if (p !== "onended") rec.lines.push(`${id}.${String(p)}=${fmt(v)}`); return true; },
+    });
+  };
+  return {
+    currentTime: 0, sampleRate: rate, destination: { __id: "out" },
+    resume() {}, close() { rec.lines.push("close"); },
+    createGain: () => node("g"), createDynamicsCompressor: () => node("squeeze"), createConvolver: () => node("walls"),
+    createBufferSource: () => node("src"), createStereoPanner: () => node("pan"), createOscillator: () => node("osc"),
+    createBiquadFilter: () => node("filter"), createBuffer: () => node("buf"),
+  };
+}
+
+/** A piece played to its end, the clock moved on 40 ms at a time. */
+async function traced(sound: Sound, change?: (p: Player, step: number) => void): Promise<{ hash: string; lines: number }> {
+  const rec: Rec = { lines: [] }, context = fakeContext(rec, 8000);
+  let seed = 12345;
+  vi.spyOn(Math, "random").mockImplementation(() => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648));
+  vi.stubGlobal("AudioContext", function () { return context; });
+  vi.stubGlobal("fetch", async (url: string) => ({ ok: true, arrayBuffer: async () => url }));
+  vi.stubGlobal("OfflineAudioContext", function () { return { decodeAudioData: async (url: string) => ({ __id: `rec:${url.split("/").pop()!.split(".")[0]}`, numberOfChannels: 1, length: 1000, sampleRate: 8000 }) }; });
+  vi.useFakeTimers();
+  const player = new Player({ bar: (b) => rec.lines.push(`bar ${b}`) });
+  player.wake();
+  await player.prepare(sound);
+  rec.lines.push("--- play");
+  player.play(sound, 0);
+  for (let step = 0; player.playing && step < 40000; step++) {
+    change?.(player, step);
+    context.currentTime += 0.04;
+    vi.advanceTimersByTime(40);
+  }
+  vi.advanceTimersByTime(5000);
+  if (process.env.SHEEETS_TRACE_DUMP) (await import("node:fs")).appendFileSync(process.env.SHEEETS_TRACE_DUMP, rec.lines.join("\n") + "\n=====\n");
+  return { hash: createHash("sha256").update(rec.lines.join("\n")).digest("hex").slice(0, 16), lines: rec.lines.length };
+}
+
+const part = (sound: string) => ({ name: sound, sound });
+const pieces: Record<string, Sound> = {
+  pitched: {
+    seconds: 8, tempos: [[0, 120, "quarter"]], bars: [[0, 0, 2, 4], [1, 2, 4, 4], [2, 4, 6, 4], [3, 6, 8, 4]],
+    parts: [part("piano"), part("marimba"), part("violins"), part("glockenspiel"), part("nothingrecorded")],
+    notes: [[0, 0.5, 60, 80, 0, "piano"], [0, 0.5, 64, 80, 0, "piano"], [0.5, 2, 55, 40, 1, "marimba"], [0.5, 0.25, 77, 110, 1, "marimba"],
+      [1, 3.5, 62, 64, 2, "violins"], [1.2, 0.2, 69, 64, 2, "violins"], [2, 1, 84, 100, 3, "glockenspiel"], [2.5, 1, 84, 100, 3, "glockenspiel"],
+      [3, 1, 60, 70, 4, "nothingrecorded"], [3.5, 0.5, 72, 50, 4, "flute"], [4, 2, 48, 90, 2, "cellos"], [5, 1, 66, 90, 0, "crotalesbow"]],
+    strokes: [], rolls: [],
+  },
+  struck: {
+    seconds: 6, tempos: [], bars: [[0, 0, 3, 3], [1, 3, 6, 3]], parts: [part("kit"), part("percussion")],
+    notes: [],
+    strokes: [[0, "kick", 100, 0, 0], [0, "openhat", 80, 0, 0], [0.5, "pedal", 60, 0, 0], [0.5, "kitsnare", 110, 0, 0], [1, "kitsnare", 110, 0, 0],
+      [1, "kitsnare", 110, 0, 0], [1.5, "triangle", 70, 1, 0], [1.6, "triangleshut", 70, 1, 0], [2, "floor", 90, 0, 0], [2, "saucer", 90, 1, 0],
+      [2.5, "nosuchdrum", 90, 1, 0], [3, "fingercymbal", 90, 1, 0], [3, "fingercymbal", 90, 1, 0], [3.5, "snare", 30, 1, 2], [4, "crash", 127, 0, 0],
+      [4.2, "cymbalshut", 100, 0, 0], [4.5, "wood", 70, 1, -3], [5, "gong", 50, 1, 0]],
+    rolls: [],
+  },
+  rolled: {
+    seconds: 9, tempos: [], bars: [[0, 0, 4.5, 4], [1, 4.5, 9, 4]], parts: [part("snare"), part("timpani"), part("glockenspiel")],
+    notes: [], strokes: [],
+    rolls: [[0, 2, "snare", null, [[0, 30], [2, 110]], 0, 0, 0], [0.5, 3, "timpani", 45, [[0, 90], [1.5, 40], [3, 100]], 1, 0, 0],
+      [3, 1.5, "glockenspiel", 84, [[0, 70]], 2, 0, 0.5], [4, 1, "claves", null, [[0, 60]], 0, 0, 0], [5, 2, "suspended", null, [[0, 20], [2, 120]], 0, 0, 0]],
+  },
+};
+
+describe("score playback, call by call", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
+  it("plays notes, held notes and stand-ins as before", async () => expect(await traced(pieces.pitched)).toEqual({ hash: "f781ed9b86651ba5", lines: 216 }));
+  it("plays strokes, stops what a stroke stops, and stand-in drums as before", async () => expect(await traced(pieces.struck)).toEqual({ hash: "7db5ae3e1b4d6cfc", lines: 179 }));
+  it("plays recorded rolls and rolls of single strokes as before", async () => expect(await traced(pieces.rolled)).toEqual({ hash: "bbae381a30ba342c", lines: 603 }));
+  it("goes faster, mutes and clicks as before", async () => {
+    expect(await traced({ ...pieces.pitched, strokes: pieces.struck.strokes, rolls: pieces.rolled.rolls, parts: [...pieces.pitched.parts, part("x"), part("y")] }, (p, step) => {
+      if (step === 0) p.click = true;
+      if (step === 20) p.setRate(1.5);
+      if (step === 40) p.mute(2, true);
+      if (step === 60) p.mute(2, false);
+    })).toEqual({ hash: "2b0f6a1f6ce5bc0b", lines: 963 });
+  });
+  // Real pieces' sounds (`sounding.sound` of a real part, kept outside the
+  // repository): SHEEETS_TRACE_SOUNDS=<dir of *.sound.json>.
+  const dir = process.env.SHEEETS_TRACE_SOUNDS;
+  if (dir) for (const f of readdirSync(dir).filter((f) => f.endsWith(".sound.json"))) {
+    it(`real: ${f}`, async () => { console.log(`TRACE ${f}`, JSON.stringify(await traced(JSON.parse(readFileSync(join(dir, f), "utf8"))))); });
+  }
+});
