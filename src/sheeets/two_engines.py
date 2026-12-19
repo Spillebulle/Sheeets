@@ -54,6 +54,7 @@ from .transcribe import (
     _page_of,
     _preview,
     number_doubts,
+    staves_declared,
     transcribe,
 )
 
@@ -2566,6 +2567,7 @@ def read_with_two_engines(
                 theirs, front_block = front_matter_of(
                     other, check.pages, source, pages, dpi, title, list(check.doubts),
                     warnings, say, name)
+                staves_declared(other, theirs)
                 other.write(out, encoding="UTF-8", xml_declaration=True)
                 result = replace(
                     check, musicxml=out, report=out.with_suffix(".doubts.json"),
@@ -2750,6 +2752,7 @@ def read_with_two_engines(
         # A step that changes the file goes before it, or a bar is confirmed that is gone.
         drawing, confirmed = held_against_drawing(tree, holder, main.pages, source, doubts,
                                                   warnings, say)
+        staves_declared(tree, doubts)
         tree.write(out, encoding="UTF-8", xml_declaration=True)
         result = replace(main, musicxml=out, report=out.with_suffix(".doubts.json"),
                          front_matter=front_block, staff_text=text_block,

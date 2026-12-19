@@ -133,6 +133,12 @@ _SVG = "{http://www.w3.org/2000/svg}"
 # The page number a failed drawing is kept under in `renders`, with why
 # (`refused` in `install`): the index is page 0 and the pages 1 and up.
 FAILED = -1
+# What a failed drawing is kept with, before why: a failure kept without
+# it, or with an older one, is tried again once.  Change it when a release
+# can draw a file the one before could not, without changing the drawing of
+# any other (`render.LAYOUT` would draw every piece again): 2, the staves a
+# part states anywhere but its first bar (2026-12-19).
+REFUSAL = b"refused2\n"
 _LINE = re.compile(r"M\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*L\s*(-?[\d.]+)[ ,]+(-?[\d.]+)")
 _MEASURE = re.compile(r"^m-(\d+)-(\d+)$")
 _TRANSLATE = re.compile(r"translate\(\s*(-?[\d.]+)[ ,]+(-?[\d.]+)")
@@ -1355,7 +1361,8 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                         # way fails the same way (`refused`).
                         with store.db() as db:
                             db.execute("INSERT OR REPLACE INTO renders VALUES (?,?,?,?,?)",
-                                       (row["id"], kind, FAILED, 0, store.put_blob(str(exc).encode())))
+                                       (row["id"], kind, FAILED, 0,
+                                        store.put_blob(REFUSAL + str(exc).encode())))
                         raise HTTPException(422, str(exc)) from None
                     shas = [store.put_blob(svg.encode()) for svg in pages]
                     with store.db() as db:
@@ -1378,8 +1385,8 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         carries the drawing code's version, so a release that draws
         differently tries again."""
         why = kept(version_id, kind, FAILED)
-        if why is not None:
-            raise HTTPException(422, why.decode("utf-8", "replace"))
+        if why is not None and why.startswith(REFUSAL):
+            raise HTTPException(422, why[len(REFUSAL):].decode("utf-8", "replace"))
 
     def title_of(row) -> str:
         with store.db(write=False) as db:

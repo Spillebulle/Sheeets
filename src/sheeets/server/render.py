@@ -18,7 +18,7 @@ from xml.etree import ElementTree as ET
 import fitz
 from PIL import Image
 
-from .. import breaks, edits, sounding, staff_text, streams
+from .. import breaks, edits, score_xml, sounding, staff_text, streams
 
 PDF = "application/pdf"
 # Part of the cache key for drawn pages: change it when the drawing changes,
@@ -502,10 +502,31 @@ def for_verovio(musicxml: str) -> str:
         them, the nearer to the staff first.
     """
     signed = _signed(musicxml)
-    if not _for_verovio_wanted(musicxml, signed):
+    staves = _staves_wanted(musicxml)
+    if not (staves or _for_verovio_wanted(musicxml, signed)):
         return musicxml
     root = ET.fromstring(musicxml)
-    return ET.tostring(root, encoding="unicode") if _for_verovio(root, signed) else musicxml
+    return ET.tostring(root, encoding="unicode") if _for_verovio(root, signed, staves) else musicxml
+
+
+_STAVES = re.compile(r"<staves>\s*(\d+)")
+
+
+def _staves_wanted(musicxml: str) -> bool:
+    """Whether a part may state its staves anywhere but its first bar, or
+    name a staff it never states (`score_xml.declare_staves`): Verovio 6.4.1
+    crashes the process on either (2026-12-19).  Asked of the text, not the
+    tree, because nearly every file has neither: a `<staves>` after a
+    `</measure>` of its own part, or a staff above the most stated."""
+    found = list(_STAVES.finditer(musicxml))
+    most = max((int(m.group(1)) for m in found), default=1)
+    if f"<staff>{most + 1}<" in musicxml:
+        return True
+    for m in found:
+        part = musicxml.rfind("<part ", 0, m.start())
+        if musicxml.find("</measure>", part, m.start()) != -1:
+            return True
+    return False
 
 
 def _signed(musicxml: str) -> bool:
@@ -516,10 +537,12 @@ def _for_verovio_wanted(musicxml: str, signed: bool) -> bool:
     return signed or any(tag in musicxml for tag in ("<multiple-rest", "<metronome", "<measure-repeat"))
 
 
-def _for_verovio(root: ET.Element, signed: bool) -> bool:
+def _for_verovio(root: ET.Element, signed: bool, staves: bool = False) -> bool:
     """`for_verovio` on the file as a tree; whether anything changed (and
-    nothing is changed where it says not)."""
-    changed = signed and signs_heard(root)
+    nothing is changed where it says not).  `staves`: the part's staves are
+    stated in its first bar first (`_staves_wanted`)."""
+    changed = staves and bool(score_xml.declare_staves(ET.ElementTree(root)))
+    changed = signed and signs_heard(root) or changed
     changed = said_repeats(root) or changed
     changed = lines_over_rests(root) or changed
     changed = broken_rests(root) or changed
@@ -1842,7 +1865,8 @@ def _prepared(musicxml: str, said: frozenset) -> tuple[str, list, dict, dict, di
     notes away and a staff changed with no bar found to draw on one line,
     are done the old way (`_prepared_apart`)."""
     signed = _signed(musicxml)
-    wanted = ("<measure-repeat" in musicxml, _for_verovio_wanted(musicxml, signed),
+    staves = _staves_wanted(musicxml)
+    wanted = ("<measure-repeat" in musicxml, staves or _for_verovio_wanted(musicxml, signed),
               "<staff-lines>" in musicxml, _cue_rolls_wanted(musicxml),
               _ODD_HEAD.search(musicxml) is not None)
     if not any(wanted):
@@ -1850,7 +1874,7 @@ def _prepared(musicxml: str, said: frozenset) -> tuple[str, list, dict, dict, di
     root = ET.fromstring(musicxml)
     if wanted[0] and _repeats_apart(root, said):
         return _prepared_apart(musicxml, said)
-    changed = wanted[1] and _for_verovio(root, signed)
+    changed = wanted[1] and _for_verovio(root, signed, staves)
     one_line, touched = _five_for_one(root) if wanted[2] else ({}, False)
     if touched and not one_line:
         return _prepared_apart(musicxml, said)

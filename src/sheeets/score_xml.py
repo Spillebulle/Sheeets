@@ -79,6 +79,156 @@ def write(tree: ET.ElementTree, path: str | Path) -> Path:
     return path
 
 
+# What may name a staff of its part, and what comes after a <staff> in each.
+_STAFFED = ("note", "forward", "direction", "harmony", "figured-bass")
+_AFTER_STAFF = {"note": ("beam", "notations", "lyric", "play", "listen"),
+                "forward": (), "direction": ("sound", "listening"), "harmony": (),
+                "figured-bass": ()}
+# Where <staves> and <clef> stand among a bar's <attributes> (MusicXML 4.0).
+_ATTRIBUTE_ORDER = ("footnote", "level", "divisions", "key", "time", "staves", "part-symbol",
+                    "instruments", "clef", "staff-details", "transpose", "for-part", "directive",
+                    "measure-style")
+
+
+def _count(text: str | None) -> int:
+    text = (text or "").strip()
+    return int(text) if text.isdigit() else 0
+
+
+def staves_used(part: ET.Element) -> int:
+    """The most staves anything in this part declares or names."""
+    used = 1
+    for measure in part.findall("measure"):
+        for node in measure:
+            if node.tag == "attributes":
+                for child in node:
+                    if child.tag == "staves":
+                        used = max(used, _count(child.text))
+                    elif child.tag in ("clef", "staff-details", "key", "transpose"):
+                        used = max(used, _count(child.get("number")))
+            elif node.tag in _STAFFED:
+                used = max(used, _count(node.findtext("staff")))
+    return used
+
+
+def put_staff(node: ET.Element, staff: int) -> None:
+    """Give a note, forward, direction or harmony its <staff>, in its place."""
+    old = node.find("staff")
+    if old is not None:
+        old.text = str(staff)
+        return
+    after = _AFTER_STAFF.get(node.tag, ())
+    at = next((k for k, child in enumerate(node) if child.tag in after), len(node))
+    made = ET.Element("staff")
+    made.text = str(staff)
+    node.insert(at, made)
+
+
+def _insert_attribute(attributes: ET.Element, node: ET.Element) -> None:
+    rank = _ATTRIBUTE_ORDER.index(node.tag) if node.tag in _ATTRIBUTE_ORDER else len(_ATTRIBUTE_ORDER)
+    at = sum(1 for child in attributes
+             if (_ATTRIBUTE_ORDER.index(child.tag) if child.tag in _ATTRIBUTE_ORDER
+                 else len(_ATTRIBUTE_ORDER)) <= rank)
+    attributes.insert(at, node)
+
+
+def declare_staves(tree: ET.ElementTree) -> list[str]:
+    """Every part states in its first bar as many staves as it uses anywhere,
+    and states it only there.  A structural repair: no note is touched.
+
+    MusicXML lets `<staves>` change in the middle of a part; Verovio does not
+    read it (6.4.1, measured 2026-12-19).  A ninety-page book of mallet parts
+    was read as one part of one staff whose pages of a marimba on two staves
+    stated `<staves>2</staves>` where they began, at bar 878: Verovio warned
+    "Staff 2 cannot be found" for each staff-2 note and then crashed the
+    process, so the reading could not be drawn, played or edited.  An
+    eight-bar file of the same shape crashes it too.  A note naming a staff
+    no `<staves>` declares at all is the same fault.  The part's staves are
+    therefore its most, from the first bar; a staff with no clef of its own
+    there is given the first clef it has later (or the first staff's).  Each
+    repair is returned as a line."""
+    lines: list[str] = []
+    for part in tree.getroot().findall("part"):
+        measures = part.findall("measure")
+        if not measures:
+            continue
+        used = staves_used(part)
+        stated = [(index, measure, attributes, node)
+                  for index, measure in enumerate(measures)
+                  for attributes in measure.findall("attributes")
+                  for node in attributes.findall("staves")]
+        at_start = next((_count(node.text) or 1 for index, *_rest, node in stated if index == 0), 1)
+        moved = [(index, node.text) for index, _m, _a, node in stated
+                 if index > 0 and _count(node.text) != at_start]
+        if used == at_start and not moved:
+            continue
+        first = measures[0]
+        for _index, measure, attributes, node in stated:
+            attributes.remove(node)
+            if len(attributes) == 0 and measure is not first:
+                measure.remove(attributes)
+        head = first.find("attributes")
+        if head is None:
+            head = ET.Element("attributes")
+            first.insert(sum(1 for child in first if child.tag == "print"), head)
+        if used > 1:
+            made = ET.Element("staves")
+            made.text = str(used)
+            _insert_attribute(head, made)
+        has = {_count(clef.get("number")) or 1 for clef in head.findall("clef")}
+        given = []
+        for staff in range(2, used + 1):
+            if staff in has:
+                continue
+            found = next((clef for clef in part.iter("clef")
+                          if (_count(clef.get("number")) or 1) == staff), None) \
+                or next(part.iter("clef"), None)
+            if found is None:
+                continue
+            clef = copy.deepcopy(found)
+            clef.set("number", str(staff))
+            _insert_attribute(head, clef)
+            given.append(staff)
+        said = f"part {part.get('id')}: {used} staves stated in the first bar, where it began with {at_start}"
+        if moved:
+            said += f" and bar {measures[moved[0][0]].get('number')} stated {moved[0][1]}"
+        if used > max([at_start] + [_count(text) for _index, text in moved]):
+            said += f"; staff {used} was named and never stated"
+        if given:
+            said += f"; staff {', '.join(map(str, given))} given its first clef there"
+        lines.append(said)
+    return lines
+
+
+def same_numbers(tree: ET.ElementTree) -> list[str]:
+    """Every part's bars numbered as the first part's, where the parts have
+    as many bars: a bar is a column through the system.  Verovio stops on a
+    column whose parts number it differently ("Mismatching measure number",
+    an error); a two-part reading on the server had its first part's opening
+    bar read as a pickup, numbered 0 and implicit, and its second part's as
+    bar 1 (2026-12-19).  The first part's pickup is the others' too."""
+    parts = tree.getroot().findall("part")
+    rows = [part.findall("measure") for part in parts]
+    if len(rows) < 2 or len({len(row) for row in rows}) != 1:
+        return []
+    lines = []
+    for part, row in zip(parts[1:], rows[1:]):
+        changed = 0
+        for lead, measure in zip(rows[0], row):
+            if measure.get("number") != lead.get("number") or \
+                    measure.get("implicit") != lead.get("implicit"):
+                changed += 1
+                measure.set("number", lead.get("number", ""))
+                if lead.get("implicit") is None:
+                    measure.attrib.pop("implicit", None)
+                else:
+                    measure.set("implicit", lead.get("implicit"))
+        if changed:
+            lines.append(f"part {part.get('id')}: {changed} bar(s) numbered as part "
+                         f"{parts[0].get('id')} numbers them")
+    return lines
+
+
 def staff_spans(tree: ET.ElementTree) -> list[tuple[str, int, int]]:
     """(part id, first staff, staff count) for every part, in printed order.
 
@@ -387,6 +537,46 @@ def sanitize(tree: ET.ElementTree) -> list[str]:
                     f"{duration.text} where the bar is {int(want)}"
                 )
                 duration.text = str(int(want))
+
+    # A backup to before the bar began.  It follows a bar rest made a bar
+    # long just above (the backup was the rest's old length) or an engine's
+    # own sum (MEASURED), and the voice it starts then begins before the
+    # barline.  It is cut to where the bar began, or taken out at its start.
+    for measure in part.findall("measure"):
+        at = 0
+        for node in list(measure):
+            if node.tag == "backup":
+                back = _count(node.findtext("duration"))
+                if back > at:
+                    notes.append(f"measure {measure.get('number')}: a backup of {back} went "
+                                 f"before the bar's start, cut to {at}")
+                    if at:
+                        node.find("duration").text = str(at)
+                    else:
+                        measure.remove(node)
+                    back = at
+                at -= back
+            elif node.tag == "forward" or (node.tag == "note" and node.find("chord") is None
+                                           and node.find("grace") is None):
+                at += _count(node.findtext("duration"))
+
+    # A grace note marked as part of a chord with no note before it to be a
+    # chord with: the first of its voice after a <backup>.  Copisteria writes
+    # them (139 on the sets and the server, 2026-12-19, every one a grace
+    # note after a backup) and Verovio leaves each one out of the drawing
+    # ("Chord note without a chord starting point is ignored").  A grace
+    # note takes no time, so it stands where it stood as a note of its own.
+    for measure in part.findall("measure"):
+        before = None
+        for node in measure:
+            if (node.tag == "note" and node.find("grace") is not None
+                    and node.find("chord") is not None
+                    and (before is None or before.tag != "note")):
+                node.remove(node.find("chord"))
+                notes.append(f"measure {measure.get('number')}: a grace note marked as a chord "
+                             f"with no note before it is a note of its own")
+            if node.tag in ("note", "backup", "forward"):
+                before = node
 
     # A note with neither a <type> nor a positive <duration> cannot be
     # engraved, and LilyPond does not say so politely: its own error path
