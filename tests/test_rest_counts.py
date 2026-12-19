@@ -63,7 +63,7 @@ def _page(count):
 
 def _reads(answers):
     """A reader that gives the count for the sign whose middle is at x."""
-    def read(_gray, box, _top, _space):
+    def read(_gray, box, _top, _space, **_):
         return answers.get(int((box[0] + box[2]) / 2))
     return read
 
@@ -250,7 +250,7 @@ def test_the_count_over_a_rest_on_one_line_is_read_off_the_page_as_printed_and_l
     tree = _score(NOTE, REST, REST)
     seen = []
 
-    def read(gray, box, top, space):
+    def read(gray, box, top, space, **_):
         seen.append((gray, int((box[0] + box[2]) / 2), top, space))
         return 3 if gray == "printed" else None
 

@@ -110,38 +110,57 @@ def staff_of(reading: dict, box: Sequence[float]) -> tuple[float, float] | None:
 SHAPES = {1: (0.3, 1.0), 2: (1.0, 2.1), 3: (1.6, 3.2)}
 
 
-def count_over(gray, box: Sequence[float], top: float, space: float) -> int | None:
-    """The number printed above the staff over the middle of the sign in
-    `box`, or None where none is read.
+def count_over(gray, box: Sequence[float], top: float, space: float,
+               others: Sequence[tuple[float, float]] = (), under: bool = True) -> int | None:
+    """The number printed over the middle of the sign in `box`, above the
+    staff or under it, or None where none is read.
 
     Nothing else checks this number, and the usual misreading is a digit
     dropped (24 read as 2), so a reading is used only where the ink is as
     wide as that many digits are and no other digit-sized ink stands beside
-    it."""
+    it.
+
+    Most parts print the count above the staff; some publishers print it
+    under, hanging from the bottom line (two of the owner's parts,
+    2026-12-11), and a score of one player's two staves prints one count
+    between them for both.  Both sides are looked at and the nearer
+    number stands (`barnum.count_beside`); `others`, the page's other staves
+    as (top line, bottom line), keep a number that stands nearer another
+    staff from being taken for this one's.  `under=False` looks above only
+    (a one-line staff, whose `top` is not five lines' top)."""
     from . import barnum
 
     cx = (box[0] + box[2]) / 2
     reach = 2.0 * space + 0.1 * (box[2] - box[0])
-    near = barnum._clusters_between(gray, int(box[0]), int(box[2]), int(top), space, 160)
-    for found in near[:2]:
-        if abs(found[0] + found[2] / 2 - cx) > reach:
-            continue
-        beside = [o for o in near if o is not found
-                  and min(abs(o[0] - (found[0] + found[2])), abs(found[0] - (o[0] + o[2]))) < space
-                  and abs((o[1] + o[3] / 2) - (found[1] + found[3] / 2)) < 0.5 * found[3]
-                  and o[3] >= 0.6 * found[3]]
-        if beside:
-            return None
-        text = barnum.count_digits(gray, found, max(1, int(round(0.4 * space))))
-        if text is None:
-            return None     # digits over the sign that cannot be vouched for
-        if not text.isdigit() or not 1 <= int(text) <= 999:
-            continue
-        low, high = SHAPES.get(len(text), (0, 0))
-        if low <= found[2] / max(1, found[3]) < high:
-            return int(text)
-        return None
-    return None
+
+    def side(near: list, under: bool):
+        for found in near[:2]:
+            if abs(found[0] + found[2] / 2 - cx) > reach:
+                continue
+            beside = [o for o in near if o is not found
+                      and min(abs(o[0] - (found[0] + found[2])), abs(found[0] - (o[0] + o[2]))) < space
+                      and abs((o[1] + o[3] / 2) - (found[1] + found[3] / 2)) < 0.5 * found[3]
+                      and o[3] >= 0.6 * found[3]]
+            if beside:
+                return None, found
+            text = barnum.count_digits(gray, found, max(1, int(round(0.4 * space))), under)
+            if text is None:
+                return None, found      # digits over the sign that cannot be vouched for
+            if not text.isdigit() or not 1 <= int(text) <= 999:
+                continue
+            low, high = SHAPES.get(len(text), (0, 0))
+            if low <= found[2] / max(1, found[3]) < high:
+                return int(text), found
+            return None, found
+        return barnum.NOTHING, None
+
+    bottom = top + 4 * space
+    sides = (False, True) if under else (False,)
+    return barnum.count_beside(
+        lambda below: barnum._clusters_between(gray, int(box[0]), int(box[2]),
+                                               int(bottom if below else top), space, 160, below)
+        if below in sides else [],
+        side, top, bottom, space, tuple(others))
 
 
 def lines_of(reading: dict) -> list[tuple[float, float, float, float]]:
@@ -180,9 +199,11 @@ def thick_lines(reading: dict, gray, least: float = 3.0) -> list[dict]:
     signs = [t["box"] for t in (reading.get("tokens") or {}).values()
              if isinstance(t, dict) and "box" in t and _is_sign(t)]
     out = []
-    for k, (top, space, left, right) in enumerate(lines_of(reading), 1):
+    lines = lines_of(reading)
+    for k, (top, space, left, right) in enumerate(lines, 1):
         staff = SimpleNamespace(lines=[top + i * space for i in range(5)], space=space)
-        for rest in barnum.multi_rests(gray, staff):
+        others = tuple((t, t + 4 * sp) for t, sp, *_ in lines if abs(t - top) > 2 * space)
+        for rest in barnum.multi_rests(gray, staff, others=others):
             if rest.x1 - rest.x0 < least * space or rest.x0 < left - space                     or rest.x1 > right + space:
                 continue
             if any(b[0] <= rest.x1 and rest.x0 <= b[2] and top - space <= (b[1] + b[3]) / 2
@@ -314,6 +335,7 @@ def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
         if not reading or gray is None:
             continue
         printed = witness.printed_bars(parts[0], span.first_measure, span.measures)
+        page_lines = lines_of(reading)
         bars = witness.tokens_by_bar(reading, 1, printed, witness.staves_on(staves, span))
         for (row, index), tokens in sorted((bars or {}).items(), key=lambda kv: kv[0][1]):
             music = _music(tokens)
@@ -333,18 +355,23 @@ def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                 # On one line the count stands close over the bar, its foot
                 # where the drawn staff has its top line: it is looked for on
                 # the page as printed, from a space above the line.
-                count = read(printed_page, box, where[0] + where[1], where[1])
+                count = read(printed_page, box, where[0] + where[1], where[1], under=False)
                 if count is None and len(pieces) > 1:
                     # The detector boxed the bar in two overlapping pieces,
                     # neither the whole of it (the part's last line): the
                     # count is over one piece's middle, not over both's.
                     for piece in sorted((t for t in pieces if _is_line(t)),
                                         key=witness._real, reverse=True):
-                        count = read(printed_page, piece["box"], where[0] + where[1], where[1])
+                        count = read(printed_page, piece["box"], where[0] + where[1], where[1],
+                                     under=False)
                         if count is not None:
                             break
+            elif where:
+                others = [(t, t + 4 * sp) for t, sp, *_ in page_lines
+                          if abs(t - where[0]) > 2 * where[1]]
+                count = read(gray, box, *where, others=others)
             else:
-                count = read(gray, box, *where) if where else None
+                count = None
             line = any(_is_line(t) for t in pieces)
             opens = any(str(witness._value(t, "cls") or "").startswith("clef_") for t in tokens)                 and not (span is spans[0] and index == span.first_measure)
             if count is not None and not line and (count > BLOCK_MOST or opens):
