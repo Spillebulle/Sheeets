@@ -28,6 +28,7 @@ const spy = () => {
     const start = C.prototype.start;
     C.prototype.start = function (when = 0, ...rest) {
       const c = this.context, ts = c.getOutputTimestamp?.() ?? {};
+      window.__ctx = c;
       window.__starts.push({ now: performance.now(), when, current: c.currentTime, base: c.baseLatency, output: c.outputLatency, ts: { ctx: ts.contextTime, perf: ts.performanceTime } });
       return start.call(this, when, ...rest);
     };
@@ -114,6 +115,16 @@ async function app() {
     await page.waitForTimeout(300);
   }
   const keys = await page.evaluate(() => ({ starts: window.__starts, events: window.__events, rate: 0 }));
+  // chords of eight, ten times, then what the browser says of the sound's own playing (dropouts)
+  const stats = () => page.evaluate(() => { const p = window.__ctx?.playoutStats; return p ? { fallbackMs: p.fallbackDuration, fallbackEvents: p.fallbackFramesEvents, totalMs: p.totalDuration, avgLatencyMs: p.averageLatency, maxLatencyMs: p.maximumLatency } : null; });
+  const before = await stats();
+  for (let k = 0; k < 10; k++) {
+    await page.evaluate(() => { for (const n of [48, 52, 55, 60, 64, 67, 72, 76]) window.__midiIn.onmidimessage({ data: new Uint8Array([0x90, n, 110]), timeStamp: performance.now() }); });
+    await page.waitForTimeout(400);
+    await page.evaluate(() => { for (const n of [48, 52, 55, 60, 64, 67, 72, 76]) window.__midiIn.onmidimessage({ data: new Uint8Array([0x80, n, 0]), timeStamp: performance.now() }); });
+    await page.waitForTimeout(200);
+  }
+  console.log("playout before chords", JSON.stringify(before), "after", JSON.stringify(await stats()));
   const shown = await page.locator("[data-latency]").textContent();
   await context.close();
   return { screen: summary(screen), midi: summary(keys), shown };

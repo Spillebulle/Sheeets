@@ -230,6 +230,23 @@ describe("the driver", () => {
     await d.stop();
   });
 
+  it("scrolls a name too long for the screen after a rest, to its end, then starts again", async () => {
+    const { link, d } = setup(true);
+    const [rest, step] = [M32Driver.REST, M32Driver.STEP];
+    M32Driver.REST = 30; M32Driver.STEP = 10;
+    try {
+      await d.start();
+      d.show({ title: "Glockenspiel, glissando down", line: "Keys", icon: "bell" });
+      await new Promise((r) => setTimeout(r, 5));
+      const first = link.sent.filter((s) => s.id === 0xe0).length;
+      await new Promise((r) => setTimeout(r, 600));
+      const tops = link.sent.filter((s) => s.id === 0xe0 && s.data[2] === 0);
+      expect(tops.length).toBeGreaterThan(first + 5);
+      // the bottom line did not change, so it was written once only
+      expect(link.sent.filter((s) => s.id === 0xe0 && s.data[2] === 2).length).toBe(1);
+    } finally { M32Driver.REST = rest; M32Driver.STEP = step; await d.stop(); }
+  });
+
   it("takes the screen in MIDI mode first, so the knobs keep sending, and gives it back on stop", async () => {
     const { link, d } = setup(true);
     await d.start();
