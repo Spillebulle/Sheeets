@@ -19325,3 +19325,11 @@ FreePats timpani (21 files against VCSL's 84) and tubular bells (no better than
 the two VCSL sets), Karoryfer War Tuba (short notes only; the tuba plays held).
 The accordion is named an octave above what is heard (-12, all 17 agree) and
 the baritone sax an octave below (+12): listen to both.
+
+**The new ways' words and the reading** (`tools/stafftext.py`, LilyPond, clean,
+local GPU, 8c9172d against this branch, readings shared): seed 1 every text the
+same; seed 9 prints 12 of the new words ("con sord." 6, "arco" 3, "senza sord."
+2, "pizz." 1), all 12 written in both, every total the same. Seed 16,
+photocopies and Verovio were not run (no more reads on the PC). The scan words
+list grows 1,037 -> 1,045 (dampfer, pizzicati, sourdine(s), superball(s),
+tremolando, tremoli); "super ball" was taken out so that "super" is not one.

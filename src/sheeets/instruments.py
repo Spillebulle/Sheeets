@@ -202,7 +202,7 @@ _WAYS = {
     "edge": "edge, on the edge, at the edge, near the edge, at edge, near edge, with fingers, w fingers, with fingertips, fingertips, fingers, finger, on the jingles, fingers on edge, hit on edge, hit on the edge",
     "scrape": "scrape, scraped, scrape with coin, scrape with metal, with coin, scrape with triangle beater, scrape with tri beater, with triangle beater, coin, scraping, gratter, kratzen, raschiare, skrap",
     "shut": "choke, choked, damp, damped, dampened, dampen, muffled, muted, mute, stopped, secco, sec, dry, etouffe, etouffer, gedampft, abgedampft, coperto, coperti, dempet, demp, muffle, staccato, con sord, con sordino, con sordini, mit dampfer, avec sourdine, avec sourdines",
-    "superball": "superball, super ball, superballs, with superball, w superball, superball mallet, superball mallets, friction mallet, friction mallets, rubber ball",
+    "superball": "superball, superballs, with superball, w superball, superball mallet, superball mallets, friction mallet, friction mallets, rubber ball",
     "pizz": "pizz, pizzicato, pizzicati",
     "trem": "trem, tremolo, tremolando, tremoli",
     "open": "l v, lv, let ring, let vibrate, laissez vibrer, laisser vibrer, lasciar vibrare, lasc vibr, klingen lassen, open, klinge, laissez, unmuffled, undamped, la klinge, senza sord, senza sordino, senza sordini, ohne dampfer, sans sourdine, sans sourdines",
