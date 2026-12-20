@@ -335,6 +335,10 @@ def npm(worktree: Path, test: bool, host: str = "fridge") -> str:
 
 def main(argv=None) -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--host" in argv[1:] and "--" not in argv[:argv.index("--host")]:   # --host after the command too
+        k = argv.index("--host")
+        argv = argv[k:k + 2] + argv[:k] + argv[k + 2:]
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--host", default="")
     sub = ap.add_subparsers(dest="cmd", required=True)
