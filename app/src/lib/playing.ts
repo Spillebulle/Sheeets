@@ -7,9 +7,11 @@ export type Playing = {
   volume: number; bright: number; reverb: number;
   /** Asked for MIDI before, so it is asked again on opening the tab without a press. */
   midi: boolean;
+  /** A pad held a moment rolls (its recorded roll, else single strokes). */
+  roll: boolean;
 };
 
-export const BUILT_IN: Playing = { instrument: "piano", octave: 0, curve: "normal", fixed: 100, volume: 0.8, bright: 1, reverb: 0.16, midi: false };
+export const BUILT_IN: Playing = { instrument: "piano", octave: 0, curve: "normal", fixed: 100, volume: 0.8, bright: 1, reverb: 0.16, midi: false, roll: true };
 const KEY = "sheeets.instruments";
 
 export function loadPlaying(store: Pick<Storage, "getItem"> | null = typeof localStorage === "undefined" ? null : localStorage): Playing {

@@ -22,6 +22,14 @@
   let sound = $state.raw<Sound | null>(null);
   let muted = $state.raw(new Set<number>());
   let wanted = 0;
+  // what a part's sound may be played with instead (variants, brought-in
+  // instruments: `variants.ts`), read only once the list of parts is opened
+  let offered = $state.raw<{ value: string; name: string }[]>([]);
+  let choices = $state.raw<Record<string, string>>({});
+  let sentTo = $state("");
+  /** Whether there is anything a part could be played with instead: then the
+   *  list of parts is offered for a piece of one part too. */
+  let canOffer = $state(false);
 
   const player = new Player({ bar: (measure) => {
     if (measure === null) { playing = false; who = false; } else at = player.position();
@@ -47,6 +55,7 @@
       if (mine !== wanted) return;
       if (!got.notes.length && !got.strokes.length && !got.rolls.length) { onfail("There is nothing to play yet."); return; }
       await player.prepare(got);
+      await otherwise(got);
       if (mine !== wanted) return;
       sound = got;
       at = startOf(got, from());
@@ -56,6 +65,71 @@
     finally { if (mine === wanted) opening = false; }
   }
   export function stop() { wanted++; opening = false; player.stop(); }
+
+  /** Parts played otherwise than written, and the piece sent over MIDI, where
+   *  the owner chose so.  Read from this device's settings before each play;
+   *  nothing of it is loaded where nothing is chosen. */
+  async function otherwise(got: Sound) {
+    let kept: string | null = null, outs: string | null = null;
+    try { kept = localStorage.getItem("sheeets.variants"); outs = localStorage.getItem("sheeets.midiout"); } catch { /* none */ }
+    const changing = !!kept && /"score":\{"/.test(kept), sending = !!outs && /"score":true/.test(outs) && /"port":"/.test(outs);
+    try { canOffer = /"list":\[\{/.test(kept ?? "") || Number(localStorage.getItem("sheeets.brought")) > 0; } catch { canOffer = false; }
+    player.change(new Map());
+    player.out = null;
+    sentTo = "";
+    if (changing) {
+      const [{ loadKept, forScore, changeOf }, { Sampler }, { makeReady }, { sharedContext }] = await Promise.all([
+        import("../../lib/variants"), import("../../lib/sampler/play"), import("../../lib/sampler/bring"), import("../../lib/audio")]);
+      const k = loadKept(), parts = new Map<number, ReturnType<typeof changeOf>>(), others = new Set<string>();
+      got.parts.forEach((p, n) => {
+        const f = forScore(k, p.sound);
+        if (!f) return;
+        parts.set(n, changeOf(f.variant, f.base === p.sound ? null : f.base));
+        if (f.base.startsWith("imp:")) others.add(f.base);
+      });
+      if (others.size) {
+        const c = sharedContext(), sampler = new Sampler(c);
+        for (const what of others) await makeReady(sampler, c, what);
+        player.useOthers(sampler);
+      }
+      // the app's own recordings a part was moved to
+      const moved = [...parts.values()].map((x) => x.base).filter((b): b is string => !!b && !b.startsWith("imp:"));
+      if (moved.length) await player.prepare({ ...got, notes: moved.map((b) => [0, 0, 60, 64, 0, b]), strokes: [], rolls: [] });
+      player.change(parts);
+    }
+    if (sending) {
+      const [{ midi }, { loadOut, ScoreOut }] = await Promise.all([import("../../lib/midi"), import("../../lib/midiout")]);
+      const o = loadOut();
+      if ((await midi.start()) === "ready") {
+        const port = midi.outputNamed(o.port);
+        if (port) {
+          player.out = { to: new ScoreOut((d, at) => midi.send(port.id, d, at), got.parts, { programs: o.programs }), offset: o.offset, here: o.alsoHere };
+          sentTo = port.name;
+        } else onfail(`${o.port} is not plugged in: playing here instead.`);
+      }
+    }
+  }
+
+  /** The sounds a part may be given, once the list of parts is opened. */
+  async function offer() {
+    let any = false;
+    try { any = /"list":\[\{/.test(localStorage.getItem("sheeets.variants") ?? ""); } catch { /* none */ }
+    const [{ loadKept }, { keptInstruments }] = await Promise.all([import("../../lib/variants"), import("../../lib/sampler/bring")]);
+    const brought = await keptInstruments();
+    if (!any && !brought.size) { offered = []; return; }
+    const k = loadKept();
+    choices = k.score;
+    offered = [...k.list.map((v) => ({ value: `v:${v.id}`, name: v.name })), ...[...brought.entries()].map(([key, { set, inst }]) => ({ value: `i:${key}`, name: `${inst.name} (${set.name})` }))];
+  }
+  async function give(of: string, to: string) {
+    const { loadKept, saveKept } = await import("../../lib/variants");
+    const k = loadKept();
+    if (to) k.score[of] = to; else delete k.score[of];
+    saveKept(k);
+    choices = k.score;
+    // heard on from where it is, with the new sound
+    if (playing && sound) { const now = sound, at = player.position(); await otherwise(now); player.play(now, at); playing = player.playing; }
+  }
 
   /** On from another bar, if it plays; else from there when it does. */
   export function seek(measure: number) {
@@ -101,7 +175,14 @@
         {#each sound.parts as p, k}
           <div class="row"><button class="name" class:off={muted.has(k)} aria-pressed={!muted.has(k)} onclick={() => silence(k)} title={muted.has(k) ? "Let it sound" : "Silence it"}>{p.name || `Instrument ${k + 1}`}</button>
             <button class="btn ghost" onclick={() => alone(k)}>Alone</button></div>
+          {#if offered.length}
+            <select class="field sound" aria-label={`What ${p.name || `instrument ${k + 1}`} is played with`} value={choices[p.sound] ?? ""} onchange={(e) => give(p.sound, e.currentTarget.value)} data-part-sound={k}>
+              <option value="">As written</option>
+              {#each offered as o (o.value)}<option value={o.value}>{o.name}</option>{/each}
+            </select>
+          {/if}
         {/each}
+        {#if sentTo}<p class="sent">Sent to {sentTo} over MIDI.</p>{/if}
       </div>
     {/if}
     <div class="line">
@@ -120,8 +201,8 @@
       {@render pace(1, "Faster", Plus)}
       {#if rate !== 1}<button class="vbtn small" onclick={() => go(1)} title="The tempo written" aria-label="The tempo written"><RotateCcw size={17} strokeWidth={1.75} /></button>{/if}
       <button class="vbtn small" class:on={click} aria-pressed={click} onclick={() => { click = !click; player.click = click; }} title="A click on every beat" aria-label="Click"><Metronome size={18} strokeWidth={1.75} /></button>
-      {#if (sound?.parts.length ?? 0) > 1}
-        <button class="vbtn small" class:on={who} aria-expanded={who} onclick={() => (who = !who)} title="Which instruments sound" aria-label="Instruments"><Users size={18} strokeWidth={1.75} /></button>
+      {#if (sound?.parts.length ?? 0) > 1 || (canOffer && sound)}
+        <button class="vbtn small" class:on={who} aria-expanded={who} onclick={() => { who = !who; if (who) offer(); }} title="Which instruments sound" aria-label="Instruments"><Users size={18} strokeWidth={1.75} /></button>
       {/if}
       {#if onclose}<button class="vbtn small" onclick={() => { stop(); onclose(); }} title="Stop listening" aria-label="Stop listening"><X size={18} strokeWidth={1.75} /></button>{/if}
     </div>
@@ -162,4 +243,6 @@
   .row { display: flex; align-items: center; gap: var(--s2); }
   .name { flex: 1; min-height: 42px; text-align: left; background: none; border: 0; color: var(--text); font: var(--text-control) var(--font-ui); cursor: pointer; }
   .name.off { color: var(--text-dim); text-decoration: line-through; }
+  .sound { width: 100%; margin: 0 0 var(--s2); font-size: var(--text-small); }
+  .sent { margin: var(--s1) 0; font-size: var(--text-small); color: var(--text-muted); }
 </style>

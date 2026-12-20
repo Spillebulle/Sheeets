@@ -105,7 +105,7 @@ export class Player {
   private others: Others | null = null;
   /** Sent to another program over MIDI instead of sounding here (`midiout.ts`);
    *  `offset` ms added to every stamp. */
-  out: { to: ScoreOut; offset: number } | null = null;
+  out: { to: ScoreOut; offset: number; here?: boolean } | null = null;
 
   constructor(private told: { bar: (measure: number | null) => void }) {}
 
@@ -262,22 +262,22 @@ export class Player {
       let [t, length, pitch, level, part, what] = sound.notes[this.next.note];
       const x = this.changed.get(part);
       if (x) { pitch += x.pitchBy; level = x.level(level); what = x.base ?? what; }
-      if (!out) this.voices.tone(what, when(t), length / this.rate, pitch, level, part);
-      else if (live(part)) out.to.note(ms(when(t)), (length / this.rate) * 1000, pitch, level, part, what);
+      if (!out || out.here) this.voices.tone(what, when(t), length / this.rate, pitch, level, part);
+      if (out && live(part)) out.to.note(ms(when(t)), (length / this.rate) * 1000, pitch, level, part, what);
     }
     for (; this.next.stroke < sound.strokes.length && sound.strokes[this.next.stroke][0] < until; this.next.stroke++) {
       let [t, what, level, part, shift] = sound.strokes[this.next.stroke];
       const x = this.changed.get(part);
       if (x) { shift += x.pitchBy; level = x.level(level); }
-      if (!out) this.voices.stroke(what, when(t), level, part, shift);
-      else if (live(part)) out.to.stroke(ms(when(t)), what, level);
+      if (!out || out.here) this.voices.stroke(what, when(t), level, part, shift);
+      if (out && live(part)) out.to.stroke(ms(when(t)), what, level);
     }
     for (; this.next.roll < sound.rolls.length && sound.rolls[this.next.roll][0] < until; this.next.roll++) {
       let [t, length, what, pitch, levels, part, shift, hand] = sound.rolls[this.next.roll];
       const x = this.changed.get(part);
       if (x) { if (pitch !== null) { pitch += x.pitchBy; what = x.base ?? what; } else shift += x.pitchBy; levels = levels.map(([a, l]) => [a, x.level(l)]); }
-      if (!out) { this.voices.roll(what, when(t), length / this.rate, pitch, levels.map(([at, l]) => [at / this.rate, l]), part, shift, hand); continue; }
-      if (!live(part)) continue;
+      if (!out || out.here) this.voices.roll(what, when(t), length / this.rate, pitch, levels.map(([at, l]) => [at / this.rate, l]), part, shift, hand);
+      if (!out || !live(part)) continue;
       // a roll as single strokes, as other programs have no roll of their own
       const each = length / Math.max(1, Math.round(length * 13));
       for (const [after, l] of struck(length, levels, hand)) {
