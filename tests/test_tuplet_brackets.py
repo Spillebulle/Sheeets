@@ -139,10 +139,23 @@ def test_each_tuplet_of_a_bar_takes_its_figures_bracket_in_order():
     assert doubt["resolved"] == tb.BRACKETED and doubt["page"] == 3 and doubt["measure"] == 0
 
 
-def test_a_bar_with_more_figures_than_tuplets_is_left_alone():
+def test_a_bar_with_more_figures_than_tuplets_and_figures_that_differ_is_left_alone():
     tree = _score(_triplet())
-    assert tb.write(tree, {0: [False, False]}, {}, "draws") == []
+    assert tb.write(tree, {0: [False, True]}, {}, "draws") == []
     assert _brackets(tree) == [None]
+
+
+def test_a_bar_whose_figures_all_say_the_same_gives_it_every_tuplet():
+    """The owner's part: three triplets printed with the number alone, two of
+    them read; they kept Verovio's bracket."""
+    tree = _score(_triplet() + _triplet())
+    assert tb.write(tree, {0: [False, False, False]}, {}, "draws")
+    assert _brackets(tree) == ["no", "no"]
+
+
+def test_a_figure_not_told_keeps_a_bar_of_other_counts_alone():
+    tree = _score(_triplet())
+    assert tb.write(tree, {0: [False, None]}, {}, "draws") == []
 
 
 def test_a_bracket_already_as_printed_is_no_change():

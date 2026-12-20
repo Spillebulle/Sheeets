@@ -233,14 +233,32 @@ def write(tree: ET.ElementTree, seen: Mapping[int, Sequence[bool | None]], page_
         if index >= len(measures):
             continue
         starts = _starts(measures[index], 1)
-        if not starts or len(starts) != len(figures):
-            continue
         if _set(starts, figures):
             changed.setdefault(page_of.get(index, 0), []).append(index)
     return [_record(parts[0], measures, page, indices, how) for page, indices in sorted(changed.items())]
 
 
-def _set(starts: Sequence[ET.Element], figures: Sequence[bool | None]) -> bool:
+def _paired(starts: Sequence[ET.Element], figures: Sequence[bool | None] | None
+            ) -> list[bool | None] | None:
+    """What each tuplet's figure says: the figures in order where they are as
+    many as the tuplets; where they are not (the reading lost a tuplet or
+    made one), the one answer every figure of the bar gives, if each was told
+    and all are alike; else None.  On the owner's part two bars printed three
+    triplets each with the number alone and the reading held two and one:
+    they kept Verovio's bracket."""
+    if not starts or not figures:
+        return None
+    if len(figures) == len(starts):
+        return list(figures)
+    if None not in figures and len(set(figures)) == 1:
+        return [figures[0]] * len(starts)
+    return None
+
+
+def _set(starts: Sequence[ET.Element], figures: Sequence[bool | None] | None) -> bool:
+    figures = _paired(starts, figures)
+    if figures is None:
+        return False
     touched = False
     for mark_, seen in zip(starts, figures):
         if seen is None:
@@ -291,8 +309,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                 continue
             starts = _starts(measures[id(part)][index], number)
             figures = _figures(tokens)
-            if starts and figures is not None and len(figures) == len(starts) \
-                    and _set(starts, figures):
+            if _set(starts, figures):
                 changed.append(index)
         if changed:
             out.append(_record(parts[0], measures[id(parts[0])], span.page, sorted(set(changed)),
