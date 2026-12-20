@@ -9,6 +9,7 @@
 // byte N is column N and its bit 0 is the top row of those eight.
 //
 // Nothing here talks to a device: a frame goes in, report bytes come out.
+import { ICON_ROWS, ICON_SIZE } from "./icons.gen";
 
 export const WIDTH = 128;
 export const HEIGHT = 32;
@@ -107,19 +108,49 @@ export function fit(s: string, chars: number): string {
   return a.length <= chars ? a.join("") : a.slice(0, Math.max(0, chars - 1)).join("") + ".";
 }
 
-/** What Sheeets puts on the screen: a title line (large when it fits) and up
- *  to two small lines under it, e.g. the instrument and the knobs' names. */
-export function page(title: string, lines: string[] = []): Frame {
-  const f = blank();
-  const bigChars = Math.floor(WIDTH / 12);
-  const small = lines.filter((l) => l.trim()).slice(0, 3);
-  if (Array.from(title.trim()).length <= bigChars && small.length <= 1) {
-    text(f, 0, 0, title.trim(), 2);
-    if (small[0]) text(f, 0, 24, fit(small[0], LINE_CHARS));
-  } else {
-    text(f, 0, 0, fit(title, LINE_CHARS));
-    small.forEach((l, k) => text(f, 0, 8 * k + 10, fit(l, LINE_CHARS)));
+/** Bold, for the first line, in the keyboard's own manner (a heavy line
+ *  over a plain one): the small font's rows doubled and its columns widened
+ *  to 2-1-2-1-2, 8 px by 14 (16 with a descender), 9 px a character. */
+export function boldText(frame: Frame, x: number, y: number, s: string): number {
+  const widths = [2, 1, 2, 1, 2];
+  for (const c of Array.from(s)) {
+    if (x >= WIDTH) break;
+    const cols = glyph(c);
+    let cx = x;
+    for (let col = 0; col < 5; col++) {
+      for (let row = 0; row < 8; row++)
+        if (cols[col] & (1 << row))
+          for (let dx = 0; dx < widths[col]; dx++) for (let dy = 0; dy < 2; dy++) setPixel(frame, cx + dx, y + 2 * row + dy);
+      cx += widths[col];
+    }
+    x += 9;
   }
+  return x;
+}
+
+/** The pictures beside the first line: the app's own Lucide icons, drawn
+ *  once at 15 px, one bit a pixel, by `tools/m32-icons.mjs`. The screen is a
+ *  plain bitmap; the keyboard has no icon set a host can call on. */
+export type Icon = keyof typeof ICON_ROWS;
+export const ICONS = Object.keys(ICON_ROWS) as Icon[];
+
+export function icon(frame: Frame, x: number, y: number, name: Icon) {
+  ICON_ROWS[name].forEach((row, dy) => { for (let dx = 0; dx < ICON_SIZE; dx++) if (row & (1 << dx)) setPixel(frame, x + dx, y + dy); });
+}
+
+/** What Sheeets puts on the screen, in the keyboard's own layout: a small
+ *  picture and a bold first line (the instrument), a plain second line
+ *  (what the knobs do, or what is playing). */
+export type Screen = { title: string; line?: string; icon?: Icon };
+
+export const TITLE_CHARS = Math.floor((WIDTH - ICON_SIZE - 3) / 9);
+
+export function page(s: Screen): Frame {
+  const f = blank();
+  let x = 0;
+  if (s.icon) { icon(f, 0, 0, s.icon); x = ICON_SIZE + 3; }
+  boldText(f, x, 0, fit(s.title, Math.floor((WIDTH - x) / 9)));
+  if (s.line?.trim()) text(f, 0, 22, fit(s.line, LINE_CHARS));
   return f;
 }
 

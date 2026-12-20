@@ -10,7 +10,7 @@ import {
   type Button, type M32Event, type Reading, changes, HOST_SCREEN, INPUT_REPORT, LIGHT_BRIGHT, LIGHT_DIM, LIGHT_OFF, LIGHT_REPORT,
   lightReport, MIDI_MODE, MODE_REPORT, read, screenOut,
 } from "./m32";
-import { page } from "./screen";
+import { page, type Screen } from "./screen";
 
 export type HidRole =
   | "play" | "stop" | "record" | "loop" | "metronome" | "tempo" | "undo" | "redo" | "quantize"
@@ -102,7 +102,7 @@ export class M32Driver {
   private shift = false;
   private lit: Uint8Array | null = null;
   private shown: Uint8Array[] | null = null;
-  private wanted: { title: string; lines: string[] } | null = null;
+  private wanted: Screen | null = null;
   private drawing = false;
   private unlisten: () => void;
   private closed = false;
@@ -162,9 +162,9 @@ export class M32Driver {
 
   /** Put text on the screen: drawn at most once per frame the screen can
    *  take, the latest text winning, and not at all when it is the same. */
-  show(title: string, lines: string[] = []) {
+  show(s: Screen) {
     if (!this.o.screen) return;
-    this.wanted = { title, lines };
+    this.wanted = s;
     if (!this.drawing) void this.draw();
   }
 
@@ -173,11 +173,11 @@ export class M32Driver {
     try {
       while (this.wanted && !this.closed) {
         const w = this.wanted; this.wanted = null;
-        const out = screenOut(page(w.title, w.lines));
+        const out = screenOut(page(w));
         if (this.shown && out.every((o, k) => same(this.shown![k], o.data))) continue;
         for (const o of out) await this.link.send(o.id, o.data);
         this.shown = out.map((o) => o.data);
-        await new Promise((r) => setTimeout(r, 50));   // twenty frames a second at most
+        await new Promise((r) => setTimeout(r, 50));   // a breath between frames (a frame itself takes about half a second on Windows)
       }
     } finally { this.drawing = false; }
   }

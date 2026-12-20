@@ -19286,7 +19286,9 @@ A slice of that capture is a test (`app/src/lib/hid/m32-capture.txt`).
 
 **Lights, sent and seen** (2026-12-20, the owner watching): report 0x80 with
 21 bytes, one per light in button order (komplementary-kontrol's layout).
-Every light lit; 0x10, 0x7c, 0x7e and 0x7f were told apart by eye; lit one
+Every light lit, and the owner said every step looked as described (0x7c on,
+0x7e brighter, 0x10 dim, 0x7f full; how far apart 0x7c and 0x7e look was
+not asked separately); lit one
 at a time in index order they came on as shift, scale, arp, undo, quantize,
 ideas, loop, metro, tempo, play, rec, stop, preset up, preset down, (14 and
 15 skipped: no such buttons), browser, plug-in, track, octave -, octave +,
@@ -19299,3 +19301,40 @@ playing, rec while recording, loop, metro, octave +/- while the keys are
 shifted that way), Undo and Redo dark when there is nothing to undo or redo,
 an unbound button dark, Shift bright while held, and the shifted layer shown
 while it is.
+
+**The screen, sent and seen** (2026-12-20, the owner watching): `a0 07 00`
+(MIDI mode) then `a0 03 04` (the host draws), then two 0xE0 reports per frame
+(`e0 00 00 <page 0|2> 00 80 00 02 00` + 256 bytes, kontrol-rs's format; the
+descriptor's 4 x u16 + 256). As on the A49 the panel is inverted (a clear bit
+is lit): sent that way it showed white on black, the right way up (a square
+drawn top-left was top-left), both test pictures clean, a pixel-drawn play
+triangle and record dot as drawn. `a0 07 00` afterwards gave the keyboard its
+own screen back ("Template 1 / MIDI Mode", with its palette icon). On Windows
+one 265-byte write takes about 0.25 s, so a frame is about half a second:
+the driver draws only the latest text and never the same frame twice.
+
+The keyboard's own screen is a bold first line beside an icon over a plain
+second line, and the owner found our double-size letters too big ("a really
+comfortable reading size" is the keyboard's). So `screen.ts` `page` draws a
+15-px icon, a bold line (the 5x7 font, rows doubled, columns 2-1-2-1-2: 8 x
+14 px, 12 characters beside the icon) and a plain 5x7 line at row 22. The
+icons are the app's own Lucide icons, drawn once at 15 px by
+`tools/m32-icons.mjs` into `icons.gen.ts` (stroke 2.4, detailed ones 2.0,
+filled transport signs cut at 0.6 cover): at 13 px with stroke 2.6 the drum,
+metronome, guitar and microphone were blots.
+
+**Platforms.** Chrome and Edge: WebHID (`link.ts`), the chooser once, then the
+keyboard is opened on load and when plugged in. The desktop app: WebView2 has
+`navigator.hid` but no documented way for a host to answer its device chooser
+(not tried here), so `src-tauri/src/hid.rs`
+opens the device with hidapi (`windows-native`; hidraw on Linux, which needs
+a udev rule for 17cc:1860 like the A-series projects' `55-komplete-kontrol.rules`)
+and passes reports over a Tauri channel; it opens only 17cc:1860 usage page
+0xFF01 and sends only reports 0x80, 0xA0 and 0xE0. Built on Windows; not yet
+driven end to end from the app window. Firefox and Safari: none. Android: the
+WebView has no WebHID; it would take a small Kotlin plugin on
+`android.hardware.usb` (find 17cc:1860, ask the USB permission, claim
+interface 2, read its interrupt-in endpoint in a thread, hand each report to
+the page as `shellHidOpen` does, write output reports with
+`controlTransfer(SET_REPORT)` or the interrupt-out endpoint), behind the same
+`HidLink`.

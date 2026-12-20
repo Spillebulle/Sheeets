@@ -1,8 +1,8 @@
 //! A HID device's reports, for the interface, on the desktop.
 //!
 //! The browser half reaches a controller's own USB interface through WebHID
-//! (`app/src/lib/hid/link.ts`), but WebView2 has no device chooser to grant it
-//! with, and WebKitGTK has no WebHID at all. So the desktop app opens the
+//! (`app/src/lib/hid/link.ts`), but WebView2 has no documented way for a host
+//! to answer its device chooser, and WebKitGTK has no WebHID at all. So the desktop app opens the
 //! device here, with hidapi, and the page gets the same thing WebHID would
 //! give it: every input report, and a way to send output reports.
 //!

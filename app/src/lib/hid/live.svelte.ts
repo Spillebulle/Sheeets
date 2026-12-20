@@ -5,6 +5,7 @@
 // load and when it is plugged in.
 import { shell } from "../client.svelte";
 import { M32Driver, type HidAction, type HidState } from "./driver";
+import type { Screen } from "./screen";
 import { hidWay, openM32, type Where } from "./index";
 import type { M32Event } from "./m32";
 import { webHidPlugged } from "./link";
@@ -27,13 +28,13 @@ export const m32 = $state({
 
 let driver: M32Driver | null = null;
 let state: HidState = {};
-let shown: [string, string[]] | null = null;
+let shown: Screen | null = null;
 const listeners = new Set<(a: HidAction) => void>();
 
 /** Hear every press, release and turn, with its role. */
 export function onAction(f: (a: HidAction) => void): () => void { listeners.add(f); return () => listeners.delete(f); }
 
-const word = (e: M32Event) => e.kind === "turn" ? `Encoder ${e.steps > 0 ? "+" : ""}${e.steps}` : e.kind === "knob" ? `Knob ${e.knob} ${e.steps > 0 ? "+" : ""}${e.steps}` : `${e.button} ${e.kind === "press" ? "down" : "up"}`;
+const word = (e: M32Event) => e.kind === "octave" ? `Lowest key ${e.lowest}` : e.kind === "turn" ? `Encoder ${e.steps > 0 ? "+" : ""}${e.steps}` : e.kind === "knob" ? `Knob ${e.knob} ${e.steps > 0 ? "+" : ""}${e.steps}` : `${e.button} ${e.kind === "press" ? "down" : "up"}`;
 
 /** Open the keyboard. `ask`: may show the browser's chooser (from a press only). */
 export async function connectM32(ask = false): Promise<boolean> {
@@ -50,7 +51,7 @@ export async function connectM32(ask = false): Promise<boolean> {
   driver = d;
   await d.start();
   d.setState(state);
-  if (shown) d.show(...shown);
+  if (shown) d.show(shown);
   Object.assign(m32, { connected: true, name: link.name });
   store(KEY, true);
   return true;
@@ -69,7 +70,8 @@ export async function setM32Screen(on: boolean) {
 }
 
 export function m32State(s: HidState) { state = { ...state, ...s }; driver?.setState(s); }
-export function m32Show(title: string, lines: string[] = []) { shown = [title, lines]; driver?.show(title, lines); }
+/** What the keyboard's screen says (when it is used): see `screen.ts` `Screen`. */
+export function m32Show(s: Screen) { shown = s; driver?.show(s); }
 
 // On load, and on being plugged in: open it again where it was on before.
 if (typeof window !== "undefined" && stored(KEY) && m32.way !== "none") {

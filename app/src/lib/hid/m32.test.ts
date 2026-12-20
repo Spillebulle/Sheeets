@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { AT, BUTTONS, changes, INPUT_REPORT, lightReport, LIGHTS, read, screenOut } from "./m32";
-import { ascii, blank, page, screenReports, text } from "./screen";
+import { ascii, blank, fit, icon, ICONS, page, screenReports, text, TITLE_CHARS } from "./screen";
 import { FakeLink } from "./link";
 import { levelsFor, M32_CONTROLS, M32Driver, type HidAction } from "./driver";
 
@@ -120,11 +120,29 @@ describe("the screen", () => {
     ]);
   });
 
-  it("draws a short name large and a long one small, and never past the edge", () => {
-    const big = ascii(page("Piano")).split("\n"), small = ascii(page("A rather long instrument name", ["Vol Bright Room"])).split("\n");
-    expect(big[13].includes("#")).toBe(true);               // two-high letters reach row 13
-    expect(small[8] + small[9]).not.toContain("#");          // one-high letters (and a descender) stop at row 7
-    expect(small.every((r) => r.length === 128)).toBe(true);
+  it("lays out as the keyboard's own screen: a picture and a bold line over a plain one", () => {
+    const rows = ascii(page({ icon: "piano", title: "Piano", line: "Vol Bright Room" })).split("\n");
+    expect(rows.slice(0, 15).some((r) => r.slice(0, 15).includes("#"))).toBe(true);   // the picture, top left
+    expect(rows[13].slice(18)).toContain("#");                  // two-high bold letters reach row 13
+    expect(rows[16] + rows[17] + rows[18] + rows[19] + rows[20] + rows[21]).not.toContain("#");   // a gap
+    expect(rows[22] + rows[28]).toContain("#");                 // the plain line
+  });
+
+  it("cuts a long name to fit beside its picture, and never draws past the edge", () => {
+    const f = page({ icon: "sound", title: "A rather long instrument name" });
+    expect(ascii(f).split("\n").every((r) => r.length === 128)).toBe(true);
+    expect(TITLE_CHARS).toBe(12);
+    expect(fit("A rather long instrument name", TITLE_CHARS)).toBe("A rather lo.");
+  });
+
+  it("draws every picture inside its 15 by 15, and none of them empty", () => {
+    for (const name of ICONS) {
+      const f = blank(); icon(f, 0, 0, name);
+      const rows = ascii(f).split("\n");
+      expect(rows.slice(15).join("")).not.toContain("#");
+      expect(rows.every((r) => !r.slice(15).includes("#"))).toBe(true);
+      expect(rows.slice(0, 15).join("").split("#").length - 1).toBeGreaterThan(20);
+    }
   });
 
   it("writes a Norwegian letter, and an accented one as its letter", () => {
@@ -192,7 +210,7 @@ describe("the driver", () => {
     const { link, d } = setup(true);
     await d.start();
     expect(link.sent.slice(0, 2).map((s) => [s.id, ...s.data])).toEqual([[0xa0, 0x07, 0x00], [0xa0, 0x03, 0x04]]);
-    d.show("Piano", ["Vol"]);
+    d.show({ title: "Piano", line: "Vol", icon: "piano" });
     await new Promise((r) => setTimeout(r, 0));
     expect(link.sent.filter((s) => s.id === 0xe0).length).toBe(2);
     await d.stop();
