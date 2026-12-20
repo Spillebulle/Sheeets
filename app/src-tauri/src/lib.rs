@@ -8,6 +8,8 @@
 //! (`update.rs`). No page is read here, and the copy kept for when there is no
 //! network is the interface's own (`app/src/lib/offline`).
 
+#[cfg(not(target_os = "android"))]
+mod hid;
 mod update;
 
 /// The interface's own colour behind Android's status and navigation bars,
@@ -41,14 +43,28 @@ async fn fullscreen(app: tauri::AppHandle, on: bool) -> Result<(), String> {
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .manage(update::Ready::default())
+        .manage(update::Ready::default());
+    #[cfg(not(target_os = "android"))]
+    let app = app
+        .manage(hid::Hid::default())
         .invoke_handler(tauri::generate_handler![
             bars,
             fullscreen,
             update::update_means,
             update::update_download,
-            update::update_install
+            update::update_install,
+            hid::hid_open,
+            hid::hid_send,
+            hid::hid_close
         ]);
+    #[cfg(target_os = "android")]
+    let app = app.invoke_handler(tauri::generate_handler![
+        bars,
+        fullscreen,
+        update::update_means,
+        update::update_download,
+        update::update_install
+    ]);
     #[cfg(target_os = "android")]
     let app = app.plugin(tauri_plugin_sheeets_update::init());
     app.run(tauri::generate_context!())
