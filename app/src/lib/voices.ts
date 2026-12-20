@@ -102,6 +102,11 @@ export const loudness = (level: number) => (level / 127) ** 1.7;
  *  `release` lets it go the way the recording ends (a key let go). */
 export type Voice = { what: string; part: number; level: GainNode; until: number; stop: (over: number) => void; release: (from: number) => void; sources: AudioBufferSourceNode[]; speed: number };
 
+/** A key's sound: let go (`release`), cut (`stop`), its pitch bent by some
+ *  half tones, and, for a looped one, `extend` to be called every few tens of
+ *  milliseconds so the next pass is set going in time. */
+export type Pressed = { release: (from: number) => void; stop: (from: number) => void; bend: (by: number, from: number) => void; extend?: (now: number) => boolean };
+
 /** A recording found for a name: which, how many half tones off, and its sound. */
 export type Found = { key: string; off: number; is: Recorded; buffer: AudioBuffer };
 
@@ -219,6 +224,104 @@ export class Voices {
         }
       }, length + r.is.release * 2);
     }
+  }
+
+  // ------------------------------------------------------------- played live
+
+  /** A key pressed, for as long as nobody knows: what sounds until `release`
+   *  on what is returned.  `pitch` null: struck, at `shift` half tones.  A
+   *  recording that dies by itself (a marimba, a drum) is let go `ring` after
+   *  the key, as a written note ends; one that goes on (bowed, blown, rolled)
+   *  is looped, each pass fading into the next, until the key is let go. */
+  press(what: string, at: number, pitch: number | null, level: number, part: number, shift = 0): Pressed {
+    const r = this.recording(what);
+    if (pitch === null) {
+      for (const v of this.list) if (v.part === part && STOPS[what]?.includes(v.what)) v.stop(at);
+      const hit = r ? choose(r.is.clips, false, level, null) : [], held = r && !hit.length ? choose(r.is.clips, true, level, null) : [];
+      if (r && held.length) return this.loop(what, r, this.next1(`${r.key} ${held[0][2]}`, held), at, 2 ** ((shift + r.off) / 12), loudness(level), part);
+      const v = this.stroke(what, at, level, part, shift);
+      return { release: () => {}, stop: (from) => v?.stop(from), bend: () => {} };
+    }
+    const hit = r ? choose(r.is.clips, false, level, pitch) : [], held = r && !hit.length ? choose(r.is.clips, true, level, pitch) : [];
+    if (!r || !(hit.length || held.length)) {
+      const is = TIMBRES[standIn(what)] ?? TIMBRES.piano, n = this.note(is, at, null, pitch, loudness(level), this.out(part));
+      const base = n.tones.map((t) => t.frequency.value);
+      return { release: n.release, stop: n.stop, bend: (by, from) => n.tones.forEach((t, k) => t.frequency.setTargetAtTime(base[k] * 2 ** (by / 12), from, 0.01)) };
+    }
+    const key = `${r.key} ${hit[0]?.[2] ?? held[0][2]} ${Math.round(pitch)}`;
+    if (!hit.length) {
+      const clip = this.next1(key, held);
+      return this.loop(what, r, clip, at, 2 ** ((pitch + r.off - clip[4]!) / 12), loudness(level), part);
+    }
+    const also = hit.length < 2 ? beside(r.is.clips, hit[0], pitch) : null;
+    const clip = this.next1(key, also ? [hit[0], also] : hit), speed = 2 ** ((pitch + r.off - clip[4]!) / 12);
+    const v = this.start(what, r, clip, at, speed, loudness(level) * (0.97 + 0.06 * Math.random()), part, null);
+    v.until = Infinity;
+    const ring = r.is.ring ?? 0;
+    return {
+      release: (from) => { v.until = from + ring + r.is.release * 1.8; v.release(from + ring); },
+      stop: (from) => v.stop(from),
+      bend: (by, from) => v.sources.forEach((s) => s.playbackRate.setTargetAtTime(speed * 2 ** (by / 12), from, 0.01)),
+    };
+  }
+
+  /** A recording that goes on, looped: played whole, then again and again from
+   *  a third of the way in (at most 1.2 s), each pass faded into the next over
+   *  0.22 s of the recording, as `stretches` does for a written length.  The
+   *  next pass is set going by `extend`, called often (`instrument.ts`). */
+  private loop(what: string, r: Found, clip: Clip, at: number, speed: number, loud: number, part: number): Pressed {
+    const c = this.c, level = c.createGain(), fade = 0.22, from = Math.min(0.35 * clip[1], 1.2);
+    level.gain.setValueAtTime(clip[5] * loud, at);
+    let out: AudioNode = level;
+    if (PLACE[r.key] && r.buffer.numberOfChannels === 1) {
+      const pan = c.createStereoPanner();
+      pan.pan.value = PLACE[r.key];
+      out = level.connect(pan);
+    }
+    out.connect(this.out(part));
+    const sources: AudioBufferSourceNode[] = [];
+    let rate = speed, ends = at, done = false;
+    const pass = (begin: number, offset: number) => {
+      const source = c.createBufferSource(), edge = c.createGain(), lasts = clip[1] - offset;
+      source.buffer = r.buffer;
+      source.playbackRate.value = rate;
+      if (offset) { edge.gain.setValueAtTime(0, begin); edge.gain.linearRampToValueAtTime(1, begin + fade / rate); }
+      const stop = begin + lasts / rate;
+      edge.gain.setValueAtTime(1, stop - fade / rate);
+      edge.gain.linearRampToValueAtTime(0, stop);
+      source.connect(edge).connect(level);
+      source.start(begin, clip[0] + offset, lasts);
+      if (done) source.stop(voice.until);
+      source.onended = () => { edge.disconnect(); const k = sources.indexOf(source); if (k >= 0) sources.splice(k, 1); };
+      sources.push(source);
+      ends = stop;
+    };
+    const short = clip[1] < 4 * fade;
+    pass(at, 0);
+    const voice: Voice = { what, part, level, until: Infinity, stop: (f) => finish(f, 0.06), release: (f) => finish(f), sources, speed };
+    const finish = (f: number, quick = r.is.release) => {
+      if (done) return;
+      done = true;
+      voice.until = f + quick * 1.8;
+      level.gain.cancelAndHoldAtTime?.(f);
+      level.gain.setTargetAtTime(0, f, quick / 3);
+      for (const s of sources) { try { s.stop(f + quick * 1.8); } catch { /* not begun */ } }
+      setTimeout(() => { level.disconnect(); out.disconnect(); }, (f + quick * 1.8 - c.currentTime) * 1000 + 300);
+    };
+    this.list = this.list.filter((v) => v.until > c.currentTime);
+    if (this.list.length >= MOST_VOICES) this.list.shift()!.stop(at);
+    this.list.push(voice);
+    return {
+      release: (f) => finish(f), stop: (f) => finish(f, 0.06),
+      bend: (by, f) => { rate = speed * 2 ** (by / 12); sources.forEach((s) => s.playbackRate.setTargetAtTime(rate, f, 0.01)); },
+      extend: (now) => {
+        // the next pass begins as this one starts to fade, a little ahead of
+        // time, also while a let-go key dies away
+        if (short || (done && now > voice.until) || ends > voice.until) return false;
+        if (ends - fade / rate - now < 0.15) pass(ends - fade / rate, from);
+        return true;
+      },
+    };
   }
 
   // --------------------------------------------------- in place of recordings
