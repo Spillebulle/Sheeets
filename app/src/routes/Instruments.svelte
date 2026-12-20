@@ -217,6 +217,8 @@
   const learntOf = (device: string): Learnt => learnt[device] ?? loadLearnt(device);
   /** What each knob and strip of a keyboard does here, in words: "Knob 1: Volume". */
   const ROLE_NAME = new Map(ROLES.map((r) => [r.role, r.name.replace(/ \(.*\)$/, "")] as const));
+  /** What the keyboard's screen calls a knob's role: a word, so the value fits beside it (the owner: "make them more concise"). */
+  const SHORT: Partial<Record<string, string>> = { velocity: "Touch", bpm: "Tempo", click: "Click", length: "Length", instrument: "Sound", brightness: "Bright" };
   const knobsOf = (port: string): string[] => {
     const profile = profileOf(port), bound = bindings(profile, learntOf(midi.nameOf(port))), out: string[] = [];
     for (const c of profile.controls) {
@@ -270,12 +272,12 @@
       case "sustain": { const was = pedal; pedal = m.b >= 64; live.sustain(pedal); if (sending) sendOut(cc(out.channel, 64, pedal ? 127 : 0)); if (was !== pedal) say(pedal ? "Sustain on" : "Sustain off"); break; }
       case "modulation": live.modulate(level); if (sending) sendOut(cc(out.channel, 1, m.b)); { const w = wheelName(chosen ? wheelOf(chosen.key, chosen.pitched) : "none"); say(w ? `${w} ${pct}` : "Modulation: none here"); } break;
       case "volume": set.volume = level; live.setVolume(level); say(`Volume ${pct}`); break;
-      case "brightness": set.bright = level; live.setBright(level); say(`Brightness ${pct}`); break;
+      case "brightness": set.bright = level; live.setBright(level); say(`Bright ${pct}`); break;
       case "reverb": set.reverb = level; live.setReverb(level); say(`Room ${pct}`); break;
       case "velocity": set.curve = (["soft", "normal", "hard"] as Curve[])[Math.min(2, Math.floor(level * 3))]; say(chosen && touchless(chosen.key) ? `Touch ${set.curve} (none here)` : `Touch ${set.curve}`); break;
       case "octave": set.octave = octaveOf(m.b); say(`Octave ${set.octave > 0 ? "+" : ""}${set.octave}`); break;
       case "bpm": if (last !== null) { set.bpm = Math.max(30, Math.min(300, set.bpm + m.b - last)); say(`Tempo ${set.bpm}`); } break;
-      case "click": set.click = level; if (metro) metro.level = level; say(`Metronome volume ${pct}`); break;
+      case "click": set.click = level; if (metro) metro.level = level; say(`Click ${pct}`); break;
       case "instrument": {
         // an absolute knob steps once every few values; a relative one each detent
         const enc = profile.controls.find((c) => c.role === "instrument")?.encoding ?? "abs7", step = stepOf(m.b, enc, last);
@@ -457,11 +459,11 @@
   function fromKnob(a: HidAction) {
     const n = a.knob!, port = m32Port(), device = port ? deviceOf(port) : M32_MIDI;
     const k = m32Knob(n, 0, device, port);
-    if (!a.touch && !k.role && !learning) { say(`Knob ${n}: nothing (Learn)`); return; }
+    if (!a.touch && !k.role && !learning) { say(`Knob ${n}: unset`); return; }
     if (a.touch) {
       if (!a.down || learning) return;
-      const name = k.role ? ROLE_NAME.get(k.role) ?? k.role : null;
-      say(name ? `${name} ${valueOf(k.role)}`.trim() : `Knob ${n}: nothing (Learn)`);
+      const name = k.role ? SHORT[k.role] ?? ROLE_NAME.get(k.role) ?? k.role : null;
+      say(name ? `${name} ${valueOf(k.role)}`.trim() : `Knob ${n}: unset`);
       return;
     }
     const was = levelNow(k.role) ?? knobLevel.get(n) ?? firstLevel(k.role);
@@ -469,7 +471,8 @@
     const now = free ? was + (a.steps ?? 0) : Math.max(0, Math.min(127, Math.round(was) + (a.steps ?? 0)));
     knobLevel.set(n, now);
     lastAbs.set(`${device} ${k.m.a}`, was);
-    const m = m32Knob(n, now, device, port).m;
+    // no port: control() drops an M32 knob from its MIDI port once knobs come over USB, and this one is that USB turn
+    const m = m32Knob(n, now, device, "").m;
     control(m, device, k.profile);
   }
   const octaveBy = (by: number) => { set.octave = Math.max(-4, Math.min(4, set.octave + by)); say(`Octave ${set.octave > 0 ? "+" : ""}${set.octave}`); };
