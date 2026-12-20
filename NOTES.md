@@ -19317,13 +19317,13 @@ beam boxes, and it already writes 335 beams over a rest on the finding scans.
 
 **Before and after, read on this PC from the cached engine readings** (origin
 8c9172d against the first version, dfb773a, before the two guards; the
-backup set's finding side, 109 of 112 pieces, bk-006 failing as always and
-two long ones unfinished; each side its own copy of the work folders):
+backup set's finding side, 111 of 112 pieces, bk-006 failing as always;
+each side its own copy of the work folders):
 
 - Not one note, rest, time, word or doubt of another kind differs: each pair
   of readings is the same once beams and `bracket` are taken out.
-- Tuplets whose `bracket` is left to Verovio: drawn 206 of 522 -> 45, scans
-  141 of 141 -> 67, font-drawn 3 of 3 -> 0.
+- Tuplets whose `bracket` is left to Verovio: drawn 240 of 556 -> 79, scans
+  142 of 142 -> 68, font-drawn 3 of 3 -> 0.
 - Tuplets drawn otherwise than before: 59 on drawn pieces, 6 on scans. Every
   one looked at was the page's: a scan's triplets under longer beams printed
   with the number alone (were drawn with brackets), a drawn part's sextuplets
@@ -19335,7 +19335,7 @@ two long ones unfinished; each side its own copy of the work folders):
   beam broken between a triplet and the two sixteenths after it, as printed)
   and 598, and the twelve bars that lost their beams (now guarded).
 - The fleet's timpani part (two engines, cached): byte-identical.
-- Reading time: 31,926 s against 31,983 s over the 109 pieces (+0.2%, inside
+- Reading time: 35,172 s against 35,224 s over the 111 pieces (+0.2%, inside
   the noise of a loaded PC); the drawn page's brackets cost one more placing
   of its bars, about 0.7 s a piece measured on its own. Nothing is on the
   tablet's paths: Verovio only obeys an attribute it already read.
