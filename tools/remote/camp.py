@@ -201,20 +201,41 @@ def upload_set(local: Path, name: str, host: str, ids: list[str] | None = None) 
                 d.put(NAME, f"{dest}/pdf", tar_of({pdf.name: pdf}))
             work = local / "work" / pid
             if work.exists():
-                data = tar_dir(work, local / "work")
-                for attempt in range(4):        # Portainer drops a long upload now and then (WinError 10053)
-                    try:
-                        d.exec(NAME, ["rm", "-rf", f"{dest}/work/{pid}"])
-                        d.put(NAME, f"{dest}/work", data)
-                        break
-                    except Exception as exc:  # noqa: BLE001
-                        say(f"{pid}: {exc!r}, again")
-                        time.sleep(20)
-                else:
-                    raise SystemExit(f"{pid} would not upload")
-                sent += len(data)
+                d.exec(NAME, ["rm", "-rf", f"{dest}/work/{pid}"])
+                for batch in batches(work):        # a 4 GB piece in one request never arrived
+                    data = tar_files(batch, local / "work")
+                    for attempt in range(4):        # Portainer drops a long upload now and then (WinError 10053)
+                        try:
+                            d.put(NAME, f"{dest}/work", data)
+                            break
+                        except Exception as exc:  # noqa: BLE001
+                            say(f"{pid}: {exc!r}, again")
+                            time.sleep(20)
+                    else:
+                        raise SystemExit(f"{pid} would not upload")
+                    sent += len(data)
             d.exec(NAME, ["sh", "-c", f"echo {pid} >> {dest}/.uploaded"])
         say(f"{host}: set {name} uploaded ({sent / 1e9:.2f} GB of work this time)")
+
+
+def batches(folder: Path, most: int = 200 * 2**20) -> list[list[Path]]:
+    out: list[list[Path]] = [[]]
+    size = 0
+    for path in sorted(p for p in folder.rglob("*") if p.is_file() and "__pycache__" not in p.parts):
+        if out[-1] and size + path.stat().st_size > most:
+            out.append([])
+            size = 0
+        out[-1].append(path)
+        size += path.stat().st_size
+    return out
+
+
+def tar_files(files: list[Path], base: Path) -> bytes:
+    held = io.BytesIO()
+    with tarfile.open(fileobj=held, mode="w") as tar:
+        for path in files:
+            tar.add(path, arcname=path.relative_to(base).as_posix())
+    return held.getvalue()
 
 
 def tar_dir(folder: Path, base: Path) -> bytes:
