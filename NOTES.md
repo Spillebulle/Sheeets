@@ -19264,3 +19264,12 @@ campaign's own README beside the sets (`D:\sheeets-work\remote\README.md`); what
   the same code: 7 of 8 drawn pieces identical (line endings aside), one (a 7-page owner part) written
   differently in a multi-bar rest's notes (`print-object="no"` without a voice against a voiced rest). So: compare
   server runs with server runs, never with a PC read.
+- **The server set's first reading** (163 originals, 458 pages, no cache): about 4.5 hours over both hosts with
+  rounds reading beside it. With pancake's 28 CPUs full, a one-page scan took 11-29 min there (Copisteria on the
+  processor, then Audiveris) and 3-5 min on fridge's card; a 90-page drawn piece about 2 hours on fridge, where it
+  had passed 9 hours' estimate on pancake. Its readings were then adopted into the set's cache: read again from it,
+  4 pieces (two read on each host's device) came out byte-identical, with 0 and 2 fresh Copisteria calls.
+- **The live GPU worker reads on its processor**: inside `sheeets-gpu-worker-1` (up 7 days on 2026-12-20)
+  `torch.cuda.is_available()` is False and `nvidia-smi` says "Failed to initialize NVML"; a container made fresh
+  from the same image on the same host has the card. `engines._run` falls back to the processor after two failures,
+  so nothing fails visibly. The cure is to make the container anew (stack 61); not done here (a live stack).
