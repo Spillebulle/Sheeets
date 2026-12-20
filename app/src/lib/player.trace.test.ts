@@ -18,6 +18,12 @@ import * as otherwise from "./otherwise";
 // the merged player gives all six hashes of 0.7.16 unchanged, so what moved
 // is the recordings, not the code.  Old: f781ed9b86651ba5, bbae381a30ba342c,
 // 2b0f6a1f6ce5bc0b; same line counts.
+// The same three again for release-sound (0.8.0): each recording session its
+// own sound again and every clip's gain evened across the keys
+// (`make_sounds.even_keys`).  With the sounds.json before that put back, the
+// new code (the live vibrato's detune input, `beside` within two half tones)
+// gives the three hashes before unchanged: 3cbb0452ea11e91a (216 lines),
+// 5b3edf88a2428c11, 8dac1c5dc327080c (963 lines).
 
 type Rec = { lines: string[] };
 const fmt = (v: unknown): string => typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toPrecision(12))
@@ -109,16 +115,16 @@ const pieces: Record<string, Sound> = {
 
 describe("score playback, call by call", () => {
   afterEach(() => { forgetContext(); vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
-  it("plays notes, held notes and stand-ins as before", async () => expect(await traced(pieces.pitched)).toEqual({ hash: "3cbb0452ea11e91a", lines: 216 }));
+  it("plays notes, held notes and stand-ins as before", async () => expect(await traced(pieces.pitched)).toEqual({ hash: "2ebf0042d4ac3511", lines: 219 }));
   it("plays strokes, stops what a stroke stops, and stand-in drums as before", async () => expect(await traced(pieces.struck)).toEqual({ hash: "7db5ae3e1b4d6cfc", lines: 179 }));
-  it("plays recorded rolls and rolls of single strokes as before", async () => expect(await traced(pieces.rolled)).toEqual({ hash: "5b3edf88a2428c11", lines: 603 }));
+  it("plays recorded rolls and rolls of single strokes as before", async () => expect(await traced(pieces.rolled)).toEqual({ hash: "137ddf72c30af601", lines: 603 }));
   it("goes faster, mutes and clicks as before", async () => {
     expect(await traced({ ...pieces.pitched, strokes: pieces.struck.strokes, rolls: pieces.rolled.rolls, parts: [...pieces.pitched.parts, part("x"), part("y")] }, (p, step) => {
       if (step === 0) p.click = true;
       if (step === 20) p.setRate(1.5);
       if (step === 40) p.mute(2, true);
       if (step === 60) p.mute(2, false);
-    })).toEqual({ hash: "8dac1c5dc327080c", lines: 963 });
+    })).toEqual({ hash: "49a747a65e77c500", lines: 966 });
   });
   it("plays a part changed by a variant through its own way out, its notes moved, and leaves the other parts as they were", async () => {
     const lines: string[] = [];
