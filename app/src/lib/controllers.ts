@@ -70,7 +70,7 @@ export const HID_ROLES: { role: Role; name: string; does: string }[] = [
   { role: "navLeft", name: "Encoder left", does: "Instruments, in a menu: back up a level (to the families). Edit: the note before." },
   { role: "navRight", name: "Encoder right", does: "Instruments, in a menu: into the marked family (its instruments). Edit: the next note." },
   { role: "navPush", name: "Encoder press", does: "Instruments: choose the marked instrument. Edit: Write or Select." },
-  { role: "navTurn", name: "Encoder turn", does: "Instruments: the volume; in a menu, through it (press to choose). Edit: note by note." },
+  { role: "navTurn", name: "Encoder turn", does: "Instruments: the master volume (everything the app plays); in a menu, through it (press to choose). Edit: note by note." },
   { role: "menu", name: "Instrument menu", does: "Instruments: the families and their instruments on the keyboard's screen; the encoder walks it (turn or up/down through a level, right or press into one, left back), a press on an instrument chooses it." },
   { role: "soundMenu", name: "Sound menu", does: "Instruments: volume, brightness, room, touch and the metronome on the keyboard's screen; right or press on one, then turn to change it." },
   { role: "panic", name: "All notes off", does: "Stops every sound." },

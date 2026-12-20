@@ -26,7 +26,7 @@
   import { described, hexOf, midi, noteName, saying, type Message } from "../lib/midi";
   import { loadPlaying, median, savePlaying, stepped, tapped } from "../lib/playing";
   import { Metronome } from "../lib/recorder";
-  import { sharedContext } from "../lib/audio";
+  import { sharedContext, overallVolume, setOverallVolume } from "../lib/audio";
   import { connectM32, forgetM32, learnM32, m32, m32Controls, m32Knob, m32KnobTwice, M32_MIDI, m32Show, m32State, onAction, resetM32 } from "../lib/hid/live.svelte";
   import type { HidAction } from "../lib/hid/driver";
   import type { Screen } from "../lib/hid/screen";
@@ -484,7 +484,9 @@
       case "menu": openMenu("instruments"); break;
       case "soundMenu": openMenu("sound"); break;
       // outside a menu the turn is the volume (the owner: "When I turn the knob without browser enabled it should change volume")
-      case "navTurn": SOUND.find((x) => x.id === "volume")!.by(a.steps ?? 0); say(`Volume ${pctOf(set.volume)}`); break;
+      // the encoder turn is the volume of everything (instruments, metronome, playback); knob 1 the instrument's
+      // (the owner: "the 4D one would change metronome, instruments, everything")
+      case "navTurn": setOverallVolume(overallVolume() + (a.steps ?? 0) * 0.05); say(`Master ${pctOf(overallVolume())}`); break;
       case "navPush": openMenu("instruments"); break;
       case "instrumentNext": browse(1); break;
       case "instrumentPrevious": browse(-1); break;

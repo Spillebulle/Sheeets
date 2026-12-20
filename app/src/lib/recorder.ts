@@ -1,3 +1,4 @@
+import { overall } from "./audio";
 // Recording from a MIDI keyboard in real time: the click and its count-in,
 // the keys stamped on the audio clock, a tap-along to find how late keys come
 // against the click as heard, and the last minutes of playing kept so that a
@@ -149,7 +150,7 @@ export function tick(c: AudioContext, at: number, downbeat: boolean, level = 0.5
   g.gain.setValueAtTime(0, at);
   g.gain.linearRampToValueAtTime(level, at + 0.002);
   g.gain.exponentialRampToValueAtTime(0.001, at + 0.05);
-  o.connect(g).connect(c.destination);
+  o.connect(g).connect(overall(c));
   o.start(at);
   o.stop(at + 0.06);
 }

@@ -3,7 +3,7 @@
 // of real instruments (`samples.ts`).  Where there is none, or it could not be
 // had, the browser's own oscillators and noise do for it.
 import { prepare, type Recordings } from "./samples";
-import { sharedContext } from "./audio";
+import { sharedContext, overall } from "./audio";
 import { noiseOf, roomOf, Voices, type Others, type Shaping } from "./voices";
 import type { ScoreOut } from "./midiout";
 
@@ -119,7 +119,7 @@ export class Player {
       this.context = sharedContext();
       const c = this.context, squeeze = c.createDynamicsCompressor();
       this.master = c.createGain();
-      this.master.connect(squeeze).connect(c.destination);
+      this.master.connect(squeeze).connect(overall(c));
       const noise = noiseOf(c);
       // A little of a room round it all.
       this.room = roomOf(c, this.master, 0.16);

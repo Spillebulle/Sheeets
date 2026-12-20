@@ -31,3 +31,26 @@ export function forgetContext() { shared = null; }
 export function outputDelay(c: AudioContext): { base: number; output: number } {
   return { base: c.baseLatency ?? 0, output: c.outputLatency ?? 0 };
 }
+
+/** The volume of everything the app sounds (instruments, playback, the
+ *  metronome), 0..1: the M32's encoder turn (the owner: "the 4D one would
+ *  change metronome, instruments, everything"). Kept on this device. */
+const OVERALL_KEY = "sheeets.overall";
+let overallLevel = (() => { try { const v = Number(localStorage.getItem(OVERALL_KEY)); return localStorage.getItem(OVERALL_KEY) !== null && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1; } catch { return 1; } })();
+const overallNodes = new WeakMap<BaseAudioContext, GainNode>();
+
+/** Where a sound goes instead of `c.destination`: through the overall volume
+ *  on the shared context, straight out on any other (a rendering). */
+export function overall(c: BaseAudioContext): AudioNode {
+  if (c !== shared) return c.destination;
+  let g = overallNodes.get(c);
+  if (!g) { g = c.createGain(); g.gain.value = overallLevel; g.connect(c.destination); overallNodes.set(c, g); }
+  return g;
+}
+export const overallVolume = (): number => overallLevel;
+export function setOverallVolume(v: number) {
+  overallLevel = Math.max(0, Math.min(1, v));
+  try { localStorage.setItem(OVERALL_KEY, String(overallLevel)); } catch { /* private mode */ }
+  const g = shared ? overallNodes.get(shared) : undefined;
+  if (g && shared) g.gain.setTargetAtTime(overallLevel, shared.currentTime, 0.02);
+}

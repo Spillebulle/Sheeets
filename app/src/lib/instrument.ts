@@ -3,7 +3,7 @@
 // AudioContext (`audio.ts`), through a way out of its own: a level, a
 // brightness, a room.  A module, not a component: a held note and a connected
 // keyboard outlive a screen.  Nothing here runs until the first key or tap.
-import { sharedContext } from "./audio";
+import { sharedContext, overall } from "./audio";
 import { prepareNames, type Recordings } from "./samples";
 import { noiseOf, roomOf, standIn, TIMBRES, Voices, type Pressed, type Shaping } from "./voices";
 import { Sampler, IMPORTED } from "./sampler/play";
@@ -58,7 +58,7 @@ export function wayOut(c: BaseAudioContext): GainNode {
   limit.release.value = LIMIT.release;
   edge.curve = rounded();
   edge.oversample = "2x";
-  master.connect(limit).connect(edge).connect(c.destination);
+  master.connect(limit).connect(edge).connect(overall(c));
   return master;
 }
 export const LIMIT = { master: 1.2, threshold: -6, knee: 0, ratio: 20, attack: 0.003, release: 0.25 };
