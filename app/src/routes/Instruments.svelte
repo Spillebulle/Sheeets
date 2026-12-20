@@ -230,8 +230,20 @@
     if (m.kind === "on") press(m.a, m.a + (m.channel === 10 ? 0 : 12 * set.octave), m.b, m.time, m.channel === 10 && chosen?.key !== KIT && !!chosen?.pitched);
     else if (m.kind === "off") release(m.a, m.time);
     else if (m.kind === "cc" || m.kind === "bend" || m.kind === "pressure") control(m);
-    if (m.kind === "on") handled = median(live.handling);
+    if (m.kind === "on") {
+      handled = median(live.handling);
+      // a keyboard sending every key at 127 makes Touch do nothing: say so
+      fullRun = m.b === 127 ? fullRun + 1 : 0;
+      const was = allFull;
+      allFull = fullRun >= 8;
+      if (allFull && !was) say("Keys all at full");
+    }
   }
+  // The owner's M32 sent every key at 127 (its fixed velocity, Shift + Octave
+  // down, was on: 88 of 88 note-ons in two captures), and "key sensitivity
+  // doesn't work" was that, not the curve.
+  let fullRun = 0;
+  let allFull = $state(false);
 
   function control(m: Message) {
     const device = deviceOf(m.port), profile = profileOf(m.port);
@@ -249,7 +261,7 @@
     switch (role) {
       case "pitchBend": live.bend(m.bend ?? 0); if (sending) sendOut(bendOf(out.channel, m.bend ?? 0)); if (m.bend) say(`Pitch bend ${m.bend > 0 ? "+" : ""}${(m.bend * live.bendRange).toFixed(1)}`); break;
       case "sustain": { const was = pedal; pedal = m.b >= 64; live.sustain(pedal); if (sending) sendOut(cc(out.channel, 64, pedal ? 127 : 0)); if (was !== pedal) say(pedal ? "Sustain on" : "Sustain off"); break; }
-      case "modulation": live.modulate(level); if (sending) sendOut(cc(out.channel, 1, m.b)); say(`${chosen?.key.startsWith("vibraphone") ? "Motor" : "Vibrato"} ${pct}`); break;
+      case "modulation": live.modulate(level); if (sending) sendOut(cc(out.channel, 1, m.b)); { const w: string = chosen ? wheelOf(chosen.key, chosen.pitched) : "none"; say(w === "none" ? "Modulation: none here" : `${w[0].toUpperCase()}${w.slice(1)} ${pct}`); } break;
       case "volume": set.volume = level; live.setVolume(level); say(`Volume ${pct}`); break;
       case "brightness": set.bright = level; live.setBright(level); say(`Brightness ${pct}`); break;
       case "reverb": set.reverb = level; live.setReverb(level); say(`Room ${pct}`); break;
@@ -580,6 +592,7 @@
             </div>
           </div>
           <p class="hint">Soft makes a light touch louder, hard asks for a firmer one; fixed plays every key alike.</p>
+          {#if allFull}<p class="note" data-all-full>The keyboard sends every key at full strength, so Touch changes nothing. On a Komplete Kontrol, Shift with Octave down turns its fixed strength off.</p>{/if}
           {#if set.curve === "fixed"}
             <div class="row2"><span class="label" id="fixed-label">Every key at</span>
               <div class="sl"><Slider value={set.fixed} min={1} max={127} labelledby="fixed-label" format={(v) => String(v)} onchange={(v) => (set.fixed = v)} /></div></div>

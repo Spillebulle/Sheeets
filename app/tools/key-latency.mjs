@@ -12,8 +12,9 @@ import { extname, join } from "node:path";
 
 const [web, n = "12", ...flags] = process.argv.slice(2);
 const presses = Number(n);
-const exe = process.env.BROWSER_EXE;
-const browser = await chromium.launch({ ...(exe ? { executablePath: exe } : { channel: "msedge" }), headless: flags.includes("--headless"), args: ["--autoplay-policy=no-user-gesture-required", "--use-fake-ui-for-media-stream"] });
+// BROWSER_CDP=http://127.0.0.1:<port>: a browser started by hand (Vivaldi will not start under Playwright)
+const browser = process.env.BROWSER_CDP ? await chromium.connectOverCDP(process.env.BROWSER_CDP)
+  : await chromium.launch({ channel: "msedge", headless: flags.includes("--headless"), args: ["--autoplay-policy=no-user-gesture-required", "--use-fake-ui-for-media-stream"] });
 const TYPES = { ".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".json": "application/json", ".ttf": "font/ttf", ".svg": "image/svg+xml",
   ".ogg": "audio/ogg", ".wasm": "application/wasm", ".png": "image/png", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
 
@@ -36,12 +37,13 @@ const spy = () => {
 };
 
 async function floor() {
-  const page = await browser.newPage();
+  console.error("plain page");
+  const page = await (process.env.BROWSER_CDP ? (await browser.newContext()).newPage() : browser.newPage());
   await page.route("http://localhost:59997/**", (r) => r.fulfill({ contentType: "text/html", body: "<!doctype html><title>plain</title><div id=k style='width:300px;height:200px;background:#ccc'></div>" }));
   await page.addInitScript(spy);
   await page.goto("http://localhost:59997/");
   const devices = await page.evaluate(async () => {
-    try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach((t) => t.stop()); } catch { /* labels may stay empty */ }
+    try { await Promise.race([navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => s.getTracks().forEach((t) => t.stop())), new Promise((r) => setTimeout(r, 2000))]); } catch { /* labels may stay empty */ }
     return (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audiooutput").map((d) => `${d.deviceId === "default" ? "* " : ""}${d.label}`);
   });
   await page.evaluate(() => {
@@ -69,6 +71,7 @@ function summary({ starts, events, rate }) {
 }
 
 async function app() {
+  console.error("app");
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await context.route("http://sheeets.test/**", async (r) => {
     const url = new URL(r.request().url());
