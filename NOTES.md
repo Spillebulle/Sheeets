@@ -20100,7 +20100,7 @@ against pairs known to be two instruments:
 | celesta, `beside` (10th-50th-90th) | 0.0-0.4-1.0 | 0.0-2.1-5.0 | brightness 0.6-3.4-8.1 half tones |
 
 Set: loudness 2 dB, colour 6 dB, decay 1 octave, or another session.  Before:
-323 flagged turns over 76 sounds (896 of the 1,356 turns were `beside`, a
+323 flagged turns in 41 sounds (896 of the 1,356 turns were `beside`, a
 neighbouring note's recording every other stroke).  After: 15, all in the
 test's list of takes let stand (hands and feet, scrapes, glissandi, a
 shaker's down and up, a triangle struck in two places, one timpani tuning).
