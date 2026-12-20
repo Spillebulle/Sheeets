@@ -19295,23 +19295,26 @@ the crop every digit touched its edge and went white. So:
 - `survey` (the retype and transcribe paths) passes the page's other staves,
   so `reconcile` gets the same counts.
 
-**Measured** (cached readings, base 8c9172d against this, CPU):
+**Measured** (cached readings; base 8c9172d against this; each pair read
+on one server, `tools/remote/camp.py`):
 
-- **Real scans, finding side** (56 pieces of the owner's backup, `backup_set.py
-  read --classes scan`): measures 6,365 -> 6,417 on 55 pieces read so far (one
-  still reading, below); rest counts written 234 -> 240; nothing lost and
-  every other piece's reading the same. All six new counts were held
-  against the page: a two-staff part with 16, 5 and 13 printed over both
-  staves (the bar numbers 31, 47, 52 prove them), a four-voice choir page's
-  17 over every voice (71 + 17 + 4 = the 92 printed on the next line), a
-  three-player percussion score's 5 over all three, and a 2 printed under
-  the staff of one of the owner's two parts with counts under it. Four
-  doubts are new, all on the three-player score: "every part rests here,
-  and the counts read with each part are 2, nothing, 2" and the like,
-  each a rest whose count was read over some of its staves only.
-- **Fleet**: the timpani part is byte-identical (MusicXML; the sidecar
-  differs only by its own file name). The photocopied percussion part with
-  counts under the staff gains its 2 (85 -> 86 bars).
+- **Real scans, finding side** (56 pieces of the owner's backup, both read on
+  fridge): measures 6,840 -> 6,894; rest counts written 234 -> 241;
+  `rest-count-unread` 46 -> 49; no `rest-count-differs`. 52 of the 56
+  MusicXML files are byte-identical, the fleet's timpani part among them.
+  Every new count was held against the page: a two-staff part with 16, 5
+  and 13 printed over both staves (the bar numbers 31, 47, 52 prove them),
+  a four-voice choir page's 17 over every voice (71 + 17 + 4 = the 92
+  printed on the next line), a three-player percussion score's 5 over all
+  three, and a 3 and a 2 hanging under the staff of one of the owner's two
+  parts that print counts there (that part's 17, broken by the photocopy,
+  and a later 2 are still not read). The three new doubts are all on the
+  three-player score, each a rest whose count was read with some of its
+  staves only ("2, nothing, 2"; "5, nothing, 5"; "nothing, 3, 3"); on the
+  page each is the count shown, over all three.
+- **Owner's set** (8 parts, fridge) and **raster-scan** (56 pieces, fridge):
+  every score figure and every rest doubt the same as the baseline (the
+  wording "over or under it" aside).
 - **Drawn**: every drawn bar's count on the finding side and the owner's
   set is as before (`ruled.lines_of` dumped with both versions).
 - **Rasters of the drawn finding side** (`raster-scan`): screened by
@@ -19324,6 +19327,17 @@ the crop every digit touched its edge and went white. So:
   the side over, it does not decide), and a tuplet's 3 two spaces off a
   rest's middle in a bar of notes (under the staff a count must be within a
   space of the rest's middle).
+- **A bar number under a barline** (found by the last scan of the finding
+  side to finish reading, a book of fifteen short pieces that numbers
+  every bar under its barline): an earlier version of this change read 7,
+  9, 10 and 3 under bars of one whole rest set near the bar's start, and
+  wrote 25 bars that are not there. The tighter reach under the staff
+  happened to stop all four, but by a few pixels (the numbers stood 1.5 to
+  2 spaces from the rests' middles), so the rule is said outright: under the
+  staff a number within half a space of one of the staff's barlines is the
+  bar's number and is passed over (`count_over(barlines=)`). On that book
+  every bar number under a rest touches its barline; the owner's 2 under a
+  rest stands five spaces clear of the nearest.
 - On the owner's part with counts under the staff (held out, looked at
   only as the owner's report, by the counts on its cached reading): the 7,
   3, 2, 2 and 1s under its rests are read; one 7, thickened by the line
