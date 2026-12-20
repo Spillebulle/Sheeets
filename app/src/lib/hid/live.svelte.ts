@@ -8,7 +8,8 @@
 // with what was learnt laid over it (Instruments, MIDI: "Learn", then press the
 // button), kept on this device like a MIDI keyboard's learnt knobs.
 import { shell } from "../client.svelte";
-import { HID_DEVICE, hidControls, hidLabel, learnHid, loadLearnt, saveLearnt, type Learnt, type Role } from "../controllers";
+import { HID_DEVICE, loadLearnt, saveLearnt, type Learnt, type Role } from "../controllers";
+import { hidControls, hidLabel, learnHid } from "./bindings";
 import { M32Driver, M32_CONTROLS, type HidAction, type HidControl, type HidState } from "./driver";
 import type { Screen } from "./screen";
 import { hidWay, openM32, type Where } from "./index";

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { bindings, detect, GENERAL, HID_ROLES, hidControls, hidLabel, isDawPort, learn, learnHid, loadLearnt, octaveOf, PROFILES, roleOf, ROLES, saveLearnt, stepOf } from "./controllers";
+import { bindings, detect, GENERAL, HID_ROLES, isDawPort, learn, loadLearnt, octaveOf, PROFILES, roleOf, ROLES, saveLearnt, stepOf } from "./controllers";
 import { M32_CONTROLS } from "./hid/driver";
+import { hidControls, hidLabel, learnHid } from "./hid/bindings";
 import { tapped } from "./playing";
 import { identityOf, parse } from "./midi";
 
@@ -81,9 +82,7 @@ describe("what a control does", () => {
 
 describe("a keyboard's own buttons (the HID tier)", () => {
   const base = M32_CONTROLS;
-  it("gives the M32 profile its buttons, and every role they have is offered for learning", () => {
-    const m32 = PROFILES.find((p) => p.id === "ni-kk-m32")!;
-    expect(m32.hid?.controls).toBe(M32_CONTROLS);
+  it("offers every role the M32's buttons have for learning", () => {
     const offered = new Set(HID_ROLES.map((r) => r.role));
     for (const c of M32_CONTROLS) if (c.role) expect(offered.has(c.role), c.id).toBe(true);
   });

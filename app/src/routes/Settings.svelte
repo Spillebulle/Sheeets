@@ -5,9 +5,7 @@
   import { external } from "../lib/external";
   import UpdateNotice from "../components/UpdateNotice.svelte";
   import Measure from "../components/settings/Measure.svelte";
-  import Keyboard from "../components/settings/Keyboard.svelte";
   import { check, setLook, update } from "../lib/updater.svelte";
-  import sounds from "../lib/sounds.json";
   import { __version__ } from "../lib/version";
   import PrefsEditor from "../components/viewer/PrefsEditor.svelte";
   import Tabs from "../components/Tabs.svelte";
@@ -211,7 +209,8 @@
 
 <section id="keyboard">
   <div class="eyebrow">Keyboard</div>
-  <Keyboard />
+  <!-- loaded with this tab: the M32's driver is not part of the app's start -->
+  {#await import("../components/settings/Keyboard.svelte") then m}<m.default />{/await}
 </section>
 
 <section id="performance">
@@ -288,9 +287,10 @@
   <details class="setting sounds">
     <summary><span class="title">The sounds it plays with</span><span class="hint">Recordings of real instruments, given away by those who made them.</span></summary>
     <ul>
-      {#each sounds.sources as one (one.name)}
+      <!-- the list of recordings is loaded with this tab, not with the app (73 kB) -->
+      {#await import("../lib/sounds.json") then sounds}{#each sounds.default.sources as one (one.name)}
         <li><a href={one.at} target="_blank" rel="noreferrer noopener" use:external>{one.name}</a> <span class="hint">{one.by}. {one.terms}.</span></li>
-      {/each}
+      {/each}{/await}
     </ul>
   </details>
 </section>

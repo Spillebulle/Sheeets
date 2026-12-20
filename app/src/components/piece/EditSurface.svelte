@@ -57,7 +57,7 @@
   import { Kept } from "../../lib/recorder";
   import type { HidAction } from "../../lib/hid/driver";
   import { beatOf, type Pitch } from "../../lib/take";
-  import { live } from "../../lib/instrument";
+  import type { Live } from "../../lib/instrument";
   import { GM_DRUMS } from "../../lib/catalogue";
   import Palette from "../edit/Palette.svelte";
   import EditPanels, { type Side } from "./EditPanels.svelte";
@@ -642,7 +642,7 @@
 
   function heardKey(m: Message) {
     kept.heard(m);
-    if (m.kind === "off") { held.delete(m.a); live.release(m.a, m.time); return; }
+    if (m.kind === "off") { held.delete(m.a); live?.release(m.a, m.time); return; }
     if (m.kind === "cc") { control(m); return; }
     if (m.kind !== "on" || recording || question || !preview) return;
     const chord = held.size > 0;
@@ -691,9 +691,11 @@
   // Hearing the key: the part's own sound, once the piece's sounds are known
   // (asked for when recording opens, never on a write's way).
   let heardAs: string[] | null = null;
+  // the live voices, loaded with the piece's sounds (not part of the app's start)
+  let live: Live | null = null;
   function sound(key: number, velocity: number, stamp: number) {
     const b = all.find((x) => x.p === rows[cursor?.row ?? 0]?.p), staff = rows[cursor?.row ?? 0]?.staff ?? 1;
-    if (!heardAs || !b || !live.awake) return;
+    if (!heardAs || !b || !live?.awake) return;
     const drums = staffKind(b, staff) !== "pitched", what = drums ? (GM_DRUMS as Record<string, string>)[String(key)] : heardAs[b.p];
     if (what) live.press(key, what, drums ? null : key, velocity, stamp);
   }
@@ -702,8 +704,9 @@
     try {
       const s = await soundNow();
       heardAs = s.parts.map((x) => x.sound);
-      live.wake();
-      await live.load([...new Set([...heardAs, ...Object.values(GM_DRUMS as Record<string, string>)])].filter(Boolean));
+      const l = live ??= (await import("../../lib/instrument")).live;
+      l.wake();
+      await l.load([...new Set([...heardAs, ...Object.values(GM_DRUMS as Record<string, string>)])].filter(Boolean));
     } catch { /* heard as nothing: writing goes on */ }
   }
   async function soundNow(): Promise<Sound> { await session.idle(); const { version: from, ops: edits } = target(); return desk.post<Sound>(from, "sound", { ops: edits }); }
@@ -780,7 +783,7 @@
       case "navPush": run({ do: "write" }); said2(write ? "Select" : "Write"); return;
       case "instrumentPrevious": run({ do: "page", by: -1 }); return;
       case "instrumentNext": run({ do: "page", by: 1 }); return;
-      case "panic": live.panic(); return;
+      case "panic": live?.panic(); return;
     }
   }
   $effect(() => {

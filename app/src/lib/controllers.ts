@@ -15,7 +15,6 @@
 // software provides; Komplete Kontrol's NIHIA, Launchkey's DAW mode, Mackie
 // Control) is described and not built.
 import type { Identity, Message } from "./midi";
-import { M32_CONTROLS, type HidControl } from "./hid/driver";
 
 export type Role =
   | "volume" | "brightness" | "reverb" | "velocity" | "octave" | "octaveUp" | "octaveDown"
@@ -87,7 +86,7 @@ export type Profile = {
   /** The second port (described, not used yet). */
   daw?: { port: string[]; hello?: string; note: string };
   /** The device's own USB interface; `controls`: where it is driven (`lib/hid`). */
-  hid?: { vendor: number; product?: number; note: string; controls?: HidControl[] };
+  hid?: { vendor: number; product?: number; note: string };
 };
 
 /** The knobs' usual roles, first knob first. */
@@ -111,7 +110,7 @@ export const PROFILES: Profile[] = [
     notes: "Keys, the two touch strips, a pedal and the eight knobs (in MIDI mode, Shift and Plug-in on the keyboard) work as they are; a knob can be learnt to something else. Its buttons and the 4-D encoder send nothing over MIDI; they reach the app over USB instead (M32 buttons, below). The octave buttons move the keys' notes on the keyboard itself, and Shift with Octave down plays every key at full strength.",
     source: "M32 manual (2021), pages 31-34 and 59-67; reaKontrol for the DAW port. On the owner's keyboard (Windows, Edge, no Native Instruments software): the port is \"KOMPLETE KONTROL M32 MIDI\" by Native Instruments, it answers an identity request, and its keys send note on and off with a release velocity; knobs 1 to 8 send controllers 14 to 21 on channel 1 from 0 to 127 (touching one sends nothing), the modulation strip controller 1, the pitch strip pitch bend that springs back to the middle; no button, the octave buttons and the 4-D encoder included, sends anything over MIDI.",
     daw: { port: ["komplete kontrol m daw", "^komplete kontrol$", "komplete kontrol daw"], hello: "BF 01 04", note: "NIHIA's host port: transport 0x10-0x23, encoder 0x30-0x36, text by SysEx F0 00 21 09 00 00 44 43 01 00." },
-    hid: { vendor: 0x17cc, product: 0x1860, controls: M32_CONTROLS, note: "Buttons, encoder, lights and screen over USB HID (interface 2), read and lit by the app (Settings, Keyboard); the report format is not published and was measured on the owner's keyboard." },
+    hid: { vendor: 0x17cc, product: 0x1860, note: "Buttons, encoder, lights and screen over USB HID (interface 2), read and lit by the app (Settings, Keyboard); the report format is not published and was measured on the owner's keyboard." },
   },
   {
     id: "ni-kk-a", name: "Komplete Kontrol A-series",
@@ -284,35 +283,6 @@ export function stepOf(value: number, encoding: Encoding, last: number | null): 
 /** The octave a level (0 to 127) stands for: -3 to +3. */
 export const octaveOf = (value: number): number => Math.round((value / 127) * 6) - 3;
 
-// ---- the HID tier: a keyboard's own buttons ----
-
-/** What is learnt for a keyboard's own buttons is kept as for a MIDI device, under this name. */
+/** What is learnt for a keyboard's own buttons is kept as for a MIDI device, under this name
+ *  (the buttons themselves: `hid/driver.ts` `M32_CONTROLS`; learning them: `hid/bindings.ts`). */
 export const HID_DEVICE = "hid:m32";
-
-/** The buttons' controls with what was learnt laid over them: a learnt
- *  input does its role and nothing else does it. */
-export function hidControls(base: readonly HidControl[], learnt: Learnt): HidControl[] {
-  const taken = new Set(Object.values(learnt).filter(Boolean));
-  const out: HidControl[] = base.map((c) => c.in in learnt ? { ...c, role: learnt[c.in] as HidControl["role"] }
-    : c.role && taken.has(c.role) ? { ...c, role: null } : c);
-  for (const [input, role] of Object.entries(learnt)) if (!out.some((c) => c.in === input)) out.push({ id: input, label: hidLabel(input), in: input, role: role as HidControl["role"] });
-  return out;
-}
-
-/** Learn: a button (its input, "hid scale") now does `role`, and nothing else does it. */
-export function learnHid(learnt: Learnt, input: Input, role: Role, base: readonly HidControl[]): Learnt {
-  const out: Learnt = {};
-  for (const [k, v] of Object.entries(learnt)) if (v !== role) out[k] = v;
-  for (const c of base) if (c.role === role && c.in !== input && !(c.in in out)) out[c.in] = null;
-  out[input] = role;
-  return out;
-}
-
-/** A button's input in words: "hid shift+undo" is "Shift + Undo". */
-export function hidLabel(input: Input): string {
-  const own = M32_CONTROLS.find((c) => c.in === input);
-  if (own) return own.label;
-  const name = (b: string) => M32_CONTROLS.find((c) => c.in === `hid ${b}`)?.label ?? (b.charAt(0).toUpperCase() + b.slice(1));
-  const plain = input.replace(/^hid /, "");
-  return plain.startsWith("shift+") ? `Shift + ${name(plain.slice(6))}` : name(plain);
-}
