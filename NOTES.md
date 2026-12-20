@@ -19280,9 +19280,52 @@ start). On a real part with one four-bar sign: drawn whole across bars
 **Tempo notes.** Verovio writes the note of "♩ = 90" in Leipzig (U+ECA5),
 which MuPDF does not have: every tempo of a real part came out "= 90". The
 metronome range is written as the same notes in Unicode (MuPDF's fallback
-fonts draw them) at 9/16 of the music font's size. Any other Leipzig text
+fonts draw them) at 1.45 times the music font's size: at 9/16 (the words'
+size) the note was a third as tall as Edge draws Leipzig's, at 1.45 the
+same height. Any other Leipzig text
 would still be dropped; none was seen on the server's pieces.
 
 Cost: a PDF from kept pages 1.1 s for a 7-page part (the old export, layout
 included, 1.5 s); the first export of a version not yet drawn at "page" lays
 it out once and keeps it.
+
+### Printed as Play shows it (same day)
+
+The owner: "I want the PDF export to look as close to what I see in the app
+in play mode as possible."  `POST /api/pieces/<id>/print` (`server/printing.py`)
+and the device's `lib/printpdf.ts`, offered under More in every mode ("Save
+as PDF, as in Play", and "on <warm|night> paper" where Play's paper is not
+white) and as the library's PDF.
+
+- **Pages**: the print string the device asks Play's pages with (`printOf`,
+  the settings in force for the piece, a set list's where Play has one), so
+  hidden headings, the head plan, rest style, joined rests and print size
+  are Play's.  A page is printed 595 pt wide and as tall as its own shape:
+  A4 for "page"; a page in the shape of a tablet's screen (`s2100x3350`) is
+  that shape, as on the tablet.  An original (Play on "Original") is the
+  original's own pages, a PDF's untouched on white paper.
+- **Markings**: drawn on the device by Play's own `paintMarks` into a 2D
+  context that writes SVG (`marksvg.ts`), placed from the server's page
+  index (`laidOut`, the same boxes Play measures within 0.0006 page widths),
+  layers hidden on this device left out, the white pen in the paper's
+  colour.  The server keeps only groups, paths and text of it.
+- **Paper**: white unless asked; warm and night as Play tints them (night:
+  the music white, an original inverted and screened on the paper).
+- **Highlighter under the music**: Play multiplies it with the page, so the
+  notes stay black; laid over in the PDF they were brown.  On an original it
+  stays over (its page is often a picture).
+- **MuPDF takes font weight and slant only from a `<text>` itself**, never
+  from a group: Verovio's bold tempo and italic words and dynamics came out
+  plain until written on each text (`builtin._on_texts`).
+
+Compared side by side in Edge (Play at 800 x 1280 against the PDF in Edge's
+viewer, a made-up part with pen, highlighter, white pen, stamps, words, a
+hairpin and a hidden layer, on white, warm and night paper, and a made-up
+original with markings): every marking at its place, size and colour.
+What still differs: words in a marking are set in MuPDF's sans and serif,
+not Archivo and Georgia (a little lighter); the highlighter on an original
+tints the notes under it slightly; screen-only things (doubtful bars, the
+bar heard, the surround, two pages side by side, margins, zoom) and
+markings with no bar in the version are not printed; one piece at a time,
+no set list as one PDF.  A PDF of a one-page piece took 0.3-1.1 s from the
+press on this PC; Play's own drawing path is untouched.
