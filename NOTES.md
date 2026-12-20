@@ -20016,9 +20016,10 @@ and accordion play live at one level (`touchless`).
 a stroke's first 300 ms, a held note's 0.1-0.6 s), each layer fitted with a
 second-order line on pitch, each clip moved to within 0.5 dB of it
 (`make_sounds.py --even`, `EVEN_ROOM`; runs after every make).  Biggest jump
-from one key to the next over 2 dB: 67 layers of 108 before, 6 of 109 after;
-median biggest jump 2.5 → under 1.5 dB.  Worst before: solo cello soft -9.4 dB
-(43→44, now +2.1 at 1.0 room), bowed crotales +8.5, violas soft -8.0, organ
-quiet -6.5.  What is left is where recordings are far apart (horn soft 67→68,
+from one key to the next over 2 dB: 67 layers of 103 before, 6 of 107 after;
+median biggest jump 2.5 → 1.2 dB.  Worst before → after: solo cello soft -9.4
+→ +1.1 dB, bowed crotales +8.5 → +2.2, violas soft -8.0 → +2.1, viola tremolo
+-6.8 → -2.3, organ quiet -6.5 (now its own sound, +1.6).  A room of 1.0 dB
+left 41 layers over 2 dB.  What is left is where recordings are far apart (horn soft 67→68,
 -3.9 dB, between notes recorded 14 half tones apart): the gain is per clip, not
 per key.
