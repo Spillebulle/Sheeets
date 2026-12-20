@@ -213,7 +213,7 @@ _MUSIC_TEXT = re.compile(r'<tspan font-family="Leipzig" font-size="([\d.]+)px">(
 _WIDTH = re.compile(r'<(?!text\b)(\w+)\b((?:(?!\sstroke=)[^>])*?\sstroke-width="[^"]*"(?:(?!\sstroke=)[^>])*)(/?)>')
 
 
-def _flat(svg: str) -> str:
+def _flat(svg: str, ink: str = "black") -> str:
     """A drawn page as MuPDF draws it as a browser does.  What MuPDF does
     differently, each seen on an exported page:
 
@@ -230,13 +230,15 @@ def _flat(svg: str) -> str:
     pixel wide: nothing in a browser, but a PDF viewer draws no line
     thinner than a pixel of the screen, so zoomed out every sign and letter
     gained a pixel all round and the page looked bold (the owner,
-    2026-12-20).  So only what Verovio gives a width is stroked."""
+    2026-12-20).  So only what Verovio gives a width is stroked.
+
+    `ink` is the music's colour: white on Play's night paper."""
     inner = _INNER.search(svg)
     outer = re.search(r'<svg\b[^>]*?\swidth="([\d.]+)px"', svg)
     if not outer or not inner:
         return svg
     scale = float(outer.group(1)) / float(inner.group(2))
-    svg = (svg[:inner.start()] + f'<g transform="scale({scale:g})" color="black" fill="black" '
+    svg = (svg[:inner.start()] + f'<g transform="scale({scale:g})" color="{ink}" fill="{ink}" '
            f'stroke="none"{inner.group(1)}>' + svg[inner.end():])
     last = svg.rfind("</svg>")
     end = svg.rfind("</svg>", 0, last)
@@ -244,8 +246,8 @@ def _flat(svg: str) -> str:
     svg = _PLACEHOLDER.sub("", svg)
     svg = _TEXT.sub(lambda m: _GAP.sub("><", m.group(0)).replace(' font-size="0px"', ""), svg)
     svg = _MUSIC_TEXT.sub(_as_unicode, svg)
-    svg = _WIDTH.sub(lambda m: f'<{m.group(1)} stroke="black"{m.group(2)}{m.group(3)}>', svg)
-    return svg.replace("currentColor", "black")
+    svg = _WIDTH.sub(lambda m: f'<{m.group(1)} stroke="{ink}"{m.group(2)}{m.group(3)}>', svg)
+    return svg.replace("currentColor", ink)
 
 
 def _as_unicode(found: re.Match) -> str:
