@@ -71,7 +71,7 @@ def say(msg: str) -> None:
 # cores, card or not).  A tag's runs, scores and meta
 # live on the host that read the group; compare runs there.
 HOME = {"drawn": "pancake", "scans": "pancake", "rclean": "pancake", "owner": "pancake", "rscan": "fridge",
-        "server": "pancake", "server-scans": "pancake"}
+        "server": "pancake", "server-scans": "fridge"}
 PARALLEL = {"fridge": 4, "pancake": 12}
 
 
