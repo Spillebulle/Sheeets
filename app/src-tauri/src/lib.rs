@@ -40,6 +40,22 @@ async fn fullscreen(app: tauri::AppHandle, on: bool) -> Result<(), String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        // MIDI keyboards for the Instruments tab: the app's own pages may use
+        // them without a question (WebView2 asks for MIDI and its system
+        // exclusive messages as one kind; Android's WebView grants plain MIDI
+        // itself). Anything else, and any other page, is asked as the webview
+        // would.
+        .on_permission_request(|webview, kind| {
+            use tauri::webview::{PermissionKind, PermissionResponse};
+            let own = webview
+                .url()
+                .map(|u| matches!(u.host_str(), Some("localhost") | Some("tauri.localhost")))
+                .unwrap_or(false);
+            match kind {
+                PermissionKind::Midi if own => PermissionResponse::Allow,
+                _ => PermissionResponse::Default,
+            }
+        })
         .plugin(tauri_plugin_opener::init())
         .manage(update::Ready::default())
         .invoke_handler(tauri::generate_handler![
