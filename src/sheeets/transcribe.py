@@ -494,8 +494,7 @@ def _fold_into_staves(others: list[ET.Element], staves: int) -> ET.Element | Non
     Measured on a ninety-page book of mallet parts (2026-12-19): the pages of
     a marimba on two staves were read as one part of two staves eight times
     and once as two parts of one, and `join_pages` paired the parts from the
-    top and dropped the second: thirty-nine bars of the lower staff were in
-    no reading of the piece."""
+    top and dropped the second: 73 notes in 26 bars of the lower staff."""
     if staves < 2 or len(others) != staves or any(_staves_in(part) != 1 for part in others):
         return None
     if len({len(part.findall("measure")) for part in others}) != 1:
@@ -563,7 +562,7 @@ def join_pages(pages: list[tuple[int, ET.ElementTree]], doubts: list[Doubt],
                 f"this page was read as {len(others)} part(s) with staves {_shape(other)}, "
                 f"where page {first_page} has {len(parts)} with {shape}; parts were paired "
                 f"from the top and the music of the lowest {len(others) - len(parts)} "
-                f"part(s) of this page is not in the file — check which staff is which",
+                f"part(s) of this page is not in the reading — check which staff is which",
                 page=page))
         elif _shape(other) != shape:
             doubts.append(Doubt(

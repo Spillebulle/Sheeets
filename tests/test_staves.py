@@ -81,7 +81,7 @@ def test_parts_of_one_staff_are_not_made_staves_without_a_page_of_the_part_on_tw
     tree, _ = tr.join_pages([(1, page([BAR])), (2, page([BAR], [BAR], time=None))], doubts)
     assert staves_in(tree.getroot().find("part")) == []
     assert [d.kind for d in doubts] == [tr.PARTS_CHANGED]
-    assert "is not in the file" in doubts[0].detail and not doubts[0].resolved
+    assert "is not in the reading" in doubts[0].detail and not doubts[0].resolved
 
 
 def test_every_part_numbers_its_bars_as_the_first_part_does():
