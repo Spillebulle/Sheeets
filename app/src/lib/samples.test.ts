@@ -17,8 +17,10 @@ describe("which recording a note is", () => {
     expect(choose(clips, true, 100, 63).map((c) => c[0])).toEqual([15]);
     expect(choose(clips.filter((c) => !c[3]), true, 100, null)).toEqual([]);
   });
-  it("is every other time the one beside it where there is only one", () => {
-    expect(beside(clips, clips[3], 61)![0]).toBe(8);
+  it("is every other time the one beside it where there is only one, if that is no more than two half tones off", () => {
+    expect(beside(clips, clips[3], 62)![0]).toBe(8);
+    // three off: a bar a fourth away was heard as another instrument every other stroke
+    expect(beside(clips, clips[3], 61)).toBe(null);
     expect(beside(clips, clips[3], 70)).toBe(null);
   });
   it("is a share of two where a roll is between them", () => {

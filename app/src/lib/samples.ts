@@ -38,11 +38,14 @@ export function choose(clips: Clip[], held: boolean, level: number, pitch: numbe
 }
 
 /** Two of them where one recording would be heard again and again: that of the
- *  next pitch, for every other stroke. */
+ *  next pitch, for every other stroke, where it is no more than `NEAR` half
+ *  tones from the note.  Further off, a bar recorded a fourth away was heard as
+ *  another instrument on every other stroke (the owner, glockenspiel, 0.8.0). */
+export const NEAR = 2;
 export function beside(clips: Clip[], one: Clip, pitch: number): Clip | null {
   let best: Clip | null = null;
   for (const c of clips) {
-    if (c[3] !== one[3] || c[2] !== one[2] || Math.abs(c[4]! - one[4]!) < 0.5 || Math.abs(c[4]! - pitch) > 5) continue;
+    if (c[3] !== one[3] || c[2] !== one[2] || Math.abs(c[4]! - one[4]!) < 0.5 || Math.abs(c[4]! - pitch) > NEAR) continue;
     if (!best || Math.abs(c[4]! - pitch) < Math.abs(best[4]! - pitch)) best = c;
   }
   return best;
