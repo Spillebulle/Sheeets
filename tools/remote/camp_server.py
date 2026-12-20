@@ -131,6 +131,10 @@ def cmd_read(a) -> int:
                # tesseract takes every core per call otherwise: load 45 on fridge's 6 with 4 pieces
                OMP_THREAD_LIMIT=os.environ.get("OMP_THREAD_LIMIT", "1"))
     Path(f"/camp/tmp/{a.tag}").mkdir(parents=True, exist_ok=True)
+    # One pool over every group's pieces, the most pages first: backup_set's
+    # own loop goes smallest first, so a set's largest piece kept the next set
+    # waiting with most of the pool idle (bk-071 alone for half an hour).
+    tasks, roots, began = [], {}, time.time()
     for g in groups_of(a.groups):
         set_name, classes, _, _ = GROUPS[g]
         if not (CAMP / "sets" / set_name / "manifest.json").exists():
@@ -139,24 +143,39 @@ def cmd_read(a) -> int:
         pieces = chosen(set_name, classes, a.only)
         if not pieces:
             continue
-        root = prepare(a.tag, set_name, pieces)
-        log(f"{g}: {len(pieces)} piece(s) of {set_name}, {a.parallel} at a time")
-        t = time.time()
-        cmd = [PY, "-I", str(snap / "tools" / "backup_set.py"), "read", "--set", str(root), "--side", "finding",
-               "--classes", classes, "--into", "read", "--parallel", str(a.parallel), "--jobs", str(a.jobs),
-               "--copisteria", "/camp/bin/copisteria-logged", "--timeout", str(a.timeout)]
-        if a.only:
-            cmd += ["--only", a.only]
+        roots[g] = prepare(a.tag, set_name, pieces)
+        tasks += [(g, p) for p in pieces]
+        log(f"{g}: {len(pieces)} piece(s) of {set_name}")
+    tasks.sort(key=lambda t: -t[1]["pages"])
+    log(f"{len(tasks)} piece(s), {a.parallel} at a time, the most pages first")
+    codes: dict[str, list[int]] = {g: [] for g in roots}
+
+    def one(task) -> None:
+        g, p = task
+        set_name, classes, _, _ = GROUPS[g]
+        cmd = [PY, "-I", str(snap / "tools" / "backup_set.py"), "read", "--set", str(roots[g]), "--side",
+               "finding", "--classes", classes, "--into", "read", "--parallel", "1", "--jobs", str(a.jobs),
+               "--copisteria", "/camp/bin/copisteria-logged", "--timeout", str(a.timeout), "--only", p["id"]]
         if a.again:
             cmd += ["--again"]
         calls = run / f"copisteria-calls-{g}.log"
-        code = subprocess.call(cmd, env=dict(env, CAMP_CALLS=str(calls)))
+        done = subprocess.run(cmd, env=dict(env, CAMP_CALLS=str(calls)), capture_output=True, text=True)
+        said = (done.stdout + done.stderr).strip()
+        if said:
+            print(f"{g} {said}", flush=True)
+        codes[g].append(done.returncode)
+
+    with ThreadPoolExecutor(a.parallel) as pool:
+        list(pool.map(one, tasks))
+    for g in roots:
+        calls = run / f"copisteria-calls-{g}.log"
         n = len(calls.read_text().splitlines()) if calls.exists() else 0
-        meta_update(a.tag, **{f"read_{g}": {"seconds": round(time.time() - t), "pieces": len(pieces),
-                                            "exit": code, "only": a.only, "device": device(),
+        meta_update(a.tag, **{f"read_{g}": {"seconds": round(time.time() - began), "pieces": len(codes[g]),
+                                            "exit": max(codes[g] or [0]), "only": a.only, "device": device(),
                                             "host": os.environ.get("CAMP_HOST", ""), "copisteria_calls": n}})
-        log(f"{g}: read in {time.time() - t:.0f} s, exit {code}; Copisteria run {n} time(s) on {device()} "
-            f"(0: every engine reading came from the cache, which was read on the PC's RTX 3080)")
+        log(f"{g}: {len(codes[g])} piece(s); Copisteria run {n} time(s) on {device()} (0: every engine reading "
+            f"came from the cache)")
+    log(f"read in {time.time() - began:.0f} s")
     if a.score:
         return cmd_score(a)
     return 0
@@ -281,6 +300,32 @@ def cmd_compare(a) -> int:
     return worst
 
 
+# ------------------------------------------------------------------ adopt
+
+def cmd_adopt(a) -> int:
+    """Files a run made in its work copies that the set's cache lacks (fresh
+    engine readings: Copisteria's xml and detections, Audiveris' .omr) put
+    into /camp/sets/<set>/work, so later runs read them from the cache and
+    do not make them again, on another device.  Nothing there is replaced.
+    Done once, for the baseline."""
+    run = CAMP / "runs" / a.tag
+    for g in groups_of(a.groups):
+        set_name = GROUPS[g][0]
+        work, cache = run / set_name / "work", CAMP / "sets" / set_name / "work"
+        if not work.exists():
+            continue
+        new = [p for p in work.rglob("*") if p.is_file() and not (cache / p.relative_to(work)).exists()]
+        for p in new:
+            to = cache / p.relative_to(work)
+            to.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(p, to)
+        listing = CAMP / "sets" / set_name / f"adopted-{a.tag}.txt"
+        with open(listing, "a") as out:
+            out.writelines(f"{p.relative_to(work)}\n" for p in new)
+        log(f"{g}: {len(new)} file(s) from run {a.tag} put into {cache} (list: {listing})")
+    return 0
+
+
 # ------------------------------------------------------------------ tests
 
 def cmd_test(a) -> int:
@@ -357,6 +402,9 @@ def main(argv=None) -> int:
     c.add_argument("after")
     c.add_argument("--groups", default="all")
     c.add_argument("--list", type=int, default=10)
+    ad = sub.add_parser("adopt")
+    ad.add_argument("--tag", required=True)
+    ad.add_argument("--groups", default="all")
     t = sub.add_parser("test")
     t.add_argument("--snap", required=True)
     t.add_argument("-n", type=int, default=8)
@@ -365,7 +413,7 @@ def main(argv=None) -> int:
     st.add_argument("tag", nargs="?", default="")
     a = ap.parse_args(argv)
     return {"read": cmd_read, "score": cmd_score, "compare": cmd_compare, "test": cmd_test,
-            "status": cmd_status}[a.cmd](a)
+            "status": cmd_status, "adopt": cmd_adopt}[a.cmd](a)
 
 
 if __name__ == "__main__":

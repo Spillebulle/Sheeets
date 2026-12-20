@@ -70,7 +70,7 @@ def say(msg: str) -> None:
 # made on pancake's processors (twelve pieces at a time beat fridge's five
 # cores, card or not).  A tag's runs, scores and meta
 # live on the host that read the group; compare runs there.
-HOME = {"drawn": "pancake", "scans": "pancake", "rclean": "pancake", "owner": "fridge", "rscan": "fridge",
+HOME = {"drawn": "pancake", "scans": "pancake", "rclean": "pancake", "owner": "pancake", "rscan": "fridge",
         "server": "pancake", "server-scans": "pancake"}
 PARALLEL = {"fridge": 4, "pancake": 12}
 
