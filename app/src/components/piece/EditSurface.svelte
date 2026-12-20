@@ -19,7 +19,7 @@
   import type { Snippet } from "svelte";
   import { flushSync, tick, untrack } from "svelte";
   import { AFTER_PRESS, inSlices } from "../../lib/quiet";
-  import { ChevronLeft, ChevronRight, ClipboardPaste, Copy, MousePointer2, PanelRight, Music2, Redo2, Scissors, Trash2, Undo2, ZoomIn, ZoomOut } from "@lucide/svelte";
+  import { ChevronLeft, ChevronRight, ClipboardPaste, Copy, KeyboardMusic, MousePointer2, PanelRight, Music2, Redo2, Scissors, Trash2, Undo2, ZoomIn, ZoomOut } from "@lucide/svelte";
   import { desk } from "../../lib/client.svelte";
   import { clipNow, keepClip, type Passage } from "../../lib/clip";
   import { stemOf, type Drawn, type Held } from "../../lib/drawn";
@@ -31,7 +31,7 @@
   import { offer, until } from "../../lib/measure.svelte";
   import { step as timed } from "../../lib/timing";
   import {
-    add, after, barsRange, cmp, frac, joined, lengthOf, parse, rangeFields, rowOf, rowsOf, settledRange, spanOf, staffAt, str, valueOf, wholeBars, within, writeAt, xOf,
+    add, after, barsRange, cmp, frac, joined, lengthOf, num, parse, rangeFields, rowOf, rowsOf, settledRange, spanOf, staffAt, str, valueOf, wholeBars, within, writeAt, xOf,
     ZERO, type Frac, type Range, type Row,
   } from "../../lib/select";
   import { tabFor, type Asking, type Command } from "../../lib/tools";
@@ -50,6 +50,14 @@
   import { stateKey } from "../../lib/piece/kept";
   import Ask, { type Question } from "../edit/Ask.svelte";
   import Listen from "../edit/Listen.svelte";
+  import RecordStrip, { type Place } from "../edit/Record.svelte";
+  import { midi, type Message } from "../../lib/midi";
+  import { detect, loadLearnt, roleOf } from "../../lib/controllers";
+  import { keyWrites, lengthAt, loadEntry, type Written } from "../../lib/entry";
+  import { Kept } from "../../lib/recorder";
+  import { beatOf, type Pitch } from "../../lib/take";
+  import { live } from "../../lib/instrument";
+  import { GM_DRUMS } from "../../lib/catalogue";
   import Palette from "../edit/Palette.svelte";
   import EditPanels, { type Side } from "./EditPanels.svelte";
   import SaveState from "./SaveState.svelte";
@@ -454,11 +462,11 @@
   }
 
   /** Write the chosen note or rest over what is at a place, and go on. */
-  function put(b: Bar, staff: number, at: Frac, pitch: { step: string; octave: number } | null) {
+  function put(b: Bar, staff: number, at: Frac, pitch: { step: string; octave: number; alter?: number; head?: string } | null) {
     const { type, dots, layer, cue } = palette;
     // On a drum staff a cymbal's place gets a cross where no head is chosen.
-    const head = pitch ? headAt(b, staff, positionOf(pitch.step, pitch.octave), palette.head) : "normal";
-    const what = pitch ? { ...pitch, ...(head === "normal" ? {} : { head }) } : { rest: true };
+    const head = pitch ? pitch.head ?? headAt(b, staff, positionOf(pitch.step, pitch.octave), palette.head) : "normal";
+    const what = pitch ? { step: pitch.step, octave: pitch.octave, ...(pitch.alter === undefined ? {} : { alter: pitch.alter }), ...(head === "normal" ? {} : { head }) } : { rest: true };
     return act([{ op: "write", ...beside(b), staff, layer, onset: str(at), type, dots, ...what, ...(cue ? { cue } : {}) }], {
       then: (got) => {
         const made = got.select[0] ? findEvent(got.bars, got.select[0]) : null;
@@ -602,6 +610,125 @@
     if (!find()) await showBar(rows[row]?.p ?? 0, measure);
     const b = find();
     if (b) await work(b, rows[row].staff, at);
+  }
+
+  // ------------------------------------------------------------- a keyboard
+
+  // Step entry from a MIDI keyboard: with a length chosen, a key writes its
+  // note at the writing place and goes on, as a typed letter does (`put`, one
+  // press one step to undo); keys held together are a chord (MuseScore's
+  // rule: a key pressed while another is held joins its chord).  What a key
+  // writes is `entry.keyWrites`: spelled in the bar's key, a transposing
+  // instrument's written note, a drum at its kit place.  The pedal writes a
+  // rest, a knob given "Note length" chooses the length.  While a take is
+  // recorded (`Record`) the keys are its.  The last minutes of playing are
+  // kept for "Keep what I played".
+  const entry = loadEntry();
+  const kept = new Kept();
+  const held = new Set<number>();
+  let recordOpen = $state(false);
+  let recording = $state(false);
+  let midiTick = $state(0);
+  const keyboard = $derived((void midiTick, midi.status === "ready" && midi.ports.some((p) => p.kind === "input" && p.connected)));
+  $effect(() => {
+    if (!active) return;
+    const a = midi.hear(heardKey), b = midi.watch(() => (midiTick += 1));
+    return () => { a(); b(); held.clear(); };
+  });
+  // the keyboard asked for before (in Instruments or here): asked again without a press
+  $effect(() => { if (active && midi.status === "idle" && loadRecordAsked()) void midi.start(); });
+  function loadRecordAsked() { try { return JSON.parse(localStorage.getItem("sheeets.instruments") ?? "{}").midi === true || localStorage.getItem("sheeets.record") !== null; } catch { return false; } }
+
+  function heardKey(m: Message) {
+    kept.heard(m);
+    if (m.kind === "off") { held.delete(m.a); live.release(m.a, m.time); return; }
+    if (m.kind === "cc") { control(m); return; }
+    if (m.kind !== "on" || recording || question || !preview) return;
+    const chord = held.size > 0;
+    held.add(m.a);
+    sound(m.a, m.b, m.time);
+    queue(() => fromKey(m.a, chord));
+  }
+
+  function control(m: Message) {
+    if (recording) return;
+    const name = midi.nameOf(m.port), role = roleOf(m, detect(name, midi.identities.get(m.port) ?? null), loadLearnt(name));
+    if (role === "length") palette = { ...palette, type: lengthAt(m.b), dots: 0 };
+    else if (role === "sustain" && m.b >= 64 && entry.pedalRest && write && full) queue(() => atCursor((b, staff, at) => put(b, staff, at, null)));
+  }
+
+  /** What a key writes at the writing place's staff, or why nothing. */
+  function keyAt(b: Bar, staff: number, key: number): Written | { refused: string } {
+    return keyWrites(b, staff, key, preview?.names[b.p] ?? "", entry, palette.head);
+  }
+  const asPitch = (b: Bar, staff: number, w: Written) => ({ step: w.step, octave: w.octave, ...(staffKind(b, staff) === "pitched" ? { alter: w.alter } : {}), head: w.head });
+
+  function fromKey(key: number, chord: boolean): unknown {
+    if (!write) start();
+    const last = picked[picked.length - 1], of = last ? findEvent(all, last.id)?.bar : undefined;
+    if (chord && last && of && !last.rest) {
+      const w = keyAt(of, last.staff, key);
+      if ("refused" in w) { note = w.refused; return; }
+      const p = asPitch(of, last.staff, w);
+      if (of.events.slice(last.i, chordEnd(of, last.i) + 1).some((e) => e.position === w.position)) return;
+      return act([{ op: "insert", ...beside(of), after: chordEnd(of, last.i), chord: true, step: p.step, octave: p.octave, ...(p.alter === undefined ? {} : { alter: p.alter }) },
+        ...(p.head !== "normal" ? [{ op: "head", ...beside(of), notes: [chordEnd(of, last.i) + 1], head: p.head }] : [])]);
+    }
+    if (!full && of) {
+      const w = keyAt(of, last!.staff, key);
+      if ("refused" in w) { note = w.refused; return; }
+      const p = asPitch(of, last!.staff, w);
+      return act([{ op: "insert", ...beside(of), after: chordEnd(of, last!.i), type: palette.type, dots: palette.dots, step: p.step, octave: p.octave, ...(p.alter === undefined ? {} : { alter: p.alter }) }]);
+    }
+    return atCursor((b, staff, at) => {
+      const w = keyAt(b, staff, key);
+      if ("refused" in w) { note = w.refused; return; }
+      return put(b, staff, at, asPitch(b, staff, w));
+    });
+  }
+
+  // Hearing the key: the part's own sound, once the piece's sounds are known
+  // (asked for when recording opens, never on a write's way).
+  let heardAs: string[] | null = null;
+  function sound(key: number, velocity: number, stamp: number) {
+    const b = all.find((x) => x.p === rows[cursor?.row ?? 0]?.p), staff = rows[cursor?.row ?? 0]?.staff ?? 1;
+    if (!heardAs || !b || !live.awake) return;
+    const drums = staffKind(b, staff) !== "pitched", what = drums ? (GM_DRUMS as Record<string, string>)[String(key)] : heardAs[b.p];
+    if (what) live.press(key, what, drums ? null : key, velocity, stamp);
+  }
+  async function readySound() {
+    if (heardAs) return;
+    try {
+      const s = await soundNow();
+      heardAs = s.parts.map((x) => x.sound);
+      live.wake();
+      await live.load([...new Set([...heardAs, ...Object.values(GM_DRUMS as Record<string, string>)])].filter(Boolean));
+    } catch { /* heard as nothing: writing goes on */ }
+  }
+  async function soundNow(): Promise<Sound> { await session.idle(); const { version: from, ops: edits } = target(); return desk.post<Sound>(from, "sound", { ops: edits }); }
+
+  /** Where a take starts: the bar of the writing place or the selection, from its start. */
+  function takePlace(): Place | null {
+    const row = rows[stretch?.top ?? cursor?.row ?? 0], measure = stretch?.measure ?? cursor?.measure ?? bars[0]?.measure;
+    const b = row && measure !== undefined ? all.find((x) => x.p === row.p && x.measure === measure) : undefined;
+    if (!b || !row) return null;
+    const metre = (m: number) => {
+      const known = all.filter((x) => x.p === row.p && x.measure <= m).sort((x, y) => y.measure - x.measure)[0] ?? b;
+      return { quarters: num(parse(known.expected || known.length)) || 4, beat: beatOf(known.time) };
+    };
+    const drums = staffKind(b, row.staff) === "drums", bottom = (b.tops[String(row.staff)] ?? 38) - 8;
+    const write = (key: number): Pitch | null => {
+      const w = keyAt(b, row.staff, key);
+      return "refused" in w ? null : [w.step, w.octave, staffKind(b, row.staff) === "pitched" ? w.alter : null, w.head === "normal" ? null : w.head];
+    };
+    const lower = (key: number) => { const w = keyAt(b, row.staff, key); return drums && !("refused" in w) && w.position - bottom <= 1; };
+    return { part: b.part, p: b.p, staff: row.staff, measure, name: preview?.names[b.p] ?? "", drums: staffKind(b, row.staff) !== "pitched", metre, write, lower };
+  }
+  async function took(op: Op, said: string): Promise<boolean> {
+    let done = false;
+    await queue(async () => { done = await act([op]); });
+    if (done) note = said;
+    return done;
   }
 
   // ------------------------------------------------- inside a multi-bar rest
@@ -1205,7 +1332,7 @@
     if (gathering) return `${picked.length ? `${picked.length} picked. ` : ""}Tap notes to pick them, and again to leave them out`;
     if (sign) return "A sign is selected";
     if (write && palette.drum !== null) return `Tap the beat the ${(KIT.find((k) => k.at === palette.drum)?.name ?? "drum").toLowerCase()} goes on`;
-    if (write) return full ? "Tap the staff, or type A to G" : "Tap between the notes to put one in";
+    if (write) return full ? (keyboard ? "Play a key, tap the staff, or type A to G" : "Tap the staff, or type A to G") : "Tap between the notes to put one in";
     if (range) return range.measure === range.last ? `${wholeBars(range) ? "Bar" : "In bar"} ${barName(range.measure)}` : `Bars ${barName(range.measure)} to ${barName(range.last)}`;
     if (picked.length === 1) return `${picked[0].rest ? "A rest" : picked[0].spelled.replace(/^x:/, "Line ")} in bar ${barName(barAt?.measure ?? 0)}`;
     if (picked.length) return `${picked.length} notes`;
@@ -1278,6 +1405,8 @@
     <button class:on={!write} aria-pressed={!write} data-mode="select" onclick={() => write && run({ do: "write" })} title="Select: tap a note, a sign or a bar; hold and drag for a stretch of music" aria-label="Select"><MousePointer2 size={18} strokeWidth={1.75} /><span>Select</span></button>
     <button class:on={write} aria-pressed={write} data-mode="write" onclick={() => !write && run({ do: "write" })} title="Write: tap the staff where the note goes (N)" aria-label="Write"><Music2 size={18} strokeWidth={1.75} /><span>Write</span></button>
   </div>
+  <button class="vbtn" class:on={recordOpen} aria-pressed={recordOpen} onclick={() => { recordOpen = !recordOpen; if (recordOpen) void readySound(); }}
+    title="Record from a MIDI keyboard: a take to a click or following you, or what was just played" aria-label="Record from a MIDI keyboard" data-record-button><KeyboardMusic size={21} strokeWidth={1.75} /></button>
   <button class="vbtn" disabled={!history.done.length} onclick={() => run({ do: "undo" })} title="Undo (Ctrl+Z)" aria-label="Undo"><Undo2 size={21} strokeWidth={1.75} /></button>
   <button class="vbtn" disabled={!history.undone.length} onclick={() => run({ do: "redo" })} title="Redo (Ctrl+Y)" aria-label="Redo"><Redo2 size={21} strokeWidth={1.75} /></button>
   <span class="sep"></span>
@@ -1361,6 +1490,7 @@
       </div>
     {/if}
     {#if question}<Ask {question} onclose={() => (question = null)} />{/if}
+    {#if recordOpen && active}<RecordStrip place={takePlace} sound={soundNow} ontake={took} onclose={() => (recordOpen = false)} bind:recording {kept} />{/if}
     {#if active || stage >= 2}<Palette {write} {full} on={pressed} {can} {run} {hint} {drums} {follow} />{/if}
   </div>
 </div>

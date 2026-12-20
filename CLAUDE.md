@@ -1073,6 +1073,7 @@ thing never has two icons. Change the table first, then the screens.
 | `ClipboardList` | Said and sent |
 | `Play` | sound playback only (the triangle); `Headphones` listen on the stand |
 | `Piano` / `KeyboardMusic` | the Instruments tab / a MIDI keyboard or controller |
+| `CircleDot` / `CircleStop` | record a take from a MIDI keyboard / stop recording it |
 | `MoreHorizontal` | More |
 | `Undo2` / `Redo2` | undo / redo |
 | `ArrowLeft`, `ChevronLeft` / `ChevronRight` | back, previous / next page |
