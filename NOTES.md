@@ -19237,3 +19237,66 @@ bars against the bars before as held, so a sign the editor had written out
 (bars 304-307, notes in them) over bars held empty under the sign before was
 said in words. It now holds them against what those bars play
 (`sounding.copied`). LAYOUT 25.
+
+## Tuplet brackets and beams read from the original (2026-12-19)
+
+Items 6 and 7 of "Reading faults the owner found on their own parts". The
+owner's part (the one in `tests.md`, born-digital) prints nearly every
+triplet with the number alone, many of them inside a beam that runs on past
+them; a reading that says nothing about `bracket` leaves it to Verovio, which
+draws a bracket wherever the tuplet's notes are not exactly one beam of their
+own (`edits._looks` says what Verovio does).
+
+**What the readings said before** (the finding side's latest readings, read
+by 0.7.1). Drawn pieces: 614 tuplets, 315 with `bracket` written (the drawn
+path writes it where it writes a bar's values again), 299 with none, of which
+Verovio drew 193 with a bracket. Scans: 218 tuplets, none said, 104 drawn
+with a bracket. And the drawn path's `bracket` was not always the page's:
+`drawn_whole` writes a bar again with the bracket guessed from its beams (one
+beam over the tuplet: none), and on one owner's part a bar of two sextuplets
+under one beam, each printed in a bracket, came back with none.
+
+**Reading the bracket off the picture** (`tuplet_brackets.framed`). The
+detector boxes the number (`tupletNum`) and the bracket only now and then
+(`tuplet_3` wide boxes, `spanEnd_*` corners; on the finding pages 1,138
+numbers, 438 `tuplet_3`, about 200 of each corner). So the bracket is looked
+for in the ink: a thin (at most 0.3 of a head), nearly level line on each
+side at the number's middle, starting within a head of it and at least 0.8
+of a head long, ending before 25 heads (a staff line runs on), with a hook at
+one end at least; nothing level on either side is no bracket; anything else
+is not known. An italic figure's ink runs a pixel or two past its box: the
+first try took that for a line and left 207 of 637 drawn figures unknown;
+starting 0.15 of a head out left 44. Looked at on contact sheets of 36
+random figures each, drawn and scanned: every one called yes or no was
+right.
+
+**Reading it off a drawn page** (`tuplet_brackets.drawn`, through
+`drawn_notes.brackets`): level strokes ending within 2.5 spaces each side at
+the number's height, one left end and one right (as `stems._bracket`), yes;
+no level stroke at its height either side and none through it, no.
+
+**Held against each other** on the 56 drawn finding pieces (617 tuplets,
+every figure the readings' bars pair with a tuplet): picture and drawing
+told the same 358 times (64 yes, 294 no) and never differently; the picture
+alone told 88, the drawing alone 29; 79 neither. Against the `bracket` the
+readings had: 4 differ, all the bar above, where both witnesses say yes and
+`drawn_whole`'s guess said no.
+
+**What is written.** Each bar's figures, left to right, are paired with the
+file's tuplets of that staff in the order they begin, only where they are as
+many and the tuplets are one voice and do not nest; each told figure sets
+`bracket="yes|no"` on its tuplet's start. On every reading with a picture
+(`rhythm.load` marks the figures, `rhythm.as_read` writes; scans and drawn
+pages alike), then on a drawn page the drawing's answer last of all, after
+`drawn_whole` (`two_engines.notes_as_drawn`). A resolved `written-as-printed`
+record per page. No note's time changes.
+
+**Beams.** A drawn page's beams were already written as drawn, but only in a
+bar whose values were read whole (`here.file`). Now also in a bar whose
+columns are known and whose every note is a head drawn in order
+(`drawn_notes._paired`, `_match` with nothing missing), whatever its values.
+A beam over a rest is written as MusicXML has it, begin before the rest and
+end after, and Verovio 6.4.1 puts the rest inside the beam (checked on its
+MEI). Scans keep Copisteria's beams: its writer builds them from the same
+beam boxes, and it already writes 335 beams over a rest on the finding scans.
+
