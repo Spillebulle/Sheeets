@@ -19237,3 +19237,79 @@ bars against the bars before as held, so a sign the editor had written out
 (bars 304-307, notes in them) over bars held empty under the sign before was
 said in words. It now holds them against what those bars play
 (`sounding.copied`). LAYOUT 25.
+
+## Triangle and diamond noteheads read off the page (2026-12-20)
+
+Items 1 and 5 of "Reading faults the owner found on their own parts" (pieces
+in the private `tests.md`). Counted first, printed against written, on every
+drawn piece of the backup set's finding side and the owner set (65 PDFs):
+each music-font character the detector boxed as a note, judged glyph by glyph
+(`drawn.head_characters`), against the heads in the m5 readings.
+
+| piece (backup id) | printed | written before |
+|---|---|---|
+| bk-158, a percussion part | 43 black + 14 hollow triangles point up, 8 hollow diamonds | 0, 0 |
+| bk-162, timpani | 8 black + 7 hollow diamonds | 0 |
+| bk-019 | 8 hollow diamonds | 1 |
+| bk-071 | 11 hollow diamonds (a pitched staff, pp. 67-68) | 0 |
+| bk-004, bk-060, bk-161 | 34, 15, 7 hollow diamonds | 46, 12, 7 |
+
+No other piece prints either. Where each was lost:
+
+- **Neither engine's first reader has a head shape.** Copisteria's classes are
+  `note_<value>` only; Audiveris has `x`, `diamond`, `inverted triangle`,
+  `circle-x` and no triangle point up.
+- **A triangle point up had no name.** `noteheads.shape` told a cross, an
+  ordinary head and a triangle point down; point up was "other", so on a
+  drawn page the character was never named and on a scan only a doubt.
+- **A hollow head was never looked at.** `drawn.write_heads` touched black
+  values only, and `noteheads.as_printed` judged black heads only. Every
+  hollow diamond and hollow triangle of the table is a half note, read as one
+  (the value was right; the head was lost).
+- **A tie through a corner unnamed a character.** bk-162's black diamonds were
+  6 diamonds and 2 "other" of 8, under the four-in-five rule.
+
+What was done:
+
+- `noteheads.triangle`: point up or down, black or hollow, by the white
+  beside the point (half a box past each slanted side) and the ink in the
+  base's corners. On bk-158's 57 triangles: beside the point 0.00 every one,
+  base 0.60-0.82, inside 1.00 black / 0.00 hollow; its other heads beside the
+  point 0.07 at least (hollow diamond, whose base is 0.00), 0.23 (crosses,
+  circled crosses), 0.28 for 90 % of 1,516 ordinary heads. `diamond` moved
+  here from `drawn` (unchanged). `hollow_shape` judges a hollow head for these
+  shapes only.
+- Drawn page: a character named a hollow diamond or triangle is written on
+  half and whole notes too (no `filled`, a half is hollow); a black character
+  on a note read as a half is left alone; for a diamond or triangle a glyph of
+  no name ("other") is left out of the four-in-five count (a circled cross,
+  24 crosses and 10 "other", keeps the old count and stays unnamed).
+- Scan: triangles point up and diamonds are written with the same witnesses as
+  a cross (`as_printed`); a triangle point up also by the page's own
+  repetition (`REPEATED`) when a second engine read the page, since it has no
+  class for one. One of them alone on its line, confirmed by nothing, is not
+  offered: on the 56 raster-clean pieces 7 such offers stood where nothing of
+  the kind is printed and 1 where it is; with the rule 2 and 0.
+
+Measured by running the changed step on the finished m5 readings with their
+cached pages (not a full re-read: the campaign is paused; the full chain is
+queued in `D:\sheeets-work\remote\LOCAL-QUEUE.md`):
+
+| set | before (8c9172d) | after |
+|---|---|---|
+| drawn, bk-158 | 0 triangles, 0 diamonds | 56 of 57 triangles, 8 of 8 diamonds |
+| drawn, bk-162 | 0 of 15 diamonds | 12 of 15 |
+| drawn, bk-019 | 1 of 8 | 8 of 8 |
+| drawn, bk-004, 060, 071, 161 | unchanged | unchanged (bk-071's bars on those pages do not pair) |
+| raster-clean (56 pieces as pictures) | 0 written | bk-158 52 triangles, 8 diamonds; bk-162 5; bk-019 5; nothing elsewhere; 2 false diamond offers (bk-056) |
+| real scans (56, finding) | 0 | 0 written; 3 diamond offers in 2 pieces, not looked at |
+| fleet, cached two-engine outputs (6 cases) | | the head step writes and offers exactly as before on each; timpani nothing |
+
+Every head written stands on a printed triangle or diamond (drawn: paired with
+a glyph of that character; raster: bars 10-14, 27-37, 347-366, 505-527 of
+bk-158, the printed triangle and antique-cymbal passages). Cost: one more
+small numpy look per head box at reading time; nothing on the device.
+
+Left: bk-071's pitched-staff diamonds; the 5 raster triangles not written
+(lone on their line or unpaired); the full before/after re-read of the
+finding sides; the real-scan offers looked at by eye.
