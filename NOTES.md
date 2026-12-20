@@ -19264,6 +19264,10 @@ version opened from it has "Make current"). An older version is exported by
 duplicating the piece (every version is copied) and making it current in the
 copy. "Make current" is gone from the library; no version is removed.
 
+In Edge on this PC (loaded by other agents), tablet-sized window, CPU slowed
+6x, click to the unfolded row drawn, before and after interleaved, four each:
+before 6.3, 7.2, 7.4, 8.3 s (238 rows); after 1.0, 1.2, 1.5, 1.8 s (one row).
+
 **Older apps.** Asked bare, the route still sends every version as a list,
 oldest first: the tablet's app may be older than the server. A new app given
 the list by an older server takes the current row from it (`latestOf`).
@@ -19272,3 +19276,13 @@ the list by an older server takes the current row from it (`latestOf`).
 since 2026-11-14 reads only their number, so a count would do, but an older
 app would then fail on `.versions.length`. Left until the apps in use are new
 enough.
+
+**The search kept.** The owner: "When I search in the library, then click
+play on a piece, when I go back I want the search to still be there." The
+library forgot it on every visit: it is a new screen each time. The search,
+the scroll and the unfolded row are now kept for the tab (`sessionStorage`,
+`library.loadPlace`), and put back once the list is there, with only as many
+rows drawn as reach the place (`rowsFor`; the list is otherwise drawn a
+screenful first). A walk (search "study", 60 rows, scrolled 1,500 px, a piece
+opened in Play): before, back, the nav and a reload all came back to the whole
+list at the top; after, all three to the same search, scroll and first row.
