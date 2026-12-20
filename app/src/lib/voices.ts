@@ -3,7 +3,7 @@
 // Shared by score playback (`player.ts`, which says when) and live playing
 // (`instrument.ts`, which is told by a key).  Moved here unchanged from the
 // player; `player.trace.test.ts` holds score playback to what it was.
-import { beside, choose, have, layers, named, stretches, type Clip, type Recorded, type Recordings } from "./samples";
+import { choose, have, layers, named, stretches, type Clip, type Recorded, type Recordings } from "./samples";
 
 /** How loud a roll is some seconds into it. */
 export function levelAt(levels: [number, number][], at: number): number {
@@ -102,7 +102,7 @@ export const loudness = (level: number) => (level / 127) ** 1.7;
 
 /** One sound going: `stop` cuts it short (a voice stolen, playback stopped),
  *  `release` lets it go the way the recording ends (a key let go). */
-export type Voice = { what: string; part: number; level: GainNode; until: number; stop: (over: number) => void; release: (from: number) => void; sources: AudioBufferSourceNode[]; speed: number };
+export type Voice = { what: string; part: number; note?: number; level: GainNode; until: number; stop: (over: number) => void; release: (from: number) => void; sources: AudioBufferSourceNode[]; speed: number };
 
 /** A key's sound: let go (`release`), cut (`stop`), its pitch bent by some
  *  half tones, and, for a looped one, `extend` to be called every few tens of
@@ -172,6 +172,18 @@ export class Voices {
     return out;
   }
 
+  /** A struck note struck again while it rings: the old voice goes (in 60
+   *  ms), as a bar or a string struck again stops ringing first, so that a
+   *  note repeated over a pedal does not pile up its own recording's hiss and
+   *  loudness (the owner, crotales and tubular bells, 0.8.0).  The new voice
+   *  is marked with its note by `start`'s caller through `this.striking`. */
+  again(what: string, part: number, pitch: number, at: number) {
+    const note = Math.round(pitch);
+    for (const v of this.list) if (v.part === part && v.what === what && v.note === note && v.until > at) v.stop(at);
+    this.striking = note;
+  }
+  private striking: number | undefined;
+
   /** One of several recordings of the same stroke, never the same twice. */
   next1(key: string, of: Clip[]): Clip {
     const k = ((this.turn.get(key) ?? -1) + 1) % of.length;
@@ -223,7 +235,9 @@ export class Voices {
     sources[sources.length - 1].onended = () => { level.disconnect(); out.disconnect(); if (shake) for (const s of sources) shake.disconnect(s.detune); };
     this.list = this.list.filter((v) => v.until > c.currentTime);
     if (this.list.length >= MOST_VOICES) this.list.shift()!.stop(at);
-    const voice: Voice = { what, part, level, until: over + release * 1.8, stop: (from) => stop(from, 0.06), release: (from) => stop(from), sources, speed };
+    const note = this.striking;
+    this.striking = undefined;
+    const voice: Voice = { what, part, note, level, until: over + release * 1.8, stop: (from) => stop(from, 0.06), release: (from) => stop(from), sources, speed };
     this.list.push(voice);
     return voice;
   }
@@ -244,8 +258,8 @@ export class Voices {
     if (!r || !(hit.length || held.length)) { this.note(TIMBRES[standIn(what)] ?? TIMBRES.piano, at, length, pitch, loudness(level), this.out(part)); return null; }
     const key = `${r.key} ${hit[0]?.[2] ?? held[0][2]} ${Math.round(pitch)}`;
     if (hit.length) {
-      const also = hit.length < 2 ? beside(r.is.clips, hit[0], pitch) : null;
-      const clip = this.next1(key, also ? [hit[0], also] : hit), speed = 2 ** ((pitch + r.off - clip[4]!) / 12), end = at + length + (r.is.ring ?? 0);
+      const clip = this.next1(key, hit), speed = 2 ** ((pitch + r.off - clip[4]!) / 12), end = at + length + (r.is.ring ?? 0);
+      this.again(what, part, pitch, at);
       return this.start(what, r, clip, at, speed, loudness(level) * (0.97 + 0.06 * Math.random()), part, end < at + clip[1] / speed ? end : null);
     } else {
       const clip = this.next1(key, held), speed = 2 ** ((pitch + r.off - clip[4]!) / 12);
@@ -311,8 +325,8 @@ export class Voices {
       const clip = this.next1(key, held);
       return this.loop(what, r, clip, at, 2 ** ((pitch + r.off - clip[4]!) / 12), loudness(level), part);
     }
-    const also = hit.length < 2 ? beside(r.is.clips, hit[0], pitch) : null;
-    const clip = this.next1(key, also ? [hit[0], also] : hit), speed = 2 ** ((pitch + r.off - clip[4]!) / 12);
+    const clip = this.next1(key, hit), speed = 2 ** ((pitch + r.off - clip[4]!) / 12);
+    this.again(what, part, pitch, at);
     const v = this.start(what, r, clip, at, speed, loudness(level) * (0.97 + 0.06 * Math.random()), part, null);
     v.until = Infinity;
     const ring = r.is.ring ?? 0;
@@ -360,7 +374,9 @@ export class Voices {
     };
     const short = clip[1] < 4 * fade;
     pass(at, 0);
-    const voice: Voice = { what, part, level, until: Infinity, stop: (f) => finish(f, 0.06), release: (f) => finish(f), sources, speed };
+    const note = this.striking;
+    this.striking = undefined;
+    const voice: Voice = { what, part, note, level, until: Infinity, stop: (f) => finish(f, 0.06), release: (f) => finish(f), sources, speed };
     const finish = (f: number, quick = r.is.release) => {
       if (done) return;
       done = true;

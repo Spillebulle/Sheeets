@@ -1,0 +1,3971 @@
+{
+"snare": {
+"sum": "7d49139089",
+"turns": 5,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+-24.8,
+-26.4,
+-26.5
+]
+},
+"snareoff": {
+"sum": "28cc730535",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+-54.4,
+-53.6,
+-57.2
+]
+},
+"cross": {
+"sum": "70f746f7f1",
+"turns": 1,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null
+]
+},
+"rim": {
+"sum": "92336ee4d7",
+"turns": 2,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"sticks": {
+"sum": "1f6e50bb11",
+"turns": 1,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null
+]
+},
+"field": {
+"sum": "7d002c2207",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"tenor": {
+"sum": "fd52998f49",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+-110.8,
+null,
+null
+]
+},
+"bass": {
+"sum": "0100a0cf1b",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-88.7,
+-88.6,
+-93.4,
+-92.3,
+-99.2,
+-97.8,
+-103.0,
+-104.7,
+-104.7,
+-81.2,
+-83.2,
+-83.7,
+-87.6
+]
+},
+"tomlow": {
+"sum": "166d6ba7e8",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+-86.2,
+-100.3,
+null,
+null,
+null,
+-52.3,
+-55.0
+]
+},
+"tomhigh": {
+"sum": "0621e49695",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+-95.9,
+-53.6,
+-57.8
+]
+},
+"timpani": {
+"sum": "40d606ad26",
+"turns": 69,
+"flagged": [
+[
+48,
+64,
+0,
+20,
+21,
+-0.16,
+4.96,
+-1.09,
+[
+"decay"
+],
+false
+],
+[
+49,
+64,
+0,
+20,
+21,
+-0.16,
+4.69,
+-1.09,
+[
+"decay"
+],
+false
+]
+],
+"jump": 1.29,
+"hiss": [
+-134.2,
+-117.7,
+-143.1,
+-128.8,
+-149.3,
+-147.8,
+-132.9,
+-134.0,
+-134.8,
+-137.7,
+-138.3,
+-140.6,
+-122.9,
+-114.2,
+-109.3,
+-104.9,
+-132.5,
+-137.6,
+-136.6,
+-142.2,
+-139.2,
+-148.3,
+-144.4,
+-148.3,
+-141.6,
+-150.9,
+-139.1,
+-137.5,
+-103.9,
+-109.8,
+-96.3,
+-102.5,
+-145.4,
+-149.6,
+-149.4,
+-152.3,
+-155.4,
+-158.2,
+-156.1,
+-150.1,
+-159.7,
+-152.5,
+-145.1,
+-149.2,
+-115.4,
+-117.2,
+-115.5,
+-119.5,
+-70.8,
+-73.2,
+-72.0,
+-68.1,
+-71.3,
+-64.9,
+-62.6,
+-59.3,
+-60.1
+]
+},
+"kick": {
+"sum": "a411c48084",
+"turns": 12,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"kitsnare": {
+"sum": "8749e0224b",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"kitcross": {
+"sum": "8be9f50369",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"kitrim": {
+"sum": "5d79e83358",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null
+]
+},
+"kitlow": {
+"sum": "85ba5f539a",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-83.9,
+-91.6,
+-99.4,
+-96.7,
+-101.7
+]
+},
+"kithigh": {
+"sum": "a159eeebed",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null
+]
+},
+"hat": {
+"sum": "a1b4cbddef",
+"turns": 12,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"halfhat": {
+"sum": "520f381aa8",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"openhat": {
+"sum": "6dc2bef671",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-79.9,
+-76.7,
+-79.2,
+-78.6,
+-77.4,
+-72.9,
+-70.7,
+-65.1
+]
+},
+"pedal": {
+"sum": "b64aa15b63",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"ride": {
+"sum": "7f03b0809f",
+"turns": 9,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-86.0,
+-89.4,
+-87.8,
+-94.7,
+-86.6,
+-89.7,
+-87.0,
+-89.2,
+-88.5
+]
+},
+"ridebell": {
+"sum": "e1c0191405",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-86.1,
+-85.6,
+-94.1,
+-83.7,
+-74.7,
+-74.9
+]
+},
+"crash": {
+"sum": "ea922dddef",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-90.2,
+-91.4,
+-95.2,
+-92.8,
+-99.4,
+-97.8
+]
+},
+"suspended": {
+"sum": "c28c8d9a85",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-99.6,
+-110.7,
+-115.2,
+-104.7,
+-66.2,
+-72.1,
+-27.4
+]
+},
+"cymbalstick": {
+"sum": "9ac6d82ed1",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-104.6,
+-110.7,
+-118.9,
+-55.3
+]
+},
+"clash": {
+"sum": "f3fc612d01",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-113.6,
+-95.0,
+-121.0,
+-114.6,
+-122.8,
+-126.8,
+-127.1,
+-110.3
+]
+},
+"tamtam": {
+"sum": "d4f29ee21b",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-65.8,
+-100.5,
+-104.3,
+-114.2,
+-118.9,
+-123.1,
+-114.0,
+-62.4,
+-49.8
+]
+},
+"gong": {
+"sum": "d45d358fd0",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-92.9,
+-122.3,
+-128.0,
+-130.8
+]
+},
+"fingercymbal": {
+"sum": "9c25954f7c",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-65.9
+]
+},
+"triangle": {
+"sum": "70999f0998",
+"turns": 2,
+"flagged": [
+[
+null,
+32,
+0,
+0,
+1,
+0.37,
+6.43,
+0.11,
+[
+"colour"
+],
+false
+]
+],
+"jump": 0.0,
+"hiss": [
+-82.4,
+-82.3,
+-92.5,
+-93.6,
+-40.3
+]
+},
+"triangleshut": {
+"sum": "198695c5ef",
+"turns": 1,
+"flagged": [
+[
+null,
+64,
+0,
+0,
+1,
+-0.97,
+7.93,
+-0.29,
+[
+"colour"
+],
+false
+]
+],
+"jump": 0.0,
+"hiss": [
+null,
+null
+]
+},
+"cowbell": {
+"sum": "5a0f89e991",
+"turns": 9,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"agogohigh": {
+"sum": "8899b86e6b",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"agogolow": {
+"sum": "1b34ff0a43",
+"turns": 2,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"anvil": {
+"sum": "49db4b9d1d",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null
+]
+},
+"brake": {
+"sum": "d1175a181c",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null
+]
+},
+"belltree": {
+"sum": "1e6199e0ef",
+"turns": 1,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-80.1,
+-82.2
+]
+},
+"marktree": {
+"sum": "51bbd0044e",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-66.4
+]
+},
+"marktreeup": {
+"sum": "f902394f62",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-81.5
+]
+},
+"sleigh": {
+"sum": "57fce123d3",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+-35.4
+]
+},
+"flexatone": {
+"sum": "5b6b56917d",
+"turns": 1,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-28.1,
+-37.8,
+-29.2
+]
+},
+"tambourine": {
+"sum": "a2b2ffdad1",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+-31.5,
+-25.2,
+-21.9
+]
+},
+"wood": {
+"sum": "9377245745",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"woodlow": {
+"sum": "1a04499dda",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"logdrum": {
+"sum": "bbc72db0ad",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null
+]
+},
+"claves": {
+"sum": "f803a84006",
+"turns": 3,
+"flagged": [
+[
+null,
+106,
+0,
+4,
+5,
+-0.02,
+6.06,
+0.0,
+[
+"colour"
+],
+false
+]
+],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"whip": {
+"sum": "390d879061",
+"turns": 2,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"ratchet": {
+"sum": "b3465a818c",
+"turns": 1,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+-15.2
+]
+},
+"guiro": {
+"sum": "65c26b0d73",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null
+]
+},
+"vibraslap": {
+"sum": "1a00264f7e",
+"turns": 2,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"shaker": {
+"sum": "b011fa82d4",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"cabasa": {
+"sum": "900bdc9fa7",
+"turns": 6,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"maracas": {
+"sum": "9163910875",
+"turns": 5,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+-23.4
+]
+},
+"bongohigh": {
+"sum": "0874b0b01e",
+"turns": 9,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+-54.0,
+-72.1
+]
+},
+"bongolow": {
+"sum": "306886c3ca",
+"turns": 9,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+-67.5,
+-79.9
+]
+},
+"congahigh": {
+"sum": "dd07a964a8",
+"turns": 9,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"congalow": {
+"sum": "f5d5b5d40a",
+"turns": 12,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"congashut": {
+"sum": "679912a497",
+"turns": 2,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"timbalehigh": {
+"sum": "62761f41fb",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"timbalelow": {
+"sum": "c1d8a9ba6b",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"cajon": {
+"sum": "6d3f9ea203",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"clap": {
+"sum": "ce70b7adff",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"whistle": {
+"sum": "ae033c9edf",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+-71.1
+]
+},
+"siren": {
+"sum": "0d7d3051cc",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-67.8,
+-56.7
+]
+},
+"glockenspiel": {
+"sum": "f1ebc33fa4",
+"turns": 0,
+"flagged": [],
+"jump": 1.3,
+"hiss": [
+-110.0,
+-96.9,
+null,
+-110.2,
+-97.4,
+-97.0
+]
+},
+"glockenspielsoftstroke": {
+"sum": "595db03e7c",
+"turns": 0,
+"flagged": [],
+"jump": 1.56,
+"hiss": [
+-76.2,
+-99.7,
+-101.0,
+-94.9,
+-102.7,
+-92.7
+]
+},
+"glockenspielloudstroke": {
+"sum": "01564f28ba",
+"turns": 0,
+"flagged": [],
+"jump": 1.68,
+"hiss": [
+-109.1,
+-91.1,
+-77.5,
+-107.3,
+-91.0,
+-82.2
+]
+},
+"xylophone": {
+"sum": "8487e4e62f",
+"turns": 0,
+"flagged": [],
+"jump": 0.79,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"xylophonehardrubber": {
+"sum": "d830158955",
+"turns": 0,
+"flagged": [],
+"jump": 1.03,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+-97.4,
+-87.5,
+-76.4,
+-40.1,
+-98.8,
+-38.2,
+-53.1,
+-98.6,
+-87.7,
+-38.3,
+-39.7,
+-97.2,
+-88.7,
+-74.5,
+-39.1
+]
+},
+"marimba": {
+"sum": "8bbc4faff9",
+"turns": 0,
+"flagged": [],
+"jump": 1.49,
+"hiss": [
+-120.5,
+null,
+-135.8,
+-138.4,
+null,
+-135.5,
+-123.2,
+null,
+-116.7,
+null
+]
+},
+"marimbasoftstroke": {
+"sum": "b6cbc657ca",
+"turns": 0,
+"flagged": [],
+"jump": 0.89,
+"hiss": [
+-108.1,
+null,
+-105.4,
+-105.2,
+null,
+-103.9,
+-117.5,
+null,
+-103.5,
+null
+]
+},
+"marimbaloudstroke": {
+"sum": "d2b2b07335",
+"turns": 0,
+"flagged": [],
+"jump": 1.68,
+"hiss": [
+-128.3,
+null,
+-137.1,
+-131.6,
+null,
+-144.8,
+-135.3,
+null,
+-133.0,
+null
+]
+},
+"vibraphone": {
+"sum": "929d8b1c06",
+"turns": 0,
+"flagged": [],
+"jump": 1.77,
+"hiss": [
+-103.9,
+-106.7,
+-104.0,
+-96.9,
+-107.1,
+-109.0,
+-104.5,
+-109.3,
+-101.0,
+-104.9,
+-101.7
+]
+},
+"vibraphonesoftstroke": {
+"sum": "8379175549",
+"turns": 0,
+"flagged": [],
+"jump": 1.57,
+"hiss": [
+-79.2,
+-81.7,
+-83.9,
+-88.3,
+-103.1,
+-88.9,
+-92.1,
+-100.6,
+-92.7,
+-89.8,
+-88.5
+]
+},
+"chimes": {
+"sum": "aa38528141",
+"turns": 0,
+"flagged": [],
+"jump": 1.13,
+"hiss": [
+-123.0,
+-115.7,
+-120.4,
+-118.7,
+-119.6,
+-114.7,
+-118.0,
+-122.2,
+-120.7
+]
+},
+"tabor": {
+"sum": "0291e7e67a",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"fieldhigh": {
+"sum": "e359545131",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"marching": {
+"sum": "56eaf6e99b",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"tenorhigh": {
+"sum": "9c82fd0d57",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"brush": {
+"sum": "0934353226",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+-24.3,
+-32.1
+]
+},
+"softsnare": {
+"sum": "e7723d86d5",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"softtomlow": {
+"sum": "6df2b379dc",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+-101.3,
+null,
+null,
+null,
+null,
+-64.6,
+-74.4
+]
+},
+"softtomhigh": {
+"sum": "82b9bcb793",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-96.5,
+null,
+-88.1,
+null,
+null,
+null,
+-66.5,
+-65.4
+]
+},
+"framedrum": {
+"sum": "ed016e7fa6",
+"turns": 2,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-74.4,
+-77.7,
+-93.0,
+-94.3
+]
+},
+"framesmall": {
+"sum": "05f7eecc27",
+"turns": 2,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"frameshut": {
+"sum": "cb899cd2ae",
+"turns": 2,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"bigdrum": {
+"sum": "1759b13db9",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"bassshut": {
+"sum": "71b6fa1c64",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"darbukalow": {
+"sum": "c9ba1cce69",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"darbukahigh": {
+"sum": "2621fef5f0",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null
+]
+},
+"darbukapa": {
+"sum": "08b0b8916e",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null
+]
+},
+"djembe": {
+"sum": "663e3c2478",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"bongoshut": {
+"sum": "897c4229c9",
+"turns": 2,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"cuica": {
+"sum": "6179a329ec",
+"turns": 2,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"ocean": {
+"sum": "f97227c6ef",
+"turns": 1,
+"flagged": [
+[
+null,
+64,
+1,
+0,
+1,
+-0.15,
+5.01,
+2.4,
+[
+"decay"
+],
+false
+]
+],
+"jump": 0.0,
+"hiss": [
+-31.7,
+-22.9
+]
+},
+"splash": {
+"sum": "1fe478fa46",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-59.2,
+-62.9,
+-79.4,
+-67.9,
+-85.1,
+-77.3,
+-77.4,
+-87.8
+]
+},
+"china": {
+"sum": "ea45135d9b",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-99.5,
+-100.0,
+-88.7,
+-89.6,
+-93.6,
+-94.0
+]
+},
+"stack": {
+"sum": "4e0cf0e785",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"stackmid": {
+"sum": "ee30fec354",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"sizzle": {
+"sum": "2a4bffb164",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-68.9,
+-71.3,
+-64.9,
+-62.0,
+-65.0,
+-64.4
+]
+},
+"softcrash": {
+"sum": "314aaf1b48",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-99.4,
+-99.8,
+-102.6,
+-101.9,
+-90.3,
+-91.7
+]
+},
+"brushcrash": {
+"sum": "f8ea502107",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-81.3,
+-81.9,
+-85.4,
+-83.5,
+-85.8,
+-89.3
+]
+},
+"hatsplash": {
+"sum": "eea012ccc7",
+"turns": 3,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-59.8,
+-60.3,
+-56.8,
+-63.1,
+-62.7,
+-62.4
+]
+},
+"cymbalbell": {
+"sum": "78162a470b",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-109.8,
+-116.2,
+-105.4
+]
+},
+"cymbalscrape": {
+"sum": "6a6f9b1a44",
+"turns": 1,
+"flagged": [
+[
+null,
+64,
+0,
+0,
+1,
+0.02,
+6.33,
+-0.61,
+[
+"colour"
+],
+false
+]
+],
+"jump": 0.0,
+"hiss": [
+-68.7,
+-92.1
+]
+},
+"cymbalbow": {
+"sum": "5a5518d040",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-71.3
+]
+},
+"cymbalshut": {
+"sum": "20e91f5227",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null
+]
+},
+"clashshut": {
+"sum": "5f65b3cece",
+"turns": 1,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null
+]
+},
+"tamtambow": {
+"sum": "2ad7f48115",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-82.6
+]
+},
+"tamtamscrape": {
+"sum": "5a5bad5392",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-91.2
+]
+},
+"windgong": {
+"sum": "37f5a7d56a",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-103.8
+]
+},
+"tunedgong": {
+"sum": "5f51cb6800",
+"turns": 0,
+"flagged": [],
+"jump": 1.2,
+"hiss": [
+-98.3,
+-106.2,
+-99.9,
+-98.1,
+-102.8,
+-102.4,
+-106.3,
+-101.5,
+-104.6,
+-102.3,
+-107.0,
+-104.4,
+-103.1
+]
+},
+"thunder": {
+"sum": "b1a6f12292",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-127.2,
+-105.5
+]
+},
+"trianglehigh": {
+"sum": "906dba650e",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-99.9,
+-49.8
+]
+},
+"tambourineedge": {
+"sum": "148e2189fc",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null
+]
+},
+"tambourineshake": {
+"sum": "570e7b0db4",
+"turns": 1,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+-43.9
+]
+},
+"tambourinethumb": {
+"sum": "7a7e4e8103",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+-45.4
+]
+},
+"tambourinebare": {
+"sum": "e6d11b4f26",
+"turns": 10,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"temple1": {
+"sum": "d258489332",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"temple2": {
+"sum": "29e861efbb",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"temple3": {
+"sum": "2b6ad9db9a",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"temple4": {
+"sum": "2d5106af62",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"temple5": {
+"sum": "a0029590a7",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"slit1": {
+"sum": "47a6abf1af",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null
+]
+},
+"slit3": {
+"sum": "e4c66794cc",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null
+]
+},
+"slit5": {
+"sum": "ef5ebba455",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null
+]
+},
+"slit7": {
+"sum": "438c8f431a",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null
+]
+},
+"block1": {
+"sum": "a62704dbf5",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null
+]
+},
+"block2": {
+"sum": "1d9d89caaf",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null
+]
+},
+"block3": {
+"sum": "ac1864000a",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null
+]
+},
+"block4": {
+"sum": "73bf14e725",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null
+]
+},
+"block5": {
+"sum": "5c809b217b",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null
+]
+},
+"stone1": {
+"sum": "672361d660",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null
+]
+},
+"stone2": {
+"sum": "776b00639c",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null
+]
+},
+"stone3": {
+"sum": "23510b41e4",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null
+]
+},
+"stone4": {
+"sum": "e034dc5707",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null
+]
+},
+"stone5": {
+"sum": "55c31be572",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null
+]
+},
+"castanets": {
+"sum": "7f11cf3e1c",
+"turns": 8,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"eggshaker": {
+"sum": "aba002e427",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"eggshakersoft": {
+"sum": "ca737620d9",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"eggshakerfast": {
+"sum": "66cda0312b",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"shakersmall": {
+"sum": "e268fe9c09",
+"turns": 5,
+"flagged": [
+[
+null,
+64,
+0,
+1,
+2,
+0.0,
+3.5,
+-1.81,
+[
+"decay"
+],
+false
+],
+[
+null,
+64,
+0,
+3,
+0,
+-0.01,
+3.28,
+1.15,
+[
+"decay"
+],
+false
+],
+[
+null,
+64,
+1,
+4,
+5,
+0.18,
+2.07,
+1.94,
+[
+"decay"
+],
+false
+]
+],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+-33.3,
+-39.6
+]
+},
+"cabasahit": {
+"sum": "01a9e15626",
+"turns": 1,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null
+]
+},
+"rainstick": {
+"sum": "cdbf4c258f",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-45.6
+]
+},
+"windmachine": {
+"sum": "4e26079d66",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-40.3
+]
+},
+"windchimes": {
+"sum": "b14d22be49",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-86.2
+]
+},
+"sleighlarge": {
+"sum": "dea0518c92",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null
+]
+},
+"slidewhistle": {
+"sum": "ccf4bf8c56",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null
+]
+},
+"fingersnap": {
+"sum": "e8207462bc",
+"turns": 6,
+"flagged": [
+[
+null,
+64,
+0,
+3,
+4,
+-0.54,
+7.01,
+0.47,
+[
+"colour"
+],
+false
+]
+],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"stomp": {
+"sum": "4c37d298ac",
+"turns": 8,
+"flagged": [
+[
+null,
+95,
+0,
+5,
+6,
+0.21,
+6.64,
+-0.1,
+[
+"colour"
+],
+false
+]
+],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"thigh": {
+"sum": "d1de8feb12",
+"turns": 8,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"soloclap": {
+"sum": "aa4b4df98b",
+"turns": 4,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"crotales": {
+"sum": "cfc8cad385",
+"turns": 0,
+"flagged": [],
+"jump": 1.04,
+"hiss": [
+-106.1,
+-104.2,
+-110.0,
+-107.9,
+-105.0,
+-96.3,
+-107.0,
+-101.4,
+-108.0,
+-88.6,
+-97.7,
+-106.9,
+-97.8,
+-108.3,
+-98.6,
+-107.9,
+-110.2,
+-115.6,
+-109.1,
+-110.0,
+-112.9,
+-105.8,
+-108.6,
+-113.7,
+-108.6
+]
+},
+"crotalesbow": {
+"sum": "c9a4a98dee",
+"turns": 0,
+"flagged": [],
+"jump": 2.22,
+"hiss": [
+-84.5,
+-90.2,
+-101.1,
+-86.9,
+-88.2,
+-86.7,
+-96.9,
+-85.6,
+-82.9,
+-90.9,
+-90.8,
+-93.3,
+-90.7
+]
+},
+"vibraphonebow": {
+"sum": "cf38a7ded0",
+"turns": 0,
+"flagged": [],
+"jump": 1.54,
+"hiss": [
+-64.4,
+-88.5,
+-88.5,
+-74.3,
+-82.1,
+-85.8,
+-89.0,
+-75.0,
+-75.8,
+-90.8,
+-82.6,
+-79.3,
+-83.6,
+-77.9
+]
+},
+"vibraphonehard": {
+"sum": "d33851ad83",
+"turns": 0,
+"flagged": [],
+"jump": 1.65,
+"hiss": [
+-115.0,
+-105.7,
+-107.6,
+-112.9,
+-106.9,
+-108.5,
+-106.1,
+-111.6,
+-106.9,
+-112.8,
+-104.4
+]
+},
+"vibraphoneshut": {
+"sum": "8c36d931f9",
+"turns": 0,
+"flagged": [],
+"jump": 0.98,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"marimbasoft": {
+"sum": "1119a3dba9",
+"turns": 0,
+"flagged": [],
+"jump": 1.43,
+"hiss": [
+-105.7,
+-94.1,
+null,
+null,
+null,
+null,
+-106.1,
+-92.9,
+-91.3,
+null,
+null,
+-90.5,
+-91.3,
+null,
+null,
+null,
+-89.6,
+-106.9,
+null,
+null,
+null,
+-71.0,
+-78.0,
+-81.2,
+-75.6,
+-73.4,
+-71.5,
+-75.3,
+-76.6,
+-80.6,
+-74.1,
+-72.2,
+-75.8,
+-77.2,
+-79.8,
+-76.9,
+-73.8,
+-77.1,
+-75.3,
+-80.1,
+-76.6,
+-74.1
+]
+},
+"marimbahard": {
+"sum": "6ff3750abc",
+"turns": 0,
+"flagged": [],
+"jump": 1.22,
+"hiss": [
+-105.9,
+-110.8,
+null,
+null,
+null,
+null,
+-91.9,
+null,
+null,
+null,
+null,
+-100.7,
+-108.8,
+null,
+null,
+null,
+-109.0,
+-112.7,
+null,
+null,
+null
+]
+},
+"marimbadead": {
+"sum": "39e863198c",
+"turns": 0,
+"flagged": [],
+"jump": 0.5,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"xylophonesoft": {
+"sum": "e2b400fe3a",
+"turns": 0,
+"flagged": [],
+"jump": 1.06,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"xylophonemedium": {
+"sum": "186c4cd3ea",
+"turns": 0,
+"flagged": [],
+"jump": 1.18,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"glockenspielbrass": {
+"sum": "05fba4d238",
+"turns": 0,
+"flagged": [],
+"jump": 1.33,
+"hiss": [
+-92.4,
+-101.7,
+-103.1,
+-88.2,
+-88.0,
+-104.3,
+-98.9,
+null,
+-99.6,
+-120.3,
+-100.0,
+-102.2,
+-101.5,
+-98.8
+]
+},
+"handchimes": {
+"sum": "122e15c42e",
+"turns": 0,
+"flagged": [],
+"jump": 1.02,
+"hiss": [
+-143.2,
+-158.6,
+-137.7,
+-135.9,
+-144.8,
+-146.2,
+-135.2,
+-148.2,
+-158.7,
+-147.7,
+-139.0,
+-148.0,
+-142.5,
+-140.0,
+-144.0,
+-142.0,
+-135.4,
+-143.3,
+-138.0
+]
+},
+"balafon": {
+"sum": "5b3f54008f",
+"turns": 0,
+"flagged": [],
+"jump": 1.22,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"steelpan": {
+"sum": "295c9f427d",
+"turns": 0,
+"flagged": [],
+"jump": 1.12,
+"hiss": [
+-108.8,
+-111.8,
+-115.0,
+-115.4,
+null,
+null,
+null,
+null,
+null,
+null,
+-108.1,
+-102.5
+]
+},
+"kalimba": {
+"sum": "dfaeb52529",
+"turns": 0,
+"flagged": [],
+"jump": 1.11,
+"hiss": [
+-107.3,
+null,
+null,
+-128.7,
+null,
+-126.0,
+-130.4,
+-119.8,
+null,
+null,
+null,
+-124.8,
+-129.8,
+null,
+null,
+-124.8,
+-131.2,
+null,
+null,
+-127.9,
+-91.0,
+-129.1,
+null,
+-95.2,
+null
+]
+},
+"glasses": {
+"sum": "b7361a4436",
+"turns": 0,
+"flagged": [],
+"jump": 1.31,
+"hiss": [
+-79.8,
+-74.8,
+-76.5,
+-75.0
+]
+},
+"piano": {
+"sum": "e1ca196671",
+"turns": 0,
+"flagged": [],
+"jump": 1.01,
+"hiss": [
+-102.4,
+-100.3,
+-100.4,
+-99.3,
+-95.1,
+-96.1,
+-98.0,
+-102.5,
+-100.3,
+-97.7,
+-103.5,
+-98.5,
+-100.0,
+-103.2,
+-99.5,
+-99.2,
+-98.5,
+-96.6,
+-98.5,
+-94.9,
+-121.1,
+-106.5,
+-108.5,
+-108.5,
+-108.4,
+-108.0,
+-105.9,
+-107.3,
+-106.6,
+-106.4,
+-108.7,
+-111.0,
+-109.2,
+-111.7,
+-111.0,
+-107.1,
+-107.5,
+-108.7,
+-107.6,
+-109.5,
+-107.1,
+-108.4
+]
+},
+"harp": {
+"sum": "5a88c29c1e",
+"turns": 0,
+"flagged": [],
+"jump": 1.28,
+"hiss": [
+-110.2,
+-102.6,
+null,
+-104.5,
+-110.8,
+-87.4,
+null,
+-108.9,
+-102.5,
+-109.5,
+-100.1,
+-86.1,
+-83.0,
+-97.6,
+-91.2,
+-99.1,
+-106.0,
+-115.1,
+-87.4,
+null,
+-83.5,
+-98.5,
+-96.0
+]
+},
+"trumpet": {
+"sum": "8ca41c8cc1",
+"turns": 0,
+"flagged": [],
+"jump": 2.22,
+"hiss": [
+-58.9,
+-59.4,
+-60.3,
+-53.9,
+-56.6,
+-65.5,
+-60.9,
+-52.6,
+-58.8,
+-58.0,
+-49.1,
+-52.6,
+-53.1,
+-47.7,
+-47.7,
+-50.3,
+-48.6,
+-46.7,
+-51.6,
+-47.7
+]
+},
+"horn": {
+"sum": "e1e354acbe",
+"turns": 0,
+"flagged": [],
+"jump": 3.91,
+"hiss": [
+-65.0,
+-76.1,
+-70.1,
+-71.0,
+-76.1,
+-64.7,
+-78.2,
+-72.3,
+-75.3,
+-70.4,
+-73.6,
+-71.1,
+-76.9,
+-69.3,
+-81.3,
+-78.8,
+-74.6,
+-80.8,
+-74.2
+]
+},
+"trombone": {
+"sum": "9396b34616",
+"turns": 0,
+"flagged": [],
+"jump": 1.36,
+"hiss": [
+-63.5,
+-55.8,
+-54.3,
+-65.6,
+-59.3,
+-51.4,
+-62.5,
+-58.7,
+-63.1,
+-53.0,
+-68.2,
+-73.5,
+-65.1,
+-59.6,
+-68.5,
+-62.6,
+-58.1,
+-64.7,
+-62.1,
+-55.0
+]
+},
+"tuba": {
+"sum": "c867228cd1",
+"turns": 0,
+"flagged": [],
+"jump": 1.13,
+"hiss": [
+-70.2,
+-77.4,
+-88.5,
+-59.6,
+-64.5,
+-68.8,
+-72.0,
+-64.3,
+-66.4,
+-66.1,
+-68.0,
+-67.6,
+-64.0,
+-72.6,
+-88.2,
+-82.7
+]
+},
+"flute": {
+"sum": "d6a006817f",
+"turns": 0,
+"flagged": [],
+"jump": 1.21,
+"hiss": [
+-62.4,
+-48.8,
+-41.2,
+-62.8,
+-58.8,
+-47.2,
+-48.3,
+-64.5,
+-58.4,
+-40.6
+]
+},
+"oboe": {
+"sum": "310b583b8c",
+"turns": 0,
+"flagged": [],
+"jump": 1.81,
+"hiss": [
+-56.0,
+-56.4,
+-56.3,
+-52.0,
+-53.3,
+-60.9,
+-56.9,
+-62.1,
+-51.6
+]
+},
+"clarinet": {
+"sum": "65632fd3ee",
+"turns": 0,
+"flagged": [],
+"jump": 1.36,
+"hiss": [
+-50.8,
+-59.1,
+-49.2,
+-53.2,
+-59.1,
+-56.6,
+-58.1,
+-51.0,
+-70.3,
+-51.1,
+-48.9
+]
+},
+"bassoon": {
+"sum": "77e6b0870f",
+"turns": 0,
+"flagged": [],
+"jump": 1.18,
+"hiss": [
+-67.1,
+-64.6,
+-75.1,
+-61.8,
+-58.5,
+-68.8,
+-55.1,
+-61.4,
+-66.4,
+-54.8,
+-63.4,
+-58.8,
+-52.3
+]
+},
+"saxophone": {
+"sum": "8cbd9284f0",
+"turns": 0,
+"flagged": [],
+"jump": 1.09,
+"hiss": [
+-48.6,
+-47.6,
+-48.2,
+-47.1,
+-49.1,
+-40.5,
+-46.4,
+-50.6,
+-50.8,
+-43.7,
+-46.2,
+-49.9,
+-47.2,
+-50.7,
+-51.5,
+-49.4,
+-48.1,
+-49.7,
+-48.8
+]
+},
+"violins": {
+"sum": "568c0f4124",
+"turns": 0,
+"flagged": [],
+"jump": 1.4,
+"hiss": [
+-44.3,
+-44.9,
+-46.4,
+-40.2,
+-41.8,
+-43.3,
+-43.1,
+-39.5,
+-44.6,
+-44.4,
+-44.0
+]
+},
+"cellos": {
+"sum": "5ce1ae5d15",
+"turns": 0,
+"flagged": [],
+"jump": 1.25,
+"hiss": [
+-50.2,
+-50.4,
+-41.5,
+-51.6,
+-41.6,
+-50.3,
+-41.6,
+-48.8,
+-41.4,
+-43.9,
+-41.2,
+-52.2,
+-42.8
+]
+},
+"contrabass": {
+"sum": "340fa307e0",
+"turns": 0,
+"flagged": [],
+"jump": 1.16,
+"hiss": [
+-58.6,
+-60.8,
+-56.6,
+-55.6,
+-46.6,
+-55.2,
+-56.3,
+-51.0,
+-45.0,
+-58.3,
+-52.4,
+-53.2,
+-56.7,
+-51.0
+]
+},
+"glockenspielhard": {
+"sum": "4ff13d9f28",
+"turns": 0,
+"flagged": [],
+"jump": 1.56,
+"hiss": [
+-106.0,
+-102.5,
+-96.0,
+-89.4,
+-100.4,
+-102.1,
+-96.9,
+null,
+-97.2,
+-103.1,
+-94.0,
+-103.8,
+null,
+-96.0
+]
+},
+"marimbamedium": {
+"sum": "20baed62e3",
+"turns": 0,
+"flagged": [],
+"jump": 1.06,
+"hiss": [
+-109.6,
+-112.2,
+null,
+null,
+null,
+null,
+-114.4,
+-107.2,
+null,
+null,
+null,
+-110.1,
+-106.3,
+null,
+null,
+null,
+-113.7,
+-108.8,
+null,
+null,
+null
+]
+},
+"windgongbow": {
+"sum": "254e99af66",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-67.7
+]
+},
+"brakebow": {
+"sum": "13b531264f",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-54.8
+]
+},
+"brakesoft": {
+"sum": "56c6a41f5b",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null
+]
+},
+"cowbellshut": {
+"sum": "cd5ab1f080",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null
+]
+},
+"kitbuzz": {
+"sum": "8485ee8d3f",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+null,
+null,
+null,
+null
+]
+},
+"bassrub": {
+"sum": "4f8dd07a7a",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-65.8,
+-66.8,
+-66.8
+]
+},
+"organ": {
+"sum": "04f7690d6c",
+"turns": 0,
+"flagged": [],
+"jump": 1.08,
+"hiss": [
+-51.1,
+-51.7,
+-52.9,
+-47.7,
+-43.3,
+-61.5,
+-54.3,
+-57.6,
+-54.5,
+-45.3,
+-45.7,
+-62.1,
+-52.4,
+-55.1,
+-50.6,
+-48.8,
+-57.6,
+-50.2,
+-52.5,
+-49.7,
+-46.2
+]
+},
+"organquiet": {
+"sum": "c738d241e3",
+"turns": 0,
+"flagged": [],
+"jump": 1.63,
+"hiss": [
+-71.3,
+-62.4,
+-54.0,
+-55.5,
+-50.0,
+-47.2,
+-72.1,
+-62.8,
+-57.3,
+-52.6,
+-46.3,
+-52.5,
+-67.0,
+-66.2,
+-54.2,
+-52.7,
+-61.4,
+-75.1,
+-60.8,
+-56.9,
+-52.7
+]
+},
+"harpsichord": {
+"sum": "0f0939b55f",
+"turns": 0,
+"flagged": [],
+"jump": 1.22,
+"hiss": [
+-89.9,
+-90.8,
+-98.7,
+-99.7,
+-108.6,
+-88.1,
+-93.2,
+-88.1,
+-87.3,
+-82.8,
+-112.4,
+-85.9,
+-98.3,
+-87.7,
+-96.4,
+-88.8,
+-98.1,
+-98.9,
+-100.6,
+-90.4,
+-95.3,
+-104.7,
+-106.4,
+-92.2,
+-93.8,
+-100.7,
+-106.6,
+-105.6
+]
+},
+"violas": {
+"sum": "b34d10f996",
+"turns": 0,
+"flagged": [],
+"jump": 1.84,
+"hiss": [
+-49.0,
+-55.9,
+-41.2,
+-63.3,
+-44.7,
+-63.3,
+-55.8,
+-37.9,
+-63.6,
+-53.3,
+-53.9,
+-57.9,
+-51.5,
+-47.2,
+-45.2,
+-41.8,
+-46.7,
+-42.2,
+-45.6,
+-44.6,
+-43.0,
+-44.7,
+-40.0,
+-41.9,
+-49.8,
+-42.9
+]
+},
+"violinspizz": {
+"sum": "6d37cedf9a",
+"turns": 0,
+"flagged": [],
+"jump": 1.5,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"violaspizz": {
+"sum": "4bce48c9ca",
+"turns": 0,
+"flagged": [],
+"jump": 1.3,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null
+]
+},
+"cellospizz": {
+"sum": "864a618724",
+"turns": 0,
+"flagged": [],
+"jump": 1.15,
+"hiss": [
+-88.1,
+-93.0,
+null,
+-128.4,
+-84.6,
+-96.3,
+null,
+-79.8,
+-86.5,
+null,
+null,
+-102.2,
+null,
+-96.0,
+-94.1,
+null,
+-110.8,
+-97.7,
+-99.3,
+null,
+-91.0,
+null,
+null,
+null,
+-94.5,
+-96.7
+]
+},
+"contrabasspizz": {
+"sum": "e743d4996d",
+"turns": 0,
+"flagged": [],
+"jump": 1.35,
+"hiss": [
+-82.7,
+-79.9,
+-66.5,
+null,
+-90.7,
+-80.5,
+-65.6,
+-72.2,
+-80.4,
+null,
+-78.5,
+null,
+-87.6,
+-80.3,
+-102.5,
+-96.1,
+-92.0,
+-82.0,
+-82.9,
+-84.0
+]
+},
+"violinstrem": {
+"sum": "b15b45207e",
+"turns": 0,
+"flagged": [],
+"jump": 1.53,
+"hiss": [
+-50.1,
+-41.0,
+-41.3,
+-42.0,
+-35.5,
+-46.3,
+-39.2,
+-37.7,
+-37.9,
+-42.3,
+-41.5,
+-42.4,
+-41.0,
+-37.5,
+-38.6,
+-40.3,
+-41.8,
+-38.9,
+-34.9,
+-44.9,
+-37.3
+]
+},
+"violastrem": {
+"sum": "d6c3d1ca51",
+"turns": 0,
+"flagged": [],
+"jump": 2.09,
+"hiss": [
+-55.5,
+-56.3,
+-54.2,
+-60.5,
+-51.3,
+-58.7,
+-57.3,
+-55.1,
+-44.7,
+-55.9,
+-63.2,
+-47.8,
+-44.8,
+-47.7,
+-43.4,
+-51.9,
+-42.8,
+-40.7,
+-46.8,
+-48.2,
+-42.0,
+-46.4,
+-45.1,
+-45.5
+]
+},
+"cellostrem": {
+"sum": "f2739eb1e9",
+"turns": 0,
+"flagged": [],
+"jump": 1.83,
+"hiss": [
+-48.6,
+-47.9,
+-41.6,
+-43.7,
+-47.1,
+-41.7,
+-42.0,
+-47.6,
+-52.4,
+-44.4,
+-48.5,
+-44.1,
+-41.6,
+-45.8,
+-39.7,
+-52.4,
+-40.8,
+-49.7,
+-40.1,
+-45.7,
+-40.7,
+-45.9,
+-41.7,
+-51.9,
+-38.8
+]
+},
+"contrabasstrem": {
+"sum": "5613e028f4",
+"turns": 0,
+"flagged": [],
+"jump": 2.33,
+"hiss": [
+-59.2,
+-67.5,
+-66.5,
+-53.3,
+-59.0,
+-60.2,
+-59.5,
+-60.3,
+-52.4,
+-61.4,
+-56.3,
+-51.9,
+-47.7,
+-58.2,
+-57.6,
+-51.1
+]
+},
+"trumpetmute": {
+"sum": "fc524da78a",
+"turns": 0,
+"flagged": [],
+"jump": 1.71,
+"hiss": [
+-50.5,
+-52.2,
+-51.3,
+-46.4,
+-49.6,
+-50.9,
+-54.6,
+-53.1,
+-39.9,
+-38.9,
+-40.2,
+-38.8,
+-38.3,
+-42.3,
+-40.4,
+-38.3
+]
+},
+"hornmute": {
+"sum": "539aa096f3",
+"turns": 0,
+"flagged": [],
+"jump": 1.86,
+"hiss": [
+-62.7,
+-74.3,
+-68.7,
+-65.9,
+-61.1,
+-67.9,
+-67.9,
+-65.7,
+-70.5,
+-58.2,
+-52.9,
+-69.5,
+-60.2,
+-65.6,
+-63.4,
+-56.2
+]
+},
+"piccolo": {
+"sum": "a71fdb6968",
+"turns": 0,
+"flagged": [],
+"jump": 0.97,
+"hiss": [
+-45.0,
+-43.9,
+-37.8,
+-38.8,
+-39.0
+]
+},
+"clarinetbass": {
+"sum": "f99e1b1da6",
+"turns": 0,
+"flagged": [],
+"jump": 1.02,
+"hiss": [
+-40.4,
+-41.5,
+-39.6,
+-42.3,
+-39.7,
+-43.0,
+-41.1,
+-39.4,
+-37.6,
+-39.1,
+-45.6,
+-38.2,
+-43.8,
+-39.8,
+-42.5
+]
+},
+"guitar": {
+"sum": "ac075d4e53",
+"turns": 0,
+"flagged": [],
+"jump": 1.13,
+"hiss": [
+-115.7,
+-135.0,
+-131.4,
+null,
+null,
+-126.3,
+-135.8,
+-134.4,
+null,
+-116.0,
+-130.9,
+-128.2,
+-119.5,
+null,
+-128.1,
+-129.3,
+-129.6,
+null
+]
+},
+"accordion": {
+"sum": "c551540bf1",
+"turns": 0,
+"flagged": [],
+"jump": 1.11,
+"hiss": [
+-38.3,
+-44.0,
+null,
+-37.5,
+-48.0,
+-37.8,
+-44.9,
+null,
+-40.4,
+null,
+-37.2,
+-50.3,
+-36.1,
+-38.6,
+-41.7,
+-41.6,
+null
+]
+},
+"saxophonebaritone": {
+"sum": "b4fd88a167",
+"turns": 0,
+"flagged": [],
+"jump": 1.21,
+"hiss": [
+-64.3,
+-53.2,
+-54.7,
+-58.1,
+-55.3,
+-64.5,
+-62.3,
+-60.4,
+-56.5,
+-51.8,
+-48.5,
+-48.0,
+-51.5,
+-49.6,
+-46.0,
+-53.9,
+-54.9,
+-46.5,
+-53.3,
+-49.9
+]
+},
+"cellosolo": {
+"sum": "d1de763c31",
+"turns": 0,
+"flagged": [],
+"jump": 1.09,
+"hiss": [
+-65.4,
+-52.5,
+-42.8,
+-41.0,
+-50.3,
+-57.3,
+-47.4,
+-46.2,
+-44.1,
+-53.8,
+-58.2,
+-51.0,
+-47.4,
+-50.3,
+-56.3,
+-45.8,
+-43.1,
+-51.5,
+-48.3,
+-41.9,
+-40.3,
+-48.3,
+-52.5,
+-45.2,
+-48.6,
+-47.0,
+-48.0,
+-47.9,
+-46.8,
+-47.6,
+-49.4,
+-47.5,
+-44.6,
+-45.0
+]
+},
+"chinastick": {
+"sum": "2d42e2e2f3",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-70.0,
+-107.5,
+-115.4
+]
+},
+"organrenaissance": {
+"sum": "2c01fbb1fe",
+"turns": 0,
+"flagged": [],
+"jump": 0.59,
+"hiss": [
+-103.2,
+-96.1,
+-74.8,
+-61.6,
+-30.8,
+-103.7,
+-109.2,
+-54.0,
+-57.4,
+-35.3,
+-125.7,
+-112.2,
+-57.5,
+-43.5
+]
+},
+"glockenspielglissup": {
+"sum": "5b5c672e6e",
+"turns": 1,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-147.2,
+-127.2
+]
+},
+"glockenspielglissdown": {
+"sum": "74515feb59",
+"turns": 3,
+"flagged": [
+[
+null,
+64,
+0,
+0,
+1,
+0.01,
+6.51,
+-0.27,
+[
+"colour"
+],
+false
+],
+[
+null,
+64,
+0,
+1,
+2,
+-0.01,
+7.9,
+-0.34,
+[
+"colour"
+],
+false
+],
+[
+null,
+64,
+0,
+2,
+0,
+0.0,
+8.54,
+0.62,
+[
+"colour"
+],
+false
+]
+],
+"jump": 0.0,
+"hiss": [
+-136.2,
+-125.4,
+-139.2
+]
+},
+"celesta": {
+"sum": "30d43ad0ec",
+"turns": 0,
+"flagged": [],
+"jump": 1.05,
+"hiss": [
+-75.0,
+-79.6,
+-76.2,
+-77.4,
+-73.1,
+-72.1,
+-80.3,
+-87.4,
+-89.9,
+-86.6,
+-77.4,
+-78.0,
+-104.8,
+-99.4,
+-83.0,
+-86.4,
+-86.0,
+-82.7,
+-95.9,
+-80.7,
+-76.9,
+-86.8,
+-96.9,
+-85.4,
+-97.7
+]
+},
+"timpanisuperball": {
+"sum": "3cda6e07b4",
+"turns": 0,
+"flagged": [],
+"jump": 0.0,
+"hiss": [
+-83.2
+]
+},
+"xylophonesecond": {
+"sum": "166072f94a",
+"turns": 0,
+"flagged": [],
+"jump": 1.03,
+"hiss": [
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+null,
+-103.1,
+-44.1,
+-69.3,
+-97.8,
+-72.6,
+-76.0,
+-89.6,
+-42.1,
+-71.2,
+-65.2,
+-99.7,
+-81.5,
+-74.4,
+-57.6
+]
+},
+"hornsecond": {
+"sum": "c4dd9409cb",
+"turns": 0,
+"flagged": [],
+"jump": 1.25,
+"hiss": [
+-65.1,
+-68.0,
+-53.4,
+-50.7,
+-68.8,
+-56.1,
+-57.3,
+-56.7,
+-64.9,
+-61.8,
+-51.4,
+-64.0,
+-65.0,
+-54.6,
+-49.2
+]
+},
+"trombonesecond": {
+"sum": "e137ab712b",
+"turns": 0,
+"flagged": [],
+"jump": 1.08,
+"hiss": [
+-53.4,
+-57.8,
+-52.7,
+-55.9,
+-61.0,
+-53.4,
+-58.4,
+-48.5,
+-54.4,
+-53.9,
+-66.2,
+-54.8
+]
+},
+"bassoonsecond": {
+"sum": "62b7995a42",
+"turns": 0,
+"flagged": [],
+"jump": 0.39,
+"hiss": [
+-50.5,
+-53.8,
+-59.6,
+-50.8,
+-51.5,
+-52.2,
+-52.8,
+-58.0,
+-57.9,
+-58.7,
+-41.2,
+-57.9,
+-58.6,
+-64.0
+]
+},
+"saxophonealto": {
+"sum": "0f84cfb1e4",
+"turns": 0,
+"flagged": [],
+"jump": 0.74,
+"hiss": [
+-45.2,
+-52.2,
+-44.4,
+-46.0,
+-48.0,
+-48.5,
+-49.5,
+-46.7,
+-47.4,
+-45.1,
+-41.5,
+-49.4,
+-42.5,
+-41.6,
+-42.2,
+-44.6,
+-49.7,
+-45.5,
+-42.2,
+-43.7
+]
+}
+}

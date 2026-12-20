@@ -96,7 +96,7 @@ const NAMES: Record<string, [string, string]> = {
   // The recordings added in 0.8.0 (`tools/make_sounds.py`)
   organ: ["Organ", "Mallets and keyboards"], organquiet: ["Organ, quiet stops", "Mallets and keyboards"], organrenaissance: ["Organ, Renaissance", "Mallets and keyboards"],
   harpsichord: ["Harpsichord", "Mallets and keyboards"], accordion: ["Accordion", "Mallets and keyboards"],
-  glockenspielhard: ["Glockenspiel, hard mallets", "Mallets and keyboards"], marimbamedium: ["Marimba, medium mallets", "Mallets and keyboards"],
+  glockenspielhard: ["Glockenspiel, plastic mallets", "Mallets and keyboards"], marimbamedium: ["Marimba, medium mallets", "Mallets and keyboards"],
   glockenspielglissup: ["Glockenspiel, glissando up", "Mallets and keyboards"], glockenspielglissdown: ["Glockenspiel, glissando down", "Mallets and keyboards"],
   kitbuzz: ["Kit snare, buzz", "Drum kit"], bassrub: ["Bass drum, rubbed", "Drums"], timpanisuperball: ["Timpani, superball", "Drums"],
   chinastick: ["China cymbal, sticks", "Cymbals and gongs"], windgongbow: ["Wind gong, bowed", "Cymbals and gongs"],
@@ -111,6 +111,12 @@ const NAMES: Record<string, [string, string]> = {
   // Notes once put between other sounds' own, now sounds of their own (one recording session to a sound)
   xylophonesecond: ["Xylophone, second set", "Mallets and keyboards"], hornsecond: ["Horn, second set (loud)", "Brass"],
   trombonesecond: ["Trombone, second set (loud)", "Brass"], bassoonsecond: ["Bassoon, second set (loud)", "Woodwind"],
+  // A library's other strokes, ways or mallets: sounds of their own, so that touch is only how loud (2026-12-21)
+  glockenspielsoftstroke: ["Glockenspiel, soft stroke", "Mallets and keyboards"], glockenspielloudstroke: ["Glockenspiel, loud stroke", "Mallets and keyboards"],
+  marimbasoftstroke: ["Marimba, soft stroke", "Mallets and keyboards"], marimbaloudstroke: ["Marimba, loud stroke", "Mallets and keyboards"],
+  vibraphonesoftstroke: ["Vibraphone, soft stroke", "Mallets and keyboards"], xylophonehardrubber: ["Xylophone, hard rubber mallets", "Mallets and keyboards"],
+  darbukapa: ["Darbuka, pa", "Skins played by hand"], marktreeup: ["Mark tree, upwards", "Metal"],
+  eggshakersoft: ["Egg shaker, soft", "Shaken and scraped"], eggshakerfast: ["Egg shaker, fast", "Shaken and scraped"],
 };
 
 /** The order families are shown in: what a percussionist plays most first. */
