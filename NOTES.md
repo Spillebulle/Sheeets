@@ -19237,3 +19237,63 @@ bars against the bars before as held, so a sign the editor had written out
 (bars 304-307, notes in them) over bars held empty under the sign before was
 said in words. It now holds them against what those bars play
 (`sounding.copied`). LAYOUT 25.
+
+## Instruments played live, and MIDI keyboards (2026-12-20)
+
+What was built (phase I1): an Instruments tab (`routes/Instruments.svelte`, loaded when first opened),
+live voices (`lib/instrument.ts`) on the score's own voice code (`lib/voices.ts`, moved out of
+`player.ts`), one AudioContext for the whole app (`lib/audio.ts`), MIDI in (`lib/midi.ts`),
+controller profiles and MIDI learn (`lib/controllers.ts`), and a read-only reader of a controller's
+USB reports (`lib/hid.ts`).
+
+**Score playback is unchanged, call for call.** `player.trace.test.ts` writes down every node made,
+every value set and every start and stop of a piece played to its end in a fake AudioContext, with
+`Math.random` seeded. The hashes were taken before the voices moved and are the same after, on four
+made pieces (notes, held notes, stand-ins, strokes and chokes, recorded and struck rolls, rate change,
+mute, click) and on five real parts' sounds (a kit, marimba, timpani, a percussion part, vibraphone;
+`SHEEETS_TRACE_SOUNDS=<dir of sounding.sound() JSON>`, kept outside the repository). The one change
+in the graph's surroundings: every `Player` now makes its master chain on the shared context instead of
+a context of its own, and `close()` no longer closes the context.
+
+**A held key on a recording that goes on** (bowed, blown, rolled: violins, crotales and vibraphone
+bowed, the glockenspiel bowed, which is the crotales' bowed recording): the clip plays whole, then
+again and again from a third of the way in (at most 1.2 s), each pass faded into the next over 0.22 s
+of recording, the next pass set going 0.15 s before the last starts to fade (a 30 ms timer). The same
+figures as `stretches()` for a written length. A key let go: struck recordings end `ring` after it
+with their `release`, as a written note does; looped ones fade with `release` and are still extended
+while they fade.
+
+**App open.** Startup bytes (gzip) 306,599 before, 310,652 after (+4.0 KB: the shared voices chunk;
+MIDI, controllers, the catalogue and the tab are in the tab's own chunk, 18.3 KB). The library's first
+heading after a fresh load at 6x CPU, eight rounds interleaved: median 2,173 ms before, 2,044 ms after
+(noise; `app/tools/instruments-shots.mjs --open`). `sounds.json` was already loaded at start before
+this change and still is.
+
+**Latency on the owner's PC** (Edge 159, 96 kHz device): `latencyHint: "interactive"` gives
+`baseLatency` 10 ms and `outputLatency` 56 ms in three of four runs (0 once, before the device
+reported); "balanced" 10 + 40 ms. So the interactive hint does not give the lower figure here, and the
+figure the browser reports is mostly the device's. Not changed yet: what a key to its sound measures
+needs a microphone or a loopback; the tab shows the browser's figures and the time from a MIDI
+message's stamp to its handling.
+
+**The Komplete Kontrol M32, on the owner's PC without Native Instruments' software** (Edge, Web MIDI,
+three captures, `D:\sheeets-scratch\instruments\m32-live3.jsonl`): one port each way, "KOMPLETE
+KONTROL M32 MIDI" by "Native Instruments", version 0.69. It answers the identity request: `F0 7E 7F 06
+02 00 21 09 60 18 20 00 05 04 00 00 F7` (maker 00 21 09; the family bytes 60 18 are its USB product
+0x1860; model 0x20; version 5.4.0.0). Knobs 1-8 are controllers 14-21 on channel 1, absolute 0-127;
+touching a knob sends nothing; the modulation strip is controller 1; the pitch strip is pitch bend and
+springs back to the middle; note offs carry a release velocity; Shift with Octave down sends every key
+at 127. **No button sends anything over MIDI**: octave, preset, transport, undo, quantize, ideas,
+scale, arp and the 4-D encoder; the octave buttons only move the keys' note numbers. Those, the lights
+and the screen are on its HID interface (USB interface 2), which Edge and WebView2 both offer
+(`navigator.hid`); what its reports hold is worked out on its own branch (m32-hid); the monitor's
+"Read the keyboard's buttons" only shows reports, sending nothing.
+
+**WebView2 (the desktop app).** Web MIDI is there and the page is a secure context
+(`http://tauri.localhost`). Without a permission handler both MIDI permissions were "prompt"; with
+`Builder::on_permission_request` allowing `PermissionKind::Midi` on the app's own host, a debug build
+listed the M32 and granted system exclusive with no question. WebView2 asks for MIDI as one kind (its
+system exclusive one); the handler allows nothing else.
+
+What is not known yet: the tablet (Android WebView's MIDI over USB-C, its output latency), the M32's
+HID reports, and a sustain pedal on the M32 (none was plugged in).

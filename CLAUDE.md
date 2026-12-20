@@ -1033,6 +1033,23 @@ of a drum-kit part: `docs/formats.md`. Local only; not deployed.
   yet. A bar being written into is drawn narrow, which makes the second tap
   fiddly; zoom or the letter keys get round it.
 
+## Instruments and MIDI keyboards, from 2026-12-20
+
+The Instruments tab (`routes/Instruments.svelte`, loaded when first opened) plays every recording
+live. Read `NOTES.md`, "Instruments played live, and MIDI keyboards", before changing any of it.
+
+- **Score playback and live playing share one voice code** (`lib/voices.ts`) and one AudioContext
+  (`lib/audio.ts`). `player.trace.test.ts` holds score playback to what it was, call for call; a
+  change to `voices.ts` that moves its hashes changes what the owner hears on the stand, and must be
+  meant.
+- `lib/midi.ts` is the only place that talks to MIDI (a `Source`: Web MIDI today); `lib/controllers.ts`
+  binds roles, never devices, and says per profile where its figures come from. A profile's figure is
+  "read off the owner's keyboard" only when it was (the M32's knobs, 14-21, and its identity reply).
+- Windows lets one program hold a MIDI port: a script that opens the M32's port while another is
+  reading it gets nothing. `app/tools/instruments-shots.mjs` never opens it.
+- Nothing is sent to a controller's HID interface; `lib/hid.ts` only reads, and is a hook for the
+  M32's HID driver (buttons, encoder, lights, screen), which is built on its own branch.
+
 ## Icons, one meaning each
 
 Lucide only, in `app/src/lib/icons.ts`, which is the table; `icons.test.ts`
