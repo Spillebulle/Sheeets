@@ -419,3 +419,121 @@ def test_a_triangle_nothing_else_confirms_is_a_doubt_that_names_it():
     assert doubt["kind"] == noteheads.UNSURE and "triangle" in doubt["detail"]
     assert "neither" not in doubt["detail"]
     assert doubt["suggestions"] == ["inverted triangle at B4@0, B4@1"]
+
+
+# ------------------------------------------------------------ triangles point up, diamonds
+
+
+def _up(page, x, y, hollow=False):
+    """A triangle point up in the head's box; `hollow`: its outline only."""
+    x1, y1, x2, y2 = _box(x, y)
+    yy, xx = np.mgrid[0:page.shape[0], 0:page.shape[1]]
+    t = (yy - y1) / (y2 - y1)
+    inside = (t >= 0) & (t <= 1) & (abs(xx - x) <= t * (x2 - x1) / 2)
+    if hollow:
+        inside &= ~((t >= 0.3) & (t <= 0.82) & (abs(xx - x) <= t * (x2 - x1) / 2 - 4))
+    page[inside] = 0
+
+
+def _diamond(page, x, y, hollow=True):
+    yy, xx = np.mgrid[0:page.shape[0], 0:page.shape[1]]
+    away = abs(xx - x) / (W / 2) + abs(yy - y) / (H / 2)
+    page[(away <= 1.0) & ((away >= 0.7) | (not hollow))] = 0
+
+
+def test_a_triangle_point_up_is_white_beside_its_point_and_inked_at_its_base():
+    """Measured on a drawn part's 57 triangles point up: beside the point no
+    ink at all, the base's corners 0.60 to 0.82; a hollow diamond is 0.07
+    beside the point with no base, a cross 0.23, ordinary heads 0.28 and
+    more.  The triangle point down keeps its own rule in `shape`."""
+    page = _page()
+    _up(page, 100, 75)
+    _up(page, 200, 87, hollow=True)
+    _round(page, 300, 75)
+    _cross(page, 400, 87)
+    _diamond(page, 500, 75)
+    _down(page, 560, 87)
+    assert noteheads.triangle(page, _box(100, 75)) == (noteheads.TRIANGLE_UP, noteheads.FILLED)
+    assert noteheads.shape(page, _box(100, 75), "eighth") == noteheads.TRIANGLE_UP
+    assert noteheads.triangle(page, _box(200, 87)) == (noteheads.TRIANGLE_UP, noteheads.HOLLOW)
+    for x, y in ((300, 75), (400, 87), (500, 75)):
+        assert noteheads.triangle(page, _box(x, y)) is None, (x, y)
+    assert noteheads.triangle(page, _box(560, 87)) == (noteheads.TRIANGLE, noteheads.FILLED)
+    assert noteheads.shape(page, _box(560, 87), "eighth") == noteheads.TRIANGLE
+
+
+def test_a_hollow_head_is_judged_only_for_a_diamond_or_a_triangle():
+    page = _page()
+    _up(page, 100, 87, hollow=True)
+    _diamond(page, 200, 87)
+    _round(page, 300, 87, hollow=True)
+    assert noteheads.hollow_shape(page, _box(100, 87)) == noteheads.TRIANGLE_UP
+    assert noteheads.hollow_shape(page, _box(200, 87)) == noteheads.DIAMOND
+    assert noteheads.hollow_shape(page, _box(300, 87)) is None
+
+
+# Triangle (the instrument) on the middle line, B4 (pos 4), twice a bar.
+_UP_BAR = [(60, 4, "u"), (110, 5, "o"), (160, 4, "u"), (210, 5, "o")]
+
+
+def _up_page(bars, hollow=False, draw=None):
+    page = _page(width=120 + 260 * len(bars), height=200)
+    for b, bar in enumerate(bars):
+        for x, pos, what in bar:
+            y = 150 - pos * GAP / 2
+            if what == "o":
+                _round(page, x + 260 * b, y)
+            else:
+                (draw or (lambda p, x, y: _up(p, x, y, hollow=hollow)))(page, x + 260 * b, y)
+    return page
+
+
+def test_triangles_point_up_the_page_shows_again_and_again_are_written_with_a_second_engine():
+    """The second engine has no class for a triangle point up, so it cannot be
+    the witness: the page's own repetition is, as for crosses with no second
+    engine.  Two on a line stay a doubt that names and offers the shape."""
+    bars = [_UP_BAR, _UP_BAR]
+    tree = _score(_tambourine_bar(), _tambourine_bar())
+    found = noteheads.as_printed(tree, _spans(2), {1: _reading(*_tokens(bars))},
+                                 {1: _up_page(bars)}, _score(_tambourine_bar(), _tambourine_bar()))
+    assert _heads(tree) == ["triangle", "normal", "triangle", "normal"] * 2
+    assert all(d["kind"] == noteheads.WRITTEN for d in found)
+    assert "point up" in found[0]["detail"]
+    one = _score(_tambourine_bar())
+    (doubt,) = noteheads.as_printed(one, _spans(1), {1: _reading(*_tokens(bars[:1]))},
+                                    {1: _up_page(bars[:1])}, None)
+    assert _heads(one) == ["normal"] * 4
+    assert doubt["kind"] == noteheads.UNSURE and doubt["suggestions"] == ["triangle at B4@0, B4@1"]
+
+
+def _half_bar(heads=("", "")):
+    return "".join(_drum("B", 4, h or None, duration=8, value="half") for h in heads)
+
+
+def _half_tokens(bars):
+    return [[_token(x + 260 * b, pos, value="half") for x, pos, _what in bar]
+            for b, bar in enumerate(bars)]
+
+
+def test_hollow_triangles_and_diamonds_on_half_notes_are_read():
+    """The drawn part's hollow triangles and diamonds were half notes, and a
+    hollow head was never looked at.  A hollow diamond's witness is as a
+    cross's: with a second engine that read none there, a doubt."""
+    bars = [[(60, 4, "u"), (160, 4, "u")]] * 2
+    tree = _score(_half_bar(), _half_bar())
+    noteheads.as_printed(tree, _spans(2), {1: _reading(*_half_tokens(bars))},
+                         {1: _up_page(bars, hollow=True)}, None)
+    assert _heads(tree) == ["triangle"] * 4
+    page = _up_page(bars, draw=_diamond)
+    alone = _score(_half_bar(), _half_bar())
+    noteheads.as_printed(alone, _spans(2), {1: _reading(*_half_tokens(bars))}, {1: page}, None)
+    assert _heads(alone) == ["diamond"] * 4
+    denied = _score(_half_bar(), _half_bar())
+    found = noteheads.as_printed(denied, _spans(2), {1: _reading(*_half_tokens(bars))},
+                                 {1: page}, _score(_half_bar(), _half_bar()))
+    assert _heads(denied) == ["normal"] * 4
+    assert {d["kind"] for d in found} == {noteheads.UNSURE}
+    agreed = _score(_half_bar(), _half_bar())
+    noteheads.as_printed(agreed, _spans(2), {1: _reading(*_half_tokens(bars))}, {1: page},
+                         _score(_half_bar(("diamond", "")), _half_bar()))
+    assert _heads(agreed) == ["diamond"] * 4

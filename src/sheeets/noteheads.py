@@ -426,7 +426,7 @@ def _picture(image) -> np.ndarray:
 def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
                images: Mapping[int, object], other: ET.ElementTree | None = None
                ) -> list[dict]:
-    """Write each cross or triangle the page prints that a second witness confirms, and
+    """Write each cross, triangle or diamond the page prints that a second witness confirms, and
     list what else the page shows that the file does not.  Changes `tree`
     (the `<notehead>` of a note, nothing else); returns each bar as the
     fields of a doubt.  `readings` are the pages' readings with boxes
@@ -465,6 +465,13 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
     of "neither ordinary nor a cross", and its thin crosses, read as crosses
     now, gave 295 crosses written (every one looked at in a sample of 64
     was a cross).
+
+    A triangle point up (`TRIANGLE_UP`, black or hollow) and a hollow
+    diamond (`DIAMOND`) are treated as a cross is, with one difference: the
+    second engine has no class for a triangle point up, so the original
+    showing `REPEATED` of them on that line of a percussion staff is its
+    witness whether or not a second engine read the page.  A hollow head is
+    judged only for those two shapes (`hollow_shape`).
     """
     from . import notes as notes_mod
     from . import witness
