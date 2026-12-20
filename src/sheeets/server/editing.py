@@ -268,35 +268,80 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
                 "version": version}
 
     @app.get("/api/pieces/{piece_id}/versions")
-    def versions(piece_id: str, device: auth.Device = Depends(require_device)):
-        """Every version of a piece, oldest first: how each was made, from
-        which, and how many of its doubts are still open."""
+    def versions(piece_id: str, limit: int | None = None, before: str | None = None,
+                 device: auth.Device = Depends(require_device)):
+        """The versions of a piece: how each was made, from which, and how
+        many of its doubts are still open.
+
+        Asked bare, every one, oldest first, as a list: what the apps before
+        2026-12-20 ask, and still answered so.  It reads every version's
+        doubts, so it grows with the piece: 4.3 s and 42 kB for a piece of
+        238 versions on the server (2026-12-20).
+
+        With `limit`, a page, newest first: `{"versions", "next", "total",
+        "current"}`.  `next` is the `before` that asks for the page after
+        (null at the end), `current` the current version's row (null while
+        unread) whatever page it is on; `limit=0` gives that alone.  Only the
+        rows sent are read."""
         piece = piece_row(device, piece_id)
+        current_id = piece["current_version_id"]
+        if limit is not None and not 0 <= limit <= 200:
+            raise HTTPException(422, "A page holds 0 to 200 versions.")
         with store.db(write=False) as db:
-            rows = db.execute("SELECT * FROM versions WHERE piece_id = ? ORDER BY created",
-                              (piece_id,)).fetchall()
-            read = {r[0] for r in db.execute(
-                "SELECT version_id FROM jobs WHERE piece_id = ? AND version_id IS NOT NULL",
-                (piece_id,))}
-            answered = {}
-            for r in db.execute(
-                    "SELECT r.version_id, COUNT(*) FROM doubt_reviews r JOIN versions v ON "
-                    "v.id = r.version_id WHERE v.piece_id = ? AND r.state != 'open' "
-                    "GROUP BY r.version_id", (piece_id,)):
-                answered[r[0]] = r[1]
-        out = []
-        for row in rows:
+            nxt = None
+            if limit is None:
+                rows = db.execute("SELECT * FROM versions WHERE piece_id = ? ORDER BY created, id",
+                                  (piece_id,)).fetchall()
+            else:
+                after = ()
+                where = "piece_id = ?"
+                if before:
+                    at = db.execute("SELECT created, id FROM versions WHERE id = ? AND piece_id = ?",
+                                    (before, piece_id)).fetchone()
+                    if at is None:
+                        raise HTTPException(404, "There is no such version of this piece.")
+                    where += " AND (created < ? OR (created = ? AND id < ?))"
+                    after = (at["created"], at["created"], at["id"])
+                rows = db.execute(f"SELECT * FROM versions WHERE {where} "
+                                  "ORDER BY created DESC, id DESC LIMIT ?",
+                                  (piece_id, *after, limit + 1)).fetchall() if limit else []
+                if len(rows) > limit:
+                    rows = rows[:limit]
+                    nxt = rows[-1]["id"]
+                total = db.execute("SELECT COUNT(*) FROM versions WHERE piece_id = ?",
+                                   (piece_id,)).fetchone()[0]
+                now = None
+                if current_id:
+                    now = next((r for r in rows if r["id"] == current_id), None) or db.execute(
+                        "SELECT * FROM versions WHERE id = ?", (current_id,)).fetchone()
+            ids = [r["id"] for r in rows] + ([now["id"]] if limit is not None and now else [])
+            marks = ",".join("?" * len(ids))
+            read, answered = set(), {}
+            if ids:
+                read = {r[0] for r in db.execute(
+                    f"SELECT version_id FROM jobs WHERE version_id IN ({marks})", ids)}
+                for r in db.execute(
+                        f"SELECT version_id, COUNT(*) FROM doubt_reviews WHERE version_id IN ({marks}) "
+                        "AND state != 'open' GROUP BY version_id", ids):
+                    answered[r[0]] = r[1]
+
+        def described(row) -> dict:
             provenance = json.loads(row["provenance_json"])
             kind, what = how_made(provenance, row["id"] in read)
             try:
                 doubts = len(report_of(row).get("doubts", []))
             except (OSError, ValueError):
                 doubts = 0
-            out.append({"id": row["id"], "created": row["created"], "parent_id": row["parent_id"],
-                        "kind": kind, "what": what, "doubts": doubts,
-                        "doubts_open": max(0, doubts - answered.get(row["id"], 0)),
-                        "current": row["id"] == piece["current_version_id"]})
-        return out
+            return {"id": row["id"], "created": row["created"], "parent_id": row["parent_id"],
+                    "kind": kind, "what": what, "doubts": doubts,
+                    "doubts_open": max(0, doubts - answered.get(row["id"], 0)),
+                    "current": row["id"] == current_id}
+
+        out = [described(row) for row in rows]
+        if limit is None:
+            return out
+        return {"versions": out, "next": nxt, "total": total,
+                "current": next((d for d in out if d["current"]), None) or (described(now) if now else None)}
 
     # ------------------------------------------------------------- editor
 

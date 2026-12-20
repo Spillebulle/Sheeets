@@ -69,6 +69,30 @@ def test_the_versions_of_a_piece_say_how_each_was_made_and_which_is_current(read
     assert [(v["doubts"], v["doubts_open"]) for v in listed] == [(2, 2), (2, 1)]
 
 
+def test_the_versions_come_a_page_at_a_time_newest_first_with_the_current_one_beside(read):
+    """The library asked for every version, with its doubts read, each time a
+    piece was unfolded: 4.3 s and 42 kB for a piece of 238 versions on the
+    server (2026-12-20).  A page reads only its own rows."""
+    client, piece, first = read
+    second = client.post(f"/api/versions/{first}/edits", json={"ops": [MOVE]}).json()["version"]
+    third = client.post(f"/api/versions/{second}/edits", json={"ops": [SHORT]}).json()["version"]
+    client.put(f"/api/pieces/{piece}", json={"current_version_id": first})
+    page = client.get(f"/api/pieces/{piece}/versions?limit=2").json()
+    assert [v["id"] for v in page["versions"]] == [third, second]
+    assert page["total"] == 3 and page["next"] == second
+    # the current one is said even where it is on a later page
+    assert page["current"]["id"] == first and page["current"]["current"]
+    assert page["current"]["doubts"] == 2
+    rest = client.get(f"/api/pieces/{piece}/versions?limit=2&before={page['next']}").json()
+    assert [v["id"] for v in rest["versions"]] == [first] and rest["next"] is None
+    alone = client.get(f"/api/pieces/{piece}/versions?limit=0").json()
+    assert alone["versions"] == [] and alone["current"]["id"] == first and alone["total"] == 3
+    # asked bare, the whole list as before, for the apps that ask so
+    assert [v["id"] for v in client.get(f"/api/pieces/{piece}/versions").json()] == [first, second, third]
+    assert client.get(f"/api/pieces/{piece}/versions?limit=2&before=nope").status_code == 404
+    assert client.get(f"/api/pieces/{piece}/versions?limit=500").status_code == 422
+
+
 def test_an_earlier_version_can_be_made_the_current_one_again(read):
     client, piece, first = read
     client.post(f"/api/versions/{first}/edits", json={"ops": [MOVE]})
