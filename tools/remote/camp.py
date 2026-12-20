@@ -54,7 +54,9 @@ COPISTERIA_LOGGED = """#!/bin/sh
 # Copisteria, with each call written down: a run whose engine readings all
 # came from the cache made none, and one that made some says on what device.
 echo "$(date +%s) ${COPISTERIA_DEVICE:-cpu} $*" >> "${CAMP_CALLS:-/camp/logs/copisteria-calls.log}"
-unset OMP_THREAD_LIMIT     # set to 1 for tesseract's sake, not for torch on a processor
+unset OMP_THREAD_LIMIT     # set to 1 for tesseract's sake, not for torch
+# on a processor, four threads a page: twelve pieces at once on pancake's 28
+[ "${COPISTERIA_DEVICE:-cpu}" = cuda ] || export OMP_NUM_THREADS="${CAMP_TORCH_THREADS:-4}"
 exec copisteria "$@"
 """
 
@@ -64,11 +66,12 @@ def say(msg: str) -> None:
 
 
 # Where each group of pieces is read.  Their engine readings are all in the
-# cache (read on the PC's RTX 3080), except the server set's, which needs
-# Copisteria afresh and so goes to the card.  A tag's runs, scores and meta
+# cache (read on the PC's RTX 3080), except the server set's, whose cache g0
+# made on pancake's processors (twelve pieces at a time beat fridge's five
+# cores, card or not).  A tag's runs, scores and meta
 # live on the host that read the group; compare runs there.
 HOME = {"drawn": "pancake", "scans": "pancake", "rclean": "pancake", "owner": "fridge", "rscan": "fridge",
-        "server": "fridge", "server-scans": "fridge"}
+        "server": "pancake", "server-scans": "pancake"}
 PARALLEL = {"fridge": 4, "pancake": 12}
 
 
@@ -199,8 +202,16 @@ def upload_set(local: Path, name: str, host: str, ids: list[str] | None = None) 
             work = local / "work" / pid
             if work.exists():
                 data = tar_dir(work, local / "work")
-                d.exec(NAME, ["rm", "-rf", f"{dest}/work/{pid}"])
-                d.put(NAME, f"{dest}/work", data)
+                for attempt in range(4):        # Portainer drops a long upload now and then (WinError 10053)
+                    try:
+                        d.exec(NAME, ["rm", "-rf", f"{dest}/work/{pid}"])
+                        d.put(NAME, f"{dest}/work", data)
+                        break
+                    except Exception as exc:  # noqa: BLE001
+                        say(f"{pid}: {exc!r}, again")
+                        time.sleep(20)
+                else:
+                    raise SystemExit(f"{pid} would not upload")
                 sent += len(data)
             d.exec(NAME, ["sh", "-c", f"echo {pid} >> {dest}/.uploaded"])
         say(f"{host}: set {name} uploaded ({sent / 1e9:.2f} GB of work this time)")
@@ -261,7 +272,8 @@ def npm(worktree: Path, test: bool, host: str = "fridge") -> str:
     """The web app built (and its tests run) on fridge, which has AVX2, in a
     throwaway node container on the campaign volume; the build is fetched
     back into the worktree's src/sheeets/server/web."""
-    name, data = snapshot(worktree, ["app", "tools", "src", "pyproject.toml"])
+    name, data = snapshot(worktree, ["app", "tools", "src", "tests", "pyproject.toml", "README.md", "CHANGELOG.md",
+                                     "Cargo.toml", "Cargo.lock"])
     where = f"/camp/build/{name}"
     with Docker(host) as d:
         d.exec(NAME, ["sh", "-c", f"rm -rf {where} && mkdir -p {where}"])
@@ -294,6 +306,7 @@ def npm(worktree: Path, test: bool, host: str = "fridge") -> str:
                 say(f"built web app fetched into {target / 'web'}")
         finally:
             d.call("DELETE", f"/containers/{cid}", params={"force": 1})
+            d.exec(NAME, ["rm", "-rf", where])         # node_modules is ~0.5 GB a build; the npm cache stays
     return name
 
 

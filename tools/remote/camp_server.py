@@ -77,10 +77,18 @@ def log(msg: str) -> None:
 
 
 def meta_update(tag: str, **kw) -> None:
+    """Under a lock: two jobs of one tag (one per group set) write it."""
+    import fcntl
+
     path = CAMP / "runs" / tag / "meta.json"
-    meta = json.loads(path.read_text()) if path.exists() else {}
-    meta.update(kw)
-    path.write_text(json.dumps(meta, indent=1))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_suffix(".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        meta = json.loads(path.read_text()) if path.exists() else {}
+        meta.update(kw)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(meta, indent=1))
+        tmp.replace(path)
 
 
 def device() -> str:
