@@ -760,6 +760,8 @@ def multi_rests(
 
         def side(found: list, under: bool):
             for box in found:
+                if under and abs(box[0] + box[2] / 2 - (x0 + x1) / 2) > space + 0.1 * (x1 - x0):
+                    continue        # under the staff a count is centred on its rest
                 if under and not _alone(image, box):
                     return None, box    # "(87-88)", the bars a rest stands for, under it
                 text = count_digits(image, box, pad, under)

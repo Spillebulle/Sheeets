@@ -132,10 +132,14 @@ def count_over(gray, box: Sequence[float], top: float, space: float,
 
     cx = (box[0] + box[2]) / 2
     reach = 2.0 * space + 0.1 * (box[2] - box[0])
+    # Under the staff a tuplet's 3 stands two spaces off a rest's middle (a
+    # raster of the owner's backup); the counts printed there are centred
+    # on the sign within half a space.
+    reach_under = 1.0 * space + 0.1 * (box[2] - box[0])
 
     def side(near: list, under: bool):
         for found in near[:2]:
-            if abs(found[0] + found[2] / 2 - cx) > reach:
+            if abs(found[0] + found[2] / 2 - cx) > (reach_under if under else reach):
                 continue
             beside = [o for o in near if o is not found
                       and min(abs(o[0] - (found[0] + found[2])), abs(found[0] - (o[0] + o[2]))) < space
