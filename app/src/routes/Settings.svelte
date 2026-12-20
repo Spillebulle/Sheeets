@@ -5,6 +5,7 @@
   import { external } from "../lib/external";
   import UpdateNotice from "../components/UpdateNotice.svelte";
   import Measure from "../components/settings/Measure.svelte";
+  import Keyboard from "../components/settings/Keyboard.svelte";
   import { check, setLook, update } from "../lib/updater.svelte";
   import sounds from "../lib/sounds.json";
   import { __version__ } from "../lib/version";
@@ -207,6 +208,11 @@
   </div>
 </section>
 {/if}
+
+<section id="keyboard">
+  <div class="eyebrow">Keyboard</div>
+  <Keyboard />
+</section>
 
 <section id="performance">
   <div class="eyebrow">Performance</div>

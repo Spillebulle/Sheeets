@@ -45,6 +45,9 @@ serde = { version = "1", features = ["derive"] }
 # rustls, so that the packages depend on no OpenSSL. Android fetches in Kotlin.
 [target.'cfg(not(target_os = "android"))'.dependencies]
 sha2 = "0.11"
+# A controller's own USB interface (the M32's buttons, lights and screen),
+# where the WebView offers no WebHID chooser: `src/hid.rs`.
+hidapi = { version = "2.6", default-features = false, features = ["windows-native", "linux-static-hidraw"] }
 
 [target.'cfg(windows)'.dependencies]
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "native-tls"] }

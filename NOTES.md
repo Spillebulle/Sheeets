@@ -19387,3 +19387,104 @@ system exclusive one); the handler allows nothing else.
 
 What is not known yet: the tablet (Android WebView's MIDI over USB-C, its output latency), the M32's
 HID reports, and a sustain pedal on the M32 (none was plugged in).
+
+## The M32 over USB, without Native Instruments' software (2026-12-20)
+
+The owner's Komplete Kontrol M32 (USB 17CC:1860) is three interfaces: MI_00
+class MIDI (keys, strips, knobs as CC 14-21: the `instruments` branch), MI_02
+a vendor-defined HID collection (usage page 0xFF01: buttons, encoder, lights,
+screen), MI_03 the firmware updater (DFU, never opened). Over MIDI no button
+and not the encoder sends anything. Over HID they do, with nothing installed.
+
+**Where the protocol comes from.** Nothing documents it. Two open projects
+drive the A-series (A25 17cc:1730, A49 1740, A61 1750), the M32's siblings,
+from Linux: komplementary-kontrol (github.com/hugovangalen/komplementary-kontrol)
+and kontrol-rs (github.com/UncleAndy/kontrol-rs, `doc/Captured_Codes.md`,
+`doc/kontrol_usb_re.cpp`, `src/screen.rs`). m32duino (github.com/fedepaj/m32duino)
+is custom firmware for the M32 (STM32F103, SSD1306 128x32, 21 LEDs on one
+driver chip) and says nothing about the stock HID reports; it confirms the
+screen and the light count. rebellion and the reaKontrol family go through
+NI's NIHIA and do not apply.
+
+**The descriptor, read off the keyboard** (431 bytes, nothing sent): input
+0x01 = 40 one-bit buttons, 8 x u16 knobs 0..999, a u16 0..4095, 2 x 4 bits,
+6 x u16, a byte (38 bytes with the id); input 0x40 = 15 x u16; output 0x80 =
+21 bytes 0..127 (the lights); output 0xA0 = 2 bytes (mode); output 0xE0 =
+4 x u16 + 256 bytes (screen); output 0xF4 = 1 + 31 bytes and features 0xD0,
+0xD8, 0xD9, 0xF8: not used, not probed.
+
+**Measured on the owner's M32** (read-only capture, `hidapi` on Windows,
+151 reports in two minutes, no init sent):
+
+- Report 0x01 comes on every change, with nothing sent first. The first
+  capture window was empty only because nobody pressed anything yet.
+- Every button sits on the A-series bit (bit = byte*8 + bit of the 5-byte
+  field): shift 0, scale 1, arp 2, undo 3, quantize 4, ideas 5, loop 6,
+  metro 7, tempo 8, play 9, rec 10, stop 11, preset up 12, preset down 13,
+  browser 16, plug-in 17, track 18, octave - 19, octave + 20, encoder up 21,
+  right 22, left 23, down 24, knob touch 1-8 = 25-32, encoder push 33. Bits
+  14 and 15 (the A49's page buttons) do not exist on the M32.
+- The encoder's turn is a counter 0..15 in byte 24 (with the id), one per
+  detent, wrapping; a fast turn still steps one at a time (20 reports for a
+  20-detent spin, 10-50 ms apart).
+- The last byte is the lowest key's note: 0x35 (F3), 0x29 after Octave -.
+- In MIDI mode a knob's turn and both strips are not in the report (they
+  are MIDI); a knob's touch is. kontrol-rs saw the knobs count in bytes 6..21
+  (8 per detent, wrapping at 1000) once the host takes the screen.
+
+A slice of that capture is a test (`app/src/lib/hid/m32-capture.txt`).
+
+**Lights, sent and seen** (2026-12-20, the owner watching): report 0x80 with
+21 bytes, one per light in button order (komplementary-kontrol's layout).
+Every light lit, and the owner said every step looked as described (0x7c on,
+0x7e brighter, 0x10 dim, 0x7f full; how far apart 0x7c and 0x7e look was
+not asked separately); lit one
+at a time in index order they came on as shift, scale, arp, undo, quantize,
+ideas, loop, metro, tempo, play, rec, stop, preset up, preset down, (14 and
+15 skipped: no such buttons), browser, plug-in, track, octave -, octave +,
+none missing. On Windows hidapi pads every write to the longest output
+report (265 bytes); the keyboard takes it.
+
+**What the driver lights** (`app/src/lib/hid/driver.ts`, `levelsFor`): a
+button with a role dim (0x10), one whose state is on bright (0x7e: play while
+playing, rec while recording, loop, metro, octave +/- while the keys are
+shifted that way), Undo and Redo dark when there is nothing to undo or redo,
+an unbound button dark, Shift bright while held, and the shifted layer shown
+while it is.
+
+**The screen, sent and seen** (2026-12-20, the owner watching): `a0 07 00`
+(MIDI mode) then `a0 03 04` (the host draws), then two 0xE0 reports per frame
+(`e0 00 00 <page 0|2> 00 80 00 02 00` + 256 bytes, kontrol-rs's format; the
+descriptor's 4 x u16 + 256). As on the A49 the panel is inverted (a clear bit
+is lit): sent that way it showed white on black, the right way up (a square
+drawn top-left was top-left), both test pictures clean, a pixel-drawn play
+triangle and record dot as drawn. `a0 07 00` afterwards gave the keyboard its
+own screen back ("Template 1 / MIDI Mode", with its palette icon). On Windows
+one 265-byte write takes about 0.25 s, so a frame is about half a second:
+the driver draws only the latest text and never the same frame twice.
+
+The keyboard's own screen is a bold first line beside an icon over a plain
+second line, and the owner found our double-size letters too big ("a really
+comfortable reading size" is the keyboard's). So `screen.ts` `page` draws a
+15-px icon, a bold line (the 5x7 font, rows doubled, columns 2-1-2-1-2: 8 x
+14 px, 12 characters beside the icon) and a plain 5x7 line at row 22. The
+icons are the app's own Lucide icons, drawn once at 15 px by
+`tools/m32-icons.mjs` into `icons.gen.ts` (stroke 2.4, detailed ones 2.0,
+filled transport signs cut at 0.6 cover): at 13 px with stroke 2.6 the drum,
+metronome, guitar and microphone were blots.
+
+**Platforms.** Chrome and Edge: WebHID (`link.ts`), the chooser once, then the
+keyboard is opened on load and when plugged in. The desktop app: WebView2 has
+`navigator.hid` but no documented way for a host to answer its device chooser
+(not tried here), so `src-tauri/src/hid.rs`
+opens the device with hidapi (`windows-native`; hidraw on Linux, which needs
+a udev rule for 17cc:1860 like the A-series projects' `55-komplete-kontrol.rules`)
+and passes reports over a Tauri channel; it opens only 17cc:1860 usage page
+0xFF01 and sends only reports 0x80, 0xA0 and 0xE0. Built on Windows; not yet
+driven end to end from the app window. Firefox and Safari: none. Android: the
+WebView has no WebHID; it would take a small Kotlin plugin on
+`android.hardware.usb` (find 17cc:1860, ask the USB permission, claim
+interface 2, read its interrupt-in endpoint in a thread, hand each report to
+the page as `shellHidOpen` does, write output reports with
+`controlTransfer(SET_REPORT)` or the interrupt-out endpoint), behind the same
+`HidLink`.
