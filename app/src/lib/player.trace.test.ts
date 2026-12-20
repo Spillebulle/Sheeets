@@ -25,9 +25,15 @@ import * as otherwise from "./otherwise";
 // gives the three hashes before unchanged: 3cbb0452ea11e91a (216 lines),
 // 5b3edf88a2428c11, 8dac1c5dc327080c (963 lines).  Then two again when the
 // velocity layers were made one instrument's each (a suspended cymbal's soft
-// roll was another cymbal's: 18 lines fewer in the rolls).
-// 2026-12-21: the master volume (audio.overall) puts one gain at 1 between the
-// player and the output: two lines more in each trace, nothing else moved.
+// roll was another cymbal's: 18 lines fewer in the rolls).  All four again on
+// 2026-12-21 (release-sound2): no neighbouring note's recording every other
+// stroke, a struck note struck again stops its ringing voice (the
+// glockenspiel's repeated 84 and its roll of single strokes: 585 -> 1155
+// lines in the rolls), the glockenspiel and marimba one layer each (the
+// marimba's recorded roll is now the yarn marimba's), the choked cymbal one
+// recording (the strokes' hash: the same 179 lines, its random detune now
+// drawn), and every recording rebuilt with its hiss turned down.  Then the master volume
+// (audio.overall): one gain at 1 between the player and the output, two lines more each.
 
 type Rec = { lines: string[] };
 const fmt = (v: unknown): string => typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toPrecision(12))
@@ -119,16 +125,16 @@ const pieces: Record<string, Sound> = {
 
 describe("score playback, call by call", () => {
   afterEach(() => { forgetContext(); vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
-  it("plays notes, held notes and stand-ins as before", async () => expect(await traced(pieces.pitched)).toEqual({ hash: "40c3c5b71ea8b7cd", lines: 221 }));
-  it("plays strokes, stops what a stroke stops, and stand-in drums as before", async () => expect(await traced(pieces.struck)).toEqual({ hash: "9c9a26794134c773", lines: 181 }));
-  it("plays recorded rolls and rolls of single strokes as before", async () => expect(await traced(pieces.rolled)).toEqual({ hash: "2b49d8145493c274", lines: 587 }));
+  it("plays notes, held notes and stand-ins as before", async () => expect(await traced(pieces.pitched)).toEqual({ hash: "dbff5ad6978d9617", lines: 224 }));
+  it("plays strokes, stops what a stroke stops, and stand-in drums as before", async () => expect(await traced(pieces.struck)).toEqual({ hash: "999f25ef22ce3226", lines: 181 }));
+  it("plays recorded rolls and rolls of single strokes as before", async () => expect(await traced(pieces.rolled)).toEqual({ hash: "f02a30d6e86e31b3", lines: 1157 }));
   it("goes faster, mutes and clicks as before", async () => {
     expect(await traced({ ...pieces.pitched, strokes: pieces.struck.strokes, rolls: pieces.rolled.rolls, parts: [...pieces.pitched.parts, part("x"), part("y")] }, (p, step) => {
       if (step === 0) p.click = true;
       if (step === 20) p.setRate(1.5);
       if (step === 40) p.mute(2, true);
       if (step === 60) p.mute(2, false);
-    })).toEqual({ hash: "12ae9b6ccae4b50b", lines: 950 });
+    })).toEqual({ hash: "8d0607372063a37f", lines: 1184 });
   });
   it("plays a part changed by a variant through its own way out, its notes moved, and leaves the other parts as they were", async () => {
     const lines: string[] = [];

@@ -23,8 +23,9 @@ describe("the instruments there are", () => {
     expect(new Set(list.map((i) => i.name)).size).toBe(list.length);
   });
   it("say what the recordings reach", () => {
-    // marimba: rolls recorded and the lowest notes added with the 0.8.0 sounds (were 37 and not held)
-    expect(list.find((i) => i.key === "marimba")).toMatchObject({ pitched: true, low: 32, high: 100, held: true });
+    // marimba: VCSL's alone again, its roll Iowa's yarn marimba's (one recording session to a sound, 2026-12-21)
+    expect(list.find((i) => i.key === "marimba")).toMatchObject({ pitched: true, held: false, layers: 1 });
+    expect(list.find((i) => i.key === "marimbasoft")).toMatchObject({ pitched: true, low: 33, high: 99, held: true });
     expect(list.find((i) => i.key === "violins")).toMatchObject({ pitched: true, held: true });
     expect(list.find((i) => i.key === "snare")).toMatchObject({ pitched: false, low: 0, high: 0 });
   });

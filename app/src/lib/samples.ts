@@ -37,19 +37,11 @@ export function choose(clips: Clip[], held: boolean, level: number, pitch: numbe
   return there.filter((c) => Math.abs(c[4]! - near) < 0.5);
 }
 
-/** Two of them where one recording would be heard again and again: that of the
- *  next pitch, for every other stroke, where it is no more than `NEAR` half
- *  tones from the note.  Further off, a bar recorded a fourth away was heard as
- *  another instrument on every other stroke (the owner, glockenspiel, 0.8.0). */
-export const NEAR = 2;
-export function beside(clips: Clip[], one: Clip, pitch: number): Clip | null {
-  let best: Clip | null = null;
-  for (const c of clips) {
-    if (c[3] !== one[3] || c[2] !== one[2] || Math.abs(c[4]! - one[4]!) < 0.5 || Math.abs(c[4]! - pitch) > NEAR) continue;
-    if (!best || Math.abs(c[4]! - pitch) < Math.abs(best[4]! - pitch)) best = c;
-  }
-  return best;
-}
+// No other recording is put between a note's own strokes: the next pitch's
+// recording, every other stroke, was heard as another instrument (the owner,
+// glockenspiel and celesta, 0.8.0; `tools/sound_alternation.py` measured its
+// strokes up to 8 half tones apart in brightness).  Only takes of the same
+// note from the same session take turns (`choose`).
 
 /** The layers under and over a level, and how much of the upper. */
 export function layers(clips: Clip[], level: number): { low: number; high: number; share: number } {

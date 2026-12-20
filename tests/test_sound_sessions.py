@@ -1,0 +1,163 @@
+"""Every sound is one instrument (`tools/make_sounds.py`, the owner's rules of 0.8.0).
+
+The owner heard it at once: a glockenspiel whose every other stroke was
+another library's bar, a celesta whose every other stroke was the next note's
+recording, a glockenspiel, vibraphone and marimba whose touch changed the
+mallet.  These hold every sound in `app/src/lib/sounds.json` to:
+
+1. one recording session to a sound: the strokes (and, apart, the rolls) of a
+   sound come from one library, one folder, one way of playing, one set of
+   microphones; only the note, the strength and the take may differ in their
+   files' names (`make_sounds.session`);
+2. velocity layers of the same sound only, and a mallet instrument with one
+   layer at all: touch is how loud, nothing else;
+3. what the live engine plays in turn sounds alike, and no sound's hiss lies
+   close under it, as `tools/sound_alternation.py --write` measured the files
+   as they are (`tools/sounds.check.json`, held to each file's sum);
+4. loudness even from one key to the next.
+
+Each exception is listed below with why it was let stand.
+"""
+
+import json
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+from make_sounds import SOUNDS, session  # noqa: E402
+
+MADE = json.loads((ROOT / "app" / "src" / "lib" / "sounds.json").read_text(encoding="utf8"))["sounds"]
+FROM = json.loads((ROOT / "tools" / "sounds.from.json").read_text(encoding="utf8"))
+CHECK = json.loads((ROOT / "tools" / "sounds.check.json").read_text(encoding="utf8"))
+
+# A roll from another recording than the strokes: a roll is another way of
+# playing, chosen only when a roll is played or a key held as one.
+ROLL_ELSEWHERE = {
+    "cymbalstick": "Iowa's 18\" crash rolled with sticks; VCSL has no stick roll",
+    "sleigh": "VCSL's shake; Virtuosity's strokes",
+    "bongohigh": "VCSL's rolls; Virtuosity's strokes",
+    "bongolow": "VCSL's rolls; Virtuosity's strokes",
+    "tambourineshake": "Iowa's shaken roll; VCSL's shake",
+    "maracas": "the same library and folder, its long shake",
+    "flexatone": "its long take",
+    "whistle": "its long blow",
+    "ratchet": "its fast turn",
+    "guiro": "its slower scrape",
+    "cuica": "its other pitch, held",
+    "sleighlarge": "its fast shake",
+    "slidewhistle": "its slow slide",
+    "triangle": "its own roll",
+    "siren": "its long take",
+    "shakersmall": "its fast roll",
+    "tambourine": "its own rolls",
+    "tambourinethumb": "its own thumb roll",
+    "trianglehigh": "its own roll",
+    "thunder": "the same recording",
+    "timpani": "VCSL's Timpani 1 rolled; its Timpani 2, whose strokes these are, has no rolls",
+    "brush": "a stir of the brushes, from the same snare and microphones",
+    "tambourinebare": "FreePats' tambourine roll; the strokes are single recordings from Freesound",
+}
+# Mallet instruments: touch is only how loud (the owner, 0.8.0).
+MALLETS = re.compile(r"^(glockenspiel|crotales|xylophone|marimba|vibraphone|chimes|celesta|balafon|steelpan|handchimes|kalimba|tunedgong)")
+# What the live engine plays in turn and the check flags, let stand.
+TURNS_LET = {
+    "triangle": "two takes of one stroke, 6.4 dB apart in colour: a triangle rings differently where it is struck",
+    "triangleshut": "takes of one damped stroke",
+    "claves": "takes of one stroke",
+    "fingersnap": "left and right hand, takes",
+    "stomp": "left and right foot, takes",
+    "thigh": "left and right hand, takes",
+    "soloclap": "takes of one clap",
+    "cymbalscrape": "three scrapes, each a gesture",
+    "glockenspielglissdown": "three glissandi, each a gesture",
+    "glockenspielglissup": "two glissandi, each a gesture",
+    "shaker": "down and up, as it is shaken",
+    "shakersmall": "down and up, as it is shaken",
+    "ocean": "two long takes, each a gesture",
+    "eggshaker": "takes of one shake",
+    "eggshakerfast": "takes of one shake",
+    "eggshakersoft": "takes of one shake",
+    "darbukalow": "takes of one stroke",
+    "castanets": "takes",
+    "congalow": "takes of one stroke",
+    "congahigh": "takes of one stroke",
+    "bongohigh": "takes of one stroke",
+    "bongolow": "takes of one stroke",
+    "timpani": "two takes of one kettle at one tuning, their decay 1.1 octaves apart at most",
+}
+HISS_ROOM = -60.0       # dB under a clip's peak its hiss must lie
+JUMP = 3.0              # dB from one key to the next in a layer
+JUMP_LET = {"horn": "its soft layer was recorded 14 half tones apart (67 and 81): the gain is per recording, not per key"}
+
+
+def _of(name: str, src: str) -> str:
+    library, path = src.split(" + ")[0].split(":", 1)
+    rooms = [tuple(one.split(":", 1)) for one in src.split(" + ")[1:]]
+    return session((0, 0, 0, library, path, rooms), name)
+
+
+def _folder(src: str) -> str:
+    library, path = src.split(" + ")[0].split(":", 1)
+    return f"{library}:{path.rsplit('/', 1)[0] if '/' in path else ''}"
+
+
+def test_every_sound_says_where_each_clip_came_from():
+    for name, made in MADE.items():
+        assert name in FROM, name
+        assert len(FROM[name]) == len(made["clips"]), name
+
+
+def test_a_sounds_strokes_are_one_recording_session_and_its_rolls_another_at_most():
+    wrong = []
+    for name, made in MADE.items():
+        for held in (0, 1):
+            found = {_of(name, src) for c, src in zip(made["clips"], FROM[name]) if c[3] == held}
+            if len(found) > 1:
+                wrong.append((name, "rolls" if held else "strokes", sorted(found)))
+    assert not wrong, wrong
+
+
+def test_a_roll_from_another_folder_is_listed():
+    wrong = []
+    for name, made in MADE.items():
+        folders = {held: {_folder(src) for c, src in zip(made["clips"], FROM[name]) if c[3] == held} for held in (0, 1)}
+        if folders[0] and folders[1] and folders[0] != folders[1] and name not in ROLL_ELSEWHERE:
+            wrong.append((name, folders))
+    assert not wrong, wrong
+
+
+def test_a_mallet_instrument_has_one_layer_so_touch_is_only_how_loud():
+    wrong = [name for name, made in MADE.items() if MALLETS.match(name) and len({c[2] for c in made["clips"] if not c[3]}) > 1]
+    assert not wrong, wrong
+
+
+def test_the_check_is_of_the_files_as_they_are():
+    assert set(CHECK) == set(MADE)
+    stale = [name for name, made in MADE.items() if CHECK[name]["sum"] != made["sum"]]
+    assert not stale, f"run tools/sound_alternation.py --write: {stale}"
+
+
+def test_what_is_played_in_turn_sounds_alike():
+    wrong = {name: c["flagged"][:3] for name, c in CHECK.items() if c["flagged"] and name not in TURNS_LET}
+    assert not wrong, wrong
+
+
+def test_no_clips_hiss_lies_close_under_it():
+    # strokes only: a held note or a roll is its own sound in every bin
+    struck = {name: [h for h, clip in zip(c["hiss"], MADE[name]["clips"]) if h is not None and not clip[3]] for name, c in CHECK.items()}
+    wrong = {name: max(hs) for name, hs in struck.items() if hs and max(hs) > HISS_ROOM and not _noisy_by_nature(name)}
+    assert not wrong, wrong
+
+
+def _noisy_by_nature(name: str) -> bool:
+    """Sounds that are noise, or held and blown or bowed: the median-bin hiss
+    measure reads their own sound, not a hiss."""
+    sound = SOUNDS[name]
+    return sound.pitch in (None, "drum", "note") or bool(sound.rolls and not sound.hits)
+
+
+def test_loudness_runs_evenly_from_key_to_key():
+    wrong = {name: c["jump"] for name, c in CHECK.items() if c["jump"] > JUMP and name not in JUMP_LET}
+    assert not wrong, wrong
