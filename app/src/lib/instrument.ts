@@ -25,6 +25,12 @@ export const wheelName = (wheel: Wheel): string => ({ vibrato: "Vibrato", motor:
 
 export type Curve = "soft" | "normal" | "hard" | "fixed";
 
+/** Instruments a key's touch changes nothing on: a pipe organ's, a
+ *  harpsichord's and an accordion's keys open or pluck the same however hard
+ *  they are pressed (the owner, 0.8.0).  Played live at one level, `TOUCHLESS_LEVEL`. */
+export const touchless = (key: string): boolean => /^(organ|harpsichord|accordion)/.test(key);
+export const TOUCHLESS_LEVEL = 100;
+
 /** How hard a key was struck (1 to 127) as the instrument is to hear it. */
 export function curved(velocity: number, curve: Curve, fixed = 100): number {
   const v = Math.max(1, Math.min(127, velocity));
@@ -218,7 +224,9 @@ export class Live {
     const at = this.when(stamp), was = this.down.get(id), x = this.change;
     if (was) this.let(was, at);
     this.kept.delete(id);
-    if (x) { level = x.level(level); if (pitch !== null) pitch += x.pitchBy; }
+    if (touchless(what)) level = TOUCHLESS_LEVEL;
+    else if (x) level = x.level(level);
+    if (x && pitch !== null) pitch += x.pitchBy;
     const pressed = this.voices.press(what, at, pitch, level, 0, pitch === null ? x?.pitchBy ?? 0 : 0);
     if (this.bent && pitch !== null) pressed.bend(this.bent, at);
     const imported = !!this.voices.others?.owns(what);

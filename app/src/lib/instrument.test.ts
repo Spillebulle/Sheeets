@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import sounds from "./sounds.json";
 import { forgetContext } from "./audio";
 import { catalogue, drumOf, fromKept, GM_DRUMS, KIT } from "./catalogue";
-import { cornerOf, curved, Live } from "./instrument";
+import { cornerOf, curved, Live, touchless, wheelName, wheelOf } from "./instrument";
 import { BUILT_IN, loadPlaying, median, savePlaying, stepped } from "./playing";
 import { isBlack, layout, shown, typed, velocityAt } from "./playkeys";
 import type { Recordings } from "./samples";
@@ -33,6 +33,13 @@ describe("the instruments there are", () => {
     expect([drumOf(KIT, 36, gm), drumOf(KIT, 42, gm), drumOf(KIT, 20, gm)]).toEqual(["kick", "hat", null]);
     expect(drumOf("tamtam", 61, gm)).toBe("tamtam");
     for (const what of Object.values(gm)) expect(all.sounds[what] || all.like[what], what).toBeTruthy();
+  });
+});
+
+describe("touch and the wheel", () => {
+  it("leaves touch out on what has none, and gives what rings a tremolo, not a vibrato", () => {
+    expect(["organ", "organquiet", "organrenaissance", "harpsichord", "accordion", "piano"].map(touchless)).toEqual([true, true, true, true, true, false]);
+    expect(["glockenspiel", "piano", "violins", "vibraphone", "snare"].map((k) => wheelName(wheelOf(k, k !== "snare")))).toEqual(["Tremolo", "Tremolo", "Vibrato", "Motor", ""]);
   });
 });
 
