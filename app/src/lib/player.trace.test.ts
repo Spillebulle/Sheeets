@@ -23,11 +23,11 @@ import * as otherwise from "./otherwise";
 // (`make_sounds.even_keys`).  With the sounds.json before that put back, the
 // new code (the live vibrato's detune input, `beside` within two half tones)
 // gives the three hashes before unchanged: 3cbb0452ea11e91a (216 lines),
-// 2026-12-21: the master volume (audio.overall) puts one gain at 1 between the
-// player and the output: two lines more in each trace, nothing else moved.
 // 5b3edf88a2428c11, 8dac1c5dc327080c (963 lines).  Then two again when the
 // velocity layers were made one instrument's each (a suspended cymbal's soft
 // roll was another cymbal's: 18 lines fewer in the rolls).
+// 2026-12-21: the master volume (audio.overall) puts one gain at 1 between the
+// player and the output: two lines more in each trace, nothing else moved.
 
 type Rec = { lines: string[] };
 const fmt = (v: unknown): string => typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toPrecision(12))
