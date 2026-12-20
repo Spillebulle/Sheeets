@@ -461,6 +461,29 @@ def set_titles(tree: ET.ElementTree, title: str = "", part_name: str = "",
     return tree
 
 
+def lone_grace_chords(root: ET.Element) -> list[str]:
+    """Take <chord/> off a grace note with no note before it in its stream
+    (the first of its voice after a <backup>); the numbers of the bars.
+
+    Copisteria writes them: 139 on the sets and the server (2026-12-19),
+    every one a grace note after a backup, and Verovio leaves each out of
+    the drawing ("Chord note without a chord starting point is ignored").
+    A grace note takes no time, so it stands where it stood, as a note of
+    its own."""
+    out = []
+    for measure in root.iter("measure"):
+        before = None
+        for node in measure:
+            if (node.tag == "note" and node.find("grace") is not None
+                    and node.find("chord") is not None
+                    and (before is None or before.tag != "note")):
+                node.remove(node.find("chord"))
+                out.append(measure.get("number", ""))
+            if node.tag in ("note", "backup", "forward"):
+                before = node
+    return out
+
+
 def sanitize(tree: ET.ElementTree) -> list[str]:
     """Repair the MusicXML quirks that stop an engraver dead.
 
@@ -562,23 +585,11 @@ def sanitize(tree: ET.ElementTree) -> list[str]:
                                            and node.find("grace") is None):
                 at += _count(node.findtext("duration"))
 
-    # A grace note marked as part of a chord with no note before it to be a
-    # chord with: the first of its voice after a <backup>.  Copisteria writes
-    # them (139 on the sets and the server, 2026-12-19, every one a grace
-    # note after a backup) and Verovio leaves each one out of the drawing
-    # ("Chord note without a chord starting point is ignored").  A grace
-    # note takes no time, so it stands where it stood as a note of its own.
-    for measure in part.findall("measure"):
-        before = None
-        for node in measure:
-            if (node.tag == "note" and node.find("grace") is not None
-                    and node.find("chord") is not None
-                    and (before is None or before.tag != "note")):
-                node.remove(node.find("chord"))
-                notes.append(f"measure {measure.get('number')}: a grace note marked as a chord "
-                             f"with no note before it is a note of its own")
-            if node.tag in ("note", "backup", "forward"):
-                before = node
+    # A grace note marked as part of a chord with nothing before it to be a
+    # chord with (`lone_grace_chords`).
+    for number in lone_grace_chords(part):
+        notes.append(f"measure {number}: a grace note marked as a chord with no note before "
+                     f"it is a note of its own")
 
     # A note with neither a <type> nor a positive <duration> cannot be
     # engraved, and LilyPond does not say so politely: its own error path

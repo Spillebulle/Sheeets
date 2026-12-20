@@ -512,12 +512,33 @@ def for_verovio(musicxml: str) -> str:
 _STAVES = re.compile(r"<staves>\s*(\d+)")
 
 
+def _lone_grace(musicxml: str) -> bool:
+    """A grace note marked as a chord straight after a `</backup>`
+    (`score_xml.lone_grace_chords`), looked for from each grace note: a
+    pattern over the whole text took 6 ms on a reading of 860 kB."""
+    at = musicxml.find("<grace")
+    while at != -1:
+        note = musicxml.rfind("<note", 0, at)
+        after = musicxml.find(">", at) + 1
+        if (musicxml[max(0, note - 60):note].rstrip().endswith("</backup>")
+                and musicxml[after:after + 60].lstrip().startswith("<chord")):
+            return True
+        at = musicxml.find("<grace", after)
+    return False
+
+
 def _staves_wanted(musicxml: str) -> bool:
     """Whether a part may state its staves anywhere but its first bar, or
     name a staff it never states (`score_xml.declare_staves`): Verovio 6.4.1
-    crashes the process on either (2026-12-19).  Asked of the text, not the
-    tree, because nearly every file has neither: a `<staves>` after a
-    `</measure>` of its own part, or a staff above the most stated."""
+    crashes the process on either (2026-12-19).  Or holds a grace note that
+    is a chord with nothing, which it leaves out of the drawing
+    (`score_xml.lone_grace_chords`).  Asked of the text, not the tree,
+    because nearly every file has none of them: a `<staves>` after a
+    `</measure>` of its own part, a staff above the most stated, a grace
+    note with `<chord/>` straight after a `</backup>`.  1.3 ms on a reading
+    of 860 kB and 8 ms on one of 3.7 MB, in CPython (2026-12-20)."""
+    if _lone_grace(musicxml):
+        return True
     found = list(_STAVES.finditer(musicxml))
     most = max((int(m.group(1)) for m in found), default=1)
     if f"<staff>{most + 1}<" in musicxml:
@@ -542,6 +563,7 @@ def _for_verovio(root: ET.Element, signed: bool, staves: bool = False) -> bool:
     nothing is changed where it says not).  `staves`: the part's staves are
     stated in its first bar first (`_staves_wanted`)."""
     changed = staves and bool(score_xml.declare_staves(ET.ElementTree(root)))
+    changed = staves and bool(score_xml.lone_grace_chords(root)) or changed
     changed = signed and signs_heard(root) or changed
     changed = said_repeats(root) or changed
     changed = lines_over_rests(root) or changed

@@ -173,3 +173,16 @@ def test_the_drawn_copy_of_an_ordinary_file_is_not_parsed_for_its_staves():
     assert not render._staves_wanted(_text(two_staves(3)))
     assert not render._staves_wanted(_text(page([BAR, BAR])))
     assert render._staves_wanted(_text(score([BAR, note("C", 3, duration=16, staff=2)])))
+
+
+def test_the_drawn_copy_takes_the_chord_off_a_lone_grace_note():
+    """A reading kept from before the repair, and one never to be read
+    again, draws its grace notes too; the file is not changed."""
+    grace = ("<note><grace/><chord/><pitch><step>B</step><octave>5</octave></pitch>"
+             "<voice>2</voice><type>quarter</type></note>")
+    text = _text(score([BAR + "<backup><duration>16</duration></backup>" + grace]))
+    assert render._lone_grace(text) and render._staves_wanted(text)
+    drawn = render.for_verovio(text)
+    assert "<chord" not in drawn and "<grace" in drawn
+    chord = _text(score([note("C") + note("E", chord=True) + note("D") + note("E") + note("F")]))
+    assert not render._lone_grace(chord)
