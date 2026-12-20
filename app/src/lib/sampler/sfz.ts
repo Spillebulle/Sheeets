@@ -51,7 +51,7 @@ async function expanded(text: string, dir: string, files: SetFiles, read: (path:
       // From the main file's folder, as players read them.
       const found = upward(files, dir, include[1]);
       const got = depth < 8 && found ? await read(found) : null;
-      if (got === null) warnings.push(`The file it includes, ${include[1]}, is not in the set.`);
+      if (got === null) warnings.push(`${include[1]}, which it includes, is not in the set.`);
       else out.push(await expanded(got, dir, files, read, defines, warnings, depth + 1));
       continue;
     }

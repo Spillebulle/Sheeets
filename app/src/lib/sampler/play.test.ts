@@ -28,6 +28,13 @@ describe("playing a brought-in instrument", () => {
     expect(picked([...zones, zone({ sample: "soft2", hivel: 64 })], 60, 30, counter(), 0, [64]).length).toBe(2);
   });
 
+  it("leaves out a layer its crossfade has faded to nothing at this velocity", () => {
+    const zones = [zone({ sample: "p", fadeOut: [40, 80] }), zone({ sample: "f", fadeIn: [40, 80] })];
+    expect(picked(zones, 60, 20, counter(), 0).map((z) => z.sample)).toEqual(["p"]);
+    expect(picked(zones, 60, 60, counter(), 0).map((z) => z.sample)).toEqual(["p", "f"]);
+    expect(picked(zones, 60, 100, counter(), 0).map((z) => z.sample)).toEqual(["f"]);
+  });
+
   it("sounds release recordings only when the key is let go", () => {
     const zones = [zone({ sample: "note" }), zone({ sample: "damper", release: true })];
     expect(picked(zones, 60, 100, counter(), 0).map((z) => z.sample)).toEqual(["note"]);

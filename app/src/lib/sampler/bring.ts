@@ -2,10 +2,10 @@
 // person chose (`files.ts`), make each definition into instruments, keep the
 // instruments and the recordings they use on this device (`store.ts`); later
 // decode those recordings for the instrument played (`play.ts`).
-import { definitions, licenceOf, parseAny, type SetFiles } from "./files";
+import { instrumentsIn, licenceOf, parseAny, type SetFiles } from "./files";
 import { fileOf, keepSet, listSets, type KeptInstrument, type KeptSet } from "./store";
 import { importedKey, importedOf, pcmBuffer, rateOf, type Ready, type Sampler } from "./play";
-import type { Embedded, Format } from "./zones";
+import type { Embedded, Format, Zone } from "./zones";
 
 /** What a chosen folder or file holds, before anything is kept. */
 export type Look = {
@@ -18,7 +18,8 @@ export type Look = {
 export async function look(files: SetFiles): Promise<Look> {
   let bytes = 0;
   for (const b of files.values()) bytes += b.size;
-  return { files, definitions: definitions(files), licence: await licenceOf(files), bytes };
+  // the files a person would call instruments: not those another includes
+  return { files, definitions: await instrumentsIn(files), licence: await licenceOf(files), bytes };
 }
 
 /** A name for a set: the folder (or zip) it came in, else its first definition. */
@@ -102,6 +103,10 @@ export async function makeReady(sampler: Sampler, c: BaseAudioContext, what: str
   if (!at || !kept) return 1;
   const { inst } = kept, buffers = new Map<string, AudioBuffer>(), paths = [...new Set(inst.zones.map((z) => z.sample))];
   let lost = 0, done = 0;
+  // looped zones that give no loop points mean the file's own (a WAV's smpl chunk)
+  const unlooped = new Set(inst.zones.filter((z) => z.loop !== "none" && z.loop !== "one_shot" && !z.loopStart && !z.loopEnd && !z.sample.startsWith("#")).map((z) => z.sample));
+  const loops = new Map<string, [number, number] | null>();
+  const { wavLoop } = unlooped.size ? await import("./sfz") : { wavLoop: () => null };
   const embedded = paths.some((p) => p.startsWith("#")) ? await embeddedOf(at.set, inst.source) : [];
   // a few at a time: decoding is the slow part, and each holds its file's bytes
   const queue = [...paths];
@@ -116,13 +121,15 @@ export async function makeReady(sampler: Sampler, c: BaseAudioContext, what: str
           const blob = await fileOf(at.set, p);
           if (!blob) { lost++; continue; }
           const bytes = await blob.arrayBuffer();
+          if (unlooped.has(p)) loops.set(p, wavLoop(bytes));
           buffers.set(p, await decoded(bytes, rateOf(new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 4096))) ?? c.sampleRate));
         }
       } catch { lost++; }
       said(++done, paths.length);
     }
   }));
-  const ready: Ready = { inst, buffers };
+  const zones: Zone[] = loops.size ? inst.zones.map((z) => { const l = loops.get(z.sample); return l && unlooped.has(z.sample) ? { ...z, loopStart: l[0], loopEnd: l[1] } : z; }) : inst.zones;
+  const ready: Ready = { inst: { ...inst, zones }, buffers };
   sampler.set(what, ready);
   return lost;
 }

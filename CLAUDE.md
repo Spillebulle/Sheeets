@@ -1049,6 +1049,14 @@ live. Read `NOTES.md`, "Instruments played live, and MIDI keyboards", before cha
   reading it gets nothing. `app/tools/instruments-shots.mjs` never opens it.
 - Nothing is sent to a controller's HID interface; `lib/hid.ts` only reads, and is a hook for the
   M32's HID driver (buttons, encoder, lights, screen), which is built on its own branch.
+- **Variants, sample libraries and MIDI out (phase I2)**: `lib/variants.ts` (a variant laid over
+  untouched recordings; kept in `localStorage["sheeets.variants"]`, device only), `lib/sampler/`
+  (SFZ, SF2/SF3, Decent Sampler read in the browser, kept in IndexedDB `sheeets-sounds`, played by
+  `sampler/play.ts` as the voices' `Others`), `lib/midiout.ts` (score playback stamped ahead, a
+  channel a part, drums on 10). A piece played as written must run the player's old `fill`; a
+  part changed or MIDI out runs `fillOtherwise`. Nothing of it loads at app start: Listen reads two
+  localStorage keys and imports the rest only when something is chosen. NOTES, "Variants, sample
+  libraries and MIDI out".
 
 ## Icons, one meaning each
 

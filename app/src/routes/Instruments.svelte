@@ -100,9 +100,11 @@
     awake = live.awake;
     if (out.port && out.live && out.programs && chosen.pitched) sendOut(program(out.channel, gmProgramOf(chosen.key)));
   }
+  // whether a brought-in instrument is played on keys or pads, where the person said (its guess is not always right)
+  let playedOn = $state<Record<string, "keys" | "pads">>((() => { try { return JSON.parse(localStorage.getItem("sheeets.brought.on") ?? "{}"); } catch { return {}; } })());
   async function loadBrought(again = false) {
     const map = await keptInstruments(again);
-    brought = [...map.entries()].map(([key, { set, inst }]) => fromKept(key, set.name, inst));
+    brought = [...map.entries()].map(([key, { set, inst }]) => fromKept(key, set.name, playedOn[key] ? { ...inst, pitched: playedOn[key] === "keys" } : inst));
     try { localStorage.setItem("sheeets.brought", String(brought.length)); } catch { /* this visit only */ }
   }
 
@@ -380,7 +382,17 @@
           <div class="row2"><span class="label" id="room-label">Room</span>
             <div class="sl"><Slider value={Math.round(set.reverb * 100)} min={0} max={100} mark={16} labelledby="room-label" format={(v) => `${v} %`}
               onmove={(v) => live.setReverb(v / 100)} onchange={(v) => { set.reverb = v / 100; live.setReverb(set.reverb); }} /></div></div>
-          {#if chosen && !chosen.pitched}
+          {#if chosen?.set}
+            <div class="row2"><span class="label" id="on-label">Played on</span>
+              <div class="seg" role="radiogroup" aria-labelledby="on-label">
+                {#each [["keys", "Keys"], ["pads", "Pads"]] as [k, word] (k)}
+                  <button type="button" role="radio" aria-checked={(chosen.pitched ? "keys" : "pads") === k} class:on={(chosen.pitched ? "keys" : "pads") === k}
+                    onclick={() => { playedOn = { ...playedOn, [chosen!.key]: k as "keys" | "pads" }; localStorage.setItem("sheeets.brought.on", JSON.stringify(playedOn)); loadBrought(); }}>{word}</button>
+                {/each}
+              </div></div>
+            <p class="hint">Keys for an instrument with a pitch; pads for a drum kit or sounds laid out a key each.</p>
+          {/if}
+          {#if chosen && !chosen.pitched && !chosen.set}
             <div class="row2"><span class="label" id="roll-label">Hold a pad to roll</span>
               <div class="sl"><Toggle on={set.roll} labelledby="roll-label" onchange={(on) => (set.roll = on)} /></div></div>
           {/if}

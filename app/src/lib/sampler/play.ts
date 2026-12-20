@@ -4,7 +4,7 @@
 // release recordings and choke groups.  Plugged into the voices
 // (`voices.ts` `Others`) for every name `imp:<set>/<n>`.
 import type { Others, Pressed, Shaping } from "../voices";
-import { answering, type Embedded, type Envelope, type Zone } from "./zones";
+import { answering, crossfade, type Embedded, type Envelope, type Zone } from "./zones";
 import type { KeptInstrument } from "./store";
 
 export const IMPORTED = "imp:";
@@ -64,7 +64,7 @@ export function envelopeOf(z: Zone, s: Shaping | null): Envelope {
  *  velocity) left out unless that leaves nothing. */
 export function picked(zones: readonly Zone[], key: number, velocity: number, turn: (slot: string) => number, dice: number,
   muted: readonly number[] = [], release = false): Zone[] {
-  let here = answering(zones, key, velocity, release);
+  let here = answering(zones, key, velocity, release).filter((z) => crossfade(z, velocity) > 0.001);
   if (muted.length) { const left = here.filter((z) => !muted.includes(z.hivel)); if (left.length) here = left; }
   const turns = new Map<string, number>();
   return here.filter((z) => {
@@ -116,7 +116,8 @@ export class Sampler implements Others {
         // what sounds when a key is let go (a damper, a breath)
         for (const z of picked(r.inst.zones, key, velocity, turn, Math.random(), shaping?.muted ?? [], true)) {
           const v = this.start(what, r, z, key, cents, velocity, from, out, shaping);
-          v?.release(from + 0.02);
+          v?.quieter((z.releaseDecay ?? 0) * Math.max(0, from - at));
+          if (z.loop !== "one_shot") v?.release(from + Math.max(0.05, (r.buffers.get(z.sample)?.duration ?? 0.05) / Math.max(0.01, 2 ** ((key - (z.key ?? key)) / 12))));
         }
       },
       stop: (from) => playing.forEach((v) => v.stop(from)),
@@ -154,8 +155,9 @@ class Voice {
     s.playbackRate.value = this.rate;
     const looped = (z.loop === "continuous" || z.loop === "sustain") && z.loopEnd > z.loopStart;
     if (looped) { s.loop = true; s.loopStart = z.loopStart / sr; s.loopEnd = (z.loopEnd + 1) / sr; }
-    // loud as SFZ's default velocity tracking: 40 dB over the range
-    const top = 10 ** (z.volume / 20) * (velocity / 127) ** 2;
+    // loud by the velocity as SFZ tracks it (40 dB over the range at its
+    // default), and by where the velocity stands in the zone's crossfades
+    const track = z.velTrack ?? 1, top = 10 ** (z.volume / 20) * (1 - track + track * (velocity / 127) ** 2) * crossfade(z, velocity);
     const g = level.gain;
     if (env.attack > 0.001) { g.setValueAtTime(0.0001, at); g.linearRampToValueAtTime(top, at + env.attack); } else g.setValueAtTime(top, at);
     if (env.sustain < 1) g.setTargetAtTime(top * Math.max(0.0001, env.sustain), at + env.attack + env.hold, Math.max(0.005, env.decay) / 3);
@@ -167,6 +169,9 @@ class Voice {
     if (looped || end === null) s.start(at, offset); else s.start(at, offset, Math.max(0.001, end - offset));
     s.onended = () => { level.disconnect(); node.disconnect(); };
   }
+
+  /** A release recording is quieter the longer the key was held (SFZ `rt_decay`, dB a second). */
+  quieter(db: number) { if (db > 0) this.level.gain.value *= 10 ** (-db / 20); }
 
   release(from: number) {
     if (this.done) return;
