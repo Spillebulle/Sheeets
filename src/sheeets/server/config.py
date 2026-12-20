@@ -24,6 +24,10 @@ class Settings:
     # answers (`render.lay_out_apart`).  0: the server itself does the work
     # around the engraver, holding Python's lock meanwhile.
     layout_processes: int = 0
+    # A consistent copy of the database every so many hours, into
+    # <data>/snapshots (`snapshot.every`); 0: none.  The nightly backup copies
+    # files, and a database copied while it is written can come back torn.
+    snapshot_hours: float = 0
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -36,4 +40,5 @@ class Settings:
             lease_seconds=int(env.get("SHEEETS_LEASE_SECONDS", "600")),
             draw_processes=int(env.get("SHEEETS_DRAW_PROCESSES", "3")),
             layout_processes=int(env.get("SHEEETS_LAYOUT_PROCESSES", "2")),
+            snapshot_hours=float(env.get("SHEEETS_SNAPSHOT_HOURS", "6")),
         )

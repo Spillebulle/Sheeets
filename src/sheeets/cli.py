@@ -210,6 +210,10 @@ def _server(args) -> int:
         requeued = jobs.recover(app.state.store)
         if requeued:
             print(f"{requeued} interrupted job(s) put back in the queue", file=sys.stderr)
+        if settings.snapshot_hours > 0:
+            from .server import snapshot
+
+            snapshot.every(settings.data, settings.snapshot_hours)
         if not auth.accounts_exist(app.state.store):
             print(f"No account yet. Setup code: {app.state.setup_code}", file=sys.stderr)
         uvicorn.run(app, host=args.host, port=args.port, **proxies)
