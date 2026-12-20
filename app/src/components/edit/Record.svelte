@@ -183,6 +183,7 @@
   }
 
   const GRIDS: [number, string][] = [[1, "Quarters"], [0.5, "Eighths"], [0.25, "Sixteenths"], [0.125, "32nds"]];
+  let unfolded = $state(false);   // the settings, on a phone
   const RATES = [0.5, 0.6, 0.75, 0.9, 1, 1.1, 1.25];
   const counting = $derived(stage === "counting" && beat >= 0 ? `Counting in: ${beat + 1}` : "");
   const line = $derived(counting || (stage === "recording" ? `Recording · ${notes} note${notes === 1 ? "" : "s"}` : stage === "loading" ? "Getting the tempo…" : said));
@@ -204,23 +205,24 @@
     {:else}
       <button class="btn outline" type="button" disabled={status === "asking"} onclick={connect}><KeyboardMusic size={16} strokeWidth={1.5} />{status === "ready" ? "No keyboard found" : "Use a MIDI keyboard"}</button>
     {/if}
+    <button class="btn ghost unfold" type="button" aria-expanded={unfolded} onclick={() => (unfolded = !unfolded)}>{unfolded ? "Fewer" : "Settings"}</button>
     <button class="vbtn" type="button" onclick={() => { void stop(); onclose(); }} title="Close recording" aria-label="Close recording"><X size={18} strokeWidth={1.75} /></button>
   </div>
-  <div class="row settings">
+  <div class="row opts" class:unfolded>
     <div class="seg" role="group" aria-label="How the beat is found">
       <button class:on={set.mode === "click"} aria-pressed={set.mode === "click"} disabled={stage !== "idle"} onclick={() => (set.mode = "click")} title="A click and a count-in from the piece's own tempo">To a click</button>
       <button class:on={set.mode === "follow"} aria-pressed={set.mode === "follow"} disabled={stage !== "idle"} onclick={() => (set.mode = "follow")} title="No click: the tempo is found from the playing">Following me</button>
     </div>
-    <label class="field"><span>Shortest</span>
-      <select bind:value={set.grid} disabled={stage !== "idle"}>{#each GRIDS as [v, name] (v)}<option value={v}>{name}</option>{/each}</select></label>
-    <span class="field"><span id="rec-triplets">Triplets</span><Toggle on={set.triplets} labelledby="rec-triplets" disabled={stage !== "idle"} onchange={(on) => (set.triplets = on)} title="Beats may be written as triplets" /></span>
-    <span class="field"><span id="rec-voices">Two voices</span><Toggle on={set.voices === 2} labelledby="rec-voices" disabled={stage !== "idle"} onchange={(on) => (set.voices = on ? 2 : 1)} title="Notes held under others, or the feet on drums, in a voice of their own" /></span>
+    <label class="opt"><span>Shortest</span>
+      <select class="field" bind:value={set.grid} disabled={stage !== "idle"}>{#each GRIDS as [v, name] (v)}<option value={v}>{name}</option>{/each}</select></label>
+    <span class="opt"><span id="rec-triplets">Triplets</span><Toggle on={set.triplets} labelledby="rec-triplets" disabled={stage !== "idle"} onchange={(on) => (set.triplets = on)} title="Beats may be written as triplets" /></span>
+    <span class="opt"><span id="rec-voices">Two voices</span><Toggle on={set.voices === 2} labelledby="rec-voices" disabled={stage !== "idle"} onchange={(on) => (set.voices = on ? 2 : 1)} title="Notes held under others, or the feet on drums, in a voice of their own" /></span>
     {#if set.mode === "click"}
-      <label class="field"><span>Count-in</span>
-        <select bind:value={set.countIn} disabled={stage !== "idle"}><option value={0}>None</option><option value={1}>1 bar</option><option value={2}>2 bars</option></select></label>
+      <label class="opt"><span>Count-in</span>
+        <select class="field" bind:value={set.countIn} disabled={stage !== "idle"}><option value={0}>None</option><option value={1}>1 bar</option><option value={2}>2 bars</option></select></label>
     {/if}
-    <label class="field"><span>Tempo</span>
-      <select bind:value={set.rate} disabled={stage !== "idle"}>{#each RATES as r (r)}<option value={r}>{r === 1 ? "As written" : `${Math.round(r * 100)} %`}</option>{/each}</select></label>
+    <label class="opt"><span>Tempo</span>
+      <select class="field" bind:value={set.rate} disabled={stage !== "idle"}>{#each RATES as r (r)}<option value={r}>{r === 1 ? "As written" : `${Math.round(r * 100)} %`}</option>{/each}</select></label>
     <button class="btn ghost" type="button" disabled={stage !== "idle"} onclick={calibrate}
       title="Play a key with each of twelve clicks: how late keys come is taken out of every take">{set.calibrated ? `Delay ${set.offset} ms` : "Set the delay…"}</button>
   </div>
@@ -234,11 +236,19 @@
   .said.live { color: var(--text-strong); font-weight: 600; font-variant-numeric: tabular-nums; }
   .grow { flex: 1; }
   .device { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: var(--text-small); max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .settings { color: var(--text-muted); font-size: var(--text-small); }
-  .field { display: inline-flex; align-items: center; gap: 6px; }
-  .field select { height: var(--h-button); }
-  :global(html.tablet) .field select { height: var(--h-nav); }
+  .opts { color: var(--text-muted); font-size: var(--text-small); }
+  .opt { display: inline-flex; align-items: center; gap: 6px; }
+  .opt select { height: var(--h-button); width: auto; padding-right: 28px; }
+  :global(html.tablet) .opt select { height: var(--h-nav); }
   .seg button { height: var(--h-button); padding: 0 12px; }
   :global(html.tablet) .seg button { height: var(--h-nav); }
-  @media (max-width: 520px) { .device { display: none; } }
+  .unfold { display: none; }
+  @media (max-width: 520px) {
+    .device { display: none; }
+    .unfold { display: inline-flex; }
+    .main { flex-wrap: nowrap; gap: 6px; }
+    .main .btn { padding: 0 10px; }
+    .said:empty { display: none; }
+    .opts:not(.unfolded) { display: none; }
+  }
 </style>
