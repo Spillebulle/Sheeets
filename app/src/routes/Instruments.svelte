@@ -751,7 +751,7 @@
   :global(:where(html:not(.tablet))) .row:hover { background: var(--control-hover); }
   .row.on { background: var(--control); color: var(--text-strong); font-weight: 600; }
   .row.marked { outline: 2px solid var(--accent); outline-offset: -2px; }
-  .play > * { flex-shrink: 0; }
+  .play > :global(*) { flex-shrink: 0; }
   .play { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: var(--s5); display: flex; flex-direction: column; gap: var(--s4); }
   .head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
   .change { display: none; }
