@@ -19330,7 +19330,14 @@ page image over PIL's pixel limit), so 572 `not-checked` line doubts give
 way to the file held against Copisteria's own second reading (5,406 staff-
 bars compared, 4,781 agree; `second-reading-differs` 663 -> 640), as every
 other one-part piece is read. The new reading draws with origin/main's own
-drawing code too (82 pages; the old one still kills the process). Scans and raster sets: read on the servers
-under the camp tag `rstaves` (snapshot 7cc615f; compare with g0), not
-finished when this was written. Fleet timpani part: byte-identical. Unit tests: 2,544 passed
+drawing code too (82 pages; the old one still kills the process). On the servers (camp tag `rstaves`, snapshot 7cc615f, the pieces the
+change reaches and controls, against g0 with the frozen scorer): raster-clean,
+13 pieces: agrees 2,393 -> 2,406, differs 427 -> 416, notes in agreeing bars
+6,626 -> 6,657, open doubts 2,927 -> 2,309, no agreeing measure lost.
+Raster-scan, 13: agrees 2,400 -> 2,413, differs 433 -> 421, notes in agreeing
+bars 6,443 -> 6,474, open doubts 2,998 -> 2,386, none lost (the gain and most
+of the doubts are bk-071). Owner, 3: identical figures. Scans, 7 (robust):
+identical but one open doubt fewer (bk-126). The drawn group was not
+comparable there (g0 records no device for it); the PC figures above stand
+for it. Fleet timpani part: byte-identical. Unit tests: 2,544 passed
 on pancake (`tests/test_staves.py`, 11).
