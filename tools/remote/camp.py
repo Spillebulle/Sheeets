@@ -71,6 +71,9 @@ def setup(host: str, renew: bool = False) -> None:
         if have and renew:
             d.call("DELETE", f"/containers/{NAME}", params={"force": 1})     # the volume stays
             have = None
+        if have and not have["State"]["Running"]:
+            d.call("POST", f"/containers/{NAME}/start")
+            say(f"{host}: container {NAME} started again")
         if not have:
             if renew or d.http.get(d.prefix + f"/images/{mine}/json").status_code == 404:
                 repo, tag = mine.split(":")
