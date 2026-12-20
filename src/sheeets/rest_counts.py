@@ -312,9 +312,11 @@ def _drawing_denies(count: int, box: Sequence[float], lines: Sequence[DrawnLine]
 
 
 def _read_bar(tokens: Sequence[dict], reading: dict, gray, page_lines, span, spans: Sequence,
-              index: int, read, one_line, drawn) -> dict | None:
-    """One staff's bar of rest signs: {"line", "count"} as `found` says them,
-    or None where the drawn bars deny the count read."""
+              index: int, read, one_line, drawn, shared: float | None = None) -> dict | None:
+    """One staff's bar of rest signs: {"line", "count", "top"} as `found`
+    says them, or None where the drawn bars deny the count read.  `shared`:
+    the top line of a neighbouring staff whose number this staff may share
+    (it is not counted among the others a number may be nearer)."""
     # An old block sign for a few bars comes back as several pieces,
     # whole-bar rests and long ones: the number is looked for over
     # the middle of all of them together.
@@ -341,7 +343,8 @@ def _read_bar(tokens: Sequence[dict], reading: dict, gray, page_lines, span, spa
                     break
     elif where:
         others = [(t, t + 4 * sp) for t, sp, *_ in page_lines
-                  if abs(t - where[0]) > 2 * where[1]]
+                  if abs(t - where[0]) > 2 * where[1]
+                  and (shared is None or abs(t - shared) > 2 * where[1])]
         count = read(gray, box, *where, others=others)
     else:
         count = None
@@ -352,7 +355,7 @@ def _read_bar(tokens: Sequence[dict], reading: dict, gray, page_lines, span, spa
         count = None        # a bar number over a bar of rest, not a count
     if count is not None and _drawing_denies(count, box, (drawn or {}).get(span.page)):
         return None          # the drawn bars there say otherwise: theirs to answer
-    return {"line": line, "count": count}
+    return {"line": line, "count": count, "top": where[0] if where else None}
 
 
 def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
@@ -448,6 +451,23 @@ def _together(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict
                               one_line, drawn) for row in sorted(rows)]
             if any(one is None for one in seen):
                 continue
+            # One number printed between two resting staves (one player's
+            # two staves, 2026-12-11): read for the staff it is a little
+            # nearer, and denied the other.  Where a staff read nothing and
+            # a neighbour read a count, it is read again with that
+            # neighbour's number allowed; the same count is the shared one.
+            for k, one in enumerate(seen):
+                if one["count"] is not None:
+                    continue
+                for j in (k - 1, k + 1):
+                    if not 0 <= j < len(seen) or seen[j]["count"] is None \
+                            or seen[j]["top"] is None:
+                        continue
+                    again = _read_bar(rows[sorted(rows)[k]], reading, gray, page_lines, span,
+                                      spans, index, read, one_line, drawn, shared=seen[j]["top"])
+                    if again is not None and again["count"] == seen[j]["count"]:
+                        seen[k] = {**one, "count": again["count"]}
+                        break
             counts = [one["count"] for one in seen]
             count = counts[0] if len(set(counts)) == 1 else None
             out.append({"page": span.page, "measure": index,

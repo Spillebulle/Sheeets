@@ -439,3 +439,25 @@ def test_the_count_under_the_staff_is_looked_for_too(monkeypatch):
                                   others=[(204.0, 244.0)]) == 5        # 12 and 12
     assert rest_counts.count_over(gray, (60, 135, 140, 145), 120.0, 10.0,
                                   others=[(196.0, 236.0)]) is None     # 12 and 4
+
+
+def test_a_number_nearer_one_of_two_resting_staves_is_both_staves_count():
+    """The number stands between the staves, a little nearer the upper: the
+    lower staff is first denied it as the upper's, then reads it with the
+    upper's number allowed, and the two rest the same bars."""
+    tree = _two_parts([NOTE, REST, NOTE], [NOTE, REST, NOTE])
+    upper = [[_head(100)], [_sign(300)], [_head(500)]]
+    lower = [[_head(100)], [_sign(300)], [_head(500)]]
+    asked = []
+
+    def read(_gray, box, top, _space, others=(), **_):
+        asked.append((int(round(top)), [int(t) for t, _b in others]))
+        if int(round(top)) == 100:
+            return 10
+        return None if any(abs(t - 100) < 1 for t, _b in others) else 10
+
+    span = [PageRead(page=1, first_measure=0, measures=3, parts=2)]
+    doubts, put = rest_counts.as_printed(tree, span, {1: _two_staff_reading(upper, lower)},
+                                         {1: object()}, read)
+    assert put == [(1, 9)] and [d["kind"] for d in doubts] == [rest_counts.KIND]
+    assert (300, []) in asked and (300, [100]) in asked
