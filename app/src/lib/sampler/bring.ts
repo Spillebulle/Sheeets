@@ -1,0 +1,128 @@
+// Bringing a sample library in, and having one ready to play: read what the
+// person chose (`files.ts`), make each definition into instruments, keep the
+// instruments and the recordings they use on this device (`store.ts`); later
+// decode those recordings for the instrument played (`play.ts`).
+import { definitions, licenceOf, parseAny, type SetFiles } from "./files";
+import { fileOf, keepSet, listSets, type KeptInstrument, type KeptSet } from "./store";
+import { importedKey, importedOf, pcmBuffer, rateOf, type Ready, type Sampler } from "./play";
+import type { Embedded, Format } from "./zones";
+
+/** What a chosen folder or file holds, before anything is kept. */
+export type Look = {
+  files: SetFiles;
+  definitions: string[];
+  licence: { path: string; text: string } | null;
+  bytes: number;
+};
+
+export async function look(files: SetFiles): Promise<Look> {
+  let bytes = 0;
+  for (const b of files.values()) bytes += b.size;
+  return { files, definitions: definitions(files), licence: await licenceOf(files), bytes };
+}
+
+/** A name for a set: the folder (or zip) it came in, else its first definition. */
+export function setName(files: SetFiles, fallback: string): string {
+  const tops = new Set([...files.keys()].map((p) => p.split("/")[0]));
+  const one = tops.size === 1 ? [...tops][0] : "";
+  return (one && !/\.\w+$/.test(one) ? one : fallback).replace(/\.(zip|sfz|sf2|sf3|dspreset)$/i, "").replace(/[_-]+/g, " ").trim() || "Sample library";
+}
+
+/** Read the chosen definitions and keep what they use. `said` is told how far it is. */
+export async function bringIn(lk: Look, chosen: string[], name: string, said: (what: string) => void = () => {}): Promise<KeptSet> {
+  const instruments: KeptInstrument[] = [], warnings: string[] = [], keep = new Map<string, Blob>(), formats = new Set<Format>();
+  let says: string | null = null;
+  for (const [k, path] of chosen.entries()) {
+    said(`Reading ${path} (${k + 1} of ${chosen.length})`);
+    const parsed = await parseAny(lk.files, path);
+    formats.add(parsed.format);
+    warnings.push(...parsed.warnings.map((w) => `${path}: ${w}`));
+    says ??= parsed.says ?? null;
+    for (const inst of parsed.instruments) {
+      if (!inst.zones.length) continue;
+      instruments.push({ ...inst, source: path });
+      for (const z of inst.zones) {
+        if (z.sample.startsWith("#")) keep.set(path, lk.files.get(path)!);
+        else { const b = lk.files.get(z.sample); if (b) keep.set(z.sample, b); }
+      }
+    }
+  }
+  if (!instruments.length) throw new Error("No instrument in what was chosen has any recording that could be found.");
+  let bytes = 0;
+  for (const b of keep.values()) bytes += b.size;
+  const id = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `s${Date.now().toString(36)}`;
+  const set: KeptSet = {
+    id, name: name.trim() || "Sample library", format: formats.size === 1 ? [...formats][0] : "mixed", created: Date.now(), bytes,
+    licence: lk.licence, says, instruments, warnings: warnings.slice(0, 200),
+  };
+  said(`Keeping ${instruments.length} instruments on this device`);
+  await keepSet(set, keep);
+  return set;
+}
+
+// ------------------------------------------------------------- made ready
+
+const soundfonts = new Map<string, Promise<Embedded[]>>();
+
+async function embeddedOf(set: string, source: string): Promise<Embedded[]> {
+  const key = `${set}\n${source}`;
+  let got = soundfonts.get(key);
+  if (!got) {
+    got = (async () => {
+      const blob = await fileOf(set, source);
+      if (!blob) return [];
+      const { parseSf2 } = await import("./sf2");
+      return parseSf2(new Uint8Array(await blob.arrayBuffer()), source).embedded ?? [];
+    })();
+    soundfonts.set(key, got);
+  }
+  return got;
+}
+
+async function decoded(bytes: ArrayBuffer, rate: number): Promise<AudioBuffer> {
+  return new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes);
+}
+
+/** The instruments kept, by key: listed once, then from memory. */
+let listing: Promise<Map<string, { set: KeptSet; inst: KeptInstrument }>> | null = null;
+export function keptInstruments(again = false): Promise<Map<string, { set: KeptSet; inst: KeptInstrument }>> {
+  if (again || !listing) listing = listSets().then((sets) => {
+    const out = new Map<string, { set: KeptSet; inst: KeptInstrument }>();
+    for (const set of sets) set.instruments.forEach((inst, n) => out.set(importedKey(set.id, n), { set, inst }));
+    return out;
+  }).catch(() => new Map());
+  return listing;
+}
+
+/** Decode the recordings an instrument uses and hand it to the sampler.
+ *  Returns how many recordings could not be had. */
+export async function makeReady(sampler: Sampler, c: BaseAudioContext, what: string, said: (done: number, of: number) => void = () => {}): Promise<number> {
+  if (sampler.has(what)) return 0;
+  const at = importedOf(what), kept = at && (await keptInstruments()).get(what);
+  if (!at || !kept) return 1;
+  const { inst } = kept, buffers = new Map<string, AudioBuffer>(), paths = [...new Set(inst.zones.map((z) => z.sample))];
+  let lost = 0, done = 0;
+  const embedded = paths.some((p) => p.startsWith("#")) ? await embeddedOf(at.set, inst.source) : [];
+  // a few at a time: decoding is the slow part, and each holds its file's bytes
+  const queue = [...paths];
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let p = queue.shift(); p !== undefined; p = queue.shift()) {
+      try {
+        if (p.startsWith("#")) {
+          const e = embedded[Number(p.slice(1))];
+          if (!e) { lost++; continue; }
+          buffers.set(p, e.pcm ? pcmBuffer(c, e) : await decoded(e.encoded!.slice().buffer, e.rate));
+        } else {
+          const blob = await fileOf(at.set, p);
+          if (!blob) { lost++; continue; }
+          const bytes = await blob.arrayBuffer();
+          buffers.set(p, await decoded(bytes, rateOf(new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 4096))) ?? c.sampleRate));
+        }
+      } catch { lost++; }
+      said(++done, paths.length);
+    }
+  }));
+  const ready: Ready = { inst, buffers };
+  sampler.set(what, ready);
+  return lost;
+}

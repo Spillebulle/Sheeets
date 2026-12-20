@@ -110,16 +110,60 @@ export type Pressed = { release: (from: number) => void; stop: (from: number) =>
 /** A recording found for a name: which, how many half tones off, and its sound. */
 export type Found = { key: string; off: number; is: Recorded; buffer: AudioBuffer };
 
+/** How a part's sounds are shaped where the owner changed its instrument
+ *  (`variants.ts`): seconds to full loudness, then over `decay` down to
+ *  `sustain` (0 to 1); seconds to die away when let go (null: as recorded);
+ *  loudness layers (a recording's level) left out. */
+export type Shaping = { attack: number; decay: number; sustain: number; release: number | null; muted: readonly number[] };
+
+/** Instruments that are not the app's own recordings (brought in from a
+ *  sample library, `sampler/`): asked first for every name they own. */
+export interface Others {
+  owns(what: string): boolean;
+  stroke(what: string, at: number, level: number, out: AudioNode, shift: number, shaping: Shaping | null): void;
+  tone(what: string, at: number, length: number, pitch: number, level: number, out: AudioNode, shaping: Shaping | null): void;
+  press(what: string, at: number, pitch: number | null, level: number, out: AudioNode, shift: number, shaping: Shaping | null): Pressed;
+}
+
+/** A level's way over time, shaped: from nothing to `top` over the attack,
+ *  then down to the sustain. */
+export function envelope(gain: AudioParam, at: number, top: number, s: Shaping) {
+  if (s.attack > 0) { gain.setValueAtTime(0.0001, at); gain.linearRampToValueAtTime(top, at + s.attack); }
+  if (s.sustain < 1) gain.setTargetAtTime(top * Math.max(0.0001, s.sustain), at + s.attack, Math.max(0.005, s.decay) / 3);
+}
+
 export class Voices {
   list: Voice[] = [];
   private turn = new Map<string, number>();     // which of several recordings was last heard
 
-  /** `out(part)`: where a part's sound goes; `recorded()`: the recordings had. */
-  constructor(private c: BaseAudioContext, private noise: AudioBuffer, private out: (part: number) => AudioNode, private recorded: () => Recordings | null) {}
+  /** Brought-in instruments (`sampler/`), where there are any. */
+  others: Others | null = null;
+  private kept = new Map<string, Recorded>();   // recordings as a part's shaping leaves them
 
-  recording(what: string): Found | null {
+  /** `out(part)`: where a part's sound goes; `recorded()`: the recordings had;
+   *  `shaping(part)`: how a part's sounds are shaped, where they are. */
+  constructor(private c: BaseAudioContext, private noise: AudioBuffer, private out: (part: number) => AudioNode, private recorded: () => Recordings | null,
+    private shaping?: (part: number) => Shaping | null) {}
+
+  /** The recording a name stands for, as a part plays it: with a shaping, its
+   *  release and the layers left. */
+  recording(what: string, part?: number): Found | null {
     const all = this.recorded(), found = all && named(all, what), buffer = found && have(found.key);
-    return found && buffer ? { ...found, is: all!.sounds[found.key], buffer } : null;
+    if (!found || !buffer) return null;
+    const is = all!.sounds[found.key], s = part === undefined ? null : this.shaping?.(part);
+    return { ...found, is: s ? this.shaped(found.key, is, s) : is, buffer };
+  }
+
+  private shaped(key: string, is: Recorded, s: Shaping): Recorded {
+    const name = `${key} ${s.release} ${s.muted.join(",")}`;
+    let out = this.kept.get(name);
+    if (!out) {
+      const levels = [...new Set(is.clips.map((c) => c[2]))], left = levels.filter((l) => !s.muted.includes(l));
+      const keep = new Set(left.length ? left : levels);
+      out = { ...is, release: s.release ?? is.release, clips: is.clips.filter((c) => keep.has(c[2])) };
+      this.kept.set(name, out);
+    }
+    return out;
   }
 
   /** One of several recordings of the same stroke, never the same twice. */
@@ -136,6 +180,8 @@ export class Voices {
     const c = this.c, level = c.createGain(), gain = clip[5] * loud, over = end === null ? at + clip[1] / speed : end;
     level.gain.setValueAtTime(gain, at);
     shape?.(level, gain);
+    const s = shape ? null : this.shaping?.(part);
+    if (s) envelope(level.gain, at, gain, s);
     const sources: AudioBufferSourceNode[] = [];
     for (const [when, from, lasts] of long === undefined ? [[0, 0, clip[1]] as [number, number, number]] : stretches(clip[1], long * speed)) {
       const source = c.createBufferSource(), begin = at + when / speed;
@@ -175,8 +221,9 @@ export class Voices {
   }
 
   stroke(what: string, at: number, level: number, part: number, shift: number): Voice | null {
+    if (this.others?.owns(what)) { this.others.stroke(what, at, level, this.out(part), shift, this.shaping?.(part) ?? null); return null; }
     for (const v of this.list) if (v.part === part && STOPS[what]?.includes(v.what)) v.stop(at);
-    const r = this.recording(what), of = r ? choose(r.is.clips, false, level, null) : [];
+    const r = this.recording(what, part), of = r ? choose(r.is.clips, false, level, null) : [];
     if (!r || !of.length) { this.drum(DRUMS[standIn(what)] ?? DRUMS.snare, at, loudness(level), this.out(part)); return null; }
     // no two strokes are quite alike
     const other = of.length < 2 ? 2 ** ((Math.random() - 0.5) / 30) : 1;
@@ -184,7 +231,8 @@ export class Voices {
   }
 
   tone(what: string, at: number, length: number, pitch: number, level: number, part: number): Voice | null {
-    const r = this.recording(what), hit = r ? choose(r.is.clips, false, level, pitch) : [], held = r && !hit.length ? choose(r.is.clips, true, level, pitch) : [];
+    if (this.others?.owns(what)) { this.others.tone(what, at, length, pitch, level, this.out(part), this.shaping?.(part) ?? null); return null; }
+    const r = this.recording(what, part), hit = r ? choose(r.is.clips, false, level, pitch) : [], held = r && !hit.length ? choose(r.is.clips, true, level, pitch) : [];
     if (!r || !(hit.length || held.length)) { this.note(TIMBRES[standIn(what)] ?? TIMBRES.piano, at, length, pitch, loudness(level), this.out(part)); return null; }
     const key = `${r.key} ${hit[0]?.[2] ?? held[0][2]} ${Math.round(pitch)}`;
     if (hit.length) {
@@ -198,7 +246,7 @@ export class Voices {
   }
 
   roll(what: string, at: number, length: number, pitch: number | null, levels: [number, number][], part: number, shift: number, hand: number) {
-    const r = this.recording(what), can = r?.is.clips.filter((c) => c[3]) ?? [];
+    const r = this.recording(what, part), can = r?.is.clips.filter((c) => c[3]) ?? [];
     if (!r || !can.length) {
       for (const [after, level] of struck(length, levels, hand)) {
         if (pitch === null) this.stroke(what, at + after, level, part, shift);
@@ -233,11 +281,13 @@ export class Voices {
    *  recording that dies by itself (a marimba, a drum) is let go `ring` after
    *  the key, as a written note ends; one that goes on (bowed, blown, rolled)
    *  is looped, each pass fading into the next, until the key is let go. */
-  press(what: string, at: number, pitch: number | null, level: number, part: number, shift = 0): Pressed {
-    const r = this.recording(what);
+  press(what: string, at: number, pitch: number | null, level: number, part: number, shift = 0, rolled = false): Pressed {
+    if (this.others?.owns(what)) return this.others.press(what, at, pitch, level, this.out(part), shift, this.shaping?.(part) ?? null);
+    const r = this.recording(what, part);
     if (pitch === null) {
       for (const v of this.list) if (v.part === part && STOPS[what]?.includes(v.what)) v.stop(at);
-      const hit = r ? choose(r.is.clips, false, level, null) : [], held = r && !hit.length ? choose(r.is.clips, true, level, null) : [];
+      // `rolled`: its recorded roll, where it has one, held as long as the key
+      const hit = r && !(rolled && r.is.clips.some((c) => c[3])) ? choose(r.is.clips, false, level, null) : [], held = r && !hit.length ? choose(r.is.clips, true, level, null) : [];
       if (r && held.length) return this.loop(what, r, this.next1(`${r.key} ${held[0][2]}`, held), at, 2 ** ((shift + r.off) / 12), loudness(level), part);
       const v = this.stroke(what, at, level, part, shift);
       return { release: () => {}, stop: (from) => v?.stop(from), bend: () => {} };
@@ -272,6 +322,8 @@ export class Voices {
   private loop(what: string, r: Found, clip: Clip, at: number, speed: number, loud: number, part: number): Pressed {
     const c = this.c, level = c.createGain(), fade = 0.22, from = Math.min(0.35 * clip[1], 1.2);
     level.gain.setValueAtTime(clip[5] * loud, at);
+    const s = this.shaping?.(part);
+    if (s) envelope(level.gain, at, clip[5] * loud, s);
     let out: AudioNode = level;
     if (PLACE[r.key] && r.buffer.numberOfChannels === 1) {
       const pan = c.createStereoPanner();
