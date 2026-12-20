@@ -19949,3 +19949,76 @@ sampled pieces: 16,988 blobs, 3.4 GB): 59 s, 169 pieces, 10 of 10 open whole
 then: 25 s, 0.7.16 again on the grown schema, the same 169 / 10 / 212. Stack,
 volume and tags removed. Pancake's volume holding `/data`: 55 GB free of
 266 GB (blobs 9.7 GB, database 25 MB).
+
+## Live sound: crackling, dullness and loudness (release-sound, 2026-12-21)
+
+The owner played the Instruments tab (M32, Edge, a 96 kHz USB converter) and
+said the sound was "a bit bad ... like low bitrate", "especially bad with many
+tones at the same time, a bit of crackling", and that "different parts of the
+scale can have very different volume".  Measured with a bench that plays
+`Live` itself into an OfflineAudioContext in Edge (`app/tools/sound-check.mjs`,
+`tools/sound_check.py`; chords of 8 and 10 notes at velocity 110-127, 24
+ten-note chords under the pedal, single notes, every key).
+
+**Crackling: the way out, not the recordings.**  Live and score playback both
+went voices → master gain 1.8 → the browser's DynamicsCompressor as it comes
+(threshold -24 dB, knee 30, ratio 12, its own make-up gain).  It worked on
+every chord: the gain through it swung 5-10 dB inside one chord (5th to 95th
+percentile, 50 ms windows), what it added that no gain explains was -23 to
+-34 dB of the sound (a few per cent: grit), and it still let samples over full
+scale (marimba pedal 614, piano pedal 15, trombone ten-note 16; a device clips
+them).  Without it the same sum peaked at +8 dBFS.  It also delays everything
+6 ms (its look-ahead: 576 samples at 96 kHz).  Live now goes master 1.2 →
+limiter (threshold -6, knee 0, ratio 20, attack 3 ms, release 250 ms) →
+a rounded edge (straight to 0.7, tanh above, 2x oversampled): 0 samples at
+full scale in every case at 96 and 48 kHz; single notes and chords of
+organ/strings left nearly untouched (-40 to -72 dB added), the pedal mash
+-22 to -26 dB (the limiter riding 240 notes).  Single notes are about 3.5 dB
+quieter than before by design (the old make-up gain); the volume knob is there.
+Score playback keeps its chain (`player.ts`, untouched).
+
+**Touch was not flattened by the chain**: piano v30→v127 20.3 dB under the
+normal curve before, 21.2 after; soft 12, hard 33.  The owner's keyboard was
+sending 127 for every note (fixed velocity on the M32).
+
+**"Low bitrate" is not the decode rate.**  The `thin` decode (24 or 32 kHz for
+low instruments) against a full one over C2-C7: the share of sound above
+10 kHz is -37 to -79 dB of the whole either way, thin a few dB less of that;
+images above 20 kHz -55 to -84 dB.  Kept.  The context is now 48 kHz on every
+device (`audio.ts`): the recordings are 48 kHz Opus, the browser reports the
+same delay (10 + 32 ms) on the 96 kHz converter, and decoded full-rate
+recordings take half the memory.  Offline render cost of the pedal mash:
+0.63-1.07 s per 5 s at 96 kHz, 0.50-1.00 s at 48 kHz (the per-node cost
+dominates there; real-time underruns could not be counted: Edge has no
+`playoutStats` here).
+
+**The vibrato froze on release.**  It was a timer bending only keys still
+down: a glockenspiel let go to ring stayed at +6.3 cents, steady, after 19
+cents of swing.  Now one 5.5 Hz oscillator into every source's `detune`
+(`Voices.detune`, null for score playback): 20 cents of swing held and after.
+Struck and plucked sounds that ring get a tremolo instead (`wheelOf`).
+
+**Every other key another instrument.**  Round 2 of 0.8.0 put Iowa's notes
+between glockenspiel's, xylophone's, marimba's (VCSL), horn's, trombone's,
+bassoon's, violins' (VSCO) and chimes' own; as VCSL and Iowa name octaves
+differently some pitches even had both, alternated by the round robin.  Those
+eight are their own recordings again (the files before round 2), Iowa's are
+`xylophonesecond`, `hornsecond`, `trombonesecond`, `bassoonsecond`
+(glockenspiel's and marimba's already were `glockenspielhard`, `marimba*`).
+Velocity layers are one instrument's: the organ's were two registrations
+(now `organ`, `organquiet`), the vibraphone's top layer hard mallets, the
+tambourine's middle another tambourine, the suspended cymbal's soft roll
+another cymbal, cymbal and tam-tam bows two sizes.  `beside` (another
+recording every other stroke) only within 2 half tones.  Organ, harpsichord
+and accordion play live at one level (`touchless`).
+
+**Loudness across the keys.**  Each clip measured as first heard (K-weighted;
+a stroke's first 300 ms, a held note's 0.1-0.6 s), each layer fitted with a
+second-order line on pitch, each clip moved to within 0.5 dB of it
+(`make_sounds.py --even`, `EVEN_ROOM`; runs after every make).  Biggest jump
+from one key to the next over 2 dB: 67 layers of 108 before, 6 of 109 after;
+median biggest jump 2.5 → under 1.5 dB.  Worst before: solo cello soft -9.4 dB
+(43→44, now +2.1 at 1.0 room), bowed crotales +8.5, violas soft -8.0, organ
+quiet -6.5.  What is left is where recordings are far apart (horn soft 67→68,
+-3.9 dB, between notes recorded 14 half tones apart): the gain is per clip, not
+per key.
