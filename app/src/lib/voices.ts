@@ -140,6 +140,10 @@ export class Voices {
 
   /** Brought-in instruments (`sampler/`), where there are any. */
   others: Others | null = null;
+  /** Where there is one (live playing): cents every recording and tone is
+   *  detuned by while it sounds, held or ringing, from one shared vibrato.
+   *  Score playback has none and makes no connection for it. */
+  detune: AudioNode | null = null;
   private kept = new Map<string, Recorded>();   // recordings as a part's shaping leaves them
 
   /** `out(part)`: where a part's sound goes; `recorded()`: the recordings had;
@@ -198,6 +202,7 @@ export class Voices {
         source.connect(edge).connect(level);
       }
       source.start(begin, clip[0] + from, lasts);
+      this.detune?.connect(source.detune);
       sources.push(source);
     }
     let out: AudioNode = level;
@@ -214,7 +219,8 @@ export class Voices {
       for (const s of sources) { try { s.stop(from + quick * 1.8); } catch { /* it has not begun */ } }
     };
     if (end !== null) stop(end);
-    sources[sources.length - 1].onended = () => { level.disconnect(); out.disconnect(); };
+    const shake = this.detune;
+    sources[sources.length - 1].onended = () => { level.disconnect(); out.disconnect(); if (shake) for (const s of sources) shake.disconnect(s.detune); };
     this.list = this.list.filter((v) => v.until > c.currentTime);
     if (this.list.length >= MOST_VOICES) this.list.shift()!.stop(at);
     const voice: Voice = { what, part, level, until: over + release * 1.8, stop: (from) => stop(from, 0.06), release: (from) => stop(from), sources, speed };
@@ -345,8 +351,10 @@ export class Voices {
       edge.gain.linearRampToValueAtTime(0, stop);
       source.connect(edge).connect(level);
       source.start(begin, clip[0] + offset, lasts);
+      const shake = this.detune;
+      shake?.connect(source.detune);
       if (done) source.stop(voice.until);
-      source.onended = () => { edge.disconnect(); const k = sources.indexOf(source); if (k >= 0) sources.splice(k, 1); };
+      source.onended = () => { edge.disconnect(); shake?.disconnect(source.detune); const k = sources.indexOf(source); if (k >= 0) sources.splice(k, 1); };
       sources.push(source);
       ends = stop;
     };
@@ -417,6 +425,7 @@ export class Voices {
       tone.frequency.value = hz * times;
       part.gain.value = share;
       tone.connect(part).connect(into);
+      if (this.detune) { const shake = this.detune; shake.connect(tone.detune); tone.onended = () => shake.disconnect(tone.detune); }
       tone.start(at);
       if (length !== null) tone.stop(over);
       tones.push(tone);

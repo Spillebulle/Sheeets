@@ -108,6 +108,9 @@ const NAMES: Record<string, [string, string]> = {
   trumpetmute: ["Trumpet, muted", "Brass"], hornmute: ["Horn, muted", "Brass"],
   piccolo: ["Piccolo", "Woodwind"], clarinetbass: ["Bass clarinet", "Woodwind"], saxophonealto: ["Alto saxophone", "Woodwind"],
   saxophonebaritone: ["Baritone saxophone", "Woodwind"],
+  // Notes once put between other sounds' own, now sounds of their own (one recording session to a sound)
+  xylophonesecond: ["Xylophone, second set", "Mallets and keyboards"], hornsecond: ["Horn, second set (loud)", "Brass"],
+  trombonesecond: ["Trombone, second set (loud)", "Brass"], bassoonsecond: ["Bassoon, second set (loud)", "Woodwind"],
 };
 
 /** The order families are shown in: what a percussionist plays most first. */

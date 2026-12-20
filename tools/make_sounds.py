@@ -34,6 +34,7 @@ HERE = Path(__file__).resolve().parent
 APP, SUMS = HERE.parent / "app", HERE / "sounds.sums.json"
 OUT, LISTED = APP / "public" / "sounds", APP / "src" / "lib" / "sounds.json"
 RATE = 48000
+EVEN_ROOM = 0.5        # dB a clip may stand off the line across the keys (`evened_across`)
 SOURCES = {
     "V": ("sgossner/VCSL", "c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e"),
     "O": ("sgossner/VSCO-2-CE", "440300901dfe9275fd84e0b7763af1f8443ae62e"),
@@ -208,18 +209,19 @@ SOUNDS: dict[str, Is] = {
     "whistle": Is(f"{DP}/whistle/Main_BallWhistle_Short-00[1-3].*", rolls=[f"{DP}/whistle/Main_BallWhistle_Long-001.*"], each=3, long=0.5, held=1.5, loud=0.6, swells=True),
     "siren": Is(f"V:Aerophones/Free Aerophones/Siren/Main_SirenWhistle-002.*", rolls=["V:Aerophones/Free Aerophones/Siren/Main_SirenWhistle-009.*"], each=1, long=2.5, held=6.0, loud=0.6, swells=True),
     # ---- mallets
-    "glockenspiel": Is(*[f"{VI}/Glockenspiel/glock_{k}_* | I:bells.plastic.ff.E[5-8].stereo.aif | I:bells.plastic.ff.Bb[5-7].stereo.aif" for k in ("soft", "medium", "loud")], each=1, long=3.5, release=0.6, loud=0.72, ring=2.5, pitch="bar"),
-    "xylophone": Is(*[f"{VI}/Xylophone/Hard Mallets/Xylo_Hard_*_{k}_01_far.* | I:Xylophone.rosewood.ff.E[4-7].stereo.aif | I:Xylophone.rosewood.ff.Bb[4-7].stereo.aif"
-                      for k in ("pp", "ff")],
+    # One recording session and one mallet to a sound: Iowa's notes between these
+    # ones' (0.8.0 round 2) made every other key another instrument; they are
+    # sounds of their own (`glockenspielhard`, `xylophonesecond`, `marimbasoft`...).
+    "glockenspiel": Is(*[f"{VI}/Glockenspiel/glock_{k}_*" for k in ("soft", "medium", "loud")], each=1, long=3.5, release=0.6, loud=0.72, ring=2.5, pitch="bar"),
+    "xylophone": Is(*[f"{VI}/Xylophone/Hard Mallets/Xylo_Hard_*_{k}_01_far.*" for k in ("pp", "ff")],
                     rolls=["I:Xylophone.hardrubber.roll.ff.[CEG][4-8].stereo.aif | I:Xylophone.hardrubber.roll.ff.Bb[4-7].stereo.aif"],
                     each=1, long=1.0, held=3.0, release=0.15, loud=0.95, ring=9, pitch="bar"),
-    "marimba": Is(*[f"{VI}/Marimba/Marimba_hit_Outrigger_*_{k}_01.* | I:Marimba.{iowa}.ff.E[2-7].stereo.aif | I:Marimba.{iowa}.ff.Bb[2-6].stereo.aif"
-                    for k, iowa in (("soft", "yarn"), ("med", "cord"), ("loud", "rubber"))],
+    "marimba": Is(*[f"{VI}/Marimba/Marimba_hit_Outrigger_*_{k}_01.*" for k in ("soft", "med", "loud")],
                   rolls=["I:Marimba.roll.ff.[CEG][2-7].stereo.aif | I:Marimba.roll.ff.Bb[2-6].stereo.aif"],
                   each=1, long=2.4, held=3.0, release=0.2, loud=0.95, ring=9, thin=32000, pitch="bar"),
     "vibraphone": Is(f"{VI}/Vibraphone/Soft Mallets/Vibes_soft_*_v1_*", f"{VI}/Vibraphone/Soft Mallets/Vibes_soft_*_v2_*", f"{VI}/Vibraphone/Hard Mallets/Vibes_hard_*_v3_*",
                      each=1, long=5.0, release=0.35, loud=0.8, ring=0.5, thin=32000, pitch="bar"),
-    "chimes": Is(f"{VI}/Tubular Bells 1/chimes_*_p*_rr?.* | {VI}/Tubular Bells 2/TB_hit_[FG]5_v2_*", f"{VI}/Tubular Bells 1/chimes_*_f*_rr?.* | {VI}/Tubular Bells 2/TB_hit_[FG]5_v4_*", each=1, long=6.0, release=0.9, loud=0.8, ring=1.5, pitch="chime"),
+    "chimes": Is(f"{VI}/Tubular Bells 1/chimes_*_p*_rr?.*", f"{VI}/Tubular Bells 1/chimes_*_f*_rr?.*", each=1, long=6.0, release=0.9, loud=0.8, ring=1.5, pitch="chime"),
     # ---- more drums
     "tabor": Is(*[f"{VM}/Snare Drum, Rope Tension/Low/RopeSnare_low_ns_Main_vl{k}_*" for k in (1, 2, 3)], long=1.1, release=0.1),
     "fieldhigh": Is(*[f"{VM}/Snare Drum, Rope Tension/Hi/RopeSnare_hi_sn_Main_vl{k}_*" for k in (1, 2, 3)], long=1.0, release=0.1),
@@ -311,15 +313,15 @@ SOUNDS: dict[str, Is] = {
                 each=1, long=4.5, release=0.15, loud=0.85, thin=32000, pitch="note"),
     "harp": Is("V:Chordophones/Composite Chordophones/Concert Harp/KSHarp_*_m*.*", each=1, long=3.5, release=0.4, loud=0.75, ring=2, thin=32000, pitch="note"),
     "trumpet": Is(rolls=[f"O:Brass/Trumpet/sus/*_v{k}_rr1.*" for k in (1, 3)], held=2.6, release=0.1, loud=0.8, pitch="note"),
-    "horn": Is(rolls=[f"O:Brass/F Horn/sus/*_v{k}_1.* | I:Horn.ff.[CEG][2-5].stereo.aif | I:Horn.ff.Bb[1-4].stereo.aif" for k in (1, 3)], each=1, held=2.6, release=0.14, loud=0.8, thin=24000, pitch="note"),
-    "trombone": Is(rolls=[f"O:Brass/Tenor Trombone/sus/*_v{k}_1.* | I:TenorTrombone.ff.[CEG][2-5].stereo.aif | I:TenorTrombone.ff.Bb[2-4].stereo.aif" for k in (1, 3)], each=1, held=2.6, release=0.12, loud=0.8, thin=32000, pitch="note"),
+    "horn": Is(rolls=[f"O:Brass/F Horn/sus/*_v{k}_1.*" for k in (1, 3)], held=2.6, release=0.14, loud=0.8, thin=24000, pitch="note"),
+    "trombone": Is(rolls=[f"O:Brass/Tenor Trombone/sus/*_v{k}_1.*" for k in (1, 3)], held=2.6, release=0.12, loud=0.8, thin=32000, pitch="note"),
     "tuba": Is(rolls=[f"O:Brass/Tuba/sus/*_v{k}_rr1_Mid.*" for k in (1, 3)], held=2.6, release=0.14, loud=0.9, thin=24000, pitch="note"),
     "flute": Is(rolls=[f"O:Woodwinds/Flute/susNV/*_v{k}_1.*" for k in (1,)], held=2.6, release=0.1, loud=0.65, pitch="note"),
     "oboe": Is(rolls=["O:Woodwinds/Oboe/Sus/*_v3_Main.*"], held=2.6, release=0.1, loud=0.65, pitch="note"),
     "clarinet": Is(rolls=["O:Woodwinds/Clarinet/susLong/*_v2_rr1_sum.*"], held=2.6, release=0.1, loud=0.7, pitch="note"),
-    "bassoon": Is(rolls=["O:Woodwinds/Bassoon/sus/*_v2_1.* | I:Bassoon.ff.[CEG][2-5].stereo.aif | I:Bassoon.ff.Bb[1-4].stereo.aif"], each=1, held=2.6, release=0.1, loud=0.75, thin=24000, pitch="note"),
+    "bassoon": Is(rolls=["O:Woodwinds/Bassoon/sus/*_v2_1.*"], held=2.6, release=0.1, loud=0.75, thin=24000, pitch="note"),
     "saxophone": Is(rolls=["V:Aerophones/Reed Aerophones/Tenor Saxophone/Non-Vibrato/BrettTenor_NV_Main_[A-F]*_vl3_rr1.*"], held=2.6, release=0.1, loud=0.75, pitch="note"),
-    "violins": Is(rolls=["O:Strings/Violin Section/susVib/*_v2.* | I:Violin.arco.ff.sul?.[EG]6.stereo.aif | I:Violin.arco.ff.sul?.Bb6.stereo.aif | I:Violin.arco.ff.sul?.[CE]7.stereo.aif"], each=1, held=3.5, release=0.25, loud=0.7, pitch="note"),
+    "violins": Is(rolls=["O:Strings/Violin Section/susVib/*_v2.*"], held=3.5, release=0.25, loud=0.7, pitch="note"),
     "cellos": Is(rolls=["O:Strings/Cello Section/susvib/*_v3_1.*"], held=3.5, release=0.25, loud=0.75, thin=32000, pitch="note"),
     "contrabass": Is(rolls=["O:Strings/Solo Contrabass/SusNV/*_v3_rr1.*"], held=3.5, release=0.25, loud=0.8, thin=24000, pitch="note"),
     # ---- 2026-12-19: what the libraries above held and were not taken from
@@ -357,6 +359,13 @@ SOUNDS: dict[str, Is] = {
     "glockenspielglissdown": Is("O:Miscellania Raw/Misc 2/glock_glisses/glock_fx_down_chromatic_*", each=3, long=4.0, release=0.5, loud=0.7),
     "celesta": Is("C:samples/*", each=1, long=2.2, release=0.3, loud=0.7, ring=1.5, thin=32000, pitch="named"),
     "timpanisuperball": Is(rolls=[" | ".join(f"F:{n}_164315" for n in (24798, 24799, 24800, 24801))], each=4, held=5.0, release=0.6, loud=0.6, thin=24000, swells=True),
+    # ---- the second sets: Iowa's notes that were put between the sounds above (only ff was recorded)
+    "xylophonesecond": Is("I:Xylophone.rosewood.ff.[CEG][4-8].stereo.aif | I:Xylophone.rosewood.ff.Bb[4-7].stereo.aif",
+                          rolls=["I:Xylophone.rosewood.roll.ff.[CEG][4-8].stereo.aif | I:Xylophone.rosewood.roll.ff.Bb[4-7].stereo.aif"],
+                          each=1, long=1.0, held=3.0, release=0.15, loud=0.95, ring=9, pitch="bar"),
+    "hornsecond": Is(rolls=["I:Horn.ff.[CEG][2-5].stereo.aif | I:Horn.ff.Bb[1-4].stereo.aif"], each=1, held=2.6, release=0.14, loud=0.8, thin=24000, pitch="note"),
+    "trombonesecond": Is(rolls=["I:TenorTrombone.ff.[CEG][2-5].stereo.aif | I:TenorTrombone.ff.Bb[2-4].stereo.aif"], each=1, held=2.6, release=0.12, loud=0.8, thin=32000, pitch="note"),
+    "bassoonsecond": Is(rolls=["I:Bassoon.ff.[CEG][2-5].stereo.aif | I:Bassoon.ff.Bb[1-4].stereo.aif"], each=1, held=2.6, release=0.1, loud=0.75, thin=24000, pitch="note"),
     "saxophonealto": Is(rolls=[f"W:Samples/alto/[ceg][2-4]_{k}_rr1_cnd.wav | W:Samples/alto/bb[2-3]_{k}_rr1_cnd.wav" for k in ("p", "f")], each=1, held=2.6, release=0.1, loud=0.7, pitch="note"),
 }
 
@@ -699,18 +708,62 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
             "clips": [[round(a, 4), round(n, 3), level, int(held), round(p, 2) if p is not None else None, round(g, 3)] for a, n, level, held, p, g in clips]}
 
 
+# ------------------------------------------------------------ across the keys
+
+
+def first_loudness(clip: np.ndarray, held: bool) -> float:
+    """dB of a clip as it is first heard, K-weighted: the first 300 ms of a
+    stroke, of a held note the 0.5 s after its first 0.1 s (its attack)."""
+    begin, end = (int(0.1 * RATE), int(0.6 * RATE)) if held else (0, int(0.3 * RATE))
+    part = weighed(np.concatenate([clip[begin:end], np.zeros((int(0.05 * RATE), clip.shape[1]))]))[:end - begin]
+    return 10 * np.log10(max(float(np.mean(part ** 2)), 1e-12))
+
+
+def evened_across(pitches: list[float], loud: list[float], room: float | None = None) -> list[float]:
+    """How many dB to move each clip of one layer by, so that the keyboard goes
+    from one key to the next without a jump: each clip is brought to within
+    `room` dB of a smooth line through all of them (a second-order fit of
+    loudness on pitch, which keeps a register's own colour, louder low or
+    high), never further than it was."""
+    room = EVEN_ROOM if room is None else room
+    if len(pitches) < 3:
+        return [0.0] * len(pitches)
+    x, y = np.array(pitches, dtype=float), np.array(loud, dtype=float)
+    line = np.polyval(np.polyfit(x, y, 2 if len(x) >= 6 else 1), x)
+    off = y - line
+    return [float(v) for v in np.clip(off, -room, room) - off]
+
+
+def even_keys(name: str, made: dict, audio: np.ndarray | None = None) -> dict:
+    """`made` with each pitched clip's gain moved so that loudness runs evenly
+    across the keyboard within each layer (`evened_across`).  The layers keep
+    their difference: each is fitted on its own."""
+    clips = made["clips"]
+    if not any(c[4] is not None for c in clips):
+        return made
+    audio = heard(OUT / f"{name}.ogg") if audio is None else audio
+    loud = [first_loudness(audio[int(round(c[0] * RATE)):int(round((c[0] + c[1]) * RATE))] * c[5], bool(c[3])) for c in clips]
+    for held in (0, 1):
+        for level in {c[2] for c in clips if c[3] == held}:
+            at = [k for k, c in enumerate(clips) if c[3] == held and c[2] == level and c[4] is not None]
+            for k, by in zip(at, evened_across([clips[k][4] for k in at], [loud[k] for k in at])):
+                clips[k][5] = round(clips[k][5] * 10 ** (by / 20), 3)
+    return made
+
+
 def main() -> None:
     ask = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ask.add_argument("cache", type=Path)
     ask.add_argument("--only", default="")
     ask.add_argument("--list", action="store_true", help="say every recording")
+    ask.add_argument("--even", action="store_true", help="only even out the loudness across the keys of what is made (`--only`, or all)")
     asked = ask.parse_args()
-    libraries = {**{key: Library(key, asked.cache) for key in SOURCES}, "I": Iowa("I", asked.cache), "F": Freesound("F", asked.cache)}
-    made = json.loads(LISTED.read_text(encoding="utf8"))["sounds"] if asked.only and LISTED.exists() else {}
+    libraries = {} if asked.even else {**{key: Library(key, asked.cache) for key in SOURCES}, "I": Iowa("I", asked.cache), "F": Freesound("F", asked.cache)}
+    made = json.loads(LISTED.read_text(encoding="utf8"))["sounds"] if (asked.only or asked.even) and LISTED.exists() else {}
     for name, sound in SOUNDS.items():
-        if not asked.only or name in asked.only.split(","):
+        if (not asked.only or name in asked.only.split(",")) and (not asked.even or name in made):
             try:
-                made[name] = make(name, sound, libraries, asked.list)
+                made[name] = even_keys(name, made[name]) if asked.even else even_keys(name, make(name, sound, libraries, asked.list))
             except SystemExit as why:
                 if not asked.only:
                     raise
