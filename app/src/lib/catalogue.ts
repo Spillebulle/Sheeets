@@ -1,0 +1,119 @@
+// Every recording the app has (`sounds.json`), as instruments to play: a name,
+// a family to group it under, whether it has a pitch, and what the recordings
+// reach.  Names come from the percussion list (`instruments.json`) where one of
+// its instruments is that one recording; the rest are below.
+//
+// The description is the recording's own (`Recorded`: clips by level, pitch
+// and whether they go on), so an instrument brought in later from a sample
+// library (SFZ zones, SF2 presets) needs only to be made into the same shape.
+import { PERCUSSION } from "./percussion";
+import type { Recordings } from "./samples";
+
+export type Instrument = {
+  key: string; name: string; family: string;
+  /** Played by pitch (a keyboard), else struck (pads). */
+  pitched: boolean;
+  /** The lowest and highest notes the recordings reach (MIDI numbers), a few
+   *  half tones past the outermost recording; unpitched: 0, 0. */
+  low: number; high: number;
+  /** Has recordings that go on as long as a key is held (bowed, blown, rolled). */
+  held: boolean;
+  /** How many loudness layers are recorded. */
+  layers: number;
+};
+
+/** The drum kit of General MIDI, played as one instrument. */
+export const KIT = "kit:gm";
+
+const NAMES: Record<string, [string, string]> = {
+  snareoff: ["Snare drum, snares off", "Drums"], cross: ["Snare drum, cross stick", "Drums"], rim: ["Snare drum, rim shot", "Drums"],
+  tomlow: ["Concert tom, low", "Drums"], tomhigh: ["Concert tom, high", "Drums"], fieldhigh: ["Field drum, high", "Drums"], tenorhigh: ["Tenor drum, high", "Drums"],
+  brush: ["Snare drum, brushes", "Drums"], softsnare: ["Snare drum, soft sticks", "Drums"], softtomlow: ["Concert tom, low, soft sticks", "Drums"],
+  softtomhigh: ["Concert tom, high, soft sticks", "Drums"], framesmall: ["Frame drum, small", "Drums"], frameshut: ["Frame drum, damped", "Drums"],
+  bassshut: ["Bass drum, damped", "Drums"], slit1: ["Log drum 1", "Drums"], slit3: ["Log drum 2", "Drums"], slit5: ["Log drum 3", "Drums"], slit7: ["Log drum 4", "Drums"],
+  kick: ["Kick drum", "Drum kit"], kitsnare: ["Kit snare", "Drum kit"], kitcross: ["Kit snare, cross stick", "Drum kit"], kitrim: ["Kit snare, rim shot", "Drum kit"],
+  kitlow: ["Kit tom, low", "Drum kit"], kithigh: ["Kit tom, high", "Drum kit"], hat: ["Hi-hat, closed", "Drum kit"], halfhat: ["Hi-hat, half open", "Drum kit"],
+  stackmid: ["Clap stack, middle", "Drum kit"], softcrash: ["Crash cymbal, soft", "Drum kit"], brushcrash: ["Crash cymbal, brush", "Drum kit"],
+  hatsplash: ["Hi-hat, splash", "Drum kit"],
+  cymbalstick: ["Suspended cymbal, stick", "Cymbals and gongs"], cymbalbell: ["Suspended cymbal, the bell", "Cymbals and gongs"],
+  cymbalscrape: ["Suspended cymbal, scraped", "Cymbals and gongs"], cymbalbow: ["Suspended cymbal, bowed", "Cymbals and gongs"],
+  cymbalshut: ["Suspended cymbal, choked", "Cymbals and gongs"], clashshut: ["Crash cymbals, choked", "Cymbals and gongs"],
+  tamtambow: ["Tam-tam, bowed", "Cymbals and gongs"], tamtamscrape: ["Tam-tam, scraped", "Cymbals and gongs"],
+  triangleshut: ["Triangle, damped", "Metal"], agogohigh: ["Agogo bell, high", "Metal"], agogolow: ["Agogo bell, low", "Metal"],
+  sleighlarge: ["Sleigh bells, large", "Metal"], tambourineedge: ["Tambourine, edge", "Shaken and scraped"], tambourineshake: ["Tambourine, shaken", "Shaken and scraped"],
+  tambourinethumb: ["Tambourine, thumb roll", "Shaken and scraped"],
+  wood: ["Wood block, high", "Wood and stone"], woodlow: ["Wood block, low", "Wood and stone"], logdrum: ["Slit drum", "Wood and stone"],
+  temple1: ["Temple block 1", "Wood and stone"], temple2: ["Temple block 2", "Wood and stone"], temple3: ["Temple block 3", "Wood and stone"],
+  temple4: ["Temple block 4", "Wood and stone"], temple5: ["Temple block 5", "Wood and stone"],
+  block1: ["Wood block 1", "Wood and stone"], block2: ["Wood block 2", "Wood and stone"], block3: ["Wood block 3", "Wood and stone"],
+  block4: ["Wood block 4", "Wood and stone"], block5: ["Wood block 5", "Wood and stone"],
+  stone1: ["Stone 1", "Wood and stone"], stone2: ["Stone 2", "Wood and stone"], stone3: ["Stone 3", "Wood and stone"], stone4: ["Stone 4", "Wood and stone"], stone5: ["Stone 5", "Wood and stone"],
+  cabasahit: ["Cabasa, struck", "Shaken and scraped"],
+  bongohigh: ["Bongo, high", "Skins played by hand"], bongolow: ["Bongo, low", "Skins played by hand"], bongoshut: ["Bongo, slapped", "Skins played by hand"],
+  congahigh: ["Conga, high", "Skins played by hand"], congalow: ["Conga, low", "Skins played by hand"], congashut: ["Conga, slapped", "Skins played by hand"],
+  timbalehigh: ["Timbale, high", "Skins played by hand"], timbalelow: ["Timbale, low", "Skins played by hand"],
+  darbukalow: ["Darbuka, low", "Skins played by hand"], darbukahigh: ["Darbuka, high", "Skins played by hand"],
+  soloclap: ["Hand clap, one person", "Body"],
+  glockenspiel: ["Glockenspiel", "Mallets and keyboards"], crotalesbow: ["Crotales, bowed", "Mallets and keyboards"],
+  vibraphonebow: ["Vibraphone, bowed", "Mallets and keyboards"], vibraphonehard: ["Vibraphone, hard mallets", "Mallets and keyboards"],
+  vibraphoneshut: ["Vibraphone, dead strokes", "Mallets and keyboards"], marimbasoft: ["Marimba, soft mallets", "Mallets and keyboards"],
+  marimbahard: ["Marimba, hard mallets", "Mallets and keyboards"], marimbadead: ["Marimba, dead strokes", "Mallets and keyboards"],
+  xylophonesoft: ["Xylophone, soft mallets", "Mallets and keyboards"], xylophonemedium: ["Xylophone, medium mallets", "Mallets and keyboards"],
+  glockenspielbrass: ["Glockenspiel, brass mallets", "Mallets and keyboards"], glockenspielbow: ["Glockenspiel, bowed", "Mallets and keyboards"],
+  harp: ["Harp", "Strings"], violins: ["Violins", "Strings"], cellos: ["Cellos", "Strings"], contrabass: ["Double basses", "Strings"],
+  trumpet: ["Trumpet", "Brass"], horn: ["Horn", "Brass"], trombone: ["Trombone", "Brass"], tuba: ["Tuba", "Brass"],
+  flute: ["Flute", "Woodwind"], oboe: ["Oboe", "Woodwind"], clarinet: ["Clarinet", "Woodwind"], bassoon: ["Bassoon", "Woodwind"], saxophone: ["Saxophone", "Woodwind"],
+};
+
+/** The order families are shown in: what a percussionist plays most first. */
+export const FAMILIES = ["Mallets and keyboards", "Drum kit", "Drums", "Cymbals and gongs", "Metal", "Wood and stone", "Skins played by hand",
+  "Shaken and scraped", "Body", "Effects", "Strings", "Brass", "Woodwind", "Other"];
+
+/** Of the `like` names (another recording, some half tones off), the ones worth
+ *  playing as instruments of their own. */
+const LIKED = ["glockenspielbow"];
+
+function own(key: string): [string, string] {
+  if (NAMES[key]) return NAMES[key];
+  const one = PERCUSSION.find((p) => p.heard.length === 1 && p.heard[0] === key) ?? PERCUSSION.find((p) => p.key === key);
+  return one ? [one.name, one.family] : [key.charAt(0).toUpperCase() + key.slice(1), "Other"];
+}
+
+/** Every recording as an instrument, grouped in `FAMILIES` order, by name within. */
+export function catalogue(all: Recordings): Instrument[] {
+  const out: Instrument[] = [];
+  const add = (key: string, recorded: string, off: number) => {
+    const is = all.sounds[recorded];
+    if (!is) return;
+    const pitches = is.clips.map((c) => c[4]).filter((p): p is number => p !== null).map((p) => p - off);
+    const [name, family] = own(key);
+    out.push({
+      key, name, family, pitched: pitches.length > 0, held: is.clips.some((c) => c[3] === 1), layers: new Set(is.clips.map((c) => c[2])).size,
+      low: pitches.length ? Math.max(0, Math.floor(Math.min(...pitches)) - 3) : 0, high: pitches.length ? Math.min(127, Math.ceil(Math.max(...pitches)) + 3) : 0,
+    });
+  };
+  for (const key of Object.keys(all.sounds)) add(key, key, 0);
+  for (const key of LIKED) if (all.like[key]) add(key, all.like[key][0], all.like[key][1]);
+  const rank = (f: string) => { const k = FAMILIES.indexOf(f); return k < 0 ? FAMILIES.length : k; };
+  return out.sort((a, b) => rank(a.family) - rank(b.family) || a.name.localeCompare(b.name));
+}
+
+/** The General MIDI drum map (`sounding._MIDI`, held equal by
+ *  `tests/test_instruments.py`): note number to the recording it plays. */
+export { default as GM_DRUMS } from "./gmdrums.json";
+
+/** Names for the drum map's notes, as General MIDI calls them. */
+export const GM_NAMES: Record<number, string> = {
+  35: "Kick 2", 36: "Kick", 37: "Cross stick", 38: "Snare", 39: "Hand clap", 40: "Snare rim", 41: "Low floor tom", 42: "Hi-hat closed", 43: "High floor tom",
+  44: "Hi-hat pedal", 45: "Low tom", 46: "Hi-hat open", 47: "Low middle tom", 48: "High middle tom", 49: "Crash", 50: "High tom", 51: "Ride", 52: "China",
+  53: "Ride bell", 54: "Tambourine", 55: "Splash", 56: "Cowbell", 57: "Crash 2", 58: "Vibraslap", 59: "Ride 2", 60: "High bongo", 61: "Low bongo",
+  62: "Conga slap", 63: "High conga", 64: "Low conga", 65: "High timbale", 66: "Low timbale", 67: "High agogo", 68: "Low agogo", 69: "Cabasa", 70: "Maracas",
+  71: "Whistle", 72: "Long whistle", 73: "Guiro", 74: "Long guiro", 75: "Claves", 76: "High wood block", 77: "Low wood block", 80: "Triangle, damped",
+  81: "Triangle", 82: "Shaker", 83: "Sleigh bells", 84: "Mark tree", 85: "Castanets", 86: "Bass drum", 87: "Bass drum 2",
+};
+
+/** What a key plays on an unpitched instrument: on the General MIDI kit its
+ *  drum (nothing where it has none); on one sound, that sound. */
+export function drumOf(instrument: string, note: number, gm: Record<string, string>): string | null {
+  return instrument === KIT ? gm[String(note)] ?? null : instrument;
+}

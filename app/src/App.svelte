@@ -103,6 +103,9 @@
           <NewPiece />
         {:else if route.parts[0] === "upload"}
           <Upload />
+        {:else if route.parts[0] === "instruments"}
+          <!-- loaded when first opened: nothing of it at the app's start -->
+          {#await import("./routes/Instruments.svelte") then screen}<screen.default />{/await}
         {:else}
           <Library />
         {/if}

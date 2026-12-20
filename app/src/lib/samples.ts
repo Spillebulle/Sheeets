@@ -107,12 +107,24 @@ async function fetched(key: string, is: Recorded, rate: number, wanted: Set<stri
 /** Get what a piece needs.  What cannot be had is left out; the player has
  *  something in its place. */
 export async function prepare(sound: Sound, rate: number): Promise<Recordings> {
-  const all = await listed(), keys = wantedBy(all, sound), wanted = new Set(keys);
+  const all = await listed();
+  await having(all, wantedBy(all, sound), rate);
+  return all;
+}
+
+/** Get the recordings of some names (an instrument to play live). */
+export async function prepareNames(names: string[], rate: number): Promise<Recordings> {
+  const all = await listed();
+  await having(all, [...new Set(names.map((n) => named(all, n)?.key).filter((k): k is string => !!k))], rate);
+  return all;
+}
+
+async function having(all: Recordings, keys: string[], rate: number) {
+  const wanted = new Set(keys);
   await Promise.all(keys.map((key) => {
     const there = ready.get(key);
     if (there) { ready.delete(key); ready.set(key, there); return; }
     if (!coming.has(key)) coming.set(key, fetched(key, all.sounds[key], rate, wanted).finally(() => coming.delete(key)));
     return coming.get(key);
   }));
-  return all;
 }

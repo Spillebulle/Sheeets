@@ -66,3 +66,9 @@ def test_the_app_has_the_same_list():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     assert made.read_text(encoding="utf-8") == module.text()
+
+
+def test_the_app_plays_the_drums_of_general_midi_as_playback_does():
+    """The Instruments tab's kit (`app/src/lib/gmdrums.json`) and a file's GM drums are one list."""
+    import json
+    assert json.loads((ROOT / "app" / "src" / "lib" / "gmdrums.json").read_text(encoding="utf-8")) == {str(k): v for k, v in sounding._MIDI.items()}
