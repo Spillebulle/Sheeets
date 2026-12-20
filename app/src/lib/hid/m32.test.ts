@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { AT, BUTTONS, changes, INPUT_REPORT, lightReport, LIGHTS, read, screenOut } from "./m32";
 import { ascii, blank, page, screenReports, text } from "./screen";
@@ -52,10 +53,40 @@ describe("the M32's input report", () => {
     expect(changes(a, b).map((e) => e.kind)).toEqual(["press", "turn", "release"]);
   });
 
+  it("says when the octave buttons move the keys", () => {
+    const a = read(u8({}))!, b = { ...read(u8({}))!, lowest: 0x29 };
+    expect(changes(a, b)).toEqual([{ kind: "octave", lowest: 0x29 }]);
+  });
+
   it("counts a knob in detents of eight, round the end of its thousand (kontrol-rs: 999 to 8 is one)", () => {
     const k = (v: number) => read(u8({ knobs: [v] }))!;
     expect(changes(k(999), k(7))).toEqual([{ kind: "knob", knob: 1, steps: 1 }]);
     expect(changes(k(16), k(0))).toEqual([{ kind: "knob", knob: 1, steps: -2 }]);
+  });
+});
+
+describe("the owner's M32, as captured (2026-12-20)", () => {
+  // Reports verbatim from the keyboard, one per line: the transport row, the
+  // buttons left of the screen, the encoder turned and pushed.
+  const reports = readFileSync(new URL("./m32-capture.txt", import.meta.url), "utf8").trim().split("\n")
+    .map((l) => Uint8Array.from(l.split(" ").map((h) => parseInt(h, 16))));
+  const events = (() => {
+    let last = null as ReturnType<typeof read>;
+    return reports.flatMap((r) => { expect(r[0]).toBe(INPUT_REPORT); expect(r.length).toBe(38); const now = read(r.slice(1))!; const e = changes(last, now); last = now; return e; });
+  })();
+
+  it("presses the buttons in the order they were pressed, each let go", () => {
+    expect(events.filter((e) => e.kind === "press").map((e) => (e as { button: string }).button)).toEqual([
+      "play", "record", "stop", "loop", "metro", "tempo", "undo", "quantize", "ideas", "scale", "arp",
+      "up", "down", "right", "left", "down", "left", "left", "push",
+    ]);
+    expect(events.filter((e) => e.kind === "release").length).toBe(19);
+  });
+
+  it("turns the encoder twenty-four clicks one way and twenty-two the other", () => {
+    const turns = events.flatMap((e) => (e.kind === "turn" ? [e.steps] : []));
+    expect(turns.filter((s) => s > 0).reduce((a, b) => a + b, 0)).toBe(24);
+    expect(turns.filter((s) => s < 0).reduce((a, b) => a + b, 0)).toBe(-22);
   });
 });
 

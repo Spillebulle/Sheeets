@@ -14,8 +14,12 @@
 //   measured on an A25 and an A49: the button order, the light report, the
 //   mode reports `a0 07 00` (MIDI mode) and `a0 03 04` (the host draws the
 //   screen), the 4-D encoder's position nibble;
-// - the owner's M32, captured (NOTES.md, "The M32 over USB"): which bit is
-//   which button on this model, where the encoder's nibble is.
+// - the owner's M32, captured 2026-12-20 (NOTES.md, "The M32 over USB"): it
+//   sends report 0x01 (38 bytes with its id) on every change with nothing
+//   sent to it first; every button pressed sat on the A-series bit; the
+//   encoder counts 0..15 in its own byte; the last byte is the lowest key's
+//   note (0x35, F3, and 12 lower per Octave down). In MIDI mode the knobs'
+//   turns and the two strips are not in it (they are MIDI), their touch is.
 import { type Frame, screenReports, SCREEN_REPORT } from "./screen";
 
 export const M32 = { vendorId: 0x17cc, productId: 0x1860, usagePage: 0xff01 } as const;
@@ -27,14 +31,17 @@ export const MODE_REPORT = 0xa0;
 export const MIDI_MODE = Uint8Array.of(0x07, 0x00);
 /** The host draws the screen (sent after MIDI mode, or the knobs fall silent: kontrol-rs). */
 export const HOST_SCREEN = Uint8Array.of(0x03, 0x04);
-/** Whether a set bit is a dark pixel (true on the A49; see NOTES.md for the M32). */
+/** Whether a set bit is a dark pixel (true on the A49, kontrol-rs; not yet seen on the M32). */
 export const M32_SCREEN_INVERTED = true;
 
 /** The buttons, by bit of the 40-bit field (bit 0 = the first byte's lowest).
- *  Names as printed on the keyboard; `null` where nothing answered. */
+ *  Seen on the owner's M32: shift, scale, arp, undo, quantize, ideas, loop,
+ *  metro, tempo, play, record, stop, presetUp/Down, browser, plugin, track,
+ *  octaveDown/Up, the four directions, push, touch1-8: every button it has.
+ *  Bits 14 and 15 are the A49's page buttons, which the M32 does not have. */
 export const BUTTONS: (string | null)[] = [
   "shift", "scale", "arp", "undo", "quantize", "ideas", "loop", "metro", "tempo", "play",
-  "record", "stop", "presetUp", "presetDown", "pageLeft", "pageRight", "browser", "plugin", "track", "octaveDown",
+  "record", "stop", "presetUp", "presetDown", null, null, "browser", "plugin", "track", "octaveDown",
   "octaveUp", "up", "right", "left", "down", "touch1", "touch2", "touch3", "touch4", "touch5",
   "touch6", "touch7", "touch8", "push", null, null, null, null, null, null,
 ];
@@ -44,13 +51,14 @@ export type Button = string;
 export const AT = {
   buttons: 0,        // 5 bytes
   knobs: 5,          // 8 x 2 bytes, little-endian, 0..999 (they count only while the host draws the screen)
-  dial: 23,          // low nibble: the 4-D encoder's position, 0..15
+  dial: 23,          // the 4-D encoder's position, 0..15
+  lowest: 36,        // the lowest key's note number (follows Octave -/+)
 } as const;
 
-export type Reading = { pressed: Set<Button>; knobs: number[]; dial: number };
+export type Reading = { pressed: Set<Button>; knobs: number[]; dial: number; lowest: number };
 
 export function read(data: Uint8Array): Reading | null {
-  if (data.length < AT.dial + 1) return null;
+  if (data.length < AT.lowest + 1) return null;
   const pressed = new Set<Button>();
   for (let bit = 0; bit < 40; bit++) {
     const name = BUTTONS[bit];
@@ -58,13 +66,14 @@ export function read(data: Uint8Array): Reading | null {
   }
   const knobs: number[] = [];
   for (let k = 0; k < 8; k++) knobs.push(data[AT.knobs + 2 * k] | (data[AT.knobs + 2 * k + 1] << 8));
-  return { pressed, knobs, dial: data[AT.dial] & 0x0f };
+  return { pressed, knobs, dial: data[AT.dial] & 0x0f, lowest: data[AT.lowest] };
 }
 
 export type M32Event =
   | { kind: "press" | "release"; button: Button }
   | { kind: "turn"; steps: number }
-  | { kind: "knob"; knob: number; steps: number };
+  | { kind: "knob"; knob: number; steps: number }
+  | { kind: "octave"; lowest: number };
 
 /** One step of the encoder's 16; a jump of more than half the circle is the
  *  other way round. */
@@ -84,6 +93,7 @@ export function changes(before: Reading | null, now: Reading, knobStep = 8): M32
   if (before) {
     const steps = wrapStep(before.dial, now.dial, 16);
     if (steps) out.push({ kind: "turn", steps });
+    if (now.lowest !== before.lowest) out.push({ kind: "octave", lowest: now.lowest });
     now.knobs.forEach((v, k) => {
       const d = wrapStep(before.knobs[k], v, 1000);
       const steps = Math.trunc(d / knobStep);
