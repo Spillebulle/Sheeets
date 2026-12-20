@@ -174,7 +174,10 @@ def _hanging(image: np.ndarray, box: tuple[int, int, int, int], line: float, spa
             hi += 1
         above = ink[lo - 1] if lo >= 1 else np.zeros(ink.shape[1], bool)
         below = ink[hi + 1] if hi + 1 < len(ink) else np.zeros(ink.shape[1], bool)
-        ink[lo:hi + 1] &= above & below
+        # The line's last row over a digit's ink is the digit's top, where
+        # the digit touches the line: a 6 lost it and read as a 0.
+        ink[lo:hi] &= above & below
+        ink[hi] &= below
     labels, _ = ndimage.label(ink, structure=np.ones((3, 3), dtype=int))
     mine = set(np.unique(labels[y - y0: y + h - y0, x - x0: x + w - x0])) - {0}
     if not mine:
@@ -331,8 +334,10 @@ def _hanging_crop(image: np.ndarray, box: tuple[int, int, int, int], pad: int) -
         none = np.zeros(crop.shape[1], bool)
         through = (ink[above] if 0 <= above < crop.shape[0] else none) \
             & (ink[below] if 0 <= below < crop.shape[0] else none)
+        touching = ink[below] if 0 <= below < crop.shape[0] else none
         for row in range(max(0, first - start), min(crop.shape[0], last + 1 - start)):
-            crop[row, ~through] = 255
+            # the line's last row stays over the digits' ink: their top
+            crop[row, ~(through | touching if row == last - start else through)] = 255
     return _only_what_is_inside(crop, THRESHOLD_FOR_EDGES)
 
 
