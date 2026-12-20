@@ -3,8 +3,9 @@
 export type Mode = "play" | "edit" | "check";
 export type PieceRoute =
   // doubt "" | "12" | "b12.0" (Edit: opened at that doubt's bar; Check: on it);
-  // version "" or an older one (Play only).
-  | { kind: "piece"; pieceId: string; mode: Mode; doubt: string; version: string }
+  // version "" or an older one (Play only).  history: opened with its History
+  // shown (`piece/<id>/play/history`, the library's way to an older version).
+  | { kind: "piece"; pieceId: string; mode: Mode; doubt: string; version: string; history?: boolean }
   // version: an older version of the entry's piece, played over the set list's own screen (Play only).
   | { kind: "setlist"; setlistId: string; entry: number; mode: Mode; version?: string };
 
@@ -16,6 +17,7 @@ export function pieceRoute(parts: string[]): PieceRoute | null {
     if (!isMode(a)) return null;
     if (parts.length === 3) return { kind: "piece", pieceId: id, mode: a, doubt: "", version: "" };
     if (a === "play") {
+      if (parts.length === 4 && b === "history") return { kind: "piece", pieceId: id, mode: a, doubt: "", version: "", history: true };
       return parts.length === 5 && b === "v" && c
         ? { kind: "piece", pieceId: id, mode: a, doubt: "", version: c } : null;
     }
@@ -37,6 +39,7 @@ export function addressOf(r: PieceRoute): string {
   }
   const base = `piece/${r.pieceId}/${r.mode}`;
   if (r.version) return `${base}/v/${r.version}`;
+  if (r.history && r.mode === "play") return `${base}/history`;
   return r.doubt ? `${base}/${r.doubt}` : base;
 }
 
