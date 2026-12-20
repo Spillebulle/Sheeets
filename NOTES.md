@@ -19237,3 +19237,52 @@ bars against the bars before as held, so a sign the editor had written out
 (bars 304-307, notes in them) over bars held empty under the sign before was
 said in words. It now holds them against what those bars play
 (`sounding.copied`). LAYOUT 25.
+
+
+## The PDF export: the view's pages, and why it looked bold (2026-12-20)
+
+Two faults from the owner, both in Library, export, PDF (not the LilyPond
+preview, which is another download).
+
+**"All the way zoomed out everything looks very Bold, zoomed in it looks
+fine."** The export put Verovio's page through MuPDF (`formats.builtin._flat`)
+and set `stroke="black"` on the whole drawing, because MuPDF reads neither the
+page's `<style>` nor `currentColor` and stems and barlines were missing
+without it. Verovio's style strokes *every* path, so every glyph, beam and
+letter came out filled and then stroked with a line a fiftieth of a point
+wide (`1 w` in the glyph's units). A browser draws that as nothing; a PDF
+viewer draws no line thinner than a screen pixel, so zoomed out every sign
+gained a pixel all round. And every `<text>` was stroked too, which MuPDF
+writes as a second copy beside the first (`stress.flat` had found that): in
+Edge's viewer every title, instrument name and tempo had an outlined ghost
+next to it. Measured in Edge (headless, Playwright, a fresh browser per shot
+so the viewer's remembered zoom does not carry over), the same pages, ink in
+a region of music only: page 300 px wide 35.2 old against 32.8 new, 600 px
+28.2 against 26.8, 1400 px 74.7 against 75.3 (no difference zoomed in). Now
+only elements Verovio gives a `stroke-width` are stroked, text never.
+
+**"The repeat multiple bars system breaks and shows 2 blank bars, then a
+repeat sign for 2 bars."** The export laid the file out with a Verovio
+toolkit of its own, which draws a four-bar `<measure-repeat>` as its two-bar
+sign after empty bars; the view builds the sign itself (`render._repeat_sign`).
+The page formats (PDF, SVG, PNG) are now the view's pages on an upright sheet
+with nothing set (`viewer.Print` "page"), taken from the kept drawing in the
+route, so whatever the view draws is printed. What the old export missed, on
+made-up pieces (old / new count in the SVG): four-bar sign 0 / 1, rolled cue
+strokes 0 / 2, triangle head outline 0 / 1, multi-bar rest on both staves of
+a marimba 2 / 4, clefs over rests 3 / 1 (fewer is right); and by code, all of
+`render._drawn` (signs kept whole on a line, chosen lines, one-line staves,
+hairpins after dynamics, circled heads full size, let-ring arcs) and the
+viewer's dressing (title and head, instruments apart, texts at a rest's
+start). On a real part with one four-bar sign: drawn whole across bars
+276-279, where the old export had three empty bars and a two-bar sign.
+
+**Tempo notes.** Verovio writes the note of "♩ = 90" in Leipzig (U+ECA5),
+which MuPDF does not have: every tempo of a real part came out "= 90". The
+metronome range is written as the same notes in Unicode (MuPDF's fallback
+fonts draw them) at 9/16 of the music font's size. Any other Leipzig text
+would still be dropped; none was seen on the server's pieces.
+
+Cost: a PDF from kept pages 1.1 s for a 7-page part (the old export, layout
+included, 1.5 s); the first export of a version not yet drawn at "page" lays
+it out once and keeps it.
