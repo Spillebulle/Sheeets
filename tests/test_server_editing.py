@@ -513,3 +513,31 @@ def test_a_scores_parts_are_pieces_that_follow_the_score(signed_in):  # noqa: F8
     assert client.post(f"/api/pieces/{flute['id']}/parts", json={"parts": ["P1"]}).status_code == 404
     alone = f"/api/pieces/{snare['id']}/parts"
     assert client.post(alone, json={"parts": ["P2"]}).status_code == 409
+
+
+def test_a_take_unsure_of_a_bar_leaves_a_doubt_whose_other_way_can_be_taken(read):
+    """A take played on a keyboard is one operation (`record`); where the app
+    was unsure how to write a bar it says so, and the new version has a doubt
+    on that bar offering the other way (the house rule: doubts, not silent
+    edits)."""
+    client, piece, first = read
+    c4 = ["C", 4, 0, None]
+    other = {"staff": 1, "onset": "0", "length": "4", "layers": [1],
+             "notes": [["0", "1", 1, [c4]], ["5/2", "1/2", 1, [["D", 4, 0, None]]]]}
+    take = {"op": "record", "part": "P1", "measure": 0, "staff": 1, "onset": "0", "length": "4",
+            "layers": [1], "notes": [["0", "1", 1, [c4]], ["3", "1", 1, [["D", 4, 0, None]]]],
+            "unsure": [{"bar": 0, "why": "D was played between beat 3 and beat 4", "said": "D on beat 3 and",
+                        "other": other}]}
+    saved = client.post(f"/api/versions/{first}/edits", json={"ops": [take]})
+    assert saved.status_code == 200, saved.text
+    second = saved.json()["version"]
+    assert pitches(music(client, second), 0) == ["C4", "rest", "rest", "D4"]
+    listed = shown(client, second)["doubts"]
+    mine = [d for d in listed if d["kind"] == "recorded"]
+    assert len(mine) == 1 and mine[0]["measure"] == 0 and mine[0]["take"] == "recorded-otherwise"
+    assert "sheeets-unsure" not in ET.tostring(music(client, second).getroot()).decode()
+    taken = client.post(f"/api/versions/{second}/doubts/{mine[0]['index']}/take")
+    assert taken.status_code == 200, taken.text
+    third = taken.json()["version"]
+    assert pitches(music(client, third), 0) == ["C4", "rest", "rest", "D4", "rest"]
+    assert shown(client, third)["doubts"][mine[0]["index"]]["state"] == "taken"

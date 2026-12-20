@@ -1087,6 +1087,21 @@ def _half_tones(note: ET.Element, by: int, fifths: int) -> tuple[int, int]:
     pitch = note.find("pitch")
     sounds = (edits._int(pitch.findtext("octave"), 4) or 0) * 12 + _SEMITONES[pitch.findtext("step")] + (
         edits._int(pitch.findtext("alter"), 0) or 0) + by
+    return spelled(sounds, fifths)
+
+
+def spelled_key(midi: int, fifths: int) -> tuple[str, int, int]:
+    """A key of a keyboard (MIDI 60 is C4) as it is written in a key: (step,
+    octave, alter).  The app spells a key pressed with the same rule
+    (`app/src/lib/spell.ts`), held to this one by `tests/test_record.py`."""
+    position, alter = spelled(midi - 12, fifths)
+    return edits.STEPS[position % 7], position // 7, alter
+
+
+def spelled(sounds: int, fifths: int) -> tuple[int, int]:
+    """Where a pitch `sounds` half tones over C0 is written: (place on the
+    staff, alter), as the key has it, or with a sharp in a sharp key and a
+    flat in a flat one."""
     keyed = edits._key_alters(fifths)
     found = []
     for position in range(sounds // 12 * 7 - 1, sounds // 12 * 7 + 8):
@@ -1102,3 +1117,5 @@ def _half_tones(note: ET.Element, by: int, fifths: int) -> tuple[int, int]:
 edits._APPLY.update({
     "write": _op_write, "length": _op_length, "divide": _op_divide, "clear": _op_clear,
     "delete-bars": _op_delete_bars, "paste": _op_paste, "repeat": _op_repeat, "transpose": _op_transpose})
+
+from . import record  # noqa: E402,F401  (registers "record", which writes with `lay`)

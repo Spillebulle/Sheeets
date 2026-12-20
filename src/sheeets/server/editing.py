@@ -27,7 +27,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from .. import __version__, blank, edits, formats, front_matter, instruments, one_part, passages
-from .. import sounding, streams, texts
+from .. import record, sounding, streams, texts
 from .. import notes as notes_mod
 from ..review import numbered
 from ..review import order as reading_order
@@ -510,6 +510,9 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
                 "detail": f"after an edit, bar {flag['number'] or measure + 1} holds "
                           f"{flag['length']} quarter notes where its time signature asks for "
                           f"{flag['expected']}; it was left as it was made"})
+        # Where a take played on a keyboard was unsure how to write a bar: the
+        # other way is offered (`record.unsure_doubts`).
+        doubts += record.unsure_doubts(tree)
         spans = pages_of(report)
         fresh_report = {**report, "doubts": doubts, "review_order": reading_order(doubts)}
         if isinstance(report.get("measures"), int):
