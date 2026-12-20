@@ -30,7 +30,7 @@ const TRIES = 5;
 // viewer's settings).  Of a version's editing only what is asked of it
 // (POST): what the editor on this device is given to start (`GET
 // edit/desk`) is kept, so that a piece is drawn here with no network.
-const AROUND = /^\/api\/(sessions|devices|worker|jobs|feedback|versions\/[^/]+\/(edit|edits|export|files|diff)|pieces\/import|pieces\/[^/]+\/(annotations|history|versions\/import))\b/;
+const AROUND = /^\/api\/(sessions|devices|worker|jobs|feedback|versions\/[^/]+\/(edit|edits|export|files|diff)|pieces\/import|pieces\/[^/]+\/(annotations|history|print|versions\/import))\b/;
 const SELF = /^\/api\/(viewer-settings\b|pieces\/[^/]+\/(annotations|history)\b)/;
 /** What a version's editor is given to start: kept. */
 const DESK = /^\/api\/versions\/[^/]+\/edit\/desk$/;

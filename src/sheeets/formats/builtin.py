@@ -173,47 +173,139 @@ class MIDI(_Verovio):
         return base64.b64decode(_toolkit(musicxml).renderToMIDI())
 
 
+def _pages(musicxml: bytes) -> list[str]:
+    """The pages as a player sees them on an upright sheet with nothing set
+    (`viewer.Print`, profile "page"): the same drawing, every sign Sheeets
+    draws itself included.  A toolkit of the export's own drew a sign over
+    four bars as Verovio's two-bar sign after empty bars (the owner,
+    2026-12-20), and none of the view's other repairs."""
+    from ..server import viewer
+
+    try:
+        tree = ET.ElementTree(ET.fromstring(musicxml))
+        return viewer.Print.of("page").pages(tree, "")
+    except (ET.ParseError, ValueError) as exc:
+        raise Unreadable("The file could not be laid out.") from exc
+
+
 class SVG(_Verovio):
     name, label, extension, media_type = "svg", "SVG pages", ".svg.zip", "application/zip"
     note = "A picture of each page as Sheeets draws it, zipped. Not a file to edit."
 
-    def write(self, musicxml: bytes) -> bytes:
-        made = _toolkit(musicxml)
-        return _zipped([made.renderToSVG(n).encode("utf-8")
-                        for n in range(1, made.getPageCount() + 1)], ".svg")
+    def write(self, musicxml: bytes, pages: list[str] | None = None) -> bytes:
+        return _zipped([svg.encode("utf-8") for svg in pages or _pages(musicxml)], ".svg")
 
 
-_INNER = re.compile(r'<svg class="definition-scale"[^>]*viewBox="0 0 (\d+) (\d+)"[^>]*>')
+_INNER = re.compile(r'<svg class="definition-scale"([^>]*?) viewBox="0 0 ([\d.]+) ([\d.]+)"[^>]*>')
+_PLACEHOLDER = re.compile(r'<g [^>]*class="[^"]*\bplaceholder\b[^"]*"[^>]*>.*?</g>', re.S)
+_TEXT = re.compile(r"<text\b(?:[^>/]|/(?!>))*>.*?</text>", re.S)
+_GAP = re.compile(r">\s+<")
+# An element given a line's width and no colour of its own.
+# The notes of a tempo mark as Verovio writes them, in its music font's
+# metronome range (SMuFL), and the same notes in Unicode: MuPDF has no Leipzig
+# and drew nothing, so a real part's tempos came out "= 90" (2026-12-20).
+_TEMPO_NOTES = {0xECA2: "\U0001D15D", 0xECA3: "\U0001D15E", 0xECA4: "\U0001D15E",
+                0xECA5: "\u2669", 0xECA6: "\u2669", 0xECA7: "\u266A", 0xECA8: "\u266A",
+                0xECA9: "\U0001D161", 0xECAA: "\U0001D161", 0xECAB: "\U0001D162",
+                0xECAC: "\U0001D162", 0xECB7: "."}
+# A Unicode note in MuPDF's own font is smaller than Leipzig's at the same
+# size: at 1.45 times it stands as tall as the browser draws Leipzig's
+# (measured in Edge against a tempo mark, 2026-12-20).
+_MUSIC_SIZE = 1.45
+_MUSIC_TEXT = re.compile(r'<tspan font-family="Leipzig" font-size="([\d.]+)px">([^<]*)</tspan>')
+# What Verovio's stylesheet sets of its words (and Play's page repeats):
+# a tempo, an ending, a fingering and a rehearsal mark bold; words, dynamics
+# and bar numbers italic; an instrument's name plain.
+_CLASS_FONT = [(re.compile(r'<g ((?:[^>]*?\s)?class="(?:[^"]*\s)?(?:%s)(?:\s[^"]*)?")' % names), attr)
+               for names, attr in (("tempo|ending|fing|reh", 'font-weight="bold"'),
+                                   ("dir|dynam|mNum", 'font-style="italic"'),
+                                   ("label", 'font-weight="normal"'))]
+_WIDTH = re.compile(r'<(?!text\b)(\w+)\b((?:(?!\sstroke=)[^>])*?\sstroke-width="[^"]*"(?:(?!\sstroke=)[^>])*)(/?)>')
 
 
-def _flat(svg: str) -> str:
-    """Verovio's page with its inner, ten-times-finer drawing turned into a
-    scaled group.  MuPDF does not apply a nested `<svg>`'s viewBox: measured
-    2026-11-30, the page came out ten times too large, two noteheads filling
-    the sheet."""
-    outer = re.search(r'<svg width="(\d+)px"', svg)
+def _flat(svg: str, ink: str = "black") -> str:
+    """A drawn page as MuPDF draws it as a browser does.  What MuPDF does
+    differently, each seen on an exported page:
+
+    - a nested `<svg>` is not scaled by its viewBox: the page came out ten
+      times too large, two noteheads filling the sheet (2026-11-30);
+    - the page's `<style>` and `currentColor` are not read: the style
+      strokes every path and hides the placeholders (ellipses where a
+      system starts, drawn as dots), and stems and barlines are
+      `currentColor`;
+    - a `<text>` stroked, or holding white space between its spans at font
+      size 0, is drawn twice (`stress.flat`);
+    - the style's bold tempo and italic words are lost with it: they are
+      written on their groups (`_CLASS_FONT`).
+
+    The style strokes every path, glyphs too, with a line a tenth of a
+    pixel wide: nothing in a browser, but a PDF viewer draws no line
+    thinner than a pixel of the screen, so zoomed out every sign and letter
+    gained a pixel all round and the page looked bold (the owner,
+    2026-12-20).  So only what Verovio gives a width is stroked.
+
+    `ink` is the music's colour: white on Play's night paper."""
     inner = _INNER.search(svg)
+    outer = re.search(r'<svg\b[^>]*?\swidth="([\d.]+)px"', svg)
     if not outer or not inner:
         return svg
-    scale = int(outer.group(1)) / int(inner.group(1))
-    # Markers Verovio hides with a style MuPDF does not read.
-    svg = re.sub(r'<g [^>]*class="[^"]*placeholder[^"]*">\s*<ellipse[^>]*/>\s*</g>', "", svg)
-    inner = _INNER.search(svg)
-    head, tail = svg[:inner.start()], svg[inner.end():]
-    last = tail.rfind("</svg>", 0, tail.rfind("</svg>"))
-    return (head + f'<g transform="scale({scale})" color="black" fill="black" stroke="black">'
-            + tail[:last] + "</g>" + tail[last + len("</svg>"):])
+    scale = float(outer.group(1)) / float(inner.group(2))
+    svg = (svg[:inner.start()] + f'<g transform="scale({scale:g})" color="{ink}" fill="{ink}" '
+           f'stroke="none"{inner.group(1)}>' + svg[inner.end():])
+    last = svg.rfind("</svg>")
+    end = svg.rfind("</svg>", 0, last)
+    svg = svg[:end] + "</g>" + svg[end + len("</svg>"):]
+    svg = _PLACEHOLDER.sub("", svg)
+    svg = _TEXT.sub(lambda m: _GAP.sub("><", m.group(0)).replace(' font-size="0px"', ""), svg)
+    svg = _MUSIC_TEXT.sub(_as_unicode, svg)
+    for found, attr in _CLASS_FONT:
+        svg = _on_texts(svg, found, attr)
+    svg = _WIDTH.sub(lambda m: f'<{m.group(1)} stroke="{ink}"{m.group(2)}{m.group(3)}>', svg)
+    return svg.replace("currentColor", ink)
 
 
-def _pdf(musicxml: bytes):
+_G = re.compile(r"<g\b|</g>")
+
+
+def _on_texts(svg: str, group: re.Pattern, attr: str) -> str:
+    """`attr` written on every `<text>` inside each group `group` finds:
+    MuPDF takes a font's weight or slant from the text itself, never from a
+    group round it (measured 2026-12-20)."""
+    name = attr.split("=")[0]
+    out, at = [], 0
+    for found in group.finditer(svg):
+        if found.start() < at:
+            continue                        # inside a group already done
+        depth, end = 0, len(svg)
+        for tag in _G.finditer(svg, found.start()):
+            depth += 1 if tag.group(0) == "<g" else -1
+            if depth == 0:
+                end = tag.end()
+                break
+        inside = svg[found.start():end]
+        inside = re.sub(r"<text\b(?![^>]*\s%s=)" % re.escape(name), f"<text {attr}", inside)
+        out += [svg[at:found.start()], inside]
+        at = end
+    return "".join(out) + svg[at:]
+
+
+def _as_unicode(found: re.Match) -> str:
+    text = found.group(2)
+    if not text.strip() or any(ord(c) not in _TEMPO_NOTES for c in text if not c.isspace()):
+        return found.group(0)
+    size = float(found.group(1)) * _MUSIC_SIZE
+    return (f'<tspan font-size="{size:g}px">'
+            + "".join(_TEMPO_NOTES.get(ord(c), c) for c in text) + "</tspan>")
+
+
+def _pdf(musicxml: bytes, pages: list[str] | None = None):
     import fitz
 
-    made = _toolkit(musicxml)
     out = fitz.open()
-    for n in range(1, made.getPageCount() + 1):
-        page = fitz.open(stream=_flat(made.renderToSVG(n)).encode("utf-8"), filetype="svg")
+    for svg in pages or _pages(musicxml):
+        page = fitz.open(stream=_flat(svg).encode("utf-8"), filetype="svg")
         drawn = fitz.open("pdf", page.convert_to_pdf())
-        # Verovio's page is 2100 by 2970 units; on paper that is an A4 sheet.
+        # The page is drawn 2100 by 2970; on paper that is an A4 sheet.
         sheet = out.new_page(width=595, height=842)
         sheet.show_pdf_page(sheet.rect, drawn, 0)
     return out
@@ -221,20 +313,20 @@ def _pdf(musicxml: bytes):
 
 class PDF(_Verovio):
     name, label, extension, media_type = "pdf", "PDF", ".pdf", "application/pdf"
-    note = ("The pages as Sheeets draws them (Verovio), for printing or reading. The "
+    note = ("The pages as Play shows them, with your markings, on white paper. The "
             "LilyPond preview made when the scan was read is a separate download.")
 
-    def write(self, musicxml: bytes) -> bytes:
-        return _pdf(musicxml).tobytes()
+    def write(self, musicxml: bytes, pages: list[str] | None = None) -> bytes:
+        return _pdf(musicxml, pages).tobytes(garbage=3, deflate=True)
 
 
 class PNG(_Verovio):
     name, label, extension, media_type = "png", "PNG pages", ".png.zip", "application/zip"
     note = "A picture of each page at 150 dots to the inch, zipped."
 
-    def write(self, musicxml: bytes) -> bytes:
+    def write(self, musicxml: bytes, pages: list[str] | None = None) -> bytes:
         return _zipped([page.get_pixmap(dpi=150).tobytes("png")
-                        for page in _pdf(musicxml)], ".png")
+                        for page in _pdf(musicxml, pages)], ".png")
 
 
 class LilyPond:

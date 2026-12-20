@@ -35,6 +35,8 @@ from . import auth, desk, details, render, viewer
 from .drawings import Drawings
 from .store import Store
 
+# Formats that are pictures of the pages: written from the pages the player sees.
+PAGES = ("pdf", "svg", "png")
 # The record of an edit, kept beside the version it made and never copied to
 # a version made from that one.
 EDITS = "edits.json"
@@ -638,8 +640,17 @@ def install(app: FastAPI, store: Store, settings, require_device, drawings: Draw
         if not exporter.available():
             raise HTTPException(409, f"{exporter.label} cannot be written on this server: the "
                                      "program that makes it is not installed.")
+        music = store.blob_path(row["musicxml_sha"]).read_bytes()
         try:
-            data = exporter.write(store.blob_path(row["musicxml_sha"]).read_bytes())
+            if exporter.name in PAGES:
+                # The view's own pages on an upright sheet, kept once drawn:
+                # what the player reads is what is printed.
+                how = viewer.Print.of("page")
+                count = app.state.view_of(row, how)["pages"]
+                data = exporter.write(music, [app.state.view_page(row, how, n)
+                                              for n in range(1, count + 1)])
+            else:
+                data = exporter.write(music)
         except formats.Unreadable as exc:
             raise HTTPException(422, str(exc)) from None
         return Response(data, media_type=exporter.media_type, headers={

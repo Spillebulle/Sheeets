@@ -19796,3 +19796,95 @@ rows drawn as reach the place (`rowsFor`; the list is otherwise drawn a
 screenful first). A walk (search "study", 60 rows, scrolled 1,500 px, a piece
 opened in Play): before, back, the nav and a reload all came back to the whole
 list at the top; after, all three to the same search, scroll and first row.
+
+
+## The PDF export: the view's pages, and why it looked bold (2026-12-20)
+
+Two faults from the owner, both in Library, export, PDF (not the LilyPond
+preview, which is another download).
+
+**"All the way zoomed out everything looks very Bold, zoomed in it looks
+fine."** The export put Verovio's page through MuPDF (`formats.builtin._flat`)
+and set `stroke="black"` on the whole drawing, because MuPDF reads neither the
+page's `<style>` nor `currentColor` and stems and barlines were missing
+without it. Verovio's style strokes *every* path, so every glyph, beam and
+letter came out filled and then stroked with a line a fiftieth of a point
+wide (`1 w` in the glyph's units). A browser draws that as nothing; a PDF
+viewer draws no line thinner than a screen pixel, so zoomed out every sign
+gained a pixel all round. And every `<text>` was stroked too, which MuPDF
+writes as a second copy beside the first (`stress.flat` had found that): in
+Edge's viewer every title, instrument name and tempo had an outlined ghost
+next to it. Measured in Edge (headless, Playwright, a fresh browser per shot
+so the viewer's remembered zoom does not carry over), the same pages, ink in
+a region of music only: page 300 px wide 35.2 old against 32.8 new, 600 px
+28.2 against 26.8, 1400 px 74.7 against 75.3 (no difference zoomed in). Now
+only elements Verovio gives a `stroke-width` are stroked, text never.
+
+**"The repeat multiple bars system breaks and shows 2 blank bars, then a
+repeat sign for 2 bars."** The export laid the file out with a Verovio
+toolkit of its own, which draws a four-bar `<measure-repeat>` as its two-bar
+sign after empty bars; the view builds the sign itself (`render._repeat_sign`).
+The page formats (PDF, SVG, PNG) are now the view's pages on an upright sheet
+with nothing set (`viewer.Print` "page"), taken from the kept drawing in the
+route, so whatever the view draws is printed. What the old export missed, on
+made-up pieces (old / new count in the SVG): four-bar sign 0 / 1, rolled cue
+strokes 0 / 2, triangle head outline 0 / 1, multi-bar rest on both staves of
+a marimba 2 / 4, clefs over rests 3 / 1 (fewer is right); and by code, all of
+`render._drawn` (signs kept whole on a line, chosen lines, one-line staves,
+hairpins after dynamics, circled heads full size, let-ring arcs) and the
+viewer's dressing (title and head, instruments apart, texts at a rest's
+start). On a real part with one four-bar sign: drawn whole across bars
+276-279, where the old export had three empty bars and a two-bar sign.
+
+**Tempo notes.** Verovio writes the note of "♩ = 90" in Leipzig (U+ECA5),
+which MuPDF does not have: every tempo of a real part came out "= 90". The
+metronome range is written as the same notes in Unicode (MuPDF's fallback
+fonts draw them) at 1.45 times the music font's size: at 9/16 (the words'
+size) the note was a third as tall as Edge draws Leipzig's, at 1.45 the
+same height. Any other Leipzig text
+would still be dropped; none was seen on the server's pieces.
+
+Cost: a PDF from kept pages 1.1 s for a 7-page part (the old export, layout
+included, 1.5 s); the first export of a version not yet drawn at "page" lays
+it out once and keeps it.
+
+### Printed as Play shows it (same day)
+
+The owner: "I want the PDF export to look as close to what I see in the app
+in play mode as possible."  `POST /api/pieces/<id>/print` (`server/printing.py`)
+and the device's `lib/printpdf.ts`, offered under More in every mode ("Save
+as PDF, as in Play", and "on <warm|night> paper" where Play's paper is not
+white) and as the library's PDF.
+
+- **Pages**: the print string the device asks Play's pages with (`printOf`,
+  the settings in force for the piece, a set list's where Play has one), so
+  hidden headings, the head plan, rest style, joined rests and print size
+  are Play's.  A page is printed 595 pt wide and as tall as its own shape:
+  A4 for "page"; a page in the shape of a tablet's screen (`s2100x3350`) is
+  that shape, as on the tablet.  An original (Play on "Original") is the
+  original's own pages, a PDF's untouched on white paper.
+- **Markings**: drawn on the device by Play's own `paintMarks` into a 2D
+  context that writes SVG (`marksvg.ts`), placed from the server's page
+  index (`laidOut`, the same boxes Play measures within 0.0006 page widths),
+  layers hidden on this device left out, the white pen in the paper's
+  colour.  The server keeps only groups, paths and text of it.
+- **Paper**: white unless asked; warm and night as Play tints them (night:
+  the music white, an original inverted and screened on the paper).
+- **Highlighter under the music**: Play multiplies it with the page, so the
+  notes stay black; laid over in the PDF they were brown.  On an original it
+  stays over (its page is often a picture).
+- **MuPDF takes font weight and slant only from a `<text>` itself**, never
+  from a group: Verovio's bold tempo and italic words and dynamics came out
+  plain until written on each text (`builtin._on_texts`).
+
+Compared side by side in Edge (Play at 800 x 1280 against the PDF in Edge's
+viewer, a made-up part with pen, highlighter, white pen, stamps, words, a
+hairpin and a hidden layer, on white, warm and night paper, and a made-up
+original with markings): every marking at its place, size and colour.
+What still differs: words in a marking are set in MuPDF's sans and serif,
+not Archivo and Georgia (a little lighter); the highlighter on an original
+tints the notes under it slightly; screen-only things (doubtful bars, the
+bar heard, the surround, two pages side by side, margins, zoom) and
+markings with no bar in the version are not printed; one piece at a time,
+no set list as one PDF.  A PDF of a one-page piece took 0.3-1.1 s from the
+press on this PC; Play's own drawing path is untouched.

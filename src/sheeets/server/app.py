@@ -36,6 +36,7 @@ from ..review import numbered
 from ..review import order as reading_order
 from . import auth, choices, details, duplicate, editing, evidence, importer, jobs, measuring, offers, render, sounds
 from . import events as events_routes
+from . import printing
 from . import feedback as feedback_routes
 from . import viewer as viewer_routes
 from .config import Settings
@@ -88,6 +89,24 @@ class Taken(BaseModel):
     # The card a person chose where it is not the doubt's own offer: the first
     # engine's other reading of the bar (`offers.chosen_offer`).
     offer: str | None = None
+
+
+class PrintAsked(BaseModel):
+    """A piece as Play shows it (`printing`): which version, the original or
+    the reading, the print string the device asks its pages with
+    (`app/src/lib/prefs.ts`, `printOf`), the paper, and each page's markings
+    as SVG in units `k` across the page."""
+    version: str | None = None
+    surface: str = "score"
+    print: str = "page"
+    paper: str = "white"
+    marks: dict[str, str] = {}
+    # the highlighter's strokes, laid under the music as Play blends them
+    under: dict[str, str] = {}
+    k: float = 1000.0
+
+
+_PRINT_WORDS = ("hide", "movements", "head", "texts", "instruments", "rests", "reststyle")
 
 
 class Rescan(BaseModel):
@@ -578,6 +597,46 @@ def create_app(settings: Settings) -> FastAPI:
             raise HTTPException(404, "There is no such page.")
         return cached(piece_id, "scan", page, width, lambda: render.scan_page_png(
             store.blob_path(source["sha"]), source["media_type"], inner, width))
+
+    @app.post("/api/pieces/{piece_id}/print")
+    def print_piece(piece_id: str, body: PrintAsked, device: auth.Device = Depends(require_device)):
+        """The piece as Play shows it, as a PDF (`printing`)."""
+        piece_row(device, piece_id)
+        if body.paper not in printing.PAPERS or body.surface not in ("score", "scan") or not body.k > 0:
+            raise HTTPException(422, "A piece is printed from its reading or its original, on white, warm or night paper.")
+        try:
+            marks = {int(page): svg for page, svg in body.marks.items()}
+            under = {int(page): svg for page, svg in body.under.items()}
+        except ValueError:
+            raise HTTPException(422, "Markings are given by page number.") from None
+        try:
+            if body.surface == "scan":
+                uploads = uploads_of(piece_id)
+                if not uploads:
+                    raise HTTPException(404, "This piece has no original.")
+                paths = [store.blob_path(u["sha"]) for u in uploads]
+                data = printing.scan_pdf(paths[0], uploads[0]["media_type"], paths, body.paper, marks, body.k,
+                                         under)
+            else:
+                row = version_row(device, body.version or "")
+                if row["piece_id"] != piece_id:
+                    raise HTTPException(404, "There is no such version.")
+                profile, _, query = body.print.partition("?")
+                asked = {k: v for k, v in (one.split("=", 1) for one in query.split("&") if "=" in one)
+                         if k in _PRINT_WORDS}
+                try:
+                    how = viewer_routes.Print.of(profile, **asked)
+                except LookupError as exc:
+                    raise HTTPException(404, str(exc)) from None
+                except ValueError as exc:
+                    raise HTTPException(422, str(exc)) from None
+                count = app.state.view_of(row, how)["pages"]
+                data = printing.score_pdf([app.state.view_page(row, how, n) for n in range(1, count + 1)],
+                                          body.paper, marks, body.k, under)
+        except printing.Unprintable as exc:
+            raise HTTPException(422, str(exc)) from None
+        return Response(data, media_type="application/pdf",
+                        headers={"Content-Disposition": 'attachment; filename="score.pdf"'})
 
     # -------------------------------------------------------------- jobs
 

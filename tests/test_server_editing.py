@@ -380,6 +380,17 @@ def test_a_version_is_exported_in_each_format_that_can_be_written_here(read):
     assert client.get(f"/api/versions/{version}/export/sibelius").status_code == 404
 
 
+def test_the_page_formats_are_the_pages_the_player_sees(read):
+    """The export drew the file with a toolkit of its own and missed what
+    the view draws itself (a sign over four bars came out as a two-bar sign
+    after empty bars, the owner 2026-12-20).  The pictures exported are the
+    view's pages on an upright sheet, as kept."""
+    client, _, version = read
+    with zipfile.ZipFile(io.BytesIO(client.get(f"/api/versions/{version}/export/svg").content)) as archive:
+        exported = archive.read("page-01.svg")
+    assert exported == client.get(f"/api/versions/{version}/view/page/1.svg").content
+
+
 def test_a_format_whose_program_is_missing_says_so_instead_of_failing(read, monkeypatch):
     client, _, version = read
     monkeypatch.setattr(type(formats.exporter("lilypond")), "available", lambda self: False)

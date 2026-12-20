@@ -774,7 +774,7 @@
 
 {#snippet menu(close: () => void, version: Version | null)}
   {#if piece}
-    <MoreMenu {piece} {version} onclose={close} onsaid={(text) => (said = text)} onjob={followJob} onerror={(why) => (said = why)}
+    <MoreMenu {piece} {version} surface={entry?.surface} place={entries.sheet} setlist={entries.setlistId || null} onclose={close} onsaid={(text) => (said = text)} onjob={followJob} onerror={(why) => (said = why)}
       onlist={mode === "check" && checking && !older ? () => (listOpen = true) : undefined} onhistory={() => (historyOpen = true)}
       ondeleted={() => go(entries.setlistId ? `setlists/${entries.setlistId}` : "library")} />
   {/if}
