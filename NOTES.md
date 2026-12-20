@@ -19237,3 +19237,30 @@ bars against the bars before as held, so a sign the editor had written out
 (bars 304-307, notes in them) over bars held empty under the sign before was
 said in words. It now holds them against what those bars play
 (`sounding.copied`). LAYOUT 25.
+
+## The reading campaign on the servers (2026-12-20)
+
+`tools/remote/camp.py` (with `camp_server.py`, `docker_api.py`, `server_set.py`) runs the campaign's reads, the
+frozen scorer, the test suite and the web build on lin-pancake-01 and lin-fridge-01 instead of the PC, each in a
+container `sheeets-camp` (volume `sheeets-camp` at /camp) that is no live service. How to use it is in the
+campaign's own README beside the sets (`D:\sheeets-work\remote\README.md`); what was measured is here.
+
+- **The whole suite on pancake**: 2,533 tests pass in 763 s with 24 processes (pancake busy with other work:
+  load 36 on 32 threads); the smoke test's 3.5-4 min was on an idle machine.
+- **The web app on fridge** (AVX2; a throwaway `node:22-bookworm` container): `npm ci` and `vite build` in 18 s,
+  with vitest 80 s (85 files pass). Vitest needs `tests/doubt_kinds.json`, README.md, CHANGELOG.md and the Cargo
+  files beside `app/`, or three of its files fail.
+- **A cached read, piece by piece**: pancake took 2.5 times the PC's time on an idle host (bk-001 68 s against
+  26 s) and 4-5 times with 28 of its cores busy (raster-clean bk-008 2,034 s); fridge's 5 cores took 3-4 times
+  (owner parts 1,206-2,572 s against 251-843 s). Memory is not the limit: a cached read holds about 0.2 GB, a
+  Copisteria page on a processor about 1 GB.
+- **tesseract takes every core per call** unless `OMP_THREAD_LIMIT=1`: load 45 on fridge's 6 cores with four
+  pieces reading. The runs set it; the Copisteria wrapper unsets it and gives torch 4 threads on a processor.
+- **The cache is not whole for today's code.** Reading the finding sets with origin/main 8c9172d still ran
+  Copisteria afresh: drawn 24 pages, rclean 21, scans 5, owner 18, rscan 23. Most are page 1 of a piece given to
+  Copisteria again (no new file is left: `adopt` found 0 new files for the owner set's 18 calls, 6 for drawn's 24).
+- **Device did not matter where measured**: the owner set read on fridge's card and on pancake's processors (18
+  fresh pages each) gave byte-identical readings and sidecars for all 8 parts. A read on the PC and on pancake of
+  the same code: 7 of 8 drawn pieces identical (line endings aside), one (a 7-page owner part) written
+  differently in a multi-bar rest's notes (`print-object="no"` without a voice against a voiced rest). So: compare
+  server runs with server runs, never with a PC read.
