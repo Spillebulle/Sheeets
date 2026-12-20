@@ -181,8 +181,9 @@ def declare_staves(tree: ET.ElementTree) -> list[str]:
             if staff in has:
                 continue
             found = next((clef for clef in part.iter("clef")
-                          if (_count(clef.get("number")) or 1) == staff), None) \
-                or next(part.iter("clef"), None)
+                          if (_count(clef.get("number")) or 1) == staff), None)
+            if found is None:
+                found = next(part.iter("clef"), None)
             if found is None:
                 continue
             clef = copy.deepcopy(found)
