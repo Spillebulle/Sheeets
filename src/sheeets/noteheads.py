@@ -399,6 +399,10 @@ def page_images(readings: str | Path, pages: str | Path, spans: Sequence) -> dic
 # second engine (Audiveris) has a class for each of these but a triangle point up.
 SHAPES = (CROSS, TRIANGLE, TRIANGLE_UP, DIAMOND)
 SECOND_ENGINE = frozenset({CROSS, TRIANGLE, DIAMOND})
+# Seen once on its line and confirmed by nothing, these are not offered: on 56
+# drawn pieces read as pictures, 7 such offers stood where the original
+# prints no diamond or triangle at all, and 1 where it does.
+LONE = frozenset({TRIANGLE_UP, DIAMOND})
 _SAID = {CROSS: "cross", TRIANGLE: "triangle (point down)", TRIANGLE_UP: "triangle (point up)",
          DIAMOND: "diamond"}
 _PLURAL = {CROSS: "crosses", TRIANGLE: "triangles", TRIANGLE_UP: "triangles (point up)",
@@ -535,7 +539,8 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                     _set_head(note, seen)
                     written[seen].append((onset, line))
                     held.append(now)
-                elif seen == CROSS or percussion:
+                elif seen == CROSS or percussion and (
+                        seen not in LONE or repeated[row, line, seen] >= 2):
                     unsure[seen].append((onset, line))
             elif seen == ROUND and now == CROSS:
                 unsure[ROUND].append((onset, line))

@@ -537,3 +537,15 @@ def test_hollow_triangles_and_diamonds_on_half_notes_are_read():
     noteheads.as_printed(agreed, _spans(2), {1: _reading(*_half_tokens(bars))}, {1: page},
                          _score(_half_bar(("diamond", "")), _half_bar()))
     assert _heads(agreed) == ["diamond"] * 4
+
+
+def test_a_lone_diamond_or_triangle_point_up_is_not_offered():
+    """On 56 drawn pieces read as pictures, 7 offers of one diamond or one
+    triangle point up on a line stood where the original prints none, and 1
+    where it does: one alone on its line is not said."""
+    bars = [[(60, 4, "u"), (110, 5, "o"), (160, 5, "o"), (210, 5, "o")]]
+    tree = _score(_tambourine_bar())
+    found = noteheads.as_printed(tree, _spans(1), {1: _reading(*_tokens(bars))},
+                                 {1: _up_page(bars)}, None)
+    assert _heads(tree) == ["normal"] * 4
+    assert not any("triangle" in d["detail"] for d in found)
