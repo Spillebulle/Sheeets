@@ -1096,6 +1096,17 @@ live. Read `NOTES.md`, "Instruments played live, and MIDI keyboards", before cha
   reading it gets nothing. `app/tools/instruments-shots.mjs` never opens it.
 - Nothing is sent to a controller's HID interface; `lib/hid.ts` only reads, and is a hook for the
   M32's HID driver (buttons, encoder, lights, screen), which is built on its own branch.
+- **Variants, sample libraries and MIDI out (phase I2)**: `lib/variants.ts` (a variant laid over
+  untouched recordings; `localStorage["sheeets.variants"]`), `lib/sampler/` (SFZ, SF2/SF3, Decent
+  Sampler and plain recordings named by note (`raw.ts`) read in the browser, kept in IndexedDB
+  `sheeets-sounds`, played by `sampler/play.ts` as the voices' `Others`), `lib/midiout.ts` (score
+  playback stamped ahead, a channel a part, drums on 10). Libraries and variants are the account's:
+  `server/sounds.py` keeps the recordings in the blob store by sha256 (resumable 8 MB pieces, new
+  tables only, counted by `Store.forget_unused`), `sampler/sync.ts` sends a set once and fetches an
+  instrument's recordings on another device when it is first played. A piece played as written
+  runs the player's old `fill`; a changed part or MIDI out runs `otherwise.ts`, which only
+  `scoresound.ts` loads. Nothing of it loads at app start: Listen reads two localStorage keys and
+  imports the rest only when something is chosen. NOTES, "Variants, sample libraries and MIDI out".
 
 ## Icons, one meaning each
 

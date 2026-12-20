@@ -43,7 +43,8 @@ export type Status =
 export interface Source {
   start(): Promise<{ status: Status; sysex: boolean; detail?: string }>;
   ports(): Port[];
-  send(port: string, data: number[]): boolean;
+  /** `at`: when, on performance.now()'s clock (now if left out or past). */
+  send(port: string, data: number[], at?: number): boolean;
   onmessage: (m: Message) => void;
   onchange: () => void;
 }
@@ -108,7 +109,7 @@ export function identityOf(data: number[]): Identity | null {
 // ------------------------------------------------------------- Web MIDI
 
 type WebInput = { id: string; name: string | null; manufacturer: string | null; state: string; connection: string; type: string;
-  open?: () => Promise<unknown>; onmidimessage: ((e: { data: Uint8Array; timeStamp: number }) => void) | null; send?: (d: number[]) => void };
+  open?: () => Promise<unknown>; onmidimessage: ((e: { data: Uint8Array; timeStamp: number }) => void) | null; send?: (d: number[], at?: number) => void };
 type Access = { inputs: Map<string, WebInput>; outputs: Map<string, WebInput>; onstatechange: ((e: unknown) => void) | null; sysexEnabled?: boolean };
 
 export class WebMidi implements Source {
@@ -161,10 +162,10 @@ export class WebMidi implements Source {
     return [...[...this.access.inputs.values()].map((p) => one(p, "input")), ...[...this.access.outputs.values()].map((p) => one(p, "output"))];
   }
 
-  send(port: string, data: number[]): boolean {
+  send(port: string, data: number[], at?: number): boolean {
     const out = this.access?.outputs.get(port);
     if (!out?.send) return false;
-    try { out.send(data); return true; } catch { return false; }
+    try { if (at === undefined) out.send(data); else out.send(data, at); return true; } catch { return false; }
   }
 }
 
@@ -210,7 +211,12 @@ export class Hub {
   /** Any change of status, ports or log; returns how to stop. */
   watch(f: Listener): () => void { this.watchers.add(f); return () => this.watchers.delete(f); }
 
-  send(port: string, data: number[]): boolean { return !!this.source?.send(port, data); }
+  send(port: string, data: number[], at?: number): boolean { return !!this.source?.send(port, data, at); }
+
+  /** An output by its name (ids change between visits), plugged in. */
+  outputNamed(name: string | null): Port | null {
+    return name === null ? null : this.ports.find((p) => p.kind === "output" && p.connected && p.name === name) ?? null;
+  }
 
   /** Ask every output for its identity (the replies come in as system exclusive). */
   askIdentity(): number {

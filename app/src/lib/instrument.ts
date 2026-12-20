@@ -5,7 +5,17 @@
 // keyboard outlive a screen.  Nothing here runs until the first key or tap.
 import { sharedContext } from "./audio";
 import { prepareNames, type Recordings } from "./samples";
-import { noiseOf, roomOf, Voices, type Pressed } from "./voices";
+import { noiseOf, roomOf, Voices, type Pressed, type Shaping } from "./voices";
+import { Sampler, IMPORTED } from "./sampler/play";
+import { makeReady } from "./sampler/bring";
+
+/** What the instrument played is changed by (`variants.ts` makes it). */
+export type Change = { pitchBy: number; level: (l: number) => number; gain: number; pan: number; corner: number; room: number; shaping: Shaping | null };
+
+/** How the modulation wheel is heard: a pitch's vibrato, a vibraphone's
+ *  motor (its loudness going up and down), or nothing on a drum. */
+export type Wheel = "vibrato" | "motor" | "none";
+export const wheelOf = (key: string, pitched: boolean): Wheel => (!pitched ? "none" : key.startsWith("vibraphone") ? "motor" : "vibrato");
 
 export type Curve = "soft" | "normal" | "hard" | "fixed";
 
@@ -20,7 +30,7 @@ export function curved(velocity: number, curve: Curve, fixed = 100): number {
 /** A brightness from 0 to 1 as the low-pass filter's corner, 300 Hz to 20 kHz. */
 export const cornerOf = (bright: number): number => Math.round(300 * 2 ** (Math.max(0, Math.min(1, bright)) * Math.log2(20000 / 300)));
 
-type Down = { pressed: Pressed; pitch: number | null };
+type Down = { pressed: Pressed; pitch: number | null; strokes?: ReturnType<typeof setInterval> };
 
 export class Live {
   /** 0 to 1. */
@@ -31,7 +41,15 @@ export class Live {
   bendRange = 2;
   private c: AudioContext | null = null;
   private voices!: Voices;
+  private sampler!: Sampler;
   private row!: GainNode;
+  private own!: GainNode;                     // the variant's level, place and brightness, before the row
+  private ownPan!: StereoPannerNode;
+  private ownDull!: BiquadFilterNode;
+  private change: Change | null = null;
+  private wheel: Wheel = "none";
+  private mod = 0;
+  private motor: { osc: OscillatorNode; depth: GainNode } | null = null;
   private filter!: BiquadFilterNode;
   private room!: GainNode;
   private recorded: Recordings | null = null;
@@ -64,7 +82,16 @@ export class Live {
       this.row.gain.value = this.volume;
       this.row.connect(this.filter);
       this.row.connect(this.room);
-      this.voices = new Voices(c, noiseOf(c), () => this.row, () => this.recorded);
+      this.own = c.createGain();
+      this.ownPan = c.createStereoPanner();
+      this.ownDull = c.createBiquadFilter();
+      this.ownDull.type = "lowpass";
+      this.ownDull.frequency.value = cornerOf(1);
+      this.own.connect(this.ownPan).connect(this.ownDull).connect(this.row);
+      this.voices = new Voices(c, noiseOf(c), () => this.own, () => this.recorded, () => this.change?.shaping ?? null);
+      this.sampler = new Sampler(c);
+      this.voices.others = this.sampler;
+      this.applyChange();
     }
     if (this.c.state === "suspended") this.c.resume();
     return this.c;
@@ -73,10 +100,49 @@ export class Live {
   /** Whether sound may start: made, and not held back by the browser. */
   get awake(): boolean { return !!this.c && this.c.state === "running"; }
 
-  /** Have the recordings of what will be played. */
-  async load(names: string[]): Promise<void> {
+  /** Have the recordings of what will be played; one brought in from a
+   *  sample library is decoded from this device's copy (`said`: how far). */
+  async load(names: string[], said?: (done: number, of: number) => void): Promise<number> {
     const c = this.wake();
-    this.recorded = await prepareNames(names, c.sampleRate);
+    const own = names.filter((n) => !n.startsWith(IMPORTED)), other = names.filter((n) => n.startsWith(IMPORTED));
+    let lost = 0;
+    for (const n of other) lost += await makeReady(this.sampler, c, n, said);
+    if (own.length || !this.recorded) this.recorded = await prepareNames(own, c.sampleRate);
+    return lost;
+  }
+
+  /** The instrument as changed by a variant, or as recorded (null). */
+  setChange(change: Change | null) { this.change = change; this.applyChange(); }
+
+  private applyChange() {
+    if (!this.c) return;
+    const x = this.change, at = this.c.currentTime;
+    this.own.gain.setTargetAtTime(x?.gain ?? 1, at, 0.02);
+    this.ownPan.pan.setTargetAtTime(x?.pan ?? 0, at, 0.02);
+    this.ownDull.frequency.setTargetAtTime(x?.corner ?? cornerOf(1), at, 0.02);
+    this.room.gain.setTargetAtTime(this.reverb * ((x?.room ?? 0.16) / 0.16), at, 0.05);
+  }
+
+  /** How the modulation wheel is heard from now on, and how far it is (0 to 1). */
+  setWheel(wheel: Wheel) { this.wheel = wheel; this.modulate(this.mod); }
+  modulate(amount: number) {
+    this.mod = Math.max(0, Math.min(1, amount));
+    if (!this.c) return;
+    const motor = this.wheel === "motor" ? this.mod : 0;
+    if (motor && !this.motor) {
+      // the vibraphone's fans: its loudness rising and falling, faster as the wheel goes up
+      const osc = this.c.createOscillator(), depth = this.c.createGain();
+      depth.gain.value = 0;
+      osc.connect(depth).connect(this.own.gain);
+      osc.start();
+      this.motor = { osc, depth };
+    }
+    if (this.motor) {
+      const at = this.c.currentTime;
+      this.motor.osc.frequency.setTargetAtTime(2 + 6 * motor, at, 0.05);
+      this.motor.depth.gain.setTargetAtTime(0.45 * motor * (this.change?.gain ?? 1), at, 0.05);
+    }
+    if (this.wheel === "vibrato" && this.mod > 0 && !this.timer && this.down.size) this.timer = setInterval(() => this.extend(), 30);
   }
 
   /** When a message stamped `stamp` (performance.now's clock) is to sound: now,
@@ -93,13 +159,36 @@ export class Live {
   /** A key down: `id` names it for the `release` (a MIDI note, a finger). */
   press(id: number, what: string, pitch: number | null, level: number, stamp?: number) {
     if (!this.c) return;
-    const at = this.when(stamp), was = this.down.get(id);
+    const at = this.when(stamp), was = this.down.get(id), x = this.change;
     if (was) this.let(was, at);
     this.kept.delete(id);
-    const pressed = this.voices.press(what, at, pitch, level, 0);
+    if (x) { level = x.level(level); if (pitch !== null) pitch += x.pitchBy; }
+    const pressed = this.voices.press(what, at, pitch, level, 0, pitch === null ? x?.pitchBy ?? 0 : 0);
     if (this.bent && pitch !== null) pressed.bend(this.bent, at);
     this.down.set(id, { pressed, pitch });
-    if (pressed.extend && !this.timer) this.timer = setInterval(() => this.extend(), 30);
+    if ((pressed.extend || (this.wheel === "vibrato" && this.mod > 0)) && !this.timer) this.timer = setInterval(() => this.extend(), 30);
+  }
+
+  /** A key held on a struck sound becomes a roll: its recorded roll where
+   *  there is one, else single strokes, thirteen a second, until let go. */
+  roll(id: number, what: string, level: number) {
+    if (!this.c) return;
+    const one = this.down.get(id);
+    if (!one || one.pitch !== null || one.strokes) return;
+    const x = this.change, at = this.c.currentTime, shift = x?.pitchBy ?? 0, loud = x ? x.level(level) : level;
+    const r = this.voices.recording(what);
+    if (r?.is.clips.some((c) => c[3])) {
+      one.pressed.stop(at + 0.05);
+      const pressed = this.voices.press(what, at + 0.02, null, loud, 0, shift, true);
+      this.down.set(id, { pressed, pitch: null });
+      if (pressed.extend && !this.timer) this.timer = setInterval(() => this.extend(), 30);
+      return;
+    }
+    let hand = 0;
+    one.strokes = setInterval(() => {
+      if (!this.c) return;
+      this.voices.press(what, this.c.currentTime, null, Math.max(6, loud - 8 + (hand++ % 2) * 4), 0, shift);
+    }, 1000 / 13);
   }
 
   release(id: number, stamp?: number) {
@@ -107,6 +196,7 @@ export class Live {
     if (this.pedal && this.down.has(id)) { this.kept.add(id); return; }
     const one = this.down.get(id);
     if (!one) return;
+    clearInterval(one.strokes);
     this.let(one, this.when(stamp));
     this.down.delete(id);
   }
@@ -116,7 +206,7 @@ export class Live {
     this.pedal = on;
     if (on || !this.c) return;
     const at = this.c.currentTime;
-    for (const id of this.kept) { const one = this.down.get(id); if (one) this.let(one, at); this.down.delete(id); }
+    for (const id of this.kept) { const one = this.down.get(id); if (one) { clearInterval(one.strokes); this.let(one, at); } this.down.delete(id); }
     this.kept.clear();
   }
 
@@ -125,7 +215,12 @@ export class Live {
     this.bent = Math.max(-1, Math.min(1, amount)) * this.bendRange;
     if (!this.c) return;
     const at = this.c.currentTime;
-    for (const one of this.down.values()) if (one.pitch !== null) one.pressed.bend(this.bent, at);
+    for (const one of this.down.values()) if (one.pitch !== null) one.pressed.bend(this.bent + this.wobble(at), at);
+  }
+
+  /** The vibrato's bend now, in half tones: up to a third of one either way, 5.5 a second. */
+  private wobble(at: number): number {
+    return this.wheel === "vibrato" && this.mod > 0 ? 0.33 * this.mod * Math.sin(2 * Math.PI * 5.5 * at) : 0;
   }
 
   /** Everything stops at once, the pedal too. */
@@ -134,7 +229,7 @@ export class Live {
     this.kept.clear();
     if (this.c) {
       const at = this.c.currentTime;
-      for (const one of this.down.values()) one.pressed.stop(at);
+      for (const one of this.down.values()) { clearInterval(one.strokes); one.pressed.stop(at); }
       for (const v of this.voices.list) v.stop(at);
       this.voices.list = [];
     }
@@ -146,7 +241,7 @@ export class Live {
 
   setVolume(v: number) { this.volume = clamp(v); if (this.c) this.row.gain.setTargetAtTime(this.volume, this.c.currentTime, 0.02); }
   setBright(v: number) { this.bright = clamp(v); if (this.c) this.filter.frequency.setTargetAtTime(cornerOf(this.bright), this.c.currentTime, 0.02); }
-  setReverb(v: number) { this.reverb = clamp(v); if (this.c) this.room.gain.setTargetAtTime(this.reverb, this.c.currentTime, 0.05); }
+  setReverb(v: number) { this.reverb = clamp(v); if (this.c) this.room.gain.setTargetAtTime(this.reverb * ((this.change?.room ?? 0.16) / 0.16), this.c.currentTime, 0.05); }
 
   /** What the browser says it adds after a sound is set going, in ms. */
   latency(): { base: number; output: number } | null {
@@ -164,7 +259,9 @@ export class Live {
     let any = false;
     for (const one of this.down.values()) if (one.pressed.extend) { one.pressed.extend(now); any = true; }
     this.fading = this.fading.filter((p) => p.extend!(now));
-    if (!any && !this.fading.length) { clearInterval(this.timer); this.timer = undefined; }
+    const shake = this.wheel === "vibrato" && this.mod > 0 && this.down.size > 0;
+    if (shake) { const by = this.bent + this.wobble(now); for (const one of this.down.values()) if (one.pitch !== null) one.pressed.bend(by, now); }
+    if (!any && !this.fading.length && !shake) { clearInterval(this.timer); this.timer = undefined; }
   }
 }
 

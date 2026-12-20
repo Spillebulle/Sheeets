@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import sounds from "./sounds.json";
 import { forgetContext } from "./audio";
-import { catalogue, drumOf, GM_DRUMS, KIT } from "./catalogue";
+import { catalogue, drumOf, fromKept, GM_DRUMS, KIT } from "./catalogue";
 import { cornerOf, curved, Live } from "./instrument";
 import { BUILT_IN, loadPlaying, median, savePlaying, stepped } from "./playing";
 import { isBlack, layout, shown, typed, velocityAt } from "./playkeys";
@@ -146,5 +146,20 @@ describe("playing live", () => {
     live.panic();
     expect(live.sounding).toBe(0);
     expect(live.sustaining).toBe(false);
+  });
+});
+
+describe("brought-in instruments in the list", () => {
+  const z = (lokey: number, hikey: number, hivel = 127, key: number | null = 60) => ({ lokey, hikey, lovel: 1, hivel, loop: "none", key });
+  it("a pitched one reaches from its lowest zone to its highest, with its layers by top velocity", () => {
+    const i = fromKept("imp:s/0", "Library", { name: "Celesta", pitched: true, zones: [z(48, 59, 64), z(60, 84, 64), z(48, 84, 127)] });
+    expect(i).toMatchObject({ key: "imp:s/0", family: "Library", pitched: true, low: 48, high: 84, layers: 2, levels: [64, 127] });
+  });
+  it("a soundfont's drum bank gets a pad a key, named as General MIDI names them", () => {
+    const i = fromKept("imp:s/1", "Font", { name: "Standard kit", pitched: false, program: [128, 0], zones: [z(36, 36, 127, null), z(38, 38, 127, null)] });
+    expect(i.pads).toEqual([{ note: 36, name: "Kick" }, { note: 38, name: "Snare" }]);
+  });
+  it("one struck sound over every key is one pad", () => {
+    expect(fromKept("imp:s/2", "Lib", { name: "Gong", pitched: false, zones: [z(0, 127, 127, null)] }).pads).toEqual([{ note: 60, name: "Gong" }]);
   });
 });

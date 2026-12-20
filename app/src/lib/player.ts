@@ -4,7 +4,16 @@
 // had, the browser's own oscillators and noise do for it.
 import { prepare, type Recordings } from "./samples";
 import { sharedContext } from "./audio";
-import { noiseOf, roomOf, Voices } from "./voices";
+import { noiseOf, roomOf, Voices, type Others, type Shaping } from "./voices";
+import type { ScoreOut } from "./midiout";
+
+/** A part played otherwise than the piece says (`variants.ts`): its pitched
+ *  notes on another instrument, moved by some half tones, heard louder or
+ *  softer, placed, duller, with more or less room, shaped. */
+export type PartChange = {
+  base: string | null; pitchBy: number; level: (level: number) => number;
+  gain: number; pan: number; corner: number; room: number; shaping: Shaping | null;
+};
 
 export type Sound = {
   seconds: number;
@@ -92,6 +101,14 @@ export class Player {
   private recorded: Recordings | null = null;
   private room!: GainNode;
   private voices!: Voices;
+  private changed = new Map<number, PartChange>();
+  private others: Others | null = null;
+  /** Sent to another program over MIDI instead of sounding here (`midiout.ts`);
+   *  `offset` ms added to every stamp. */
+  out: { to: ScoreOut; offset: number; here?: boolean } | null = null;
+  /** How changed parts and MIDI out are played (`otherwise.ts`), loaded only
+   *  when something is chosen: without it a piece plays as written. */
+  otherwise: { fill(p: Player, until: number, when: (t: number) => number): void; through(p: Player, row: GainNode, change: PartChange): void } | null = null;
 
   constructor(private told: { bar: (measure: number | null) => void }) {}
 
@@ -106,10 +123,17 @@ export class Player {
       const noise = noiseOf(c);
       // A little of a room round it all.
       this.room = roomOf(c, this.master, 0.16);
-      this.voices = new Voices(c, noise, (part) => this.rows[part], () => this.recorded);
+      this.voices = new Voices(c, noise, (part) => this.rows[part], () => this.recorded, (part) => this.changed.get(part)?.shaping ?? null);
+      this.voices.others = this.others;
     }
     this.context.resume();
   }
+
+  /** Parts played otherwise, by their place in the piece; none: as written. */
+  change(parts: Map<number, PartChange>) { this.changed = parts; }
+
+  /** Instruments brought in from sample libraries, for parts changed to one. */
+  useOthers(others: Others | null) { this.others = others; if (this.voices) this.voices.others = others; }
 
   /** Have the recordings a piece needs, before it is played. */
   async prepare(sound: Sound) {
@@ -125,8 +149,9 @@ export class Player {
     this.master.gain.cancelScheduledValues(c.currentTime);
     this.master.gain.setValueAtTime(1.8, c.currentTime);
     this.rows = sound.parts.map((_, k) => {
-      const row = c.createGain();
-      row.gain.value = this.muted.has(k) ? 0 : Math.min(1, 1.5 / Math.sqrt(sound.parts.length));
+      const row = c.createGain(), change = this.changed.get(k);
+      row.gain.value = this.muted.has(k) ? 0 : Math.min(1, 1.5 / Math.sqrt(sound.parts.length)) * (change?.gain ?? 1);
+      if (change && this.otherwise) { this.otherwise.through(this, row, change); return row; }
       row.connect(this.master);
       row.connect(this.room);
       return row;
@@ -156,6 +181,7 @@ export class Player {
     if (!this.playing) return false;
     this.playing = false;
     const c = this.context!, rows = this.rows;
+    this.out?.to.stop(performance.now());
     for (const v of this.voices.list) v.stop(c.currentTime + 0.25);
     this.voices.list = [];
     for (const row of rows) { row.gain.setTargetAtTime(0, c.currentTime, 0.03); }
@@ -180,7 +206,7 @@ export class Player {
 
   mute(part: number, on: boolean) {
     if (on) this.muted.add(part); else this.muted.delete(part);
-    if (this.playing) this.rows[part]?.gain.setTargetAtTime(on ? 0 : Math.min(1, 1.5 / Math.sqrt(this.rows.length)), this.context!.currentTime, 0.02);
+    if (this.playing) this.rows[part]?.gain.setTargetAtTime(on ? 0 : Math.min(1, 1.5 / Math.sqrt(this.rows.length)) * (this.changed.get(part)?.gain ?? 1), this.context!.currentTime, 0.02);
   }
 
   /** Done with: the app's one sound goes on for others. */
@@ -195,6 +221,7 @@ export class Player {
     const until = this.at.piece + (c.currentTime + 0.25 - this.at.clock) * this.rate;
     if (until <= this.done) return;
     const when = (t: number) => Math.max(this.at.clock + (t - this.at.piece) / this.rate, c.currentTime);
+    if ((this.out || this.changed.size) && this.otherwise) { this.otherwise.fill(this, until, when); return; }
     for (; this.next.note < sound.notes.length && sound.notes[this.next.note][0] < until; this.next.note++) {
       const [t, length, pitch, level, part, what] = sound.notes[this.next.note];
       this.voices.tone(what, when(t), length / this.rate, pitch, level, part);

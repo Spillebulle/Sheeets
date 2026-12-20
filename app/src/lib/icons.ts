@@ -76,6 +76,11 @@ export const ICONS: Record<string, { meaning: string }> = {
   KeyboardMusic: { meaning: "A MIDI keyboard or controller" },
   CircleDot: { meaning: "Record a take from a MIDI keyboard" },
   CircleStop: { meaning: "Stop recording a take" },
+
+  Cable: { meaning: "MIDI out: what is played sent to another program" },
+  PackagePlus: { meaning: "Bring in a sample library" },
+  FolderOpen: { meaning: "Choose a folder on this device" },
+  FileArchive: { meaning: "Choose a zip or a soundfont file" },
   Users: { meaning: "Which instruments sound" },
   SlidersHorizontal: { meaning: "How fast, and the rest of the sound" },
   // Panels, settings and menus.

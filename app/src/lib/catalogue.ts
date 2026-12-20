@@ -20,7 +20,37 @@ export type Instrument = {
   held: boolean;
   /** How many loudness layers are recorded. */
   layers: number;
+  /** Brought in from a sample library: the set's name, and on what is struck,
+   *  a pad for each key that plays something of its own. */
+  set?: string;
+  pads?: { note: number; name: string }[];
+  /** The loudness layers, by their level (0 to 127). */
+  levels?: number[];
+  /** Brought in and pitched: the lowest and highest recorded notes. */
+  recorded?: [number, number];
 };
+
+/** A brought-in instrument (`sampler/`) as an instrument to play.  `drums`: a
+ *  soundfont's drum bank, whose keys are named as General MIDI names them. */
+export function fromKept(key: string, setName: string, inst: { name: string; pitched: boolean; zones: readonly { lokey: number; hikey: number; lovel: number; hivel: number; loop: string; key: number | null }[]; program?: [number, number] }): Instrument {
+  const lows = inst.zones.map((z) => z.lokey), highs = inst.zones.map((z) => z.hikey);
+  const drums = inst.program?.[0] === 128, levels = [...new Set(inst.zones.map((z) => z.hivel))].sort((a, b) => a - b);
+  const out: Instrument = {
+    key, name: inst.name, family: setName, set: setName, pitched: inst.pitched, held: inst.zones.some((z) => z.loop === "continuous" || z.loop === "sustain"),
+    layers: levels.length, levels, low: inst.pitched ? Math.max(0, Math.min(...lows)) : 0, high: inst.pitched ? Math.min(127, Math.max(...highs)) : 0,
+  };
+  const centres = inst.zones.map((z) => z.key).filter((k): k is number => k !== null);
+  if (inst.pitched && centres.length) out.recorded = [Math.min(...centres), Math.max(...centres)];
+  if (!inst.pitched) {
+    // a pad for each key a zone of its own begins on; a zone over every key is one pad
+    const notes = [...new Set(inst.zones.map((z) => (z.hikey - z.lokey > 24 ? 60 : z.lokey)))].sort((a, b) => a - b).slice(0, 64);
+    out.pads = notes.map((note) => ({ note, name: notes.length === 1 ? inst.name : drums ? GM_NAMES[note] ?? noteLabel(note) : noteLabel(note) }));
+  }
+  return out;
+}
+
+const PITCH = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+const noteLabel = (n: number) => `${PITCH[n % 12]}${Math.floor(n / 12) - 1}`;
 
 /** The drum kit of General MIDI, played as one instrument. */
 export const KIT = "kit:gm";
@@ -89,6 +119,7 @@ export function catalogue(all: Recordings): Instrument[] {
     const [name, family] = own(key);
     out.push({
       key, name, family, pitched: pitches.length > 0, held: is.clips.some((c) => c[3] === 1), layers: new Set(is.clips.map((c) => c[2])).size,
+      levels: [...new Set(is.clips.map((c) => c[2]))].sort((x, y) => x - y),
       low: pitches.length ? Math.max(0, Math.floor(Math.min(...pitches)) - 3) : 0, high: pitches.length ? Math.min(127, Math.ceil(Math.max(...pitches)) + 3) : 0,
     });
   };

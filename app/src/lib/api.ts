@@ -36,10 +36,10 @@ export class Api {
 
   /** `fresh` asks the server even where the browser holds an answer it was
    *  once told to keep. */
-  async request(method: string, path: string, body?: unknown, fresh = false): Promise<Response> {
-    const init: RequestInit = { method, headers: this.headers() };
+  async request(method: string, path: string, body?: unknown, fresh = false, extra?: HeadersInit): Promise<Response> {
+    const init: RequestInit = { method, headers: this.headers(extra) };
     if (fresh) init.cache = "no-cache";
-    if (body instanceof FormData) init.body = body;
+    if (body instanceof FormData || body instanceof Blob) init.body = body;
     else if (body !== undefined) {
       (init.headers as Headers).set("Content-Type", "application/json");
       init.body = JSON.stringify(body);

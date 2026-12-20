@@ -202,7 +202,9 @@ class Store:
                 "SELECT 1 FROM uploads WHERE sha = ?1 UNION ALL SELECT 1 FROM versions "
                 "WHERE ?1 IN (musicxml_sha, doubts_sha, preview_sha) UNION ALL "
                 "SELECT 1 FROM version_files WHERE sha = ?1 UNION ALL "
-                "SELECT 1 FROM renders WHERE sha = ?1 LIMIT 1", (sha,)).fetchone()
+                "SELECT 1 FROM renders WHERE sha = ?1 UNION ALL "
+                "SELECT 1 FROM sound_files WHERE sha = ?1 UNION ALL "
+                "SELECT 1 FROM sound_uploads WHERE sha = ?1 AND done = 1 LIMIT 1", (sha,)).fetchone()
             if used is None:
                 self.blob_path(sha).unlink(missing_ok=True)
                 removed += 1

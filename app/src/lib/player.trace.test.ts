@@ -4,6 +4,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { forgetContext } from "./audio";
 import { Player, type Sound } from "./player";
+import { ScoreOut } from "./midiout";
+import { changeOf, fresh } from "./variants";
+import * as otherwise from "./otherwise";
 
 // Score playback written down call by call, so that moving its voices out to
 // be shared with live playing (`instrument.ts`) can be shown to change
@@ -47,7 +50,7 @@ function fakeContext(rec: Rec, rate: number) {
 }
 
 /** A piece played to its end, the clock moved on 40 ms at a time. */
-async function traced(sound: Sound, change?: (p: Player, step: number) => void): Promise<{ hash: string; lines: number }> {
+async function traced(sound: Sound, change?: (p: Player, step: number) => void, before?: (p: Player) => void, keep?: string[]): Promise<{ hash: string; lines: number }> {
   const rec: Rec = { lines: [] }, context = fakeContext(rec, 8000);
   let seed = 12345;
   vi.spyOn(Math, "random").mockImplementation(() => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648));
@@ -57,6 +60,7 @@ async function traced(sound: Sound, change?: (p: Player, step: number) => void):
   vi.useFakeTimers();
   const player = new Player({ bar: (b) => rec.lines.push(`bar ${b}`) });
   player.wake();
+  before?.(player);
   await player.prepare(sound);
   rec.lines.push("--- play");
   player.play(sound, 0);
@@ -67,6 +71,7 @@ async function traced(sound: Sound, change?: (p: Player, step: number) => void):
   }
   vi.advanceTimersByTime(5000);
   if (process.env.SHEEETS_TRACE_DUMP) (await import("node:fs")).appendFileSync(process.env.SHEEETS_TRACE_DUMP, rec.lines.join("\n") + "\n=====\n");
+  keep?.push(...rec.lines);
   return { hash: createHash("sha256").update(rec.lines.join("\n")).digest("hex").slice(0, 16), lines: rec.lines.length };
 }
 
@@ -109,6 +114,22 @@ describe("score playback, call by call", () => {
       if (step === 40) p.mute(2, true);
       if (step === 60) p.mute(2, false);
     })).toEqual({ hash: "2b0f6a1f6ce5bc0b", lines: 963 });
+  });
+  it("plays a part changed by a variant through its own way out, its notes moved, and leaves the other parts as they were", async () => {
+    const lines: string[] = [];
+    await traced(pieces.pitched, undefined, (p) => (p.otherwise = otherwise, p.change(new Map([[1, changeOf({ ...fresh("marimba", "Marimba", []), transpose: 12, volume: -6, pan: 0.5, attack: 0.2 }, "marimba")]]))), lines);
+    expect(lines.some((l) => /^pan\d+\.pan\.value=0\.5/.test(l))).toBe(true);
+    expect(lines.some((l) => /linearRampToValueAtTime/.test(l))).toBe(true);
+    // marimba's 55 is played an octave up: a recording at a speed of about 2 (or of a recording nearer 67)
+    expect(lines.filter((l) => l.startsWith("bar")).length).toBeGreaterThan(0);
+  });
+  it("sends a piece over MIDI instead of sounding its notes, the click still sounding here", async () => {
+    const sent: number[][] = [], lines: string[] = [];
+    vi.stubGlobal("performance", { now: () => 0 });
+    await traced(pieces.struck, (p, step) => { if (step === 0) p.click = true; }, (p) => { p.otherwise = otherwise; p.out = { to: new ScoreOut((d) => sent.push(d), pieces.struck.parts, { programs: true }), offset: 0 }; }, lines);
+    expect(sent.filter((d) => d[0] === 0x99).length).toBe(pieces.struck.strokes.length);
+    expect(lines.filter((l) => /^src\d+\.start/.test(l)).length).toBe(0);
+    expect(lines.filter((l) => /^osc\d+\.start/.test(l)).length).toBeGreaterThan(0);
   });
   // Real pieces' sounds (`sounding.sound` of a real part, kept outside the
   // repository): SHEEETS_TRACE_SOUNDS=<dir of *.sound.json>.

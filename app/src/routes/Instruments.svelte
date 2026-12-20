@@ -3,19 +3,26 @@
   // the screen, a computer's keys or a MIDI keyboard.  The sound and the MIDI
   // connection live in modules (`instrument.ts`, `midi.ts`), so a note held
   // and a keyboard plugged in outlive this screen.
-  import { Check, KeyboardMusic, Search, Square } from "@lucide/svelte";
+  import { Check, KeyboardMusic, PackagePlus, Search, Square } from "@lucide/svelte";
   import { onDestroy, onMount } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import Keys from "../components/instruments/Keys.svelte";
   import Pads from "../components/instruments/Pads.svelte";
+  import EditSound from "../components/instruments/EditSound.svelte";
+  import MidiOut from "../components/instruments/MidiOut.svelte";
+  import BringIn from "../components/instruments/BringIn.svelte";
   import Slider from "../components/Slider.svelte";
   import Toggle from "../components/Toggle.svelte";
   import Tabs from "../components/Tabs.svelte";
   import ResizeHandle from "../components/ResizeHandle.svelte";
   import { shell } from "../lib/client.svelte";
-  import { catalogue, drumOf, FAMILIES, GM_DRUMS, GM_NAMES, KIT, type Instrument } from "../lib/catalogue";
+  import { catalogue, drumOf, FAMILIES, fromKept, GM_DRUMS, GM_NAMES, KIT, type Instrument } from "../lib/catalogue";
   import { bindings, detect, isDawPort, labelOf, learn, loadLearnt, octaveOf, ROLES, roleOf, saveLearnt, stepOf, type Learnt, type Profile, type Role } from "../lib/controllers";
-  import { curved, live, type Curve } from "../lib/instrument";
+  import { curved, live, wheelOf, type Curve } from "../lib/instrument";
+  import { changeOf, loadKept, saveKept, type Kept, type Variant } from "../lib/variants";
+  import { bendOf, control as cc, gmDrumOf, gmProgramOf, loadOut, noteOff, noteOn, program, saveOut, DRUM_CHANNEL, type OutSettings } from "../lib/midiout";
+  import { keptInstruments } from "../lib/sampler/bring";
+  import { IMPORTED } from "../lib/sampler/play";
   import { described, hexOf, midi, noteName, saying, type Message } from "../lib/midi";
   import { loadPlaying, median, savePlaying, stepped } from "../lib/playing";
   import { shown, typed, TYPING_DO } from "../lib/playkeys";
@@ -30,7 +37,41 @@
   let text = $state("");
   let loading = $state(false);
   let awake = $state(false);
-  let tab = $state<"sound" | "keyboard" | "monitor">("sound");
+  let midiTick = $state(0);
+  let tab = $state<"sound" | "edit" | "keyboard" | "monitor">("sound");
+  let kept = $state<Kept>(loadKept());
+  // the variants are the account's: kept here, and sent to the server a moment after a change
+  let syncedAs = JSON.stringify(loadKept()), pushing: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const k = $state.snapshot(kept) as Kept, now = JSON.stringify(k);
+    saveKept(k);
+    if (now === syncedAs) return;
+    syncedAs = now;
+    import("../lib/sampler/sync").then((s) => s.changedVariants());
+    clearTimeout(pushing);
+    pushing = setTimeout(pushKept, 1500);
+  });
+  function adopt(k: Kept) { saveKept(k); const tidied = loadKept(); syncedAs = JSON.stringify(tidied); kept = tidied; }
+  async function pushKept() {
+    try {
+      const sent = await (await import("../lib/sampler/sync")).pushVariants($state.snapshot(kept) as Kept);
+      if (JSON.stringify(sent) !== JSON.stringify($state.snapshot(kept))) adopt(sent);
+    } catch { /* offline: sent with the next change or visit */ }
+  }
+  /** The account's libraries and variants, from the server and to it. */
+  async function syncSounds() {
+    try {
+      const s = await import("../lib/sampler/sync");
+      if (localStorage.getItem("sheeets.variants.dirty")) await pushKept();
+      else { const theirs = await s.pullVariants<Kept>(); if (theirs) adopt(theirs); }
+      if ((await s.reconcile()).changed) await loadBrought(true);
+    } catch { /* no server here, or not reached: what is on this device plays */ }
+  }
+  let out = $state<OutSettings>(loadOut());
+  $effect(() => saveOut($state.snapshot(out)));
+  let brought = $state.raw<Instrument[]>([]);
+  let bringing = $state(false);
+  let lost = $state(0);
   let listOpen = $state(false);
   let typingLevel = $state(90);
   const down = new SvelteSet<number>();
@@ -38,7 +79,7 @@
   const held = new Map<number, number>();
 
   const KIT_ENTRY: Instrument = { key: KIT, name: "Drum kit (General MIDI)", family: "Drum kit", pitched: false, low: 0, high: 0, held: false, layers: 0 };
-  const list = $derived(all.length ? [KIT_ENTRY, ...all] : []);
+  const list = $derived(all.length ? [KIT_ENTRY, ...all, ...brought] : []);
   const chosen = $derived(list.find((i) => i.key === set.instrument) ?? list.find((i) => i.key === "piano") ?? null);
   const found = $derived.by(() => {
     const t = plain(text);
@@ -47,13 +88,20 @@
   const groups = $derived.by(() => {
     const out: { family: string; list: Instrument[] }[] = [];
     for (const i of found) (out.find((g) => g.family === i.family) ?? out[out.push({ family: i.family, list: [] }) - 1]).list.push(i);
-    return out.sort((a, b) => FAMILIES.indexOf(a.family) - FAMILIES.indexOf(b.family));
+    const rank = (f: string) => { const k = FAMILIES.indexOf(f); return k < 0 ? FAMILIES.length : k; };
+    return out.sort((a, b) => rank(a.family) - rank(b.family));
   });
   const range = $derived(chosen?.pitched ? shown(chosen.low, chosen.high) : [0, 0]);
   const gm = GM_DRUMS as Record<string, string>;
   const pads = $derived(!chosen || chosen.pitched ? [] : chosen.key === KIT
     ? Object.keys(gm).map(Number).map((note) => ({ note, name: GM_NAMES[note] ?? gm[String(note)] }))
-    : [{ note: 60, name: chosen.name }]);
+    : chosen.pads ?? [{ note: 60, name: chosen.name }]);
+  const imported = $derived(!!chosen?.key.startsWith(IMPORTED));
+  // the variant played here for the chosen instrument, and one being changed (heard before it is kept)
+  const variant = $derived(chosen ? kept.list.find((v) => v.id === kept.live[chosen.key]) ?? null : null);
+  let hearing = $state.raw<Variant | null>(null);
+  $effect(() => { const v = hearing && hearing.id === variant?.id ? hearing : variant; live.setChange(v ? changeOf(v, null) : null); });
+  $effect(() => { if (chosen) live.setWheel(wheelOf(chosen.key, chosen.pitched)); });
 
   // ---------------------------------------------------------------- sound
 
@@ -67,33 +115,73 @@
     listOpen = false;
     await ready();
   }
+  let loadingText = $state("");
   async function ready() {
     if (!chosen) return;
     loading = true;
-    try { await live.load(chosen.key === KIT ? [...new Set(Object.values(gm))] : [chosen.key]); } finally { loading = false; }
+    loadingText = "";
+    try {
+      lost = await live.load(chosen.key === KIT ? [...new Set(Object.values(gm))] : [chosen.key], (done, of) => (loadingText = `${done} of ${of} recordings ready`));
+    } finally { loading = false; }
     awake = live.awake;
+    if (out.port && out.live && out.programs && chosen.pitched) sendOut(program(out.channel, gmProgramOf(chosen.key)));
+  }
+  // whether a brought-in instrument is played on keys or pads, where the person said (its guess is not always right)
+  let playedOn = $state<Record<string, "keys" | "pads">>((() => { try { return JSON.parse(localStorage.getItem("sheeets.brought.on") ?? "{}"); } catch { return {}; } })());
+  async function loadBrought(again = false) {
+    const map = await keptInstruments(again);
+    brought = [...map.entries()].map(([key, { set, inst }]) => fromKept(key, set.name, playedOn[key] ? { ...inst, pitched: playedOn[key] === "keys" } : inst));
+    try { localStorage.setItem("sheeets.brought", String(brought.length)); } catch { /* this visit only */ }
+  }
+
+  // ---------------------------------------------------------------- MIDI out
+
+  const sentOut = new Map<number, [number, number]>();
+  const rolling = new Map<number, ReturnType<typeof setTimeout>>();
+  const outPort = $derived((void midiTick, midi.outputNamed(out.port)));
+  const sending = $derived(!!outPort && out.live);
+  function sendOut(data: number[]) { if (outPort) midi.send(outPort.id, data); }
+  function testOut() {
+    sendOut(noteOn(out.channel, 60, 100));
+    setTimeout(() => sendOut(noteOff(out.channel, 60)), 400);
+    setTimeout(() => { sendOut(noteOn(DRUM_CHANNEL, 38, 100)); setTimeout(() => sendOut(noteOff(DRUM_CHANNEL, 38)), 100); }, 600);
   }
 
   /** A note to sound, whatever it came from: the instrument decides what. */
-  function press(id: number, note: number, velocity: number, stamp?: number, drums = false) {
+  function press(id: number, note: number, velocity: number, stamp?: number, drums = false, pad = false) {
     if (!chosen) return;
     if (!live.awake) { live.wake(); awake = live.awake; }
-    const level = curved(velocity, set.curve, set.fixed);
+    const level = curved(velocity, set.curve, set.fixed), here = !sending || out.alsoHere;
     if (drums || !chosen.pitched) {
-      const what = drumOf(drums ? KIT : chosen.key, note, gm);
+      const what = drums || !imported ? drumOf(drums ? KIT : chosen.key, note, gm) : chosen.key;
       if (!what) return;
-      live.press(id, what, null, level, stamp);
-    } else live.press(id, chosen.key, note, level, stamp);
+      if (sending) { const n = drums || chosen.key === KIT || imported ? note : gmDrumOf(what); sendOut(noteOn(DRUM_CHANNEL, n, level)); sentOut.set(id, [DRUM_CHANNEL, n]); }
+      if (here) {
+        // a brought-in kit is played by its keys; the app's own drums by name
+        live.press(id, what, imported && !drums ? note : null, level, stamp);
+        if (pad && set.roll && !imported) rolling.set(id, setTimeout(() => { rolling.delete(id); live.roll(id, what, level); }, 280));
+      }
+    } else {
+      if (sending) { sendOut(noteOn(out.channel, note, level)); sentOut.set(id, [out.channel, note]); }
+      if (here) live.press(id, chosen.key, note, level, stamp);
+    }
     held.set(id, note);
     down.add(note);
   }
   function release(id: number, stamp?: number) {
+    clearTimeout(rolling.get(id));
+    rolling.delete(id);
+    const was = sentOut.get(id);
+    if (was) { sendOut(noteOff(was[0], was[1])); sentOut.delete(id); }
     live.release(id, stamp);
     const note = held.get(id);
     held.delete(id);
     if (note !== undefined && ![...held.values()].includes(note)) down.delete(note);
   }
   function panic() {
+    for (const [ch] of new Set([...sentOut.values()].map(([c]) => [c]))) sendOut(cc(ch, 123, 0));
+    if (outPort) for (const ch of [out.channel, DRUM_CHANNEL]) { sendOut(cc(ch, 64, 0)); sendOut(cc(ch, 123, 0)); }
+    sentOut.clear();
     live.panic();
     held.clear();
     down.clear();
@@ -102,7 +190,6 @@
 
   // ---------------------------------------------------------------- MIDI
 
-  let midiTick = $state(0);
   let pedal = $state(false);
   let learning = $state<Role | null>(null);
   let learnt = $state<Record<string, Learnt>>({});
@@ -142,8 +229,9 @@
     const level = m.b / 127, key = `${device} ${m.a}`, last = lastAbs.get(key) ?? null;
     lastAbs.set(key, m.b);
     switch (role) {
-      case "pitchBend": live.bend(m.bend ?? 0); break;
-      case "sustain": pedal = m.b >= 64; live.sustain(pedal); break;
+      case "pitchBend": live.bend(m.bend ?? 0); if (sending) sendOut(bendOf(out.channel, m.bend ?? 0)); break;
+      case "sustain": pedal = m.b >= 64; live.sustain(pedal); if (sending) sendOut(cc(out.channel, 64, pedal ? 127 : 0)); break;
+      case "modulation": live.modulate(level); if (sending) sendOut(cc(out.channel, 1, m.b)); break;
       case "volume": set.volume = level; live.setVolume(level); break;
       case "brightness": set.bright = level; live.setBright(level); break;
       case "reverb": set.reverb = level; live.setReverb(level); break;
@@ -222,7 +310,7 @@
 
   let stop = () => {};
   onMount(() => {
-    listed().then((r) => { all = catalogue(r); ready(); });
+    Promise.all([listed(), loadBrought()]).then(([r]) => { all = catalogue(r); ready(); syncSounds(); });
     const a = midi.watch(() => (midiTick += 1)), b = midi.hear(heard);
     stop = () => { a(); b(); };
     if (set.midi) connect();
@@ -252,6 +340,7 @@
       {/each}
       {#if text.trim() && !found.length}<p class="muted">No instrument is called that.</p>{/if}
     </div>
+    <div class="foot"><button class="btn outline" type="button" onclick={() => (bringing = true)} data-bring><PackagePlus size={16} strokeWidth={1.5} />Sample libraries</button></div>
     <div class="handle"><ResizeHandle edge="right" label="Instrument list" measure={() => panel?.getBoundingClientRect().width ?? side}
       limits={() => ({ min: 200, max: Math.min(480, innerWidth * 0.45) })}
       onset={(px) => { side = px ?? 280; localStorage.setItem("sheeets.side.instruments", String(side)); }} /></div>
@@ -261,7 +350,7 @@
     <header class="head">
       <div class="title">
         <h1>{chosen?.name ?? "Instruments"}</h1>
-        <p class="lede">{#if !chosen}Loading the instruments…{:else if chosen.key === KIT}Pads for the drums of General MIDI; a MIDI keyboard plays them on the usual keys.{:else if chosen.pitched}Recorded from {noteName(chosen.low + 3)} to {noteName(chosen.high - 3)}; the keys a little past that are the nearest recordings made higher or lower.{#if chosen.held} A key held sounds on.{/if}{:else}Struck: every key plays it.{/if}</p>
+        <p class="lede">{#if !chosen}Loading the instruments…{:else if chosen.key === KIT}Pads for the drums of General MIDI; a MIDI keyboard plays them on the usual keys.{:else if chosen.set}Brought in from {chosen.set}{chosen.recorded ? `: recorded from ${noteName(chosen.recorded[0])} to ${noteName(chosen.recorded[1])}, played from ${noteName(chosen.low)} to ${noteName(chosen.high)}` : chosen.pitched ? `, from ${noteName(chosen.low)} to ${noteName(chosen.high)}` : ""}.{:else if chosen.pitched}Recorded from {noteName(chosen.low + 3)} to {noteName(chosen.high - 3)}; the keys a little past that are the nearest recordings made higher or lower.{#if chosen.held} A key held sounds on.{/if}{:else}Struck: every key plays it.{/if}</p>
       </div>
       <button class="btn outline change" type="button" onclick={() => (listOpen = !listOpen)}>{listOpen ? "Close the list" : "Change instrument"}</button>
     </header>
@@ -286,12 +375,14 @@
     {#if chosen?.pitched}
       <Keys low={range[0]} high={range[1]} {down} onpress={(id, n, v) => press(id, n, v)} onrelease={(id) => release(id)} />
     {:else if chosen}
-      <Pads {pads} {down} onpress={(id, n, v) => press(id, n, v)} onrelease={(id) => release(id)} />
+      <Pads {pads} {down} onpress={(id, n, v) => press(id, n, v, undefined, false, true)} onrelease={(id) => release(id)} />
     {/if}
-    {#if loading}<p class="muted small">Getting the recordings…</p>{/if}
+    {#if loading}<p class="muted small" aria-live="polite">Getting the recordings…{loadingText ? ` ${loadingText}.` : ""}</p>{/if}
+    {#if !loading && lost}<p class="error">{lost === 1 ? "One recording" : `${lost} recordings`} of this instrument could not be read on this device.</p>{/if}
+    {#if sending}<p class="hint">Sent to {outPort?.name}{out.alsoHere ? ", and sounding here too" : ""}. Change it under MIDI.</p>{/if}
 
     <Tabs id="instrument-tabs" label="Instrument settings" value={tab} onpick={(t) => (tab = t)}
-      tabs={[{ id: "sound", name: "Sound" }, { id: "keyboard", name: "MIDI keyboard" }, { id: "monitor", name: "MIDI monitor" }]} />
+      tabs={[{ id: "sound", name: "Sound" }, { id: "edit", name: "Edit" }, { id: "keyboard", name: "MIDI" }, { id: "monitor", name: "Monitor" }]} />
     <div class="panel" id="instrument-tabs-panel" role="tabpanel">
       {#if tab === "sound"}
         <h2 class="pane">Sound</h2>
@@ -317,9 +408,32 @@
           <div class="row2"><span class="label" id="room-label">Room</span>
             <div class="sl"><Slider value={Math.round(set.reverb * 100)} min={0} max={100} mark={16} labelledby="room-label" format={(v) => `${v} %`}
               onmove={(v) => live.setReverb(v / 100)} onchange={(v) => { set.reverb = v / 100; live.setReverb(set.reverb); }} /></div></div>
+          {#if chosen?.set}
+            <div class="row2"><span class="label" id="on-label">Played on</span>
+              <div class="seg" role="radiogroup" aria-labelledby="on-label">
+                {#each [["keys", "Keys"], ["pads", "Pads"]] as [k, word] (k)}
+                  <button type="button" role="radio" aria-checked={(chosen.pitched ? "keys" : "pads") === k} class:on={(chosen.pitched ? "keys" : "pads") === k}
+                    onclick={() => { playedOn = { ...playedOn, [chosen!.key]: k as "keys" | "pads" }; localStorage.setItem("sheeets.brought.on", JSON.stringify(playedOn)); loadBrought(); }}>{word}</button>
+                {/each}
+              </div></div>
+            <p class="hint">Keys for an instrument with a pitch; pads for a drum kit or sounds laid out a key each.</p>
+          {/if}
+          {#if chosen && !chosen.pitched && !chosen.set}
+            <div class="row2"><span class="label" id="roll-label">Hold a pad to roll</span>
+              <div class="sl"><Toggle on={set.roll} labelledby="roll-label" onchange={(on) => (set.roll = on)} /></div></div>
+          {/if}
+          <p class="hint">These are for everything played here. To change one instrument, for score playback too, use Edit.</p>
           <p class="hint">On a computer the letters A to L play the white keys from C and the row above them the black keys; Z and X change the octave, C and V play softer and harder.</p>
           <p class="hint" data-latency>{#if latency}Delay after a key: {ms(latency.base + latency.output + (handled ?? 0))} (the sound's buffer {ms(latency.base)}, the device {ms(latency.output)}{#if handled !== null}, taking in the key {ms(handled)}{/if}).{:else}The delay after a key is shown once the sound has started.{/if}</p>
         </div>
+      {:else if tab === "edit"}
+        {#if chosen && chosen.key !== KIT}
+          <EditSound instrument={chosen} {kept}
+            onkept={(k) => { kept = k; hearing = null; }} onhear={(v) => (hearing = v)} />
+        {:else}
+          <h2 class="pane">Edit</h2>
+          <p class="hint">The drum kit of General MIDI is many instruments: choose one of its drums in the list to change it.</p>
+        {/if}
       {:else if tab === "keyboard"}
         <h2 class="pane">MIDI keyboard</h2>
         {#if hub.status === "idle" || hub.status === "asking"}
@@ -355,6 +469,9 @@
               </details>
             </div>
           {/each}
+        {/if}
+        {#if hub.status === "ready"}
+          <MidiOut ready={true} asking={false} {ports} {out} onout={(s) => (out = s)} onconnect={connect} ontest={testOut} />
         {/if}
       {:else}
         <h2 class="pane">MIDI monitor</h2>
@@ -400,6 +517,8 @@
   </section>
 </div>
 
+{#if bringing}<BringIn onclose={() => (bringing = false)} onchanged={() => loadBrought(true)} />{/if}
+
 <style>
   .instruments { display: flex; gap: 0; min-height: 100%; margin: calc(-1 * var(--s5)); }
   .side { position: relative; flex: none; width: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--chrome); }
@@ -407,6 +526,8 @@
   .search { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); color: var(--text-dim); border-bottom: 1px solid var(--line-soft); }
   .list { flex: 1; overflow-y: auto; padding: var(--s2); min-height: 0; max-height: calc(100vh - 140px); }
   .list .eyebrow { padding: var(--s3) var(--s2) var(--s1); }
+  .foot { padding: var(--s2) var(--s3); border-top: 1px solid var(--line-soft); }
+  .foot .btn { width: 100%; justify-content: center; }
   .row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--s2); min-height: var(--h-button); padding: 0 var(--s2);
     border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--text); font: var(--text-control) var(--font-ui); text-align: left; cursor: pointer; }
   :global(html.tablet) .row { min-height: var(--h-nav); }
