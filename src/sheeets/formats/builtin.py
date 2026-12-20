@@ -208,8 +208,18 @@ _TEMPO_NOTES = {0xECA2: "\U0001D15D", 0xECA3: "\U0001D15E", 0xECA4: "\U0001D15E"
                 0xECA5: "\u2669", 0xECA6: "\u2669", 0xECA7: "\u266A", 0xECA8: "\u266A",
                 0xECA9: "\U0001D161", 0xECAA: "\U0001D161", 0xECAB: "\U0001D162",
                 0xECAC: "\U0001D162", 0xECB7: "."}
-# Verovio sets the music font 16/9 the size of the words around it.
+# A Unicode note in MuPDF's own font is smaller than Leipzig's at the same
+# size: at 1.45 times it stands as tall as the browser draws Leipzig's
+# (measured in Edge against a tempo mark, 2026-12-20).
+_MUSIC_SIZE = 1.45
 _MUSIC_TEXT = re.compile(r'<tspan font-family="Leipzig" font-size="([\d.]+)px">([^<]*)</tspan>')
+# What Verovio's stylesheet sets of its words (and Play's page repeats):
+# a tempo, an ending, a fingering and a rehearsal mark bold; words, dynamics
+# and bar numbers italic; an instrument's name plain.
+_CLASS_FONT = [(re.compile(r'<g ((?:[^>]*?\s)?class="(?:[^"]*\s)?(?:%s)(?:\s[^"]*)?")' % names), attr)
+               for names, attr in (("tempo|ending|fing|reh", 'font-weight="bold"'),
+                                   ("dir|dynam|mNum", 'font-style="italic"'),
+                                   ("label", 'font-weight="normal"'))]
 _WIDTH = re.compile(r'<(?!text\b)(\w+)\b((?:(?!\sstroke=)[^>])*?\sstroke-width="[^"]*"(?:(?!\sstroke=)[^>])*)(/?)>')
 
 
@@ -224,7 +234,9 @@ def _flat(svg: str, ink: str = "black") -> str:
       system starts, drawn as dots), and stems and barlines are
       `currentColor`;
     - a `<text>` stroked, or holding white space between its spans at font
-      size 0, is drawn twice (`stress.flat`).
+      size 0, is drawn twice (`stress.flat`);
+    - the style's bold tempo and italic words are lost with it: they are
+      written on their groups (`_CLASS_FONT`).
 
     The style strokes every path, glyphs too, with a line a tenth of a
     pixel wide: nothing in a browser, but a PDF viewer draws no line
@@ -246,15 +258,42 @@ def _flat(svg: str, ink: str = "black") -> str:
     svg = _PLACEHOLDER.sub("", svg)
     svg = _TEXT.sub(lambda m: _GAP.sub("><", m.group(0)).replace(' font-size="0px"', ""), svg)
     svg = _MUSIC_TEXT.sub(_as_unicode, svg)
+    for found, attr in _CLASS_FONT:
+        svg = _on_texts(svg, found, attr)
     svg = _WIDTH.sub(lambda m: f'<{m.group(1)} stroke="{ink}"{m.group(2)}{m.group(3)}>', svg)
     return svg.replace("currentColor", ink)
+
+
+_G = re.compile(r"<g\b|</g>")
+
+
+def _on_texts(svg: str, group: re.Pattern, attr: str) -> str:
+    """`attr` written on every `<text>` inside each group `group` finds:
+    MuPDF takes a font's weight or slant from the text itself, never from a
+    group round it (measured 2026-12-20)."""
+    name = attr.split("=")[0]
+    out, at = [], 0
+    for found in group.finditer(svg):
+        if found.start() < at:
+            continue                        # inside a group already done
+        depth, end = 0, len(svg)
+        for tag in _G.finditer(svg, found.start()):
+            depth += 1 if tag.group(0) == "<g" else -1
+            if depth == 0:
+                end = tag.end()
+                break
+        inside = svg[found.start():end]
+        inside = re.sub(r"<text\b(?![^>]*\s%s=)" % re.escape(name), f"<text {attr}", inside)
+        out += [svg[at:found.start()], inside]
+        at = end
+    return "".join(out) + svg[at:]
 
 
 def _as_unicode(found: re.Match) -> str:
     text = found.group(2)
     if not text.strip() or any(ord(c) not in _TEMPO_NOTES for c in text if not c.isspace()):
         return found.group(0)
-    size = float(found.group(1)) * 9 / 16
+    size = float(found.group(1)) * _MUSIC_SIZE
     return (f'<tspan font-size="{size:g}px">'
             + "".join(_TEMPO_NOTES.get(ord(c), c) for c in text) + "</tspan>")
 
@@ -274,7 +313,7 @@ def _pdf(musicxml: bytes, pages: list[str] | None = None):
 
 class PDF(_Verovio):
     name, label, extension, media_type = "pdf", "PDF", ".pdf", "application/pdf"
-    note = ("The pages as Sheeets draws them, for printing or reading. The "
+    note = ("The pages as Play shows them, with your markings, on white paper. The "
             "LilyPond preview made when the scan was read is a separate download.")
 
     def write(self, musicxml: bytes, pages: list[str] | None = None) -> bytes:

@@ -267,3 +267,15 @@ def test_the_note_of_a_tempo_mark_is_printed():
     assert "\uECA5" in _first_svg(music)
     text = fitz.open("pdf", formats.exporter("pdf").write(music))[0].get_text()
     assert "\u2669" in text and "90" in text
+
+
+def test_a_tempo_is_bold_and_a_dynamic_italic_as_the_view_sets_them():
+    """MuPDF reads no stylesheet, and Verovio sets a tempo's words bold and
+    words and dynamics italic by its stylesheet: the PDF had them plain."""
+    flat = builtin._flat('<svg width="2100px" height="2970px"><svg class="definition-scale" viewBox="0 0 21000 29700">'
+                         '<g id="a" class="tempo"><text>x</text></g><g class="dir placed"><text>y</text></g>'
+                         '<g class="label"><text>z</text></g><g class="tempoish"/></svg></svg>')
+    # on the text itself: MuPDF takes neither from a group round it
+    assert '<g id="a" class="tempo"><text font-weight="bold">x</text>' in flat
+    assert '<g class="dir placed"><text font-style="italic">y</text>' in flat
+    assert '<text font-weight="normal">z</text>' in flat and '<g class="tempoish"/>' in flat
