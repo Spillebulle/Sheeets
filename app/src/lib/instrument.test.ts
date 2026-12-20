@@ -83,14 +83,15 @@ function fake() {
   const started: { at: number; offset: number; lasts: number; rate: number }[] = [], stopped: number[] = [];
   const param = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, setTargetAtTime() {}, cancelAndHoldAtTime() {}, exponentialRampToValueAtTime() {}, cancelScheduledValues() {} });
   const node = (): Record<string, unknown> => {
-    const n: Record<string, unknown> = { gain: param(), frequency: param(), pan: param(), playbackRate: param(), connect: (to: unknown) => to, disconnect() {}, getChannelData: () => new Float32Array(8) };
+    const n: Record<string, unknown> = { gain: param(), frequency: param(), pan: param(), playbackRate: param(), detune: param(), threshold: param(), knee: param(), ratio: param(), attack: param(),
+      release: param(), connect: (to: unknown) => to, disconnect() {}, getChannelData: () => new Float32Array(8) };
     n.start = (at: number, offset = 0, lasts = 0) => started.push({ at, offset, lasts, rate: (n.playbackRate as { value: number }).value });
     n.stop = (at: number) => stopped.push(at);
     return n;
   };
   const c = { currentTime: 0, sampleRate: 8000, state: "running", baseLatency: 0.01, outputLatency: 0.02, destination: {}, resume() {},
-    createGain: node, createDynamicsCompressor: node, createConvolver: node, createBufferSource: node, createStereoPanner: node, createOscillator: node,
-    createBiquadFilter: node, createBuffer: node };
+    createGain: node, createDynamicsCompressor: node, createConvolver: node, createBufferSource: node, createStereoPanner: node, createWaveShaper: node,
+    createOscillator: () => ({ ...node(), start() {}, stop() {} }), createBiquadFilter: node, createBuffer: node };
   return { c, started, stopped };
 }
 

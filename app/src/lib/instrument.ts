@@ -5,17 +5,23 @@
 // keyboard outlive a screen.  Nothing here runs until the first key or tap.
 import { sharedContext } from "./audio";
 import { prepareNames, type Recordings } from "./samples";
-import { noiseOf, roomOf, Voices, type Pressed, type Shaping } from "./voices";
+import { noiseOf, roomOf, standIn, TIMBRES, Voices, type Pressed, type Shaping } from "./voices";
 import { Sampler, IMPORTED } from "./sampler/play";
 import { makeReady } from "./sampler/bring";
 
 /** What the instrument played is changed by (`variants.ts` makes it). */
 export type Change = { pitchBy: number; level: (l: number) => number; gain: number; pan: number; corner: number; room: number; shaping: Shaping | null };
 
-/** How the modulation wheel is heard: a pitch's vibrato, a vibraphone's
- *  motor (its loudness going up and down), or nothing on a drum. */
-export type Wheel = "vibrato" | "motor" | "none";
-export const wheelOf = (key: string, pitched: boolean): Wheel => (!pitched ? "none" : key.startsWith("vibraphone") ? "motor" : "vibrato");
+/** How the modulation wheel is heard: a pitch's vibrato (what is bowed, blown
+ *  or sung), a vibraphone's motor, a tremolo on what is struck or plucked and
+ *  rings (a glockenspiel, a piano: their pitch does not waver), or nothing on
+ *  a drum.  Each from one shared wave, so a note let go to ring goes on as it
+ *  was while it was held. */
+export type Wheel = "vibrato" | "motor" | "tremolo" | "none";
+export const wheelOf = (key: string, pitched: boolean): Wheel =>
+  !pitched ? "none" : key.startsWith("vibraphone") ? "motor" : TIMBRES[standIn(key)]?.ring ? "tremolo" : "vibrato";
+/** What the wheel does, as a screen says it ("" for nothing). */
+export const wheelName = (wheel: Wheel): string => ({ vibrato: "Vibrato", motor: "Motor", tremolo: "Tremolo", none: "" })[wheel];
 
 export type Curve = "soft" | "normal" | "hard" | "fixed";
 
@@ -30,7 +36,42 @@ export function curved(velocity: number, curve: Curve, fixed = 100): number {
 /** A brightness from 0 to 1 as the low-pass filter's corner, 300 Hz to 20 kHz. */
 export const cornerOf = (bright: number): number => Math.round(300 * 2 ** (Math.max(0, Math.min(1, bright)) * Math.log2(20000 / 300)));
 
-type Down = { pressed: Pressed; pitch: number | null; strokes?: ReturnType<typeof setInterval> };
+/** Where everything played live goes: turned up, and held under full scale by
+ *  a limiter that only acts on what would go over (`NOTES.md`, "Live sound:
+ *  crackling, dullness and loudness").  The browser's compressor as it comes
+ *  (threshold -24 dB, ratio 12, knee 30) worked on every note: it moved the
+ *  loudness by 5 to 10 dB within a chord, put a twentieth to a thirtieth of
+ *  the sound out as distortion, and still let chords over full scale. */
+export function wayOut(c: BaseAudioContext): GainNode {
+  const master = c.createGain(), limit = c.createDynamicsCompressor(), edge = c.createWaveShaper();
+  master.gain.value = LIMIT.master;
+  limit.threshold.value = LIMIT.threshold;
+  limit.knee.value = LIMIT.knee;
+  limit.ratio.value = LIMIT.ratio;
+  limit.attack.value = LIMIT.attack;
+  limit.release.value = LIMIT.release;
+  edge.curve = rounded();
+  edge.oversample = "2x";
+  master.connect(limit).connect(edge).connect(c.destination);
+  return master;
+}
+export const LIMIT = { master: 1.2, threshold: -6, knee: 0, ratio: 20, attack: 0.003, release: 0.25 };
+
+/** What gets past the limiter at the start of a loud chord, before it has
+ *  acted, rounded off under full scale instead of cut at it: straight up to
+ *  0.7, then bending towards 1 and never reaching it. */
+export function rounded(n = 4097): Float32Array<ArrayBuffer> {
+  const curve = new Float32Array(n), knee = 0.7;
+  for (let k = 0; k < n; k++) {
+    const x = (2 * k) / (n - 1) - 1, a = Math.abs(x);
+    curve[k] = Math.sign(x) * (a <= knee ? a : knee + (1 - knee) * Math.tanh((a - knee) / (1 - knee)));
+  }
+  return curve;
+}
+
+/** `imported`: from a brought-in library, whose sources the shared vibrato
+ *  does not reach: it is bent by the timer instead, while the key is down. */
+type Down = { pressed: Pressed; pitch: number | null; strokes?: ReturnType<typeof setInterval>; imported?: boolean };
 
 export class Live {
   /** 0 to 1. */
@@ -40,6 +81,7 @@ export class Live {
   /** Half tones the bend reaches either way. */
   bendRange = 2;
   private c: AudioContext | null = null;
+  private offline = false;
   private voices!: Voices;
   private sampler!: Sampler;
   private row!: GainNode;
@@ -49,7 +91,8 @@ export class Live {
   private change: Change | null = null;
   private wheel: Wheel = "none";
   private mod = 0;
-  private motor: { osc: OscillatorNode; depth: GainNode } | null = null;
+  private motor: { osc: OscillatorNode; depth: GainNode } | null = null;      // loudness up and down: motor, tremolo
+  private shake!: { osc: OscillatorNode; depth: GainNode };                    // pitch: vibrato, in cents
   private filter!: BiquadFilterNode;
   private room!: GainNode;
   private recorded: Recordings | null = null;
@@ -67,12 +110,12 @@ export class Live {
   get sounding(): number { return this.down.size; }
 
   /** Has to be called by a press the first time: a browser starts sound for no
-   *  one else (a MIDI message is not a press). */
-  wake(): AudioContext {
+   *  one else (a MIDI message is not a press).  `into`: another context to
+   *  play into (an offline one, for measuring what comes out). */
+  wake(into?: BaseAudioContext): AudioContext {
     if (!this.c) {
-      const c = (this.c = sharedContext()), squeeze = c.createDynamicsCompressor(), master = c.createGain();
-      master.gain.value = 1.8;
-      master.connect(squeeze).connect(c.destination);
+      this.offline = !!into;
+      const c = (this.c = (into ?? sharedContext()) as AudioContext), master = wayOut(c);
       this.filter = c.createBiquadFilter();
       this.filter.type = "lowpass";
       this.filter.frequency.value = cornerOf(this.bright);
@@ -91,9 +134,19 @@ export class Live {
       this.voices = new Voices(c, noiseOf(c), () => this.own, () => this.recorded, () => this.change?.shaping ?? null);
       this.sampler = new Sampler(c);
       this.voices.others = this.sampler;
+      // one wave into the detune of every recording and tone that sounds
+      // (`Voices.detune`), there from the start so that the wheel reaches
+      // notes already sounding
+      const osc = c.createOscillator(), depth = c.createGain();
+      osc.frequency.value = 5.5;
+      depth.gain.value = 0;
+      osc.connect(depth);
+      osc.start();
+      this.voices.detune = depth;
+      this.shake = { osc, depth };
       this.applyChange();
     }
-    if (this.c.state === "suspended") this.c.resume();
+    if (this.c.state === "suspended" && !this.offline) this.c.resume();
     return this.c;
   }
 
@@ -128,7 +181,7 @@ export class Live {
   modulate(amount: number) {
     this.mod = Math.max(0, Math.min(1, amount));
     if (!this.c) return;
-    const motor = this.wheel === "motor" ? this.mod : 0;
+    const motor = this.wheel === "motor" || this.wheel === "tremolo" ? this.mod : 0, vibrato = this.wheel === "vibrato" ? this.mod : 0;
     if (motor && !this.motor) {
       // the vibraphone's fans: its loudness rising and falling, faster as the wheel goes up
       const osc = this.c.createOscillator(), depth = this.c.createGain();
@@ -139,10 +192,13 @@ export class Live {
     }
     if (this.motor) {
       const at = this.c.currentTime;
-      this.motor.osc.frequency.setTargetAtTime(2 + 6 * motor, at, 0.05);
-      this.motor.depth.gain.setTargetAtTime(0.45 * motor * (this.change?.gain ?? 1), at, 0.05);
+      const tremolo = this.wheel === "tremolo";
+      this.motor.osc.frequency.setTargetAtTime(tremolo ? 4.5 + 2 * motor : 2 + 6 * motor, at, 0.05);
+      this.motor.depth.gain.setTargetAtTime((tremolo ? 0.3 : 0.45) * motor * (this.change?.gain ?? 1), at, 0.05);
     }
-    if (this.wheel === "vibrato" && this.mod > 0 && !this.timer && this.down.size) this.timer = setInterval(() => this.extend(), 30);
+    // up to a third of a half tone either way
+    this.shake.depth.gain.setTargetAtTime(33 * vibrato, this.c.currentTime, 0.05);
+    if (vibrato && !this.timer && [...this.down.values()].some((d) => d.imported)) this.timer = setInterval(() => this.extend(), 30);
   }
 
   /** When a message stamped `stamp` (performance.now's clock) is to sound: now,
@@ -165,8 +221,9 @@ export class Live {
     if (x) { level = x.level(level); if (pitch !== null) pitch += x.pitchBy; }
     const pressed = this.voices.press(what, at, pitch, level, 0, pitch === null ? x?.pitchBy ?? 0 : 0);
     if (this.bent && pitch !== null) pressed.bend(this.bent, at);
-    this.down.set(id, { pressed, pitch });
-    if ((pressed.extend || (this.wheel === "vibrato" && this.mod > 0)) && !this.timer) this.timer = setInterval(() => this.extend(), 30);
+    const imported = !!this.voices.others?.owns(what);
+    this.down.set(id, { pressed, pitch, imported });
+    if ((pressed.extend || (imported && this.wheel === "vibrato" && this.mod > 0)) && !this.timer) this.timer = setInterval(() => this.extend(), 30);
   }
 
   /** A key held on a struck sound becomes a roll: its recorded roll where
@@ -215,10 +272,10 @@ export class Live {
     this.bent = Math.max(-1, Math.min(1, amount)) * this.bendRange;
     if (!this.c) return;
     const at = this.c.currentTime;
-    for (const one of this.down.values()) if (one.pitch !== null) one.pressed.bend(this.bent + this.wobble(at), at);
+    for (const one of this.down.values()) if (one.pitch !== null) one.pressed.bend(this.bent + (one.imported ? this.wobble(at) : 0), at);
   }
 
-  /** The vibrato's bend now, in half tones: up to a third of one either way, 5.5 a second. */
+  /** The vibrato's bend now for a brought-in sound, in half tones: up to a third of one either way, 5.5 a second. */
   private wobble(at: number): number {
     return this.wheel === "vibrato" && this.mod > 0 ? 0.33 * this.mod * Math.sin(2 * Math.PI * 5.5 * at) : 0;
   }
@@ -259,8 +316,8 @@ export class Live {
     let any = false;
     for (const one of this.down.values()) if (one.pressed.extend) { one.pressed.extend(now); any = true; }
     this.fading = this.fading.filter((p) => p.extend!(now));
-    const shake = this.wheel === "vibrato" && this.mod > 0 && this.down.size > 0;
-    if (shake) { const by = this.bent + this.wobble(now); for (const one of this.down.values()) if (one.pitch !== null) one.pressed.bend(by, now); }
+    const shake = this.wheel === "vibrato" && this.mod > 0 && [...this.down.values()].some((d) => d.imported);
+    if (shake) { const by = this.bent + this.wobble(now); for (const one of this.down.values()) if (one.pitch !== null && one.imported) one.pressed.bend(by, now); }
     if (!any && !this.fading.length && !shake) { clearInterval(this.timer); this.timer = undefined; }
   }
 }
