@@ -10,7 +10,9 @@ hand — it asks the registry.
 
 An importer's `read(data)` returns MusicXML (score-partwise, uncompressed) as
 bytes or raises `Unreadable` with a sentence to show.  An exporter's
-`write(musicxml)` returns the file's bytes.  Each says in `lossy` whether it
+`write(musicxml)` returns the file's bytes; one that is a picture of the
+pages (PDF, SVG, PNG) also takes `pages`, the view's own drawn pages, and
+draws them as the view does where it is not given them.  Each says in `lossy` whether it
 is known to drop anything and in `note` what, in words for the person
 choosing it; `available()` is false where the program it drives is not
 installed, and the format is then listed and greyed, not hidden.

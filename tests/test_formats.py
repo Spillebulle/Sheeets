@@ -190,3 +190,65 @@ def test_a_file_that_states_nothing_keeps_the_converters_header():
     converted = b'\version "2.24.4"\n\header {\n    title = "x"\n    }\n'
     plain = b'<score-partwise><part-list/></score-partwise>'
     assert _lilypond_header(converted, plain) == converted
+
+
+def _content(doc) -> bytes:
+    """Every drawing stream of a PDF, the page's and its forms'."""
+    return b"".join(doc.xref_stream(x) or b"" for x in range(1, doc.xref_length())
+                    if doc.xref_get_key(x, "Subtype")[1] == "/Form"
+                    or doc.xref_get_key(x, "Type")[1] == "/Page")
+
+
+def test_a_pdf_strokes_lines_and_fills_signs_without_an_outline():
+    """The owner, 2026-12-20: "all the way zoomed out everything looks very
+    'Bold', but if I zoom in it looks fine".  Every glyph, beam and letter
+    was filled and then stroked with a line a fiftieth of a point wide
+    (Verovio's page strokes every path by its stylesheet; the export set
+    `stroke` on the whole drawing).  A viewer draws no line thinner than a
+    pixel, so zoomed out each sign gained a pixel all round.  Only what
+    Verovio gives a width (staff lines, stems, barlines, ties) is a line."""
+    import re
+
+    import fitz
+
+    page = _first_svg(KIT)
+    lines = len(re.findall(r'stroke-width="', page))
+    content = _content(fitz.open("pdf", formats.exporter("pdf").write(KIT)))
+    strokes = len(re.findall(rb"(?<![\w.])[Ss](?![\w])", content))
+    fills = len(re.findall(rb"(?<![\w.])f\*?(?![\w])", content))
+    assert fills > 10 and 0 < strokes <= lines
+
+
+def _first_svg(music: bytes) -> str:
+    with zipfile.ZipFile(io.BytesIO(formats.exporter("svg").write(music))) as archive:
+        return archive.read(archive.namelist()[0]).decode()
+
+
+def test_a_sign_over_four_bars_is_exported_as_the_view_draws_it():
+    """The owner, 2026-12-20: "the repeat multiple bars system breaks and
+    shows 2 blank bars, then a repeat sign for 2 bars instead of the actual
+    4 bars repeat".  The export laid the file out with a toolkit of its own,
+    where Verovio draws a four-bar `<measure-repeat>` as its two-bar sign
+    after empty bars; the view builds the sign itself
+    (`render._repeat_sign`).  The pages exported are the view's."""
+    from tests.test_server_render import _again, _drawn_notes, _measures
+
+    bars = _measures(_first_svg(_again().encode()))
+    assert [_drawn_notes(m) for m in bars] == [1, 1, 1, 1, 0, 0, 0, 0, 1]
+    signs = [sum(g.get("class") == "multiRpt" for g in m.iter()) for m in bars]
+    assert signs == [0, 0, 0, 0, 0, 1, 0, 0, 0]
+
+
+def test_a_page_the_view_wrote_again_is_still_a_sheet_of_paper():
+    """The view writes some pages out again through ElementTree (the sign
+    over four bars), which puts the namespaces before `width`: the first
+    export of such a page took it for one with no size and drew it ten
+    times too large."""
+    import fitz
+
+    from tests.test_server_render import _again
+
+    page = fitz.open("pdf", formats.exporter("pdf").write(_again().encode()))[0]
+    drawn = [d["rect"] for d in page.get_drawings()]
+    assert 0 <= min(r.x0 for r in drawn) < 100 and max(r.x1 for r in drawn) <= 595
+    assert max(r.y1 for r in drawn) < 842 / 2

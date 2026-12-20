@@ -173,47 +173,79 @@ class MIDI(_Verovio):
         return base64.b64decode(_toolkit(musicxml).renderToMIDI())
 
 
+def _pages(musicxml: bytes) -> list[str]:
+    """The pages as a player sees them on an upright sheet with nothing set
+    (`viewer.Print`, profile "page"): the same drawing, every sign Sheeets
+    draws itself included.  A toolkit of the export's own drew a sign over
+    four bars as Verovio's two-bar sign after empty bars (the owner,
+    2026-12-20), and none of the view's other repairs."""
+    from ..server import viewer
+
+    try:
+        tree = ET.ElementTree(ET.fromstring(musicxml))
+        return viewer.Print.of("page").pages(tree, "")
+    except (ET.ParseError, ValueError) as exc:
+        raise Unreadable("The file could not be laid out.") from exc
+
+
 class SVG(_Verovio):
     name, label, extension, media_type = "svg", "SVG pages", ".svg.zip", "application/zip"
     note = "A picture of each page as Sheeets draws it, zipped. Not a file to edit."
 
-    def write(self, musicxml: bytes) -> bytes:
-        made = _toolkit(musicxml)
-        return _zipped([made.renderToSVG(n).encode("utf-8")
-                        for n in range(1, made.getPageCount() + 1)], ".svg")
+    def write(self, musicxml: bytes, pages: list[str] | None = None) -> bytes:
+        return _zipped([svg.encode("utf-8") for svg in pages or _pages(musicxml)], ".svg")
 
 
-_INNER = re.compile(r'<svg class="definition-scale"[^>]*viewBox="0 0 (\d+) (\d+)"[^>]*>')
+_INNER = re.compile(r'<svg class="definition-scale"([^>]*?) viewBox="0 0 ([\d.]+) ([\d.]+)"[^>]*>')
+_PLACEHOLDER = re.compile(r'<g [^>]*class="[^"]*\bplaceholder\b[^"]*"[^>]*>.*?</g>', re.S)
+_TEXT = re.compile(r"<text\b(?:[^>/]|/(?!>))*>.*?</text>", re.S)
+_GAP = re.compile(r">\s+<")
+# An element given a line's width and no colour of its own.
+_WIDTH = re.compile(r'<(?!text\b)(\w+)\b((?:(?!\sstroke=)[^>])*?\sstroke-width="[^"]*"(?:(?!\sstroke=)[^>])*)(/?)>')
 
 
 def _flat(svg: str) -> str:
-    """Verovio's page with its inner, ten-times-finer drawing turned into a
-    scaled group.  MuPDF does not apply a nested `<svg>`'s viewBox: measured
-    2026-11-30, the page came out ten times too large, two noteheads filling
-    the sheet."""
-    outer = re.search(r'<svg width="(\d+)px"', svg)
+    """A drawn page as MuPDF draws it as a browser does.  What MuPDF does
+    differently, each seen on an exported page:
+
+    - a nested `<svg>` is not scaled by its viewBox: the page came out ten
+      times too large, two noteheads filling the sheet (2026-11-30);
+    - the page's `<style>` and `currentColor` are not read: the style
+      strokes every path and hides the placeholders (ellipses where a
+      system starts, drawn as dots), and stems and barlines are
+      `currentColor`;
+    - a `<text>` stroked, or holding white space between its spans at font
+      size 0, is drawn twice (`stress.flat`).
+
+    The style strokes every path, glyphs too, with a line a tenth of a
+    pixel wide: nothing in a browser, but a PDF viewer draws no line
+    thinner than a pixel of the screen, so zoomed out every sign and letter
+    gained a pixel all round and the page looked bold (the owner,
+    2026-12-20).  So only what Verovio gives a width is stroked."""
     inner = _INNER.search(svg)
+    outer = re.search(r'<svg\b[^>]*?\swidth="([\d.]+)px"', svg)
     if not outer or not inner:
         return svg
-    scale = int(outer.group(1)) / int(inner.group(1))
-    # Markers Verovio hides with a style MuPDF does not read.
-    svg = re.sub(r'<g [^>]*class="[^"]*placeholder[^"]*">\s*<ellipse[^>]*/>\s*</g>', "", svg)
-    inner = _INNER.search(svg)
-    head, tail = svg[:inner.start()], svg[inner.end():]
-    last = tail.rfind("</svg>", 0, tail.rfind("</svg>"))
-    return (head + f'<g transform="scale({scale})" color="black" fill="black" stroke="black">'
-            + tail[:last] + "</g>" + tail[last + len("</svg>"):])
+    scale = float(outer.group(1)) / float(inner.group(2))
+    svg = (svg[:inner.start()] + f'<g transform="scale({scale:g})" color="black" fill="black" '
+           f'stroke="none"{inner.group(1)}>' + svg[inner.end():])
+    last = svg.rfind("</svg>")
+    end = svg.rfind("</svg>", 0, last)
+    svg = svg[:end] + "</g>" + svg[end + len("</svg>"):]
+    svg = _PLACEHOLDER.sub("", svg)
+    svg = _TEXT.sub(lambda m: _GAP.sub("><", m.group(0)).replace(' font-size="0px"', ""), svg)
+    svg = _WIDTH.sub(lambda m: f'<{m.group(1)} stroke="black"{m.group(2)}{m.group(3)}>', svg)
+    return svg.replace("currentColor", "black")
 
 
-def _pdf(musicxml: bytes):
+def _pdf(musicxml: bytes, pages: list[str] | None = None):
     import fitz
 
-    made = _toolkit(musicxml)
     out = fitz.open()
-    for n in range(1, made.getPageCount() + 1):
-        page = fitz.open(stream=_flat(made.renderToSVG(n)).encode("utf-8"), filetype="svg")
+    for svg in pages or _pages(musicxml):
+        page = fitz.open(stream=_flat(svg).encode("utf-8"), filetype="svg")
         drawn = fitz.open("pdf", page.convert_to_pdf())
-        # Verovio's page is 2100 by 2970 units; on paper that is an A4 sheet.
+        # The page is drawn 2100 by 2970; on paper that is an A4 sheet.
         sheet = out.new_page(width=595, height=842)
         sheet.show_pdf_page(sheet.rect, drawn, 0)
     return out
@@ -221,20 +253,20 @@ def _pdf(musicxml: bytes):
 
 class PDF(_Verovio):
     name, label, extension, media_type = "pdf", "PDF", ".pdf", "application/pdf"
-    note = ("The pages as Sheeets draws them (Verovio), for printing or reading. The "
+    note = ("The pages as Sheeets draws them, for printing or reading. The "
             "LilyPond preview made when the scan was read is a separate download.")
 
-    def write(self, musicxml: bytes) -> bytes:
-        return _pdf(musicxml).tobytes()
+    def write(self, musicxml: bytes, pages: list[str] | None = None) -> bytes:
+        return _pdf(musicxml, pages).tobytes(garbage=3, deflate=True)
 
 
 class PNG(_Verovio):
     name, label, extension, media_type = "png", "PNG pages", ".png.zip", "application/zip"
     note = "A picture of each page at 150 dots to the inch, zipped."
 
-    def write(self, musicxml: bytes) -> bytes:
+    def write(self, musicxml: bytes, pages: list[str] | None = None) -> bytes:
         return _zipped([page.get_pixmap(dpi=150).tobytes("png")
-                        for page in _pdf(musicxml)], ".png")
+                        for page in _pdf(musicxml, pages)], ".png")
 
 
 class LilyPond:
