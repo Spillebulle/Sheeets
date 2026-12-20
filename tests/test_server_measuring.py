@@ -227,6 +227,7 @@ def test_the_part_is_played_on_every_instrument_it_asks_for(part):
             assert texts.kind_of(direction) == "instrument"
     heard = sounding.sound(ET.ElementTree(part))
     sounds = {n[5] for n in heard["notes"]} | {s[1] for s in heard["strokes"]} | {r[2] for r in heard["rolls"]}
-    assert {"snare", "xylophone", "tambourine", "glockenspiel", "timpani", "tom", "vibraphone", "triangle", "suspended",
-            "marimba", "bass", "wood", "crotales"} <= sounds
+    # "hard mallets" on the glockenspiel and "medium mallets" on the marimba have recordings of their own
+    assert {"snare", "xylophone", "tambourine", "glockenspielhard", "timpani", "tom", "vibraphone", "triangle", "suspended",
+            "marimbamedium", "bass", "wood", "crotales"} <= sounds
     assert not sounds & {"sticks", "hat", "openhat"}
