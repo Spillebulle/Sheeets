@@ -19949,3 +19949,50 @@ sampled pieces: 16,988 blobs, 3.4 GB): 59 s, 169 pieces, 10 of 10 open whole
 then: 25 s, 0.7.16 again on the grown schema, the same 169 / 10 / 212. Stack,
 volume and tags removed. Pancake's volume holding `/data`: 55 GB free of
 266 GB (blobs 9.7 GB, database 25 MB).
+
+## The owner's first try of 0.8.0 with the M32 (2026-12-20)
+
+What the owner said, and what each turned out to be:
+
+- **Lights and screen did nothing.** The owner had not pressed Settings →
+  Keyboard → Connect, and "Use the keyboard's screen" was off by default; with
+  both, lights and screen worked at once. Now the desktop app connects by
+  itself (on the first visit to Instruments or Edit, again every 4 s while
+  wanted and absent), a browser once it was allowed, and the screen is used
+  unless turned off. The session was in Vivaldi over WebHID: the try app's
+  own profile was never used, so the desktop app's hidapi path has still not
+  driven the real keyboard.
+- **The knobs over HID are endless.** While the host draws the screen, report
+  0x01 carries every knob as a counter 0..999 that wraps, 8 counts a step
+  (2,309 reports read off the owner's keyboard while it played; 440 steps of
+  knob 1). In MIDI mode the counts do not move. Over MIDI a knob is clamped
+  0..127 and sends one message per value (127 a turn), so a knob that steps
+  a list stops at its ends: the reason "it won't go past the instrument I
+  have clicked on". No knob steps the list now (Preset and the Browser menu
+  do); one learnt to it steps every 6 values.
+- **"Key sensitivity doesn't work."** 88 of 88 note-ons in two captures came
+  at velocity 127: the keyboard's own fixed velocity (Shift + Octave down) was
+  on, and every Touch curve maps 127 to 127. The tab now says so after eight
+  full-strength keys in a row.
+- **"Sample libraries" below the window.** The list was `100vh - 140px` under
+  the top bar; its foot ended 2 px below the window at 1440x900, 1280x800,
+  1100x700, 1024x600 and 1920x1040 (`app/tools/bring-in-sight.mjs`), more
+  with a zoomed or shorter window. The page now fills the content area and the
+  list and the playing side scroll each on their own.
+- **"Very noticeable lag."** Measured in Edge 160 on this PC (FiiO K3 at
+  96 kHz, the default device), `app/tools/key-latency.mjs`: from the
+  pointerdown's or the MIDI message's own stamp to `start()` 0.3-1.0 ms
+  median, scheduled at `currentTime` (nothing ahead); the context's buffer
+  10 ms and the device 32-53 ms by the browser's own figures (varies between
+  launches), the same as a plain Web Audio page beside it. `latencyHint: 0`
+  gives 7 ms of buffer; a 48 kHz context the same 10 + 32 ms as 96 kHz. So
+  the page adds about a millisecond; nothing in the app delays a key by
+  hundreds of milliseconds in Edge. Vivaldi, where the owner played, would not
+  start under Playwright or answer over CDP, so it is not measured.
+- **The 4-D encoder did what knobs and buttons already did.** Now Browser
+  opens a menu of the families and their instruments on the screen, Plug-in
+  one of the sound settings, and the encoder walks them (`lib/hid/menu.ts`);
+  Browser and Plug-in light where their menus are, bright while open.
+- **Long names on the screen** scroll after 1.5 s, a character every 0.35 s.
+  Only the half of the screen that changed is written: the title is the top
+  half, so a scroll step is one 0.25 s write, not two.
