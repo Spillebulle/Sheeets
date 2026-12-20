@@ -50,8 +50,19 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "docker"))
-import remote  # noqa: E402  (docker/remote.py: Portainer's Docker API)
+
+
+class _Remote:
+    """docker/remote.py (Portainer's Docker API), loaded when first used: the
+    image's tests import this file without it."""
+
+    def __getattr__(self, name):
+        sys.path.insert(0, str(ROOT / "docker"))
+        import remote as module
+        return getattr(module, name)
+
+
+remote = _Remote()
 HOMELAB = Path.home() / ".claude" / "skills" / "homelab" / "scripts" / "homelab.py"
 BETA = Path("E:/sheeets-android/beta.sh")
 LIVE = "https://sheeets.blarrowtv.com"
