@@ -19888,3 +19888,64 @@ bar heard, the surround, two pages side by side, margins, zoom) and
 markings with no bar in the version are not printed; one piece at a time,
 no set list as one PDF.  A PDF of a one-page piece took 0.3-1.1 s from the
 press on this PC; Play's own drawing path is untouched.
+
+## Release 0.8.0: eight branches merged, the M32 wired in, what start costs (2026-12-20)
+
+`release-apps` is origin/main (0.7.16) with daily-driver, instruments, m32-hid,
+midi-entry, instrument-edit, more-sounds, piece-versions and pdf-export merged
+in that order. Every NOTES conflict was two sections appended at the end, both
+kept. Code conflicts: `icons.ts` (record icons and library icons, both kept),
+`player.ts` (the voices had moved to `voices.ts`; more-sounds' new stand-ins
+went into `voices.ts` `INSTEAD`), `Library.svelte` (`makeCurrent` gone with
+piece-versions, pdf-export's `playPrefs` kept).
+
+**Score playback unchanged.** `player.trace.test.ts` gives all six of
+0.7.16's hashes with the old `sounds.json` and `instruments.json` put back;
+three differ with the new recordings (the trace names the recordings), and
+were taken again. The catalogue named 33 of the new recordings "Other"; they
+have names and families now, and MIDI out General MIDI programs.
+
+**The M32 in the app.** `controllers.ts` holds the roles (loop, tempo,
+quantize, the encoder's four pushes, press and turn added) and `HID_ROLES`;
+`hid/bindings.ts` lays what was learnt over `M32_CONTROLS`, kept on the
+device as `sheeets.midi.learnt.hid:m32`. Instruments: Preset and the encoder
+through the list (recordings fetched 250 ms after the turning stops), the
+app's octave on the encoder's left and right, a metronome with tap tempo
+(`recorder.Metronome`, `playing.tapped`). The M32's own octave buttons are
+left to the keyboard, which moves its keys itself: acting on them too moved
+the notes two octaves; their lights follow the keyboard's lowest key
+instead. Edit: Rec, Stop, Play, Undo, Redo, Quantize (the take's shortest
+note), Metro (to a click or following), Loop (keep what was played), the
+encoder note by note and bar by bar, its press Write/Select. A fake WebHID
+M32 in Edge (made-up pieces, local server): every one of these did its job,
+learning Scale to the metronome took the role from Metro, 16 light reports
+and 52 screen frames in the Edit walk.
+
+**Start.** The merge put 1,070 kB of JavaScript in the app's start (0.7.16:
+965 kB): the M32's driver through Settings' keyboard panel and
+`controllers.ts`, the instruments' live voices through Edit, and the
+recordings list through Settings' credits (73 kB, 51 kB in 0.7.16 too). All
+three are loaded when used now: 988 kB. The library's first paint after a
+fresh load at 6x CPU, 21 paired rounds against 0.7.16 on this PC: +57 ms
+mean, +68 ms median (it was +113 / +100 before the three were moved). Single
+merge steps measured 15 rounds each were inside the noise (a round varied
+1,074-1,709 ms with other agents on the PC). A write on the desk
+(`write-walk.mjs`, the stress part, 6x CPU, three interleaved rounds, 48
+writes each): longest frame median 114 ms against 111.5, undo 135 against
+126, nothing laid out whole either side. `desk_check.py` on the stress part
+and score: the same.
+
+**The server.** The image failed its smoke test once: `test_record.py` reads
+`app/src/lib/spelling.json`, which was in none of the three lists of
+`docker/` (now it is); then 2,610 run, all passed, none skipped (8 m 55 s on
+pancake while a campaign container ran). The new server on a copy of the
+whole live database (read with `immutable=1` from the volume mounted
+read-only, so the last WAL frames may be missing): started in 2.6 s, adds
+`sound_files`, `sound_sets`, `sound_uploads`, `sound_variants`, no column,
+no row changed. `release.py --target --no-build` on a throwaway stack (63,
+the live 0.7.16 image, a copy of the database and the files of the ten
+sampled pieces: 16,988 blobs, 3.4 GB): 59 s, 169 pieces, 10 of 10 open whole
+(7 protected), 212 markings before and after, rehearsal 3.3 s. `--rollback`
+then: 25 s, 0.7.16 again on the grown schema, the same 169 / 10 / 212. Stack,
+volume and tags removed. Pancake's volume holding `/data`: 55 GB free of
+266 GB (blobs 9.7 GB, database 25 MB).
