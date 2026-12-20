@@ -18,7 +18,7 @@
   import { shell } from "../lib/client.svelte";
   import { catalogue, drumOf, FAMILIES, fromKept, GM_DRUMS, GM_NAMES, KIT, type Instrument } from "../lib/catalogue";
   import { bindings, detect, HID_ROLES, isDawPort, knobSteps, labelOf, learn, loadLearnt, octaveOf, ROLES, roleOf, saveLearnt, stepOf, type Learnt, type Profile, type Role } from "../lib/controllers";
-  import { curved, live, wheelName, wheelOf, type Curve } from "../lib/instrument";
+  import { curved, live, touchless, wheelName, wheelOf, type Curve } from "../lib/instrument";
   import { changeOf, loadKept, saveKept, type Kept, type Variant } from "../lib/variants";
   import { bendOf, control as cc, gmDrumOf, gmProgramOf, loadOut, noteOff, noteOn, program, saveOut, DRUM_CHANNEL, type OutSettings } from "../lib/midiout";
   import { keptInstruments } from "../lib/sampler/bring";
@@ -265,7 +265,7 @@
       case "volume": set.volume = level; live.setVolume(level); say(`Volume ${pct}`); break;
       case "brightness": set.bright = level; live.setBright(level); say(`Brightness ${pct}`); break;
       case "reverb": set.reverb = level; live.setReverb(level); say(`Room ${pct}`); break;
-      case "velocity": set.curve = (["soft", "normal", "hard"] as Curve[])[Math.min(2, Math.floor(level * 3))]; say(`Touch ${set.curve}`); break;
+      case "velocity": set.curve = (["soft", "normal", "hard"] as Curve[])[Math.min(2, Math.floor(level * 3))]; say(chosen && touchless(chosen.key) ? `Touch ${set.curve} (none here)` : `Touch ${set.curve}`); break;
       case "octave": set.octave = octaveOf(m.b); say(`Octave ${set.octave > 0 ? "+" : ""}${set.octave}`); break;
       case "bpm": if (last !== null) { set.bpm = Math.max(30, Math.min(300, set.bpm + m.b - last)); say(`Tempo ${set.bpm}`); } break;
       case "click": set.click = level; if (metro) metro.level = level; say(`Metronome volume ${pct}`); break;
@@ -592,6 +592,7 @@
             </div>
           </div>
           <p class="hint">Soft makes a light touch louder, hard asks for a firmer one; fixed plays every key alike.</p>
+          {#if chosen && touchless(chosen.key)}<p class="hint" data-touchless>{chosen.name} sounds the same however hard a key is pressed, as the real one does: Touch changes nothing here.</p>{/if}
           {#if allFull}<p class="note" data-all-full>The keyboard sends every key at full strength, so Touch changes nothing. On a Komplete Kontrol, Shift with Octave down turns its fixed strength off.</p>{/if}
           {#if set.curve === "fixed"}
             <div class="row2"><span class="label" id="fixed-label">Every key at</span>
