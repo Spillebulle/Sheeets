@@ -93,10 +93,13 @@ def _music(svg: str, ink: str):
     return pymupdf.open("pdf", pymupdf.open(stream=_flat(svg, ink).encode("utf-8"), filetype="svg").convert_to_pdf())
 
 
-def score_pdf(pages: list[str], paper: str, marks: dict[int, str], k: float = 1000.0) -> bytes:
+def score_pdf(pages: list[str], paper: str, marks: dict[int, str], k: float = 1000.0,
+              under: dict[int, str] | None = None) -> bytes:
     """The reading's pages as Play draws them: each `SHEET_WIDTH` wide and as
-    tall as its own shape (an upright sheet is A4), the paper, the music
-    (white on night paper) and the page's markings over it."""
+    tall as its own shape (an upright sheet is A4), the paper, the
+    highlighter's strokes (`under`: Play multiplies them with the page, so
+    the music stays black through them), the music (white on night paper)
+    and the page's other markings over it."""
     import pymupdf
 
     colour = PAPERS[paper]
@@ -107,6 +110,9 @@ def score_pdf(pages: list[str], paper: str, marks: dict[int, str], k: float = 10
         sheet = out.new_page(width=SHEET_WIDTH, height=SHEET_WIDTH * h / w)
         if paper != "white":
             sheet.draw_rect(sheet.rect, color=None, fill=_rgb(colour), width=0)
+        glow = clean_marks((under or {}).get(number, ""))
+        if glow:
+            sheet.show_pdf_page(sheet.rect, _overlay(sheet.rect.width, sheet.rect.height, glow, k), 0)
         sheet.show_pdf_page(sheet.rect, _music(svg, NIGHT_INK if paper == "night" else "black"), 0)
         inner = clean_marks(marks.get(number, ""))
         if inner:
@@ -137,11 +143,13 @@ def _tinted(page, paper: str):
 
 
 def scan_pdf(source: Path, media_type: str, pages: list[Path] | None, paper: str,
-             marks: dict[int, str], k: float = 1000.0) -> bytes:
+             marks: dict[int, str], k: float = 1000.0, under: dict[int, str] | None = None) -> bytes:
     """An original as Play shows it: a PDF's own pages, or each picture on a
     page of its own, at the original's size; on warm or night paper as Play
     tints them; with each page's markings over it.  `pages`: the pictures of
-    an original sent as several images (`source` is then the first)."""
+    an original sent as several images (`source` is then the first).  The
+    highlighter's strokes go over the page at their own opacity: an
+    original's page is often a picture, which would hide them under it."""
     import pymupdf
 
     out = pymupdf.open()
@@ -157,7 +165,7 @@ def scan_pdf(source: Path, media_type: str, pages: list[Path] | None, paper: str
             sheet.show_pdf_page(sheet.rect, doc, at)
         else:
             sheet.insert_image(sheet.rect, stream=_tinted(page, paper))
-        inner = clean_marks(marks.get(number, ""))
+        inner = clean_marks((under or {}).get(number, "")) + clean_marks(marks.get(number, ""))
         if inner:
             sheet.show_pdf_page(sheet.rect, _overlay(sheet.rect.width, sheet.rect.height, inner, k), 0)
     return out.tobytes(garbage=3, deflate=True)

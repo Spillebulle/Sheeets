@@ -101,6 +101,8 @@ class PrintAsked(BaseModel):
     print: str = "page"
     paper: str = "white"
     marks: dict[str, str] = {}
+    # the highlighter's strokes, laid under the music as Play blends them
+    under: dict[str, str] = {}
     k: float = 1000.0
 
 
@@ -604,6 +606,7 @@ def create_app(settings: Settings) -> FastAPI:
             raise HTTPException(422, "A piece is printed from its reading or its original, on white, warm or night paper.")
         try:
             marks = {int(page): svg for page, svg in body.marks.items()}
+            under = {int(page): svg for page, svg in body.under.items()}
         except ValueError:
             raise HTTPException(422, "Markings are given by page number.") from None
         try:
@@ -612,7 +615,8 @@ def create_app(settings: Settings) -> FastAPI:
                 if not uploads:
                     raise HTTPException(404, "This piece has no original.")
                 paths = [store.blob_path(u["sha"]) for u in uploads]
-                data = printing.scan_pdf(paths[0], uploads[0]["media_type"], paths, body.paper, marks, body.k)
+                data = printing.scan_pdf(paths[0], uploads[0]["media_type"], paths, body.paper, marks, body.k,
+                                         under)
             else:
                 row = version_row(device, body.version or "")
                 if row["piece_id"] != piece_id:
@@ -628,7 +632,7 @@ def create_app(settings: Settings) -> FastAPI:
                     raise HTTPException(422, str(exc)) from None
                 count = app.state.view_of(row, how)["pages"]
                 data = printing.score_pdf([app.state.view_page(row, how, n) for n in range(1, count + 1)],
-                                          body.paper, marks, body.k)
+                                          body.paper, marks, body.k, under)
         except printing.Unprintable as exc:
             raise HTTPException(422, str(exc)) from None
         return Response(data, media_type="application/pdf",

@@ -80,3 +80,19 @@ def test_the_print_route_draws_the_pages_play_is_sent_for_the_players_settings(r
     assert client.post(f"/api/pieces/{piece}/print", json={"version": version, "print": "nope"}).status_code == 404
     original = client.post(f"/api/pieces/{piece}/print", json={"surface": "scan"})
     assert original.status_code == 200 and pymupdf.open("pdf", original.content).page_count >= 1
+
+
+def test_the_highlighter_goes_under_the_music_so_the_notes_stay_black():
+    """Play blends the highlighter's canvas with the page (multiply): the
+    notes under a stroke stay black.  Laid over the music in the PDF, they
+    came out brown; laid under it, they are as in Play."""
+    from tests.test_server_render import _again
+    from sheeets.formats import builtin
+
+    pages = builtin._pages(_again().encode())
+    glow = '<path d="M0 0h1000v400h-1000z" fill="#FFD400" opacity="0.4"/>'
+    doc = pymupdf.open("pdf", printing.score_pdf(pages, "white", {}, under={1: glow}))
+    pix = doc[0].get_pixmap(dpi=100)
+    darkest = min(sum(pix.pixel(x, y)[:3]) for x in range(0, pix.width, 2) for y in range(0, int(pix.width * 0.4), 2))
+    assert darkest < 60
+    assert pix.pixel(pix.width - 5, 5)[:3] != (255, 255, 255)     # the stroke is there
