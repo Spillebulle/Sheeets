@@ -89,7 +89,10 @@ export function gmDrumOf(what: string): number {
 const PROGRAMS: [string, number][] = [["piano", 0], ["celesta", 8], ["glockenspiel", 9], ["crotales", 9], ["musicbox", 10], ["vibraphone", 11],
   ["marimba", 12], ["balafon", 12], ["xylophone", 13], ["chimes", 14], ["handchimes", 14], ["tunedgong", 14], ["organ", 19], ["harp", 46],
   ["timpani", 47], ["violins", 48], ["cellos", 42], ["contrabass", 43], ["voice", 52], ["trumpet", 56], ["trombone", 57], ["tuba", 58],
-  ["horn", 60], ["saxophone", 65], ["oboe", 68], ["bassoon", 70], ["clarinet", 71], ["flute", 73], ["glasses", 92], ["kalimba", 108], ["steelpan", 114]];
+  ["horn", 60], ["saxophone", 65], ["oboe", 68], ["bassoon", 70], ["clarinet", 71], ["flute", 73], ["glasses", 92], ["kalimba", 108], ["steelpan", 114],
+  // the 0.8.0 recordings
+  ["harpsichord", 6], ["accordion", 21], ["guitar", 24], ["violas", 41], ["violinstrem", 44], ["violastrem", 44], ["cellostrem", 44], ["contrabasstrem", 44],
+  ["violinspizz", 45], ["violaspizz", 45], ["cellospizz", 45], ["contrabasspizz", 45], ["trumpetmute", 59], ["saxophonebaritone", 67], ["piccolo", 72]];
 
 /** The General MIDI program of a pitched sound (piano where none is known). */
 export function gmProgramOf(what: string): number {

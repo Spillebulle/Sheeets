@@ -24,6 +24,11 @@ describe("MIDI out", () => {
       .toEqual([12, 11, 13, 9, 47, 14]);
     expect(gmProgramOf("imp:x/0")).toBe(0);
   });
+  it("the 0.8.0 recordings ask for theirs, a longer name before a shorter one", () => {
+    expect([gmProgramOf("harpsichord"), gmProgramOf("harp"), gmProgramOf("violinspizz"), gmProgramOf("violins"), gmProgramOf("cellostrem"), gmProgramOf("cellosolo"),
+      gmProgramOf("organrenaissance"), gmProgramOf("saxophonebaritone"), gmProgramOf("saxophonealto"), gmProgramOf("trumpetmute"), gmProgramOf("guitar")])
+      .toEqual([6, 46, 45, 48, 44, 42, 19, 67, 65, 59, 24]);
+  });
 
   it("parts get channels in order and none of them the drums' 10", () => {
     const c = partChannels(17);
