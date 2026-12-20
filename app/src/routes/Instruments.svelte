@@ -18,7 +18,7 @@
   import { shell } from "../lib/client.svelte";
   import { catalogue, drumOf, FAMILIES, fromKept, GM_DRUMS, GM_NAMES, KIT, type Instrument } from "../lib/catalogue";
   import { bindings, detect, HID_ROLES, isDawPort, knobSteps, labelOf, learn, loadLearnt, octaveOf, ROLES, roleOf, saveLearnt, stepOf, type Learnt, type Profile, type Role } from "../lib/controllers";
-  import { curved, live, wheelOf, type Curve } from "../lib/instrument";
+  import { curved, live, wheelName, wheelOf, type Curve } from "../lib/instrument";
   import { changeOf, loadKept, saveKept, type Kept, type Variant } from "../lib/variants";
   import { bendOf, control as cc, gmDrumOf, gmProgramOf, loadOut, noteOff, noteOn, program, saveOut, DRUM_CHANNEL, type OutSettings } from "../lib/midiout";
   import { keptInstruments } from "../lib/sampler/bring";
@@ -261,7 +261,7 @@
     switch (role) {
       case "pitchBend": live.bend(m.bend ?? 0); if (sending) sendOut(bendOf(out.channel, m.bend ?? 0)); if (m.bend) say(`Pitch bend ${m.bend > 0 ? "+" : ""}${(m.bend * live.bendRange).toFixed(1)}`); break;
       case "sustain": { const was = pedal; pedal = m.b >= 64; live.sustain(pedal); if (sending) sendOut(cc(out.channel, 64, pedal ? 127 : 0)); if (was !== pedal) say(pedal ? "Sustain on" : "Sustain off"); break; }
-      case "modulation": live.modulate(level); if (sending) sendOut(cc(out.channel, 1, m.b)); { const w: string = chosen ? wheelOf(chosen.key, chosen.pitched) : "none"; say(w === "none" ? "Modulation: none here" : `${w[0].toUpperCase()}${w.slice(1)} ${pct}`); } break;
+      case "modulation": live.modulate(level); if (sending) sendOut(cc(out.channel, 1, m.b)); { const w = wheelName(chosen ? wheelOf(chosen.key, chosen.pitched) : "none"); say(w ? `${w} ${pct}` : "Modulation: none here"); } break;
       case "volume": set.volume = level; live.setVolume(level); say(`Volume ${pct}`); break;
       case "brightness": set.bright = level; live.setBright(level); say(`Brightness ${pct}`); break;
       case "reverb": set.reverb = level; live.setReverb(level); say(`Room ${pct}`); break;
