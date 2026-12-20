@@ -65,13 +65,15 @@ def say(msg: str) -> None:
     print(msg, flush=True)
 
 
-# Where each group of pieces is read.  Their engine readings are all in the
-# cache (read on the PC's RTX 3080), except the server set's, whose cache g0
-# made on pancake's processors (twelve pieces at a time beat fridge's five
-# cores, card or not).  A tag's runs, scores and meta
+# Where each group of pieces is read.  Their engine readings are in the
+# cache (read on the PC's RTX 3080), except the server set's, which g0 made
+# (mostly on pancake's processors; 12 scans on fridge's card, copied over).
+# Pancake's twelve pieces at a time beat fridge's five cores, card or not:
+# a scan's time is Audiveris, on the processor either way.  Raster-scan stays
+# on fridge for its 8.5 GB of work and fridge's disk.  A tag's runs, scores and meta
 # live on the host that read the group; compare runs there.
 HOME = {"drawn": "pancake", "scans": "pancake", "rclean": "pancake", "owner": "pancake", "rscan": "fridge",
-        "server": "pancake", "server-scans": "fridge"}
+        "server": "pancake", "server-scans": "pancake"}
 PARALLEL = {"fridge": 4, "pancake": 12}
 
 
