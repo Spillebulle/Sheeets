@@ -19237,3 +19237,99 @@ bars against the bars before as held, so a sign the editor had written out
 (bars 304-307, notes in them) over bars held empty under the sign before was
 said in words. It now holds them against what those bars play
 (`sounding.copied`). LAYOUT 25.
+
+## A reading Verovio cannot draw (2026-12-19/20)
+
+Item 4 of "Reading faults the owner found on their own parts". The piece
+(private `tests.md`, same item) is a book of mallet parts of ninety pages:
+most movements on one staff, a marimba's movements on two. Copisteria read
+pages 37-39, 47-49 and 79-80 as one part of two staves and page 87 as two
+parts of one staff. `join_pages` kept the first page's shape, one part of one
+staff, and appended each page's bars as read, so the joined part stated
+`<staves>2</staves>` first at bar 878 of 2,704 (where page 37 begins). Verovio
+6.4.1 does not read a change of staves inside a part: it warned "Staff 2
+cannot be found" 240-254 times and the process died (signal 11). An eight-bar
+file of the same shape kills it too. Page 87's second part was paired with
+nothing and left out: 73 notes in 26 bars of the lower staff (the page's own
+drawing put some back later, as `written-as-printed` on staff 2).
+
+**The survey.** Every current and latest-read version on the server (334
+files, 169 pieces, read-only download) and the m5 readings of the sets
+(backup drawn and scans, owner, raster clean and scan; 232 files) were drawn
+in a child process each, as the server draws (`render.score_pages_svg`), and
+linted for structure, on pancake in the `sheeets:latest` image. Before:
+
+| what | files | of 566 |
+|---|---|---|
+| process killed by Verovio | 5 | the piece above: 2 server versions, its 3 set readings |
+| a part's `<staves>` grows after its first bar | 5 | the same |
+| a `<backup>` to before the bar began | 17 | 34 bars; 22 straight after a bar rest `sanitize` had made a bar long |
+| a grace note marked `<chord/>` with no note before it (first of its voice after a backup) | 13 | 139 notes; Verovio leaves every one out of the drawing |
+| parts numbering one column differently ("Mismatching measure number", an error) | 2 | one two-part piece: part 1 opens with a pickup (0, implicit), part 2 with bar 1 |
+| "Unknown dur", "beamspans left without ending", "ties left open" | 9, 5, 33 | not structural; left |
+
+No note anywhere named a staff its part never stated: the one fault was the
+staves stated late.
+
+**What changed.**
+
+- `score_xml.declare_staves`: a part states in its first bar the most staves
+  anything in it states or names, and only there; a staff with no clef there
+  gets the first clef it has later (or the first staff's). Called at the end
+  of `join_pages` and, as `transcribe.staves_declared`, once more before
+  every write of a reading (`transcribe`, both writes in `two_engines`,
+  before `held_against_drawing`). A resolved `structural-repair` doubt says
+  each. No note is touched. The one-staff pages then show an empty lower
+  staff: Verovio 6.4.1 hides neither a staff with `<staff-details
+  print-object="no">` nor one `condense` could (`auto` and `encoded`, with
+  `condenseFirstPage`, measured on the eight-bar file). Drawn is better than
+  not drawn; hiding it is left.
+- `transcribe._fold_into_staves`: a page read as N parts of one staff, where
+  the piece is one part read with N staves on another page and the N parts
+  have the same bars, is written as the part's N staves (voices 5-8 for the
+  second, as the engines write a piano; its clefs numbered; directions on
+  their staff). A resolved `parts-changed` doubt. Where a page has more parts
+  than the piece and that does not hold, the doubt now says the lowest
+  parts' music is not in the reading, which it never was ("any left over are
+  empty" said nothing of it).
+- `join_pages` numbers every part's bars as the first part's pickup says, and
+  `score_xml.same_numbers` repeats that before writing.
+- `sanitize`: a backup to before the bar's start is cut to the start (or
+  taken out); `score_xml.lone_grace_chords` takes `<chord/>` off a grace note
+  with no note before it in its stream. Both said as repairs.
+- The drawn copy (`render.for_verovio` and `_prepared`) states the staves and
+  un-chords lone grace notes too, so readings already kept draw without
+  being read again (the owner's never-to-be-read pieces included). The file
+  is not changed. Whether to look is asked of the text (`_staves_wanted`,
+  `_lone_grace`): 1.3-1.9 ms on a reading of 860 kB and 8-10 ms on the one of
+  3.7 MB in CPython, nothing parsed for a file without the faults. A
+  pattern over the whole text for the grace notes took 6 ms on 860 kB and
+  was replaced by looking from each `<grace`.
+- `viewer.REFUSAL`: a failed drawing is kept with a tag; one kept without it
+  (every refusal before this release) is tried once more, so the piece above
+  draws after the deploy without `render.LAYOUT` changing, which would draw
+  every piece again.
+
+**Figures.** The survey again with this branch's drawing: the 5 killed files
+draw (79-82 pages, 13-19 s on pancake), "Staff N cannot be found" 0, page
+counts of the other 561 unchanged. Readings, origin/main against this branch,
+both from the same cached engine readings on the PC (`copisteria-gpu` caches), the
+pieces the change reaches and controls. Owner parts op-2, op-7 byte-identical;
+op-3: the same notes, three lone grace notes un-chorded, and one accent the
+drawing step had hung on the misread grace now stands on the chord the page
+prints it over (bar 83, checked on the page). Backup drawn: bk-001, bk-011,
+bk-021, bk-030, bk-158 byte-identical; bk-019 the same notes (one more repair
+said); bk-164 as op-3 (the same part). The mallet book (bk-071): 2,703
+measures both, lint clean (before: staves grown at bar 877 and 4 backups
+before their bar), page 87's lower staff written: 15 bars gain 42 notes
+(9,564 -> 9,606), `detections-differ` 31 -> 5 (the 26 were "read and not
+written" on that staff). Every page now reads as one part, so the second
+engine is not asked for it (`asked` in `two_engines`: only where pages hold
+different numbers of parts, or `thorough`); here it had failed anyway (the
+page image over PIL's pixel limit), so 572 `not-checked` line doubts give
+way to the file held against Copisteria's own second reading (5,406 staff-
+bars compared, 4,781 agree; `second-reading-differs` 663 -> 640), as every
+other one-part piece is read. Scans and raster sets: read on the servers
+under the camp tag `rstaves` (snapshot 7cc615f; compare with g0), not
+finished when this was written. Fleet timpani part: byte-identical. Unit tests: 2,544 passed
+on pancake (`tests/test_staves.py`, 11).
