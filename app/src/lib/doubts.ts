@@ -89,6 +89,7 @@ export const KINDS: Record<string, string> = {
   "not-checked": "These bars were only read once.",
   "second-reading-differs": "Two readings of this bar differ.",
   "one-line-staff": "These staves have one line instead of five.",
+  "recorded": "A bar of a recorded take could be written two ways.",
 };
 
 export function groupLabel(kind: string): string {
@@ -130,6 +131,11 @@ export const OFFERS: Record<string, { label: string; title: string; done: string
     label: "Repeat the bar before",
     title: `Write this empty bar out as the bar before it, as a repeat sign means. ${KEPT}`,
   },
+  "recorded-otherwise": {
+    done: "the bar was written the other way",
+    label: "Write it the other way",
+    title: `Write this bar of the take the other way it could be heard. The take as it was written is kept as an earlier version.`,
+  },
 };
 
 const DONE: Record<string, string> = {
@@ -141,6 +147,7 @@ const DONE: Record<string, string> = {
   "bar-put-in": "Bar taken out",
   "repeat-sign-unread": "Bar before repeated",
   "staff-text": "Written at the bar chosen",
+  "recorded": "Written the other way",
 };
 
 /** The offer to show a button for; null when there is none or it was taken. */

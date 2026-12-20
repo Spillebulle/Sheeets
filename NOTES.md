@@ -19488,3 +19488,98 @@ interface 2, read its interrupt-in endpoint in a thread, hand each report to
 the page as `shellHidOpen` does, write output reports with
 `controlTransfer(SET_REPORT)` or the interrupt-out endpoint), behind the same
 `HidLink`.
+
+## MIDI entry: step entry and recorded takes (2026-12-20)
+
+Two ways to write from a MIDI keyboard in Edit, built on made-up pieces only;
+no real playing has been measured yet.
+
+**Step entry.** A key writes its note at the writing place and goes on,
+through the same `put()` a typed letter uses: one key, one step to undo. A key
+pressed while another is held joins its chord (MuseScore's rule). The note is
+spelled in the bar's key (`passages.spelled_key`, held against
+`app/src/lib/spelling.json` by `tests/test_record.py`, so the device and the
+server spell alike); on a transposing staff the written note is entered from
+the sounding key by default (`entry.keys`, "sounding" or "written"); on a drum
+staff a key is placed by the General MIDI drum map (`entry.KIT_PLACES`), a key
+the kit has no place for is refused with a sentence. The M32 has no spare
+keys, so the sustain pedal writes a rest and a knob given the new controller
+role "Note length" (knob 7, CC 20, by default) chooses the value.
+
+What a write costs did not change: the `write` op the key sends is the typed
+letter's, with an `alter` when the key is black. Timed in Python on the
+made-up stress part, 200 writes each, two rounds interleaved: base branch
+10.9 / 6.4 ms median, this branch 9.8 / 6.6 ms, with an alter 5.4 ms (noise:
+the PC was shared). No reactive state changes on a key press besides what the
+write itself changes; the hub's listener is a plain function.
+
+**A take** (the Record strip, `components/edit/Record.svelte`). To a click:
+count-in and click from the piece's own tempo and metre (the desk's `sound`
+answer), at a chosen rate. A key's MIDI stamp (performance.now) is put on the
+heard audio clock with `AudioContext.getOutputTimestamp()`, less a delay set
+by tapping along to twelve clicks (the middle miss, the first two clicks left
+out). Or following the player: no click, the first note is the first beat and
+the tempo is found from the playing (`take.follow`). "Keep what I played"
+writes the last stretch played without a 4 s gap, from the last five minutes
+kept, following its tempo. A take is one `record` op (`sheeets/record.py`,
+stdlib only, runs in Pyodide, in `tools/desk_check.py`'s asks): notes split at
+barlines and tied, triplet groups only where switched on, a second voice for
+notes held under others (or the feet on drums). A bar where the grid was a
+close call is a `recorded` doubt whose other way can be taken
+("recorded-otherwise").
+
+**Measured on made-up takes** (`app/src/lib/take.measure.test.ts`): rhythms
+of sixteenths, eighths, quarters, dotted values and rests, eight bars of 4/4
+at 100 bpm, onsets moved by a normal spread of the given ms, 40 takes a row
+(30 following). Columns: onsets right, lengths right, bars wholly right, the
+wrong bars that got a doubt, the right bars that got one.
+
+| take | onsets | lengths | bars | wrong bars said | right bars said |
+|---|---|---|---|---|---|
+| click, sixteenths, 10 ms | 100.0 % | 99.9 % | 98.8 % | 0 of 4 | 0 of 316 |
+| click, sixteenths, 20 ms | 100.0 % | 99.6 % | 96.3 % | 8 of 12 | 65 of 308 |
+| click, sixteenths, 30 ms | 98.4 % | 96.4 % | 81.3 % | 53 of 60 | 156 of 260 |
+| click, sixteenths, 40 ms | 93.8 % | 87.5 % | 50.3 % | 150 of 159 | 127 of 161 |
+| click, triplets on, 10 ms | 99.7 % | 99.5 % | 97.8 % | 0 of 7 | 1 of 313 |
+| click, triplets on, 20 ms | 95.3 % | 92.0 % | 73.8 % | 55 of 84 | 49 of 236 |
+| click, triplets on, 30 ms | 88.4 % | 80.6 % | 45.6 % | 144 of 174 | 86 of 146 |
+| swung eighths 2:1, triplets off, 15 ms | 50.0 % | 0 % | 0 % | 156 of 160 | - |
+| swung eighths 2:1, triplets on, 15 ms | 94.6 % | 89.2 % | 60.6 % | 15 of 63 | 5 of 97 |
+| following, steady, 10 ms | 100 % | 100 % | 100 % | - | 0 of 240 |
+| following, steady, 20 ms | 87.8 % | 81.3 % | 70.4 % | 52 of 71 | 29 of 169 |
+| following, a sixth slower than written, 10 ms | 100 % | 100 % | 100 % | - | 0 of 240 |
+| following, a sixth slower, 20 ms | 91.4 % | 85.9 % | 81.7 % | 31 of 44 | 8 of 196 |
+| following, speeding up 10 %, 10 ms | 99.9 % | 99.9 % | 99.6 % | 0 of 1 | 0 of 239 |
+| following, speeding up 10 %, 20 ms | 91.4 % | 85.8 % | 75.8 % | 37 of 58 | 41 of 182 |
+| following, rubato 6 % every 2 bars, 10 ms | 79.1 % | 66.1 % | 46.3 % | 78 of 129 | 11 of 111 |
+| following, rubato, 20 ms | 63.9 % | 43.4 % | 16.7 % | 135 of 200 | 20 of 40 |
+
+What that says, honestly:
+
+- To a click, a sixteenth grid is safe to about 20 ms of spread; past 30 ms
+  a bar in five is wrong, though most wrong bars are said. Switching triplets
+  on costs accuracy on straight playing at the same spread (a sixteenth pair
+  and an eighth triplet are 28 ms apart at 100 bpm): leave it off unless the
+  piece has them. Swung eighths with triplets off come out wrong in every bar,
+  and every bar but four says so.
+- Following works for steady playing and a slow change of tempo, at a player's
+  own tempo up to a sixth from the written one. With rubato it is poor: under
+  half the bars right at 10 ms. Two fixes measured: the beats of each bar
+  found again one by one (`take.byBeat`: 25 -> 46 % of bars) and a guess far
+  from the written tempo counted twice as much against it (to 46 %, steady and
+  slower rows the same or better). What is left is mostly takes that lock onto
+  twice the tempo (bars of 1.3 s against 2.4) or drift. Tried and worse: more
+  weight on notes off the beat (0.03), a narrower refinement window.
+- Made-up playing is a ceiling: a person's timing is not a normal spread round
+  the beat, and the delay set by tapping is not in these figures.
+
+Known limits: a take starts at the start of the bar of the writing place;
+the key and clef of that bar are used for the whole take; `<transpose>` and
+octave lines are not read; the other way offered for an unsure bar is cut at
+the barline (a tie into the next bar is lost if taken); a doubt's answer given
+on a version between two saves is not carried to the next save (saves replay
+from the session's start); "Keep what I played" only follows, it is not lined
+up with playback.
+
+A first key played before Edit has drawn its page is not heard: the listener
+starts with Edit (seen when scripting keys 3 s after opening; 6 s was enough).

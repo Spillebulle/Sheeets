@@ -460,6 +460,7 @@ const PLAIN: Record<string, string> = {
   "readings-disagree": TWICE,
   "second-reading-differs": TWICE,
   "engines-differ": "Two different programs read this bar, and they do not agree.",
+  "recorded": "The notes were played between two places on the grid, so the bar could be written two ways. Listen to it, and write it the other way if that is what was meant.",
   "rest-and-notes": "The reading has a rest that fills the whole bar together with notes. Either the bar is empty on the original, or the rest should not be there.",
   "voice-rests-alone": "That can be right. It can also be a bar that is empty on the original, where notes were read that are not there.",
   "signature-flicker": "If the original shows no change, every note of this line is wrong in the reading.",

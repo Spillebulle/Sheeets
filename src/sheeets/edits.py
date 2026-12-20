@@ -68,6 +68,8 @@ _ORDER = ("grace", "cue", "chord", "pitch", "unpitched", "rest", "duration", "ti
 # the file is written: where each bar was in the version edited, and which
 # bars an edit touched.
 WAS, EDITED = "sheeets-was", "sheeets-edited"
+# A bar a take played on a keyboard was unsure how to write (`record.py`).
+UNSURE = "sheeets-unsure"
 # What `EDITED` says of a bar that may be wider or narrower than it was, and
 # the edits that leave every bar as wide as it is.
 WIDER = "wider"
@@ -916,7 +918,7 @@ def _op_pitch(tree, op) -> Done:
                 [(part.get("id"), index)], [(part.get("id"), index, i) for i in picked])
 
 
-def _rest_to_note(part, index, measure, note, frame: Frame, position: int) -> None:
+def _rest_to_note(part, index, measure, note, frame: Frame, position: int, alter=None) -> None:
     rest = note.find("rest")
     if _whole_bar(note):
         written = _as_type(frame.expected) if frame.expected is not None else None
@@ -937,7 +939,7 @@ def _rest_to_note(part, index, measure, note, frame: Frame, position: int) -> No
         head = ET.Element("pitch")
         step = STEPS[position % 7]
         ET.SubElement(head, "step").text = step
-        alter = _key_alters(frame.keys.get(staff, 0))[step]
+        alter = alter if alter in ACCIDENTALS else _key_alters(frame.keys.get(staff, 0))[step]
         if alter:
             ET.SubElement(head, "alter").text = str(alter)
         ET.SubElement(head, "octave").text = str(position // 7)
@@ -1431,7 +1433,7 @@ def _op_insert(tree, op) -> Done:
         if head.find("grace") is not None:
             fresh.insert(0, copy.deepcopy(head.find("grace")))
         fresh.insert(list(fresh).index(fresh.find("chord")) + 1, ET.Element("rest"))
-        _rest_to_note(part, index, measure, fresh, frame, octave * 7 + STEPS.index(step))
+        _rest_to_note(part, index, measure, fresh, frame, octave * 7 + STEPS.index(step), op.get("alter"))
         if any(_spelled(notes[k]) == _spelled(fresh) for k in group):
             raise Refused("The chord has that note already.")
         measure.insert(list(measure).index(notes[group[-1]]) + 1, fresh)
@@ -1448,7 +1450,7 @@ def _op_insert(tree, op) -> Done:
         if frame.staves > 1 or (base is not None and base.find("staff") is not None):
             _place(fresh, ET.Element("staff")).text = str(staff)
         if not is_rest:
-            _rest_to_note(part, index, measure, fresh, frame, octave * 7 + STEPS.index(step))
+            _rest_to_note(part, index, measure, fresh, frame, octave * 7 + STEPS.index(step), op.get("alter"))
         else:
             _write_length(part, index, fresh)
         # A whole-bar rest is the bar being empty: the first thing written
@@ -2063,6 +2065,7 @@ def finish(tree: ET.ElementTree) -> ET.ElementTree:
     for measure in tree.getroot().iter("measure"):
         measure.attrib.pop(WAS, None)
         measure.attrib.pop(EDITED, None)
+        measure.attrib.pop(UNSURE, None)
     return tree
 
 

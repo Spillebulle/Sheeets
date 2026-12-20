@@ -44,7 +44,7 @@ describe("what a control does", () => {
     expect(roleOf(cc(64, 127), m32, {})).toBe("sustain");
     expect(roleOf(parse([0xe0, 0, 64], 0, "p"), m32, {})).toBe("pitchBend");
     // knobs 1 to 8 are controllers 14 to 21, read off the owner's keyboard (2026-12-20)
-    expect([14, 15, 16, 17, 18, 19, 20, 21].map((n) => roleOf(cc(n, 3), m32, {}))).toEqual(["volume", "brightness", "reverb", "velocity", "octave", "instrument", null, null]);
+    expect([14, 15, 16, 17, 18, 19, 20, 21].map((n) => roleOf(cc(n, 3), m32, {}))).toEqual(["volume", "brightness", "reverb", "velocity", "octave", "instrument", "length", null]);
     expect(roleOf(cc(1, 3), m32, {})).toBe("modulation");
     const learnt = learn({}, cc(20, 3), "volume", m32);
     expect(roleOf(cc(20, 90), m32, learnt)).toBe("volume");

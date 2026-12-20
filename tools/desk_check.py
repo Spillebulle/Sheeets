@@ -47,6 +47,21 @@ def asks_of(tree: ET.ElementTree, index: dict) -> list[dict]:
         ops = [*ops, {**op, **where, "measure": m, "notes": [n]}]
         out.append({"ops": ops})
     out.append({"ops": ops[:-1], "focus": {"part": 0, "measure": first[0][0]}})
+    # A take played on a keyboard (`record`): two bars from the first note's,
+    # a chord, a tie over the barline, a triplet, a second voice and a bar
+    # it was unsure of.
+    m = first[0][0]
+    clef = edits.frames(part)[m].clefs.get(1) or ("G", 2, 0)
+    head = "x" if clef[0] == "percussion" else None
+    pitch = lambda step, octave, alter=0: [step, octave, alter, head]           # noqa: E731
+    take = {"op": "record", **where, "measure": m, "staff": 1, "onset": "0", "length": "6", "layers": [1, 2],
+            "notes": [["0", "1/3", 1, [pitch("C", 5)]], ["1/3", "1/3", 1, [pitch("D", 5)]],
+                      ["2/3", "1/3", 1, [pitch("E", 5)]], ["1", "3/2", 1, [pitch("G", 4), pitch("B", 4, -1)]],
+                      ["5/2", "3", 1, [pitch("F", 5, 1)]], ["0", "4", 2, [pitch("C", 4)]]],
+            "tuplets": [["0", "1"]],
+            "unsure": [{"bar": 0, "why": "played between two places", "said": "the other place",
+                        "other": {"staff": 1, "onset": "0", "length": "1", "notes": [["0", "1", 1, [pitch("C", 5)]]]}}]}
+    out.append({"ops": [*ops, take]})
     return out
 
 

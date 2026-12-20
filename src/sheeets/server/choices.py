@@ -55,6 +55,7 @@ LABELS = {
     "put-bar-in": "With the bar put in",
     "take-bar-out": "Without this bar",
     "repeat-previous-bar": "The bar before, again",
+    "recorded-otherwise": "Written the other way",
 }
 # The children of <attributes>, in the order MusicXML wants them.
 _ATTRIBUTES = ("divisions", "key", "time", "staves", "part-symbol", "instruments", "clef",

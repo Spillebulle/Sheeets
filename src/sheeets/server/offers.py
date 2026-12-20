@@ -14,7 +14,7 @@ import re
 from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
-from .. import decisions, dropped_bars, edits, instrument_doubts, instruments, repeat_signs
+from .. import decisions, dropped_bars, edits, instrument_doubts, instruments, record, repeat_signs
 
 # The second engine's reading, kept beside a version so that a person can take
 # its version of a bar the engines read differently.
@@ -34,7 +34,9 @@ OFFERS = {"second-engine-bar": SECOND_READING, "second-reading-bar": OWN_SECOND_
           # not taken as it is: a person says which instrument (`take`'s body)
           "instrument": None,
           # a text left out for want of a bar, written at the bar a person picks
-          "write-text": None}
+          "write-text": None,
+          # a bar of a take played on a keyboard, written the other way it could be
+          "recorded-otherwise": None}
 WRITE = "write-text"
 _REPEAT = re.compile(r"^repeat the previous bar \(bar (\S+)\)")
 
@@ -46,7 +48,8 @@ SAID = {"second-engine-bar": ("the second engine's reading", "the second engine'
         "put-bar-in": ("to put in the bar the second engine read", "a bar put in"),
         "repeat-previous-bar": ("to repeat the bar before", "the bar before again"),
         "instrument": ("which instrument it is", "which instrument a text means"),
-        "write-text": ("the bar to write it at", "a text written at a bar")}
+        "write-text": ("the bar to write it at", "a text written at a bar"),
+        "recorded-otherwise": ("to write the bar the other way", "a recorded bar written the other way")}
 
 
 def takeable(doubt: dict) -> bool:
@@ -164,6 +167,8 @@ def offered(doubt: dict) -> str | None:
         return "put-bar-in"
     if doubt.get("kind") == repeat_signs.UNREAD and _repeated(doubt):
         return "repeat-previous-bar"
+    if doubt.get("kind") == record.KIND and isinstance(doubt.get("offer"), dict):
+        return "recorded-otherwise"
     return None
 
 
@@ -246,6 +251,11 @@ def apply(action: str, tree: ET.ElementTree, doubts: list[dict], index: int, pag
     if action == "repeat-previous-bar":
         decisions.bar_of(tree, part, measure, doubt.get("number"))
         return repeat_signs.repeat_previous(tree, part, measure, _repeated(doubt)), None
+    if action == "recorded-otherwise":
+        try:
+            return record.take_other(tree, doubt), None
+        except edits.Refused as refused:
+            raise decisions.Refused(str(refused)) from None
     if action == "instrument":
         if not instrument:
             raise decisions.Refused("Say which instrument it is.")

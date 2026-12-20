@@ -20,7 +20,9 @@ export type Role =
   | "volume" | "brightness" | "reverb" | "velocity" | "octave" | "octaveUp" | "octaveDown"
   | "instrument" | "instrumentNext" | "instrumentPrevious" | "sustain" | "pitchBend" | "modulation" | "panic"
   // for the later tiers and the recorder
-  | "play" | "stop" | "record" | "metronome" | "undo" | "redo";
+  | "play" | "stop" | "record" | "metronome" | "undo" | "redo"
+  // writing in Edit: a knob turns through the note lengths
+  | "length";
 
 /** The roles a person may give a control, in the order they are offered. */
 export const ROLES: { role: Role; name: string; kind: "level" | "step" | "press" }[] = [
@@ -29,6 +31,7 @@ export const ROLES: { role: Role; name: string; kind: "level" | "step" | "press"
   { role: "reverb", name: "Room", kind: "level" },
   { role: "velocity", name: "Touch (how hard a key sounds)", kind: "level" },
   { role: "octave", name: "Octave", kind: "level" },
+  { role: "length", name: "Note length, when writing in Edit", kind: "level" },
   { role: "instrument", name: "Instrument (turn through the list)", kind: "step" },
   { role: "octaveDown", name: "Octave down", kind: "press" },
   { role: "octaveUp", name: "Octave up", kind: "press" },
@@ -59,7 +62,7 @@ export type Profile = {
 };
 
 /** The knobs' usual roles, first knob first. */
-const KNOB_ROLES: (Role | null)[] = ["volume", "brightness", "reverb", "velocity", "octave", "instrument", null, null];
+const KNOB_ROLES: (Role | null)[] = ["volume", "brightness", "reverb", "velocity", "octave", "instrument", "length", null];
 const knobs = (ccs: (number | null)[], encoding: Encoding = "abs7"): Control[] =>
   ccs.map((cc, k) => ({ id: `knob${k + 1}`, label: `Knob ${k + 1}`, in: cc === null ? "" : `cc ${cc}`, role: KNOB_ROLES[k] ?? null, encoding }));
 const common = (): Control[] => [
