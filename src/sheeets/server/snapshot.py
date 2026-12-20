@@ -90,6 +90,9 @@ def take(data: Path, kind: str = "auto", label: str = "", keep: int | None = Non
     copy = sqlite3.connect(partial)
     try:
         live.backup(copy)            # one step: a consistent picture of the last commit
+        # The copy inherits the live file's WAL mode; a file on its own needs
+        # no -wal or -shm beside it, and opening it then makes none.
+        copy.execute("PRAGMA journal_mode=DELETE")
     finally:
         copy.close()
         live.close()

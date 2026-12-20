@@ -46,7 +46,7 @@ def test_a_snapshot_is_a_whole_copy_with_its_rows_counted(tmp_path):
     assert path.parent == data / "snapshots"
     assert re.fullmatch(r"release-\d{8}T\d{6}Z-0\.7\.16-to-0\.7\.17\.db", path.name)
     assert out["integrity"] == "ok" and out["rows"]["pieces"] == 3
-    assert not list((data / "snapshots").glob("*.partial"))
+    assert sorted(p.name for p in (data / "snapshots").iterdir()) == [path.name]   # no -wal, -shm or .partial
     with sqlite3.connect(path) as copy:
         assert copy.execute("SELECT COUNT(*) FROM pieces").fetchone()[0] == 3
 
