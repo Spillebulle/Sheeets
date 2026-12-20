@@ -426,7 +426,7 @@
     <header class="head">
       <div class="title">
         <h1>{chosen?.name ?? "Instruments"}</h1>
-        <p class="lede">{#if !chosen}Loading the instruments…{:else if chosen.key === KIT}Pads for the drums of General MIDI; a MIDI keyboard plays them on the usual keys.{:else if chosen.set}Brought in from {chosen.set}{chosen.recorded ? `: recorded from ${noteName(chosen.recorded[0])} to ${noteName(chosen.recorded[1])}, played from ${noteName(chosen.low)} to ${noteName(chosen.high)}` : chosen.pitched ? `, from ${noteName(chosen.low)} to ${noteName(chosen.high)}` : ""}.{:else if chosen.pitched}Recorded from {noteName(chosen.low + 3)} to {noteName(chosen.high - 3)}; the keys a little past that are the nearest recordings made higher or lower.{#if chosen.held} A key held sounds on.{/if}{:else}Struck: every key plays it.{/if}</p>
+        <p class="lede">{#if !chosen}Loading the instruments…{:else if chosen.key === KIT}Pads for the drums of General MIDI; a MIDI keyboard plays them on the usual keys.{:else if chosen.set}Brought in from {chosen.set}{chosen.recorded ? `: recorded from ${noteName(chosen.recorded[0])} to ${noteName(chosen.recorded[1])}, played from ${noteName(chosen.low)} to ${noteName(chosen.high)}` : chosen.pitched ? `, from ${noteName(chosen.low)} to ${noteName(chosen.high)}` : ""}.{:else if chosen.pitched}Recorded from {noteName(chosen.low + 3)} to {noteName(chosen.high - 3)}; the keys a little past that are the nearest recordings made higher or lower.{chosen.held ? " A key held sounds on." : ""}{:else}Struck: every key plays it.{/if}</p>
       </div>
       <button class="btn outline change" type="button" onclick={() => (listOpen = !listOpen)}>{listOpen ? "Close the list" : "Change instrument"}</button>
     </header>
@@ -542,7 +542,7 @@
                   <div class="control">
                     <span class="what">{r.name}</span>
                     <span class="how">{learning === r.role ? "Move the control now" : b ? b.label : "Not set"}</span>
-                    {#if b?.learnt}<button class="btn ghost" type="button" onclick={() => forget(p.name, b.input)}>Forget</button>{/if}
+                    {#if b?.learnt}<button class="btn ghost" type="button" onclick={() => forget(p.name, b.input)}>Forget</button>{:else}<span></span>{/if}
                     <button class="btn outline" type="button" aria-pressed={learning === r.role} onclick={() => (learning = learning === r.role ? null : r.role)}>{learning === r.role ? "Stop" : "Learn"}</button>
                   </div>
                 {/each}
@@ -569,7 +569,7 @@
                 <div class="control" title={r.does}>
                   <span class="what">{r.name}</span>
                   <span class="how">{m32.learning === r.role ? (r.role === "navTurn" ? "Turn the encoder now" : "Press the button now") : c ? c.label : "Not set"}</span>
-                  {#if c}<button class="btn ghost" type="button" onclick={() => forgetM32(c.in)}>Forget</button>{/if}
+                  {#if c && c.in in m32.learnt}<button class="btn ghost" type="button" onclick={() => forgetM32(c.in)}>Forget</button>{:else}<span></span>{/if}
                   <button class="btn outline" type="button" aria-pressed={m32.learning === r.role} onclick={() => learnM32(m32.learning === r.role ? null : r.role)}>{m32.learning === r.role ? "Stop" : "Learn"}</button>
                 </div>
               {/each}

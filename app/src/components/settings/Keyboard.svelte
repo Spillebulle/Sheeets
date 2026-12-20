@@ -28,7 +28,7 @@
   <div class="setting">
     <div class="grow">
       <div class="title" id="m32-screen">Use the keyboard's screen</div>
-      <div class="hint">Shows the instrument and what the knobs do. Off: the keyboard shows its own MIDI screen.</div>
+      <div class="hint">Shows the instrument in Instruments, the bar in Edit, and what a button just did. Off: the keyboard shows its own MIDI screen.</div>
     </div>
     <Toggle on={m32.screen} labelledby="m32-screen" onchange={setM32Screen} />
   </div>
