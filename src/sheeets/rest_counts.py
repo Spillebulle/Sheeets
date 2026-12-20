@@ -529,7 +529,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             doubts.append({**base, "kind": KIND, "resolved": RESOLVED,
                            "suggestions": ["one bar of rest, as the first engine wrote it"],
                            "detail": f"a rest of {count} bars: the original prints one bar with "
-                                     f"{count} over it, the first engine wrote one bar of rest, "
+                                     f"{count} over or under it, the first engine wrote one bar of rest, "
                                      f"and the count was read off the original and written in "
                                      f"({count - 1} bars added; the bars after are renumbered).  "
                                      "Nothing else checks the number: look at it"})
@@ -537,12 +537,12 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             doubts.append({**base, "kind": DIFFERS, "resolved": "",
                            "suggestions": [f"a rest of {count} bars"],
                            "detail": f"the reading has a rest of {held} bars here and the number "
-                                     f"over it on the original reads {count}; the reading is unchanged"})
+                                     f"printed by it on the original reads {count}; the reading is unchanged"})
         elif held is None and count is None and one["line"]:
             doubts.append({**base, "kind": UNREAD, "resolved": "",
                            "suggestions": ["set the rest's length to the number the original prints"],
                            "detail": "the original prints a multi-bar rest here (a thick line across "
-                                     "the staff) and the number over it could not be read; the "
+                                     "the staff) and the number over or under it could not be read; the "
                                      "reading has one bar of rest, so every bar after this one is "
                                      "numbered too low by the rest's length less one"})
     for span in spans:
