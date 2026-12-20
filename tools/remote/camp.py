@@ -289,6 +289,37 @@ def wait(host: str, job: str, every: int = 30) -> int:
         time.sleep(every)
 
 
+# ------------------------------------------------------------------ move
+
+def move(tag: str, group: str, source: str, target: str, adopt: bool) -> None:
+    """The pieces of a group a run finished on one host, copied into the same
+    run on the other (read/<id> and work/<id>), so that the group is scored
+    and compared in one place; with `adopt`, their work goes into the target's
+    pristine set too (the fresh engine readings become its cache)."""
+    from camp_server import GROUPS
+    set_name = GROUPS[group][0]
+    run = f"/camp/runs/{tag}/{set_name}"
+    with Docker(source, timeout=None) as src, Docker(target, timeout=None) as dst:
+        ids = src.exec(NAME, ["sh", "-c", f"cd {run}/read && for d in *; do [ -f $d/reading.time.json ] "
+                                          f"&& echo $d; done"])[1].split()
+        there = set(dst.exec(NAME, ["sh", "-c", f"cd {run}/read 2>/dev/null && for d in *; do "
+                                                f"[ -f $d/reading.time.json ] && echo $d; done"])[1].split())
+        dst.exec(NAME, ["mkdir", "-p", f"{run}/read", f"{run}/work"])
+        moved = 0
+        for pid in ids:
+            if pid in there:
+                continue
+            dst.exec(NAME, ["rm", "-rf", f"{run}/read/{pid}", f"{run}/work/{pid}"])
+            for sub in ("read", "work"):
+                data = src.get(NAME, f"{run}/{sub}/{pid}")
+                dst.put(NAME, f"{run}/{sub}", data)
+                if sub == "work" and adopt:
+                    dst.exec(NAME, ["sh", "-c", f"[ -e /camp/sets/{set_name}/work/{pid}/first ] || "
+                                                f"cp -a {run}/work/{pid} /camp/sets/{set_name}/work/"])
+            moved += 1
+        say(f"{moved} piece(s) of {group} moved from {source} to {target} ({len(ids) - moved} there already)")
+
+
 # ------------------------------------------------------------------ npm
 
 def npm(worktree: Path, test: bool, host: str = "fridge") -> str:
@@ -390,6 +421,12 @@ def main(argv=None) -> int:
     f.add_argument("local")
     sh = sub.add_parser("sh")
     sh.add_argument("command", nargs=argparse.REMAINDER)
+    mv = sub.add_parser("move")
+    mv.add_argument("tag")
+    mv.add_argument("group")
+    mv.add_argument("--from", dest="source", required=True)
+    mv.add_argument("--to", dest="target", required=True)
+    mv.add_argument("--adopt", action="store_true")
     u = sub.add_parser("upload-set")
     u.add_argument("local")
     u.add_argument("name")
@@ -468,6 +505,8 @@ def main(argv=None) -> int:
             code, out = d.exec(NAME, ["sh", "-c", " ".join(command)])
         print(out)
         return code or 0
+    elif a.cmd == "move":
+        move(a.tag, a.group, a.source, a.target, a.adopt)
     elif a.cmd == "upload-set":
         for h in (["fridge", "pancake"] if a.host == "both" else [host]):
             upload_set(Path(a.local), a.name, h, [i for i in a.only.split(",") if i] or None)
