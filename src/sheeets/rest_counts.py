@@ -111,7 +111,8 @@ SHAPES = {1: (0.3, 1.0), 2: (1.0, 2.1), 3: (1.6, 3.2)}
 
 
 def count_over(gray, box: Sequence[float], top: float, space: float,
-               others: Sequence[tuple[float, float]] = (), under: bool = True) -> int | None:
+               others: Sequence[tuple[float, float]] = (), under: bool = True,
+               barlines: Sequence[float] = ()) -> int | None:
     """The number printed over the middle of the sign in `box`, above the
     staff or under it, or None where none is read.
 
@@ -127,7 +128,9 @@ def count_over(gray, box: Sequence[float], top: float, space: float,
     number stands (`barnum.count_beside`); `others`, the page's other staves
     as (top line, bottom line), keep a number that stands nearer another
     staff from being taken for this one's.  `under=False` looks above only
-    (a one-line staff, whose `top` is not five lines' top)."""
+    (a one-line staff, whose `top` is not five lines' top).  `barlines`,
+    the x of the staff's barlines: under the staff a number on one is the
+    bar's number, not a count."""
     from . import barnum
 
     cx = (box[0] + box[2]) / 2
@@ -145,6 +148,13 @@ def count_over(gray, box: Sequence[float], top: float, space: float,
                       and min(abs(o[0] - (found[0] + found[2])), abs(found[0] - (o[0] + o[2]))) < space
                       and abs((o[1] + o[3] / 2) - (found[1] + found[3] / 2)) < 0.5 * found[3]
                       and o[3] >= 0.6 * found[3]]
+            if under and any(found[0] - 0.5 * space <= x <= found[0] + found[2] + 0.5 * space
+                             for x in barlines):
+                # A part that numbers every bar prints the number under
+                # the barline (a book of the owner's backup, 2026-12-20:
+                # 7, 9, 10 and 12 under bars of one whole rest, each
+                # within a space of the rest's middle).
+                continue
             if under and not barnum._alone(gray, found):
                 # Under the staff a publisher prints the bars a rest
                 # stands for, "(87-88)": no count is read beside other ink,
@@ -348,7 +358,12 @@ def _read_bar(tokens: Sequence[dict], reading: dict, gray, page_lines, span, spa
         others = [(t, t + 4 * sp) for t, sp, *_ in page_lines
                   if abs(t - where[0]) > 2 * where[1]
                   and (shared is None or abs(t - shared) > 2 * where[1])]
-        count = read(gray, box, *where, others=others)
+        top, space = where
+        barlines = [(t["box"][0] + t["box"][2]) / 2 for t in (reading.get("tokens") or {}).values()
+                    if isinstance(t, dict) and "box" in t
+                    and str(witness._value(t, "cls") or "").startswith("barLine")
+                    and t["box"][1] < top + 4.5 * space and t["box"][3] > top - 0.5 * space]
+        count = read(gray, box, *where, others=others, barlines=barlines)
     else:
         count = None
     line = any(_is_line(t) for t in pieces)

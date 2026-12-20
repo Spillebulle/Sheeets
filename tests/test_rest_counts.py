@@ -441,6 +441,25 @@ def test_the_count_under_the_staff_is_looked_for_too(monkeypatch):
                                   others=[(196.0, 236.0)]) is None     # 12 and 4
 
 
+def test_a_number_under_a_barline_is_the_bars_number_not_a_count(monkeypatch):
+    """A book of the owner's backup numbers every bar under its barline,
+    and puts a bar's one whole rest near the bar's start: 7, 9, 10 and 12
+    were read as counts under four such bars (25 bars that are not there).
+    A number on the staff's barline is the bar's; one clear of it stands."""
+    from sheeets import barnum
+    import numpy as np
+
+    def clusters(_gray, x0, x1, edge, space, threshold, under=False):
+        return [(95, 172, 12, 20)] if under else []
+    monkeypatch.setattr(barnum, "_clusters_between", clusters)
+    monkeypatch.setattr(barnum, "count_digits", lambda *a, **k: "7")
+    gray = np.full((300, 300), 255, np.uint8)
+    assert rest_counts.count_over(gray, (60, 135, 140, 145), 120.0, 10.0,
+                                  barlines=[98.0]) is None
+    assert rest_counts.count_over(gray, (60, 135, 140, 145), 120.0, 10.0,
+                                  barlines=[55.0, 150.0]) == 7
+
+
 def test_a_number_nearer_one_of_two_resting_staves_is_both_staves_count():
     """The number stands between the staves, a little nearer the upper: the
     lower staff is first denied it as the upper's, then reads it with the
