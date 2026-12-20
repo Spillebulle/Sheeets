@@ -224,3 +224,91 @@ def test_a_number_read_once_is_not_read_again(monkeypatch):
     assert first == "36" and n == 4            # a tie: the first setting tried
     assert barnum._ocr_digits(page.copy(), (20, 20, 10, 20), 4) == "36" and len(asked) == n
     barnum._digits_in.cache_clear()
+
+
+def page_with_counts_under(counts=(4, 16), hang=0.0, width=2400, height=500, top=120):
+    """The same rests with the count printed under the staff, as one
+    publisher prints it: the digits hang from the bottom line, `hang` spaces
+    of their height inside the staff (the line through them)."""
+    image = Image.new("L", (width, height), 255)
+    draw = ImageDraw.Draw(image)
+    staff = _Staff(top)
+    for y in staff.lines:
+        draw.line([(staff.x0, y), (staff.x1, y)], fill=0, width=2)
+    middle = staff.lines[2]
+    font = _italic(int(SPACE * 1.9))
+    for n, count in enumerate(counts):
+        x = 400 + n * 700
+        draw.rectangle([x, middle - 0.3 * SPACE, x + 200, middle + 0.3 * SPACE], fill=0)
+        draw.line([(x, middle - 1.4 * SPACE), (x, middle + 1.4 * SPACE)], fill=0, width=4)
+        draw.line([(x + 200, middle - 1.4 * SPACE), (x + 200, middle + 1.4 * SPACE)],
+                  fill=0, width=4)
+        label = str(count)
+        box = draw.textbbox((0, 0), label, font=font)
+        draw.text((x + 100 - (box[2] - box[0]) // 2,
+                   staff.bottom - box[1] - hang * SPACE + 1), label, fill=0, font=font)
+    return np.asarray(image), staff
+
+
+@pytest.mark.skipif(
+    not __import__("shutil").which("tesseract"), reason="tesseract not installed"
+)
+@pytest.mark.parametrize("hang", [0.0, 0.4])
+def test_a_count_printed_under_the_staff_is_read(hang):
+    """Two of the owner's parts (2026-12-11) print every rest's count under
+    the staff, hanging from the bottom line or with the line through its
+    top; only the band over the staff was looked at, and none was read."""
+    image, staff = page_with_counts_under((4, 16), hang)
+    assert [r.count for r in multi_rests(image, staff)] == [4, 16]
+
+
+def test_the_nearer_side_of_the_staff_gives_the_count():
+    from sheeets import barnum
+
+    over, under = [(100, 40, 20, 30)], [(100, 186, 20, 30)]     # 30 over the top line, 6 under the bottom
+
+    def read(boxes, below):
+        return (7, boxes[0]) if boxes and not below else (3, boxes[0]) if boxes else (barnum.NOTHING, None)
+
+    assert barnum.count_beside(lambda below: under if below else over, read,
+                               100.0, 180.0, 18.0) == 3
+    assert barnum.count_beside(lambda below: [] if below else over, read,
+                               100.0, 180.0, 18.0) == 7
+    assert barnum.count_beside(lambda below: under if below else [], read,
+                               100.0, 180.0, 18.0) == 3
+    assert barnum.count_beside(lambda below: [], read, 100.0, 180.0, 18.0) is None
+
+
+def test_digits_that_cannot_be_vouched_for_nearer_the_staff_win_over_a_count_farther():
+    from sheeets import barnum
+
+    over, under = [(100, 40, 20, 30)], [(100, 186, 20, 30)]
+
+    def read(boxes, below):
+        if not boxes:
+            return barnum.NOTHING, None
+        return (None, boxes[0]) if below else (7, boxes[0])
+
+    assert barnum.count_beside(lambda below: under if below else over, read,
+                               100.0, 180.0, 18.0) is None
+
+
+def test_a_number_between_two_staves_belongs_to_the_nearer():
+    """On a page of several parts the number under one staff is over the
+    next: it is the nearer staff's.  Within half a space of the middle it is
+    as near both, and neither is denied it: one player's two staves resting
+    together print one count between them."""
+    from sheeets import barnum
+
+    space = 10.0
+    # this staff's bottom line at 200, the next staff's top line at 300
+    near_mine = (50, 205, 12, 20)          # 5 under mine, 75 over theirs
+    near_theirs = (50, 270, 12, 20)        # 70 under mine, 10 over theirs
+    middle = (50, 240, 12, 20)             # 40 and 40
+    others = ((300.0, 340.0),)
+    assert not barnum.nearer_another(near_mine, 200.0, True, space, others)
+    assert barnum.nearer_another(near_theirs, 200.0, True, space, others)
+    assert not barnum.nearer_another(middle, 200.0, True, space, others)
+    # and from the lower staff's side, looking over it
+    assert barnum.nearer_another(near_mine, 300.0, False, space, ((160.0, 200.0),))
+    assert not barnum.nearer_another(middle, 300.0, False, space, ((160.0, 200.0),))

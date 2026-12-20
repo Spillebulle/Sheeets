@@ -325,3 +325,117 @@ def test_a_bar_that_stands_for_a_repeated_bar_is_not_a_rest_to_count():
     tree = _score(NOTE, REPEAT_START + REST, NOTE)
     doubts, put = _run(tree, [[_head(100)], [_sign(300)], [_head(500)]], {300: 3})
     assert put == [] and doubts == []
+
+
+# Two parts, one staff each, one system: the upper staff at 100-140, the lower at 300-340.
+def _two_staff_reading(upper, lower):
+    tokens, i = {}, 0
+    for y, bars in ((100, upper), (300, lower)):
+        for b, bar in enumerate(bars):
+            measure = _measure_token(200 * b, 200 * b + 200, b == 0)
+            measure["box"] = [200 * b, y, 200 * b + 200, y + 40]
+            tokens[str(i)] = measure
+            i += 1
+            for token in bar:
+                token = {**token, "box": [token["box"][0], y + 15, token["box"][2], y + 25]}
+                tokens[str(i)] = token
+                i += 1
+    return {"tokens": tokens, "staves": 2, "systems": 1}
+
+
+def _two_parts(upper, lower):
+    def part(pid, measures):
+        inner = []
+        for i, m in enumerate(measures):
+            head = "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4" \
+                   "</beat-type></time></attributes>" if i == 0 else ""
+            inner.append(f'<measure number="{i + 1}">{head}{m}</measure>')
+        return f'<part id="{pid}">' + "".join(inner) + "</part>"
+    return ET.ElementTree(ET.fromstring(
+        '<score-partwise version="4.0"><part-list>'
+        '<score-part id="P1"><part-name>P1</part-name></score-part>'
+        '<score-part id="P2"><part-name>P2</part-name></score-part></part-list>'
+        + part("P1", upper) + part("P2", lower) + "</score-partwise>"))
+
+
+def _two_reads(answers):
+    """A reader that gives the count for the sign at (x of its middle, staff's top)."""
+    def read(_gray, box, top, _space, **_):
+        return answers.get((int((box[0] + box[2]) / 2), int(round(top))))
+    return read
+
+
+def _run_two(tree, upper, lower, answers):
+    span = [PageRead(page=1, first_measure=0, measures=len(upper), parts=2)]
+    return rest_counts.as_printed(tree, span, {1: _two_staff_reading(upper, lower)},
+                                  {1: object()}, _two_reads(answers))
+
+
+def test_a_count_between_two_resting_staves_makes_every_part_that_many_bars():
+    """One player's two staves, both resting, one count printed between them
+    (2026-12-11, read as two parts): nothing was written, the file is one
+    part per staff and only a part of one staff was looked at."""
+    tree = _two_parts([NOTE, REST, NOTE], [NOTE, REST, NOTE])
+    upper = [[_head(100)], [_sign(300)], [_head(500)]]
+    lower = [[_head(100)], [_sign(300)], [_head(500)]]
+    doubts, put = _run_two(tree, upper, lower, {(300, 100): 10, (300, 300): 10})
+    assert put == [(1, 9)]
+    for part in tree.getroot().findall("part"):
+        measures = part.findall("measure")
+        assert len(measures) == 12
+        assert measures[1].findtext("attributes/measure-style/multiple-rest") == "10"
+        assert [m.get("number") for m in measures] == [str(n) for n in range(1, 13)]
+    assert [d["kind"] for d in doubts] == [rest_counts.KIND] and doubts[0]["part"] is None
+
+
+def test_a_rest_in_one_part_only_is_not_made_many_bars():
+    """A part's rest of many bars is every part's: where the other plays,
+    the bar cannot be many bars and nothing is written or said here."""
+    tree = _two_parts([NOTE, REST, NOTE], [NOTE, NOTE, NOTE])
+    upper = [[_head(100)], [_sign(300)], [_head(500)]]
+    lower = [[_head(100)], [_head(300)], [_head(500)]]
+    doubts, put = _run_two(tree, upper, lower, {(300, 100): 10})
+    assert put == [] and doubts == []
+    assert all(len(p.findall("measure")) == 3 for p in tree.getroot().findall("part"))
+
+
+def test_parts_whose_counts_differ_are_left_one_bar_and_said():
+    tree = _two_parts([NOTE, REST, NOTE], [NOTE, REST, NOTE])
+    upper = [[_head(100)], [_sign(300)], [_head(500)]]
+    lower = [[_head(100)], [_sign(300)], [_head(500)]]
+    doubts, put = _run_two(tree, upper, lower, {(300, 100): 10, (300, 300): 6})
+    assert put == []
+    assert all(len(p.findall("measure")) == 3 for p in tree.getroot().findall("part"))
+    assert [d["kind"] for d in doubts] == [rest_counts.DIFFERS]
+    assert "10, 6" in doubts[0]["detail"] and doubts[0]["suggestions"] == [
+        "a rest of 6 bars", "a rest of 10 bars"]
+
+
+def test_a_count_read_over_one_part_only_is_said_not_written():
+    tree = _two_parts([NOTE, REST, NOTE], [NOTE, REST, NOTE])
+    upper = [[_head(100)], [_sign(300)], [_head(500)]]
+    lower = [[_head(100)], [_sign(300)], [_head(500)]]
+    doubts, put = _run_two(tree, upper, lower, {(300, 100): 10})
+    assert put == []
+    assert [d["kind"] for d in doubts] == [rest_counts.UNREAD]
+    assert "10, nothing" in doubts[0]["detail"]
+
+
+def test_the_count_under_the_staff_is_looked_for_too(monkeypatch):
+    """count_over reads both sides; the nearer number stands."""
+    from sheeets import barnum
+    import numpy as np
+
+    def clusters(_gray, x0, x1, edge, space, threshold, under=False):
+        return [(95, 172, 12, 20)] if under else []          # 12 under the bottom line at 160
+    monkeypatch.setattr(barnum, "_clusters_between", clusters)
+    monkeypatch.setattr(barnum, "count_digits", lambda *a, **k: "5")
+    gray = np.full((300, 300), 255, np.uint8)
+    assert rest_counts.count_over(gray, (60, 135, 140, 145), 120.0, 10.0) == 5
+    assert rest_counts.count_over(gray, (60, 135, 140, 145), 120.0, 10.0, under=False) is None
+    # a number as near the next staff's top line as this one's bottom: kept;
+    # clearly nearer it: not this staff's
+    assert rest_counts.count_over(gray, (60, 135, 140, 145), 120.0, 10.0,
+                                  others=[(204.0, 244.0)]) == 5        # 12 and 12
+    assert rest_counts.count_over(gray, (60, 135, 140, 145), 120.0, 10.0,
+                                  others=[(196.0, 236.0)]) is None     # 12 and 4

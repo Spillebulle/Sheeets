@@ -305,6 +305,50 @@ def _drawing_denies(count: int, box: Sequence[float], lines: Sequence[DrawnLine]
     return len(under) > 1 or len(under) == 1 and under[0][2] not in (None, 1, count)
 
 
+def _read_bar(tokens: Sequence[dict], reading: dict, gray, page_lines, span, spans: Sequence,
+              index: int, read, one_line, drawn) -> dict | None:
+    """One staff's bar of rest signs: {"line", "count"} as `found` says them,
+    or None where the drawn bars deny the count read."""
+    # An old block sign for a few bars comes back as several pieces,
+    # whole-bar rests and long ones: the number is looked for over
+    # the middle of all of them together.
+    pieces = [t for t in tokens if "box" in t and _is_block(t)
+              and witness._real(t) >= FAINT]      # a faint piece is still where the sign is
+    box = [min(t["box"][0] for t in pieces), min(t["box"][1] for t in pieces),
+           max(t["box"][2] for t in pieces), max(t["box"][3] for t in pieces)]
+    where = staff_of(reading, box)
+    stretches, printed_page = (one_line or {}).get(span.page) or ((), None)
+    if where and printed_page is not None and _on_one_line(box, where, stretches):
+        # On one line the count stands close over the bar, its foot
+        # where the drawn staff has its top line: it is looked for on
+        # the page as printed, from a space above the line.
+        count = read(printed_page, box, where[0] + where[1], where[1], under=False)
+        if count is None and len(pieces) > 1:
+            # The detector boxed the bar in two overlapping pieces,
+            # neither the whole of it (the part's last line): the
+            # count is over one piece's middle, not over both's.
+            for piece in sorted((t for t in pieces if _is_line(t)),
+                                key=witness._real, reverse=True):
+                count = read(printed_page, piece["box"], where[0] + where[1], where[1],
+                             under=False)
+                if count is not None:
+                    break
+    elif where:
+        others = [(t, t + 4 * sp) for t, sp, *_ in page_lines
+                  if abs(t - where[0]) > 2 * where[1]]
+        count = read(gray, box, *where, others=others)
+    else:
+        count = None
+    line = any(_is_line(t) for t in pieces)
+    opens = any(str(witness._value(t, "cls") or "").startswith("clef_") for t in tokens) \
+        and not (span is spans[0] and index == span.first_measure)
+    if count is not None and not line and (count > BLOCK_MOST or opens):
+        count = None        # a bar number over a bar of rest, not a count
+    if count is not None and _drawing_denies(count, box, (drawn or {}).get(span.page)):
+        return None          # the drawn bars there say otherwise: theirs to answer
+    return {"line": line, "count": count}
+
+
 def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
           pictures: Mapping, read=count_over,
           one_line: Mapping[int, tuple[Sequence, object]] | None = None,
@@ -313,7 +357,8 @@ def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
     of a bar or longer:
     {"page", "measure", "line" (a thick line, not a whole-bar rest), "count"
     (read over it, None where unread), "held" (the file's count, None for a
-    plain bar)}.  One part of one staff only.
+    plain bar)}.  One part of one staff, or several parts of one staff each
+    (`_together`).
 
     `drawn` is, for a page whose PDF draws its music, its lines as the
     drawing counts them (`ruled`; see `_drawing_denies`).  A count the drawn
@@ -326,8 +371,10 @@ def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
     page lost 2 more, rests whose number the drawing does not read."""
     staves = witness._staves(tree)
     parts = tree.getroot().findall("part")
-    if len(parts) != 1 or len(staves) != 1:
+    if len(parts) != len(staves):
         return []
+    if len(parts) > 1:
+        return _together(tree, spans, readings, pictures, read, one_line, drawn)
     measures = parts[0].findall("measure")
     out = []
     for span in spans:
@@ -342,44 +389,64 @@ def found(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
             if row != 0 or not music or not all(_is_block(t) for t in music) \
                     or index >= len(measures) or not _only_rest(measures[index]):
                 continue
-            # An old block sign for a few bars comes back as several pieces,
-            # whole-bar rests and long ones: the number is looked for over
-            # the middle of all of them together.
-            pieces = [t for t in tokens if "box" in t and _is_block(t)
-                      and witness._real(t) >= FAINT]      # a faint piece is still where the sign is
-            box = [min(t["box"][0] for t in pieces), min(t["box"][1] for t in pieces),
-                   max(t["box"][2] for t in pieces), max(t["box"][3] for t in pieces)]
-            where = staff_of(reading, box)
-            stretches, printed_page = (one_line or {}).get(span.page) or ((), None)
-            if where and printed_page is not None and _on_one_line(box, where, stretches):
-                # On one line the count stands close over the bar, its foot
-                # where the drawn staff has its top line: it is looked for on
-                # the page as printed, from a space above the line.
-                count = read(printed_page, box, where[0] + where[1], where[1], under=False)
-                if count is None and len(pieces) > 1:
-                    # The detector boxed the bar in two overlapping pieces,
-                    # neither the whole of it (the part's last line): the
-                    # count is over one piece's middle, not over both's.
-                    for piece in sorted((t for t in pieces if _is_line(t)),
-                                        key=witness._real, reverse=True):
-                        count = read(printed_page, piece["box"], where[0] + where[1], where[1],
-                                     under=False)
-                        if count is not None:
-                            break
-            elif where:
-                others = [(t, t + 4 * sp) for t, sp, *_ in page_lines
-                          if abs(t - where[0]) > 2 * where[1]]
-                count = read(gray, box, *where, others=others)
-            else:
-                count = None
-            line = any(_is_line(t) for t in pieces)
-            opens = any(str(witness._value(t, "cls") or "").startswith("clef_") for t in tokens)                 and not (span is spans[0] and index == span.first_measure)
-            if count is not None and not line and (count > BLOCK_MOST or opens):
-                count = None        # a bar number over a bar of rest, not a count
-            if count is not None and _drawing_denies(count, box, (drawn or {}).get(span.page)):
-                continue            # the drawn bars there say otherwise: theirs to answer
-            out.append({"page": span.page, "measure": index, "line": line,
-                        "count": count, "held": _held(measures[index])})
+            seen = _read_bar(tokens, reading, gray, page_lines, span, spans, index, read,
+                             one_line, drawn)
+            if seen is None:
+                continue
+            out.append({"page": span.page, "measure": index, "line": seen["line"],
+                        "count": seen["count"], "held": _held(measures[index])})
+    return out
+
+
+def _together(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dict],
+              pictures: Mapping, read, one_line, drawn) -> list[dict]:
+    """`found` for a page of several parts, one staff each: a bar is a rest
+    of many bars only in every part at once (MusicXML's measures are the
+    score's), so it is one where every part's staff on the page holds only
+    rest signs and every part's bar is plain rest.  Each staff's count is
+    read as on a part of its own; one count printed between two staves is
+    as near both and read for both (`barnum.nearer_another`).  The bar's
+    count is the one every staff read; where they differ or one was not
+    read, it is None, and "counts" says what each staff read.  "held" is
+    the file's count where every part holds the same, else the bar is left
+    out."""
+    staves = witness._staves(tree)
+    parts = tree.getroot().findall("part")
+    measures = [part.findall("measure") for part in parts]
+    out = []
+    for span in spans:
+        reading, gray = readings.get(span.page), pictures.get(span.page)
+        if not reading or gray is None:
+            continue
+        here = witness.staves_on(staves, span)
+        if len(here) != len(parts):
+            continue
+        printed = witness.printed_bars(parts[0], span.first_measure, span.measures)
+        page_lines = lines_of(reading)
+        bars = witness.tokens_by_bar(reading, len(here), printed, here)
+        by_index: dict[int, dict[int, list[dict]]] = {}
+        for (row, index), tokens in (bars or {}).items():
+            by_index.setdefault(index, {})[row] = tokens
+        for index, rows in sorted(by_index.items()):
+            if sorted(rows) != list(range(len(parts))) \
+                    or any(index >= len(bars_of) or not _only_rest(bars_of[index])
+                           for bars_of in measures):
+                continue
+            musics = [_music(rows[row]) for row in sorted(rows)]
+            if not all(music and all(_is_block(t) for t in music) for music in musics):
+                continue
+            helds = {_held(bars_of[index]) for bars_of in measures}
+            if len(helds) != 1:
+                continue
+            seen = [_read_bar(rows[row], reading, gray, page_lines, span, spans, index, read,
+                              one_line, drawn) for row in sorted(rows)]
+            if any(one is None for one in seen):
+                continue
+            counts = [one["count"] for one in seen]
+            count = counts[0] if len(set(counts)) == 1 else None
+            out.append({"page": span.page, "measure": index,
+                        "line": all(one["line"] for one in seen), "count": count,
+                        "held": helds.pop(), "counts": counts})
     return out
 
 
@@ -417,19 +484,21 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
 
     seen = found(tree, spans, readings, pictures, read, one_line, drawn)
     parts = tree.getroot().findall("part")
-    if len(parts) != 1 or len(witness._staves(tree)) != 1:
+    if not parts or len(parts) != len(witness._staves(tree)):
         return [], []
-    part = parts[0]
-    measures = part.findall("measure")
     put = [(one["measure"], one["count"] - 1) for one in seen
            if one["held"] is None and (one["count"] or 0) >= 2]
-    fresh: list[ET.Element] = []
-    for index, added in reversed(put):
-        fresh.extend(_make(part, measures[index], added + 1))
+    for each in parts:          # every part alike: a score's measures are all its parts'
+        measures = each.findall("measure")
+        fresh: list[ET.Element] = []
+        for index, added in reversed(put):
+            fresh.extend(_make(each, measures[index], added + 1))
+        now = each.findall("measure")
+        if fresh:
+            ids = {id(m) for m in fresh}
+            dropped_bars._renumber(now, {k for k, m in enumerate(now) if id(m) in ids})
+    part = parts[0]
     now = part.findall("measure")
-    if fresh:
-        ids = {id(m) for m in fresh}
-        dropped_bars._renumber(now, {k for k, m in enumerate(now) if id(m) in ids})
 
     def where(index: int) -> int:
         return index + sum(added for at, added in put if at < index)
@@ -441,6 +510,21 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
         base = {"page": one["page"], "part": part_id, "staff": None, "measure": at,
                 "number": now[at].get("number")}
         count, held = one["count"], one["held"]
+        if len(parts) > 1:
+            base["part"] = None         # the bar of every part
+        if len(parts) > 1 and count is None and held is None \
+                and any(c is not None for c in one["counts"]):
+            said = ", ".join("nothing" if c is None else str(c) for c in one["counts"])
+            doubts.append({**base, "kind": DIFFERS if len({c for c in one["counts"]
+                                                           if c is not None}) > 1 else UNREAD,
+                           "resolved": "",
+                           "suggestions": [f"a rest of {c} bars" for c in
+                                           sorted({c for c in one["counts"] if c is not None})],
+                           "detail": f"every part rests here, and the counts read over each "
+                                     f"part's rest, top to bottom, are {said}; the reading has "
+                                     "one bar of rest, so every bar after this one may be "
+                                     "numbered too low"})
+            continue
         if held is None and (count or 0) >= 2:
             doubts.append({**base, "kind": KIND, "resolved": RESOLVED,
                            "suggestions": ["one bar of rest, as the first engine wrote it"],
@@ -463,7 +547,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                                      "numbered too low by the rest's length less one"})
     for span in spans:
         reading, gray = readings.get(span.page), pictures.get(span.page)
-        if not reading or gray is None or read is not count_over:
+        if not reading or gray is None or read is not count_over or len(parts) > 1:
             continue
         for one in thick_lines(reading, gray):
             count = one["count"]

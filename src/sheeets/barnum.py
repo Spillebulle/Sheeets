@@ -142,15 +142,50 @@ def _clusters(
             continue
         top_y = y0 + gy0
         if under and gy0 <= 1:
-            # The band starts under the line: digits hanging from it were
-            # cut there, and are as tall as the ink goes on up their columns
-            # (through the line, at most a space): a 2 cut short was too
-            # wide for one digit and not taken.
-            columns = image[:, left + gx0: left + gx1] < threshold
-            while top_y - 1 >= max(0, int(top - space)) and columns[top_y - 1].any():
-                top_y -= 1
+            out.append(_hanging(image, (left + gx0, y0 + gy0, gx1 - gx0, gy1 - gy0),
+                                top, space, threshold))
+            continue
         out.append((left + gx0, top_y, gx1 - gx0, y0 + gy1 - top_y))
     return out
+
+
+def _hanging(image: np.ndarray, box: tuple[int, int, int, int], line: float, space: float,
+             threshold: int) -> tuple[int, int, int, int]:
+    """The whole of digits that hang from the staff's bottom line (`line`),
+    of which the band under the staff holds the part in `box`: their top was
+    cut where the band starts, and a 7's top stroke with it (left a narrow
+    stem, too narrow and too tall for a digit) or a 2's (too wide for one).
+    The ink round the box, up to a space over the line, is taken as far as
+    it is joined to the box's own, with the staff line's rows left out
+    where nothing goes on through them."""
+    from scipy import ndimage
+
+    x, y, w, h = box
+    x0, x1 = max(0, int(x - space)), min(image.shape[1], int(x + w + space))
+    y0 = max(0, int(line - space))
+    ink = image[y0: y + h, x0: x1] < threshold
+    wide = image[y0: y + h, max(0, int(x - 3 * space)): int(x + w + 3 * space)] < threshold
+    rows = wide.mean(axis=1) >= LINE_ROW
+    for row in np.nonzero(rows)[0]:
+        lo, hi = row, row
+        while lo - 1 >= 0 and wide[lo - 1].mean() >= LINE_EDGE:
+            lo -= 1
+        while hi + 1 < len(wide) and wide[hi + 1].mean() >= LINE_EDGE:
+            hi += 1
+        above = ink[lo - 1] if lo >= 1 else np.zeros(ink.shape[1], bool)
+        below = ink[hi + 1] if hi + 1 < len(ink) else np.zeros(ink.shape[1], bool)
+        ink[lo:hi + 1] &= above & below
+    labels, _ = ndimage.label(ink, structure=np.ones((3, 3), dtype=int))
+    mine = set(np.unique(labels[y - y0: y + h - y0, x - x0: x + w - x0])) - {0}
+    if not mine:
+        return box
+    ys, xs = np.nonzero(np.isin(labels, list(mine)))
+    whole = (x0 + int(xs.min()), y0 + int(ys.min()), int(xs.max() - xs.min() + 1),
+             int(ys.max() - ys.min() + 1))
+    # joined to more than a number is (a stem, a slur): the band's part stands
+    if whole[3] > 3.2 * space or whole[2] > 6.0 * space:
+        return box
+    return whole
 
 
 # Which of tesseract's page-segmentation modes to ask, per kind of number.
