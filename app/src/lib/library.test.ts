@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { accepts, alphabetical, arrange, doubtsLine, fileName, listed, matches, pickOrder, source, type VersionRow } from "./library";
+import { describe, expect, it, vi } from "vitest";
+import { accepts, alphabetical, arrange, doubtsLine, fileName, latestOf, latestPath, listed, loadPlace, matches, pickOrder, pickPlace, rowsFor, savePlace, source, type VersionRow } from "./library";
 import type { Piece } from "./types";
 
 describe("the collator kept", () => {
@@ -107,6 +107,31 @@ describe("what a row says", () => {
     expect(doubtsLine(row(0, 0))).toBe("No doubts listed");
     expect(doubtsLine(row(5, 2))).toBe("2 of 5 doubts open");
     expect(doubtsLine(row(1, 0))).toBe("1 doubt, all answered");
+  });
+
+  it("asks for the current version alone, from a server that pages or one that sends every version", () => {
+    expect(latestPath("p1")).toBe("/api/pieces/p1/versions?limit=0");
+    const now = row(2, 1), old = { ...row(0, 0), id: "w", current: false };
+    expect(latestOf({ versions: [], next: null, total: 238, current: now })).toEqual({ current: now, total: 238 });
+    expect(latestOf([old, now])).toEqual({ current: now, total: 2 });
+    expect(latestOf([])).toEqual({ current: null, total: 0 });
+  });
+
+  it("keeps the search, the scroll and the unfolded row for coming back from a piece", () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("sessionStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
+    expect(loadPlace()).toEqual({ query: "", scroll: 0, open: null });
+    savePlace({ query: "trommel", scroll: 1900, open: "p7" });
+    expect(loadPlace()).toEqual({ query: "trommel", scroll: 1900, open: "p7" });
+    expect(pickPlace(null)).toEqual({ query: "", scroll: 0, open: null });
+    expect(pickPlace({ query: 3, scroll: -5, open: 9 })).toEqual({ query: "", scroll: 0, open: null });
+    expect(pickPlace({ query: "a", scroll: Number.NaN })).toEqual({ query: "a", scroll: 0, open: null });
+    vi.unstubAllGlobals();
+  });
+
+  it("draws enough rows to reach where the list was scrolled, and no more than a screen past it", () => {
+    expect(rowsFor(0, 1280)).toBe(21);
+    expect(rowsFor(1900, 1280)).toBe(51);
   });
 
   it("names a download after the piece, without what a file name cannot hold", () => {

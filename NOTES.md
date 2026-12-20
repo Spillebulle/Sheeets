@@ -19237,3 +19237,38 @@ bars against the bars before as held, so a sign the editor had written out
 (bars 304-307, notes in them) over bars held empty under the sign before was
 said in words. It now holds them against what those bars play
 (`sounding.copied`). LAYOUT 25.
+
+## The library shows the current version, not every version (2026-12-20)
+
+The owner: "When I click on a piece in the library, it loads every single edit
+ever done in a list. It should not do that. I should only have the option to
+download/export the latest version, then I can rather duplicate and roll back
+to another version if I insist on exporting that one."
+
+**What unfolding a row cost.** `GET /api/pieces/<id>/versions` read every
+version's doubts sidecar to count them. On the server (2026-12-20, three asks
+each): the owner's piece of 238 versions (12 readings, 226 edits, 360-605
+doubts each) 4.2-4.6 s and 42,270 B; one of 147 versions 2.8-3.0 s and
+26,039 B; 24 versions 0.8-1.1 s; 6 versions 0.3-0.5 s (`/api/health` alone
+0.34 s from the PC). The row then drew one line per version, each with a
+download button and a format list: 238 of them.
+
+**What it asks now.** `?limit=0`: the current version's row and the total, no
+list (`library.latestPath`). On an invented piece of 238 versions with
+360-605 invented doubts each (the answer 42,062 B, the server's 42,270), on
+this PC: every version 1.55-1.70 s, `limit=0` 49-100 ms and 225 B, a page of
+50 0.41 s. The row offers the current version's downloads and, where there
+are older ones, a line saying how many and a History button
+(`piece/<id>/play/history`, which opens the piece with its History panel; a
+version opened from it has "Make current"). An older version is exported by
+duplicating the piece (every version is copied) and making it current in the
+copy. "Make current" is gone from the library; no version is removed.
+
+**Older apps.** Asked bare, the route still sends every version as a list,
+oldest first: the tablet's app may be older than the server. A new app given
+the list by an older server takes the current row from it (`latestOf`).
+`GET /api/pieces` still carries every piece's version ids (76,525 B of the
+291,225, 21 kB of 55 kB gzipped, 930 versions over 169 pieces): every app
+since 2026-11-14 reads only their number, so a count would do, but an older
+app would then fail on `.versions.length`. Left until the apps in use are new
+enough.

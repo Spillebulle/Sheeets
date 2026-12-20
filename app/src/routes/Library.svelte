@@ -8,7 +8,7 @@
 
 <script lang="ts">
   import { flushSync, tick, untrack } from "svelte";
-  import { BookOpen, ChevronDown, ChevronRight, CopyPlus, Download, FileInput, FileMusic, FilePlus2, Info, ListChecks, Search, Settings2, TextCursor, Trash2 } from "@lucide/svelte";
+  import { BookOpen, ChevronDown, ChevronRight, CopyPlus, Download, FileInput, FileMusic, FilePlus2, History, Info, ListChecks, Search, Settings2, TextCursor, Trash2 } from "@lucide/svelte";
   import PieceDetails from "../components/PieceDetails.svelte";
   import { byline, offeredTitle } from "../lib/details";
   import { bare, byName, entryFor, type Setlist } from "../lib/setlists";
@@ -16,7 +16,7 @@
   import { link } from "../lib/offline/link.svelte";
   import { canRescan, deleteQuestion, removePiece, rescan } from "../lib/pieces";
   import { HOW, duplicatePiece, whyNot } from "../lib/duplicate";
-  import { accepts, arrange, doubtsLine, fileName, listed, loadOrder, saveOrder, source, type Formats, type Order, type VersionRow } from "../lib/library";
+  import { accepts, arrange, doubtsLine, fileName, latestOf, latestPath, listed, loadOrder, loadPlace, rowsFor, saveOrder, savePlace, source, type Formats, type Order, type VersionPage, type VersionRow } from "../lib/library";
   import { describe } from "../lib/progress";
   import { takeEarly } from "../lib/early";
   import { full, relative } from "../lib/time";
@@ -25,12 +25,17 @@
   const kept = last && last.token === session.token ? last.pieces : null;
   let pieces = $state<Piece[]>(kept ?? []);
   let loaded = $state(kept !== null);
-  let query = $state("");
+  // The search, the scroll and the unfolded row as they were left (`library.loadPlace`):
+  // back from a piece opened from a search, the same list is there.
+  const place = loadPlace();
+  let query = $state(place.query);
   let order: Order = $state(loadOrder());
   let error = $state("");
   let note = $state("");
-  let open = $state<string | null>(null);
-  let versions = $state<Record<string, VersionRow[]>>({});
+  let open = $state<string | null>(place.open);
+  // An unfolded row's current version and how many there are: never the
+  // whole list, which is the piece's History (a piece had 238 versions).
+  let latest = $state<Record<string, { current: VersionRow | null; total: number }>>({});
   let renaming = $state<string | null>(null);
   let title = $state("");
   let formats = $state<Formats | null>(null);
@@ -87,13 +92,41 @@
   }
   $effect(() => { void link.sent; load(); });
 
+  // Kept as it changes (a few bytes; the screen may go before any teardown could read the scroll).
+  let list: HTMLElement | undefined = $state();
+  let scrolled = place.scroll;
+  $effect(() => savePlace({ query, open, scroll: untrack(() => scrolled) }));
+  $effect(() => {
+    const scroller = list?.closest("main");
+    if (!scroller) return;
+    const keep = () => { scrolled = scroller.scrollTop; savePlace({ query: untrack(() => query), open: untrack(() => open), scroll: scrolled }); };
+    scroller.addEventListener("scroll", keep, { passive: true });
+    return () => scroller.removeEventListener("scroll", keep);
+  });
+  // Put back once, when the list is first there: enough rows drawn to reach
+  // the place (not all of them), then scrolled to it.
+  let placed = place.scroll === 0;
+  $effect(() => {
+    if (placed || !list || !shown.length) return;
+    placed = true;
+    untrack(() => {
+      const scroller = list!.closest("main");
+      if (!scroller) return;
+      limit = Math.max(limit, Math.min(shown.length, rowsFor(place.scroll, scroller.clientHeight)));
+      flushSync();
+      scroller.scrollTop = place.scroll;
+    });
+  });
+  // An unfolded row kept from before has its current version asked again.
+  if (place.open) void loadVersions(place.open);
+
   async function toggle(piece: Piece) {
     open = open === piece.id ? null : piece.id;
     if (open) await loadVersions(piece.id);
   }
 
   async function loadVersions(id: string) {
-    try { versions = { ...versions, [id]: await api.get<VersionRow[]>(`/api/pieces/${id}/versions`) }; }
+    try { latest = { ...latest, [id]: latestOf(await api.get<VersionPage | VersionRow[]>(latestPath(id))) }; }
     catch (e) { error = (e as Error).message; }
   }
 
@@ -159,15 +192,6 @@
       const job = await rescan(api, piece.id);
       pieces = pieces.map((p) => (p.id === piece.id ? { ...p, job } : p));
       note = `${piece.title} is in line to be read. Upload shows how far it is.`;
-    } catch (e) { error = (e as Error).message; }
-  }
-
-  async function makeCurrent(piece: Piece, row: VersionRow) {
-    error = "";
-    try {
-      await api.put(`/api/pieces/${piece.id}`, { current_version_id: row.id });
-      pieces = pieces.map((p) => (p.id === piece.id ? { ...p, current_version_id: row.id } : p));
-      await loadVersions(piece.id);
     } catch (e) { error = (e as Error).message; }
   }
 
@@ -255,7 +279,7 @@
 {#if note}<p class="note" role="status">{note}</p>{/if}
 
 {#if shown.length}
-  <div class="card list">
+  <div class="card list" bind:this={list}>
     {#each drawn as piece (piece.id)}
       {@const state = piece.job?.state}
       {@const who = byline(piece)}
@@ -263,7 +287,7 @@
       <div class="piece" class:open={open === piece.id} data-piece={piece.id}>
         <div class="row">
           <button class="btn ghost fold" onclick={() => toggle(piece)} aria-expanded={open === piece.id}
-            aria-label={`Versions of ${piece.title}`} title="Versions and downloads">
+            aria-label={`Downloads of ${piece.title}`} title="Download, set lists and import">
             {#if open === piece.id}<ChevronDown size={18} strokeWidth={1.5} />{:else}<ChevronRight size={18} strokeWidth={1.5} />{/if}
           </button>
           <div class="grow">
@@ -308,16 +332,15 @@
           </div>
         </div>
         {#if open === piece.id}
+          {@const known = latest[piece.id]}
           <div class="versions">
-            {#each [...(versions[piece.id] ?? [])].reverse() as row (row.id)}
-              <div class="version">
+            {#if known?.current}
+              {@const row = known.current}
+              <div class="version" data-latest>
                 <div class="grow">
-                  <div class="what">{row.what}{#if row.current}<span class="badge good">Current</span>{/if}</div>
+                  <div class="what">{row.what}<span class="badge good">Current</span></div>
                   <div class="meta"><span title={full(row.created)}>{relative(row.created)}</span> · {doubtsLine(row)}</div>
                 </div>
-                {#if !row.current}
-                  <button class="btn ghost" onclick={() => makeCurrent(piece, row)} title="Show and edit this version from now on. No version is removed.">Make current</button>
-                {/if}
                 <button class="btn outline" disabled={busy} onclick={() => download(piece, row, "musicxml")}><Download size={16} strokeWidth={1.5} />MusicXML</button>
                 <select class="field other" disabled={busy} aria-label="Download in another format" value=""
                   onchange={(e) => { const el = e.currentTarget as HTMLSelectElement; if (el.value) download(piece, row, el.value); el.value = ""; }}>
@@ -327,9 +350,15 @@
                   {/each}
                 </select>
               </div>
+              {#if known.total > 1}
+                <div class="version foot" data-older>
+                  <span class="meta grow">{known.total - 1} older version{known.total === 2 ? " is" : "s are"} kept in the piece's history. To export one, duplicate the piece and make that version current in the copy.</span>
+                  <a class="btn outline" href={`#/piece/${piece.id}/play/history`} title="Every change to this piece, newest first. A version opened from it can be made current."><History size={16} strokeWidth={1.5} />History</a>
+                </div>
+              {/if}
             {:else}
-              <p class="empty">{piece.current_version_id ? "…" : "This piece has not been read yet."}</p>
-            {/each}
+              <p class="empty">{!piece.current_version_id ? "This piece has not been read yet." : known ? "" : "…"}</p>
+            {/if}
             <div class="version foot">
               <span class="meta grow">Play it with other pieces, in order.</span>
               <select class="field other" aria-label={`Add ${piece.title} to a set list`} value=""

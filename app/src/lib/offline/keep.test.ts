@@ -32,7 +32,7 @@ function library(common: Record<string, unknown> = {}) {
     "/api/setlists": [{ id: "L", name: "Set", items: [{ piece_id: "p" }] }],
     "/api/setlists/L": { id: "L", name: "Set", items: [{ piece_id: "p" }] },
     "/api/pieces/p": { id: "p", title: "A", current_version_id: "v", scan_pages: 0 },
-    "/api/pieces/p/versions": [],
+    "/api/pieces/p/versions?limit=0": { versions: [], next: null, total: 1, current: null },
     "/api/viewer-settings": { common, setlists: { L: { restStyle: "signs" } }, pieces: {} },
   };
   const api = new Api("", () => "t", () => {}, async (path) => {
@@ -61,7 +61,7 @@ function big(n: number) {
     const m = /^\/api\/pieces\/(p\d+)$/.exec(path);
     if (m) return { ...pieces.find((p) => p.id === m[1]), scan_pages: 2 };
     if (path.includes("/annotations")) return { cursor: 0, added: [], removed: [] };
-    if (path.endsWith("/versions")) return [];
+    if (path.endsWith("/versions?limit=0")) return { versions: [], next: null, total: 1, current: null };
     return {};
   };
   let open = 0, most = 0;
