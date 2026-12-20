@@ -110,6 +110,14 @@ if (rest[0] === "--i2") {
       await page.waitForSelector("[data-kept-set]", { timeout: 30000 });
       await page.waitForTimeout(300);
       await shot("bring-kept");
+      if (rest[2]) {
+        // plain recordings, no instrument file: laid out by their names
+        await page.setInputFiles('[data-bring-in] input[webkitdirectory]', rest[2]);
+        await page.waitForSelector("[data-raw-rows]", { timeout: 15000 });
+        await shot("bring-raw");
+        await page.click('[data-bring-found] .btn.primary');
+        await page.waitForFunction(() => document.querySelectorAll("[data-kept-set]").length >= 2, null, { timeout: 30000 });
+      }
       await page.click('[data-bring-in] .close');
       await page.waitForTimeout(500);
       const key = await page.evaluate(() => [...document.querySelectorAll("[data-instrument]")].map((b) => b.getAttribute("data-instrument")).find((k) => k.startsWith("imp:")));

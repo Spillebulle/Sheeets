@@ -78,7 +78,7 @@ export type ImportedInstrument = {
   program?: [bank: number, program: number];
 };
 
-export type Format = "sfz" | "sf2" | "sf3" | "dspreset";
+export type Format = "sfz" | "sf2" | "sf3" | "dspreset" | "samples";
 
 /** What a parser makes of a set. */
 export type Parsed = {
