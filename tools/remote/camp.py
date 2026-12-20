@@ -54,12 +54,30 @@ COPISTERIA_LOGGED = """#!/bin/sh
 # Copisteria, with each call written down: a run whose engine readings all
 # came from the cache made none, and one that made some says on what device.
 echo "$(date +%s) ${COPISTERIA_DEVICE:-cpu} $*" >> "${CAMP_CALLS:-/camp/logs/copisteria-calls.log}"
+unset OMP_THREAD_LIMIT     # set to 1 for tesseract's sake, not for torch on a processor
 exec copisteria "$@"
 """
 
 
 def say(msg: str) -> None:
     print(msg, flush=True)
+
+
+# Where each group of pieces is read.  Their engine readings are all in the
+# cache (read on the PC's RTX 3080), except the server set's, which needs
+# Copisteria afresh and so goes to the card.  A tag's runs, scores and meta
+# live on the host that read the group; compare runs there.
+HOME = {"drawn": "pancake", "scans": "pancake", "rclean": "pancake", "owner": "fridge", "rscan": "fridge",
+        "server": "fridge", "server-scans": "fridge"}
+PARALLEL = {"fridge": 4, "pancake": 12}
+
+
+def split_by_host(groups: str, forced: str = "") -> dict[str, list[str]]:
+    from camp_server import groups_of
+    out: dict[str, list[str]] = {}
+    for g in groups_of(groups):
+        out.setdefault(forced or HOME[g], []).append(g)
+    return out
 
 
 # ------------------------------------------------------------------ setup
@@ -282,6 +300,7 @@ def npm(worktree: Path, test: bool, host: str = "fridge") -> str:
 # ------------------------------------------------------------------ main
 
 def main(argv=None) -> int:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--host", default="")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -341,7 +360,6 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
 
     host = a.host or ("pancake" if a.cmd == "test" else "fridge")
-    par = {"fridge": 4, "pancake": 12}
     if a.cmd == "setup":
         for h in (["fridge", "pancake"] if host == "both" or not a.host else [host]):
             setup(h, a.renew)
@@ -349,29 +367,38 @@ def main(argv=None) -> int:
         push(Path(a.worktree).resolve(), ["fridge", "pancake"] if a.host in ("", "both") else [a.host])
     elif a.cmd == "test":
         rest = a.rest[1:] if a.rest[:1] == ["--"] else a.rest
+        if "--wait" in rest and "--" not in a.rest:
+            rest.remove("--wait")
+            a.wait = True
         job = start(host, f"test-{a.snap}", ["test", "--snap", a.snap, "-n", str(a.n), *rest])
         if a.wait:
             return wait(host, job)
-    elif a.cmd == "read":
-        argv2 = ["read", "--snap", a.snap, "--tag", a.tag, "--groups", a.groups, "--parallel",
-                 str(a.parallel or par[host]), "--jobs", str(a.jobs)]
-        argv2 += (["--only", a.only] if a.only else []) + (["--score"] if a.score else []) \
-            + (["--again"] if a.again else [])
-        job = start(host, f"read-{a.tag}", argv2)
+    elif a.cmd in ("read", "score"):
+        jobs = []
+        for h, gs in split_by_host(a.groups, a.host).items():
+            if a.cmd == "read":
+                argv2 = ["read", "--snap", a.snap, "--tag", a.tag, "--groups", ",".join(gs), "--parallel",
+                         str(a.parallel or PARALLEL[h]), "--jobs", str(a.jobs)]
+                argv2 += (["--only", a.only] if a.only else []) + (["--score"] if a.score else []) \
+                    + (["--again"] if a.again else [])
+            else:
+                argv2 = ["score", "--tag", a.tag, "--groups", ",".join(gs), "--parallel",
+                         str(a.parallel or 2 * PARALLEL[h]), *(["--only", a.only] if a.only else [])]
+            jobs.append((h, start(h, f"{a.cmd}-{a.tag}", argv2)))
         if a.wait:
-            return wait(host, job)
-    elif a.cmd == "score":
-        job = start(host, f"score-{a.tag}", ["score", "--tag", a.tag, "--groups", a.groups, "--parallel",
-                                             str(a.parallel or (2 * par[host])), *(["--only", a.only] if a.only else [])])
-        if a.wait:
-            return wait(host, job)
+            return max(wait(h, j) for h, j in jobs)
     elif a.cmd in ("compare", "status"):
-        argv2 = ["compare", a.before, a.after, "--groups", a.groups, "--list", str(a.list)] \
-            if a.cmd == "compare" else ["status", *([a.tag] if a.tag else [])]
-        with Docker(host, timeout=None) as d:
-            code, out = d.exec(NAME, [SERVER_PY, "/camp/bin/camp_server.py", *argv2])
-        print(out)
-        return code or 0
+        hosts = split_by_host(a.groups, a.host) if a.cmd == "compare" else \
+            {h: [] for h in ([a.host] if a.host else ["pancake", "fridge"])}
+        worst = 0
+        for h, gs in hosts.items():
+            argv2 = ["compare", a.before, a.after, "--groups", ",".join(gs), "--list", str(a.list)] \
+                if a.cmd == "compare" else ["status", *([a.tag] if a.tag else [])]
+            with Docker(h, timeout=None) as d:
+                code, out = d.exec(NAME, [SERVER_PY, "/camp/bin/camp_server.py", *argv2])
+            print(f"## {h}\n{out}")
+            worst = max(worst, code or 0)
+        return worst
     elif a.cmd == "jobs":
         with Docker(host) as d:
             print(d.exec(NAME, ["sh", "-c", "cd /camp/jobs && for f in $(ls -t *.log | head -30); do "

@@ -120,7 +120,8 @@ def cmd_read(a) -> int:
     meta_update(a.tag, snap=a.snap, host=os.environ.get("CAMP_HOST", socket.gethostname()), device=device(),
                 image=os.environ.get("CAMP_IMAGE", ""), parallel=a.parallel, jobs=a.jobs)
     env = dict(os.environ, SHEEETS_CAMPAIGN=str(run / "campaign"), SHEEETS_SCRATCH_TMP=f"/camp/tmp/{a.tag}",
-               CAMP_CALLS=str(run / "copisteria-calls.log"))
+               # tesseract takes every core per call otherwise: load 45 on fridge's 6 with 4 pieces
+               OMP_THREAD_LIMIT=os.environ.get("OMP_THREAD_LIMIT", "1"))
     Path(f"/camp/tmp/{a.tag}").mkdir(parents=True, exist_ok=True)
     for g in groups_of(a.groups):
         set_name, classes, _, _ = GROUPS[g]
@@ -140,14 +141,14 @@ def cmd_read(a) -> int:
             cmd += ["--only", a.only]
         if a.again:
             cmd += ["--again"]
-        code = subprocess.call(cmd, env=env)
+        calls = run / f"copisteria-calls-{g}.log"
+        code = subprocess.call(cmd, env=dict(env, CAMP_CALLS=str(calls)))
+        n = len(calls.read_text().splitlines()) if calls.exists() else 0
         meta_update(a.tag, **{f"read_{g}": {"seconds": round(time.time() - t), "pieces": len(pieces),
-                                            "exit": code, "only": a.only}})
-        log(f"{g}: read in {time.time() - t:.0f} s, exit {code}")
-    calls = run / "copisteria-calls.log"
-    n = len(calls.read_text().splitlines()) if calls.exists() else 0
-    meta_update(a.tag, copisteria_calls=n)
-    log(f"Copisteria was run {n} time(s) (0: every engine reading came from the cache)")
+                                            "exit": code, "only": a.only, "device": device(),
+                                            "host": os.environ.get("CAMP_HOST", ""), "copisteria_calls": n}})
+        log(f"{g}: read in {time.time() - t:.0f} s, exit {code}; Copisteria run {n} time(s) on {device()} "
+            f"(0: every engine reading came from the cache, which was read on the PC's RTX 3080)")
     if a.score:
         return cmd_score(a)
     return 0
@@ -236,13 +237,17 @@ def cmd_compare(a) -> int:
         if not before.exists() or not after.exists():
             continue
         mb, ma = (json.loads((CAMP / "runs" / t / "meta.json").read_text()) for t in (a.before, a.after))
-        print(f"===== {g}: {a.before} ({mb.get('snap')}, {mb.get('device')}) -> {a.after} "
-              f"({ma.get('snap')}, {ma.get('device')})", flush=True)
-        if mb.get("device") != ma.get("device") and (mb.get("copisteria_calls") or ma.get("copisteria_calls")):
-            print(f"!!!!! NOT COMPARABLE: Copisteria read on {mb.get('device')} in one and {ma.get('device')} in "
-                  f"the other ({mb.get('copisteria_calls')} / {ma.get('copisteria_calls')} calls)")
+        rb_, ra_ = mb.get(f"read_{g}") or {}, ma.get(f"read_{g}") or {}
+        print(f"===== {g}: {a.before} ({mb.get('snap')}, {rb_.get('copisteria_calls')} fresh Copisteria calls on "
+              f"{rb_.get('device')}) -> {a.after} ({ma.get('snap')}, {ra_.get('copisteria_calls')} on "
+              f"{ra_.get('device')})", flush=True)
+        if rb_.get("device") != ra_.get("device") and (rb_.get("copisteria_calls") or ra_.get("copisteria_calls")):
+            print("!!!!! NOT COMPARABLE: fresh Copisteria readings on different devices; read both on one host")
             worst = 2
             continue
+        if ra_.get("copisteria_calls") and not rb_.get("copisteria_calls"):
+            print("!!!!! note: the after-reading ran Copisteria afresh where the before-reading used the cache "
+                  "(read on the PC's RTX 3080): a GPU-vs-GPU difference of a few notes may be in these figures")
         rb, ra = json.loads(before.read_text()), json.loads(after.read_text())
         ids = {r["id"] for r in ra} & {r["id"] for r in rb}
         rb, ra = [r for r in rb if r["id"] in ids], [r for r in ra if r["id"] in ids]
