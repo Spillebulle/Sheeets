@@ -1,8 +1,11 @@
-// The one M32 this app drives, for the whole app: Settings connects it, the
-// instruments and the editor listen to it (`onAction`) and tell it what is on
-// (`m32State`, `m32Show`). Nothing is opened until a person asks once; after
-// that, in a browser that allowed it, the keyboard is opened by itself on
-// load and when it is plugged in.
+// The one M32 this app drives, for the whole app: the instruments and the
+// editor listen to it (`onAction`) and tell it what is on (`m32State`,
+// `m32Show`). It connects by itself wherever nothing has to be asked: in the
+// desktop app always (its own HID commands need no chooser), in Chrome and
+// Edge once the page was allowed the keyboard (one chooser, from Settings or
+// Instruments). Settings' Disconnect turns that off until Connect. The owner
+// tried 0.8.0 without pressing Connect and saw no light and no screen: so
+// connected and the screen used are what a keyboard gets without being asked.
 //
 // What each button does is the M32 profile's (`controllers.ts`, `M32_CONTROLS`)
 // with what was learnt laid over it (Instruments, MIDI: "Learn", then press the
@@ -19,7 +22,9 @@ import { M32 } from "./m32";
 
 const android = typeof navigator !== "undefined" && /Android/.test(navigator.userAgent);
 const KEY = "sheeets.m32.on", SCREEN_KEY = "sheeets.m32.screen";
-const stored = (k: string) => { try { return localStorage.getItem(k) === "1"; } catch { return false; } };
+const kept = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
+/** On unless turned off ("0"): never set is on. */
+const stored = (k: string) => kept(k) !== "0";
 const store = (k: string, on: boolean) => { try { localStorage.setItem(k, on ? "1" : "0"); } catch { /* private window */ } };
 
 /** The lowest key's note with the octave buttons not pressed (F3). */
@@ -88,12 +93,20 @@ export function resetM32() {
 }
 export { hidLabel };
 
+let opening: Promise<boolean> | null = null;
 /** Open the keyboard. `ask`: may show the browser's chooser (from a press only). */
-export async function connectM32(ask = false): Promise<boolean> {
+export function connectM32(ask = false): Promise<boolean> {
+  if (driver) return Promise.resolve(true);
+  if (opening && !ask) return opening;
+  const p = open(ask).finally(() => { if (opening === p) opening = null; });
+  return (opening = p);
+}
+
+async function open(ask: boolean): Promise<boolean> {
   if (driver) return true;
   m32.problem = "";
   const link = await openM32(m32.way, ask);
-  if (!link) { if (ask) m32.problem = "The keyboard was not found, or not allowed."; return false; }
+  if (!link) { if (ask) m32.problem = "The keyboard was not found, or not allowed."; else watchForIt(); return false; }
   const d = new M32Driver(link, {
     screen: m32.screen,
     controls: m32Controls(),
@@ -103,7 +116,7 @@ export async function connectM32(ask = false): Promise<boolean> {
       if (e.kind === "octave") { m32.octave = Math.round((e.lowest - LOWEST) / 12); m32State({ octave: m32.octave }); }
     },
   });
-  link.gone(() => { if (driver === d) { driver = null; m32.connected = false; } });
+  link.gone(() => { if (driver === d) { driver = null; m32.connected = false; watchForIt(); } });
   driver = d;
   await d.start();
   d.setState(state);
@@ -130,11 +143,28 @@ export function m32State(s: HidState) { state = { ...state, ...s }; driver?.setS
 /** What the keyboard's screen says (when it is used): see `screen.ts` `Screen`. */
 export function m32Show(s: Screen) { shown = s; driver?.show(s); }
 
-/** Whether a page should listen: the keyboard was connected on this device before. */
-export const m32Wanted = (): boolean => stored(KEY);
+/** Whether a page should listen: the keyboard may connect by itself here (`m32Auto`). */
+export const m32Wanted = (): boolean => m32Auto(m32.way, kept(KEY));
 
-// On load, and on being plugged in: open it again where it was on before.
-if (typeof window !== "undefined" && stored(KEY) && m32.way !== "none") {
+/** Whether to open the keyboard without being asked: in the desktop app unless
+ *  Disconnect was pressed; in a browser once it was allowed and not turned off. */
+export function m32Auto(way: Where, on: string | null): boolean {
+  if (way === "none" || on === "0") return false;
+  return way === "desktop" || on === "1" || way === "browser";
+}
+
+// Plugged in later: a browser says so; the desktop app looks every few seconds
+// while it is wanted and not there.
+let looking: ReturnType<typeof setInterval> | undefined;
+function watchForIt() {
+  if (m32.way !== "desktop" || looking || !m32Auto(m32.way, kept(KEY))) return;
+  looking = setInterval(() => {
+    if (driver || !m32Auto(m32.way, kept(KEY))) { clearInterval(looking); looking = undefined; return; }
+    void connectM32();
+  }, 4000);
+}
+
+if (typeof window !== "undefined" && m32Auto(m32.way, kept(KEY))) {
   void connectM32();
-  if (m32.way === "browser") webHidPlugged(M32, () => void connectM32());
+  if (m32.way === "browser") webHidPlugged(M32, () => { if (m32Auto(m32.way, kept(KEY))) void connectM32(); });
 }

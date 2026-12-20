@@ -20,7 +20,7 @@
   import { flushSync, tick, untrack } from "svelte";
   import { AFTER_PRESS, inSlices } from "../../lib/quiet";
   import { ChevronLeft, ChevronRight, ClipboardPaste, Copy, KeyboardMusic, MousePointer2, PanelRight, Music2, Redo2, Scissors, Trash2, Undo2, ZoomIn, ZoomOut } from "@lucide/svelte";
-  import { desk } from "../../lib/client.svelte";
+  import { desk, shell } from "../../lib/client.svelte";
   import { clipNow, keepClip, type Passage } from "../../lib/clip";
   import { stemOf, type Drawn, type Held } from "../../lib/drawn";
   import { besideBar, isHeld, signName, stepped, type Beside } from "../../lib/beside";
@@ -738,8 +738,8 @@
   // ------------------------------------------ a keyboard's own buttons (M32)
 
   // The M32's transport, Undo, Quantize, Metro, Loop and 4-D encoder over USB
-  // (`lib/hid`, connected in Settings): loaded only where it was connected on
-  // this device before, so Edit opens as fast without one.  Its lights say
+  // (`lib/hid`): loaded only where it was connected on this device before or
+  // the desktop app may open it by itself, so Edit opens as fast without one.  Its lights say
   // what is on, its screen where the editor is and what was pressed.
   let strip: ReturnType<typeof RecordStrip> | undefined = $state();
   let listening = $state(false);
@@ -749,7 +749,8 @@
   $effect(() => {
     if (!active) return;
     let wanted = false;
-    try { wanted = localStorage.getItem("sheeets.m32.on") === "1"; } catch { /* private window */ }
+    // the desktop app opens it by itself unless Disconnect was pressed; a browser once it was allowed
+    try { const on = localStorage.getItem("sheeets.m32.on"); wanted = on === "1" || (on !== "0" && shell && !/Android/.test(navigator.userAgent)); } catch { /* private window */ }
     if (!wanted) return;
     let off = () => {}, gone = false;
     import("../../lib/hid/live.svelte").then((h) => { if (gone) return; hid = h; off = h.onAction(fromButton); });

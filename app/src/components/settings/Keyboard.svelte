@@ -6,8 +6,8 @@
   import { connectM32, disconnectM32, m32, setM32Screen } from "../../lib/hid/live.svelte";
 
   const where = $derived(
-    m32.way === "browser" ? "Chrome and Edge ask once which keyboard this page may use."
-    : m32.way === "desktop" ? "The app opens it by itself."
+    m32.way === "browser" ? "Chrome and Edge ask once which keyboard this page may use; after that it connects by itself."
+    : m32.way === "desktop" ? "The app connects to it by itself whenever it is plugged in; Disconnect stops that until Connect."
     : "This browser or device cannot reach a keyboard's own buttons: use Chrome or Edge, or the desktop app.");
 </script>
 
@@ -28,7 +28,7 @@
   <div class="setting">
     <div class="grow">
       <div class="title" id="m32-screen">Use the keyboard's screen</div>
-      <div class="hint">Shows the instrument in Instruments, the bar in Edit, and what a button just did. Off: the keyboard shows its own MIDI screen.</div>
+      <div class="hint">Shows the instrument in Instruments, the bar in Edit, and what a button just did. On unless turned off; off, the keyboard shows its own MIDI screen.</div>
     </div>
     <Toggle on={m32.screen} labelledby="m32-screen" onchange={setM32Screen} />
   </div>

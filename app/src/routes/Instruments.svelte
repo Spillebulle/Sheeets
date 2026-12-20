@@ -27,7 +27,7 @@
   import { loadPlaying, median, savePlaying, stepped, tapped } from "../lib/playing";
   import { Metronome } from "../lib/recorder";
   import { sharedContext } from "../lib/audio";
-  import { forgetM32, learnM32, m32, m32Controls, m32Show, m32State, onAction, resetM32 } from "../lib/hid/live.svelte";
+  import { connectM32, forgetM32, learnM32, m32, m32Controls, m32Show, m32State, onAction, resetM32 } from "../lib/hid/live.svelte";
   import type { HidAction } from "../lib/hid/driver";
   import type { Screen } from "../lib/hid/screen";
   import { shown, typed, TYPING_DO } from "../lib/playkeys";
@@ -560,7 +560,9 @@
           <div class="dhead"><KeyboardMusic size={18} strokeWidth={1.5} /><strong>Komplete Kontrol M32 buttons</strong>
             {#if m32.connected}<span class="badge good">Connected</span>{/if}</div>
           {#if !m32.connected}
-            <p class="hint">The M32's buttons, 4-D encoder, lights and screen reach the app over USB, with no Native Instruments software. Connect it in <a href="#/settings">Settings</a>, under Keyboard{m32.way === "none" ? ", in Chrome, Edge or the desktop app" : ""}.</p>
+            <p class="hint">The M32's buttons, 4-D encoder, lights and screen reach the app over USB, with no Native Instruments software.{m32.way === "none" ? " Chrome, Edge and the desktop app can reach them; this browser cannot." : m32.way === "desktop" ? " The app connects to them by itself whenever the keyboard is plugged in." : " The browser asks once which keyboard to use; after that they connect by themselves."}</p>
+            {#if m32.way !== "none"}<div><button class="btn primary" type="button" onclick={() => connectM32(true)} data-m32-connect>Connect the buttons and screen</button></div>{/if}
+            {#if m32.problem}<p class="error">{m32.problem}</p>{/if}
           {:else}
             <p class="hint">What each button does, here and in Edit. Press Learn, then the button; any button can be given any of these, the spare ones (Scale, Arp, Ideas, Browser, Plug-in, Track) too. A button that does nothing stays dark.</p>
             <div class="controls">
