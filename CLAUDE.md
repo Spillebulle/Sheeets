@@ -10,6 +10,53 @@ threshold in the code has a measurement behind it there, and most of them exist
 because something plausible was wrong. Read `NOTES.md` before changing a number
 in `detect/`, `crop.py` or `reflow.py`.
 
+## Production: the owner's daily driver — from 2026-12-19, read this first
+
+The owner said on 2026-12-19: "I have started using Sheeets as my daily
+driver now for notes, so be really careful." `https://sheeets.blarrowtv.com`
+(stacks 60 and 61) is no longer a test server. What that means:
+
+- **Protected pieces.** A piece whose title contains "Horror show" or
+  "Mnemosyne phrases" is never edited, rescanned, re-versioned, marked or
+  deleted, not even for a test. Reading it (GET) is fine. Seven such pieces on
+  2026-12-19.
+- **No testing on live pieces.** Every other piece may be read and
+  duplicated for measuring, but tests run on a duplicate, a throwaway stack on
+  a port of its own, or a local server (`sheeets-shots`), never on the live
+  data. At most one queued job per worker; the owner's uploads go first.
+- **Only the lead deploys**, with `tools/release.py`, and only while
+  `/api/health` says `"running": 0`. Watchtower pulls nothing here: the
+  images are built on the servers.
+- **What a deploy does now**, besides build, smoke test and live check: it
+  opens the library and a sample (every protected piece and the three newest
+  others: piece, markings, scan page 1, version, page 1 drawn — GETs only),
+  tags the running images `sheeets:previous` and `sheeets:gpu-previous`,
+  snapshots the database inside the running server
+  (`/data/snapshots/release-<time>-<old>-to-<new>.db`, SQLite's backup
+  routine, integrity checked), starts the new image's server on a copy of
+  that snapshot in a throwaway container with the live volume read-only and
+  refuses if a table or column went or a table lost rows, and after the deploy
+  opens the same pieces and fails if any piece is gone, a check that answered
+  before no longer does, or markings went with no change recorded.
+- **Rollback:** `python tools/release.py --rollback` puts `sheeets:previous`
+  (and `sheeets:gpu-previous`) back and redeploys, after its own snapshot; the
+  replaced image stays as `sheeets:rolled-back`. The database is not touched:
+  the schema only ever grows (`tests/test_snapshot.py` holds every migration
+  to an added column with a default, no drop or rename, and no new column on a
+  table written by position), so the older server runs on it. Putting a
+  snapshot back loses everything the owner did since it was taken: only with
+  the owner's OK, stack stopped, the snapshot copied over `sheeets.db`, its
+  `-wal` and `-shm` removed.
+- **Backup.** The server writes a consistent snapshot every six hours
+  (`SHEEETS_SNAPSHOT_HOURS`, eight kept) into `/data/snapshots`. Duplicati on
+  pancake backs up all of `/var/lib/docker/volumes` (the volume
+  `sheeets_sheeets-data` with it) to Google Drive every night at 01:00 Oslo
+  time, encrypted, kept daily for a week, weekly for four weeks, monthly for a
+  year; 42,990 files of Sheeets' volume in the backup of 2026-12-19 (10.2 GB of
+  blobs, a 25 MB database). No restore has ever been recorded in its log.
+  `NOTES.md`, "The daily driver: backups and safe releases", has the details
+  and what is still open.
+
 ## Where this is going — decided 2026-11-10, read this first
 
 The owner restated the goal on 2026-11-10, and it is **not** the one the
@@ -1639,6 +1686,7 @@ python -m pytest -n 12                               # 2,122 tests in about a mi
 
 python tools/release.py --tag sheeets:fasttest       # image built and smoke-tested on pancake, nothing deployed
 python tools/release.py --beta 0.6.3-beta.N          # web, image, smoke, deploy, live check, beta APK, upload
+python tools/release.py --rollback                   # the images the last release replaced, back (database untouched)
 
 sheeets engines                                      # what is installed here
 sheeets inspect score.pdf --pages 3 --overlay out/   # which staff is which

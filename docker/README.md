@@ -130,3 +130,18 @@ on the CPU so that the benchmarks' cached readings stay comparable.
 
 `/data` (volume `sheeets-data`) holds `sheeets.db` and `blobs/`. Back it up;
 everything else can be rebuilt. `/work` is scratch for the worker.
+
+Back up the whole volume, not only the database file: a SQLite file copied
+while the server writes it can come back torn. So `sheeets serve` writes a
+consistent copy (SQLite's backup routine, integrity checked) into
+`/data/snapshots/auto-<time>.db` at start and every
+`SHEEETS_SNAPSHOT_HOURS` hours (6 by default, 0 for none; the newest eight
+are kept), and `tools/release.py` writes `release-<time>-<old>-to-<new>.db`
+before it deploys (ten kept). A blob is written whole under a temporary name
+and renamed, so copying `blobs/` at any moment is safe.
+
+To put a snapshot back: stop the stack, copy the snapshot over
+`/data/sheeets.db`, delete `sheeets.db-wal` and `sheeets.db-shm`, start it.
+Everything done since the snapshot is lost. Blobs added since stay, unused.
+A piece deleted since comes back without its files (a delete removes them at
+once): take those from the nightly backup of the volume.

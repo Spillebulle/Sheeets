@@ -19237,3 +19237,93 @@ bars against the bars before as held, so a sign the editor had written out
 (bars 304-307, notes in them) over bars held empty under the sign before was
 said in words. It now holds them against what those bars play
 (`sounding.copied`). LAYOUT 25.
+
+## The daily driver: backups and safe releases (2026-12-19/20)
+
+The owner made the server their daily driver on 2026-12-19. What was found
+about its data, what changed, and what is still open.
+
+**The backup, read on pancake (Duplicati's own databases, read-only).** One
+job, "lin-pancake-01-docker-volumes": source `/var/lib/docker/volumes/`, no
+filters, to Google Drive, AES-encrypted, daily at 00:00 UTC (01:00 Oslo),
+retention `1W:1D,4W:1W,12M:1M`. 762 runs since 2025-12-04; the runs of
+2026-12-10 to 12-19 took 25 to 122 minutes each. The fileset of 2026-12-19
+holds 42,990 files of `sheeets_sheeets-data` (sheeets.db 25.3 MB, 42,728 blobs,
+10.2 GB). The last error the job recorded was a 403 from Google on
+2026-12-16, and that night's fileset is there. **No restore has been
+recorded**: all 762 operations in its log are backups. The job takes no
+snapshot of the file system, so `sheeets.db` was copied as a plain file while
+the server could write it; on 2026-12-19 there was no `-wal` file in the
+backup, so the copy was whatever the main file held at that moment.
+Fridge's Duplicati backs up fridge's volumes; Sheeets keeps nothing there
+but the GPU worker's scratch.
+
+**What changed.**
+
+- `sheeets serve` writes `/data/snapshots/auto-<time>.db` at start and every
+  6 hours (`SHEEETS_SNAPSHOT_HOURS`; eight kept) with SQLite's backup
+  routine, integrity-checked, renamed into place when whole, in its own
+  journal mode so no `-wal`/`-shm` lies beside it. So the nightly backup always
+  holds a consistent database at most six hours old, whatever happened to the
+  live file's copy. On a copy of the live data on pancake (24.1 MB): 7.0, 7.8
+  and 9.9 s a snapshot; the library (`GET /api/pieces`) answered in 230-1,020
+  ms during them against 300-1,170 ms with nothing running, so a snapshot
+  does not hold requests up.
+- `tools/release.py`, before it deploys: opens the library and a sample of
+  pieces (all seven protected ones and the three newest others; piece,
+  markings, scan page 1, version, and page 1 drawn for the others — GETs
+  only), tags the running images `sheeets:previous` and
+  `sheeets:gpu-previous` (not on a second run for the same version), takes
+  `release-<time>-<old>-to-<new>.db` inside the running server (the source of
+  `snapshot.py` run with `python -c`, so an older image can run it; no
+  snapshot, no deploy), and starts the new image's server on a copy of that
+  snapshot in a throwaway container with the volume mounted read-only
+  (`snapshot.rehearse`): a table or column gone, a table with fewer rows or
+  an integrity fault refuses the release, and what it adds is printed. After
+  the deploy it opens the same pieces and fails if a piece is gone, a check
+  that answered 200 before does not, or markings changed with the cursor
+  unchanged. `--rollback` tags `sheeets:previous` back as `sheeets:latest`
+  (the replaced image kept as `sheeets:rolled-back`), redeploys, and checks
+  the same way; the database is left as it is.
+- Tests (`tests/test_snapshot.py`) hold the schema to growing only: every
+  migration a column with a default, no `DROP`/`RENAME`, every `CREATE`
+  `IF NOT EXISTS`, and no migrated column on a table written by position
+  (`INSERT INTO versions VALUES (?,...)`), because that is what would stop the
+  previous image storing a reading after a rollback. The schema code had
+  nothing that could lose data on upgrade: `executescript` of `IF NOT EXISTS`
+  statements, `ADD COLUMN` with defaults, and two one-off fills that only
+  set a new column.
+
+**How it was tested, without touching the live stacks.** A throwaway stack
+(Portainer stack 62, `sheeets-ddtest`, port 59745, its own volume) was
+seeded with a copy of the live database and the files of the ten sampled
+pieces (251 MB, 25 s; the live volume mounted read-only), run on the live
+0.7.16 image, and released to a build of this branch marked 0.7.16.dev1 with
+`release.py --target ... --no-build`: 143 s, every step passed, 169 pieces
+before and after, 10 of 10 sampled pieces opened whole (7 protected), 212
+markings before and after, rehearsal 1.2 s with the schema unchanged. Then
+`--rollback`: 45 s, back on 0.7.16, the same 169 / 10 / 212. The stack, its
+volume and its image tags were removed afterwards. On the real server the
+"before" step should be shorter: there the drawn pages are cached, and the
+copy had none (46 s, mostly drawing three pieces' first pages).
+
+**Still open, for the owner.**
+
+1. **Test a restore.** Nothing says the Google Drive backup can be read
+   back. Restore `sheeets_sheeets-data` from the newest version into a
+   folder (not over the volume), open `snapshots/auto-*.db` with
+   `PRAGMA integrity_check`, count pieces, and check a few blob hashes.
+   Then once a quarter.
+2. **The backup's keys.** A restore after losing pancake needs the
+   Duplicati passphrase and the Google Drive sign-in, which today live in
+   Duplicati's own configuration on pancake (also in the backed-up volumes,
+   but encrypted by the same passphrase). Keep the passphrase and an export
+   of the job somewhere off pancake.
+3. **How much may be lost.** At most 24 hours of work today (a day between
+   backups); six-hourly snapshots only help while pancake's disk survives.
+   If that is too much, a second Duplicati job for `sheeets_sheeets-data`
+   alone, every few hours (about 10 GB at first, small after), would close it.
+4. **Deleting a piece removes its files at once** (`DELETE /api/pieces/<id>`,
+   `Store.forget_unused`). A wrong delete is recoverable only from the
+   nightly backup, by hand. A bin (deleted pieces kept for 30 days) would
+   make it one click; not built.
