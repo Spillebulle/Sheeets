@@ -84,6 +84,8 @@ const INSTEAD: Record<string, string> = {
   windgong: "gong", tunedgong: "gong", thunder: "gong", slit: "wood", block: "wood", stone: "wood", eggshaker: "shaker", rainstick: "shaker", windmachine: "shaker",
   windchimes: "triangle", slidewhistle: "triangle", fingersnap: "cross", stomp: "kick", thigh: "clap", soloclap: "clap", handchimes: "bell", balafon: "mallet", steelpan: "bell",
   kalimba: "pluck", glasses: "wind", kitlow: "floor", kithigh: "hightom", flexatone: "triangle", whistle: "triangle", siren: "triangle", frameshut: "cross", piccolosnare: "snare", turtle: "wood", congalow: "tom", congashut: "cross", timbalehigh: "hightom", timbalelow: "midtom", cajon: "kick",
+  celesta: "bell", harpsichord: "pluck", violas: "string", violinspizz: "pluck", violaspizz: "pluck", cellospizz: "pluck", contrabasspizz: "pluck", piccolo: "wind",
+  kitbuzz: "snare", bassrub: "gong", guitar: "pluck", accordion: "organ", tubularglockenspiel: "bell",
 };
 
 /** The sounds made here and not recorded. */

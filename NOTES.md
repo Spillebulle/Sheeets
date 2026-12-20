@@ -19651,3 +19651,99 @@ after.
 Not yet known: the tablet (Android WebView, which grants plain Web MIDI; IndexedDB and the lazy fetch
 should work there, unmeasured), a library of several gigabytes sent over the owner's own line, and
 how a bought library's own SFZ uses the opcodes listed above as not read.
+
+## More recordings, from the libraries already used (2026-12-20)
+
+The owner asked for every sound and variant there is, "bowed glockenspiel, that
+kind of thing", and whether all of the sources already used had been taken.
+They had not. Counted from each pinned repository's tree and the Iowa pages:
+of about 26,000 files, 1,450 were taken. Most of the rest is the same strokes
+from other microphones or second kits; what was missing for a printed part was
+a pipe organ (played by a synthesiser), a harpsichord (played as a piano), a
+celesta (played as a glockenspiel), violas (played as violins), every string
+pizzicato and tremolo, muted brass, rolls on marimba and xylophone (struck
+thirteen times a second), and a few percussion techniques.
+
+Added, 26 sounds and three widened, +12.1 MB (33.6 to 45.7 MB, 199 files; each
+is fetched only when a piece or the player asks for it):
+
+| sound | from | what it does |
+|---|---|---|
+| `marimba`, `xylophone` + rolls | Iowa 2012, 60 and 44 notes, every 3-4 half tones taken | a roll on them is a recorded roll |
+| `crotales` + pp layer | Iowa 2008 | two layers instead of one |
+| `glockenspielhard` | Iowa plastic mallets C5-E8 | "hard/plastic mallets"; the old glockenspiel has 7 notes, 7 half tones apart |
+| `marimbamedium` | Iowa cord mallets | "medium mallets" |
+| `windgongbow`, `brakebow`, `brakesoft`, `cowbellshut` | Iowa, VCSL | bow, yarn mallet, muted |
+| `bassrub`, `timpanisuperball` | VCSL bass drum "rub", Freesound CC0 (spt3125) | the new way `superball` |
+| `kitbuzz` | Virtuosity Drums | a buzz stroke; nothing asks for it yet (Instruments tab) |
+| `organ`, `harpsichord`, `celesta`, `piccolo`, `clarinetbass`, `saxophonealto`, `violas` | VCSL, A Sampled Celesta (CC0), VSCO 2 CE, Iowa | by the part's name |
+| `violinspizz` ... `contrabasstrem` (8) | VSCO 2 CE sections | the ways `pizz` and `trem`; tremolo strokes on a string note (`sounding._TREM`) |
+| `trumpetmute`, `hornmute` | VSCO 2 CE straight mute, horn mute | "con sord." and "stopped" (the way `shut`) |
+
+**An octave is counted per folder now.** Names are believed but for their
+octave, which `octave()` measures and the majority decides. With two libraries
+in one sound the majority was wrong for one of them: VCSL names its marimba and
+xylophone an octave below what Iowa names the same bar (VCSL +12, Iowa +0), and
+the two organs of VCSL disagree too (quiet NT5 +12, loud Rode +0; 20 of 42 heard
+otherwise when counted together, 1 after). Counted per layer instead, the
+tubular bells' two layers came out 12 apart (+24, +36), so it is per library
+and folder. Every pitch of every old sound is the same as before (all 26
+pitched sounds remade and compared clip by clip); the files were not replaced,
+because ffmpeg 7.1 on the server encodes other bytes.
+
+Not found anywhere usable (licence checked on each page): a bowed
+glockenspiel (bowed crotales still stand in), timpani glissando or muffled,
+waterphone, damped chimes, superball on a tam-tam, euphonium, cornet,
+flugelhorn, muted trombone, choir (`voice` is still made by the player),
+mandolin, harp harmonics. Rejected for their terms: Philharmonia ("must not be
+made available as is ... as a sampler instrument"), Sonatina (Sampling Plus,
+and parts of unknown origin), Virtual Playing Orchestra (repackages both).
+
+Nobody has listened to these. What to listen to first: `organ` (which octave
+each organ really is), `bassrub` (is VCSL's "rub" a superball or a hand),
+`windgongbow` (the recording is cut to 3.6 s where its level falls), the
+pizzicati (5 to 8 of 20-26 heard an octave off their name, kept by the
+majority), and `crotales` pp against ff.
+
+### The widest gaps filled, and the rest of the list (2026-12-20, later)
+
+A second round, from the same audit: notes from Iowa (and VCSL's second set of
+tubular bells) put between the notes a sound had, in the same layer, so that
+no note is pitched far. Where both have a pitch the first library's recording
+is kept (`each=1`); each folder still counts its own octave.
+
+| sound | notes before -> after | widest gap before -> after (half tones) | kB before -> after |
+|---|---|---|---|
+| glockenspiel | 7 -> 14 (now from E5) | 7 -> 4 | 585 -> 1,220 |
+| xylophone | 8 -> 15 | 7 -> 4 | 466 -> 539 |
+| marimba (yarn, cord, rubber into soft, medium, loud) | 10 -> 26 | 7 -> 4 | 1,207 -> 1,566 |
+| chimes (+ F5 from Tubular Bells 2) | C4-E5 -> C4-F5 | 2 | 1,102 -> 1,228 |
+| horn | 11 -> 20 | 14 -> 4 | 486 -> 1,331 |
+| trombone | 11 -> 20 | 7 -> 4 | 533 -> 1,284 |
+| bassoon | 13 -> 19 | 7 -> 4 | 392 -> 624 |
+| violins (Iowa arco above D6) | G3-D6 -> G3-E7 | 4 | 401 -> 506 |
+| saxophonealto (Iowa, one layer -> Weresax p and f) | 10 | 4 | 313 -> 631 |
+
+New: `guitar` (FreePats, CC0; guitar, mandolin, banjo, ukulele and lute were
+the harp), `accordion` (FreePats; was the organ), `saxophonebaritone`
+(Karoryfer Bear Sax, sustained loops p and f), `cellosolo` (Karoryfer Big Cat,
+p and f; "solo cello"), `chinastick` (Iowa 19" china with a stick, pp/mf/ff;
+"with sticks" on a china), `organrenaissance`, `glockenspielglissup` and
+`glockenspielglissdown` (VSCO; nothing asks for these three yet). 52.9 MB in
+all, 207 files (+7.2 MB on the first round, +19.3 MB on 33.6).
+
+Measured and left out: Iowa's violin pizzicato above D6 (the four notes
+measured an octave under their names, against arco's names heard right: not
+trusted), VCSL's tubular glockenspiel (16 of 27 notes heard other than named),
+FreePats timpani (21 files against VCSL's 84) and tubular bells (no better than
+the two VCSL sets), Karoryfer War Tuba (short notes only; the tuba plays held).
+The accordion is named an octave above what is heard (-12, all 17 agree) and
+the baritone sax an octave below (+12): listen to both.
+
+**The new ways' words and the reading** (`tools/stafftext.py`, LilyPond, clean,
+local GPU, 8c9172d against this branch, readings shared): seed 1 every text the
+same; seed 9 prints 12 of the new words ("con sord." 6, "arco" 3, "senza sord."
+2, "pizz." 1), all 12 written in both, every total the same. Seed 16,
+photocopies and Verovio were not run (no more reads on the PC). The scan words
+list grows 1,037 -> 1,045 (dampfer, pizzicati, sourdine(s), superball(s),
+tremolando, tremoli); "super ball" was taken out so that "super" is not one.
