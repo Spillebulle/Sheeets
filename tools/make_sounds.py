@@ -333,8 +333,10 @@ SOUNDS: dict[str, Is] = {
     "cowbellshut": Is(*[f"{VI}/Cowbells/Cowbell[12]_Muted_v{k}_*" for k in (2, 3)], each=2, long=0.4, loud=0.7),
     "kitbuzz": kit("snare", "buzz", [f"vl{k}" for k in (2, 5, 8, 11)], "snaremic", long=0.9, each=1, loud=0.9),
     "bassrub": Is(rolls=[f"{VM}/Bass Drum 2/bassdrum_rub{k}.*" for k in (2, 7, 12)], each=1, held=4.0, release=0.5, loud=0.8, thin=24000, swells=True),
-    "organ": Is(rolls=["V:Aerophones/Edge-blown Aerophones/Pipe Organ/Quiet/NT5_Man3Quiet_*_rr1.*",
-                       "V:Aerophones/Edge-blown Aerophones/Pipe Organ/Loud/Rode_Man3Open_*"], each=1, held=3.5, release=0.3, loud=0.65, pitch="note"),
+    # Two registrations of one organ, each a sound: as layers of one, how hard a
+    # key was pressed changed the stop (an organ has no touch, the owner, 0.8.0).
+    "organ": Is(rolls=["V:Aerophones/Edge-blown Aerophones/Pipe Organ/Loud/Rode_Man3Open_*"], each=1, held=3.5, release=0.3, loud=0.65, pitch="note"),
+    "organquiet": Is(rolls=["V:Aerophones/Edge-blown Aerophones/Pipe Organ/Quiet/NT5_Man3Quiet_*_rr1.*"], each=1, held=3.5, release=0.3, loud=0.65, pitch="note"),
     "harpsichord": Is("V:Chordophones/Zithers/Harpsichord, French/Sustains/Harpsi2_Normal_*_rr1_Main.*", each=1, long=3.0, release=0.15, loud=0.75, ring=1, thin=32000, pitch="note"),
     "violas": Is(rolls=[f"O:Strings/Viola Section/susvib/*_v{k}_1.*" for k in (1, 2)], held=3.5, release=0.25, loud=0.7, pitch="note"),
     "violinspizz": Is(*[f"O:Strings/Violin Section/Pizz/*_v{k}_rr1.*" for k in (1, 2)], each=1, long=1.2, release=0.15, loud=0.8, pitch="note"),

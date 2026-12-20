@@ -94,7 +94,7 @@ const NAMES: Record<string, [string, string]> = {
   trumpet: ["Trumpet", "Brass"], horn: ["Horn", "Brass"], trombone: ["Trombone", "Brass"], tuba: ["Tuba", "Brass"],
   flute: ["Flute", "Woodwind"], oboe: ["Oboe", "Woodwind"], clarinet: ["Clarinet", "Woodwind"], bassoon: ["Bassoon", "Woodwind"], saxophone: ["Saxophone", "Woodwind"],
   // The recordings added in 0.8.0 (`tools/make_sounds.py`)
-  organ: ["Organ", "Mallets and keyboards"], organrenaissance: ["Organ, Renaissance", "Mallets and keyboards"],
+  organ: ["Organ", "Mallets and keyboards"], organquiet: ["Organ, quiet stops", "Mallets and keyboards"], organrenaissance: ["Organ, Renaissance", "Mallets and keyboards"],
   harpsichord: ["Harpsichord", "Mallets and keyboards"], accordion: ["Accordion", "Mallets and keyboards"],
   glockenspielhard: ["Glockenspiel, hard mallets", "Mallets and keyboards"], marimbamedium: ["Marimba, medium mallets", "Mallets and keyboards"],
   glockenspielglissup: ["Glockenspiel, glissando up", "Mallets and keyboards"], glockenspielglissdown: ["Glockenspiel, glissando down", "Mallets and keyboards"],
