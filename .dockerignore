@@ -23,6 +23,7 @@ app/src/lib/*
 !app/src/lib/viewer.ts
 !app/src/lib/stamps.ts
 !app/src/lib/gmdrums.json
+!app/src/lib/spelling.json
 **/__pycache__/
 *.egg-info/
 .venv/
