@@ -19237,3 +19237,62 @@ bars against the bars before as held, so a sign the editor had written out
 (bars 304-307, notes in them) over bars held empty under the sign before was
 said in words. It now holds them against what those bars play
 (`sounding.copied`). LAYOUT 25.
+
+## A rest's count printed under the staff, or between two staves (2026-12-20)
+
+Items 2 and 3 of "Reading faults the owner found on their own parts". Two of
+the owner's scanned parts (one publisher) print every rest's count under the
+staff, and a third prints one count between the two staves of one player's
+system, for both. Neither was read: `rest_counts.count_over`,
+`barnum.multi_rests` and `ruled._count` looked only over the staff, and
+`rest_counts.found` refused any file that was not one part of one staff. On
+the owner's live readings none of those counts was written; nothing named a
+wrong staff, the bars were simply too few (missing-bars doubts of 1, 9 and
+3-7 bars a page).
+
+**What the page looks like.** The publisher hangs the digits from the bottom
+line: touching it, or with their top third inside the staff and the line
+through them (a scan's line is three rows solid and a fourth half there).
+The band under the staff, started a little under the line as the band over
+it is, then holds only the digits' lower part: a 2 was too wide for one digit
+(1.09 of its height, the limit 1.0), a 7 a narrow stem, and with the line in
+the crop every digit touched its edge and went white. So:
+
+- `barnum._clusters(under=True)` looks in the band under the staff, and where
+  a group starts at the band's top it is taken whole (`_hanging`): the ink
+  joined to it up to a space over the line, the line's rows left out except
+  where a stroke goes on through them, and only if the whole is no taller
+  than 3.2 spaces (a 2 of 2.8 spaces on a photocopy).
+- `barnum._hanging_crop` (for tesseract and the digit shapes): nothing over
+  the box, a staff line across its upper half made white except where a
+  stroke goes through it; the line is looked for across three times the
+  digits' width (a 7's top stroke fills the crop's width). `_framed` looks
+  for a frame under a number under the staff, away from it.
+- **Which side.** `barnum.count_beside`: each side's first deciding box
+  (a count, or digits that cannot be vouched for); where both sides have
+  one, the one nearer the staff decides, so digits that cannot be vouched
+  for close under the staff are not overruled by a number farther over it.
+- **Which staff.** `barnum.nearer_another`: ink clearly nearer (by half a
+  space) another of the page's staves than this one is that staff's. Within
+  half a space it is as near both and neither is denied it: one count
+  between two resting staves is read for both.
+- **Several parts.** `rest_counts._together`: a page of several parts, one
+  staff each (Copisteria reads one player's two staves as two parts). A bar
+  becomes many bars only where every part's staff holds only rest signs,
+  every part's bar is plain rest, and every staff read the same count; it is
+  written into every part (a MusicXML measure is the score's). Counts that
+  differ, or one read and one not, are a doubt naming each, and nothing is
+  written. A rest in one part while another plays is left alone.
+- **Drawn pages** (`ruled._count`): where nothing stands over the staff, one
+  clean number of known digits under it, taken from the whole drawing (a
+  number between two staves has its pen nearer the lower one), not clearly
+  nearer another staff. Anything less there is ignored: letting other
+  characters under the staff say "not known", as over it, made four bars of
+  plain rest on the owner's set unknown. On the drawn finding side (1,400
+  rest bars, 1,184 counted) and the owner's set (326) no count stands under
+  a staff, and every drawn bar's count is as before.
+- Doubt wording: the count stands "over or under" the bar.
+- `survey` (the retype and transcribe paths) passes the page's other staves,
+  so `reconcile` gets the same counts.
+
+**Measured** (cached readings, base 8c9172d against this, CPU):

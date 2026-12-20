@@ -522,7 +522,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
                            "resolved": "",
                            "suggestions": [f"a rest of {c} bars" for c in
                                            sorted({c for c in one["counts"] if c is not None})],
-                           "detail": f"every part rests here, and the counts read over each "
+                           "detail": f"every part rests here, and the counts read with each "
                                      f"part's rest, top to bottom, are {said}; the reading has "
                                      "one bar of rest, so every bar after this one may be "
                                      "numbered too low"})
