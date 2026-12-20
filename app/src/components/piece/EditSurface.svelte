@@ -53,7 +53,7 @@
   import RecordStrip, { type Place } from "../edit/Record.svelte";
   import { midi, type Message } from "../../lib/midi";
   import { detect, loadLearnt, roleOf } from "../../lib/controllers";
-  import { keyWrites, lengthAt, loadEntry, type Written } from "../../lib/entry";
+  import { KNOB_LENGTHS, keyWrites, lengthAt, loadEntry, type Written } from "../../lib/entry";
   import { Kept } from "../../lib/recorder";
   import type { HidAction } from "../../lib/hid/driver";
   import { beatOf, type Pitch } from "../../lib/take";
@@ -653,7 +653,8 @@
 
   function control(m: Message) {
     if (recording) return;
-    const name = midi.nameOf(m.port), role = roleOf(m, detect(name, midi.identities.get(m.port) ?? null), loadLearnt(name));
+    const name = midi.nameOf(m.port), profile = detect(name, midi.identities.get(m.port) ?? null), role = roleOf(m, profile, loadLearnt(name));
+    if (hid?.m32KnobTwice(profile, m)) return;   // the M32's knobs came over USB already
     if (role === "length") palette = { ...palette, type: lengthAt(m.b), dots: 0 };
     else if (role === "sustain" && m.b >= 64 && entry.pedalRest && write && full) queue(() => atCursor((b, staff, at) => put(b, staff, at, null)));
   }
@@ -765,7 +766,23 @@
     if (!recordOpen) { recordOpen = true; void readySound(); await tick(); }
     return strip;
   }
+  // The M32's knobs over USB (while its screen is drawn they do not come as
+  // MIDI): the one whose role is Note length steps through the lengths, from
+  // a level 0-127 kept here as a MIDI knob's would be.
+  let lengthLevel: number | null = null;
+  function fromKnob(a: HidAction) {
+    const h = hid;
+    if (!h || a.touch || recording) return;
+    const port = midi.ports.find((p) => p.kind === "input" && detect(p.name, midi.identities.get(p.id) ?? null).id === "ni-kk-m32");
+    if (h.m32Knob(a.knob!, 0, port?.name ?? h.M32_MIDI).role !== "length") return;
+    const at = KNOB_LENGTHS.indexOf(palette.type as (typeof KNOB_LENGTHS)[number]);
+    if (lengthLevel === null || lengthAt(lengthLevel) !== palette.type) lengthLevel = Math.round(((Math.max(0, at) + 0.5) * 128) / KNOB_LENGTHS.length);
+    lengthLevel = Math.max(0, Math.min(127, lengthLevel + (a.steps ?? 0)));
+    const type = lengthAt(lengthLevel);
+    if (type !== palette.type) { palette = { ...palette, type, dots: 0 }; said2(`Length ${type}`); }
+  }
   async function fromButton(a: HidAction) {
+    if (a.knob) { fromKnob(a); return; }
     if (!a.down || !a.role || !preview || question) return;
     switch (a.role) {
       case "play": run({ do: "play" }); return;

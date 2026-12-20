@@ -9,7 +9,7 @@ import type { Role } from "../controllers";
 import type { HidLink } from "./link";
 import {
   type Button, type M32Event, type Reading, changes, HOST_SCREEN, INPUT_REPORT, LIGHT_BRIGHT, LIGHT_DIM, LIGHT_OFF, LIGHT_REPORT,
-  lightReport, MIDI_MODE, MODE_REPORT, read, screenOut,
+  knobMoves, lightReport, MIDI_MODE, MODE_REPORT, read, screenOut,
 } from "./m32";
 import { page, titleOver, type Screen } from "./screen";
 
@@ -49,8 +49,11 @@ export const M32_CONTROLS: HidControl[] = [
   { id: "track", label: "Track", in: "hid track", role: null },
 ];
 
-/** An action: a role, pressed (`down`) or let go, or turned by `steps`. */
-export type HidAction = { role: HidRole | null; input: string; down: boolean; steps?: number };
+/** An action: a role, pressed (`down`) or let go, or turned by `steps`. A
+ *  knob (1-8) turned while the host draws the screen is `knob` with its
+ *  `steps` and no role (its role is the MIDI knob's, `controllers.ts`); a knob
+ *  touched or let go is `knob` with `touch`. */
+export type HidAction = { role: HidRole | null; input: string; down: boolean; steps?: number; knob?: number; touch?: boolean };
 
 /** The input a press is, with Shift held or not: Shift's own layer is used
  *  only where something is bound to it, so an unbound Shift+X is plain X. */
@@ -100,6 +103,7 @@ const same = (a: Uint8Array | null, b: Uint8Array) => !!a && a.length === b.leng
 
 export class M32Driver {
   private last: Reading | null = null;
+  private knobAt: number[] | null = null;
   private bound = new Map<string, HidRole | null>();
   private state: HidState = {};
   private shift = false;
@@ -137,17 +141,22 @@ export class M32Driver {
     const now = read(data);
     if (!now) return;
     const events = changes(this.last, now);
+    const k = knobMoves(this.knobAt, now.knobs, 8, this.last?.knobs ?? null);
+    this.knobAt = k.anchor;
     this.last = now;
-    for (const e of events) {
+    for (const e of [...events, ...k.moves]) {
       this.o.heard?.(e);
       if (e.kind === "press" || e.kind === "release") {
         if (e.button === "shift") { this.shift = e.kind === "press"; void this.light(); continue; }
-        if (e.button.startsWith("touch")) continue;
+        const touched = /^touch(\d)$/.exec(e.button);
+        if (touched) { this.o.act({ role: null, input: `hid ${e.button}`, down: e.kind === "press", knob: Number(touched[1]), touch: true }); continue; }
         const input = inputFor(e.button, this.shift, this.bound);
         this.o.act({ role: this.bound.get(input) ?? null, input, down: e.kind === "press" });
       } else if (e.kind === "turn") {
         const input = this.shift && this.bound.has("hid shift+turn") ? "hid shift+turn" : "hid turn";
         this.o.act({ role: this.bound.get(input) ?? null, input, down: true, steps: e.steps });
+      } else if (e.kind === "knob") {
+        this.o.act({ role: null, input: `hid knob${e.knob}`, down: true, steps: e.steps, knob: e.knob });
       }
     }
   }

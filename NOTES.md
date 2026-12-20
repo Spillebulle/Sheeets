@@ -20070,3 +20070,32 @@ median biggest jump 2.5 → 1.2 dB.  Worst before → after: solo cello soft -9.
 left 41 layers over 2 dB.  What is left is where recordings are far apart (horn soft 67→68,
 -3.9 dB, between notes recorded 14 half tones apart): the gain is per clip, not
 per key.
+
+## The M32's encoder sideways, its turn and its knobs over USB (2026-12-21)
+
+The owner tried the menus and the knobs with the app drawing the screen:
+
+- **Left and right were swapped.** The M32 puts the 4-D encoder's left on bit
+  22 and right on 23, the other way round from the A-series order the code
+  took: in the owner's capture (pressed up, down, left, right) the bits came
+  21, 24, 22, 23. The capture test had pinned the wrong names. With the A-series
+  names, left went into a family's instruments; now left goes back to the
+  families and right into the instruments, as the owner asked.
+- **The encoder's turn outside a menu is the volume** in Instruments (5 % a
+  detent, as the Plug-in menu's Volume; the screen says "Volume N %"). Its press
+  still opens the instruments' menu; in Edit the turn still walks the notes.
+- **Knobs 1-8 did nothing with the screen on.** The driver turned the HID
+  knob counters into events and then dropped them (only presses and the
+  encoder's turn were acted on), and while the host draws the screen the knobs
+  are counted over HID (NOTES above, 2,309 reports). Whether MIDI also falls
+  silent then was not captured again (no HID reader with hidapi in a venv here,
+  and the browser held the MIDI port). Now each HID knob is the MIDI knob it is
+  in MIDI mode (knob n = controller 13+n, with what was learnt for that
+  controller), at a level 0-127 kept in the page and moved one per step of 8
+  counts, the remainder carried so a slow turn still steps; a jump of more than
+  200 counts between two reports (the counts taking up when the screen is
+  taken) anchors the knob without turning it. Level settings start from where
+  they stand. Once a knob has come over HID, the same knob's MIDI controller is
+  not acted on (no double turn if both arrive). Touching a knob says its role
+  and value on the screen. In Edit, the knob whose role is Note length steps the
+  lengths. Not tried on the keyboard yet.

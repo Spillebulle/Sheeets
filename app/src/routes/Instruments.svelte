@@ -27,7 +27,7 @@
   import { loadPlaying, median, savePlaying, stepped, tapped } from "../lib/playing";
   import { Metronome } from "../lib/recorder";
   import { sharedContext } from "../lib/audio";
-  import { connectM32, forgetM32, learnM32, m32, m32Controls, m32Show, m32State, onAction, resetM32 } from "../lib/hid/live.svelte";
+  import { connectM32, forgetM32, learnM32, m32, m32Controls, m32Knob, m32KnobTwice, M32_MIDI, m32Show, m32State, onAction, resetM32 } from "../lib/hid/live.svelte";
   import type { HidAction } from "../lib/hid/driver";
   import type { Screen } from "../lib/hid/screen";
   import { shown, typed, TYPING_DO } from "../lib/playkeys";
@@ -245,8 +245,9 @@
   let fullRun = 0;
   let allFull = $state(false);
 
-  function control(m: Message) {
-    const device = deviceOf(m.port), profile = profileOf(m.port);
+  function control(m: Message, device = deviceOf(m.port), profile = profileOf(m.port)) {
+    // the M32's knobs come over USB while its screen is drawn: not twice if MIDI sends them too
+    if (m.port && m32KnobTwice(profile, m)) return;
     if (learning && (m.kind === "cc" || m.kind === "bend")) {
       learnt[device] = learn(learntOf(device), m, learning, profile);
       saveLearnt(device, learnt[device]);
@@ -355,8 +356,8 @@
   // instruments of one), Plug-in the sound settings. Turn, up or down move
   // through a level; right or a press go in (a press on an instrument chooses
   // it, on a setting changes it with the turn); left goes back, and out at the
-  // top; the same button again, or 20 s untouched, closes it. The encoder does
-  // nothing outside a menu but open the instruments' one.
+  // top; the same button again, or 20 s untouched, closes it. Outside a menu the
+  // encoder's turn is the volume and its press opens the instruments' menu.
   type Open = { kind: "instruments" | "sound"; at: Place; editing: string | null };
   let menu = $state<Open | null>(null);
   let menuTimer: ReturnType<typeof setTimeout> | undefined;
@@ -412,14 +413,70 @@
     if (!k || !panel) return;
     panel.querySelector<HTMLElement>(`[data-instrument="${CSS.escape(k)}"]`)?.scrollIntoView({ block: "nearest" });
   });
+  // The M32's knobs over USB (while the app draws its screen the keyboard sends
+  // them there and not as MIDI controllers: the owner, "What do the other knobs
+  // do now? Seems like nothing"): each is the MIDI knob it is in MIDI mode, at
+  // a level of 0-127 kept here and moved a step per detent, so its role, what
+  // was learnt and what it says are the same either way. A level setting
+  // starts from where it stands now; touching a knob says what it does.
+  const knobLevel = new Map<number, number>();
+  const CURVE_LEVEL: Partial<Record<Curve, number>> = { soft: 21, normal: 64, hard: 106 };
+  function levelNow(role: Role | null): number | null {
+    switch (role) {
+      case "volume": return set.volume * 127;
+      case "brightness": return set.bright * 127;
+      case "reverb": return set.reverb * 127;
+      case "click": return set.click * 127;
+      default: return null;
+    }
+  }
+  function firstLevel(role: Role | null): number {
+    if (role === "velocity") return CURVE_LEVEL[set.curve] ?? 64;
+    if (role === "octave") return ((set.octave + 3) / 6) * 127;
+    return 64;
+  }
+  function valueOf(role: Role | null): string {
+    switch (role) {
+      case "volume": return pctOf(set.volume);
+      case "brightness": return pctOf(set.bright);
+      case "reverb": return pctOf(set.reverb);
+      case "click": return pctOf(set.click);
+      case "velocity": return set.curve;
+      case "bpm": return `${set.bpm}`;
+      case "octave": return `${set.octave > 0 ? "+" : ""}${set.octave}`;
+      default: return "";
+    }
+  }
+  const m32Port = (): string => inputs.find((p) => profileOf(p.id).id === "ni-kk-m32")?.id ?? "";
+  function fromKnob(a: HidAction) {
+    const n = a.knob!, port = m32Port(), device = port ? deviceOf(port) : M32_MIDI;
+    const k = m32Knob(n, 0, device, port);
+    if (!a.touch && !k.role && !learning) { say(`Knob ${n}: nothing (Learn)`); return; }
+    if (a.touch) {
+      if (!a.down || learning) return;
+      const name = k.role ? ROLE_NAME.get(k.role) ?? k.role : null;
+      say(name ? `${name} ${valueOf(k.role)}`.trim() : `Knob ${n}: nothing (Learn)`);
+      return;
+    }
+    const was = levelNow(k.role) ?? knobLevel.get(n) ?? firstLevel(k.role);
+    const free = k.role === "bpm" || k.role === "instrument";      // these follow the change, not the level
+    const now = free ? was + (a.steps ?? 0) : Math.max(0, Math.min(127, Math.round(was) + (a.steps ?? 0)));
+    knobLevel.set(n, now);
+    lastAbs.set(`${device} ${k.m.a}`, was);
+    const m = m32Knob(n, now, device, port).m;
+    control(m, device, k.profile);
+  }
   const octaveBy = (by: number) => { set.octave = Math.max(-4, Math.min(4, set.octave + by)); say(`Octave ${set.octave > 0 ? "+" : ""}${set.octave}`); };
   function hid(a: HidAction) {
+    if (a.knob) { fromKnob(a); return; }
     if (!a.down || !a.role) return;
     if (walk(a)) return;
     switch (a.role) {
       case "menu": openMenu("instruments"); break;
       case "soundMenu": openMenu("sound"); break;
-      case "navTurn": case "navPush": openMenu("instruments"); break;
+      // outside a menu the turn is the volume (the owner: "When I turn the knob without browser enabled it should change volume")
+      case "navTurn": SOUND.find((x) => x.id === "volume")!.by(a.steps ?? 0); say(`Volume ${pctOf(set.volume)}`); break;
+      case "navPush": openMenu("instruments"); break;
       case "instrumentNext": browse(1); break;
       case "instrumentPrevious": browse(-1); break;
       // the M32's own Octave buttons move its keys on the keyboard itself: the app adds nothing

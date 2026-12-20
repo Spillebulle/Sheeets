@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { AT, BUTTONS, changes, INPUT_REPORT, lightReport, LIGHTS, read, screenOut } from "./m32";
+import { AT, BUTTONS, changes, INPUT_REPORT, knobMoves, lightReport, LIGHTS, read, screenOut } from "./m32";
 import { ascii, blank, fit, icon, ICONS, page, screenReports, text, TITLE_CHARS } from "./screen";
 import { FakeLink } from "./link";
 import { levelsFor, M32_CONTROLS, M32Driver, type HidAction } from "./driver";
@@ -59,9 +59,27 @@ describe("the M32's input report", () => {
   });
 
   it("counts a knob in detents of eight, round the end of its thousand (kontrol-rs: 999 to 8 is one)", () => {
-    const k = (v: number) => read(u8({ knobs: [v] }))!;
-    expect(changes(k(999), k(7))).toEqual([{ kind: "knob", knob: 1, steps: 1 }]);
-    expect(changes(k(16), k(0))).toEqual([{ kind: "knob", knob: 1, steps: -2 }]);
+    const at = (v: number) => [v, 0, 0, 0, 0, 0, 0, 0];
+    expect(knobMoves(at(999), at(7)).moves).toEqual([{ kind: "knob", knob: 1, steps: 1 }]);
+    expect(knobMoves(at(16), at(0)).moves).toEqual([{ kind: "knob", knob: 1, steps: -2 }]);
+  });
+
+  it("steps a knob turned slowly, a few counts a report, and keeps the rest", () => {
+    let anchor: number[] | null = null, last: number[] | null = null, steps = 0;
+    for (let v = 500; v <= 524; v += 3) {
+      const now = [0, 0, v, 0, 0, 0, 0, 0];
+      const r = knobMoves(anchor, now, 8, last);
+      anchor = r.anchor; last = now;
+      for (const e of r.moves) if (e.kind === "knob") { expect(e.knob).toBe(3); steps += e.steps; }
+    }
+    expect(steps).toBe(3);   // 500 to 524 is 24 counts
+  });
+
+  it("takes a knob's first count, and a jump when the screen is taken, as where it is and not a turn", () => {
+    expect(knobMoves(null, [400, 0, 0, 0, 0, 0, 0, 0]).moves).toEqual([]);
+    const r = knobMoves([0, 0, 0, 0, 0, 0, 0, 0], [480, 0, 0, 0, 0, 0, 0, 0]);
+    expect(r.moves).toEqual([]);
+    expect(r.anchor[0]).toBe(480);
   });
 });
 
@@ -78,7 +96,7 @@ describe("the owner's M32, as captured (2026-12-20)", () => {
   it("presses the buttons in the order they were pressed, each let go", () => {
     expect(events.filter((e) => e.kind === "press").map((e) => (e as { button: string }).button)).toEqual([
       "play", "record", "stop", "loop", "metro", "tempo", "undo", "quantize", "ideas", "scale", "arp",
-      "up", "down", "right", "left", "down", "left", "left", "push",
+      "up", "down", "left", "right", "down", "right", "right", "push",
     ]);
     expect(events.filter((e) => e.kind === "release").length).toBe(19);
   });
@@ -178,6 +196,23 @@ describe("the driver", () => {
     const { link, acts } = setup();
     send(link, { dial: 5 }); send(link, { dial: 7 });
     expect(acts).toEqual([{ role: "navTurn", input: "hid turn", down: true, steps: 2 }]);
+  });
+
+  it("has the 4-D encoder's left on bit 22 and right on 23: the owner, \"left should go to family, right should go to instrument\"", () => {
+    expect(BUTTONS[22]).toBe("left");
+    expect(BUTTONS[23]).toBe("right");
+  });
+
+  it("passes a knob turned over USB on with its number and steps, and a knob touched and let go", () => {
+    const { link, acts } = setup();
+    send(link, { knobs: [0, 300] }); send(link, { knobs: [0, 316] }); send(link, { knobs: [0, 308] });
+    send(link, { pressed: ["touch5"] }); send(link, {});
+    expect(acts).toEqual([
+      { role: null, input: "hid knob2", down: true, steps: 2, knob: 2 },
+      { role: null, input: "hid knob2", down: true, steps: -1, knob: 2 },
+      { role: null, input: "hid touch5", down: true, knob: 5, touch: true },
+      { role: null, input: "hid touch5", down: false, knob: 5, touch: true },
+    ]);
   });
 
   it("offers an unbound button for learning, with no role", () => {

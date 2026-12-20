@@ -38,11 +38,16 @@ export const M32_SCREEN_INVERTED = true;
  *  Seen on the owner's M32: shift, scale, arp, undo, quantize, ideas, loop,
  *  metro, tempo, play, record, stop, presetUp/Down, browser, plugin, track,
  *  octaveDown/Up, the four directions, push, touch1-8: every button it has.
- *  Bits 14 and 15 are the A49's page buttons, which the M32 does not have. */
+ *  Bits 14 and 15 are the A49's page buttons, which the M32 does not have.
+ *  The 4-D encoder's left and right are 22 and 23 on the M32, the other way
+ *  round from the A-series order: pressed up, down, left, right in the
+ *  owner's capture they came as 21, 24, 22, 23, and with the A-series names
+ *  left took the menu into an instrument (the owner: "left should go to
+ *  family, right should go to instrument"). */
 export const BUTTONS: (string | null)[] = [
   "shift", "scale", "arp", "undo", "quantize", "ideas", "loop", "metro", "tempo", "play",
   "record", "stop", "presetUp", "presetDown", null, null, "browser", "plugin", "track", "octaveDown",
-  "octaveUp", "up", "right", "left", "down", "touch1", "touch2", "touch3", "touch4", "touch5",
+  "octaveUp", "up", "left", "right", "down", "touch1", "touch2", "touch3", "touch4", "touch5",
   "touch6", "touch7", "touch8", "push", null, null, null, null, null, null,
 ];
 export type Button = string;
@@ -85,8 +90,9 @@ const wrapStep = (from: number, to: number, size: number) => {
 };
 
 /** What changed from one reading to the next, in the order it is to be acted on:
- *  presses, then turns, then releases (so Shift held for a turn counts). */
-export function changes(before: Reading | null, now: Reading, knobStep = 8): M32Event[] {
+ *  presses, then turns, then releases (so Shift held for a turn counts). The
+ *  knobs are `knobMoves`: a slow turn moves them less than a step a report. */
+export function changes(before: Reading | null, now: Reading): M32Event[] {
   const out: M32Event[] = [];
   const was = before?.pressed ?? new Set<Button>();
   for (const b of now.pressed) if (!was.has(b)) out.push({ kind: "press", button: b });
@@ -94,14 +100,30 @@ export function changes(before: Reading | null, now: Reading, knobStep = 8): M32
     const steps = wrapStep(before.dial, now.dial, 16);
     if (steps) out.push({ kind: "turn", steps });
     if (now.lowest !== before.lowest) out.push({ kind: "octave", lowest: now.lowest });
-    now.knobs.forEach((v, k) => {
-      const d = wrapStep(before.knobs[k], v, 1000);
-      const steps = Math.trunc(d / knobStep);
-      if (steps) out.push({ kind: "knob", knob: k + 1, steps });
-    });
   }
   for (const b of was) if (!now.pressed.has(b)) out.push({ kind: "release", button: b });
   return out;
+}
+
+/** The knobs' steps since `anchor` (their counts when each last stepped; null
+ *  the first time, which steps nothing): a step every `per` counts round the
+ *  thousand, the rest kept for the next report, so a slow turn of a few
+ *  counts a report still steps. While the host draws the screen the M32
+ *  sends its knobs here and not as MIDI controllers. A jump of more than
+ *  `jump` counts from one report to the next (the counts taking up where the
+ *  keyboard keeps them, when the host takes the screen) is no turn: the knob
+ *  is anchored there. */
+export function knobMoves(anchor: number[] | null, now: number[], per = 8, last: number[] | null = anchor, jump = 200): { moves: M32Event[]; anchor: number[] } {
+  if (!anchor) return { moves: [], anchor: [...now] };
+  const moves: M32Event[] = [], next = [...anchor];
+  now.forEach((v, k) => {
+    if (last && Math.abs(wrapStep(last[k], v, 1000)) > jump) { next[k] = v; return; }
+    const steps = Math.trunc(wrapStep(anchor[k], v, 1000) / per);
+    if (!steps) return;
+    moves.push({ kind: "knob", knob: k + 1, steps });
+    next[k] = (((anchor[k] + steps * per) % 1000) + 1000) % 1000;
+  });
+  return { moves, anchor: next };
 }
 
 // ---- lights ----
