@@ -45,6 +45,11 @@ SOURCES = {
     "E": ("sfzinstruments/EthanWiner.Soundfonts", "173e3f897a922dc9fb9b96ae743f82c9d5ad1e19"),
     "T": ("sfzinstruments/jlearman.SteelDrum", "dc15a36ad69a43b0d240fcbd0cc78fbc61b2b47e"),
     "C": ("Digital-Defiance/copyist-celesta", "b156e4645c686e75b4e742081f220b77414f33bd"),
+    "G": ("freepats/spanish-classical-guitar", "6f4eb1b092acc88f5448cea1a0001bd07b971af8"),
+    "A": ("freepats/button-accordion-HN", "d70d16456fd99305d1c24c612b205ab38846eb0f"),
+    "X": ("sfzinstruments/karoryfer.bear-sax", "7abb3c652525a15dfac80e1b5dfbba9964ee568f"),
+    "W": ("sfzinstruments/karoryfer.weresax", "a4d756b21d2a573aca0d840cce7e71ba5effd4c6"),
+    "L": ("sfzinstruments/karoryfer-bigcat.cello", "6fd75fbfc1dbb3109bf26220ba1adea46188a18b"),
 }
 # Who recorded them, where, and on what terms; shown in the app's settings.
 TERMS = {
@@ -58,6 +63,11 @@ TERMS = {
     "E": ("Ethan's Original SoundFonts", "Ethan Winer", "https://ethanwiner.com/ewsf2.html", "free for any use"),
     "T": ("jSteelDrum", "Jeff Learman", "https://github.com/sfzinstruments/jlearman.SteelDrum", "Unlicense (public domain)"),
     "C": ("A Sampled Celesta", "Neil Bickford; whole tones in mono by Digital Defiance", "https://gitlab.com/Nbickford/a-sampled-celesta", "CC0 1.0"),
+    "G": ("Spanish Classical Guitar", "FreePats", "https://github.com/freepats/spanish-classical-guitar", "CC0 1.0"),
+    "A": ("Button Accordion HN", "FreePats", "https://github.com/freepats/button-accordion-HN", "CC0 1.0"),
+    "X": ("Bear Sax", "Karoryfer Samples", "https://github.com/sfzinstruments/karoryfer.bear-sax", "CC0 1.0"),
+    "W": ("Weresax", "Karoryfer Samples", "https://github.com/sfzinstruments/karoryfer.weresax", "CC0 1.0"),
+    "L": ("Big Cat Cello", "Karoryfer Samples and bigcat", "https://github.com/sfzinstruments/karoryfer-bigcat.cello", "CC0 1.0"),
     "I": ("Musical Instrument Samples", "University of Iowa Electronic Music Studios", "https://theremin.music.uiowa.edu/MIS.html", "free for any use"),
     "F": ("Single recordings on Freesound", "cmorris035, jfmcrae, Solar01, cabled_mess and spt3125", "https://freesound.org", "CC0 1.0"),
     # the one that asks to be named: cut to length and evened out in loudness
@@ -198,16 +208,18 @@ SOUNDS: dict[str, Is] = {
     "whistle": Is(f"{DP}/whistle/Main_BallWhistle_Short-00[1-3].*", rolls=[f"{DP}/whistle/Main_BallWhistle_Long-001.*"], each=3, long=0.5, held=1.5, loud=0.6, swells=True),
     "siren": Is(f"V:Aerophones/Free Aerophones/Siren/Main_SirenWhistle-002.*", rolls=["V:Aerophones/Free Aerophones/Siren/Main_SirenWhistle-009.*"], each=1, long=2.5, held=6.0, loud=0.6, swells=True),
     # ---- mallets
-    "glockenspiel": Is(*[f"{VI}/Glockenspiel/glock_{k}_*" for k in ("soft", "medium", "loud")], each=1, long=3.5, release=0.6, loud=0.72, ring=2.5, pitch="bar"),
-    "xylophone": Is(*[f"{VI}/Xylophone/Hard Mallets/Xylo_Hard_*_{k}_01_far.*" for k in ("pp", "ff")],
+    "glockenspiel": Is(*[f"{VI}/Glockenspiel/glock_{k}_* | I:bells.plastic.ff.E[5-8].stereo.aif | I:bells.plastic.ff.Bb[5-7].stereo.aif" for k in ("soft", "medium", "loud")], each=1, long=3.5, release=0.6, loud=0.72, ring=2.5, pitch="bar"),
+    "xylophone": Is(*[f"{VI}/Xylophone/Hard Mallets/Xylo_Hard_*_{k}_01_far.* | I:Xylophone.rosewood.ff.E[4-7].stereo.aif | I:Xylophone.rosewood.ff.Bb[4-7].stereo.aif"
+                      for k in ("pp", "ff")],
                     rolls=["I:Xylophone.hardrubber.roll.ff.[CEG][4-8].stereo.aif | I:Xylophone.hardrubber.roll.ff.Bb[4-7].stereo.aif"],
                     each=1, long=1.0, held=3.0, release=0.15, loud=0.95, ring=9, pitch="bar"),
-    "marimba": Is(*[f"{VI}/Marimba/Marimba_hit_Outrigger_*_{k}_01.*" for k in ("soft", "med", "loud")],
+    "marimba": Is(*[f"{VI}/Marimba/Marimba_hit_Outrigger_*_{k}_01.* | I:Marimba.{iowa}.ff.E[2-7].stereo.aif | I:Marimba.{iowa}.ff.Bb[2-6].stereo.aif"
+                    for k, iowa in (("soft", "yarn"), ("med", "cord"), ("loud", "rubber"))],
                   rolls=["I:Marimba.roll.ff.[CEG][2-7].stereo.aif | I:Marimba.roll.ff.Bb[2-6].stereo.aif"],
                   each=1, long=2.4, held=3.0, release=0.2, loud=0.95, ring=9, thin=32000, pitch="bar"),
     "vibraphone": Is(f"{VI}/Vibraphone/Soft Mallets/Vibes_soft_*_v1_*", f"{VI}/Vibraphone/Soft Mallets/Vibes_soft_*_v2_*", f"{VI}/Vibraphone/Hard Mallets/Vibes_hard_*_v3_*",
                      each=1, long=5.0, release=0.35, loud=0.8, ring=0.5, thin=32000, pitch="bar"),
-    "chimes": Is(f"{VI}/Tubular Bells 1/chimes_*_p*_rr?.*", f"{VI}/Tubular Bells 1/chimes_*_f*_rr?.*", each=1, long=6.0, release=0.9, loud=0.8, ring=1.5, pitch="chime"),
+    "chimes": Is(f"{VI}/Tubular Bells 1/chimes_*_p*_rr?.* | {VI}/Tubular Bells 2/TB_hit_[FG]5_v2_*", f"{VI}/Tubular Bells 1/chimes_*_f*_rr?.* | {VI}/Tubular Bells 2/TB_hit_[FG]5_v4_*", each=1, long=6.0, release=0.9, loud=0.8, ring=1.5, pitch="chime"),
     # ---- more drums
     "tabor": Is(*[f"{VM}/Snare Drum, Rope Tension/Low/RopeSnare_low_ns_Main_vl{k}_*" for k in (1, 2, 3)], long=1.1, release=0.1),
     "fieldhigh": Is(*[f"{VM}/Snare Drum, Rope Tension/Hi/RopeSnare_hi_sn_Main_vl{k}_*" for k in (1, 2, 3)], long=1.0, release=0.1),
@@ -299,15 +311,15 @@ SOUNDS: dict[str, Is] = {
                 each=1, long=4.5, release=0.15, loud=0.85, thin=32000, pitch="note"),
     "harp": Is("V:Chordophones/Composite Chordophones/Concert Harp/KSHarp_*_m*.*", each=1, long=3.5, release=0.4, loud=0.75, ring=2, thin=32000, pitch="note"),
     "trumpet": Is(rolls=[f"O:Brass/Trumpet/sus/*_v{k}_rr1.*" for k in (1, 3)], held=2.6, release=0.1, loud=0.8, pitch="note"),
-    "horn": Is(rolls=[f"O:Brass/F Horn/sus/*_v{k}_1.*" for k in (1, 3)], held=2.6, release=0.14, loud=0.8, thin=24000, pitch="note"),
-    "trombone": Is(rolls=[f"O:Brass/Tenor Trombone/sus/*_v{k}_1.*" for k in (1, 3)], held=2.6, release=0.12, loud=0.8, thin=32000, pitch="note"),
+    "horn": Is(rolls=[f"O:Brass/F Horn/sus/*_v{k}_1.* | I:Horn.ff.[CEG][2-5].stereo.aif | I:Horn.ff.Bb[1-4].stereo.aif" for k in (1, 3)], each=1, held=2.6, release=0.14, loud=0.8, thin=24000, pitch="note"),
+    "trombone": Is(rolls=[f"O:Brass/Tenor Trombone/sus/*_v{k}_1.* | I:TenorTrombone.ff.[CEG][2-5].stereo.aif | I:TenorTrombone.ff.Bb[2-4].stereo.aif" for k in (1, 3)], each=1, held=2.6, release=0.12, loud=0.8, thin=32000, pitch="note"),
     "tuba": Is(rolls=[f"O:Brass/Tuba/sus/*_v{k}_rr1_Mid.*" for k in (1, 3)], held=2.6, release=0.14, loud=0.9, thin=24000, pitch="note"),
     "flute": Is(rolls=[f"O:Woodwinds/Flute/susNV/*_v{k}_1.*" for k in (1,)], held=2.6, release=0.1, loud=0.65, pitch="note"),
     "oboe": Is(rolls=["O:Woodwinds/Oboe/Sus/*_v3_Main.*"], held=2.6, release=0.1, loud=0.65, pitch="note"),
     "clarinet": Is(rolls=["O:Woodwinds/Clarinet/susLong/*_v2_rr1_sum.*"], held=2.6, release=0.1, loud=0.7, pitch="note"),
-    "bassoon": Is(rolls=["O:Woodwinds/Bassoon/sus/*_v2_1.*"], held=2.6, release=0.1, loud=0.75, thin=24000, pitch="note"),
+    "bassoon": Is(rolls=["O:Woodwinds/Bassoon/sus/*_v2_1.* | I:Bassoon.ff.[CEG][2-5].stereo.aif | I:Bassoon.ff.Bb[1-4].stereo.aif"], each=1, held=2.6, release=0.1, loud=0.75, thin=24000, pitch="note"),
     "saxophone": Is(rolls=["V:Aerophones/Reed Aerophones/Tenor Saxophone/Non-Vibrato/BrettTenor_NV_Main_[A-F]*_vl3_rr1.*"], held=2.6, release=0.1, loud=0.75, pitch="note"),
-    "violins": Is(rolls=["O:Strings/Violin Section/susVib/*_v2.*"], held=3.5, release=0.25, loud=0.7, pitch="note"),
+    "violins": Is(rolls=["O:Strings/Violin Section/susVib/*_v2.* | I:Violin.arco.ff.sul?.[EG]6.stereo.aif | I:Violin.arco.ff.sul?.Bb6.stereo.aif | I:Violin.arco.ff.sul?.[CE]7.stereo.aif"], each=1, held=3.5, release=0.25, loud=0.7, pitch="note"),
     "cellos": Is(rolls=["O:Strings/Cello Section/susvib/*_v3_1.*"], held=3.5, release=0.25, loud=0.75, thin=32000, pitch="note"),
     "contrabass": Is(rolls=["O:Strings/Solo Contrabass/SusNV/*_v3_rr1.*"], held=3.5, release=0.25, loud=0.8, thin=24000, pitch="note"),
     # ---- 2026-12-19: what the libraries above held and were not taken from
@@ -335,9 +347,17 @@ SOUNDS: dict[str, Is] = {
     "hornmute": Is(rolls=[f"O:Brass/F Horn/mute/*_v{k}_1.*" for k in (1, 2)], held=2.6, release=0.14, loud=0.75, thin=24000, pitch="note"),
     "piccolo": Is(rolls=["O:Woodwinds/Piccolo/Sus/*"], held=2.6, release=0.1, loud=0.6, pitch="note"),
     "clarinetbass": Is(rolls=["I:BassClarinet.ff.[CEG][1-6].stereo.aif | I:BassClarinet.ff.Bb[1-5].stereo.aif"], held=2.6, release=0.12, loud=0.75, thin=24000, pitch="note"),
+    "guitar": Is("G:samples/[CEG][1-6].* | G:samples/A#[1-5].*", each=1, long=3.0, release=0.2, loud=0.75, ring=1.5, thin=32000, pitch="note"),
+    "accordion": Is(rolls=["A:Button Accordion HN *"], each=1, held=3.0, release=0.12, loud=0.65, pitch="note"),
+    "saxophonebaritone": Is(rolls=[f"X:Samples/[ceg][1-3]_looped_{k}.wav | X:Samples/bb[1-2]_looped_{k}.wav" for k in ("p", "f")], each=1, held=2.6, release=0.12, loud=0.75, thin=24000, pitch="note"),
+    "cellosolo": Is(rolls=[f"L:Samples/sus/*_{k}_d.wav" for k in ("p", "f")], each=1, held=3.5, release=0.25, loud=0.75, thin=32000, pitch="note"),
+    "chinastick": Is(*[f"I:19chinese.stick.normal.{k}.aif" for k in ("pp", "mf", "ff")], each=1, long=3.0, release=0.3, loud=0.75),
+    "organrenaissance": Is(rolls=["V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/*_Room_[CE][1-5]_rr1.* | V:Aerophones/Edge-blown Aerophones/Renaissance Organ/8'/*_Room_G#[1-4]_rr1.*"], each=1, held=3.5, release=0.3, loud=0.6, pitch="note"),
+    "glockenspielglissup": Is("O:Miscellania Raw/Misc 2/glock_glisses/glock_fx_up_chromatic_*", each=3, long=4.0, release=0.5, loud=0.7),
+    "glockenspielglissdown": Is("O:Miscellania Raw/Misc 2/glock_glisses/glock_fx_down_chromatic_*", each=3, long=4.0, release=0.5, loud=0.7),
     "celesta": Is("C:samples/*", each=1, long=2.2, release=0.3, loud=0.7, ring=1.5, thin=32000, pitch="named"),
     "timpanisuperball": Is(rolls=[" | ".join(f"F:{n}_164315" for n in (24798, 24799, 24800, 24801))], each=4, held=5.0, release=0.6, loud=0.6, thin=24000, swells=True),
-    "saxophonealto": Is(rolls=["I:AltoSax.NoVib.ff.[CEG][3-6].stereo.aif | I:AltoSax.NoVib.ff.Bb[3-5].stereo.aif"], held=2.6, release=0.1, loud=0.7, pitch="note"),
+    "saxophonealto": Is(rolls=[f"W:Samples/alto/[ceg][2-4]_{k}_rr1_cnd.wav | W:Samples/alto/bb[2-3]_{k}_rr1_cnd.wav" for k in ("p", "f")], each=1, held=2.6, release=0.1, loud=0.7, pitch="note"),
 }
 
 # A sound that is another at a different pitch.
@@ -391,7 +411,8 @@ class Iowa(Pages):
     HOME = "https://theremin.music.uiowa.edu/"
     PAGES = ("MISbells", "MIScrotales", "MIScymbals", "MISgongtamtams", "MIShandpercussion", "MIStambourines",
              *(f"MIS-Pitches-2012/MIS{n}2012" for n in ("Marimba", "Vibraphone", "Bells", "Crotales", "Cymbals", "GongsTamTams", "HandPercussion", "Tambourines",
-                                                         "xylophone", "BbBassClarinet", "EbAltoSaxophone")))
+                                                         "xylophone", "BbBassClarinet", "EbAltoSaxophone",
+                                                         "Horn", "TenorTrombone", "Bassoon", "Violin")))
 
     def __init__(self, key: str, cache: Path):
         super().__init__(key, cache)
@@ -506,7 +527,10 @@ def labelled(path: str) -> int | None:
     told = re.match(r"(\d{2,3})_[A-G]s?\d\.", path.rsplit("/", 1)[-1])     # "070_As4.wav": its MIDI number
     if told:
         return int(told[1])
-    found = re.search(r"[_.]([A-G])([#b]?)(-?\d)(?=[_.])", "_" + path.rsplit("/", 1)[-1])
+    told = re.match(r"([a-g])(b|#)?(\d)_", path.rsplit("/", 1)[-1])     # "ab2_looped_p.wav", in small letters
+    if told:
+        return 12 * (int(told[3]) + 1) + STEPS[told[1].upper()] + {"#": 1, "b": -1, None: 0}[told[2]]
+    found = re.search(r"[_. ]([A-G])([#b]?)(-?\d)(?=[_.])", "_" + path.rsplit("/", 1)[-1])
     return None if not found else 12 * (int(found[3]) + 1) + STEPS[found[1]] + {"#": 1, "b": -1, "": 0}[found[2]]
 
 

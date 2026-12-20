@@ -19290,3 +19290,38 @@ each organ really is), `bassrub` (is VCSL's "rub" a superball or a hand),
 `windgongbow` (the recording is cut to 3.6 s where its level falls), the
 pizzicati (5 to 8 of 20-26 heard an octave off their name, kept by the
 majority), and `crotales` pp against ff.
+
+### The widest gaps filled, and the rest of the list (2026-12-20, later)
+
+A second round, from the same audit: notes from Iowa (and VCSL's second set of
+tubular bells) put between the notes a sound had, in the same layer, so that
+no note is pitched far. Where both have a pitch the first library's recording
+is kept (`each=1`); each folder still counts its own octave.
+
+| sound | notes before -> after | widest gap before -> after (half tones) | kB before -> after |
+|---|---|---|---|
+| glockenspiel | 7 -> 14 (now from E5) | 7 -> 4 | 585 -> 1,220 |
+| xylophone | 8 -> 15 | 7 -> 4 | 466 -> 539 |
+| marimba (yarn, cord, rubber into soft, medium, loud) | 10 -> 26 | 7 -> 4 | 1,207 -> 1,566 |
+| chimes (+ F5 from Tubular Bells 2) | C4-E5 -> C4-F5 | 2 | 1,102 -> 1,228 |
+| horn | 11 -> 20 | 14 -> 4 | 486 -> 1,331 |
+| trombone | 11 -> 20 | 7 -> 4 | 533 -> 1,284 |
+| bassoon | 13 -> 19 | 7 -> 4 | 392 -> 624 |
+| violins (Iowa arco above D6) | G3-D6 -> G3-E7 | 4 | 401 -> 506 |
+| saxophonealto (Iowa, one layer -> Weresax p and f) | 10 | 4 | 313 -> 631 |
+
+New: `guitar` (FreePats, CC0; guitar, mandolin, banjo, ukulele and lute were
+the harp), `accordion` (FreePats; was the organ), `saxophonebaritone`
+(Karoryfer Bear Sax, sustained loops p and f), `cellosolo` (Karoryfer Big Cat,
+p and f; "solo cello"), `chinastick` (Iowa 19" china with a stick, pp/mf/ff;
+"with sticks" on a china), `organrenaissance`, `glockenspielglissup` and
+`glockenspielglissdown` (VSCO; nothing asks for these three yet). 52.9 MB in
+all, 207 files (+7.2 MB on the first round, +19.3 MB on 33.6).
+
+Measured and left out: Iowa's violin pizzicato above D6 (the four notes
+measured an octave under their names, against arco's names heard right: not
+trusted), VCSL's tubular glockenspiel (16 of 27 notes heard other than named),
+FreePats timpani (21 files against VCSL's 84) and tubular bells (no better than
+the two VCSL sets), Karoryfer War Tuba (short notes only; the tuba plays held).
+The accordion is named an octave above what is heard (-12, all 17 agree) and
+the baritone sax an octave below (+12): listen to both.

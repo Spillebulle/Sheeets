@@ -108,6 +108,8 @@ Installing it and the engines, and every option: [`docs/command-line.md`](docs/c
 | [Ethan's Original SoundFonts](https://ethanwiner.com/ewsf2.html) | Ethan Winer | free for any use |
 | [jSteelDrum](https://github.com/sfzinstruments/jlearman.SteelDrum) | Jeff Learman | Unlicense |
 | [A Sampled Celesta](https://gitlab.com/Nbickford/a-sampled-celesta), in [whole tones in mono](https://github.com/Digital-Defiance/copyist-celesta) | Neil Bickford; Digital Defiance | CC0 1.0 |
+| [Spanish Classical Guitar](https://github.com/freepats/spanish-classical-guitar), [Button Accordion HN](https://github.com/freepats/button-accordion-HN) | FreePats | CC0 1.0 |
+| [Bear Sax](https://github.com/sfzinstruments/karoryfer.bear-sax), [Weresax](https://github.com/sfzinstruments/karoryfer.weresax), [Big Cat Cello](https://github.com/sfzinstruments/karoryfer-bigcat.cello) | Karoryfer Samples (the cello with bigcat) | CC0 1.0 |
 | [Musical Instrument Samples](https://theremin.music.uiowa.edu/MIS.html) | University of Iowa Electronic Music Studios | free for any use |
 | [Single recordings on Freesound](https://freesound.org) | cmorris035, jfmcrae, Solar01, cabled_mess and spt3125 | CC0 1.0 |
 | [The wind machine](https://freesound.org/people/YleArkisto/sounds/455592/), shortened and evened out | YleArkisto (Yleisradio) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |

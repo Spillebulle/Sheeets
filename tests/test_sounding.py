@@ -171,7 +171,9 @@ def test_a_drum_is_known_by_its_name(name, sounds):
     ("Tubular Bells", "chimes"), ("Chimes", "chimes"), ("Wind Chimes", None), ("Mark Tree", None), ("Solo Cornet", "trumpet"), ("Tenor Horn", "horn"), ("Eb Bass", "tuba"),
     ("Bass Trombone", "trombone"), ("Double Bass", "contrabass"), ("Vibraslap", None), ("Vibes", "vibraphone"), ("Bass Drum", None), ("Cowbell", None), ("Jingle Bells", None),
     ("Harpsichord", "harpsichord"), ("Cembalo", "harpsichord"), ("Viola", "violas"), ("Violin II", "violins"), ("Bass Clarinet in Bb", "clarinetbass"),
-    ("Clarinet in Bb", "clarinet"), ("Alto Saxophone", "saxophonealto"), ("Tenor Sax", "saxophone"), ("Piccolo", "piccolo"), ("Celesta", "celesta")])
+    ("Clarinet in Bb", "clarinet"), ("Alto Saxophone", "saxophonealto"), ("Tenor Sax", "saxophone"), ("Piccolo", "piccolo"), ("Celesta", "celesta"),
+    ("Guitar", "guitar"), ("Mandolin", "guitar"), ("Accordion", "accordion"), ("Baritone Saxophone", "saxophonebaritone"), ("Baritone", "horn"), ("Flute", "flute"),
+    ("Solo Cello", "cellosolo"), ("Violoncello", "cellos")])
 def test_what_has_a_pitch_is_known_by_its_name(name, sound):
     assert sounding._pitched_of(name) == sound
 
