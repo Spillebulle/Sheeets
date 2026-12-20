@@ -537,7 +537,7 @@ def as_printed(tree: ET.ElementTree, spans: Sequence, readings: Mapping[int, dic
             doubts.append({**base, "kind": DIFFERS, "resolved": "",
                            "suggestions": [f"a rest of {count} bars"],
                            "detail": f"the reading has a rest of {held} bars here and the number "
-                                     f"printed by it on the original reads {count}; the reading is unchanged"})
+                                     f"over or under it on the original reads {count}; the reading is unchanged"})
         elif held is None and count is None and one["line"]:
             doubts.append({**base, "kind": UNREAD, "resolved": "",
                            "suggestions": ["set the rest's length to the number the original prints"],
