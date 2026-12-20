@@ -74,6 +74,24 @@ export function definitions(files: SetFiles): string[] {
   return [...files.keys()].filter((p) => DEFINITIONS.test(p)).sort((a, b) => a.localeCompare(b));
 }
 
+/** The definitions a person would choose: an SFZ file another one includes
+ *  (`#include "mappings/kick.sfz"`), or one that has no region and includes
+ *  nothing (a list of curves), is a piece of an instrument, not one.  A kit
+ *  of 347 .sfz files holds 8 instruments. */
+export async function instrumentsIn(files: SetFiles): Promise<string[]> {
+  const all = definitions(files), sfz = all.filter((p) => /\.sfz$/i.test(p));
+  const texts = new Map(await Promise.all(sfz.map(async (p) => [p, await files.get(p)!.text()] as const)));
+  const included = new Set<string>();
+  for (const text of texts.values()) for (const m of text.matchAll(/#include\s+"([^"]+)"/g)) included.add(slashed(m[1]).replace(/^(\.\/)+/, "").toLowerCase());
+  const isPiece = (p: string) => {
+    const low = p.toLowerCase();
+    for (const target of included) if (low === target || low.endsWith(`/${target}`)) return true;
+    const text = texts.get(p)!;
+    return !/<region>/i.test(text) && !/#include/.test(text);
+  };
+  return all.filter((p) => !texts.has(p) || !isPiece(p));
+}
+
 /** The folder a path is in ("" at the top). */
 export const folderOf = (path: string) => { const k = slashed(path).lastIndexOf("/"); return k < 0 ? "" : slashed(path).slice(0, k); };
 
@@ -88,9 +106,19 @@ export function resolve(files: SetFiles, fromDir: string, relative: string): str
   }
   const wanted = parts.join("/");
   if (files.has(wanted)) return wanted;
-  const low = wanted.toLowerCase();
-  for (const key of files.keys()) if (key.toLowerCase() === low) return key;
-  return null;
+  return lowerIndex(files).get(wanted.toLowerCase()) ?? null;
+}
+
+// Every path by its lower case, made once a set (a kit of 8,000 regions in a
+// set of 5,000 files looked each one up by scanning: 9 s).
+const lowered = new WeakMap<SetFiles, { size: number; index: Map<string, string> }>();
+function lowerIndex(files: SetFiles): Map<string, string> {
+  const had = lowered.get(files);
+  if (had && had.size === files.size) return had.index;
+  const index = new Map<string, string>();
+  for (const key of files.keys()) if (!index.has(key.toLowerCase())) index.set(key.toLowerCase(), key);
+  lowered.set(files, { size: files.size, index });
+  return index;
 }
 
 const LICENCE = /(^|\/)(licen[cs]e|copying)[^/]*$/i, README = /(^|\/)read[ _-]?me[^/]*$/i, TEXT = /\.(txt|md|rtf|htm|html)$|\/[^./]+$|^[^./]+$/i;

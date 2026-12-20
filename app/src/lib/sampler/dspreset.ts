@@ -95,6 +95,10 @@ export function parseDspreset(xml: string, path: string, files: SetFiles): Parse
   if (skipped) warnings.push(`${skipped} samples have no file or are played by controllers only, not used.`);
   if (sliced) warnings.push(`${sliced} samples are sliced or stretched, played here as plain samples.`);
   if (doc.getElementsByTagName("effects").length) warnings.push("Its effects are not used.");
+  if (!zones.length && !missing.size) {
+    const tones = Array.from(doc.getElementsByTagName("*")).some((e) => /oscillator/i.test(e.nodeName));
+    warnings.push(tones ? "It plays tones the player makes itself (oscillators), not recordings." : "It holds no recordings to play.");
+  }
   const name = path.split("/").pop()!.replace(/\.dspreset$/i, "");
   return { format: "dspreset", instruments: zones.length ? [{ name, pitched: isPitched(zones, name), zones }] : [], warnings };
 }

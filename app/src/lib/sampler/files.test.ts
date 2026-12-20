@@ -1,6 +1,6 @@
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { definitions, fromFileList, fromZip, licenceOf, resolve } from "./files";
+import { definitions, fromFileList, fromZip, instrumentsIn, licenceOf, resolve } from "./files";
 
 /** A zip made the plain way: local headers, then the directory, then its end. */
 function zipOf(entries: { name: string; data: string; deflate?: boolean }[]): Blob {
@@ -44,6 +44,17 @@ describe("a set's files", () => {
   it("lists what says how to play the set", () => {
     const files = new Map(["b/x.SFZ", "a/y.sf2", "c/z.wav", "d/p.dspreset", "e/q.sf3"].map((p) => [p, new Blob([])]));
     expect(definitions(files)).toEqual(["a/y.sf2", "b/x.SFZ", "d/p.dspreset", "e/q.sf3"]);
+  });
+
+  it("offers an SFZ file only where no other one includes it and it has regions", async () => {
+    const files = new Map([
+      ["Kit/Programs/01-full.sfz", new Blob(['#include "mappings/kick.sfz"\n#include "mappings/curves.sfz"'])],
+      ["Kit/Programs/mappings/kick.sfz", new Blob(["<region> sample=k.wav"])],
+      ["Kit/Programs/mappings/curves.sfz", new Blob(["<curve> curve_index=7"])],
+      ["Kit/Programs/notes.sfz", new Blob(["// nothing"])],
+      ["Kit/font.sf2", new Blob([])],
+    ]);
+    expect(await instrumentsIn(files)).toEqual(["Kit/font.sf2", "Kit/Programs/01-full.sfz"]);
   });
 
   it("finds a file from a path with backslashes, dots and another case", () => {

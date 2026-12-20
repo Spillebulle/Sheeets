@@ -15,10 +15,11 @@ type Opcodes = Record<string, string>;
 /** Opcodes read into a zone (other spellings folded in by `ALIASES`). */
 const KNOWN = new Set(["sample", "lokey", "hikey", "key", "lovel", "hivel", "pitch_keycenter", "pitch_keytrack", "tune", "transpose", "volume",
   "amplitude", "pan", "offset", "end", "loop_mode", "loop_start", "loop_end", "seq_length", "seq_position", "lorand", "hirand", "trigger",
-  "ampeg_attack", "ampeg_hold", "ampeg_decay", "ampeg_sustain", "ampeg_release", "group", "off_by"]);
+  "ampeg_attack", "ampeg_hold", "ampeg_decay", "ampeg_sustain", "ampeg_release", "group", "off_by",
+  "xfin_lovel", "xfin_hivel", "xfout_lovel", "xfout_hivel", "amp_veltrack", "rt_decay", "sw_last", "sw_lokey", "sw_hikey", "sw_default"]);
 const ALIASES: Record<string, string> = { loopmode: "loop_mode", loopstart: "loop_start", loopend: "loop_end", pitch: "tune", polyphony_group: "group" };
 /** Opcodes about the player's own screen or names: nothing to warn of. */
-const QUIET = /^(hint_|label_cc|set_cc|set_hdcc|sw_label|region_label|group_label|master_label|global_label|note_name|key_label|image|#)/;
+const QUIET = /^(hint_|label_cc|set_cc|set_hdcc|sw_label|region_label|group_label|master_label|global_label|note_name|key_label|image|#|ampeg_dynamic$|off_mode$)/;
 
 const num = (v: string | undefined, otherwise: number) => { const n = v === undefined ? NaN : Number.parseFloat(v); return Number.isFinite(n) ? n : otherwise; };
 
@@ -27,21 +28,30 @@ function uncommented(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " ")).replace(/(^|[^:])\/\/.*$/gm, "$1");
 }
 
+/** A path from a folder, or failing that from a folder above it: a library's
+ *  spare copies of its programs in a folder of their own name their includes
+ *  and samples from where the originals stand. */
+function upward(files: SetFiles, dir: string, relative: string): string | null {
+  for (let from = dir; ; from = folderOf(from)) {
+    const found = resolve(files, from, relative);
+    if (found !== null || !from) return found;
+  }
+}
+
 /** `#include` followed and `#define` put in, line by line in order. */
 async function expanded(text: string, dir: string, files: SetFiles, read: (path: string) => Promise<string | null>, defines: Map<string, string>,
   warnings: string[], depth = 0): Promise<string> {
   const out: string[] = [];
   for (const raw of uncommented(text).split(/\r?\n|\r/)) {
-    let line = raw;
-    if (defines.size) for (const [name, value] of [...defines].sort((a, b) => b[0].length - a[0].length)) line = line.split(name).join(value);
-    const define = /^\s*#define\s+(\$\w+)\s+(.*?)\s*$/.exec(line);
+    const define = /^\s*#define\s+(\$\w+)\s+(.*?)\s*$/.exec(raw);
     if (define) { defines.set(define[1], define[2]); continue; }
+    const line = defines.size && raw.includes("$") ? raw.replace(/\$\w+/g, (name) => defines.get(name) ?? name) : raw;
     const include = /^\s*#include\s+"([^"]+)"/.exec(line);
     if (include) {
-      const found = resolve(files, dir, include[1]);
+      // From the main file's folder, as players read them.
+      const found = upward(files, dir, include[1]);
       const got = depth < 8 && found ? await read(found) : null;
       if (got === null) warnings.push(`The file it includes, ${include[1]}, is not in the set.`);
-      // Paths inside an included file are written from the main file's folder, as players read them.
       else out.push(await expanded(got, dir, files, read, defines, warnings, depth + 1));
       continue;
     }
@@ -118,14 +128,29 @@ export async function parseSfz(text: string, path: string, files: SetFiles,
   close();
   for (const h of ignored) warnings.push(`Its <${h}> sections are not used.`);
 
+  // Keyswitches (sw_last): a key outside the playing range chooses the way of
+  // playing.  Here one way is played, the default (sw_default) or the lowest.
+  const switched = regions.filter((r) => r.ops.sw_last !== undefined);
+  let way: number | null = null;
+  if (switched.length) {
+    const noteAt = (r: (typeof regions)[number], v: string) => (noteOf(v, r.octaveOffset) ?? NaN) + r.noteOffset;
+    const ways = [...new Set(switched.map((r) => noteAt(r, r.ops.sw_last)))].filter((n) => !Number.isNaN(n)).sort((a, b) => a - b);
+    const chosen = switched.find((r) => r.ops.sw_default !== undefined);
+    way = control.sw_default !== undefined ? noteAt(switched[0], control.sw_default) : chosen ? noteAt(chosen, chosen.ops.sw_default) : ways[0];
+    if (!ways.includes(way)) way = ways[0];
+    if (ways.length > 1) warnings.push(`It has ${ways.length} ways of playing chosen by keys (keyswitches); only one is played here, the one on ${way}.`);
+  }
+
   const unknown = new Map<string, number>(), missing = new Set<string>(), zones: Zone[] = [];
   let generated = 0, silent = 0;
   for (const { ops, defaultPath, noteOffset, octaveOffset } of regions) {
-    for (const k of Object.keys(ops)) if (!KNOWN.has(k) && !QUIET.test(k)) { const g = k.replace(/\d+/g, "N"); unknown.set(g, (unknown.get(g) ?? 0) + 1); }
+    if (way !== null && ops.sw_last !== undefined && (noteOf(ops.sw_last, octaveOffset) ?? NaN) + noteOffset !== way) continue;
+    // Each opcode not used is counted once a region (tune_curvecc1 and tune_curvecc2 are one "tune_curveccN").
+    for (const g of new Set(Object.keys(ops).filter((k) => !KNOWN.has(k) && !QUIET.test(k)).map((k) => k.replace(/\d+/g, "N")))) unknown.set(g, (unknown.get(g) ?? 0) + 1);
     const sample = ops.sample;
     if (!sample) { silent++; continue; }
     if (sample.startsWith("*")) { generated++; continue; }
-    const found = resolve(files, dir, `${defaultPath}${sample}`);
+    const found = upward(files, dir, `${defaultPath}${sample}`);
     if (!found) { missing.add(`${defaultPath}${sample}`.replace(/\\/g, "/")); continue; }
     const note = (v: string | undefined, otherwise: number) => {
       if (v === undefined) return otherwise;
@@ -142,8 +167,11 @@ export async function parseSfz(text: string, path: string, files: SetFiles,
     if (end !== null && end <= 0) { silent++; continue; }     // end=-1 or 0: the region is not to sound
     const mode = (ops.loop_mode ?? "no_loop").toLowerCase();
     const seqLength = Math.round(num(ops.seq_length, 1));
+    // Velocity crossfades: the zone sounds over both fades and is silent outside them.
+    const fadeIn: [number, number] | undefined = ops.xfin_lovel !== undefined || ops.xfin_hivel !== undefined ? [num(ops.xfin_lovel, 0), num(ops.xfin_hivel, 0)] : undefined;
+    const fadeOut: [number, number] | undefined = ops.xfout_lovel !== undefined || ops.xfout_hivel !== undefined ? [num(ops.xfout_lovel, 127), num(ops.xfout_hivel, 127)] : undefined;
     zones.push(zone({
-      sample: found, lokey, hikey, lovel: Math.round(num(ops.lovel, 0)), hivel: Math.round(num(ops.hivel, 127)),
+      sample: found, lokey, hikey, lovel: Math.round(num(ops.lovel, fadeIn?.[0] ?? 0)), hivel: Math.round(num(ops.hivel, fadeOut?.[1] ?? 127)), fadeIn, fadeOut,
       key: track === 0 ? null : center,
       tune: num(ops.tune, 0),
       volume: num(ops.volume, 0) + (ops.amplitude !== undefined ? 20 * Math.log10(Math.max(1e-4, num(ops.amplitude, 100) / 100)) : 0),
@@ -157,6 +185,8 @@ export async function parseSfz(text: string, path: string, files: SetFiles,
       env: { attack: num(ops.ampeg_attack, 0), hold: num(ops.ampeg_hold, 0), decay: num(ops.ampeg_decay, 0),
         sustain: Math.max(0, Math.min(1, num(ops.ampeg_sustain, 100) / 100)), release: Math.max(0.001, num(ops.ampeg_release, 0.001)) },
       group: Math.round(num(ops.group, 0)), offBy: Math.round(num(ops.off_by, 0)),
+      ...(ops.amp_veltrack !== undefined ? { velTrack: Math.max(0, Math.min(1, num(ops.amp_veltrack, 100) / 100)) } : {}),
+      ...(ops.rt_decay !== undefined ? { releaseDecay: Math.max(0, num(ops.rt_decay, 0)) } : {}),
     }));
   }
   for (const [name, count] of [...unknown].sort((a, b) => b[1] - a[1])) warnings.push(`${count} ${count === 1 ? "region uses" : "regions use"} ${name}, which is not used here.`);
@@ -169,19 +199,22 @@ export async function parseSfz(text: string, path: string, files: SetFiles,
 }
 
 /** Whether a set of zones is played by pitch.  Not where no zone follows the
- *  key (pitch_keytrack=0).  Yes where any zone that follows the key spans more
- *  than one key: a sample stretched over a range is a pitched instrument.
+ *  key (pitch_keytrack=0).  Yes where at least half the zones that follow the
+ *  key span more than one key: samples stretched over ranges are a pitched
+ *  instrument (a kit maps most drums one to a key, a few over ranges).
  *  Where every zone sits on one key, both a chromatically sampled instrument
  *  and a drum kit (a kick on 36, a snare on 38) look alike: then a name that
- *  says kit, drums or percussion, or fewer than 13 keys, or keys with gaps
- *  between most of them, is a kit. */
+ *  says kit, drums, percussion or a drum's name, or fewer than 13 keys, or
+ *  gaps between a quarter of the keys, is a kit.  A guess: the person can
+ *  say otherwise. */
 export function isPitched(zones: readonly Zone[], name = ""): boolean {
   const tracked = zones.filter((z) => z.key !== null);
   if (!tracked.length) return false;
-  if (tracked.some((z) => z.hikey > z.lokey)) return true;
-  if (/\b(kit|drums?|percussion|perc)\b/i.test(name.replace(/[_-]/g, " "))) return false;
+  const spanning = tracked.filter((z) => z.hikey > z.lokey).length;
+  if (spanning >= tracked.length / 2) return true;
+  if (/\b(kit|drums?|percussion|perc|cymbals?|hi ?hats?|snares?|toms?|kicks?|noises|cajon|congas?|bongos?)\b/i.test(name.replace(/[_-]/g, " "))) return false;
   const keys = [...new Set(tracked.map((z) => z.lokey))].sort((a, b) => a - b);
   if (keys.length < 13) return false;
   const steps = keys.slice(1).filter((k, i) => k - keys[i] === 1).length;
-  return steps >= (keys.length - 1) / 2;
+  return steps >= 0.75 * (keys.length - 1);
 }

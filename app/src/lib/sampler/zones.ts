@@ -45,7 +45,25 @@ export type Zone = {
   /** The rate the recording was made at, where the format says (soundfonts);
    *  null: the file's own. */
   rate: number | null;
+  /** Velocity crossfades (SFZ `xfin_lovel`... `xfout_hivel`): over `fadeIn` the
+   *  zone comes up from silence, over `fadeOut` it goes down to it, so two
+   *  layers blend.  Absent: none.  `lovel`/`hivel` already span the fades. */
+  fadeIn?: [lo: number, hi: number];
+  fadeOut?: [lo: number, hi: number];
+  /** How much velocity sets loudness, 0 to 1 (SFZ `amp_veltrack` / 100).  Absent: fully (1). */
+  velTrack?: number;
+  /** A release zone is quieter the longer the key was held: decibels a second (SFZ `rt_decay`). */
+  releaseDecay?: number;
 };
+
+/** How loud a zone is at a velocity from its crossfades, 0 to 1 (equal power,
+ *  as SFZ's default `xf_velcurve=power`). */
+export function crossfade(z: Pick<Zone, "fadeIn" | "fadeOut">, velocity: number): number {
+  let gain = 1;
+  if (z.fadeIn) { const [lo, hi] = z.fadeIn; gain *= velocity <= lo ? (hi > lo ? 0 : 1) : velocity >= hi ? 1 : Math.sqrt((velocity - lo) / (hi - lo)); }
+  if (z.fadeOut) { const [lo, hi] = z.fadeOut; gain *= velocity >= hi ? (hi > lo ? 0 : 1) : velocity <= lo ? 1 : Math.sqrt((hi - velocity) / (hi - lo)); }
+  return gain;
+}
 
 /** A sample held inside a soundfont: raw 16-bit PCM, or a compressed file (SF3, Ogg Vorbis). */
 export type Embedded = { name: string; rate: number; pcm?: Int16Array; encoded?: Uint8Array };
