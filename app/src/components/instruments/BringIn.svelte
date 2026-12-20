@@ -190,7 +190,7 @@
       </div>
     {:else}<p class="muted small">None yet.</p>{/each}
     {#if unsent}<p class="error" role="alert">{unsent}</p>{/if}
-    {#if held}<p class="hint">Your libraries hold {size(held.bytes)} on the server, of {size(held.limit)} allowed.</p>{/if}
+    {#if held}<p class="hint">{held.bytes ? `Your libraries hold ${size(held.bytes)} on the server, of ${size(held.limit)} allowed.` : `Nothing is on the server yet; your libraries may hold ${size(held.limit)} there.`}</p>{/if}
     {#if room && room.quota}<p class="hint">This app keeps {size(room.used)} on this device, of {size(room.quota)} it may.</p>{/if}
   </div>
 </dialog>

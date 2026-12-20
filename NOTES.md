@@ -19297,3 +19297,71 @@ system exclusive one); the handler allows nothing else.
 
 What is not known yet: the tablet (Android WebView's MIDI over USB-C, its output latency), the M32's
 HID reports, and a sustain pedal on the M32 (none was plugged in).
+
+## Variants, sample libraries and MIDI out (phase I2, 2026-12-20)
+
+What the owner asked: "use all the samples we have and play with those instrument sounds. Maybe even
+edit them?", then libraries they bought, then "they should be synced to the server too". Decided:
+bring libraries in and send MIDI out; no plug-in hosting.
+
+**Variants** (`lib/variants.ts`, the Edit tab): volume, pan, tuning and A4, transpose, velocity curve,
+attack/decay/sustain/release, brightness, loudness layers muted, room, laid over the untouched
+recordings and saved by name. One can be played live and given to a part in score playback.
+**Played as written is unchanged**: `player.trace.test.ts`'s four made pieces keep their hashes, and
+twelve parts made from the backup (`SHEEETS_TRACE_SOUNDS`) hash the same before this phase (ba82e80)
+and after it, 12 of 12. The player's own `fill` still runs where nothing is chosen; the changed-part
+path is `otherwise.ts`, loaded only by `scoresound.ts`.
+
+**Libraries read** (`lib/sampler/`, in the browser): SFZ (with `#include`, `#define`, crossfades,
+`amp_veltrack`, `rt_decay`, key switches set aside), SF2 and SF3, Decent Sampler, from a folder or a
+zip, and a folder of plain recordings named by note (`raw.ts`: C4, c#3, Db2, MIDI numbers, pp..ff,
+v1..v4, rr1/rr2; shown in a table to put right before keeping). On real downloads: VCSL 179 of 183
+programs, 4,986 zones (the four are Psaltery files whose samples sit in another folder); VSCO 2 CE
+75/75, 2,349 zones; Karoryfer Weresax 4/4; Big Rusty Drums 22 of 28, 47,182 zones; Decent Sampler
+examples 33 of 53; TimGM6mb 136 presets in 34-97 ms; FluidR3Mono (SF3) 197 presets, 9,455 zones, in
+123-222 ms; an SFZ of 8,000 regions 0.8 s. Not read: `amp_velcurve_N`, CC-driven envelopes,
+`locc`/`hicc`, filters, LFOs, EQ, `<curve>`, `<effect>`, SF2 modulators, filters and vibrato.
+Chromium's `decodeAudioData` reads no AIFF: its PCM is read by hand. A recording is decoded at its own
+rate (read from the WAV/FLAC/Ogg header), or a loop's frames land in the wrong place. Kontakt files
+(`.nki`, `.nkx`, `.ncw`) are encrypted: they are recognised and the person is told to play them
+through Kontakt or Komplete Kontrol with MIDI out.
+
+**Kept on the server for the account** (`server/sounds.py`, `sampler/sync.ts`). Each recording goes
+into the store's blob folder by sha256, so a file two sets share, or two accounts, is kept once; a set
+is a row with its record (instruments and zones as JSON, at most 16 MB) and a row per path. Files are
+sent in pieces of at most 8 MB (`Content-Range`) to a `.partial` file per account; a piece past what
+arrived is refused with what did (409), so a cut-off upload carries on from there. Measured on a local
+server: a 23.7 MB soundfont cut off after its first piece, sent again from 8,388,608 without the first
+piece; a second device with nothing kept listed 333 instruments and played the first in 0.6 s, its
+recordings fetched then (6 files for the small set), none fetched again after a reload. A set deleted
+on one device was gone from the other at its next visit. Whether a file is "already there" is said
+only for the account's own files. Limits: 2 GB a file, 50,000 files a set, 20 GB an account
+(`SHEEETS_SOUNDS_GB`). New tables only (`sound_sets`, `sound_files`, `sound_uploads`,
+`sound_variants`), every column defaulted, all made if missing; `Store.forget_unused` counts
+`sound_files` and finished `sound_uploads`, so a piece and a sound sharing a blob keep it. Pieces left
+unfinished for a week are thrown away. Where the page has no `crypto.subtle` (plain http on a home
+network) the files are hashed in script: 55 MB/s on this PC.
+
+**What it costs on the server's disk**: what was brought in, once. Only the recordings the chosen
+instruments use are kept (not manuals or other formats). For the free libraries tried, the git
+repositories are VCSL about 4 GB, VSCO 2 CE 2.3 GB, Big Rusty Drums 0.6 GB, Weresax 0.2 GB (history
+included, so the files are less); General MIDI soundfonts 6-30 MB; bought libraries 1-20 GB each. A
+device keeps only what it has played, within what its browser allows it (10.7 GB here).
+
+**MIDI out** (`lib/midiout.ts`, the MIDI tab): a port, live and score playback each on or off, a
+channel a part (10 skipped), General MIDI drums on 10 by name, programs by instrument, a delay of
+-200 to 500 ms, every message stamped ahead; a stop sends all notes off now and again 350 ms later.
+
+**latencyHint, measured again** (Edge 160, 96 kHz, two runs of five): base + output median 42 ms for
+"interactive" (runs 26-50), 42 for "balanced", 60 for "playback", 39 for a hint of 0 (7 + 32), 42 for
+0.01, 68 for 0.02. Kept at "interactive": the 56 ms of the first phase was before the device settled,
+and 0 saves 3 ms of buffer for a risk of gaps.
+
+**Start-up**: what index.html loads, gzip, 326,159 bytes in 5 files before this phase, 329,142 in 8
+after (+0.9%: the player's and voices' new hooks and a preload helper; the rest moved out of the
+start chunk). The library's first paint at 6x CPU, seven loads each, median 2,742 ms before and 2,730
+after.
+
+Not yet known: the tablet (Android WebView, which grants plain Web MIDI; IndexedDB and the lazy fetch
+should work there, unmeasured), a library of several gigabytes sent over the owner's own line, and
+how a bought library's own SFZ uses the opcodes listed above as not read.

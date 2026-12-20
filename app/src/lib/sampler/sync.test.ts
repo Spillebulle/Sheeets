@@ -100,3 +100,16 @@ describe("sending a set", () => {
     expect(server.puts[0]).toBe(`${sha.slice(0, 4)} 0-3`);    // told it had nothing: from the start
   });
 });
+
+describe("SHA-256 in script", () => {
+  it("is the browser's own, on the standard's examples and across a block's edge", async () => {
+    const { sha256 } = await import("./sync");
+    const { createHash } = await import("node:crypto");
+    expect(sha256(new Uint8Array())).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    expect(sha256(new TextEncoder().encode("abc"))).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    for (const n of [55, 56, 63, 64, 65, 1000, 100_003]) {
+      const bytes = new Uint8Array(n).map((_, i) => (i * 31 + 7) & 255);
+      expect(sha256(bytes)).toBe(createHash("sha256").update(bytes).digest("hex"));
+    }
+  });
+});

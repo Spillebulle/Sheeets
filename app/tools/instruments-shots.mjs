@@ -19,7 +19,11 @@ async function serve(context, dir) {
   await context.route("http://sheeets.test/**", async (r) => {
     const url = new URL(r.request().url());
     if (url.pathname.startsWith("/api/")) {
-      const body = url.pathname === "/api/setup" ? { needed: false } : url.pathname.startsWith("/api/pieces") || url.pathname.startsWith("/api/setlists") ? [] : {};
+      // the account's libraries on the server (`sounds.py`): none at first, each sent taken
+      const sounds = { "/api/sounds": { sets: [], bytes: 0, limit: 20e9, chunk: 8 * 2 ** 20, max_file: 2 ** 31 }, "/api/sounds/variants": { kept: null, revision: 0 } };
+      const body = url.pathname === "/api/setup" ? { needed: false } : url.pathname.startsWith("/api/pieces") || url.pathname.startsWith("/api/setlists") ? []
+        : r.request().method() === "GET" && sounds[url.pathname] ? sounds[url.pathname] : url.pathname.startsWith("/api/sounds/sets/") ? { updated: 1 }
+        : url.pathname === "/api/sounds/variants" ? { revision: 1 } : {};
       return r.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
     }
     let file = join(dir, decodeURIComponent(url.pathname));
