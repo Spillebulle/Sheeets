@@ -180,6 +180,8 @@ export class Metronome {
   private timer: ReturnType<typeof setInterval> | undefined;
   private next = 0;
   private beat = 0;
+  /** How loud a click is, 0 to 1 (0.5 as the recorder's). */
+  level = 0.5;
   constructor(private c: AudioContext, public bpm: number, public beats = 4) {}
   get going(): boolean { return this.timer !== undefined; }
   start() {
@@ -188,7 +190,7 @@ export class Metronome {
     this.beat = 0;
     const fill = () => {
       const until = this.c.currentTime + 0.2;
-      for (; this.next < until; this.next += 60 / Math.max(20, Math.min(400, this.bpm)), this.beat++) tick(this.c, this.next, this.beat % this.beats === 0);
+      for (; this.next < until; this.next += 60 / Math.max(20, Math.min(400, this.bpm)), this.beat++) tick(this.c, this.next, this.beat % this.beats === 0, this.level);
     };
     fill();
     this.timer = setInterval(fill, 25);

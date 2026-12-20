@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bindings, detect, GENERAL, HID_ROLES, isDawPort, learn, loadLearnt, octaveOf, PROFILES, roleOf, ROLES, saveLearnt, stepOf } from "./controllers";
+import { bindings, detect, GENERAL, HID_ROLES, isDawPort, KNOB_ROLES, knobSteps, learn, loadLearnt, octaveOf, PROFILES, roleOf, ROLES, saveLearnt, stepOf } from "./controllers";
 import { M32_CONTROLS } from "./hid/driver";
 import { hidControls, hidLabel, learnHid } from "./hid/bindings";
 import { tapped } from "./playing";
@@ -47,7 +47,7 @@ describe("what a control does", () => {
     expect(roleOf(cc(64, 127), m32, {})).toBe("sustain");
     expect(roleOf(parse([0xe0, 0, 64], 0, "p"), m32, {})).toBe("pitchBend");
     // knobs 1 to 8 are controllers 14 to 21, read off the owner's keyboard (2026-12-20)
-    expect([14, 15, 16, 17, 18, 19, 20, 21].map((n) => roleOf(cc(n, 3), m32, {}))).toEqual(["volume", "brightness", "reverb", "velocity", "octave", "instrument", "length", null]);
+    expect([14, 15, 16, 17, 18, 19, 20, 21].map((n) => roleOf(cc(n, 3), m32, {}))).toEqual(["volume", "brightness", "reverb", "velocity", "bpm", "click", "length", null]);
     expect(roleOf(cc(1, 3), m32, {})).toBe("modulation");
     const learnt = learn({}, cc(20, 3), "volume", m32);
     expect(roleOf(cc(20, 90), m32, learnt)).toBe("volume");
@@ -74,6 +74,18 @@ describe("what a control does", () => {
   it("reads a turn of each kind of encoder", () => {
     expect([stepOf(1, "signed7", null), stepOf(65, "signed7", null), stepOf(127, "twos7", null), stepOf(66, "binOffset", null)]).toEqual([1, -1, -1, 2]);
     expect([stepOf(10, "abs7", null), stepOf(12, "abs7", 10), stepOf(9, "abs7", 10)]).toEqual([0, 2, -1]);
+  });
+  it("puts no octave and no instrument on a knob out of the box: the M32 has buttons for both", () => {
+    expect(KNOB_ROLES).not.toContain("octave");
+    expect(KNOB_ROLES).not.toContain("instrument");
+  });
+  it("steps a list once every six values a knob moves, and starts afresh on a turn back", () => {
+    let kept = 0, steps = 0;
+    for (let k = 0; k < 13; k++) { const r = knobSteps(kept, 1); kept = r.kept; steps += r.steps; }
+    expect(steps).toBe(2);
+    expect(kept).toBe(1);
+    expect(knobSteps(5, -1)).toEqual({ steps: 0, kept: -1 });
+    expect(knobSteps(0, -6)).toEqual({ steps: -1, kept: 0 });
   });
   it("turns a knob's level into an octave from -3 to +3", () => {
     expect([0, 64, 127].map(octaveOf)).toEqual([-3, 0, 3]);

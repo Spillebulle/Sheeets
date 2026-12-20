@@ -24,7 +24,11 @@ export type Role =
   // the 4-D encoder: its four pushes, its press and its turn
   | "navUp" | "navDown" | "navLeft" | "navRight" | "navPush" | "navTurn"
   // writing in Edit: a knob turns through the note lengths
-  | "length";
+  | "length"
+  // the metronome's tempo and loudness, on a knob
+  | "bpm" | "click"
+  // menus on the keyboard's screen, walked with the 4-D encoder
+  | "menu" | "soundMenu";
 
 /** The roles a person may give a control, in the order they are offered. */
 export const ROLES: { role: Role; name: string; kind: "level" | "step" | "press" }[] = [
@@ -33,6 +37,8 @@ export const ROLES: { role: Role; name: string; kind: "level" | "step" | "press"
   { role: "reverb", name: "Room", kind: "level" },
   { role: "velocity", name: "Touch (how hard a key sounds)", kind: "level" },
   { role: "octave", name: "Octave", kind: "level" },
+  { role: "bpm", name: "Metronome tempo", kind: "level" },
+  { role: "click", name: "Metronome volume", kind: "level" },
   { role: "length", name: "Note length, when writing in Edit", kind: "level" },
   { role: "instrument", name: "Instrument (turn through the list)", kind: "step" },
   { role: "octaveDown", name: "Octave down", kind: "press" },
@@ -59,12 +65,14 @@ export const HID_ROLES: { role: Role; name: string; does: string }[] = [
   { role: "instrumentNext", name: "Next instrument", does: "Instruments: the next instrument. Edit: the next page." },
   { role: "octaveDown", name: "Octave down", does: "On the M32's own octave buttons the keyboard moves its keys itself; on another button, the app's octave." },
   { role: "octaveUp", name: "Octave up", does: "As Octave down, up." },
-  { role: "navUp", name: "Encoder up", does: "Instruments: the instrument before. Edit: the bar before." },
-  { role: "navDown", name: "Encoder down", does: "Instruments: the next instrument. Edit: the next bar." },
-  { role: "navLeft", name: "Encoder left", does: "Instruments: an octave lower. Edit: the note before." },
-  { role: "navRight", name: "Encoder right", does: "Instruments: an octave higher. Edit: the next note." },
-  { role: "navPush", name: "Encoder press", does: "Edit: Write or Select." },
-  { role: "navTurn", name: "Encoder turn", does: "Instruments: through the instruments. Edit: note by note." },
+  { role: "navUp", name: "Encoder up", does: "Instruments: the mark in the list up one (press to choose). Edit: the bar before." },
+  { role: "navDown", name: "Encoder down", does: "Instruments: the mark in the list down one. Edit: the next bar." },
+  { role: "navLeft", name: "Encoder left", does: "Instruments: the mark to the family before. Edit: the note before." },
+  { role: "navRight", name: "Encoder right", does: "Instruments: the mark to the next family. Edit: the next note." },
+  { role: "navPush", name: "Encoder press", does: "Instruments: choose the marked instrument. Edit: Write or Select." },
+  { role: "navTurn", name: "Encoder turn", does: "Instruments: moves a mark through the list without changing what plays (press to choose). Edit: note by note." },
+  { role: "menu", name: "Instrument menu", does: "Instruments: the families and their instruments on the keyboard's screen; the encoder walks it (turn or up/down through a level, right or press into one, left back), a press on an instrument chooses it." },
+  { role: "soundMenu", name: "Sound menu", does: "Instruments: volume, brightness, room, touch and the metronome on the keyboard's screen; right or press on one, then turn to change it." },
   { role: "panic", name: "All notes off", does: "Stops every sound." },
 ];
 
@@ -89,8 +97,12 @@ export type Profile = {
   hid?: { vendor: number; product?: number; note: string };
 };
 
-/** The knobs' usual roles, first knob first. */
-const KNOB_ROLES: (Role | null)[] = ["volume", "brightness", "reverb", "velocity", "octave", "instrument", "length", null];
+/** The knobs' usual roles, first knob first: what sounds, never what a button
+ *  does already. The owner's M32 (2026-12-20): "Why does knob 5 change octave
+ *  when it detects separate buttons for that?", and the instrument on a knob
+ *  went past a list of a hundred in one turn while Preset and the encoder
+ *  choose it too. Octave and Instrument can still be learnt onto a knob. */
+export const KNOB_ROLES: (Role | null)[] = ["volume", "brightness", "reverb", "velocity", "bpm", "click", "length", null];
 const knobs = (ccs: (number | null)[], encoding: Encoding = "abs7"): Control[] =>
   ccs.map((cc, k) => ({ id: `knob${k + 1}`, label: `Knob ${k + 1}`, in: cc === null ? "" : `cc ${cc}`, role: KNOB_ROLES[k] ?? null, encoding }));
 const common = (): Control[] => [
@@ -278,6 +290,17 @@ export function stepOf(value: number, encoding: Encoding, last: number | null): 
     case "binOffset": return value - 64;
     default: return last === null ? 0 : value - last;
   }
+}
+
+/** An absolute knob (0 to 127) turned through a list: one step for every
+ *  `per` values it moves, the rest kept for the next message, and a turn back
+ *  starting afresh, so a hand that wavers does not step. A knob sends a
+ *  message for each value it passes (127 for a whole turn, measured on the
+ *  M32), so `per` 6 is about twenty steps a turn. */
+export function knobSteps(kept: number, moved: number, per = 6): { steps: number; kept: number } {
+  const was = Math.sign(kept) && Math.sign(moved) && Math.sign(kept) !== Math.sign(moved) ? 0 : kept;
+  const total = was + moved, steps = Math.trunc(total / per);
+  return { steps: steps || 0, kept: total - steps * per };
 }
 
 /** The octave a level (0 to 127) stands for: -3 to +3. */

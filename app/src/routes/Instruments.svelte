@@ -17,7 +17,7 @@
   import ResizeHandle from "../components/ResizeHandle.svelte";
   import { shell } from "../lib/client.svelte";
   import { catalogue, drumOf, FAMILIES, fromKept, GM_DRUMS, GM_NAMES, KIT, type Instrument } from "../lib/catalogue";
-  import { bindings, detect, HID_ROLES, isDawPort, labelOf, learn, loadLearnt, octaveOf, ROLES, roleOf, saveLearnt, stepOf, type Learnt, type Profile, type Role } from "../lib/controllers";
+  import { bindings, detect, HID_ROLES, isDawPort, knobSteps, labelOf, learn, loadLearnt, octaveOf, ROLES, roleOf, saveLearnt, stepOf, type Learnt, type Profile, type Role } from "../lib/controllers";
   import { curved, live, wheelOf, type Curve } from "../lib/instrument";
   import { changeOf, loadKept, saveKept, type Kept, type Variant } from "../lib/variants";
   import { bendOf, control as cc, gmDrumOf, gmProgramOf, loadOut, noteOff, noteOn, program, saveOut, DRUM_CHANNEL, type OutSettings } from "../lib/midiout";
@@ -31,6 +31,7 @@
   import type { HidAction } from "../lib/hid/driver";
   import type { Screen } from "../lib/hid/screen";
   import { shown, typed, TYPING_DO } from "../lib/playkeys";
+  import { back, count, enter, find, marked, move, type Item, type Place } from "../lib/hid/menu";
   import { plain } from "../lib/percussion";
   import { listed } from "../lib/samples";
   import { hidThere, listen, type Report } from "../lib/hid";
@@ -200,6 +201,7 @@
   let learnt = $state<Record<string, Learnt>>({});
   let handled = $state<number | null>(null);
   const lastAbs = new Map<string, number>();
+  let knobKept = 0;
   const ports = $derived((void midiTick, midi.ports));
   // the hub is a plain module: what the screen shows of it, again at each change
   const hub = $derived((void midiTick, { status: midi.status, sysex: midi.sysex, log: [...midi.log].reverse().slice(0, 60), count: midi.log.length, ids: new Map(midi.identities) }));
@@ -207,6 +209,16 @@
   const profileOf = (port: string): Profile => detect(midi.nameOf(port), midi.identities.get(port) ?? null);
   const deviceOf = (port: string): string => midi.nameOf(port);
   const learntOf = (device: string): Learnt => learnt[device] ?? loadLearnt(device);
+  /** What each knob and strip of a keyboard does here, in words: "Knob 1: Volume". */
+  const ROLE_NAME = new Map(ROLES.map((r) => [r.role, r.name.replace(/ \(.*\)$/, "")] as const));
+  const knobsOf = (port: string): string[] => {
+    const profile = profileOf(port), bound = bindings(profile, learntOf(midi.nameOf(port))), out: string[] = [];
+    for (const c of profile.controls) {
+      const role = [...bound.entries()].find(([, b]) => b.input === c.in)?.[0];
+      if (c.in && c.id.startsWith("knob")) out.push(`${c.label}: ${role ? ROLE_NAME.get(role) ?? role : "nothing yet"}`);
+    }
+    return out;
+  };
 
   async function connect() {
     set.midi = true;
@@ -233,25 +245,32 @@
     if (!role) return;
     const level = m.b / 127, key = `${device} ${m.a}`, last = lastAbs.get(key) ?? null;
     lastAbs.set(key, m.b);
+    const pct = `${Math.round(level * 100)} %`;
     switch (role) {
-      case "pitchBend": live.bend(m.bend ?? 0); if (sending) sendOut(bendOf(out.channel, m.bend ?? 0)); break;
-      case "sustain": pedal = m.b >= 64; live.sustain(pedal); if (sending) sendOut(cc(out.channel, 64, pedal ? 127 : 0)); break;
-      case "modulation": live.modulate(level); if (sending) sendOut(cc(out.channel, 1, m.b)); break;
-      case "volume": set.volume = level; live.setVolume(level); break;
-      case "brightness": set.bright = level; live.setBright(level); break;
-      case "reverb": set.reverb = level; live.setReverb(level); break;
-      case "velocity": set.curve = (["soft", "normal", "hard"] as Curve[])[Math.min(2, Math.floor(level * 3))]; break;
-      case "octave": set.octave = octaveOf(m.b); break;
+      case "pitchBend": live.bend(m.bend ?? 0); if (sending) sendOut(bendOf(out.channel, m.bend ?? 0)); if (m.bend) say(`Pitch bend ${m.bend > 0 ? "+" : ""}${(m.bend * live.bendRange).toFixed(1)}`); break;
+      case "sustain": { const was = pedal; pedal = m.b >= 64; live.sustain(pedal); if (sending) sendOut(cc(out.channel, 64, pedal ? 127 : 0)); if (was !== pedal) say(pedal ? "Sustain on" : "Sustain off"); break; }
+      case "modulation": live.modulate(level); if (sending) sendOut(cc(out.channel, 1, m.b)); say(`${chosen?.key.startsWith("vibraphone") ? "Motor" : "Vibrato"} ${pct}`); break;
+      case "volume": set.volume = level; live.setVolume(level); say(`Volume ${pct}`); break;
+      case "brightness": set.bright = level; live.setBright(level); say(`Brightness ${pct}`); break;
+      case "reverb": set.reverb = level; live.setReverb(level); say(`Room ${pct}`); break;
+      case "velocity": set.curve = (["soft", "normal", "hard"] as Curve[])[Math.min(2, Math.floor(level * 3))]; say(`Touch ${set.curve}`); break;
+      case "octave": set.octave = octaveOf(m.b); say(`Octave ${set.octave > 0 ? "+" : ""}${set.octave}`); break;
+      case "bpm": if (last !== null) { set.bpm = Math.max(30, Math.min(300, set.bpm + m.b - last)); say(`Tempo ${set.bpm}`); } break;
+      case "click": set.click = level; if (metro) metro.level = level; say(`Metronome volume ${pct}`); break;
       case "instrument": {
+        // an absolute knob steps once every few values; a relative one each detent
         const enc = profile.controls.find((c) => c.role === "instrument")?.encoding ?? "abs7", step = stepOf(m.b, enc, last);
-        if (step) choose(stepped(list.map((i) => i.key), set.instrument, Math.sign(step)));
+        if (enc !== "abs7") { if (step) browse(Math.sign(step)); break; }
+        const r = knobSteps(knobKept, step);
+        knobKept = r.kept;
+        if (r.steps) browse(r.steps);
         break;
       }
-      case "octaveUp": if (m.b >= 64) set.octave = Math.min(4, set.octave + 1); break;
-      case "octaveDown": if (m.b >= 64) set.octave = Math.max(-4, set.octave - 1); break;
-      case "instrumentNext": if (m.b >= 64) choose(stepped(list.map((i) => i.key), set.instrument, 1)); break;
-      case "instrumentPrevious": if (m.b >= 64) choose(stepped(list.map((i) => i.key), set.instrument, -1)); break;
-      case "panic": if (m.b >= 64) panic(); break;
+      case "octaveUp": if (m.b >= 64) octaveBy(1); break;
+      case "octaveDown": if (m.b >= 64) octaveBy(-1); break;
+      case "instrumentNext": if (m.b >= 64) browse(1); break;
+      case "instrumentPrevious": if (m.b >= 64) browse(-1); break;
+      case "panic": if (m.b >= 64) { panic(); say("All notes off"); } break;
     }
   }
 
@@ -284,6 +303,7 @@
       if (!live.awake) { live.wake(); awake = live.awake; }
       metro ??= new Metronome(sharedContext(), set.bpm);
       metro.bpm = set.bpm;
+      metro.level = set.click;
       metro.start();
     } else metro?.stop();
     ticking = on;
@@ -306,25 +326,93 @@
   let saidTimer: ReturnType<typeof setTimeout> | undefined;
   function say(text: string) { said = text; clearTimeout(saidTimer); saidTimer = setTimeout(() => (said = ""), 2500); }
   let browsing: ReturnType<typeof setTimeout> | undefined;
-  /** Through the list a step at a time: the recordings are fetched once the turning stops. */
+  /** The list as it is shown (families in their order), which is the order a
+   *  knob or a button goes through it: the catalogue's own order is not, and
+   *  the owner saw the choice jump about the list. */
+  const shownKeys = $derived(groups.flatMap((g) => g.list.map((i) => i.key)));
+  /** Through the list `by` steps, round the ends: the recordings are fetched once the turning stops. */
   function browse(by: number) {
-    if (!list.length) return;
-    set.instrument = stepped(list.map((i) => i.key), set.instrument, by);
+    const keys = shownKeys.length ? shownKeys : list.map((i) => i.key);
+    if (!keys.length) return;
+    set.instrument = stepped(keys, set.instrument, by);
     clearTimeout(browsing);
     browsing = setTimeout(ready, 250);
   }
+  // Menus on the keyboard's screen, walked with the 4-D encoder (the owner's
+  // design, 2026-12-20): Browser opens the instruments (families, then the
+  // instruments of one), Plug-in the sound settings. Turn, up or down move
+  // through a level; right or a press go in (a press on an instrument chooses
+  // it, on a setting changes it with the turn); left goes back, and out at the
+  // top; the same button again, or 20 s untouched, closes it. The encoder does
+  // nothing outside a menu but open the instruments' one.
+  type Open = { kind: "instruments" | "sound"; at: Place; editing: string | null };
+  let menu = $state<Open | null>(null);
+  let menuTimer: ReturnType<typeof setTimeout> | undefined;
+  const CURVES: Curve[] = ["soft", "normal", "hard", "fixed"];
+  const pctOf = (v: number) => `${Math.round(v * 100)} %`;
+  const SOUND: { id: string; name: string; value: () => string; by: (k: number) => void }[] = [
+    { id: "volume", name: "Volume", value: () => pctOf(set.volume), by: (k) => { set.volume = clamp01(set.volume + k * 0.05); live.setVolume(set.volume); } },
+    { id: "bright", name: "Brightness", value: () => pctOf(set.bright), by: (k) => { set.bright = clamp01(set.bright + k * 0.05); live.setBright(set.bright); } },
+    { id: "room", name: "Room", value: () => pctOf(set.reverb), by: (k) => { set.reverb = clamp01(set.reverb + k * 0.05); live.setReverb(set.reverb); } },
+    { id: "touch", name: "Touch", value: () => set.curve, by: (k) => { set.curve = CURVES[(CURVES.indexOf(set.curve) + k + 4 * CURVES.length) % CURVES.length]; } },
+    { id: "metronome", name: "Metronome", value: () => (ticking ? "on" : "off"), by: () => metronome() },
+    { id: "tempo", name: "Tempo", value: () => `${set.bpm}`, by: (k) => { set.bpm = Math.max(30, Math.min(300, set.bpm + k)); } },
+    { id: "click", name: "Metronome volume", value: () => pctOf(set.click), by: (k) => { set.click = clamp01(set.click + k * 0.05); if (metro) metro.level = set.click; } },
+  ];
+  const clamp01 = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
+  const instrumentTree = $derived<Item[]>(groups.map((g) => ({ id: `family:${g.family}`, name: g.family, children: g.list.map((i) => ({ id: i.key, name: i.name })) })));
+  const soundTree: Item[] = SOUND.map((x) => ({ id: x.id, name: x.name }));
+  const treeOf = (m: Open) => (m.kind === "instruments" ? instrumentTree : soundTree);
+  const menuMarked = $derived(menu ? marked(treeOf(menu), menu.at) : null);
+  function touchMenu() { clearTimeout(menuTimer); menuTimer = setTimeout(() => (menu = null), 20000); }
+  function openMenu(kind: Open["kind"]) {
+    if (menu?.kind === kind) { menu = null; return; }
+    const at = kind === "instruments" ? find(instrumentTree, set.instrument) ?? [0] : [0];
+    menu = { kind, at, editing: null };
+    touchMenu();
+  }
+  function walk(a: HidAction): boolean {
+    if (!menu) return false;
+    const tree = treeOf(menu);
+    touchMenu();
+    const go = a.role === "navTurn" ? Math.sign(a.steps ?? 0) : a.role === "navDown" ? 1 : a.role === "navUp" ? -1 : 0;
+    if (menu.editing) {
+      const x = SOUND.find((s) => s.id === menu!.editing);
+      if (go && x) { x.by(go); return true; }
+      if (a.role === "navLeft" || a.role === "navPush" || a.role === "navRight") { menu = { ...menu, editing: null }; return true; }
+      return false;
+    }
+    if (go) { menu = { ...menu, at: move(tree, menu.at, go) }; return true; }
+    if (a.role === "navLeft") { const up = back(menu.at); menu = up ? { ...menu, at: up } : null; return true; }
+    if (a.role === "navRight" || a.role === "navPush") {
+      const r = enter(tree, menu.at);
+      if (!r.chosen) { menu = { ...menu, at: r.at }; return true; }
+      if (menu.kind === "instruments") { if (a.role === "navPush") { void choose(r.chosen.id); say("Chosen"); } }
+      else menu = { ...menu, editing: r.chosen.id };
+      return true;
+    }
+    return false;
+  }
+  const familyIcon = (family: string): Screen["icon"] => { const one = list.find((i) => i.family === family); return one ? iconOf(one) : "sound"; };
+  // the chosen row, or the one the menu is on, kept in sight in the list
+  $effect(() => {
+    const k = menu?.kind === "instruments" && menuMarked && !menuMarked.children ? menuMarked.id : chosen?.key;
+    if (!k || !panel) return;
+    panel.querySelector<HTMLElement>(`[data-instrument="${CSS.escape(k)}"]`)?.scrollIntoView({ block: "nearest" });
+  });
   const octaveBy = (by: number) => { set.octave = Math.max(-4, Math.min(4, set.octave + by)); say(`Octave ${set.octave > 0 ? "+" : ""}${set.octave}`); };
   function hid(a: HidAction) {
     if (!a.down || !a.role) return;
+    if (walk(a)) return;
     switch (a.role) {
-      case "instrumentNext": case "navDown": browse(1); break;
-      case "instrumentPrevious": case "navUp": browse(-1); break;
-      case "navTurn": if (a.steps) browse(Math.sign(a.steps)); break;
+      case "menu": openMenu("instruments"); break;
+      case "soundMenu": openMenu("sound"); break;
+      case "navTurn": case "navPush": openMenu("instruments"); break;
+      case "instrumentNext": browse(1); break;
+      case "instrumentPrevious": browse(-1); break;
       // the M32's own Octave buttons move its keys on the keyboard itself: the app adds nothing
       case "octaveUp": if (a.input !== "hid octaveUp") octaveBy(1); break;
       case "octaveDown": if (a.input !== "hid octaveDown") octaveBy(-1); break;
-      case "navRight": octaveBy(1); break;
-      case "navLeft": octaveBy(-1); break;
       case "metronome": metronome(); say(ticking ? `Metronome ${set.bpm}` : "Metronome off"); break;
       case "play": metronome(true); say(`Metronome ${set.bpm}`); break;
       case "stop": metronome(false); say("Metronome off"); break;
@@ -337,12 +425,26 @@
     : ["Drum kit", "Drums", "Skins played by hand", "Wood and stone", "Shaken and scraped", "Body"].includes(i.family) ? "drums"
     : i.family === "Mallets and keyboards" ? (/piano|organ|harpsichord|accordion|celesta/.test(i.key) ? "piano" : "bell")
     : ["Cymbals and gongs", "Metal"].includes(i.family) ? "bell" : i.family === "Strings" ? "guitar" : "sound";
-  // the screen: the instrument, and what was just pressed (else the octave and the metronome)
+  // the screen: a menu where one is open; else the instrument, and what was
+  // just changed (else the octave and the metronome)
   $effect(() => {
+    if (menu && menuMarked) {
+      const tree = treeOf(menu);
+      if (menu.kind === "sound") {
+        const x = SOUND.find((s) => s.id === menuMarked.id)!;
+        m32Show({ title: x.name, icon: "sound", line: menu.editing ? `< ${x.value()} >  turn` : `${x.value()}   ${count(tree, menu.at)}` });
+      } else if (menuMarked.children) m32Show({ title: menuMarked.name, icon: familyIcon(menuMarked.name), line: `Families ${count(tree, menu.at)}` });
+      else {
+        const one = list.find((i) => i.key === menuMarked.id);
+        m32Show({ title: menuMarked.name, icon: one ? iconOf(one) : "sound", line: said || (menuMarked.id === set.instrument ? `Playing ${count(tree, menu.at)}` : `Press: play ${count(tree, menu.at)}`) });
+      }
+      return;
+    }
     if (!chosen) return;
     const keys = m32.octave ? ` keys ${m32.octave > 0 ? "+" : ""}${m32.octave}` : "", oct = set.octave ? ` oct ${set.octave > 0 ? "+" : ""}${set.octave}` : "";
     m32Show({ title: chosen.name, icon: iconOf(chosen), line: said || `${(oct + keys).trim() || chosen.family}${ticking ? ` ${set.bpm} bpm` : ""}` });
   });
+  $effect(() => m32State({ menus: true, menu: menu?.kind ?? null }));
   $effect(() => m32State({ metronome: ticking, playing: ticking }));
   const hidBound = $derived(new Map(m32Controls().filter((c) => c.role).map((c) => [c.role!, c] as const)));
 
@@ -393,7 +495,7 @@
     // the press that opened this tab counts: the sound may start without another
     wake();
   });
-  onDestroy(() => { stop(); for (const id of [...held.keys()]) release(id); metro?.stop(); m32State({ metronome: false, playing: false }); learnM32(null); clearTimeout(browsing); clearTimeout(saidTimer); });
+  onDestroy(() => { stop(); clearTimeout(menuTimer); for (const id of [...held.keys()]) release(id); metro?.stop(); m32State({ metronome: false, playing: false, menus: false, menu: null }); learnM32(null); clearTimeout(browsing); clearTimeout(saidTimer); });
 
   const latency = $derived.by(() => { void midiTick; void awake; return live.latency(); });
   const ms = (v: number) => `${Math.round(v)} ms`;
@@ -409,7 +511,7 @@
       {#each groups as g (g.family)}
         <div class="eyebrow">{g.family}</div>
         {#each g.list as i (i.key)}
-          <button type="button" class="row" class:on={chosen?.key === i.key} role="option" aria-selected={chosen?.key === i.key} data-instrument={i.key} onclick={() => choose(i.key)}>
+          <button type="button" class="row" class:on={chosen?.key === i.key} class:marked={menu?.kind === "instruments" && menuMarked?.id === i.key} role="option" aria-selected={chosen?.key === i.key} data-instrument={i.key} onclick={() => choose(i.key)}>
             <span>{i.name}</span>{#if chosen?.key === i.key}<Check size={16} strokeWidth={2} />{/if}
           </button>
         {/each}
@@ -507,6 +609,10 @@
           {/if}
           <p class="hint">These are for everything played here. To change one instrument, for score playback too, use Edit.</p>
           <p class="hint">On a computer the letters A to L play the white keys from C and the row above them the black keys; Z and X change the octave, C and V play softer and harder.</p>
+          {#each inputs.slice(0, 1) as p (p.id)}
+            {@const knobs = knobsOf(p.id)}
+            {#if knobs.length}<p class="hint" data-knobs>On {p.name}: {knobs.join(", ")}.{#if profileOf(p.id).id === "ni-kk-m32"} Preset up and down: the instrument. The 4-D encoder marks one in the list, its press chooses it. Octave − and +: the keys.{/if} Change them under MIDI.</p>{/if}
+          {/each}
           <p class="hint" data-latency>{#if latency}Delay after a key: {ms(latency.base + latency.output + (handled ?? 0))} (the sound's buffer {ms(latency.base)}, the device {ms(latency.output)}{#if handled !== null}, taking in the key {ms(handled)}{/if}).{:else}The delay after a key is shown once the sound has started.{/if}</p>
         </div>
       {:else if tab === "edit"}
@@ -564,6 +670,7 @@
             {#if m32.way !== "none"}<div><button class="btn primary" type="button" onclick={() => connectM32(true)} data-m32-connect>Connect the buttons and screen</button></div>{/if}
             {#if m32.problem}<p class="error">{m32.problem}</p>{/if}
           {:else}
+            <p class="hint" data-m32-map>Here, out of the box: the knobs are the sound (above, under MIDI keyboard); Preset up and down, the next and previous instrument; Octave − and +, the keys; Browser, the instrument menu and Plug-in, the sound menu, on the keyboard's screen, walked with the 4-D encoder (turn or up and down through a level, right or press into one, left back; press on an instrument plays it); Play, Stop, Metro and Tempo, the metronome; Rec, Loop, Undo and Quantize work in Edit. A lit button does something, here or in Edit; a dark one does nothing.</p>
             <p class="hint">What each button does, here and in Edit. Press Learn, then the button; any button can be given any of these, the spare ones (Scale, Arp, Ideas, Browser, Plug-in, Track) too. A button that does nothing stays dark.</p>
             <div class="controls">
               {#each HID_ROLES as r (r.role)}
@@ -626,11 +733,15 @@
 {#if bringing}<BringIn onclose={() => (bringing = false)} onchanged={() => loadBrought(true)} />{/if}
 
 <style>
-  .instruments { display: flex; gap: 0; min-height: 100%; margin: calc(-1 * var(--s5)); }
+  /* The page fills the content area exactly and each side scrolls on its own,
+     so the list's foot (Sample libraries) is always in sight: before, the list
+     was 100vh - 140 px tall under the top bar and the button's lower edge fell
+     below the window (the owner's desktop window, 2026-12-20). */
+  .instruments { display: flex; gap: 0; height: calc(100% + 2 * var(--s5)); margin: calc(-1 * var(--s5)); }
   .side { position: relative; flex: none; width: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--chrome); }
   .handle { position: absolute; top: 0; bottom: 0; right: 0; }
   .search { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); color: var(--text-dim); border-bottom: 1px solid var(--line-soft); }
-  .list { flex: 1; overflow-y: auto; padding: var(--s2); min-height: 0; max-height: calc(100vh - 140px); }
+  .list { flex: 1; overflow-y: auto; padding: var(--s2); min-height: 0; }
   .list .eyebrow { padding: var(--s3) var(--s2) var(--s1); }
   .foot { padding: var(--s2) var(--s3); border-top: 1px solid var(--line-soft); }
   .foot .btn { width: 100%; justify-content: center; }
@@ -639,7 +750,9 @@
   :global(html.tablet) .row { min-height: var(--h-nav); }
   :global(:where(html:not(.tablet))) .row:hover { background: var(--control-hover); }
   .row.on { background: var(--control); color: var(--text-strong); font-weight: 600; }
-  .play { flex: 1; min-width: 0; padding: var(--s5); display: flex; flex-direction: column; gap: var(--s4); }
+  .row.marked { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .play > * { flex-shrink: 0; }
+  .play { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; padding: var(--s5); display: flex; flex-direction: column; gap: var(--s4); }
   .head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
   .change { display: none; }
   .note { margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-ctl); background: var(--caution-bg); color: var(--text); font-size: var(--text-control); }
@@ -671,13 +784,13 @@
   .raw { color: var(--text-strong); overflow-wrap: anywhere; }
   .hot { color: var(--accent); font-weight: 600; }
   @media (max-width: 1023px) {
-    .instruments { margin: calc(-1 * var(--s4)); flex-direction: column; }
+    .instruments { margin: calc(-1 * var(--s4)); flex-direction: column; height: auto; min-height: calc(100% + 2 * var(--s4)); }
     .side { display: none; width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
     .side.open { display: flex; }
     .handle { display: none; }
     .list { max-height: 50vh; }
     .change { display: inline-flex; }
-    .play { padding: var(--s4); }
+    .play { padding: var(--s4); overflow-y: visible; }
   }
   @media (max-width: 599px) {
     .head { flex-direction: column; }

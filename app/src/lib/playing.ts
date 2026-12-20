@@ -11,9 +11,11 @@ export type Playing = {
   roll: boolean;
   /** The metronome's tempo, beats a minute. */
   bpm: number;
+  /** How loud the metronome clicks, 0 to 1. */
+  click: number;
 };
 
-export const BUILT_IN: Playing = { instrument: "piano", octave: 0, curve: "normal", fixed: 100, volume: 0.8, bright: 1, reverb: 0.16, midi: false, roll: true, bpm: 100 };
+export const BUILT_IN: Playing = { instrument: "piano", octave: 0, curve: "normal", fixed: 100, volume: 0.8, bright: 1, reverb: 0.16, midi: false, roll: true, bpm: 100, click: 0.5 };
 const KEY = "sheeets.instruments";
 
 export function loadPlaying(store: Pick<Storage, "getItem"> | null = typeof localStorage === "undefined" ? null : localStorage): Playing {
@@ -22,6 +24,7 @@ export function loadPlaying(store: Pick<Storage, "getItem"> | null = typeof loca
     const out = { ...BUILT_IN, ...kept };
     out.octave = Math.max(-4, Math.min(4, Math.round(out.octave)));
     if (!["soft", "normal", "hard", "fixed"].includes(out.curve)) out.curve = "normal";
+    out.click = Math.max(0, Math.min(1, Number(out.click) || 0));
     out.bpm = Math.max(30, Math.min(300, Math.round(Number(out.bpm) || BUILT_IN.bpm)));
     return out;
   } catch { return { ...BUILT_IN }; }

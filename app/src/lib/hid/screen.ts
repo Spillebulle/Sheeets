@@ -141,15 +141,23 @@ export function icon(frame: Frame, x: number, y: number, name: Icon) {
 /** What Sheeets puts on the screen, in the keyboard's own layout: a small
  *  picture and a bold first line (the instrument), a plain second line
  *  (what the knobs do, or what is playing). */
-export type Screen = { title: string; line?: string; icon?: Icon };
+export type Screen = { title: string; line?: string; icon?: Icon;
+  /** Characters of the title scrolled off to the left (a long name, scrolling). */
+  from?: number };
 
 export const TITLE_CHARS = Math.floor((WIDTH - ICON_SIZE - 3) / 9);
+
+/** How many characters of the title fit beside its icon. */
+export const titleRoom = (s: Screen): number => Math.floor((WIDTH - (s.icon ? ICON_SIZE + 3 : 0)) / 9);
+/** How far a title has to scroll to show its end (0: it fits). */
+export const titleOver = (s: Screen): number => Math.max(0, Array.from(s.title.trim()).length - titleRoom(s));
 
 export function page(s: Screen): Frame {
   const f = blank();
   let x = 0;
   if (s.icon) { icon(f, 0, 0, s.icon); x = ICON_SIZE + 3; }
-  boldText(f, x, 0, fit(s.title, Math.floor((WIDTH - x) / 9)));
+  const title = Array.from(s.title.trim()).slice(Math.max(0, s.from ?? 0)).join("");
+  boldText(f, x, 0, s.from ? title.slice(0, titleRoom(s)) : fit(title, titleRoom(s)));
   if (s.line?.trim()) text(f, 0, 22, fit(s.line, LINE_CHARS));
   return f;
 }

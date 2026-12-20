@@ -11,7 +11,7 @@ import {
   type Button, type M32Event, type Reading, changes, HOST_SCREEN, INPUT_REPORT, LIGHT_BRIGHT, LIGHT_DIM, LIGHT_OFF, LIGHT_REPORT,
   lightReport, MIDI_MODE, MODE_REPORT, read, screenOut,
 } from "./m32";
-import { page, type Screen } from "./screen";
+import { page, titleOver, type Screen } from "./screen";
 
 /** The roles of `controllers.ts`, the HID tier's own (transport, encoder) among them. */
 export type HidRole = Role;
@@ -44,8 +44,8 @@ export const M32_CONTROLS: HidControl[] = [
   { id: "scale", label: "Scale", in: "hid scale", role: null },
   { id: "arp", label: "Arp", in: "hid arp", role: null },
   { id: "ideas", label: "Ideas", in: "hid ideas", role: null },
-  { id: "browser", label: "Browser", in: "hid browser", role: null },
-  { id: "plugin", label: "Plug-in", in: "hid plugin", role: null },
+  { id: "browser", label: "Browser", in: "hid browser", role: "menu" },
+  { id: "plugin", label: "Plug-in", in: "hid plugin", role: "soundMenu" },
   { id: "track", label: "Track", in: "hid track", role: null },
 ];
 
@@ -63,6 +63,8 @@ export function inputFor(button: Button, shift: boolean, bound: Map<string, HidR
 export type HidState = Partial<{
   playing: boolean; recording: boolean; loop: boolean; metronome: boolean;
   canUndo: boolean; canRedo: boolean; octave: number;
+  /** A screen that has the menus is open (Instruments), and which menu is open. */
+  menus: boolean; menu: "instruments" | "sound" | null;
 }>;
 
 /** The level of each light: what a button does is lit dim, what is on bright,
@@ -72,8 +74,10 @@ export function levelsFor(state: HidState, bound: Map<string, HidRole | null>, s
   const on: Partial<Record<HidRole, boolean>> = {
     play: state.playing, record: state.recording, loop: state.loop, metronome: state.metronome,
     octaveUp: (state.octave ?? 0) > 0, octaveDown: (state.octave ?? 0) < 0,
+    menu: state.menu === "instruments", soundMenu: state.menu === "sound",
   };
-  const off: Partial<Record<HidRole, boolean>> = { undo: state.canUndo === false, redo: state.canRedo === false };
+  // a button lights only where it does something: the menus are Instruments' own
+  const off: Partial<Record<HidRole, boolean>> = { undo: state.canUndo === false, redo: state.canRedo === false, menu: !state.menus, soundMenu: !state.menus };
   const buttons = new Set([...bound.keys()].filter((i) => i !== "hid turn" && !i.includes("+")).map((i) => i.slice(4)));
   for (const button of buttons) {
     const role = bound.get(inputFor(button, shift, bound)) ?? null;
@@ -160,9 +164,44 @@ export class M32Driver {
   }
 
   /** Put text on the screen: drawn at most once per frame the screen can
-   *  take, the latest text winning, and not at all when it is the same. */
+   *  take, the latest text winning, and not at all when it is the same. A
+   *  title too long for its line rests a moment, scrolls to its end a
+   *  character at a time, rests, and starts again (the owner: "if the name of
+   *  the instrument is too long, it should scroll after waiting for a sec or
+   *  two"). */
   show(s: Screen) {
     if (!this.o.screen) return;
+    const again = this.base && this.base.title === s.title && this.base.icon === s.icon;
+    this.base = s;
+    if (!again) { this.from = 0; this.scroll(); }
+    this.want({ ...s, from: this.from });
+  }
+
+  private base: Screen | null = null;
+  private from = 0;
+  private scrolling: ReturnType<typeof setTimeout> | undefined;
+  /** Rest before scrolling and at either end, and the time a character stays. */
+  static REST = 1500;
+  static STEP = 350;
+  private scroll() {
+    clearTimeout(this.scrolling);
+    const s = this.base;
+    if (!s || this.closed || !titleOver(s)) return;
+    const next = () => {
+      if (!this.base || this.closed) return;
+      const over = titleOver(this.base);
+      if (this.from >= over) {
+        this.scrolling = setTimeout(() => { this.from = 0; this.want({ ...this.base!, from: 0 }); this.scrolling = setTimeout(next, M32Driver.REST); }, M32Driver.REST);
+        return;
+      }
+      this.from += 1;
+      this.want({ ...this.base, from: this.from });
+      this.scrolling = setTimeout(next, this.from >= over ? 0 : M32Driver.STEP);
+    };
+    this.scrolling = setTimeout(next, M32Driver.REST);
+  }
+
+  private want(s: Screen) {
     this.wanted = s;
     if (!this.drawing) void this.draw();
   }
@@ -173,16 +212,19 @@ export class M32Driver {
       while (this.wanted && !this.closed) {
         const w = this.wanted; this.wanted = null;
         const out = screenOut(page(w));
-        if (this.shown && out.every((o, k) => same(this.shown![k], o.data))) continue;
-        for (const o of out) await this.link.send(o.id, o.data);
+        // only the halves that changed: each is a write of about a quarter second on Windows
+        const changed = out.filter((o, k) => !same(this.shown?.[k] ?? null, o.data));
+        if (!changed.length) continue;
+        for (const o of changed) await this.link.send(o.id, o.data);
         this.shown = out.map((o) => o.data);
-        await new Promise((r) => setTimeout(r, 50));   // a breath between frames (a frame itself takes about half a second on Windows)
+        await new Promise((r) => setTimeout(r, 50));   // a breath between frames
       }
     } finally { this.drawing = false; }
   }
 
   /** Lights off, the screen given back to the keyboard, the device closed. */
   async stop() {
+    clearTimeout(this.scrolling);
     if (!this.closed) {
       try {
         await this.link.send(LIGHT_REPORT, new Uint8Array(21));

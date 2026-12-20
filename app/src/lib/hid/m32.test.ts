@@ -206,6 +206,30 @@ describe("the driver", () => {
     expect(levelsFor({ canRedo: true }, bound, true).undo).toBe(0x10);
   });
 
+  it("lights Browser and Plug-in where their menus are, bright while one is open: the owner saw the top right buttons stay dark", () => {
+    const bound = new Map(M32_CONTROLS.map((c) => [c.in, c.role]));
+    expect(levelsFor({}, bound, false).browser).toBe(0);
+    expect(levelsFor({ menus: true }, bound, false).browser).toBe(0x10);
+    expect(levelsFor({ menus: true }, bound, false).plugin).toBe(0x10);
+    expect(levelsFor({ menus: true, menu: "instruments" }, bound, false).browser).toBe(0x7e);
+    expect(levelsFor({ menus: true, menu: "sound" }, bound, false).plugin).toBe(0x7e);
+  });
+
+  it("sends only the half of the screen that changed: a name scrolling is the top half alone", async () => {
+    const { link, d } = setup(true);
+    await d.start();
+    d.show({ title: "Piano", line: "Keys", icon: "piano" });
+    await new Promise((r) => setTimeout(r, 0));
+    const before = link.sent.length;
+    await new Promise((r) => setTimeout(r, 80));
+    d.show({ title: "Organ", line: "Keys", icon: "piano" });
+    await new Promise((r) => setTimeout(r, 80));
+    const sent = link.sent.slice(before).filter((s) => s.id === 0xe0);
+    expect(sent.length).toBe(1);
+    expect(sent[0].data[2]).toBe(0);
+    await d.stop();
+  });
+
   it("takes the screen in MIDI mode first, so the knobs keep sending, and gives it back on stop", async () => {
     const { link, d } = setup(true);
     await d.start();
