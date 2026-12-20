@@ -23,7 +23,9 @@ import * as otherwise from "./otherwise";
 // (`make_sounds.even_keys`).  With the sounds.json before that put back, the
 // new code (the live vibrato's detune input, `beside` within two half tones)
 // gives the three hashes before unchanged: 3cbb0452ea11e91a (216 lines),
-// 5b3edf88a2428c11, 8dac1c5dc327080c (963 lines).
+// 5b3edf88a2428c11, 8dac1c5dc327080c (963 lines).  Then two again when the
+// velocity layers were made one instrument's each (a suspended cymbal's soft
+// roll was another cymbal's: 18 lines fewer in the rolls).
 
 type Rec = { lines: string[] };
 const fmt = (v: unknown): string => typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toPrecision(12))
@@ -117,14 +119,14 @@ describe("score playback, call by call", () => {
   afterEach(() => { forgetContext(); vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
   it("plays notes, held notes and stand-ins as before", async () => expect(await traced(pieces.pitched)).toEqual({ hash: "2ebf0042d4ac3511", lines: 219 }));
   it("plays strokes, stops what a stroke stops, and stand-in drums as before", async () => expect(await traced(pieces.struck)).toEqual({ hash: "7db5ae3e1b4d6cfc", lines: 179 }));
-  it("plays recorded rolls and rolls of single strokes as before", async () => expect(await traced(pieces.rolled)).toEqual({ hash: "137ddf72c30af601", lines: 603 }));
+  it("plays recorded rolls and rolls of single strokes as before", async () => expect(await traced(pieces.rolled)).toEqual({ hash: "dc420d65742f6148", lines: 585 }));
   it("goes faster, mutes and clicks as before", async () => {
     expect(await traced({ ...pieces.pitched, strokes: pieces.struck.strokes, rolls: pieces.rolled.rolls, parts: [...pieces.pitched.parts, part("x"), part("y")] }, (p, step) => {
       if (step === 0) p.click = true;
       if (step === 20) p.setRate(1.5);
       if (step === 40) p.mute(2, true);
       if (step === 60) p.mute(2, false);
-    })).toEqual({ hash: "49a747a65e77c500", lines: 966 });
+    })).toEqual({ hash: "4cd6a282f56e6b5c", lines: 948 });
   });
   it("plays a part changed by a variant through its own way out, its notes moved, and leaves the other parts as they were", async () => {
     const lines: string[] = [];

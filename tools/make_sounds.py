@@ -157,11 +157,12 @@ SOUNDS: dict[str, Is] = {
     "crash": kit("crash", "crash", [f"vl{k}_rr[12]" for k in (1, 2, 3)], long=4.5, loud=0.85, stereo=True, release=0.3),
     # ---- cymbals and gongs
     "suspended": Is(*[f"{VI}/Suspended Cymbal 1/susCymb1_hit_{k}1.*" for k in ("pp", "mp", "f", "fff")],
-                    rolls=[f"{VI}/Suspended Cymbal 2/susCymb2_roll_pp1_nloop.*", f"{VI}/Suspended Cymbal 1/susCymb1_roll_mp1_nloop.*",
+                    # (layers of one cymbal only: another's soft roll as a layer made touch change the cymbal)
+                    rolls=[f"{VI}/Suspended Cymbal 1/susCymb1_roll_mp1_nloop.*",
                            f"{VI}/Suspended Cymbal 1/susCymb1_roll_f1_nloop.*", f"{VI}/Suspended Cymbal 1/susCymb1_roll_ff2_nloop.*"],
                     each=1, long=6.0, held=6.0, release=0.9, loud=0.85, stereo=True),
     "cymbalstick": Is(*[f"{VI}/Suspended Cymbal 1/susCymb1_hit_stick_{k}1.*" for k in ("pp", "mp", "f")],
-                      rolls=["I:17crash.stick.roll.stereo.aif", "I:18crash.stick.roll.stereo.aif"], each=1, held=5.0, long=4.5, release=0.5, loud=0.75, stereo=True),
+                      rolls=["I:18crash.stick.roll.stereo.aif"], each=1, held=5.0, long=4.5, release=0.5, loud=0.75, stereo=True),
     "clash": Is(*[f"{VI}/Clash Cymbals 1/cymbal_crash1_{k}?.*" for k in ("pp", "mp", "mf", "ff")], long=4.5, release=0.25, loud=0.95, stereo=True),
     "tamtam": Is(*[f"{OP}/varMetal/Gong/gong_hit_{k}.*" for k in ("ppp", "p", "mp", "mf", "f", "ff", "fff")],
                  rolls=[f"{OP}/varMetal/Gong/gong_roll_long_f.*", f"{OP}/varMetal/Gong/gong_roll_long_ff.*"],
@@ -181,7 +182,7 @@ SOUNDS: dict[str, Is] = {
     "marktree": Is(f"{VI}/Mark Trees/Legacy/windchimes_desc1.*", f"{VI}/Mark Trees/Legacy/windchimes_asc1.*", each=1, long=5.0, release=0.5, loud=0.6, stereo=True),
     "sleigh": Is(f"{DP}/sleighbells/Sleighbells_Hit_rr[1-4]_*", rolls=[f"{VI}/Sleigh Bells/sleighbell1_shake1.*"], each=4, long=0.9, held=2.5, loud=0.6),
     "flexatone": Is(f"{VI}/Flexatone/flexatone1.*", f"{VI}/Flexatone/flexatone2.*", rolls=[f"{VI}/Flexatone/flexatone_long.*"], each=1, long=2.0, held=2.5, loud=0.6, swells=True),
-    "tambourine": Is(f"{VI}/Tambourine 1/Tamb1_Hit_v1_*", f"{VI}/Tambourine 2/Tamb2_Hit_v1_*", f"{VI}/Tambourine 1/Tamb1_Hit_v2_*",
+    "tambourine": Is(f"{VI}/Tambourine 1/Tamb1_Hit_v1_*", f"{VI}/Tambourine 1/Tamb1_Hit_v2_*",
                      rolls=[f"{VI}/Tambourine 1/Tamb1_Roll_v{k}_*" for k in (1, 2, 3)], long=0.8, held=2.5, loud=0.75),
     # ---- small things of wood, and what is shaken
     "wood": Is(*[f"D:Samples/perc/oh/woodblock/woodblock_hi_vl{k}_rr[12].*" for k in (1, 3, 5, 6)], long=0.4, loud=0.75),
@@ -219,7 +220,8 @@ SOUNDS: dict[str, Is] = {
     "marimba": Is(*[f"{VI}/Marimba/Marimba_hit_Outrigger_*_{k}_01.*" for k in ("soft", "med", "loud")],
                   rolls=["I:Marimba.roll.ff.[CEG][2-7].stereo.aif | I:Marimba.roll.ff.Bb[2-6].stereo.aif"],
                   each=1, long=2.4, held=3.0, release=0.2, loud=0.95, ring=9, thin=32000, pitch="bar"),
-    "vibraphone": Is(f"{VI}/Vibraphone/Soft Mallets/Vibes_soft_*_v1_*", f"{VI}/Vibraphone/Soft Mallets/Vibes_soft_*_v2_*", f"{VI}/Vibraphone/Hard Mallets/Vibes_hard_*_v3_*",
+    # soft mallets only: the hard ones are `vibraphonehard`, not how hard a soft one strikes
+    "vibraphone": Is(f"{VI}/Vibraphone/Soft Mallets/Vibes_soft_*_v1_*", f"{VI}/Vibraphone/Soft Mallets/Vibes_soft_*_v2_*",
                      each=1, long=5.0, release=0.35, loud=0.8, ring=0.5, thin=32000, pitch="bar"),
     "chimes": Is(f"{VI}/Tubular Bells 1/chimes_*_p*_rr?.*", f"{VI}/Tubular Bells 1/chimes_*_f*_rr?.*", each=1, long=6.0, release=0.9, loud=0.8, ring=1.5, pitch="chime"),
     # ---- more drums
@@ -255,10 +257,10 @@ SOUNDS: dict[str, Is] = {
     # ---- more cymbals and gongs
     "cymbalbell": Is(*[f"{VI}/Suspended Cymbal 1/susCymb1_hit_bell_{k}1.*" for k in ("pp", "mf", "fff")], each=1, long=4.0, release=0.5, loud=0.65, stereo=True),
     "cymbalscrape": Is(f"{OP}/varMetal/Cymbals/susp/susp_FX_scrape_[123].*", each=2, long=3.0, release=0.4, loud=0.55, stereo=True),
-    "cymbalbow": Is(rolls=["I:20crash.bow.stereo.aif", "I:18crash.bow.stereo.aif"], each=1, held=9.0, release=1.2, loud=0.36, stereo=True, swells=True),
+    "cymbalbow": Is(rolls=["I:20crash.bow.stereo.aif"], each=1, held=9.0, release=1.2, loud=0.36, stereo=True, swells=True),
     "cymbalshut": Is("I:17crash.chokecrash.stereo.aif | I:18crash.chokecrash.stereo.aif", each=2, long=1.2, release=0.06, loud=0.6, stereo=True),
     "clashshut": Is(f"{VI}/Clash Cymbals 1/cymbal_crash1_short*", each=2, long=1.2, release=0.06, loud=0.65, stereo=True),
-    "tamtambow": Is(rolls=["I:28tamtam.bow.stereo.aif", "I:40tamtam.bow.stereo.aif"], each=1, held=12.0, release=1.5, loud=0.36, stereo=True, swells=True),
+    "tamtambow": Is(rolls=["I:28tamtam.bow.stereo.aif"], each=1, held=12.0, release=1.5, loud=0.36, stereo=True, swells=True),
     "tamtamscrape": Is(f"{VI}/Gong 1/gong_scrape_mf.*", each=1, long=5.0, release=1.0, loud=0.7, stereo=True),
     "windgong": Is("I:20windgong.ff.stereo.aif", each=1, long=6.0, release=1.0, loud=0.75, stereo=True),
     "tunedgong": Is("I:thaigong.ff.*.stereo.aif", each=1, long=5.0, release=1.0, loud=0.9, ring=3, pitch="named"),
