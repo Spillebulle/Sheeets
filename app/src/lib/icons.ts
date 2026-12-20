@@ -72,6 +72,8 @@ export const ICONS: Record<string, { meaning: string }> = {
   Headphones: { meaning: "Listen on the stand" },
   Volume2: { meaning: "Hear one instrument" },
   Metronome: { meaning: "The beat" },
+  Piano: { meaning: "Instruments: play the app's sounds live" },
+  KeyboardMusic: { meaning: "A MIDI keyboard or controller" },
   Users: { meaning: "Which instruments sound" },
   SlidersHorizontal: { meaning: "How fast, and the rest of the sound" },
   // Panels, settings and menus.

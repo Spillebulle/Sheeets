@@ -1,0 +1,461 @@
+<script lang="ts">
+  // The Instruments tab: every recording the app has, played from the keys on
+  // the screen, a computer's keys or a MIDI keyboard.  The sound and the MIDI
+  // connection live in modules (`instrument.ts`, `midi.ts`), so a note held
+  // and a keyboard plugged in outlive this screen.
+  import { Check, KeyboardMusic, Search, Square } from "@lucide/svelte";
+  import { onDestroy, onMount } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
+  import Keys from "../components/instruments/Keys.svelte";
+  import Pads from "../components/instruments/Pads.svelte";
+  import Slider from "../components/Slider.svelte";
+  import Toggle from "../components/Toggle.svelte";
+  import Tabs from "../components/Tabs.svelte";
+  import ResizeHandle from "../components/ResizeHandle.svelte";
+  import { shell } from "../lib/client.svelte";
+  import { catalogue, drumOf, FAMILIES, GM_DRUMS, GM_NAMES, KIT, type Instrument } from "../lib/catalogue";
+  import { bindings, detect, isDawPort, labelOf, learn, loadLearnt, octaveOf, ROLES, roleOf, saveLearnt, stepOf, type Learnt, type Profile, type Role } from "../lib/controllers";
+  import { curved, live, type Curve } from "../lib/instrument";
+  import { described, hexOf, midi, noteName, saying, type Message } from "../lib/midi";
+  import { loadPlaying, median, savePlaying, stepped } from "../lib/playing";
+  import { shown, typed, TYPING_DO } from "../lib/playkeys";
+  import { plain } from "../lib/percussion";
+  import { listed } from "../lib/samples";
+  import { hidThere, listen, type Report } from "../lib/hid";
+
+  const set = $state(loadPlaying());
+  $effect(() => savePlaying($state.snapshot(set)));
+
+  let all = $state<Instrument[]>([]);
+  let text = $state("");
+  let loading = $state(false);
+  let awake = $state(false);
+  let tab = $state<"sound" | "keyboard" | "monitor">("sound");
+  let listOpen = $state(false);
+  let typingLevel = $state(90);
+  const down = new SvelteSet<number>();
+  // what each held id sounds as, for lighting keys and pads
+  const held = new Map<number, number>();
+
+  const KIT_ENTRY: Instrument = { key: KIT, name: "Drum kit (General MIDI)", family: "Drum kit", pitched: false, low: 0, high: 0, held: false, layers: 0 };
+  const list = $derived(all.length ? [KIT_ENTRY, ...all] : []);
+  const chosen = $derived(list.find((i) => i.key === set.instrument) ?? list.find((i) => i.key === "piano") ?? null);
+  const found = $derived.by(() => {
+    const t = plain(text);
+    return t ? list.filter((i) => plain(`${i.name} ${i.family}`).includes(t)) : list;
+  });
+  const groups = $derived.by(() => {
+    const out: { family: string; list: Instrument[] }[] = [];
+    for (const i of found) (out.find((g) => g.family === i.family) ?? out[out.push({ family: i.family, list: [] }) - 1]).list.push(i);
+    return out.sort((a, b) => FAMILIES.indexOf(a.family) - FAMILIES.indexOf(b.family));
+  });
+  const range = $derived(chosen?.pitched ? shown(chosen.low, chosen.high) : [0, 0]);
+  const gm = GM_DRUMS as Record<string, string>;
+  const pads = $derived(!chosen || chosen.pitched ? [] : chosen.key === KIT
+    ? Object.keys(gm).map(Number).map((note) => ({ note, name: GM_NAMES[note] ?? gm[String(note)] }))
+    : [{ note: 60, name: chosen.name }]);
+
+  // ---------------------------------------------------------------- sound
+
+  async function wake() {
+    live.wake();
+    awake = live.awake;
+    if (!awake) setTimeout(() => (awake = live.awake), 200);
+  }
+  async function choose(key: string) {
+    set.instrument = key;
+    listOpen = false;
+    await ready();
+  }
+  async function ready() {
+    if (!chosen) return;
+    loading = true;
+    try { await live.load(chosen.key === KIT ? [...new Set(Object.values(gm))] : [chosen.key]); } finally { loading = false; }
+    awake = live.awake;
+  }
+
+  /** A note to sound, whatever it came from: the instrument decides what. */
+  function press(id: number, note: number, velocity: number, stamp?: number, drums = false) {
+    if (!chosen) return;
+    if (!live.awake) { live.wake(); awake = live.awake; }
+    const level = curved(velocity, set.curve, set.fixed);
+    if (drums || !chosen.pitched) {
+      const what = drumOf(drums ? KIT : chosen.key, note, gm);
+      if (!what) return;
+      live.press(id, what, null, level, stamp);
+    } else live.press(id, chosen.key, note, level, stamp);
+    held.set(id, note);
+    down.add(note);
+  }
+  function release(id: number, stamp?: number) {
+    live.release(id, stamp);
+    const note = held.get(id);
+    held.delete(id);
+    if (note !== undefined && ![...held.values()].includes(note)) down.delete(note);
+  }
+  function panic() {
+    live.panic();
+    held.clear();
+    down.clear();
+    pedal = false;
+  }
+
+  // ---------------------------------------------------------------- MIDI
+
+  let midiTick = $state(0);
+  let pedal = $state(false);
+  let learning = $state<Role | null>(null);
+  let learnt = $state<Record<string, Learnt>>({});
+  let handled = $state<number | null>(null);
+  const lastAbs = new Map<string, number>();
+  const ports = $derived((void midiTick, midi.ports));
+  // the hub is a plain module: what the screen shows of it, again at each change
+  const hub = $derived((void midiTick, { status: midi.status, sysex: midi.sysex, log: [...midi.log].reverse().slice(0, 60), count: midi.log.length, ids: new Map(midi.identities) }));
+  const inputs = $derived(ports.filter((p) => p.kind === "input" && p.connected && !isDawPort(p.name)));
+  const profileOf = (port: string): Profile => detect(midi.nameOf(port), midi.identities.get(port) ?? null);
+  const deviceOf = (port: string): string => midi.nameOf(port);
+  const learntOf = (device: string): Learnt => learnt[device] ?? loadLearnt(device);
+
+  async function connect() {
+    set.midi = true;
+    await midi.start();
+    if (midi.sysex) midi.askIdentity();
+  }
+
+  function heard(m: Message) {
+    if (m.kind === "on") press(m.a, m.a + (m.channel === 10 ? 0 : 12 * set.octave), m.b, m.time, m.channel === 10 && chosen?.key !== KIT && !!chosen?.pitched);
+    else if (m.kind === "off") release(m.a, m.time);
+    else if (m.kind === "cc" || m.kind === "bend" || m.kind === "pressure") control(m);
+    if (m.kind === "on") handled = median(live.handling);
+  }
+
+  function control(m: Message) {
+    const device = deviceOf(m.port), profile = profileOf(m.port);
+    if (learning && (m.kind === "cc" || m.kind === "bend")) {
+      learnt[device] = learn(learntOf(device), m, learning, profile);
+      saveLearnt(device, learnt[device]);
+      learning = null;
+      return;
+    }
+    const role = roleOf(m, profile, learntOf(device));
+    if (!role) return;
+    const level = m.b / 127, key = `${device} ${m.a}`, last = lastAbs.get(key) ?? null;
+    lastAbs.set(key, m.b);
+    switch (role) {
+      case "pitchBend": live.bend(m.bend ?? 0); break;
+      case "sustain": pedal = m.b >= 64; live.sustain(pedal); break;
+      case "volume": set.volume = level; live.setVolume(level); break;
+      case "brightness": set.bright = level; live.setBright(level); break;
+      case "reverb": set.reverb = level; live.setReverb(level); break;
+      case "velocity": set.curve = (["soft", "normal", "hard"] as Curve[])[Math.min(2, Math.floor(level * 3))]; break;
+      case "octave": set.octave = octaveOf(m.b); break;
+      case "instrument": {
+        const enc = profile.controls.find((c) => c.role === "instrument")?.encoding ?? "abs7", step = stepOf(m.b, enc, last);
+        if (step) choose(stepped(list.map((i) => i.key), set.instrument, Math.sign(step)));
+        break;
+      }
+      case "octaveUp": if (m.b >= 64) set.octave = Math.min(4, set.octave + 1); break;
+      case "octaveDown": if (m.b >= 64) set.octave = Math.max(-4, set.octave - 1); break;
+      case "instrumentNext": if (m.b >= 64) choose(stepped(list.map((i) => i.key), set.instrument, 1)); break;
+      case "instrumentPrevious": if (m.b >= 64) choose(stepped(list.map((i) => i.key), set.instrument, -1)); break;
+      case "panic": if (m.b >= 64) panic(); break;
+    }
+  }
+
+  function forget(device: string, input: string) {
+    const out = { ...learntOf(device) };
+    out[input] = null;                           // nothing does it now, the profile's own included
+    learnt[device] = out;
+    saveLearnt(device, out);
+  }
+
+  // A controller's own USB interface, read only: what its buttons send where
+  // they send nothing over MIDI (the M32 without Native Instruments' software).
+  let hidNames = $state<string[]>([]);
+  let hidLog = $state<{ device: string; r: Report }[]>([]);
+  let hidError = $state("");
+  async function readButtons() {
+    hidError = "";
+    try {
+      hidNames = await listen(null, (device, r) => { hidLog = [{ device, r }, ...hidLog].slice(0, 80); });
+      if (!hidNames.length) hidError = "No device was chosen.";
+    } catch (e) { hidError = (e as Error).message || "The device could not be opened."; }
+  }
+
+  // ----------------------------------------------------- a computer's keys
+
+  const typing = new Map<string, number>();
+  function keydown(e: KeyboardEvent) {
+    const t = e.target as HTMLElement | null;
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || t?.closest("input, textarea, select, [contenteditable]")) return;
+    const act = TYPING_DO[e.code];
+    if (act) {
+      e.preventDefault();
+      if (act === "down") set.octave = Math.max(-4, set.octave - 1);
+      else if (act === "up") set.octave = Math.min(4, set.octave + 1);
+      else typingLevel = Math.max(10, Math.min(127, typingLevel + (act === "softer" ? -20 : 20)));
+      return;
+    }
+    const note = typed(e.code, set.octave);
+    if (note === null || !chosen) return;
+    e.preventDefault();
+    const id = 1000 + note;
+    typing.set(e.code, id);
+    press(id, chosen.pitched ? note : padNote(note), typingLevel);
+  }
+  function keyup(e: KeyboardEvent) {
+    const id = typing.get(e.code);
+    if (id === undefined) return;
+    typing.delete(e.code);
+    release(id);
+  }
+  /** On pads, the home row plays them in order. */
+  function padNote(note: number): number {
+    const k = ((note - 60 - 12 * set.octave) % pads.length + pads.length) % pads.length;
+    return pads[k]?.note ?? 60;
+  }
+
+  // ---------------------------------------------------------------- the panel
+
+  let side = $state(Number(localStorage.getItem("sheeets.side.instruments")) || 280);
+  let panel: HTMLElement | undefined = $state();
+
+  let stop = () => {};
+  onMount(() => {
+    listed().then((r) => { all = catalogue(r); ready(); });
+    const a = midi.watch(() => (midiTick += 1)), b = midi.hear(heard);
+    stop = () => { a(); b(); };
+    if (set.midi) connect();
+    // the press that opened this tab counts: the sound may start without another
+    wake();
+  });
+  onDestroy(() => { stop(); for (const id of [...held.keys()]) release(id); });
+
+  const latency = $derived.by(() => { void midiTick; void awake; return live.latency(); });
+  const ms = (v: number) => `${Math.round(v)} ms`;
+</script>
+
+<svelte:window onkeydown={keydown} onkeyup={keyup} onpointerdown={() => { if (!awake) wake(); }} />
+
+<div class="instruments">
+  <aside class="side" bind:this={panel} style:--side="{side}px" class:open={listOpen} aria-label="Instruments">
+    <label class="search"><Search size={17} strokeWidth={1.5} />
+      <input class="field" type="search" bind:value={text} placeholder="Find an instrument" aria-label="Find an instrument" autocomplete="off" spellcheck="false" /></label>
+    <div class="list" role="listbox" aria-label="Instruments">
+      {#each groups as g (g.family)}
+        <div class="eyebrow">{g.family}</div>
+        {#each g.list as i (i.key)}
+          <button type="button" class="row" class:on={chosen?.key === i.key} role="option" aria-selected={chosen?.key === i.key} data-instrument={i.key} onclick={() => choose(i.key)}>
+            <span>{i.name}</span>{#if chosen?.key === i.key}<Check size={16} strokeWidth={2} />{/if}
+          </button>
+        {/each}
+      {/each}
+      {#if text.trim() && !found.length}<p class="muted">No instrument is called that.</p>{/if}
+    </div>
+    <div class="handle"><ResizeHandle edge="right" label="Instrument list" measure={() => panel?.getBoundingClientRect().width ?? side}
+      limits={() => ({ min: 200, max: Math.min(480, innerWidth * 0.45) })}
+      onset={(px) => { side = px ?? 280; localStorage.setItem("sheeets.side.instruments", String(side)); }} /></div>
+  </aside>
+
+  <section class="play">
+    <header class="head">
+      <div class="title">
+        <h1>{chosen?.name ?? "Instruments"}</h1>
+        <p class="lede">{#if !chosen}Loading the instruments…{:else if chosen.key === KIT}Pads for the drums of General MIDI; a MIDI keyboard plays them on the usual keys.{:else if chosen.pitched}Recorded from {noteName(chosen.low + 3)} to {noteName(chosen.high - 3)}; the keys a little past that are the nearest recordings made higher or lower.{#if chosen.held} A key held sounds on.{/if}{:else}Struck: every key plays it.{/if}</p>
+      </div>
+      <button class="btn outline change" type="button" onclick={() => (listOpen = !listOpen)}>{listOpen ? "Close the list" : "Change instrument"}</button>
+    </header>
+
+    {#if !awake}
+      <p class="note">Press anywhere here to start the sound. A browser lets no sound start without a press.</p>
+    {/if}
+
+    <div class="bar">
+      {#if chosen?.pitched}<div class="group" role="group" aria-label="Octave">
+        <button class="btn outline" type="button" onclick={() => (set.octave = Math.max(-4, set.octave - 1))} disabled={set.octave <= -4}>Octave lower</button>
+        <span class="figure octave" aria-live="polite">{set.octave > 0 ? `+${set.octave}` : set.octave}</span>
+        <button class="btn outline" type="button" onclick={() => (set.octave = Math.min(4, set.octave + 1))} disabled={set.octave >= 4}>Octave higher</button>
+      </div>{/if}
+      <div class="group">
+        <span class="label" id="sustain-label">Sustain</span>
+        <Toggle on={pedal} labelledby="sustain-label" onchange={(on) => { pedal = on; live.sustain(on); }} />
+      </div>
+      <button class="btn danger" type="button" onclick={panic} title="Stop every sound at once."><Square size={16} strokeWidth={1.5} />All notes off</button>
+    </div>
+
+    {#if chosen?.pitched}
+      <Keys low={range[0]} high={range[1]} {down} onpress={(id, n, v) => press(id, n, v)} onrelease={(id) => release(id)} />
+    {:else if chosen}
+      <Pads {pads} {down} onpress={(id, n, v) => press(id, n, v)} onrelease={(id) => release(id)} />
+    {/if}
+    {#if loading}<p class="muted small">Getting the recordings…</p>{/if}
+
+    <Tabs id="instrument-tabs" label="Instrument settings" value={tab} onpick={(t) => (tab = t)}
+      tabs={[{ id: "sound", name: "Sound" }, { id: "keyboard", name: "MIDI keyboard" }, { id: "monitor", name: "MIDI monitor" }]} />
+    <div class="panel" id="instrument-tabs-panel" role="tabpanel">
+      {#if tab === "sound"}
+        <h2 class="pane">Sound</h2>
+        <div class="rows">
+          <div class="row2"><span class="label" id="touch-label">Touch</span>
+            <div class="seg" role="radiogroup" aria-labelledby="touch-label">
+              {#each [["soft", "Soft"], ["normal", "Normal"], ["hard", "Hard"], ["fixed", "Fixed"]] as [c, name] (c)}
+                <button type="button" role="radio" aria-checked={set.curve === c} class:on={set.curve === c} onclick={() => (set.curve = c as Curve)}>{name}</button>
+              {/each}
+            </div>
+          </div>
+          <p class="hint">Soft makes a light touch louder, hard asks for a firmer one; fixed plays every key alike.</p>
+          {#if set.curve === "fixed"}
+            <div class="row2"><span class="label" id="fixed-label">Every key at</span>
+              <div class="sl"><Slider value={set.fixed} min={1} max={127} labelledby="fixed-label" format={(v) => String(v)} onchange={(v) => (set.fixed = v)} /></div></div>
+          {/if}
+          <div class="row2"><span class="label" id="volume-label">Volume</span>
+            <div class="sl"><Slider value={Math.round(set.volume * 100)} min={0} max={100} mark={80} labelledby="volume-label" format={(v) => `${v} %`}
+              onmove={(v) => live.setVolume(v / 100)} onchange={(v) => { set.volume = v / 100; live.setVolume(set.volume); }} /></div></div>
+          <div class="row2"><span class="label" id="bright-label">Brightness</span>
+            <div class="sl"><Slider value={Math.round(set.bright * 100)} min={0} max={100} mark={100} labelledby="bright-label" format={(v) => `${v} %`}
+              onmove={(v) => live.setBright(v / 100)} onchange={(v) => { set.bright = v / 100; live.setBright(set.bright); }} /></div></div>
+          <div class="row2"><span class="label" id="room-label">Room</span>
+            <div class="sl"><Slider value={Math.round(set.reverb * 100)} min={0} max={100} mark={16} labelledby="room-label" format={(v) => `${v} %`}
+              onmove={(v) => live.setReverb(v / 100)} onchange={(v) => { set.reverb = v / 100; live.setReverb(set.reverb); }} /></div></div>
+          <p class="hint">On a computer the letters A to L play the white keys from C and the row above them the black keys; Z and X change the octave, C and V play softer and harder.</p>
+          <p class="hint" data-latency>{#if latency}Delay after a key: {ms(latency.base + latency.output + (handled ?? 0))} (the sound's buffer {ms(latency.base)}, the device {ms(latency.output)}{#if handled !== null}, taking in the key {ms(handled)}{/if}).{:else}The delay after a key is shown once the sound has started.{/if}</p>
+        </div>
+      {:else if tab === "keyboard"}
+        <h2 class="pane">MIDI keyboard</h2>
+        {#if hub.status === "idle" || hub.status === "asking"}
+          <p class="hint">Plug in a MIDI keyboard or controller and connect to it. The browser may ask whether this site may use MIDI devices.</p>
+          <button class="btn primary" type="button" disabled={hub.status === "asking"} onclick={connect}><KeyboardMusic size={16} strokeWidth={1.5} />Connect a MIDI keyboard</button>
+        {:else if hub.status !== "ready"}
+          <p class="error">{saying(hub.status, shell)}</p>
+          {#if hub.status === "refused" || hub.status === "error"}<button class="btn outline" type="button" onclick={() => { midi.status = "idle"; connect(); }}>Try again</button>{/if}
+        {:else if !inputs.length}
+          <p class="hint">No MIDI keyboard is plugged in. Plug one in: it is found as it comes.</p>
+        {:else}
+          {#each inputs as p (p.id)}
+            {@const profile = profileOf(p.id)}
+            {@const bound = bindings(profile, learntOf(p.name))}
+            <div class="card device" data-device={p.name}>
+              <div class="dhead"><KeyboardMusic size={18} strokeWidth={1.5} /><strong>{p.name}</strong><span class="badge">{profile.name}</span>
+                {#if p.busy}<span class="badge caution">In use by another program</span>{/if}</div>
+              {#if p.busy}<p class="hint">Another program has this keyboard open (on Windows one program at a time can). Close it, for example Komplete Kontrol or a music program, then plug the keyboard in again.</p>{/if}
+              <p class="hint">{profile.notes}</p>
+              <div class="controls">
+                {#each ROLES as r (r.role)}
+                  {@const b = bound.get(r.role)}
+                  <div class="control">
+                    <span class="what">{r.name}</span>
+                    <span class="how">{learning === r.role ? "Move the control now" : b ? b.label : "Not set"}</span>
+                    {#if b?.learnt}<button class="btn ghost" type="button" onclick={() => forget(p.name, b.input)}>Forget</button>{/if}
+                    <button class="btn outline" type="button" aria-pressed={learning === r.role} onclick={() => (learning = learning === r.role ? null : r.role)}>{learning === r.role ? "Stop" : "Learn"}</button>
+                  </div>
+                {/each}
+              </div>
+              <details class="tech"><summary>Technical details</summary>
+                <p class="hint">{profile.source} Port: {p.name}{p.manufacturer ? `, by ${p.manufacturer}` : ""}.{#if hub.ids.get(p.id)} Identity: maker {hexOf(hub.ids.get(p.id)!.manufacturer)}, family {hub.ids.get(p.id)!.family}, model {hub.ids.get(p.id)!.model}.{/if}</p>
+              </details>
+            </div>
+          {/each}
+        {/if}
+      {:else}
+        <h2 class="pane">MIDI monitor</h2>
+        <p class="hint">Everything the MIDI devices send, as it comes: to see what a key, knob or button sends.</p>
+        {#if hub.status !== "ready"}
+          <button class="btn primary" type="button" disabled={hub.status === "asking"} onclick={connect}><KeyboardMusic size={16} strokeWidth={1.5} />Connect a MIDI keyboard</button>
+          {#if hub.status !== "idle" && hub.status !== "asking"}<p class="error">{saying(hub.status, shell)}</p>{/if}
+        {:else}
+          <div class="mon-acts">
+            <button class="btn outline" type="button" disabled={!hub.sysex} title={hub.sysex ? "Ask every device to say what it is." : "System exclusive messages were not allowed, so a device cannot be asked what it is."} onclick={() => midi.askIdentity()}>Ask what each device is</button>
+            <button class="btn ghost" type="button" onclick={() => midi.clear()}>Clear</button>
+          </div>
+          <table class="ports">
+            <thead><tr><th>Port</th><th>Way</th><th>State</th><th>Profile</th></tr></thead>
+            <tbody>
+              {#each ports as p (p.kind + p.id)}
+                <tr><td>{p.name}{p.manufacturer ? ` (${p.manufacturer})` : ""}</td><td>{p.kind === "input" ? "In" : "Out"}</td>
+                  <td>{p.busy ? "In use elsewhere" : p.connected ? "Plugged in" : "Gone"}</td><td>{p.kind === "input" ? (isDawPort(p.name) ? "Second port (not used yet)" : profileOf(p.id).name) : ""}</td></tr>
+              {:else}<tr><td colspan="4" class="muted">No ports.</td></tr>{/each}
+            </tbody>
+          </table>
+          <div class="log figure" data-monitor aria-live="off">
+            {#each hub.log as m, k (hub.count - k)}
+              <div class="msg"><span class="raw">{hexOf(m.data.slice(0, 24))}{m.data.length > 24 ? " …" : ""}</span><span>{described(m)}</span><span class="dim">{midi.nameOf(m.port)}</span></div>
+            {:else}<p class="muted">Nothing yet. Press a key or move a knob.</p>{/each}
+          </div>
+        {/if}
+        {#if hidThere()}
+          <h2 class="pane">The keyboard's own buttons</h2>
+          <p class="hint">Some keyboards send their buttons, encoder and screen touches over USB and not as MIDI (Komplete Kontrol without Native Instruments' software). Choose the keyboard to see what they send. Nothing is sent to it.</p>
+          <div class="mon-acts"><button class="btn outline" type="button" onclick={readButtons}>Read the keyboard's buttons</button>
+            {#if hidLog.length}<button class="btn ghost" type="button" onclick={() => (hidLog = [])}>Clear</button>{/if}</div>
+          {#if hidError}<p class="error">{hidError}</p>{/if}
+          {#if hidNames.length}<p class="hint">Reading {hidNames.join(", ")}.</p>{/if}
+          <div class="log figure" data-hid>
+            {#each hidLog as h, k (hidLog.length - k)}
+              <div class="msg"><span class="raw">Report {h.r.id}: {#each h.r.data as byte, at (at)}<span class:hot={h.r.changed.includes(at)}>{byte.toString(16).toUpperCase().padStart(2, "0")} </span>{/each}</span><span>{h.r.changed.length ? `Bytes ${h.r.changed.join(", ")} changed` : "First, or the same"}</span><span class="dim">{h.device}</span></div>
+            {:else}<p class="muted">Nothing yet.</p>{/each}
+          </div>
+        {/if}
+      {/if}
+    </div>
+  </section>
+</div>
+
+<style>
+  .instruments { display: flex; gap: 0; min-height: 100%; margin: calc(-1 * var(--s5)); }
+  .side { position: relative; flex: none; width: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--chrome); }
+  .handle { position: absolute; top: 0; bottom: 0; right: 0; }
+  .search { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) var(--s3); color: var(--text-dim); border-bottom: 1px solid var(--line-soft); }
+  .list { flex: 1; overflow-y: auto; padding: var(--s2); min-height: 0; max-height: calc(100vh - 140px); }
+  .list .eyebrow { padding: var(--s3) var(--s2) var(--s1); }
+  .row { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--s2); min-height: var(--h-button); padding: 0 var(--s2);
+    border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--text); font: var(--text-control) var(--font-ui); text-align: left; cursor: pointer; }
+  :global(html.tablet) .row { min-height: var(--h-nav); }
+  :global(:where(html:not(.tablet))) .row:hover { background: var(--control-hover); }
+  .row.on { background: var(--control); color: var(--text-strong); font-weight: 600; }
+  .play { flex: 1; min-width: 0; padding: var(--s5); display: flex; flex-direction: column; gap: var(--s4); }
+  .head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s3); }
+  .change { display: none; }
+  .note { margin: 0; padding: var(--s2) var(--s3); border-radius: var(--r-ctl); background: var(--caution-bg); color: var(--text); font-size: var(--text-control); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+  .group { display: flex; align-items: center; gap: var(--s2); }
+  .octave { min-width: 2.5em; text-align: center; font-size: var(--text-control); }
+  .label { font-size: var(--text-control); color: var(--text-muted); }
+  .small { font-size: var(--text-small); margin: 0; }
+  .panel { display: flex; flex-direction: column; gap: var(--s3); }
+  .pane { font-size: var(--text-control); font-weight: 600; color: var(--text-strong); margin: 0; }
+  .rows { display: flex; flex-direction: column; gap: var(--s3); max-width: 640px; }
+  .row2 { display: grid; grid-template-columns: 9em minmax(0, 1fr); align-items: center; gap: var(--s3); }
+  .sl { display: flex; align-items: flex-start; gap: var(--s3); min-width: 0; }
+  .hint { margin: 0; font-size: var(--text-small); color: var(--text-muted); }
+  .device { padding: var(--s3); display: flex; flex-direction: column; gap: var(--s2); max-width: 760px; }
+  .dhead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); color: var(--text-strong); }
+  .controls { display: flex; flex-direction: column; gap: var(--s1); }
+  .control { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto auto; align-items: center; gap: var(--s2); font-size: var(--text-control); }
+  .control .how { color: var(--text-muted); }
+  .tech summary { cursor: pointer; font-size: var(--text-small); color: var(--text-muted); }
+  .mon-acts { display: flex; gap: var(--s2); flex-wrap: wrap; }
+  .ports { border-collapse: collapse; font-size: var(--text-small); width: 100%; max-width: 760px; }
+  .ports th, .ports td { text-align: left; padding: var(--s1) var(--s2); border-bottom: 1px solid var(--line-soft); }
+  .ports th { color: var(--text-muted); font-weight: 600; }
+  .log { max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-card); padding: var(--s2); background: var(--field); }
+  .msg { display: grid; grid-template-columns: minmax(9em, 14em) minmax(0, 1fr) minmax(0, 12em); gap: var(--s3); padding: 2px 0; }
+  .raw { color: var(--text-strong); overflow-wrap: anywhere; }
+  .hot { color: var(--accent); font-weight: 600; }
+  @media (max-width: 1023px) {
+    .instruments { margin: calc(-1 * var(--s4)); flex-direction: column; }
+    .side { display: none; width: auto; border-right: 0; border-bottom: 1px solid var(--line); }
+    .side.open { display: flex; }
+    .handle { display: none; }
+    .list { max-height: 50vh; }
+    .change { display: inline-flex; }
+    .play { padding: var(--s4); }
+  }
+  @media (max-width: 599px) {
+    .head { flex-direction: column; }
+    .row2 { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+    .control { grid-template-columns: minmax(0, 1fr) auto auto; }
+    .control .how { grid-column: 1; grid-row: 2; font-size: var(--text-small); }
+    .msg { grid-template-columns: minmax(0, 1fr); gap: 0; }
+    .ports th:nth-child(2), .ports td:nth-child(2) { display: none; }
+  }
+</style>

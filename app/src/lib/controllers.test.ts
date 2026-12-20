@@ -43,10 +43,13 @@ describe("what a control does", () => {
     const m32 = PROFILES.find((p) => p.id === "ni-kk-m32")!;
     expect(roleOf(cc(64, 127), m32, {})).toBe("sustain");
     expect(roleOf(parse([0xe0, 0, 64], 0, "p"), m32, {})).toBe("pitchBend");
-    expect(roleOf(cc(14, 3), m32, {})).toBeNull();               // the knobs are learnt, not guessed
-    const learnt = learn({}, cc(14, 3), "volume");
-    expect(roleOf(cc(14, 90), m32, learnt)).toBe("volume");
-    expect(roleOf(cc(14, 90, 2), m32, learnt)).toBe("volume");
+    // knobs 1 to 8 are controllers 14 to 21, read off the owner's keyboard (2026-12-20)
+    expect([14, 15, 16, 17, 18, 19, 20, 21].map((n) => roleOf(cc(n, 3), m32, {}))).toEqual(["volume", "brightness", "reverb", "velocity", "octave", "instrument", null, null]);
+    expect(roleOf(cc(1, 3), m32, {})).toBe("modulation");
+    const learnt = learn({}, cc(20, 3), "volume", m32);
+    expect(roleOf(cc(20, 90), m32, learnt)).toBe("volume");
+    expect(roleOf(cc(20, 90, 2), m32, learnt)).toBe("volume");
+    expect(roleOf(cc(14, 90), m32, learnt)).toBeNull();          // learnt away from knob 1
   });
   it("gives a role to one control only, and lets a learnt nothing hide the profile's", () => {
     let learnt = learn({}, cc(14, 3), "volume");

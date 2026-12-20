@@ -1055,6 +1055,7 @@ thing never has two icons. Change the table first, then the screens.
 | `History` | the piece's and the markings' history |
 | `ClipboardList` | Said and sent |
 | `Play` | sound playback only (the triangle); `Headphones` listen on the stand |
+| `Piano` / `KeyboardMusic` | the Instruments tab / a MIDI keyboard or controller |
 | `MoreHorizontal` | More |
 | `Undo2` / `Redo2` | undo / redo |
 | `ArrowLeft`, `ChevronLeft` / `ChevronRight` | back, previous / next page |

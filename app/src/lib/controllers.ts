@@ -75,9 +75,9 @@ export const PROFILES: Profile[] = [
     // F0 7E 7F 06 02 00 21 09 60 18 20 00 05 04 00 00 F7, family bytes 60 18 as its USB product 0x1860
     match: { port: ["komplete kontrol m32", "kontrol m32"], identity: { manufacturer: [0x00, 0x21, 0x09], family: 0x60 | (0x18 << 7), model: 0x20 } },
     controls: [{ id: "bend", label: "Pitch strip", in: "bend", role: "pitchBend" }, { id: "mod", label: "Modulation strip", in: "cc 1", role: "modulation" },
-      { id: "sustain", label: "Foot pedal", in: "cc 64", role: "sustain" }, ...knobs([null, null, null, null, null, null, null, null])],
-    notes: "Keys, the two touch strips and the pedal work as they are. The eight knobs send only in MIDI mode (Shift and Plug-in on the keyboard), and what each sends is set in Native Instruments' own editor, so learn them once. The other buttons, the 4-D encoder and the screen need Native Instruments' software and are not used yet.",
-    source: "M32 manual (2021), pages 31-34 and 59-67; reaKontrol for the DAW port. On the owner's keyboard (Windows, Edge, no Native Instruments software): the port is \"KOMPLETE KONTROL M32 MIDI\" by Native Instruments, it answers an identity request, and its keys send note on and off with a release velocity.",
+      { id: "sustain", label: "Foot pedal", in: "cc 64", role: "sustain" }, ...knobs([14, 15, 16, 17, 18, 19, 20, 21])],
+    notes: "Keys, the two touch strips, a pedal and the eight knobs (in MIDI mode, Shift and Plug-in on the keyboard) work as they are; a knob can be learnt to something else. Its buttons and the 4-D encoder send nothing over MIDI: the octave buttons move the keys' notes on the keyboard itself, and Shift with Octave down plays every key at full strength.",
+    source: "M32 manual (2021), pages 31-34 and 59-67; reaKontrol for the DAW port. On the owner's keyboard (Windows, Edge, no Native Instruments software): the port is \"KOMPLETE KONTROL M32 MIDI\" by Native Instruments, it answers an identity request, and its keys send note on and off with a release velocity; knobs 1 to 8 send controllers 14 to 21 on channel 1 from 0 to 127 (touching one sends nothing), the modulation strip controller 1, the pitch strip pitch bend that springs back to the middle; no button, the octave buttons and the 4-D encoder included, sends anything over MIDI.",
     daw: { port: ["komplete kontrol m daw", "^komplete kontrol$", "komplete kontrol daw"], hello: "BF 01 04", note: "NIHIA's host port: transport 0x10-0x23, encoder 0x30-0x36, text by SysEx F0 00 21 09 00 00 44 43 01 00." },
     hid: { vendor: 0x17cc, product: 0x1860, note: "Buttons, encoder, lights and screen over USB HID (interface 2); the report format is not published." },
   },
@@ -226,12 +226,14 @@ export function bindings(profile: Profile, learnt: Learnt): Map<Role, { input: I
 export const labelOf = (input: Input): string => input === "bend" ? "Pitch bend" : input === "pressure" ? "Pressure"
   : input.startsWith("cc ") ? `Controller ${input.slice(3).replace("/", ", channel ")}` : input;
 
-/** Learn: the control a message comes from now does `role` (and nothing else does). */
-export function learn(learnt: Learnt, m: Message, role: Role): Learnt {
+/** Learn: the control a message comes from now does `role`, and nothing else
+ *  does it, the profile's own control for it included. */
+export function learn(learnt: Learnt, m: Message, role: Role, profile?: Profile): Learnt {
   const input = inputOf(m);
   if (!input) return learnt;
   const out: Learnt = {};
   for (const [k, v] of Object.entries(learnt)) if (v !== role) out[k] = v;
+  for (const c of profile?.controls ?? []) if (c.role === role && c.in && c.in !== input && !(c.in in out)) out[c.in] = null;
   out[input] = role;
   return out;
 }
