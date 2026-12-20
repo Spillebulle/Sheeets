@@ -19300,3 +19300,43 @@ end after, and Verovio 6.4.1 puts the rest inside the beam (checked on its
 MEI). Scans keep Copisteria's beams: its writer builds them from the same
 beam boxes, and it already writes 335 beams over a rest on the finding scans.
 
+**Two guards learned on the first read.**
+
+- A bar's figures and its tuplets are not always as many: the reading of the
+  owner's bar (the one in `tests.md`) holds two of the three triplets the page
+  prints, and another bar one of three, so neither was written and both kept
+  Verovio's bracket. Where every figure of a bar was told, and all alike,
+  every tuplet of the bar takes that answer (`tuplet_brackets._paired`);
+  figures that differ, or one not told, still leave the bar alone.
+- The beams of a bar whose values were not read whole came out empty on one
+  finding piece: twelve bars of dotted eighths and sixteenths lost every beam,
+  because no beam was seen on the columns' stems. A note is now given its
+  column's beams only where its value is the one those beams give
+  (`drawn_notes._paired`): a column whose beams were not seen is worth a
+  quarter, and the bar is left as read.
+
+**Before and after, read on this PC from the cached engine readings** (origin
+8c9172d against the first version, dfb773a, before the two guards; the
+backup set's finding side, 109 of 112 pieces, bk-006 failing as always and
+two long ones unfinished; each side its own copy of the work folders):
+
+- Not one note, rest, time, word or doubt of another kind differs: each pair
+  of readings is the same once beams and `bracket` are taken out.
+- Tuplets whose `bracket` is left to Verovio: drawn 206 of 522 -> 45, scans
+  141 of 141 -> 67, font-drawn 3 of 3 -> 0.
+- Tuplets drawn otherwise than before: 59 on drawn pieces, 6 on scans. Every
+  one looked at was the page's: a scan's triplets under longer beams printed
+  with the number alone (were drawn with brackets), a drawn part's sextuplets
+  with no bracket, another owner's part's bar of two bracketed sextuplets under
+  one beam (was drawn without), the owner's part's bars 548, 567 and 572
+  (three triplets each with the number alone, were drawn with brackets).
+- Notes whose beams changed: 124 on drawn pieces, 5 on font-drawn, 0 on
+  scans, in 8 pieces. Looked at: the owner's part's bars 594-595 (the second
+  beam broken between a triplet and the two sixteenths after it, as printed)
+  and 598, and the twelve bars that lost their beams (now guarded).
+- The fleet's timpani part (two engines, cached): byte-identical.
+- Reading time: 31,926 s against 31,983 s over the 109 pieces (+0.2%, inside
+  the noise of a loaded PC); the drawn page's brackets cost one more placing
+  of its bars, about 0.7 s a piece measured on its own. Nothing is on the
+  tablet's paths: Verovio only obeys an attribute it already read.
+
