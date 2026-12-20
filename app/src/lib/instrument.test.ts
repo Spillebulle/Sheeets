@@ -23,7 +23,8 @@ describe("the instruments there are", () => {
     expect(new Set(list.map((i) => i.name)).size).toBe(list.length);
   });
   it("say what the recordings reach", () => {
-    expect(list.find((i) => i.key === "marimba")).toMatchObject({ pitched: true, low: 37, high: 100, held: false });
+    // marimba: rolls recorded and the lowest notes added with the 0.8.0 sounds (were 37 and not held)
+    expect(list.find((i) => i.key === "marimba")).toMatchObject({ pitched: true, low: 32, high: 100, held: true });
     expect(list.find((i) => i.key === "violins")).toMatchObject({ pitched: true, held: true });
     expect(list.find((i) => i.key === "snare")).toMatchObject({ pitched: false, low: 0, high: 0 });
   });

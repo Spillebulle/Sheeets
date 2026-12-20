@@ -93,6 +93,21 @@ const NAMES: Record<string, [string, string]> = {
   harp: ["Harp", "Strings"], violins: ["Violins", "Strings"], cellos: ["Cellos", "Strings"], contrabass: ["Double basses", "Strings"],
   trumpet: ["Trumpet", "Brass"], horn: ["Horn", "Brass"], trombone: ["Trombone", "Brass"], tuba: ["Tuba", "Brass"],
   flute: ["Flute", "Woodwind"], oboe: ["Oboe", "Woodwind"], clarinet: ["Clarinet", "Woodwind"], bassoon: ["Bassoon", "Woodwind"], saxophone: ["Saxophone", "Woodwind"],
+  // The recordings added in 0.8.0 (`tools/make_sounds.py`)
+  organ: ["Organ", "Mallets and keyboards"], organrenaissance: ["Organ, Renaissance", "Mallets and keyboards"],
+  harpsichord: ["Harpsichord", "Mallets and keyboards"], accordion: ["Accordion", "Mallets and keyboards"],
+  glockenspielhard: ["Glockenspiel, hard mallets", "Mallets and keyboards"], marimbamedium: ["Marimba, medium mallets", "Mallets and keyboards"],
+  glockenspielglissup: ["Glockenspiel, glissando up", "Mallets and keyboards"], glockenspielglissdown: ["Glockenspiel, glissando down", "Mallets and keyboards"],
+  kitbuzz: ["Kit snare, buzz", "Drum kit"], bassrub: ["Bass drum, rubbed", "Drums"], timpanisuperball: ["Timpani, superball", "Drums"],
+  chinastick: ["China cymbal, sticks", "Cymbals and gongs"], windgongbow: ["Wind gong, bowed", "Cymbals and gongs"],
+  brakebow: ["Brake drum, bowed", "Metal"], brakesoft: ["Brake drum, yarn mallets", "Metal"], cowbellshut: ["Cowbell, damped", "Metal"],
+  violinspizz: ["Violins, pizzicato", "Strings"], violinstrem: ["Violins, tremolo", "Strings"], violas: ["Violas", "Strings"],
+  violaspizz: ["Violas, pizzicato", "Strings"], violastrem: ["Violas, tremolo", "Strings"], cellosolo: ["Cello, solo", "Strings"],
+  cellospizz: ["Cellos, pizzicato", "Strings"], cellostrem: ["Cellos, tremolo", "Strings"], contrabasspizz: ["Double basses, pizzicato", "Strings"],
+  contrabasstrem: ["Double basses, tremolo", "Strings"], guitar: ["Guitar", "Strings"],
+  trumpetmute: ["Trumpet, muted", "Brass"], hornmute: ["Horn, muted", "Brass"],
+  piccolo: ["Piccolo", "Woodwind"], clarinetbass: ["Bass clarinet", "Woodwind"], saxophonealto: ["Alto saxophone", "Woodwind"],
+  saxophonebaritone: ["Baritone saxophone", "Woodwind"],
 };
 
 /** The order families are shown in: what a percussionist plays most first. */
