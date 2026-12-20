@@ -16,7 +16,9 @@ export type Played = { key: number; on: number; off: number | null; velocity: nu
 
 /** A bar of the take, laid end to end from its start: when it begins (s),
  *  how long it lasts (s), how many quarter notes it holds and its beat. */
-export type GridBar = { start: number; seconds: number; quarters: number; beat: number };
+export type GridBar = { start: number; seconds: number; quarters: number; beat: number;
+  /** Where each beat after the first begins (s), when the bar's beats are not even (`follow`). */
+  inner?: number[] };
 
 export type Options = {
   /** The shortest place a note may begin at, in quarter notes (1/4: sixteenths). */
@@ -47,7 +49,15 @@ export function positionOf(grid: GridBar[], t: number): number {
   let offset = 0;
   for (let k = 0; k < grid.length; k++) {
     const g = grid[k];
-    if (t < g.start + g.seconds || k === grid.length - 1) return offset + ((t - g.start) / g.seconds) * g.quarters;
+    if (t < g.start + g.seconds || k === grid.length - 1) {
+      if (g.inner?.length && t >= g.start && t < g.start + g.seconds) {
+        const edges = [g.start, ...g.inner, g.start + g.seconds], n = edges.length - 1;
+        let j = 0;
+        while (j < n - 1 && t >= edges[j + 1]) j++;
+        return offset + ((j + (t - edges[j]) / (edges[j + 1] - edges[j])) * g.quarters) / n;
+      }
+      return offset + ((t - g.start) / g.seconds) * g.quarters;
+    }
     offset += g.quarters;
   }
   return offset;
@@ -86,7 +96,7 @@ export function beatOf(time: [number, number] | null): number {
  *  beat by `bend` of the miss, spread over the beats since the last beat.
  *  Returns the bars as found (`bars`: each bar's quarters and beat). */
 export function follow(played: Played[], beatSeconds: number, bars: { quarters: number; beat: number }[], many: number,
-  how: { pull?: number; bend?: number; rounds?: number; grid?: number } = {}): GridBar[] {
+  how: { pull?: number; bend?: number; rounds?: number; grid?: number; beats?: boolean } = {}): GridBar[] {
   const ons = [...played].map((p) => p.on).sort((a, b) => a - b);
   // Several first guesses at the tempo, each followed through; the one whose
   // grid the notes fall nearest wins, a little against tempos far from the
@@ -96,7 +106,7 @@ export function follow(played: Played[], beatSeconds: number, bars: { quarters: 
   let best: GridBar[] = [], cost = Infinity;
   for (const guess of guesses) {
     const found = followFrom(ons, guess, beatSeconds, bars, many, how);
-    const c = missOf(ons, found, how.grid ?? 0.25) * (1 + Math.abs(Math.log(found[0].seconds / found[0].quarters * found[0].beat / beatSeconds)))
+    const c = missOf(ons, found, how.grid ?? 0.25) * (1 + 2 * Math.abs(Math.log(found[0].seconds / found[0].quarters * found[0].beat / beatSeconds)))
       + 0.01 * offBeats(ons, found, how.grid ?? 0.25);
     if (c < cost) { cost = c; best = found; }
   }
@@ -128,7 +138,8 @@ export function missOf(ons: number[], bars: GridBar[], grid: number): number {
 }
 
 function followFrom(ons: number[], seed: number, beatSeconds: number, bars: { quarters: number; beat: number }[], many: number,
-  { pull = 0.6, bend = 0.25, rounds = 3, grid = 0.25 }: { pull?: number; bend?: number; rounds?: number; grid?: number }): GridBar[] {
+  how: { pull?: number; bend?: number; rounds?: number; grid?: number; beats?: boolean }): GridBar[] {
+  const { pull = 0.6, bend = 0.25, rounds = 3, grid = 0.25 } = how;
   const first = ons[0] ?? 0;
   let beat = first, period = seed;
   const beats: number[] = [first];
@@ -154,14 +165,34 @@ function followFrom(ons: number[], seed: number, beatSeconds: number, bars: { qu
     b += count;
   }
   for (let k = 0; k < rounds; k++) out = refined(ons, out, grid);
-  return out;
+  return how.beats === false ? out : byBeat(ons, out, grid);
+}
+
+/** The beats of each bar found again the way `refined` finds bars: a player
+ *  slowing inside a bar and catching up in the next (rubato) puts its middle
+ *  notes a sixteenth off a bar spaced evenly. */
+export function byBeat(ons: number[], bars: GridBar[], grid: number): GridBar[] {
+  const beats: GridBar[] = [], of: number[] = [];
+  bars.forEach((g, k) => {
+    const n = Math.max(1, Math.round(g.quarters / g.beat));
+    for (let j = 0; j < n; j++) { beats.push({ start: g.start + (j * g.seconds) / n, seconds: g.seconds / n, quarters: g.quarters / n, beat: g.quarters / n }); of.push(k); }
+  });
+  const found = refined(ons, beats, grid, 1.5);
+  if (found === beats) return bars;
+  let b = 0;
+  return bars.map((g) => {
+    const n = Math.max(1, Math.round(g.quarters / g.beat)), mine = found.slice(b, b + n);
+    b += n;
+    const start = mine[0].start, end = mine[n - 1].start + mine[n - 1].seconds;
+    return n > 1 ? { ...g, start, seconds: end - start, inner: mine.slice(1).map((x) => x.start) } : { ...g, start, seconds: end - start };
+  });
 }
 
 /** The bars found again from where the notes fell on them: each note put on
  *  the grid of the bars as they are, and each bar's start and length fitted
  *  (least squares, time against place) to the notes of it and the bar either
  *  side.  Done a few times, as the places settle. */
-export function refined(ons: number[], bars: GridBar[], grid: number): GridBar[] {
+export function refined(ons: number[], bars: GridBar[], grid: number, wide = 0.5): GridBar[] {
   if (ons.length < 4 || !bars.length) return bars;
   const starts: number[] = [];
   bars.reduce((at, g) => { starts.push(at); return at + g.quarters; }, 0);
@@ -170,7 +201,7 @@ export function refined(ons: number[], bars: GridBar[], grid: number): GridBar[]
     return { p, t, miss: Math.abs(x - p) };
   }).filter((one) => one.miss < grid * 0.3);
   const fits = bars.map((g, k) => {
-    const from = starts[k] - g.quarters / 2, to = starts[k] + g.quarters * 1.5;
+    const from = starts[k] - g.quarters * wide, to = starts[k] + g.quarters * (1 + wide);
     const here = pairs.filter((one) => one.p >= from && one.p < to);
     const ps = new Set(here.map((one) => one.p));
     if (here.length < 3 || ps.size < 2) return null;

@@ -5,7 +5,7 @@ import { spellKey, spelledName } from "./spell";
 describe("a key pressed, spelled", () => {
   it("as the editor's Python spells it, every key in every key signature", () => {
     const wrong: string[] = [];
-    for (const [fifths, keys] of Object.entries(table as Record<string, [string, number, number][]>)) {
+    for (const [fifths, keys] of Object.entries(table as unknown as Record<string, [string, number, number][]>)) {
       keys.forEach(([step, octave, alter], midi) => {
         const got = spellKey(midi, Number(fifths));
         if (got.step !== step || got.octave !== octave || got.alter !== alter) wrong.push(`${fifths}:${midi}`);

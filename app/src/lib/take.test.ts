@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { follow, gridOf, positionOf, quantise, quantiseWithDoubts, recordOp, type GridBar, type Options, type Played } from "./take";
+import { byBeat, follow, gridOf, positionOf, quantise, quantiseWithDoubts, recordOp, type GridBar, type Options, type Played } from "./take";
 
 const BAR = { seconds: 2, quarters: 4, beat: 1 };                 // 4/4 at 120
 const four = (many = 4): GridBar[] => gridOf([BAR], 1, many);
@@ -68,6 +68,24 @@ describe("a take on the grid", () => {
 });
 
 describe("following the player's tempo", () => {
+  it("a bar whose middle beats were played late is found beat by beat", () => {
+    // sixteenths at 0.6 s a beat, slowing in each bar and catching up by its end: 50 ms late mid-bar
+    const late = (q: number) => q * 0.6 + 0.05 * Math.abs(Math.sin((Math.PI * q) / 4));
+    const ons = Array.from({ length: 33 }, (_, k) => late(k / 4)).filter((t) => t < 0.6 * 8);
+    const bars: GridBar[] = [{ start: 0, seconds: 2.4, quarters: 4, beat: 1 }, { start: 2.4, seconds: 2.4, quarters: 4, beat: 1 }];
+    const found = byBeat(ons, bars, 0.25);
+    expect(found[0].inner?.length).toBe(3);
+    // evenly spaced, the middle of the bar is a third of a sixteenth out
+    expect(Math.abs(positionOf(bars, late(2)) - 2)).toBeGreaterThan(0.08);
+    for (const q of [1.75, 2, 2.5, 5.75, 6]) expect(Math.abs(positionOf(found, late(q)) - q)).toBeLessThan(0.04);
+  });
+  it("a grid with beats found reads a time inside a beat in proportion", () => {
+    const g: GridBar[] = [{ start: 0, seconds: 2, quarters: 4, beat: 1, inner: [0.4, 1, 1.5] }];
+    expect(positionOf(g, 0.2)).toBeCloseTo(0.5);
+    expect(positionOf(g, 0.7)).toBeCloseTo(1.5);
+    expect(positionOf(g, 1.75)).toBeCloseTo(3.5);
+  });
+
   it("a steady player at another tempo than the piece's is followed within a beat or two", () => {
     // the piece says 120 (0.5 s a beat); quarters played at 100 (0.6 s)
     const played = Array.from({ length: 16 }, (_, k) => ({ key: 60, on: 1 + k * 0.6, off: 1 + k * 0.6 + 0.5, velocity: 80 }));
