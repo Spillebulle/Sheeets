@@ -107,8 +107,9 @@ Installing it and the engines, and every option: [`docs/command-line.md`](docs/c
 | [Body Percussion](https://github.com/sfzinstruments/body_percussion) | sfzinstruments | CC0 1.0 |
 | [Ethan's Original SoundFonts](https://ethanwiner.com/ewsf2.html) | Ethan Winer | free for any use |
 | [jSteelDrum](https://github.com/sfzinstruments/jlearman.SteelDrum) | Jeff Learman | Unlicense |
+| [A Sampled Celesta](https://gitlab.com/Nbickford/a-sampled-celesta), in [whole tones in mono](https://github.com/Digital-Defiance/copyist-celesta) | Neil Bickford; Digital Defiance | CC0 1.0 |
 | [Musical Instrument Samples](https://theremin.music.uiowa.edu/MIS.html) | University of Iowa Electronic Music Studios | free for any use |
-| [Single recordings on Freesound](https://freesound.org) | cmorris035, jfmcrae, Solar01 and cabled_mess | CC0 1.0 |
+| [Single recordings on Freesound](https://freesound.org) | cmorris035, jfmcrae, Solar01, cabled_mess and spt3125 | CC0 1.0 |
 | [The wind machine](https://freesound.org/people/YleArkisto/sounds/455592/), shortened and evened out | YleArkisto (Yleisradio) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 `tools/make_sounds.py` fetches each recording from its pinned source and cuts it to size.

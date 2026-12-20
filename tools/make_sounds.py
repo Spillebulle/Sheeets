@@ -631,7 +631,7 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
                 pitch = (labelled(path) + sound.up, 0)
             elif sound.pitch:
                 octaves, pitch = octave(raw[begins(raw, 0.05):], labelled(path), sound.pitch)
-                off.append((library, octaves))
+                off.append((f"{library}:{path.rsplit('/', 1)[0] if '/' in path else ''}", octaves))
                 pitch = (labelled(path), pitch)
             clip = trimmed(raw, sound, held)
             if not sound.stereo:
@@ -651,15 +651,16 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
         for c in clips:
             c[4] = c[4][0]
     if off:
-        # each library counts its octaves its own way
+        # each folder of each library counts its octaves its own way: two libraries, or two organs of one, do not agree
         whole = {key: 12 * max(set(of), key=of.count) for key in {k for k, _ in off} for of in [[o for k, o in off if k == key]]}
-        for c, (library, _) in zip([c for c in clips if c[4] is not None], off):
+        for c, (layer, _) in zip([c for c in clips if c[4] is not None], off):
             label, there = c[4]
-            fine = there - (label + whole[library])
+            fine = there - (label + whole[layer])
             # a name is believed but for its octave; a bar is as high as it is
-            c[4] = label + whole[library] - (12 if sound.pitch == "chime" else 0) + (fine if sound.pitch == "bar" and abs(fine) < 0.6 else 0)
+            c[4] = label + whole[layer] - (12 if sound.pitch == "chime" else 0) + (fine if sound.pitch == "bar" and abs(fine) < 0.6 else 0)
         wrong = sum(o * 12 != whole[k] for k, o in off)
-        print(f"    {name}: named {', '.join(f'{k} {w:+d}' for k, w in sorted(whole.items()))} half tones off" + (f", {wrong} of {len(off)} heard otherwise" if wrong else ""))
+        said = ", ".join(f"{folder.rsplit('/', 1)[-1]} {w:+d}" for folder, w in sorted(whole.items()))
+        print(f"    {name}: named {said} half tones off" + (f", {wrong} of {len(off)} heard otherwise" if wrong else ""))
     data = np.concatenate(pile)
     OUT.mkdir(parents=True, exist_ok=True)
     channels = 2 if sound.stereo else 1

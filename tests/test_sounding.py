@@ -169,7 +169,9 @@ def test_a_drum_is_known_by_its_name(name, sounds):
 
 @pytest.mark.parametrize("name, sound", [
     ("Tubular Bells", "chimes"), ("Chimes", "chimes"), ("Wind Chimes", None), ("Mark Tree", None), ("Solo Cornet", "trumpet"), ("Tenor Horn", "horn"), ("Eb Bass", "tuba"),
-    ("Bass Trombone", "trombone"), ("Double Bass", "contrabass"), ("Vibraslap", None), ("Vibes", "vibraphone"), ("Bass Drum", None), ("Cowbell", None), ("Jingle Bells", None)])
+    ("Bass Trombone", "trombone"), ("Double Bass", "contrabass"), ("Vibraslap", None), ("Vibes", "vibraphone"), ("Bass Drum", None), ("Cowbell", None), ("Jingle Bells", None),
+    ("Harpsichord", "harpsichord"), ("Cembalo", "harpsichord"), ("Viola", "violas"), ("Violin II", "violins"), ("Bass Clarinet in Bb", "clarinetbass"),
+    ("Clarinet in Bb", "clarinet"), ("Alto Saxophone", "saxophonealto"), ("Tenor Sax", "saxophone"), ("Piccolo", "piccolo"), ("Celesta", "celesta")])
 def test_what_has_a_pitch_is_known_by_its_name(name, sound):
     assert sounding._pitched_of(name) == sound
 
@@ -237,7 +239,8 @@ def test_every_sound_there_can_be_has_a_recording():
     named = {sounding._stroke((one.key,), at, "normal", 5, set(), way, used)[0] for one in instruments.ALL if not one.pitched and one.key not in ("kit", "timpani")
              for at in range(-4, 14) for way in ways for used in ((), (0, 2, 4), (0, 2, 4, 6, 8))}
     pitched = {sounding._played(sounding._OWN.get(one.key, one.key), way) for one in instruments.ALL if one.pitched for way in ways} | {"timpani"}
-    pitched |= {what for _, what in sounding._PITCHED} - {"organ", "voice"}          # these are made by the player
+    pitched |= {what for _, what in sounding._PITCHED} - {"voice"}          # made by the player
+    pitched |= {_played for one in sounding._WAYS.values() for _played in one.values() if _played} | set(sounding._TREM.values())
     assert (kit | named | pitched | set(sounding._MIDI.values()) | set(sounding._BAND.values())) - there == set()
 
 
@@ -276,6 +279,23 @@ def test_words_that_say_how_to_play_change_the_sound_until_others_do():
     assert asked_for((2, "expression", "snares off"), name="S. Dr.") == ["snare", "snare", "snareoff", "snareoff"]
     assert asked_for((2, "instrument", "Sus. Cym. (with sticks)")) == ["snare", "snare", "cymbalstick", "cymbalstick"]
     assert asked_for((1, "expression", "arco"), pitches=("C5",) * 4, clef="G", name="Vibraphone") == ["vibraphone", *["vibraphonebow"] * 3]
+
+
+def test_strings_plucked_muted_brass_and_a_superball_have_recordings_of_their_own():
+    strings = dict(pitches=("C5",) * 4, clef="G")
+    assert asked_for((1, "expression", "pizz."), (3, "expression", "arco"), name="Violin I", **strings) == ["violins", "violinspizz", "violinspizz", "violins"]
+    assert asked_for((2, "expression", "con sord."), name="Trumpet in C", **strings) == ["trumpet", "trumpet", "trumpetmute", "trumpetmute"]
+    assert asked_for((1, "expression", "superball"), name="Bass Drum") == ["bass", "bassrub", "bassrub", "bassrub"]
+    assert asked_for((2, "expression", "bowed"), name="Brake Drum") == ["brake", "brake", "brakebow", "brakebow"]
+
+
+def test_a_string_section_s_tremolo_is_its_tremolo_recording():
+    """A roll on a violin played the held note: there were no recordings of
+    strings in tremolo until 2026-12-20."""
+    tree = score(note("C5", "whole", 16), clef="G")
+    named(tree, "Violins")
+    do(tree, "tremolo", notes=[0], strokes=3)
+    assert [r[2] for r in sounding.sound(tree)["rolls"]] == ["violinstrem"]
 
 
 def test_how_it_is_played_is_forgotten_with_the_instrument():

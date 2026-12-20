@@ -19237,3 +19237,56 @@ bars against the bars before as held, so a sign the editor had written out
 (bars 304-307, notes in them) over bars held empty under the sign before was
 said in words. It now holds them against what those bars play
 (`sounding.copied`). LAYOUT 25.
+
+## More recordings, from the libraries already used (2026-12-20)
+
+The owner asked for every sound and variant there is, "bowed glockenspiel, that
+kind of thing", and whether all of the sources already used had been taken.
+They had not. Counted from each pinned repository's tree and the Iowa pages:
+of about 26,000 files, 1,450 were taken. Most of the rest is the same strokes
+from other microphones or second kits; what was missing for a printed part was
+a pipe organ (played by a synthesiser), a harpsichord (played as a piano), a
+celesta (played as a glockenspiel), violas (played as violins), every string
+pizzicato and tremolo, muted brass, rolls on marimba and xylophone (struck
+thirteen times a second), and a few percussion techniques.
+
+Added, 26 sounds and three widened, +12.1 MB (33.6 to 45.7 MB, 199 files; each
+is fetched only when a piece or the player asks for it):
+
+| sound | from | what it does |
+|---|---|---|
+| `marimba`, `xylophone` + rolls | Iowa 2012, 60 and 44 notes, every 3-4 half tones taken | a roll on them is a recorded roll |
+| `crotales` + pp layer | Iowa 2008 | two layers instead of one |
+| `glockenspielhard` | Iowa plastic mallets C5-E8 | "hard/plastic mallets"; the old glockenspiel has 7 notes, 7 half tones apart |
+| `marimbamedium` | Iowa cord mallets | "medium mallets" |
+| `windgongbow`, `brakebow`, `brakesoft`, `cowbellshut` | Iowa, VCSL | bow, yarn mallet, muted |
+| `bassrub`, `timpanisuperball` | VCSL bass drum "rub", Freesound CC0 (spt3125) | the new way `superball` |
+| `kitbuzz` | Virtuosity Drums | a buzz stroke; nothing asks for it yet (Instruments tab) |
+| `organ`, `harpsichord`, `celesta`, `piccolo`, `clarinetbass`, `saxophonealto`, `violas` | VCSL, A Sampled Celesta (CC0), VSCO 2 CE, Iowa | by the part's name |
+| `violinspizz` ... `contrabasstrem` (8) | VSCO 2 CE sections | the ways `pizz` and `trem`; tremolo strokes on a string note (`sounding._TREM`) |
+| `trumpetmute`, `hornmute` | VSCO 2 CE straight mute, horn mute | "con sord." and "stopped" (the way `shut`) |
+
+**An octave is counted per folder now.** Names are believed but for their
+octave, which `octave()` measures and the majority decides. With two libraries
+in one sound the majority was wrong for one of them: VCSL names its marimba and
+xylophone an octave below what Iowa names the same bar (VCSL +12, Iowa +0), and
+the two organs of VCSL disagree too (quiet NT5 +12, loud Rode +0; 20 of 42 heard
+otherwise when counted together, 1 after). Counted per layer instead, the
+tubular bells' two layers came out 12 apart (+24, +36), so it is per library
+and folder. Every pitch of every old sound is the same as before (all 26
+pitched sounds remade and compared clip by clip); the files were not replaced,
+because ffmpeg 7.1 on the server encodes other bytes.
+
+Not found anywhere usable (licence checked on each page): a bowed
+glockenspiel (bowed crotales still stand in), timpani glissando or muffled,
+waterphone, damped chimes, superball on a tam-tam, euphonium, cornet,
+flugelhorn, muted trombone, choir (`voice` is still made by the player),
+mandolin, harp harmonics. Rejected for their terms: Philharmonia ("must not be
+made available as is ... as a sampler instrument"), Sonatina (Sampling Plus,
+and parts of unknown origin), Virtual Playing Orchestra (repackages both).
+
+Nobody has listened to these. What to listen to first: `organ` (which octave
+each organ really is), `bassrub` (is VCSL's "rub" a superball or a hand),
+`windgongbow` (the recording is cut to 3.6 s where its level falls), the
+pizzicati (5 to 8 of 20-26 heard an octave off their name, kept by the
+majority), and `crotales` pp against ff.
