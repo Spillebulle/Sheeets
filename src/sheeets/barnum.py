@@ -760,6 +760,8 @@ def multi_rests(
 
         def side(found: list, under: bool):
             for box in found:
+                if under and not _alone(image, box):
+                    return None, box    # "(87-88)", the bars a rest stands for, under it
                 text = count_digits(image, box, pad, under)
                 if text is None:
                     return None, box    # digits there that cannot be vouched for: not the next ink

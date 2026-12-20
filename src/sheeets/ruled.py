@@ -521,7 +521,11 @@ def _count(bar: Bar, line: Line, layer: vector.Layer, known: Mapping[Key, int],
                         and not _nearer_another(g, line, rows)), key=lambda g: g.x)
         below = [r for r in _numbers(under, known, 0.6 * space)
                  if abs((r[1] + r[2]) / 2 - middle) <= 1.2 * space]
-        if len(below) == 1 and all(abs(g.y - below[0][3]) < 0.2 for g in under):
+        level = [g for g in layer.glyphs if abs(g.y - below[0][3]) < 0.2
+                 and below[0][1] - space <= g.x <= below[0][2] + space] if len(below) == 1 else []
+        # nothing else level with it: "(87-88)", the bars a rest stands for
+        if len(below) == 1 and all(abs(g.y - below[0][3]) < 0.2 for g in under) \
+                and all(g in under for g in level):
             over, near = under, below
     if len(near) == 1:
         bar.over = [g for g in over if abs(g.y - near[0][3]) < 0.2]

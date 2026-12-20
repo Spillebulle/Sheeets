@@ -312,3 +312,13 @@ def test_a_number_between_two_staves_belongs_to_the_nearer():
     # and from the lower staff's side, looking over it
     assert barnum.nearer_another(near_mine, 300.0, False, space, ((160.0, 200.0),))
     assert not barnum.nearer_another(middle, 300.0, False, space, ((160.0, 200.0),))
+
+
+@pytest.mark.skipif(
+    not __import__("shutil").which("tesseract"), reason="tesseract not installed"
+)
+def test_the_bars_a_rest_stands_for_printed_under_it_are_not_its_count():
+    """A publisher prints "(87-88)" under a rest of 2 (a raster of the
+    owner's backup, 2026-12-20): with nothing read over it, 87 was taken."""
+    image, staff = page_with_counts_under(("(87-88)",), 0.0)
+    assert [r.count for r in multi_rests(image, staff)] == [None]

@@ -141,7 +141,9 @@ def count_over(gray, box: Sequence[float], top: float, space: float,
                       and min(abs(o[0] - (found[0] + found[2])), abs(found[0] - (o[0] + o[2]))) < space
                       and abs((o[1] + o[3] / 2) - (found[1] + found[3] / 2)) < 0.5 * found[3]
                       and o[3] >= 0.6 * found[3]]
-            if beside:
+            if beside or under and not barnum._alone(gray, found):
+                # Under the staff a publisher prints the bars a rest
+                # stands for, "(87-88)": no count is read beside other ink.
                 return None, found
             text = barnum.count_digits(gray, found, max(1, int(round(0.4 * space))), under)
             if text is None:
