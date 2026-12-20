@@ -15,9 +15,13 @@ describe("piece addresses", () => {
     expect(redirectOf(["piece", "p1"])).toBe("piece/p1/play");
   });
   it("a piece address round-trips through its parts", () => {
-    for (const a of ["piece/p1/play", "piece/p1/check/12", "piece/p1/edit/12", "piece/p1/edit/b12.0", "piece/p1/play/v/v9", "play/s1/2/edit", "play/s1/2"]) {
+    for (const a of ["piece/p1/play", "piece/p1/check/12", "piece/p1/edit/12", "piece/p1/edit/b12.0", "piece/p1/play/v/v9", "piece/p1/play/history", "play/s1/2/edit", "play/s1/2"]) {
       expect(addressOf(pieceRoute(a.split("/"))!)).toBe(a);
     }
+  });
+  it("the library's way to an older version opens the piece in Play with its History", () => {
+    expect(pieceRoute(["piece", "p1", "play", "history"])).toEqual({ kind: "piece", pieceId: "p1", mode: "play", doubt: "", version: "", history: true });
+    expect(pieceRoute(["piece", "p1", "edit", "history"])).toMatchObject({ mode: "edit", doubt: "history" });
   });
   it("an address that names no mode, or an impossible mix, is not a piece route", () => {
     expect(pieceRoute(["piece", "p1"])).toBeNull();

@@ -91,6 +91,47 @@ export function fileName(title: string, extension: string): string {
   return `${safe || "score"}${extension}`;
 }
 
+/** Where the library was left: its search, how far it was scrolled and which
+ *  row was unfolded.  Kept for this tab (`sessionStorage`), so a piece opened
+ *  from a search and left again, or a reload, comes back to the same list. */
+export type Place = { query: string; scroll: number; open: string | null };
+const PLACE_KEY = "sheeets.library.place";
+const NOWHERE: Place = { query: "", scroll: 0, open: null };
+
+export function pickPlace(saved: unknown): Place {
+  if (!saved || typeof saved !== "object") return NOWHERE;
+  const s = saved as Partial<Place>;
+  return {
+    query: typeof s.query === "string" ? s.query : "",
+    scroll: typeof s.scroll === "number" && Number.isFinite(s.scroll) && s.scroll > 0 ? s.scroll : 0,
+    open: typeof s.open === "string" ? s.open : null,
+  };
+}
+export function loadPlace(): Place {
+  try { return pickPlace(JSON.parse(sessionStorage.getItem(PLACE_KEY) ?? "null")); } catch { return NOWHERE; }
+}
+export function savePlace(place: Place): void {
+  try { sessionStorage.setItem(PLACE_KEY, JSON.stringify(place)); } catch { /* not kept */ }
+}
+/** How many rows to draw at once to show a list scrolled `scroll` px down in
+ *  a window `height` tall: rows are at least 64 px, so this many reach it. */
+export const rowsFor = (scroll: number, height: number) => Math.ceil((scroll + height) / 64) + 1;
+
+/** What an unfolded row of the library asks: the current version alone, not
+ *  every version with its doubts (4.3 s and 42 kB for a piece of 238
+ *  versions, 2026-12-20).  Older versions are in the piece's History. */
+export const latestPath = (pieceId: string) => `/api/pieces/${pieceId}/versions?limit=0`;
+
+/** A page of versions (`?limit=`), as a server since 2026-12-20 answers. */
+export type VersionPage = { versions: VersionRow[]; next: string | null; total: number; current: VersionRow | null };
+
+/** The current version and how many there are, from a page or from the whole
+ *  list a server before 2026-12-20 sends whatever is asked. */
+export function latestOf(answer: VersionPage | VersionRow[]): { current: VersionRow | null; total: number } {
+  if (Array.isArray(answer)) return { current: answer.find((v) => v.current) ?? null, total: answer.length };
+  return { current: answer.current, total: answer.total };
+}
+
 export function doubtsLine(row: VersionRow): string {
   if (!row.doubts) return "No doubts listed";
   if (!row.doubts_open) return `${row.doubts} doubt${row.doubts === 1 ? "" : "s"}, all answered`;

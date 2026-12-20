@@ -139,6 +139,12 @@
   // piece's link, the stand opens the current version only once the older one
   // is left (a set list's must open to know its pieces).
   let historyOpen = $state(false);
+  // Opened from the library's History button (`piece/<id>/play/history`):
+  // shown at once, and the address made the plain one, so a reload or a
+  // change of mode does not open it again.
+  $effect(() => {
+    if (route.kind === "piece" && route.history) untrack(() => { historyOpen = true; replaceRoute(`piece/${route.pieceId}/play`); });
+  });
   const routeVersion = $derived(route.version ?? "");
   /** The entry an older version is of: the address's in a set list, else the stand's. */
   const olderOf = $derived(entries.list[route.kind === "setlist" && routeVersion ? route.entry : at] ?? null);
@@ -218,7 +224,7 @@
   // A set list's address names its entry in Edit and Check, and is as it was opened in Play.
   const openedAddress = untrack(() => location.hash.replace(/^#\/?/, ""));
   const addressFor = (to: Mode): string => (route.kind === "piece"
-    ? addressOf({ ...route, mode: to, doubt: to === route.mode ? route.doubt : "", version: to === "play" ? route.version : "" })
+    ? addressOf({ ...route, mode: to, doubt: to === route.mode ? route.doubt : "", version: to === "play" ? route.version : "", history: false })
     : opened.kind === "setlist" ? setlistAddress({ address: openedAddress, route: opened }, at, to) : "");
 
   // A mode asked for that the piece does not offer: the address says Play.

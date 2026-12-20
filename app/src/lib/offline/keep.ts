@@ -19,6 +19,7 @@
 // again for 171 pieces that have not changed (2026-12-11: 1,757 requests a
 // cold start before, NOTES "The offline copy out of the way").
 import type { Api } from "../api";
+import { latestPath } from "../library";
 import { markingsKept } from "../markstore";
 import { indexPath, SCAN_WIDTH, scanPath } from "../pages";
 import { inForce, placeOf, printOf, type AllPrefs } from "../prefs";
@@ -162,14 +163,14 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
       const mark = hashOf(JSON.stringify([row, prints])), current = row.current_version_id;
       seen.add(row.id);
       // What a piece needs to open with no network is still here.
-      const needed = [`/api/pieces/${row.id}`, `/api/pieces/${row.id}/versions`,
+      const needed = [`/api/pieces/${row.id}`, latestPath(row.id),
         ...(current ? [`/api/versions/${current}`, `/api/versions/${current}/edit/desk`, ...prints.map((p) => indexPath(current, p))] : [])];
       if (fresh(row.id, mark) && needed.every((p) => local.has(p))) {
         for (const owner of current ? [row.id, current] : [row.id]) for (const path of byOwner.get(owner) ?? []) wanted.add(path);
       } else {
         const all: string[] = [];
         const piece = await ask<Piece>(`/api/pieces/${row.id}`);
-        await ask(`/api/pieces/${row.id}/versions`);
+        await ask(latestPath(row.id));      // what the library shows unfolded: not every version (`library.ts`)
         const current = piece.current_version_id;
         for (let p = 1; p <= (piece.scan_pages ?? 0); p++) all.push(scanPath(row.id, p, SCAN_WIDTH));
         if (current) {
