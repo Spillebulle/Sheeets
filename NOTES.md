@@ -19329,7 +19329,8 @@ different numbers of parts, or `thorough`); here it had failed anyway (the
 page image over PIL's pixel limit), so 572 `not-checked` line doubts give
 way to the file held against Copisteria's own second reading (5,406 staff-
 bars compared, 4,781 agree; `second-reading-differs` 663 -> 640), as every
-other one-part piece is read. Scans and raster sets: read on the servers
+other one-part piece is read. The new reading draws with origin/main's own
+drawing code too (82 pages; the old one still kills the process). Scans and raster sets: read on the servers
 under the camp tag `rstaves` (snapshot 7cc615f; compare with g0), not
 finished when this was written. Fleet timpani part: byte-identical. Unit tests: 2,544 passed
 on pancake (`tests/test_staves.py`, 11).
