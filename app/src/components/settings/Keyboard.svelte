@@ -15,7 +15,7 @@
   <div class="grow">
     <div class="title" id="m32-title">Komplete Kontrol M32 buttons
       {#if m32.connected}<span class="badge good">Connected</span>{/if}</div>
-    <div class="hint">Transport, preset, octave and the 4-D encoder, and its lights. {where}</div>
+    <div class="hint">Transport, preset, octave and the 4-D encoder, its lights and its screen, in Instruments and in Edit; what each button does is set in Instruments, under MIDI. {where}</div>
     {#if m32.problem}<div class="hint problem">{m32.problem}</div>{/if}
   </div>
   {#if m32.connected}

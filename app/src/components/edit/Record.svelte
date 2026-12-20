@@ -183,6 +183,24 @@
   }
 
   const GRIDS: [number, string][] = [[1, "Quarters"], [0.5, "Eighths"], [0.25, "Sixteenths"], [0.125, "32nds"]];
+
+  // For a keyboard's own buttons (the M32's Rec, Stop, Quantize, Metro, Loop: EditSurface).
+  /** Record, or stop and write the take. */
+  export function toggle() { if (stage === "idle") void start(); else void stop(); }
+  /** Stop and write the take; false where nothing was being recorded. */
+  export function halt(): boolean { if (stage === "idle" || stage === "calibrating") return false; void stop(); return true; }
+  /** The shortest note a take is written in, round the four; its name. */
+  export function nextGrid(): string {
+    if (stage !== "idle") return "";
+    const k = GRIDS.findIndex(([v]) => v === set.grid);
+    set.grid = GRIDS[(k + 1) % GRIDS.length][0];
+    return GRIDS[(k + 1) % GRIDS.length][1];
+  }
+  /** To a click, or following: true for a click. */
+  export function nextMode(): boolean { if (stage === "idle") set.mode = set.mode === "click" ? "follow" : "click"; return set.mode === "click"; }
+  export function keepPlayed() { void keepLast(); }
+  /** Whether takes go to a click (the M32's Metro light). */
+  export function toClick(): boolean { return set.mode === "click"; }
   let unfolded = $state(false);   // the settings, on a phone
   const RATES = [0.5, 0.6, 0.75, 0.9, 1, 1.1, 1.25];
   const counting = $derived(stage === "counting" && beat >= 0 ? `Counting in: ${beat + 1}` : "");

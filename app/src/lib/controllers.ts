@@ -5,22 +5,25 @@
 // learnt: press "Learn", move the control.  What is learnt is kept on this
 // device, per controller.
 //
-// Tiers.  Everything here is the plain MIDI tier, which works wherever MIDI
-// does (a browser, the desktop app, the tablet): keys, strips, pedals, and the
-// knobs the keyboard itself sends as controllers.  A profile can also describe
-// two further tiers that are not built yet: `daw` (a second port a maker's own
-// software provides, which carries buttons, lights and a screen; Komplete
-// Kontrol's NIHIA, Launchkey's DAW mode, Mackie Control) and `hid` (the device
-// spoken to directly over WebHID, where the browser has it).  The roles below
-// already include what those tiers would bring (transport), so a later tier
-// adds a way in, not a new vocabulary.
+// Tiers.  The plain MIDI tier works wherever MIDI does (a browser, the
+// desktop app, the tablet): keys, strips, pedals, and the knobs the keyboard
+// itself sends as controllers.  The `hid` tier is the device spoken to
+// directly over USB HID (`lib/hid`: WebHID in Chrome and Edge, hidapi in the
+// desktop app): on the M32 its buttons, 4-D encoder, lights and screen, which
+// send nothing over MIDI.  Its controls are `in: "hid <button>"` and take the
+// same roles, learnt the same way.  `daw` (a second port a maker's own
+// software provides; Komplete Kontrol's NIHIA, Launchkey's DAW mode, Mackie
+// Control) is described and not built.
 import type { Identity, Message } from "./midi";
+import { M32_CONTROLS, type HidControl } from "./hid/driver";
 
 export type Role =
   | "volume" | "brightness" | "reverb" | "velocity" | "octave" | "octaveUp" | "octaveDown"
   | "instrument" | "instrumentNext" | "instrumentPrevious" | "sustain" | "pitchBend" | "modulation" | "panic"
-  // for the later tiers and the recorder
-  | "play" | "stop" | "record" | "metronome" | "undo" | "redo"
+  // the transport, the recorder and the HID tier's buttons
+  | "play" | "stop" | "record" | "metronome" | "undo" | "redo" | "loop" | "tempo" | "quantize"
+  // the 4-D encoder: its four pushes, its press and its turn
+  | "navUp" | "navDown" | "navLeft" | "navRight" | "navPush" | "navTurn"
   // writing in Edit: a knob turns through the note lengths
   | "length";
 
@@ -41,6 +44,31 @@ export const ROLES: { role: Role; name: string; kind: "level" | "step" | "press"
   { role: "panic", name: "All notes off", kind: "press" },
 ];
 
+/** The roles a keyboard's own buttons (the HID tier) may be given, in the
+ *  order they are offered, with what each does in Instruments and in Edit. */
+export const HID_ROLES: { role: Role; name: string; does: string }[] = [
+  { role: "play", name: "Play", does: "Instruments: the metronome on. Edit: play from the bar selected, or stop." },
+  { role: "stop", name: "Stop", does: "Instruments: the metronome off. Edit: stops a take or the playing." },
+  { role: "record", name: "Record", does: "Edit: opens Record and starts a take; again, stops it." },
+  { role: "loop", name: "Loop", does: "Edit: keep what was just played (as Keep what I played)." },
+  { role: "metronome", name: "Metronome", does: "Instruments: the metronome on or off. Edit: a take to a click, or following you." },
+  { role: "tempo", name: "Tap tempo", does: "Instruments: tapped two or more times, the metronome's tempo." },
+  { role: "undo", name: "Undo", does: "Edit: undo." },
+  { role: "redo", name: "Redo", does: "Edit: redo." },
+  { role: "quantize", name: "Quantize", does: "Edit: the shortest note a take is written in, round the four." },
+  { role: "instrumentPrevious", name: "Previous instrument", does: "Instruments: the instrument before. Edit: the page before." },
+  { role: "instrumentNext", name: "Next instrument", does: "Instruments: the next instrument. Edit: the next page." },
+  { role: "octaveDown", name: "Octave down", does: "On the M32's own octave buttons the keyboard moves its keys itself; on another button, the app's octave." },
+  { role: "octaveUp", name: "Octave up", does: "As Octave down, up." },
+  { role: "navUp", name: "Encoder up", does: "Instruments: the instrument before. Edit: the bar before." },
+  { role: "navDown", name: "Encoder down", does: "Instruments: the next instrument. Edit: the next bar." },
+  { role: "navLeft", name: "Encoder left", does: "Instruments: an octave lower. Edit: the note before." },
+  { role: "navRight", name: "Encoder right", does: "Instruments: an octave higher. Edit: the next note." },
+  { role: "navPush", name: "Encoder press", does: "Edit: Write or Select." },
+  { role: "navTurn", name: "Encoder turn", does: "Instruments: through the instruments. Edit: note by note." },
+  { role: "panic", name: "All notes off", does: "Stops every sound." },
+];
+
 /** How a control is told apart: "cc 7" (any channel), "cc 7/1" (channel 1 only), "bend", "pressure". */
 export type Input = string;
 /** Relative encoders send steps, each maker in its own way. */
@@ -56,9 +84,10 @@ export type Profile = {
   notes: string;
   /** Where the figures come from. */
   source: string;
-  /** The later tiers: described, not used yet. */
+  /** The second port (described, not used yet). */
   daw?: { port: string[]; hello?: string; note: string };
-  hid?: { vendor: number; product?: number; note: string };
+  /** The device's own USB interface; `controls`: where it is driven (`lib/hid`). */
+  hid?: { vendor: number; product?: number; note: string; controls?: HidControl[] };
 };
 
 /** The knobs' usual roles, first knob first. */
@@ -82,7 +111,7 @@ export const PROFILES: Profile[] = [
     notes: "Keys, the two touch strips, a pedal and the eight knobs (in MIDI mode, Shift and Plug-in on the keyboard) work as they are; a knob can be learnt to something else. Its buttons and the 4-D encoder send nothing over MIDI: the octave buttons move the keys' notes on the keyboard itself, and Shift with Octave down plays every key at full strength.",
     source: "M32 manual (2021), pages 31-34 and 59-67; reaKontrol for the DAW port. On the owner's keyboard (Windows, Edge, no Native Instruments software): the port is \"KOMPLETE KONTROL M32 MIDI\" by Native Instruments, it answers an identity request, and its keys send note on and off with a release velocity; knobs 1 to 8 send controllers 14 to 21 on channel 1 from 0 to 127 (touching one sends nothing), the modulation strip controller 1, the pitch strip pitch bend that springs back to the middle; no button, the octave buttons and the 4-D encoder included, sends anything over MIDI.",
     daw: { port: ["komplete kontrol m daw", "^komplete kontrol$", "komplete kontrol daw"], hello: "BF 01 04", note: "NIHIA's host port: transport 0x10-0x23, encoder 0x30-0x36, text by SysEx F0 00 21 09 00 00 44 43 01 00." },
-    hid: { vendor: 0x17cc, product: 0x1860, note: "Buttons, encoder, lights and screen over USB HID (interface 2); the report format is not published." },
+    hid: { vendor: 0x17cc, product: 0x1860, controls: M32_CONTROLS, note: "Buttons, encoder, lights and screen over USB HID (interface 2), read and lit by the app (Settings, Keyboard); the report format is not published and was measured on the owner's keyboard." },
   },
   {
     id: "ni-kk-a", name: "Komplete Kontrol A-series",
@@ -254,3 +283,36 @@ export function stepOf(value: number, encoding: Encoding, last: number | null): 
 
 /** The octave a level (0 to 127) stands for: -3 to +3. */
 export const octaveOf = (value: number): number => Math.round((value / 127) * 6) - 3;
+
+// ---- the HID tier: a keyboard's own buttons ----
+
+/** What is learnt for a keyboard's own buttons is kept as for a MIDI device, under this name. */
+export const HID_DEVICE = "hid:m32";
+
+/** The buttons' controls with what was learnt laid over them: a learnt
+ *  input does its role and nothing else does it. */
+export function hidControls(base: readonly HidControl[], learnt: Learnt): HidControl[] {
+  const taken = new Set(Object.values(learnt).filter(Boolean));
+  const out: HidControl[] = base.map((c) => c.in in learnt ? { ...c, role: learnt[c.in] as HidControl["role"] }
+    : c.role && taken.has(c.role) ? { ...c, role: null } : c);
+  for (const [input, role] of Object.entries(learnt)) if (!out.some((c) => c.in === input)) out.push({ id: input, label: hidLabel(input), in: input, role: role as HidControl["role"] });
+  return out;
+}
+
+/** Learn: a button (its input, "hid scale") now does `role`, and nothing else does it. */
+export function learnHid(learnt: Learnt, input: Input, role: Role, base: readonly HidControl[]): Learnt {
+  const out: Learnt = {};
+  for (const [k, v] of Object.entries(learnt)) if (v !== role) out[k] = v;
+  for (const c of base) if (c.role === role && c.in !== input && !(c.in in out)) out[c.in] = null;
+  out[input] = role;
+  return out;
+}
+
+/** A button's input in words: "hid shift+undo" is "Shift + Undo". */
+export function hidLabel(input: Input): string {
+  const own = M32_CONTROLS.find((c) => c.in === input);
+  if (own) return own.label;
+  const name = (b: string) => M32_CONTROLS.find((c) => c.in === `hid ${b}`)?.label ?? (b.charAt(0).toUpperCase() + b.slice(1));
+  const plain = input.replace(/^hid /, "");
+  return plain.startsWith("shift+") ? `Shift + ${name(plain.slice(6))}` : name(plain);
+}

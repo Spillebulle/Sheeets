@@ -3,7 +3,7 @@
   // the screen, a computer's keys or a MIDI keyboard.  The sound and the MIDI
   // connection live in modules (`instrument.ts`, `midi.ts`), so a note held
   // and a keyboard plugged in outlive this screen.
-  import { Check, KeyboardMusic, PackagePlus, Search, Square } from "@lucide/svelte";
+  import { Check, KeyboardMusic, Metronome as MetronomeIcon, PackagePlus, Search, Square } from "@lucide/svelte";
   import { onDestroy, onMount } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import Keys from "../components/instruments/Keys.svelte";
@@ -17,14 +17,19 @@
   import ResizeHandle from "../components/ResizeHandle.svelte";
   import { shell } from "../lib/client.svelte";
   import { catalogue, drumOf, FAMILIES, fromKept, GM_DRUMS, GM_NAMES, KIT, type Instrument } from "../lib/catalogue";
-  import { bindings, detect, isDawPort, labelOf, learn, loadLearnt, octaveOf, ROLES, roleOf, saveLearnt, stepOf, type Learnt, type Profile, type Role } from "../lib/controllers";
+  import { bindings, detect, HID_ROLES, isDawPort, labelOf, learn, loadLearnt, octaveOf, ROLES, roleOf, saveLearnt, stepOf, type Learnt, type Profile, type Role } from "../lib/controllers";
   import { curved, live, wheelOf, type Curve } from "../lib/instrument";
   import { changeOf, loadKept, saveKept, type Kept, type Variant } from "../lib/variants";
   import { bendOf, control as cc, gmDrumOf, gmProgramOf, loadOut, noteOff, noteOn, program, saveOut, DRUM_CHANNEL, type OutSettings } from "../lib/midiout";
   import { keptInstruments } from "../lib/sampler/bring";
   import { IMPORTED } from "../lib/sampler/play";
   import { described, hexOf, midi, noteName, saying, type Message } from "../lib/midi";
-  import { loadPlaying, median, savePlaying, stepped } from "../lib/playing";
+  import { loadPlaying, median, savePlaying, stepped, tapped } from "../lib/playing";
+  import { Metronome } from "../lib/recorder";
+  import { sharedContext } from "../lib/audio";
+  import { forgetM32, learnM32, m32, m32Controls, m32Show, m32State, onAction, resetM32 } from "../lib/hid/live.svelte";
+  import type { HidAction } from "../lib/hid/driver";
+  import type { Screen } from "../lib/hid/screen";
   import { shown, typed, TYPING_DO } from "../lib/playkeys";
   import { plain } from "../lib/percussion";
   import { listed } from "../lib/samples";
@@ -270,6 +275,77 @@
     } catch (e) { hidError = (e as Error).message || "The device could not be opened."; }
   }
 
+  // ---------------------------------------------------------- the metronome
+
+  let metro: Metronome | null = null;
+  let ticking = $state(false);
+  function metronome(on = !ticking) {
+    if (on) {
+      if (!live.awake) { live.wake(); awake = live.awake; }
+      metro ??= new Metronome(sharedContext(), set.bpm);
+      metro.bpm = set.bpm;
+      metro.start();
+    } else metro?.stop();
+    ticking = on;
+  }
+  $effect(() => { const bpm = set.bpm; if (metro) metro.bpm = bpm; });
+  let taps: number[] = [];
+  /** Tapped two or more times, the tempo. */
+  function tap() {
+    const now = performance.now();
+    taps = [...taps.filter((t) => now - t < 8000), now].slice(-8);
+    const bpm = tapped(taps);
+    if (bpm) set.bpm = bpm;
+  }
+
+  // ------------------------------------------- the keyboard's own buttons (M32)
+
+  // Its buttons, encoder, lights and screen over USB (`lib/hid`), connected in
+  // Settings.  What each button does is learnt in the MIDI tab.
+  let said = $state("");
+  let saidTimer: ReturnType<typeof setTimeout> | undefined;
+  function say(text: string) { said = text; clearTimeout(saidTimer); saidTimer = setTimeout(() => (said = ""), 2500); }
+  let browsing: ReturnType<typeof setTimeout> | undefined;
+  /** Through the list a step at a time: the recordings are fetched once the turning stops. */
+  function browse(by: number) {
+    if (!list.length) return;
+    set.instrument = stepped(list.map((i) => i.key), set.instrument, by);
+    clearTimeout(browsing);
+    browsing = setTimeout(ready, 250);
+  }
+  const octaveBy = (by: number) => { set.octave = Math.max(-4, Math.min(4, set.octave + by)); say(`Octave ${set.octave > 0 ? "+" : ""}${set.octave}`); };
+  function hid(a: HidAction) {
+    if (!a.down || !a.role) return;
+    switch (a.role) {
+      case "instrumentNext": case "navDown": browse(1); break;
+      case "instrumentPrevious": case "navUp": browse(-1); break;
+      case "navTurn": if (a.steps) browse(Math.sign(a.steps)); break;
+      // the M32's own Octave buttons move its keys on the keyboard itself: the app adds nothing
+      case "octaveUp": if (a.input !== "hid octaveUp") octaveBy(1); break;
+      case "octaveDown": if (a.input !== "hid octaveDown") octaveBy(-1); break;
+      case "navRight": octaveBy(1); break;
+      case "navLeft": octaveBy(-1); break;
+      case "metronome": metronome(); say(ticking ? `Metronome ${set.bpm}` : "Metronome off"); break;
+      case "play": metronome(true); say(`Metronome ${set.bpm}`); break;
+      case "stop": metronome(false); say("Metronome off"); break;
+      case "tempo": tap(); say(`Tempo ${set.bpm}`); break;
+      case "panic": panic(); say("All notes off"); break;
+      case "record": say("Record is in Edit"); break;
+    }
+  }
+  const iconOf = (i: Instrument): Screen["icon"] => i.set ? "sound"
+    : ["Drum kit", "Drums", "Skins played by hand", "Wood and stone", "Shaken and scraped", "Body"].includes(i.family) ? "drums"
+    : i.family === "Mallets and keyboards" ? (/piano|organ|harpsichord|accordion|celesta/.test(i.key) ? "piano" : "bell")
+    : ["Cymbals and gongs", "Metal"].includes(i.family) ? "bell" : i.family === "Strings" ? "guitar" : "sound";
+  // the screen: the instrument, and what was just pressed (else the octave and the metronome)
+  $effect(() => {
+    if (!chosen) return;
+    const keys = m32.octave ? ` keys ${m32.octave > 0 ? "+" : ""}${m32.octave}` : "", oct = set.octave ? ` oct ${set.octave > 0 ? "+" : ""}${set.octave}` : "";
+    m32Show({ title: chosen.name, icon: iconOf(chosen), line: said || `${(oct + keys).trim() || chosen.family}${ticking ? ` ${set.bpm} bpm` : ""}` });
+  });
+  $effect(() => m32State({ metronome: ticking, playing: ticking }));
+  const hidBound = $derived(new Map(m32Controls().filter((c) => c.role).map((c) => [c.role!, c] as const)));
+
   // ----------------------------------------------------- a computer's keys
 
   const typing = new Map<string, number>();
@@ -311,13 +387,13 @@
   let stop = () => {};
   onMount(() => {
     Promise.all([listed(), loadBrought()]).then(([r]) => { all = catalogue(r); ready(); syncSounds(); });
-    const a = midi.watch(() => (midiTick += 1)), b = midi.hear(heard);
-    stop = () => { a(); b(); };
+    const a = midi.watch(() => (midiTick += 1)), b = midi.hear(heard), c = onAction(hid);
+    stop = () => { a(); b(); c(); };
     if (set.midi) connect();
     // the press that opened this tab counts: the sound may start without another
     wake();
   });
-  onDestroy(() => { stop(); for (const id of [...held.keys()]) release(id); });
+  onDestroy(() => { stop(); for (const id of [...held.keys()]) release(id); metro?.stop(); m32State({ metronome: false, playing: false }); learnM32(null); clearTimeout(browsing); clearTimeout(saidTimer); });
 
   const latency = $derived.by(() => { void midiTick; void awake; return live.latency(); });
   const ms = (v: number) => `${Math.round(v)} ms`;
@@ -368,6 +444,13 @@
       <div class="group">
         <span class="label" id="sustain-label">Sustain</span>
         <Toggle on={pedal} labelledby="sustain-label" onchange={(on) => { pedal = on; live.sustain(on); }} />
+      </div>
+      <div class="group" role="group" aria-label="Metronome">
+        <span class="label" id="metro-label"><MetronomeIcon size={16} strokeWidth={1.5} />Metronome</span>
+        <Toggle on={ticking} labelledby="metro-label" onchange={(on) => metronome(on)} />
+        <input class="field bpm figure" type="number" min="30" max="300" step="1" value={set.bpm} aria-label="Metronome tempo, beats a minute"
+          onchange={(e) => { const v = Math.round(Number((e.currentTarget as HTMLInputElement).value)); if (v >= 30 && v <= 300) set.bpm = v; else (e.currentTarget as HTMLInputElement).value = String(set.bpm); }} />
+        <button class="btn outline" type="button" onclick={tap} title="Tap two or more times in time: the metronome takes that tempo">Tap</button>
       </div>
       <button class="btn danger" type="button" onclick={panic} title="Stop every sound at once."><Square size={16} strokeWidth={1.5} />All notes off</button>
     </div>
@@ -473,6 +556,27 @@
         {#if hub.status === "ready"}
           <MidiOut ready={true} asking={false} {ports} {out} onout={(s) => (out = s)} onconnect={connect} ontest={testOut} />
         {/if}
+        <div class="card device" data-m32>
+          <div class="dhead"><KeyboardMusic size={18} strokeWidth={1.5} /><strong>Komplete Kontrol M32 buttons</strong>
+            {#if m32.connected}<span class="badge good">Connected</span>{/if}</div>
+          {#if !m32.connected}
+            <p class="hint">The M32's buttons, 4-D encoder, lights and screen reach the app over USB, with no Native Instruments software. Connect it in <a href="#/settings">Settings</a>, under Keyboard{m32.way === "none" ? ", in Chrome, Edge or the desktop app" : ""}.</p>
+          {:else}
+            <p class="hint">What each button does, here and in Edit. Press Learn, then the button; any button can be given any of these, the spare ones (Scale, Arp, Ideas, Browser, Plug-in, Track) too. A button that does nothing stays dark.</p>
+            <div class="controls">
+              {#each HID_ROLES as r (r.role)}
+                {@const c = hidBound.get(r.role)}
+                <div class="control" title={r.does}>
+                  <span class="what">{r.name}</span>
+                  <span class="how">{m32.learning === r.role ? (r.role === "navTurn" ? "Turn the encoder now" : "Press the button now") : c ? c.label : "Not set"}</span>
+                  {#if c}<button class="btn ghost" type="button" onclick={() => forgetM32(c.in)}>Forget</button>{/if}
+                  <button class="btn outline" type="button" aria-pressed={m32.learning === r.role} onclick={() => learnM32(m32.learning === r.role ? null : r.role)}>{m32.learning === r.role ? "Stop" : "Learn"}</button>
+                </div>
+              {/each}
+            </div>
+            {#if Object.keys(m32.learnt).length}<div><button class="btn ghost" type="button" onclick={resetM32}>Every button as it came</button></div>{/if}
+          {/if}
+        </div>
       {:else}
         <h2 class="pane">MIDI monitor</h2>
         <p class="hint">Everything the MIDI devices send, as it comes: to see what a key, knob or button sends.</p>
@@ -540,6 +644,8 @@
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
   .group { display: flex; align-items: center; gap: var(--s2); }
   .octave { min-width: 2.5em; text-align: center; font-size: var(--text-control); }
+  .bpm { width: 5.5em; }
+  .label { display: inline-flex; align-items: center; gap: 6px; }
   .label { font-size: var(--text-control); color: var(--text-muted); }
   .small { font-size: var(--text-small); margin: 0; }
   .panel { display: flex; flex-direction: column; gap: var(--s3); }

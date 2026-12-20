@@ -21,7 +21,8 @@ describe("dates and times read as they did", () => {
   // every few hours over twelve years, odd seconds and fractions included, and the edges
   const times = [0, null, undefined, 1, now, now - 59, now - 60, now - 3599, now - 3600, now - 86399, now - 86400];
   for (let t = now - 12 * 365 * 86400; t < now + 86400 * 30; t += 3 * 3600 + 1234.567) times.push(t);
-  it("relative", () => { for (const t of times) expect(relative(t, now)).toBe(before.relative(t, now)); });
+  // 35,000 dates through toLocaleDateString: 1-2 s alone, past the 5 s default with 105 files at once
+  it("relative", () => { for (const t of times) expect(relative(t, now)).toBe(before.relative(t, now)); }, 30_000);
   it("full", () => { for (const t of times) expect(full(t)).toBe(before.full(t)); });
   it("now, by the clock", () => {
     const t = Date.now() / 1000 - 5 * 86400;

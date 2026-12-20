@@ -5,6 +5,7 @@
 // Roles are the vocabulary of `controllers.ts` (instruments branch) plus what
 // only a HID tier brings (the encoder, the transport). A button nothing is
 // bound to is offered for learning, like an unnamed knob.
+import type { Role } from "../controllers";
 import type { HidLink } from "./link";
 import {
   type Button, type M32Event, type Reading, changes, HOST_SCREEN, INPUT_REPORT, LIGHT_BRIGHT, LIGHT_DIM, LIGHT_OFF, LIGHT_REPORT,
@@ -12,10 +13,8 @@ import {
 } from "./m32";
 import { page, type Screen } from "./screen";
 
-export type HidRole =
-  | "play" | "stop" | "record" | "loop" | "metronome" | "tempo" | "undo" | "redo" | "quantize"
-  | "instrumentNext" | "instrumentPrevious" | "octaveUp" | "octaveDown"
-  | "navUp" | "navDown" | "navLeft" | "navRight" | "navPush" | "navTurn";
+/** The roles of `controllers.ts`, the HID tier's own (transport, encoder) among them. */
+export type HidRole = Role;
 
 /** A control as `controllers.ts` lists them: `in` is "hid <button>",
  *  "hid shift+<button>" or "hid turn". */

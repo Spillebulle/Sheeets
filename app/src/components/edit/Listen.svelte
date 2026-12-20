@@ -7,13 +7,16 @@
   import { GLYPHS } from "../../lib/glyphs";
   import { Player, rateWithin, startOf, tempoAt, type Sound } from "../../lib/player";
 
-  let { load, from, onbar, onfail, onclose, small = false, onmore }: {
+  let { load, from, onbar, onfail, onclose, small = false, onmore, onplaying }: {
     /** `small`: only the button, over the music; `onmore` asks for the rest. */
     onclose?: () => void; small?: boolean; onmore?: () => void;
+    /** Told when it starts and stops (a keyboard's Play light). */
+    onplaying?: (on: boolean) => void;
     load: () => Promise<Sound>; from: () => number; onbar: (measure: number | null) => void; onfail: (why: string) => void;
   } = $props();
 
   let playing = $state(false);
+  $effect(() => { const on = playing; onplaying?.(on); });
   let opening = $state(false);
   let rate = $state(1);                 // how fast against what is written; the count shown is made of it
   let at = $state(0);                   // which second of the piece the tempo is shown for

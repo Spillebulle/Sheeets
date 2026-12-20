@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { bindings, detect, GENERAL, isDawPort, learn, loadLearnt, octaveOf, PROFILES, roleOf, ROLES, saveLearnt, stepOf } from "./controllers";
+import { bindings, detect, GENERAL, HID_ROLES, hidControls, hidLabel, isDawPort, learn, learnHid, loadLearnt, octaveOf, PROFILES, roleOf, ROLES, saveLearnt, stepOf } from "./controllers";
+import { M32_CONTROLS } from "./hid/driver";
+import { tapped } from "./playing";
 import { identityOf, parse } from "./midi";
 
 const cc = (n: number, v: number, ch = 1) => parse([0xb0 + ch - 1, n, v], 0, "p");
@@ -74,5 +76,50 @@ describe("what a control does", () => {
   });
   it("turns a knob's level into an octave from -3 to +3", () => {
     expect([0, 64, 127].map(octaveOf)).toEqual([-3, 0, 3]);
+  });
+});
+
+describe("a keyboard's own buttons (the HID tier)", () => {
+  const base = M32_CONTROLS;
+  it("gives the M32 profile its buttons, and every role they have is offered for learning", () => {
+    const m32 = PROFILES.find((p) => p.id === "ni-kk-m32")!;
+    expect(m32.hid?.controls).toBe(M32_CONTROLS);
+    const offered = new Set(HID_ROLES.map((r) => r.role));
+    for (const c of M32_CONTROLS) if (c.role) expect(offered.has(c.role), c.id).toBe(true);
+  });
+  it("leaves the spare buttons unbound and the transport bound out of the box", () => {
+    const now = hidControls(base, {});
+    expect(now.find((c) => c.in === "hid scale")?.role).toBeNull();
+    expect(now.find((c) => c.in === "hid play")?.role).toBe("play");
+  });
+  it("moves a role to a learnt spare button and takes it from the button that had it", () => {
+    const learnt = learnHid({}, "hid scale", "metronome", base);
+    const now = hidControls(base, learnt);
+    expect(now.find((c) => c.in === "hid scale")?.role).toBe("metronome");
+    expect(now.find((c) => c.in === "hid metro")?.role).toBeNull();
+    expect(now.filter((c) => c.role === "metronome")).toHaveLength(1);
+  });
+  it("lets a learnt button be learnt again to something else, freeing the first role", () => {
+    const once = learnHid({}, "hid arp", "undo", base), twice = learnHid(once, "hid arp", "redo", base);
+    const now = hidControls(base, twice);
+    expect(now.find((c) => c.in === "hid arp")?.role).toBe("redo");
+    expect(now.find((c) => c.in === "hid undo")?.role).toBe(null);
+  });
+  it("forgets a button: nothing does its role then", () => {
+    const now = hidControls(base, { "hid loop": null });
+    expect(now.find((c) => c.in === "hid loop")?.role).toBeNull();
+  });
+  it("names an input in words, a shifted one too", () => {
+    expect([hidLabel("hid play"), hidLabel("hid shift+undo"), hidLabel("hid shift+scale")]).toEqual(["Play", "Redo (Shift + Undo)", "Shift + Scale"]);
+  });
+});
+
+describe("a tempo tapped", () => {
+  it("is the median gap of the last taps, and nothing from one tap or after a pause", () => {
+    expect(tapped([0, 500, 1000, 1500])).toBe(120);
+    expect(tapped([0, 600, 1100, 1700])).toBe(100);
+    expect(tapped([1000])).toBeNull();
+    expect(tapped([0, 5000])).toBeNull();
+    expect(tapped([0, 400, 5000, 5500, 6000])).toBe(120);
   });
 });

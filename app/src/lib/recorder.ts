@@ -173,3 +173,25 @@ export class Click {
   }
   stop() { clearInterval(this.timer); this.timer = undefined; }
 }
+
+/** A metronome that goes on until stopped, at a tempo that may change while
+ *  it goes (the Instruments tab, and the M32's Metro and Tempo buttons). */
+export class Metronome {
+  private timer: ReturnType<typeof setInterval> | undefined;
+  private next = 0;
+  private beat = 0;
+  constructor(private c: AudioContext, public bpm: number, public beats = 4) {}
+  get going(): boolean { return this.timer !== undefined; }
+  start() {
+    if (this.timer !== undefined) return;
+    this.next = this.c.currentTime + 0.1;
+    this.beat = 0;
+    const fill = () => {
+      const until = this.c.currentTime + 0.2;
+      for (; this.next < until; this.next += 60 / Math.max(20, Math.min(400, this.bpm)), this.beat++) tick(this.c, this.next, this.beat % this.beats === 0);
+    };
+    fill();
+    this.timer = setInterval(fill, 25);
+  }
+  stop() { clearInterval(this.timer); this.timer = undefined; }
+}

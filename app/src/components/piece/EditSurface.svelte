@@ -55,6 +55,7 @@
   import { detect, loadLearnt, roleOf } from "../../lib/controllers";
   import { keyWrites, lengthAt, loadEntry, type Written } from "../../lib/entry";
   import { Kept } from "../../lib/recorder";
+  import type { HidAction } from "../../lib/hid/driver";
   import { beatOf, type Pitch } from "../../lib/take";
   import { live } from "../../lib/instrument";
   import { GM_DRUMS } from "../../lib/catalogue";
@@ -730,6 +731,70 @@
     if (done) note = said;
     return done;
   }
+
+  // ------------------------------------------ a keyboard's own buttons (M32)
+
+  // The M32's transport, Undo, Quantize, Metro, Loop and 4-D encoder over USB
+  // (`lib/hid`, connected in Settings): loaded only where it was connected on
+  // this device before, so Edit opens as fast without one.  Its lights say
+  // what is on, its screen where the editor is and what was pressed.
+  let strip: ReturnType<typeof RecordStrip> | undefined = $state();
+  let listening = $state(false);
+  let hid = $state.raw<typeof import("../../lib/hid/live.svelte") | null>(null);
+  let pressed2 = $state("");
+  let pressedTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    if (!active) return;
+    let wanted = false;
+    try { wanted = localStorage.getItem("sheeets.m32.on") === "1"; } catch { /* private window */ }
+    if (!wanted) return;
+    let off = () => {}, gone = false;
+    import("../../lib/hid/live.svelte").then((h) => { if (gone) return; hid = h; off = h.onAction(fromButton); });
+    return () => {
+      gone = true; off();
+      hid?.m32State({ playing: false, recording: false, canUndo: undefined, canRedo: undefined, metronome: false });
+    };
+  });
+  function said2(text: string) { pressed2 = text; clearTimeout(pressedTimer); pressedTimer = setTimeout(() => (pressed2 = ""), 2500); }
+  /** The Record strip open, for a button that works on it. */
+  async function withStrip(): Promise<NonNullable<typeof strip> | undefined> {
+    if (!recordOpen) { recordOpen = true; void readySound(); await tick(); }
+    return strip;
+  }
+  async function fromButton(a: HidAction) {
+    if (!a.down || !a.role || !preview || question) return;
+    switch (a.role) {
+      case "play": run({ do: "play" }); return;
+      case "stop": if (!strip?.halt()) listen?.stop(); return;
+      case "record": (await withStrip())?.toggle(); return;
+      case "undo": run({ do: "undo" }); said2("Undo"); return;
+      case "redo": run({ do: "redo" }); said2("Redo"); return;
+      case "quantize": { const g = (await withStrip())?.nextGrid(); if (g) said2(`Shortest ${g}`); return; }
+      case "metronome": { const s = await withStrip(); if (s) said2(s.nextMode() ? "To a click" : "Following me"); return; }
+      case "loop": (await withStrip())?.keepPlayed(); return;
+      case "navTurn": for (let k = 0; k < Math.min(8, Math.abs(a.steps ?? 0)); k++) run({ do: "select", by: a.steps! > 0 ? 1 : -1, extend: false }); return;
+      case "navLeft": run({ do: "select", by: -1, extend: false }); return;
+      case "navRight": run({ do: "select", by: 1, extend: false }); return;
+      case "navUp": run({ do: "bar", by: -1, extend: false }); return;
+      case "navDown": run({ do: "bar", by: 1, extend: false }); return;
+      case "navPush": run({ do: "write" }); said2(write ? "Select" : "Write"); return;
+      case "instrumentPrevious": run({ do: "page", by: -1 }); return;
+      case "instrumentNext": run({ do: "page", by: 1 }); return;
+      case "panic": live.panic(); return;
+    }
+  }
+  $effect(() => {
+    const h = hid;
+    if (!h || !active) return;
+    h.m32State({ playing: listening, recording, canUndo: history.done.length > 0, canRedo: history.undone.length > 0, metronome: recordOpen && !!strip?.toClick() });
+  });
+  $effect(() => {
+    const h = hid;
+    if (!h || !active) return;
+    const at = barAt?.measure;
+    h.m32Show({ title: recording ? "Recording" : write ? "Write" : "Edit", icon: recording ? "record" : listening ? "play" : "keys",
+      line: pressed2 || (at !== undefined ? `Bar ${barName(at)}` : piece.title) });
+  });
 
   // ------------------------------------------------- inside a multi-bar rest
 
@@ -1444,7 +1509,7 @@
     {/if}
     <!-- (there while resting too, so that entering Edit mounts nothing) -->
     <div class="pages">
-        <Listen bind:this={listen} from={() => barAt?.measure ?? bars[0]?.measure ?? 0} onbar={playing} onfail={(why) => (note = why)}
+        <Listen bind:this={listen} from={() => barAt?.measure ?? bars[0]?.measure ?? 0} onbar={playing} onfail={(why) => (note = why)} onplaying={(on) => (listening = on)}
           load={async () => { await session.idle(); const { version: from, ops: edits } = target(); return desk.post<Sound>(from, "sound", { ops: edits }); }} />
         <span class="sep"></span>
         <button class="vbtn small" disabled={shownPage <= 1} onclick={() => run({ do: "page", by: -1 })} title="Previous page (Page Up)" aria-label="Previous page"><ChevronLeft size={20} strokeWidth={1.75} /></button>
@@ -1490,7 +1555,7 @@
       </div>
     {/if}
     {#if question}<Ask {question} onclose={() => (question = null)} />{/if}
-    {#if recordOpen && active}<RecordStrip place={takePlace} sound={soundNow} ontake={took} onclose={() => (recordOpen = false)} bind:recording {kept} />{/if}
+    {#if recordOpen && active}<RecordStrip bind:this={strip} place={takePlace} sound={soundNow} ontake={took} onclose={() => (recordOpen = false)} bind:recording {kept} />{/if}
     {#if active || stage >= 2}<Palette {write} {full} on={pressed} {can} {run} {hint} {drums} {follow} />{/if}
   </div>
 </div>
