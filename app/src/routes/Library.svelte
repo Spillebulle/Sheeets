@@ -20,6 +20,9 @@
   import { describe } from "../lib/progress";
   import { takeEarly } from "../lib/early";
   import { full, relative } from "../lib/time";
+  import { playPaper, printPiece } from "../lib/printpdf";
+  import { loadPrefs } from "../lib/prefstore";
+  import type { AllPrefs } from "../lib/prefs";
   import type { Piece } from "../lib/types";
 
   const kept = last && last.token === session.token ? last.pieces : null;
@@ -171,12 +174,21 @@
     } catch (e) { error = (e as Error).message; }
   }
 
+  // How Play shows each piece, for a PDF printed as it is played (`printpdf.ts`).
+  let playPrefs = $state<AllPrefs | null>(null);
+  loadPrefs(api).then((all) => (playPrefs = all), () => {});
+
   async function download(piece: Piece, row: VersionRow, name: string) {
-    const format = formats?.export.find((f) => f.name === name);
+    const format = formats?.export.find((f) => f.name === (name === "pdf-paper" ? "pdf" : name));
     if (!format) return;
     error = ""; busy = true;
     try {
-      const url = await api.blobUrl(`/api/versions/${row.id}/export/${name}`);
+      // A PDF is the pages as Play shows them, with the markings: on white
+      // paper, or on Play's own where that is asked for.
+      const url = format.name === "pdf"
+        ? URL.createObjectURL(await printPiece(api, piece, row.id, { surface: "score", paper: name === "pdf-paper" ? "play" : "white",
+          prefs: playPrefs ?? undefined }))
+        : await api.blobUrl(`/api/versions/${row.id}/export/${name}`);
       const link = document.createElement("a");
       link.href = url;
       link.download = fileName(piece.title, format.extension ?? "");
@@ -324,6 +336,9 @@
                   <option value="">Other format…</option>
                   {#each (formats?.export ?? []).filter((f) => f.name !== "musicxml") as f}
                     <option value={f.name} disabled={!f.available} title={f.note}>{f.label}{f.lossy ? " (loses detail)" : ""}{f.available ? "" : " · not installed"}</option>
+                    {#if f.name === "pdf" && f.available && playPaper(playPrefs, piece.id) !== "white"}
+                      <option value="pdf-paper" title="The pages as Play shows them, on the paper Play is set to">PDF on {playPaper(playPrefs, piece.id)} paper, as in Play</option>
+                    {/if}
                   {/each}
                 </select>
               </div>

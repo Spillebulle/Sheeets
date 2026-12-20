@@ -3,6 +3,9 @@
   // reading, reading the original again, deleting the piece, and its history;
   // in Check, everything said about the piece and sending it.
   import { CopyPlus, Download, History, ClipboardList, RotateCw, ScanSearch, Trash2 } from "@lucide/svelte";
+  import { playPaper, printPiece } from "../../lib/printpdf";
+  import { loadPrefs } from "../../lib/prefstore";
+  import type { AllPrefs } from "../../lib/prefs";
   import { api, go, route } from "../../lib/client.svelte";
   import { HOW, duplicatePiece, whyNot } from "../../lib/duplicate";
   import { link } from "../../lib/offline/link.svelte";
@@ -10,8 +13,10 @@
   import type { Piece, Version } from "../../lib/types";
   import type { Job } from "../../lib/progress";
 
-  let { piece, version, onhistory, onlist, onsaid, onjob, onerror, onclose, ondeleted }: {
+  let { piece, version, surface = "score", place, setlist = null, onhistory, onlist, onsaid, onjob, onerror, onclose, ondeleted }: {
     piece: Piece; version: Version | null;
+    /** What Play shows of the piece, and the place it has for a page: what a PDF is printed as. */
+    surface?: "score" | "scan"; place?: { width: number; height: number }; setlist?: string | null;
     /** Check's "Said and sent": what was said about the piece, and sending it to the developers. */
     onlist?: () => void;
     /** The piece's history; not offered where nothing opens it yet (Task 18). */
@@ -34,6 +39,26 @@
       link.download = `${piece.title || "score"}${name.slice(name.indexOf("."))}`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { onerror((e as Error).message); }
+  }
+  let prefs = $state<AllPrefs | null>(null);
+  loadPrefs(api).then((all) => (prefs = all), () => {});
+  const paper = $derived(playPaper(prefs, piece.id, setlist));
+  /** The piece as a PDF, as Play shows it (`printpdf.ts`). */
+  async function print(onPaper: boolean) {
+    // (the version shown, or the current one while the version is still being asked for)
+    const reading = version?.id ?? piece.current_version_id;
+    const on = surface === "scan" || !reading ? "scan" : "score";
+    onsaid?.("Making a PDF…");
+    try {
+      const url = URL.createObjectURL(await printPiece(api, piece, reading,
+        { surface: on, paper: onPaper ? "play" : "white", place, setlist, prefs: prefs ?? undefined }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${piece.title || "score"}.pdf`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      onsaid?.("");
     } catch (e) { onerror((e as Error).message); }
   }
   async function again(thorough: boolean) {
@@ -63,6 +88,12 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="menu" onclick={onclose} data-more-menu>
   {#if onlist}<button onclick={onlist} data-list title="Everything said about the piece, the whole piece marked proofread, and sending it to the developers"><ClipboardList size={18} strokeWidth={1.5} />Said and sent</button>{/if}
+  <button disabled={!version && !piece.current_version_id && !(piece.scan_pages ?? 0)} onclick={() => print(false)} data-save-pdf
+    title="The pages as Play shows them, with the markings, on white paper"><Download size={18} strokeWidth={1.5} />Save as PDF, as in Play</button>
+  {#if paper !== "white"}
+    <button disabled={!version && !piece.current_version_id && !(piece.scan_pages ?? 0)} onclick={() => print(true)} data-save-pdf-paper
+      title="The pages as Play shows them, with the markings, on the paper Play is set to"><Download size={18} strokeWidth={1.5} />Save as PDF on {paper} paper</button>
+  {/if}
   <button disabled={!version} onclick={() => download("score.musicxml")}><Download size={18} strokeWidth={1.5} />Download the reading (MusicXML)</button>
   {#if scanned}
     <button disabled={!version?.has_preview} onclick={() => download("preview.pdf")}

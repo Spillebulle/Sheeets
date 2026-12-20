@@ -275,11 +275,12 @@ export function marksSender(api: Pick<Api, "get" | "post">, piece: string, versi
 
 /** Send what was drawn on a piece and take in what others drew, without
  *  opening it.  It is the same object the viewer has, if it has it. */
-export async function markingsKept(api: Pick<Api, "get" | "post">, piece: string, version: string | null): Promise<void> {
+export async function markingsKept(api: Pick<Api, "get" | "post">, piece: string, version: string | null): Promise<Markings> {
   const marks = opened.get(piece) ?? new Markings(piece, keeper);
   opened.set(piece, marks);
   await marks.recalled();
   await marks.sync(marksSender(api, piece, version));
+  return marks;
 }
 
 /** The markings of a piece for as long as the tab lives: opened again (with
