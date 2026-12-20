@@ -7,8 +7,10 @@
   import { layout, velocityAt } from "../../lib/playkeys";
   import { noteName } from "../../lib/midi";
 
-  let { low, high, down, onpress, onrelease }: {
+  let { low, high, reach = null, down, onpress, onrelease }: {
     low: number; high: number;
+    /** The keys that play, or null: all; the others are drawn greyed and play nothing. */
+    reach?: [number, number] | null;
     /** The notes sounding now, from anywhere (a MIDI keyboard too). */
     down: ReadonlySet<number>;
     onpress: (id: number, note: number, velocity: number) => void;
@@ -37,7 +39,7 @@
 
   function noteAt(x: number, y: number): { note: number; velocity: number } | null {
     const el = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-note]");
-    if (!el || !strip?.contains(el)) return null;
+    if (!el || !strip?.contains(el) || el.dataset.out !== undefined) return null;
     const box = el.getBoundingClientRect();
     return { note: Number(el.dataset.note), velocity: velocityAt((y - box.top) / box.height) };
   }
@@ -77,7 +79,9 @@
   <div class="keys" style:--whites={whites} role="group" aria-label="Keyboard"
     onpointerdown={press} onpointermove={move} onpointerup={lift} onpointercancel={lift} onlostpointercapture={lift}>
     {#each keys as k (k.note)}
-      <div class="key" class:black={k.black} class:on={down.has(k.note)} style:--at={k.at} data-note={k.note} aria-label={noteName(k.note)}>
+      {@const out = !!reach && (k.note < reach[0] || k.note > reach[1])}
+      <div class="key" class:black={k.black} class:on={down.has(k.note)} class:out style:--at={k.at} data-note={k.note} data-out={out ? "" : undefined}
+        aria-label={out ? `${noteName(k.note)}, out of range` : noteName(k.note)} aria-disabled={out || undefined}>
         {#if !k.black && k.note % 12 === 0}<span class="name">{noteName(k.note)}</span>{/if}
       </div>
     {/each}
@@ -97,6 +101,9 @@
     background: #FFFFFF; border: 1px solid var(--line); border-radius: 0 0 var(--r-tight) var(--r-tight); }
   .key.black { width: calc(var(--w) * 0.6); height: 60%; background: #1C1D21; border-color: #1C1D21; z-index: 1; }
   .key.on { background: color-mix(in oklab, var(--accent) 35%, #FFFFFF); }
+  /* past what the instrument has: there, and plays nothing */
+  .key.out { background: #D9DADD; }
+  .key.black.out { background: #6B6E76; border-color: #6B6E76; }
   .key.black.on { background: var(--accent); border-color: var(--accent); }
   .name { position: absolute; bottom: 6px; left: 0; right: 0; text-align: center; font: var(--text-tiny) var(--font-figure); color: #6B6E76; pointer-events: none; }
 </style>

@@ -53,7 +53,7 @@
   import RecordStrip, { type Place } from "../edit/Record.svelte";
   import { midi, type Message } from "../../lib/midi";
   import { detect, loadLearnt, roleOf } from "../../lib/controllers";
-  import { KNOB_LENGTHS, keyWrites, lengthAt, loadEntry, type Written } from "../../lib/entry";
+  import { KNOB_LENGTHS, keyWrites, lengthAt, loadEntry, writtenShift, type Written } from "../../lib/entry";
   import { Kept } from "../../lib/recorder";
   import type { HidAction } from "../../lib/hid/driver";
   import { beatOf, type Pitch } from "../../lib/take";
@@ -698,7 +698,9 @@
     const b = all.find((x) => x.p === rows[cursor?.row ?? 0]?.p), staff = rows[cursor?.row ?? 0]?.staff ?? 1;
     if (!heardAs || !b || !live?.awake) return;
     const drums = staffKind(b, staff) !== "pitched", what = drums ? (GM_DRUMS as Record<string, string>)[String(key)] : heardAs[b.p];
-    if (what) live.press(key, what, drums ? null : key, velocity, stamp);
+    // keys read as written: heard where the instrument sounds, as what they write (`keyWrites`)
+    const shift = drums || entry.keys !== "written" ? 0 : writtenShift(preview?.names[b.p] ?? "", b.clefs[String(staff)]);
+    if (what) live.press(key, what, drums ? null : key + shift, velocity, stamp);
   }
   async function readySound() {
     if (heardAs) return;

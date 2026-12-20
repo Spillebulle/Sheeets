@@ -30,7 +30,8 @@
   import { connectM32, forgetM32, learnM32, m32, m32Controls, m32Knob, m32KnobTwice, M32_MIDI, m32Show, m32State, onAction, resetM32 } from "../lib/hid/live.svelte";
   import type { HidAction } from "../lib/hid/driver";
   import type { Screen } from "../lib/hid/screen";
-  import { shown, typed, TYPING_DO } from "../lib/playkeys";
+  import { typed, TYPING_DO } from "../lib/playkeys";
+  import { keysOf, soundOf } from "../lib/written";
   import { back, count, enter, find, marked, move, type Item, type Place } from "../lib/hid/menu";
   import { plain } from "../lib/percussion";
   import { listed } from "../lib/samples";
@@ -97,7 +98,9 @@
     const rank = (f: string) => { const k = FAMILIES.indexOf(f); return k < 0 ? FAMILIES.length : k; };
     return out.sort((a, b) => rank(a.family) - rank(b.family));
   });
-  const range = $derived(chosen?.pitched ? shown(chosen.low, chosen.high) : [0, 0]);
+  // a key is the note as written: a glockenspiel's octave 0 is its written one, two under what sounds (`written.ts`)
+  const keys = $derived(chosen?.pitched ? keysOf(chosen) : null);
+  const range = $derived(keys?.shown ?? [0, 0]);
   const gm = GM_DRUMS as Record<string, string>;
   const pads = $derived(!chosen || chosen.pitched ? [] : chosen.key === KIT
     ? Object.keys(gm).map(Number).map((note) => ({ note, name: GM_NAMES[note] ?? gm[String(note)] }))
@@ -168,8 +171,11 @@
         if (pad && set.roll && !imported) rolling.set(id, setTimeout(() => { rolling.delete(id); live.roll(id, what, level); }, 280));
       }
     } else {
-      if (sending) { sendOut(noteOn(out.channel, note, level)); sentOut.set(id, [out.channel, note]); }
-      if (here) live.press(id, chosen.key, note, level, stamp);
+      // the written note sounds where the instrument sounds; one it does not reach plays nothing
+      const sounds = keys ? soundOf(keys, note) : note;
+      if (sounds === null) return;
+      if (sending) { sendOut(noteOn(out.channel, sounds, level)); sentOut.set(id, [out.channel, sounds]); }
+      if (here) live.press(id, chosen.key, sounds, level, stamp);
     }
     held.set(id, note);
     down.add(note);
@@ -227,7 +233,7 @@
   }
 
   function heard(m: Message) {
-    if (m.kind === "on") press(m.a, m.a + (m.channel === 10 ? 0 : 12 * set.octave), m.b, m.time, m.channel === 10 && chosen?.key !== KIT && !!chosen?.pitched);
+    if (m.kind === "on") press(m.a, m.a + (m.channel === 10 ? 0 : 12 * set.octave + (keys?.home ?? 0)), m.b, m.time, m.channel === 10 && chosen?.key !== KIT && !!chosen?.pitched);
     else if (m.kind === "off") release(m.a, m.time);
     else if (m.kind === "cc" || m.kind === "bend" || m.kind === "pressure") control(m);
     if (m.kind === "on") {
@@ -531,8 +537,9 @@
       else typingLevel = Math.max(10, Math.min(127, typingLevel + (act === "softer" ? -20 : 20)));
       return;
     }
-    const note = typed(e.code, set.octave);
-    if (note === null || !chosen) return;
+    const typedNote = typed(e.code, set.octave);
+    if (typedNote === null || !chosen) return;
+    const note = typedNote + (chosen.pitched ? keys?.home ?? 0 : 0);
     e.preventDefault();
     const id = 1000 + note;
     typing.set(e.code, id);
@@ -597,7 +604,7 @@
     <header class="head">
       <div class="title">
         <h1>{chosen?.name ?? "Instruments"}</h1>
-        <p class="lede">{#if !chosen}Loading the instruments…{:else if chosen.key === KIT}Pads for the drums of General MIDI; a MIDI keyboard plays them on the usual keys.{:else if chosen.set}Brought in from {chosen.set}{chosen.recorded ? `: recorded from ${noteName(chosen.recorded[0])} to ${noteName(chosen.recorded[1])}, played from ${noteName(chosen.low)} to ${noteName(chosen.high)}` : chosen.pitched ? `, from ${noteName(chosen.low)} to ${noteName(chosen.high)}` : ""}.{:else if chosen.pitched}Recorded from {noteName(chosen.low + 3)} to {noteName(chosen.high - 3)}; the keys a little past that are the nearest recordings made higher or lower.{chosen.held ? " A key held sounds on." : ""}{:else}Struck: every key plays it.{/if}</p>
+        <p class="lede">{#if !chosen}Loading the instruments…{:else if chosen.key === KIT}Pads for the drums of General MIDI; a MIDI keyboard plays them on the usual keys.{:else if chosen.set}Brought in from {chosen.set}{chosen.recorded ? `: recorded from ${noteName(chosen.recorded[0])} to ${noteName(chosen.recorded[1])}, played from ${noteName(chosen.low)} to ${noteName(chosen.high)}` : chosen.pitched ? `, from ${noteName(chosen.low)} to ${noteName(chosen.high)}` : ""}.{:else if chosen.pitched}Recorded from {noteName(chosen.low + 3)} to {noteName(chosen.high - 3)}; the keys a little past that are the nearest recordings made higher or lower.{keys?.shift ? ` The keys are the notes as written: each sounds ${keys.shift === 24 ? "two octaves higher" : keys.shift === 12 ? "an octave higher" : keys.shift === -12 ? "an octave lower" : `${keys.shift} half tones away`}.` : ""}{keys?.playable ? ` Keys past what the instrument has (${noteName(keys.playable[0])} to ${noteName(keys.playable[1])}, as written) play nothing.` : ""}{chosen.held ? " A key held sounds on." : ""}{:else}Struck: every key plays it.{/if}</p>
       </div>
       <button class="btn outline change" type="button" onclick={() => (listOpen = !listOpen)}>{listOpen ? "Close the list" : "Change instrument"}</button>
     </header>
@@ -627,7 +634,7 @@
     </div>
 
     {#if chosen?.pitched}
-      <Keys low={range[0]} high={range[1]} {down} onpress={(id, n, v) => press(id, n, v)} onrelease={(id) => release(id)} />
+      <Keys low={range[0]} high={range[1]} reach={keys?.playable ?? null} {down} onpress={(id, n, v) => press(id, n, v)} onrelease={(id) => release(id)} />
     {:else if chosen}
       <Pads {pads} {down} onpress={(id, n, v) => press(id, n, v, undefined, false, true)} onrelease={(id) => release(id)} />
     {/if}
