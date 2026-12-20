@@ -614,3 +614,23 @@ def test_a_tuplets_bracket_is_the_one_drawn_in_a_bar_already_right(bracketed):
     (start,) = [t for t in measure(tree, 2).iter("tuplet") if t.get("type") == "start"]
     assert start.get("bracket") == ("yes" if bracketed else "no")
     assert doubt["resolved"] == tuplet_brackets.BRACKETED
+
+
+def test_a_bar_whose_beams_were_not_seen_keeps_the_readings():
+    """A finding piece: twelve bars of dotted eighths and sixteenths lost
+    every beam when the columns, with no beam seen on their stems, were
+    taken at their word.  A column is worth a quarter there, not the
+    reading's eighth, and the bar is left."""
+    page = Score()
+
+    def bar(x, y):
+        for k in range(4):
+            page.note(x + 40 + 30 * k, y)            # drawn without a beam
+        page.note(x + 200, y)
+
+    page.build(bar)
+    tree = score(note("eighth", ["begin"]) + note("eighth", ["continue"]) * 2
+                 + note("eighth", ["end"]) + note())
+    write(page, tree)
+    beams = [[b.text for b in n.findall("beam")] for n in measure(tree, 2).findall("note")]
+    assert beams == [["begin"], ["continue"], ["continue"], ["end"], []]

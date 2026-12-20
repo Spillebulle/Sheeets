@@ -940,6 +940,13 @@ def _paired(part: ET.Element, here: Here, columns: Sequence[stems.Column]
     if matched is None or matched[1]:
         return None
     match = matched[0]
+    # Each note at the value its stem's beams and flags give: a column whose
+    # beams were not seen is worth a quarter, and its notes would lose the
+    # beams the page draws (a finding piece: twelve bars of dotted eighths
+    # and sixteenths written with none).
+    if any((items[match[k]].notes[0].findtext("type") or "").strip() != c.value
+           for k, c in enumerate(columns) if k in match and c.rest is None and not c.grace):
+        return None
     return [items[match[k]].notes[0] if k in match else None for k in range(len(columns))]
 
 
