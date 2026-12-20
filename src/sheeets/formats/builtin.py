@@ -201,6 +201,15 @@ _PLACEHOLDER = re.compile(r'<g [^>]*class="[^"]*\bplaceholder\b[^"]*"[^>]*>.*?</
 _TEXT = re.compile(r"<text\b(?:[^>/]|/(?!>))*>.*?</text>", re.S)
 _GAP = re.compile(r">\s+<")
 # An element given a line's width and no colour of its own.
+# The notes of a tempo mark as Verovio writes them, in its music font's
+# metronome range (SMuFL), and the same notes in Unicode: MuPDF has no Leipzig
+# and drew nothing, so a real part's tempos came out "= 90" (2026-12-20).
+_TEMPO_NOTES = {0xECA2: "\U0001D15D", 0xECA3: "\U0001D15E", 0xECA4: "\U0001D15E",
+                0xECA5: "\u2669", 0xECA6: "\u2669", 0xECA7: "\u266A", 0xECA8: "\u266A",
+                0xECA9: "\U0001D161", 0xECAA: "\U0001D161", 0xECAB: "\U0001D162",
+                0xECAC: "\U0001D162", 0xECB7: "."}
+# Verovio sets the music font 16/9 the size of the words around it.
+_MUSIC_TEXT = re.compile(r'<tspan font-family="Leipzig" font-size="([\d.]+)px">([^<]*)</tspan>')
 _WIDTH = re.compile(r'<(?!text\b)(\w+)\b((?:(?!\sstroke=)[^>])*?\sstroke-width="[^"]*"(?:(?!\sstroke=)[^>])*)(/?)>')
 
 
@@ -234,8 +243,18 @@ def _flat(svg: str) -> str:
     svg = svg[:end] + "</g>" + svg[end + len("</svg>"):]
     svg = _PLACEHOLDER.sub("", svg)
     svg = _TEXT.sub(lambda m: _GAP.sub("><", m.group(0)).replace(' font-size="0px"', ""), svg)
+    svg = _MUSIC_TEXT.sub(_as_unicode, svg)
     svg = _WIDTH.sub(lambda m: f'<{m.group(1)} stroke="black"{m.group(2)}{m.group(3)}>', svg)
     return svg.replace("currentColor", "black")
+
+
+def _as_unicode(found: re.Match) -> str:
+    text = found.group(2)
+    if not text.strip() or any(ord(c) not in _TEMPO_NOTES for c in text if not c.isspace()):
+        return found.group(0)
+    size = float(found.group(1)) * 9 / 16
+    return (f'<tspan font-size="{size:g}px">'
+            + "".join(_TEMPO_NOTES.get(ord(c), c) for c in text) + "</tspan>")
 
 
 def _pdf(musicxml: bytes, pages: list[str] | None = None):

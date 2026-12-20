@@ -252,3 +252,18 @@ def test_a_page_the_view_wrote_again_is_still_a_sheet_of_paper():
     drawn = [d["rect"] for d in page.get_drawings()]
     assert 0 <= min(r.x0 for r in drawn) < 100 and max(r.x1 for r in drawn) <= 595
     assert max(r.y1 for r in drawn) < 842 / 2
+
+
+def test_the_note_of_a_tempo_mark_is_printed():
+    """Verovio writes the note of "♩ = 90" as a character of its music font
+    (Leipzig, U+ECA5), which MuPDF does not have: every tempo of a real part
+    came out "= 90".  It is written as the same note in Unicode, which
+    MuPDF's own fonts draw."""
+    import fitz
+
+    tempo = ("<direction placement='above'><direction-type><metronome><beat-unit>quarter</beat-unit>"
+             "<per-minute>90</per-minute></metronome></direction-type><sound tempo='90'/></direction>")
+    music = ET.tostring(edits.finish(score(tempo + FOUR, FOUR)).getroot())
+    assert "\uECA5" in _first_svg(music)
+    text = fitz.open("pdf", formats.exporter("pdf").write(music))[0].get_text()
+    assert "\u2669" in text and "90" in text
