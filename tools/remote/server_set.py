@@ -44,6 +44,13 @@ def token() -> str:
     raise SystemExit("no SHEEETS_DEVICE_TOKEN in ~/.secrets/sheeets.env")
 
 
+def family_of(row: dict) -> str:
+    """backup_set's instrument family from the names (the frozen scorer wants one per piece)."""
+    sys.path.insert(0, str(HERE.parent))
+    import backup_set
+    return backup_set.family(row["title"], row.get("part") or "", row.get("instrument") or "")
+
+
 def fetch(a) -> int:
     import urllib.request
 
@@ -86,7 +93,8 @@ def fetch(a) -> int:
     (root / "manifest.json").write_text(json.dumps({
         "about": "The owner's originals on the live server (tools/remote/server_set.py); titles only in the "
                  "private file beside the remote campaign's README.",
-        "pieces": [{"id": i, "pages": 0, "klass": "unclassified", "side": "finding"} for i in ids]}, indent=1),
+        "pieces": [{"id": i, "pages": 0, "klass": "unclassified", "side": "finding", "family": family_of(private[i])}
+                   for i in ids]}, indent=1),
         encoding="utf-8")
     Path(a.private).write_text(json.dumps(private, indent=1, ensure_ascii=False), encoding="utf-8")
     print(f"{len(ids)} pieces fetched; protected (read only): {sum(v['protected'] for v in private.values())}")
