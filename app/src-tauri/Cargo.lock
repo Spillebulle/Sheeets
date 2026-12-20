@@ -3479,7 +3479,7 @@ dependencies = [
 
 [[package]]
 name = "sheeets-app"
-version = "0.7.16"
+version = "0.8.0"
 dependencies = [
  "hidapi",
  "reqwest",

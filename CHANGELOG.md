@@ -4,6 +4,17 @@ Newest first. Each section is the release's notes, published verbatim. These
 are the releases of the apps; what changed in the reading itself is in
 `NOTES.md`.
 
+## 0.8.0
+
+- An Instruments tab: every sound the app has, played from the keys on the screen, a computer's keys or a MIDI keyboard, with a metronome. A keyboard's knobs and pedals can be given what they do, and many keyboards are known by name.
+- A Komplete Kontrol M32 works without Native Instruments' software: its buttons, 4-D encoder, lights and screen choose the instrument, the octave and the metronome in Instruments, and record, play, undo and move through the music in Edit. Any button can be given another job. Connect it in Settings, under Keyboard, in Chrome, Edge or the desktop app.
+- Edit takes notes from a MIDI keyboard, a key at a time, or records a take to a click or following your playing. Bars that were a close call are listed to check.
+- Bring in sample libraries you own (SFZ, SoundFont, Decent Sampler, or a folder of WAV files) and make variants of any instrument. They are kept on your server and reach your other devices. What is played can also go out over MIDI to another program.
+- More recorded sounds: organ, harpsichord, celesta, accordion, guitar, violas, string pizzicato and tremolo, muted trumpet and horn, piccolo, bass clarinet, alto and baritone saxophone, mallet rolls and more, and wider ranges for glockenspiel, crotales, marimba, xylophone, horn, trombone and violins.
+- Save as PDF, as in Play: the pages as Play shows them, with your paper, markings and highlighter, from More in Play or from the library.
+- The library shows each piece's current version, with its history a press away, and keeps your search when you come back from a piece.
+- The server keeps a copy of its database every six hours and before each update. The server has to be updated to this release too.
+
 ## 0.7.16
 
 - A sign over bars that are written out is drawn as the sign also where the bars it repeats stand under another sign. It was written as words ("Repeat the last 4 bars") over the notes.
