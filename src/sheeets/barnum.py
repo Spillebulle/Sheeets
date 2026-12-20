@@ -78,6 +78,12 @@ def _clusters(
     if y1 - y0 < 4 or right - left < 4:
         return []
     band = image[y0:y1, left:right] < threshold
+    if under:
+        # The staff's bottom line, where the band starts on it (the line's
+        # place taken from the bar boxes was 2 px high on a photocopy, and
+        # a 3 with the line through it became one piece with the line).
+        near = band[:max(1, int(space))]
+        near[near.mean(axis=1) >= LINE_ROW] = False
     labels, _ = ndimage.label(band, structure=np.ones((3, 3), dtype=int))
     pieces: list[tuple[int, int, int, int]] = []
     for k, slices in enumerate(ndimage.find_objects(labels), start=1):
@@ -141,7 +147,7 @@ def _clusters(
         if gx1 - gx0 > 6.0 * space:
             continue
         top_y = y0 + gy0
-        if under and gy0 <= 1:
+        if under and gy0 <= space:
             out.append(_hanging(image, (left + gx0, y0 + gy0, gx1 - gx0, gy1 - gy0),
                                 top, space, threshold))
             continue
