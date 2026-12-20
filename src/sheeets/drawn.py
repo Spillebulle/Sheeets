@@ -711,6 +711,7 @@ HEADS_DRAWN = "noteheads written as the original draws them"
 DIAMOND = "diamond"
 # A character is given a shape when this much of its heads have it, of at least this many.
 SAME_SHAPE, FEWEST_HEADS = 0.8, 3
+POINTED = frozenset({"diamond", "triangle", "inverted triangle"})
 
 
 def diamond(page, box: Sequence[float]) -> str | None:
@@ -784,7 +785,15 @@ def head_characters(drawn: Mapping[int, vector.Layer],
         if total < FEWEST_HEADS:
             continue
         (shape, filled), n = counted.most_common(1)[0]
-        if n >= SAME_SHAPE * total and shape in (noteheads.ROUND, *noteheads.SHAPES):
+        # A tie or a stem through a diamond's or a triangle's corner makes
+        # that glyph a shape of no name, never another named one: a drawn
+        # part's black diamonds were 6 diamonds and 2 "other" of 8.  Those
+        # are left out of the count for these shapes only (a circled cross is
+        # a cross 24 times and "other" 10, and is no cross).
+        if shape in POINTED:
+            total -= counted[(noteheads.OTHER, None)]
+        if n >= SAME_SHAPE * total and n * 2 > sum(counted.values()) \
+                and shape in (noteheads.ROUND, *noteheads.SHAPES):
             out[key] = (shape, filled)
     return out
 

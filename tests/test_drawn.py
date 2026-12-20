@@ -882,3 +882,23 @@ def test_an_ordinary_or_black_character_on_a_half_note_is_left_alone():
                                             {1: [("note_quarter", box) for box in boxes]},
                                             {1: page})
         assert found == [] and _shapes(tree) == [[("normal", None)] * 4]
+
+
+def test_a_tie_through_one_diamonds_corner_does_not_unname_the_character():
+    """A drawn part's black diamonds: 6 read as diamonds and 2 as a shape of
+    no name, where a tie starts in the box's corner.  A glyph of no name says
+    nothing against a diamond or a triangle; the four are diamonds."""
+    reading = _reading([1])
+    boxes = _heads(reading)
+    page = _picture()
+    for box in boxes:
+        _draw_diamond(page, box, hollow=False)
+    x1, y1, x2, y2 = (int(v) for v in boxes[0])
+    page[y2 - 6:y2, x2 - 9:x2 - 3] = 0          # a tie's end in the bottom right corner
+    layer = _layer()
+    layer.glyphs.extend(_characters(boxes, code=0x52))
+    seen = {1: [("note_quarter", box) for box in boxes]}
+    assert drawn.head_characters({1: layer}, seen, {1: page}) == {("Opus", 0x52): ("diamond", None)}
+    tree = _score(QUARTERS)
+    drawn.write_heads(tree, _spans(1), {1: reading}, {1: layer}, seen, {1: page})
+    assert _shapes(tree) == [[("diamond", None)] * 4]
