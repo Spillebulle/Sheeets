@@ -19296,3 +19296,44 @@ the crop every digit touched its edge and went white. So:
   so `reconcile` gets the same counts.
 
 **Measured** (cached readings, base 8c9172d against this, CPU):
+
+- **Real scans, finding side** (56 pieces of the owner's backup, `backup_set.py
+  read --classes scan`): measures 6,365 -> 6,417 on 55 pieces read so far (one
+  still reading, below); rest counts written 234 -> 240; nothing lost and
+  every other piece's reading the same. All six new counts were held
+  against the page: a two-staff part with 16, 5 and 13 printed over both
+  staves (the bar numbers 31, 47, 52 prove them), a four-voice choir page's
+  17 over every voice (71 + 17 + 4 = the 92 printed on the next line), a
+  three-player percussion score's 5 over all three, and a 2 printed under
+  the staff of one of the owner's two parts with counts under it. Four
+  doubts are new, all on the three-player score: "every part rests here,
+  and the counts read with each part are 2, nothing, 2" and the like,
+  each a rest whose count was read over some of its staves only.
+- **Fleet**: the timpani part is byte-identical (MusicXML; the sidecar
+  differs only by its own file name). The photocopied percussion part with
+  counts under the staff gains its 2 (85 -> 86 bars).
+- **Drawn**: every drawn bar's count on the finding side and the owner's
+  set is as before (`ruled.lines_of` dumped with both versions).
+- **Rasters of the drawn finding side** (`raster-scan`): screened by
+  reading every rest sign's count both ways; the pieces it could reach (two
+  of two staves, one of 90 pages, one with tuplet 3s under rests) were read
+  again: no change on three. The screen found two kinds of ink under a
+  rest that a count read there must not take, and each is now a guard:
+  "(87-88)", the bars a rest stands for, printed under it by one publisher
+  (`_alone`: no count is read beside other ink, and such ink only passes
+  the side over, it does not decide), and a tuplet's 3 two spaces off a
+  rest's middle in a bar of notes (under the staff a count must be within a
+  space of the rest's middle).
+- On the owner's part with counts under the staff (held out, looked at
+  only as the owner's report, by the counts on its cached reading): the 7,
+  3, 2, 2 and 1s under its rests are read; one 7, thickened by the line
+  through its top stroke, is not vouched for (tesseract 0, shape 0.75) and
+  stays one bar. On the part that prints one count between its two staves
+  (held out too) few counts are read at all: Copisteria's file lacks 3-7
+  bars a page there and most counts fall on bars the reading does not line
+  up; reading it well needs those bars first.
+
+What is left: a thick line the first engine has no sign for, broken by the
+photocopy into pieces (a rest of 17 under one), still gets no count; one
+count per side is read, so a count printed both over and under (none seen)
+takes the nearer.
