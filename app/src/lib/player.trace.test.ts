@@ -6,6 +6,7 @@ import { forgetContext } from "./audio";
 import { Player, type Sound } from "./player";
 import { ScoreOut } from "./midiout";
 import { changeOf, fresh } from "./variants";
+import * as otherwise from "./otherwise";
 
 // Score playback written down call by call, so that moving its voices out to
 // be shared with live playing (`instrument.ts`) can be shown to change
@@ -116,7 +117,7 @@ describe("score playback, call by call", () => {
   });
   it("plays a part changed by a variant through its own way out, its notes moved, and leaves the other parts as they were", async () => {
     const lines: string[] = [];
-    await traced(pieces.pitched, undefined, (p) => p.change(new Map([[1, changeOf({ ...fresh("marimba", "Marimba", []), transpose: 12, volume: -6, pan: 0.5, attack: 0.2 }, "marimba")]])), lines);
+    await traced(pieces.pitched, undefined, (p) => (p.otherwise = otherwise, p.change(new Map([[1, changeOf({ ...fresh("marimba", "Marimba", []), transpose: 12, volume: -6, pan: 0.5, attack: 0.2 }, "marimba")]]))), lines);
     expect(lines.some((l) => /^pan\d+\.pan\.value=0\.5/.test(l))).toBe(true);
     expect(lines.some((l) => /linearRampToValueAtTime/.test(l))).toBe(true);
     // marimba's 55 is played an octave up: a recording at a speed of about 2 (or of a recording nearer 67)
@@ -125,7 +126,7 @@ describe("score playback, call by call", () => {
   it("sends a piece over MIDI instead of sounding its notes, the click still sounding here", async () => {
     const sent: number[][] = [], lines: string[] = [];
     vi.stubGlobal("performance", { now: () => 0 });
-    await traced(pieces.struck, (p, step) => { if (step === 0) p.click = true; }, (p) => { p.out = { to: new ScoreOut((d) => sent.push(d), pieces.struck.parts, { programs: true }), offset: 0 }; }, lines);
+    await traced(pieces.struck, (p, step) => { if (step === 0) p.click = true; }, (p) => { p.otherwise = otherwise; p.out = { to: new ScoreOut((d) => sent.push(d), pieces.struck.parts, { programs: true }), offset: 0 }; }, lines);
     expect(sent.filter((d) => d[0] === 0x99).length).toBe(pieces.struck.strokes.length);
     expect(lines.filter((l) => /^src\d+\.start/.test(l)).length).toBe(0);
     expect(lines.filter((l) => /^osc\d+\.start/.test(l)).length).toBeGreaterThan(0);

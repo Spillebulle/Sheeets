@@ -77,56 +77,20 @@
     player.change(new Map());
     player.out = null;
     sentTo = "";
-    if (changing) {
-      const [{ loadKept, forScore, changeOf }, { Sampler }, { makeReady }, { sharedContext }] = await Promise.all([
-        import("../../lib/variants"), import("../../lib/sampler/play"), import("../../lib/sampler/bring"), import("../../lib/audio")]);
-      const k = loadKept(), parts = new Map<number, ReturnType<typeof changeOf>>(), others = new Set<string>();
-      got.parts.forEach((p, n) => {
-        const f = forScore(k, p.sound);
-        if (!f) return;
-        parts.set(n, changeOf(f.variant, f.base === p.sound ? null : f.base));
-        if (f.base.startsWith("imp:")) others.add(f.base);
-      });
-      if (others.size) {
-        const c = sharedContext(), sampler = new Sampler(c);
-        for (const what of others) await makeReady(sampler, c, what);
-        player.useOthers(sampler);
-      }
-      // the app's own recordings a part was moved to
-      const moved = [...parts.values()].map((x) => x.base).filter((b): b is string => !!b && !b.startsWith("imp:"));
-      if (moved.length) await player.prepare({ ...got, notes: moved.map((b) => [0, 0, 60, 64, 0, b]), strokes: [], rolls: [] });
-      player.change(parts);
-    }
-    if (sending) {
-      const [{ midi }, { loadOut, ScoreOut }] = await Promise.all([import("../../lib/midi"), import("../../lib/midiout")]);
-      const o = loadOut();
-      if ((await midi.start()) === "ready") {
-        const port = midi.outputNamed(o.port);
-        if (port) {
-          player.out = { to: new ScoreOut((d, at) => midi.send(port.id, d, at), got.parts, { programs: o.programs }), offset: o.offset, here: o.alsoHere };
-          sentTo = port.name;
-        } else onfail(`${o.port} is not plugged in: playing here instead.`);
-      }
-    }
+    if (!changing && !sending) return;
+    const chose = await (await import("../../lib/scoresound")).prepareFor(player, got, changing, sending);
+    sentTo = chose.sentTo;
+    if (chose.missing) onfail(chose.missing);
   }
 
   /** The sounds a part may be given, once the list of parts is opened. */
   async function offer() {
-    let any = false;
-    try { any = /"list":\[\{/.test(localStorage.getItem("sheeets.variants") ?? ""); } catch { /* none */ }
-    const [{ loadKept }, { keptInstruments }] = await Promise.all([import("../../lib/variants"), import("../../lib/sampler/bring")]);
-    const brought = await keptInstruments();
-    if (!any && !brought.size) { offered = []; return; }
-    const k = loadKept();
-    choices = k.score;
-    offered = [...k.list.map((v) => ({ value: `v:${v.id}`, name: v.name })), ...[...brought.entries()].map(([key, { set, inst }]) => ({ value: `i:${key}`, name: `${inst.name} (${set.name})` }))];
+    const got = await (await import("../../lib/scoresound")).offers();
+    offered = got.offered;
+    choices = got.choices;
   }
   async function give(of: string, to: string) {
-    const { loadKept, saveKept } = await import("../../lib/variants");
-    const k = loadKept();
-    if (to) k.score[of] = to; else delete k.score[of];
-    saveKept(k);
-    choices = k.score;
+    choices = (await import("../../lib/scoresound")).give(of, to);
     // heard on from where it is, with the new sound
     if (playing && sound) { const now = sound, at = player.position(); await otherwise(now); player.play(now, at); playing = player.playing; }
   }

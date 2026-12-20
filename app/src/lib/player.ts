@@ -4,7 +4,7 @@
 // had, the browser's own oscillators and noise do for it.
 import { prepare, type Recordings } from "./samples";
 import { sharedContext } from "./audio";
-import { noiseOf, roomOf, struck, Voices, type Others, type Shaping } from "./voices";
+import { noiseOf, roomOf, Voices, type Others, type Shaping } from "./voices";
 import type { ScoreOut } from "./midiout";
 
 /** A part played otherwise than the piece says (`variants.ts`): its pitched
@@ -106,6 +106,9 @@ export class Player {
   /** Sent to another program over MIDI instead of sounding here (`midiout.ts`);
    *  `offset` ms added to every stamp. */
   out: { to: ScoreOut; offset: number; here?: boolean } | null = null;
+  /** How changed parts and MIDI out are played (`otherwise.ts`), loaded only
+   *  when something is chosen: without it a piece plays as written. */
+  otherwise: { fill(p: Player, until: number, when: (t: number) => number): void; through(p: Player, row: GainNode, change: PartChange): void } | null = null;
 
   constructor(private told: { bar: (measure: number | null) => void }) {}
 
@@ -148,7 +151,7 @@ export class Player {
     this.rows = sound.parts.map((_, k) => {
       const row = c.createGain(), change = this.changed.get(k);
       row.gain.value = this.muted.has(k) ? 0 : Math.min(1, 1.5 / Math.sqrt(sound.parts.length)) * (change?.gain ?? 1);
-      if (change) { this.through(row, change); return row; }
+      if (change && this.otherwise) { this.otherwise.through(this, row, change); return row; }
       row.connect(this.master);
       row.connect(this.room);
       return row;
@@ -171,18 +174,6 @@ export class Player {
 
   stop() {
     if (this.hush()) this.told.bar(null);
-  }
-
-  /** A changed part's way out: placed, duller, its own share of the room. */
-  private through(row: GainNode, change: PartChange) {
-    const c = this.context!, pan = c.createStereoPanner(), dull = c.createBiquadFilter(), room = c.createGain();
-    pan.pan.value = change.pan;
-    dull.type = "lowpass";
-    dull.frequency.value = change.corner;
-    room.gain.value = change.room / 0.16;      // the shared room is fed at 0.16
-    row.connect(pan).connect(dull);
-    dull.connect(this.master);
-    dull.connect(room).connect(this.room);
   }
 
   private hush(): boolean {
@@ -230,7 +221,7 @@ export class Player {
     const until = this.at.piece + (c.currentTime + 0.25 - this.at.clock) * this.rate;
     if (until <= this.done) return;
     const when = (t: number) => Math.max(this.at.clock + (t - this.at.piece) / this.rate, c.currentTime);
-    if (this.out || this.changed.size) { this.fillOtherwise(until, when); return; }
+    if ((this.out || this.changed.size) && this.otherwise) { this.otherwise.fill(this, until, when); return; }
     for (; this.next.note < sound.notes.length && sound.notes[this.next.note][0] < until; this.next.note++) {
       const [t, length, pitch, level, part, what] = sound.notes[this.next.note];
       this.voices.tone(what, when(t), length / this.rate, pitch, level, part);
@@ -247,49 +238,6 @@ export class Player {
       const [t, first] = this.beats[this.next.click];
       if (this.click) this.voices.drum({ tone: [first ? 1900 : 1300, first ? 1900 : 1300, 0.03, 0.9] }, when(t), 0.5, this.master);
     }
-    this.done = until;
-  }
-
-  /** The same, where parts are changed or the piece goes out over MIDI.  Kept
-   *  apart so that a piece played as written runs the very code it always did. */
-  private fillOtherwise(until: number, when: (t: number) => number) {
-    const sound = this.sound!, c = this.context!, out = this.out;
-    // a moment of the sound's clock as performance.now's, where MIDI is stamped: as heard here, plus the offset
-    const heard = out ? performance.now() - c.currentTime * 1000 + ((c.baseLatency ?? 0) + (c.outputLatency ?? 0)) * 1000 + out.offset : 0;
-    const ms = (t: number) => Math.max(performance.now(), heard + t * 1000);
-    const live = (part: number) => !this.muted.has(part);
-    for (; this.next.note < sound.notes.length && sound.notes[this.next.note][0] < until; this.next.note++) {
-      let [t, length, pitch, level, part, what] = sound.notes[this.next.note];
-      const x = this.changed.get(part);
-      if (x) { pitch += x.pitchBy; level = x.level(level); what = x.base ?? what; }
-      if (!out || out.here) this.voices.tone(what, when(t), length / this.rate, pitch, level, part);
-      if (out && live(part)) out.to.note(ms(when(t)), (length / this.rate) * 1000, pitch, level, part, what);
-    }
-    for (; this.next.stroke < sound.strokes.length && sound.strokes[this.next.stroke][0] < until; this.next.stroke++) {
-      let [t, what, level, part, shift] = sound.strokes[this.next.stroke];
-      const x = this.changed.get(part);
-      if (x) { shift += x.pitchBy; level = x.level(level); }
-      if (!out || out.here) this.voices.stroke(what, when(t), level, part, shift);
-      if (out && live(part)) out.to.stroke(ms(when(t)), what, level);
-    }
-    for (; this.next.roll < sound.rolls.length && sound.rolls[this.next.roll][0] < until; this.next.roll++) {
-      let [t, length, what, pitch, levels, part, shift, hand] = sound.rolls[this.next.roll];
-      const x = this.changed.get(part);
-      if (x) { if (pitch !== null) { pitch += x.pitchBy; what = x.base ?? what; } else shift += x.pitchBy; levels = levels.map(([a, l]) => [a, x.level(l)]); }
-      if (!out || out.here) this.voices.roll(what, when(t), length / this.rate, pitch, levels.map(([at, l]) => [at / this.rate, l]), part, shift, hand);
-      if (!out || !live(part)) continue;
-      // a roll as single strokes, as other programs have no roll of their own
-      const each = length / Math.max(1, Math.round(length * 13));
-      for (const [after, l] of struck(length, levels, hand)) {
-        const at = ms(when(t + after));
-        if (pitch === null) out.to.stroke(at, what, l); else out.to.note(at, (each / this.rate) * 1000 * 0.9, pitch, l, part, what);
-      }
-    }
-    for (; this.next.click < this.beats.length && this.beats[this.next.click][0] < until; this.next.click++) {
-      const [t, first] = this.beats[this.next.click];
-      if (this.click) this.voices.drum({ tone: [first ? 1900 : 1300, first ? 1900 : 1300, 0.03, 0.9] }, when(t), 0.5, this.master);
-    }
-    out?.to.flush(ms(when(until)));
     this.done = until;
   }
 }

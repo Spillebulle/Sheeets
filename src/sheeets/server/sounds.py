@@ -238,7 +238,7 @@ def install(app: FastAPI, store: Store, require_device) -> None:
                 sweep(db)
                 limit = store.settings.sounds_bytes
                 if account_bytes(db, device.account_id) + size > limit:
-                    raise HTTPException(413, f"The library would pass its limit of {limit / 2**30:g} GB.")
+                    raise HTTPException(413, f"The library would pass its limit of {limit / 10**9:g} GB.")
             row = db.execute("SELECT size, received FROM sound_uploads WHERE account_id = ? AND sha = ? AND done = 0",
                              (device.account_id, sha)).fetchone()
             received = row["received"] if row and row["size"] == size and part.exists() else 0
