@@ -12,6 +12,21 @@ numpy.  What it made is checked in; run it again only to change what is here.
 Nothing is taken on trust: a file has to be the one the commit lists (its git
 hash), and the pitch of everything that has one is measured, as the octaves in
 the files' names are counted in three different ways.
+
+The owner's rules for a sound (0.8.0), held by tests/test_sound_sessions.py:
+
+- One recording session to a sound: one library, folder, instrument, mallet,
+  way of playing and set of microphones.  Its files' names may differ only in
+  the note, the strength and the take (`session`, `TAKES`).  Another
+  instrument, mallet, stroke or registration is a sound of its own.
+- Velocity layers only for the same sound at other strengths, and a mallet
+  instrument has one layer: touch is how loud and nothing else.
+- Only takes of the same note take turns; gaps are filled by pitch-shifting
+  the sound's own recordings.
+- The hiss is turned down and a stroke ends where it falls into it (`cleaned`).
+- After a make, run `tools/sound_alternation.py <cache> --write`: the test
+  holds every sound to what it measured (`tools/sounds.check.json`), and to
+  each clip's files (`tools/sounds.from.json`, written here).
 """
 
 from __future__ import annotations

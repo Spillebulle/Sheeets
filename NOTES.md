@@ -20099,3 +20099,87 @@ The owner tried the menus and the knobs with the app drawing the screen:
   not acted on (no double turn if both arrive). Touching a knob says its role
   and value on the screen. In Edit, the knob whose role is Note length steps the
   lengths. Not tried on the keyboard yet.
+
+## Every other stroke another instrument, checked for every sound (release-sound2, 2026-12-21)
+
+The owner, after the first fix: "You also didn't fix all the every other hit
+sounds, celesta has the same issue"; then "Glockenspiel has two different
+mallet types for touch, should be two different instruments and just be
+volume difference", the same of vibraphone and marimba, "go through all
+mallet instruments"; and "if I hit 3 notes at the same time [crotales], it's
+3 times as loud" (the hiss), the same of tubular bells.
+
+**The check** (`tools/sound_alternation.py`).  For every sound, layer and key
+it follows the app's choice (`choose`, the round robin, and before this the
+`beside` rule) and measures each two clips heard one after the other, as
+heard (pitch shift and gain applied): loudness of the first 300 ms
+(K-weighted), colour (mean dB apart of the third-octave balance, 80 Hz to
+10 kHz, over the bands within 30 dB of the loudest), brightness (centroid),
+decay to -30 dB; and each clip's source (`make_sounds.planned`, which `make`
+itself now goes by, and `session`: library, folder and the file's name with
+note, strength and take taken out).  Thresholds from takes of one stroke
+against pairs known to be two instruments:
+
+| pair | loudness dB | colour dB | decay oct. |
+|---|---|---|---|
+| takes: snare, hi-hats, kick, ride, wood block, sleigh (max) | 0.1-1.0 | 1.1-3.3 | 0.1-0.5 |
+| takes: claves, fingersnap, stomp, thigh, soloclap (hands, feet) | 0.1-1.1 | 5.7-7.0 | 0-0.5 |
+| VCSL glockenspiel against Iowa's plastic mallets, same key (10th-90th) | 0.5-2.5 | 8.8-15.9 | 0.2-1.0 |
+| crotales 2008 pp against 2012 ff layer | 1.5 | 6.4 | 0.9 |
+| celesta, `beside` (10th-50th-90th) | 0.0-0.4-1.0 | 0.0-2.1-5.0 | brightness 0.6-3.4-8.1 half tones |
+
+Set: loudness 2 dB, colour 6 dB, decay 1 octave, or another session.  Before:
+323 flagged turns in 41 sounds (896 of the 1,356 turns were `beside`, a
+neighbouring note's recording every other stroke).  After: 15, all in the
+test's list of takes let stand (hands and feet, scrapes, glissandi, a
+shaker's down and up, a triangle struck in two places, one timpani tuning).
+
+**What changed.**  `beside` is gone (celesta, the pizzicati, kalimba, piano,
+harp: up to 8 half tones apart in brightness).  Mallet instruments are one
+layer, the one a written mf chose (level 74): glockenspiel (VCSL
+glock_medium), marimba (med), vibraphone (soft mallets v2), vibraphone hard
+(v3), xylophone and its soft and medium mallets (ff), chimes (f), crotales
+(Iowa 2012 ff), balafon (vl2), steel pan (_3).  The library's other strokes
+of glockenspiel, marimba and vibraphone are sounds of their own
+(`*softstroke`, `*loudstroke`); the others are dropped.  Measured between the
+glockenspiel's layers at one key: soft to medium 6.2 dB colour, +7.1 half
+tones brightness; medium to loud 4.8, +3.9 (a xylophone's pp to ff with one
+hard mallet: 3.7, +1.9).  A roll from another library goes with that
+library's mallet: `xylophonehardrubber` (Iowa's hard rubber strokes and
+rolls), the yarn marimba (`marimbasoft`) has Iowa's marimba roll.  Round
+robins of one instrument: Timpani3A out of KETTLES (it took turns with 7A,
+another drum), one choked cymbal (18"), one tambourine of Iowa's three, one
+brake drum, one muted cowbell, one wind chime, one superball; darbuka pa,
+mark tree upwards, egg shaker soft and fast are sounds of their own; the harp
+takes f on every note (mf, mp and p took turns across the keys); the chimes'
+octave is pinned (its nine loud files alone voted 5 to 4 an octave up).
+Takes of an unpitched stroke are evened in loudness (a bell tree's lay
+13 dB apart).  Score playback: each name keeps its mf recording; trace
+hashes taken again.
+
+**The hiss.**  Measured in each file before its stroke (at least 0.1 s) or in
+its last 0.4 s if the sound has died there; a stroke ends where it falls to
+6 dB over it; after the first 0.15 s, what lies within twice the hiss's power
+is turned down, at most 18 dB, gains opening at once and closing slowly
+(`cleaned`; nothing done where the hiss is more than 72 dB under the peak).
+On a decaying 1 kHz tone with hiss at -50 dB: hiss -10.6 dB, tone -0.0002 dB,
+first 0.15 s identical.  The worst were soft layers given a big gain:
+crotales 2008 pp -56 to -66 dBFS per band, tubular bells pp -52 to -64 (from
+40-300 Hz).  A struck note struck again now stops its ringing voice
+(`Voices.again`, live and score).  Three notes at once, tail 2.5-3.5 s,
+median-bin hiss 2-10 kHz:
+
+| | level 40 one / chord | level 74 one / chord | level 110 one / chord |
+|---|---|---|---|
+| crotales before | -89.0 / -63.2 | -102.7 / -93.8 | -95.8 / -86.9 |
+| crotales after | -113.1 / -104.5 | -102.4 / -93.8 | -95.5 / -86.9 |
+| tubular bells before | -82.5 / -72.7 | -89.3 / -86.0 | -82.4 / -79.1 |
+| tubular bells after | -107.5 / -101.3 | -96.8 / -90.6 | -89.9 / -83.7 |
+
+The hiss test holds struck clips longer than 1.5 s to 60 dB under their
+peak; a short or held clip's every bin is its own sound and is not measured.
+Imported libraries get the re-strike rule only (no cleaning at play time).
+
+**Not done.**  Nobody has listened.  Every file was rebuilt (ffmpeg 7.1.1 on
+this PC; the same code rebuilds them byte for byte).  Hits and rolls from
+different libraries are listed in the test (`ROLL_ELSEWHERE`), not split.
