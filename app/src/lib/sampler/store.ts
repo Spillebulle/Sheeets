@@ -20,6 +20,12 @@ export type KeptSet = {
   says: string | null;
   instruments: KeptInstrument[];
   warnings: string[];
+  /** When the server last took this set (its own clock, seconds): absent
+   *  until it is sent there (`sync.ts`). */
+  server?: number;
+  /** For a set that came from the server: which file is which path, read
+   *  when one of its instruments is first played. */
+  files?: Record<string, string>;
 };
 
 const DB = "sheeets-sounds", SETS = "sets", FILES = "files";
@@ -60,6 +66,33 @@ export async function keepSet(set: KeptSet, files: Map<string, Blob>): Promise<v
 export async function fileOf(set: string, path: string): Promise<Blob | null> {
   const d = await db();
   return ((await asked(d.transaction(FILES).objectStore(FILES).get(fileKey(set, path)))) as Blob | undefined) ?? null;
+}
+
+/** A set's record alone, put or put again. */
+export async function putSet(set: KeptSet): Promise<void> {
+  const d = await db(), t = d.transaction(SETS, "readwrite");
+  t.objectStore(SETS).put(set);
+  await finished(t);
+}
+
+/** One set's record, or null. */
+export async function getSet(id: string): Promise<KeptSet | null> {
+  const d = await db();
+  return ((await asked(d.transaction(SETS).objectStore(SETS).get(id))) as KeptSet | undefined) ?? null;
+}
+
+/** One recording kept, fetched from the server when first played. */
+export async function keepFile(set: string, path: string, blob: Blob): Promise<void> {
+  const d = await db(), t = d.transaction(FILES, "readwrite");
+  t.objectStore(FILES).put(blob, fileKey(set, path));
+  await finished(t);
+}
+
+/** The paths of a set's recordings kept on this device. */
+export async function pathsOf(set: string): Promise<string[]> {
+  const d = await db();
+  const keys = await asked(d.transaction(FILES).objectStore(FILES).getAllKeys(IDBKeyRange.bound(`${set}\n`, `${set}\n\uffff`)));
+  return (keys as string[]).map((k) => k.slice(set.length + 1));
 }
 
 /** A set and its recordings gone from this device. */

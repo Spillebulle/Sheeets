@@ -2,9 +2,10 @@
   // Bringing in a sample library: a folder or a zip of an SFZ or Decent
   // Sampler library, or a soundfont (SF2, SF3).  What it holds and what its
   // licence says are shown before anything is kept; then its instruments are
-  // kept on this device, in the list with the app's own.
+  // kept on this device, in the list with the app's own, and sent to the
+  // account on the server for its other devices (`sampler/sync.ts`).
   import { FileArchive, FolderOpen, PackagePlus, Trash2, X } from "@lucide/svelte";
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import type { Look } from "../../lib/sampler/bring";
   import type { Row } from "../../lib/sampler/raw";
   import { noteOf } from "../../lib/sampler/zones";
@@ -26,13 +27,33 @@
   let rows = $state<Row[]>([]);
   let pitched = $state(true);
   let room = $state<{ used: number; quota: number } | null>(null);
+  // the account's libraries on the server: how much they hold, how sending goes
+  let held = $state<{ bytes: number; limit: number } | null>(null);
+  let sending = $state("");
+  let unsent = $state("");
+  const told = (sent: number, total: number, what: string) => { sending = sent < total ? `Sending ${what} to the server: ${size(sent)} of ${size(total)}` : ""; };
+  let listening = false;
 
-  onMount(() => { box?.showModal(); refresh(); });
+  onMount(() => { box?.showModal(); refresh().then(sync); });
+  onDestroy(() => { if (listening) import("../../lib/sampler/sync").then((s) => s.listeners.delete(told)); });
 
   async function refresh() {
     const store = await import("../../lib/sampler/store");
     sets = await store.listSets().catch(() => []);
     room = await store.room();
+  }
+
+  /** The device's libraries made the account's, sending what is new. */
+  async function sync() {
+    try {
+      const s = await import("../../lib/sampler/sync");
+      if (!listening) { s.listeners.add(told); listening = true; }
+      const got = await s.reconcile();
+      held = { bytes: got.bytes, limit: got.limit };
+      unsent = got.failed ?? "";
+      if (got.changed) { await refresh(); onchanged(); }
+    } catch (e) { unsent = `Not sent to the server: ${(e as Error).message}`; }
+    finally { sending = ""; }
   }
 
   async function picked(list: FileList | null) {
@@ -70,7 +91,7 @@
         busy = "Keeping the recordings on this device";
         await bringRaw(looked, $state.snapshot(rows) as Row[], name, pitched);
         busy = ""; looked = null; rows = [];
-        await refresh(); onchanged();
+        await refresh(); onchanged(); sync();
         return;
       }
       const set = await bringIn(looked, looked.definitions.filter((d) => chosen.has(d)), name, (what) => (busy = what));
@@ -78,13 +99,15 @@
       looked = null;
       await refresh();
       onchanged();
+      sync();
       if (set.warnings.length) error = `Brought in. ${set.warnings.length} things in it are not used here; the list is under Technical details below.`;
     } catch (e) { error = (e as Error).message; busy = ""; }
   }
 
-  async function drop(id: string) {
-    const store = await import("../../lib/sampler/store");
-    await store.dropSet(id);
+  async function drop(set: KeptSet) {
+    error = "";
+    try { await (await import("../../lib/sampler/sync")).forget(set); }
+    catch (e) { error = `${set.name} was not deleted: ${(e as Error).message} It is on the server, so it would come back.`; return; }
     await refresh();
     onchanged();
   }
@@ -100,14 +123,14 @@
     <button class="btn ghost close" type="button" aria-label="Close" title="Close" onclick={() => box?.close()}><X size={18} strokeWidth={1.5} /></button>
   </div>
   <div class="body">
-    <p class="hint">Bring in a sample library, free or bought, as instruments to play here and to give parts in score playback: SFZ and Decent Sampler libraries (choose the folder, or its zip), soundfonts (SF2, SF3), or a folder of plain recordings (WAV, AIFF, FLAC), laid out by their names. Kontakt libraries are locked to Kontakt: play them through it with MIDI out. The sounds are kept on this device only.</p>
+    <p class="hint">Bring in a sample library, free or bought, as instruments to play here and to give parts in score playback: SFZ and Decent Sampler libraries (choose the folder, or its zip), soundfonts (SF2, SF3), or a folder of plain recordings (WAV, AIFF, FLAC), laid out by their names. Kontakt libraries are locked to Kontakt: play them through it with MIDI out. The sounds are kept on this device and in your account on the server, where only you can reach them: your other devices fetch an instrument's recordings the first time it is played.</p>
     <div class="acts">
       <button class="btn outline" type="button" disabled={!!busy} onclick={() => folder?.click()}><FolderOpen size={16} strokeWidth={1.5} />Choose a folder</button>
       <button class="btn outline" type="button" disabled={!!busy} onclick={() => file?.click()}><FileArchive size={16} strokeWidth={1.5} />Choose a zip or a soundfont</button>
       <input bind:this={folder} type="file" webkitdirectory multiple hidden onchange={(e) => picked(e.currentTarget.files)} />
       <input bind:this={file} type="file" accept=".zip,.sf2,.sf3,.sfz,.dspreset,.nki,.nkx" hidden onchange={(e) => picked(e.currentTarget.files)} />
     </div>
-    {#if busy}<p class="hint" aria-live="polite">{busy}</p>{/if}
+    {#if busy || sending}<p class="hint" aria-live="polite">{busy || sending}</p>{/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
 
     {#if looked}
@@ -150,22 +173,24 @@
         {:else}
           <p class="hint">No licence file was found in it. Look at the library's own page before using its sounds: a free download is not always free to use.</p>
         {/if}
-        <p class="hint">A library you bought is usually licensed for your own use on your own devices. What is brought in here is kept on this device only: it is never uploaded or shared.</p>
+        <p class="hint">A library you bought is usually licensed for your own use on your own devices. What is brought in here is kept on this device and in your own account on the server, for your other devices: it is never shared with anyone.</p>
         <div class="acts"><button class="btn primary" type="button" disabled={!!busy || (rows.length ? !rows.some((r) => r.note !== null) : !chosen.size)} onclick={bring}><PackagePlus size={16} strokeWidth={1.5} />{rows.length ? "Bring in as one instrument" : `Bring in ${chosen.size === 1 ? "this" : `these ${chosen.size}`}`}</button>
           <button class="btn ghost" type="button" onclick={() => { looked = null; rows = []; }}>Cancel</button></div>
       </div>
     {/if}
 
-    <h3 class="eyebrow">On this device</h3>
+    <h3 class="eyebrow">Your libraries</h3>
     {#each sets as s (s.id)}
       <div class="kept" data-kept-set={s.name}>
-        <div class="what"><strong>{s.name}</strong><span class="hint">{s.instruments.length === 1 ? "1 instrument" : `${s.instruments.length} instruments`}, {size(s.bytes)}, {s.format.toUpperCase()}</span>
+        <div class="what"><strong>{s.name}</strong><span class="hint">{s.instruments.length === 1 ? "1 instrument" : `${s.instruments.length} instruments`}, {size(s.bytes)}, {s.format.toUpperCase()}{s.server === undefined ? ", not on the server yet" : ""}</span>
           {#if s.licence || s.says}<details class="tech"><summary>Licence</summary><pre class="licence">{s.licence?.text ?? s.says}</pre></details>{/if}
           {#if s.warnings.length}<details class="tech"><summary>Technical details</summary><ul>{#each s.warnings.slice(0, 40) as w (w)}<li>{w}</li>{/each}</ul></details>{/if}
         </div>
-        <button class="btn ghost" type="button" onclick={() => drop(s.id)} title="Delete it from this device."><Trash2 size={16} strokeWidth={1.5} />Delete</button>
+        <button class="btn ghost" type="button" onclick={() => drop(s)} title={s.server === undefined ? "Delete it from this device." : "Delete it from this device, the server and your other devices."}><Trash2 size={16} strokeWidth={1.5} />Delete</button>
       </div>
     {:else}<p class="muted small">None yet.</p>{/each}
+    {#if unsent}<p class="error" role="alert">{unsent}</p>{/if}
+    {#if held}<p class="hint">Your libraries hold {size(held.bytes)} on the server, of {size(held.limit)} allowed.</p>{/if}
     {#if room && room.quota}<p class="hint">This app keeps {size(room.used)} on this device, of {size(room.quota)} it may.</p>{/if}
   </div>
 </dialog>

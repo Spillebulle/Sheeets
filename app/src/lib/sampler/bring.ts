@@ -85,6 +85,13 @@ export async function bringRaw(lk: Look, rows: import("./raw").Row[], name: stri
 
 // ------------------------------------------------------------- made ready
 
+/** A recording, from this device, else from the server (and then kept here). */
+async function recording(set: string, path: string): Promise<Blob | null> {
+  const here = await fileOf(set, path);
+  if (here) return here;
+  try { return await (await import("./sync")).fetchFile(set, path); } catch { return null; }
+}
+
 const soundfonts = new Map<string, Promise<Embedded[]>>();
 
 async function embeddedOf(set: string, source: string): Promise<Embedded[]> {
@@ -92,8 +99,8 @@ async function embeddedOf(set: string, source: string): Promise<Embedded[]> {
   let got = soundfonts.get(key);
   if (!got) {
     got = (async () => {
-      const blob = await fileOf(set, source);
-      if (!blob) return [];
+      const blob = await recording(set, source);
+      if (!blob) { soundfonts.delete(key); return []; }
       const { parseSf2 } = await import("./sf2");
       return parseSf2(new Uint8Array(await blob.arrayBuffer()), source).embedded ?? [];
     })();
@@ -140,7 +147,7 @@ export async function makeReady(sampler: Sampler, c: BaseAudioContext, what: str
           if (!e) { lost++; continue; }
           buffers.set(p, e.pcm ? pcmBuffer(c, e) : await decoded(e.encoded!.slice().buffer, e.rate));
         } else {
-          const blob = await fileOf(at.set, p);
+          const blob = await recording(at.set, p);
           if (!blob) { lost++; continue; }
           const bytes = await blob.arrayBuffer();
           if (unlooped.has(p)) loops.set(p, wavLoop(bytes));

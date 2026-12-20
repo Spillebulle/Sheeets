@@ -26,6 +26,8 @@ export type Instrument = {
   pads?: { note: number; name: string }[];
   /** The loudness layers, by their level (0 to 127). */
   levels?: number[];
+  /** Brought in and pitched: the lowest and highest recorded notes. */
+  recorded?: [number, number];
 };
 
 /** A brought-in instrument (`sampler/`) as an instrument to play.  `drums`: a
@@ -37,6 +39,8 @@ export function fromKept(key: string, setName: string, inst: { name: string; pit
     key, name: inst.name, family: setName, set: setName, pitched: inst.pitched, held: inst.zones.some((z) => z.loop === "continuous" || z.loop === "sustain"),
     layers: levels.length, levels, low: inst.pitched ? Math.max(0, Math.min(...lows)) : 0, high: inst.pitched ? Math.min(127, Math.max(...highs)) : 0,
   };
+  const centres = inst.zones.map((z) => z.key).filter((k): k is number => k !== null);
+  if (inst.pitched && centres.length) out.recorded = [Math.min(...centres), Math.max(...centres)];
   if (!inst.pitched) {
     // a pad for each key a zone of its own begins on; a zone over every key is one pad
     const notes = [...new Set(inst.zones.map((z) => (z.hikey - z.lokey > 24 ? 60 : z.lokey)))].sort((a, b) => a - b).slice(0, 64);

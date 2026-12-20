@@ -40,7 +40,33 @@
   let midiTick = $state(0);
   let tab = $state<"sound" | "edit" | "keyboard" | "monitor">("sound");
   let kept = $state<Kept>(loadKept());
-  $effect(() => saveKept($state.snapshot(kept) as Kept));
+  // the variants are the account's: kept here, and sent to the server a moment after a change
+  let syncedAs = JSON.stringify(loadKept()), pushing: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    const k = $state.snapshot(kept) as Kept, now = JSON.stringify(k);
+    saveKept(k);
+    if (now === syncedAs) return;
+    syncedAs = now;
+    import("../lib/sampler/sync").then((s) => s.changedVariants());
+    clearTimeout(pushing);
+    pushing = setTimeout(pushKept, 1500);
+  });
+  function adopt(k: Kept) { saveKept(k); const tidied = loadKept(); syncedAs = JSON.stringify(tidied); kept = tidied; }
+  async function pushKept() {
+    try {
+      const sent = await (await import("../lib/sampler/sync")).pushVariants($state.snapshot(kept) as Kept);
+      if (JSON.stringify(sent) !== JSON.stringify($state.snapshot(kept))) adopt(sent);
+    } catch { /* offline: sent with the next change or visit */ }
+  }
+  /** The account's libraries and variants, from the server and to it. */
+  async function syncSounds() {
+    try {
+      const s = await import("../lib/sampler/sync");
+      if (localStorage.getItem("sheeets.variants.dirty")) await pushKept();
+      else { const theirs = await s.pullVariants<Kept>(); if (theirs) adopt(theirs); }
+      if ((await s.reconcile()).changed) await loadBrought(true);
+    } catch { /* no server here, or not reached: what is on this device plays */ }
+  }
   let out = $state<OutSettings>(loadOut());
   $effect(() => saveOut($state.snapshot(out)));
   let brought = $state.raw<Instrument[]>([]);
@@ -284,7 +310,7 @@
 
   let stop = () => {};
   onMount(() => {
-    Promise.all([listed(), loadBrought()]).then(([r]) => { all = catalogue(r); ready(); });
+    Promise.all([listed(), loadBrought()]).then(([r]) => { all = catalogue(r); ready(); syncSounds(); });
     const a = midi.watch(() => (midiTick += 1)), b = midi.hear(heard);
     stop = () => { a(); b(); };
     if (set.midi) connect();
@@ -324,7 +350,7 @@
     <header class="head">
       <div class="title">
         <h1>{chosen?.name ?? "Instruments"}</h1>
-        <p class="lede">{#if !chosen}Loading the instruments…{:else if chosen.key === KIT}Pads for the drums of General MIDI; a MIDI keyboard plays them on the usual keys.{:else if chosen.set}Brought in from {chosen.set}{chosen.pitched ? `, from ${noteName(chosen.low)} to ${noteName(chosen.high)}` : ""}.{:else if chosen.pitched}Recorded from {noteName(chosen.low + 3)} to {noteName(chosen.high - 3)}; the keys a little past that are the nearest recordings made higher or lower.{#if chosen.held} A key held sounds on.{/if}{:else}Struck: every key plays it.{/if}</p>
+        <p class="lede">{#if !chosen}Loading the instruments…{:else if chosen.key === KIT}Pads for the drums of General MIDI; a MIDI keyboard plays them on the usual keys.{:else if chosen.set}Brought in from {chosen.set}{chosen.recorded ? `: recorded from ${noteName(chosen.recorded[0])} to ${noteName(chosen.recorded[1])}, played from ${noteName(chosen.low)} to ${noteName(chosen.high)}` : chosen.pitched ? `, from ${noteName(chosen.low)} to ${noteName(chosen.high)}` : ""}.{:else if chosen.pitched}Recorded from {noteName(chosen.low + 3)} to {noteName(chosen.high - 3)}; the keys a little past that are the nearest recordings made higher or lower.{#if chosen.held} A key held sounds on.{/if}{:else}Struck: every key plays it.{/if}</p>
       </div>
       <button class="btn outline change" type="button" onclick={() => (listOpen = !listOpen)}>{listOpen ? "Close the list" : "Change instrument"}</button>
     </header>
