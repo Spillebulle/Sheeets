@@ -5,9 +5,10 @@
 // with the clock held still at each (`suspend`), and the looped sounds are
 // carried on every 20 ms as the screen's timer does.
 import { Live, wheelOf, type Wheel } from "../src/lib/instrument";
+import { listed } from "../src/lib/samples";
 
 type Event = [at: number, kind: "down" | "up" | "pedal" | "mod", id: number, pitch: number, level: number];
-type Asked = { what: string; events: Event[]; seconds: number; rate: number; plain?: boolean; wheel?: Wheel };
+type Asked = { what: string; events: Event[]; seconds: number; rate: number; plain?: boolean; wheel?: Wheel; full?: boolean };
 
 async function play(asked: Asked): Promise<{ left: string; right: string; rate: number; took: number }> {
   const { what, events, seconds, rate } = asked;
@@ -18,6 +19,8 @@ async function play(asked: Asked): Promise<{ left: string; right: string; rate: 
   // `plain`: every compressor left out, to see what it does
   if (asked.plain) (c as unknown as { createDynamicsCompressor: () => AudioNode }).createDynamicsCompressor = () => c.createGain();
   live.wake(c);
+  // `full`: decoded at the context's rate, not the lower one a sound is kept at to save memory
+  if (asked.full) delete (await listed()).sounds[what]?.thin;
   await live.load([what]);
   const real = window.setInterval;
   // the screen's timer, run on the context's clock below instead

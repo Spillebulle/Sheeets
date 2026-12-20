@@ -6,8 +6,8 @@
 
 `out`: the peak, how many samples reach full scale (a device clips them), and
 how many sudden steps there are that the music around them does not explain
-(a voice cut with no fade).  `keys`: each clip's loudness over its first
-300 ms as it is played (its gain applied), K-weighted as in ITU-R BS.1770, and
+(a voice cut with no fade).  `keys`: each clip's loudness as it is first
+heard (its gain applied; `make_sounds.first_loudness`), K-weighted as in ITU-R BS.1770, and
 for every key of the keyboard what that key would sound at, as `samples.ts`
 chooses its clip; then the biggest jumps from one key to the next.
 """
@@ -15,15 +15,21 @@ chooses its clip; then the biggest jumps from one key to the next.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from make_sounds import first_loudness  # noqa: E402  (as the gains are evened: a stroke's first 300 ms, a held note's 0.1-0.6 s)
+
 HERE = Path(__file__).resolve().parent
 APP = HERE.parent / "app"
-SOUNDS, LISTED = APP / "public" / "sounds", APP / "src" / "lib" / "sounds.json"
+# SHEEETS_SOUNDS: another copy of `app/` to measure (its public/sounds and src/lib/sounds.json)
+_AT = Path(os.environ.get("SHEEETS_SOUNDS", APP))
+SOUNDS, LISTED = _AT / "public" / "sounds", _AT / "src" / "lib" / "sounds.json"
 RATE = 48000
 
 
@@ -79,7 +85,7 @@ def clip_levels(key: str, is_: dict, audio: np.ndarray | None = None) -> list[di
     out = []
     for at, length, level, held, pitch, gain in is_["clips"]:
         x = audio[int(round(at * RATE)):int(round((at + length) * RATE))] * gain
-        out.append({"at": at, "level": level, "held": held, "pitch": pitch, "gain": gain, "db": loudness(x)})
+        out.append({"at": at, "level": level, "held": held, "pitch": pitch, "gain": gain, "db": first_loudness(np.stack([x, x], axis=1), bool(held))})
     return out
 
 

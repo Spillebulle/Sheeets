@@ -10,7 +10,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const [out, rateArg, only, waysArg] = process.argv.slice(2);
-const rate = Number(rateArg ?? 96000), plain = process.env.PLAIN === "1", wheel = process.env.WHEEL;
+const rate = Number(rateArg ?? 96000), plain = process.env.PLAIN === "1", wheel = process.env.WHEEL, full = process.env.FULL === "1";
 mkdirSync(out, { recursive: true });
 
 // C major spread over three octaves and more, as two hands and the pedal would hold it
@@ -29,6 +29,8 @@ const ways = {
     const power = curve === "soft" ? 0.6 : curve === "hard" ? 1.6 : 1, l = Math.max(1, Math.round(127 * (v / 127) ** power)), t = 0.1 + (i * 4 + j) * 3;
     return [[t, "down", 1, 60, l], [t + 1, "up", 1, 60, 0], ...[48, 55, 60, 64, 67, 72].flatMap((p, k) => [[t + 1.5, "down", 10 + k, p, l], [t + 2.5, "up", 10 + k, p, 0]])];
   })) },
+  // up the keyboard a key at a time, loud, each held 0.8 s: thin and full decoding compared
+  run: { seconds: 0, events: [] },
   // a struck bar held, let go and left to ring, the modulation wheel a third of the way up
   ring: { seconds: 4, events: [[0.05, "mod", 0, 0, 40], [0.1, "down", 1, 84, 100], [1.0, "up", 1, 84, 0]] },
   // the keyboard from bottom to top, one key at a time, as loud: the jumps in loudness from one to the next
@@ -61,6 +63,11 @@ const floats = (b64) => { const b = Buffer.from(b64, "base64"); return new Float
 const chosen = (waysArg ?? "chord8,chord10,pedal").split(",");
 for (const what of instruments) for (const [name, way] of Object.entries(ways).filter(([n]) => chosen.includes(n))) {
   let { seconds, events } = way;
+  if (name === "run") {
+    events = []; let t = 0.1;
+    for (let p = 36; p <= 96; p += 1) { events.push([t, "down", p, p, 110], [t + 0.8, "up", p, p, 0]); t += 1; }
+    seconds = t + 0.5;
+  }
   if (name === "scale") {
     // every key from 21 to 108 at levels 40, 80 and 115, 0.4 s apart, each let go 0.3 s after
     events = [];
@@ -68,7 +75,7 @@ for (const what of instruments) for (const [name, way] of Object.entries(ways).f
     for (const level of [40, 80, 115]) for (let p = 21; p <= 108; p++) { events.push([t, "down", p, p, level], [t + 0.3, "up", p, p, 0]); t += 0.4; }
     seconds = t + 1;
   }
-  const got = await page.evaluate((asked) => window.play(asked), { what, events, seconds, rate, plain, wheel });
+  const got = await page.evaluate((asked) => window.play(asked), { what, events, seconds, rate, plain, wheel, full });
   writeFileSync(join(out, `${what}-${name}.wav`), wav(floats(got.left), floats(got.right), got.rate));
   console.log(what, name, `${seconds.toFixed(1)} s of sound made in ${(got.took / 1000).toFixed(2)} s`);
 }
