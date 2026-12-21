@@ -197,8 +197,8 @@
   .vbtn.on { background: var(--control-active); color: var(--accent); }
   .vbtn:disabled { opacity: .35; }
   .listen { position: absolute; right: 0; bottom: calc(100% + 8px); background: var(--popover); border: 1px solid var(--line-popover); border-radius: 24px; box-shadow: var(--shadow-float); }
-  .docked { left: 50%; right: auto; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 11; max-width: calc(100% - 16px); }
-  .docked.corner { left: auto; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); transform: none; opacity: .86; }
+  .docked { left: 50%; right: auto; bottom: calc(18px + var(--below, 0px) + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 11; max-width: calc(100% - 16px); }
+  .docked.corner { left: auto; right: 10px; bottom: calc(10px + var(--below, 0px) + env(safe-area-inset-bottom)); transform: none; opacity: .86; }
   .docked .vbtn { min-width: 48px; height: 48px; }
   .docked .line { gap: 4px; padding: 4px 6px; }
   .line { display: flex; align-items: center; gap: 2px; padding: 3px 5px; justify-content: flex-end; }

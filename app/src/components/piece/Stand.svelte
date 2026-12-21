@@ -48,6 +48,7 @@
   import PlayPanels, { type Panel } from "./PlayPanels.svelte";
   import PlayTools, { type Tool } from "./PlayTools.svelte";
   import PlayBarTools from "./PlayBarTools.svelte";
+  import { barsOnPages, followedBar } from "../../lib/piece/playalong";
   import SetCard from "./SetCard.svelte";
 
   let { entries, stack, active, opens = active, still = false, check = false, checkPage = 1, checkMarks = null, bar, foot, children }: {
@@ -415,7 +416,7 @@
     await tick();
     listen?.toggle();
   }
-  function stopListening() { listening = null; heard = goOn = null; }
+  function stopListening() { listening = null; heard = goOn = playingBar = null; }
   function firstShown(): number {
     const e = listening ? pieces[listening.entry] : null, l = all[shown.find((i) => all[i]?.kind === "page") ?? -1];
     if (!e || l?.kind !== "page") return 0;
@@ -423,6 +424,7 @@
     return firstStoredOn(e, l.page) ?? 0;
   }
   async function sounds(measure: number | null) {
+    playingBar = measure;
     if (measure === null) { goOn = heard ?? goOn; heard = null; return; }
     const e = listening ? pieces[listening.entry] : null, index = e ? indexOf(e) : null;
     if (!e) return;
@@ -463,6 +465,28 @@
     }
     return false;
   }
+  // ------------------------------------------------------------ the keys
+
+  // The Instruments tab's keys under the music, to play along (`PlayKeys`):
+  // loaded the first time they are opened, and nothing of them before.
+  let keysOpen = $state(false), keysMade = $state(false);
+  let keysHigh = $state(0);
+  let playingBar = $state<number | null>(null);     // the stored bar playback is in
+  let listenPlaying = $state(false);
+  const keysInView = $derived.by(() => {
+    const e = entry, l = leaf;
+    if (!keysMade || !e || l?.kind !== "page") return null;
+    const pages = shown.map((i) => all[i]).filter((x): x is Extract<Leaf, { kind: "page" }> => x.kind === "page" && x.entry === l.entry).map((x) => x.page);
+    return barsOnPages(e, pages);
+  });
+  const keysBar = $derived(followedBar({ playback: !!listening, playing: playingBar, stopped: goOn, inView: keysInView }));
+  function toggleKeys() { keysOpen = !keysOpen; keysMade ||= keysOpen; }
+  const transport = {
+    play: () => { if (!listening) void startListening(); else if (!listenPlaying) void listen?.toggle(); },
+    stop: () => listen?.stop(),
+    playing: () => listenPlaying,
+  };
+
   // Another piece of the set list, or a pen taken up, ends it.
   $effect(() => { if (listening && (tool !== "none" || (leaf && leaf.entry !== listening.entry))) untrack(stopListening); });
 
@@ -1150,13 +1174,13 @@
 {#snippet card(n: number)}<SetCard entry={pieces[n]} {n} count={pieces.length} pages={pieces[n] ? pagesOf(pieces[n]) : 0} />{/snippet}
 {#snippet tools()}
   <PlayBarTools bind:panel doubts={still ? 0 : openDoubts} pieceId={entry?.pieceId ?? ""} surface={entry?.surface} {canScore} {canScan} setlist={!!entries.setlist}
-    canListen={!!entry?.versionId} listening={!!listening} {canDraw} {full} onsurface={setSurface}
+    canListen={!!entry?.versionId} listening={!!listening} {canDraw} {full} onsurface={setSurface} keys={keysOpen} onkeys={toggleKeys}
     onlisten={() => (listening ? stopListening() : startListening())} ondraw={() => startAnnotating()} onfull={fullscreen} />
 {/snippet}
 
 <div class="viewer" bind:this={frame} class:annotating={tool !== "none"} class:resting={!active} data-leaf={at} data-half={half} data-where={where} data-title={entry?.title ?? ""}
   data-waiting={waiting} data-tool={tool} data-paper={cur.paper} data-animation={cur.animation} data-step={cur.step} data-surround={cur.surround} data-zoom={Math.round(zoom.z * 100)} data-print={profile}
-  data-fold={Math.round(fold.f * 1000) / 1000} style:background={surround}>
+  data-fold={Math.round(fold.f * 1000) / 1000} style:background={surround} style:--below={keysOpen && active && tool === "none" ? `${keysHigh}px` : undefined}>
   <div class="stage" bind:this={stage} class:drawing={tool !== "none"}>
     {#if entries.loading}
       <p class="gate">Opening…</p>
@@ -1176,6 +1200,18 @@
     {/if}
   </div>
 
+  {#if keysMade && entry?.versionId}
+    <div class="keys" class:hidden={!keysOpen || !active || tool !== "none"} bind:clientHeight={keysHigh}>
+      {#await import("./PlayKeys.svelte") then made}
+        {#key entry.versionId}
+          <made.default load={() => remembered<Sound>(api, `/api/versions/${entry!.versionId}/sound`)} bar={keysBar} range={keysInView}
+            active={keysOpen && active && tool === "none"} playback={!!listening} {transport} onclose={() => (keysOpen = false)}
+            onplayback={(on) => { if (on && !listening) void startListening(); else if (!on && listening) { listen?.stop(); stopListening(); } }} />
+        {/key}
+      {/await}
+    </div>
+  {/if}
+
   <!-- Kept while another mode shows, moved aside, so that coming back to Play makes nothing: made
        again at every return it was 24 ms of the 34 ms of script in Edit -> Play at x6 on the PC (Task 21). -->
   {#if chrome && tool === "none" && !entries.loading}
@@ -1192,7 +1228,7 @@
   {/if}
   {#if listening}
     {#key listening}
-      <Listen bind:this={listen} load={() => remembered<Sound>(api, `/api/versions/${listening!.versionId}/sound`)} from={firstShown} onbar={sounds} small={!chrome} onmore={() => (chrome = true)}
+      <Listen bind:this={listen} onplaying={(on) => (listenPlaying = on)} load={() => remembered<Sound>(api, `/api/versions/${listening!.versionId}/sound`)} from={firstShown} onbar={sounds} small={!chrome} onmore={() => (chrome = true)}
         onfail={(why) => { told = why; chrome = true; stopListening(); }} onclose={stopListening} />
     {/key}
   {/if}
@@ -1212,13 +1248,15 @@
     user-select: none; -webkit-user-select: none; }
   .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; }
   .stage.drawing { cursor: crosshair; }
+  .keys { flex: none; display: flex; flex-direction: column; min-height: 0; max-height: 60%; }
+  .keys.hidden { display: none; }
   .top { position: absolute; top: 0; left: 0; right: 0; z-index: 10; }
   .top.away { translate: 0 -300vh; }
   .fold { position: absolute; left: 0; right: 0; top: 50%; height: 0; border-top: 2px dashed var(--accent); z-index: 3; opacity: .7; pointer-events: none; }
   .fold.trying { border-top-width: 3px; opacity: 1; }
   .gate { position: absolute; inset: 0; margin: 0; display: grid; place-content: center; justify-items: center; gap: var(--s3);
     color: var(--text-muted); font-size: var(--text-page); padding: var(--s5); text-align: center; }
-  .pill { position: absolute; left: 50%; transform: translateX(-50%); bottom: 14px; z-index: 9; margin: 0; max-width: calc(100% - 24px);
+  .pill { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(14px + var(--below, 0px)); z-index: 9; margin: 0; max-width: calc(100% - 24px);
     padding: 10px 16px; border-radius: 999px; border: 1px solid var(--caution-line); background: var(--caution-bg); color: var(--caution);
     font: var(--text-control) var(--font-ui); cursor: pointer; text-align: center; }
   .pill.back { border-color: var(--line-popover); background: var(--popover); color: var(--text); min-height: 44px; }
