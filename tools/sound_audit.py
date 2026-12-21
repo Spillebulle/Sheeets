@@ -5,6 +5,9 @@ Reads what `app/tools/sound-check.mjs <out> 48000 <sounds> audit` rendered
 and struck again, each recording's own key at 30, 70 and 120) and measures
 each hit:
 
+Each key is struck alone (4 s after anything else), so that what was
+measured is that key, and struck again 0.6 s later, as a player would.
+
 - colour: the energy in four bands of harmonic number (the fundamental, 2-3,
   4-8, 9 and up) in dB of the whole, over its first 0.35 s, so that a note
   and the note above it compare though their pitch differs;
@@ -54,12 +57,13 @@ def features(x: np.ndarray, rate: int, at: float, pitch: float) -> dict:
     def rms(t0: float, t1: float) -> float:
         s = x[a + int(t0 * rate):a + int(t1 * rate)]
         return 20 * np.log10(np.sqrt(np.mean(s ** 2)) + 1e-12)
-    return {"colour": colour, "decay": rms(0.03, 0.13) - rms(0.33, 0.43), "level": rms(0.0, 0.2)}
+    return {"colour": colour, "decay": rms(0.03, 0.13) - rms(0.33, 0.43), "loud": rms(0.0, 0.2)}
 
 
 def apart(a: dict, b: dict) -> tuple[float, float]:
-    """(colour, decay) differences in dB; a band under -40 dB counts as -40."""
-    ca, cb = np.maximum(a["colour"], -40), np.maximum(b["colour"], -40)
+    """(colour, decay) differences in dB; a band more than 30 dB under the
+    strongest counts as 30 under (what is that far down is not what is heard)."""
+    ca, cb = np.maximum(a["colour"], a["colour"].max() - 30), np.maximum(b["colour"], b["colour"].max() - 30)
     return float(np.abs(ca - cb).max()), float(abs(a["decay"] - b["decay"]))
 
 
@@ -78,7 +82,7 @@ def audit(wav: Path, plan: dict) -> dict:
     for a, b in zip(keys, keys[1:]):
         d = apart(a, b)
         (within if nearest(clips, a["pitch"]) == nearest(clips, b["pitch"]) else across).append((a["pitch"], b["pitch"], *d))
-    repeat = [(h["pitch"], *apart(h, again[h["pitch"]]), abs(h["level"] - again[h["pitch"]]["level"])) for h in keys if h["pitch"] in again]
+    repeat = [(h["pitch"], *apart(h, again[h["pitch"]]), abs(h["loud"] - again[h["pitch"]]["loud"])) for h in keys if h["pitch"] in again]
     touch = []
     for c in clips:
         at = {h["level"]: h for h in hits if h["kind"] == "touch" and h["pitch"] == c}
@@ -99,7 +103,7 @@ def audit(wav: Path, plan: dict) -> dict:
         why.append(f"key {worst_touch[0]} at 30 against 120: colour {worst_touch[1]:.1f} dB")
     return {"what": plan["what"], "recordings": len(clips), "within": [round(base_c, 1), round(base_d, 1)],
             "across": None if not worst_across else [worst_across[0], worst_across[1], round(worst_across[2], 1), round(worst_across[3], 1)],
-            "again": None if not worst_repeat else [worst_repeat[0], *[round(v, 1) for v in worst_repeat[1:]]],
+            "again": None if not worst_repeat else [worst_repeat[0], *[round(float(v), 1) for v in worst_repeat[1:]]],
             "touch": None if not worst_touch else [worst_touch[0], round(worst_touch[1], 1), round(worst_touch[2], 1)],
             "flagged": why}
 

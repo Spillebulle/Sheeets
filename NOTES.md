@@ -20183,3 +20183,98 @@ Imported libraries get the re-strike rule only (no cleaning at play time).
 **Not done.**  Nobody has listened.  Every file was rebuilt (ffmpeg 7.1.1 on
 this PC; the same code rebuilds them byte for byte).  Hits and rolls from
 different libraries are listed in the test (`ROLL_ELSEWHERE`), not split.
+
+## Neighbouring keys from different recordings, and hiss on fast repeats (2026-12-21)
+
+The owner, on the build after release-sound2: the glockenspiel at written D4 and under "has a different mallet based
+on touch"; glock brass, glock plastic, hand bells, kalimba, marimba hard and medium, harpsichord "differ from hit to
+hit" ("It feels like almost all of them"); and hiss still piling up when three keys are struck "123, 123, 123".
+
+**Measured on what the owner hears.** `app/tools/sound-check.mjs <out> 48000 <sounds> audit` plays every key of each
+pitched sound through `Live` into an OfflineAudioContext in Edge: each key alone (4 s after anything else), the same key
+again 0.6 s later, and each recording's own key at 30, 70 and 120. `tools/sound_audit.py` measures each hit's
+colour (energy in four bands of harmonic number, first 0.35 s) and decay (dB from 0.03-0.13 s to 0.33-0.43 s) and
+compares neighbouring keys played from one recording (the calibration: 0.5-2.5 dB colour), neighbouring keys across a
+boundary between recordings, the same key twice, and soft against loud.
+
+- **Touch changes only loudness** on every mallet sound: soft against loud, colour 0.0-0.9 dB (the glockenspiel at
+  sounding 79, 82, 86, 91, 98: centroid within 30 Hz at levels 20-127). The touch differences left are layers of other
+  sounds (pizzicato strings, piano, timpani), as they should be.
+- **The same key twice is the same** (colour under 1 dB, timpani's two takes of a kettle 4.1 dB). A first audit that
+  struck keys 0.6 s apart without pausing measured the last key's ringing tail, not the key: up to 20 dB, all of it the
+  marimba's 9 s ring under the next note.
+- **What differs is the recordings, key to key.** Across a boundary between two recordings: 8 to 27 dB of colour,
+  against 1 to 3 dB between two keys of one recording. Every note of these libraries was recorded alone and struck
+  differently; the glockenspiel's 79 recording has its 4-8 kHz partial 4 dB over its fundamental, the 84 one 11 dB
+  under. That is the "different mallet" the owner hears, most at a soft touch, where the bright partial is what is
+  heard: not the touch path.
+
+**What was done** (`tools/make_sounds.py`):
+
+1. Iowa's sets made of every note Iowa recorded, not C, E, G and Bb (most keys had been a recording stretched one or
+   two half tones): glockenspielhard and glockenspielbrass (30 notes each, G5-C8; Iowa's files go C5-E8, named as they
+   sound, measured), marimbahard, marimbamedium, marimbasoft (60-61), marimbadead (60), xylophonehardrubber and
+   xylophonesecond (44), vibraphoneshut (42), vibraphonebow and the Iowa winds. Their octave is now measured
+   (`pitch="bar"`), except marimbadead: a dead stroke has too little pitch, two keys came out one
+   (`test_what_is_played_in_turn_sounds_alike`).
+2. Colour evened across the keys (`coloured`): each struck pitched recording's harmonic bands brought to within
+   1.5 dB of the middle of its four nearest recordings' (in order of pitch: Iowa's files come A5, A6, A7, Ab5), by a
+   gentle equaliser straight in log frequency between the bands' middles, at most 15 dB a pass, three passes, and as
+   loud as before (kept to the peak, the glockenspiel's top C came out 8 dB under the C below). A recording still
+   8 dB off with recordings within two half tones either side would be left out; none was.
+3. Loudness across the keys fitted with a straight line under nine recordings (`evened_across`): a curve through six
+   bent the glockenspiel's top C 6 dB down.
+4. The hiss cleaned from the first 10 ms, not after 0.15 s (`NOISE_KEEP`). Renders of three keys struck eight times,
+   five a second (`repeat`, `TIMES=1` for one chord): the tail after the last chord is the same as after one chord
+   (crotales above 9 kHz -67.9 against -67.8 dB, tubular bells alike), with the room at 0 the same as with it, and the
+   limiter barely reached (peak -5.8 dBFS). What the repeats hear and a ringing chord does not is the first 0.15 s of
+   every stroke, which was never cleaned. With it cleaned, during the repeats: crotales under 300 Hz (no crotale
+   partial there) -36.6 -> -41.0 dB, tubular bells over 9 kHz -6.5 -> -13.0 dB.
+
+Neighbouring keys across recordings, worst pair, colour / decay in dB, before -> after (`sound_audit.py`):
+
+| sound | recordings | before | after |
+|---|---|---|---|
+| balafon | 6 -> 6 | 9.0 / 2.7 | 4.5 / 5.3 |
+| celesta | 25 -> 25 | 8.3 / 0.2 | 0.0 / 7.8 |
+| cellospizz | 13 -> 13 | 26.9 / 3.6 | 4.5 / 6.7 |
+| chimes | 9 -> 9 | 17.8 / 1.3 | 2.1 / 4.3 |
+| contrabasspizz | 14 -> 14 | 13.1 / 5.4 | 4.9 / 7.7 |
+| crotales | 25 -> 25 | 23.7 / 0.2 | 2.2 / 14.9 |
+| glockenspiel | 6 -> 6 | 14.0 / 3.4 | 3.0 / 4.5 |
+| glockenspielbrass | 14 -> 30 | 19.5 / 13.9 | 11.5 / 4.0 |
+| glockenspielhard | 14 -> 30 | 8.6 / 10.1 | 2.4 / 10.8 |
+| glockenspielloudstroke | 6 -> 6 | 22.0 / 0.0 | 6.0 / 0.1 |
+| glockenspielsoftstroke | 6 -> 6 | 23.4 / 10.6 | 1.3 / 8.5 |
+| guitar | 18 -> 18 | 22.0 / 3.8 | 11.1 / 0.0 |
+| handchimes | 19 -> 19 | 15.2 / 6.2 | 0.0 / 7.5 |
+| harp | 23 -> 23 | 20.7 / 3.7 | 10.1 / 2.7 |
+| harpsichord | 28 -> 28 | 22.6 / 2.5 | 8.1 / 8.9 |
+| kalimba | 25 -> 25 | 17.4 / 2.2 | 14.7 / 3.0 |
+| marimba | 10 -> 10 | 11.3 / 4.2 | 8.6 / 2.2 |
+| marimbadead | 21 -> 60 | 19.0 / 0.3 | 6.9 / 2.0 |
+| marimbahard | 21 -> 61 | 16.3 / 3.2 | 8.1 / 3.2 |
+| marimbaloudstroke | 10 -> 10 | 18.0 / 1.8 | 16.4 / 1.7 |
+| marimbamedium | 21 -> 61 | 15.8 / 1.6 | 7.9 / 0.8 |
+| marimbasoft | 21 -> 60 | 13.9 / 2.2 | 8.9 / 1.9 |
+| marimbasoftstroke | 10 -> 10 | 9.6 / 8.8 | 0.0 / 8.9 |
+| piano | 21 -> 21 | 15.6 / 0.9 | 8.9 / 10.4 |
+| steelpan | 12 -> 12 | 11.6 / 0.9 | 5.5 / 1.6 |
+| timpani | 11 -> 11 | 6.3 / 0.3 | 6.3 / 0.3 |
+| tunedgong | 13 -> 13 | 11.7 / 0.9 | 5.8 / 0.3 |
+| vibraphone | 11 -> 11 | 17.1 / 3.8 | 17.1 / 0.9 |
+| vibraphonehard | 11 -> 11 | 8.4 / 10.1 | 6.8 / 0.1 |
+| vibraphoneshut | 14 -> 42 | 25.1 / 6.9 | 14.9 / 5.6 |
+| vibraphonesoftstroke | 11 -> 11 | 22.2 / 4.9 | 0.0 / 4.1 |
+| violaspizz | 12 -> 12 | 14.4 / 6.7 | 4.1 / 3.7 |
+| violinspizz | 11 -> 11 | 10.8 / 8.7 | 10.8 / 8.7 |
+| xylophone | 8 -> 8 | 13.3 / 1.1 | 11.3 / 1.1 |
+| xylophonehardrubber | 15 -> 44 | 6.7 / 9.1 | 0.0 / 13.9 |
+| xylophonemedium | 8 -> 8 | 18.6 / 1.0 | 5.6 / 1.0 |
+| xylophonesecond | 15 -> 44 | 10.7 / 6.7 | 9.8 / 5.5 |
+| xylophonesoft | 8 -> 8 | 15.0 / 2.3 | 6.9 / 3.2 |
+
+The worst pair after can be a decay one where colour was the worst before (celesta, handchimes, crotales,
+xylophonehardrubber: 8-15 dB of decay between two neighbouring recordings): the equaliser does not touch decay. Left:
+kalimba (14.7 dB at 56-57, its tines are each their own), vibraphone and vibraphoneshut (17.1, 14.9: one recording
+much brighter in its highest band), marimbaloudstroke (16.4), and decay jumps. Never listened to.

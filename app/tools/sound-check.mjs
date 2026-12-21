@@ -31,7 +31,7 @@ const ways = {
   })) },
   // three keys struck together again and again, five a second, each let go 0.1 s after (the owner's "123, 123, 123"):
   // whether its hiss piles up. `BASE` (sounding pitch of the lowest of the three, default 84)
-  repeat: { seconds: 5, events: Array.from({ length: 8 }, (_, n) => [0, 2, 4].flatMap((d, k) => [[0.1 + n * 0.2, "down", k, Number(process.env.BASE ?? 84) + d, 100], [0.2 + n * 0.2, "up", k, Number(process.env.BASE ?? 84) + d, 0]])).flat() },
+  repeat: { seconds: 5, events: Array.from({ length: Number(process.env.TIMES ?? 8) }, (_, n) => [0, 2, 4].flatMap((d, k) => [[0.1 + n * 0.2, "down", k, Number(process.env.BASE ?? 84) + d, 100], [0.2 + n * 0.2, "up", k, Number(process.env.BASE ?? 84) + d, 0]])).flat() },
   // one key (`BASE`) at levels 20, 40, 64, 90, 110, 127, 1.5 s apart: does touch change only how loud
   levels: { seconds: 9.5, events: [20, 40, 64, 90, 110, 127].flatMap((l, k) => [[0.1 + 1.5 * k, "down", 1, Number(process.env.BASE ?? 84), l], [0.6 + 1.5 * k, "up", 1, Number(process.env.BASE ?? 84), 0]]) },
   // up the keyboard a key at a time, loud, each held 0.8 s: thin and full decoding compared
@@ -89,9 +89,10 @@ for (const what of instruments) for (const [name, way] of Object.entries(ways).f
     const pitches = (is?.clips ?? []).filter((c) => !c[3] && c[4] !== null).map((c) => Math.round(c[4]));
     if (!pitches.length) { console.log(what, "audit: no struck pitched recordings, left out"); continue; }
     events = []; const hits = []; let t = 0.1;
-    const strike = (p, level, kind) => { events.push([t, "down", 1, p, level], [t + 0.3, "up", 1, p, 0]); hits.push({ at: t, pitch: p, level, kind }); t += 0.6; };
-    for (let p = Math.min(...pitches) - 1; p <= Math.max(...pitches) + 1; p++) { strike(p, 90, "key"); strike(p, 90, "again"); }
-    for (const p of [...new Set(pitches)]) for (const level of [30, 70, 120]) strike(p, level, "touch");
+    // each key alone (4 s after anything before: a marimba rings on 9 s after its key is let go), then again 0.6 s later
+    const strike = (p, level, kind, next) => { events.push([t, "down", 1, p, level], [t + 0.3, "up", 1, p, 0]); hits.push({ at: t, pitch: p, level, kind }); t += next; };
+    for (let p = Math.min(...pitches) - 1; p <= Math.max(...pitches) + 1; p++) { strike(p, 90, "key", 0.6); strike(p, 90, "again", 4); }
+    for (const p of [...new Set(pitches)]) for (const level of [30, 70, 120]) strike(p, level, "touch", 4);
     seconds = t + 0.5;
     writeFileSync(join(out, `${what}-audit.json`), JSON.stringify({ what, clips: pitches, hits }));
   }

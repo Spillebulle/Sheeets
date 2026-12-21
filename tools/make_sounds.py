@@ -339,10 +339,12 @@ SOUNDS: dict[str, Is] = {
     "marimbasoft": Is("I:Marimba.yarn.ff.*.stereo.aif",
                       rolls=["I:Marimba.roll.ff.*.stereo.aif"], held=3.0, each=1, long=2.4, release=0.2, loud=0.95, ring=9, thin=32000, pitch="bar"),
     "marimbahard": Is("I:Marimba.rubber.ff.*.stereo.aif", each=1, long=2.0, release=0.2, loud=0.9, ring=9, thin=32000, pitch="bar"),
-    "marimbadead": Is("I:Marimba.deadstroke.ff.*.stereo.aif", each=1, long=0.7, release=0.1, loud=0.9, thin=32000, pitch="bar"),
+    "marimbadead": Is("I:Marimba.deadstroke.ff.*.stereo.aif", each=1, long=0.7, release=0.1, loud=0.9, thin=32000, pitch="named"),   # a dead stroke has too little pitch to measure: two keys came out one
     "xylophonesoft": Is(f"{VI}/Xylophone/Soft Mallets/Xylo_Soft_*_ff_01_far.*", each=1, long=1.0, release=0.15, loud=0.9, ring=9, pitch="bar"),
     "xylophonemedium": Is(f"{VI}/Xylophone/Medium Mallets/Xylo_Medium_*_ff_01_far.*", each=1, long=1.0, release=0.15, loud=0.95, ring=9, pitch="bar"),
-    "glockenspielbrass": Is("I:bells.brass.ff.*.stereo.aif", each=1, long=3.5, release=0.6, loud=0.7, ring=2.5, pitch="bar"),
+    # Iowa's bells, every note it recorded inside a glockenspiel's G5-C8 (its files go C5-E8, named as they sound,
+    # measured 2026-12-21); until then only C, E, G and Bb, so most keys were a recording stretched 1-2 half tones
+    "glockenspielbrass": Is("I:bells.brass.ff.G5.stereo.aif | I:bells.brass.ff.[AB]5.stereo.aif | I:bells.brass.ff.[AB]b5.stereo.aif | I:bells.brass.ff.*[67].stereo.aif | I:bells.brass.ff.C8.stereo.aif", each=1, long=3.5, release=0.6, loud=0.7, ring=2.5, pitch="bar"),
     "handchimes": Is(f"{VI}/Hand Chimes/sus_*_r01_main.*", each=1, long=5.0, release=0.5, loud=0.75, ring=0.5, thin=32000, pitch="bar"),
     "balafon": Is(f"{VI}/Balafon/Traditional Mallet/EthnicXylo_tradM_*_vl2_rr1_*", each=1, long=1.2, release=0.15, loud=0.85, ring=9, pitch="bar"),
     "steelpan": Is("T:flac/jsdb_*_3.*", each=1, long=2.0, release=0.25, loud=0.8, ring=0.5, thin=32000, pitch="named"),
@@ -366,7 +368,7 @@ SOUNDS: dict[str, Is] = {
     "cellos": Is(rolls=["O:Strings/Cello Section/susvib/*_v3_1.*"], held=3.5, release=0.25, loud=0.75, thin=32000, pitch="note"),
     "contrabass": Is(rolls=["O:Strings/Solo Contrabass/SusNV/*_v3_rr1.*"], held=3.5, release=0.25, loud=0.8, thin=24000, pitch="note"),
     # ---- 2026-12-19: what the libraries above held and were not taken from
-    "glockenspielhard": Is("I:bells.plastic.ff.*.stereo.aif", each=1, long=3.5, release=0.6, loud=0.7, ring=2.5, pitch="bar"),
+    "glockenspielhard": Is("I:bells.plastic.ff.G5.stereo.aif | I:bells.plastic.ff.[AB]5.stereo.aif | I:bells.plastic.ff.[AB]b5.stereo.aif | I:bells.plastic.ff.*[67].stereo.aif | I:bells.plastic.ff.C8.stereo.aif", each=1, long=3.5, release=0.6, loud=0.7, ring=2.5, pitch="bar"),
     "marimbamedium": Is("I:Marimba.cord.ff.*.stereo.aif", each=1, long=2.2, release=0.2, loud=0.95, ring=9, thin=32000, pitch="bar"),
     "windgongbow": Is(rolls=["I:20windgong.bow.stereo.aif"], each=1, held=10.0, release=1.5, loud=0.36, stereo=True, swells=True),
     "brakebow": Is(rolls=[f"{VI}/Brake Drum/BrakeDrum1_Bowed_rr?_*"], each=2, held=5.0, release=0.8, loud=0.45, swells=True),
@@ -653,9 +655,15 @@ def evened(clip: np.ndarray) -> np.ndarray:
 # 0.8.0).  So the hiss is measured in each file where nothing sounds (before
 # the stroke, or after it has died away), a stroke ends where it has fallen
 # into that hiss, and what is under the sound after its first moments is
-# turned down where it is no louder than the hiss (`cleaned`).  The attack is
-# left as it was.
-NOISE_KEEP = 0.15        # seconds of the attack never touched
+# turned down where it is no louder than the hiss (`cleaned`).  Only the first
+# 10 ms are left as they were: with the first 0.15 s kept, three keys struck
+# five times a second (the owner's "123, 123, 123") never got past the kept
+# part, so every stroke was heard with its whole hiss, three at a time, and
+# the owner heard it pile up while a chord left to ring was clean (renders of
+# `app/tools/sound-check.mjs ... repeat`, 2026-12-21: the room and the limiter
+# added nothing).  In an attack nearly every bin is far over the hiss and is
+# left alone anyway.
+NOISE_KEEP = 0.01        # seconds of the attack never touched
 NOISE_DEEPEST = 18       # dB the hiss is turned down at most
 NOISE_ROOM = 72          # dB: hiss further under the peak than this is left alone
 _W, _HOP = 2048, 512
@@ -730,7 +738,7 @@ def cleaned(clip: np.ndarray, hiss: np.ndarray | None) -> np.ndarray:
             gain[k] = np.maximum(gain[k], gain[k - 1] * 0.85)
         # frames whose centre lies in the kept attack are not touched, and the change comes in over 0.1 s
         centre = (np.arange(len(gain)) * _HOP - _W + _W / 2) / RATE
-        come = np.clip((centre - NOISE_KEEP) / 0.1, 0, 1)[:, None]
+        come = np.clip((centre - NOISE_KEEP) / 0.03, 0, 1)[:, None]
         gain = 1 - come * (1 - gain)
         out[:, ch] = _joined(spec * gain, len(clip))
     out[:keep] = clip[:keep]
@@ -884,6 +892,16 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
         wrong = sum(o * 12 != whole[k] for k, o in off)
         said = ", ".join(f"{folder.rsplit('/', 1)[-1]} {w:+d}" for folder, w in sorted(whole.items()))
         print(f"    {name}: named {said} half tones off" + (f", {wrong} of {len(off)} heard otherwise" if wrong else ""))
+    if sound.pitch and sound.pitch != "drum":
+        odd = coloured(clips, pile, name)
+        if odd:
+            keep = [k for k in range(len(clips)) if k not in odd]
+            plan = [plan[k] for k in keep]
+            clips, pile = [clips[k] for k in keep], [x for k in keep for x in (pile[2 * k], pile[2 * k + 1])]
+            at = 0.0
+            for c, clip in zip(clips, pile[::2]):
+                c[0] = at
+                at = round((at + len(clip) / RATE + GAP) * RATE) / RATE
     data = np.concatenate(pile)
     OUT.mkdir(parents=True, exist_ok=True)
     channels = 2 if sound.stereo else 1
@@ -900,6 +918,118 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
 
 
 # ------------------------------------------------------------ across the keys
+
+# A pitched sound's notes were each recorded alone, and neighbouring
+# recordings can differ in colour as two mallets do: the owner heard
+# glockenspiel, kalimba, hand bells, marimbas and harpsichord change from
+# key to key ("every hit sounds different"), and `tools/sound_audit.py`
+# measured 8 to 27 dB between the harmonic bands of neighbouring keys played
+# from two recordings against 1 to 3 dB between two keys of one recording.
+# So each struck recording's balance of harmonic bands (the fundamental,
+# 2-3, 4-8, 9 and up, in its first 0.35 s) is brought to within `COLOUR_ROOM`
+# dB of the middle of its neighbours' (two recordings each side), by a gentle equaliser (straight
+# in log frequency between the bands' middles), at most `COLOUR_MOST` dB a
+# pass.  9 dB left 17 to 27 dB between some neighbours (a recording struck
+# where a partial has a node), so 15.
+COLOUR_BANDS = [(0.7, 1.4), (1.4, 3.5), (3.5, 8.5), (8.5, 1e9)]
+COLOUR_ROOM = 1.5
+COLOUR_MOST = 15.0
+COLOUR_ODD = 8.0
+
+
+def colour_of(clip: np.ndarray, pitch: float) -> np.ndarray:
+    """dB of each harmonic band of the whole, over the first 0.35 s (nan where
+    a band begins past 19 kHz)."""
+    seg = clip[:int(0.35 * RATE)].mean(axis=1)
+    spec = np.abs(np.fft.rfft(seg * np.hanning(len(seg)))) ** 2
+    f = np.fft.rfftfreq(len(seg), 1 / RATE)
+    f0 = hz(pitch)
+    e = np.array([spec[(f >= lo * f0) & (f < min(hi * f0, 20000))].sum() for lo, hi in COLOUR_BANDS]) + 1e-30
+    db = 10 * np.log10(e / e.sum())
+    # a band far under the strongest counts as 40 dB under it, so that a recording that has next to nothing
+    # there is still held against its neighbours that do (a vibraphone's 60 and 64: -5 and -43 dB)
+    db = np.maximum(db, db.max() - 40)
+    db[np.array([lo * f0 for lo, _ in COLOUR_BANDS]) > 19000] = np.nan
+    return db
+
+
+def equalised(clip: np.ndarray, pitch: float, by: np.ndarray) -> np.ndarray:
+    """`clip` with each harmonic band moved by `by` dB, straight in log
+    frequency between the bands' middles and flat past the outer ones."""
+    centres = np.log2([np.sqrt(lo * min(hi, 20)) * hz(pitch) for lo, hi in COLOUR_BANDS])
+    n = len(clip)
+    f = np.fft.rfftfreq(n, 1 / RATE)
+    gain = 10 ** (np.interp(np.log2(np.maximum(f, 1.0)), centres, by) / 20)
+    return np.stack([np.fft.irfft(np.fft.rfft(clip[:, ch]) * gain, n) for ch in range(clip.shape[1])], axis=1)
+
+
+def coloured(clips: list, pile: list, name: str = "") -> set[int]:
+    """Each layer's struck pitched recordings evened in colour across the
+    keys, in place (`pile` holds clip, gap, clip, gap ...); three times, as moving
+    one band moves the others' share of the whole.  Returns the clips still
+    more than `COLOUR_ODD` dB off their neighbours where the keys either side
+    are recorded within two half tones: those are better left out, a
+    neighbour stretched a half tone or two, than heard as another mallet (the
+    owner: "find out yourself if there are two samples in the same")."""
+    for _ in range(3):
+        _coloured(clips, pile, name)
+    odd = set()
+    for level in {c[2] for c in clips if not c[3]}:
+        at = sorted((k for k, c in enumerate(clips) if not c[3] and c[2] == level and c[4] is not None), key=lambda k: clips[k][4])
+        if len(at) < 5:
+            continue
+        off = _off(clips, pile, at)
+        for j in range(1, len(at) - 1):
+            if np.nanmax(np.abs(off[j])) > COLOUR_ODD and clips[at[j + 1]][4] - clips[at[j - 1]][4] <= 4.5 and j - 1 not in {at.index(o) for o in odd if o in at}:
+                odd.add(at[j])
+    if odd:
+        print(f"    {name}: {len(odd)} recordings left out, unlike their neighbours: {sorted(round(clips[k][4]) for k in odd)}")
+    return odd
+
+
+def _off(clips: list, pile: list, at: list[int]) -> np.ndarray:
+    """How far each recording's harmonic bands lie from the middle of its
+    neighbours' (two each side, in order of pitch), in dB."""
+    colours = np.array([colour_of(pile[2 * k], clips[k][4]) for k in at])
+    off = np.full_like(colours, np.nan)
+    for band in range(len(COLOUR_BANDS)):
+        seen = ~np.isnan(colours[:, band])
+        if seen.sum() < 3:
+            continue
+        y = colours[seen, band]
+        off[seen, band] = np.array([np.median(y[max(0, j - 2):j + 3]) for j in range(len(y))]) - y
+    return off
+
+
+def _coloured(clips: list, pile: list, name: str) -> None:
+    for level in {c[2] for c in clips if not c[3]}:
+        # in order of pitch: Iowa's files come A5, A6, A7, Ab5 ..., and their neighbours in the file are octaves apart
+        at = sorted((k for k, c in enumerate(clips) if not c[3] and c[2] == level and c[4] is not None), key=lambda k: clips[k][4])
+        if len(at) < 3:
+            continue
+        colours = np.array([colour_of(pile[2 * k], clips[k][4]) for k in at])
+        by = np.zeros_like(colours)
+        for band in range(len(COLOUR_BANDS)):
+            seen = ~np.isnan(colours[:, band])
+            if seen.sum() < 3:
+                continue
+            y = colours[seen, band]
+            # the middle of its neighbours (two each side), which one odd recording cannot pull
+            line = np.array([np.median(y[max(0, j - 2):j + 3]) for j in range(len(y))])
+            off = line - y
+            by[seen, band] = np.clip(np.sign(off) * np.maximum(np.abs(off) - COLOUR_ROOM, 0), -COLOUR_MOST, COLOUR_MOST)
+        moved = 0
+        for j, k in enumerate(at):
+            if np.abs(by[j]).max() > 0:
+                # as loud as it was (the colour changes, not the loudness: kept to the peak instead, the
+                # glockenspiel's top notes came out 8 dB quieter than the ones under them), and not past 0.95
+                was = first_loudness(pile[2 * k], False)
+                pile[2 * k] = equalised(pile[2 * k], clips[k][4], by[j])
+                pile[2 * k] *= min(10 ** ((was - first_loudness(pile[2 * k], False)) / 20), 0.95 / max(np.abs(pile[2 * k]).max(), 1e-9))
+                moved += 1
+        if moved:
+            print(f"    {name}: colour of {moved} of {len(at)} recordings evened (layer {level}), at most {np.abs(by).max():.1f} dB")
+
 
 
 def first_loudness(clip: np.ndarray, held: bool) -> float:
@@ -920,7 +1050,9 @@ def evened_across(pitches: list[float], loud: list[float], room: float | None = 
     if len(pitches) < 3:
         return [0.0] * len(pitches)
     x, y = np.array(pitches, dtype=float), np.array(loud, dtype=float)
-    line = np.polyval(np.polyfit(x, y, 2 if len(x) >= 6 else 1), x)
+    # a curve only where there are enough recordings to hold it: with six, a glockenspiel's top C bent it
+    # 6 dB under the C below (2026-12-21)
+    line = np.polyval(np.polyfit(x, y, 2 if len(x) >= 9 else 1), x)
     off = y - line
     return [float(v) for v in np.clip(off, -room, room) - off]
 

@@ -17,7 +17,7 @@ async function play(asked: Asked): Promise<{ left: string; right: string; rate: 
   Math.random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
   const c = new OfflineAudioContext(2, Math.round(seconds * rate), rate), live = new Live();
   // `plain`: every compressor left out, to see what it does
-  if (asked.plain) (c as unknown as { createDynamicsCompressor: () => AudioNode }).createDynamicsCompressor = () => c.createGain();
+  if (asked.plain) (c as unknown as { createDynamicsCompressor: () => AudioNode }).createDynamicsCompressor = () => Object.assign(c.createGain(), { threshold: { value: 0 }, knee: { value: 0 }, ratio: { value: 1 }, attack: { value: 0 }, release: { value: 0 } });
   live.wake(c);
   // `room`: the room turned to this (0: none), to hear what it adds
   if (asked.room !== undefined && asked.room !== null) live.setReverb(asked.room);
