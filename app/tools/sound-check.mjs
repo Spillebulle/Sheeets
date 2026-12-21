@@ -6,11 +6,11 @@
 // node tools/sound-check.mjs <out-dir> [rate=96000] [instruments,comma,separated] [ways: chord8,chord10,pedal,single,touch,ring,scale]
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const [out, rateArg, only, waysArg] = process.argv.slice(2);
-const rate = Number(rateArg ?? 96000), plain = process.env.PLAIN === "1", wheel = process.env.WHEEL, full = process.env.FULL === "1";
+const rate = Number(rateArg ?? 96000), plain = process.env.PLAIN === "1", wheel = process.env.WHEEL, full = process.env.FULL === "1", room = process.env.ROOM === undefined ? undefined : Number(process.env.ROOM);
 mkdirSync(out, { recursive: true });
 
 // C major spread over three octaves and more, as two hands and the pedal would hold it
@@ -29,12 +29,18 @@ const ways = {
     const power = curve === "soft" ? 0.6 : curve === "hard" ? 1.6 : 1, l = Math.max(1, Math.round(127 * (v / 127) ** power)), t = 0.1 + (i * 4 + j) * 3;
     return [[t, "down", 1, 60, l], [t + 1, "up", 1, 60, 0], ...[48, 55, 60, 64, 67, 72].flatMap((p, k) => [[t + 1.5, "down", 10 + k, p, l], [t + 2.5, "up", 10 + k, p, 0]])];
   })) },
+  // three keys struck together again and again, five a second, each let go 0.1 s after (the owner's "123, 123, 123"):
+  // whether its hiss piles up. `BASE` (sounding pitch of the lowest of the three, default 84)
+  repeat: { seconds: 5, events: Array.from({ length: 8 }, (_, n) => [0, 2, 4].flatMap((d, k) => [[0.1 + n * 0.2, "down", k, Number(process.env.BASE ?? 84) + d, 100], [0.2 + n * 0.2, "up", k, Number(process.env.BASE ?? 84) + d, 0]])).flat() },
+  // one key (`BASE`) at levels 20, 40, 64, 90, 110, 127, 1.5 s apart: does touch change only how loud
+  levels: { seconds: 9.5, events: [20, 40, 64, 90, 110, 127].flatMap((l, k) => [[0.1 + 1.5 * k, "down", 1, Number(process.env.BASE ?? 84), l], [0.6 + 1.5 * k, "up", 1, Number(process.env.BASE ?? 84), 0]]) },
   // up the keyboard a key at a time, loud, each held 0.8 s: thin and full decoding compared
   run: { seconds: 0, events: [] },
   // a struck bar held, let go and left to ring, the modulation wheel a third of the way up
   ring: { seconds: 4, events: [[0.05, "mod", 0, 0, 40], [0.1, "down", 1, 84, 100], [1.0, "up", 1, 84, 0]] },
   // the keyboard from bottom to top, one key at a time, as loud: the jumps in loudness from one to the next
   scale: { seconds: 0, events: [] },
+  audit: { seconds: 0, events: [] },
 };
 
 const instruments = (only ?? "piano,organ,violins,marimba").split(",");
@@ -75,7 +81,21 @@ for (const what of instruments) for (const [name, way] of Object.entries(ways).f
     for (const level of [40, 80, 115]) for (let p = 21; p <= 108; p++) { events.push([t, "down", p, p, level], [t + 0.3, "up", p, p, 0]); t += 0.4; }
     seconds = t + 1;
   }
-  const got = await page.evaluate((asked) => window.play(asked), { what, events, seconds, rate, plain, wheel, full });
+  if (name === "audit") {
+    // every key from a semitone under the lowest recording to one over the highest, struck at 90 and again 0.6 s
+    // later, and each recording's own key at 30, 70 and 120: what `tools/sound_audit.py` compares, key to key
+    // and hit to hit.  The plan goes beside the sound as JSON.
+    const is = JSON.parse(readFileSync(join(process.cwd(), "src/lib/sounds.json"), "utf8")).sounds[what];
+    const pitches = (is?.clips ?? []).filter((c) => !c[3] && c[4] !== null).map((c) => Math.round(c[4]));
+    if (!pitches.length) { console.log(what, "audit: no struck pitched recordings, left out"); continue; }
+    events = []; const hits = []; let t = 0.1;
+    const strike = (p, level, kind) => { events.push([t, "down", 1, p, level], [t + 0.3, "up", 1, p, 0]); hits.push({ at: t, pitch: p, level, kind }); t += 0.6; };
+    for (let p = Math.min(...pitches) - 1; p <= Math.max(...pitches) + 1; p++) { strike(p, 90, "key"); strike(p, 90, "again"); }
+    for (const p of [...new Set(pitches)]) for (const level of [30, 70, 120]) strike(p, level, "touch");
+    seconds = t + 0.5;
+    writeFileSync(join(out, `${what}-audit.json`), JSON.stringify({ what, clips: pitches, hits }));
+  }
+  const got = await page.evaluate((asked) => window.play(asked), { what, events, seconds, rate, plain, wheel, full, room });
   writeFileSync(join(out, `${what}-${name}.wav`), wav(floats(got.left), floats(got.right), got.rate));
   console.log(what, name, `${seconds.toFixed(1)} s of sound made in ${(got.took / 1000).toFixed(2)} s`);
 }

@@ -8,7 +8,7 @@ import { Live, wheelOf, type Wheel } from "../src/lib/instrument";
 import { listed } from "../src/lib/samples";
 
 type Event = [at: number, kind: "down" | "up" | "pedal" | "mod", id: number, pitch: number, level: number];
-type Asked = { what: string; events: Event[]; seconds: number; rate: number; plain?: boolean; wheel?: Wheel; full?: boolean };
+type Asked = { what: string; events: Event[]; seconds: number; rate: number; plain?: boolean; wheel?: Wheel; full?: boolean; room?: number };
 
 async function play(asked: Asked): Promise<{ left: string; right: string; rate: number; took: number }> {
   const { what, events, seconds, rate } = asked;
@@ -19,6 +19,8 @@ async function play(asked: Asked): Promise<{ left: string; right: string; rate: 
   // `plain`: every compressor left out, to see what it does
   if (asked.plain) (c as unknown as { createDynamicsCompressor: () => AudioNode }).createDynamicsCompressor = () => c.createGain();
   live.wake(c);
+  // `room`: the room turned to this (0: none), to hear what it adds
+  if (asked.room !== undefined && asked.room !== null) live.setReverb(asked.room);
   // `full`: decoded at the context's rate, not the lower one a sound is kept at to save memory
   if (asked.full) delete (await listed()).sounds[what]?.thin;
   await live.load([what]);
