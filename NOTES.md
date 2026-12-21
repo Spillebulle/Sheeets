@@ -20307,3 +20307,47 @@ with the Instruments tab's full keys always, the sound following the part, a fre
   catalogue, the piece's sound), 40-65 ms after.
 - Not done: the computer's letters do not play in Play (Play's own keys turn pages); on the owner's tablet nothing
   has been measured yet.
+
+## The device's copy first, the server behind it (local-first, 2026-12-21)
+
+The owner: "When I load a piece, shouldn't it load from local storage? And just check, if it has connection that no
+changes has been done that it can download from the server?" and "going to next page in a piece sometimes shows just
+white". **Every figure here is from the PC. Nothing here has been measured on the tablet.**
+
+What was wrong: `Local.read` asked the server first and used its copy only after 4 s of silence; a page two or more
+turns away was in no store until it was drawn; the copy of the library held where pages begin and not the pages.
+
+- **Shown first, asked behind** (`lib/first.ts`, `deviceFirst`; `Api.get(path, "now")` for the check). By name, for
+  what opens a screen: the library, set lists, a piece with its version, index and settings, whether an account
+  exists. `Api.get` still asks the server, so a read after a write is fresh. The check is never answered from the copy.
+- **What keeps an old answer from being shown after a write** (`offline/local.ts`): a write the copy cannot do itself
+  marks the answers it may change doubtful *before* it goes (also on disk: the app may be closed before the answer),
+  and doubtful is asked for as before; the piece's row is told its new version from the answer; an answer that was on
+  its way while something was said is not kept, and the check is asked again. After an edit the library's list is
+  therefore network first once: writing every piece's row again after each batch would have been the cost.
+- **Another device's version** (`Editing.elsewhere`): moved to only where nothing was done here, an undo step neither.
+  An edit begun before the check came stays on its version, and its batch meets the 409 handling there was. Walked in
+  Edge with the check held 12 s: posted on the old version, 409, posted on the new, both devices' changes there.
+  A set list is sent whole, so a change made before the check waits for it (4 s at most) and is merged
+  (`setlists.merged`); a viewer setting the same (`prefsToSend`). Gone elsewhere: said in a pill, the copy stays.
+- **Pages ahead.** The open piece's others after 3 s without a press, 15 s once edits have made a version
+  (`Drawing.fill`); the library's after the whole look, one request at a time through `polite.ts`: two pages of every
+  piece first, set lists before the rest, for the way up the viewer was last on (`offline/ahead.ts`).
+- **Why the editor's page and not the server's `view` page.** The picture is the same (32 pages of 20 readings,
+  byte for byte), but `view` has no bars model, which the live drawing needs for Edit, for playback and for what
+  moved. So a page is `edit/preview` with no operations, put away as text without being read.
+- **Room** (32 pages, print s2100x3350): a page is 402 KB of JSON on average (most 760), 42 KB packed (most 89). The
+  store was 64 MB unpacked, about 150 pages. It is packed now, at most 256 MB, about 6,000 pages. 170 pieces at 4 to 6
+  pages (the pages per piece are assumed) are 700 to 1,000 pages, 30 to 45 MB. A page kept ahead never pushes one out
+  and goes first. Packed in a worker (4.0 ms a page), unpacked where it is read (1.1 ms).
+- **Which pages are still right.** The key has the version, whose file never changes, and the print. The index says
+  the drawing code (`by`, new) and the drawing (`drawn`): another `drawn` lets a version's pages go; `renewed` keeps
+  those whose `by` is the new code. The device's editor lays out from a kept index only where `by` is its own.
+- **Something to see for every press** (`lib/pressed.ts`): the control darkens on pointerdown, before its click's work.
+  `:active` waits for the browser to rule out a scroll. A page turned to that is not here says "Page N".
+- **Walked** (production build, Edge at 800x1280 told it is the app, server on this PC, eight invented pieces): the
+  32 pages were there within 23 s; then with the server *never answering*, from a reload: library 217 ms, set lists
+  164, one set list 165, a piece never opened 227, its turns 6 to 22 ms with no page missing.
+- Still waits for the network: the editor's code (`/desk/sheeets.zip`, up to 4 s where the network is slow) before
+  the first piece can be edited on the device; Check's list, choices and bars; a version's row after an edit; the
+  sound of a piece not played before; the older versions' list.

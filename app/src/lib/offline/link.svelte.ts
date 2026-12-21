@@ -2,10 +2,13 @@
 // what was said with no network is sent, and what the screens say about it.
 // In a browser none of this starts and every request goes straight out.
 import { Api } from "../api";
-import { api, route, server, session, shell, signOut, way } from "../client.svelte";
+import { api, desk, route, server, session, shell, signOut, way } from "../client.svelte";
 import { keepMarkingsIn, markingsKept, type Kept, type Seen } from "../markstore";
 import { forgetUnsent, sendUnsent, signOutWarning, unsentEdits } from "../piece/sender.svelte";
-import { loadPrefs } from "../prefstore";
+import { forgetPrefs, loadPrefs } from "../prefstore";
+import { Desk } from "../desk";
+import { keptOnce } from "../piece/kept";
+import { keepPages } from "./ahead";
 import { keepAll, lookAgain, type Shape } from "./keep";
 import { Local, type Refusal } from "./local";
 import { calm, type Calm } from "./polite";
@@ -35,14 +38,23 @@ export const link = $state({
 let local: Local | null = null, shelf: Shelf | null = null;
 /** The copy's own way to the server, past the count of what screens ask. */
 let copyApi: Api | null = null;
+/** And its way to ask for a drawn page by it: no editor is started. */
+let copyDesk: Desk | null = null;
 const marks = new Map<string, Kept>();          // drawn here and not sent, by piece
+
+/** The pages drawn and kept on this device (`piece/kept.ts`), in bytes. */
+let pagesSize = 0;
+async function forgetPages(): Promise<void> {
+  await keptOnce().then((store) => store.clear()).catch(() => {});
+  pagesSize = 0;
+}
 
 function tally(): void {
   if (!local) return;
   link.online = local.online;
   link.waiting = local.waiting + [...marks.values()].reduce((n, k) => n + k.pending.length, 0);
   link.refused = local.refused;
-  link.size = local.size;
+  link.size = local.size + pagesSize;
 }
 
 async function openMarks(from: Shelf): Promise<void> {
@@ -92,7 +104,9 @@ export async function startCopy(): Promise<void> {
     made.keeping = link.on;
     local = made;
     copyApi = new Api(() => server.base, () => session.token, (why) => signOut(why), (input, init) => made.fetch(input, init));
+    copyDesk = new Desk(copyApi, () => null);
     way.fetch = (input, init) => screens(made, input, init);
+    way.kept = (path) => made.atHand(path);
     way.forget = forget;
     way.entered = () => soon(5000);      // the first look is not at a quarter past
     link.here = true;
@@ -119,6 +133,9 @@ export async function startCopy(): Promise<void> {
   for (const kind of ["pointerdown", "keydown", "wheel"]) addEventListener(kind, () => { busyAt = Date.now(); }, { capture: true, passive: true });
   addEventListener("hashchange", () => { busyAt = Date.now(); });
   soon(FIRST_LOOK);
+  // The drawn pages' store opened now, not by the first piece: with the whole
+  // library in it its list of names is a few thousand rows.
+  setTimeout(() => { void keptOnce().then((store) => store.size()).then((n) => { pagesSize = n; tally(); }).catch(() => {}); }, 1500);
 }
 
 // ------------------------------------------------- what the owner is doing
@@ -161,12 +178,18 @@ export function shapeSeen(size: Shape): void {
   if (!shell || !(size.width > 0 && size.height > 0)) return;
   const all = shapesSeen(), lie = size.width > size.height ? "lying" : "upright";
   const was = all[lie];
-  if (was && was.width === size.width && was.height === size.height) return;
-  try { localStorage.setItem(SHAPES, JSON.stringify({ ...all, [lie]: { width: size.width, height: size.height } })); } catch { /* guessed again */ }
+  if (was && was.width === size.width && was.height === size.height && (all.last ?? "upright") === lie) return;
+  try { localStorage.setItem(SHAPES, JSON.stringify({ ...all, last: lie, [lie]: { width: size.width, height: size.height } })); } catch { /* guessed again */ }
   soon(60_000);
 }
 
-function shapesSeen(): { upright?: Shape; lying?: Shape } {
+/** The screen the viewer was last on: its pages are the ones kept ahead. */
+function lastShape(): Shape {
+  const [upright, lying] = shapes();
+  return shapesSeen().last === "lying" ? lying : upright;
+}
+
+function shapesSeen(): { upright?: Shape; lying?: Shape; last?: "upright" | "lying" } {
   try { return JSON.parse(localStorage.getItem(SHAPES) ?? "{}") ?? {}; } catch { return {}; }
 }
 
@@ -178,7 +201,7 @@ function shapes(): Shape[] {
 
 // --------------------------------------------------------- bringing it here
 
-let timer: ReturnType<typeof setTimeout> | undefined, due = Infinity, again = false;
+let timer: ReturnType<typeof setTimeout> | undefined, due = Infinity, again = false, looking = false;
 
 /** Look at the library, not later than this from now. */
 export function soon(ms: number): void {
@@ -192,9 +215,10 @@ export function soon(ms: number): void {
 
 async function look(): Promise<void> {
   if (!local || !link.on || !session.token || !server.base) return;
-  if (link.busy) { again = true; return; }
+  if (looking) { again = true; return; }
   if (!local.online && !(await local.check())) return;
   const here = local, token = session.token;
+  looking = true;
   link.busy = true; link.trouble = ""; link.done = 0; link.total = 0;
   try {
     await here.flush();
@@ -208,14 +232,28 @@ async function look(): Promise<void> {
     else if (link.on) link.trouble = "Some of it could not be fetched. It is tried again later.";
     await here.setFact("checked", link.checked);
     await here.setFact("pieces", link.pieces);
+    link.busy = false;
+    tally();
+    if (whole && !stop()) await fetchPages(here, () => stop() || again);
   } catch (error) {
     if (local.online) link.trouble = (error as Error).message;
   } finally {
     link.busy = false;
+    looking = false;
     eager = false;
     tally();
     if (again) { again = false; soon(5000); }
   }
+}
+
+/** Everything needed to open the pieces is here; now their pages, for as long
+ *  as it takes.  It stops for the next look, and goes on after it. */
+async function fetchPages(here: Local, stop: () => boolean): Promise<void> {
+  try {
+    const store = await keptOnce(), prefs = await loadPrefs(copyApi ?? api);
+    await keepPages(copyDesk ?? desk, here, store, prefs, lastShape(), stop, () => calm(signals, stop));
+    pagesSize = await store.size();
+  } catch (error) { console.warn("The pages kept ahead stopped here, and go on at the next look:", error); }
 }
 
 /** Asked for in Settings. */
@@ -229,6 +267,7 @@ export async function setKeeping(on: boolean): Promise<void> {
   if (on) { lookNow(); return; }
   await lookAgain(local);
   await local.clear(false);
+  await forgetPages();
   link.checked = 0; link.pieces = 0;
 }
 
@@ -239,7 +278,9 @@ async function forget(): Promise<void> {
   await lookAgain(local);
   marks.clear();
   forgetUnsent();
+  forgetPrefs();
   await local?.clear(true);
+  await forgetPages();
   link.checked = 0; link.pieces = 0;
   tally();
 }

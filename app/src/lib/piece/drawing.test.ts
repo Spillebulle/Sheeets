@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Op, Preview } from "../editor";
 import { off } from "../measure.svelte";
@@ -340,5 +341,49 @@ describe("what an edit leaves drawn (fix round 1)", () => {
     d.edited(pageOf(20), { local: true });
     expect(d.shown.size).toBe(16);
     expect(d.shown.has(20) && d.shown.has(1) && d.shown.has(2)).toBe(true);
+  });
+});
+
+describe("the open piece's other pages kept before a turn can reach them", () => {
+  const filling = (kept: KeptStore, how: { version?: string; fails?: number } = {}) => {
+    const ahead: string[] = [];
+    const server = { ...desk, post: desk.post, ahead: async (version: string, _view: unknown, page: number) => {
+      ahead.push(`${version}/${page}`);
+      if (how.fails) throw Object.assign(new Error("no"), { status: how.fails });
+      return JSON.stringify(pageOf(page));
+    } };
+    const d = new Drawing({ desk: server as unknown as DeskLike, kept, version: how.version ?? "v1", unsent: () => unsent, view: {}, fills: true, fillQuiet: 0 });
+    made.push(d);
+    return { d, ahead };
+  };
+  const until = async (yes: () => boolean) => { for (let k = 0; k < 400 && !yes(); k++) await new Promise((r) => setTimeout(r, 5)); };
+
+  it("keeps them all, the nearest first, and a turn to one asks nobody", async () => {
+    const kept = memoryStore(), { d, ahead } = filling(kept);
+    d.keepReady([4, 5, 3]);
+    await until(() => ahead.length >= 27);
+    expect(ahead.slice(0, 3)).toEqual(["v1/6", "v1/7", "v1/8"]);
+    await until(() => Array.from({ length: 30 }, (_, k) => k + 1).every((p) => kept.has(pageKey("v1", "", p)) || kept.has(pageKey("v1", "page", p))));
+    const before = desk.posts.length;
+    expect((await d.want(20)).page).toBe(20);
+    expect(desk.posts.length).toBe(before);
+    expect(new Set(ahead).size).toBe(ahead.length);
+  });
+  it("keeps none while edits are not sent: every press is another state", async () => {
+    unsent = [{ op: "move", part: "P1", measure: 1, notes: [0], steps: 1 }];
+    const { d, ahead } = filling(memoryStore());
+    d.keepReady([1]);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(ahead).toEqual([]);
+  });
+  it("stops when the piece is left, and does not go on asking a server that refuses", async () => {
+    const one = filling(memoryStore());
+    one.d.keepReady([1]); await settle(); one.d.close();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(one.ahead.length).toBeLessThanOrEqual(1);
+    const two = filling(memoryStore(), { version: "v2", fails: 500 });
+    two.d.keepReady([1]); await until(() => two.ahead.length > 0);
+    two.d.keepReady([1, 2]); await new Promise((r) => setTimeout(r, 60));
+    expect(two.ahead).toHaveLength(1);
   });
 });

@@ -546,6 +546,7 @@
     opened = true;
     untrack(() => { entries.open(measure, settled, entries.start).then((got) => { if (!gone) { at = leafOf(all, got.entry, got.page); placed = true; } }); });
   });
+  $effect(() => { entries.onprefs = (take) => { void remap(take); }; return () => { entries.onprefs = null; }; });
   let gone = false; $effect(() => () => { gone = true; });     // gone: what is answered late is nobody's
   // A piece of a set list is drawn once a turn can reach it (`Entries.reach`), not at open.
   $effect(() => { void pieces; const near = readyPages(list, all, screen, half).flatMap((r) => (r.kind === "page" ? [r.entry] : []));
@@ -1237,6 +1238,7 @@
     {/key}
   {/if}
   {#if zoom.z > 1 && tool === "none"}<button class="pill back" onclick={whole}>{Math.round(zoom.z * 100)}% · Whole page</button>{/if}
+  {#if entries.away}<button class="pill" onclick={() => (entries.away = "")} data-away>{entries.away}</button>{/if}
   {#if (trouble || told) && (chrome || tool !== "none")}<p class="pill quiet" role="status">{trouble || told}</p>{/if}
   </div>
 

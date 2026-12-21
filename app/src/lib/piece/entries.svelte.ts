@@ -14,22 +14,29 @@
 // each has comes from its index, as in 0.6.2; its drawing is made when a turn
 // can reach it (`reach`), one at a time, and only the piece played has the
 // device's editor.
+//
+// In the app it opens on what the device has kept (`first.ts`): the piece's
+// row, its version, the settings, the set list.  The server is asked behind
+// them, and what it says differently is taken in without leaving the page
+// (`pieceCame`).
 import type { Api } from "../api";
-import { desk } from "../client.svelte";
+import { desk, shell } from "../client.svelte";
 import { flat, type Op } from "../editor";
 import { Markings, markingsFor, marksSender } from "../markstore";
 import { shapeSeen } from "../offline/link.svelte";
 import type { PageIndex } from "../marks";
-import { ahead, indexPath, remembered } from "../pages";
-import { BUILT_IN, inForce, NOTHING, placeOf, printOf, viewOf, type AllPrefs, type Prefs } from "../prefs";
-import { loadPrefs } from "../prefstore";
+import { deviceFirst, type First } from "../first";
+import { PATIENCE } from "../offline/local";
+import { indexPath, remembered } from "../pages";
+import { BUILT_IN, inForce, levelOf, NOTHING, placeOf, printOf, viewOf, withLevel, withValues, type AllPrefs, type Overrides, type Prefs, type Scope } from "../prefs";
+import { keptPrefs, loadPrefs } from "../prefstore";
 import { step } from "../timing";
 import type { Setlist } from "../setlists";
 import type { Piece, Version } from "../types";
 import { loadBookmark } from "../viewer";
 import { readUnsent } from "./autosave.svelte";
 import { Drawing } from "./drawing.svelte";
-import { keptStore, renewed, type KeptStore } from "./kept";
+import { keptOnce, renewed } from "./kept";
 import { rowUntil } from "./rows";
 import { drawingToShare, drawingsOf, entriesOf } from "./shared";
 
@@ -42,10 +49,6 @@ export type Entry = {
 };
 type Size = { width: number; height: number };
 
-/** The drawings this device keeps, opened once for the whole visit. */
-let kept: Promise<KeptStore> | null = null;
-const keptOnce = () => (kept ??= keptStore());
-
 /** The edits made here and not sent yet, as autosave kept them on the
  *  device, on the version they were made on: Play shows them too. */
 export function keptEdits(pieceId: string): { on: string; ops: Op[] } | null {
@@ -53,6 +56,9 @@ export function keptEdits(pieceId: string): { on: string; ops: Op[] } | null {
 }
 
 const NOT_SENT = "This piece is on this device only. It can be opened when it has been sent to the server.";
+export const PIECE_GONE = "This piece has been deleted on another device. What is shown is the copy on this one.";
+export const LIST_GONE = "This set list has been deleted on another device. What is shown is the copy on this one.";
+export const LIST_CHANGED = "This set list was changed on another device. Open it again to play it as it is now.";
 const NOT_READ = "This piece has not been read yet and has no original to show.";
 
 export class Entries {
@@ -67,6 +73,8 @@ export class Entries {
   loading = $state(true);
   fatal = $state("");
   notice = $state("");
+  /** What the server said, asked behind the copy, that the stand does not show: the piece gone, the set list another. */
+  away = $state("");
   /** What is in force for each piece being played.  Worked out when asked,
    *  not a `$derived`: a load still running after the screen has gone reads
    *  it, and a derived of a screen that has gone is inert (Task 9, 14 Svelte
@@ -79,12 +87,29 @@ export class Entries {
   private made: Promise<unknown> = Promise.resolve();   // drawings are made one after another
   private playing = -1;                             // the entry played: it has the device's editor
   private closed = false;
+  private isOpen: () => void = () => {};
+  private opened = new Promise<void>((done) => { this.isOpen = done; });    // the first page is on the stand
   /** The piece itself, as soon as it is here: Edit and Check do not wait for Play's open. */
   row = $state.raw<Piece | null>(null);
   /** What is drawn of a piece besides its version: the edits not sent yet,
    *  on the version they follow.  The screen puts its edit session's in
    *  place of what was kept on the device once it has one. */
   editsOf: (pieceId: string) => { on: string; ops: Op[] } | null = keptEdits;
+
+  /** The piece's current version is another than the one shown, saved on
+   *  another device.  Its edits' keeper decides (`Editing.elsewhere`); a
+   *  screen with none simply goes over to it. */
+  elsewhere: (pieceId: string, versionId: string) => void = (pieceId, versionId) => {
+    const i = this.list.findIndex((e) => e.pieceId === pieceId);
+    if (i >= 0) void this.versionMade(i, versionId);
+  };
+  /** The settings to open in before the server is asked: the app's. */
+  prefsHere: () => AllPrefs | null = () => (shell ? keptPrefs() : null);
+  /** Other settings came: the stand keeps the player on the same music while they are taken in. */
+  onprefs: ((take: () => void) => void) | null = null;
+  /** What was asked for the opening and answered a moment ago, or not yet:
+   *  the screen asks for its piece before the stand does. */
+  private asks = new Map<string, Promise<First<unknown>>>();
 
   /** The set list's entry to open on. */
   readonly start: number;
@@ -101,16 +126,81 @@ export class Entries {
     this.older = !!ids.versionId && !ids.setlistId;
     if (this.older) this.editsOf = () => null;
     if (ids.pieceId) {
-      ahead<Piece>(api, `/api/pieces/${ids.pieceId}`).then((p) => {
+      this.opening<Piece>(`/api/pieces/${ids.pieceId}`).then(({ value: p }) => {
         this.row = p;
         // (an older version is not the current one: its row is asked for in `load`)
-        if (p.current_version_id && !this.older) ahead(api, `/api/versions/${p.current_version_id}`).catch(() => {});
+        if (p.current_version_id && !this.older) this.opening(`/api/versions/${p.current_version_id}`).catch(() => {});
       }, () => {});
     }
   }
 
   get setlistId(): string { return this.ids.setlistId ?? ""; }
   get pieceId(): string { return this.ids.pieceId ?? ""; }
+
+  /** Something the opening needs: from the device where it is there. */
+  private opening<T>(path: string): Promise<First<T>> {
+    const had = this.asks.get(path) as Promise<First<T>> | undefined;
+    if (had) return had;
+    const asked = deviceFirst<T>(this.api, path, () => remembered<T>(this.api, path));
+    this.asks.set(path, asked);
+    const done = () => setTimeout(() => { if (this.asks.get(path) === asked) this.asks.delete(path); }, 2000);
+    asked.then(done, done);
+    return asked;
+  }
+
+  /** The server's row of a piece shown from the copy, where it is another. */
+  private pieceCame(now: Piece): void {
+    if (this.closed) return;
+    const shown = this.list.find((e) => e.pieceId === now.id);
+    const keep = (was: string | null) => ({ ...now, current_version_id: was ?? now.current_version_id });
+    if (this.row?.id === now.id) this.row = keep(this.row.current_version_id);
+    if (!shown) return;
+    this.list = this.list.map((e) => (e.pieceId !== now.id ? e
+      : { ...e, title: this.setlistId ? e.title : now.title, scanPages: now.scan_pages ?? 0, piece: e.versionId ? keep(e.versionId) : e.piece }));
+    if (this.older || !now.current_version_id) return;
+    if (!shown.versionId) void this.refreshUnread();
+    else if (now.current_version_id !== shown.versionId) this.elsewhere(now.id, now.current_version_id);
+  }
+
+  /** How many pages the entries of a piece with no drawing have now. */
+  recount(pieceId: string): void {
+    for (const e of this.list) {
+      if (e.pieceId !== pieceId || e.drawing || !e.versionId) continue;
+      const key = e.key, versionId = e.versionId;
+      this.countOf(e, versionId).then((counted) => this.counted(key, versionId, counted), () => {});
+    }
+  }
+  private counted(key: string, versionId: string, counted: number): void {
+    const k = this.indexOf(key);
+    if (k >= 0 && !this.list[k].drawing && this.list[k].versionId === versionId && this.list[k].counted !== counted) this.patch(k, { counted });
+  }
+
+  // The settings from the server, while they are asked for behind the copy's,
+  // and what was changed here meanwhile: a level is sent whole, so one worked
+  // out from the copy would undo what another device set in it.
+  private prefsAsked: Promise<AllPrefs | null> | null = null;
+  private pressed: { scope: Scope; values: Overrides }[] = [];
+
+  private prefsCame(now: AllPrefs | null): AllPrefs | null {
+    this.prefsAsked = null;
+    const pressed = this.pressed.splice(0);
+    if (!now) return null;
+    let all = now;
+    for (const { scope, values } of pressed) all = withLevel(all, scope, withValues(levelOf(all, scope), values, scope.level));
+    if (this.closed || JSON.stringify(all) === JSON.stringify(this.prefsAll)) return all;
+    const take = () => { this.prefsAll = all; this.reprint(this.sheet, all); };
+    if (this.onprefs) this.onprefs(take); else take();
+    return all;
+  }
+
+  /** A setting changed here: every level as it is to be sent from, and the
+   *  level, once the server's are known (or have been waited for long enough). */
+  async prefsToSend(all: AllPrefs, scope: Scope, values: Overrides, set: Overrides): Promise<{ all: AllPrefs; set: Overrides }> {
+    if (!this.prefsAsked) return { all, set };
+    this.pressed.push({ scope, values });
+    const now = await Promise.race([this.prefsAsked, new Promise<null>((done) => setTimeout(() => done(null), PATIENCE))]);
+    return now ? { all: now, set: levelOf(now, scope) } : { all, set };
+  }
 
   /** How a piece is printed: its page size and what is left off it. */
   print(values: Prefs, size: Size = this.sheet): string {
@@ -132,12 +222,14 @@ export class Entries {
     // Edits kept from last time are drawn on the version they were made on
     // (a batch sent since is in it again), so the drawing is what was left.
     const on = this.editsOf(pieceId)?.on ?? versionId;
-    return new Drawing({ desk, kept: await keptOnce(), version: on, unsent: () => this.editsOf(pieceId)?.ops ?? [], view: viewOf(print), opens });
+    return new Drawing({ desk, kept: await keptOnce(), version: on, unsent: () => this.editsOf(pieceId)?.ops ?? [], view: viewOf(print), opens, fills: shell && !this.older });
   }
 
   /** How many pages a version has in an entry's print, from its index. */
   private async countOf(e: Entry, versionId: string): Promise<number> {
-    return (await remembered<PageIndex>(this.api, indexPath(versionId, this.prof(e)))).pages;
+    const { value, later } = await this.opening<PageIndex>(indexPath(versionId, this.prof(e)));
+    later.then((now) => { if (now) this.counted(e.key, versionId, now.pages); }, () => {});
+    return value.pages;
   }
 
   /** The pages a turn can reach are of these entries, `playing` the one shown:
@@ -147,11 +239,13 @@ export class Entries {
       const e = this.list[n];
       // (the piece played gets one on the original too: Edit opens on it)
       if (!e?.versionId || e.drawing || (e.surface !== "score" && n !== playing) || this.building.has(e.key) || this.closed) continue;
-      const key = e.key, versionId = e.versionId;
+      const key = e.key;
       this.building.add(key);
       this.made = this.made.then(async () => {
         const k = this.indexOf(key);
-        if (k < 0 || this.closed || this.list[k].drawing || this.list[k].versionId !== versionId) return;
+        // (the version it is of now: the server may have said another since the turn)
+        const versionId = this.list[k]?.versionId;
+        if (!versionId || this.closed || this.list[k].drawing) return;
         // The piece in the set list again: its drawing, which its edit session edits (`shared.ts`).
         const print = this.prof(this.list[k]);
         const shared = drawingToShare(this.list, this.list[k], versionId, print, (o) => this.printed.get(o));
@@ -160,6 +254,8 @@ export class Entries {
         const at = this.indexOf(key);
         if (this.closed || at < 0 || this.list[at].drawing) { drawing.close(); return; }
         this.patch(at, { drawing });
+        const now = this.list[at].versionId;
+        if (now && now !== versionId && !this.editsOf(e.pieceId)?.ops.length) void drawing.reload(now);
       }).catch(() => {}).finally(() => this.building.delete(key));
     }
     if (playing === this.playing) return;
@@ -189,7 +285,7 @@ export class Entries {
   private async load(i: number, opened: boolean): Promise<void> {
     const blank = this.list[i];
     try {
-      const piece = await remembered<Piece>(this.api, `/api/pieces/${blank.pieceId}`);
+      const { value: piece, later } = await this.opening<Piece>(`/api/pieces/${blank.pieceId}`);
       step("open: piece come");
       const versionId = (!this.setlistId && this.ids.versionId) || piece.current_version_id;
       // (an older version opens on its first page, its reading: the place kept is the current version's)
@@ -197,7 +293,7 @@ export class Entries {
       let drawing: Drawing | null = null, problem = "", counted = 0;
       // The page does not wait for what is marked on it (the doubts); it is
       // taken once the entry has its version, which it can arrive before.
-      const versionCome = versionId ? remembered<Version>(this.api, `/api/versions/${versionId}`) : null;
+      const versionCome = versionId ? this.opening<Version>(`/api/versions/${versionId}`) : null;
       versionCome?.catch(() => {});
       // A piece that opens on its original shows it without waiting for the
       // reading to be drawn: a 90-page part whose reading the server could
@@ -236,10 +332,13 @@ export class Entries {
         problem: !drawn && !scanPages ? (problem || (piece.unsent && NOT_SENT) || NOT_READ) : "",
       });
       if (!this.older) marks.sync(this.sender({ pieceId: piece.id, versionId }));
-      versionCome?.then((version) => {
+      versionCome?.then(({ value: version, later: newer }) => {
         const k = this.indexOf(blank.key);
         if (k >= 0 && this.list[k].versionId === versionId) this.patch(k, { version, doubts: this.doubtsOf(version) });
+        // (a doubt answered on another device)
+        newer.then((row) => { if (row && !this.closed) this.rowCame(piece.id, versionId!, row); }, () => {});
       }, () => {});
+      later.then((now) => { if (now) this.pieceCame(now); }, (e) => { if ((e as { status?: number }).status === 404) this.away = PIECE_GONE; });
     } catch (e) {
       this.patch(i, { problem: (e as Error).message });
     }
@@ -258,8 +357,10 @@ export class Entries {
       let wanted: { pieceId: string; title: string; note: string }[];
       // What does not hang on the screen's shape is asked for while that settles
       // (the piece and its version were asked for when the screen was made).
-      const prefsCome = loadPrefs(this.api);
+      const prefsCome = loadPrefs(this.api), here = this.prefsHere();
       prefsCome.catch(() => {});
+      // As this device last had them, and the server's once the piece is on the stand.
+      if (here) this.prefsAsked = prefsCome.catch(() => null).then((now) => this.opened.then(() => this.prefsCame(now)));
       keptOnce();
       // Pages kept from a drawing code that drew differently are let go, and
       // those on screen drawn again, once the device's editor says how it draws.
@@ -273,11 +374,15 @@ export class Entries {
       this.sheet = measure();
       shapeSeen(this.sheet);
       // The settings first: what a piece opens on and how it is printed are among them.
-      try { this.prefsAll = await prefsCome; step("open: settings come"); }
+      try { this.prefsAll = here ?? await prefsCome; step("open: settings come"); }
       catch (e) { this.notice = `The viewer's settings could not be fetched (${(e as Error).message}); the built-in ones are in use.`; }
       if (this.setlistId) {
-        const setlist = await remembered<Setlist>(this.api, `/api/setlists/${this.setlistId}`);
+        const { value: setlist, later } = await this.opening<Setlist>(`/api/setlists/${this.setlistId}`);
         this.setlist = setlist;
+        // What is being played stays as it is: pages are not moved under a player.
+        const order = (l: Setlist) => l.items.map((i) => i.piece_id).join();
+        later.then((now) => { if (now && order(now) !== order(setlist)) this.away = LIST_CHANGED; },
+          (e) => { if ((e as { status?: number }).status === 404) this.away = LIST_GONE; });
         wanted = setlist.items.map((item) => ({ pieceId: item.piece_id, title: item.title ?? "", note: item.note }));
         if (!wanted.length) { this.fatal = "This set list is empty."; return shown; }
       } else wanted = [{ pieceId: this.pieceId, title: "", note: "" }];
@@ -303,7 +408,7 @@ export class Entries {
       const pages = e ? (e.surface === "score" ? e.drawing?.pages || e.counted : e.scanPages) : 0;
       if (!this.setlistId && e?.problem && !pages) this.fatal = e.problem;
     } catch (e) { this.fatal = (e as Error).message; }
-    finally { this.loading = false; }
+    finally { this.loading = false; this.isOpen(); }
     return shown;
   }
 
@@ -327,10 +432,7 @@ export class Entries {
         // no drawing yet: only how many pages it has in the new print
         if (e.versionId) {
           const key = e.key, versionId = e.versionId;
-          this.countOf(e, versionId).then((counted) => {
-            const k = this.indexOf(key);
-            if (k >= 0 && !this.list[k].drawing && this.list[k].counted !== counted) this.patch(k, { counted });
-          }, () => {});
+          this.countOf(e, versionId).then((counted) => this.counted(key, versionId, counted), () => {});
         }
         continue;
       }

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api, leaveServer, replaceRoute, route, server, session, shell } from "./lib/client.svelte";
+  import { deviceFirst } from "./lib/first";
   import { pieceRoute, redirectOf } from "./lib/piece/route";
   import { applyTheme, loadTheme, paintBars } from "./lib/theme";
   import { watch } from "./lib/updater.svelte";
@@ -49,8 +50,14 @@
     setupNeeded = null;
     unreachable = "";
     const asked = server.base;
-    api.get<{ needed: boolean }>("/api/setup")
-      .then((r) => { if (asked === server.base) setupNeeded = r.needed; })
+    // (an account that was there is there: the first screen does not wait to hear it again)
+    deviceFirst<{ needed: boolean }>(api, "/api/setup")
+      .then(async (r) => {
+        const now = r.value.needed ? await r.later.catch(() => null) ?? r.value : r.value;
+        if (asked !== server.base) return;
+        setupNeeded = now.needed;
+        r.later.then((n) => { if (n && asked === server.base) setupNeeded = n.needed; }, () => {});
+      })
       .catch((e) => { if (asked === server.base) unreachable = e.message; });
   });
 </script>

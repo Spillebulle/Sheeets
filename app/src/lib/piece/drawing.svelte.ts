@@ -11,9 +11,14 @@
 // replaces its page and keeps every other page whose bars did not move; a
 // saved batch renames what is drawn instead of drawing it again; at most
 // sixteen drawings are held in memory.
+//
+// In the app the piece's other pages are kept on the device as well, before a
+// turn can reach them (`fill`): a page turned to that was in no store was
+// white for as long as the server took to draw it, 0.6-1 s on the tablet.
 import { printAddress, type Desk } from "../desk";
 import { parseId, type Op, type Preview } from "../editor";
 import { off } from "../measure.svelte";
+import { whenQuiet } from "../quiet";
 import { pageKey, stateKey, type KeptStore } from "./kept";
 
 /** Page drawings held in memory at most, over every drawing (the plan's
@@ -26,12 +31,20 @@ const live = new Set<{ shown: Map<number, Preview> }>();
 let clock = 0;
 
 /** What the drawing needs of `lib/desk.ts`'s `Desk`. */
-export type DeskLike = Pick<Desk, "open" | "ready" | "quick" | "post" | "saved">;
+export type DeskLike = Pick<Desk, "open" | "ready" | "quick" | "post" | "saved"> & Partial<Pick<Desk, "ahead">>;
+
+/** How long nothing has been pressed before another page of the open piece is
+ *  asked for, to be kept.  Longer once edits have made a version here: each
+ *  batch makes another, whose pages are other pages. */
+export const FILL_QUIET = 3000;
+export const FILL_QUIET_EDITING = 15_000;
 
 /** `opens`: lay the version out in the device's editor now.  Only the piece
  *  being played does: a neighbour in a set list is drawn by the server or
  *  from what was kept, until `focus`. */
-type Deps = { desk: DeskLike; kept: KeptStore; version: string; unsent: () => Op[]; view: Record<string, string>; opens?: boolean };
+type Deps = { desk: DeskLike; kept: KeptStore; version: string; unsent: () => Op[]; view: Record<string, string>; opens?: boolean;
+  /** Keep the piece's other pages on the device too: the app. */
+  fills?: boolean; fillQuiet?: number };
 type Asked = { page: number; kept: boolean };
 
 /** The bars of page `p` (from 1): first, and the first after it. */
@@ -66,6 +79,12 @@ export class Drawing {
   private stale = new Set<number>();            // held from an earlier state, until drawn again
   private stored = new Set<number>();           // held and in the kept store under this state
   private writes: Promise<void> = Promise.resolve();
+  private fills: boolean;
+  private filling = false;
+  private fillQuiet: number;
+  private refused = "";                         // a state the server would not draw ahead
+  private stopWaiting: () => void = () => {};
+  private over = false;
 
   constructor(deps: Deps) {
     this.desk = deps.desk;
@@ -77,6 +96,8 @@ export class Drawing {
     this.printed = this.print;
     this.state = stateKey(this.version, this.unsent());
     this.mine = deps.opens !== false;
+    this.fills = !!deps.fills;
+    this.fillQuiet = deps.fillQuiet ?? FILL_QUIET;
     live.add(this);
     this.open();
   }
@@ -99,6 +120,8 @@ export class Drawing {
   /** Done with: its pages let go, and no longer counted among the sixteen. */
   close(): void {
     live.delete(this);
+    this.over = true;
+    this.stopWaiting();
     this.ready = []; this.queue = []; this.order = []; this.used.clear();
     this.shown = new Map();
   }
@@ -128,6 +151,7 @@ export class Drawing {
   keepReady(pages: number[]): void {
     this.ready = [...pages];
     void this.enqueue(pages.map((page) => ({ page, kept: true })));
+    this.fillSoon();
   }
 
   pageOf(measure: number): number {
@@ -200,6 +224,7 @@ export class Drawing {
     const to = stateKey(newVersion, this.unsent());
     this.state = to;
     const print = this.print;
+    this.fillQuiet = Math.max(this.fillQuiet, FILL_QUIET_EDITING);
     const unstored = [...this.shown].filter(([p]) => !this.stored.has(p) && !this.stale.has(p));
     const all = [...this.shown.keys()];
     this.writes = this.writes.then(async () => {
@@ -209,6 +234,7 @@ export class Drawing {
         if (this.state === to && this.print === print) this.stored = new Set(all.filter((p) => this.shown.has(p)));
       } catch (error) { console.warn("The drawing was not kept for next time:", error); }
     });
+    this.fillSoon();
     return this.writes;
   }
 
@@ -263,6 +289,48 @@ export class Drawing {
 
   // ---------------------------------------------------------------- inside
 
+  /** The pages no turn can reach yet, one at a time and only while nothing is
+   *  being pressed: asked of the server, which has a saved version's pages
+   *  drawn, and put away without being read here.  Nothing of it is on the
+   *  way of a turn or a press. */
+  private fillSoon(): void {
+    if (!this.fills || this.filling || this.over || !this.desk.ahead || off["no-kept"]) return;
+    this.filling = true;
+    void this.fill().catch(() => {}).finally(() => { this.filling = false; });
+  }
+
+  private async fill(): Promise<void> {
+    for (;;) {
+      await new Promise<void>((done) => {
+        const stop = whenQuiet(done, Math.min(500, this.fillQuiet), this.fillQuiet);
+        this.stopWaiting = () => { stop(); done(); };
+      });
+      await this.pumping;
+      await this.writes;
+      const page = this.over ? null : this.unkept();
+      if (page === null) return;
+      const { version, state, print } = this;
+      let text: string;
+      try { text = await this.desk.ahead!(version, this.viewNow, page); }
+      catch (error) { if ((error as { status?: number }).status) this.refused = `${state}|${print}`; return; }     // (no connection: at a later turn)
+      if (this.over || this.state !== state || this.print !== print) continue;
+      await this.kept.putText(pageKey(state, print, page), text);
+    }
+  }
+
+  /** The nearest page not on the device: those after the one shown first. */
+  private unkept(): number | null {
+    // (with edits not sent, every press is another state; and another piece of a set list has the player)
+    if (!this.mine || this.state !== this.version || this.refused === `${this.state}|${this.print}`) return null;
+    const at = this.ready[0] ?? 1;
+    for (let k = 1; k < this.pages; k++) {
+      const page = at + k <= this.pages ? at + k : this.pages - k;
+      if (page < 1 || this.kept.has(pageKey(this.state, this.print, page))) continue;
+      return page;
+    }
+    return null;
+  }
+
   /** The bar a press was at: its selection's, else its last operation's
    *  (as `desk.Desk.preview` finds the page to show). */
   private editedBar(got: Preview): number | null {
@@ -310,7 +378,8 @@ export class Drawing {
     const work = (async () => {
       if (fromKept && !off["no-kept"]) {
         const got = await this.kept.get(key).catch(() => null);
-        if (got && !this.movedSince(page, got)) {
+        // (a page kept unread is what the server answered: the last one, where there were fewer)
+        if (got && (got.page ?? page) === page && !this.movedSince(page, got)) {
           if (current()) { this.hold(page, got, true); this.stored.add(page); }
           return got;
         }

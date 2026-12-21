@@ -1455,8 +1455,12 @@ def install(app: FastAPI, store: Store, require_device) -> None:
         ask_for(how)
         # `drawn` changes whenever the pictures would: the interface puts it in
         # their addresses, which are kept for good, and asks for this anew.
+        # `by` is the drawing code alone, as the editor on a device names its
+        # own (`boot.drawn_by`): a device lays out by an index it kept only
+        # where the two are the same.
         index = {**json.loads(kept(version_id, kind, 0)),
-                 "drawn": hashlib.sha256(kind.encode()).hexdigest()[:12]}
+                 "drawn": hashlib.sha256(kind.encode()).hexdigest()[:12],
+                 "by": f"{render.LAYOUT}.{VIEW}"}
         return Response(json.dumps(index), media_type="application/json",
                         headers={"Cache-Control": "private, no-cache"})
 

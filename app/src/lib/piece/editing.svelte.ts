@@ -52,6 +52,7 @@ export class Editing {
       const s = this.sessions.get(id);
       return s ? { on: s.target().version, ops: s.unsent() } : keptEdits(id);
     };
+    entries.elsewhere = (id, versionId) => this.elsewhere(id, versionId);
     // Edits kept from last time are sent at once, Edit or not.
     if (pieceId && readUnsent(localStorage, pieceId)) this.autosaveOf(pieceId, "");
     if (typeof window !== "undefined") {
@@ -122,6 +123,22 @@ export class Editing {
     const a = this.autosaveOf(pieceId, known);
     await this.flush(pieceId);
     return a.makeCurrent(versionId, known);
+  }
+
+  /** The piece was opened from this device's copy, and the server says another
+   *  version is its current one: it was saved on another device.  Where
+   *  nothing has been done here since it opened, everything moves onto that
+   *  version, as after a choice undone (`Autosave.setBack`).  Otherwise
+   *  nothing is moved: the edits stand on the version they were made on, and
+   *  their batch meets the other device's as any does, a 409, gone on top of
+   *  it where it can and asked about where not. */
+  private elsewhere(pieceId: string, versionId: string): void {
+    const shown = this.entries.list.find((e) => e.pieceId === pieceId)?.versionId;
+    if (!shown || shown === versionId || this.pending.has(pieceId)) return;
+    const s = this.sessions.get(pieceId);
+    if (s && !s.untouched) return;
+    const a = this.autosaveOf(pieceId, shown);
+    if (a.untouched && a.setBack(versionId)) this.entries.recount(pieceId);
   }
 
   /** Leaving the piece or the app: every press already made is written to the

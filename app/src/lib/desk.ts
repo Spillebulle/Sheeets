@@ -11,6 +11,7 @@
 // 10 ms); the other draws the page, which takes ten times as long.  With one
 // worker a press made while a page was being drawn waited for the drawing.
 import { ApiError, type Api } from "./api";
+import { way } from "./way";
 import { indexPath } from "./pages";
 
 type Work = "preview" | "sound" | "copy";
@@ -147,7 +148,9 @@ export class Desk {
           const done = (async () => {
             await before;
             if (this.wanted !== version) return;
-            const given = await this.api.get<Given>(`/api/versions/${version}/edit/desk`);
+            // A version's file never changes: the device's copy of it is it, and nothing is asked.
+            const path = `/api/versions/${version}/edit/desk`, kept = await way.kept(path).catch(() => null);
+            const given = kept ? await kept.json() as Given : await this.api.get<Given>(path);
             this.on = "";
             await this.both("put", version, given.music, given.title, JSON.stringify(given.spans));
             this.on = version;
@@ -165,7 +168,7 @@ export class Desk {
         let laying = this.laying.get(key);
         if (!laying) {
           laying = (async () => {
-            const index = await this.api.text(indexPath(version, printAddress(view)));
+            const index = await this.indexOf(indexPath(version, printAddress(view).replaceAll("%2C", ",")));
             if (this.on !== version) return;
             await this.ask("draw", "laid", how, index);
             if (this.on === version) this.laid.add(how);
@@ -175,6 +178,27 @@ export class Desk {
         await laying;
       }
     } catch (error) { console.warn("This version is edited on the server:", error); }
+  }
+
+  /** Where a version's pages begin: from the device's copy where it was laid
+   *  out by the code this editor draws with, which an index says (`by`; one
+   *  from an older server does not).  One kept from before a release that
+   *  draws differently does not fit it. */
+  // (the commas as they are: that is the address the copy keeps it under, `keep.ts`)
+  private async indexOf(path: string): Promise<string> {
+    const kept = await way.kept(path).catch(() => null);
+    if (kept) {
+      const text = await kept.text(), by = (JSON.parse(text) as { by?: string }).by;
+      if (by && by === await this.ask<string>("draw", "drawn_by").catch(() => null)) return text;
+    }
+    return this.api.text(path);
+  }
+
+  /** A page of a saved version as the server draws it, not read here: for
+   *  the pages kept before they are turned to.  The server's own page and not
+   *  this device's: its editor would be busy with it when a note is written. */
+  async ahead(version: string, view: Record<string, string>, page: number): Promise<string> {
+    return (await this.api.request("POST", `/api/versions/${version}/edit/preview`, { ops: [], view, page })).text();
   }
 
   /** How long an answer takes here and from the server, of the last few. */

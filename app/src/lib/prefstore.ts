@@ -49,20 +49,43 @@ async function flush(api: Pick<Api, "put">, keeper: Keeper): Promise<Record<stri
 /** Every level, from the server; or, with no network, as last seen here with
  *  what was changed here since laid over it. */
 export async function loadPrefs(api: Pick<Api, "get" | "put">, keeper: Keeper = browserKeeper): Promise<AllPrefs> {
-  await turn;                    // what was chosen a moment ago is on its way there
-  let all: AllPrefs;
-  const unsent = await flush(api, keeper).catch(() => read<Record<string, Overrides>>(keeper, UNSENT, {}));
+  let all: AllPrefs, unsent: Record<string, Overrides>;
   try {
-    all = tidy(await api.get("/api/viewer-settings"));
+    for (;;) {
+      await turn;                // what was chosen a moment ago is on its way there
+      const before = chosen;
+      unsent = await flush(api, keeper).catch(() => read<Record<string, Overrides>>(keeper, UNSENT, {}));
+      all = tidy(await api.get("/api/viewer-settings"));
+      // (chosen while this was on its way: the answer lacks it)
+      if (before === chosen) break;
+    }
     keeper.set(CACHE, JSON.stringify(all));
   } catch (error) {
     if (!offline(error)) throw error;
     all = tidy(read(keeper, CACHE, NOTHING));
+    unsent = read<Record<string, Overrides>>(keeper, UNSENT, {});
   }
   for (const [name, set] of Object.entries(unsent)) all = withLevel(all, scopeOf(name), clean(set));
   return all;
 }
 
+/** The settings as this device last had them, with what was changed here since
+ *  laid over them: what a piece opens in before the server has been asked.
+ *  Null where they were never here. */
+export function keptPrefs(keeper: Keeper = browserKeeper): AllPrefs | null {
+  if (keeper.get(CACHE) === null) return null;
+  let all = tidy(read(keeper, CACHE, NOTHING));
+  for (const [name, set] of Object.entries(read<Record<string, Overrides>>(keeper, UNSENT, {}))) all = withLevel(all, scopeOf(name), clean(set));
+  return all;
+}
+
+/** Somebody signed out: the next person's pieces do not open in these. */
+export function forgetPrefs(): void {
+  try { localStorage.removeItem(CACHE); } catch { /* storage blocked */ }
+}
+
+/** How many times a level has been set here. */
+let chosen = 0;
 /** One at a time, in the order they were chosen: a level is sent whole and the
  *  last one the server gets stands. */
 let turn: Promise<unknown> = Promise.resolve();
@@ -72,6 +95,7 @@ let turn: Promise<unknown> = Promise.resolve();
 export async function savePrefs(api: Pick<Api, "put">, all: AllPrefs, scope: Scope, set: Overrides,
   keeper: Keeper = browserKeeper): Promise<{ all: AllPrefs; sent: boolean }> {
   const next = withLevel(all, scope, set);
+  chosen++;
   keeper.set(CACHE, JSON.stringify(next));
   try {
     const sent = turn.then(() => api.put(pathOf(scope), set));

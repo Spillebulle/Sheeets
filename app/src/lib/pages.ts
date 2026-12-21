@@ -42,7 +42,7 @@ export function pictureNow(path: string): Picture | null {
  *  the last one's pictures alive; it is called with no piece on the screen. */
 export function forgetPages(): void {
   for (const p of ready.values()) URL.revokeObjectURL(p.image.src);
-  held.clear(); ready.clear(); answers.clear(); coming.clear();
+  held.clear(); ready.clear(); answers.clear();
 }
 
 async function load(api: Api, path: string): Promise<Picture> {
@@ -100,17 +100,6 @@ export function pictureCoarse(width: number, height: number, density: number, ce
 }
 
 const answers = new Map<string, unknown>();
-const coming = new Map<string, Promise<unknown>>();
-
-/** Ask for something now that `remembered` will be asked for in a moment, so
- *  that a piece is not opened one question after another. */
-export function ahead<T>(api: Api, path: string): Promise<T> {
-  const asked = api.get<T>(path, true);
-  coming.set(path, asked);
-  const done = () => setTimeout(() => { if (coming.get(path) === asked) coming.delete(path); }, 2000);
-  asked.then(done, done);
-  return asked;
-}
 
 /** A GET whose last good answer is kept: asked of the server every time, and
  *  answered from memory when the server cannot be reached.  For what a piece
@@ -118,9 +107,7 @@ export function ahead<T>(api: Api, path: string): Promise<T> {
  *  that going back into it with no network still works in this tab. */
 export async function remembered<T>(api: Api, path: string): Promise<T> {
   try {
-    const asked = coming.get(path) as Promise<T> | undefined;
-    coming.delete(path);
-    const answer = await (asked ?? api.get<T>(path, true));
+    const answer = await api.get<T>(path, true);
     answers.set(path, answer);
     return answer;
   } catch (error) {

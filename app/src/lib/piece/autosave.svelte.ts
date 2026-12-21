@@ -308,6 +308,12 @@ export class Autosave {
     return null;
   }
 
+  /** Nothing was done here on the version this began on: it can be moved to
+   *  another (`setBack`) and nothing is lost, an undo step neither. */
+  get untouched(): boolean {
+    return !this.changes && !this.takes.length && !this.asking && !this.history.done.length && !this.history.undone.length;
+  }
+
   /** On "online", and every RETRY_MS while unsent and not sent. */
   retry(): void {
     if (!this.asking && (this.changes || this.takes.length)) void this.flush();

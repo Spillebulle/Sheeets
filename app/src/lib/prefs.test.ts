@@ -3,7 +3,7 @@ import {
   allWords, BUILT_IN, CHOICES, clean, headPlaced, headRows, inForce, inheritAll, KEYS, levelOf, levelRows, ownWords, presetValues, printOf, resolve,
   rowAt, shadowOf, sourceOf, surroundOf, withLevel, withValue, withValues, type AllPrefs, type Key, type Scope,
 } from "./prefs";
-import { loadPrefs, savePrefs, type Keeper } from "./prefstore";
+import { keptPrefs, loadPrefs, savePrefs, type Keeper } from "./prefstore";
 
 const A4 = { ...BUILT_IN, profile: "page" as const };
 
@@ -315,6 +315,28 @@ describe("the settings kept on this device for when the server is away", () => {
     expect((await loadPrefs(up as never, k)).common).toEqual({ animation: "fade" });
     await loadPrefs(up as never, k);
     expect(sent).toEqual([["/api/viewer-settings/common", { animation: "fade" }]]);
+  });
+
+  it("are at hand before the server is asked, with what was changed here since", async () => {
+    const k = keeper();
+    expect(keptPrefs(k)).toBeNull();
+    await loadPrefs({ get: async () => ({ common: { paper: "warm" }, setlists: {}, pieces: {} }), put: gone } as never, k);
+    await savePrefs({ put: gone } as never, keptPrefs(k)!, { level: "piece", id: "p" }, { paper: "night" }, k);
+    expect(keptPrefs(k)).toEqual({ common: { paper: "warm" }, setlists: {}, pieces: { p: { paper: "night" } } });
+  });
+
+  it("chosen while the server's were on their way are not undone by them", async () => {
+    const k = keeper(), server = { common: { paper: "warm" } as Record<string, unknown>, setlists: {}, pieces: {} };
+    let go = () => {};
+    const slow = { hold: new Promise<void>((r) => { go = r; }) as Promise<void> | null };
+    const api = { get: async () => { const was = structuredClone(server); if (slow.hold) await slow.hold; return was; },
+      put: async (_: string, set: Record<string, unknown>) => { server.common = set; return {}; } };
+    const asked = loadPrefs(api as never, k);
+    await new Promise((r) => setTimeout(r, 0));
+    await savePrefs(api as never, { common: { paper: "warm" }, setlists: {}, pieces: {} }, { level: "common" }, { paper: "night" }, k);
+    slow.hold = null; go();
+    expect((await asked).common).toEqual({ paper: "night" });
+    expect(keptPrefs(k)?.common).toEqual({ paper: "night" });
   });
 
   it("give up a level the server refuses, and say so to the one who set it", async () => {

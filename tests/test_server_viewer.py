@@ -1155,6 +1155,17 @@ def test_the_index_says_when_the_same_pages_are_drawn_another_way(signed_in, wor
     assert len({first, renamed, index().json()["drawn"]}) == 3
 
 
+def test_the_index_names_the_drawing_code_as_the_devices_editor_does(read):
+    """A device lays a version out by the index it kept only where that was
+    made by the code its own editor draws with (`desk.ts`, `indexOf`)."""
+    from sheeets.server import render
+
+    client, _, version = read
+
+    index = client.get(f"/api/versions/{version}/view/page").json()
+    assert index["by"] == f"{render.LAYOUT}.{viewer.VIEW}"
+
+
 def test_a_file_that_states_its_title_is_not_given_the_pieces_name():
     stated = viewer.with_title(two_movements(), "scan")
     assert [c.findtext("credit-words") for c in stated.getroot().findall("credit")

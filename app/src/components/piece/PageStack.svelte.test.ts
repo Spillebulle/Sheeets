@@ -124,6 +124,11 @@ describe("the page stack", () => {
     expect(s.pages().map((el) => Number(el.dataset.page))).toEqual([4, 5, 6]);
   });
 
+  it("a page turned to whose music is not here yet says which page it is, not white alone", () => {
+    const s = stack({ drawing: { now: () => null, keepReady: () => {} } as unknown as Drawing });
+    expect(s.target.querySelector(".spot.seen .paper.waiting")?.textContent?.trim()).toBe("Page 5");
+  });
+
   it("changing to the desk and back mounts nothing and draws nothing", async () => {
     const s = stack({ desk: 5 });
     await afterTurn();                                      // the neighbours are built two frames on
