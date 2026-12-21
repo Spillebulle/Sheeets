@@ -19315,6 +19315,10 @@ on one server, `tools/remote/camp.py`):
 - **Owner's set** (8 parts, fridge) and **raster-scan** (56 pieces, fridge):
   every score figure and every rest doubt the same as the baseline (the
   wording "over or under it" aside).
+- **Drawn finding side and raster-clean** (pancake, against the baseline
+  read there): 55 of 57 pieces of each read (the 90-page piece still
+  reading, and the piece that always fails); every rest count and rest
+  doubt the same.
 - **Drawn**: every drawn bar's count on the finding side and the owner's
   set is as before (`ruled.lines_of` dumped with both versions).
 - **Rasters of the drawn finding side** (`raster-scan`): screened by
