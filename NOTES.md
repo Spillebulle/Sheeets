@@ -20278,3 +20278,32 @@ The worst pair after can be a decay one where colour was the worst before (celes
 xylophonehardrubber: 8-15 dB of decay between two neighbouring recordings): the equaliser does not touch decay. Left:
 kalimba (14.7 dB at 56-57, its tines are each their own), vibraphone and vibraphoneshut (17.1, 14.9: one recording
 much brighter in its highest band), marimbaloudstroke (16.4), and decay jumps. Never listened to.
+
+## Play's keys: playing along with the part on the stand (2026-12-21)
+
+The owner: "Can we add an instruments panel to the play page? Then you can play to the part you are looking at",
+with the Instruments tab's full keys always, the sound following the part, a free play where nothing moves, and
+"the option to have playback while I play or not".
+
+- **One way of playing live, two places.** Everything the Instruments tab did with keys, MIDI and the M32 (knobs,
+  buttons, encoder menus, screen, lights) moved into `app/src/lib/liveplay.svelte.ts`; the tab and
+  `PlayKeys.svelte` each make one. `hid/owner.ts` gives the keyboard to the last that attached: the other has no
+  MIDI or button listener at all (tested: one listener, the note to the owner only, back to the tab when the panel
+  goes). Play's panel attaches only while it is open, Play is shown and no pen is up.
+- **The sound at a bar is playback's own.** `following.ts` reads the `what` the server put on every note, stroke
+  and roll (`sounding.py`, "To Xylo." included): a bar's most common pitched sound, else its one drum, else the GM
+  kit for several; a bar of rests takes the next sound played (the one a change before it asks for), else the last.
+  Matched to the catalogue by key, stand-in, or longest prefix.
+- **Which bar.** With playback: the bar playing, else where it stopped or was tapped. Free play: the first bar of
+  the pages in view, and every other sound the part has on those pages one press away (a row of sounds); it resets
+  when the pages change. A sound picked from the list, or by the M32, stays until "Follow the part".
+- **Measured** (production build, Edge, 800x1280, 4x CPU, a 131-bar part over two pages): a turn with the keys
+  closed 9-28 ms, the same as before (nothing of the keys loads until opened; the only new code on the turn is two
+  deriveds that are null until then). The first build set the keys' height on the viewer as a custom property: a
+  turn that changed the panel's height restyled all ~4,000 elements of the pages (`UpdateLayoutTree` elementCount
+  4,121) and took 60-90 ms. Set on a `display: contents` wrapper of the pills and Listen only, and the row of sounds
+  kept with one sound so the height holds: 11-21 ms with a sound picked, 19-38 ms on a turn where the part's sound
+  changes (the keys drawn again a frame later). Opening the keys: 430-550 ms the first time (its chunk, the
+  catalogue, the piece's sound), 40-65 ms after.
+- Not done: the computer's letters do not play in Play (Play's own keys turn pages); on the owner's tablet nothing
+  has been measured yet.
