@@ -86,7 +86,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends tesseract-ocr lilypond \
             fontconfig fonts-dejavu-core libgl1 libglib2.0-0
-          pip install -e ".[dev,server]"
+          pip install -e ".[dev,server]" "verovio==6.4.1"  # the image's pin (docker/constraints.txt): newer wheels moved its glyph data
       - run: python -m pytest -q
 
   # The shell. ubuntu-22.04 rather than latest, matching the release.
@@ -112,7 +112,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
-            libayatana-appindicator3-dev librsvg2-dev patchelf
+            libayatana-appindicator3-dev librsvg2-dev patchelf libudev-dev
       - uses: actions/setup-node@v4
         with:
           node-version: 24

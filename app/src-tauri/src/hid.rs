@@ -43,7 +43,13 @@ pub struct Opened {
 
 /// Open the device and send every input report (report id first) down `reports`.
 #[tauri::command]
-pub async fn hid_open(state: tauri::State<'_, Hid>, vendor: u16, product: u16, usage_page: u16, reports: Channel<Vec<u8>>) -> Result<Opened, String> {
+pub async fn hid_open(
+    state: tauri::State<'_, Hid>,
+    vendor: u16,
+    product: u16,
+    usage_page: u16,
+    reports: Channel<Vec<u8>>,
+) -> Result<Opened, String> {
     if !ALLOWED.contains(&(vendor, product, usage_page)) {
         return Err("This device is not one Sheeets knows.".into());
     }
@@ -51,7 +57,9 @@ pub async fn hid_open(state: tauri::State<'_, Hid>, vendor: u16, product: u16, u
     let api = hidapi::HidApi::new().map_err(|e| e.to_string())?;
     let info = api
         .device_list()
-        .find(|d| d.vendor_id() == vendor && d.product_id() == product && d.usage_page() == usage_page)
+        .find(|d| {
+            d.vendor_id() == vendor && d.product_id() == product && d.usage_page() == usage_page
+        })
         .ok_or("The controller is not plugged in.")?;
     let name = info.product_string().unwrap_or("HID device").to_string();
     let device = info.open_device(&api).map_err(|e| e.to_string())?;
@@ -92,7 +100,13 @@ pub async fn hid_send(state: tauri::State<'_, Hid>, id: u8, data: Vec<u8>) -> Re
     if !SENDABLE.contains(&id) {
         return Err(format!("Report {id:#04x} is not one Sheeets sends."));
     }
-    let device = state.0.lock().map_err(|e| e.to_string())?.as_ref().map(|o| o.device.clone()).ok_or("No controller is open.")?;
+    let device = state
+        .0
+        .lock()
+        .map_err(|e| e.to_string())?
+        .as_ref()
+        .map(|o| o.device.clone())
+        .ok_or("No controller is open.")?;
     let mut bytes = Vec::with_capacity(data.len() + 1);
     bytes.push(id);
     bytes.extend(data);
