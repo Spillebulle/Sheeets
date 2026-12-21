@@ -1,10 +1,13 @@
 <script lang="ts">
   // Set lists: every list, and one list being put in order.
+  import { untrack } from "svelte";
   import { ArrowDown, ArrowLeft, ArrowUp, BookOpen, CopyPlus, GripVertical, Plus, Search, Settings2, Trash2, X } from "@lucide/svelte";
   import { api, go } from "../lib/client.svelte";
+  import { deviceFirst } from "../lib/first";
+  import { PATIENCE } from "../lib/offline/local";
   import { byline } from "../lib/details";
   import { arrange, listed } from "../lib/library";
-  import { bare, byName, dropIndex, entryFor, moved, summary, type Entry, type Setlist } from "../lib/setlists";
+  import { bare, byName, dropIndex, entryFor, merged, moved, summary, type Entry, type Setlist } from "../lib/setlists";
   import { full, relative } from "../lib/time";
   import type { Piece } from "../lib/types";
 
@@ -28,17 +31,68 @@
   // each entry's piece, for the same details the library shows under a title
   const byId = $derived(new Map(pieces.map((p) => [p.id, p])));
 
+  // A set list shown before the server has said what it is now: what it was
+  // then, and the server's (null where it is that, or could not be asked).  A
+  // change is sent as the whole list, so it waits for the answer and goes on
+  // top of it (`merged`).
+  type Check = { was: Setlist; now: Promise<Setlist | null>; settled: boolean };
+  let check: Check | null = null, edited = false;
+  let loading = 0, touched = 0;
+
+  // Shown as the device has it (the row pressed holds the whole list), the
+  // server's answer behind it (`first.ts`).
   async function load(id: string) {
-    error = ""; loaded = false; list = null; adding = false;
+    const mine = ++loading, here = () => mine === loading;
+    error = ""; loaded = false; adding = false; check = null; edited = false;
+    list = untrack(() => lists).find((l) => l.id === id) ?? null;
     try {
       if (id) {
-        list = await api.get<Setlist>(`/api/setlists/${id}`);
-        pieces = await api.get<Piece[]>("/api/pieces");
-      } else lists = await api.get<Setlist[]>("/api/setlists");
-    } catch (e) { error = (e as Error).message; }
-    loaded = true;
+        const path = `/api/setlists/${id}`;
+        if (list) behind(list, api.get<Setlist>(path, "now"), here);
+        else {
+          const got = await deviceFirst<Setlist>(api, path);
+          if (!here()) return;
+          list = got.value;
+          if (got.kept) behind(got.value, got.later, here);
+        }
+        loaded = true;
+        const all = await deviceFirst<Piece[]>(api, "/api/pieces");
+        if (!here()) return;
+        pieces = all.value;
+        all.later.then((now) => { if (now && here()) pieces = now; }, () => {});
+      } else {
+        const got = await deviceFirst<Setlist[]>(api, "/api/setlists");
+        if (!here()) return;
+        lists = got.value;
+        const at = touched;
+        got.later.then(async (now) => {
+          if (!now || !here()) return;
+          // (one made, copied or deleted here since it was asked)
+          const all = at === touched ? now : await api.get<Setlist[]>("/api/setlists");
+          if (here()) lists = all;
+        }).catch(() => {});
+      }
+    } catch (e) { if (here()) error = (e as Error).message; }
+    if (here()) loaded = true;
   }
-  $effect(() => { load(setlistId); return () => { clearTimeout(timer); if (dirty) save(); }; });
+  function behind(shown: Setlist, asked: Promise<Setlist | null>, here: () => boolean) {
+    const was = $state.snapshot(shown) as Setlist;
+    const now = asked.catch((e) => {
+      if ((e as { status?: number }).status === 404 && here()) {
+        list = null; dirty = false; clearTimeout(timer);
+        error = "This set list has been deleted on another device.";
+      }
+      return null;
+    });
+    const one: Check = { was, now, settled: false };
+    check = one;
+    void now.then((theirs) => {
+      one.settled = true;
+      if (!theirs || !here() || !list) return;
+      list = edited ? merged(was, $state.snapshot(list) as Setlist, theirs) : theirs;
+    });
+  }
+  $effect(() => { const id = setlistId; untrack(() => { void load(id); }); return () => { clearTimeout(timer); if (dirty) save(); }; });
 
   async function create() {
     const name = fresh.trim();
@@ -53,7 +107,7 @@
 
   async function duplicate(which: Setlist) {
     error = "";
-    try { lists = [await api.post<Setlist>(`/api/setlists/${which.id}/duplicate`), ...lists]; }
+    try { const made = await api.post<Setlist>(`/api/setlists/${which.id}/duplicate`); touched++; lists = [made, ...lists]; }
     catch (e) { error = (e as Error).message; }
   }
 
@@ -62,7 +116,8 @@
     error = "";
     try {
       await api.del(`/api/setlists/${which.id}`);
-      if (list) go("setlists"); else lists = lists.filter((l) => l.id !== which.id);
+      touched++;
+      if (list) go("setlists"); lists = lists.filter((l) => l.id !== which.id);
     } catch (e) { error = (e as Error).message; }
   }
 
@@ -71,14 +126,21 @@
   function changed(next: Partial<Setlist>) {
     if (!list) return;
     list = { ...list, ...next };
-    dirty = true; saved = "saving";
+    dirty = edited = true; saved = "saving";
     clearTimeout(timer);
     timer = setTimeout(save, 600);
   }
   async function save() {
     if (!list || !dirty) return;
-    const sending = list;
+    let sending = $state.snapshot(list) as Setlist;
+    const c = check;
     dirty = false;
+    if (c && !c.settled) {
+      // Not over what another device did to it: its answer first, or as long
+      // as a screen waits for one.  (Left meanwhile, it is sent all the same.)
+      const theirs = await Promise.race([c.now, new Promise<null>((r) => setTimeout(() => r(null), PATIENCE))]);
+      if (theirs) sending = merged(c.was, sending, theirs);
+    }
     try {
       await api.put(`/api/setlists/${sending.id}`, { name: sending.name.trim() || "Untitled", items: bare(sending.items) });
       if (!dirty) saved = "saved";

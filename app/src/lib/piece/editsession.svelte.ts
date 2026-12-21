@@ -101,9 +101,15 @@ export class EditSession {
 
   // ------------------------------------------------------------ the queue
 
+  /** Presses asked for and not done yet. */
+  private queued = 0;
+  /** Nothing was done in it, and nothing is being done. */
+  get untouched(): boolean { return !this.queued && !this.history.done.length && !this.history.undone.length; }
+
   /** Work done in the order it was asked for, so that typing faster than the page is drawn loses nothing. */
   queue(work: () => unknown): Promise<unknown> {
-    this.waiting = this.waiting.then(work).catch((e) => { this.error = (e as Error).message; });
+    this.queued++;
+    this.waiting = this.waiting.then(work).catch((e) => { this.error = (e as Error).message; }).finally(() => { this.queued--; });
     return this.waiting;
   }
 

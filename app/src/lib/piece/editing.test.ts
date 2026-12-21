@@ -97,3 +97,36 @@ describe("leaving with presses still queued", () => {
     expect(closed).toHaveBeenCalled();
   });
 });
+
+describe("opened from the device's copy, and the server has a newer version", () => {
+  const opened = () => {
+    const recount = vi.fn();
+    const entries = { list: [{ pieceId: "p1", versionId: "v0" }], batchSaved: vi.fn(), editsOf: null, versionMade: vi.fn(), indexOf: () => 0, recount, notice: "" } as unknown as Entries;
+    editing = new Editing(api as never, entries, "");
+    return { entries, recount };
+  };
+  it("where nothing was done here, the edits' keeper moves to it: the next edit is made on it", async () => {
+    const { entries } = opened();
+    entries.elsewhere("p1", "v7");
+    (editing as unknown as Inside).pressed("p1", hist(1));
+    await editing.flush("p1");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.posts.map((p) => p.path)).toEqual(["/api/versions/v7/edits"]);
+  });
+  it("an edit begun before the answer stays on the version it was made on, and goes the way of any other device's", async () => {
+    const { entries } = opened();
+    editing.autosaveOf("p1", "v0");
+    (editing as unknown as Inside).pressed("p1", hist(1));      // not yet handed on
+    entries.elsewhere("p1", "v7");
+    await editing.flush("p1");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.posts.map((p) => [p.path, p.body.ops?.length])).toEqual([["/api/versions/v0/edits", 1]]);     // the server answers 409 where another saved
+  });
+  it("an edit kept unsent from last time is not moved either", async () => {
+    const { entries } = opened();
+    const a = editing.autosaveOf("p1", "v0");
+    a.pressed(hist(2));
+    entries.elsewhere("p1", "v7");
+    expect(a.unsent?.base).toBe("v0");
+  });
+});

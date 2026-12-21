@@ -3,6 +3,9 @@ import { Api } from "./api";
 import { Desk } from "./desk";
 import { clearServer, inShell, loadServer, saveServer } from "./server";
 import { clearToken, loadToken, saveToken } from "./session";
+import { way } from "./way";
+
+export { way };
 
 /** True inside the desktop or Android app, where the server has an address
  *  of its own; in a browser the server is the one that served this page. */
@@ -14,14 +17,6 @@ export const session = $state({
   token: loadToken() as string | null,
   notice: "" as string,
 });
-
-/** How a request goes out.  In the app its own copy stands between
- *  (`offline/link.svelte.ts`), and is forgotten when somebody signs out. */
-export const way = {
-  fetch: (input: string, init?: RequestInit): Promise<Response> => fetch(input, init),
-  forget: async (): Promise<void> => {},
-  entered: (): void => {},
-};
 
 export const api = new Api(() => server.base, () => session.token, (why) => signOut(why), (input, init) => way.fetch(input, init));
 

@@ -19,7 +19,7 @@ function server(zip: () => Response) {
 /** A device that keeps nothing, and remembers its facts. */
 function nothingKept(): Local {
   const facts = new Map<string, unknown>();
-  return { has: () => false, paths: () => [], prune: async () => {},
+  return { has: () => false, trusts: () => false, paths: () => [], prune: async () => {},
     fact: async (name: string) => facts.get(name), setFact: async (name: string, v: unknown) => { facts.set(name, v); } } as unknown as Local;
 }
 
@@ -75,7 +75,7 @@ function big(n: number) {
     if (path.endsWith(".zip")) return new Response(new Uint8Array([0x50, 0x4b, 3, 4]));
     return new Response(JSON.stringify(answer(path)));
   });
-  const local = { has: (p: string) => kept.has(p), paths: () => [...kept], prune: async () => {},
+  const local = { has: (p: string) => kept.has(p), trusts: (p: string) => kept.has(p), paths: () => [...kept], prune: async () => {},
     fact: async (name: string) => facts.get(name), setFact: async (name: string, v: unknown) => { facts.set(name, structuredClone(v)); } } as unknown as Local;
   const run = () => keepAll(api, local, GUESSED, () => {}, () => false);
   return { api, local, went, kept, pieces, server, run, most: () => most };

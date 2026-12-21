@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Api, ApiError } from "./api";
 import { foretold } from "./drawn";
 import { Desk, printAddress, type Bench, type Lane } from "./desk";
+import { way } from "./way";
 
 const zip = new Uint8Array([0x50, 0x4b, 3, 4]);
 type Answers = Record<string, (...args: unknown[]) => unknown>;
@@ -207,4 +208,25 @@ it("moves a note at once by the steps it will move, and back if it cannot", () =
   back();
   expect(note.hasAttribute("transform")).toBe(false);
   expect(gone.style.opacity).toBe("");
+});
+
+describe("a version this device has a copy of", () => {
+  const plain = way.kept;
+  afterEach(() => { way.kept = plain; });
+  const copy = (by: string | undefined) => { way.kept = async (path) => (path.endsWith("/edit/desk") ? new Response(JSON.stringify({ music: "<x/>", title: "A", spans: [] }))
+    : path.includes("/view/") ? new Response(JSON.stringify({ pages: 1, starts: [0], by })) : null); };
+  it("is laid out from it, and the server is asked for neither", async () => {
+    copy("15.9");
+    const { desk, went } = made({ drawn_by: () => "15.9" });
+    await desk.open("v", {});
+    expect(went.filter((p) => p.startsWith("/api/"))).toEqual([]);
+  });
+  it("is laid out by the server's index where the copy's was drawn by other code, or does not say", async () => {
+    for (const by of ["14.9", undefined]) {
+      copy(by);
+      const { desk, went } = made({ drawn_by: () => "15.9" });
+      await desk.open("v", {});
+      expect(went.filter((p) => p.startsWith("/api/")).map((p) => p.includes("/view/"))).toEqual([true]);
+    }
+  });
 });

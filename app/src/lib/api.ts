@@ -35,10 +35,11 @@ export class Api {
   }
 
   /** `fresh` asks the server even where the browser holds an answer it was
-   *  once told to keep. */
-  async request(method: string, path: string, body?: unknown, fresh = false, extra?: HeadersInit): Promise<Response> {
+   *  once told to keep.  "now": the server's own answer and nothing else, for
+   *  a screen already showing the app's copy (`lib/first.ts`). */
+  async request(method: string, path: string, body?: unknown, fresh: boolean | "now" = false, extra?: HeadersInit): Promise<Response> {
     const init: RequestInit = { method, headers: this.headers(extra) };
-    if (fresh) init.cache = "no-cache";
+    if (fresh) init.cache = fresh === "now" ? "no-store" : "no-cache";
     if (body instanceof FormData || body instanceof Blob) init.body = body;
     else if (body !== undefined) {
       (init.headers as Headers).set("Content-Type", "application/json");
@@ -72,7 +73,7 @@ export class Api {
     return response.status === 204 ? (undefined as T) : response.json();
   }
 
-  async get<T>(path: string, fresh = false): Promise<T> { return this.json<T>(await this.request("GET", path, undefined, fresh)); }
+  async get<T>(path: string, fresh: boolean | "now" = false): Promise<T> { return this.json<T>(await this.request("GET", path, undefined, fresh)); }
   async post<T>(path: string, body?: unknown): Promise<T> { return this.json<T>(await this.request("POST", path, body)); }
   async put<T>(path: string, body?: unknown): Promise<T> { return this.json<T>(await this.request("PUT", path, body)); }
   async del(path: string): Promise<void> { await this.request("DELETE", path); }

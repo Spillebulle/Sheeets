@@ -12,13 +12,14 @@
   import PieceDetails from "../components/PieceDetails.svelte";
   import { byline, offeredTitle } from "../lib/details";
   import { bare, byName, entryFor, type Setlist } from "../lib/setlists";
-  import { api, session } from "../lib/client.svelte";
+  import { api, session, way } from "../lib/client.svelte";
   import { link } from "../lib/offline/link.svelte";
   import { canRescan, deleteQuestion, removePiece, rescan } from "../lib/pieces";
   import { HOW, duplicatePiece, whyNot } from "../lib/duplicate";
   import { accepts, arrange, doubtsLine, fileName, latestOf, latestPath, listed, loadOrder, loadPlace, rowsFor, saveOrder, savePlace, source, type Formats, type Order, type VersionPage, type VersionRow } from "../lib/library";
   import { describe } from "../lib/progress";
   import { takeEarly } from "../lib/early";
+  import { deviceFirst } from "../lib/first";
   import { full, relative } from "../lib/time";
   import { playPaper, printPiece } from "../lib/printpdf";
   import { loadPrefs } from "../lib/prefstore";
@@ -79,6 +80,20 @@
     return early ? early.then((answer) => answer ?? api.get<T>(path)) : api.get<T>(path);
   }
 
+  /** What the device has of the library, shown while the server is asked. */
+  async function here() {
+    const read = async <T,>(path: string) => { const r = await way.kept(path).catch(() => null); return r ? await r.json() as T : null; };
+    const [all, kinds, lists] = await Promise.all([loaded ? null : read<Piece[]>("/api/pieces"),
+      formats ? null : read<Formats>("/api/formats"), setlists.length ? null : read<Setlist[]>("/api/setlists")]);
+    // (the server was quicker)
+    if (all && !loaded) { pieces = listed(all); last = { token: session.token, pieces }; loaded = true; }
+    if (kinds) formats ??= kinds;
+    if (lists && !setlists.length) setlists = lists;
+  }
+
+  // Goes up when the list is changed by hand: an answer asked for before it is
+  // not shown over it, but asked for again.
+  let touched = 0;
   // The three asked together: one after another they took 540 ms on the tablet.
   async function load() {
     try {
@@ -86,14 +101,19 @@
       const kinds = untrack(() => formats) ? null : ask<Formats>("/api/formats");
       const lists = ask<Setlist[]>("/api/setlists");
       kinds?.catch(() => {}); lists.catch(() => {});
-      pieces = listed(await ask<Piece[]>("/api/pieces"));
+      for (let was = -1; was !== touched;) {
+        const again = was >= 0;
+        was = touched;
+        const all = listed(await (again ? api.get<Piece[]>("/api/pieces") : ask<Piece[]>("/api/pieces")));
+        if (was === touched) pieces = all;
+      }
       last = { token: session.token, pieces };
       loaded = true;
       if (kinds) formats ??= await kinds;
       setlists = await lists;
     } catch (e) { error = (e as Error).message; }
   }
-  $effect(() => { void link.sent; load(); });
+  $effect(() => { void link.sent; untrack(() => { void here(); }); load(); });
 
   // Kept as it changes (a few bytes; the screen may go before any teardown could read the scroll).
   let list: HTMLElement | undefined = $state();
@@ -129,7 +149,12 @@
   }
 
   async function loadVersions(id: string) {
-    try { latest = { ...latest, [id]: latestOf(await api.get<VersionPage | VersionRow[]>(latestPath(id))) }; }
+    const show = (got: VersionPage | VersionRow[]) => { latest = { ...latest, [id]: latestOf(got) }; };
+    try {
+      const got = await deviceFirst<VersionPage | VersionRow[]>(api, latestPath(id));
+      show(got.value);
+      got.later.then((now) => { if (now) show(now); }, () => {});
+    }
     catch (e) { error = (e as Error).message; }
   }
 
@@ -144,7 +169,7 @@
     error = "";
     try {
       const told = await api.put<Partial<Piece>>(`/api/pieces/${piece.id}`, { title: wanted });
-      pieces = pieces.map((p) => (p.id === piece.id ? { ...p, ...told } : p));
+      touched++; pieces = pieces.map((p) => (p.id === piece.id ? { ...p, ...told } : p));
       if (open === piece.id) await loadVersions(piece.id);
     } catch (e) { error = (e as Error).message; }
   }
@@ -154,13 +179,13 @@
     error = "";
     try {
       const told = await api.put<Partial<Piece>>(`/api/pieces/${piece.id}`, { keep_title: true });
-      pieces = pieces.map((p) => (p.id === piece.id ? { ...p, ...told } : p));
+      touched++; pieces = pieces.map((p) => (p.id === piece.id ? { ...p, ...told } : p));
     } catch (e) { error = (e as Error).message; }
   }
 
   async function saved(piece: Piece) {
     details = null;
-    pieces = pieces.map((p) => (p.id === piece.id ? piece : p));
+    touched++; pieces = pieces.map((p) => (p.id === piece.id ? piece : p));
     if (open === piece.id) await loadVersions(piece.id);
   }
 
@@ -169,7 +194,7 @@
     error = "";
     try {
       await removePiece(api, piece.id);
-      pieces = pieces.filter((p) => p.id !== piece.id);
+      touched++; pieces = pieces.filter((p) => p.id !== piece.id);
     } catch (e) { error = (e as Error).message; }
   }
 
@@ -179,7 +204,7 @@
     try {
       const made = await duplicatePiece(api, piece);
       if (!made) return;
-      pieces = [made, ...pieces.filter((p) => p.id !== made.id)];
+      touched++; pieces = [made, ...pieces.filter((p) => p.id !== made.id)];
       note = `${made.title} was made. It is open below, and in no set list.`;
       open = made.id;
       limit = Math.max(limit, shown.findIndex((p) => p.id === made.id) + 1);
@@ -193,7 +218,7 @@
     error = ""; note = "";
     try {
       const job = await rescan(api, piece.id);
-      pieces = pieces.map((p) => (p.id === piece.id ? { ...p, job } : p));
+      touched++; pieces = pieces.map((p) => (p.id === piece.id ? { ...p, job } : p));
       note = `${piece.title} is in line to be read. Upload shows how far it is.`;
     } catch (e) { error = (e as Error).message; }
   }

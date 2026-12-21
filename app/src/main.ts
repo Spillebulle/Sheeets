@@ -6,6 +6,7 @@ import App from "./App.svelte";
 import { startCopy } from "./lib/offline/link.svelte";
 import { guardUnsent } from "./lib/outbox";
 import { askEarly } from "./lib/early";
+import { showPresses } from "./lib/pressed";
 import { startSender } from "./lib/piece/sender.svelte";
 
 document.getElementById("unstarted")?.remove();
@@ -15,6 +16,7 @@ document.getElementById("unstarted")?.remove();
 // for at 825 ms had come and been read (2026-12-11).
 document.fonts?.load?.('1em "Archivo"').catch(() => {});
 guardUnsent(window);
+showPresses();
 // The app has its copy of the library at hand before the first question.
 // Not mounted before it: in the app every request goes through the copy once
 // it is up (`way.fetch`), and one sent past it would miss what was said here

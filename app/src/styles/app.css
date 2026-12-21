@@ -48,6 +48,9 @@ h1 { font-size: var(--text-page); font-weight: 600; color: var(--text-strong); m
 :where(html:not(.tablet)) .btn.ghost:hover { color: var(--text-strong); }
 .btn.danger { background: var(--critical-bg); color: var(--critical); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
+/* Held down (`lib/pressed.ts`): drawn over whatever ground the control has,
+   and nothing but a repaint of it.  Not left to a transition. */
+.pressed { box-shadow: inset 0 0 0 999px color-mix(in srgb, currentColor 18%, transparent); transition: none; }
 /* On a touch screen a button and a field are a nav row tall, the least a
    finger aims at comfortably (house style 6.4, 7.9); the segmented control
    below grows the same way.  A component that sets its own height keeps it. */

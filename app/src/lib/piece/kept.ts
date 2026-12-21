@@ -4,22 +4,42 @@
 // state it was drawn from (the version and the edits not sent yet) and the
 // print it was drawn in (`printAddress`), and nothing else.
 //
-// IndexedDB, at most 64 MB (the plan's memory rule), the page read longest
-// ago let go first.  Where the device refuses IndexedDB (a private window,
-// storage switched off, the tests) the same store is kept in memory instead.
+// IndexedDB, packed (a page is 0.4 MB of text and about 40 KB packed), at most
+// 256 MB, the page read longest ago let go first.  Until 2026-12-21 it held
+// 64 MB unpacked, about 150 pages for a library of 170 pieces.  Pages are also
+// put here before anybody has opened them (`offline/ahead.ts`, and the open
+// piece's own by `Drawing`): those nobody has read go before any that were,
+// and never push one out.  Where the device refuses IndexedDB (a private
+// window, storage switched off, the tests) the same store is kept in memory
+// instead.
 import type { Op, Preview } from "../editor";
+import { canPack } from "../offline/shelf";
+import { packed, unpacked } from "./packing";
 
-export const KEPT_BYTES = 64 * 1024 * 1024;
+export const KEPT_BYTES = 256 * 1024 * 1024;
+
+/** `spare`: kept ahead for a piece nobody has open: only where there is room.
+ *  `by`: the drawing code that drew it (`renewed`), where it was said. */
+export type Putting = { spare?: boolean; by?: string };
 
 export interface KeptStore {
   get(key: string): Promise<Preview | null>;
+  /** Here, without reading it. */
+  has(key: string): boolean;
   put(key: string, page: Preview): Promise<void>;
+  /** A page as the server answered it, kept without being read.  False where
+   *  there was no room for a spare one. */
+  putText(key: string, text: string, how?: Putting): Promise<boolean>;
   /** Every page whose name begins `fromPrefix` named `toPrefix` instead. */
   rename(fromPrefix: string, toPrefix: string): Promise<void>;
-  /** About how many bytes are kept (the characters of the pages as JSON). */
+  /** Every page whose name begins so let go. */
+  forget(prefix: string): Promise<void>;
+  /** The spare pages nobody has read and `wanted` does not name let go. */
+  tidy(wanted: (key: string) => boolean): Promise<void>;
+  /** About how many bytes are kept. */
   size(): Promise<number>;
-  /** Every page let go. */
-  clear(): Promise<void>;
+  /** Every page let go, but those drawn by this code. */
+  clear(but?: string): Promise<void>;
 }
 
 export function pageKey(state: string, print: string, page: number): string {
@@ -42,87 +62,114 @@ export function stateKey(versionId: string, unsent: Op[]): string {
   return unsent.length ? `${versionId}+${fnv1a(JSON.stringify(unsent))}` : versionId;
 }
 
-type Meta = { bytes: number; read: number };
+type Meta = { bytes: number; read: number; spare?: true; by?: string };
+/** A page as it lies in the store. */
+export type Body = Preview | { packed: ArrayBuffer };
 
 /** Where the pages lie: the eviction and the renaming are the same whatever
  *  holds them, and are tested through the memory one and a shelf of the
  *  tests' own. */
 export interface Shelf {
   metas: Map<string, Meta>;            // all of them, read once when opened: small
-  page(key: string): Promise<Preview | null>;
-  write(key: string, page: Preview | null, meta: Meta): Promise<void>;   // a null page: only the meta
+  page(key: string): Promise<Body | null>;
+  write(key: string, page: Body | null, meta: Meta): Promise<void>;   // a null page: only the meta
   drop(keys: string[]): Promise<void>;
+  /** Packs a page's text, where pages lie packed. */
+  pack?(text: string): Promise<ArrayBuffer>;
 }
 
 export function storeOn(shelf: Shelf, limit: number): KeptStore {
-  let tick = Math.max(0, ...[...shelf.metas.values()].map((m) => m.read));
-  const total = () => [...shelf.metas.values()].reduce((sum, m) => sum + m.bytes, 0);
+  let tick = 0, sum = 0;
+  for (const m of shelf.metas.values()) { tick = Math.max(tick, m.read); sum += m.bytes; }
+  const add = (key: string, meta: Meta) => { sum += meta.bytes - (shelf.metas.get(key)?.bytes ?? 0); shelf.metas.set(key, meta); };
+  const take = (key: string) => { sum -= shelf.metas.get(key)?.bytes ?? 0; shelf.metas.delete(key); };
+  const letGo = async (keys: string[]) => { for (const k of keys) take(k); if (keys.length) await shelf.drop(keys); };
+
+  async function put(key: string, body: Body, bytes: number, { spare = false, by }: Putting): Promise<boolean> {
+    if (spare && sum + bytes - (shelf.metas.get(key)?.bytes ?? 0) > limit) return false;
+    const meta: Meta = { bytes, read: spare ? 0 : ++tick, ...(spare ? { spare: true as const } : {}), ...(by ? { by } : {}) };
+    add(key, meta);
+    const gone: string[] = [];
+    if (sum > limit) {
+      // (sorted only when something has to go: a library's worth of names)
+      let over = sum - limit;
+      for (const [k, m] of [...shelf.metas].sort((a, b) => a[1].read - b[1].read)) {
+        if (over <= 0) break;
+        gone.push(k); over -= m.bytes;
+      }
+    }
+    // Dropped first: a device out of room refuses the write, and a drop
+    // after it would never run, its keys already gone from `metas`.
+    await letGo(gone);
+    if (gone.includes(key)) return false;
+    try { await shelf.write(key, body, meta); } catch (error) {
+      if (shelf.metas.get(key) === meta) take(key);
+      throw error;
+    }
+    return true;
+  }
+
   return {
     async get(key) {
       const meta = shelf.metas.get(key);
       if (!meta) return null;
-      const page = await shelf.page(key);
-      if (!page) { shelf.metas.delete(key); return null; }
+      const body = await shelf.page(key);
+      if (!body) { if (shelf.metas.get(key) === meta) take(key); return null; }
+      const page = "packed" in body ? JSON.parse(await unpacked(body.packed)) as Preview : body;
       meta.read = ++tick;
-      shelf.write(key, null, meta).catch(() => {});
+      delete meta.spare;
+      if (shelf.metas.get(key) === meta) shelf.write(key, null, meta).catch(() => {});
       return page;
     },
+    has: (key) => shelf.metas.has(key),
     async put(key, page) {
-      const meta = { bytes: JSON.stringify(page).length, read: ++tick };
-      shelf.metas.set(key, meta);
-      let over = total() - limit;
-      const gone: string[] = [];
-      for (const [k, m] of [...shelf.metas].sort((a, b) => a[1].read - b[1].read)) {
-        if (over <= 0) break;
-        gone.push(k); over -= m.bytes; shelf.metas.delete(k);
-      }
-      // Dropped first: a device out of room refuses the write, and a drop
-      // after it would never run, its keys already gone from `metas`.
-      if (gone.length) await shelf.drop(gone);
-      if (gone.includes(key)) return;
-      try { await shelf.write(key, page, meta); } catch (error) {
-        if (shelf.metas.get(key) === meta) shelf.metas.delete(key);
-        throw error;
-      }
+      const text = JSON.stringify(page);
+      if (!shelf.pack) { await put(key, page, text.length, {}); return; }
+      const body = await shelf.pack(text);
+      await put(key, { packed: body }, body.byteLength, {});
+    },
+    async putText(key, text, how = {}) {
+      if (!shelf.pack) return put(key, JSON.parse(text) as Preview, text.length, how);
+      const body = await shelf.pack(text);
+      return put(key, { packed: body }, body.byteLength, how);
     },
     async rename(fromPrefix, toPrefix) {
       const moving = [...shelf.metas.keys()].filter((k) => k.startsWith(fromPrefix));
       for (const from of moving) {
-        const meta = shelf.metas.get(from)!, page = await shelf.page(from);
-        shelf.metas.delete(from);
-        await shelf.drop([from]);
+        const meta = shelf.metas.get(from), page = meta ? await shelf.page(from) : null;
+        if (!meta) continue;
+        await letGo([from]);
         if (!page) continue;
         const to = toPrefix + from.slice(fromPrefix.length);
-        shelf.metas.set(to, meta);
+        add(to, meta);
         await shelf.write(to, page, meta);
       }
     },
-    async size() { return total(); },
-    async clear() {
-      const all = [...shelf.metas.keys()];
-      shelf.metas.clear();
-      if (all.length) await shelf.drop(all);
-    },
+    forget: (prefix) => letGo([...shelf.metas.keys()].filter((k) => k.startsWith(prefix))),
+    tidy: (wanted) => letGo([...shelf.metas].filter(([k, m]) => m.spare && !wanted(k)).map(([k]) => k)),
+    async size() { return sum; },
+    clear: (but) => letGo([...shelf.metas].filter(([, m]) => !but || m.by !== but).map(([k]) => k)),
   };
 }
 
 const DRAWN_BY = "sheeets.drawn-by";
 
 /** The kept pages let go where the device's editor draws differently from the
- *  code that drew them (`drawnBy`: the server's `render.LAYOUT` and
+ *  code that drew them (all but those the server had already drawn that way
+ *  and said so; `drawnBy`: the server's `render.LAYOUT` and
  *  `viewer.VIEW`, which name its own kept pages too).  True where they were. */
 export async function renewed(store: KeptStore, drawnBy: string,
   memo: Pick<Storage, "getItem" | "setItem"> = localStorage): Promise<boolean> {
   let said: string | null = null;
   try { said = memo.getItem(DRAWN_BY); } catch { /* storage blocked: as never said */ }
   if (said === drawnBy) return false;
-  await store.clear();
+  await store.clear(drawnBy);
   try { memo.setItem(DRAWN_BY, drawnBy); } catch { /* asked again next time */ }
   return true;
 }
 
 export function memoryStore(limit = KEPT_BYTES): KeptStore {
-  const pages = new Map<string, Preview>();
+  const pages = new Map<string, Body>();
   return storeOn({
     metas: new Map(),
     async page(key) { return pages.get(key) ?? null; },
@@ -162,6 +209,7 @@ export async function keptStore(name = "sheeets-drawings", limit = KEPT_BYTES): 
         tx.objectStore("meta").put({ ...meta }, key);
         await finished(tx);
       },
+      ...(canPack ? { pack: packed } : {}),
       async drop(keys) {
         const tx = db.transaction(["pages", "meta"], "readwrite");
         for (const k of keys) { tx.objectStore("pages").delete(k); tx.objectStore("meta").delete(k); }
@@ -173,3 +221,8 @@ export async function keptStore(name = "sheeets-drawings", limit = KEPT_BYTES): 
     return memoryStore(limit);
   }
 }
+
+/** The one store of this device, opened once: two would each count and let go
+ *  of pages the other holds. */
+let once: Promise<KeptStore> | null = null;
+export const keptOnce = (): Promise<KeptStore> => (once ??= keptStore());

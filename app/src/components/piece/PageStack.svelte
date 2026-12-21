@@ -581,7 +581,8 @@
               <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["laid-out"] || sharpAt(r.leaf) || coarse(at) ? "dom" : "picture"}
                 {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} />
             {:else}
-              <div class="paper waiting {paper}" data-page={r.page} style:width={`${at.width}px`} style:height={`${at.height}px`}></div>
+              <!-- (says which page was turned to while its music is not here: never a bare white page) -->
+              <div class="paper waiting {paper}" data-page={r.page} style:width={`${at.width}px`} style:height={`${at.height}px`}>{#if at.visible}<span class="which">Page {r.page}</span>{/if}</div>
             {/if}
           {/if}
         </div>
@@ -668,6 +669,7 @@
   .stage.check.held:not(.desk) { overscroll-behavior: contain; }
   .stage.check :global(.marks) { display: none; }
   .paper.waiting { background: #FFFFFF; box-shadow: 0 1px 8px rgba(0, 0, 0, .35); }
+  .which { position: absolute; inset: 0; display: grid; place-items: center; font: 600 var(--text-page) var(--font-ui); color: #7A7A7A; }
   .paper.waiting.warm { background: #F4ECD8; }
   .paper.waiting.night { background: #0E0F12; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08); }
 </style>

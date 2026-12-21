@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bare, byName, dropIndex, entryFor, moved, summary, type Setlist } from "./setlists";
+import { bare, byName, dropIndex, entryFor, merged, moved, summary, type Setlist } from "./setlists";
 
 describe("a set list", () => {
   it("moves an entry up, down, and no further than its ends", () => {
@@ -38,5 +38,29 @@ describe("a set list", () => {
     const all = [list("Concert 10", 3), list("autumn", 1), list("Concert 2", 2)];
     expect(byName(all).map((l) => l.name)).toEqual(["autumn", "Concert 2", "Concert 10"]);
     expect(all[0].name).toBe("Concert 10");     // not reordered in place
+  });
+});
+
+describe("a set list changed here before the server had said what it is now", () => {
+  const of = (ids: string, name = "Friday", notes: Record<string, string> = {}): Setlist => ({ id: "s", name, created: 0, updated: 0, revision: 1,
+    items: [...ids].map((id) => ({ id, piece_id: `p-${id}`, note: notes[id] ?? "" })) });
+  const ids = (l: Setlist) => l.items.map((i) => i.id).join("");
+
+  it("keeps what both devices put in, and what neither took out", () => {
+    expect(ids(merged(of("abc"), of("abcx"), of("aybc")))).toBe("aybcx");
+    expect(ids(merged(of("abc"), of("ac"), of("ab")))).toBe("a");
+  });
+  it("takes the order of the device that changed it, this one's where both did", () => {
+    expect(ids(merged(of("abc"), of("cab"), of("abc")))).toBe("cab");
+    expect(ids(merged(of("abc"), of("abc"), of("bca")))).toBe("bca");
+    expect(ids(merged(of("abc"), of("cab"), of("bcay")))).toBe("cayb");
+  });
+  it("keeps a name and a note changed on either", () => {
+    const both = merged(of("ab"), of("ab", "Friday", { a: "mute" }), of("ab", "Saturday", { b: "sticks" }));
+    expect([both.name, both.items.map((i) => i.note)]).toEqual(["Saturday", ["mute", "sticks"]]);
+    expect(merged(of("ab"), of("ab", "Sunday"), of("ab", "Saturday")).name).toBe("Sunday");
+  });
+  it("is the server's where nothing was changed here", () => {
+    expect(merged(of("ab"), of("ab"), of("cb", "New"))).toEqual(of("cb", "New"));
   });
 });

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest";
-import { Entries, type Entry } from "./entries.svelte";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { way } from "../way";
+import { Entries, LIST_CHANGED, PIECE_GONE, type Entry } from "./entries.svelte";
 
 // A piece twice in a set list shares one drawing and one edit session
 // (`shared.ts`): a version made by either copy is both copies' version.
@@ -81,5 +82,107 @@ describe("a piece that opens on its original", () => {
       expect([entries.list[0].surface, entries.list[0].scanPages, entries.list[0].problem]).toEqual(["scan", 90, ""]);
       entries.close();
     } finally { localStorage.removeItem(BOOKMARK + "p1"); }
+  });
+});
+
+describe("a piece this device has a copy of", () => {
+  const plain = way.kept;
+  let entries: Entries | null = null;
+  afterEach(() => { way.kept = plain; entries?.close(); entries = null; localStorage.clear(); });
+  const row = (over: object = {}) => ({ id: "p1", title: "Invented March", created: 0, current_version_id: "v1", scan_pages: 0, uploads: [], versions: [], job: null, ...over });
+  const version = (id: string) => ({ id, piece_id: "p1", doubts: [] });
+  const pages = { 1: { pages: 2, page: 1, svg: "<svg/>", starts: [0, 10], origins: [], measures: 20 } };
+
+  /** A device with a copy of these, and a server that answers with `server`
+   *  (nothing there: it never answers). */
+  function device(kept: Record<string, unknown>, server: Record<string, unknown> = {}) {
+    const asked: string[] = [];
+    way.kept = async (path) => (path in kept ? new Response(JSON.stringify(kept[path])) : null);
+    const answer = (path: string) => {
+      asked.push(path);
+      if (!(path in server)) return new Promise<never>(() => {});
+      const got = server[path];
+      return got instanceof Error ? Promise.reject(got) : Promise.resolve(got);
+    };
+    const api = { get: answer, request: async (_: string, path: string) => new Response(JSON.stringify(await answer(path))),
+      put: () => Promise.resolve({}), post: async () => pages[1] } as never;
+    return { api, asked };
+  }
+  const open = (e: Entries) => Promise.race([e.open(() => ({ width: 800, height: 1280 }), async () => {}, 0),
+    new Promise((r) => setTimeout(() => r("still waiting"), 800))]);
+  const soon = () => new Promise((r) => setTimeout(r, 20));
+  const here = { "/api/pieces/p1": row(), "/api/versions/v1": version("v1") };
+  /** The drawing is the desk's, which these tests have none of: page 1 as given. */
+  async function drawn() {
+    const { Drawing } = await import("./drawing.svelte");
+    const spies = [vi.spyOn(Drawing.prototype, "want").mockImplementation(async function (this: { pages: number }) { this.pages = 2; return pages[1] as never; }), vi.spyOn(Drawing.prototype, "reload").mockResolvedValue(undefined as never)];
+    return { reload: spies[1], end: () => spies.forEach((s) => s.mockRestore()) };
+  }
+
+  it("opens with a server that never answers", async () => {
+    const d = await drawn();
+    const { api } = device(here);
+    entries = new Entries(api, { pieceId: "p1" });
+    entries.prefsHere = () => ({ common: { paper: "warm" }, setlists: {}, pieces: {} });
+    expect(await open(entries)).toEqual({ entry: 0, page: 1 });
+    expect([entries.list[0].versionId, entries.list[0].title, entries.effs[0].paper, entries.loading]).toEqual(["v1", "Invented March", "warm", false]);
+    d.end();
+  });
+  it("goes over to the version another device saved, once the server says so", async () => {
+    const d = await drawn();
+    const { api } = device(here, { "/api/pieces/p1": row({ current_version_id: "v2", title: "Invented March, second" }), "/api/versions/v1": version("v1"), "/api/versions/v2": version("v2") });
+    entries = new Entries(api, { pieceId: "p1" });
+    entries.prefsHere = () => ({ common: {}, setlists: {}, pieces: {} });
+    await open(entries); await soon();
+    expect([entries.list[0].versionId, entries.list[0].title, entries.list[0].version?.id]).toEqual(["v2", "Invented March, second", "v2"]);
+    expect(d.reload).toHaveBeenCalledWith("v2");
+    d.end();
+  });
+  it("leaves what moves it to its edits' keeper, where there is one", async () => {
+    const d = await drawn();
+    const { api } = device(here, { "/api/pieces/p1": row({ current_version_id: "v2" }), "/api/versions/v1": version("v1") });
+    entries = new Entries(api, { pieceId: "p1" });
+    entries.prefsHere = () => ({ common: {}, setlists: {}, pieces: {} });
+    const told = vi.fn(); entries.elsewhere = told;
+    await open(entries); await soon();
+    expect(told).toHaveBeenCalledWith("p1", "v2");
+    expect([entries.list[0].versionId, entries.list[0].piece?.current_version_id]).toEqual(["v1", "v1"]);
+    d.end();
+  });
+  it("says so when it was deleted on another device, and stays open", async () => {
+    const d = await drawn();
+    const { api } = device(here, { "/api/pieces/p1": Object.assign(new Error("There is no such piece."), { status: 404 }), "/api/versions/v1": version("v1") });
+    entries = new Entries(api, { pieceId: "p1" });
+    entries.prefsHere = () => ({ common: {}, setlists: {}, pieces: {} });
+    await open(entries); await soon();
+    expect([entries.away, entries.fatal, entries.list[0].versionId]).toEqual([PIECE_GONE, "", "v1"]);
+    d.end();
+  });
+  it("takes in other settings when they come, keeping what was changed here meanwhile", async () => {
+    const d = await drawn();
+    let give: (v: unknown) => void = () => {};
+    const { api } = device(here, { "/api/viewer-settings": new Promise((r) => { give = r; }) });
+    entries = new Entries(api, { pieceId: "p1" });
+    const was = { common: { paper: "warm" as const }, setlists: {}, pieces: {} };
+    entries.prefsHere = () => was;
+    await open(entries);
+    // the owner changes a common setting before the server has said what else is set there
+    const next = { ...was, common: { paper: "warm" as const, two: false } };
+    entries.prefsAll = next;
+    const sending = entries.prefsToSend(was, { level: "common" }, { two: false }, next.common);
+    give({ common: { paper: "night", card: false }, setlists: {}, pieces: {} });
+    expect((await sending).set).toEqual({ paper: "night", card: false, two: false });       // the other device's are not undone
+    expect(entries.prefsAll.common).toEqual({ paper: "night", card: false, two: false });
+    d.end();
+  });
+  it("a set list changed elsewhere is said, and what is being played stays", async () => {
+    const d = await drawn();
+    const list = (...ids: string[]) => ({ id: "s", name: "Friday", items: ids.map((id, k) => ({ id: `e${k}`, piece_id: id, title: id, note: "" })) });
+    const { api } = device({ ...here, "/api/setlists/s": list("p1") }, { "/api/setlists/s": list("p1", "p1") });
+    entries = new Entries(api, { setlistId: "s" });
+    entries.prefsHere = () => ({ common: {}, setlists: {}, pieces: {} });
+    await open(entries); await soon();
+    expect([entries.list.length, entries.away]).toEqual([1, LIST_CHANGED]);
+    d.end();
   });
 });

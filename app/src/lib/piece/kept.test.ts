@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Preview } from "../editor";
-import { KEPT_BYTES, keptStore, memoryStore, pageKey, renewed, stateKey, storeOn, type Shelf } from "./kept";
+import { KEPT_BYTES, keptStore, memoryStore, pageKey, renewed, stateKey, storeOn, type Body, type Shelf } from "./kept";
+import { packed } from "./packing";
 
 const page = (n: number, svg = `<svg data-page="${n}"/>`): Preview => ({
   pages: 3, page: n, svg, bars: [], measures: 30, parts: ["P1"], numbers: [], origins: [], flags: [], said: [],
@@ -48,8 +49,8 @@ describe("the drawings kept on the device", () => {
     expect(await kept.get("v|page|2")).toBeNull();
     expect(await kept.get("v|page|1")).not.toBeNull();
   });
-  it("is sixty-four megabytes at most", () => {
-    expect(KEPT_BYTES).toBe(64 * 1024 * 1024);
+  it("is two hundred and fifty-six megabytes at most", () => {
+    expect(KEPT_BYTES).toBe(256 * 1024 * 1024);
   });
   it("renames a state's pages and leaves another state's alone", async () => {
     const kept = memoryStore();
@@ -93,7 +94,7 @@ describe("the drawings kept from another drawing code", () => {
 describe("a store that runs out of room (fix round 1)", () => {
   it("lets the old pages go before it writes the new one, and a write refused leaves it working", async () => {
     // IndexedDB refuses a write past the device's quota: the drop has to come first, or it never runs
-    const pages = new Map<string, Preview>(), done: string[] = [];
+    const pages = new Map<string, Body>(), done: string[] = [];
     const room = 2;
     const shelf: Shelf = {
       metas: new Map(),
@@ -117,5 +118,61 @@ describe("a store that runs out of room (fix round 1)", () => {
     pages.delete("x"); pages.delete("y");
     await kept.put("v|page|5", page(5));
     expect((await kept.get("v|page|5"))?.page).toBe(5);
+  });
+});
+
+describe("pages kept ahead, before anybody has opened them", () => {
+  const text = (n: number) => JSON.stringify(page(n)), one = text(1).length;
+
+  it("are read as any page is", async () => {
+    const kept = memoryStore();
+    expect(await kept.putText("v|page|1", text(1), { spare: true })).toBe(true);
+    expect(kept.has("v|page|1") && !kept.has("v|page|2")).toBe(true);
+    expect(await kept.get("v|page|1")).toEqual(page(1));
+  });
+  it("push nothing out: with no room they are refused", async () => {
+    const kept = memoryStore(one * 2 + 1);
+    await kept.put("v|page|1", page(1));
+    await kept.put("v|page|2", page(2));
+    expect(await kept.putText("w|page|1", text(1), { spare: true })).toBe(false);
+    expect([kept.has("v|page|1"), kept.has("v|page|2"), kept.has("w|page|1")]).toEqual([true, true, false]);
+  });
+  it("go before a page somebody has read, and once read are as any other", async () => {
+    const kept = memoryStore(one * 3 + 2);
+    await kept.put("v|page|1", page(1));
+    await kept.putText("w|page|1", text(1), { spare: true });
+    await kept.putText("w|page|2", text(2), { spare: true });
+    await kept.get("w|page|1");
+    await kept.put("v|page|2", page(2));                         // one has to go: the one nobody read
+    expect([kept.has("v|page|1"), kept.has("w|page|1"), kept.has("w|page|2")]).toEqual([true, true, false]);
+    await kept.tidy(() => false);                                 // not wanted ahead any more
+    expect(kept.has("w|page|1")).toBe(true);                      // but it was read
+  });
+  it("are let go by name, and those no longer wanted together", async () => {
+    const kept = memoryStore();
+    for (const k of ["v|page|1", "v|page|2", "vv|page|1"]) await kept.putText(k, text(1), { spare: true });
+    await kept.forget("v|page|");
+    expect([kept.has("v|page|1"), kept.has("v|page|2"), kept.has("vv|page|1")]).toEqual([false, false, true]);
+    await kept.tidy((k) => k !== "vv|page|1");
+    expect(await kept.size()).toBe(0);
+  });
+  it("stay when the device's editor turns out to draw as the server that drew them", async () => {
+    const m = new Map<string, string>(), memo = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+    const kept = memoryStore();
+    await kept.putText("v|page|1", text(1), { spare: true, by: "16.9" });
+    await kept.putText("v|page|2", text(2), { spare: true, by: "15.9" });
+    await kept.put("v|page|3", page(3));                          // drawn here, by the code from before
+    expect(await renewed(kept, "16.9", memo)).toBe(true);
+    expect([1, 2, 3].map((n) => kept.has(`v|page|${n}`))).toEqual([true, false, false]);
+  });
+  it("lie packed where the device can pack, and are counted packed", async () => {
+    const pages = new Map<string, Body>();
+    const shelf: Shelf = { metas: new Map(), async page(k) { return pages.get(k) ?? null; }, async write(k, p) { if (p) pages.set(k, p); },
+      async drop(keys) { for (const k of keys) pages.delete(k); }, pack: packed };
+    const kept = storeOn(shelf, KEPT_BYTES), long = page(1, `<svg>${"<use/>".repeat(5000)}</svg>`);
+    await kept.put("v|page|1", long);
+    await kept.putText("v|page|2", JSON.stringify(long));
+    expect(await kept.size()).toBeLessThan(bytes(long) / 10);
+    expect([await kept.get("v|page|1"), await kept.get("v|page|2")]).toEqual([long, long]);
   });
 });

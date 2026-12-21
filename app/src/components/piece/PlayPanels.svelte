@@ -74,7 +74,7 @@
       entries.reprint(entries.sheet, next);
       coming = null;
     }).catch((e) => { coming = null; entries.notice = (e as Error).message; });
-    savePrefs(api, before, scope, set).then((done) => {
+    entries.prefsToSend(before, scope, values, set).then((to) => savePrefs(api, to.all, scope, to.set)).then((done) => {
       entries.notice = done.sent ? "" : "Kept on this device. It is sent when the server can be reached.";
     }, (e) => { coming = null; entries.prefsAll = before; entries.notice = (e as Error).message; });
   }

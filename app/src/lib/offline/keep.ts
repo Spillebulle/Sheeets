@@ -95,7 +95,7 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
     await (await api.request("GET", path)).arrayBuffer();
   };
   /** Kept and the server has not changed since: not asked again. */
-  const keptAlready = (path: string) => same && local.has(path);
+  const keptAlready = (path: string) => same && local.trusts(path);
   const each = async <T>(list: T[], work: (item: T) => Promise<unknown>) => {
     for (const item of list) {
       if (stop()) return;
@@ -141,7 +141,7 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
     await each(lists, async (l) => {
       const key = `list:${l.id}`, mark = hashOf(JSON.stringify(l)), path = `/api/setlists/${l.id}`;
       seen.add(key);
-      if (fresh(key, mark) && local.has(path)) { wanted.add(path); return; }
+      if (fresh(key, mark) && local.trusts(path)) { wanted.add(path); return; }
       await ask(path);
       looked(key, mark);
     });
@@ -165,7 +165,7 @@ export async function keepAll(api: Api, local: Local, shapes: Shape[], say: (p: 
       // What a piece needs to open with no network is still here.
       const needed = [`/api/pieces/${row.id}`, latestPath(row.id),
         ...(current ? [`/api/versions/${current}`, `/api/versions/${current}/edit/desk`, ...prints.map((p) => indexPath(current, p))] : [])];
-      if (fresh(row.id, mark) && needed.every((p) => local.has(p))) {
+      if (fresh(row.id, mark) && needed.every((p) => local.trusts(p))) {
         for (const owner of current ? [row.id, current] : [row.id]) for (const path of byOwner.get(owner) ?? []) wanted.add(path);
       } else {
         const all: string[] = [];

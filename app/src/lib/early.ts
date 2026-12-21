@@ -4,6 +4,10 @@
 // for each other: setup 574-653 ms, pieces 725-850, formats 873-900, set
 // lists 1226-1266 (resource timing, 2026-12-11).
 //
+// In the app they are the check behind the copy, which the library shows
+// first (`first.ts`): the server's own answers ("no-store", as `Api.get`'s
+// "now"), never the copy's in their place.
+//
 // Asked the way every request is (`way.fetch`: in the app, through its copy,
 // which `startCopy` has set up before this is called), but not through `api`:
 // a refused token here must not sign anybody out before the server has been
@@ -22,7 +26,7 @@ export function askEarly(): void {
   if (!token || (route.parts[0] ?? "library") !== "library" || (shell && !server.base)) return;
   const base = server.base;
   const headers = { Authorization: `Bearer ${token}` };
-  const answers = new Map(PATHS.map((path) => [path, way.fetch(base + path, { headers })
+  const answers = new Map(PATHS.map((path) => [path, way.fetch(base + path, { headers, ...(shell ? { cache: "no-store" as const } : {}) })
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null)] as const));
   early = { token, base, at: Date.now(), answers };
