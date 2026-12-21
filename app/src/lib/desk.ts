@@ -27,6 +27,12 @@ const CALLS: Record<Work, string> = { preview: "preview", sound: "sound", copy: 
 const pyodide = "desk/pyodide-314.0.8/";
 
 const TRIED = 3;
+/** Versions held in the workers at once: the one edited and those it was saved
+ *  from, which an undo past a save counts from (`boot.drop`). */
+const HELD = 3;
+/** How long the way chosen is waited for before the other is asked too: twice
+ *  what it takes, and at least this. */
+const SLOW_MS = 300;
 const typical = (times: number[]): number => [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)] ?? 0;
 
 /** How `view` (what the editor is drawn as) is asked for in an address. */
@@ -45,6 +51,7 @@ class Worktop {
       this.waiting.delete(event.data.id);
       if (event.data.failed !== undefined) one?.failed(new Error(event.data.failed));
       else one?.done(event.data.answer);
+      this.idle();
     };
     bench.onerror = () => broke();
   }
@@ -55,8 +62,26 @@ class Worktop {
       this.bench.postMessage({ id, call, args });
     });
   }
+  // What nobody waits for (a page beside the one edited, the copy the next
+  // press is made on) is kept here until the worker has nothing else to do: a
+  // worker answers in the order it is asked, and a press made after two such
+  // pages were asked for waited for both, 0.6 s each on the owner's tablet.
+  private later: { call: string; go: () => void }[] = [];
+  /** Asked once nothing else is being answered.  Of copies to be made ahead
+   *  only the last asked for: the press after the others has been made. */
+  askLater<T>(call: string, ...args: unknown[]): Promise<T> {
+    return new Promise<T>((done, failed) => {
+      if (call === "ready_for") this.later = this.later.filter((one) => one.call !== call);
+      this.later.push({ call, go: () => { this.ask<T>(call, ...args).then(done, failed); } });
+      this.idle();
+    });
+  }
+  private idle(): void {
+    if (!this.waiting.size) this.later.shift()?.go();
+  }
   stop(): void {
     this.bench.terminate();
+    this.later = [];
     for (const one of this.waiting.values()) one.failed(new Error("The editor on this device stopped."));
     this.waiting.clear();
   }
@@ -66,8 +91,12 @@ export class Desk {
   private lanes: Record<Lane, Worktop> | null = null;
   private starting: Promise<boolean> | null = null;
   private broken = false;
-  private on = "";                         // the version that lies here
-  private laid = new Set<string>();        // and the ways it can be drawn
+  private holds: string[] = [];            // the versions that lie here, the one used last at the end
+  private laid = new Set<string>();        // and the ways each can be drawn: "version how"
+  /** What the workers' code does beyond the first (`boot.can`): its server may be older than this app. */
+  private can = new Set<string>();
+  private lines: Promise<boolean> | null = null;   // the worker answering presses has an engraver, to draw a line
+  private linesReady = false;
 
   constructor(private api: Api, private make: (lane: Lane) => Bench | null = workbench) {}
 
@@ -81,7 +110,7 @@ export class Desk {
 
   private giveUp(): void {
     this.broken = true;
-    this.on = "";
+    this.holds = [];
     const lanes = this.lanes;
     this.lanes = null;
     if (lanes) { lanes.edit.stop(); lanes.draw.stop(); }
@@ -99,7 +128,8 @@ export class Desk {
         const code = await (await this.api.request("GET", "/desk/sheeets.zip", undefined, true)).arrayBuffer();
         if (new DataView(code).getUint16(0) !== 0x504b) throw new Error("The server has no editor to run here.");
         const runtime = new URL(pyodide, document.baseURI).href;
-        await Promise.all([this.ask("edit", "start", runtime, code.slice(0), false), this.ask("draw", "start", runtime, code, true)]);
+        const [can] = await Promise.all([this.ask<string | null>("edit", "start", runtime, code.slice(0), false), this.ask("draw", "start", runtime, code, true)]);
+        this.can = new Set(can ? JSON.parse(can) as string[] : []);
         return true;
       } catch (error) {
         console.warn("The editor runs on the server:", error);
@@ -137,7 +167,8 @@ export class Desk {
   private async opening(version: string, view: Record<string, string>): Promise<void> {
     if (this.broken || !(await this.start())) return;
     try {
-      if (this.on !== version) {
+      if (this.holds.includes(version)) this.hold(version);
+      else {
         if (this.putting?.version !== version) {
           // One score at a time in the workers: a piece opened while another
           // is being put waits for it, and is not put at all where a later
@@ -151,33 +182,75 @@ export class Desk {
             // A version's file never changes: the device's copy of it is it, and nothing is asked.
             const path = `/api/versions/${version}/edit/desk`, kept = await way.kept(path).catch(() => null);
             const given = kept ? await kept.json() as Given : await this.api.get<Given>(path);
-            this.on = "";
+            if (!this.can.has("versions")) { this.holds = []; this.laid.clear(); }
             await this.both("put", version, given.music, given.title, JSON.stringify(given.spans));
-            this.on = version;
-            this.laid.clear();
+            this.hold(version);
           })();
           const mine = { version, done };
           this.putting = mine;
           done.finally(() => { if (this.putting === mine) this.putting = null; }).catch(() => {});
         }
         await this.putting?.done;
-        if (this.on !== version) return;
+        if (!this.holds.includes(version)) return;
       }
       const how = JSON.stringify(view), key = `${version} ${how}`;
-      if (!this.laid.has(how)) {
+      if (!this.laid.has(key)) {
         let laying = this.laying.get(key);
         if (!laying) {
           laying = (async () => {
             const index = await this.indexOf(indexPath(version, printAddress(view).replaceAll("%2C", ",")));
-            if (this.on !== version) return;
-            await this.ask("draw", "laid", how, index);
-            if (this.on === version) this.laid.add(how);
+            if (!this.holds.includes(version)) return;
+            await this.ask("draw", "laid", how, index, ...(this.can.has("versions") ? [version] : []));
+            if (this.holds.includes(version)) this.laid.add(key);
           })().finally(() => this.laying.delete(key));
           this.laying.set(key, laying);
         }
         await laying;
       }
     } catch (error) { console.warn("This version is edited on the server:", error); }
+  }
+
+  /** A version lies here, or is used again: past `HELD` the one used longest ago goes. */
+  private hold(version: string): void {
+    this.holds = [...this.holds.filter((v) => v !== version), version];
+    while (this.holds.length > (this.can.has("versions") ? HELD : 1)) {
+      const gone = this.holds.shift()!;
+      for (const key of [...this.laid]) if (key.startsWith(`${gone} `)) this.laid.delete(key);
+      if (this.can.has("versions")) this.both("drop", gone).catch(() => {});
+    }
+  }
+
+  /** Edit is entered: what the first press on a version needs is got ready
+   *  (its file read and copied, its bars counted, 0.4-0.7 s of that press in
+   *  node Pyodide), and an engraver for the worker that answers presses, which
+   *  draws the line pressed (`line`).  Nothing waits for it. */
+  async warm(version: string, ops: unknown[] = []): Promise<void> {
+    if (!(await this.start().catch(() => false))) return;
+    await Promise.all([...this.opens].filter(([key]) => key.startsWith(`${version} `)).map(([, done]) => done));
+    if (!this.holds.includes(version)) return;
+    if (this.can.has("line")) this.lines ??= this.ask("edit", "engraver").then(() => (this.linesReady = true), () => false);
+    if (!this.can.has("warm")) return;
+    const asked = JSON.stringify({ ops, version });
+    this.lanes?.edit.askLater("warm", asked).catch(() => {});
+    this.lanes?.draw.askLater("warm", asked).catch(() => {});
+  }
+
+  /** The line pressed drawn again, before its page is: as `boot.line` answers
+   *  it, or null where this device is not ready or it cannot be drawn alone.
+   *  `where` says which bars it is of (`lib/piece/line.ts`). */
+  async line<T>(version: string, ops: unknown[], view: Record<string, string>, where: unknown): Promise<T | null> {
+    if (!this.linesReady || !this.ready(version)) return null;
+    const began = performance.now();
+    try {
+      const got = JSON.parse(await this.ask<string>("edit", "line", JSON.stringify({ ops, view, where, version }))) as T | null;
+      performance.measure?.("desk line", { start: began });
+      return got;
+    } catch { return null; }
+  }
+
+  /** What is asked of a worker, naming the version it counts from where the worker knows of several. */
+  private counted(version: string, body: Record<string, unknown>): string {
+    return JSON.stringify(this.can.has("versions") ? { ...body, version } : body);
   }
 
   /** Where a version's pages begin: from the device's copy where it was laid
@@ -222,7 +295,7 @@ export class Desk {
   }
 
   ready(version: string, view?: Record<string, string>): boolean {
-    return !this.broken && !this.moving && this.on === version && (view === undefined || this.laid.has(JSON.stringify(view)));
+    return !this.broken && !this.moving && this.holds.includes(version) && (view === undefined || this.laid.has(`${version} ${JSON.stringify(view)}`));
   }
 
   /** What one more press changed, before its page is drawn: the bars it
@@ -233,10 +306,11 @@ export class Desk {
     const began = performance.now();
     let got: (T & { refused?: string; op?: number }) | null;
     try {
-      got = JSON.parse(await this.ask<string>("edit", "quick", JSON.stringify({ ops })));
+      got = JSON.parse(await this.ask<string>("edit", "quick", this.counted(version, { ops })));
     } catch { return null; }
     performance.measure?.("desk quick", { start: began });
-    this.ask("edit", "ready_for", JSON.stringify({ ops })).catch(() => {});
+    const copy = this.counted(version, { ops }), edit = this.lanes?.edit;
+    (this.can.has("versions") ? edit?.askLater("ready_for", copy) : edit?.ask("ready_for", copy))?.catch(() => {});
     if (got && typeof got.refused === "string") throw new ApiError(got.refused, 409, { message: got.refused, op: got.op });
     return got;
   }
@@ -246,8 +320,9 @@ export class Desk {
    *  measuring page's "Drawn by the server").  `after`: while both are
    *  asked, the server is asked only once that has come (a press's frame:
    *  the request is work on this thread, and the device's worker is asked
-   *  at once). */
-  async post<T>(version: string, work: Work, body: Body, opts: { server?: boolean; after?: Promise<unknown> } = {}): Promise<T> {
+   *  at once).  `later`: nobody is waiting for it, and this device draws it
+   *  once it has nothing else to do. */
+  async post<T>(version: string, work: Work, body: Body, opts: { server?: boolean; after?: Promise<unknown>; later?: boolean } = {}): Promise<T> {
     const there = () => this.timed("there", () => this.api.post<T>(`/api/versions/${version}/edit/${work}`, body));
     const view = work === "preview" ? (body.view as Record<string, string>) ?? {} : undefined;
     if (opts.server || !this.ready(version, view)) {
@@ -259,10 +334,10 @@ export class Desk {
         if (opts.server || !(error instanceof ApiError) || error.status !== 0 || !opening) throw error;
         await opening;
         if (!this.ready(version, view)) throw error;
-        return this.timed("here", () => this.here<T>(work, body));
+        return this.timed("here", () => this.here<T>(version, work, body, opts.later));
       }
     }
-    const here = () => this.timed("here", () => this.here<T>(work, body));
+    const here = () => this.timed("here", () => this.here<T>(version, work, body, opts.later));
     // Only an edit says which is quicker: a page turned is drawn already.
     const way = work === "preview" && body.ops.length && body.page === undefined ? this.way() : typical(this.took.here) <= typical(this.took.there) ? "here" : "there";
     const refused = (error: unknown) => error instanceof ApiError && error.status === 409;
@@ -277,23 +352,48 @@ export class Desk {
       }, (all: AggregateError) => { throw all.errors[1]; });
     }
     const [first, second] = way === "here" ? [here, there] : [there, here];
-    try { return await first(); } catch (error) {
-      if (refused(error)) throw error;
-      this.took = { here: [], there: [] };
-      return second();
+    // The way chosen may be held up by something it was asked before (a
+    // preview was once 12 s in the device's queue, 2026-12-22): the other is
+    // asked too when it takes far longer than it does.
+    let late: Promise<{ got: T } | { error: unknown }> | null = null;
+    const answered = (work: Promise<T>) => work.then((got) => ({ got }), (error: unknown) => ({ error }));
+    const chosen = answered(first());
+    const wait = Math.max(SLOW_MS, 2 * typical(this.took[way]));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const slow = opts.later ? new Promise<null>(() => {}) : new Promise<null>((done) => { timer = setTimeout(() => done(null), wait); });
+    let answer = await Promise.race([chosen, slow]);
+    clearTimeout(timer);
+    if (answer === null) {
+      late = answered(second());
+      answer = await Promise.race([chosen, late]);
+      // (one that failed says nothing of the other)
+      if ("error" in answer && !refused(answer.error)) { const [a, b] = await Promise.all([chosen, late]); answer = "error" in a ? b : a; }
     }
+    if ("got" in answer) return answer.got;
+    if (refused(answer.error) || late) throw answer.error;
+    this.took = { here: [], there: [] };
+    return second();
   }
 
-  private async here<T>(work: Work, body: Body): Promise<T> {
+  private async here<T>(version: string, work: Work, body: Body, later = false): Promise<T> {
     const lane = LANES[work];
-    const got = JSON.parse(await this.ask<string>(lane, CALLS[work], JSON.stringify(body))) as T & { refused?: string; op?: number };
-    this.ask(lane, "ready_for", JSON.stringify({ ops: body.ops })).catch(() => {});
+    const asked = this.counted(version, body), top = this.lanes![lane];
+    // (code that knows of one version only is asked in the order things happen)
+    const waits = this.can.has("versions");
+    const got = JSON.parse(await (later && waits ? top.askLater<string>(CALLS[work], asked) : top.ask<string>(CALLS[work], asked))) as T & { refused?: string; op?: number };
+    const copy = this.counted(version, { ops: body.ops });
+    (waits ? top.askLater("ready_for", copy) : top.ask("ready_for", copy)).catch(() => {});
     if (typeof got.refused === "string") throw new ApiError(got.refused, 409, { message: got.refused, op: got.op });
     return got;
   }
 
   /** A version's edits were saved as a new one: what lies here is that one. */
-  // While the workers move onto a saved version, a press is the server's: the
+  //
+  // The version it was saved from stays too, to be counted from after an undo
+  // past the save, and to answer the presses made until the workers have moved
+  // (`versions`).
+  //
+  // Of code that knows of one version only: while the workers move onto a saved version, a press is the server's: the
   // workers do not know which version a press is counted from, and one sent
   // meanwhile reached them after the move with its edits counted from the old
   // one, the saved edits made twice (2026-12-11).
@@ -301,14 +401,22 @@ export class Desk {
 
   async saved(from: string, ops: unknown[], to: string): Promise<void> {
     if (!this.ready(from)) return;
-    this.moving = true;
+    const versions = this.can.has("versions");
+    this.moving = !versions;
     try {
-      const [edit, draw] = await this.both<boolean>("saved", JSON.stringify({ ops, version: to }));
-      this.on = edit && draw ? to : "";
+      const [edit, draw] = await this.both<boolean>("saved", JSON.stringify({ ops, version: to, ...(versions ? { from } : {}) }));
+      if (!edit || !draw) { if (!versions) this.holds = []; return; }
+      for (const key of [...this.laid]) {
+        if (!key.startsWith(`${from} `)) continue;
+        this.laid.add(`${to}${key.slice(from.length)}`);
+      }
+      this.hold(to);
       // The copy the first press on it is made on, where the save had none
       // to carry over (a draw worker that had not drawn the last press).
-      if (this.on === to) void this.both("ready_for", JSON.stringify({ ops: [] })).catch(() => {});
-    } catch { this.on = ""; } finally { this.moving = false; }
+      const ready = this.counted(to, { ops: [] });
+      if (!versions) void this.both("ready_for", ready).catch(() => {});
+      else for (const top of [this.lanes?.edit, this.lanes?.draw]) top?.askLater("ready_for", ready).catch(() => {});
+    } catch { if (!versions) this.holds = []; } finally { this.moving = false; }
   }
 }
 

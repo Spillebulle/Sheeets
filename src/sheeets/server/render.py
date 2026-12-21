@@ -644,6 +644,11 @@ def five_for_one(musicxml: str) -> tuple[str, dict[str, set[int]]]:
     return (ET.tostring(root, encoding="unicode"), found) if found else (musicxml, {})
 
 
+# On the root of a file cut from a page (`viewer.Print.line`): a staff of one
+# line all through it has others on the page, and is drawn as it is there.
+MIXED = "lines-mixed"
+
+
 def _five_for_one(root: ET.Element) -> tuple[dict[str, set[int]], bool]:
     """`five_for_one` on the file as a tree: the bars, and whether the tree
     was changed (which it can be with no bar found, for a bar past the first
@@ -674,7 +679,7 @@ def _five_for_one(root: ET.Element) -> tuple[dict[str, set[int]], bool]:
                     for details in stated:
                         lines = int(details.findtext("staff-lines"))
                 held.append(lines)
-            if 1 not in held or len(set(held)) == 1:
+            if 1 not in held or (len(set(held)) == 1 and root.get(MIXED) is None):
                 continue
             changed = True
             # The clef is said again at such a change, and the page prints it

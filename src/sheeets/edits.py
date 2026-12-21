@@ -259,19 +259,25 @@ class Frame:
 
 
 def frames(part: ET.Element) -> list[Frame]:
+    # A bar that states nothing shares the frame of the bar before: nothing
+    # changes a frame once it is made, and a press on the 1,313-bar stress
+    # part counts the frames nine times (4.7 ms each in Pyodide, 2.4 sharing,
+    # 2026-12-11).  So only the bars that state something are gone through
+    # here (2026-12-22).
     out: list[Frame] = []
+    measures = part.findall("measure")
+    says = [(k, measure.findall("attributes")) for k, measure in enumerate(measures)
+            if measure.find("attributes") is not None]
     now = Frame()
-    for node in part.iter("staves"):
-        now.staves = max(now.staves, _int(node.text, 1) or 1)
-    for measure in part.findall("measure"):
-        stated = measure.findall("attributes")
-        if stated or not out:
-            # A bar that states nothing shares the frame of the bar before:
-            # nothing changes a frame once it is made, and a press on the
-            # 1,313-bar stress part counted the frames nine times (4.7 ms
-            # each in Pyodide, 2.4 sharing; 2026-12-11).
-            now = Frame(now.divisions, now.time, dict(now.keys), dict(now.clefs), now.staves,
-                        dict(now.lines))
+    for _k, stated in says:
+        for attributes in stated:
+            for node in attributes.iter("staves"):
+                now.staves = max(now.staves, _int(node.text, 1) or 1)
+    if measures and (not says or says[0][0]):
+        says.insert(0, (0, []))
+    for at, (k, stated) in enumerate(says):
+        now = Frame(now.divisions, now.time, dict(now.keys), dict(now.clefs), now.staves,
+                    dict(now.lines))
         for attributes in stated:
             value = _int(attributes.findtext("divisions"))
             if value and value > 0:
@@ -292,7 +298,7 @@ def frames(part: ET.Element) -> list[Frame]:
                 count = _int(details.findtext("staff-lines"))
                 if count:
                     now.lines[_int(details.get("number"), 1) or 1] = count
-        out.append(now)
+        out += [now] * ((says[at + 1][0] if at + 1 < len(says) else len(measures)) - k)
     return out
 
 

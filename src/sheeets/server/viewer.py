@@ -983,6 +983,48 @@ class Print:
                 {"breaks": "line"} if lines and until is None else {})}, 1)
         return one_page.draw(tree, starts, at, draw, breaks, lines, until)
 
+    def line(self, part: ET.ElementTree, title: str, named: bool, before: int, first: int, end: int, stop: int, heads: bool, opens: bool,
+             mixed: bool, more: dict | None = None, free: bool = False) -> str | None:
+        """The bars of one line of a page, drawn without the rest of it: as
+        `page` draws them, for what is shown until the page itself is drawn.
+
+        `part` is an `one_page.excerpt` whose first bar is the piece's bar
+        `before`; the line is its bars `first` to `end` (not included), drawn
+        with those from its first and up to `stop` where something reaches
+        into the line or out of it (`one_page.reaching_over`).  `heads`:
+        it is the first line of its page, which is drawn with nothing before
+        it (`one_page.draw`); a line that is not is spaced as one
+        that follows another only with a bar before it.  `opens`: it begins a
+        movement on a page of its own.  `named`: a name
+        stands beside the staves of the piece (`labelled`).  `mixed`: a staff of the page has one
+        line in some bars and five in others.  None where it cannot be told
+        apart from the lines beside it.  `free`: the page leaves the breaks after
+        this line to the engraver (`page`), which then sets the piece's last
+        line no wider than it is; only told for that line.
+
+        Its lines are not spread over the page's height, so it stands higher
+        or lower than on the page: whoever puts it there moves it."""
+        across = one_page.reaching_over(part, first, end, heads)
+        if across is None:
+            return None
+        begin = first if heads else 0 if across[0] else max(first - 1, 0)
+        stop = stop if across[1] else min(end + 1, stop)
+        window = ET.ElementTree(one_page.window_tree(part, begin, stop, opens and begin == first,
+                                                     [begin, first, end], first if free else None, before))
+        if mixed:
+            window.getroot().set(render.MIXED, "yes")
+        if before + begin == 0:
+            window = self._headed(window, title)
+            for child in [c for c in window.getroot() if c.tag not in ("part-list", "part")]:
+                window.getroot().remove(child)
+        elif not named:
+            for node in window.getroot().iter("part-name"):
+                node.set("print-object", "no")
+        made = self._draw(self._dressed(window), False,
+                          {**self.options, **(more or {}), **({} if free else {"breaks": "line"}),
+                           "justifyVertically": False}, 1)
+        return made[0] if made else None
+
 
 def page_boxes(svg: str, page: int) -> tuple[list[list], float, float]:
     """Where each bar's staves sit on a drawn page.

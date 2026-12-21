@@ -297,3 +297,59 @@ describe("the edit session", () => {
     expect(seen.at(-1)!.done).toEqual([[op("move")]]);
   });
 });
+
+describe("the line pressed, shown before its page", () => {
+  const bar = (m: number, x: string) => `<g id="m-0-${m}" class="measure"><g class="staff"><path d="M0 100 L900 100" stroke-width="13"/>${x}</g></g>`;
+  const drawn = (id: string, ...bars: string[]) => `<svg id="${id}"><defs></defs><g class="system" id="s">${bars.join("")}</g></svg>`;
+  function lined() {
+    const answers: ((line: unknown) => void)[] = [];
+    const pages: ((page: Preview) => void)[] = [];
+    Object.assign(desk, { isReady: true, line: () => new Promise((done) => answers.push(done)),
+      post: () => new Promise((done) => pages.push(done as (page: Preview) => void)) });
+    const s = session();
+    s.seen = () => true;
+    s.preview = { ...pageOf(1), svg: drawn("aaa", bar(0, "<a/>"), bar(1, "<b/>")), through: 2 };
+    return { s, answers, pages };
+  }
+  const line = { svg: bar(0, "<c/>") + bar(1, "<b/>"), defs: "", id: "bbb", first: 0, bars: [] };
+
+  it("is put into the page shown, and handed on to nothing", async () => {
+    const { s, answers } = lined();
+    s.push([op("write")]); s.drawSoon();
+    answers[0](line); await settle();
+    expect(s.preview!.svg).toBe(drawn("aaa", bar(0, "<c/>"), bar(1, "<b/>")));
+    expect(drawing.edits).toEqual([]);
+  });
+  it("is not shown once its page is, or another press was made", async () => {
+    const { s, answers, pages } = lined();
+    s.push([op("write")]); s.drawSoon();
+    const page = { ...pageOf(1), svg: drawn("ccc", bar(0, "<d/>"), bar(1, "<b/>")), through: 2 };
+    pages[0](page); await settle();
+    answers[0](line); await settle();
+    expect(s.preview!.svg).toBe(page.svg);
+    s.push([op("write")]); s.drawSoon();
+    s.push([op("move")]); s.drawSoon();
+    answers[1](line); await settle();
+    expect(s.preview!.svg).toBe(page.svg);
+    expect(answers).toHaveLength(3);                 // asked again, for the last press
+  });
+  it("is not asked for where a press was made that no line alone can show", async () => {
+    const { s, answers } = lined();
+    s.push([op("key", { fifths: 2 })]); s.drawSoon(); await settle();
+    expect(answers).toHaveLength(0);
+  });
+});
+
+describe("an undo back past a save", () => {
+  it("is drawn from the version saved before, not from the base again", async () => {
+    const s = session();
+    const [a, b, c] = [op("write", { onset: "0" }), op("write", { onset: "1" }), op("write", { onset: "2" })];
+    s.push([a]); await s.saved("v2", [a]);
+    s.push([b]); await s.saved("v3", [a, b]);
+    s.push([c]);
+    expect(s.target()).toMatchObject({ version: "v3", from: 2 });
+    await s.stepBack(); await s.stepBack();
+    expect(s.target()).toEqual({ version: "v2", ops: [], from: 1 });
+    expect(desk.saves.map((one) => [one.from, one.ops.length, one.to])).toEqual([["v1", 1, "v2"], ["v2", 1, "v3"]]);
+  });
+});

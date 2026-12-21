@@ -87,9 +87,11 @@ def window(tree: ET.ElementTree, first: int, end: int, opens: bool = False,
 
 
 def window_tree(tree: ET.ElementTree, first: int, end: int, opens: bool = False,
-                lines: list[int] = (), until: int | None = None) -> ET.Element:
+                lines: list[int] = (), until: int | None = None, before: int = 0) -> ET.Element:
     """`window` before it is written out: what is drawn takes it as it is,
-    which spared writing a page out and reading it back on every press."""
+    which spared writing a page out and reading it back on every press.
+    `before`: how many bars of the piece stand before this file's first, where
+    it is an `excerpt`; the ids are the piece's."""
     root = tree.getroot()
     out = ET.Element(root.tag, root.attrib)
     for child in root:
@@ -97,7 +99,7 @@ def window_tree(tree: ET.ElementTree, first: int, end: int, opens: bool = False,
             break
         if first == 0 or child.tag in ("defaults", "part-list"):
             out.append(copy.deepcopy(child))
-    if first and not opens:
+    if first + before and not opens:
         # A line that is not the piece's first has the short name or none.
         for listed in out.iter("score-part"):
             for name, short in (("part-name", "part-abbreviation"),
@@ -114,9 +116,9 @@ def window_tree(tree: ET.ElementTree, first: int, end: int, opens: bool = False,
             measure = copy.deepcopy(measures[index])
             measure.attrib.pop(edits.WAS, None)
             measure.attrib.pop(edits.EDITED, None)
-            measure.set("id", edits.measure_id(p, index))
+            measure.set("id", edits.measure_id(p, index + before))
             for n, note in enumerate(measure.findall("note")):
-                note.set("id", edits.note_id(p, index, n))
+                note.set("id", edits.note_id(p, index + before, n))
             if index == first and first:
                 _open(measure, in_force(measures, first), opens)
             if lines and (until is None or index <= until):
@@ -130,6 +132,28 @@ def window_tree(tree: ET.ElementTree, first: int, end: int, opens: bool = False,
                     measure.insert(0, ET.Element("print", {"new-system": "yes"}))
             fresh.append(measure)
     return out
+
+
+def excerpt(tree: ET.ElementTree, first: int, end: int, opens: bool = False) -> ET.ElementTree:
+    """Bars `first` to `end` (not included) of every part as a file of their
+    own to make an edit in: opening with what is in force there (`opens`: as
+    a movement on a page of its own does), and marked as they are in the
+    whole file.  What an edit costs in it does not follow
+    from how long the piece is."""
+    root = tree.getroot()
+    out = ET.Element(root.tag, root.attrib)
+    for child in root:
+        if child.tag == "part":
+            break
+        if not first or child.tag in ("defaults", "part-list"):
+            out.append(copy.deepcopy(child))
+    for part in root.findall("part"):
+        measures = part.findall("measure")
+        fresh = ET.SubElement(out, "part", part.attrib)
+        fresh.extend([copy.deepcopy(measure) for measure in measures[first:end]])
+        if first and len(fresh):
+            _open(fresh[0], in_force(measures, first), opens)
+    return ET.ElementTree(out)
 
 
 def same(tree: ET.ElementTree, other: ET.ElementTree, first: int, end: int) -> bool:
@@ -199,3 +223,75 @@ def _whole_rest(tree: ET.ElementTree, end: int) -> int:
                 for note in measures[k].findall("note")):
             end += 1
     return end
+
+
+# What is drawn from one bar into another, by its element, and the types that
+# begin one.
+_DRAWN_ACROSS = frozenset({"slur", "wedge", "octave-shift", "dashes", "bracket", "pedal", "glissando",
+                           "slide", "wavy-line"})
+_BEGINS = frozenset({"start", "crescendo", "diminuendo", "up", "down"})
+
+
+def reaching_over(tree: ET.ElementTree, first: int, end: int, heads: bool = False) -> tuple[bool, bool] | None:
+    """Whether something is drawn over the barline before bar `first` and over
+    the one before bar `end` (a tie, a slur, a hairpin, a line).  None where
+    the file, an `excerpt`, does not hold both ends of it: it cannot be drawn
+    from these bars alone.  `heads`: nothing before bar `first` is drawn, and
+    what reaches over from there is not either."""
+    into = out_of = False
+    for part in tree.getroot().findall("part"):
+        measures = part.findall("measure")
+        opened: dict[tuple, int] = {}
+        for k, measure in enumerate(measures):
+            if k == first and heads:
+                opened.clear()
+            if k == first:
+                into = into or bool(opened)
+            if k == end:
+                out_of = out_of or bool(opened)
+            for node in measure.iter():
+                if node.tag not in _DRAWN_ACROSS:
+                    continue
+                key, kind = (node.tag, node.get("number") or "1"), node.get("type")
+                if kind in _BEGINS:
+                    opened[key] = k
+                elif kind == "stop":
+                    if key not in opened and k >= first and not heads:
+                        return None
+                    opened.pop(key, None)
+        if any(k < end for k in opened.values()):
+            return None
+        for at in (first, end):
+            if 0 < at < len(measures) and _tied(measures[at - 1], "start") and _tied(measures[at], "stop"):
+                into, out_of = into or at == first, out_of or at == end
+    return into, out_of
+
+
+def _tied(measure: ET.Element, kind: str) -> bool:
+    return any(node.get("type") == kind for node in measure.iter("tie"))
+
+
+_SYSTEM = re.compile(r'<g\b[^>]*\bclass="system"[^>]*>')
+_MEASURE_AT = re.compile(r'<g\b[^>]*\bclass="measure"[^>]*>')
+_GROUP = re.compile(r"<(/?)g\b[^>]*?(/?)>")
+
+
+def system_with(svg: str, first: int, end: int) -> str | None:
+    """The bars of the drawn line that begins with bar `first`, from its first
+    bar's group to the line's end, where it holds every bar up to `end` and
+    none after it; else None."""
+    systems = [m.start() for m in _SYSTEM.finditer(svg)]
+    for at, begin in enumerate(systems):
+        begins = _MEASURE_AT.search(svg, begin)
+        named = _BAR.search(begins.group()) if begins else None
+        if named is None or int(named.group(1)) != first:
+            continue
+        depth = 1
+        for tag in _GROUP.finditer(svg, svg.index(">", begin) + 1):
+            depth += -1 if tag.group(1) else 0 if tag.group(2) else 1
+            if not depth:
+                text = svg[begins.start():tag.start()]
+                held = [int(m) for m in _BAR.findall(text)]
+                after = bar_of(svg[systems[at + 1]:]) if at + 1 < len(systems) else None
+                return text if max(held) < end and (after is None or after == end) else None
+    return None

@@ -230,3 +230,47 @@ describe("a version this device has a copy of", () => {
     }
   });
 });
+
+describe("code that holds several versions", () => {
+  const newer = { start: () => '["versions","line","warm"]', saved: () => true, line: () => '{"svg":"x"}' };
+  it("says which version each call counts from, and keeps the one saved from", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const { desk, went } = made({ ...newer, quick: (asked) => { bodies.push(JSON.parse(asked as string)); return "{}"; } });
+    await desk.open("v", {});
+    await desk.saved("v", [op], "w");
+    expect([desk.ready("v", {}), desk.ready("w", {})]).toEqual([true, true]);
+    const before = went.length;
+    await desk.quick("v", [op]);
+    await desk.quick("w", [op]);
+    expect(bodies.map((b) => b.version)).toEqual(["v", "w"]);
+    expect(went.length).toBe(before);                                  // an undo past the save fetches nothing
+  });
+  it("lets go of the one used longest ago past three", async () => {
+    const { desk, asked } = made(newer);
+    await desk.open("a", {});
+    for (const [from, to] of [["a", "b"], ["b", "c"], ["c", "d"]]) await desk.saved(from, [], to);
+    expect(["a", "b", "c", "d"].map((v) => desk.ready(v))).toEqual([false, true, true, true]);
+    expect(asked.filter((one) => one.endsWith(" drop"))).toEqual(["edit drop", "draw drop"]);
+  });
+  it("draws a line once the worker that answers presses has an engraver, and not in code that cannot", async () => {
+    const { desk, asked } = made(newer);
+    await desk.open("v", {});
+    expect(await desk.line("v", [], {}, {})).toBeNull();
+    await desk.warm("v");
+    await new Promise((done) => setTimeout(done, 0));
+    expect(await desk.line("v", [], {}, {})).toEqual({ svg: "x" });
+    expect(asked).toContain("edit warm");
+    const older = made();
+    await older.desk.open("v", {}); await older.desk.warm("v");
+    expect(await older.desk.line("v", [], {}, {})).toBeNull();
+    expect(older.asked).not.toContain("edit warm");
+  });
+  it("draws what nobody waits for after what somebody does", async () => {
+    const order: unknown[] = [];
+    const { desk } = made({ ...newer, preview: (asked) => { order.push(JSON.parse(asked as string).page); return '{"by":"here"}'; } });
+    await desk.open("v", {});
+    const ask = (page: number, later = false) => desk.post("v", "preview", { ops: [], page, view: {} }, { later });
+    await Promise.all([ask(1), ask(8, true), ask(9, true), ask(2), ask(3)]);
+    expect(order).toEqual([1, 2, 3, 8, 9]);
+  });
+});

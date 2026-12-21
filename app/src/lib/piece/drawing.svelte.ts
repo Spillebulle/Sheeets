@@ -31,7 +31,7 @@ const live = new Set<{ shown: Map<number, Preview> }>();
 let clock = 0;
 
 /** What the drawing needs of `lib/desk.ts`'s `Desk`. */
-export type DeskLike = Pick<Desk, "open" | "ready" | "quick" | "post" | "saved"> & Partial<Pick<Desk, "ahead">>;
+export type DeskLike = Pick<Desk, "open" | "ready" | "quick" | "post" | "saved"> & Partial<Pick<Desk, "ahead" | "line" | "warm">>;
 
 /** How long nothing has been pressed before another page of the open piece is
  *  asked for, to be kept.  Longer once edits have made a version here: each
@@ -357,7 +357,7 @@ export class Drawing {
     pump = (async () => {
       try {
         for (let next = this.queue.shift(); next; next = this.queue.shift()) {
-          if (!this.fresh(next.page)) await this.ask(next.page, next.kept).catch(() => {});
+          if (!this.fresh(next.page)) await this.ask(next.page, next.kept, true).catch(() => {});
         }
       } finally { finished = true; if (this.pumping === pump) this.pumping = null; }
     })();
@@ -365,7 +365,8 @@ export class Drawing {
     return pump;
   }
 
-  private ask(page: number, fromKept: boolean): Promise<Preview> {
+  /** `later`: a page a turn can reach, which gives way to a press's. */
+  private ask(page: number, fromKept: boolean, later = false): Promise<Preview> {
     const here = this.shown.get(page);
     if (here && !this.stale.has(page)) { this.touch(page); return Promise.resolve(here); }
     // The state of the edits as they are now, which may be a press ahead of
@@ -385,7 +386,7 @@ export class Drawing {
         }
       }
       const got = await this.desk.post<Preview>(version, "preview", { ops, view, page },
-        off["server-draws"] ? { server: true } : undefined);
+        off["server-draws"] ? { server: true } : later && ops.length ? { later } : undefined);
       if (current()) {
         this.hold(got.page ?? page, got, false);
         const at = got.page ?? page;

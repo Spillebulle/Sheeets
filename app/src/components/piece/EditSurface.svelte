@@ -204,6 +204,7 @@
       const was = first;
       first = false;
       entered = enter(at, was);
+      void entered.then(() => session.warm());
     });
   });
   async function enter(at: number, firstTime: boolean) {

@@ -726,7 +726,8 @@ def _stated_rest(measure: ET.Element) -> int | None:
 
 def rests_joined(part: ET.Element) -> list[tuple[int, int]]:
     """The multi-bar rests of a part as (first bar, how many)."""
-    made = ((k, _stated_rest(measure)) for k, measure in enumerate(part.findall("measure")))
+    made = [(k, _stated_rest(measure)) for k, measure in enumerate(part.findall("measure"))
+            if measure.find("attributes") is not None]
     return [(k, count) for k, count in made if count]
 
 

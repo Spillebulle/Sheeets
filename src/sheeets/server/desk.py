@@ -42,6 +42,17 @@ QUICK = frozenset({"pitch", "move", "duration", "rest", "note", "head", "cue", "
                    "grace", "mark", "sticking", "beam", "bracket"})
 
 
+# Edits whose line can be drawn before their page (`Desk.line`): those that
+# change what stands in the bars they name.
+LINED = QUICK | {"slur", "line", "trill-line", "dynamic", "lyric", "chord-symbol", "sign", "text", "transpose"}
+
+# How many presses `Desk.line` makes on the line alone before it makes them on
+# the piece instead.
+LINE_OPS = 8
+# Bars taken along on each side of the line.
+LINE_ROUND = 8
+
+
 # Edits after which the lines are laid out again from the file as it now is,
 # where the editor otherwise keeps the lines of the page it opened (`laid_out`).
 # Bars pasted over a multi-bar rest, or a rest written as single bars, were
@@ -172,10 +183,8 @@ def _reaching(part: ET.Element) -> tuple:
     one walk of the part, not one a kind (16 ms against 10 in Pyodide on the
     stress part, every press)."""
     found: dict[str, list] = {tag: [] for tag in _REACHING}
-    for node in part.iter():
-        ends = found.get(node.tag)
-        if ends is not None:
-            ends.append((node.get("type"), node.get("number")))
+    for node in [node for node in part.iter() if node.tag in _REACHING]:
+        found[node.tag].append((node.get("type"), node.get("number")))
     return tuple(tuple(found[tag]) for tag in sorted(_REACHING))
 
 
@@ -235,6 +244,56 @@ def _carried(state: dict) -> dict:
     if "flags" in state or (state.get("flags_before") is not None and state.get("quick") is not None):
         out["flags"] = [{**flag, "edited": False} for flag in flagged(state)]
     return out
+
+
+def _one_line(tree: ET.ElementTree, first: int, end: int) -> bool:
+    """Whether a staff has one line in every one of these bars."""
+    if next(tree.getroot().iter("staff-lines"), None) is None:
+        return False
+    return any(all(frame.lines.get(staff, 5) == 1 for frame in told)
+               for part in tree.getroot().findall("part") if (told := edits.frames(part)[first:end])
+               for staff in range(1, told[0].staves + 1))
+
+
+def _key_on_drums(tree: ET.ElementTree, first: int, end: int) -> bool:
+    """Whether the key changes in these bars, after the first, with a percussion
+    clef in the score: the engraver then prints the key on that staff too on
+    the page's lines from there on, and on no line of a page that begins under
+    it."""
+    parts = tree.getroot().findall("part")
+    if not any(sign.text == "percussion" for part in parts for sign in part.iter("sign")):
+        return False
+    return any(held.find("key") is not None for part in parts
+               for m in part.findall("measure")[first + 1:end] for held in m.findall("attributes"))
+
+
+def _mixed(tree: ET.ElementTree, first: int, end: int) -> bool:
+    """Whether a staff has one line in some of these bars and more in others
+    (`render._five_for_one`, which asks it of the page it is given)."""
+    if next(tree.getroot().iter("staff-lines"), None) is None:
+        return False
+    for part in tree.getroot().findall("part"):
+        told = edits.frames(part)[first:end + one_page._MORE]
+        for staff in range(1, told[0].staves + 1 if told else 1):
+            lines = {frame.lines.get(staff, 5) for frame in told}
+            if 1 in lines and len(lines) > 1:
+                return True
+    return False
+
+
+def _further(bar: dict, by: int) -> dict:
+    """A bar as the editor needs it, told of an excerpt, as the bar `by`
+    further on that it is in the piece."""
+    p, measure = bar["p"], bar["measure"] + by
+    here, there = f"{edits.measure_id(p, bar['measure'])}:", f"{edits.measure_id(p, measure)}:"
+
+    def group(name: str | None) -> str | None:      # a beam's, named after its bar
+        return there + name[len(here):] if name and name.startswith(here) else name
+    return {**bar, "id": edits.measure_id(p, measure), "measure": measure,
+            "events": [{**ev, "id": edits.note_id(p, measure, ev["i"]), "beam": group(ev["beam"])}
+                       for ev in bar["events"]],
+            **({"dashed": [{**d, "from": d["from"] + by, "to": None if d["to"] is None else d["to"] + by}
+                           for d in bar["dashed"]]} if bar.get("dashed") else {})}
 
 
 class Desk:
@@ -407,6 +466,77 @@ class Desk:
         return {"bars": bars, "said": state["said"], "flags": flagged(state),
                 "measures": len(counted(state)),
                 "select": [edits.note_id(parts.index(p), m, n) for p, m, n in state["select"] if p in parts]}
+
+    def line(self, shelf, ops: list[dict], how: viewer.Print, where: dict) -> dict | None:
+        """One line of the page shown, drawn with a press's edits before the
+        page is (2026-12-22): {"svg" its bars' groups, "defs" the glyphs they
+        use, "id" what those are named after, "first", "bars" the bars pressed
+        as the editor needs them}, or None where it cannot be drawn alone.
+
+        `where` says which bars are on the screen: the line's {"first", "end"}
+        (`end` not included) and the page's {"from", "through"}.  The presses
+        since the last state kept here are made on those bars alone and not on
+        the piece, so what it costs does not grow with the piece: on the
+        1,313-bar stress part the page is 260 ms in Pyodide and the edit alone
+        60.  The page is drawn behind it as ever and is what stays; this keeps
+        nothing."""
+        keys = self.keys(shelf.id, ops)
+        kept = next((k for k in range(len(ops), -1, -1) if self.get(keys[k]) is not None), None)
+        if kept is None or len(ops) - kept > LINE_OPS:
+            kept, state = len(ops), self.replay(shelf, ops)
+        else:
+            state = self.get(keys[kept])
+        if any(op.get("op") not in LINED for op in ops[kept:]):
+            return None
+        tree, first, end = state["tree"], where["first"], where["end"]
+        bars = len(counted(state))
+        # (some bars round it, for what reaches over its barlines)
+        before, stop = max(first - LINE_ROUND, 0), min(end + LINE_ROUND, bars)
+        if not 0 <= before <= first < end <= bars:
+            return None
+        opens = first == where["from"] and first in viewer.page_breaks(tree, viewer.movement_starts(tree), how.movements)
+        part = one_page.excerpt(tree, before, stop, opens and before == first)
+        at, changed = [len(p.findall("measure")) for p in part.getroot().findall("part")], set()
+        for op in ops[kept:]:
+            moved = {**op, **{key: op[key] - before for key in ("measure", "to_measure") if key in op}}
+            if not all(first - before <= moved[key] < end - before for key in ("measure", "to_measure") if key in moved):
+                return None
+            try:
+                changed.update(edits.apply(part, moved).bars)
+            except edits.Refused:
+                return None                     # said by `quick`, which makes it on the piece
+        if at != [len(p.findall("measure")) for p in part.getroot().findall("part")]:
+            return None
+        if any(not first - before <= m < end - before for _p, m in changed):
+            return None
+        parts = [p.get("id") for p in tree.getroot().findall("part")]
+        flags = _flags_again(part, [{**f, "measure": f["measure"] - before} for f in flagged(state)],
+                             sorted(changed))
+        # (the page's own rule for a bar being written into: `drawn`)
+        short = any(where["from"] <= f["measure"] + before < where["through"] and f["edited"] for f in flags)
+        mixed = _one_line(part, first - before, end - before) and _mixed(tree, where["from"], where["through"])
+        if _key_on_drums(tree, where["from"], end):
+            return None
+        named = viewer.labelled(tree, how)
+        if named and end == bars:
+            return None                         # drawn out to the margin or not as the page has it
+        free = end == bars and any(
+            m.get(edits.EDITED) == edits.WIDER for m in [
+                *tree.getroot().find("part").findall("measure")[where["from"]:first],
+                *part.getroot().find("part").findall("measure")[first - before:]])
+        svg = how.line(part, shelf.title(), named, before, first - before, end - before,
+                       stop - before, first == where["from"], opens, mixed, {"measureMinWidth": 30} if short else None, free)
+        text = one_page.system_with(svg, first, end) if svg else None
+        if text is None:
+            return None
+        held = {p: _part_context(state, p) for p in {p for p, _m in changed}}
+        told = edits.model(part, {edits.measure_id(parts.index(p), m) for p, m in changed}, None,
+                           {p: {**held[p], "joined": {k - before: n for k, n in held[p]["joined"].items()}}
+                            for p in held}) if changed else []
+        called = re.search(r'<svg[^>]*\sid="([^"]+)"', svg)
+        defs = re.search(r"<defs>(.*?)</defs>", svg, re.S)
+        return {"svg": text, "defs": defs.group(1) if defs else "", "id": called.group(1) if called else "",
+                "first": first, "bars": [_further(bar, before) for bar in told]}
 
     def laid_out(self, shelf, state: dict, how: viewer.Print) -> dict:
         """Where the pages of the edited file begin, drawn this way, and the

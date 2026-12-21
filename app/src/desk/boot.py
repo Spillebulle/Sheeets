@@ -108,6 +108,29 @@ class Shelf:
 
 _desk = desk.Desk(keep=12)
 _shelf = None
+# The versions that lie here, by id: the one put last and those saved from it.
+# An undo back past a save is counted from the version before it, which was
+# fetched, read and laid out all over again (`put`) while the presses after it
+# waited (2026-12-22).  The app says which it is done with (`drop`).
+_shelves: dict = {}
+
+
+def can() -> str:
+    """What this code does that an older one did not, for an app newer than
+    its server: "versions", a call says which version it counts from;
+    "line" (`line`); "warm" (`warm`)."""
+    return json.dumps(["versions", "line", "warm"])
+
+
+def _from(body: dict):
+    """The version a call counts from: the one it names, else the last put."""
+    return _shelves[body["version"]] if "version" in body else _shelf
+
+
+def drop(version: str) -> None:
+    """A version the app will not count from again."""
+    if _shelf is None or _shelf.id != version:
+        _shelves.pop(version, None)
 
 
 def drawn_by() -> str:
@@ -119,12 +142,12 @@ def drawn_by() -> str:
 
 def put(version: str, music: str, title: str, spans: str) -> None:
     global _shelf
-    _shelf = Shelf(version, music, title, spans)
+    _shelf = _shelves[version] = Shelf(version, music, title, spans)
 
 
-def laid(view: str, index: str) -> None:
+def laid(view: str, index: str, version: str | None = None) -> None:
     """Where the pages of the version begin, drawn one way: the server's index."""
-    _shelf.indexes[viewer.Print.of(**{"profile": "page", **json.loads(view)})] = json.loads(index)
+    (_shelf if version is None else _shelves[version]).indexes[viewer.Print.of(**{"profile": "page", **json.loads(view)})] = json.loads(index)
 
 
 def preview(asked: str) -> str:
@@ -132,7 +155,7 @@ def preview(asked: str) -> str:
     refused edit as {"refused", "op"}."""
     body = json.loads(asked)
     try:
-        return json.dumps(_desk.preview(_shelf, body["ops"], body.get("page"), body.get("focus"), body.get("view")))
+        return json.dumps(_desk.preview(_from(body), body["ops"], body.get("page"), body.get("focus"), body.get("view")))
     except desk.Stopped as stopped:
         return json.dumps({"refused": str(stopped), "op": stopped.op})
 
@@ -143,26 +166,39 @@ def quick(asked: str) -> str:
     refused edit as {"refused", "op"}."""
     body = json.loads(asked)
     try:
-        return json.dumps(_desk.quick(_shelf, body["ops"]))
+        return json.dumps(_desk.quick(_from(body), body["ops"]))
     except desk.Stopped as stopped:
         return json.dumps({"refused": str(stopped), "op": stopped.op})
+
+
+def line(asked: str) -> str:
+    """{"ops", "view", "where"}: the line pressed, before its page is drawn
+    (`desk.Desk.line`); null where it cannot be drawn alone."""
+    body = json.loads(asked)
+    try:
+        how = viewer.Print.of(**{"profile": "page", **(body.get("view") or {})})
+        return json.dumps(_desk.line(_from(body), body["ops"], how, body["where"]))
+    except desk.Stopped:
+        return "null"           # said by `quick`
 
 
 def copied(asked: str) -> str:
     """A range of the version with its edits, to be pasted (`passages.copied`)."""
     body = json.loads(asked)
     try:
-        return json.dumps(passages.copied(_desk.replay(_shelf, body["ops"])["tree"], body["range"]))
+        return json.dumps(passages.copied(_desk.replay(_from(body), body["ops"])["tree"], body["range"]))
     except edits.Refused as refused:
         return json.dumps({"refused": str(refused)})
 
 
 def saved(asked: str) -> bool:
-    """The version with these edits is a version of its own now."""
+    """The version `from` (else the last put) with these edits is a version of
+    its own now.  The one before stays, to be counted from again."""
     global _shelf
     body = json.loads(asked)
+    before = _shelves[body["from"]] if "from" in body else _shelf
     try:
-        state = _desk.replay(_shelf, body["ops"])
+        state = _desk.replay(before, body["ops"])
     except desk.Stopped:
         return False
     # The state's own file becomes the new version's, and is written out
@@ -171,15 +207,16 @@ def saved(asked: str) -> bool:
     # on the owner's tablet, while a press waited (2026-12-11).  Nothing else
     # holds the state here, so it may be taken (`Desk.renamed`'s `own`).
     fresh = _desk.renamed(state, body["version"], own=True)
-    indexes = _shelf.indexes
-    _shelf = Shelf(body["version"], fresh["tree"], _shelf.title(), json.dumps(fresh.get("spans", [])))
-    _shelf.indexes = indexes        # how it can be drawn; where its pages begin is in the state
+    _shelf = Shelf(body["version"], fresh["tree"], before.title(), json.dumps(fresh.get("spans", [])))
+    _shelves[body["version"]] = _shelf
+    _shelf.indexes = dict(before.indexes)        # how it can be drawn; where its pages begin is in the state
     return True
 
 
 def ready_for(asked: str) -> None:
     """Have the copy the next edit is made on, while nobody waits."""
-    state = _desk.kept(_shelf.id, json.loads(asked)["ops"])
+    body = json.loads(asked)
+    state = _desk.kept(_from(body).id, body["ops"])
     if state is not None:
         desk.copy_ahead(state)
     # What is kept now (a dozen copies of the file, 70,000 elements each on
@@ -190,9 +227,26 @@ def ready_for(asked: str) -> None:
     gc.freeze()
 
 
+def warm(asked: str) -> None:
+    """What the first press on a version needs, before there is one: its file
+    read and copied, its bars counted and what reaches over its barlines
+    found.  All of it stood in the first press."""
+    body = json.loads(asked)
+    try:
+        state = _desk.replay(_from(body), body["ops"])
+    except desk.Stopped:
+        return
+    desk.counted(state)
+    desk.flagged(state)
+    for part in state["tree"].getroot().findall("part"):
+        desk._part_context(state, part.get("id"))
+    ready_for(asked)
+
+
 def sound(asked: str) -> str:
     """The version with its edits as times, to be played (`sounding.sound`)."""
-    state = _desk.replay(_shelf, json.loads(asked)["ops"])
+    body = json.loads(asked)
+    state = _desk.replay(_from(body), body["ops"])
     if "sound" not in state:
         state["sound"] = sounding.sound(state["tree"])
     return json.dumps(state["sound"])

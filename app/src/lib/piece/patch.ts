@@ -42,7 +42,7 @@ const TAG = /<(\/?)g\b[^>]*?(\/?)>/g;
 
 /** Where the group opened by the tag ending at `from` is closed: the end of
  *  its </g>, counting the groups inside it; -1 where it is not. */
-function closing(svg: string, from: number): number {
+export function closing(svg: string, from: number): number {
   let depth = 1;
   TAG.lastIndex = from;
   for (let t = TAG.exec(svg); t; t = TAG.exec(svg)) {
@@ -168,12 +168,16 @@ const NO_Y = new Set(["class", "id", "xlink:href", "href", "x", "cx", "x1", "x2"
 const NUMBER = /^-?(?:\d+\.?\d*|\.\d+)$/;
 const PLACING = ["d", "points", "transform", "data-span"];
 /** An attribute in neither list. */
-const UNKNOWN = new RegExp(String.raw`\s(?!(?:${[...YS, ...NO_Y, ...PLACING].join("|")})=")[\w:-]+="`);
+const UNKNOWN = new RegExp(String.raw`\s(?!(?:${[...YS, ...NO_Y, ...PLACING].join("|")})="|style="fill-rule:evenodd")[\w:-]+="`);
+/** A head the desk draws itself (`render.with_odd_heads`, a triangle): an outline in units of its own, put
+ *  where it stands by its transform, which alone is moved. */
+const OUTLINE = String.raw`d="[^"]*"(?: style="fill-rule:evenodd")? transform`;
+const OUTLINES = new RegExp(String.raw`\s${OUTLINE}="translate\([^"]*\) scale\([^"]*\)"`, "g");
 /** A translate on a group or on anything that holds places of its own: they would be moved twice. */
 const TWICE = /<(?:g|svg)\b[^>]*\stransform="|<[^>]*\stransform="[^>]*\s(?:d|points|x|y|cx|cy|y1|y2|data-span)="|<[^>]*\s(?:d|points|x|y|cx|cy|y1|y2|data-span)="[^>]*\stransform="/;
 /** Text between tags that looks like an attribute: never in a drawing, and it would be read as one. */
 const LOOKS = />[^<]*="/;
-const PLACED = /\s(y|cy|y1|y2|d|points|transform|data-span)="([^"]*)"/g;
+const PLACED = new RegExp(String.raw`\s(${OUTLINE}|y|cy|y1|y2|d|points|transform|data-span)="([^"]*)"`, "g");
 const LINE = /^M(-?\d+) (-?\d+) L(-?\d+) (-?\d+)$/;
 
 /** A number moved by `dy` (a whole number), written with as many decimals as it had. */
@@ -227,10 +231,10 @@ function placed(name: string, v: string, dy: number): string | null {
  *  tag and attribute cost a page moved 80 ms of `patchOf` at x6, 2026-12-11.) */
 export function shifted(text: string, dy: number): string | null {
   if (!dy) return text;
-  if (!Number.isInteger(dy) || UNKNOWN.test(text) || TWICE.test(text) || LOOKS.test(text)) return null;
+  if (!Number.isInteger(dy) || UNKNOWN.test(text) || TWICE.test(text.replace(OUTLINES, "")) || LOOKS.test(text)) return null;
   let bad = false;
   const out = text.replace(PLACED, (all, name: string, v: string) => {
-    const w = bad ? null : placed(name, v, dy);
+    const w = bad ? null : placed(name.startsWith("d=") ? "transform" : name, v, dy);
     if (w === null) { bad = true; return all; }
     return `${all[0]}${name}="${w}"`;
   });

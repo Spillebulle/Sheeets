@@ -47,11 +47,18 @@ def staves(tree: ET.ElementTree) -> list[tuple[ET.Element, int]]:
     return out
 
 
+def _voices(part: ET.Element) -> set[tuple[str, int]]:
+    """Every voice of a part's staves, as `edits._voice` reads a note's: each
+    spelling of one is read once, not every note's (12,000 notes twice a
+    press on the 1,313-bar stress part)."""
+    return {((voice or "1").strip(), edits._int(staff, 1) or 1)
+            for voice, staff in {(note.findtext("voice"), note.findtext("staff")) for note in part.iter("note")}}
+
+
 def layers(part: ET.Element) -> dict[tuple[str, int], int]:
     """Which voice of its staff each voice of a part is: the first, the second."""
     held: dict[int, set[str]] = {}
-    for note in part.iter("note"):
-        voice, staff = edits._voice(note)
+    for voice, staff in sorted(_voices(part)):
         held.setdefault(staff, set()).add(voice)
     return {(voice, staff): n for staff, voices in held.items()
             for n, voice in enumerate(sorted(voices, key=streams._rank), start=1)}
@@ -63,8 +70,7 @@ def voice_key(part: ET.Element, staff: int, layer: int) -> tuple[str, int]:
     if not isinstance(layer, int) or not 1 <= layer <= 4:
         raise Refused("A staff has from one to four voices.")
     mine, every = set(), set()
-    for note in part.iter("note"):
-        voice, at = edits._voice(note)
+    for voice, at in _voices(part):
         every.add(voice)
         if at == staff:
             mine.add(voice)

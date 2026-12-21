@@ -16,6 +16,11 @@ type Boot = {
   copied(asked: string): string;
   saved(asked: string): boolean;
   drawn_by(): string;
+  // (not in the code of a server older than 0.8.2)
+  can?(): string;
+  line?(asked: string): string;
+  warm?(asked: string): void;
+  drop?(version: string): void;
 };
 
 let boot: Boot | null = null;
@@ -29,26 +34,36 @@ async function start(runtime: string, code: ArrayBuffer, drawing = true): Promis
     boot = python.pyimport("boot") as unknown as Boot;
     return;
   }
-  const [python, wasm, esm] = await Promise.all([
-    loadPyodide({ indexURL: runtime }), import("verovio/wasm"), import("verovio/esm")]);
+  const [python, tools] = await Promise.all([loadPyodide({ indexURL: runtime }), verovio()]);
+  python.unpackArchive(new Uint8Array(code), "zip");
+  boot = python.pyimport("boot") as unknown as Boot;
+  boot.engraver(tools);
+}
+
+/** Verovio as `boot.engraver` takes it.  The worker that draws starts with
+ *  one; the one that answers presses is given one when Edit is entered, to
+ *  draw the line pressed. */
+async function verovio(): Promise<unknown> {
+  const [wasm, esm] = await Promise.all([import("verovio/wasm"), import("verovio/esm")]);
   const engraver = await wasm.default();
   const made = new esm.VerovioToolkit(engraver);
   engraver.cwrap("enableLog", null, ["number"])(1);       // errors only
-  python.unpackArchive(new Uint8Array(code), "zip");
-  boot = python.pyimport("boot") as unknown as Boot;
-  boot.engraver({
+  return {
     setOptions: (text: string) => made.setOptions(JSON.parse(text)), resetOptions: () => made.resetOptions(),
     loadData: (text: string) => made.loadData(text), getPageCount: () => made.getPageCount(),
     renderToSVG: (page: number) => made.renderToSVG(page), getMEI: () => made.getMEI({}),
     getPageWithElement: (id: string) => made.getPageWithElement(id),
-  });
+  };
 }
 
 self.onmessage = async (event: MessageEvent<{ id: number; call: string; args: unknown[] }>) => {
   const { id, call, args } = event.data;
   try {
     let answer: unknown = null;
-    if (call === "start") await start(args[0] as string, args[1] as ArrayBuffer, args[2] as boolean | undefined);
+    if (call === "start") {
+      await start(args[0] as string, args[1] as ArrayBuffer, args[2] as boolean | undefined);
+      answer = boot!.can?.() ?? null;
+    } else if (call === "engraver") boot!.engraver(await verovio());
     else {
       const work = boot![call as keyof Boot] as (...given: unknown[]) => unknown;
       answer = work(...args);
