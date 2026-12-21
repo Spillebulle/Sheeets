@@ -1180,7 +1180,7 @@
 
 <div class="viewer" bind:this={frame} class:annotating={tool !== "none"} class:resting={!active} data-leaf={at} data-half={half} data-where={where} data-title={entry?.title ?? ""}
   data-waiting={waiting} data-tool={tool} data-paper={cur.paper} data-animation={cur.animation} data-step={cur.step} data-surround={cur.surround} data-zoom={Math.round(zoom.z * 100)} data-print={profile}
-  data-fold={Math.round(fold.f * 1000) / 1000} style:background={surround} style:--below={keysOpen && active && tool === "none" ? `${keysHigh}px` : undefined}>
+  data-fold={Math.round(fold.f * 1000) / 1000} style:background={surround}>
   <div class="stage" bind:this={stage} class:drawing={tool !== "none"}>
     {#if entries.loading}
       <p class="gate">Opening…</p>
@@ -1223,6 +1223,10 @@
     {places} awakeWanted={cur.awake} low={tool !== "none"} {pagesOf} {itemsOf} {remap} {syncSoon} {syncAll} onjump={jump} onrelayer={relayerSelected}
     onstop={stopMoving} ondeselect={() => (selected = null)} onact={act} />
 
+  <!-- What sits at the foot of the music, lifted over the keys while they are open.  The height is
+       set here and not on the viewer: on the viewer every change of it restyled all 4,000 elements
+       of the pages under it (a turn that showed or hid a row of the keys, 4x CPU: 60-90 ms against 12). -->
+  <div class="lift" style:--below={keysOpen && active && tool === "none" ? `${keysHigh}px` : undefined}>
   {#if tool === "none" && !entries.loading && !entries.fatal && unplaced.length && chrome}
     <button class="pill" onclick={() => (panel = "unplaced")}>{unplaced.length} marking{unplaced.length === 1 ? "" : "s"} could not be placed on this version</button>
   {/if}
@@ -1234,6 +1238,7 @@
   {/if}
   {#if zoom.z > 1 && tool === "none"}<button class="pill back" onclick={whole}>{Math.round(zoom.z * 100)}% · Whole page</button>{/if}
   {#if (trouble || told) && (chrome || tool !== "none")}<p class="pill quiet" role="status">{trouble || told}</p>{/if}
+  </div>
 
   {#if tool !== "none"}
     <PlayTools bind:this={tray} bind:tool bind:panel bind:settings {night} {picked} entryOf={(i) => all[i].entry} {waiting} zoom={zoom.z}
@@ -1248,8 +1253,9 @@
     user-select: none; -webkit-user-select: none; }
   .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; }
   .stage.drawing { cursor: crosshair; }
-  .keys { flex: none; display: flex; flex-direction: column; min-height: 0; max-height: 60%; }
+  .keys { flex: none; display: flex; flex-direction: column; }
   .keys.hidden { display: none; }
+  .lift { display: contents; }
   .top { position: absolute; top: 0; left: 0; right: 0; z-index: 10; }
   .top.away { translate: 0 -300vh; }
   .fold { position: absolute; left: 0; right: 0; top: 50%; height: 0; border-top: 2px dashed var(--accent); z-index: 3; opacity: .7; pointer-events: none; }

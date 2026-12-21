@@ -38,26 +38,21 @@ describe("Play's keys", () => {
   it("play the part's sound at the bar, and change where the part changes instrument", async () => {
     const { target, p } = await show({ bar: 1, range: null, playback: true });
     p.bar = 3;
-    flushSync();
-    expect(soundOf(target)).toBe("xylophone");
+    await vi.waitFor(() => { flushSync(); expect(soundOf(target)).toBe("xylophone"); });
     p.bar = 2;                                       // the bars of rests after "To Xylo."
-    flushSync();
-    expect(soundOf(target)).toBe("xylophone");
+    await vi.waitFor(() => { flushSync(); expect(soundOf(target)).toBe("xylophone"); });
   });
   it("in free play offer the other sounds on the pages in view, and keep to them until the pages change", async () => {
     const { target, p } = await show({ bar: 0, range: [0, 4], playback: false });
     const offered = [...target.querySelectorAll<HTMLButtonElement>("[aria-label='Sounds on these pages'] button")];
     expect(offered.map((b) => b.textContent)).toEqual(["Glockenspiel", "Xylophone"]);
     offered[1].click();
-    flushSync();
-    expect(soundOf(target)).toBe("xylophone");
+    await vi.waitFor(() => { flushSync(); expect(soundOf(target)).toBe("xylophone"); });
     p.range = [4, 8];
     p.bar = 4;
-    flushSync();
-    expect(soundOf(target)).toBe("xylophone");      // the next page's own: past the last change, the last sound
+    await vi.waitFor(() => { flushSync(); expect(soundOf(target)).toBe("xylophone"); });      // the next page's own: past the last change, the last sound
     p.range = [0, 2]; p.bar = 0;
-    flushSync();
-    expect(soundOf(target)).toBe("glockenspiel");
+    await vi.waitFor(() => { flushSync(); expect(soundOf(target)).toBe("glockenspiel"); });
   });
   it("ask for playback, or for none, with the toggle", async () => {
     const asked: boolean[] = [];
@@ -75,10 +70,8 @@ describe("Play's keys", () => {
     box.dispatchEvent(new Event("change", { bubbles: true }));
     flushSync();
     p.bar = 3;
-    flushSync();
-    expect(soundOf(target)).toBe("marimba");
+    await vi.waitFor(() => { flushSync(); expect(soundOf(target)).toBe("marimba"); });
     target.querySelector<HTMLButtonElement>("[data-follow]")!.click();
-    flushSync();
-    expect(soundOf(target)).toBe("xylophone");
+    await vi.waitFor(() => { flushSync(); expect(soundOf(target)).toBe("xylophone"); });
   });
 });

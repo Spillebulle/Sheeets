@@ -56,7 +56,15 @@
   // another page, or playback: the part's own sound again
   $effect(() => { void range?.[0]; void range?.[1]; void playback; tapped = null; });
   const atBar = $derived(following && bar !== null ? toKey(following.at(bar)) : null);
-  $effect(() => { play.follow = tapped ?? atBar; });
+  // Changed once the page that brought it is on the screen: the other keys
+  // are drawn and their recordings asked for after the turn's own frame.
+  $effect(() => {
+    const f = tapped ?? atBar;
+    if (f === untrack(() => play.follow)) return;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const r = requestAnimationFrame(() => { t = setTimeout(() => (play.follow = f), 0); });
+    return () => { cancelAnimationFrame(r); clearTimeout(t); };
+  });
 
   const chosen = $derived(play.chosen);
   function another(e: Event) {
@@ -75,7 +83,8 @@
       {:else if failed}<span class="dim">The part's sound could not be read</span>
       {:else if sound}<span class="dim">{parts.length > 1 ? parts[part]?.name || `Part ${part + 1}` : "The part's sound"}</span>{/if}
     </div>
-    {#if here.length > 1}
+    <!-- shown with one sound too, so the panel keeps its height from page to page and the music does not move -->
+    {#if here.length}
       <div class="seg" role="group" aria-label="Sounds on these pages">
         {#each here as k (k)}<button class:on={!play.picked && play.key === k} aria-pressed={!play.picked && play.key === k} onclick={() => { play.followPart(); tapped = k; }}>{nameOf(k)}</button>{/each}
       </div>
@@ -116,7 +125,9 @@
   /* Under the music, as the drawing tools' tray is (PlayTools): it takes from
      the stage, never from the size the pages are laid out for. */
   .keysbar { flex: none; background: var(--chrome); border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px;
-    padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); z-index: 11; max-height: 60%; overflow-y: auto; }
+    padding: 6px 8px calc(8px + env(safe-area-inset-bottom)); z-index: 11; max-height: 70vh; overflow-y: auto; }
+  /* the keys keep their height: the row and the strip are not squeezed (Keys is two elements of its own) */
+  .keysbar > :global(*) { flex-shrink: 0; }
   .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
   .now { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 0 4px; }
   .name { color: var(--text-strong); font-size: var(--text-control); font-weight: 600; white-space: nowrap; }
