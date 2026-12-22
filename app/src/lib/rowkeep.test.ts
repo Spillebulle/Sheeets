@@ -23,6 +23,7 @@ it("the next start shows the pictures of this one, and none that says what its r
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation((() => ({ font: "", measureText: () => ({ width: 1 }), fillText: written, fillRect() {}, setTransform() {}, beginPath() {}, roundRect() {}, fill() {}, stroke() {}, drawImage() {} })) as never);
   HTMLCanvasElement.prototype.toBlob = function (take) { setTimeout(() => take(new Blob(["x"])), 0); };
   Range.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 }) as DOMRect;
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) { return { left: 0, right: 600, top: 0, bottom: 76, width: this.matches("a, button") ? 30 : 600, height: 76 } as DOMRect; });
   let faces = Array.from({ length: 30 }, (_, k) => ({ id: `p${k}`, title: "March", sub: "", who: "", line: "today", tag: "", acts: ["open"] }));
   const start = async (change = (f: typeof faces) => f) => {
     vi.resetModules();
