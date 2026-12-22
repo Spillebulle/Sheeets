@@ -41,7 +41,7 @@ export function choose(clips: Clip[], held: boolean, level: number, pitch: numbe
 // recording, every other stroke, was heard as another instrument (the owner,
 // glockenspiel and celesta, 0.8.0; `tools/sound_alternation.py` measured its
 // strokes up to 8 half tones apart in brightness).  Only takes of the same
-// note from the same session take turns (`choose`).
+// note from the same session are chosen among, at random (`choose`, `Voices.take`).
 
 /** The layers under and over a level, and how much of the upper. */
 export function layers(clips: Clip[], level: number): { low: number; high: number; share: number } {

@@ -34,6 +34,12 @@ import * as otherwise from "./otherwise";
 // recording (the strokes' hash: the same 179 lines, its random detune now
 // drawn), and every recording rebuilt with its hiss turned down.  Then the master volume
 // (audio.overall): one gain at 1 between the player and the output, two lines more each.
+// Three again on 2026-12-22 (sound-delivery): takes of one stroke chosen at
+// random instead of in turn (the owner: "Fully random").  Dumped before and
+// after (SHEEETS_TRACE_DUMP), the same 3,056 lines; the only lines that differ
+// are a source's start (which take), the gain set with it (that take's gain)
+// and a stroke's playback rate (its small random detune, drawn one later).
+// Old: 999f25ef22ce3226, f02a30d6e86e31b3, 8d0607372063a37f.
 
 type Rec = { lines: string[] };
 const fmt = (v: unknown): string => typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toPrecision(12))
@@ -126,15 +132,15 @@ const pieces: Record<string, Sound> = {
 describe("score playback, call by call", () => {
   afterEach(() => { forgetContext(); vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
   it("plays notes, held notes and stand-ins as before", async () => expect(await traced(pieces.pitched)).toEqual({ hash: "dbff5ad6978d9617", lines: 224 }));
-  it("plays strokes, stops what a stroke stops, and stand-in drums as before", async () => expect(await traced(pieces.struck)).toEqual({ hash: "999f25ef22ce3226", lines: 181 }));
-  it("plays recorded rolls and rolls of single strokes as before", async () => expect(await traced(pieces.rolled)).toEqual({ hash: "f02a30d6e86e31b3", lines: 1157 }));
+  it("plays strokes, stops what a stroke stops, and stand-in drums as before", async () => expect(await traced(pieces.struck)).toEqual({ hash: "46ef2397d224f2ae", lines: 181 }));
+  it("plays recorded rolls and rolls of single strokes as before", async () => expect(await traced(pieces.rolled)).toEqual({ hash: "662d6baff66671ce", lines: 1157 }));
   it("goes faster, mutes and clicks as before", async () => {
     expect(await traced({ ...pieces.pitched, strokes: pieces.struck.strokes, rolls: pieces.rolled.rolls, parts: [...pieces.pitched.parts, part("x"), part("y")] }, (p, step) => {
       if (step === 0) p.click = true;
       if (step === 20) p.setRate(1.5);
       if (step === 40) p.mute(2, true);
       if (step === 60) p.mute(2, false);
-    })).toEqual({ hash: "8d0607372063a37f", lines: 1184 });
+    })).toEqual({ hash: "c2a1067bc362c476", lines: 1184 });
   });
   it("plays a part changed by a variant through its own way out, its notes moved, and leaves the other parts as they were", async () => {
     const lines: string[] = [];

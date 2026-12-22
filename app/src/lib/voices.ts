@@ -136,7 +136,9 @@ export function envelope(gain: AudioParam, at: number, top: number, s: Shaping) 
 
 export class Voices {
   list: Voice[] = [];
-  private turn = new Map<string, number>();     // which of several recordings was last heard
+  /** Where the choice of a take comes from: 0 to 1, as `Math.random`.  Tests
+   *  that need the same takes every time give their own. */
+  random: () => number = () => Math.random();
 
   /** Brought-in instruments (`sampler/`), where there are any. */
   others: Others | null = null;
@@ -184,11 +186,12 @@ export class Voices {
   }
   private striking: number | undefined;
 
-  /** One of several recordings of the same stroke, never the same twice. */
-  next1(key: string, of: Clip[]): Clip {
-    const k = ((this.turn.get(key) ?? -1) + 1) % of.length;
-    this.turn.set(key, k);
-    return of[k];
+  /** One of several takes of the same stroke, any of them each time, the
+   *  same one twice in a row too (the owner, 2026-12-22: "Fully random").  A
+   *  strict turn made a pattern of its own: two takes that differ at all were
+   *  heard every other stroke. */
+  take(of: Clip[]): Clip {
+    return of.length < 2 ? of[0] : of[Math.min(of.length - 1, Math.floor(this.random() * of.length))];
   }
 
   /** Set one going.  `shape` says how loud over time, else it is as loud as
@@ -249,20 +252,19 @@ export class Voices {
     if (!r || !of.length) { this.drum(DRUMS[standIn(what)] ?? DRUMS.snare, at, loudness(level), this.out(part)); return null; }
     // no two strokes are quite alike
     const other = of.length < 2 ? 2 ** ((Math.random() - 0.5) / 30) : 1;
-    return this.start(what, r, this.next1(`${r.key} ${of[0][2]}`, of), at, 2 ** ((shift + r.off) / 12) * other, loudness(level) * (0.96 + 0.08 * Math.random()), part, null);
+    return this.start(what, r, this.take(of), at, 2 ** ((shift + r.off) / 12) * other, loudness(level) * (0.96 + 0.08 * Math.random()), part, null);
   }
 
   tone(what: string, at: number, length: number, pitch: number, level: number, part: number): Voice | null {
     if (this.others?.owns(what)) { this.others.tone(what, at, length, pitch, level, this.out(part), this.shaping?.(part) ?? null); return null; }
     const r = this.recording(what, part), hit = r ? choose(r.is.clips, false, level, pitch) : [], held = r && !hit.length ? choose(r.is.clips, true, level, pitch) : [];
     if (!r || !(hit.length || held.length)) { this.note(TIMBRES[standIn(what)] ?? TIMBRES.piano, at, length, pitch, loudness(level), this.out(part)); return null; }
-    const key = `${r.key} ${hit[0]?.[2] ?? held[0][2]} ${Math.round(pitch)}`;
     if (hit.length) {
-      const clip = this.next1(key, hit), speed = 2 ** ((pitch + r.off - clip[4]!) / 12), end = at + length + (r.is.ring ?? 0);
+      const clip = this.take(hit), speed = 2 ** ((pitch + r.off - clip[4]!) / 12), end = at + length + (r.is.ring ?? 0);
       this.again(what, part, pitch, at);
       return this.start(what, r, clip, at, speed, loudness(level) * (0.97 + 0.06 * Math.random()), part, end < at + clip[1] / speed ? end : null);
     } else {
-      const clip = this.next1(key, held), speed = 2 ** ((pitch + r.off - clip[4]!) / 12);
+      const clip = this.take(held), speed = 2 ** ((pitch + r.off - clip[4]!) / 12);
       return this.start(what, r, clip, at, speed, loudness(level), part, at + Math.max(length, 0.06), undefined, length + r.is.release * 2);
     }
   }
@@ -281,7 +283,7 @@ export class Voices {
     const all = levels.map(([, l]) => l), ends = [...new Set([Math.min(...all), Math.max(...all)].flatMap((l) => { const { low, high } = layers(can, l); return [low, high]; }))].sort((a, b) => a - b);
     const used = [...new Set(can.map((c) => c[2]))].filter((l) => l >= ends[0] && l <= ends[ends.length - 1]).sort((a, b) => a - b);
     for (const layer of used) {
-      const clip = this.next1(`${r.key} roll ${layer}`, choose(can, true, layer, pitch)), speed = 2 ** (((pitch === null ? shift : pitch - clip[4]!) + r.off) / 12);
+      const clip = this.take(choose(can, true, layer, pitch)), speed = 2 ** (((pitch === null ? shift : pitch - clip[4]!) + r.off) / 12);
       const share = (level: number) => { const { low, high, share } = layers(can, level); return layer === low && layer === high ? 1 : layer === low ? Math.sqrt(1 - share) : layer === high ? Math.sqrt(share) : 0; };
       this.start(what, r, clip, at, speed, 1, part, at + length, (node, gain) => {
         node.gain.setValueAtTime(gain * loudness(levels[0][1]) * share(levels[0][1]), at);
@@ -310,7 +312,7 @@ export class Voices {
       for (const v of this.list) if (v.part === part && STOPS[what]?.includes(v.what)) v.stop(at);
       // `rolled`: its recorded roll, where it has one, held as long as the key
       const hit = r && !(rolled && r.is.clips.some((c) => c[3])) ? choose(r.is.clips, false, level, null) : [], held = r && !hit.length ? choose(r.is.clips, true, level, null) : [];
-      if (r && held.length) return this.loop(what, r, this.next1(`${r.key} ${held[0][2]}`, held), at, 2 ** ((shift + r.off) / 12), loudness(level), part);
+      if (r && held.length) return this.loop(what, r, this.take(held), at, 2 ** ((shift + r.off) / 12), loudness(level), part);
       const v = this.stroke(what, at, level, part, shift);
       return { release: () => {}, stop: (from) => v?.stop(from), bend: () => {} };
     }
@@ -320,12 +322,11 @@ export class Voices {
       const base = n.tones.map((t) => t.frequency.value);
       return { release: n.release, stop: n.stop, bend: (by, from) => n.tones.forEach((t, k) => t.frequency.setTargetAtTime(base[k] * 2 ** (by / 12), from, 0.01)) };
     }
-    const key = `${r.key} ${hit[0]?.[2] ?? held[0][2]} ${Math.round(pitch)}`;
     if (!hit.length) {
-      const clip = this.next1(key, held);
+      const clip = this.take(held);
       return this.loop(what, r, clip, at, 2 ** ((pitch + r.off - clip[4]!) / 12), loudness(level), part);
     }
-    const clip = this.next1(key, hit), speed = 2 ** ((pitch + r.off - clip[4]!) / 12);
+    const clip = this.take(hit), speed = 2 ** ((pitch + r.off - clip[4]!) / 12);
     this.again(what, part, pitch, at);
     const v = this.start(what, r, clip, at, speed, loudness(level) * (0.97 + 0.06 * Math.random()), part, null);
     v.until = Infinity;

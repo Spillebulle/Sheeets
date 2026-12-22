@@ -40,3 +40,32 @@ describe("a struck note struck again", () => {
     expect(calls).toContain(`${(first.level as unknown as { id: string }).id}.setTargetAtTime(0,0.5,0.02)`);
   });
 });
+
+describe("takes of one stroke", () => {
+  // the owner, 2026-12-22: "Fully random" -- any take each stroke, the same twice running too
+  const takes: Recordings = { like: {}, sounds: { snare: { sum: "x", release: 0.1, clips: [[0, 1, 64, 0, null, 1], [1.1, 1, 64, 0, null, 1], [2.2, 1, 64, 0, null, 1]] } } };
+  it("are chosen by the random source, not in turn", () => {
+    const { c } = context();
+    const voices = new Voices(c as unknown as BaseAudioContext, {} as AudioBuffer, () => ({}) as AudioNode, () => takes);
+    voices.random = () => 0.5;
+    const of = takes.sounds.snare.clips;
+    expect(voices.take(of)).toBe(of[1]);
+    voices.random = () => 0;
+    expect([voices.take(of), voices.take(of), voices.take(of)]).toEqual([of[0], of[0], of[0]]);
+    voices.random = () => 0.9999999;
+    expect(voices.take(of)).toBe(of[2]);
+    expect(voices.take([of[0]])).toBe(of[0]);
+  });
+  it("come up about as often as each other, with repeats, from Math.random by default", () => {
+    let seed = 99;
+    const spy = vi.spyOn(Math, "random").mockImplementation(() => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648));
+    const { c } = context();
+    const voices = new Voices(c as unknown as BaseAudioContext, {} as AudioBuffer, () => ({}) as AudioNode, () => takes);
+    const of = takes.sounds.snare.clips, got = Array.from({ length: 600 }, () => of.indexOf(voices.take(of)));
+    spy.mockRestore();
+    for (const k of [0, 1, 2]) expect(got.filter((g) => g === k).length).toBeGreaterThan(160);
+    expect(got.some((g, k) => k > 0 && g === got[k - 1])).toBe(true);
+    // not a strict turn: some take follows itself and some step goes backwards
+    expect(got.some((g, k) => k > 0 && g === (got[k - 1] + 2) % 3)).toBe(true);
+  });
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { envelopeOf, importedKey, importedOf, picked, rateOf } from "./play";
+import { anyTake, envelopeOf, importedKey, importedOf, picked, rateOf } from "./play";
 import { zone } from "./zones";
 
 const counter = () => { const n = new Map<string, number>(); return (slot: string) => { const k = n.get(slot) ?? 0; n.set(slot, k + 1); return k; }; };
@@ -16,6 +16,18 @@ describe("playing a brought-in instrument", () => {
     expect([0, 1, 2, 3].map(() => picked(zones, 60, 100, turn, 0.5).map((z) => z.sample))).toEqual([["t1"], ["t2"], ["t3"], ["t1"]]);
   });
 
+  it("plays a library's round robin as the built-in sounds are: any take each time, at random", () => {
+    const zones = [1, 2, 3].map((k) => zone({ sample: `t${k}`, seq: [3, k] }));
+    let seed = 7;
+    const turn = anyTake(() => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648));
+    const heard = Array.from({ length: 300 }, () => picked(zones, 60, 100, turn, 0.5).map((z) => z.sample).join());
+    // every take, about as often as each other, one at a time, and the same twice running too
+    for (const t of ["t1", "t2", "t3"]) expect(heard.filter((h) => h === t).length).toBeGreaterThan(70);
+    expect(heard.every((h) => ["t1", "t2", "t3"].includes(h))).toBe(true);
+    expect(heard.some((h, k) => k > 0 && h === heard[k - 1])).toBe(true);
+    expect(anyTake(() => 0.999999)("x", 3)).toBe(2);
+    expect(anyTake(() => 0)("x", 1)).toBe(0);
+  });
   it("takes a random take by where the dice fall", () => {
     const zones = [zone({ sample: "a", rand: [0, 0.5] }), zone({ sample: "b", rand: [0.5, 1] })];
     expect(picked(zones, 60, 100, counter(), 0.2).map((z) => z.sample)).toEqual(["a"]);
