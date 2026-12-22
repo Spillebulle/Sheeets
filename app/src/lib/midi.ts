@@ -173,6 +173,11 @@ export class WebMidi implements Source {
 
 type Listener = () => void;
 
+/** Left on the device while MIDI is being asked for.  Still there at the next
+ *  start: the app ended while it asked. */
+const ASKING = "sheeets.midi.asking";
+const store = (): Storage | null => { try { return typeof localStorage === "undefined" ? null : localStorage; } catch { return null; } };
+
 /** The app's MIDI: one source, its ports, the last messages (for the monitor)
  *  and who wants to hear of them. */
 export class Hub {
@@ -197,13 +202,23 @@ export class Hub {
     const source = (this.source = this.make());
     source.onmessage = (m) => this.heard(m);
     source.onchange = () => { this.ports = source.ports(); this.told(); };
+    try { store()?.setItem(ASKING, "1"); } catch { /* a full store */ }
     const { status, sysex, detail } = await source.start();
+    store()?.removeItem(ASKING);
     this.status = status;
     this.sysex = sysex;
     this.detail = detail ?? "";
     this.ports = source.ports();
     this.told();
     return status;
+  }
+
+  /** Asked for by a screen as it opens, not by a press.  Not where the app
+   *  ended the last time it asked: such a screen could then never be opened
+   *  again (Edit on the owner's tablet, 2026-12-22).  A press still asks. */
+  async startAgain(): Promise<Status> {
+    if (this.status === "idle" && store()?.getItem(ASKING)) return this.status;
+    return this.start();
   }
 
   /** Every message, as it comes; returns how to stop. */

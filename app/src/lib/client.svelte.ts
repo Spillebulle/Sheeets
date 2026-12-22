@@ -1,4 +1,5 @@
 // The app-wide session: one Api, the token, and why the user was signed out.
+import { dropRows } from "./rowkeep";
 import { Api } from "./api";
 import { Desk } from "./desk";
 import { clearServer, inShell, loadServer, saveServer } from "./server";
@@ -32,6 +33,7 @@ export function signIn(token: string): void {
 
 export function signOut(why = ""): void {
   clearToken();
+  dropRows();
   session.token = null;
   session.notice = why;
 }
@@ -50,6 +52,7 @@ export function useServer(url: string): boolean {
  *  loaded afresh: pictures and answers held in memory are that server's. */
 export async function leaveServer(): Promise<void> {
   await way.forget().catch(() => {});
+  dropRows();
   clearToken();
   clearServer();
   location.hash = "";
