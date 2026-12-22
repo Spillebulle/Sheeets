@@ -66,7 +66,7 @@ const K = (key, code, more = {}) => ({ key, code, ...more });
 const KINDS = { "pitch up": K("ArrowUp", "ArrowUp"), "length 8th": K("4", "Digit4"), "length quarter": K("5", "Digit5"), dot: K(".", "Period"), "rest": K("Delete", "Delete"), sharp: K("+", "Equal", { shiftKey: true }) };
 const med = (l) => [...l].sort((a, b) => a - b)[Math.floor(l.length / 2)], most = (l) => Math.max(...l), rows = {};
 const note = (kind, one) => { (rows[kind] ??= []).push(one); if (process.env.VERBOSE) console.log(kind, JSON.stringify(one)); };
-const idle = async (from) => { for (let n = 0; n < 150; n++) { await page.waitForTimeout(100); if (await page.evaluate((a) => window.__t.events.some(([k, s]) => /page patched|page laid/.test(k) && s >= a + 20), from) && n > 8) break; } await page.waitForTimeout(900); };
+const idle = async (from) => { for (let n = 0; n < 60; n++) { await page.waitForTimeout(100); if (await page.evaluate((a) => window.__t.events.some(([k, s]) => /page patched|page laid|page turned back/.test(k) && s >= a + 20), from) && n > 8) break; } await page.waitForTimeout(900); };
 async function press(kind, init, measure) {
   const before = await page.evaluate(() => { window.__t.events.length = 0; window.__t.frames.length = 0; return performance.now(); });
   const c0 = await spent(), got = await page.evaluate((i) => window.__press(i), init), c1 = await spent(), cost = (k) => c1[k] - c0[k], ahead = await page.evaluate((m) => window.__bar(m), measure);

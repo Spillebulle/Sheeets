@@ -20351,3 +20351,46 @@ turns away was in no store until it was drawn; the copy of the library held wher
 - Still waits for the network: the editor's code (`/desk/sheeets.zip`, up to 4 s where the network is slow) before
   the first piece can be edited on the device; Check's list, choices and bars; a version's row after an edit; the
   sound of a piece not played before; the older versions' list.
+
+## A press drawn in its own frame, the engraving behind it (edit-fast, 2026-12-22)
+
+The owner, on the tablet in battery saver (45 frames a second): "if it runs at 45hz on battery saver, it should all be
+withing 1 frame. Redrawing after an edit etc." A frame is 22 ms. The tablet had measured 0.8.1 at 180 to 1,660 ms from
+a press to its page, 2.3 s and 12.3 s at worst. **Every figure below is from the PC unless it says tablet, and the new
+build has not been measured on the tablet.**
+
+- **Where the time went** (Pyodide and Verovio in node, a write in a 15-page part, median): 263 ms for the page
+  (operations replayed 58, the page's part of the piece prepared 41, Verovio's load 54 and drawing 38, the bars' model
+  22), then 39 to get ready for the next press. In the browser the page then goes in (8 ms) and is measured (5 to 7).
+- **The outliers** were read out of the code, not reproduced: an undo back past an autosave made both workers fetch
+  and lay out the whole piece again while presses waited; the drawing worker did neighbour pages (0.6 s each), saves
+  and presses first come first served; and a press waited for the answer to the one before it.
+- **The press is worked out on the main thread** (`foresee.ts`): the bar the Python code will make of it, by the same
+  rules, or null where that is not certain. Held to `sheeets.edits` on 6,000 random presses: 3,795 alike, 1 not (an
+  old tie's flag), 2,204 left to the desk (many of them refused there), none foreseen that the Python refuses. On
+  1,600 more on bars with tuplets: 764 alike, 2 not (whether a bracket is drawn), 834 left.
+- **And drawn into the page's SVG** (`instant.ts`, `beams.ts`, `rests.ts`, `engraved.json`): Verovio's own arithmetic
+  for stems, beams, flags, dots, rests, ledger lines and ties, on the places the page already has. The browser is
+  never asked where anything is. Compared with the engraver's drawing of the same press, 1,833 drawn on three kinds of
+  pieces: 1,755 the same in glyph, height, stem, flag, dot and ledger line (95.7 %); most of the rest is the lean of
+  a beam, up to a space. On bars with tuplets 183 of 202.
+- **What the engraving then moves is sideways**: a bar that needs more room makes the line be spread again. Of a page
+  2,100 px wide, median / nine in ten / worst: a write 22 / 72 / 275, a delete 30 / 53 / 212, a length 9 / 39 / 248, an
+  accidental 9 / 22 / 141, a pitch or a rest 0 / 8 / 121. The worst are lines that broke in another place.
+- **The line before the page** (`desk.line`): only the line pressed is engraved, 17 to 30 ms, spliced and put in; the
+  page follows. Needs the server's new desk code (`boot.can()`); without it the page comes as before.
+- **Presses stack** (`EditSession.ahead`, `told`): each is worked out from the bar the one before it made. One that
+  names a note by its number waits only while a press before it moved the numbers. One the desk refuses is taken out
+  and the page put back. What is sent and saved is what it was.
+- **Undo and redo** put back the nodes the patch took out (`putIn` returns the way back), where the page was laid in
+  whole before: script 15 -> 3 ms, all of the main thread 38 -> 10 to 19 (thread ticks, one sample each).
+- **Not drawn in the frame** (faded or as before, until the line is engraved): a note that runs over the barline, a new
+  tuplet or one cut in two, a tie over a barline, a slur or tie losing its end, a delete or insert with several voices,
+  pickups, gaps, cues, rolls, grace notes, small staves, and everything that is not a note (keys, clefs, times, text).
+- **Not done on purpose**: asking the browser where a note stands (`getBBox`) during the press, which lays the page
+  out in the middle of it; and guessing how wide the bar becomes, which only the engraving of the whole line says.
+- **A fault seen and left**: a rest put on the *first* note of a tuplet takes the tuplet's mark with it
+  (`edits`, op `rest`), so its number is gone from the page and the file.
+- **Measuring**: `app/tools/edit-instant.mjs`. With DevTools' `Performance.enable` in thread ticks and the throttling
+  set to 1 the tab died after 7 to 20 presses, in Edge and Chrome and in the old build too (not the picture worker, not memory: 390 MB throughout); without them 30 presses
+  and eight idle minutes went through.
