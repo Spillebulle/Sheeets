@@ -65,14 +65,17 @@ await evaluate(`(() => {
     return post.call(this, message, ...rest);
   };
   // (a tap chooses when it is let go)
-  for (const kind of ["keydown", "pointerup"]) addEventListener(kind, (e) => { if (e.ctrlKey && e.key === "Control") return; t.press = performance.now(); t.first = t.frame = t.swap = 0; }, true);
+  for (const kind of ["keydown", "pointerup"]) addEventListener(kind, (e) => { if (e.ctrlKey && e.key === "Control") return; const idle = !t.press || t.frame; t.press = performance.now(); t.first = t.frame = t.swap = 0; if (idle) requestAnimationFrame(frame); }, true);
+  // The frame that is in is painted: told by a message sent in each frame, asked for before the app
+  // asks for its own (what the app does after its frame would be counted otherwise, 25 ms of an undo).
+  const frame = () => { const c = new MessageChannel(); c.port1.onmessage = () => { if (t.first && !t.frame) t.frame = performance.now(); }; c.port2.postMessage(0); if (!t.frame) requestAnimationFrame(frame); };
   new PerformanceObserver((l) => { for (const e of l.getEntries()) t.frames.push([e.startTime, e.duration]); }).observe({ type: "long-animation-frame" });
   const root = document.querySelector(".spot.desk-row .page");
   new MutationObserver((list) => {
     if (!t.press) return;
     const now = performance.now();
     if (list.some((m) => m.attributeName === "data-drawn" || (m.type === "childList" && m.target instanceof Element && m.target.classList.contains("ink")))) t.swap ||= now;
-    if (!t.first) { t.first = now; const press = t.press; requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = () => { if (t.press === press) t.frame = performance.now(); }; c.port2.postMessage(0); }); }
+    t.first ||= now;
   }).observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "transform", "x1", "x2", "y1", "data-drawn"] });
   return true;
 })()`);
@@ -103,7 +106,7 @@ async function timed(what, press, { waitDrawn = true } = {}) {
   const t = await evaluate(`(() => { const t = window.__edit; const upto = (t.swap || t.frame || performance.now()) + 100;
     const long = t.frames.filter(([s]) => s >= t.press - 5 && s <= upto).map(([, d]) => d);
     const marks = performance.getEntriesByType("measure").map((m) => [m.name, m.startTime + m.duration]).filter(([, end]) => end >= t.press);
-    const ahead = marks.find(([name]) => name === "bar drawn ahead"), drawn = marks.find(([name]) => ${DRAWN}.test(name));
+    const ahead = marks.find(([name]) => name === "bar drawn ahead" || name === "page shown from its copy"), drawn = marks.find(([name]) => ${DRAWN}.test(name));
     const real = Math.min(ahead?.[1] ?? Infinity, drawn?.[1] ?? Infinity);
     if (drawn) t.swap = drawn[1];
     return { real: t.frame && real <= t.frame ? 1 : 0, ahead: ahead ? ahead[1] - t.press : null, first: t.first ? t.first - t.press : null, frame: t.frame ? t.frame - t.press : null, swap: t.swap ? t.swap - t.press : null,

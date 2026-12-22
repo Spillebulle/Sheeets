@@ -423,6 +423,41 @@ describe("presses taken ahead of the desk", () => {
     expect(await Promise.all([one, two])).toEqual([true, true]);
   });
 
+  it("drawn and not yet in the history, a page of the presses before it is not shown over it, and nothing of it is lost", async () => {
+    const s = await entered();
+    let land: (got: Preview) => void = () => {}, framed: () => void = () => {};
+    desk.post = () => new Promise((done) => { land = done; });
+    press(s, [c.op]);
+    s.drawSoon();
+    const frame = new Promise<void>((done) => { framed = done; });
+    const second = s.queue(async () => { await s.held(frame); s.push([up(0)]); });
+    await settle();
+    const shown = s.preview;
+    land({ ...pageOf(1), svg: "<svg first/>", bars: [c.bar] });
+    await settle();
+    expect(s.preview).toBe(shown);                  // (it would take the second press off the screen)
+    framed();
+    await second;
+    expect(s.history.done).toEqual([[c.op], [up(0)]]);
+  });
+
+  it("the page of the step before, and of the step after, are found without taking either", async () => {
+    const s = await entered();
+    expect(s.snapBeside(-1)).toBeNull();
+    const svgs = ["<svg one/>"];
+    desk.post = async () => ({ ...pageOf(1), svg: svgs[0], bars: [c.bar] });
+    const was = s.preview;
+    s.push([c.op]);
+    await s.refresh(null, true);
+    expect(s.snapBeside(-1)).toBe(was);
+    expect(s.history.done).toHaveLength(1);
+    const made = s.preview;
+    await s.stepBack();
+    expect([s.snapBeside(-1), s.snapBeside(1)]).toEqual([null, made]);
+    s.again();
+    expect([s.history.done, s.history.undone]).toEqual([[[c.op]], []]);
+  });
+
   it("is not asked again and again where only the page can tell it", async () => {
     const s = await entered();
     let land: (got: Preview) => void = () => {};

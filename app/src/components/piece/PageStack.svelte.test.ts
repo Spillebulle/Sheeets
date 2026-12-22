@@ -117,6 +117,43 @@ afterEach(() => {
 });
 
 describe("the page stack", () => {
+  // (first: the pictures other tests leave undecoded hold back what waits for a quiet moment)
+  it("an undo is shown from a copy laid over the page beforehand, and the lines themselves change places after its frame", async () => {
+    HTMLImageElement.prototype.decode = () => Promise.reject(new Error("no picture"));   // (one being made holds the quiet work back)
+    // On the owner's tablet a line of music put back into the page was 20-35 ms of a 22 ms frame (2026-12-22).
+    const note = (id: string, y: number) => `<g id="${id}" class="note"><path d="M0 ${y}"/></g>`;
+    // (as the engraver has it: the systems in a margin of an inner drawing)
+    const inner = (svg: string) => svg.replace("</defs>", '</defs><svg class="definition-scale" viewBox="0 0 700 990"><g class="page-margin">').replace("</svg>", "</g></svg></svg>");
+    const svgs = [
+      inner(vpage("ffffff", [[vbar("m-0-0", 10), vbar("m-0-1", 20, note("n-0-1-0", 1))], [vbar("m-0-2", 40)]])),
+      inner(vpage("gggggg", [[vbar("m-0-0", 10), vbar("m-0-1", 20, note("n-0-1-0", 2))], [vbar("m-0-2", 40)]])),
+    ];
+    const drawings = drawingsOf(svgs);
+    const edit = { selection: [], range: null, sign: null, caret: null, short: [], doubts: [], writing: false, ontap: () => {}, onrange: () => {} };
+    const s = stack({ arrangement: "desk", desk: 5, drawing: drawings.drawing, deskExtras: { ...plain(), edit } });
+    const deskPage = () => s.deskEl()!, copy = () => deskPage().querySelector<HTMLElement>(".ink.copy"), ink = () => deskPage().querySelector<HTMLElement>(".ink:not(.off, .copy)")!;
+    const page = (made as unknown as { deskSheetOf: () => { turnTo: (p: Preview) => boolean; landed: () => void } }).deskSheetOf();
+    drawings.go(1); flushSync();
+    expect(copy()).toBeNull();                                    // not in the way of the press
+    const bar = ink().querySelector("#m-0-1");
+    const quiet = () => new Promise((done) => setTimeout(done, 900));
+    await quiet();
+    expect(ink().querySelector<SVGElement>("svg.strip")!.style.willChange).toBe("opacity");
+    expect(copy()!.querySelectorAll("svg.strip")).toHaveLength(1);           // the one line that differs
+    expect(copy()!.querySelector("[id]")).toBeNull();
+    expect(copy()!.querySelector(".note path")!.getAttribute("d")).toBe("M0 1");
+    expect(page.turnTo({ ...preview(5), svg: svgs[0] })).toBe(true);
+    expect([copy()!.style.opacity, ink().querySelector<SVGElement>("svg.strip")!.style.opacity]).toEqual(["1", "0"]);
+    expect(ink().querySelector("#m-0-1")).toBe(bar);
+    page.landed();
+    expect(ink().querySelector("#m-0-1 .note path")!.getAttribute("d")).toBe("M0 1");
+    expect(ink().querySelector<SVGElement>("svg.strip")!.style.opacity).toBe("");
+    drawings.go(0); flushSync();
+    await afterTurn();
+    await quiet();
+    expect(copy()!.querySelector(".note path")!.getAttribute("d")).toBe("M0 2");   // the redo's, now
+  });
+
   it("keeps in the document only the page shown and the pages a turn reaches, and asks the drawing for those, the shown first and the next before the one behind", async () => {
     const s = stack();
     expect(s.asked.at(-1)).toEqual([5, 6, 4]);

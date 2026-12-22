@@ -22,8 +22,11 @@ export type Foreseen = {
   from: (number | null)[];
   /** The notes selected after it. */
   select: string[];
-  /** Whether notes were put in, taken out or given another length: whoever
-   *  counts notes in this bar next waits for the answer. */
+  /** Whether whoever counts notes in this bar next waits for the answer:
+   *  notes were put in or taken out and it is not plain which number each has
+   *  now.  In a bar of one voice, told in order, it is: a note put in or taken
+   *  out there moves the ones after it by one, and a note typed 80 ms later
+   *  need not wait 0.4 s to be told so (2026-12-22). */
   counted: boolean;
 };
 
@@ -442,7 +445,7 @@ export function foresee(bar: Bar, op: Op, voiceOf: (staff: number, layer: number
         shift = add(shift, sub(length, slot.length));
         slot.length = length;
       }
-      return stayed() && rebeam(bar, voices) ? written(bar, voices, chosen, true) : null;
+      return stayed() && rebeam(bar, voices) ? written(bar, voices, chosen, false) : null;
     }
     case "rest": {
       const heads = new Set<N>();
@@ -459,7 +462,7 @@ export function foresee(bar: Bar, op: Op, voiceOf: (staff: number, layer: number
       for (const list of voices.values()) for (const g of byRatio(list)) {
         if (heads.has(g[0].notes[0]) && !bar.events[g[0].notes[0].from!].rest) for (const s of g) for (const n of s.notes) n.ev = { ...n.ev, bracket: null };
       }
-      return written(bar, voices, (n) => heads.has(n), true);
+      return written(bar, voices, (n) => heads.has(n), !whole);
     }
     case "delete": {
       if (!whole || !picked.size) return null;
@@ -482,7 +485,7 @@ export function foresee(bar: Bar, op: Op, voiceOf: (staff: number, layer: number
         voices.set(name, left);
       }
       if (!stayed() || !rebeam(bar, voices)) return null;
-      const got = written(bar, voices, () => false, true);
+      const got = written(bar, voices, () => false, false);
       return { ...got, select: [got.bar.events[Math.min(...picked, got.bar.events.length - 1)].id] };
     }
     case "insert": {
@@ -513,7 +516,7 @@ export function foresee(bar: Bar, op: Op, voiceOf: (staff: number, layer: number
         for (const s of list.slice(at)) s.at = add(s.at, length);
         voices.set(name, [...list.slice(0, at), slot, ...list.slice(at)]);
       }
-      return stayed() && rebeam(bar, voices) ? written(bar, voices, (n) => n === one, true) : null;
+      return stayed() && rebeam(bar, voices) ? written(bar, voices, (n) => n === one, false) : null;
     }
     case "write": case "length": {
       let fresh: Slot, name: string, key: Key;

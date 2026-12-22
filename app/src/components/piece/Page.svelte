@@ -3,6 +3,8 @@
   // with the same names made every head on one page be drawn again when the
   // other left (Task 9: a turn's frame was mostly that).
   let made = 0;
+  /** A bar has been drawn ahead once since the app was started (below). */
+  const rehearsed = { done: false };
   // Verovio's own rules, written once below instead of in each drawing: a
   // <style> coming or going with a page restyled the whole document.
   const OWN_STYLE = /<style[^>]*>(?:(?!@font-face)[\s\S])*?<\/style>/;
@@ -50,6 +52,7 @@
   import { asOutlines, outlinesIn } from "../../lib/piece/glyphs";
   import { cut, standing, stripOf } from "../../lib/piece/strips";
   import { drawBar, prepare } from "../../lib/piece/instant";
+  import { foresee } from "../../lib/piece/foresee";
   import type { Ahead } from "../../lib/piece/editsession.svelte";
   import { inParts } from "../../lib/piece/inparts";
   import { AFTER_PRESS, inSlices, pictureMaking, whenQuiet, type Slices } from "../../lib/quiet";
@@ -943,6 +946,27 @@
     }));
   });
 
+  // The first press after the app is started was 25-85 ms on the owner's
+  // tablet where the next were 6: its code had never been run.  It is run
+  // once in a quiet moment of Edit: a note's bar drawn a step higher and put
+  // back in the same task, so that nothing of it is ever on the screen.
+  $effect(() => {
+    void shown;
+    if (rehearsed.done || !edit || presentation !== "dom") return;
+    return whenQuiet(() => untrack(() => {
+      const layer = current;
+      if (rehearsed.done || layer?.kind !== "dom" || layer.building || !layer.name || undos.length || behind.size) return;
+      for (const b of bars) {
+        const note = b.events.find((e) => !e.rest && !e.grace), row = rows.findIndex((r) => r.p === b.p), el = note && barEl(layer, b.measure);
+        const now = el && row >= 0 ? foresee(b, { op: "move", part: b.part, measure: b.measure, notes: [note!.i], steps: 1 }) : null;
+        if (!now) continue;
+        rehearsed.done = true;
+        for (let k = 0; k < 3; k++) drawBar(el!, b, now, row, layer.name, { others: bars.filter((o) => o.measure === b.measure && o !== b) })?.undo();
+        return;
+      }
+    }), 600, 600);
+  });
+
   // A press's own frame has room for the drawing of its bar and for little
   // else (22 ms on the owner's tablet in battery saver, 2026-12-22): what is
   // only worked out from it (the places, the overlays, the marks gone over)
@@ -975,12 +999,14 @@
   export function turnTo(p: Preview): boolean {
     const layer = current;
     if (layer?.kind !== "dom" || layer.building || layer.page !== p.page || layer.svg !== svg || undos.length || ghosts.length) return false;
+    const began = performance.now(), said = () => performance.measure?.("page shown from its copy", { start: began });
     const copy = copies.find((c) => c.svg === p.svg && c.whole);
     if (near?.layer.svg === p.svg && near.whole) {
       // (the page as laid out before or after this one: `present` then makes it the one shown)
       const other = near.layer.el;
       other.style.opacity = "1"; layer.el.style.opacity = "0";
       pending.push(() => { other.style.opacity = ""; layer.el.style.opacity = ""; });
+      said();
       return true;
     }
     if (!copy) return turnedTo(layer, p.svg);
@@ -995,6 +1021,7 @@
       if (!gone) turnedTo(layer, p.svg);
       afterFrame(() => copy.el.remove());
     });
+    said();
     return true;
   }
 

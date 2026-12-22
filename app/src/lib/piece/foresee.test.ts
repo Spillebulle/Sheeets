@@ -43,6 +43,13 @@ describe("the bar a press makes", () => {
     }
   });
 
+  it("lets the next press count its notes where one voice is told in order, and has it wait where two are", () => {
+    const seen = got.filter((g) => g.now && ["insert", "delete", "duration", "write"].includes(g.c.op.op) && !g.c.op.chord);
+    expect(seen.some((g) => g.c.op.op === "insert" && !g.now!.counted)).toBe(true);
+    for (const { c, now } of seen) if (c.op.op === "write") expect(now!.counted, said(c)).toBe(true);
+    for (const { now } of seen) if (!now!.counted) expect(new Set(now!.bar.events.map((e) => `${e.staff} ${e.voice}`)).size).toBeLessThan(2);
+  });
+
   it("is worked out beside a tuplet, and for a note in one", () => {
     const seen = got.filter((g) => g.now && g.c.bar.events.some((e) => e.tuplet));
     expect(seen.length).toBeGreaterThan(15);
