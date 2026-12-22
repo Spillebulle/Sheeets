@@ -1,6 +1,8 @@
 // The app's own sounds as files (`tools/make_sounds.py`: lossless FLAC, 48
-// kHz, 24 bits, 1-2 GB in all), which the app does not carry.  The owner,
-// 2026-12-22: "On demand, kept".  A sound is fetched from the server the
+// kHz, 24 bits, 3.2 GB in all), which the app does not carry.  The owner,
+// 2026-12-22: "On demand, kept".  Each sound is in parts (since 2026-12-23:
+// the takes of a note or a few neighbouring notes of one layer, `samples.ts`
+// asks only for those a piece plays).  A part is fetched from the server the
 // first time it is needed, by the sha256 the index names it by
 // (`sounds.json`, `src/sheeets/server/builtin_sounds.py`), checked against
 // it, and kept on this device for good: in IndexedDB, a database of its own,

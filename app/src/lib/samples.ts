@@ -246,6 +246,11 @@ export function holding(): { bytes: number; parts: number; wanted: number } {
   return { bytes, parts: held.size, wanted: wanted.size };
 }
 
+/** When nothing is queued or being decoded (for measuring). */
+export async function settled(): Promise<void> {
+  while (queue.length || running || coming.size) await Promise.all([...coming.values()]);
+}
+
 /** For tests: let go of everything decoded. */
 export function forgetHeld(): void { held.clear(); coming.clear(); wanted.clear(); queue.length = 0; running = 0; decoder = null; }
 
@@ -383,10 +388,10 @@ export async function prepare(sound: Sound, rate: number, o: { from?: number; sp
 }
 
 /** Get the recordings of some names, to play live: the nearest to a middling
- *  key and touch first (until about `soon` bytes are decoded), the rest after
- *  while they fit under `MOST`, and any key pressed before its part is here
- *  at once (`ask`). */
-export async function prepareNames(names: string[], rate: number, soon = 16e6): Promise<Recordings> {
+ *  key and touch first (until about `soon` bytes are decoded, then it may be
+ *  played), more after up to `ahead` bytes, and any key pressed before its
+ *  part is here at once (`ask`), the nearest decoded clip sounding meanwhile. */
+export async function prepareNames(names: string[], rate: number, soon = 16e6, ahead = 96e6): Promise<Recordings> {
   const all = await listed(), keys = [...new Set(names.map((n) => named(all, n)?.key).filter((k): k is string => !!k))];
   const jobs: { score: number; bytes: number; go: () => Promise<unknown> | null }[] = [];
   for (const key of keys) {
@@ -402,7 +407,7 @@ export async function prepareNames(names: string[], rate: number, soon = 16e6): 
   let soonBytes = 0, total = 0;
   for (const j of jobs) {
     total += j.bytes;
-    if (total > MOST * 0.7) break;
+    if (total > Math.min(ahead, MOST * 0.7)) break;
     const w = j.go();
     if (w && soonBytes < soon) waits.push(w);
     soonBytes += j.bytes;
