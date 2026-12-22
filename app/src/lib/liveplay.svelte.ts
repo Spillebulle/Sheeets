@@ -45,6 +45,7 @@ const CURVE_LEVEL: Partial<Record<Curve, number>> = { soft: 21, normal: 64, hard
 
 export const iconOf = (i: Instrument): Screen["icon"] => i.set ? "sound"
   : ["Drum kit", "Drums", "Skins played by hand", "Wood and stone", "Shaken and scraped", "Body"].includes(i.family) ? "drums"
+  : i.family === "Keyboards" ? "piano"
   : i.family === "Mallets and keyboards" ? (/piano|organ|harpsichord|accordion|celesta/.test(i.key) ? "piano" : "bell")
   : ["Cymbals and gongs", "Metal"].includes(i.family) ? "bell" : i.family === "Strings" ? "guitar" : "sound";
 

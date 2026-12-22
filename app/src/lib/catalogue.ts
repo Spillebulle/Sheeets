@@ -94,8 +94,8 @@ const NAMES: Record<string, [string, string]> = {
   trumpet: ["Trumpet", "Brass"], horn: ["Horn", "Brass"], trombone: ["Trombone", "Brass"], tuba: ["Tuba", "Brass"],
   flute: ["Flute", "Woodwind"], oboe: ["Oboe", "Woodwind"], clarinet: ["Clarinet", "Woodwind"], bassoon: ["Bassoon", "Woodwind"], saxophone: ["Saxophone", "Woodwind"],
   // The recordings added in 0.8.0 (`tools/make_sounds.py`)
-  organ: ["Organ", "Mallets and keyboards"], organquiet: ["Organ, quiet stops", "Mallets and keyboards"], organrenaissance: ["Organ, Renaissance", "Mallets and keyboards"],
-  harpsichord: ["Harpsichord", "Mallets and keyboards"], accordion: ["Accordion", "Mallets and keyboards"],
+  organ: ["Organ", "Keyboards"], organquiet: ["Organ, quiet stops", "Keyboards"], organrenaissance: ["Organ, Renaissance", "Keyboards"],
+  harpsichord: ["Harpsichord", "Keyboards"], accordion: ["Accordion", "Keyboards"],
   glockenspielhard: ["Glockenspiel, plastic mallets", "Mallets and keyboards"], marimbamedium: ["Marimba, medium mallets", "Mallets and keyboards"],
   glockenspielglissup: ["Glockenspiel, glissando up", "Mallets and keyboards"], glockenspielglissdown: ["Glockenspiel, glissando down", "Mallets and keyboards"],
   kitbuzz: ["Kit snare, buzz", "Drum kit"], bassrub: ["Bass drum, rubbed", "Drums"], timpanisuperball: ["Timpani, superball", "Drums"],
@@ -117,10 +117,21 @@ const NAMES: Record<string, [string, string]> = {
   vibraphonesoftstroke: ["Vibraphone, soft stroke", "Mallets and keyboards"], xylophonehardrubber: ["Xylophone, hard rubber mallets", "Mallets and keyboards"],
   darbukapa: ["Darbuka, pa", "Skins played by hand"], marktreeup: ["Mark tree, upwards", "Metal"],
   eggshakersoft: ["Egg shaker, soft", "Shaken and scraped"], eggshakerfast: ["Egg shaker, fast", "Shaken and scraped"],
+  // Keyboards, their own family (2026-12-22): every piano, stop, manual and pedal state a sound of its own
+  piano: ["Piano", "Keyboards"], celesta: ["Celesta", "Keyboards"],
+  pianogrand: ["Grand piano, Yamaha C5", "Keyboards"], pianobright: ["Grand piano, Yamaha C3", "Keyboards"],
+  pianosoft: ["Grand piano, soft (Yamaha C2)", "Keyboards"], pianoupright: ["Upright piano", "Keyboards"],
+  pianouprighthome: ["Upright piano, in a living room", "Keyboards"], pianohonkytonk: ["Honky-tonk piano", "Keyboards"],
+  pianorhodes: ["Electric piano, Rhodes", "Keyboards"], pianopianet: ["Electric piano, Pianet", "Keyboards"],
+  harpsichordflemish: ["Harpsichord, Flemish", "Keyboards"], harpsichordflemishhigh: ["Harpsichord, Flemish, high register", "Keyboards"],
+  harpsichordenglish: ["Harpsichord, English", "Keyboards"], harpsichordlute: ["Harpsichord, English, lute stop", "Keyboards"],
+  harpsichordchromatic: ["Harpsichord, every key recorded", "Keyboards"], harpsichorditalian: ["Harpsichord, Italian", "Keyboards"],
+  organrenaissance4: ["Organ, Renaissance, 4 foot", "Keyboards"], organrenaissancefull: ["Organ, Renaissance, full", "Keyboards"],
+  accordionconcert: ["Accordion, concert", "Keyboards"],
 };
 
 /** The order families are shown in: what a percussionist plays most first. */
-export const FAMILIES = ["Mallets and keyboards", "Drum kit", "Drums", "Cymbals and gongs", "Metal", "Wood and stone", "Skins played by hand",
+export const FAMILIES = ["Mallets and keyboards", "Keyboards", "Drum kit", "Drums", "Cymbals and gongs", "Metal", "Wood and stone", "Skins played by hand",
   "Shaken and scraped", "Body", "Effects", "Strings", "Brass", "Woodwind", "Other"];
 
 /** Of the `like` names (another recording, some half tones off), the ones worth

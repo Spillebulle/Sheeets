@@ -13,7 +13,8 @@ const of = (key: string) => keysOf(list.find((i) => i.key === key)!);
  *  2026-12-21: the guitar's three lowest files (G1, Bb1, C2) are under its E2,
  *  and the hard and brass glockenspiels hold C5, E5 and E8, past G5 to C8.
  *  The keys do not reach them. */
-const PAST_RANGE: Record<string, number[]> = { guitar: [31, 34, 36] };
+// pianohonkytonk: the old player piano has a G#0 under the 88 keys
+const PAST_RANGE: Record<string, number[]> = { guitar: [31, 34, 36], pianohonkytonk: [20] };
 
 describe("each pitched sound is read as its instrument is written", () => {
   it("has a rule, an octave shift and a range that plays something", () => {
@@ -32,7 +33,10 @@ describe("each pitched sound is read as its instrument is written", () => {
   it("says which sounds hold to no range (sounding as their keys say, as before)", () => {
     const free = pitched.filter((i) => !readingOf(i.key)!.range).map((i) => i.key).sort();
     expect(free).toEqual(["accordion", "balafon", "clarinet", "clarinetbass", "glasses", "harpsichord", "horn", "hornmute", "hornsecond", "kalimba",
-      "organ", "organquiet", "organrenaissance", "saxophone", "saxophonealto", "saxophonebaritone", "steelpan", "trumpet", "trumpetmute", "tunedgong"].sort());
+      "organ", "organquiet", "organrenaissance", "saxophone", "saxophonealto", "saxophonebaritone", "steelpan", "trumpet", "trumpetmute", "tunedgong",
+      // the keyboards of 2026-12-22
+      "accordionconcert", "harpsichordchromatic", "harpsichordenglish", "harpsichordflemish", "harpsichordflemishhigh", "harpsichorditalian",
+      "harpsichordlute", "organrenaissance4", "organrenaissancefull"].sort());
   });
 
   it("has every recording inside the written range, but those listed", () => {

@@ -34,6 +34,8 @@ export const READINGS: [RegExp, Reading][] = [
   [/^marimba/, { shift: 0, range: [36, 96], source: "C2 to C7 (five-octave)" }],
   [/^chimes/, { shift: 0, range: [60, 77], source: "C4 to F5 (tubular bells, written at pitch)" }],
   [/^timpani/, { shift: 0, range: [38, 60], source: "D2 to C4 (32\" to 20\" drums)" }],
+  [/^pianorhodes/, { shift: 0, range: [28, 100], source: "E1 to E7, a Rhodes Mark I Stage 73" }],
+  [/^pianopianet/, { shift: 0, range: [29, 89], source: "F1 to F6, a Hohner Pianet T (61 keys)" }],
   [/^piano/, { shift: 0, range: [21, 108], source: "A0 to C8, the 88 keys" }],
   [/^harp(?!sichord)/, { shift: 0, range: [23, 104], source: "Cb1 to G#7, pedal harp" }],
   // strings
