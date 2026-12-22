@@ -82,7 +82,9 @@
   $effect.pre(() => { rows.make(shown.slice(0, FIRST).map((p) => p.id)); });
   // Under the list lie small pictures of its rows (`lib/rowpics.ts`): a flick
   // outruns what the browser paints, and rows are then seen that are not there yet.
-  const PICTURED = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  const PICTURED = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches && switched();
+  /** (off only to measure what they cost: `localStorage["sheeets.rowpictures"] = "off"`) */
+  function switched(): boolean { try { return localStorage.getItem("sheeets.rowpictures") !== "off"; } catch { return true; } }
   let beneath: HTMLElement | undefined = $state(), pictures: RowPictures | null = null;
   $effect(() => {
     if (!list || !beneath) return;
