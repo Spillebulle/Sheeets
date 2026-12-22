@@ -129,6 +129,29 @@ def ties_over(each=3):
     return out
 
 
+def over_graces():
+    """Written over a note with a grace note before it, and beside one."""
+    tree = test_desk_line.a_piece(test_desk_line.ONE, 34)
+    for k, m in enumerate(tree.getroot().iter("measure")):
+        notes = [n for n in m.findall("note") if n.find("rest") is None]
+        if k in (4, 10, 16) and notes:
+            at = list(m).index(notes[k % len(notes)])
+            m.insert(at, ET.fromstring('<note><grace slash="yes"/><pitch><step>B</step><octave>4</octave></pitch><voice>1</voice><type>eighth</type></note>'))
+    tree, out = edits.begin(tree), []
+    was = drawn(tree)
+    for bar in (b for b in edits.model(tree) if any(e["grace"] for e in b["events"])):
+        graced = next(e for e in bar["events"] if e["grace"])["onset"]
+        for on in ("0", graced):
+            new, m = copy.deepcopy(tree), bar["measure"]
+            op = {"op": "write", "part": bar["part"], "measure": m, "staff": 1, "layer": 1, "onset": on, "type": "quarter", "dots": 0, "step": "C", "octave": 5}
+            done = edits.apply(new, op)
+            model, after = edits.model(tree), {b["id"]: b for b in edits.model(new)}
+            out.append({"bar": bar, "op": op, "after": after[bar["id"]], "select": [edits.note_id(0, a, n) for _, a, n in done.select], "voices": {"1 1": "1"},
+                        "beside": [next((b for b in model if b["measure"] == m + by), None) for by in (-1, 1)], "row": 0, "others": [],
+                        "line": [(m + by) in was and was[m + by][0] == was[m][0] for by in (-1, 1)], "was": text(was[m][1]), "now": text(drawn(new)[m][1])})
+    return out
+
+
 def main(to):
     ET.register_namespace("", SVG[1:-1])
     ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
@@ -165,6 +188,7 @@ def main(to):
             cases.append(case)
         if rng.random() < 0.6:
             trees[k] = new
+    cases += over_graces()
     over = ties_over()
     # Fields every note or bar has alike are written once.
     events = [e for c in (*cases, *over) for b in (c["bar"], c["after"], *c["beside"], *c.get("others", [])) if b for e in b["events"]]

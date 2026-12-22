@@ -218,6 +218,9 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
     slot.was = first === undefined || first === null ? null : heldBy.get(first) ?? null;
   }
 
+  // (ledger lines are the staff's own, and nothing here says which are a grace note's)
+  if (was.events.some((e) => { const loc = e.grace ? locIn(rows[e.staff - 1], e) : 0; return (loc < -1 || loc > 2 * rows[e.staff - 1].lines - 1) && !now.from.includes(e.i); })) return null;
+
   const beamsAfter = runs(after);
   const same = (s: Slot): boolean => !!s.was && s.was.events.length === s.events.length && s.from.every((i, k) => i === s.was!.events[k].i && look(s.was!.events[k]) === look(s.events[k]))
     && beside(s, after) === beside(s.was, before) && (!s.events[0].rest || restAt(s, after) === restAt(s.was, before));
@@ -464,7 +467,7 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
   }
 
   // ------------------------------------------------------------ put in
-  // (everything is worked out: from here on nothing can fail, and what was read of the bar is of the past)
+  // (everything is worked out but the ties, and what was read of the bar is of the past)
   STOOD.delete(measure);
   const swap = (old: Element, next: Element) => change(() => old.replaceWith(next), () => next.replaceWith(old));
   const take = (el: Element) => {
@@ -480,9 +483,11 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
     const el = byId.get(s.was!.events[k].id)!;
     if (el.id !== e.id) names.push([el, e.id]);
   });
-  let grace = 0;
-  const graces = now.bar.events.filter((e) => e.grace);
-  for (const e of was.events) if (e.grace) { const next = graces[grace++], el = byId.get(e.id); if (el && next && el.id !== next.id) names.push([el, next.id]); }
+  // (a grace note goes with the note it is before, and with it when that is written over)
+  for (const e of was.events) if (e.grace) {
+    const next = now.bar.events[now.from.indexOf(e.i)], el = byId.get(e.id);
+    if (el && next && el.id !== next.id) names.push([el, next.id]); else if (el && !next) take(el);
+  }
   for (const [el, id] of names) { const old = el.id; change(() => { el.id = id; }, () => { el.id = old; }); }
   const layerOf = (s: Slot): Element => {
     const mate = before.find((o) => o.row === s.row)?.el?.closest(".layer");
