@@ -2,7 +2,7 @@
 // Pages turned at a set rate with real touches: is a page ever shown that is not there yet?
 //
 //   node app/tools/turn-rate.mjs <address> [--rate 4] [--rest 2000] [--turns n] [--back] [--forget none|pictures|pages]
-//        [--port 9229] [--check] [--tag x]
+//        [--port 9229] [--jump] [--tag x] [--cpu n] [--verbose]
 //
 // <address>: piece/<id>, or play/<id> for a set list (made-up music only).  The app is loaded anew at its library, the piece opened from
 // its first page, left alone <rest> ms from its first page's coming, and then turned <rate> times a second to the end, and with
@@ -14,15 +14,14 @@
 // music not here), or a page with nothing drawn on it?  Printed: how many frames had one, and each time how long it lasted.
 //
 // --forget pages: this address's pieces' pages are let go from the device first (no others), so every one comes from the
-// server; pictures: only the pictures kept of them.  --check: at every turn what is drawn is held against the same page
-// drawn slowly afterwards, which costs time: not for timing.
+// server; pictures: only the pictures kept of them.  --jump: to the last page and back instead of turning.
 import { execFileSync } from "node:child_process";
 
 const args = process.argv.slice(2);
 const option = (name, or) => { const k = args.indexOf(name); return k < 0 ? or : args.splice(k, 2)[1]; };
 const flag = (name) => { const k = args.indexOf(name); if (k >= 0) args.splice(k, 1); return k >= 0; };
 const rate = +option("--rate", 4), rest = +option("--rest", 2000), most = +option("--turns", 0), port = +option("--port", 9229), forget = option("--forget", "none"),
-  tag = option("--tag", ""), cpu = +option("--cpu", 0), back = flag("--back"), check = flag("--check"), verbose = flag("--verbose");
+  tag = option("--tag", ""), cpu = +option("--cpu", 0), back = flag("--back"), jump = flag("--jump"), verbose = flag("--verbose");
 const [address] = args;
 if (!/^(piece|play)\/[\w-]+$/.test(address ?? "")) throw new Error("node tools/turn-rate.mjs piece/<id> | play/<set list id> [--rate 4] ...");
 // (the tablet only on its own port: with SHEEETS_TABLET set in the shell, a run against a browser once tapped the tablet)
@@ -45,7 +44,7 @@ const PAGE = `(() => {
       const p = s.querySelector(".page, .paper"), mid = r.left < w / 2 && r.right > w / 2; if (mid || !page) page = s.dataset.leaf;
       if (!p) { if (!s.firstElementChild) bad = bad || "nothing"; continue; }
       if (p.classList.contains("waiting")) bad = p.querySelector("canvas, img") ? bad || "small" : "placeholder";
-      else if (p.dataset.drawn === "0") bad = p.querySelector("canvas.small, img.small") ? bad || "small" : bad || "blank";
+      else if (p.dataset.drawn === "0") { if (p.querySelector('canvas.ink[width="200"]')) bad = bad || "small"; else bad = "blank"; }
     } return [bad, page]; };
   const o = window.__rate = { frames: [], ups: [], long: [], on: true };
   const c = new MessageChannel();
@@ -89,8 +88,13 @@ const gap = 1000 / rate, way = async (n, x) => {
     const p = { x: x * box[0], y: 0.55 * box[1] }; void send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [p] }).catch((e) => console.log(e.message)); await sleep(30); void send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); }
 };
 const from = await ev(`Math.round(performance.now())`);
-await way(count, 0.92);
-if (back) { await sleep(gap); await way(count, 0.08); }
+// --jump: the last page and the first again by the End and Home keys, twice, a second and a half apart.
+if (jump) for (const [key, code, at] of [["End", 35, 123], ["Home", 36, 122], ["End", 35, 123], ["Home", 36, 122]]) {
+  if (S) execFileSync(ADB, ["-s", S, "shell", `input keyevent ${at}`], { timeout: 20000 });
+  else for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code });
+  await sleep(1500);
+} else await way(count, 0.92);
+if (back && !jump) { await sleep(gap); await way(count, 0.08); }
 await sleep(1500);
 const got = JSON.parse(await ev(`(() => { __rate.on = false; return JSON.stringify(__rate); })()`));
 if (cpu) await send("Emulation.setCPUThrottlingRate", { rate: 1 });
