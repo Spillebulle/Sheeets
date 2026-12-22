@@ -699,7 +699,10 @@ class Desk:
         if drawn is None:
             return None
         svg, natural, reach = drawn
-        stands = {"bars": [int(n) for n in one_page._BAR.findall(svg) if first <= int(n) < end], "staves": standing.staves(svg, first), "foot": standing.foot(svg), "reach": reach, "short": short,
+        # How far down the line reaches is told by where the bars drawn after it begin: they reach down themselves, and
+        # that came out a unit (a tenth of a pixel) otherwise with nothing in them changed (2026-12-22).
+        after = next((y for bar, y in standing.tops(svg) or [] if bar >= end), None)
+        stands = {"after": after, "bars": [int(n) for n in one_page._BAR.findall(svg) if first <= int(n) < end], "staves": standing.staves(svg, first), "foot": standing.foot(svg), "reach": reach, "short": short,
                   "widths": standing.widths(natural) if natural else None}
         if keep:
             state.setdefault("alone", {})[how, first, end] = stands
@@ -905,9 +908,12 @@ class Desk:
                         return page
             told = told or is_["bars"] != had["bars"]           # (a rest of several bars written into: bars not told yet)
             down = {a - b for a, b in zip(is_["staves"], had["staves"])}
-            if len(down) > 1 or (len(is_["staves"]) > 1 and is_["foot"] != had["foot"]):
+            low = "foot" if is_["after"] is None else "after"
+            if had[low] is None or (had["after"] is None) != (is_["after"] is None):
+                return page
+            if len(down) > 1 or (len(is_["staves"]) > 1 and is_[low] != had[low]):
                 return page                     # the staves of a line stand otherwise to one another
-            moves[at] = (down.pop(), is_["foot"] - had["foot"])
+            moves[at] = (down.pop(), is_[low] - had[low])
         tops, ruler = list(stood), frame.get("plain")
         if any(a or h for a, h in moves.values()):
             if any(len(part.findall("measure")) and edits.frames(part)[first].staves > 1 for part in tree.getroot().findall("part")) or len(
