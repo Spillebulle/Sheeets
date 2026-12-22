@@ -20390,13 +20390,35 @@ build has not been measured on the tablet.**
 - **Not drawn in the frame** (faded or as before, until the line is engraved): a note that runs over the barline, a new
   tuplet or one cut in two, a tie over a barline, a slur or tie losing its end, a delete or insert with several voices,
   pickups, gaps, cues, rolls, grace notes, small staves, and everything that is not a note (keys, clefs, times, text).
+- **In the browser, before (912b116) and after** (`edit-instant.mjs`, Chrome, an invented 160-bar part of 2 pages, the
+  PC quiet, before and after in turn; x6 is slowed six times, about 1.5 times slower than the tablet in battery saver;
+  one or two presses of each kind, 6 undos and redos a run; ms from the key; the range of the kinds):
+
+  | | x1 before | x1 after | x6 before | x6 after |
+  |---|---|---|---|---|
+  | what the first frame shows | a faded note | the bar as it will be | a faded note | the bar as it will be |
+  | a press: script until its frame | 0 to 2 | 2 to 3 | 8 to 28 | 28 to 70 |
+  | a press painted | 4 to 5 | 2 to 6 | 44 to 82 | 32 to 105 |
+  | the first press after opening, painted | 4 | 11 | 62 and 76 | **186 and 195** |
+  | first engraving | 76 to 110 | 15 to 21 | 121 to 335 | 77 to 277 |
+  | the page | the same | 18 to 93 | the same | 125 to 399 |
+  | undo painted, median (worst) | 8 (8) | 6 (31) | 70 (99) | 47 (**230**) |
+  | redo painted, median (worst) | 8 (10) | 6 (12) | 75 (102) | 50 (85) |
+  | eight notes typed 80 ms apart | none drawn until the last | each in its own frame, 4 to 8 | none | each, 40 to 152 |
+
+  Drawing the bar itself is 1 ms at x1 and 4 to 21 at x6 (30 the first time, code never run before). A press at x1 is
+  about 3.5 ms of script (the drawing 1, telling the workers and the autosave 0.6, the rest Svelte's) and 6 of the
+  browser's own style, layout and paint (CPU profile, 24 presses). **At x6 a press does not fit one frame of 33 ms**, so
+  on the tablet expect one to two, and three or more for the first press. With other work on the PC the x6 figures
+  were two to three times these. In the first seconds of Edit, the device's editor not up (`x1`): presses painted after
+  24, 10 and 12 ms, the server's page 0.5 s after; a pitch key right after a length waited for that page.
 - **Not done on purpose**: asking the browser where a note stands (`getBBox`) during the press, which lays the page
   out in the middle of it; and guessing how wide the bar becomes, which only the engraving of the whole line says.
 - **A fault seen and left**: a rest put on the *first* note of a tuplet takes the tuplet's mark with it
   (`edits`, op `rest`), so its number is gone from the page and the file.
 - **Measuring**: `app/tools/edit-instant.mjs`. With DevTools' `Performance.enable` in thread ticks and the throttling
-  set to 1 the tab died after 7 to 20 presses, in Edge and Chrome and in the old build too (not the picture worker, not memory: 390 MB throughout); without them 30 presses
-  and eight idle minutes went through.
+  set to 1 the tab died after 7 to 20 presses, in Edge and Chrome and in the old build too (not the picture
+  worker, not memory: 390 MB throughout); without them runs of 57 presses and eight idle minutes went through.
 
 ## Opening, turning and every press in one frame (2026-12-22)
 
