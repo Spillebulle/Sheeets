@@ -3,6 +3,7 @@
   // sound (Komplete Kontrol, Kontakt, a DAW): which port, what goes there, on
   // which channel, and how much later.  The settings are this device's.
   import { Cable, KeyboardMusic } from "@lucide/svelte";
+  import Dropdown from "../Dropdown.svelte";
   import Slider from "../Slider.svelte";
   import Toggle from "../Toggle.svelte";
   import type { Port } from "../../lib/midi";
@@ -33,11 +34,9 @@
 {:else}
   <div class="rows" data-midi-out>
     <div class="row2"><label class="label" for="out-port">Send to</label>
-      <select id="out-port" class="field" value={out.port ?? ""} onchange={(e) => set({ port: e.currentTarget.value || null })}>
-        <option value="">Nothing: play on this device</option>
-        {#each outputs as p (p.id)}<option value={p.name}>{p.name}{p.manufacturer ? `, ${p.manufacturer}` : ""}</option>{/each}
-        {#if out.port && !there}<option value={out.port}>{out.port} (not plugged in)</option>{/if}
-      </select></div>
+      <Dropdown id="out-port" value={out.port ?? ""} onpick={(v) => set({ port: v || null })} options={[{ value: "", label: "Nothing: play on this device" },
+        ...outputs.filter((p, k) => outputs.findIndex((o) => o.name === p.name) === k).map((p) => ({ value: p.name, label: `${p.name}${p.manufacturer ? `, ${p.manufacturer}` : ""}` })),
+        ...(out.port && !there ? [{ value: out.port, label: `${out.port} (not plugged in)` }] : [])]} /></div>
     {#if !outputs.length}<p class="hint">No MIDI output is plugged in or made.</p>{/if}
     {#if out.port}
       <div class="row2 tog"><span class="label" id="out-live">What is played here</span>
@@ -47,9 +46,8 @@
       <div class="row2 tog"><span class="label" id="out-here">Also sound on this device</span>
         <div class="sl"><Toggle on={out.alsoHere} labelledby="out-here" onchange={(on) => set({ alsoHere: on })} /></div></div>
       <div class="row2"><label class="label" for="out-channel">Channel for what is played here</label>
-        <select id="out-channel" class="field narrow" value={out.channel} onchange={(e) => set({ channel: Number(e.currentTarget.value) })}>
-          {#each Array.from({ length: 16 }, (_, k) => k + 1) as ch (ch)}<option value={ch}>{ch}{ch === 10 ? " (drums)" : ""}</option>{/each}
-        </select></div>
+        <Dropdown id="out-channel" class="narrow" value={out.channel} onpick={(v) => set({ channel: v })}
+          options={Array.from({ length: 16 }, (_, k) => ({ value: k + 1, label: `${k + 1}${k === 9 ? " (drums)" : ""}` }))} /></div>
       <p class="hint">Struck instruments and the drum kit go to channel 10 as the drums of General MIDI. In score playback each part has a channel of its own, from 1 upwards, past 10.</p>
       <div class="row2 tog"><span class="label" id="out-programs">Tell each channel its instrument</span>
         <div class="sl"><Toggle on={out.programs} labelledby="out-programs" onchange={(on) => set({ programs: on })} /></div></div>
@@ -69,8 +67,8 @@
   .label { font-size: var(--text-control); color: var(--text-muted); }
   .rows { display: flex; flex-direction: column; gap: var(--s3); max-width: 640px; }
   .row2 { display: grid; grid-template-columns: 11em minmax(0, 1fr); align-items: center; gap: var(--s3); }
-  .row2 select { max-width: 100%; }
-  .narrow { width: 8em; }
+  .row2 > :global(.dropdown) { max-width: 100%; }
+  .row2 > :global(.narrow) { width: 8em; }
   .sl { display: flex; align-items: flex-start; gap: var(--s3); min-width: 0; }
   @media (max-width: 599px) { .row2 { grid-template-columns: minmax(0, 1fr); gap: var(--s1); } .row2.tog { grid-template-columns: minmax(0, 1fr) auto; } }
 </style>

@@ -4,6 +4,7 @@
   // it is let go.  A variant can be played here and chosen for a part in score
   // playback.
   import { CopyPlus, TextCursor, Trash2 } from "@lucide/svelte";
+  import Dropdown from "../Dropdown.svelte";
   import Slider from "../Slider.svelte";
   import Toggle from "../Toggle.svelte";
   import type { Instrument } from "../../lib/catalogue";
@@ -69,10 +70,8 @@
 
 <div class="pick">
   <label class="label" for="variant-pick">Variant</label>
-  <select id="variant-pick" class="field" value={chosen?.id ?? ""} onchange={(e) => choose(e.currentTarget.value)} data-variant-pick>
-    <option value="">As recorded</option>
-    {#each mine as v (v.id)}<option value={v.id}>{v.name}</option>{/each}
-  </select>
+  <Dropdown id="variant-pick" value={chosen?.id ?? ""} onpick={choose} data-variant-pick
+    options={[{ value: "", label: "As recorded" }, ...mine.map((v) => ({ value: v.id, label: v.name }))]} />
   <button class="btn outline" type="button" onclick={make} title="A new variant of this instrument, as recorded to begin with." data-variant-new><CopyPlus size={16} strokeWidth={1.5} />New variant</button>
   {#if chosen}
     <button class="btn ghost" type="button" onclick={() => { name = chosen!.name; naming = !naming; }}><TextCursor size={16} strokeWidth={1.5} />Rename</button>
@@ -177,7 +176,7 @@
 
 <style>
   .pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
-  .pick select { width: auto; flex: 0 1 22em; min-width: 0; }
+  .pick > :global(.dropdown) { width: auto; flex: 0 1 22em; min-width: 0; }
   .label { font-size: var(--text-control); color: var(--text-muted); }
   .hint { margin: 0; font-size: var(--text-small); color: var(--text-muted); max-width: 640px; }
   .pane { font-size: var(--text-control); font-weight: 600; color: var(--text-strong); margin: 0; }

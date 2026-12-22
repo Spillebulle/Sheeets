@@ -94,9 +94,10 @@ for (const [name, width, height] of [["upright", 800, 1280], ["lying", 1280, 800
     const shape = page.getByLabel("Paper shape");
     await shape.scrollIntoViewIfNeeded();
     await page.screenshot({ path: `${out}/paper-shape.png` });
-    check("the paper is this screen's", /10:16/.test(await shape.locator("option:checked").textContent()), await shape.locator("option:checked").textContent());
+    check("the paper is this screen's", /10:16/.test(await shape.textContent()), await shape.textContent());
     const became = async (value, wanted) => {
-      await shape.selectOption(value);
+      await shape.tap();
+      await page.locator(`.dropdown-sheet [data-choice="${value}"]`).tap();
       await page.waitForFunction((w) => document.querySelector(".viewer").dataset.print.startsWith(w), wanted, { timeout: 15000 }).catch(() => {});
       check(`another shape: ${value}`, (await page.locator(".viewer").getAttribute("data-print")).startsWith(wanted), await page.locator(".viewer").getAttribute("data-print"));
     };

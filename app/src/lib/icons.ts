@@ -39,7 +39,7 @@ export const ICONS: Record<string, { meaning: string }> = {
   ChevronLeft: { meaning: "Previous page" },
   ChevronRight: { meaning: "Next page, or go into" },
   ChevronUp: { meaning: "Fold a section away" },
-  ChevronDown: { meaning: "Open a section" },
+  ChevronDown: { meaning: "Open a section or a list of choices" },
   GripVertical: { meaning: "Drag to reorder" },
   Hash: { meaning: "Go to a page or a bar" },
   // Where the music's lines and pages begin (Edit, Bars).

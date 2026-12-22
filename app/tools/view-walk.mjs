@@ -60,13 +60,14 @@ async function reveal(page, key, within = "") {
 /** One setting's row set to a value: a list's entry or a segment by its name,
  *  or a toggle to true or false (pressed only where it is not so already). */
 async function choose(row, label) {
+  const page = row.page();
   const toggle = row.getByRole("switch");
   if (typeof label === "boolean") {
     if ((await toggle.getAttribute("aria-checked")) !== String(label)) await toggle.click();
     return;
   }
-  const list = row.locator("select");
-  if (await list.count()) await list.selectOption({ label });
+  const list = row.locator(".dropdown");
+  if (await list.count()) { await list.click(); await page.locator(".dropdown-sheet").getByRole("option", { name: label, exact: true }).click(); }
   else await row.getByRole("button", { name: label, exact: true }).click();
 }
 

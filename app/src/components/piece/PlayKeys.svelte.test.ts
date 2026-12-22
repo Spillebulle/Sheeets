@@ -65,9 +65,9 @@ describe("Play's keys", () => {
   });
   it("keep a sound picked from the list until the part is followed again", async () => {
     const { target, p } = await show({ bar: 0, range: null, playback: true });
-    const box = target.querySelector<HTMLSelectElement>("[data-another]")!;
-    box.value = "marimba";
-    box.dispatchEvent(new Event("change", { bubbles: true }));
+    target.querySelector<HTMLButtonElement>("[data-another]")!.click();
+    flushSync();
+    target.querySelector<HTMLButtonElement>("[data-choice='marimba']")!.click();
     flushSync();
     p.bar = 3;
     await vi.waitFor(() => { flushSync(); expect(soundOf(target)).toBe("marimba"); });

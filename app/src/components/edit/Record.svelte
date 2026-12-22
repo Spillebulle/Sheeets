@@ -21,6 +21,7 @@
   // is EditSurface's; while this records it hears nothing.
   import { onDestroy } from "svelte";
   import { CircleDot, CircleStop, KeyboardMusic, X } from "@lucide/svelte";
+  import Dropdown from "../Dropdown.svelte";
   import Toggle from "../Toggle.svelte";
   import { midi, type Message } from "../../lib/midi";
   import { sharedContext } from "../../lib/audio";
@@ -232,15 +233,15 @@
       <button class:on={set.mode === "follow"} aria-pressed={set.mode === "follow"} disabled={stage !== "idle"} onclick={() => (set.mode = "follow")} title="No click: the tempo is found from the playing">Following me</button>
     </div>
     <label class="opt"><span>Shortest</span>
-      <select class="field" bind:value={set.grid} disabled={stage !== "idle"}>{#each GRIDS as [v, name] (v)}<option value={v}>{name}</option>{/each}</select></label>
+      <Dropdown class="opt-box" bind:value={set.grid} disabled={stage !== "idle"} options={GRIDS.map(([value, label]) => ({ value, label }))} /></label>
     <span class="opt"><span id="rec-triplets">Triplets</span><Toggle on={set.triplets} labelledby="rec-triplets" disabled={stage !== "idle"} onchange={(on) => (set.triplets = on)} title="Beats may be written as triplets" /></span>
     <span class="opt"><span id="rec-voices">Two voices</span><Toggle on={set.voices === 2} labelledby="rec-voices" disabled={stage !== "idle"} onchange={(on) => (set.voices = on ? 2 : 1)} title="Notes held under others, or the feet on drums, in a voice of their own" /></span>
     {#if set.mode === "click"}
       <label class="opt"><span>Count-in</span>
-        <select class="field" bind:value={set.countIn} disabled={stage !== "idle"}><option value={0}>None</option><option value={1}>1 bar</option><option value={2}>2 bars</option></select></label>
+        <Dropdown class="opt-box" bind:value={set.countIn} disabled={stage !== "idle"} options={[{ value: 0, label: "None" }, { value: 1, label: "1 bar" }, { value: 2, label: "2 bars" }]} /></label>
     {/if}
     <label class="opt"><span>Tempo</span>
-      <select class="field" bind:value={set.rate} disabled={stage !== "idle"}>{#each RATES as r (r)}<option value={r}>{r === 1 ? "As written" : `${Math.round(r * 100)} %`}</option>{/each}</select></label>
+      <Dropdown class="opt-box" bind:value={set.rate} disabled={stage !== "idle"} options={RATES.map((r) => ({ value: r, label: r === 1 ? "As written" : `${Math.round(r * 100)} %` }))} /></label>
     <button class="btn ghost" type="button" disabled={stage !== "idle"} onclick={calibrate}
       title="Play a key with each of twelve clicks: how late keys come is taken out of every take">{set.calibrated ? `Delay ${set.offset} ms` : "Set the delay…"}</button>
   </div>
@@ -256,8 +257,9 @@
   .device { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim); font-size: var(--text-small); max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .opts { color: var(--text-muted); font-size: var(--text-small); }
   .opt { display: inline-flex; align-items: center; gap: 6px; }
-  .opt select { height: var(--h-button); width: auto; padding-right: 28px; }
-  :global(html.tablet) .opt select { height: var(--h-nav); }
+  /* (as wide whatever is chosen: the row does not move) */
+  .opt > :global(.opt-box) { height: var(--h-button); width: 9.5em; }
+  :global(html.tablet) .opt > :global(.opt-box) { height: var(--h-nav); }
   .seg button { height: var(--h-button); padding: 0 12px; }
   :global(html.tablet) .seg button { height: var(--h-nav); }
   .unfold { display: none; }

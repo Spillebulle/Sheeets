@@ -4,6 +4,7 @@
   // edit like a changed note.  A line says a metronome mark as it is printed
   // or with the length as the palette has it: "Allegro 1/4 = 120".
   import { ArrowLeft, ArrowRight, Plus, Trash2 } from "@lucide/svelte";
+  import Dropdown from "./Dropdown.svelte";
   import { TEXT_KINDS, textOp, type Bar, type Op, type Said, type TextKind } from "../lib/editor";
 
   let { bar, note = null, measures, onact }: {
@@ -14,6 +15,7 @@
     onact: (ops: Op[], to?: number) => void;
   } = $props();
 
+  const KINDS = TEXT_KINDS.map((k) => ({ value: k.kind, label: k.label }));
   let drafts = $state<string[]>([]);
   let fresh = $state("");
   let kind = $state<TextKind>("tempo");
@@ -47,9 +49,7 @@
       <button class="btn outline" disabled={!typed(said) || typed(said) === said.text} onclick={() => rewrite(said)}>Write</button>
     </div>
     <div class="line">
-      <select class="field kind" value={said.kind} aria-label="What it is" onchange={(e) => change(said, { kind: e.currentTarget.value })}>
-        {#each TEXT_KINDS as k (k.kind)}<option value={k.kind}>{k.label}</option>{/each}
-      </select>
+      <Dropdown class="kind" value={said.kind} label="What it is" onpick={(v) => change(said, { kind: v })} options={KINDS} />
       <div class="seg" role="group" aria-label="Side of the staff">
         {#each ["above", "below"] as const as where (where)}
           <button class:on={said.placement === where} aria-pressed={said.placement === where}
@@ -73,9 +73,7 @@
     <button class="btn outline" disabled={!fresh.trim()} onclick={write}><Plus size={16} strokeWidth={1.5} />Write</button>
   </div>
   <div class="line">
-    <select class="field kind" bind:value={kind} aria-label="What the new text is">
-      {#each TEXT_KINDS as k (k.kind)}<option value={k.kind}>{k.label}</option>{/each}
-    </select>
+    <Dropdown class="kind" bind:value={kind} label="What the new text is" options={KINDS} />
     <div class="seg" role="group" aria-label="Side of the staff for the new text">
       <button class:on={side === "above"} aria-pressed={side === "above"} onclick={() => (side = "above")}>Above</button>
       <button class:on={side === "below"} aria-pressed={side === "below"} onclick={() => (side = "below")}>Below</button>
@@ -91,7 +89,7 @@
   .new { border-bottom: 0; }
   .line { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
   .line > .field:first-child { flex: 1 1 160px; min-width: 0; width: auto; }
-  .line > .field.kind { flex: 0 1 190px; }
+  .line > :global(.kind) { flex: 0 1 190px; height: 40px; }
   .field, .btn { height: 40px; }
   .seg button { min-height: 34px; padding: 0 12px; font-size: var(--text-control); }
   .ends { display: inline-flex; gap: 4px; margin-left: auto; }

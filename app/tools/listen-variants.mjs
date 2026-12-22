@@ -43,7 +43,7 @@ for (const midi of [false, true]) for (const scheme of ["dark", "light"]) for (c
   const tag = midi ? "midi" : "parts";
   await page.screenshot({ path: `${out}/listen-${tag}-${name}-${scheme}.png` });
   if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) console.log(`SIDEWAYS ${name} ${scheme}`);
-  const chosen = await page.evaluate(() => [...document.querySelectorAll("[data-part-sound]")].map((s) => s.selectedOptions[0]?.textContent));
+  const chosen = await page.evaluate(() => [...document.querySelectorAll("[data-part-sound]")].map((s) => s.textContent.trim()));
   console.log(tag, name, scheme, "chosen", JSON.stringify(chosen), "started", await page.evaluate(() => window.__started ?? 0));
   if (midi) {
     await page.waitForTimeout(2000);

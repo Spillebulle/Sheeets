@@ -27,16 +27,16 @@ for (const [scheme, touch] of [["dark", false], ["light", false], ["dark", true]
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   if (!(await page.locator('.tab.on[data-tab="bars"]').count())) await page.locator('.tab[data-tab="bars"]').click();
   await page.locator('[data-tool="clef"]').click();
-  await page.waitForSelector('select[data-ask="clef"]');
+  await page.waitForSelector('.dropdown[data-ask="clef"]');
   const name = `${scheme}-${touch ? "tablet" : "desktop"}`;
-  console.log(name, "drawn:", await page.locator("select.drawn").count(), "signs:", await page.locator("select.drawn option .sign").count());
+  console.log(name, "drawn:", await page.locator(".dropdown > .sign").count());
   await page.screenshot({ path: `${out}/${name}-closed.png` });
-  await page.locator('select[data-ask="clef"]').click();
+  await page.locator('.dropdown[data-ask="clef"]').click();
   await page.waitForTimeout(400);
   await page.screenshot({ path: `${out}/${name}-open.png` });
   await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter");
   await page.waitForTimeout(300);
-  console.log(name, "picked:", await page.locator('select[data-ask="clef"]').inputValue());
+  console.log(name, "picked:", await page.locator('.dropdown[data-ask="clef"]').textContent());
   await page.screenshot({ path: `${out}/${name}-picked.png` });
   await context.close();
 }

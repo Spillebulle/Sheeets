@@ -10,6 +10,7 @@
   import { flushSync, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { BookOpen, ChevronDown, ChevronRight, CopyPlus, Download, FileInput, FileMusic, FilePlus2, History, Info, ListChecks, Search, Settings2, TextCursor, Trash2 } from "@lucide/svelte";
+  import Dropdown from "../components/Dropdown.svelte";
   import PieceDetails from "../components/PieceDetails.svelte";
   import { byline, offeredTitle } from "../lib/details";
   import { bare, byName, entryFor, type Setlist } from "../lib/setlists";
@@ -246,6 +247,12 @@
   let playPrefs = $state<AllPrefs | null>(null);
   loadPrefs(api).then((all) => (playPrefs = all), () => {});
 
+  function formatsOf(piece: Piece) {
+    const paper = playPaper(playPrefs, piece.id);
+    return (formats?.export ?? []).filter((f) => f.name !== "musicxml").flatMap((f) => [
+      { value: f.name, disabled: !f.available, title: f.note, label: `${f.label}${f.lossy ? " (loses detail)" : ""}${f.available ? "" : " · not installed"}` },
+      ...(f.name === "pdf" && f.available && paper !== "white" ? [{ value: "pdf-paper", title: "The pages as Play shows them, on the paper Play is set to", label: `PDF on ${paper} paper, as in Play` }] : [])]);
+  }
   async function download(piece: Piece, row: VersionRow, name: string) {
     const format = formats?.export.find((f) => f.name === (name === "pdf-paper" ? "pdf" : name));
     if (!format) return;
@@ -400,16 +407,7 @@
                   <div class="meta"><span title={full(row.created)}>{relative(row.created)}</span> · {doubtsLine(row)}</div>
                 </div>
                 <button class="btn outline" disabled={busy} onclick={() => download(piece, row, "musicxml")}><Download size={16} strokeWidth={1.5} />MusicXML</button>
-                <select class="field other" disabled={busy} aria-label="Download in another format" value=""
-                  onchange={(e) => { const el = e.currentTarget as HTMLSelectElement; if (el.value) download(piece, row, el.value); el.value = ""; }}>
-                  <option value="">Other format…</option>
-                  {#each (formats?.export ?? []).filter((f) => f.name !== "musicxml") as f}
-                    <option value={f.name} disabled={!f.available} title={f.note}>{f.label}{f.lossy ? " (loses detail)" : ""}{f.available ? "" : " · not installed"}</option>
-                    {#if f.name === "pdf" && f.available && playPaper(playPrefs, piece.id) !== "white"}
-                      <option value="pdf-paper" title="The pages as Play shows them, on the paper Play is set to">PDF on {playPaper(playPrefs, piece.id)} paper, as in Play</option>
-                    {/if}
-                  {/each}
-                </select>
+                <Dropdown class="other" disabled={busy} label="Download in another format" placeholder="Other format…" onpick={(name: string) => download(piece, row, name)} options={formatsOf(piece)} />
               </div>
               {#if known.total > 1}
                 <div class="version foot" data-older>
@@ -422,12 +420,8 @@
             {/if}
             <div class="version foot">
               <span class="meta grow">Play it with other pieces, in order.</span>
-              <select class="field other" aria-label={`Add ${piece.title} to a set list`} value=""
-                onchange={(e) => { const el = e.currentTarget as HTMLSelectElement; const id = el.value; el.value = ""; if (id) addTo(piece, id); }}>
-                <option value="">Add to a set list…</option>
-                {#each byName(setlists) as l (l.id)}<option value={l.id}>{l.name}</option>{/each}
-                <option value="new">New set list…</option>
-              </select>
+              <Dropdown class="other" label={`Add ${piece.title} to a set list`} placeholder="Add to a set list…" onpick={(id: string) => addTo(piece, id)}
+                options={[...byName(setlists).map((l) => ({ value: l.id, label: l.name })), { value: "new", label: "New set list…" }]} />
             </div>
             <div class="version foot">
               <span class="meta grow">Corrected this piece in another program? Bring it back as a new version of its reading.</span>
@@ -480,7 +474,7 @@
   .versions { padding: 0 var(--s3) var(--s2) 44px; }
   .version { display: flex; align-items: center; gap: var(--s2); padding: 8px 0; border-top: 1px solid var(--line-soft); flex-wrap: wrap; }
   .what { color: var(--text); font-size: var(--text-control); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-  .other { width: 170px; }
+  .version > :global(.other) { width: 190px; }
   .empty { color: var(--text-dim); margin: var(--s3) 0; }
   @media (max-width: 700px) {
     .row { flex-wrap: wrap; }

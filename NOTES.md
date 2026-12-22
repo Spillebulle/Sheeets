@@ -20824,3 +20824,18 @@ Traps:
 Open: the editor keeps 12 states of the piece in each worker, 6-9 MB each on the PC, so a long session of edits grew to about 900 MB there.
 A piece not kept on the device was not timed. The one 12.3 s of three had the editor up at 2.3 s like the others and waited for the
 layout; it was the first after the app was updated, and why was not traced.
+
+## One dropdown (2026-12-22)
+
+The owner: "many dropdowns ... look really bad, the dropdown itself is not styled". All 17 were the browser's own
+`<select>`, whose open list is drawn by the system. `components/Dropdown.svelte` is in their place (house style 7.7),
+and a test finds any `<select` or `<datalist`. `appearance: base-select` was not used: it is Chromium's alone (the
+Linux app is WebKit) and holds no field to find a choice in, which a list of over ten has.
+
+- The list is a `popover` on a sheet over the window: nothing cuts it off, and a press beside it closes it without
+  reaching the music, where in Write it would be a note (looked for by `tools/dropdown-look.mjs`).
+- Its keys and presses are listened for on its own elements, not by Svelte's `onkeydown` and `onclick`: those are heard
+  at the app's root, after the dialog it stands in has taken the same Escape. The first version had that fault.
+- On a touch screen the field is not given the focus, or the keyboard would come up over the list.
+- `tools/dropdown-look.mjs` opened 106 lists over three sizes and two themes: all whole on the screen, 4 px from their
+  box, in line with it, no choice cut off. In Edge with made-up touch; not yet looked at on the tablet.

@@ -7,6 +7,7 @@
   // is shown.  Loaded only when it is opened.
   import { Minus, Plus, X } from "@lucide/svelte";
   import { untrack } from "svelte";
+  import Dropdown from "../Dropdown.svelte";
   import Keys from "../instruments/Keys.svelte";
   import Pads from "../instruments/Pads.svelte";
   import { LivePlay, type Options } from "../../lib/liveplay.svelte";
@@ -67,11 +68,6 @@
   });
 
   const chosen = $derived(play.chosen);
-  function another(e: Event) {
-    const box = e.currentTarget as HTMLSelectElement, key = box.value;
-    box.value = "";
-    if (key) void play.choose(key);
-  }
   const octave = (by: number) => { play.set.octave = Math.max(-4, Math.min(4, play.set.octave + by)); };
 </script>
 
@@ -91,14 +87,10 @@
     {/if}
     <span class="grow"></span>
     {#if parts.length > 1}
-      <select class="field" aria-label="Which part" value={String(part)} onchange={(e) => { part = Number(e.currentTarget.value); play.followPart(); }}>
-        {#each parts as p, k (k)}<option value={String(k)}>{p.name || `Part ${k + 1}`}</option>{/each}
-      </select>
+      <Dropdown label="Which part" value={part} onpick={(k) => { part = k; play.followPart(); }} options={parts.map((p, k) => ({ value: k, label: p.name || `Part ${k + 1}` }))} />
     {/if}
-    <select class="field" aria-label="Another sound" value="" onchange={another} data-another>
-      <option value="">Another sound…</option>
-      {#each play.groups as g (g.family)}<optgroup label={g.family}>{#each g.list as i (i.key)}<option value={i.key}>{i.name}</option>{/each}</optgroup>{/each}
-    </select>
+    <Dropdown label="Another sound" placeholder="Another sound…" onpick={(key: string) => void play.choose(key)} data-another
+      options={play.groups.flatMap((g) => g.list.map((i) => ({ value: i.key, label: i.name, group: g.family })))} />
     {#if chosen?.pitched}
       <div class="oct" role="group" aria-label="Octave">
         <button class="vbtn small" onclick={() => octave(-1)} disabled={play.set.octave <= -4} title="Octave lower" aria-label="Octave lower"><Minus size={18} strokeWidth={1.75} /></button>
@@ -136,5 +128,5 @@
   .grow { flex: 1; }
   .oct { display: flex; align-items: center; gap: 2px; }
   .oct .figure { min-width: 2.2em; text-align: center; font-size: var(--text-control); }
-  select.field { max-width: 14em; }
+  .row > :global(.dropdown) { max-width: 14em; }
 </style>

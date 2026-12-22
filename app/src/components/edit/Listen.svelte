@@ -3,6 +3,7 @@
   // with the edits that are not saved yet.  And while it is read (`onclose`): then
   // the controls stay, and the bar to go on from is the one that was tapped.
   import { onDestroy } from "svelte";
+  import Dropdown from "../Dropdown.svelte";
   import { Metronome, Minus, Play, Plus, RotateCcw, SlidersHorizontal, Square, Users, X } from "@lucide/svelte";
   import { GLYPHS } from "../../lib/glyphs";
   import { Player, rateWithin, startOf, tempoAt, type Sound } from "../../lib/player";
@@ -143,10 +144,8 @@
           <div class="row"><button class="name" class:off={muted.has(k)} aria-pressed={!muted.has(k)} onclick={() => silence(k)} title={muted.has(k) ? "Let it sound" : "Silence it"}>{p.name || `Instrument ${k + 1}`}</button>
             <button class="btn ghost" onclick={() => alone(k)}>Alone</button></div>
           {#if offered.length}
-            <select class="field sound" aria-label={`What ${p.name || `instrument ${k + 1}`} is played with`} value={choices[p.sound] ?? ""} onchange={(e) => give(p.sound, e.currentTarget.value)} data-part-sound={k}>
-              <option value="">As written</option>
-              {#each offered as o (o.value)}<option value={o.value}>{o.name}</option>{/each}
-            </select>
+            <Dropdown class="sound" label={`What ${p.name || `instrument ${k + 1}`} is played with`} value={choices[p.sound] ?? ""} onpick={(v) => give(p.sound, v)} data-part-sound={k}
+              options={[{ value: "", label: "As written" }, ...offered.map((o) => ({ value: o.value, label: o.name }))]} />
           {/if}
         {/each}
         {#if sentTo}<p class="sent">Sent to {sentTo} over MIDI.</p>{/if}
@@ -210,6 +209,6 @@
   .row { display: flex; align-items: center; gap: var(--s2); }
   .name { flex: 1; min-height: 42px; text-align: left; background: none; border: 0; color: var(--text); font: var(--text-control) var(--font-ui); cursor: pointer; }
   .name.off { color: var(--text-dim); text-decoration: line-through; }
-  .sound { width: 100%; margin: 0 0 var(--s2); font-size: var(--text-small); }
+  .who > :global(.sound) { width: 100%; margin: 0 0 var(--s2); font-size: var(--text-small); }
   .sent { margin: var(--s1) 0; font-size: var(--text-small); color: var(--text-muted); }
 </style>

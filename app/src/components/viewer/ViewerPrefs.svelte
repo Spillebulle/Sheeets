@@ -14,6 +14,7 @@
   import { inSlices } from "../../lib/quiet";
   import { following } from "../../lib/after.svelte";
   import Tabs from "../Tabs.svelte";
+  import Dropdown from "../Dropdown.svelte";
   import Slider from "../Slider.svelte";
   import Toggle from "../Toggle.svelte";
   import { GROUP_KEYS, loadTab, PREF_TAB_IDS, PREF_TAB_KEY, PREF_TABS, saveTab, TAB_KEYS, tabsSetHere, type PrefTab } from "../../lib/tabs";
@@ -284,9 +285,8 @@
                 <input type="color" value={now.value as string} aria-labelledby="pref-{row.key}" onchange={(e) => onset(row.key, e.currentTarget.value)} />
                 <output class="figure">{now.value}</output>
               {:else if row.options && row.list}
-                <select class="field list" value={String(now.value)} aria-labelledby="pref-{row.key}" onchange={(e) => pick(row.key, e.currentTarget.value)}>
-                  {#each row.options as [value, name] (value)}<option {value}>{name}{value === String(BUILT_IN[row.key]) ? " (built-in)" : ""}</option>{/each}
-                </select>
+                <Dropdown class="choices" value={String(now.value)} labelledby="pref-{row.key}" onpick={(v) => pick(row.key, v)}
+                  options={row.options.map(([value, name]) => ({ value, label: `${name}${value === String(BUILT_IN[row.key]) ? " (built-in)" : ""}` }))} />
               {:else if row.options}
                 <div class="seg" role="group" aria-labelledby="pref-{row.key}">
                   {#each row.options as [value, name] (value)}
@@ -375,8 +375,8 @@
   .ctl .seg { display: flex; flex-wrap: wrap; flex: 1 1 auto; max-width: 100%; }
   .ctl .seg button { flex: 1 1 auto; }
   @container (min-width: 560px) { .ctl .seg { flex: 0 1 auto; } .ctl .seg button { flex: 0 1 auto; } }
-  .list { height: auto; min-height: var(--h-field); max-width: 100%; }
-  @container (min-width: 560px) { .list { width: auto; } }
+  .ctl > :global(.choices) { height: auto; min-height: var(--h-field); max-width: 100%; }
+  @container (min-width: 560px) { .ctl > :global(.choices) { width: auto; min-width: 200px; } }
   input[type="color"] { width: calc(1.5 * var(--h-button)); height: var(--h-button); padding: 2px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--field); cursor: pointer; }
   .figure { font-family: var(--font-figure); font-size: var(--text-small); color: var(--text-muted); min-width: 4ch; }
 
@@ -404,6 +404,6 @@
 
   /* A finger needs taller targets than a pointer (house style 6.5). */
   :global(html.tablet) .row { min-height: var(--h-nav); }
-  :global(html.tablet) .small, :global(html.tablet) .list { min-height: var(--h-nav); }
+  :global(html.tablet) .small, :global(html.tablet) .ctl > :global(.choices) { min-height: var(--h-nav); }
   :global(html.tablet) input[type="color"] { height: var(--h-nav); }
 </style>

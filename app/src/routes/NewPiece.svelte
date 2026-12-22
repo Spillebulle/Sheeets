@@ -2,6 +2,7 @@
   // An empty piece to write in: who plays it, the time and the key.  All of
   // it can be changed later in the editor.
   import { ArrowDown, ArrowUp, Plus, Search, X } from "@lucide/svelte";
+  import Dropdown from "../components/Dropdown.svelte";
   import { api, go } from "../lib/client.svelte";
   import { keyName } from "../lib/editor";
   import { loadPrefs, savePrefs } from "../lib/prefstore";
@@ -84,14 +85,15 @@
   <section>
     <h2>How it begins</h2>
     <div class="row">
-      <label class="stack">Beats<select class="field tall" bind:value={beats}>{#each Array.from({ length: 24 }, (_, k) => k + 1) as n}<option value={n}>{n}</option>{/each}</select></label>
-      <label class="stack">Beat value<select class="field tall" bind:value={beatType}>{#each [2, 4, 8, 16] as n}<option value={n}>{n}</option>{/each}</select></label>
-      <label class="stack wide">Key signature<select class="field tall" bind:value={key}>{#each Array.from({ length: 15 }, (_, k) => k - 7) as n}<option value={n}>{keyName(n)}</option>{/each}</select></label>
+      <label class="stack">Beats<Dropdown class="tall" bind:value={beats} options={Array.from({ length: 24 }, (_, k) => ({ value: k + 1, label: String(k + 1) }))} /></label>
+      <label class="stack">Beat value<Dropdown class="tall" bind:value={beatType} options={[2, 4, 8, 16].map((n) => ({ value: n, label: String(n) }))} /></label>
+      <label class="stack wide">Key signature<Dropdown class="tall" bind:value={key} options={Array.from({ length: 15 }, (_, k) => ({ value: k - 7, label: keyName(k - 7) }))} /></label>
       <label class="stack">Bars<input class="field tall" inputmode="numeric" bind:value={bars} /></label>
     </div>
     <div class="row">
       <label class="stack wide">Tempo<input class="field tall" bind:value={tempo} placeholder="Allegro 1/4 = 120" /></label>
-      <label class="stack wide">Pickup bar<select class="field tall" bind:value={pickup}><option value="">None</option><option value="1/2">One eighth note</option><option value="1">One quarter note</option><option value="3/2">Three eighth notes</option><option value="2">Two quarter notes</option><option value="3">Three quarter notes</option></select></label>
+      <label class="stack wide">Pickup bar<Dropdown class="tall" bind:value={pickup} options={[{ value: "", label: "None" }, { value: "1/2", label: "One eighth note" }, { value: "1", label: "One quarter note" }, { value: "3/2", label: "Three eighth notes" },
+        { value: "2", label: "Two quarter notes" }, { value: "3", label: "Three quarter notes" }]} /></label>
     </div>
     <label class="check"><input type="checkbox" bind:checked={joined} /><span>Make multi-bar rests by themselves<small>Empty bars in a row are printed as one rest with their number over it. While you write, they are shown one by one.</small></span></label>
   </section>
@@ -111,7 +113,7 @@
   .row { display: flex; flex-wrap: wrap; gap: var(--s3); }
   .row label { flex: 1 1 100px; }
   .row label.wide { flex: 2 1 220px; }
-  .tall { height: 44px; font-size: 16px; }
+  .tall, .stack > :global(.dropdown) { height: 44px; font-size: 16px; }
   .chosen { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .chosen li { display: flex; gap: 6px; }
   .tool { flex: none; width: 44px; height: 44px; border-radius: var(--r-ctl); border: 1px solid var(--line); background: transparent; color: var(--text); display: grid; place-items: center; cursor: pointer; }
