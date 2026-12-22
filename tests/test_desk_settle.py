@@ -41,18 +41,18 @@ class App:
     """The app's side of it: a page on the screen, and what a press makes of it."""
 
     def __init__(self, shelf, work: desk.Desk, page: int, framed: bool = True, measured: bool = False) -> None:
-        self.measured = measured
+        self.measured, self.framed = measured, framed
         self.shelf, self.work, self.ops, self.was = shelf, work, [], 0
         self.count = {"settled": 0, "page": 0, "why": {}}
         self.show(work.preview(shelf, [], page, None, shelf.view))
-        if not framed:
-            self.frame = None
 
     def show(self, full: dict) -> None:
         self.lines, self.frame = by_line(full["svg"]), full.get("frame")
         self.staves = [apart(full["svg"], bar) for bar, _y, _t in self.lines]
         self.first, self.through = full["starts"][full["page"] - 1], full["through"]
         self.was = len(self.ops)
+        if not self.framed:                         # (the server drew it, and says nothing of how)
+            self.frame = None
         if self.frame and self.measured:            # (a pause: the page drawn measured for the presses to come)
             self.frame["plain"] = self.work.plain(self.shelf, self.ops, self.shelf.how, {
                 "from": self.first, "through": self.through, "lines": [bar for bar, _y, _t in self.lines]})
@@ -127,11 +127,12 @@ def walk(shelf, seed: int, count: int, framed: bool = True, save: float = 0.0, p
     return app.count
 
 
-@pytest.mark.parametrize("instruments,view,seed,least", [
-    (ONE, VIEW, 11, 12), (ONE, VIEW, 12, 12), (DRUMS, VIEW, 13, 0), (ONE, {"profile": "page"}, 14, 12)])
-def test_a_page_settled_is_the_page_drawn_whole(instruments, view, seed, least):
+@pytest.mark.parametrize("instruments,view,seed,least,framed", [
+    (ONE, VIEW, 11, 12, True), (ONE, VIEW, 12, 12, True), (DRUMS, VIEW, 13, 0, True), (ONE, {"profile": "page"}, 14, 12, True),
+    (ONE, VIEW, 15, 12, False)])
+def test_a_page_settled_is_the_page_drawn_whole(instruments, view, seed, least, framed):
     shelf = Shelf(a_piece(instruments, 60), view)
-    count = walk(shelf, seed, 60)
+    count = walk(shelf, seed, 60, framed)
     print(count)
     assert count["settled"] >= least
 

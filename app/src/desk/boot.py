@@ -226,6 +226,11 @@ def saved(asked: str) -> bool:
         state = _desk.replay(before, body["ops"])
     except desk.Stopped:
         return False
+    # (where its pages begin goes over too, also in the worker that draws none:
+    # the index is the version's before, and its bars may be others now)
+    if not state.get("fresh"):
+        for how in before.indexes:
+            _desk.laid_out(before, state, how)
     # The state's own file becomes the new version's, and is written out
     # only if it is asked for (`Shelf.source`): a save copied the stress part
     # twice and wrote it out, 185 ms a worker in node Pyodide and 1.0-1.6 s

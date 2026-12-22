@@ -68,6 +68,10 @@ class Shelf:
     def title(self):
         return "A made-up piece"
 
+    @property
+    def indexes(self):
+        return {self.how: self.laid}
+
     def index(self, _how):
         return self.laid
 

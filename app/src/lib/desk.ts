@@ -300,7 +300,9 @@ export class Desk {
           laying = (async () => {
             const index = await this.indexOf(indexPath(version, printAddress(view).replaceAll("%2C", ",")));
             if (!this.holds.includes(version)) return;
-            await this.ask("draw", "laid", how, index, ...(this.can.has("versions") ? [version] : []));
+            // (the worker that answers presses tells the page after one from it: `boot.settle`)
+            if (this.can.has("settle")) await this.both("laid", how, index, version);
+            else await this.ask("draw", "laid", how, index, ...(this.can.has("versions") ? [version] : []));
             if (this.holds.includes(version)) this.laid.add(key);
           })().finally(() => this.laying.delete(key));
           this.laying.set(key, laying);

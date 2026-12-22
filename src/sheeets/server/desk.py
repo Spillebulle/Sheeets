@@ -805,11 +805,9 @@ class Desk:
         lead = tree.getroot().find("part").findall("measure")
         frame = where.get("frame")
         if frame is None:
-            # A page from elsewhere: as its version lies, if none of its bars was worked on.
-            if any(m.get(edits.EDITED) is not None for part in old["tree"].getroot().findall("part")
-                   for m in part.findall("measure")[first:through]):
-                return page
-            frame = {"lines": shown, "loose": [], "short": False, "until": None}
+            frame = self._frame_from_elsewhere(shelf, old, how, shown, first, through)
+        if frame is None:
+            return page
         short = any(first <= f["measure"] < through and f["edited"] for f in flagged(now))
         if short != frame["short"]:
             return page
@@ -961,17 +959,40 @@ class Desk:
         return how.plain(state["tree"], shelf.title(), starts, starts.index(where["from"]), view["lines"],
                          {"measureMinWidth": 30} if short else None, where["lines"], where["through"])
 
-    def _frame(self, state: dict, how: viewer.Print, svg: str, first: int, through: int) -> dict:
-        """What `settle` has to know of how a page was laid out."""
+    def _frame_from_elsewhere(self, shelf, state: dict, how: viewer.Print, shown: list[int], first: int, through: int) -> dict | None:
+        """`_frame` of a page the server drew, which tells none (0.8.1): the
+        device's page comes after it, or not before the next press (all 27
+        presses of a run on the owner's tablet, 2026-12-22).  Worked out from the
+        same edits; None where the page may have been laid out from something else."""
+        if how in state.get("views", {}) or (how in getattr(shelf, "indexes", ()) and not state.get("fresh")
+                                             and len(shelf.index(how)["numbers"]) == len(counted(state, "origin"))):
+            self.laid_out(shelf, state, how)
+            frame = self._frame(state, how, shown, first, through)
+            until = frame["until"]
+            if [b for b in shown if until is None or b <= until] != [b for b in frame["lines"] if until is None or b <= until]:
+                return None
+            # (a bar being written into that the page no longer holds may have been on it while it was drawn)
+            if any(f["edited"] and through <= f["measure"] < through + 200 for f in flagged(state)):
+                return None
+            return frame
+        # Not known here how the piece is laid out: as its version lies, if none of the page's bars was worked on.
+        if any(m.get(edits.EDITED) is not None for part in state["tree"].getroot().findall("part")
+               for m in part.findall("measure")[first:through]):
+            return None
+        return {"lines": shown, "loose": [], "short": False, "until": None}
+
+    def _frame(self, state: dict, how: viewer.Print, shown: list[int], first: int, through: int) -> dict:
+        """What `settle` has to know of how a page was laid out whose lines begin with the bars `shown`."""
         view, tree = state["views"][how], state["tree"]
-        shown = [bar for bar, _y in standing.tops(svg) or []]
         until = how.kept_until(tree, first, view["lines"], viewer.labelled(tree, how))
         # Lines that a layout of the file may break elsewhere: kept as they were with something in them changed.
         fixed = [b for b in shown if until is None or b < until]
         ends = [*shown[1:], through + 1]
         worked = [k for part in tree.getroot().findall("part") for k, m in enumerate(part.findall("measure")[first:through], first)
                   if m.get(edits.EDITED) is not None]
-        short = any(first <= f["measure"] < through and f["edited"] for f in flagged(state))
+        # (as it was drawn: a bar that does not add up and stood on the page until it was drawn so wide is on the next
+        # one now, and the page after the next press is not drawn so)
+        short = view.get("short", {}).get(first, any(first <= f["measure"] < through and f["edited"] for f in flagged(state)))
         return {"lines": [b for b in view["lines"] if first <= b < through], "short": short, "until": until,
                 "loose": [b for b, end in zip(shown, ends) if b in fixed and (state.get("resaved") or any(b <= k <= end for k in worked))]}
 
@@ -1026,6 +1047,7 @@ class Desk:
                 view["pages"][first], view["starts"] = how.page(
                     tree, shelf.title(), starts, at, view["lines"],
                     {"measureMinWidth": 30} if short else None)
+                view.setdefault("short", {})[first] = short
             # A page that holds less than it was thought to hands its last
             # bars on, and the bar wanted may be one of them.
             if measure is None or one_page.page_of(view["starts"], measure) == at:
@@ -1082,7 +1104,7 @@ class Desk:
             # bar's page by these and keeps a page whose first bar stayed
             "starts": list(starts),
             # how it was laid out, for the next press to be drawn on it (`settle`)
-            **({"frame": self._frame(state, how, svg, starts[at], [*starts, state["whole"]["measures"]][at + 1])} if svg else {}),
+            **({"frame": self._frame(state, how, [bar for bar, _y in standing.tops(svg) or []], starts[at], [*starts, state["whole"]["measures"]][at + 1])} if svg else {}),
         }
 
     def _tell(self, shelf, state: dict, places) -> dict:
