@@ -20595,3 +20595,66 @@ kept page read and the screen mounted.
 
 Tools: `turn-walk.mjs`, `library-walk.mjs`, `seed-doubts.mjs`; `press-cost.mjs` no longer asks what is under the
 finger (that was its own cost, 20 to 30 ms on a page).
+
+## A press in Edit that fits its frame, on the tablet (edit-fast, 2026-12-22)
+
+The owner: "Keep going, if it runs at 45hz on battery saver, it should all be withing 1 frame. Redrawing after an edit
+etc." **Every figure here is from the owner's tablet in battery saver (22.5 ms a frame), pressed with Android's own keys
+(`app/tools/edit-time.mjs`), on a made-up percussion piece, unless it says PC.** 0.8.2-beta.4 is what the sections above
+had made; beta.9 is this one with open-fast merged. The server ran 0.8.1; "new desk code" is this checkout's
+`/desk/sheeets.zip` answered through DevTools to the installed app, and the server's own put back afterwards.
+
+| painted after, median (worst), ms | beta.4 | beta.9, server's old desk code | beta.9, new desk code | page engraved again: beta.4 / old / new |
+|---|---|---|---|---|
+| pitch up | 62 (79) | 21 (31) | 24 (26) | 723 / 993 / 400 |
+| pitch down | - | 14 (15) | 20 (27) | - / 957 / 172 |
+| length | 86 (103) | 27 (33) | 27 (31) | 935 / 685 / 183 |
+| accidental | - | 29 (40) | 26 (32) | - / 889 / 174 |
+| dot | 74 (85) | 24 (31) | 23 (25) | 1012 / 875 / 203 |
+| tie | - | 29 (29) | 26 (26) | - / 1844 / 434 |
+| delete | - | 27 (29) | 27 (28) | - / 833 / 189 |
+| undo | 68 (91) | 23 (30) | 25 (34) | itself |
+| redo | 84 (89) | 22 (27) | 26 (28) | itself |
+| write a note | 70 (72) | 27 (28) | 25 (38) | 4737 / 934 / 210 |
+| second write | 92 (99) | 24 (29) | 20 (21) | 1504 / 1477 / 192 |
+
+Four presses of a kind (three dots, two ties, 16 undos). The real result was in that frame for every kind but the tie (0
+of 2: from the last note of a bar over the barline, not foreseen) and one write in four (a bar with grace notes and
+slurs). Five notes typed 80 ms apart: each in its own frame, 17 to 35 ms. **"Painted" is not under 22 for all of them**:
+of 57 presses 24 (old desk code) and 20 (new) were, 56 and 55 under 33, the worst 40. It holds the wait for the next
+frame. A pitch is 9.5 ms of handler, 4 to 5 of the browser's work and 3 to 5 of waiting; the glass shows it at about 40,
+as the browser's compositor and the display take one to two frames more, which no page can shorten. The same length
+press is 7 or 14 ms of handler from one press to the next (the processor's clock). An accidental in a full bar is 17,
+11 of them drawing: the one kind whose work alone nears a frame.
+
+- **What the frame was spent on, and what took it away.** One `<svg>` for the page is painted whole for any change in it
+  (16 ms): now one for each line of music, each the page's size (`strips.ts`). Each `<use transform>` is a transform node
+  of its own (555 a page, 9 ms to layerize): glyphs are plain paths (`glyphs.ts`). `env(safe-area-inset-*)` on elements
+  cost 3 ms of style at any change: `--safe-*` on the root. The toolbar, history and autosave come after the frame.
+- **Undo and redo** put a line of 500 elements back in 20 to 35 ms, up to 96 for a page laid out anew. A copy of the lines
+  the next one would show lies over the page at `opacity: 0`, made in quiet slices; the press changes that one number.
+  With the line drawn before its page, the page before the press was two steps back and had no copy: 146 and 153 ms for
+  such an undo, twice in two runs. The page is now put over the page *before* the line (`overLines`): worst 34.
+- **The first press after a start** was 25 to 85 ms, its code never having run: a bar is drawn and taken back in a quiet
+  moment of Edit.
+- **A press straight after a mode change** (Play to Edit by a tap, a key 57 to 1,590 ms later): painted after 3 to 26 ms.
+  `settleMode` on every key is one comparison unless a change is owed. **Open:** of three keys
+  within 100 ms of the tap two had their bar only 0.2 and 1.3 s later (cause not looked for); from 230 ms on, all at once.
+- **Entering Edit**: first frame 58 ms after the finger lands, then 42 before open-fast was merged; with it 13 to 27 after the
+  finger lifts (measured another way: not to be set beside the others).
+- **An older server is no slower than with 0.8.1** (PC, both apps on a 0.8.1 server each, pressed at the same time, the
+  tablet's times put on the workers: a page 950 ms; page engraved again, median (worst)): server 550 ms: 675 (1329) and
+  675 (1328); server 550 to 4,000 by turns: 1028 (2172) and 1019 (2174); server 6 s: 1046 (2184) and 1046 (2186). Both
+  the server and the device are asked at every press while the desk code is old. Choosing the quicker of the last few
+  was worse: a device of 1.5 s was asked alone while the server took 0.6, or a stalled server was waited for (1853
+  against 1039). 0.8.1 itself was not run on the tablet again; the server there took 0.6 to 25 s that evening.
+- **Other causes of late pages**: an undo past a save was counted from a version the server had not laid out (10 s);
+  presses during a save were the server's alone; the pages beside were drawn right after each press.
+- **Faults found in the measuring, and whose they were.** An accidental on a drum is refused by the editor: nothing
+  shown was right, saying nothing was not; it is said at once now. After the last note of a bar was deleted nothing was
+  selected, so the next Delete did nothing (the app's, in 0.8.1 too): the note before is. Notes typed fast waited for
+  the desk where bars are not kept full (the app's). Up stops at the crash cymbal, the kit's highest: as meant.
+- **Tried and not used**: a flat picture under a live layer (not needed once the lines are apart, and it would have to be
+  made anew at every zoom and paper); `will-change` on the systems (nothing) and on the lines (2 ms, and blur when
+  zoomed); `<div>`s for lines; `contain`; a longer warming up of the code.
+- **Not measured**: 90 Hz, a second tablet, pieces with many staves, a long part's last pages.
