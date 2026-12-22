@@ -114,7 +114,7 @@ def test_upload_refuses_a_folder_that_does_not_fit_the_index_before_sending_anyt
     with pytest.raises(ValueError) as why:
         sounds_upload.planned(tmp_path, index)
     said = str(why.value)
-    assert "piano: piano.flac is not the file the index names" in said
+    assert "piano: piano.flac has another sha256 than the index says" in said
     assert "gong:" in said and "is not there" in said
     assert "old: the index names it by an old sum" in said
 

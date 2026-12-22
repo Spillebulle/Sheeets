@@ -36,8 +36,9 @@ describe("the bar that is told", () => {
   afterEach(() => { forgetContext(); vi.unstubAllGlobals(); vi.useRealTimers(); });
   it("is the one it begins at, and going on elsewhere is not an end", () => {
     vi.useFakeTimers();
-    const knob = () => ({ gain: new Proxy({ value: 0 }, { get: () => () => {}, set: () => true }), connect: (to: unknown) => to, disconnect() {} });
-    const context = { currentTime: 5, sampleRate: 10, destination: {}, resume() {}, close() {}, createDynamicsCompressor: knob, createGain: knob, createConvolver: knob,
+    const param = () => new Proxy({ value: 0 }, { get: () => () => {}, set: () => true });
+    const knob = () => ({ gain: param(), threshold: param(), knee: param(), ratio: param(), attack: param(), release: param(), connect: (to: unknown) => to, disconnect() {} });
+    const context = { currentTime: 5, sampleRate: 10, destination: {}, resume() {}, close() {}, createDynamicsCompressor: knob, createWaveShaper: knob, createGain: knob, createConvolver: knob,
       createBuffer: () => ({ getChannelData: () => [] }) };
     vi.stubGlobal("AudioContext", function () { return context; });
     const told: (number | null)[] = [], player = new Player({ bar: (b) => told.push(b) }), quiet = { ...sound, notes: [], parts: [] };

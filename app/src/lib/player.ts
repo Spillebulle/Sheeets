@@ -114,19 +114,21 @@ export class Player {
 
   /** Has to be called by the press itself: a browser gives sound to no one else.
    *  One sound for the whole app (`audio.ts`); each player its own way out. */
-  wake() {
+  wake(rendering?: BaseAudioContext) {
     if (!this.context) {
-      this.context = sharedContext();
-      const c = this.context, squeeze = c.createDynamicsCompressor();
+      // `rendering`: an OfflineAudioContext to play into, to be measured (`tools/mix-check.ts`)
+      this.context = (rendering as AudioContext | undefined) ?? sharedContext();
+      const c = this.context;
+      // the context's one way out, shared with live keys and the metronome (`audio.overall`)
       this.master = c.createGain();
-      this.master.connect(squeeze).connect(overall(c));
+      this.master.connect(overall(c));
       const noise = noiseOf(c);
       // A little of a room round it all.
       this.room = roomOf(c, this.master, 0.16);
       this.voices = new Voices(c, noise, (part) => this.rows[part], () => this.recorded, (part) => this.changed.get(part)?.shaping ?? null);
       this.voices.others = this.others;
     }
-    this.context.resume();
+    if (!("startRendering" in this.context)) this.context.resume();
   }
 
   /** Parts played otherwise, by their place in the piece; none: as written. */

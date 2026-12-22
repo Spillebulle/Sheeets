@@ -45,9 +45,19 @@ const bySum = new Map(Object.entries((recordings as unknown as { sounds: Record<
 // are a source's start (which take), the gain set with it (that take's gain)
 // and a stroke's playback rate (its small random detune, drawn one later).
 // Old: 999f25ef22ce3226, f02a30d6e86e31b3, 8d0607372063a37f.
+// All four again the same day: score playback goes out through the context's
+// one way out (`audio.overall`: volume, limiter, rounded edge), shared with
+// live keys and the metronome, instead of the browser's compressor as it
+// comes.  With node ids taken out, each trace before and after differs only
+// there: 'squeeze->g' and 'g->out' gone; the limiter's five settings, the
+// edge's curve and oversampling, 'squeeze->edge', 'edge->out' and 'g->g'
+// new (eight lines more each).  The fake context now traces a compressor's
+// settings and writes a curve as its length and three of its values.
+// Old: dbff5ad6978d9617 (224), 46ef2397d224f2ae (181), 662d6baff66671ce
+// (1157), c2a1067bc362c476 (1184).
 
 type Rec = { lines: string[] };
-const fmt = (v: unknown): string => typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toPrecision(12))
+const fmt = (v: unknown): string => v instanceof Float32Array ? `f32[${v.length}:${v[0]},${v[v.length >> 2]},${v[v.length - 1]}]` : typeof v === "number" ? (Number.isInteger(v) ? String(v) : v.toPrecision(12))
   : v && typeof v === "object" && "__id" in (v as object) ? (v as { __id: string }).__id : Array.isArray(v) ? `[${v.map(fmt).join(",")}]` : String(v);
 
 function fakeContext(rec: Rec, rate: number) {
@@ -63,7 +73,7 @@ function fakeContext(rec: Rec, rate: number) {
       get: (t, p) => {
         if (p === "__id" || p === "numberOfChannels") return t[p as string];
         if (p === "onended") return t.onended;
-        if (["gain", "playbackRate", "pan", "frequency", "detune", "Q"].includes(p as string)) return param(p as string);
+        if (["gain", "playbackRate", "pan", "frequency", "detune", "Q", "threshold", "knee", "ratio", "attack", "release"].includes(p as string)) return param(p as string);
         if (p === "connect") return (to: { __id: string }) => { rec.lines.push(`${id}->${to.__id}`); return to; };
         if (p === "getChannelData") return () => new Float32Array(Math.round(rate * 1.5));
         if (p === "then") return undefined;
@@ -77,7 +87,7 @@ function fakeContext(rec: Rec, rate: number) {
     resume() {}, close() { rec.lines.push("close"); },
     createGain: () => node("g"), createDynamicsCompressor: () => node("squeeze"), createConvolver: () => node("walls"),
     createBufferSource: () => node("src"), createStereoPanner: () => node("pan"), createOscillator: () => node("osc"),
-    createBiquadFilter: () => node("filter"), createBuffer: () => node("buf"),
+    createBiquadFilter: () => node("filter"), createBuffer: () => node("buf"), createWaveShaper: () => node("edge"),
   };
 }
 
@@ -140,16 +150,16 @@ const pieces: Record<string, Sound> = {
 
 describe("score playback, call by call", () => {
   afterEach(() => { forgetContext(); vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
-  it("plays notes, held notes and stand-ins as before", async () => expect(await traced(pieces.pitched)).toEqual({ hash: "dbff5ad6978d9617", lines: 224 }));
-  it("plays strokes, stops what a stroke stops, and stand-in drums as before", async () => expect(await traced(pieces.struck)).toEqual({ hash: "46ef2397d224f2ae", lines: 181 }));
-  it("plays recorded rolls and rolls of single strokes as before", async () => expect(await traced(pieces.rolled)).toEqual({ hash: "662d6baff66671ce", lines: 1157 }));
+  it("plays notes, held notes and stand-ins as before", async () => expect(await traced(pieces.pitched)).toEqual({ hash: "15b0b29c125c4aaa", lines: 232 }));
+  it("plays strokes, stops what a stroke stops, and stand-in drums as before", async () => expect(await traced(pieces.struck)).toEqual({ hash: "0bd064434199c91e", lines: 189 }));
+  it("plays recorded rolls and rolls of single strokes as before", async () => expect(await traced(pieces.rolled)).toEqual({ hash: "a18e15622419d8ec", lines: 1165 }));
   it("goes faster, mutes and clicks as before", async () => {
     expect(await traced({ ...pieces.pitched, strokes: pieces.struck.strokes, rolls: pieces.rolled.rolls, parts: [...pieces.pitched.parts, part("x"), part("y")] }, (p, step) => {
       if (step === 0) p.click = true;
       if (step === 20) p.setRate(1.5);
       if (step === 40) p.mute(2, true);
       if (step === 60) p.mute(2, false);
-    })).toEqual({ hash: "c2a1067bc362c476", lines: 1184 });
+    })).toEqual({ hash: "2c787782ce0d2d2c", lines: 1192 });
   });
   it("plays a part changed by a variant through its own way out, its notes moved, and leaves the other parts as they were", async () => {
     const lines: string[] = [];

@@ -52,7 +52,7 @@ const base = "http://localhost:5199";
 const browser = await chromium.launch({ channel: "msedge" });
 const page = await (await browser.newContext()).newPage();
 page.on("pageerror", (e) => console.log("pageerror", e.message));
-await serveSounds(page);
+const sums = await serveSounds(page);
 page.on("console", (m) => { if (m.type() === "error") console.log("console", m.text()); });
 await page.route(`${base}/sound-check.html`, (r) => r.fulfill({ contentType: "text/html", body: '<!doctype html><script type="module" src="/tools/sound-check.ts"></script>' }));
 await page.goto(`${base}/sound-check.html`);
@@ -99,8 +99,8 @@ for (const what of instruments) for (const [name, way] of Object.entries(ways).f
     seconds = t + 0.5;
     writeFileSync(join(out, `${what}-audit.json`), JSON.stringify({ what, clips: pitches, hits }));
   }
-  const got = await page.evaluate((asked) => window.play(asked), { what, events, seconds, rate, plain, wheel, room });
-  writeFileSync(join(out, `${what}-${name}.wav`), wav(floats(got.left), floats(got.right), got.rate));
+  const got = await page.evaluate((asked) => window.play(asked), { what, events, seconds, rate, plain, wheel, room, sums, limit: process.env.LIMIT ? JSON.parse(process.env.LIMIT) : undefined });
+  writeFileSync(join(out, `${what}-${name}${plain ? "-plain" : ""}.wav`), wav(floats(got.left), floats(got.right), got.rate));
   console.log(what, name, `${seconds.toFixed(1)} s of sound made in ${(got.took / 1000).toFixed(2)} s`);
 }
 await browser.close();

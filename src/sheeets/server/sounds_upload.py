@@ -47,7 +47,7 @@ def planned(folder: Path, index: dict) -> list[tuple[str, Path, str, int]]:
             for block in iter(lambda: f.read(2**20), b""):
                 digest.update(block)
         if digest.hexdigest() != sha:
-            wrong.append(f"{name}: {path.name} is not the file the index names")
+            wrong.append(f"{name}: {path.name} has another sha256 than the index says")
             continue
         out.append((name, path, sha, path.stat().st_size))
     if wrong:
