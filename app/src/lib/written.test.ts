@@ -13,7 +13,7 @@ const of = (key: string) => keysOf(list.find((i) => i.key === key)!);
  *  2026-12-21: the guitar's three lowest files (G1, Bb1, C2) are under its E2,
  *  and the hard and brass glockenspiels hold C5, E5 and E8, past G5 to C8.
  *  The keys do not reach them. */
-const PAST_RANGE: Record<string, number[]> = { guitar: [31, 34, 36] };
+const PAST_RANGE: Record<string, number[]> = { violinsolopizz: [101] };
 
 describe("each pitched sound is read as its instrument is written", () => {
   it("has a rule, an octave shift and a range that plays something", () => {

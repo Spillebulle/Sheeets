@@ -37,11 +37,17 @@ export const READINGS: [RegExp, Reading][] = [
   [/^piano/, { shift: 0, range: [21, 108], source: "A0 to C8, the 88 keys" }],
   [/^harp(?!sichord)/, { shift: 0, range: [23, 104], source: "Cb1 to G#7, pedal harp" }],
   // strings
+  // the solo basses as recorded: Meatbass's reaches A0 (an extension), Sneakybass's C1
+  [/^contrabass(solo|finger|pluck|mute)/, { shift: -12, range: [33, 81], source: "written A1 to A5, sounding A0 to A4, as Meatbass and Sneakybass recorded it" }],
   [/^contrabass/, { shift: -12, range: [40, 79], source: "written E2 to G5, sounding E1 to G4 (four strings; C1 with an extension is not kept)" }],
-  [/^guitarbass/, { shift: -12, range: [40, 75], source: "written E2 to D#5, sounding E1 to D#4 (bass guitar, four strings, 20 frets)" }],
+  [/^guitarbass/, { shift: -12, range: [37, 75], source: "written C#2 to D#5, sounding C#1 to D#4 (bass guitar; Growlybass recorded down to C#1)" }],
+  [/^guitarelectric/, { shift: -12, range: [48, 98], source: "written C3 to D7, sounding C2 to D6 (FreePats' Fender recorded from C2, a lowered string)" }],
+  [/^guitararchtop/, { shift: -12, range: [49, 96], source: "written C#3 to C7, sounding C#2 to C6 (Shinyguitar recorded from C#2)" }],
+  [/^guitarbanjo/, { shift: -12, range: [51, 84], source: "written D#3 to C6, sounding D#2 to C5 (a six-string banjo, tuned as a guitar)" }],
   [/^ukulele/, { shift: 0, range: [60, 84], source: "C4 to C6 (tenor ukulele, written at pitch)" }],
   [/^guitar/, { shift: -12, range: [52, 96], source: "written E3 to C7, sounding E2 to C6 (20 frets)" }],
   [/^violin/, { shift: 0, range: [55, 100], source: `G3 to E7, ${ORCH}` }],
+  [/^violasolo/, { shift: 0, range: [48, 93], source: "C3 to A6, a solo viola's reach, as Iowa recorded it" }],
   [/^viola/, { shift: 0, range: [48, 88], source: `C3 to E6, ${ORCH}` }],
   [/^cello/, { shift: 0, range: [36, 84], source: `C2 to C6, ${ORCH}` }],
   // wind
