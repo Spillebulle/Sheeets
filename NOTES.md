@@ -20307,3 +20307,82 @@ with the Instruments tab's full keys always, the sound following the part, a fre
   catalogue, the piece's sound), 40-65 ms after.
 - Not done: the computer's letters do not play in Play (Play's own keys turn pages); on the owner's tablet nothing
   has been measured yet.
+
+## Brass: every half tone, three strengths, and the brass band's stand-ins (2026-12-22)
+
+The owner: "Brass is really lacking"; real recordings, lossless, CC0 or CC BY, one session to a sound, takes chosen
+at random, sounds under the floor replaced. Research behind it: `C:\Users\spill\sheeets-sound-research\brass-woodwind.md`
+(HOME-GAMING). Sources are in `tools/make_sounds.py` (`tinysol`, `Archive`, `IowaScales`, `FreesoundOriginals`, the
+block after `saxophonealto`).
+
+**The floor for brass:** every half tone recorded (or no key more than one away from a recording), the same notes in
+every strength layer, one player, room and microphone to a sound. VSCO's open trumpet, horn, trombone and tuba fail it
+(10, 11, 11 and 9 notes, three to seven half tones apart; the horn's loud layer at 8 notes of the soft one's 11, the
+tuba's at 7 of 9), so the four main sounds are now IRCAM's and VSCO's open brass is gone. VSCO's mutes stay: nothing
+else has them.
+
+| key | layers (notes each) | reach | from | terms |
+|---|---|---|---|---|
+| `trumpet` | pp 33, mf 32, ff 29 | F#3-D6 | TinySOL (IRCAM), trumpet in C, 44.1/16 mono | CC BY 4.0 |
+| `horn` | pp 41, mf 47, ff 42 | G1-F5 | TinySOL | CC BY 4.0 |
+| `trombone` | 39 each | A#1-C5 | TinySOL | CC BY 4.0 |
+| `tuba` | pp 35, mf 36, ff 36 | F#1-F4 | TinySOL, bass tuba | CC BY 4.0 |
+| `trumpetsecond` | pp 36, mf 35, ff 36 | E3-Eb6 | Iowa Bb trumpet, no vibrato (2003), anechoic, 16-bit mono | free for any use |
+| `trumpetvibrato` | 35 each | E3-D6 | Iowa, the same trumpet with vibrato | free for any use |
+| `trumpetthird` | p, mf, f, 29 each | F#3-A#5 | good-sounds (MTG), reference notes, Neumann, 48/24 | CC BY 3.0 |
+| `trumpetharmon` | 2 (8 each) | A#3-A5 (+ reach) | VSCO 2 CE harmon mute | CC0 |
+| `trombonesecond` | pp 32, mf 33, ff 33 | E2-C5 | Iowa tenor trombone (1997); was ff only | free for any use |
+| `trombonebass` | pp 44, mf 43, ff 40 | C1-G#4 | Iowa bass trombone (1997), new instrument | free for any use |
+| `tromboneold` | v1 30, v3 17, v5 32 takes over 15 notes | F2-F4 | VSCO 2 CE OldTrombone sustain, takes at random | CC0 |
+| `trombonefall` | 1 (22, two or three falls a note) | G2-B3 | VSCO 2 CE OldTrombone falls | CC0 |
+| `trombonebuzz` | 1 (13) | F2-D4 | VSCO 2 CE OldTrombone buzz, v2 (v1 lacks the top two notes) | CC0 |
+| `tubasecond` | pp 29, mf 37, ff 36 | C1-C4 | Iowa CC tuba (2003) | free for any use |
+| `tubastreet` | 1 (27) | F1-G3 | Karoryfer War Tuba sustains, `cnd` microphone | CC0 |
+
+Measured on the way:
+
+- **Iowa's older brass files** (`MISBbtrumpet` etc., not the "2012" pages): one file to a strength and an octave,
+  notes held with digital silence between (the bass trombone's keep a hiss 50 dB under the notes, so a note is also
+  where the level stands 12 dB over the file's quietest). `tools/sound_scales.py` cuts them and measures each note's
+  pitch (`tools/sounds.scales.json`). The names' ranges are only roughly right: `Trumpet.novib.mf.C4B4` holds C4-B4,
+  the horn's `C2B2` begins at D2 and its `C3B3` at Eb3, and pp/mf have no horn from C2 or C3 to B3 at all; the horn is
+  left out (`hornsecond` stays the ff 2012 cut). Notes heard out of their place were left out and said: bass trombone
+  ff Db1 (measured 25.5), tenor trombone pp G4, tuba ff Eb1 and pp F1, tuba pp C2 and G2-B2 (a 6-half-tone hole in
+  pp, filled by shifting 42 and 48). Iowa's players are within 30 cents; a measured pitch is used, held to 0.2 of a
+  half tone of its note (the bass trombone's pp F1 and F#1 measured 29.25 and 29.70, and a player took them as takes
+  of one note).
+- **Tuning** (partials 0.3-1.3 s into each note): TinySOL mf within ±13 cents of its names (IRCAM retuned 37-55 % of
+  each instrument, `T23u` in the name; the 10 files it made from the neighbouring note alone, `N-R100u`, are left out:
+  the player shifts the real neighbour itself). good-sounds' trumpet -42 to +27 cents (median +2 to +10 per strength,
+  its `sounds.json` says A = 440): played back at the pitch measured in each note (`TUNED`).
+- **good-sounds on CORA is not whole.** `good-sounds.zip` (2,168,063,959 bytes, CC BY 4.0) has no central directory:
+  its last entry is a clarinet file cut off mid-way, and it holds violin, saxophones and clarinet only (local headers
+  sampled at 47 offsets). The trumpet was taken from Freesound instead (user MTG, pack 20232, CC BY 3.0 each), as the
+  makers' originals (48 kHz 24-bit WAV) through the owner's OAuth login; its reference notes are sound ids
+  247056-247142, mf, p, f, 29 notes each, descending. Freesound answered 429 after about 30 downloads in a row: the
+  fetcher waits 2, 15, 60, 120, 300 s.
+- **VSCO's layer counts**, per folder (the "every other note" trap): OldTrombone sustain v1-v5 have 15, 16, 15, 15, 16
+  notes (G3 only in v2 and v5), so v1, v3, v5 at the 15 notes all have; Buzz v1 lacks C3 and D3, so v2 alone; Tenor
+  Trombone sus v1 11, v2 11, v3 9; F Horn sus v1 11, v2 8, v3 8, v4 2; Tuba sus v1 9, v2 7, v3 7.
+- **The check** (`tools/sound_alternation.py`): no sound jumps more than 1.3 dB in loudness from key to key; nothing
+  flagged but `tromboneold` (takes of one note: loudness within 1 dB, colour 2.4 dB, the decay differs because the
+  player held them for different lengths) and `trombonefall` (falls, each a gesture: 6.2-7.5 dB in colour), both let
+  stand in `test_sound_sessions.TURNS_LET`. `horn`'s jump exception went with VSCO's horn.
+- **Hiss** is not measurable the test's way on a held note (the quietest 50 ms is the note). On the sources, from the
+  research and here: TinySOL pp notes -66 to -87 dBFS in their last 50 ms; Iowa trumpet 71-82 dB under its notes'
+  peaks; Iowa bass trombone pp only 24-29 dB (16-bit, recorded at the level of ff), so `trombonebass` pp carries a
+  hiss `cleaned` turns down by at most 18 dB. If the owner hears it, its pp layer is the first thing to drop.
+
+**Brass band instruments with no free recording** (cornet, flugelhorn, tenor horn, baritone, euphonium, Eb and Bb
+bass, sousaphone; no CC0/CC BY recording anywhere, research section 2) play the nearest real sound and the list of
+parts in Listen says so ("No cornet recording: played with the trumpet"; `sounding.stand_in`, the part's `standin`).
+Cornet and flugelhorn: trumpet; tenor horn, baritone, euphonium: horn; Eb/Bb bass and sousaphone: tuba; bass trombone
+now has its own (`trombonebass`). Measured colour (harmonic centroid, the mean partial number weighted by power) of the
+only two references found, lossy Freesound previews used for measuring only: a flugelhorn at G4 2.4 against
+TinySOL's trumpet pp 1.7 and mf 3.3 and horn mf 1.0; a euphonium at F3 2.0 against the horn's mf 2.0 at G3 and the
+trombone's pp 1.8 and mf 2.5. Two amateur recordings are thin evidence; the mapping only keeps what was there.
+
+**Rejected:** good-sounds' trumpet from CORA (not in the archive, above); Iowa's older horn (holes in pp and mf); VSCO
+open brass (under the floor); a sousaphone named as such (none exists free; `tubastreet` is Karoryfer's street tuba,
+one strength, offered by name only). Still no free recording of trombone mutes, trumpet cup or plunger mutes, piccolo
+trumpet, stopped horn as a set, or any brass band instrument.
