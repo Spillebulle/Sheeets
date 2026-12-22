@@ -238,7 +238,7 @@ def main() -> None:
     ask.add_argument("--json", type=Path)
     ask.add_argument("--write", action="store_true", help="write tools/sounds.check.json, which tests/test_sound_sessions.py holds the sounds to")
     asked = ask.parse_args()
-    libraries = {**{key: ms.Library(key, asked.cache) for key in ms.SOURCES}, "I": ms.Iowa("I", asked.cache), "F": ms.Freesound("F", asked.cache)}
+    libraries = ms.libraries_at(asked.cache)
     made = json.loads(ms.LISTED.read_text(encoding="utf8"))["sounds"]
     found = []
     for name in made:
@@ -251,7 +251,10 @@ def main() -> None:
         print(f"{name}: {got['clips']} clips{'' if got['planned'] == got['clips'] else ' (planned ' + str(got['planned']) + ')'}, "
               f"{len(got['turns'])} turns, {len(bad)} flagged", flush=True)
     if asked.write:
-        CHECKED.write_text(json.dumps({one["name"]: summary(one, made[one["name"]]) for one in found}, indent=0) + "\n", encoding="utf8", newline="\n")
+        # with --only, the other sounds keep what was measured of them before
+        kept = json.loads(CHECKED.read_text(encoding="utf8")) if asked.only and CHECKED.exists() else {}
+        kept.update({one["name"]: summary(one, made[one["name"]]) for one in found})
+        CHECKED.write_text(json.dumps({name: kept[name] for name in made if name in kept}, indent=0) + "\n", encoding="utf8", newline="\n")
     if asked.json:
         asked.json.write_text(json.dumps(found), encoding="utf8")
 
