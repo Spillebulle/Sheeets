@@ -70,6 +70,17 @@ def pieces():
         edits.apply(tree, {"op": "time", "part": "P1", "measure": 0, "beats": beats, "beat_type": kind})
         edits.apply(tree, {"op": "key", "part": "P1", "measure": 0, "fifths": fifths})
         yield edits.finish(tree)
+    # Triplets, some still to be filled, beside plain notes.
+    tree = edits.begin(blank.piece({"title": "e", "bars": 8, "instruments": [{"name": "Vibraphone", "clefs": ["treble"]}]}))
+    for m in range(8):
+        at = {"part": "P1", "measure": m}
+        for k, on in enumerate("0123"):
+            edits.apply(tree, {"op": "write", **at, "staff": 1, "layer": 1, "onset": on, "type": "quarter", "dots": 0, "step": STEPS[(m * 3 + k * 2) % 7], "octave": 4 + (k + m) % 2})
+        for one in (2, 0)[: 1 + m % 2]:
+            edits.apply(tree, {"op": "divide", **at, "note": one, "actual": 3})
+        for note in (3 + 2 * (m % 2), 4 + 2 * (m % 2))[: m % 3]:
+            edits.apply(tree, {"op": "note", **at, "notes": [note], "step": "G", "octave": 4})
+    yield edits.finish(tree)
 
 
 def main(to):

@@ -36,10 +36,18 @@ describe("the bar a press makes", () => {
     }
   });
 
-  it("is not worked out where a tuplet or a note into the next bar would have to be", () => {
+  it("is worked out beside a tuplet, and for a note in one", () => {
+    const seen = got.filter((g) => g.now && g.c.bar.events.some((e) => e.tuplet));
+    expect(seen.length).toBeGreaterThan(15);
+    expect(seen.some((g) => g.now!.bar.events.some((e, k) => e.tuplet && !e.rest && (g.now!.from[k] === null || g.c.bar.events[g.now!.from[k]!].rest)))).toBe(true);
+  });
+
+  it("is not worked out where a tuplet would be cut or a note go into the next bar", () => {
     const c = all.find((one) => one.op.op === "write" && foresee(one.bar, one.op, voiceOf(one), besideOf(one)))!;
-    const triplet = { ...c.bar, events: c.bar.events.map((e, k) => (k ? e : { ...e, tuplet: [3, 2] as [number, number] })) };
-    expect(foresee(triplet, c.op, voiceOf(c), besideOf(c))).toBeNull();
     expect(foresee(c.bar, { ...c.op, onset: "7/2", type: "whole", dots: 0 }, voiceOf(c), besideOf(c))).toBeNull();
+    const t = all.find((one) => one.bar.events.filter((e) => e.tuplet).length > 2 && one.bar.events.every((e) => e.layer === 1 && e.staff === 1))!, third = t.bar.events.filter((e) => e.tuplet)[1];
+    const write = { op: "write", part: t.bar.part, measure: t.bar.measure, staff: 1, layer: 1, onset: third.onset, dots: 0, step: "C", octave: 5 };
+    expect(foresee(t.bar, { ...write, type: third.type }, voiceOf(t), besideOf(t))).not.toBeNull();
+    expect(foresee(t.bar, { ...write, type: "half" }, voiceOf(t), besideOf(t))).toBeNull();
   });
 });

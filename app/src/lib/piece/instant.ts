@@ -17,7 +17,7 @@ import type { Bar, Ev } from "../editor";
 import { add, cmp, num, parse, ZERO } from "../select";
 import { beamOver, dotLocs, HALF, stemEnd, stemUp, type Beamed } from "./beams";
 import glyphs from "./engraved.json";
-import { ACCIDENTALS, alters, FLAGS, type Foreseen } from "./foresee";
+import { ACCIDENTALS, alters, FLAGS, tuplets, type Foreseen } from "./foresee";
 import { restLoc } from "./rests";
 
 /** Where a note stands on the drawing, in its own units. */
@@ -279,8 +279,25 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
   const changed = [...rebuilt.flatMap((r) => r.slots), ...alone];
   // A roll, a cue or something under a tuplet's own number that has to be drawn again: not here.
   if (changed.some((s) => s.events.some((e) => e.tremolo || e.cue || (e.head !== "normal" && !HEADS[e.head])) || (s.was && s.was.events.some((e) => e.tremolo)))) return null;
-  const inPlace = (s: Slot) => !!s.was && !!s.was.el!.closest(".tuplet");
-  if (alone.some((s) => inPlace(s) && s.was!.events[0].beam)) return null;
+
+  // The tuplets, each with what the page draws it in: its number and bracket stay, and go along with its notes.
+  type Group = { slots: Slot[]; was: Slot[]; el: Element; stays: boolean };
+  const groupOf = new Map<Slot, Group>(), groups: Group[] = [];
+  const inRows = (all: Slot[]) => [...new Set(all.map((s) => s.row))].flatMap((row) =>
+    tuplets(all.filter((s) => s.row === row).map((s) => ({ s, at: s.at, length: parse(s.events[0].length) })), (o) => o.s.events[0].tuplet).map((g) => g.map((o) => o.s)));
+  const held = inRows(before);
+  for (const slots of inRows(after)) {
+    const old = held.find((g) => g[0].row === slots[0].row && cmp(g[0].at, slots[0].at) === 0), el = old?.[0].el!.closest(".tuplet");
+    if (!old || !el) continue;                    // (one with no number on the page)
+    const beam = el.closest(".beam"), one: Group = { slots, was: old, el, stays: !beam || rebuilt.some((r) => r.el === beam) || slots.every((s) => kept.has(s)) };
+    groups.push(one);
+    slots.forEach((s) => groupOf.set(s, one));
+  }
+  /** What a note is put in: its tuplet, where that stays, or its voice. */
+  const holderOf = (slots: Slot[]): Element => {
+    const g = groupOf.get(slots[0]);
+    return g?.stays && slots.every((s) => groupOf.get(s) === g) ? g.el : layerOf(slots[0]);
+  };
 
   // ------------------------------------------------------------ drawn
   const defs = (measure.closest("svg:not(.definition-scale)") ?? measure.closest("svg"))?.querySelector("defs") ?? null;
@@ -405,7 +422,7 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
   for (const { slots, el } of rebuilt) {
     const lead = slots.find((s) => s.was && !s.events[0].rest && s.was.up !== null && !s.was.events[0].rest) ?? slots[0], way = wayOf(lead, slots), row = rowOf(slots[0]);
     const all: Beamed[] = slots.map((s) => ({ x: s.events[0].rest ? xs.get(s)! : beamX(s, way), locs: s.events[0].rest ? [] : s.events.map((e) => locOf(s, e)).sort((a, b) => a - b),
-      level: FLAGS[s.events[0].type ?? ""] ?? 1, rest: s.events[0].rest }));
+      level: FLAGS[s.events[0].type ?? ""] ?? 1, rest: s.events[0].rest, group: groupOf.get(s) }));
     const beam = beamOver(all, row.lines, way);
     slots.forEach((s, k) => fresh.push({ slot: s, el: draw(s, beam.up, over(row, beam.ends[k])) }));
     beams.push({ slots, el, polygons: beam.bars.map((p) => make("polygon", { points: p.map(([x, y]) => `${Math.round(x)},${Math.round(over(row, y))}`).join(" ") })) });
@@ -446,10 +463,10 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
       const old = [...el.children].filter((c) => c.tagName === "polygon");
       old.forEach(take);
       polygons.forEach((p) => { el.prepend(p); undos.push(() => p.remove()); });
-    } else put(layerOf(slots[0]), make("g", { class: "beam" }, ...polygons, ...slots.map((s) => elOf.get(s)!)));
+    } else put(holderOf(slots), make("g", { class: "beam" }, ...polygons, ...slots.map((s) => elOf.get(s)!)));
   }
   for (const s of alone) {
-    if (s.was && !used.has(s.was) && !oldBeam.has(s.was)) { used.add(s.was); swap(s.was.el!, elOf.get(s)!); } else put(layerOf(s), elOf.get(s)!);
+    if (s.was && !used.has(s.was) && !oldBeam.has(s.was)) { used.add(s.was); swap(s.was.el!, elOf.get(s)!); } else put(holderOf([s]), elOf.get(s)!);
   }
   const emptied = new Set<Element>();
   for (const s of [...heldBy.values()]) {
@@ -459,6 +476,20 @@ export function drawBar(measure: Element, old: Bar, made: Foreseen, first: numbe
     used.add(s);
   }
   for (const beam of emptied) take(beam);
+  for (const g of groups) {
+    const middle = (all: Slot[], x: (s: Slot) => number) => (x(all[0]) + x(all[all.length - 1])) / 2;
+    const dx = Math.round(middle(g.slots, (s) => xs.get(s) ?? 0) - middle(g.was, (s) => s.x ?? 0)), lost = !measure.contains(g.el);
+    const bracket = g.slots[0].events[0].bracket ?? g.was[0].events[0].bracket;
+    for (const c of [...g.el.children].filter((c) => c.classList.contains("tupletNum") || c.classList.contains("tupletBracket"))) {
+      const gone = c.classList.contains("tupletBracket") && bracket === false && g.was[0].events[0].bracket !== false;
+      if (!lost && !dx && !gone) continue;
+      if (!lost) take(c);
+      if (gone) continue;
+      const copy = c.cloneNode(true) as Element, had = /translate\((-?[\d.]+)/.exec(c.getAttribute("transform") ?? "");
+      if (dx || had) copy.setAttribute("transform", `translate(${dx + Number(had?.[1] ?? 0)} 0)`);
+      put(lost ? layerOf(g.slots[0]) : g.el, copy);
+    }
+  }
 
   ledgers();
   tied();

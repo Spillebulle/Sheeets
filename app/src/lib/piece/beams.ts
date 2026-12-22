@@ -12,8 +12,9 @@ export const HALF = 90;
 const BEAM = 90, LEVEL = 135, STEM = 18, HEAD = 226;
 
 /** One note or chord under a beam (or a rest between them): its stem's place
- *  across, the heights of its notes, lowest first, and how many beams it has. */
-export type Beamed = { x: number; locs: number[]; level: number; rest: boolean };
+ *  across, the heights of its notes, lowest first, and how many beams it has.  `group`:
+ *  the tuplet it is in, if any. */
+export type Beamed = { x: number; locs: number[]; level: number; rest: boolean; group?: unknown };
 export type Beam = { up: boolean; /** Where the stem of each ends. */ ends: number[]; /** Each beam's four corners. */ bars: [number, number][][] };
 
 /** A stem's length in thirds of a half space: shorter where the note stands outside the staff on the stem's side. */
@@ -195,15 +196,20 @@ export function beamOver(all: Beamed[], lines: number, way: boolean | null): Bea
   bar(from[0], y[0], from[last], y[last]);
   const parts: ("" | "on" | "left" | "right")[][] = [];
   const places = notes.map((n) => all.indexOf(n));
+  // The further beams end where the file's do (`edits._write_beams`): before a rest or
+  // another tuplet, where the note before that is joined to the one before it.
+  const next = (k: number) => k < last && notes[k].level > 1 && notes[k + 1].level > 1 && places[k + 1] === places[k] + 1 && (notes[k].group ?? null) === (notes[k + 1].group ?? null);
+  const cut = notes.map((n, k) => k > 0 && k < last && next(k - 1) && !next(k));
   for (let level = 2; level <= most; level++) {
     const down = (level - 1) * LEVEL, part: ("" | "on" | "left" | "right")[] = notes.map(() => "");
     parts.push(part);
     notes.forEach((n, k) => {
       if (n.level < level) return;
-      if (k === last) { if (notes[k - 1].level < level) part[k] = "left"; return; }
-      if (notes[k + 1].level >= level) { part[k] = "on"; return; }
+      const alone = notes[k - 1] === undefined || notes[k - 1].level < level || cut[k - 1];
+      if (k === last) { if (alone) part[k] = "left"; return; }
+      if (notes[k + 1].level >= level && !cut[k]) { part[k] = "on"; return; }
       if (!k) part[k] = places[k] && all[places[k] - 1].rest ? "left" : "right";
-      else if (notes[k - 1].level < level) {
+      else if (alone) {
         const under = parts[level - 3];
         part[k] = level === 2 || under[k - 1] === "on" || under[k] === "left" ? "left" : "right";
       }

@@ -6,7 +6,10 @@
 // when they do (the instant drawing against the engraver's, in pixels of a page 1000 wide).
 //   node tools/edit-instant.mjs <base-url> <token-file> [cpu=1] [rounds=6] [piece]
 // The browser's own count of processor time (thread ticks, not the clock) is told too, as what the
-// press's frame costs: script, style, layout and the whole main thread.  It holds on a busy PC.
+// press's frame costs with TICKS=1: script, style, layout and the whole main thread.  It holds on a busy
+// PC, but keep such a run short: with these DevTools settings on the tab died after 7 to 20 presses in
+// Edge and Chrome, the build before this work too; without them it did not (2026-12-22).
+// KINDS=<kind,kind,write> runs some of them only and FROM=<bar> starts further down.
 // SHOTS=<dir> keeps a picture of the bar as pressed and as engraved for each press.
 import { chromium } from "playwright-core";
 import { readFileSync } from "node:fs";
@@ -27,7 +30,7 @@ if (!piece) {
   await call("POST", `/api/versions/${made.version}/edits`, { ops });
   piece = made.piece;
 }
-const browser = await chromium.launch({ channel: "msedge" });
+const browser = await chromium.launch({ channel: process.env.CHANNEL ?? "msedge" });
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, hasTouch: true });
 await context.addInitScript((t) => localStorage.setItem("sheeets.token", t), token);
 const page = await context.newPage();
@@ -56,9 +59,9 @@ await page.evaluate(() => {
     return { notes: out, left: line[0], wide: line[2] - line[0] };
   };
 });
-await cdp.send("Performance.enable", { timeDomain: "threadTicks" });
-const spent = async () => Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((m) => [m.name, m.value * 1000]));
-await cdp.send("Emulation.setCPUThrottlingRate", { rate: Number(cpu) });
+if (process.env.TICKS) await cdp.send("Performance.enable", { timeDomain: "threadTicks" });
+const spent = async () => !process.env.TICKS ? {} : Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((m) => [m.name, m.value * 1000]));
+if (Number(cpu) > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: Number(cpu) });
 const K = (key, code, more = {}) => ({ key, code, ...more });
 const KINDS = { "pitch up": K("ArrowUp", "ArrowUp"), "length 8th": K("4", "Digit4"), "length quarter": K("5", "Digit5"), dot: K(".", "Period"), "rest": K("Delete", "Delete"), sharp: K("+", "Equal", { shiftKey: true }) };
 const med = (l) => [...l].sort((a, b) => a - b)[Math.floor(l.length / 2)], most = (l) => Math.max(...l), rows = {};
@@ -78,28 +81,31 @@ async function press(kind, init, measure) {
   note(kind, { script: cost("ScriptDuration"), style: cost("RecalcStyleDuration"), layout: cost("LayoutDuration"), task: cost("TaskDuration"), drawn: drawn ? drawn[2] : null, ready: drawn ? drawn[1] + drawn[2] - t.at : null, raf: got.raf, painted: got.painted, longest: Math.max(0, ...t.frames.map((f) => f[1])), lands, x, y, same });
   return frame;
 }
-const tapNote = async (measure, k) => {
+const tapNote = async (measure, k, mode = "select") => {
+  await page.evaluate((mode) => { const b = document.querySelector(`[data-mode="${mode}"]`); if (b && b.getAttribute("aria-pressed") !== "true") b.click(); }, mode);
   const at = await page.evaluate(([m, k]) => { const ink = document.querySelector(".spot.desk-row .ink:not(.off)"); const g = [...ink.querySelectorAll(`[id="m-0-${m}"]`)].pop(); const n = [...g.querySelectorAll("g.note")][k]; n.scrollIntoView({ block: "center" }); const r = n.querySelector(".notehead").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }, [measure, k]);
   await page.waitForTimeout(200); await page.mouse.click(...at); await page.waitForTimeout(400);
   if (!(await page.evaluate(() => document.querySelectorAll(".ink:not(.off) .sel").length))) console.log("nothing selected in bar", measure);
 };
-let bar = 0;
-for (let r = 0; r < Number(rounds); r++) for (const [kind, init] of Object.entries(KINDS)) {
+let bar = Number(process.env.FROM ?? 0);
+const wanted = process.env.KINDS?.split(","), kinds = Object.entries(KINDS).filter(([k]) => !wanted || wanted.includes(k));
+for (let r = 0; r < Number(rounds); r++) for (const [kind, init] of kinds) {
   bar = (bar + 1) % 20;
   await tapNote(bar, 1);
   await press(kind, init, bar);
   await press("undo", K("z", "KeyZ", { ctrlKey: true }), bar);
   await press("redo", K("y", "KeyY", { ctrlKey: true }), bar);
 }
+const writes = !wanted || wanted.includes("write");
 // Notes typed fast, 80 ms apart, over a bar of rests or notes.
-await tapNote(4, 0); await page.evaluate((i) => window.__press(i), K("n", "KeyN")); await page.waitForTimeout(500);
+if (writes) { await tapNote(4, 0); await page.evaluate((i) => window.__press(i), K("n", "KeyN")); await page.waitForTimeout(500);
 for (let r = 0; r < Number(rounds); r++) {
   const out = await page.evaluate(async () => { const out = []; window.__t.events.length = 0; for (const k of "GABCDEFG") { const p = window.__press({ key: k.toLowerCase(), code: `Key${k}` }); const g = await p; const d = window.__t.events.filter(([n]) => n === "bar drawn ahead").length; out.push([Math.round(g.painted), d]); await new Promise((f) => setTimeout(f, 80)); } return out; });
   console.log("typed 80 ms apart: painted ms / bars drawn ahead by then", JSON.stringify(out));
   await page.waitForTimeout(6000);
 }
 await page.waitForTimeout(1500);
-for (let r = 0; r < Number(rounds); r++) { const m = await page.evaluate(() => 0); await press("write", K("gab"[r % 3], `Key${"GAB"[r % 3]}`), m); }
+for (let r = 0; r < Number(rounds); r++) await press("write", K("gab"[r % 3], `Key${"GAB"[r % 3]}`), 5 + r); }
 console.table(Object.fromEntries(Object.entries(rows).map(([k, l]) => { const f = (key) => l.map((o) => o[key]).filter((v) => typeof v === "number"); const m = (key) => (f(key).length ? `${med(f(key)).toFixed(1)} (${most(f(key)).toFixed(1)})` : "-");
   return [k, { n: l.length, ahead: l.filter((o) => o.drawn !== null).length, "cpu script": m("script"), style: m("style"), layout: m("layout"), "cpu all": m("task"), "draw ms": m("drawn"), "key to drawn": m("ready"), "key to frame": m("raf"), painted: m("painted"), "longest frame": m("longest"), "lands": `${med(l.map((o) => o.lands[0] ?? 0))} / ${med(l.map((o) => o.lands.at(-1) ?? 0))} (${most(l.map((o) => o.lands.at(-1) ?? 0))})`, "x px": m("x"), "y px": m("y"), same: l.filter((o) => o.same).length }]; })));
 await browser.close();

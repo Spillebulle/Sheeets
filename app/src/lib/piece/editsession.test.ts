@@ -4,6 +4,8 @@ import { emptyHistory, flat, push, type History, type Op, type Preview } from ".
 import type { Version } from "../types";
 import { Drawing, type DeskLike } from "./drawing.svelte";
 import { EditSession, UNREACHABLE } from "./editsession.svelte";
+import { foresee } from "./foresee";
+import { besideOf, cases, voiceOf } from "./foresee.cases";
 import { memoryStore, stateKey } from "./kept";
 import { printAddress } from "../desk";
 
@@ -351,5 +353,111 @@ describe("an undo back past a save", () => {
     await s.stepBack(); await s.stepBack();
     expect(s.target()).toEqual({ version: "v2", ops: [], from: 1 });
     expect(desk.saves.map((one) => [one.from, one.ops.length, one.to])).toEqual([["v1", 1, "v2"], ["v2", 1, "v3"]]);
+  });
+});
+
+// Presses worked out here before the desk answers (`foresee.ts`): the bar is
+// drawn in the press's frame, and the desk's word is taken when it comes.
+describe("presses taken ahead of the desk", () => {
+  const c = cases().find((one) => one.op.op === "pitch" && foresee(one.bar, one.op, voiceOf(one), besideOf(one)))!;
+  const id = c.bar.id;
+  const up = (alter: number): Op => ({ ...c.op, by: alter });
+  const refuse = new ApiError("There is no note there.", 409, { op: 0 });
+  type Told = { bars: unknown[]; said: string[]; select: string[]; flags: never[]; measures: number };
+  let asked: { ops: Op[]; answer: (got: Told | null) => void; refuse: (e: Error) => void }[];
+
+  function entered() {
+    asked = [];
+    desk.isReady = true;
+    const page = { ...pageOf(1), bars: [c.bar] };
+    desk.post = async (version, _work, body) => { desk.posts.push({ version, ops: body.ops as unknown[], body }); return page; };
+    (desk as { quick: unknown }).quick = (_v: string, ops: Op[]) => new Promise((answer, no) => { asked.push({ ops, answer: answer as never, refuse: no }); });
+    const s = session();
+    return s.refresh({ page: 1 }).then(() => s);
+  }
+  const press = (s: EditSession, step: Op[]) => {
+    const list = s.foreseen(step);
+    expect(list).not.toBeNull();
+    s.push(step);
+    return s.ahead(list!);
+  };
+
+  it("stack on each other with no answer from the desk between them", async () => {
+    const s = await entered();
+    const first = press(s, [c.op]), was = s.known.get(id);
+    const second = s.foreseen([c.op]);
+    expect(first.bars[0]).toEqual(was);
+    // the second is worked out from the bar the first made, not from the page's
+    expect(second?.[0].was).toBe(was);
+    expect(asked).toHaveLength(0);
+    expect(s.history.done).toHaveLength(1);
+  });
+
+  it("ask the desk one question at a time, and the last for every press", async () => {
+    const s = await entered();
+    press(s, [c.op]);
+    const one = s.told();
+    await settle();
+    s.push([up(0)]);
+    const two = s.told();
+    await settle();
+    expect(asked).toHaveLength(1);
+    asked[0].answer(null);                          // for a history there is no longer
+    await settle();
+    expect(asked.map((q) => q.ops.length)).toEqual([1, 2]);
+    asked[1].answer({ bars: [], said: [], select: [], flags: [], measures: 30 });
+    expect(await Promise.all([one, two])).toEqual([true, true]);
+  });
+
+  it("an answer for a history there is no longer changes nothing on the screen", async () => {
+    const s = await entered();
+    press(s, [c.op]);
+    void s.told();
+    await settle();
+    s.push([up(0)]);
+    const shown = s.preview;
+    asked[0].answer({ bars: [c.bar], said: ["old"], select: ["old"], flags: [], measures: 30 });
+    await settle();
+    expect(s.preview).toBe(shown);
+  });
+
+  it("one the desk refuses is out of the history, and the page is to be put back", async () => {
+    const s = await entered();
+    press(s, [c.op]);
+    const told = s.told();
+    await settle();
+    asked[0].refuse(refuse);
+    expect(await told).toBe(false);
+    expect([s.history.done, s.note]).toEqual([[], "There is no note there."]);
+  });
+
+  it("undone before its page is drawn, the bar is the one before it with no page asked for", async () => {
+    const s = await entered();
+    const before = s.known.get(id), posts = desk.posts.length;
+    press(s, [c.op]);
+    expect(s.known.get(id)).not.toEqual(before);
+    await s.stepBack(null, true);
+    expect(s.known.get(id)).toEqual(before);
+    expect(desk.posts.filter((p) => p.ops.length)).toHaveLength(0);
+    expect(desk.posts.length - posts).toBeLessThanOrEqual(1);   // (the page behind it, never waited for)
+  });
+
+  it("a press that names a note by its number waits where a press before it moved the numbers", async () => {
+    const w = cases().find((one) => { const f = foresee(one.bar, one.op, voiceOf(one), besideOf(one)); return f?.counted && one.op.op === "write"; })!;
+    const s = await entered();
+    s.known = new Map([[w.bar.id, w.bar]]);
+    s.preview = { ...s.preview!, bars: [w.bar], measures: 1 + w.bar.measure };
+    const list = s.foreseen([w.op]);
+    if (!list) return expect(list).not.toBeNull();
+    s.push([w.op]); s.ahead(list);
+    void s.told();
+    expect(s.unsettled).toBe(true);
+    let through = false;
+    void s.settled().then(() => { through = true; });
+    await settle();
+    expect(through).toBe(false);
+    asked[0].answer({ bars: [list[0].now.bar], said: [], select: [], flags: [], measures: 30 });
+    await settle(); await settle();
+    expect([through, s.unsettled]).toEqual([true, false]);
   });
 });
