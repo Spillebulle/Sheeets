@@ -33,7 +33,7 @@
   const list = $derived(play.list), chosen = $derived(play.chosen), found = $derived(play.found), groups = $derived(play.groups);
   const keys = $derived(play.keys), range = $derived(play.range), pads = $derived(play.pads);
   const sending = $derived(play.sending), outPort = $derived(play.outPort), ports = $derived(play.ports), inputs = $derived(play.inputs);
-  const awake = $derived(play.awake), loading = $derived(play.loading), loadingText = $derived(play.loadingText), lost = $derived(play.lost);
+  const awake = $derived(play.awake), loading = $derived(play.loading), loadingText = $derived(play.loadingText), lost = $derived(play.lost), unhad = $derived(play.unhad);
   const ticking = $derived(play.ticking), pedal = $derived(play.pedal), learning = $derived(play.learning), allFull = $derived(play.allFull);
   const handled = $derived(play.handled), menu = $derived(play.menu), menuMarked = $derived(play.menuMarked), kept = $derived(play.kept), out = $derived(play.out);
   const choose = (key: string) => { listOpen = false; return play.choose(key); };
@@ -178,6 +178,7 @@
       <Pads {pads} {down} onpress={(id, n, v) => press(id, n, v, undefined, false, true)} onrelease={(id) => release(id)} />
     {/if}
     {#if loading}<p class="muted small" aria-live="polite">Getting the recordings…{loadingText ? ` ${loadingText}.` : ""}</p>{/if}
+    {#if !loading && unhad}<p class="muted small">The recording is not on this device yet. {unhad} A plainer stand-in sounds until it is.</p>{/if}
     {#if !loading && lost}<p class="error">{lost === 1 ? "One recording" : `${lost} recordings`} of this instrument could not be read on this device.</p>{/if}
     {#if sending}<p class="hint">Sent to {outPort?.name}{out.alsoHere ? ", and sounding here too" : ""}. Change it under MIDI.</p>{/if}
 

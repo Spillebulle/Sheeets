@@ -131,6 +131,25 @@ on the CPU so that the benchmarks' cached readings stay comparable.
 `/data` (volume `sheeets-data`) holds `sheeets.db` and `blobs/`. Back it up;
 everything else can be rebuilt. `/work` is scratch for the worker.
 
+`/data/builtin-sounds/` holds the app's own sounds, one lossless FLAC file
+each, named by its sha256 (1-2 GB; at most `SHEEETS_BUILTIN_SOUNDS_GB`, 5 by
+default). The app carries none of them: a device fetches a sound from here
+the first time it is played and keeps it, and the offline copy fetches those
+its pieces use. They are made on a PC and sent, never built into the image:
+
+```console
+python tools/make_sounds.py <cache> --out <folder>          # the FLAC files and app/src/lib/sounds.json
+sheeets sounds-upload <folder> --server https://<the server> --name <account>
+```
+
+`sounds-upload` checks every file against the index first, sends only what
+the server lacks (8 MB pieces, resumed where a run stopped), and signs out
+again; the password comes from `SHEEETS_PASSWORD` or is asked. Send the set
+before deploying a web build whose `sounds.json` names it, or the new build
+plays stand-ins until it arrives. Old sounds stay (a device on an older app
+may still ask for them); a device lets go of those its app no longer names.
+The folder can be rebuilt from the sources, so it need not be backed up.
+
 Back up the whole volume, not only the database file: a SQLite file copied
 while the server writes it can come back torn. So `sheeets serve` writes a
 consistent copy (SQLite's backup routine, integrity checked) into

@@ -26,7 +26,8 @@ import { typed, TYPING_DO } from "./playkeys";
 import { keysOf, soundOf } from "./written";
 import { back, count, enter, find, marked, move, type Item, type Place } from "./hid/menu";
 import { plain } from "./percussion";
-import { listed } from "./samples";
+import { have, listed, named } from "./samples";
+import { failed, onFetching } from "./soundfiles";
 import { Owner } from "./hid/owner";
 
 /** Who plays the keyboard now: the last to `attach`. */
@@ -68,6 +69,9 @@ export class LivePlay {
   loading = $state(false);
   loadingText = $state("");
   lost = $state(0);
+  /** Why the app's own recording of the instrument is not here (no network,
+   *  not on the server): a stand-in sounds meanwhile.  "" where it is. */
+  unhad = $state("");
   awake = $state(false);
   midiTick = $state(0);
   kept = $state<Kept>(loadKept());
@@ -250,9 +254,20 @@ export class LivePlay {
     if (!chosen) return;
     this.loading = true;
     this.loadingText = "";
+    this.unhad = "";
+    const names = chosen.key === KIT ? [...new Set(Object.values(gm))] : [chosen.key];
+    // the app's own sounds come from the server the first time (lossless, kept after: `soundfiles.ts`)
+    const MB = (n: number) => (n / 1e6).toFixed(n < 1e7 ? 1 : 0);
+    const stop = onFetching((now) => {
+      if (!now.length) return;
+      const got = now.reduce((a, f) => a + f.got, 0), total = now.reduce((a, f) => a + f.total, 0);
+      this.loadingText = `downloading, ${total ? `${MB(got)} of ${MB(total)} MB` : `${MB(got)} MB`}; kept on this device after`;
+    });
     try {
-      this.lost = await live.load(chosen.key === KIT ? [...new Set(Object.values(gm))] : [chosen.key], (done, of) => (this.loadingText = `${done} of ${of} recordings ready`));
-    } finally { this.loading = false; }
+      this.lost = await live.load(names, (done, of) => (this.loadingText = `${done} of ${of} recordings ready`));
+    } finally { stop(); this.loading = false; }
+    const all = await listed(), keys = names.map((n) => named(all, n)?.key).filter((k): k is string => !!k), away = keys.filter((k) => !have(k));
+    if (away.length) this.unhad = failed.get(away[0]) ?? "It could not be had.";
     this.awake = live.awake;
     if (this.out.port && this.out.live && this.out.programs && chosen.pitched) this.sendOut(program(this.out.channel, gmProgramOf(chosen.key)));
   }

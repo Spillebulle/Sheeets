@@ -1,12 +1,15 @@
-// The recordings a piece is played with (`public/sounds/`, made by
-// `tools/make_sounds.py`): which of them a note is, and having them ready.
-// One file holds all the recordings of one instrument, end to end.
+// The recordings a piece is played with (made by `tools/make_sounds.py`,
+// fetched and kept by `soundfiles.ts`): which of them a note is, and having
+// them ready.  One file holds all the recordings of one instrument, end to end.
 import type { Sound } from "./player";
+import { soundBytes } from "./soundfiles";
 
 /** Where it lies in the file, for how hard a stroke it is (0 to 127), whether
  *  it goes on (a roll, a blown note), its pitch, and how much to turn it up. */
 export type Clip = [at: number, length: number, level: number, held: 0 | 1, pitch: number | null, gain: number];
-export type Recorded = { sum: string; release: number; ring?: number; thin?: number; clips: Clip[] };
+/** `sum`: the sha256 of its file, which it is fetched by; `bytes`: the
+ *  file's size; `channels`: 1 or 2. */
+export type Recorded = { sum: string; bytes?: number; channels?: number; release: number; ring?: number; clips: Clip[] };
 export type Recordings = { sounds: Record<string, Recorded>; like: Record<string, [string, number]> };
 
 /** The recording a name stands for, and how many half tones off it is. */
@@ -41,7 +44,7 @@ export function choose(clips: Clip[], held: boolean, level: number, pitch: numbe
 // recording, every other stroke, was heard as another instrument (the owner,
 // glockenspiel and celesta, 0.8.0; `tools/sound_alternation.py` measured its
 // strokes up to 8 half tones apart in brightness).  Only takes of the same
-// note from the same session take turns (`choose`).
+// note from the same session are chosen among, at random (`choose`, `Voices.take`).
 
 /** The layers under and over a level, and how much of the upper. */
 export function layers(clips: Clip[], level: number): { low: number; high: number; share: number } {
@@ -90,10 +93,11 @@ function keep(key: string, buffer: AudioBuffer, wanted: Set<string>) {
 
 async function fetched(key: string, is: Recorded, rate: number, wanted: Set<string>): Promise<AudioBuffer | null> {
   try {
-    const got = await fetch(`./sounds/${key}.ogg?${is.sum}`);
-    if (!got.ok) return null;
-    // Decoded at the rate it is kept at: what has nothing high takes half the room.
-    const buffer = await new OfflineAudioContext(1, 1, is.thin ?? rate).decodeAudioData(await got.arrayBuffer());
+    const bytes = await soundBytes(key, is.sum, is.bytes);
+    if (!bytes) return null;
+    // At the context's rate, the rate it was made at: lossless, every sample
+    // as it was made (no lower rate to save memory, as 0.8 had: `thin`).
+    const buffer = await new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes);
     keep(key, buffer, wanted);
     return buffer;
   } catch { return null; }

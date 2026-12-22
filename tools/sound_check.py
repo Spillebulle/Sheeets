@@ -3,6 +3,7 @@
 
     python tools/sound_check.py out <folder>            # clipping and clicks per file
     python tools/sound_check.py keys [names] [--gains]   # loudness of every key, layer by layer
+    python tools/sound_check.py against <folder>         # each <x>.wav against <x>-plain.wav (`app/tools/mix-check.mjs`)
 
 `out`: the peak, how many samples reach full scale (a device clips them), and
 how many sudden steps there are that the music around them does not explain
@@ -23,13 +24,14 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from make_sounds import first_loudness  # noqa: E402  (as the gains are evened: a stroke's first 300 ms, a held note's 0.1-0.6 s)
+from make_sounds import built, first_loudness  # noqa: E402  (as the gains are evened: a stroke's first 300 ms, a held note's 0.1-0.6 s)
 
 HERE = Path(__file__).resolve().parent
 APP = HERE.parent / "app"
-# SHEEETS_SOUNDS: another copy of `app/` to measure (its public/sounds and src/lib/sounds.json)
+# SHEEETS_SOUNDS: another copy of `app/` to measure (its src/lib/sounds.json); the files are
+# `make_sounds.built` (SHEEETS_SOUND_FILES)
 _AT = Path(os.environ.get("SHEEETS_SOUNDS", APP))
-SOUNDS, LISTED = _AT / "public" / "sounds", _AT / "src" / "lib" / "sounds.json"
+LISTED = _AT / "src" / "lib" / "sounds.json"
 RATE = 48000
 
 
@@ -59,7 +61,7 @@ def out(folder: Path) -> None:
 
 
 def decoded(key: str, rate: int = RATE) -> np.ndarray:
-    made = subprocess.run(["ffmpeg", "-v", "error", "-i", str(SOUNDS / f"{key}.ogg"), "-f", "f32le", "-ac", "1", "-ar", str(rate), "-"],
+    made = subprocess.run(["ffmpeg", "-v", "error", "-i", str(built(key)), "-f", "f32le", "-ac", "1", "-ar", str(rate), "-"],
                           capture_output=True, check=True)
     return np.frombuffer(made.stdout, dtype="<f4").astype(np.float64)
 
@@ -128,9 +130,54 @@ def keys(names: list[str]) -> None:
         print(f"{key:20} {kind:6} {layer:5d} {by:+7.1f} dB ({a:3d} -> {b:3d}) {many:9d} {spread:9.1f}")
 
 
+def against(folder: Path) -> None:
+    """What the way out does to a rendering: each `<x>.wav` against the same
+    played with every compressor and waveshaper a plain gain (`<x>-plain.wav`).
+    In 50 ms windows where the plain one is within 40 dB of its loudest, the
+    gain that best maps plain onto the rendering; `swing` is how far that gain
+    moves (5th to 95th percentile, dB), `added` what no gain explains, against
+    the whole (dB).  `loud`: K-weighted loudness of the rendering over those
+    windows (dB, as LUFS without the gating), `plain peak`: what would have
+    reached the device with nothing in the way."""
+    print(f"{'file':12} {'peak dBFS':>9} {'>=0dB':>6} {'>=-1dB':>7} {'plain peak':>10} {'swing dB':>8} {'added dB':>8} {'loud dB':>8} {'gain dB':>8} {'delay ms':>8}")
+    for path in sorted(folder.glob("*.wav")):
+        if path.stem.endswith("-plain") or not (folder / f"{path.stem}-plain.wav").exists():
+            continue
+        a, rate = read_wav(path)
+        b, _ = read_wav(folder / f"{path.stem}-plain.wav")
+        # a compressor looks ahead and so delays all it lets through (6 ms in Chromium): line the two up first
+        m = min(len(a), len(b), int(4 * rate))
+        lags = range(0, int(0.02 * rate))
+        lag = max(lags, key=lambda d: float(np.dot(a[d:m, 0] + a[d:m, 1], b[:m - d, 0] + b[:m - d, 1])))
+        a = a[lag:]
+        n = min(len(a), len(b))
+        a, b = a[:n], b[:n]
+        w = int(0.05 * rate)
+        wins = [(k, k + w) for k in range(0, n - w, w)]
+        power = np.array([np.mean(b[i:j] ** 2) for i, j in wins])
+        loudest = power.max()
+        gains, res, tot = [], 0.0, 0.0
+        for (i, j), p in zip(wins, power):
+            if p < loudest * 1e-4:
+                continue
+            x, y = b[i:j].ravel(), a[i:j].ravel()
+            g = float(np.dot(x, y) / max(np.dot(x, x), 1e-20))
+            gains.append(20 * np.log10(max(abs(g), 1e-9)))
+            res += float(np.sum((y - g * x) ** 2))
+            tot += float(np.sum(y ** 2))
+        k = np.stack([k_weighted(a[:, ch], rate) for ch in range(2)], axis=1)
+        kept = [np.mean(k[i:j] ** 2) for (i, j), p in zip(wins, power) if p >= loudest * 1e-4]
+        peak = np.abs(a).max()
+        print(f"{path.stem:12} {20 * np.log10(max(peak, 1e-9)):9.2f} {int(np.sum(np.abs(a) >= 1)):6d} {int(np.sum(np.abs(a) >= 10 ** (-1 / 20))):7d} "
+              f"{20 * np.log10(max(np.abs(b).max(), 1e-9)):10.2f} {np.percentile(gains, 95) - np.percentile(gains, 5):8.2f} "
+              f"{10 * np.log10(max(res, 1e-20) / max(tot, 1e-20)):8.1f} {10 * np.log10(max(np.mean(kept), 1e-12)):8.2f} {np.median(gains):8.2f} {1000 * lag / rate:8.2f}")
+
+
 if __name__ == "__main__":
     what, *rest = sys.argv[1:]
     if what == "out":
         out(Path(rest[0]))
+    elif what == "against":
+        against(Path(rest[0]))
     elif what == "keys":
         keys([r for r in rest[0].split(",")] if rest else [])

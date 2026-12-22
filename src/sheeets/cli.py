@@ -145,6 +145,14 @@ def build_parser() -> argparse.ArgumentParser:
     wk.add_argument("--jobs", type=int, default=3, help="pages read at once")
     wk.add_argument("--once", action="store_true", help="read at most one piece, then stop")
 
+    su = subs.add_parser("sounds-upload", help="send the app's own sounds (tools/make_sounds.py's FLAC files) to a server")
+    su.add_argument("folder", type=Path, help="where make_sounds.py put them (its --out)")
+    su.add_argument("--server", required=True, help="the server's address, e.g. https://sheeets.example.com")
+    su.add_argument("--index", type=Path, default=Path(__file__).resolve().parents[2] / "app" / "src" / "lib" / "sounds.json",
+                    help="the index they were made for (default: the checkout's app/src/lib/sounds.json)")
+    su.add_argument("--name", default=None, help="the account to sign in as (password: $SHEEETS_PASSWORD, or asked)")
+    su.add_argument("--token", default=None, help="a device's token instead of signing in (default: $SHEEETS_TOKEN)")
+
     from .server import feedback_cli
 
     feedback_cli.add_parser(subs)
@@ -157,6 +165,12 @@ def main(argv: list[str] | None = None) -> int:
         return _engines()
     if args.command in ("serve", "add-worker", "worker"):
         return _server(args)
+    if args.command == "sounds-upload":
+        import os
+
+        from .server import sounds_upload
+
+        return sounds_upload.main(args.folder, args.server, args.index, args.name, args.token or os.environ.get("SHEEETS_TOKEN"))
     if args.command == "feedback":
         from .server import feedback_cli
 

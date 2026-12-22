@@ -6,6 +6,7 @@ import { cornerOf, curved, Live, touchless, wheelName, wheelOf } from "./instrum
 import { BUILT_IN, loadPlaying, median, savePlaying, stepped } from "./playing";
 import { isBlack, layout, shown, typed, velocityAt } from "./playkeys";
 import type { Recordings } from "./samples";
+import { forgetOpened, setWays } from "./soundfiles";
 
 const all = sounds as unknown as Recordings;
 
@@ -109,7 +110,9 @@ describe("playing live", () => {
   async function ready(names: string[]) {
     const f = fake();
     vi.stubGlobal("AudioContext", function () { return f.c; });
-    vi.stubGlobal("fetch", async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) }));
+    // every sound's file there and as its sum says (`soundfiles.ts`)
+    forgetOpened();
+    setWays({ fetch: async (path) => new Response(path), digest: async (bytes) => new TextDecoder().decode(bytes).split("/").pop()! });
     vi.stubGlobal("OfflineAudioContext", function () { return { decodeAudioData: async () => ({ numberOfChannels: 2, length: 8000, sampleRate: 8000 }) }; });
     vi.useFakeTimers();
     const live = new Live();

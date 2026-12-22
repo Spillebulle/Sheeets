@@ -50,9 +50,10 @@ describe("a roll", () => {
 });
 
 describe("the recordings there are", () => {
-  it("are each in a file, and lie in it one after another", () => {
+  it("are each in a file the app does not carry, and lie in it one after another", () => {
     for (const [name, is] of Object.entries(all.sounds)) {
-      expect(existsSync(`public/sounds/${name}.ogg`), name).toBe(true);
+      // fetched from the server by its sum and kept (`soundfiles.ts`): the app ships small
+      expect(existsSync(`public/sounds/${name}.ogg`) || existsSync(`public/sounds/${name}.flac`), name).toBe(false);
       is.clips.reduce((end, c) => { expect(c[0], name).toBeGreaterThanOrEqual(end); return c[0] + c[1]; }, 0);
     }
     for (const [name, [of]] of Object.entries(all.like)) expect(all.sounds[of], name).toBeTruthy();

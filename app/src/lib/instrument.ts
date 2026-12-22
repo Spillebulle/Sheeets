@@ -42,38 +42,21 @@ export function curved(velocity: number, curve: Curve, fixed = 100): number {
 /** A brightness from 0 to 1 as the low-pass filter's corner, 300 Hz to 20 kHz. */
 export const cornerOf = (bright: number): number => Math.round(300 * 2 ** (Math.max(0, Math.min(1, bright)) * Math.log2(20000 / 300)));
 
-/** Where everything played live goes: turned up, and held under full scale by
- *  a limiter that only acts on what would go over (`NOTES.md`, "Live sound:
- *  crackling, dullness and loudness").  The browser's compressor as it comes
- *  (threshold -24 dB, ratio 12, knee 30) worked on every note: it moved the
- *  loudness by 5 to 10 dB within a chord, put a twentieth to a thirtieth of
- *  the sound out as distortion, and still let chords over full scale. */
+/** Where everything played live goes: turned up, then the context's one way
+ *  out (`audio.overall`: the volume, a limiter that only acts on what would go
+ *  over, a rounded edge), shared with score playback and the metronome
+ *  (`NOTES.md`, "Live sound: crackling, dullness and loudness"; "The way
+ *  out, shared").  The browser's compressor as it comes (threshold -24 dB,
+ *  ratio 12, knee 30) worked on every note: it moved the loudness by 5 to 10
+ *  dB within a chord, put a twentieth to a thirtieth of the sound out as
+ *  distortion, and still let chords over full scale. */
 export function wayOut(c: BaseAudioContext): GainNode {
-  const master = c.createGain(), limit = c.createDynamicsCompressor(), edge = c.createWaveShaper();
-  master.gain.value = LIMIT.master;
-  limit.threshold.value = LIMIT.threshold;
-  limit.knee.value = LIMIT.knee;
-  limit.ratio.value = LIMIT.ratio;
-  limit.attack.value = LIMIT.attack;
-  limit.release.value = LIMIT.release;
-  edge.curve = rounded();
-  edge.oversample = "2x";
-  master.connect(limit).connect(edge).connect(overall(c));
+  const master = c.createGain();
+  master.gain.value = LIVE_GAIN;
+  master.connect(overall(c));
   return master;
 }
-export const LIMIT = { master: 1.2, threshold: -6, knee: 0, ratio: 20, attack: 0.003, release: 0.25 };
-
-/** What gets past the limiter at the start of a loud chord, before it has
- *  acted, rounded off under full scale instead of cut at it: straight up to
- *  0.7, then bending towards 1 and never reaching it. */
-export function rounded(n = 4097): Float32Array<ArrayBuffer> {
-  const curve = new Float32Array(n), knee = 0.7;
-  for (let k = 0; k < n; k++) {
-    const x = (2 * k) / (n - 1) - 1, a = Math.abs(x);
-    curve[k] = Math.sign(x) * (a <= knee ? a : knee + (1 - knee) * Math.tanh((a - knee) / (1 - knee)));
-  }
-  return curve;
-}
+export const LIVE_GAIN = 1.2;
 
 /** `imported`: from a brought-in library, whose sources the shared vibrato
  *  does not reach: it is bent by the timer instead, while the key is down. */

@@ -7,6 +7,7 @@
 // folder with the API answered from memory (as instruments-shots.mjs).
 // node tools/key-latency.mjs <web-dir> [presses] [--headless]
 import { chromium } from "playwright-core";
+import { serveSounds } from "./sound-files.mjs";
 import { readFileSync, existsSync } from "node:fs";
 import { extname, join } from "node:path";
 
@@ -74,7 +75,9 @@ function summary({ starts, events, rate }) {
 async function app() {
   console.error("app");
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await serveSounds(context);         // run from app/: its src/lib/sounds.json
   await context.route("http://sheeets.test/**", async (r) => {
+    if (r.request().url().includes("/api/sounds/builtin/")) return r.fallback();
     const url = new URL(r.request().url());
     if (url.pathname.startsWith("/api/")) {
       const sounds = { "/api/sounds": { sets: [], bytes: 0, limit: 20e9, chunk: 8 * 2 ** 20, max_file: 2 ** 31 }, "/api/sounds/variants": { kept: null, revision: 0 } };
