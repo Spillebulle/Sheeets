@@ -18,8 +18,10 @@ function movedOf(system: Element): number | null {
 
 /** The drawing laid out in `el` (its glyphs named `name` where the drawing
  *  names them `was`) made into what `p` says.  False, and nothing touched,
- *  where that cannot be done for certain. */
-export function putIn(el: Element, p: Patch, was: string, name: string): boolean {
+ *  where that cannot be done for certain.  What is returned turns the drawing
+ *  back into what it was, and, called again, into what `p` made of it: the
+ *  bars and systems taken out are kept, so neither reads or compares a page. */
+export function putIn(el: Element, p: Patch, was: string, name: string): (() => void) | false {
   const doc = el.ownerDocument;
   const runs = p.systems ?? [], moves = p.moved ?? [];
   const systems = runs.length || moves.length ? [...el.querySelectorAll("g.system")] : [];
@@ -59,6 +61,11 @@ export function putIn(el: Element, p: Patch, was: string, name: string): boolean
   if (made.length !== p.bars.length || made.some((bar, k) => bar.id !== p.bars[k].id)) return false;
   const groups = [...holder.querySelectorAll(":scope > svg > g:not(.measure)")];
   if (groups.length !== runs.length + heads.length || groups.some((g, k) => g.querySelectorAll(":scope > g.system").length !== (runs[k]?.count ?? 0))) return false;
+  const held = new Map<Node, ChildNode[]>(), stood = new Map([...by.keys()].map((s) => [s, s.getAttribute("transform")] as const));
+  const hold = (parent: Node | null) => { if (parent && !held.has(parent)) held.set(parent, [...parent.childNodes]); };
+  for (const b of p.bars) hold(bars.get(b.id)!.parentNode);
+  for (const h of heads) hold(h.system);
+  if (runs.length) hold(systems[0]?.parentNode ?? null);
   if (p.glyphs.length) defs!.append(...holder.querySelectorAll(":scope > svg > defs > *"));
   made.forEach((bar, k) => bars.get(p.bars[k].id)!.replaceWith(bar));
   for (const [s, at] of by) { if (at) s.setAttribute("transform", `translate(0 ${at})`); else s.removeAttribute("transform"); }
@@ -76,7 +83,18 @@ export function putIn(el: Element, p: Patch, was: string, name: string): boolean
     for (let node: ChildNode | null = r.from < r.to ? first : null; node && node !== before;) { const next: ChildNode | null = node.nextSibling; node.remove(); node = next; }
     parent.insertBefore(holderPiece(groups[k]), before);
   });
-  return true;
+  return () => {
+    for (const [parent, list] of held) { held.set(parent, [...parent.childNodes]); arrange(parent, list); }
+    for (const [s, at] of stood) { stood.set(s, s.getAttribute("transform")); if (at === null) s.removeAttribute("transform"); else s.setAttribute("transform", at); }
+  };
+}
+
+/** A node's children made these, in this order; one that stays is not touched. */
+function arrange(parent: Node, list: ChildNode[]): void {
+  const wanted = new Set(list);
+  for (const node of [...parent.childNodes]) if (!wanted.has(node)) node.remove();
+  let at = parent.firstChild;
+  for (const node of list) if (node === at) at = at.nextSibling; else parent.insertBefore(node, at);
 }
 
 const firstBar = (system: Element) => [...system.children].find((c) => c.matches("g.measure"));

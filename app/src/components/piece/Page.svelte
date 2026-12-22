@@ -35,7 +35,7 @@
   import { FileMusic } from "@lucide/svelte";
   import { holds } from "../../lib/hold";
   import { foretold, ghostsOf, halfStep, heldBy, measured, scaled, signAt, type Drawn, type Ghost, type Held } from "../../lib/drawn";
-  import type { Op, Preview } from "../../lib/editor";
+  import type { Bar, Op, Preview } from "../../lib/editor";
   import { anchorAt, type PageIndex, type Placed, type Rect as PageRect } from "../../lib/marks";
   import { canvasSize, type Live, type Picked } from "../../lib/pages";
   import { aspectOf, boxesOf, spannedOf, svgBoxes, type Span, type Tone } from "../../lib/piece/stack";
@@ -46,6 +46,8 @@
   import { density } from "../../lib/density.svelte";
   import { drawingId, patchOf } from "../../lib/piece/patch";
   import { putIn } from "../../lib/piece/putin";
+  import { drawBar } from "../../lib/piece/instant";
+  import type { Ahead } from "../../lib/piece/editsession.svelte";
   import { inParts } from "../../lib/piece/inparts";
   import { AFTER_PRESS, inSlices, pictureMaking, type Slices } from "../../lib/quiet";
   import MarkArt from "../viewer/MarkArt.svelte";
@@ -126,16 +128,21 @@
     boxes?: { boxes: PageIndex["boxes"]; unit: number };
     /** Its systems still being put in, a few at a time behind Play (`inParts`). */
     building?: Slices | null;
+    /** The drawings it was before and, gone back, after this one: each with the way there (`putIn`'s turn), nearest last. */
+    back?: Turned[]; on?: Turned[];
     /** The paint last begun: one begun earlier that finishes later draws nothing. */
     ticket: number };
+  type Turned = { svg: string; geo: Drawn | null; at: number; turn: () => void };
   let layers: Layer[] = [];
   let current: Layer | null = null;
+  /** Counts the bars drawn ahead (`drawnAhead`), for what marks notes on the page. */
+  let redrawn = $state(0);
   let shown = $state(0);                     // counts the drawings shown, for what reads the one shown
   let base = $state.raw<{ geo: Drawn; at: number } | null>(null);
   /** Where everything is on the page shown, at the size it is shown. */
   const drawn = $derived(base && w ? scaled(base.geo, w / base.at) : null);
   /** What was done to the drawing shown ahead of its being drawn again. */
-  let undos: (() => void)[] = [];
+  let undos: { ops: Op[]; undo: () => void }[] = [];
   /** Drawings put on the page so far, counting a patch (which keeps `current`
    *  the same object): what a foretelling takes back is its own only until
    *  the next (Task 21 review). */
@@ -161,12 +168,13 @@
 
   function present(text: string, kind: "dom" | "picture") {
     presents += 1;
-    for (const undo of undos) undo();
+    for (const one of undos.reverse()) one.undo();
     undos = [];
+    behind = new Set();
     let layer = layers.find((l) => l.svg === text && l.kind === kind);
     // The drawing shown put right in place where only some of its bars differ
     // (`patch.ts`): parsing and styling a whole page was most of a write.
-    if (!layer && kind === "dom" && current?.kind === "dom" && patched(current, text)) layer = current;
+    if (!layer && kind === "dom" && current?.kind === "dom" && (turnedTo(current, text) || patched(current, text))) layer = current;
     if (!layer) {
       let el: HTMLElement, name: string | undefined, parts: ReturnType<typeof inParts> = null, whole = "";
       if (kind === "picture") el = document.createElement("canvas");
@@ -245,6 +253,26 @@
     untrack(() => wholeNow(current));
   });
 
+  /** The drawing one the layer was before (an undo) or, gone back, was after
+   *  (a redo): the same bars put back, with no page read, compared or measured. */
+  function turnedTo(layer: Layer, text: string): boolean {
+    for (const [from, to] of [["back", "on"], ["on", "back"]] as const) {
+      const path = layer[from] ?? [], k = path.map((t) => t.svg).lastIndexOf(text);
+      if (k < 0) continue;
+      const began = performance.now();
+      while (path.length > k) {
+        const one = path.pop()!;
+        one.turn();
+        (layer[to] ??= []).push({ svg: layer.svg, geo: layer.geo, at: layer.at, turn: one.turn });
+        layer.svg = one.svg; layer.geo = one.geo; layer.at = one.at;
+      }
+      layer.boxes = undefined;
+      performance.measure?.("page turned back", { start: began });
+      return true;
+    }
+    return false;
+  }
+
   /** The drawing a laid-out layer holds made into `text` in place, where
    *  only some of its bars differ (those bars put in), or where the lines
    *  were broken again only from some system on (those systems put in whole
@@ -256,7 +284,10 @@
     const began = performance.now();
     const was = drawingId(layer.svg), name = layer.name;
     const p = was && name ? patchOf(layer.svg, text) : null;
-    if (!p || !was || !name || !putIn(layer.el, p, was, name)) return false;
+    const turn = p && was && name ? putIn(layer.el, p, was, name) : false;
+    if (!p || !turn) return false;
+    layer.back = [...(layer.back ?? []), { svg: layer.svg, geo: layer.geo, at: layer.at, turn }].slice(-12);
+    layer.on = [];
     layer.svg = text;
     layer.geo = null;
     layer.at = 0;
@@ -436,7 +467,7 @@
   });
 
   $effect(() => {
-    void shown;
+    void shown; void redrawn;
     const ids = edit?.selection ?? [], el = current?.kind === "dom" ? current.el : null;
     if (!el) return;
     if (ids.length) wholeNow(current);
@@ -686,7 +717,7 @@
       const { el, steps, id } = was.pull;
       if (steps) {
         // (stands moved until the page is drawn again)
-        if (el) undos.push(() => el.removeAttribute("transform"));
+        if (el) undos.push({ ops: [], undo: () => el.removeAttribute("transform") });
         onpitch?.(id, steps);
         return;
       }
@@ -805,21 +836,74 @@
   });
 
   /** Show at once what these edits will do; what is returned takes it back. */
-  export function foretell(ops: Op[]): () => void {
+  export function foretell(ops: Op[], ahead: Ahead[] | null = null): () => void {
+    if (ahead && drawnAhead(ops, ahead)) return () => { takeBack(ops); };
+    for (const op of ops) if (typeof op.measure === "number") behind.add(op.measure); else behind.add(-1);
     fresh();
     const layer = current, at = presents;
     if (!layer || layer.kind !== "dom" || !root) return () => {};
     wholeNow(layer);
     const p = (op: Op) => rows.find((r) => r.part === op.part)?.p ?? 0;
     const undo = foretold(layer.el, ops, (op: Op, note) => `n-${p(op)}-${op.measure}-${note}`);
-    if (!drawn) { undos.push(undo); return () => { if (presents === at) undo(); }; }
+    if (!drawn) { undos.push({ ops, undo }); return () => { if (presents === at) undo(); }; }
     const seen = ghostsOf(drawn, bars, rows, ops), had = ghosts;
     ghosts = [...ghosts, ...seen.ghosts];
     const faded = seen.over.map((id) => layer.el.querySelector<SVGGElement>(`#${CSS.escape(id)}`)).filter((el) => !!el);
     for (const el of faded) el.style.opacity = "0.25";
     const back = () => { undo(); for (const el of faded) el.style.opacity = ""; };
-    undos.push(back);
+    undos.push({ ops, undo: back });
     return () => { if (presents !== at) return; back(); ghosts = had; };
+  }
+
+  /** What the last press drew ahead taken off again, where it is still on the
+   *  page as it was put there: false where it is not (the page was drawn
+   *  since, or another press came after).  With no press named, all of it. */
+  export function takeBack(ops?: Op[]): boolean {
+    if (!ops) { for (const one of undos.reverse()) one.undo(); undos = []; ghosts = []; behind = new Set(); return true; }
+    if (undos[undos.length - 1]?.ops !== ops || behind.size) return false;
+    undos.pop()!.undo();
+    return true;
+  }
+  /** Bars whose notes a press changed without their being drawn here: what is
+   *  on the page of them is not what the editor has, until the page is drawn. */
+  let behind = new Set<number>();
+  /** The bars a press makes, drawn into the page at once (`instant.ts`).  All
+   *  of them or none: false, and nothing touched, where one cannot be. */
+  function drawnAhead(ops: Op[], list: Ahead[]): boolean {
+    const layer = current;
+    if (!layer || layer.kind !== "dom" || !layer.name || behind.has(-1)) return false;
+    wholeNow(layer);
+    const began = performance.now(), done: Placed2[] = [];
+    // (a note pulled by hand was only moved: it is drawn properly now)
+    if (undos.length && !undos[undos.length - 1].ops.length) undos.pop()!.undo();
+    for (const { was, now, others, around } of list) {
+      const el = behind.has(was.measure) ? null : layer.el.querySelector(`[id="m-0-${was.measure}"]`);
+      const row = rows.findIndex((r) => r.p === was.p), beside = (by: -1 | 1) => el?.parentElement?.querySelector(`:scope > [id="m-0-${was.measure + by}"]`) ?? null;
+      const got = el && row >= 0 ? drawBar(el, was, now, row, layer.name, { previous: beside(-1), others, around: [beside(-1) && around[0], beside(1) && around[1]] }) : null;
+      if (!got) { for (const d of done.reverse()) d.undo(); return false; }
+      done.push({ ...got, el: el!, row, was });
+    }
+    const geo = layer.geo, held = base;
+    undos.push({ ops, undo: () => { for (const d of done.reverse()) d.undo(); layer.geo = geo; base = held; redrawn += 1; } });
+    // Where they stand now, from the drawing's own numbers: measuring would lay the page out in the press.
+    if (base) base = { geo: placed(base.geo, done), at: base.at };
+    if (layer.geo) layer.geo = base?.geo ?? null;
+    redrawn += 1;
+    performance.measure?.("bar drawn ahead", { start: began });
+    return true;
+  }
+  type Placed2 = { undo: () => void; boxes: Map<string, Rect>; el: Element; row: number; was: Bar };
+  /** The places of a drawing with some bars' notes moved: units to pixels by the staff they stand on. */
+  function placed(geo: Drawn, done: Placed2[]): Drawn {
+    const heads = new Map(geo.heads);
+    for (const { boxes, el, row, was } of done) {
+      const staff = [...el.children].filter((c) => c.classList.contains("staff"))[row], line = /^M\s*([-\d.]+)[ ,]+([-\d.]+)\s*L\s*([-\d.]+)/.exec(staff?.querySelector("path")?.getAttribute("d") ?? "");
+      const box = geo.staves.find((s) => s.row === row && s.measure === was.measure);
+      if (!line || !box) continue;
+      const [x0, y0, x1] = line.slice(1).map(Number), k = (box.right - box.left) / (x1 - x0);
+      for (const [id, r] of boxes) heads.set(id, { x: box.left + (r.x - x0) * k, y: box.ys[0] + (r.y - y0) * k, w: r.w * k, h: r.h * k });
+    }
+    return { ...geo, heads };
   }
 
   /** Bring a bar into sight in the box the page scrolls in, with room over and under it. */

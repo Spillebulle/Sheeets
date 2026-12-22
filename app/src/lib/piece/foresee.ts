@@ -1,0 +1,478 @@
+// What a press makes of its bar, worked out here at once (2026-12-22).
+//
+// The file is only ever changed by `sheeets.edits`, on the server or in this
+// device's worker, and its answer (`desk.quick`) is what stays.  On the
+// owner's tablet that answer takes several frames, and a press has to show
+// what it did in its own.  So the presses made most are followed here too, on
+// the bar as the editor has it, and the bar they make is drawn (`instant.ts`)
+// until the answer is here.  Nothing of this is sent or saved.
+//
+// It is the same rules as `sheeets/edits.py`, `passages.py` and `streams.py`,
+// only for what is certain: null for everything else (a tuplet in the bar, a
+// note that runs on into the next bar, a slur that loses its end), and the
+// press is then shown as before.  `foresee.test.ts` holds it to the bars the
+// Python code makes of the same presses.
+import type { Bar, Ev, Op } from "../editor";
+import { add, cmp, frac, parse, str, sub, valueOf, ZERO, type Frac } from "../select";
+
+export type Foreseen = {
+  bar: Bar;
+  /** For each note of the bar as it will be, which of the bar's notes before
+   *  it is (by number); null for one that is new. */
+  from: (number | null)[];
+  /** The notes selected after it. */
+  select: string[];
+  /** Whether notes were put in, taken out or given another length: whoever
+   *  counts notes in this bar next waits for the answer. */
+  counted: boolean;
+};
+
+const TYPES = ["breve", "whole", "half", "quarter", "eighth", "16th", "32nd", "64th"];
+export const FLAGS: Record<string, number> = { eighth: 1, "16th": 2, "32nd": 3, "64th": 4 };
+export const ACCIDENTALS: Record<number, string> = { [-2]: "flat-flat", [-1]: "flat", 0: "natural", 1: "sharp", 2: "double-sharp" };
+const HEADS = new Set(["normal", "x", "circle-x", "cross", "triangle", "inverted triangle", "diamond", "slash", "square", "none"]);
+const STEPS = "CDEFGAB";
+
+/** A note of the bar being made, and which it was. */
+type N = { ev: Ev; from: number | null };
+type Slot = { at: Frac; length: Frac; notes: N[]; graces: N[] };
+
+const end = (s: Slot): Frac => add(s.at, s.length);
+const times = (a: Frac, n: number): Frac => frac(a[0] * n, a[1]);
+const floor = (a: Frac, b: Frac): number => Math.floor((a[0] * b[1]) / (a[1] * b[0]));
+const mod = (a: Frac, b: Frac): Frac => sub(a, times(b, floor(a, b)));
+const isRest = (s: Slot): boolean => !!s.notes.length && s.notes[0].ev.rest;
+const rank = (voice: string): number => (/^\d+$/.test(voice) ? Number(voice) : 99);
+
+export function alters(fifths: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const s of "FCGDAEB".slice(0, Math.max(0, fifths))) out[s] = 1;
+  for (const s of "BEADGCF".slice(0, Math.max(0, -fifths))) out[s] = -1;
+  return out;
+}
+
+/** The type and dots that write a length; null where none does. */
+function asType(length: Frac): [string, number] | null {
+  for (const type of TYPES) for (const dots of [0, 1, 2]) if (!cmp(valueOf(type, dots), length)) return [type, dots];
+  return null;
+}
+
+/** `edits._beat`: a dotted quarter in 6/8, 9/8 and 12/8. */
+function beatOf([beats, kind]: [number, number]): Frac {
+  return kind === 8 && beats % 3 === 0 && beats > 3 ? [3, 2] : frac(4, kind);
+}
+
+/** `streams.spell`: the values that write a length from a place in the bar. */
+function spell(length: Frac, at: Frac, time: [number, number], rest: boolean): [string, number][] | null {
+  if (length[0] <= 0) return [];
+  const beat = beatOf(time), three = beat[1] === 2;
+  const whole = asType(length), inside = mod(at, beat);
+  if (whole && whole[1] < 2) {
+    const dotted = !inside[0] && cmp(length, beat) <= 0;
+    if (!rest || dotted || (!mod(at, length)[0] && (whole[1] === 0 || three))) return [whole];
+  }
+  const more = (first: [string, number][] | null, size: Frac): [string, number][] | null => {
+    const after = first && spell(sub(length, size), add(at, size), time, rest);
+    return after && [...first, ...after];
+  };
+  const first = sub(beat, inside);
+  if (inside[0] && cmp(first, length) < 0) return more(spell(first, at, time, rest), first);
+  for (const type of TYPES) for (const dots of [1, 0]) {
+    const size = valueOf(type, dots);
+    if (cmp(size, length) < 0 && (!rest || (!mod(at, size)[0] && (dots === 0 || three)))) return more([[type, dots]], size);
+  }
+  return null;
+}
+
+type Key = { voice: string; staff: number; layer: number };
+function blank(bar: Bar, key: Key): Ev {
+  return { id: "", i: 0, rest: true, chord: false, grace: false, whole_bar: false, voice: key.voice, staff: key.staff, position: null, layer: key.layer,
+    spelled: "rest", unpitched: false, alter: null, accidental: null, type: null, dots: 0, head: "normal", cue: false, tie_start: false, tie_stop: false,
+    tuplet: null, tremolo: 0, fermata: false, beam: null, bracket: null, onset: "0", length: bar.expected, marks: [], slur_start: false, slur_stop: false,
+    gliss: false, sticking: "", lyrics: {} };
+}
+
+function named(ev: Ev): Ev {
+  if (ev.rest || ev.position === null) return { ...ev, spelled: "rest" };
+  const step = STEPS[ev.position % 7], octave = Math.floor(ev.position / 7);
+  const sign = ({ [-2]: "bb", [-1]: "b", 1: "#", 2: "##" } as Record<number, string>)[ev.alter ?? 0] ?? "";
+  return { ...ev, spelled: ev.unpitched ? `x:${step}${octave}` : `${step}${sign}${octave}` };
+}
+
+/** A rest made the note at a place (`passages._pitched`, `edits._rest_to_note`). */
+function pitched(bar: Bar, ev: Ev, position: number, alter?: unknown): Ev | null {
+  if (!(position >= 0 && position <= 63)) return null;
+  const drums = (bar.clefs[String(ev.staff)]?.[0] ?? "G") === "percussion", step = STEPS[position % 7];
+  const by = typeof alter === "number" && alter in ACCIDENTALS ? alter : alters(bar.keys[String(ev.staff)] ?? 0)[step] ?? 0;
+  return named({ ...ev, rest: false, whole_bar: false, position, unpitched: drums, alter: drums ? null : by });
+}
+
+/** The bar's voices in the order the file has them, each as slots. */
+function read(bar: Bar): Map<string, Slot[]> | null {
+  const out = new Map<string, Slot[]>();
+  let graces: N[] = [], last: Slot | null = null;
+  for (const ev of bar.events) {
+    const key = `${ev.staff} ${ev.voice}`, one: N = { ev, from: ev.i };
+    if (ev.grace) { graces.push(one); continue; }
+    if (ev.chord) { if (!last) return null; last.notes.push(one); continue; }
+    if (!out.has(key)) out.set(key, []);
+    last = { at: parse(ev.onset), length: parse(ev.length), notes: [one], graces };
+    // An empty bar is as long as its time signature says, whatever its rest.
+    if (ev.whole_bar) { last.at = ZERO; last.length = parse(bar.expected); }
+    graces = [];
+    out.get(key)!.push(last);
+  }
+  return graces.length ? null : out;
+}
+
+/** Rests from one place to another. */
+function rests(bar: Bar, key: Key, from: Frac, to: Frac): Slot[] | null {
+  const values = spell(sub(to, from), from, bar.time!, true);
+  if (!values) return null;
+  let at = from;
+  return values.map(([type, dots]) => {
+    const one: Slot = { at, length: valueOf(type, dots), notes: [{ ev: { ...blank(bar, key), type, dots }, from: null }], graces: [] };
+    at = add(at, one.length);
+    return one;
+  });
+}
+
+/** A slot that ends sooner, tied over as many values as its new length takes (`streams.shortened`). */
+function shortened(bar: Bar, key: Key, slot: Slot, length: Frac): Slot[] | null {
+  if (isRest(slot)) return rests(bar, key, slot.at, add(slot.at, length));
+  const values = spell(length, slot.at, bar.time!, false);
+  if (!values) return null;
+  let at = slot.at;
+  return values.map(([type, dots], k) => {
+    const last = k === values.length - 1;
+    const notes = slot.notes.map(({ ev, from }): N => ({ from: k ? null : from, ev: { ...ev, type, dots, tie_start: !last, tie_stop: k ? true : ev.tie_stop,
+      ...(k ? { accidental: null, marks: [], fermata: false, sticking: "", lyrics: {}, slur_start: false, slur_stop: false } : {}) } }));
+    const one: Slot = { at, length: valueOf(type, dots), notes, graces: k ? [] : slot.graces };
+    at = add(at, one.length);
+    return one;
+  });
+}
+
+const spans = ({ ev }: N): boolean => ev.slur_start || ev.slur_stop || ev.gliss;
+const ties = ({ ev }: N): boolean => ev.tie_start || ev.tie_stop;
+
+/** A voice's new slot laid over what is there (`passages.lay`), in one bar. */
+function lay(bar: Bar, voices: Map<string, Slot[]>, name: string, key: Key, fresh: Slot): boolean {
+  const full = parse(bar.expected), to = end(fresh);
+  if (cmp(fresh.at, full) >= 0 || cmp(to, full) > 0) return false;
+  const kept: Slot[] = [];
+  for (const slot of voices.get(name) ?? []) {
+    if (cmp(end(slot), fresh.at) <= 0 || cmp(slot.at, to) >= 0) { kept.push(slot); continue; }
+    if (slot.notes[0].ev !== fresh.notes[0].ev && slot.notes[0].from !== fresh.notes[0].from && [...slot.graces, ...slot.notes].some(spans)) return false;
+    if (cmp(slot.at, fresh.at) < 0) {
+      const cut = shortened(bar, key, slot, sub(fresh.at, slot.at));
+      if (!cut) return false;
+      kept.push(...cut);
+    }
+    if (cmp(end(slot), to) > 0) {
+      const left = rests(bar, key, to, end(slot));
+      if (!left) return false;
+      kept.push(...left);
+    }
+  }
+  let now = [...kept, fresh].sort((a, b) => cmp(a.at, b.at));
+  // Nothing but rests is one rest for the whole bar, or nothing beside a voice that fills it.
+  if (now.every((s) => isRest(s) && !s.graces.length && s.notes.every((n) => !n.ev.fermata))) {
+    const filled = [...voices].some(([other, slots]) => other !== name && slots[0]?.notes[0].ev.staff === key.staff
+      && cmp(slots.reduce<Frac>((n, s) => add(n, s.length), ZERO), full) >= 0);
+    now = filled ? [] : [{ at: ZERO, length: full, notes: [{ ev: { ...blank(bar, key), whole_bar: true }, from: null }], graces: [] }];
+  }
+  if (now.length) voices.set(name, now); else voices.delete(name);
+  return true;
+}
+
+/** Ties between notes that are no longer beside each other are none, over the
+ *  bar's own lines too where the bar beside it is known. */
+function mendTies(voices: Map<string, Slot[]>, beside: Beside): void {
+  const edge = (by: -1 | 1, name: string): Slot | null | undefined => {
+    const bar = beside(by), slots = bar && read(bar)?.get(name);
+    return bar ? slots?.[by > 0 ? 0 : slots.length - 1] ?? null : undefined;
+  };
+  const meets = (n: N, other: Slot | null, key: "tie_start" | "tie_stop") => !!other?.notes.some((o) => o.ev.spelled === n.ev.spelled && o.ev[key]);
+  for (const [name, slots] of voices) slots.forEach((slot, k) => {
+    for (const n of slot.notes) {
+      const after = n.ev.tie_start ? slots[k + 1] ?? edge(1, name) : undefined, before = n.ev.tie_stop ? slots[k - 1] ?? edge(-1, name) : undefined;
+      if (after !== undefined && !meets(n, after, "tie_stop")) n.ev = { ...n.ev, tie_start: false };
+      if (before !== undefined && !meets(n, before, "tie_start")) n.ev = { ...n.ev, tie_stop: false };
+    }
+  });
+}
+
+/** `streams.accidentals`: one printed on every note that needs it. */
+function accidentals(bar: Bar, voices: Map<string, Slot[]>): void {
+  for (let staff = 1; staff <= bar.staves; staff++) {
+    const held = new Map<number, number>(), keyed = alters(bar.keys[String(staff)] ?? 0);
+    const timed = [...voices.values()].flat().filter((s) => s.notes[0].ev.staff === staff).sort((a, b) => cmp(a.at, b.at));
+    for (const slot of timed) for (const n of [...slot.graces, ...slot.notes]) {
+      const { position, alter, unpitched, rest } = n.ev;
+      if (rest || unpitched || position === null) continue;
+      const now = alter ?? 0;
+      if (n.ev.accidental === null && now in ACCIDENTALS && now !== (held.get(position) ?? keyed[STEPS[position % 7]] ?? 0) && !n.ev.tie_stop) {
+        n.ev = { ...n.ev, accidental: ACCIDENTALS[now] };
+      }
+      if (n.ev.accidental !== null) held.set(position, now);
+    }
+  }
+}
+
+/** The beams an engraver draws (`edits._by_beat`, with no tuplet in the bar). */
+function rebeam(bar: Bar, voices: Map<string, Slot[]>): void {
+  const beat = beatOf(bar.time!);
+  let made = 0;
+  for (const slots of voices.values()) {
+    const runs: Slot[][] = [];
+    let now: Slot[] = [];
+    const close = () => {
+      const sounding = now.map((s, k) => (isRest(s) ? -1 : k)).filter((k) => k >= 0);
+      if (sounding.length > 1) runs.push(now.slice(sounding[0], sounding[sounding.length - 1] + 1));
+      now = [];
+    };
+    for (const slot of slots) {
+      const head = slot.notes[0].ev;
+      if (now.length && (cmp(slot.at, end(now[now.length - 1])) || floor(slot.at, beat) !== floor(now[0].at, beat))) close();
+      if (head.rest && now.length && head.type && !head.whole_bar) now.push(slot);
+      else if (!head.rest && FLAGS[head.type ?? ""]) now.push(slot);
+      else close();
+    }
+    close();
+    for (const slot of slots) {
+      const run = runs.findIndex((r) => r.includes(slot)), beam = run < 0 ? null : `${bar.id}:${made + run}`;
+      for (const n of slot.notes) if ((n.ev.beam ?? null) !== beam) n.ev = { ...n.ev, beam };
+    }
+    made += runs.length;
+  }
+}
+
+/** The bar with these voices in it. */
+function written(bar: Bar, voices: Map<string, Slot[]>, chosen: (n: N) => boolean, counted: boolean): Foreseen {
+  const events: Ev[] = [], from: (number | null)[] = [], select: string[] = [];
+  const ends = new Map<string, Frac>();
+  let reach: Frac = ZERO, empty = true;
+  const put = (n: N, more: Partial<Ev>) => {
+    const i = events.length, id = `n-${bar.id.slice(2)}-${i}`;
+    events.push({ ...n.ev, id, i, ...more });
+    from.push(n.from);
+    if (chosen(n)) select.push(id);
+  };
+  for (const slots of voices.values()) for (const slot of slots) {
+    for (const n of slot.graces) put(n, { onset: str(slot.at) });
+    slot.notes.forEach((n, k) => put(n, { onset: str(slot.at), length: str(slot.length), chord: k > 0 }));
+    if (slot.graces.length || slot.notes.length > 1 || !slot.notes[0].ev.whole_bar) empty = false;
+    const voice = slot.notes[0].ev.voice, to = end(slot);
+    if (cmp(to, ends.get(voice) ?? ZERO) > 0) ends.set(voice, to);
+    if (cmp(to, reach) > 0) reach = to;
+  }
+  const full = parse(bar.expected);
+  return {
+    bar: { ...bar, events, edited: true, length: str(reach),
+      adds_up: empty || (!cmp(reach, full) && [...ends.values()].every((e) => cmp(e, full) <= 0)),
+      voices: [...ends].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([voice, e]) => ({ voice, length: str(e) })) },
+    from, select, counted,
+  };
+}
+
+/** Voices in the order `streams.write` puts them back in. */
+const ordered = (voices: Map<string, Slot[]>): Map<string, Slot[]> => new Map([...voices].filter(([, s]) => s.length)
+  .sort(([, a], [, b]) => a[0].notes[0].ev.staff - b[0].notes[0].ev.staff || rank(a[0].notes[0].ev.voice) - rank(b[0].notes[0].ev.voice)));
+
+type Beside = (by: -1 | 1) => Bar | null | undefined;
+
+const placeOf = (op: Op): number => STEPS.indexOf(op.step as string) + 7 * (op.octave as number);
+
+/** What `op` makes of its bar; null where that is not certain here.
+ *  `voiceOf`: what the file calls a staff's first or second voice, where this
+ *  bar has none of it (any bar of the part that has says).  `beside`: the
+ *  part's bar before (-1) or after (1), undefined where it is not known. */
+export function foresee(bar: Bar, op: Op, voiceOf: (staff: number, layer: number) => string | null = () => null, beside: Beside = () => undefined): Foreseen | null {
+  if (op.part !== bar.part || op.measure !== bar.measure || !bar.time || bar.pickup || bar.multi_rest > 1) return null;
+  const picked = new Set((op.notes ?? (typeof op.note === "number" ? [op.note] : [])) as number[]);
+  if ([...picked].some((i) => !bar.events[i])) return null;
+  const chosen = (n: N) => n.from !== null && picked.has(n.from);
+  const voices = read(bar);
+  if (!voices) return null;
+  const slots = () => [...voices.values()].flat();
+  /** Every note chosen made another, all else as it was. */
+  const each = (change: (ev: Ev) => Ev | null): boolean => {
+    for (const slot of slots()) for (const n of [...slot.graces, ...slot.notes]) {
+      if (!chosen(n)) continue;
+      const now = change(n.ev);
+      if (!now) return false;
+      n.ev = now;
+    }
+    return true;
+  };
+  const same = (done: boolean) => (done ? written(bar, voices, chosen, false) : null);
+  const plain = bar.events.every((e) => !e.tuplet), single = voices.size < 2;
+  // (what is counted in time after a gap, `<forward>`, does not move as the notes do)
+  const whole = single && slots().every((s, k, all) => !cmp(s.at, k ? end(all[k - 1]) : ZERO));
+  switch (op.op) {
+    case "move": case "pitch": {
+      const to = op.op === "pitch" ? placeOf(op) : null;
+      if (to === null && [...picked].every((i) => bar.events[i].rest)) return null;
+      return same(each((ev) => {
+        if (ev.rest) return to === null ? ev : null;
+        const position = to ?? ev.position! + (op.steps as number);
+        if (!(position >= 0 && position <= 63)) return null;
+        return named({ ...ev, position, ...(ev.unpitched ? {} : { alter: 0, accidental: null }) });
+      }));
+    }
+    case "accidental": {
+      const alter = op.alter as number;
+      if (!(alter in ACCIDENTALS)) return null;
+      return same(each((ev) => (ev.rest || ev.unpitched ? null : named({ ...ev, alter, accidental: ACCIDENTALS[alter] }))));
+    }
+    case "tie": {
+      // To the next note of its voice, in this bar: one over the barline changes two bars.
+      const on = op.on === undefined || !!op.on;
+      for (const list of voices.values()) for (const [k, slot] of list.entries()) for (const n of slot.notes) {
+        if (!chosen(n)) continue;
+        const next = list[k + 1];
+        if (n.ev.rest || !next) return null;
+        const follows = next.notes.filter((o) => o.ev.spelled === n.ev.spelled);
+        if (on && !follows.length) return null;
+        n.ev = { ...n.ev, tie_start: on };
+        follows.forEach((o, i) => { o.ev = { ...o.ev, tie_stop: on && !i }; });
+      }
+      return slots().some((s) => s.graces.some(chosen)) ? null : written(bar, voices, chosen, false);
+    }
+    case "head": {
+      const head = op.head as string;
+      if (!HEADS.has(head) || op.parentheses || [...picked].every((i) => bar.events[i].rest)) return null;
+      return same(each((ev) => (ev.rest ? ev : { ...ev, head })));
+    }
+    case "note": {
+      if (!plain || [...picked].some((i) => !bar.events[i].rest)) return null;
+      const made = each((ev) => {
+        const value = ev.whole_bar ? asType(parse(bar.expected)) : [ev.type!, ev.dots] as const;
+        return value && pitched(bar, { ...ev, type: value[0], dots: value[1] }, placeOf(op), op.alter);
+      });
+      if (made) rebeam(bar, voices);
+      return same(made);
+    }
+    case "duration": {
+      if (!plain || !whole) return null;
+      const type = op.type as string | undefined, dots = op.dots as number | undefined;
+      let shift: Frac = ZERO;
+      for (const slot of slots()) {
+        slot.at = add(slot.at, shift);
+        if (slot.graces.some(chosen)) return null;
+        if (!slot.notes.some(chosen)) continue;
+        if (type === undefined && slot.notes[0].ev.whole_bar) return null;
+        for (const n of slot.notes) n.ev = { ...n.ev, whole_bar: false, type: type ?? n.ev.type, dots: dots ?? n.ev.dots };
+        const length = valueOf(slot.notes[0].ev.type!, slot.notes[0].ev.dots);
+        shift = add(shift, sub(length, slot.length));
+        slot.length = length;
+      }
+      rebeam(bar, voices);
+      return written(bar, voices, chosen, true);
+    }
+    case "rest": {
+      if (!plain) return null;
+      const heads = new Set<N>();
+      for (const slot of slots()) {
+        if (slot.graces.some(chosen)) return null;
+        if (!slot.notes.some(chosen)) continue;
+        if (slot.notes.some((n) => spans(n) || ties(n))) return null;
+        const { ev, from } = slot.notes[0];
+        slot.notes = [{ from, ev: ev.rest ? ev : { ...blank(bar, ev), type: ev.type, dots: ev.dots, whole_bar: !ev.type, cue: ev.cue } }];
+        heads.add(slot.notes[0]);
+      }
+      if (!heads.size) return null;
+      rebeam(bar, voices);
+      return written(bar, voices, (n) => heads.has(n), true);
+    }
+    case "delete": {
+      if (!plain || !whole || !picked.size) return null;
+      let shift: Frac = ZERO;
+      for (const [name, list] of voices) {
+        const left: Slot[] = [];
+        for (const slot of list) {
+          slot.at = sub(slot.at, shift);
+          if (slot.graces.some(chosen)) return null;
+          const notes = slot.notes.filter((n) => !chosen(n));
+          if (notes.length === slot.notes.length) { left.push(slot); continue; }
+          if (slot.notes.some((n) => spans(n) || ties(n) || n.ev.marks.length || n.ev.fermata || n.ev.tremolo || n.ev.sticking || Object.keys(n.ev.lyrics).length)) return null;
+          if (notes.length) { slot.notes = notes; left.push(slot); continue; }
+          if (slot.graces.length) return null;
+          shift = add(shift, slot.length);
+        }
+        if (!left.length) return null;
+        voices.set(name, left);
+      }
+      rebeam(bar, voices);
+      const got = written(bar, voices, () => false, true);
+      return { ...got, select: [got.bar.events[Math.min(...picked, got.bar.events.length - 1)].id] };
+    }
+    case "insert": {
+      const after = op.after as number, base = bar.events[after];
+      if (!plain) return null;
+      if (op.chord) {
+        const slot = slots().find((s) => s.notes.some((n) => n.from === after));
+        if (!base || !slot || base.rest) return null;
+        const head = slot.notes[0].ev;
+        const ev = pitched(bar, { ...blank(bar, head), type: head.type, dots: head.dots, beam: head.beam ?? null, marks: head.marks, slur_start: head.slur_start,
+          slur_stop: head.slur_stop, gliss: head.gliss, sticking: head.sticking, lyrics: head.lyrics }, placeOf(op), op.alter);
+        if (!ev || slot.notes.some((n) => n.ev.spelled === ev.spelled)) return null;
+        const one: N = { ev, from: null };
+        slot.notes.push(one);
+        return written(bar, voices, (n) => n === one, true);
+      }
+      const like = base ?? bar.events[0];
+      if (!whole || !like || (op.voice && op.voice !== like.voice)) return null;
+      const type = (op.type as string) ?? "quarter", dots = (op.dots as number) ?? 0, length = valueOf(type, dots);
+      const rest = { ...blank(bar, like), type, dots }, ev = op.rest ? rest : pitched(bar, rest, placeOf(op), op.alter);
+      if (!ev) return null;
+      const [name, list] = [...voices][0], one: N = { ev, from: null };
+      const slot: Slot = { at: ZERO, length, notes: [one], graces: [] };
+      if (list.length === 1 && list[0].notes[0].ev.whole_bar) voices.set(name, [slot]);
+      else {
+        const at = after < 0 ? 0 : list.findIndex((s) => s.notes.some((n) => n.from === after)) + 1;
+        if ((after >= 0 && !at) || (!at && list[0].graces.length)) return null;
+        slot.at = at ? end(list[at - 1]) : ZERO;
+        for (const s of list.slice(at)) s.at = add(s.at, length);
+        voices.set(name, [...list.slice(0, at), slot, ...list.slice(at)]);
+      }
+      rebeam(bar, voices);
+      return written(bar, voices, (n) => n === one, true);
+    }
+    case "write": case "length": {
+      if (!plain) return null;
+      let fresh: Slot, name: string, key: Key;
+      if (op.op === "write") {
+        const staff = (op.staff as number) ?? 1, layer = (op.layer as number) ?? 1;
+        const voice = bar.events.find((e) => e.staff === staff && e.layer === layer)?.voice ?? voiceOf(staff, layer);
+        const type = (op.type as string) ?? "quarter", dots = (op.dots as number) ?? 0, head = (op.head as string) ?? "normal";
+        if (!voice || op.cue || op.plain || !HEADS.has(head)) return null;
+        key = { voice, staff, layer };
+        name = `${staff} ${voice}`;
+        const rest = { ...blank(bar, key), type, dots }, ev = op.rest ? rest : pitched(bar, { ...rest, head }, placeOf(op), op.alter);
+        if (!ev) return null;
+        fresh = { at: parse(op.onset as string), length: valueOf(type, dots), notes: [{ ev, from: null }], graces: [] };
+      } else {
+        const found = [...voices].flatMap(([n, list]) => list.filter((s) => s.notes.some(chosen)).map((s) => [n, s] as const))[0];
+        if (!found) return null;
+        const slot = found[1], ev = slot.notes[0].ev, type = (op.type as string) ?? ev.type, dots = (op.dots as number) ?? ev.dots;
+        if (!type) return null;
+        name = found[0];
+        key = ev;
+        fresh = { at: slot.at, length: valueOf(type, dots), graces: slot.graces,
+          notes: slot.notes.map((n) => ({ from: n.from, ev: { ...n.ev, whole_bar: false, type, dots } })) };
+      }
+      const mine = new Set(fresh.notes);
+      if (!lay(bar, voices, name, key, fresh)) return null;
+      const now = ordered(voices);
+      rebeam(bar, now);
+      accidentals(bar, now);
+      mendTies(now, beside);
+      const got = written(bar, now, (n) => mine.has(n), true);
+      const there = got.bar.events.find((e) => e.staff === key.staff && e.voice === key.voice && !e.grace && !cmp(parse(e.onset), fresh.at));
+      return { ...got, select: got.select.length ? got.select.slice(0, 1) : there ? [there.id] : [] };
+    }
+  }
+  return null;
+}

@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { foresee } from "./foresee";
+import { besideOf, cases, said, voiceOf } from "./foresee.cases";
+
+// The bar a press makes is worked out in the app so that it can be drawn in
+// the press's own frame; what is saved is the Python code's.  The two must
+// say the same, or the page shows what is not in the file: held here on
+// random presses `sheeets.edits` made (`tools/foresee_fixture.py`).  Over
+// 6,000 more (2026-12-22): 3,763 alike, 1 not (an old tie's flag), none
+// foreseen that the Python code refuses.
+describe("the bar a press makes", () => {
+  const all = cases(), got = all.map((c) => ({ c, now: foresee(c.bar, c.op, voiceOf(c), besideOf(c)) }));
+
+  it("is the bar the Python code makes of it, note for note, with the same notes selected", () => {
+    for (const { c, now } of got) {
+      if (!now) continue;
+      const { events, length, adds_up, voices } = now.bar;
+      expect({ events, length, adds_up, voices, select: now.select }, said(c))
+        .toEqual({ events: c.after.events, length: c.after.length, adds_up: c.after.adds_up, voices: c.after.voices, select: c.select });
+    }
+  });
+
+  it("is worked out for most presses of every kind", () => {
+    const kinds = new Map<string, [number, number]>();
+    for (const { c, now } of got) { const k = kinds.get(c.op.op) ?? [0, 0]; k[0] += 1; if (now) k[1] += 1; kinds.set(c.op.op, k); }
+    for (const [op, [n, seen]] of kinds) expect(seen, `${op}: ${seen} of ${n}`).toBeGreaterThan(0);
+    expect(got.filter((g) => g.now).length).toBeGreaterThan(all.length * 0.6);
+  });
+
+  it("says which of the bar's notes each one was", () => {
+    for (const { c, now } of got) {
+      if (!now) continue;
+      const kept = now.from.filter((i) => i !== null);
+      expect(new Set(kept).size, said(c)).toBe(kept.length);
+      expect(now.from).toHaveLength(now.bar.events.length);
+    }
+  });
+
+  it("is not worked out where a tuplet or a note into the next bar would have to be", () => {
+    const c = all.find((one) => one.op.op === "write" && foresee(one.bar, one.op, voiceOf(one), besideOf(one)))!;
+    const triplet = { ...c.bar, events: c.bar.events.map((e, k) => (k ? e : { ...e, tuplet: [3, 2] as [number, number] })) };
+    expect(foresee(triplet, c.op, voiceOf(c), besideOf(c))).toBeNull();
+    expect(foresee(c.bar, { ...c.op, onset: "7/2", type: "whole", dots: 0 }, voiceOf(c), besideOf(c))).toBeNull();
+  });
+});

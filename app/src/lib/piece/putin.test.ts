@@ -29,7 +29,16 @@ function asText(html: string, name: string): string {
 /** The page shown made into `now` by its patch, and the same page laid out whole. */
 function both(was: string, now: string): { patch: Patch | null; patched: string; whole: string; put: boolean; el: HTMLElement } {
   const el = laid(was, "shown-1"), patch = patchOf(was, now);
-  const put = !!patch && putIn(el, patch, drawingId(was)!, "shown-1");
+  const first = flat(el, "shown-1"), turn = !!patch && putIn(el, patch, drawingId(was)!, "shown-1"), put = !!turn;
+  // An undo and a redo of it: the page as it was, and as it is again, node for node.
+  if (turn) {
+    const now = flat(el, "shown-1"), bars = [...el.querySelectorAll("g.measure")];
+    turn();
+    expect(flat(el, "shown-1")).toBe(first);
+    turn();
+    expect(flat(el, "shown-1")).toBe(now);
+    expect([...el.querySelectorAll("g.measure")].every((b, k) => b === bars[k])).toBe(true);
+  }
   return { patch, put, el, patched: flat(el, "shown-1"), whole: asLaid(laid(now, "whole-2"), "whole-2") };
 }
 
@@ -132,7 +141,7 @@ describe("a patch that moves systems kept", () => {
     for (let k = 1; k < pages.length; k++) {
       const p = patchOf(pages[k - 1], pages[k]);
       patches.push(p);
-      put &&= !!p && putIn(el, p, drawingId(pages[k - 1])!, "shown-1");
+      put &&= !!p && !!putIn(el, p, drawingId(pages[k - 1])!, "shown-1");
     }
     return { el, patches, put, patched: flat(el, "shown-1"), whole: asLaid(laid(pages.at(-1)!, "whole-2"), "whole-2") };
   }

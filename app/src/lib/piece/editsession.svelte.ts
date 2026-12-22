@@ -19,8 +19,13 @@ import { printAddress } from "../desk";
 import { dropFrom, emptyHistory, flat, push, redo, undo, type Bar, type History, type Op, type Preview } from "../editor";
 import type { Version } from "../types";
 import type { DeskLike, Drawing } from "./drawing.svelte";
+import { foresee, type Foreseen } from "./foresee";
 import { stateKey } from "./kept";
 import { lineOf, withLine, type Line } from "./line";
+
+/** A bar a press changes, worked out here (`foresee.ts`): as it was, as it is
+ *  now, the same bar in the parts beside it and the part's bars round it. */
+export type Ahead = { was: Bar; now: Foreseen; others: Bar[]; around: [Bar | null, Bar | null] };
 
 export type Where = { page?: number; focus?: { part: number; measure: number } };
 export const UNREACHABLE = "Editing needs the server or this device's editor, and neither can be reached. Play still works.";
@@ -46,6 +51,14 @@ const inside = (o: Op): boolean => INSIDE.has(o.op) && (o.to_measure === undefin
   && !(o.op === "text" && o.kind === "instrument");
 
 const EMPTY: Op[] = [];
+
+/** The same in all it says, whatever order its fields are in. */
+function alike(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>], keys = Object.keys(x);
+  return keys.length === Object.keys(y).length && keys.every((k) => alike(x[k], y[k]));
+}
 
 /** Operations whose line can be drawn before their page (`desk.LINED`). */
 const LINED = new Set(["pitch", "move", "duration", "rest", "note", "head", "cue", "tie", "tuplet", "tremolo", "accidental", "insert",
@@ -105,6 +118,13 @@ export class EditSession {
   // The bars pressed since the page shown was drawn that are not on it yet;
   // null where a press was made whose line cannot be drawn alone.
   private unshown: Set<number> | null = new Set();
+  // Presses whose bars were worked out here (`ahead`) and the desk has not
+  // told yet; `counting`: one of them moved the numbers of its bar's notes.
+  private untold = false;
+  /** What the editor had before each of them, for an undo made before the page is drawn. */
+  private before = new Map<Op[], { known: Map<string, Bar>; preview: Preview }>();
+  private counting = false;
+  private asking: Promise<unknown> | null = null;
   private lining = false;
   private linedAgain = false;
   /** The version the last batch made, or the base: what the piece is on the server now. */
@@ -241,9 +261,19 @@ export class EditSession {
     if (v.id === this.baseId) this.base = v;
   }
 
-  async stepBack(where: Where | null = null): Promise<Preview | null> {
+  /** `off`: what the step drew ahead is off the page again (`Page.takeBack`),
+   *  which so shows the state before it: no page has to be drawn first. */
+  async stepBack(where: Where | null = null, off = false): Promise<Preview | null> {
     if (!this.history.done.length) return null;
+    const had = this.before.get(this.stateOf(this.history));
     this.setHistory(undo(this.history)); this.note = "";
+    if (off && had && this.preview?.svg === had.preview.svg) {
+      this.known = had.known;
+      this.preview = { ...had.preview, svg: this.preview.svg };
+      this.untold = true;
+      this.drawSoon();
+      return this.preview;
+    }
     return this.fromSnap() ?? await this.refresh(where ?? { page: this.preview?.page ?? 1 }, true);
   }
 
@@ -252,6 +282,78 @@ export class EditSession {
     this.setHistory(redo(this.history)); this.note = "";
     return this.fromSnap() ?? await this.refresh(null, true);
   }
+
+  // ------------------------------------------------------------ ahead of the desk
+
+  /** The bars a press makes, worked out here at once; null where one of its
+   *  operations is not certain here, and the press waits for the desk's answer. */
+  foreseen(step: Op[]): Ahead[] | null {
+    const now = this.preview;
+    if (!now || !this.desk.quick) return null;
+    const made = new Map<string, { was: Bar; now: Foreseen }>();
+    let last: string[] = [];
+    const at = (part: unknown, measure: number): Bar | undefined => {
+      for (const b of this.known.values()) if (b.part === part && b.measure === measure) return made.get(b.id)?.now.bar ?? b;
+      return undefined;
+    };
+    for (const op of step) {
+      if (typeof op.measure !== "number" || (op.to_measure !== undefined && op.to_measure !== op.measure)) return null;
+      const measure = op.measure, bar = at(op.part, measure);
+      if (!bar) return null;
+      const voice = (staff: number, layer: number): string | null => {
+        for (const b of this.known.values()) if (b.part === op.part) for (const e of b.events) if (e.staff === staff && e.layer === layer) return e.voice;
+        return null;
+      };
+      const beside = (by: -1 | 1) => (measure + by < 0 || measure + by >= now.measures ? null : at(op.part, measure + by));
+      const got = foresee(bar, op, voice, beside);
+      if (!got) return null;
+      const before = made.get(bar.id);
+      made.set(bar.id, { was: before?.was ?? bar, now: before ? { ...got, from: got.from.map((i) => (i === null ? null : before.now.from[i])), counted: got.counted || before.now.counted } : got });
+      last = got.select;
+    }
+    if (!made.size) return null;
+    const all = [...this.known.values()];
+    return [...made.values()].map(({ was, now: got }) => ({ was, now: { ...got, select: last },
+      others: all.filter((b) => b.measure === was.measure && b.part !== was.part), around: [at(was.part, was.measure - 1) ?? null, at(was.part, was.measure + 1) ?? null] }));
+  }
+
+  /** The bars worked out for the press just pushed, taken as told: the page
+   *  is as the editor has it until the desk's answer (`told`). */
+  ahead(list: Ahead[]): Preview {
+    const fresh = new Map(list.map((a) => [a.now.bar.id, a.now.bar] as const)), now = this.preview!;
+    this.before.set(this.stateOf(this.history), { known: this.known, preview: now });
+    while (this.before.size > 16) this.before.delete(this.before.keys().next().value!);
+    this.known = new Map([...this.known, ...fresh]);
+    this.preview = { ...now, select: list[0].now.select, bars: now.bars.map((b) => fresh.get(b.id) ?? b) };
+    this.untold = true;
+    this.counting ||= list.some((a) => a.now.counted);
+    return this.preview;
+  }
+
+  /** The desk's own answer for the presses taken ahead, one question at a
+   *  time and always for the last press.  False where one of them cannot be
+   *  made: it is out of the history, and the page has to be put back. */
+  told(after?: Promise<unknown>): Promise<boolean> {
+    const work = async (): Promise<boolean> => {
+      for (let gate = after; this.untold; gate = undefined) {
+        const now = this.history, got = await this.quickly(gate);
+        if (got === false) { this.sure(); return false; }
+        if (now !== this.history) continue;
+        // (no answer: the page drawn behind tells the bars)
+        if (!got && !this.redrawing) await this.refresh({ page: this.preview?.page ?? 1 }, true);
+        if (got || !this.redrawing) { if (now === this.history) this.sure(); } else await new Promise((done) => setTimeout(done, 20));
+      }
+      return true;
+    };
+    const mine = (this.asking ?? Promise.resolve()).then(work);
+    this.asking = mine.catch(() => {});
+    return mine;
+  }
+  private sure(): void { this.untold = false; this.counting = false; }
+  /** A press put in, took out or changed the length of notes, and the desk has not told the bar yet. */
+  get unsettled(): boolean { return this.counting; }
+  /** Every press taken ahead is told: before a press that names a note by its number. */
+  async settled(): Promise<void> { while (this.counting && this.asking) await this.asking; }
 
   // ------------------------------------------------------------ the pages
 
@@ -306,21 +408,24 @@ export class EditSession {
    *  frame is made, and its answer is not worked through in it). */
   async quickly(after?: Promise<unknown>): Promise<Preview | null | false> {
     if (!this.preview) return null;
-    let skipped = 0;
+    let skipped = 0, asked = this.history;
     const moves = this.moves;
     try {
-      const { version, ops, from } = this.target();
+      const { version, ops, from } = this.target(), of = this.history;
+      asked = of;
       skipped = from;
       const got = await this.desk.quick<Pick<Preview, "bars" | "said" | "select" | "flags" | "measures">>(version, ops).finally(() => after);
       const now = this.preview;
-      if (!got || !now || moves !== this.moves) return null;
-      const fresh = new Map(got.bars.map((b) => [b.id, b] as const));
+      if (!got || !now || moves !== this.moves || of !== this.history) return null;
+      const fresh = new Map(got.bars.filter((b) => !this.untold || !alike(this.known.get(b.id), b)).map((b) => [b.id, b] as const));
+      // (worked out ahead and right: nothing on the screen has to be gone through again)
+      if (this.untold && !fresh.size && alike([now.select, now.flags, now.measures, now.said], [got.select, got.flags, got.measures, got.said])) return now;
       this.known = new Map([...this.known, ...fresh]);
       this.preview = { ...now, ...got, bars: now.bars.map((b) => fresh.get(b.id) ?? b) };
       return this.preview;
     } catch (e) {
       const refused = this.refusedOp(e);
-      if (refused === null || moves !== this.moves) return null;
+      if (refused === null || moves !== this.moves || asked !== this.history) return null;
       this.setHistory(dropFrom(this.history, skipped + refused));
       this.note = (e as Error).message;
       return false;
@@ -337,6 +442,7 @@ export class EditSession {
   private whole(got: Preview): void {
     this.preview = got;
     this.unshown = new Set();
+    this.sure();
   }
 
   /** The line pressed drawn again and put into the page shown, before the

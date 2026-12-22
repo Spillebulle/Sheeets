@@ -44,7 +44,7 @@
   } from "../../lib/editor";
   import type { Autosave } from "../../lib/piece/autosave.svelte";
   import type { Drawing } from "../../lib/piece/drawing.svelte";
-  import type { EditSession, Where } from "../../lib/piece/editsession.svelte";
+  import type { Ahead, EditSession, Where } from "../../lib/piece/editsession.svelte";
   import { painted } from "../../lib/piece/editing.svelte";
   import { keepOut } from "../../lib/piece/pastlayer";
   import { stateKey } from "../../lib/piece/kept";
@@ -73,7 +73,7 @@
     /** The entry's live drawing: the page Edit opens on, and the pages turned to, are its. */
     drawing: Drawing;
     /** The desk's page (`PageStack.sheet()`), to foretell an edit on and bring a bar into sight. */
-    sheet: () => { foretell(ops: Op[]): () => void; show(measure: number): void } | null;
+    sheet: () => { foretell(ops: Op[], ahead?: Ahead[] | null): () => void; takeBack(ops?: Op[]): boolean; show(measure: number): void } | null;
     /** The page to open on when Edit is entered (`handover.deskPage`). */
     page: number;
     /** Where to open: the number of a doubt, or a bar and which instrument's, "b12.0". */
@@ -254,7 +254,12 @@
   // The press queue, the snapshots that let undo and redo show a state seen
   // before with no trip, the bars told before the page is drawn and the page
   // drawn behind them are the session's (`lib/piece/editsession.svelte.ts`).
-  const queue = (work: () => unknown): Promise<unknown> => session.queue(work);
+  //   A press that names notes by their number waits for the desk to have
+  // told the bars worked out here (`session.ahead`); one that names a place
+  // in time does not (`byPlace`), so that notes typed fast are each drawn in
+  // their own press's frame.
+  const queue = (work: () => unknown, byPlace = false): Promise<unknown> =>
+    session.queue(!byPlace ? async () => { if (session.unsettled) await session.settled(); return work(); } : work);
   const refresh = async (where: Where | null, changed = false): Promise<Preview | null> => session.refresh(where, changed);
   const quickly = async (after?: Promise<unknown>): Promise<Preview | null | false> => session.quickly(after);
   /** What a page is drawn from now: a version, and the edits on it. */
@@ -282,8 +287,9 @@
     if (!step.length) return false;
     timed("edit: asked");
     note = ""; session.note = "";
+    const ahead = session.foreseen(step);
     session.push(step);
-    const undone = sheet()?.foretell(step);
+    const undone = sheet()?.foretell(step, ahead);
     // What is drawn ahead is put on the screen before anything else is done:
     // the answer to a press coming back first, and worked through, held its
     // frame back to 100-150 ms with the processor slowed six times.  So the
@@ -294,8 +300,12 @@
     // The page is drawn by the other worker at the same time as the bars are
     // told; where the page has to come first it is asked for again, and is
     // then drawn already (`desk.Desk.drawn` keeps it).
-    if (desk.ready(target().version)) session.drawSoon(shown);
-    const quick = await quickly(shown);
+    const ready = desk.ready(target().version);
+    if (ready) session.drawSoon(shown);
+    // Worked out here: the editor goes on with it, and the desk's answer is
+    // checked against it behind.
+    const quick = ahead && ready ? session.ahead(ahead) : await quickly(shown);
+    if (ahead && ready) check(shown);
     timed(quick ? "edit: answered quickly" : "edit: no quick answer");
     const got = quick === false ? null : quick ?? await refresh(null, true);
     timed("edit: answer taken");
@@ -309,6 +319,14 @@
     await settle();
     return true;
   }
+  /** What was worked out here held against the desk's own answer, behind. */
+  function check(shown?: Promise<unknown>) { void session.told(shown).then((made) => { if (!made) void session.queue(putBack); }); }
+  /** A press drawn ahead that cannot be made after all: the page as the history has it. */
+  async function putBack() {
+    sheet()?.takeBack();
+    await refresh({ page: preview?.page ?? 1 }, true);
+    mend();
+  }
   async function settle() { await tick(); if (barAt) sheet()?.show(barAt.measure); }
 
   async function stepBack() {
@@ -316,7 +334,9 @@
     note = "";
     const at = barAt;
     timed("undo: asked");
-    await session.stepBack(at ? { focus: { part: at.p, measure: at.measure } } : null);
+    const off = desk.ready(target().version) && !!sheet()?.takeBack(history.done[history.done.length - 1]);
+    await session.stepBack(at ? { focus: { part: at.p, measure: at.measure } } : null, off);
+    if (off) check();
     mend();
   }
   async function stepAgain() {
@@ -570,7 +590,7 @@
       if (!there.length || palette.rest) return put(b, staff, at, palette.rest ? null : pitch);
       const same = there.find((e) => e.position === position);
       return same ? pick([same.id]) : act([{ op: "insert", ...beside(b), after: chordEnd(b, there[0].i), chord: true, ...pitch }]);
-    });
+    }, !there.length || palette.rest);
   }
 
   /** The other way to write, for a bar that was misread: the note goes in
@@ -649,7 +669,7 @@
     const chord = held.size > 0;
     held.add(m.a);
     sound(m.a, m.b, m.time);
-    queue(() => fromKey(m.a, chord));
+    queue(() => fromKey(m.a, chord), full && !chord);
   }
 
   function control(m: Message) {
@@ -657,7 +677,7 @@
     const name = midi.nameOf(m.port), profile = detect(name, midi.identities.get(m.port) ?? null), role = roleOf(m, profile, loadLearnt(name));
     if (hid?.m32KnobTwice(profile, m)) return;   // the M32's knobs came over USB already
     if (role === "length") palette = { ...palette, type: lengthAt(m.b), dots: 0 };
-    else if (role === "sustain" && m.b >= 64 && entry.pedalRest && write && full) queue(() => atCursor((b, staff, at) => put(b, staff, at, null)));
+    else if (role === "sustain" && m.b >= 64 && entry.pedalRest && write && full) queue(() => atCursor((b, staff, at) => put(b, staff, at, null)), true);
   }
 
   /** What a key writes at the writing place's staff, or why nothing. */
@@ -1005,7 +1025,7 @@
       }
       case "ask": ask(cmd.what); return;
     }
-    queue(() => carryOut(cmd));
+    queue(() => carryOut(cmd), cmd.do === "undo" || cmd.do === "redo" || (write && full && ((cmd.do === "letter" && !cmd.chord) || cmd.do === "length" || cmd.do === "dot")));
   }
 
   async function carryOut(cmd: Command): Promise<unknown> {
@@ -1165,7 +1185,7 @@
     if (full && write && cursor) {
       // The chosen length at the writing place, divided.
       return atCursor(async (b, staff, at) => {
-        if (await act([{ op: "write", ...beside(b), staff, layer: palette.layer, onset: str(at), type: palette.type, dots: palette.dots, rest: true }])) await divide(actual);
+        if (await act([{ op: "write", ...beside(b), staff, layer: palette.layer, onset: str(at), type: palette.type, dots: palette.dots, rest: true }])) { await session.settled(); await divide(actual); }
       });
     }
     if (!pickedIds.length) return;
