@@ -9,6 +9,7 @@ import { forgetPrefs, loadPrefs } from "../prefstore";
 import { Desk } from "../desk";
 import { keptOnce } from "../piece/kept";
 import { keepPages } from "./ahead";
+import { clearPictures } from "../piece/flatpic";
 import { keepAll, lookAgain, type Shape } from "./keep";
 import { Local, type Refusal } from "./local";
 import { calm, type Calm } from "./polite";
@@ -46,6 +47,7 @@ const marks = new Map<string, Kept>();          // drawn here and not sent, by p
 let pagesSize = 0;
 async function forgetPages(): Promise<void> {
   await keptOnce().then((store) => store.clear()).catch(() => {});
+  await clearPictures().catch(() => {});
   pagesSize = 0;
 }
 

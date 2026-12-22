@@ -18,8 +18,9 @@
 import { printAddress, type Desk } from "../desk";
 import { parseId, type Op, type Preview } from "../editor";
 import { off } from "../measure.svelte";
-import { whenQuiet } from "../quiet";
+import { between, whenQuiet } from "../quiet";
 import { pageKey, stateKey, type KeptStore } from "./kept";
+import { forgetSmall, forgetSmalls } from "./pictures";
 
 /** Page drawings held in memory at most, over every drawing (the plan's
  *  memory rule): a set list holds one drawing a piece, and the sixteen are
@@ -29,6 +30,21 @@ export const IN_MEMORY = 16;
 /** The drawings not closed, which share the sixteen. */
 const live = new Set<{ shown: Map<number, Preview> }>();
 let clock = 0;
+
+/** Pages put on the device by this screen: counted, so that what gets pages
+ *  ready (`nearby.ts`) looks again at those that were not there. */
+export const stock = $state({ n: 0 });
+/** The pages on their way from the server to the device, by name: asked for once, whoever wants them. */
+const coming = new Map<string, Promise<void>>();
+/** A saved version's page put on the device, unread. */
+export function bringPage(desk: Pick<Desk, "ahead">, kept: KeptStore, version: string, view: Record<string, string>, page: number): Promise<void> {
+  const key = pageKey(version, printAddress(view), page), had = coming.get(key);
+  if (had) return had;
+  if (kept.has(key)) return Promise.resolve();
+  const work = (async () => { await kept.putText(key, await desk.ahead(version, view, page)); stock.n += 1; })().finally(() => coming.delete(key));
+  coming.set(key, work);
+  return work;
+}
 
 /** What the drawing needs of `lib/desk.ts`'s `Desk`. */
 export type DeskLike = Pick<Desk, "open" | "ready" | "quick" | "post" | "saved"> & Partial<Pick<Desk, "versions" | "ahead" | "openSoon" | "line" | "warm" | "settles" | "settle" | "ruler">>;
@@ -159,6 +175,26 @@ export class Drawing {
     return this.ask(page, true);
   }
 
+  /** A page's name in the device's store, as it is drawn now. */
+  keyOf(page: number): string { return pageKey(this.state, this.print, page); }
+  onDevice(page: number): boolean { return this.kept.has(this.keyOf(page)); }
+
+  /** A page a turn may come to soon, got ready: held where it is on the
+   *  device, and put there first where it is not and the server has it
+   *  drawn (a saved version's).  Nothing is drawn for it here. */
+  async bring(page: number): Promise<void> {
+    if (this.over || page < 1 || (this.pages && page > this.pages) || off["no-kept"]) return;
+    if (this.fresh(page)) { this.touch(page); return; }
+    const { state, print, version } = this;
+    if (!this.onDevice(page)) {
+      if (state !== version || !this.fills || !this.desk.ahead || this.refused === `${state}|${print}`) return;
+      await bringPage(this.desk as Pick<Desk, "ahead">, this.kept, version, this.viewNow, page).catch((e) => this.notAhead(e, state, print));
+    }
+    if (!this.over && this.state === state && this.print === print && this.onDevice(page)) await this.ask(page, true, true).catch(() => {});
+  }
+  /** The server would not draw a page ahead: not asked again for this state (no connection: at a later turn). */
+  private notAhead(error: unknown, state: string, print: string): void { if ((error as { status?: number }).status) this.refused = `${state}|${print}`; }
+
   /** The pages a turn can reach, the one shown first: asked for in order,
    *  one at a time, and nothing else.  A newer set replaces what is still to ask. */
   keepReady(pages: number[]): void {
@@ -284,7 +320,7 @@ export class Drawing {
   }
 
   /** The code that draws changed: every ready page drawn again. */
-  redraw(): Promise<void> { return this.reload(this.version); }
+  redraw(): Promise<void> { forgetSmalls(); return this.reload(this.version); }
 
   /** Another print: nothing held is right any more; the ready pages asked again, kept ones first. */
   setView(view: Record<string, string>): void {
@@ -316,21 +352,21 @@ export class Drawing {
   }
 
   private async fill(): Promise<void> {
-    for (;;) {
-      await new Promise<void>((done) => {
-        const stop = whenQuiet(done, Math.min(500, this.fillQuiet), this.fillQuiet);
-        this.stopWaiting = () => { stop(); done(); };
-      });
+    const began = performance.now();
+    for (let first = true; ; first = false) {
+      // One after another once begun; a press stops it until nothing has been pressed for as long again.
+      const { still, stop } = between(this.fillQuiet, began, first ? Math.min(500, this.fillQuiet) : 0);
+      this.stopWaiting = stop;
+      await still;
       await this.pumping;
       await this.writes;
       const page = this.over ? null : this.unkept();
       if (page === null) return;
       const { version, state, print } = this;
-      let text: string;
-      try { text = await this.desk.ahead!(version, this.viewNow, page); }
-      catch (error) { if ((error as { status?: number }).status) this.refused = `${state}|${print}`; return; }     // (no connection: at a later turn)
-      if (this.over || this.state !== state || this.print !== print) continue;
-      await this.kept.putText(pageKey(state, print, page), text);
+      try { await bringPage(this.desk as Pick<Desk, "ahead">, this.kept, version, this.viewNow, page); }
+      catch (error) { this.notAhead(error, state, print); return; }
+      // (no room for it on the device: asked for again and again)
+      if (!this.kept.has(pageKey(state, print, page))) return;
     }
   }
 
@@ -394,6 +430,7 @@ export class Drawing {
     const current = () => this.state === state && this.print === print;
     const work = (async () => {
       if (fromKept && !off["no-kept"]) {
+        await coming.get(key)?.catch(() => {});
         const got = await this.kept.get(key).catch(() => null);
         // (a page kept unread is what the server answered: the last one, where there were fewer)
         if (got && (got.page ?? page) === page && !this.movedSince(page, got)) {
@@ -404,6 +441,7 @@ export class Drawing {
       const got = await this.desk.post<Preview>(version, "preview", { ops, view, page },
         off["server-draws"] ? { server: true } : later && ops.length ? { later } : undefined);
       if (current()) {
+        forgetSmall(pageKey(state, print, got.page ?? page));
         this.hold(got.page ?? page, got, false);
         const at = got.page ?? page;
         this.writes = this.writes.then(() => this.kept.put(pageKey(state, print, at), got)).then(
@@ -432,6 +470,7 @@ export class Drawing {
         if (!before || !after || before[0] !== after[0] || before[1] !== after[1]) {
           this.stale.add(p);
           this.stored.delete(p);
+          forgetSmall(this.keyOf(p));
           if (this.ready.includes(p)) again.push(p);
         }
       }

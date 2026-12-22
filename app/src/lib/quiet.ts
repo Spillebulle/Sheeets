@@ -56,6 +56,20 @@ export function pictureMaking(): () => void {
 /** How many pictures are being made (for the tests and the measuring tools). */
 export function picturesMaking(): number { return making; }
 
+/** How long nothing has been pressed, on any screen: endless before the first press. */
+export function sincePress(): number { listen(); return held() ? 0 : performance.now() - lastPress; }
+
+/** Before the next of several things done one after another since `began`: at
+ *  once, but after a press only when nothing has been pressed for `quiet` ms;
+ *  the first `after` ms from now.  `stop` ends the wait at once. */
+export function between(quiet: number, began: number, after = 0): { still: Promise<void>; stop: () => void } {
+  const since = sincePress(), left = since < performance.now() - began ? quiet - since : 0;
+  if (Math.max(after, left) <= 0) return { still: Promise.resolve(), stop() {} };
+  let stop = () => {};
+  const still = new Promise<void>((done) => { const off = whenQuiet(done, Math.max(after, left), quiet); stop = () => { off(); done(); }; });
+  return { still, stop };
+}
+
 /** Run `work` once, `after` ms from now at the soonest and only when no key,
  *  pointer or wheel has gone down for `quiet` ms and no picture of a page is
  *  being made; the function returned cancels it. */

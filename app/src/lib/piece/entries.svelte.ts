@@ -23,6 +23,8 @@ import type { Api } from "../api";
 import { desk, shell } from "../client.svelte";
 import { flat, type Op } from "../editor";
 import { Markings, markingsFor, marksSender } from "../markstore";
+import { printAddress } from "../desk";
+import { between } from "../quiet";
 import { shapeSeen } from "../offline/link.svelte";
 import type { PageIndex } from "../marks";
 import { deviceFirst, type First } from "../first";
@@ -35,8 +37,8 @@ import type { Setlist } from "../setlists";
 import type { Piece, Version } from "../types";
 import { loadBookmark } from "../viewer";
 import { readUnsent } from "./autosave.svelte";
-import { Drawing } from "./drawing.svelte";
-import { keptOnce, renewed } from "./kept";
+import { bringPage, Drawing, FILL_QUIET } from "./drawing.svelte";
+import { keptOnce, pageKey, renewed, type KeptStore } from "./kept";
 import { rowUntil } from "./rows";
 import { drawingToShare, drawingsOf, entriesOf } from "./shared";
 
@@ -265,9 +267,46 @@ export class Entries {
     this.playing = playing;
   }
 
+  /** A set list opened: what the device lacks of its pages fetched, the piece
+   *  played first, then the next and the one before, then the rest, before
+   *  the library's own filling (`ahead.ts`, which waits 30 s on a piece's
+   *  screen).  One page at a time, none begun within 3 s of a press. */
+  private async fillList(): Promise<void> {
+    if (!shell || this.older || !this.setlistId) return;
+    const kept = await keptOnce(), given = new Set<string>();
+    const began = performance.now();
+    for (let first = true; ; first = false) {
+      const { still, stop } = between(FILL_QUIET, began, first ? 500 : 0);
+      this.notFill = stop;
+      await still;
+      if (this.closed) return;
+      const next = this.lacking(kept, given);
+      if (!next) return;
+      const { version, print, page } = next;
+      try { await bringPage(desk, kept, version, viewOf(print), page); }
+      catch (error) { if (!(error as { status?: number }).status) return; }
+      given.add(`${version}|${print}|${page}`);
+    }
+  }
+  private notFill: () => void = () => {};
+  /** The next page of the set list the device has not: counted out from the piece played. */
+  private lacking(kept: KeptStore, given: Set<string>): { version: string; print: string; page: number } | null {
+    const at = Math.max(0, this.playing), order = [at, at + 1, at - 1, ...this.list.map((_, k) => k)];
+    for (const n of order) {
+      const e = this.list[n];
+      if (!e?.versionId || this.editsOf(e.pieceId)?.ops.length) continue;
+      const print = this.prof(e), pages = e.drawing?.pages || e.counted;
+      for (let page = 1; page <= pages; page++) {
+        if (!given.has(`${e.versionId}|${print}|${page}`) && !kept.has(pageKey(e.versionId, printAddress(viewOf(print)), page))) return { version: e.versionId, print, page };
+      }
+    }
+    return null;
+  }
+
   /** The screen has gone: every drawing lets its pages go. */
   close(): void {
     this.closed = true;
+    this.notFill();
     for (const d of drawingsOf(this.list)) d.close();
   }
 
@@ -409,7 +448,7 @@ export class Entries {
       const pages = e ? (e.surface === "score" ? e.drawing?.pages || e.counted : e.scanPages) : 0;
       if (!this.setlistId && e?.problem && !pages) this.fatal = e.problem;
     } catch (e) { this.fatal = (e as Error).message; }
-    finally { this.loading = false; this.isOpen(); }
+    finally { this.loading = false; this.isOpen(); void this.fillList().catch(() => {}); }
     return shown;
   }
 

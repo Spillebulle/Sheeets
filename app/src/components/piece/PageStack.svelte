@@ -74,7 +74,12 @@
   import { off } from "../../lib/measure.svelte";
   import { density } from "../../lib/density.svelte";
   import { pictureCoarse } from "../../lib/pages";
-  import { aspectOf, readyPages, spots, type Arrangement, type Ready, type Spot } from "../../lib/piece/stack";
+  import { aheadPages, aspectOf, readyPages, spots, type Arrangement, type Ready, type Spot } from "../../lib/piece/stack";
+  import { Nearby, type Near } from "../../lib/piece/nearby";
+  import { stock } from "../../lib/piece/drawing.svelte";
+  import { flatPicture, pictureReady } from "../../lib/piece/flatpic";
+  import { dropPicture, keepBitmap, keepSmall, keptPicture, putSmall, smallOf, smallPicture } from "../../lib/piece/pictures";
+  import { sincePress } from "../../lib/quiet";
   import { pinches, swipeTurns } from "../../lib/touch";
   import { wheelZooms } from "../../lib/pc";
   import type { Leaf, Zoom } from "../../lib/viewer";
@@ -82,7 +87,7 @@
   import Page from "./Page.svelte";
 
   let { drawing, arrangement, leaves, list, screen, half, fold, zoom, deskZoom = $bindable(1), checkZoom = $bindable(1), checkWidth = $bindable(0),
-    perPage, onturn, desk: deskPage = null, inset = null, check = false }: {
+    perPage, drawingAt = null, onturn, desk: deskPage = null, inset = null, check = false }: {
     /** The drawing of the entry shown; none for a piece not read yet (its pages are the original's). */
     drawing: Drawing | null; arrangement: Arrangement; leaves: Leaf[]; list: number[][]; screen: number; half: boolean;
     /** How far down the stage a half turn cuts, in px; null while no page is half turned. */
@@ -98,6 +103,8 @@
      *  is fitted to the same width (the owner, 2026-12-08). */
     checkWidth?: number;
     perPage: (leaf: number) => PageExtras;
+    /** The drawing any leaf is a page of, however far: none for a card, the original or a piece with no drawing yet. */
+    drawingAt?: ((leaf: number) => Drawing | null) | null;
     /** A finger swept sideways over the desk's page where it cannot move sideways. */
     onturn?: (by: 1 | -1) => void;
     /** The desk's page, in the document in both arrangements (see above). */
@@ -335,6 +342,41 @@
       asking = new Set(asked.keys());
     });
   });
+
+  // The pages past those: got ready the way the pages are being turned, once
+  // the turn's own frame is shown (`nearby.ts`).  Looked at again when a turn,
+  // the screen, the drawings or what is on the device change.
+  const nearby = new Nearby({
+    has: (svg, w, h) => !!keptPicture(svg, w, h), make: flatPicture, hold: keepBitmap, drop: dropPicture, ready: pictureReady,
+    isReady: smallOf, holdSmall: keepSmall, still: sincePress, wait: (ms) => new Promise((done) => setTimeout(done, ms)),
+  });
+  $effect(() => () => nearby.stop());
+  let way: 1 | -1 = 1, lastScreen = -1;
+  const farDrawings = $derived(drawingAt ? [...new Set(leaves.map((l, i) => (l.kind === "page" ? drawingAt(i) : null)))].map((d) => (d ? `${idOf(d)}/${d.state}/${d.printed}` : "")).join() : "");
+  const seenWide = $derived(placed.find((p) => p.visible)?.width ?? 0);
+  $effect(() => {
+    void readyKey; void farDrawings; void seenWide; void stock.n;
+    const s = screen, d = density.now, room = standW;
+    if (!drawingAt || desk || !room || off["no-neighbours"] || off["laid-out"]) return;
+    if (lastScreen >= 0 && s !== lastScreen) way = s > lastScreen ? 1 : -1;
+    lastScreen = s;
+    const t = setTimeout(() => untrack(() => {
+      const size = extras.values().next().value?.size;
+      if (!size) return;
+      // (those a turn reaches first, so that no page further on is drawn before them)
+      const plan = aheadPages(list, leaves, s, way), on = new Map<number, number>();
+      for (const one of list) for (const leaf of one) if (!on.has(leaf)) on.set(leaf, one.length);
+      const near = (leaf: number): Near[] => {
+        const l = leaves[leaf], drawing = drawingAt(leaf);
+        return l?.kind === "page" && drawing ? [{ drawing, page: l.page, width: (aspect) => { const { width, height } = size(aspect, on.get(leaf) ?? 1); return pictureCoarse(width, height, d) ? 0 : width; } }] : [];
+      };
+      void nearby.look({ near: [...ready.map((r) => ({ leaf: r.leaf, picture: true })), ...plan.near].flatMap(({ leaf, picture }) => near(leaf).map((of) => ({ of, picture }))), far: plan.far.flatMap(near), density: d });
+    }), 30);
+    return () => clearTimeout(t);
+  });
+  /** A page small, until its own picture is here. */
+  const smallAt = (r: Ready): ImageBitmap | null => { const d = r.kind === "page" ? untrack(() => drawingOf(r.leaf)) : null; return d ? smallPicture(untrack(() => d.keyOf(r.page!))) : null; };
+  const small = (canvas: HTMLCanvasElement, bitmap: ImageBitmap) => { putSmall(canvas, bitmap); return { update: (now: ImageBitmap) => putSmall(canvas, now) }; };
 
   // A turn's frame only changes which page is seen.  The page a turn brings
   // into reach is built, and the page it leaves behind taken out, after the
@@ -668,10 +710,11 @@
             {@const preview = g.preview}
             {#if preview && (at.visible || g.leaving || built.has(r.leaf))}
               <Page bind:this={pages[r.leaf]} {preview} width={at.width} {paper} presentation={off["laid-out"] || sharpAt(r.leaf) || coarse(at) ? "dom" : "picture"}
-                {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} waiting={!at.visible} />
+                {edit} {marks} {tones} {doubts} {heard} onpresented={toldOf(r.leaf)} {ontapbar} waiting={!at.visible} small={smallAt(r)} />
             {:else}
-              <!-- (says which page was turned to while its music is not here: never a bare white page) -->
-              <div class="paper waiting {paper}" data-page={r.page} style:width={`${at.width}px`} style:height={`${at.height}px`}>{#if at.visible}<span class="which">Page {r.page}</span>{/if}</div>
+              {@const tiny = at.visible ? smallAt(r) : null}
+              <!-- (the page small while its music is not here, or which page it is: never a bare white page) -->
+              <div class="paper waiting {paper}" data-page={r.page} style:width={`${at.width}px`} style:height={`${at.height}px`}>{#if tiny}<canvas class="small" use:small={tiny}></canvas>{:else if at.visible}<span class="which">Page {r.page}</span>{/if}</div>
             {/if}
           {/if}
         </div>
@@ -758,6 +801,9 @@
   .stage.check.held:not(.desk) { overscroll-behavior: contain; }
   .stage.check :global(.marks) { display: none; }
   .paper.waiting { background: #FFFFFF; box-shadow: 0 1px 8px rgba(0, 0, 0, .35); }
+  .small { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .paper.warm > .small { mix-blend-mode: multiply; }
+  .paper.night > .small { filter: invert(1) hue-rotate(180deg); mix-blend-mode: screen; }
   .which { position: absolute; inset: 0; display: grid; place-items: center; font: 600 var(--text-page) var(--font-ui); color: #7A7A7A; }
   .paper.waiting.warm { background: #F4ECD8; }
   .paper.waiting.night { background: #0E0F12; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08); }

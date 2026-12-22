@@ -186,3 +186,20 @@ describe("a piece this device has a copy of", () => {
     d.end();
   });
 });
+
+describe("a set list's pages the device lacks", () => {
+  it("are fetched the piece played first, then the next, the one before and the rest; none it has, and none of a piece with edits not sent", async () => {
+    const { memoryStore, pageKey } = await import("./kept");
+    const { printAddress } = await import("../desk");
+    const { viewOf } = await import("../prefs");
+    const entries = new Entries(api, { setlistId: "s1" }), kept = memoryStore(), given = new Set<string>();
+    entries.list = ["a", "b", "c", "d", "e"].map((p, n) => ({ ...entry(n, p, `v-${p}`), counted: 2 }));
+    entries.editsOf = (p) => (p === "e" ? { on: "v-e", ops: [{ op: "move", part: "P1", measure: 0 }] } : null);
+    Object.assign(entries, { playing: 1 });
+    await kept.putText(pageKey("v-c", printAddress(viewOf(entries.prof(entries.list[2]))), 1), "{}");
+    const lacking = () => (entries as unknown as { lacking(k: typeof kept, g: typeof given): { version: string; print: string; page: number } | null }).lacking(kept, given);
+    const order: string[] = [];
+    for (let next = lacking(); next; next = lacking()) { order.push(`${next.version}/${next.page}`); given.add(`${next.version}|${next.print}|${next.page}`); }
+    expect(order).toEqual(["v-b/1", "v-b/2", "v-c/2", "v-a/1", "v-a/2", "v-d/1", "v-d/2"]);
+  });
+});

@@ -87,6 +87,12 @@ export function canvasSize(width: number, height: number, density: number, ceili
   return { width: Math.max(1, Math.round(width * k)), height: Math.max(1, Math.round(height * k)) };
 }
 
+/** The device pixels of a page's picture at a width on the screen: what `Page.svelte` paints and `nearby.ts` gets ready. */
+export function pictureSize(width: number, aspect: number, density: number): { width: number; height: number } {
+  const w = Math.max(0, Math.floor(width));
+  return canvasSize(w, Math.round(w * aspect), density);
+}
+
 /** A page this size would be coarser as a picture than the screen shows it:
  *  `canvasSize`'s ceiling holds it under the screen's density, and the
  *  browser stretches it, soft.  A page fit to the width of a large or

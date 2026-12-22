@@ -394,12 +394,47 @@ describe("the open piece's other pages kept before a turn can reach them", () =>
   });
   it("stops when the piece is left, and does not go on asking a server that refuses", async () => {
     const one = filling(memoryStore());
-    one.d.keepReady([1]); await settle(); one.d.close();
+    one.d.keepReady([1]); await new Promise((r) => setTimeout(r, 0)); one.d.close();
+    const then = one.ahead.length;
     await new Promise((r) => setTimeout(r, 60));
-    expect(one.ahead.length).toBeLessThanOrEqual(1);
+    expect(one.ahead.length).toBeLessThanOrEqual(then + 1);
     const two = filling(memoryStore(), { version: "v2", fails: 500 });
     two.d.keepReady([1]); await until(() => two.ahead.length > 0);
     two.d.keepReady([1, 2]); await new Promise((r) => setTimeout(r, 60));
     expect(two.ahead).toHaveLength(1);
+  });
+});
+
+describe("pages brought ahead of a turn", () => {
+  const withServer = (kept: KeptStore, wait = 0) => {
+    const ahead: number[] = [];
+    const server = { ...desk, post: desk.post, ahead: async (_v: string, _view: unknown, page: number) => { ahead.push(page); if (wait) await new Promise((r) => setTimeout(r, wait)); return JSON.stringify(pageOf(page)); } };
+    const d = new Drawing({ desk: server as unknown as DeskLike, kept, version: "v1", unsent: () => unsent, view: {}, fills: true, fillQuiet: 60_000 });
+    made.push(d);
+    return { d, ahead };
+  };
+  it("comes from the device where it is there, with nobody asked", async () => {
+    const kept = memoryStore(), { d, ahead } = withServer(kept);
+    await kept.put(d.keyOf(9), pageOf(9));
+    await d.bring(9);
+    expect([d.isFresh(9), ahead, desk.posts]).toEqual([true, [], []]);
+  });
+  it("is fetched once where it is not, and a turn to it meanwhile waits for that one", async () => {
+    const { d, ahead } = withServer(memoryStore(), 20);
+    const brought = d.bring(9);
+    d.keepReady([9]);
+    await brought; await settled();
+    expect([d.isFresh(9), ahead, desk.posts]).toEqual([true, [9], []]);
+  });
+  it("with edits not sent is not asked of the server, which has not the edits", async () => {
+    unsent = [{ op: "move", part: "P1", measure: 1, notes: [0], steps: 1 }];
+    const { d, ahead } = withServer(memoryStore());
+    await d.bring(9);
+    expect([d.isFresh(9), ahead, desk.posts]).toEqual([false, [], []]);
+  });
+  it("a page the piece has not is not asked for", async () => {
+    const { d, ahead } = withServer(memoryStore());
+    await d.want(1); await d.bring(31);
+    expect(ahead).toEqual([]);
   });
 });

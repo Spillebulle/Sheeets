@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CRASHED, DEATHS, DRAWING, flatPicture, resetPictures, SILENCE_MS } from "./flatpic";
+import { CRASHED, DEATHS, DRAWING, clearPictures, flatPicture, pictureReady, resetPictures, SILENCE_MS } from "./flatpic";
 
 // A worker that answers only when the test says so.
 class FakeWorker {
@@ -72,7 +72,7 @@ describe("a page's picture asked of the worker", () => {
   it("starts the clock again with each answer, so a long queue is not cut off", async () => {
     vi.useFakeTimers();
     const one = flatPicture("<svg/>", 10, 10)!;
-    const two = flatPicture("<svg/>", 10, 10)!;
+    const two = flatPicture("<svg/>", 20, 20)!;
     const w = FakeWorker.last;
     vi.advanceTimersByTime(SILENCE_MS - 100);
     w.answer({ id: w.asked[0].id, bitmap: {}, ms: 1 });
@@ -89,7 +89,7 @@ describe("a tab that died while the worker drew", () => {
   // Edge 160 killed the whole tab for a font in the worker (NOTES.md, "A tab killed by a font
   // in the worker"): no answer, error or timer saw it, and every opening of the piece died again.
   it("leaves a mark while pages are out with the worker, taken away when the last comes back", () => {
-    const one = flatPicture("<svg/>", 10, 10)!, two = flatPicture("<svg/>", 10, 10)!;
+    const one = flatPicture("<svg/>", 10, 10)!, two = flatPicture("<svg/>", 20, 20)!;
     void one; void two;
     const w = FakeWorker.last;
     expect(stored.has(DRAWING)).toBe(true);
@@ -171,5 +171,31 @@ describe("a tab that died while the worker drew", () => {
     vi.advanceTimersByTime(SILENCE_MS + 1);
     await expect(one).resolves.toBeNull();
     expect(stored.has(DRAWING)).toBe(false);
+  });
+});
+
+describe("pages got ready ahead", () => {
+  it("a page turned to while its picture is being made is not drawn twice", async () => {
+    const one = flatPicture("<svg/>", 10, 10)!, two = flatPicture("<svg/>", 10, 10)!, other = flatPicture("<svg/>", 20, 20)!;
+    const w = FakeWorker.last, bitmap = {};
+    expect(w.asked).toHaveLength(2);
+    w.answer({ id: w.asked[0].id, bitmap });
+    expect([await one, await two]).toEqual([bitmap, bitmap]);
+    w.answer({ id: w.asked[1].id, bitmap: { big: 1 } });
+    expect(await other).toEqual({ big: 1 });
+    void flatPicture("<svg/>", 10, 10);
+    expect(w.asked).toHaveLength(3);
+  });
+  it("are named, not sent, and come back small, or with their own shape", async () => {
+    const got = pictureReady("v|a|3", 10, 14, 1.4)!, w = FakeWorker.last;
+    expect(w.asked[0]).toMatchObject({ keep: { key: "v|a|3", width: 10, height: 14, aspect: 1.4 } });
+    w.answer({ id: w.asked[0].id, kept: false, aspect: 1.6 });
+    expect(await got).toEqual({ kept: false, small: null, aspect: 1.6, refused: false });
+  });
+  it("signing out waits for the worker to have let every picture go", async () => {
+    const all = clearPictures(), w = FakeWorker.last;
+    expect(w.asked[0]).toMatchObject({ let: "all" });
+    w.answer({ id: w.asked[0].id });
+    await all;
   });
 });

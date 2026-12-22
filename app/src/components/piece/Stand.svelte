@@ -39,13 +39,14 @@
   } from "../../lib/viewer";
   import type { Entries, Entry } from "../../lib/piece/entries.svelte";
   import type { PlayPlace } from "../../lib/piece/handover";
-  import { aspectOf, readyPages } from "../../lib/piece/stack";
+  import { aheadPages, aspectOf, readyPages } from "../../lib/piece/stack";
   import { pagesIn, pagesKnown, surfaceIn } from "../../lib/piece/surface";
   import { firstStoredOn, Places } from "../../lib/piece/places.svelte";
   import { pickBox, spanInHand, stampInHand } from "../../lib/piece/inhand";
   import { keepOut } from "../../lib/piece/pastlayer";
   import { feels, type Felt } from "../../lib/piece/felt";
   import Listen from "../edit/Listen.svelte";
+  import type { Drawing } from "../../lib/piece/drawing.svelte";
   import type PageStack from "./PageStack.svelte";
   import type { PageExtras } from "./PageStack.svelte";
   import type { PageMarks, PageTones } from "./Page.svelte";
@@ -313,6 +314,11 @@
     return out;
   }
 
+  /** The drawing a leaf is a page of, for the pages got ready far ahead. */
+  export function drawingAt(i: number): Drawing | null {
+    const l = all[i], e = l?.kind === "page" ? pieces[l.entry] : null;
+    return e && surfaceOf(e) !== "scan" ? e.drawing : null;
+  }
   /** What PageStack is given: the leaves and where the stand is. */
   export function layout() {
     if (check) return { leaves: all, list, screen, half: false, fold: null, zoom: WHOLE, drawing: entry?.drawing ?? null };
@@ -653,7 +659,10 @@
   $effect(() => { entries.onprefs = (take) => { void remap(take); }; return () => { entries.onprefs = null; }; });
   let gone = false; $effect(() => () => { gone = true; });     // gone: what is answered late is nobody's
   // A piece of a set list is drawn once a turn can reach it (`Entries.reach`), not at open.
-  $effect(() => { void pieces; const near = readyPages(list, all, screen, half).flatMap((r) => (r.kind === "page" ? [r.entry] : []));
+  // (and the pages got ready far ahead of a turn: the piece after, the one before, and further where they are short)
+  const reaching = $derived([...new Set([...readyPages(list, all, screen, half).map((r) => r.entry),
+    ...aheadPages(list, all, screen, 1).far.map((l) => all[l].entry)])].join());
+  $effect(() => { void pieces; const near = reaching.split(",").map(Number);
     if (!entries.loading) untrack(() => entries.reach(leaf?.entry ?? 0, near)); });
   // Turned round, or a window made another size: the pages are laid out again
   // once it has settled, and never while something is written on them.
