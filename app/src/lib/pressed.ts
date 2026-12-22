@@ -31,6 +31,10 @@ const writes = (target: EventTarget | null) => target instanceof Element && targ
 
 /** A tap shorter than this is shown as long as this. */
 export const SHOWN = 120;
+/** And it goes this long after the lift at the soonest: taken away at once, it
+ *  was painted in the frame that shows what the press did, 2 ms of the 4 that
+ *  frame has (the owner's tablet at 45 Hz, 2026-12-22). */
+export const AFTER_LIFT = 50;
 
 export function showPresses(on: Document | HTMLElement = document): () => void {
   let held: Element | null = null, at = 0;
@@ -48,7 +52,7 @@ export function showPresses(on: Document | HTMLElement = document): () => void {
     const el = held;
     held = null;
     if (!el) return;
-    off.set(el, setTimeout(() => { off.delete(el); el.classList.remove("pressed"); }, Math.max(0, SHOWN - (performance.now() - at))));
+    off.set(el, setTimeout(() => { off.delete(el); el.classList.remove("pressed"); }, Math.max(AFTER_LIFT, SHOWN - (performance.now() - at))));
   };
   /** The browser took the finger to scroll with: it was no press. */
   const cancel = () => { held?.classList.remove("pressed"); held = null; };
