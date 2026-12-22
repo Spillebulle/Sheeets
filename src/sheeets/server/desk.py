@@ -368,7 +368,7 @@ def _repeated(tree: ET.ElementTree, first: int, end: int) -> bool:
 
 def _loose_tie(tree: ET.ElementTree, first: int, end: int) -> bool:
     """Whether a tie begun in these bars is not taken up by the next note of
-    its pitch: the engraver then ties it to a note far on, or to none, by
+    its pitch, sharp or flat as it is (one end made flat, 2026-12-22): the engraver then ties it to a note far on, or to none, by
     what else is on the page."""
     for part in tree.getroot().findall("part"):
         bars, begun = part.findall("measure"), {}
@@ -376,12 +376,13 @@ def _loose_tie(tree: ET.ElementTree, first: int, end: int) -> bool:
             for note in bars[m].findall("note"):
                 kinds = {t.get("type") for t in note.findall("tie")} | {t.get("type") for t in note.iter("tied")}
                 pitch = tuple(node.text for name in ("pitch", "unpitched") for node in note.findall(f"{name}/*") if node.tag != "alter")
-                if pitch in begun and "stop" not in kinds:
+                alter = float(note.findtext("pitch/alter") or 0)
+                if pitch in begun and ("stop" not in kinds or begun[pitch][1] != alter):
                     return True
                 begun.pop(pitch, None)
                 if "start" in kinds and m < end:
-                    begun[pitch] = m
-        if any(m < end - 1 for m in begun.values()):
+                    begun[pitch] = m, alter
+        if any(m < end - 1 for m, _alter in begun.values()):
             return True
     return False
 

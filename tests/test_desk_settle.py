@@ -5,6 +5,7 @@ line for line and unit for unit; where it cannot be certain it says so."""
 import json
 import random
 import re
+from xml.etree import ElementTree as ET
 
 import pytest
 
@@ -133,3 +134,15 @@ def test_a_page_settled_is_the_page_drawn_whole(instruments, view, seed, least):
     count = walk(shelf, seed, 60)
     print(count)
     assert count["settled"] >= least
+
+
+@pytest.mark.parametrize("alter, loose", [("", False), ("<alter>-1</alter>", True)])
+def test_a_tie_to_a_note_made_flat_is_a_loose_one(alter, loose):
+    """The engraver passes that note by and ties to one far on, or to the end of
+    the line, by what else is on the page: a line drawn alone had no tie where
+    the page had one across it (found by a walk on a real part, 2026-12-22)."""
+    note = "<note><pitch><step>C</step>{}<octave>5</octave></pitch><duration>4</duration><tie type='{}'/></note>"
+    tree = ET.ElementTree(ET.fromstring(
+        "<score-partwise><part id='P1'>" + "".join(f"<measure>{bar}</measure>" for bar in (
+            note.format("", "start"), note.format(alter, "stop"), "", "")) + "</part></score-partwise>"))
+    assert desk._loose_tie(tree, 0, 4) is loose
