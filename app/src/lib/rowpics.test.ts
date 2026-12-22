@@ -93,4 +93,24 @@ describe("the pictures of the library's rows", () => {
     pictures.stop();
     expect(host.children).toHaveLength(0);
   });
+  it("the library back from a piece has its pictures at once, but none that says what a row says no more", async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation((() => pen()) as never);
+    Range.prototype.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 }) as DOMRect;
+    const ids = Array.from({ length: 30 }, (_, k) => `b${k}`), html = ids.map((id) => row(id)).join("");
+    let faces = ids.map((id) => face({ id }));
+    const seen = async (whole: number) => {
+      const { list, host } = library(html), pictures = new RowPictures(list, host, () => faces);
+      pictures.begin();
+      expect(host.querySelectorAll("canvas")).toHaveLength(whole);
+      expect(pictures.ready).toBe(whole === 3);
+      await vi.waitFor(() => { expect(host.dataset.whole).toBe(""); expect(host.querySelectorAll("canvas")).toHaveLength(3); }, 3000);
+      await new Promise((ok) => setTimeout(ok, 100));
+      pictures.stop();
+    };
+    await seen(0);
+    await seen(3);
+    faces = faces.map((f) => (f.id === "b29" ? { ...f, title: "Another" } : f));
+    await seen(2);
+    await seen(3);
+  });
 });

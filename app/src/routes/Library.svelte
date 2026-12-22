@@ -532,12 +532,12 @@
                 onkeydown={(e) => { if (e.key === "Enter") rename(piece); if (e.key === "Escape") renaming = null; }}
                 onblur={() => rename(piece)} />
             {:else}
-              <div class="title">{piece.title}{#if piece.subtitle}<span class="sub"> · {piece.subtitle}</span>{/if}</div>
+              <div class="title">{piece.title}{#if piece.subtitle}<span class="sub">{" · "}{piece.subtitle}</span>{/if}</div>
             {/if}
             <!-- (there where a piece has none too: every row is as tall as any other) -->
             <div class="who">{byline(piece)}</div>
             <div class="meta">
-              <span title={full(piece.created)}>{relative(piece.created)}</span>{#if source(piece)} · {source(piece)}{/if}
+              <span title={full(piece.created)}>{relative(piece.created)}</span>{#if source(piece)}{" · "}{source(piece)}{/if}
               {#if tag}<span class={["badge", tag.kind]} title={tag.title}>{tag.text}</span>{/if}
               {#if offeredTitle(piece)}<span class="badge" title={`The original prints “${offeredTitle(piece)}”. Unfold the row to take it or leave it.`}>{OTHER_TITLE}</span>{/if}
             </div>

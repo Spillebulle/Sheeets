@@ -137,6 +137,10 @@ export function drawRow(g: CanvasRenderingContext2D, face: Face, look: Look, y: 
 /** Some rows one under the other: what each says, and where they lie. */
 type Picture = { rows: string[]; look: string; canvas: HTMLCanvasElement; top: number };
 
+/** The pictures of the library left last, and what they were drawn for: put back as it is there again.  Drawn anew, a
+ *  flick just after coming back from a piece went over nothing: 51 of 134 frames, 12 rows at worst (2026-12-22). */
+let kept: { pictures: Map<number, Picture>; as: string } | null = null;
+
 /** The pictures under one list, in `host`: a box that lies exactly under it. */
 export class RowPictures {
   private pictures = new Map<number, Picture>();
@@ -157,6 +161,7 @@ export class RowPictures {
     this.far = this.host.closest("main");
     this.far?.addEventListener("scrollend", this.moved);
     this.far?.addEventListener("scroll", this.moving, { passive: true });
+    this.again();
     // (after the rows themselves are on the screen)
     this.busy = true;
     requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => { if (!this.over) void this.draw(-Infinity); }, 0)));
@@ -191,7 +196,34 @@ export class RowPictures {
     this.wait?.();
     this.wait = null;
     this.run?.stop();
+    // (what would lie otherwise next time is not put back: `again`)
+    if (this.pictures.size && this.host.dataset.whole !== undefined) { this.forget(); for (const p of this.pictures.values()) p.canvas.remove(); kept = { pictures: this.pictures, as: this.as }; this.pictures = new Map(); }
     this.clear();
+  }
+
+  private forget(): void { for (const p of kept?.pictures.values() ?? []) gone(p); kept = null; }
+
+  /** What the places and colours of the pictures hang on, asked before any row is learned from. */
+  private as = "";
+  private asNow(): string {
+    const s = getComputedStyle(this.list), open = this.list.querySelector<HTMLElement>(":scope > .open");
+    return [this.list.clientWidth, devicePixelRatio, s.backgroundColor, s.color, open?.dataset.piece ?? ""].join(" ");
+  }
+
+  /** The pictures kept from before, where the rows say the same: those that do not are drawn with the rest. */
+  private again(): void {
+    const was = kept;
+    if (!was || innerWidth <= NARROW || was.as !== this.asNow()) { this.forget(); return; }
+    kept = null;
+    const says = this.faces().map((f) => JSON.stringify(f)), round = getComputedStyle(this.host).borderTopLeftRadius;
+    let all = says.length > 0;
+    for (const [k, p] of was.pictures) {
+      if (!p.rows.every((one, i) => one === says[k + i])) { gone(p); all = false; continue; }
+      place(p, k === 0, k + p.rows.length >= says.length, round);
+      this.host.append(p.canvas);
+      this.pictures.set(k, p);
+    }
+    if (all) { this.host.dataset.whole = ""; this.ready = true; }
   }
 
   private clear(): void { for (const p of this.pictures.values()) gone(p); this.pictures.clear(); delete this.host.dataset.whole; }
@@ -205,7 +237,7 @@ export class RowPictures {
       const look = await learn(this.list, faces.flatMap((f) => f.acts)).catch(() => null);
       if (look && !this.over) {
         this.run = inSlices(this.steps(faces, look), { quiet, budget: quiet < 0 ? 12 : 6 });
-        if (await this.run.done) this.host.dataset.whole = "";
+        if (await this.run.done) { this.host.dataset.whole = ""; this.as = this.asNow(); }
         this.run = null;
       }
     }
