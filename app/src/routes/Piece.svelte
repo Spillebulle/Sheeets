@@ -243,14 +243,17 @@
     return k < 0 ? stored : k;
   }
   // The desk's page follows Play's, so that entering Edit only shows it.
-  // Making it ready lays a whole Verovio page out in the document, the cost
-  // Play turns pictures to avoid, so it is done only once Play has stood
-  // still (STILL_MS with no turn or zoom), when the browser is idle, and
-  // never with a finger or the mouse down: not 400 ms after every turn, where
-  // it fell on the next one (review, Task 12 fix round 1; figures in NOTES.md).
-  // Edit entered sooner than that draws its page in the change instead.  On
-  // the original, it is the page of the bar last seen.
+  // In Play it is made ready once the bar is shown, which is where Edit is
+  // pressed: until 2026-12-22 it followed every turn a second after it, a
+  // whole page of music put into the document each time, two thirds of what a
+  // turn cost, for an Edit hardly ever entered from there.  In Check it waits
+  // for a quiet moment (STILL_MS, no finger down).  Edit entered sooner than
+  // that draws its page in the change instead.  On the original, it is the
+  // page of the bar last seen.
   const STILL_MS = 1000;
+  /** After the bar's own frames. */
+  const BAR_SEEN_MS = 80;
+  const barUp = $derived(mode === "play" && !!stand?.topBar().shown);
   let down = 0;
   $effect(() => {
     const press = () => { down++; }, lift = () => { down = Math.max(0, down - 1); };
@@ -267,7 +270,7 @@
   $effect(() => {
     const p = place, d = entry?.drawing;
     // (a set list's card: nothing to edit there; the piece before it stays ready)
-    if (!p || !d || p.card || ((mode === "edit" || editingInCheck) && session)) return;
+    if (!p || !d || p.card || ((mode === "edit" || editingInCheck) && session) || (mode === "play" && !barUp)) return;
     void d.starts; void d.pages;
     let cancel = () => {};
     const ready = () => untrack(() => {
@@ -281,8 +284,9 @@
     // (on a timer once quiet, not in an idle callback, which the tablet's
     // WebView runs almost only on its timeout; and after the stand's own
     // pictures: `whenQuiet`.  The page itself goes in in slices: `Page.build`.)
-    const after = (ms: number) => { cancel = whenQuiet(() => { if (down) after(250); else ready(); }, ms, AFTER_PRESS); };
-    after(STILL_MS);
+    const quiet = barUp ? BAR_SEEN_MS : AFTER_PRESS;
+    const after = (ms: number) => { cancel = whenQuiet(() => { if (down) after(barUp ? 30 : 250); else ready(); }, ms, quiet); };
+    after(barUp ? BAR_SEEN_MS : STILL_MS);
     return () => cancel();
   });
   // Edit's session, and Edit itself mounted, resting: at once when Edit is
@@ -394,7 +398,8 @@
   $effect(() => {
     const now = mode, bar = stand?.topBar();
     void surface; void layoutEl; void side; void checking; void modes;
-    if (older || editingInCheck || !bar || !place) return;
+    // (Play's bar not shown: nothing to press a mode on, and it would be made again after every turn)
+    if (older || editingInCheck || !bar || !place || (now === "play" && !bar.shown)) return;
     const off = whenQuiet(() => untrack(() => {
       const root = document.querySelector(".piece"), edit = root?.querySelector(".editor"), check = root?.querySelector("[data-check]");
       const top = bar.shown ? [bar.el] : [], of = { play: top, edit: [edit], check: [check] };
@@ -403,7 +408,7 @@
       const come: Partial<Record<Mode, (Element | null | undefined)[]>> = {};
       for (const m of modes) if (m !== now) come[m] = of[m];
       ahead.ready(bars[now], come);
-    }), 400, 300);
+    }), now === "play" ? 150 : 400, now === "play" ? 100 : 300);
     return () => { off(); if (!owed) ahead.forget(); };
   });
   function onback() {
@@ -457,7 +462,7 @@
   const desk = $derived(edited?.drawing && stand && (editedAt >= 0 || editNow) ? {
     page: editNow && session?.preview ? session.preview.page : deskAt, drawing: edited.drawing,
     preview: editNow ? session?.preview ?? null : null,
-    extras: { ...stand.deskSize(), edit: editNow && surface ? surface.editing() : null },
+    extras: { ...stand.deskSize(), soon: barUp, edit: editNow && surface ? surface.editing() : null },
   } : null);
   const line = $derived(autosave?.line ?? "Saved");
   /** Where the pages stand: under Edit's bar and over its tools; in Check, in the room it leaves the music. */

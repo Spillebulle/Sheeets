@@ -29,10 +29,14 @@ export const QUIET = 5_000;
 export const QUIET_ON_PIECE = 30_000;
 /** How often the signals are looked at while it waits. */
 export const POLL = 1_000;
+/** And while the app is not in view: nothing of it can be missed there, and
+ *  a look a second kept a tablet put away awake. */
+export const POLL_HIDDEN = 15_000;
 
 /** How long to wait before the next request: 0 is now. */
 export function waitFor(c: Calm): number {
-  if (c.hidden() || c.asking() > 0) return POLL;
+  if (c.hidden()) return POLL_HIDDEN;
+  if (c.asking() > 0) return POLL;
   const quiet = c.onPiece() ? QUIET_ON_PIECE : c.eager?.() ? 0 : QUIET;
   return Math.max(0, c.busyAt() + quiet - c.now());
 }
@@ -44,6 +48,6 @@ export async function calm(c: Calm, stop: () => boolean,
     if (stop()) return;
     const wait = waitFor(c);
     if (wait <= 0) return;
-    await sleep(Math.min(wait, POLL));
+    await sleep(c.hidden() ? wait : Math.min(wait, POLL));
   }
 }

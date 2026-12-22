@@ -10,6 +10,8 @@
 
   /** What the mode puts on one leaf, and how large it is. */
   export type PageExtras = {
+    /** The desk's page under Play: Edit may be pressed in a moment (`Page.svelte`). */
+    soon?: boolean;
     /** The leaf's size on the stand: from its shape (height over width) and
      *  how many leaves share its screen.  The desk shows it at this width too. */
     size: (aspect: number, count: number) => { width: number; height: number };
@@ -634,7 +636,7 @@
       <div class="spot desk-row" class:seen={desk} class:fits={deskFits} data-leaf="desk" data-page={deskPage.page} aria-hidden={!desk}
         style:left={`${at.left}px`} style:top={`${at.top}px`} style:width={`${at.width}px`} style:height={`${at.height}px`}>
         {#if deskPreview}
-          <Page bind:this={deskSheet} preview={deskPreview} width={at.width} paper={dex.paper} presentation="dom" ahead={!desk}
+          <Page bind:this={deskSheet} preview={deskPreview} width={at.width} paper={dex.paper} presentation="dom" ahead={!desk} soon={!!dex.soon}
             edit={dex.edit ?? null} marks={dex.marks ?? null} tones={dex.tones ?? null} doubts={dex.doubts ?? NONE} heard={dex.heard ?? null}
             onpresented={dex.onpresented ?? noop} ontapbar={dex.ontapbar} />
         {:else}

@@ -20,8 +20,11 @@
       })
       .catch(() => { status = link.here ? "" : "Server not reachable"; });
     read();
-    const timer = setInterval(read, 15000);
-    return () => clearInterval(timer);
+    // (not while the app is out of view: asked when it is back)
+    const seen = () => { if (document.visibilityState !== "hidden") read(); };
+    const timer = setInterval(seen, 15000);
+    document.addEventListener("visibilitychange", seen);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", seen); };
   });
 </script>
 

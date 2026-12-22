@@ -87,11 +87,14 @@
    *  are selected together).  Laid over a flat picture too. */
   export type PageTones = { look: (b: Span) => { tone: Tone; noted?: boolean; corrected?: boolean }; chosen: number | null; chosenTo?: number | null };
 
-  let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar, ahead = false, waiting = false }: {
+  let { preview, width, paper, presentation, edit, marks, tones, doubts, heard, onpresented, ontapbar, ahead = false, soon = false, waiting = false }: {
     preview: Preview; width: number; paper: Paper; presentation: "dom" | "picture";
     /** Laid out ahead of being used (the desk's page under Play): where its
      *  bars and notes are is measured in idle time, not when Edit is entered. */
     ahead?: boolean;
+    /** And it may be wanted in a moment (Play's bar, with Edit on it, is
+     *  shown): put in now, a few systems a frame, not once all is quiet. */
+    soon?: boolean;
     /** Beside the stand, waiting to be turned to. */
     waiting?: boolean;
     edit: SheetEditProps | null; marks: PageMarks | null; tones: PageTones | null;
@@ -189,7 +192,7 @@
       // The desk's page under Play and Check is put in once nothing is pressed:
       // it follows every turn, and taking the old page out and the first of the
       // new one in was 60-100 ms at x6 in the frame that answered the turn.
-      if (kind === "dom" && ahead && !edit && !needsPlaces && current?.kind === "dom" && current.svg !== text) {
+      if (kind === "dom" && ahead && !soon && !edit && !needsPlaces && current?.kind === "dom" && current.svg !== text) {
         due = whenQuiet(() => { due = null; present(svg, presentation); }, 300, AFTER_PRESS);
         return;
       }
@@ -252,7 +255,7 @@
       el.className = "ink";
       stack!.append(el);
       layer = { svg: text, page, kind, el, geo: null, at: 0, painted: 0, ticket: 0, name };
-      if (parts) { build(layer, parts.rest, parts.measures, whole); if (!(ahead && !edit && !needsPlaces)) hurry(layer); }
+      if (parts) { build(layer, parts.rest, parts.measures, whole); if (!(ahead && !soon && !edit && !needsPlaces)) hurry(layer); }
       if (kind === "dom") performance.mark?.(parts ? "page laid out in parts" : "page laid out whole");
     }
     layers = [...layers.filter((l) => l !== layer), layer];
@@ -330,7 +333,7 @@
   // Shown (the desk in Edit): the drawing that waited for a quiet moment is put
   // in, and one still being put in is hurried.
   $effect.pre(() => {
-    if (ahead && !edit && !needsPlaces) return;
+    if (ahead && !soon && !edit && !needsPlaces) return;
     void shown;
     untrack(() => {
       if (due) { due(); due = null; present(svg, presentation); }
@@ -457,7 +460,7 @@
     const layer = current;
     const work = () => { if (!gone && current === layer && !layer.geo) { measure(layer); laidOnce = true; } };
     if (typeof requestIdleCallback !== "function") { const t = setTimeout(work, 500); return () => clearTimeout(t); }
-    if (laidOnce) {
+    if (laidOnce || soon) {
       let t: ReturnType<typeof setTimeout> | undefined;
       const frame = requestAnimationFrame(() => { t = setTimeout(work, 120); });
       return () => { cancelAnimationFrame(frame); clearTimeout(t); };

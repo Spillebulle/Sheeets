@@ -127,6 +127,8 @@ export async function startCopy(first: string[] = []): Promise<void> {
   });
   setInterval(() => {
     if (!local || !session.token) return;
+    // (put away with nothing to send: asked when it is back, above)
+    if (document.visibilityState === "hidden" && !local.waiting && !marks.size) return;
     if (!local.online) local.check();
     else if (local.waiting) local.flush();
     else if (marks.size) sendMarks();
