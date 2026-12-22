@@ -73,7 +73,6 @@ async function shotOf(canvas: OffscreenCanvas): Promise<Shot> {
 
 /** Pictures asked for now and not answered: getting others ready waits for them. */
 let urgent = 0;
-let unshot = 0;
 const waiting: (() => void)[] = [];
 const free = (): Promise<void> => (urgent ? new Promise((go) => waiting.push(go)) : Promise.resolve());
 
@@ -99,12 +98,30 @@ async function picture({ id, svg, width, height }: Ask) {
     urgent -= 1;
     if (!urgent) for (const go of waiting.splice(0)) go();
   }
-  // (a page drawn is about 9 MB until it is compressed: two wait at most, others are drawn again when they are got ready)
   if (!made) return;
-  if (!name || unshot >= 2) { if (shelf) letGo(made); return; }
-  unshot += 1;
-  try { await free(); await shelf!.put(name, await shotOf(made)); } catch { /* drawn again next time */ } finally { unshot -= 1; }
+  if (!name || drew.length >= 2) { if (shelf) letGo(made); return; }
+  drew.push({ name, canvas: made });
+  clearTimeout(rest);
+  rest = setTimeout(() => void compress(), RESTED);
 }
+
+// Compressing takes 330 ms of the tablet and nothing can be drawn meanwhile:
+// begun after each page drawn, it had the next page of somebody turning four
+// a second waiting behind it.  So the pages drawn wait, two at most (9 MB
+// each; the others are drawn again when they are got ready), until none has
+// been asked for a while, or until the pages are got ready anyway.
+const RESTED = 600;
+const drew: { name: string; canvas: OffscreenCanvas }[] = [];
+let rest: ReturnType<typeof setTimeout> | undefined, going: Promise<void> = Promise.resolve();
+const compress = (): Promise<void> => (going = going.then(async () => {
+  for (;;) {
+    await free();
+    const one = drew.shift();
+    if (!one) return;
+    try { await shelf!.put(one.name, await shotOf(one.canvas)); } catch { /* drawn again next time */ }
+  }
+}));
+
 // The device's store of drawings (`kept.ts`), read here and never written.
 let drawings: Promise<IDBDatabase | null> | null = null;
 const opened = () => (drawings ??= new Promise((ok) => {
@@ -132,6 +149,7 @@ async function keep({ id, keep: { key, width, height, aspect } }: Keep) {
     const own = aspectOf(svg) ?? 1.414;
     if (Math.abs(own - aspect) > 1e-9) { say({ id, kept: false, aspect: own }); return; }
     const name = await pictureName(DRAWER, svg, width, height);
+    if (drew.length) await compress(); else await going;
     let shot = await shelf!.get(name);
     if (!shot) {
       await free();
@@ -145,6 +163,6 @@ async function keep({ id, keep: { key, width, height, aspect } }: Keep) {
 
 self.onmessage = (e: MessageEvent<Ask | Keep | { let: "go" | "all"; id?: number }>) => {
   const m = e.data;
-  if ("let" in m) { if (m.let === "go") shelf?.close(); else void (shelf?.clear() ?? Promise.resolve()).finally(() => say({ id: m.id ?? 0 })); return; }
+  if ("let" in m) { if (m.let === "go") { shelf?.close(); clearTimeout(rest); for (const one of drew.splice(0)) letGo(one.canvas); } else void (shelf?.clear() ?? Promise.resolve()).finally(() => say({ id: m.id ?? 0 })); return; }
   if ("keep" in m) void keep(m); else void picture(m);
 };
