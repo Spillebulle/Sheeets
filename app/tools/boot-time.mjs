@@ -45,7 +45,7 @@ async function connect() {
   return { evaluate, close: () => ws.close() };
 }
 
-const PROBE = `(() => ({ t: performance.now(), rows: document.querySelectorAll("[data-piece]").length,
+const PROBE = `(() => ({ t: performance.now(), rows: document.querySelectorAll("[data-piece] > .row").length,
   app: !!document.querySelector("#app > *"), hash: location.hash }))()`;
 
 const TIMELINE = `(() => {

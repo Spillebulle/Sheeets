@@ -54,6 +54,8 @@ for (let round = 0; round < rounds; round++) for (const [name, web] of builds) {
   await page.waitForSelector("[data-piece]");
   await page.waitForTimeout(1500);
   for (const [what, selector, until] of PRESSES) {
+    // (a row far down is made once it is near)
+    if (selector.startsWith(row)) await page.evaluate((css) => document.querySelector(css)?.scrollIntoView({ block: "center" }), row);
     await page.waitForSelector(selector);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu });
     await page.waitForTimeout(700);
