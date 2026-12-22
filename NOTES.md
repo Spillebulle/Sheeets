@@ -21078,3 +21078,45 @@ added.
 
 **Not done.** Nobody has listened. The player's trace hashes were taken again (the timpani, triangle, claves and the
 rest changed).
+
+## The sound branches merged (sound-library, 2026-12-22)
+
+Nine branches (delivery, keys, strings, brass, winds, mallets, kits, freesound, takes) in that order. Built whole
+from one merged cache (21 GB, `C:\Users\spill\sheeets-sound-cache-merged`, copied from the branches' caches, nothing
+fetched again but the celesta's SF2): **391 sounds, 318 in stereo, 3,184 MB of FLAC** (48 kHz, 24-bit). The owner's
+guess before the work was 1-2 GB; stereo kept is most of the difference.
+
+**Stereo, and how it is measured.** A file whose sides differ by more than 40 dB under their sum keeps both
+(`two_sides`); a sound with any such file is stereo throughout; Iowa's old "stereo" files (one side twice) build
+mono. Spaced pairs are no longer summed into one, so they cannot cancel, and every check (`sound_alternation`,
+`sound_check`, `sound_audit`, `colour_of`) measures each side or the two by their powers added, never their sum.
+Three turns flagged only once each side was measured and let stand with their numbers: logdrum2 and logdrum4 (VSCO
+takes of one stroke, one pair 7.2 and 6.6 dB apart in colour) and drsbrushcrash (one of two soft brush strokes rings
+1.0 octave longer).
+
+**One way each, where the branches had several.** One `Archive` reads TinySOL (tar.gz, md5) and DS Dunleavy (zip,
+sha256); one `FreesoundOriginals` over `Freesound` serves the takes' named originals; one `libraries_at(cache)` is
+the list `make_sounds.main`, `sound_alternation`, `sound_quality` and the winds' TinySOL all use; one
+`--write --only` (keeps the others); one stand-in list (`sounding.STAND_INS`, field `standin`, one line in Listen);
+the three ways of taking one microphone (keyboards' `one_mic`, strings' and Freesound's `ONE_MIC`, mallets' `mic=0`)
+are gone with the pairs kept in stereo, and `SUM_ROOM` decides alone: a sound made mono whose microphones lose more
+than 6 dB in a third-octave takes its first. Every sound of several microphones is a drum kit's, and in stereo they
+keep the kit's own mix: fifteen lose 6.4 to 14.1 dB in a band (drscross 13.1, unrulytom 14.1), which is how a
+recorded kit sounds; the close microphone alone made them mono and dry, the overheads alone took 4.6 dB off one
+kick's 30-120 Hz. Mixed again, two pieces the close microphone had flagged (drscross, unrulyopenhat) were not.
+
+**The celesta** is now A Sampled Celesta's own SF2 (Neil Bickford, CC0, gitlab echoparallax, pinned commit): every
+note C4-C8 but F5, stereo, 16-bit 48 kHz, read by `make_sounds.SoundFont`; worst built clip's hiss 70.7 dB under its
+peak. The compact mono copy and its source are gone.
+
+**Left out**: the good-sounds files of Zenodo 4588740 (piccolo second, soprano saxophone second, oboe third) for the
+doubt over the page's non-commercial wording; piccolo stays VSCO. `organrenaissancefull` became `organrenaissance`.
+
+**Memory, decoded** (float32 at 48 kHz, channels counted; `samples.ts` `MOST` = 180 MB, a soft limit: what a piece
+wants is never let go): all 391 sounds 8.17 GB; the largest pianogrand 339 MB, pianobright 286, guitararchtoppickup
+202, guitar 201, guitararchtop 199, guitarelectric 189, steelpan 187, violinsolo 180, pianosoft 173. A dense
+orchestral piece (25 sounds: grand piano, strings, winds, brass, timpani, percussion, glockenspiel, xylophone,
+chimes) holds 1,172 MB (833 without the piano); a brass band 433 MB; the same orchestral piece on 0.8.1 about 161 MB.
+`MOST` was not raised. Whether a phone or the tablet holds 1.2 GB of decoded sound is not measured.
+
+**Not done.** Nobody has listened to the merged build. Not deployed or uploaded.
