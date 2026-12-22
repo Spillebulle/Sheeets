@@ -15,6 +15,10 @@
 :root { --safe-top: env(safe-area-inset-top); --safe-right: env(safe-area-inset-right); --safe-bottom: env(safe-area-inset-bottom); --safe-left: env(safe-area-inset-left); }
 
 * { box-sizing: border-box; }
+/* No double tap to zoom.  The tablet's WebView held every tap back until about 285 ms
+   after the finger landed, in case a second one came: 120 ms with this (measured
+   2026-12-22).  Scrolling and pinching stay; what sets its own still narrows it. */
+html { touch-action: manipulation; }
 html, body { margin: 0; height: 100%; }
 body {
   background: var(--window);

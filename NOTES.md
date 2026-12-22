@@ -20658,3 +20658,17 @@ press is 7 or 14 ms of handler from one press to the next (the processor's clock
   made anew at every zoom and paper); `will-change` on the systems (nothing) and on the lines (2 ms, and blur when
   zoomed); `<div>`s for lines; `contain`; a longer warming up of the code.
 - **Not measured**: 90 Hz, a second tablet, pieces with many staves, a long part's last pages.
+
+## Every tap waited for a double tap (2026-12-22)
+
+beta.9 (open-fast and edit-fast together), the owner's tablet, battery saver, 45 frames/s, touches through DevTools.
+
+- A change of mode was no quicker on the glass than on beta.4, though its handler took 1 to 3 ms. Traced: `pointerup`
+  about 100 ms after landing, then nothing running, and `click` 266 to 300 ms after landing. The WebView held the tap back for a
+  second one (double tap to zoom): nothing outside the stand set `touch-action`, and `width=device-width` alone does not turn
+  it off here as it does in Chrome. `html { touch-action: manipulation }`: `click` 105 to 157 ms after landing, ten
+  presses each. It was so for every button, link and row since the app began. A trace of keys, or of the handler alone, cannot see it.
+- Cold quick turns, 16: no white, one frame over 50 ms (54). 0.8.1: 207 to 719 ms, white up to 286.
+- Check of the owner's piece with 295 open doubts: longest frame 3,955 -> 89 ms.
+- Library from a cold start, medians: first rows (now a screenful) 1,108 -> 1,007 ms.
+- The pressed look: 9 to 10 ms of the page's own work a press; taking Edit, Check or the pages away saved 1 ms at most. On the glass after 50 to 60: the rest is the tablet's own pipeline.
