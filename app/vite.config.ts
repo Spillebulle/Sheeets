@@ -73,7 +73,10 @@ function lightIcons(): Plugin {
 export default defineConfig({
   plugins: [lightIcons(), svelte(), mapsAside()],
   base: "./",
-  build: { outDir: OUT, emptyOutDir: true, sourcemap: "hidden" },
+  // The icons that several screens share in one file: they were a dozen of 1 kB,
+  // each a request of its own before the first screen.
+  build: { outDir: OUT, emptyOutDir: true, sourcemap: "hidden",
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: "icons", test: ICON_FILE, minShareCount: 2 }] } } } },
   server: { proxy: { "/api": "http://localhost:8765" } },
   // Under the tests Svelte's own browser half, so a component can be mounted
   // in the test's document (`components/piece/PageStack.svelte.test.ts`).

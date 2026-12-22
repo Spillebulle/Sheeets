@@ -86,12 +86,27 @@ export class Local {
      *  screen has to fetch again to see as the server has it. */
     private tell: { changed(): void; back(): void; written(queued: boolean): void } = { changed() {}, back() {}, written() {} }) {}
 
-  async open(): Promise<void> {
-    for (const [path, row] of await this.shelf.all<Listed>("listed")) { this.listed.set(String(path), row); this.size += row.size; }
-    const queue = await this.shelf.keys("queue");
+  /** `first`: the answers the first screen opens on, read and unpacked beside
+   *  the rest.  Everything is asked for at once: one after another each waited
+   *  its turn with the thread idle, 200 ms of a start on the owner's tablet
+   *  (2026-12-22). */
+  async open(first: string[] = []): Promise<void> {
+    for (const path of first) {
+      const read = this.unpacked(path);
+      read.catch(() => {});
+      this.ahead.set(path, read);
+    }
+    const [listed, queue, refused] = await Promise.all([this.shelf.all<Listed>("listed"), this.shelf.keys("queue"), this.shelf.get<Refusal[]>("facts", "refused")]);
+    for (const [path, row] of listed) { this.listed.set(String(path), row); this.size += row.size; }
     this.waiting = queue.length;
     this.next = Number(queue[queue.length - 1] ?? 0) + 1;
-    this.refused = (await this.shelf.get<Refusal[]>("facts", "refused")) ?? [];
+    this.refused = refused ?? [];
+  }
+  /** Read as the app started, each used once, and never after it was written again. */
+  private ahead = new Map<string, Promise<Kept | null>>();
+  private async unpacked(path: string): Promise<Kept | null> {
+    const kept = await this.shelf.get<Kept>("answers", path);
+    return kept ? { ...kept, packed: false, body: kept.packed ? await unpack(kept.body) : kept.body } : null;
   }
 
   // ---------------------------------------------------------------- the copy
@@ -108,6 +123,7 @@ export class Local {
     const packs = canPack && !/^image\/(png|jpeg)/.test(type);
     const stored = packs ? await pack(body) : body;
     const row = { size: stored.byteLength, at: Date.now() };
+    this.ahead.delete(path);
     await this.shelf.put("answers", path, { type, pages, packed: packs, body: stored } satisfies Kept);
     await this.shelf.put("listed", path, row);
     this.size += row.size - (this.listed.get(path)?.size ?? 0);
@@ -116,11 +132,13 @@ export class Local {
 
   private async kept(path: string): Promise<Response | null> {
     if (!this.listed.has(path)) return null;
-    const kept = await this.shelf.get<Kept>("answers", path);
+    const read = this.ahead.get(path) ?? this.unpacked(path);
+    this.ahead.delete(path);
+    const kept = await read;
     if (!kept) return null;
     const headers = new Headers({ "Content-Type": kept.type, "X-Kept": "1" });
     if (kept.pages) headers.set("X-Pages", kept.pages);
-    return new Response(kept.packed ? await unpack(kept.body) : kept.body, { status: 200, headers });
+    return new Response(kept.body, { status: 200, headers });
   }
 
   /** The answer kept, for a screen that shows it before the server has been
@@ -214,6 +232,7 @@ export class Local {
   async drop(path: string): Promise<void> {
     this.size -= this.listed.get(path)?.size ?? 0;
     this.listed.delete(path);
+    this.ahead.delete(path);
     await this.shelf.del("answers", path);
     await this.shelf.del("listed", path);
   }
@@ -225,6 +244,7 @@ export class Local {
 
   /** Forget the copy.  `all`: and what has not been sent, as when signing out. */
   async clear(all: boolean): Promise<void> {
+    this.ahead.clear();
     for (const store of (all ? ["answers", "listed", "marks", "queue", "pending", "facts"] as const : ["answers", "listed", "marks"] as const)) await this.shelf.clear(store);
     this.listed.clear();
     this.size = 0;

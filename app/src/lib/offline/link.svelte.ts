@@ -90,7 +90,7 @@ async function openMarks(from: Shelf): Promise<void> {
 }
 
 /** Before the first screen.  Never in its way for long. */
-export async function startCopy(): Promise<void> {
+export async function startCopy(first: string[] = []): Promise<void> {
   if (!shell) return;
   try { link.on = localStorage.getItem(ON) !== "0"; } catch { /* on */ }
   const start = (async () => {
@@ -101,8 +101,8 @@ export async function startCopy(): Promise<void> {
       // (an edit sent while online changes nothing a screen does not know)
       written: (queued) => { if (queued) link.sent++; soon(20_000); },
     });
-    await made.open();
-    await openMarks(shelf);
+    const checked = made.fact<number>("checked"), pieces = made.fact<number>("pieces");
+    await Promise.all([made.open(first), openMarks(shelf)]);
     made.keeping = link.on;
     local = made;
     copyApi = new Api(() => server.base, () => session.token, (why) => signOut(why), (input, init) => made.fetch(input, init));
@@ -112,8 +112,8 @@ export async function startCopy(): Promise<void> {
     way.forget = forget;
     way.entered = () => soon(5000);      // the first look is not at a quarter past
     link.here = true;
-    link.checked = (await made.fact<number>("checked")) ?? 0;
-    link.pieces = (await made.fact<number>("pieces")) ?? 0;
+    link.checked = (await checked) ?? 0;
+    link.pieces = (await pieces) ?? 0;
     tally();
   })();
   await Promise.race([start, new Promise((r) => setTimeout(r, 3000))]).catch(() => {});

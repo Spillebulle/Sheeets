@@ -4,6 +4,7 @@
   import { takeCopy } from "./lib/early";
   import { deviceFirst } from "./lib/first";
   import { pieceRoute, redirectOf } from "./lib/piece/route";
+  import { screen, screenFailed } from "./lib/screens.svelte";
   import { applyTheme, loadTheme, paintBars } from "./lib/theme";
   import { watch } from "./lib/updater.svelte";
   import TopBar from "./components/TopBar.svelte";
@@ -13,13 +14,7 @@
   import Server from "./routes/Server.svelte";
   import Setup from "./routes/Setup.svelte";
   import SignIn from "./routes/SignIn.svelte";
-  import NewPiece from "./routes/NewPiece.svelte";
-  import Upload from "./routes/Upload.svelte";
-  import Review from "./routes/Review.svelte";
   import Library from "./routes/Library.svelte";
-  import Settings from "./routes/Settings.svelte";
-  import Piece from "./routes/Piece.svelte";
-  import Setlists from "./routes/Setlists.svelte";
 
   // An old address leads to where the thing now lives, without a history entry.
   const moved = $derived(redirectOf(route.parts));
@@ -66,6 +61,17 @@
   });
 </script>
 
+{#snippet coming()}
+  {#if screenFailed()}
+    <main class="gate">
+      <div class="stuck">
+        <p class="error">This screen could not be loaded.</p>
+        <button class="btn primary" onclick={() => location.reload()}>Load the app again</button>
+      </div>
+    </main>
+  {/if}
+{/snippet}
+
 <!-- Before there is a library too: an app too old for its server is the one
      that needs it most. -->
 {#if waiting || unreachable || setupNeeded || (setupNeeded === false && !session.token)}
@@ -96,7 +102,8 @@
 {:else if moved}
   <main class="gate"></main>
 {:else if piece}
-  {#key pieceKey}<Piece route={piece} />{/key}
+  {@const Piece = screen("piece")}
+  {#if Piece}{#key pieceKey}<Piece route={piece} />{/key}{:else}{@render coming()}{/if}
 {:else}
   <div class="shell">
     <TopBar />
@@ -105,15 +112,20 @@
       <Sidebar />
       <main class="content">
         {#if route.parts[0] === "review"}
-          <Review />
+          {@const Review = screen("review")}
+          {#if Review}<Review />{:else}{@render coming()}{/if}
         {:else if route.parts[0] === "setlists"}
-          <Setlists setlistId={route.parts[1] ?? ""} />
+          {@const Setlists = screen("setlists")}
+          {#if Setlists}<Setlists setlistId={route.parts[1] ?? ""} />{:else}{@render coming()}{/if}
         {:else if route.parts[0] === "settings"}
-          <Settings kind={route.parts[1] ?? ""} id={route.parts[2] ?? ""} />
+          {@const Settings = screen("settings")}
+          {#if Settings}<Settings kind={route.parts[1] ?? ""} id={route.parts[2] ?? ""} />{:else}{@render coming()}{/if}
         {:else if route.parts[0] === "new"}
-          <NewPiece />
+          {@const NewPiece = screen("new")}
+          {#if NewPiece}<NewPiece />{:else}{@render coming()}{/if}
         {:else if route.parts[0] === "upload"}
-          <Upload />
+          {@const Upload = screen("upload")}
+          {#if Upload}<Upload />{:else}{@render coming()}{/if}
         {:else if route.parts[0] === "instruments"}
           <!-- loaded when first opened: nothing of it at the app's start -->
           {#await import("./routes/Instruments.svelte") then screen}<screen.default />{/await}

@@ -26,7 +26,7 @@ export type Lane = "edit" | "draw";
 
 const LANES: Record<Work, Lane> = { preview: "draw", sound: "edit", copy: "edit" };
 const CALLS: Record<Work, string> = { preview: "preview", sound: "sound", copy: "copied" };
-const pyodide = "desk/pyodide-314.0.8/";
+const pyodide = "desk/pyodide-314.0.8/", verovio = "desk/verovio-6.4.1/";
 
 /** How long the player leaves everything alone before the editor is started,
  *  or given another piece, while nobody asks for it (`openSoon`). */
@@ -152,8 +152,8 @@ export class Desk {
         // older or newer than its server.
         const code = await (await this.api.request("GET", "/desk/sheeets.zip", undefined, true)).arrayBuffer();
         if (new DataView(code).getUint16(0) !== 0x504b) throw new Error("The server has no editor to run here.");
-        const runtime = new URL(pyodide, document.baseURI).href, key = snapshotKey(code, pyodide);
-        const [can] = await Promise.all([this.ask<string | null>("edit", "start", runtime, code.slice(0), false, key), this.ask("draw", "start", runtime, code, true, key)]);
+        const runtime = new URL(pyodide, document.baseURI).href, engraver = new URL(verovio, document.baseURI).href, key = snapshotKey(code, pyodide);
+        const [can] = await Promise.all([this.ask<string | null>("edit", "start", runtime, code.slice(0), false, key, engraver), this.ask("draw", "start", runtime, code, true, key, engraver)]);
         this.can = new Set(can ? JSON.parse(can) as string[] : []);
         this.by = null;
         performance.measure?.("desk up", { start: began });       // (these: app/tools/edit-ready.mjs)

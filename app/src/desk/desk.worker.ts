@@ -3,7 +3,9 @@
 // `lib/desk.ts`, which sends one thing at a time and goes to the server for
 // whatever this cannot do.
 import { loadPyodide } from "pyodide";
-import { keepSnapshot, keptSnapshot } from "./snapshot";
+import type createVerovio from "verovio/wasm";
+import { VerovioToolkit } from "verovio/esm";
+import { filesUnder, keepSnapshot, keptSnapshot, putFiles } from "./snapshot";
 
 type Boot = {
   engraver(made: unknown): void;
@@ -44,12 +46,11 @@ let keeps: Promise<boolean> = Promise.resolve(false);
 async function python(runtime: string, code: ArrayBuffer, keeping: boolean, key: string): Promise<Boot> {
   const from = performance.now(), kept = await keptSnapshot(key);
   if (kept) keeps = Promise.resolve(true);
-  const files = new Uint8Array(code);
   if (kept) {
     try {
-      const ready = await loadPyodide({ indexURL: runtime, _loadSnapshot: kept });
+      const ready = await loadPyodide({ indexURL: runtime, _loadSnapshot: kept.memory });
       // (what is read as a file, the shapes of the signs among it, is not in memory)
-      ready.unpackArchive(files, "zip");
+      putFiles(ready.FS, kept.files);
       const got = ready.pyimport("boot") as unknown as Boot;
       performance.measure("desk python kept", { start: from });
       return got;
@@ -60,13 +61,13 @@ async function python(runtime: string, code: ArrayBuffer, keeping: boolean, key:
     }
   }
   const ready = await loadPyodide({ indexURL: runtime, ...(keeping ? { _makeSnapshot: true } : {}) });
-  ready.unpackArchive(files, "zip");
+  ready.unpackArchive(new Uint8Array(code), "zip");
   if (keeping) {
     // Before anything of JavaScript's is handed over: a snapshot cannot hold it.
     try {
-      ready.runPython("import boot, gc\ngc.collect()");
-      const snapshot = ready.makeMemorySnapshot();
-      keeps = keepSnapshot(key, snapshot);
+      const at = ready.runPython("import boot, gc, os\ngc.collect()\nos.path.dirname(boot.__file__)") as string;
+      const memory = ready.makeMemorySnapshot();
+      keeps = keepSnapshot(key, { memory, files: filesUnder(ready.FS, at) });
     } catch (error) { console.warn("The editor's start could not be kept:", error); }
   }
   const got = ready.pyimport("boot") as unknown as Boot;
@@ -77,11 +78,13 @@ async function python(runtime: string, code: ArrayBuffer, keeping: boolean, key:
 /** Verovio as `boot.engraver` takes it.  The worker that draws starts with
  *  one; the one that answers presses is given one when Edit is entered, to
  *  draw the line pressed. */
+let engraverAt = "";
 async function verovio(): Promise<unknown> {
   const from = performance.now();
-  const [wasm, esm] = await Promise.all([import("verovio/wasm"), import("verovio/esm")]);
+  // (its script with the WebAssembly beside it: `tools/desk-files.mjs`)
+  const wasm = await import(/* @vite-ignore */ `${engraverAt}verovio.mjs`) as { default: typeof createVerovio };
   const engraver = await wasm.default();
-  const made = new esm.VerovioToolkit(engraver);
+  const made = new VerovioToolkit(engraver);
   engraver.cwrap("enableLog", null, ["number"])(1);       // errors only
   performance.measure("desk verovio", { start: from });
   return {
@@ -98,6 +101,7 @@ self.onmessage = async (event: MessageEvent<{ id: number; call: string; args: un
     let answer: unknown = null;
     const from = performance.now();
     if (call === "start") {
+      engraverAt = args[4] as string;
       await start(args[0] as string, args[1] as ArrayBuffer, args[2] as boolean, args[3] as string);
       answer = boot!.can?.() ?? null;
     } else if (call === "kept") answer = await keeps;

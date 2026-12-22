@@ -65,10 +65,10 @@ function world() {
     return answer;
   };
   const tell = { back: 0, written: 0, queued: 0 };
-  const device = async (shelf: Shelf) => {
+  const device = async (shelf: Shelf, first: string[] = []) => {
     const local = new Local(shelf, network, () => "https://s", () => "token", { changed() {}, back: () => { tell.back++; },
       written: (queued) => { tell.written++; if (queued) tell.queued++; } });
-    await local.open();
+    await local.open(first);
     return { local, api: new Api("https://s", () => "token", () => {}, local.fetch) };
   };
   return { state, tell, device };
@@ -82,6 +82,23 @@ describe("with no network", () => {
     const { local, api } = await w.device(shelf);
     expect((await api.get<Piece[]>("/api/pieces")).map((p) => p.title)).toEqual(["March", "Waltz"]);
     expect(local.online).toBe(false);
+  });
+
+  it("what the first screen opens on is read as the copy is opened, and never given once it was written again", async () => {
+    const w = world(), shelf = memoryShelf(), titles = async (local: Local) => ((await (await local.atHand("/api/pieces"))!.json()) as Piece[]).map((p) => p.title);
+    await (await w.device(shelf)).api.get("/api/pieces");
+    let read = 0;
+    const counting = { ...shelf, get: ((store, key) => { if (store === "answers") read++; return shelf.get(store, key); }) as Shelf["get"] };
+    const { local, api } = await w.device(counting, ["/api/pieces", "/api/setup"]);
+    expect(read).toBe(2);
+    expect(await titles(local)).toEqual(["March", "Waltz"]);
+    expect(read).toBe(2);
+    expect(await titles(local)).toEqual(["March", "Waltz"]);
+    const again = await w.device(shelf, ["/api/pieces"]);
+    w.state.pieces = [piece("cccccc", "Galop")];
+    await again.api.get("/api/pieces");
+    expect(await titles(again.local)).toEqual(["Galop"]);
+    void api;
   });
 
   it("the editor this device runs, and what it is given to start, are there with no network; what it is asked is not", async () => {

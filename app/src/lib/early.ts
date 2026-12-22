@@ -51,9 +51,13 @@ let copy: { token: string | null; base: string; answers: Map<string, unknown> } 
 /** Never in the start's way for long: a store that does not answer is not waited for. */
 const COPY_WAIT = 250;
 
+/** What is read of it (`startCopy` begins with these). */
+export const firstOf = (): string[] => (shell && server.base
+  ? ["/api/setup", ...(session.token && (route.parts[0] ?? "library") === "library" ? ["/api/pieces"] : [])] : []);
+
 export async function readCopy(): Promise<void> {
-  if (!shell || !server.base) return;
-  const wanted = ["/api/setup", ...(session.token && (route.parts[0] ?? "library") === "library" ? ["/api/pieces"] : [])];
+  const wanted = firstOf();
+  if (!wanted.length) return;
   const mine = copy = { token: session.token, base: server.base, answers: new Map<string, unknown>() };
   const read = Promise.all(wanted.map(async (path) => {
     const r = await way.kept(path).catch(() => null);

@@ -5,7 +5,7 @@
 //
 // Each round: app force-stopped, started, the piece opened in Play, left alone, Edit entered. Prints ms from
 // the entry to: the workers up, the version laid out in them, the line's engraver and the first press's copy ready
-// (marks of lib/desk.ts; a beta before 0.8.2-beta.15 has none: only the page), and what the page's process spent.
+// (from what is asked of the workers and answered, so any beta will do), and what the page's process spent.
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 const [piece, rounds = "3", rest = "6"] = process.argv.slice(2);
@@ -22,13 +22,17 @@ const spent = () => {
 for (let k = 0; k < Number(rounds); k++) {
   sh(`am force-stop ${PKG}`); await nap(1500);
   tab("start"); tab("go", `#/piece/${piece}/play`); await nap(Number(rest) * 1000);
+  tab("eval", `(() => { const real = Worker.prototype.postMessage, seen = window.__desk = [];
+    Worker.prototype.postMessage = function (m, ...rest) { if (m?.call) { const one = { call: m.call, id: m.id, by: this, asked: performance.now() }; seen.push(one);
+      if (!this.__seen) { this.__seen = true; this.addEventListener("message", (e) => { const o = seen.find((x) => x.by === this && x.id === e.data.id); if (o) o.done = performance.now(); }); } }
+      return real.call(this, m, ...rest); }; return true; })()`);
   const before = spent();
   const from = Number(tab("eval", `(() => { performance.mark("edit asked"); location.hash = "#/piece/${piece}/edit"; return performance.now(); })()`));
   let marks = {};
   for (let i = 0; i < 40; i++) {
     await nap(1000);
-    marks = JSON.parse(tab("eval", `JSON.stringify(Object.fromEntries(performance.getEntries().filter((e) => /^desk (up|laid|lines|warm)$/.test(e.name)).map((e) => [e.name, Math.round(e.startTime + e.duration - ${from})])))`));
-    if (marks["desk warm"] !== undefined && marks["desk lines"] !== undefined) break;
+    marks = JSON.parse(tab("eval", `JSON.stringify(Object.fromEntries(["start", "put", "laid", "engraver", "warm"].map((c) => { const all = window.__desk.filter((o) => o.call === c); return [c, all.length && all.every((o) => o.done) ? Math.round(Math.max(...all.map((o) => o.done)) - ${from}) : null]; })))`));
+    if (marks.laid !== null && ["engraver", "warm"].every((c) => marks[c] !== null || !JSON.parse(tab("eval", `window.__desk.some((o) => o.call === "${c}")`)))) break;
   }
   await nap(4000);
   const after = spent(), used = Object.entries(after).map(([n, ms]) => [n, Math.round(ms - (before[n] ?? 0))]).filter(([, ms]) => ms > 50).sort((a, b) => b[1] - a[1]);

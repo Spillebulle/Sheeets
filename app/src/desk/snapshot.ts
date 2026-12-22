@@ -38,28 +38,51 @@ export function snapshotKey(code: ArrayBuffer, pyodide: string): string {
   return `${pyodide} ${bytes.length} ${hash(0)} ${hash(1)}`;
 }
 
+/** What memory held, and the files beside it: the editor's code, unpacked. */
+export type Snapshot = { memory: Uint8Array; files: [path: string, bytes: Uint8Array][] };
+
+/** Pyodide's own file system, as far as it is used here. */
+type Files = {
+  readdir(path: string): string[]; stat(path: string): { mode: number }; isDir(mode: number): boolean;
+  readFile(path: string): Uint8Array; writeFile(path: string, bytes: Uint8Array): void; mkdirTree(path: string): void;
+};
+export function filesUnder(fs: Files, at: string): Snapshot["files"] {
+  return fs.readdir(at).filter((name) => name !== "." && name !== "..").flatMap((name): Snapshot["files"] => {
+    const path = `${at}/${name}`;
+    return fs.isDir(fs.stat(path).mode) ? filesUnder(fs, path) : [[path, fs.readFile(path)]];
+  });
+}
+export function putFiles(fs: Files, files: Snapshot["files"]): void {
+  const made = new Set<string>();
+  for (const [path, bytes] of files) {
+    const folder = path.slice(0, path.lastIndexOf("/"));
+    if (!made.has(folder)) { fs.mkdirTree(folder); made.add(folder); }
+    fs.writeFile(path, bytes);
+  }
+}
+
 /** The snapshot of this, or null: none, or no store on this device. */
-export async function keptSnapshot(key: string): Promise<Uint8Array | null> {
+export async function keptSnapshot(key: string): Promise<Snapshot | null> {
   try {
     if (typeof indexedDB === "undefined") return null;
     const db = await opened();
     try {
-      const got = await done(db.transaction(STORE, "readonly").objectStore(STORE).get(key)) as ArrayBuffer | undefined;
-      return got instanceof ArrayBuffer ? new Uint8Array(got) : null;
+      const got = await done(db.transaction(STORE, "readonly").objectStore(STORE).get(key)) as Snapshot | undefined;
+      return got?.memory instanceof Uint8Array && Array.isArray(got.files) ? got : null;
     } finally { db.close(); }
   } catch { return null; }
 }
 
 /** Keep this one, and none of another code or Pyodide.  Null: none at all.
  *  Answers whether it is kept. */
-export async function keepSnapshot(key: string, snapshot: Uint8Array | null): Promise<boolean> {
+export async function keepSnapshot(key: string, snapshot: Snapshot | null): Promise<boolean> {
   try {
     if (typeof indexedDB === "undefined") return false;
     const db = await opened();
     try {
       const tx = db.transaction(STORE, "readwrite"), store = tx.objectStore(STORE);
       store.clear();
-      if (snapshot) store.put(snapshot.buffer, key);
+      if (snapshot) store.put(snapshot, key);
       await new Promise<void>((resolve, reject) => { tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error); });
       return !!snapshot;
     } finally { db.close(); }
