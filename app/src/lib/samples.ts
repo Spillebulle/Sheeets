@@ -423,7 +423,9 @@ export function ask(all: Recordings, key: string, clip: Clip, rate: number): voi
   const m = mapOf(is), k = m.index.get(clip);
   if (k === undefined || m.part[k] < 0) return;
   const part = partsOf(is)[m.part[k]];
-  void have(all, key, part, new Map(part[2].map(([c]) => [c, Infinity])), rate, true);
+  // what the piece being played wants of it, where it does (a note whose part is still coming); live, all of it
+  const piece = wanted.get(part[0]);
+  void have(all, key, part, piece?.has(k) ? piece : new Map(part[2].map(([c]) => [c, Infinity])), rate, true);
 }
 
 /** Of a sound's clips (as a part's shaping leaves them), the decoded one
