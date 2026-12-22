@@ -1753,29 +1753,49 @@ def _rung(svg: str, found: re.Match) -> str | None:
 
 def draw_pages(musicxml: str, page_width_px: int = 2100,
                page_height_px: int = 2970, options: dict | None = None,
-               most: int | None = None) -> list[str]:
+               most: int | None = None, again: list[tuple] | None = None) -> list[str]:
     """MusicXML text as SVG pages.  An `id` on a measure or a note in the
     file is kept on what is drawn, which is how the editor knows which note
     was touched.  `most`: only that many pages are drawn, for a file that is
     cut to be one page of a score (`one_page`); of the page after them there
-    is the first bar's id and nothing else."""
-    return _elsewhere(_draw_pages, musicxml, page_width_px, page_height_px, options, most)
+    is the first bar's id and nothing else.  `again`: the same file
+    laid out once more when that is done, without its being read again, for
+    each (options, bar): what page the bar is then on, or for None the first
+    page as the engraver draws it.  Those come last, as text; "" from an
+    engraver that cannot."""
+    return _elsewhere(_draw_pages, musicxml, page_width_px, page_height_px, options, most, again)
 
 
 def _draw_pages(musicxml: str, page_width_px: int, page_height_px: int,
-                options: dict | None, most: int | None = None) -> list[str]:
+                options: dict | None, most: int | None = None, again: list[tuple] | None = None) -> list[str]:
     made = toolkit(page_width_px, page_height_px)
     if options:
         made.setOptions(options)
     pages, missed = _drawn(made, musicxml, frozenset(), most)
     if not missed:
-        return pages
+        return pages + _laid_again(made, again) if again else pages
     # A sign whose bars came on two lines is said in words instead, from the
     # options given (a chosen line may have set the breaks to "line").
     made.setOptions(_options(page_width_px, page_height_px))
     if options:
         made.setOptions(options)
-    return _drawn(made, musicxml, missed, most)[0]
+    pages = _drawn(made, musicxml, missed, most)[0]
+    return pages + _laid_again(made, again) if again else pages
+
+
+def _laid_again(made, times: list[tuple]) -> list[str]:
+    try:
+        redo = made.redoLayout
+    except AttributeError:          # the app's worker, older than this code, hands over none
+        return ["" for _ in times]
+    out, was = [], None
+    for options, bar in times:
+        if options != was:
+            made.setOptions(options)
+            redo('{"resetCache": false}')
+            was = options
+        out.append(made.renderToSVG(1) if bar is None else str(made.getPageWithElement(bar)))
+    return out
 
 
 def with_rests_on_every_staff(svg: str) -> str:
@@ -1865,20 +1885,18 @@ def _prepared(musicxml: str, said: frozenset) -> tuple[str, list, dict, dict, di
     return (ET.tostring(root, encoding="unicode") if changed else musicxml), [], one_line, rolls, odd
 
 
-def _following(made, music: str, most: int) -> str | None:
-    """The first bar of the page after the first `most`, looked for from the
-    end: not every bar of the pages drawn asked about in turn (86 questions
-    a press on the stress part, 10 ms in Pyodide).  Bars come on the pages in
-    order; one inside a multi-bar rest, or of a part after the first, is on
-    no page (0)."""
-    found = None
-    for name in reversed(_BAR_ID.findall(music)):
+def _following(made, music: str, most: int, last: str = "") -> str | None:
+    """The first bar of the page after the first `most`, whose last one is drawn in `last`:
+    asked of the bars after it in turn, which is one question mostly (from the piece's end it was
+    one for every bar taken along and every part, 80-106 ms of a stress page in node
+    Pyodide on a busy PC).  One inside a multi-bar rest, or of a part after the first, is on no page (0)."""
+    names, drawn = _BAR_ID.findall(music), re.findall(r'\bid="(m-\d+-\d+)"', last)
+    at = names.index(drawn[-1]) + 1 if drawn and drawn[-1] in names else 0
+    for name in names[at:]:
         page = made.getPageWithElement(name)
-        if page == most + 1:
-            found = name
-        elif 1 <= page <= most:
-            break
-    return found
+        if page > most:
+            return name if page == most + 1 else None
+    return None
 
 
 def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
@@ -1893,7 +1911,7 @@ def _drawn(made, musicxml: str, said: frozenset, most: int | None = None
         drawn = [made.renderToSVG(n) for n in range(1, min(count, most or count) + 1)]
         if most and count > most:
             # A bar inside a multi-bar rest is on no page.
-            following = _following(made, music, most)
+            following = _following(made, music, most, drawn[-1])
             drawn.append(f'<svg><g id="{following}"/></svg>' if following else made.renderToSVG(most + 1))
         return [let_ring_to_bar_end(circled_heads_full_size(hairpins_after_dynamics(svg))) for svg in drawn]
 

@@ -60,6 +60,8 @@ export type Preview = {
   through: number; names: string[]; shorts: string[];
   /** The first bar of each page drawn this way, from 0 (`desk.Desk.preview`). */
   starts: number[];
+  /** How it was laid out, from an editor that can tell a page by its lines (`desk.Desk.settle`). */
+  frame?: unknown;
   select: string[]; scan_pages: (number | null)[];
   // the piece's details and its movements as the edits leave them (lib/details.ts)
   front?: import("./details").Front;

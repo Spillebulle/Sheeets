@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Api, ApiError } from "./api";
 import { foretold } from "./drawn";
-import { Desk, EDIT_SHOWN, ENGINE_STILL, printAddress, type Bench, type Lane } from "./desk";
+import { Desk, Turns, EDIT_SHOWN, ENGINE_STILL, printAddress, type Bench, type Lane } from "./desk";
 import { way } from "./way";
 
 const zip = new Uint8Array([0x50, 0x4b, 3, 4]);
@@ -403,5 +403,26 @@ describe("when the editor on this device is started", () => {
     desk.forEdit(true);
     desk.openSoon("v", {});
     await vi.waitFor(() => expect(said).toBe("code 7"), 3000);
+  });
+});
+
+describe("questions to one that answers slowly", () => {
+  it("are put one at a time, and of those waiting only the last", async () => {
+    const turns = new Turns(), begun: number[] = [], done: ((n: number) => void)[] = [];
+    const ask = (n: number) => turns.run(() => { begun.push(n); return new Promise<number>((ok) => done.push(ok)); });
+    const one = ask(1), two = ask(2), three = ask(3);
+    await expect(two.answer).rejects.toThrow();
+    expect(begun).toEqual([1]);
+    done[0](1);
+    expect(await one.answer).toBe(1);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(begun).toEqual([1, 3]);
+    const four = ask(4);
+    four.off();
+    await expect(four.answer).rejects.toThrow();
+    done[1](3);
+    expect(await three.answer).toBe(3);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(begun).toEqual([1, 3]);
   });
 });

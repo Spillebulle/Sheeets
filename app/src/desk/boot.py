@@ -118,8 +118,9 @@ _shelves: dict = {}
 def can() -> str:
     """What this code does that an older one did not, for an app newer than
     its server: "versions", a call says which version it counts from;
-    "line" (`line`); "warm" (`warm`)."""
-    return json.dumps(["versions", "line", "warm"])
+    "line" (`line`); "warm" (`warm`); "settle" (`settle`, `plain`, and the
+    page with a line)."""
+    return json.dumps(["versions", "line", "warm", "settle"])
 
 
 def _from(body: dict):
@@ -180,6 +181,30 @@ def line(asked: str) -> str:
         return json.dumps(_desk.line(_from(body), body["ops"], how, body["where"]))
     except desk.Stopped:
         return "null"           # said by `quick`
+
+
+def settle(asked: str) -> str:
+    """{"ops", "view", "where", "plain"?}: how the page stands with the line
+    pressed on it (`desk.Desk.settle`), or what is needed to say so."""
+    body = json.loads(asked)
+    try:
+        how = viewer.Print.of(**{"profile": "page", **(body.get("view") or {})})
+        shelf = _from(body)
+        _desk.replay(shelf, body["ops"])
+        return json.dumps(_desk.settle(shelf, body["ops"], how, body["where"], body.get("plain")))
+    except desk.Stopped:
+        return '{"need": "page"}'
+
+
+def plain(asked: str) -> str:
+    """{"ops", "view", "where"}: the page shown, drawn to be measured
+    (`desk.Desk.plain`), which `settle` asks for once a page."""
+    body = json.loads(asked)
+    try:
+        how = viewer.Print.of(**{"profile": "page", **(body.get("view") or {})})
+        return json.dumps(_desk.plain(_from(body), body["ops"], how, body["where"]))
+    except desk.Stopped:
+        return "null"
 
 
 def copied(asked: str) -> str:

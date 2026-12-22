@@ -363,6 +363,64 @@ describe("the line pressed, shown before its page", () => {
   });
 });
 
+describe("a page known from the line pressed", () => {
+  const bar = (m: number, y: number, x = "") => `<g id="m-0-${m}" class="measure"><g class="staff"><path d="M0 ${y} L900 ${y}" stroke-width="13"/>${x}</g></g>`;
+  const system = (...bars: string[]) => `<g class="system" id="s">${bars.join("")}</g>`;
+  const drawn = (id: string, ...systems: string[]) => `<svg id="${id}"><defs></defs>${systems.join("")}</svg>`;
+  const first = { ...pageOf(1), svg: drawn("aaa", system(bar(0, 100), bar(1, 100)), system(bar(2, 500))), through: 3, frame: { lines: [0, 2] } };
+  const line = { svg: bar(0, 40, "<c/>") + bar(1, 40), defs: "", id: "bbb", first: 0, bars: [] };
+  const after = drawn("aaa", system(bar(0, 110, "<c/>"), bar(1, 110)), system(bar(2, 530)));
+  function told(page: unknown, then?: unknown) {
+    const asked: { call: string; where: Record<string, unknown> }[] = [], pages: ((page: Preview) => void)[] = [];
+    Object.assign(desk, { isReady: true, settles: true, quick: async () => ({ bars: [], said: ["here"], select: [], flags: [], measures: 30 }),
+      line: async (_v: string, _o: unknown, _w: unknown, where: Record<string, unknown>) => { asked.push({ call: "line", where }); return { ...line, page }; },
+      settle: async (_v: string, _o: unknown, _w: unknown, where: Record<string, unknown>) => { asked.push({ call: "settle", where }); return then; },
+      post: () => new Promise((done) => { asked.push({ call: "page", where: {} }); pages.push(done as (page: Preview) => void); }) });
+    const s = session();
+    s.view = {};
+    drawing.state = stateKey("v1", []); Object.assign(drawing, { printed: printAddress({}) });
+    expect(s.seen(first)).toBe(true);
+    return { s, asked, pages };
+  }
+  it("is taken as the page, and none is drawn", async () => {
+    const { s, asked } = told({ tops: [110, 530], frame: { lines: [0, 2], loose: [0] } });
+    s.push([op("write")]); s.drawSoon(); await settle();
+    expect(s.preview!.svg).toBe(after);
+    expect(s.preview!.lined).toBeUndefined();
+    expect(asked).toEqual([{ call: "line", where: { first: 0, end: 2, from: 0, through: 3, was: 0, lines: [0, 2], tops: [100, 500], frame: { lines: [0, 2] } } }]);
+    expect(drawing.edits).toHaveLength(1);
+    expect(s.standing(1)).toBe(true);
+    // and the next press is counted from it
+    s.push([op("move")]); s.drawSoon(); await settle();
+    expect(asked.at(-1)!.where).toMatchObject({ was: 1, tops: [110, 530], frame: { lines: [0, 2], loose: [0] } });
+    // an undo shows it again with nothing asked
+    const before = asked.length;
+    expect((await s.stepBack())!.svg).toBe(after);
+    expect(asked).toHaveLength(before);
+  });
+  it("is told once the line as it was is drawn too, where that is needed", async () => {
+    const { s, asked } = told({ need: "was" }, { tops: [110, 530], frame: {} });
+    s.push([op("write")]); s.drawSoon(); await settle();
+    expect(s.preview!.svg).toBe(after);
+    expect(asked.map((a) => a.call)).toEqual(["line", "settle"]);
+  });
+  it("is drawn where the device cannot be certain, the line shown meanwhile", async () => {
+    const { s, asked, pages } = told({ need: "page" });
+    s.push([op("write")]); s.drawSoon(); await settle();
+    expect(asked.map((a) => a.call)).toEqual(["line", "page"]);
+    expect(s.preview!.lined).toBe(true);
+    pages[0]({ ...first, svg: drawn("ccc", system(bar(0, 100))) }); await settle();
+    expect(s.preview!.svg).toBe(drawn("ccc", system(bar(0, 100))));
+  });
+  it("is not taken once another press was made", async () => {
+    const { s, asked } = told({ tops: [110, 530], frame: {} });
+    s.push([op("write")]); s.drawSoon();
+    s.push([op("move", { measure: 2 })]); s.drawSoon(); await settle();
+    expect(s.preview!.svg).toBe(first.svg);          // (on two lines now: the page has to be drawn)
+    expect(asked.map((a) => a.call)).toEqual(["line", "page"]);
+  });
+});
+
 describe("an undo back past a save", () => {
   it("is drawn from the version saved before, not from the base again", async () => {
     const s = session();

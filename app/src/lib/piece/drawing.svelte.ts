@@ -31,7 +31,7 @@ const live = new Set<{ shown: Map<number, Preview> }>();
 let clock = 0;
 
 /** What the drawing needs of `lib/desk.ts`'s `Desk`. */
-export type DeskLike = Pick<Desk, "open" | "ready" | "quick" | "post" | "saved"> & Partial<Pick<Desk, "versions" | "ahead" | "openSoon" | "line" | "warm">>;
+export type DeskLike = Pick<Desk, "open" | "ready" | "quick" | "post" | "saved"> & Partial<Pick<Desk, "versions" | "ahead" | "openSoon" | "line" | "warm" | "settles" | "settle" | "ruler">>;
 
 /** How long nothing has been pressed before another page of the open piece is
  *  asked for, to be kept.  Longer once edits have made a version here: each

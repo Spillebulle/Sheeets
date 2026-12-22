@@ -52,7 +52,7 @@ from pydantic import BaseModel
 
 from .. import breaks, edits, front_matter, staff_text, texts
 from .. import notes as notes_mod
-from . import auth, one_page, render
+from . import auth, one_page, render, standing
 from .store import Store
 
 # Page sizes a version is drawn at, in Verovio's units (a tenth of a
@@ -930,8 +930,8 @@ class Print:
         tree = texts_at_rest_start(clefs_where_seen(on_side(without(tree, self.hide), self.texts)))
         return joined_rests(tree) if self.rests == "joined" else tree
 
-    def _draw(self, tree: ET.ElementTree, first: bool, options: dict, most: int | None = None
-              ) -> list[str]:
+    def _draw(self, tree: ET.ElementTree, first: bool, options: dict, most: int | None = None,
+              again: list[tuple] | None = None) -> list[str]:
         """Pages of a file that is dressed; the piece's first page is headed."""
         tree, rows = with_head(tree, head_plan(self.head) if first else {}, self.instruments)
         if not rows:
@@ -942,7 +942,7 @@ class Print:
         if not first or tree.getroot().find("credit") is None:
             options = {**options, "header": "none"}
         made = render.draw_pages(ET.tostring(tree.getroot(), encoding="unicode"),
-                                 *page_size(self.profile), options, most)
+                                 *page_size(self.profile), options, most, again)
         if rows and made:
             made[0] = set_head(made[0], rows)
         return made
@@ -966,12 +966,32 @@ class Print:
         stands beside the staves all lines stay: how much goes on one follows
         from the width of the first line's name, which a later page does not
         have."""
+        return self._page(tree, title, starts, at, lines, more)
+
+    def plain(self, tree: ET.ElementTree, title: str, starts: list[int], at: int, lines: list[int], more: dict | None,
+              shown: list[int], through: int) -> dict | None:
+        """The same page drawn not to be shown but for where its lines stand
+        (`standing.plain`): `shown` the bars they begin with, none of them
+        spread.  And how sure it is that it ends before bar `through`: "less"
+        and "more", how much lower and higher a page would still hold these
+        lines and no other (0: this one, -1: not even this)."""
+        height = page_size(self.profile)[1]
+        last = [(edits.measure_id(0, shown[-1]), "1")] + ([(edits.measure_id(0, through), "2")] if through < max(
+            len(part.findall("measure")) for part in tree.getroot().findall("part")) else [])
+        asked = [({**standing.unspread(height), "adjustPageHeight": False, "footer": "none", "systemMaxPerPage": 0, "pageHeight": h}, bar)
+                 for h, (bar, _on) in [*((height - standing.SPARE, one) for one in last[:1]), *((height + standing.SPARE, one) for one in last[1:]),
+                                       *((height, one) for one in last)]]
+        said: list[str] = []
+        svg, _starts = self._page(tree, title, starts, at, lines, {**(more or {}), **standing.unspread(height, len(shown))}, asked, said)
+        found = standing.plain(svg)
+        if found is None or len(said) != len(asked) or said[-len(last):] != [on for _bar, on in last]:
+            return None                         # (another page than the one shown)
+        return {**found, "less": standing.SPARE if said[0] == "1" else 0, "more": standing.SPARE if len(last) < 2 or said[1] == "2" else 0}
+
+    def _page(self, tree: ET.ElementTree, title: str, starts: list[int], at: int, lines: list[int], more: dict | None,
+              again: list[tuple] | None = None, said: list[str] | None = None) -> tuple[str, list[int]]:
         named = labelled(tree, self)
-        first = starts[min(at, len(starts) - 1)]
-        touched = next((k for part in tree.getroot().findall("part")[:1]
-                        for k, m in enumerate(part.findall("measure"))
-                        if k >= first and m.get(edits.EDITED) == edits.WIDER), None)
-        until = None if named or touched is None else max((b for b in lines if b <= touched), default=first)
+        until = self.kept_until(tree, starts[min(at, len(starts) - 1)], lines, named)
         breaks = page_breaks(tree, movement_starts(tree), self.movements)
 
         def draw(part: ET.ElementTree, first: bool) -> list[str]:
@@ -979,12 +999,25 @@ class Print:
                 for node in part.getroot().iter("part-name"):
                     node.set("print-object", "no")
             part = self._dressed(self._headed(part, title) if first else part)
-            return self._draw(part, first, {**self.options, **(more or {}), **(
-                {"breaks": "line"} if lines and until is None else {})}, 1)
+            made = self._draw(part, first, {**self.options, **(more or {}), **(
+                {"breaks": "line"} if lines and until is None else {})}, 1, again)
+            if again:
+                said[:], made = made[-len(again):], made[:-len(again)]
+            return made
         return one_page.draw(tree, starts, at, draw, breaks, lines, until)
 
+    @staticmethod
+    def kept_until(tree: ET.ElementTree, first: int, lines: list[int], named: bool) -> int | None:
+        """The line, of a page that begins with bar `first`, up to which the
+        lines are kept as they were (`page`); None where all are."""
+        touched = next((k for part in tree.getroot().findall("part")[:1]
+                        for k, m in enumerate(part.findall("measure"))
+                        if k >= first and m.get(edits.EDITED) == edits.WIDER), None)
+        return None if named or touched is None else max((b for b in lines if b <= touched), default=first)
+
     def line(self, part: ET.ElementTree, title: str, named: bool, before: int, first: int, end: int, stop: int, heads: bool, opens: bool,
-             mixed: bool, more: dict | None = None, free: bool = False) -> str | None:
+             mixed: bool, more: dict | None = None, free: bool = False, across: tuple[bool, bool] | None = None,
+             natural: bool = False) -> tuple[str, str, tuple[int, int]] | None:
         """The bars of one line of a page, drawn without the rest of it: as
         `page` draws them, for what is shown until the page itself is drawn.
 
@@ -1002,11 +1035,19 @@ class Print:
         this line to the engraver (`page`), which then sets the piece's last
         line no wider than it is; only told for that line.
 
+        `across`: what reaches over its ends besides what does here, so that
+        two drawings of a line can be held against each other.
+
         Its lines are not spread over the page's height, so it stands higher
-        or lower than on the page: whoever puts it there moves it."""
-        across = one_page.reaching_over(part, first, end, heads)
-        if across is None:
+        or lower than on the page: whoever puts it there moves it.
+
+        With it comes what stands round it (the bars drawn, of the piece), and
+        with `natural` the same bars on one line with the room they take by
+        themselves (`standing.widths`)."""
+        reaches = one_page.reaching_over(part, first, end, heads)
+        if reaches is None:
             return None
+        across = tuple(a or b for a, b in zip(reaches, across or (False, False)))
         begin = first if heads else 0 if across[0] else max(first - 1, 0)
         stop = stop if across[1] else min(end + 1, stop)
         window = ET.ElementTree(one_page.window_tree(part, begin, stop, opens and begin == first,
@@ -1022,8 +1063,10 @@ class Print:
                 node.set("print-object", "no")
         made = self._draw(self._dressed(window), False,
                           {**self.options, **(more or {}), **({} if free else {"breaks": "line"}),
-                           "justifyVertically": False}, 1)
-        return made[0] if made else None
+                           **standing.unspread(page_size(self.profile)[1])}, 1, [({"breaks": "none"}, None)] if natural else None)
+        if not made or not made[0]:
+            return None
+        return made[0], made[-1] if natural else "", (before + begin, before + stop)
 
 
 def page_boxes(svg: str, page: int) -> tuple[list[list], float, float]:

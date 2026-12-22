@@ -45,6 +45,37 @@ const SLOW_MS = 300;
 const SERVER_LATE_MS = 800;
 const typical = (times: number[]): number => [...times].sort((a, b) => a - b)[Math.floor(times.length / 2)] ?? 0;
 
+/** How long the next question waits for an answer to the one before it. */
+const LOST_MS = 8000;
+
+/** One question at a time to whoever answers slowly, and of those waiting only
+ *  the last: a page a press was drawn for is of no use to anybody once
+ *  another press is made, and three of them were worked on at once on the
+ *  server, each slowing the next, 5 to 9 s (2026-12-22). */
+export class Turns {
+  private on = false;
+  private next: { go: () => void; off: () => void } | null = null;
+  /** `off`: nobody needs it any more; begun, it is let finish. */
+  run<T>(work: () => Promise<T>): { answer: Promise<T>; off: () => void } {
+    let off = () => {};
+    const answer = new Promise<T>((done, failed) => {
+      const go = () => {
+        this.on = true;
+        let over = false;
+        const free = () => { if (over) return; over = true; clearTimeout(lost); this.on = false; const next = this.next; this.next = null; next?.go(); };
+        const lost = setTimeout(free, LOST_MS);          // (an answer that never comes holds up nobody for good)
+        void work().then(done, failed).finally(free);
+      };
+      const mine = { go,
+        off: () => { if (this.next === mine) this.next = null; failed(new Error("Another page is asked for.")); } };
+      off = () => { if (this.next === mine) mine.off(); };
+      if (!this.on) mine.go();
+      else { this.next?.off(); this.next = mine; }
+    });
+    return { answer, off };
+  }
+}
+
 /** How `view` (what the editor is drawn as) is asked for in an address. */
 export function printAddress(view: Record<string, string>): string {
   const { profile = "page", ...rest } = view;
@@ -312,6 +343,29 @@ export class Desk {
     } catch { return null; }
   }
 
+  /** Whether this device can say how the page stands with a line pressed on it, without its being drawn. */
+  get settles(): boolean { return this.linesReady && this.can.has("settle"); }
+
+  /** The page with the line pressed on it (`boot.settle`), where `line` could not
+   *  say so yet: the line as it was has to be drawn too. */
+  async settle<T>(version: string, ops: unknown[], view: Record<string, string>, where: unknown): Promise<T | null> {
+    if (!this.settles || !this.ready(version)) return null;
+    const began = performance.now();
+    try {
+      const got = JSON.parse(await this.ask<string>("edit", "settle", JSON.stringify({ ops, view, where, version }))) as T;
+      performance.measure?.("desk settle", { start: began });
+      return got;
+    } catch { return null; }
+  }
+
+  /** The page shown measured (`boot.plain`), which `settle` needs to say how
+   *  its lines stand once one of them is higher or lower.  It takes as long
+   *  as drawing the page: for a pause. */
+  async ruler(version: string, ops: unknown[], view: Record<string, string>, where: unknown): Promise<unknown> {
+    if (!this.settles || !this.ready(version)) return null;
+    return JSON.parse(await this.lanes!.draw.askLater<string>("plain", JSON.stringify({ ops, view, where, version })).catch(() => "null"));
+  }
+
   /** What is asked of a worker, naming the version it counts from where the worker knows of several. */
   private counted(version: string, body: Record<string, unknown>): string {
     return JSON.stringify(this.can.has("versions") ? { ...body, version } : body);
@@ -355,6 +409,8 @@ export class Desk {
     return typical(here) <= typical(there) ? "here" : "there";
   }
 
+  private turns = { here: new Turns(), there: new Turns() };
+
   private async timed<T>(where: "here" | "there", work: () => Promise<T>): Promise<T> {
     const began = performance.now();
     const answer = await work();
@@ -393,8 +449,8 @@ export class Desk {
    *  asked, the server is asked only once that has come (a press's frame:
    *  the request is work on this thread, and the device's worker is asked
    *  at once).  `later`: nobody is waiting for it, and this device draws it
-   *  once it has nothing else to do. */
-  async post<T>(version: string, work: Work, body: Body, opts: { server?: boolean; after?: Promise<unknown>; later?: boolean } = {}): Promise<T> {
+   *  once it has nothing else to do.  `device`: this device alone. */
+  async post<T>(version: string, work: Work, body: Body, opts: { server?: boolean; after?: Promise<unknown>; later?: boolean; device?: boolean } = {}): Promise<T> {
     const there = () => this.timed("there", () => this.api.post<T>(`/api/versions/${version}/edit/${work}`, body));
     const view = work === "preview" ? (body.view as Record<string, string>) ?? {} : undefined;
     if (opts.server || !this.ready(version, view)) {
@@ -414,15 +470,18 @@ export class Desk {
       }
     }
     const here = () => this.timed("here", () => this.here<T>(version, work, body, opts.later));
+    if (opts.device) return here();
     // Only an edit says which is quicker: a page turned is drawn already.
     const way = work === "preview" && body.ops.length && body.page === undefined ? this.way() : typical(this.took.here) <= typical(this.took.there) ? "here" : "there";
     const refused = (error: unknown) => error instanceof ApiError && error.status === 409;
     if (way === "both") {
-      const asked = [here(), opts.after ? opts.after.then(there) : there()];
+      // (each works on one page at a time, and the last press is the next: `Turns`)
+      const mine = this.turns.here.run(here), theirs = this.turns.there.run(() => (opts.after ?? Promise.resolve()).then(there));
+      const asked = [mine.answer, theirs.answer];
       return Promise.any(asked.map((one) => one.catch((error) => {
         if (refused(error)) return { error };       // an answer too, and the same from both
         throw error;
-      }))).then((got) => {
+      }))).finally(() => { mine.off(); theirs.off(); }).then((got) => {
         if (got && typeof got === "object" && "error" in got) throw got.error;
         return got as T;
       }, (all: AggregateError) => { throw all.errors[1]; });

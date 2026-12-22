@@ -22,6 +22,7 @@ boot.engraver({
   loadData: (text) => made.loadData(text), getPageCount: () => made.getPageCount(),
   renderToSVG: (page) => made.renderToSVG(page), getMEI: () => made.getMEI(),
   getPageWithElement: (id) => made.getPageWithElement(id),
+  redoLayout: (text) => made.redoLayout(JSON.parse(text)),
 });
 const started = performance.now() - began;
 boot.put("v", given.music, given.title, JSON.stringify(given.spans));
