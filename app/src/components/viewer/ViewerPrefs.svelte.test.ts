@@ -20,6 +20,8 @@ function show(all: AllPrefs, scope: Scope) {
   return target;
 }
 const tab = (box: HTMLElement, id: PrefTab) => box.querySelector<HTMLButtonElement>(`[role=tab][data-tab="${id}"]`)!;
+/** Past the frame that marks the tab pressed: its settings are made in the next. */
+const nextPage = async () => { await new Promise((done) => requestAnimationFrame(() => setTimeout(done, 5))); flushSync(); };
 const keysShown = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>("[data-setting]")].map((r) => r.dataset.setting!);
 
 describe("the viewer's settings in tabs", () => {
@@ -29,21 +31,23 @@ describe("the viewer's settings in tabs", () => {
     expect([...box.querySelectorAll<HTMLElement>("[data-group]")].map((g) => g.dataset.group)).toEqual(["Layout", "Paper and colours"]);
   });
 
-  it("show, in every tab, only settings that tab holds", () => {
+  it("show, in every tab, only settings that tab holds", async () => {
     const box = show(NOTHING, { level: "common" });
     for (const t of PREF_TABS) {
       tab(box, t.id).click();
       flushSync();
+      expect(tab(box, t.id).getAttribute("aria-selected")).toBe("true");      // in the first frame
+      await nextPage();
       const keys = keysShown(box);
       expect(keys.length).toBeGreaterThan(0);
       for (const key of keys) expect(TAB_KEYS[t.id]).toContain(key);
     }
   });
 
-  it("remember the tab chosen on the device, and open on it next time", () => {
+  it("remember the tab chosen on the device, and open on it next time", async () => {
     let box = show(NOTHING, { level: "common" });
     tab(box, "turning").click();
-    flushSync();
+    await nextPage();
     expect(localStorage.getItem(PREF_TAB_KEY)).toBe("turning");
     expect(keysShown(box)).toContain("keysSwap");
     unmount(shown!); shown = null; document.body.innerHTML = "";
@@ -109,12 +113,12 @@ describe("the built-in value (owner, 2026-12-07)", () => {
     expect(row(box, "print").querySelector("[data-revert]")).toBeNull();
   });
 
-  it("marks the built-in segment with a ring and names the built-in value of a toggle that is not on it", () => {
+  it("marks the built-in segment with a ring and names the built-in value of a toggle that is not on it", async () => {
     const box = show({ ...NOTHING, common: { fit: "width", doubts: false } }, { level: "common" });
     const rings = [...row(box, "fit").querySelectorAll("button")].filter((b) => b.querySelector(".ring")).map((b) => b.textContent!.trim());
     expect(rings).toEqual(["Whole page, built-in"]);
     tab(box, "stand").click();
-    flushSync();
+    await nextPage();
     expect(row(box, "doubts").querySelector("[data-built-in]")?.textContent).toBe("Built-in: on");
   });
 

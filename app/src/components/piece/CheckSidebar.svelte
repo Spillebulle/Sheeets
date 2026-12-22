@@ -22,6 +22,7 @@
   import BarFeedback from "../BarFeedback.svelte";
   import Compare from "../Compare.svelte";
   import DoubtChoices from "../DoubtChoices.svelte";
+  import { afterFrame } from "../../lib/after.svelte";
   import DoubtRow from "../DoubtRow.svelte";
   import ScanCrop from "../ScanCrop.svelte";
   import { AFTER_PRESS, inSlices } from "../../lib/quiet";
@@ -136,12 +137,18 @@
     // (made at once where it is not yet: a doubt picked far down the list)
     const k = untrack(() => order.findIndex((d) => d.index === at));
     if (k >= untrack(() => rowsMade)) rowsMade = k + MORE_ROWS;
-    void tick().then(() => {
+    const bring = () => {
       const row = rowsBox?.querySelector<HTMLElement>(`[data-doubt="${at}"]`);
       if (!row || !rowsBox) return;
       const r = row.getBoundingClientRect(), b = rowsBox.getBoundingClientRect();
       if (r.top < b.top || r.bottom > b.bottom) rowsBox.scrollTop += r.top - b.top - 4;
-    });
+    };
+    if (untrack(() => active)) { void tick().then(bring); return; }
+    // Behind Play: once a frame has laid the list out, not by laying it out here
+    // (58 ms of the tablet's main thread as a piece opened, 2026-12-21).
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const f = requestAnimationFrame(() => { t = setTimeout(bring, 0); });
+    return () => { cancelAnimationFrame(f); clearTimeout(t); };
   });
 
   function say(kind: Remark["kind"], what = "") {
@@ -151,9 +158,22 @@
     onunpin?.();
   }
   function move(by: 1 | -1) {
-    const to = neighbour(order, checking.selected, by);
-    if (to && to.index !== checking.selected) void checking.pick(to);
+    const to = neighbour(order, going ?? checking.selected, by);
+    if (to) goTo(to);
   }
+  // The row pressed is marked in the first frame; what follows it (its
+  // readings, the bar on the original and on the reading) is 300 ms at x6 on
+  // the PC and comes in the next ones.
+  let going = $state<number | null>(null);
+  let went: (() => void) | null = null;
+  function goTo(d: Doubt) {
+    went?.();
+    went = null;
+    if (checking.selected === d.index) { going = null; return; }
+    going = d.index;
+    went = afterFrame(() => { went = null; going = null; void checking.pick(d); });
+  }
+  $effect(() => () => went?.());
 
   // The keys: 1 to 9 choose a reading where they differ, else 1 is "Reading
   // is correct"; 0 or N "Reading is wrong", C "I have corrected the reading"
@@ -295,8 +315,8 @@
       {#each rows as d (d.index)}
         {@const head = heads.get(d.index)}
         {#if head}<div class="heading"><div class="heading-title">{head.title}</div><p>{head.text}</p></div>{/if}
-        <DoubtRow doubt={d} {parts} selected={checking.selected === d.index} look={null} scanUrl="" busy={checking.busy} choices={false}
-          onselect={() => { if (checking.selected !== d.index) void checking.pick(d); }} onstate={(state) => checking.answer(d, state)}
+        <DoubtRow doubt={d} {parts} selected={(going ?? checking.selected) === d.index} look={null} scanUrl="" busy={checking.busy} choices={false}
+          onselect={() => goTo(d)} onstate={(state) => checking.answer(d, state)}
           oninstrument={(key) => void checking.take(d.index, key)} onchoose={(c) => void checking.choose(c)} onlarger={() => (larger = true)} onfix={() => onfix(d)} />
       {:else}
         <p class="empty">No doubts. Still put the reading beside the original before trusting it.</p>

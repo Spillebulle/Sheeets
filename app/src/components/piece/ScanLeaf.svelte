@@ -15,7 +15,7 @@
       doubts?: Rect[]; heard?: Rect | null; wait?: number;
       /** How many times larger than its size the page is shown: it is drawn that much finer. */
       closer?: number;
-      /** Nothing is being marked: the markings may be one picture (`MarkCanvas`). */
+      /** The markings are one picture (`MarkCanvas`), not SVG laid out sharp. */
       still?: boolean } = $props();
 
   const K = 1000;
@@ -67,7 +67,7 @@
   const aspect = $derived(width > 0 ? height / width : 1.414);
   const night = $derived(paper === "night");
   // (held closer, a picture of the markings would be stretched with the page)
-  const markPicture = $derived(still && !hide && closer <= 1 && items.length > 0);
+  const markPicture = $derived(still && closer <= 1 && items.length > 0);
   const handle = $derived(width > 0 ? (11 / (width * closer)) * K : 10);
 </script>
 
@@ -76,7 +76,7 @@
   {#if !picture}
     <p class="wait" class:error={!!problem}>{problem || "Fetching this page…"}</p>
   {/if}
-  {#if markPicture && (marked || wait <= 0)}<MarkCanvas {items} {night} {paper} {K} {aspect} />{/if}
+  {#if markPicture && (marked || wait <= 0)}<MarkCanvas {items} {night} {paper} {K} {aspect} {hide} {width} {height} waiting={wait > 0} />{/if}
   <svg class="marks" viewBox={`0 0 ${K} ${K * aspect}`} preserveAspectRatio="none" aria-hidden="true">
     {#each doubts as r}
       <rect class="doubt" x={r.x0 * K} y={r.y0 * K - 6} width={(r.x1 - r.x0) * K} height={(r.y1 - r.y0) * K + 12} rx="3" />

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Marking, Placed } from "./marks";
-import { paintMarks, partFont, type Paint2D } from "./markcanvas";
+import { changed, markSteps, paintMarks, partFont, type Paint2D } from "./markcanvas";
 import { stampDef } from "./stamps";
 import { inkColour } from "./viewer";
 
@@ -41,6 +41,31 @@ describe("markings painted onto a canvas", () => {
     expect(s.at[5]).toBeCloseTo(1.2 * 500);
     expect(s.at[0]).toBeCloseTo(1.2 * 20);
     expect(s.style).toMatchObject({ stroke: inkColour("blue", false), width: 0.1, alpha: 1 });
+  });
+
+  it("one put on is painted on top, and where one went what lay under and over it is painted again in order", () => {
+    const pen = (id: string, x: number, y: number) => at({ ...base, id, kind: "ink", tool: "pen", width: 0.1, points: [0, 0, 0.5, 1, 1, 0.5] } as Marking, x, y);
+    const [a, b, c, far] = [pen("a", 0.2, 0.2), pen("b", 0.205, 0.2), pen("c", 0.21, 0.2), pen("far", 0.8, 1.1)];
+    expect(changed([a, b, far], [a, b, far, c])).toEqual({ over: null, items: [c] });
+    const less = changed([a, b, c, far], [a, c, far]);
+    expect(less.items).toEqual([a, c]);
+    expect(less.over!.x0).toBeLessThan(0.205);
+    expect(less.over!.x1).toBeGreaterThan(0.205 + 0.02);
+    expect(changed([a, b], [b, a]).items).toEqual([]);           // the same ones: nothing to paint
+    const moved = pen("b", 0.8, 1.1);
+    expect(changed([a, b, far], [a, moved, far]).items).toEqual([a, moved, far]);   // from where it was to where it is
+  });
+
+  it("a marking a step gives the same picture as all at once", () => {
+    const pen = { ...base, kind: "ink", tool: "pen", width: 0.1, points: [0, 0, 0.5, 1, 1, 0.5] } as Marking;
+    const items = [at(pen), at({ ...pen, id: "b" } as Marking, 0.5), at({ ...pen, id: "c" } as Marking, 0.75)];
+    const whole = recorder(), slowly = recorder();
+    paintMarks(whole.ctx, items, opts());
+    const steps = markSteps(slowly.ctx, items, opts());
+    steps.next();
+    expect(slowly.calls.filter((c) => c.op === "stroke")).toHaveLength(1);
+    while (!steps.next().done) { /* the rest */ }
+    expect(slowly.calls).toEqual(whole.calls);
   });
 
   it("put the highlighter's strokes in their own pass, see-through as MarkArt's are, and leave them out of the other", () => {

@@ -27,4 +27,38 @@ describe("a press", () => {
     send("off", "pointerdown"); send("text", "pointerdown");
     expect(document.querySelector(".pressed")).toBeNull();
   });
+  it("shows on fields, lists and sliders, and on the label of a tick box", () => {
+    document.body.innerHTML = `<input id="field"><select id="list"><option>1</option></select><textarea id="note"></textarea>
+      <input id="slider" type="range"><label id="all"><input id="tick" type="checkbox"><b id="word">Keep bars full</b></label>`;
+    for (const id of ["field", "list", "note", "slider"]) {
+      send(id, "pointerdown");
+      expect(document.getElementById(id)!.classList.contains("pressed"), id).toBe(true);
+    }
+    for (const id of ["tick", "word"]) {
+      send(id, "pointerdown");
+      expect([...document.querySelectorAll("label.pressed, #tick.pressed")].map((e) => e.id), id).toEqual(["all"]);
+      send(id, "pointercancel");
+    }
+  });
+  it("shows on what closes when it is pressed beside, and not when what lies over it is pressed", () => {
+    document.body.innerHTML = `<div id="wash" data-closes><p id="sheet">Text</p></div>`;
+    send("sheet", "pointerdown");
+    expect(document.querySelector(".pressed")).toBeNull();
+    send("wash", "pointerdown");
+    expect(document.getElementById("wash")!.classList.contains("pressed")).toBe(true);
+  });
+  it("is not left on the first of two controls pressed together", () => {
+    document.body.innerHTML = `<button id="a">A</button><button id="b">B</button>`;
+    send("a", "pointerdown"); send("b", "pointerdown"); send("b", "pointerup"); send("a", "pointerup");
+    vi.advanceTimersByTime(SHOWN);
+    expect(document.querySelector(".pressed")).toBeNull();
+  });
+  it("shows for Enter or a space on a control, and not for a space written in a field", () => {
+    document.body.innerHTML = `<button id="a">A</button><input id="field"><textarea id="note"></textarea>`;
+    const key = (id: string) => document.getElementById(id)!.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+    key("field"); key("note");
+    expect(document.querySelector(".pressed")).toBeNull();
+    key("a");
+    expect(document.getElementById("a")!.classList.contains("pressed")).toBe(true);
+  });
 });

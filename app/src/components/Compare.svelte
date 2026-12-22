@@ -22,7 +22,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="scrim" onclick={onclose}>
+<div class="scrim" data-closes onclick={onclose}>
   <div class="sheet" role="dialog" aria-modal="true" aria-label={`${where}: compare`} tabindex="-1" onclick={(e) => e.stopPropagation()}>
     <header>
       <div class="grow">

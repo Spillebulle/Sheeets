@@ -151,6 +151,9 @@ export function dragTurns(dx: number, width: number, ms: number): -1 | 0 | 1 {
   return far || flick ? (dx < 0 ? 1 : -1) : 0;
 }
 
+/** A tap goes no further than this, in px, and is up before this, in ms. */
+export const TAP_FAR = 12, TAP_MS = 600;
+
 export type Gesture = "tap" | "next" | "previous" | null;
 
 /** What a finger (or a pen with no tool) did between going down and coming
@@ -158,7 +161,7 @@ export type Gesture = "tap" | "next" | "previous" | null;
  *  nothing meant. */
 export function gesture(dx: number, dy: number, ms: number): Gesture {
   const far = Math.hypot(dx, dy);
-  if (far < 12 && ms < 600) return "tap";
+  if (far < TAP_FAR && ms < TAP_MS) return "tap";
   if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5 && ms < 1200) return dx < 0 ? "next" : "previous";
   return null;
 }
