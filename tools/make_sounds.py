@@ -70,7 +70,6 @@ SOURCES = {
     "E": ("sfzinstruments/EthanWiner.Soundfonts", "173e3f897a922dc9fb9b96ae743f82c9d5ad1e19"),
     "T": ("sfzinstruments/jlearman.SteelDrum", "dc15a36ad69a43b0d240fcbd0cc78fbc61b2b47e"),
     "C": ("Digital-Defiance/copyist-celesta", "b156e4645c686e75b4e742081f220b77414f33bd"),
-    "G": ("freepats/spanish-classical-guitar", "6f4eb1b092acc88f5448cea1a0001bd07b971af8"),
     "A": ("freepats/button-accordion-HN", "d70d16456fd99305d1c24c612b205ab38846eb0f"),
     "X": ("sfzinstruments/karoryfer.bear-sax", "7abb3c652525a15dfac80e1b5dfbba9964ee568f"),
     "W": ("sfzinstruments/karoryfer.weresax", "a4d756b21d2a573aca0d840cce7e71ba5effd4c6"),
@@ -83,6 +82,14 @@ SOURCES = {
     "PianoFB": ("freepats/old-piano-FB", "9707673c65d8a52d7b374af807384005564a89f2"),
     "jRhodes": ("sfzinstruments/jlearman.jRhodes3d", "4508215a0ec6613a2af19d6f4dc7b329e0e7bba0"),
     "EPianos": ("sfzinstruments/GregSullivan.E-Pianos", "8c3e581acda3594b553948ff0222d4f84a698376"),
+    # ---- 2026-12-22, strings and guitars (two letters, so as not to meet another's new one-letter key)
+    "Mb": ("sfzinstruments/karoryfer.meatbass", "ac9e859564bda286ab5ec672d00ff1aa2fef2895"),
+    "Sb": ("sfzinstruments/karoryfer.sneakybass", "cc1a67e5c913678b85eaad1a3b5cb180d3be3e2d"),
+    "Eg": ("freepats/electric-guitar-FSBS-clean", "192cf0d9bf2c4ba6ead8e3524ba3f78818e4fe91"),
+    "Sg": ("sfzinstruments/karoryfer.shinyguitar", "57243cca85277dbcc120ce17c6178032f93c80f3"),
+    "Gb": ("sfzinstruments/karoryfer.growlybass", "4f483268fc66b5a6d5781d421c0d11b8d08d3fc6"),
+    "Bj": ("sfzinstruments/ganjo", "ccff5cd5cd3b513873a48994c07724d9d3c39e1c"),
+    "Uk": ("freepats/ukulele1", "86d345f6f7b79a106ace98eca0da19b087786dba"),
 }
 # Who recorded them, where, and on what terms; shown in the app's settings.
 TERMS = {
@@ -96,7 +103,6 @@ TERMS = {
     "E": ("Ethan's Original SoundFonts", "Ethan Winer", "https://ethanwiner.com/ewsf2.html", "free for any use"),
     "T": ("jSteelDrum", "Jeff Learman", "https://github.com/sfzinstruments/jlearman.SteelDrum", "Unlicense (public domain)"),
     "C": ("A Sampled Celesta", "Neil Bickford; whole tones in mono by Digital Defiance", "https://gitlab.com/Nbickford/a-sampled-celesta", "CC0 1.0"),
-    "G": ("Spanish Classical Guitar", "FreePats", "https://github.com/freepats/spanish-classical-guitar", "CC0 1.0"),
     "A": ("Button Accordion HN", "FreePats", "https://github.com/freepats/button-accordion-HN", "CC0 1.0"),
     "X": ("Bear Sax", "Karoryfer Samples", "https://github.com/sfzinstruments/karoryfer.bear-sax", "CC0 1.0"),
     "W": ("Weresax", "Karoryfer Samples", "https://github.com/sfzinstruments/karoryfer.weresax", "CC0 1.0"),
@@ -104,6 +110,13 @@ TERMS = {
     "I": ("Musical Instrument Samples", "University of Iowa Electronic Music Studios", "https://theremin.music.uiowa.edu/MIS.html", "free for any use"),
     "F": ("Single recordings on Freesound", "cmorris035, jfmcrae, Solar01, cabled_mess and spt3125", "https://freesound.org", "CC0 1.0"),
     # the one that asks to be named: cut to length and evened out in loudness
+    "Mb": ("Meatbass", "Karoryfer Samples (a 1958 Otto Rubner double bass, played by D. Smolken)", "https://github.com/sfzinstruments/karoryfer.meatbass", "CC0 1.0"),
+    "Sb": ("Sneakybass", "Karoryfer Samples", "https://github.com/sfzinstruments/karoryfer.sneakybass", "CC0 1.0"),
+    "Eg": ("Electric Guitar FSBS (clean)", "FreePats", "https://github.com/freepats/electric-guitar-FSBS-clean", "CC0 1.0"),
+    "Sg": ("Shinyguitar", "Karoryfer Samples", "https://github.com/sfzinstruments/karoryfer.shinyguitar", "CC0 1.0"),
+    "Gb": ("Growlybass", "Karoryfer Samples", "https://github.com/sfzinstruments/karoryfer.growlybass", "CC0 1.0"),
+    "Bj": ("ganjo (a six-string banjo)", "itsclipping", "https://github.com/sfzinstruments/ganjo", "CC0 1.0"),
+    "Uk": ("Ukulele", "FreePats: Mateusz Dąbrowski", "https://github.com/freepats/ukulele1", "CC0 1.0"),
     "wind machine": ("Wind machine", "YleArkisto (Yleisradio), on Freesound; shortened and evened out here", "https://freesound.org/people/YleArkisto/sounds/455592/", "CC BY 4.0"),
     # ---- keyboards (2026-12-22); the CC BY ones are cut, evened out and cleaned of hiss here
     "Salamander": ("Salamander Grand Piano V3", "Alexander Holm; FLAC mapping by kinwie (sfzinstruments)", "https://github.com/sfzinstruments/SalamanderGrandPiano", "CC BY 3.0"),
@@ -429,7 +442,9 @@ SOUNDS: dict[str, Is] = {
     "hornmute": Is(rolls=[f"O:Brass/F Horn/mute/*_v{k}_1.*" for k in (1, 2)], held=2.6, release=0.14, loud=0.75, thin=24000, pitch="note"),
     "piccolo": Is(rolls=["O:Woodwinds/Piccolo/Sus/*"], held=2.6, release=0.1, loud=0.6, pitch="note"),
     "clarinetbass": Is(rolls=["I:BassClarinet.ff.*.stereo.aif"], held=2.6, release=0.12, loud=0.75, thin=24000, pitch="note"),
-    "guitar": Is("G:samples/[CEG][1-6].* | G:samples/A#[1-5].*", each=1, long=3.0, release=0.2, loud=0.75, ring=1.5, thin=32000, pitch="note"),
+    # Iowa's classical guitar (2026-12-22), cut out of its runs, pp, mf and ff, a note on one string (`IowaRuns`);
+    # until then FreePats' Spanish guitar, 16-bit mono, filtered because "recording conditions were far from ideal"
+    "guitar": Is(*[f"IR:Guitar.{k}.*" for k in ("pp", "mf", "ff")], each=1, long=4.0, release=0.2, loud=0.75, ring=1.5, pitch="note"),
     "accordion": Is(rolls=["A:Button Accordion HN *"], each=1, held=3.0, release=0.12, loud=0.65, pitch="note"),
     "saxophonebaritone": Is(rolls=[f"X:Samples/[ceg][1-3]_looped_{k}.wav | X:Samples/bb[1-2]_looped_{k}.wav" for k in ("p", "f")], each=1, held=2.6, release=0.12, loud=0.75, thin=24000, pitch="note"),
     "cellosolo": Is(rolls=[f"L:Samples/sus/*_{k}_d.wav" for k in ("p", "f")], each=1, held=3.5, release=0.25, loud=0.75, thin=32000, pitch="note"),
@@ -474,7 +489,73 @@ SOUNDS: dict[str, Is] = {
     "organrenaissancefull": Is(rolls=["V:Aerophones/Edge-blown Aerophones/Renaissance Organ/Full/RenOrgan_Full_Room_*_rr1.*"], each=1, held=3.5, release=0.3, loud=0.6, pitch="note"),
     # IRCAM's concert accordion, mf, its first recording of each note: its others lie 2.9-8.2 dB of colour from it, not takes
     "accordionconcert": Is(rolls=["TinySOL:Keyboards/Accordion/ordinario/Acc-ord-*-mf-N-*.wav"], each=1, held=3.0, release=0.12, loud=0.65, pitch="note"),
+    # ---- 2026-12-22: solo strings and guitars.  One way of playing, pickup, mute or string to a sound; the up and
+    # down bows of one stroke and a library's numbered takes are takes of one note, chosen at random.
+    # Iowa's solo violin and viola, cut out of its runs (`IowaRuns`): pp, mf and ff, each note on one string
+    "violinsolo": Is(rolls=[f"IR:Violin.arco.{k}.*" for k in ("pp", "mf", "ff")], each=1, held=3.5, release=0.25, loud=0.7, pitch="note"),
+    "violinsolopizz": Is(*[f"IR:Violin.pizz.{k}.*" for k in ("pp", "mf", "ff")], each=1, long=1.5, release=0.15, loud=0.8, pitch="note"),
+    "violasolo": Is(rolls=[f"IR:Viola.arco.*.{k}.*" for k in ("pp", "mf", "ff")], each=1, held=3.5, release=0.25, loud=0.7, pitch="note"),
+    # ff only: its pp and mf pizzicato lie so near the room (70 to 75 dB under full scale) that 6 and 17 notes of 46
+    # could be told from it and measured
+    "violasolopizz": Is("IR:Viola.pizz.*.ff.*", each=1, long=1.5, release=0.15, loud=0.8, pitch="note"),
+    # VSCO's solo violin (16 bit): what Iowa did not record, and its pizzicato with two takes a note
+    "violinsolotrem": Is(rolls=[f"O:Strings/Solo Violin/Trem/LLVln_trem_*_v{k}_rr1.*" for k in (1, 2)], held=3.0, release=0.2, loud=0.7, pitch="note"),
+    "violinsolospiccato": Is(*[f"O:Strings/Solo Violin/spic/LLVln_spic_*_v{k}_rr[12].*" for k in (1, 2)], each=2, long=0.8, release=0.1, loud=0.8, pitch="note"),
+    "violinsolopizzsecond": Is(*[f"O:Strings/Solo Violin/Pizz/LLVln_Pizz_*_{k}_RR[12].*" for k in ("p", "f")], each=2, long=1.5, release=0.15, loud=0.8, pitch="note"),
+    # the cello of `cellosolo`, played short and plucked
+    # (its p and mp name the takes of some notes "_p1" and the rest "_p_1")
+    "cellosolostaccato": Is(*[f"L:Samples/staccato/*_{k}_[1-4].wav" + (f" | L:Samples/staccato/*_{k}[1-4].wav" if k in ("p", "mp") else "") for k in ("p", "mp", "mf", "f")],
+                            each=4, long=1.0, release=0.1, loud=0.8, pitch="note"),
+    "cellosolopizz": Is("L:Samples/pizzcato/*_[1-4].wav", each=4, long=2.0, release=0.15, loud=0.85, pitch="note"),
+    # one double bass, bowed (five strengths, up and down bow) and plucked (four strengths, four takes)
+    "contrabasssolo": Is(rolls=[f"Mb:Samples/arco/*_vl{k}_*.wav" for k in (1, 2, 3, 4, 5)], each=2, held=3.5, release=0.25, loud=0.8, pitch="note"),
+    "contrabasssolopizz": Is(*[f"Mb:Samples/pizz/*_vl{k}_rr[1-4].wav" for k in (1, 2, 3, 4)], each=4, long=2.5, release=0.15, loud=0.9, pitch="note"),
+    # the same bass, played quietly: with a finger, plucked, and damped by the hand.  Named an octave over
+    # where it sounds ("e2" is E1 at 41 Hz; e2, f2 and a2 measured 28.1, 29.0, 33.1), and so quiet that the
+    # room's rumble under 35 Hz outweighs the higher notes (`LOW_CUT`), so the vote of its files is no witness
+    **{f"contrabass{way}": Is(f"Sb:Samples/{way}/sneakybass_*_{way}_rr[1-4].wav", each=4, long=2.5 if way != "mute" else 0.8, release=0.15, loud=0.9, pitch="note",
+                              octaves=-12) for way in ("finger", "pluck", "mute")},
+    # a Fender through an amplifier, clean: picked and picked softly; four takes a note
+    "guitarelectric": Is(*[f"Eg:samples/bridge/[A-G]*_s?_{k}0[1-4].flac" for k in ("soft_", "")], each=4, long=4.0, release=0.2, loud=0.75, ring=1.5, pitch="note"),
+    # an archtop, from a microphone and from its pickup: two sounds
+    "guitararchtop": Is(*[f"Sg:Samples/acoustic/*_vl{k}_rr[1-4]_1.wav" for k in (1, 2, 3, 4)], each=4, long=4.0, release=0.2, loud=0.75, ring=1.5, pitch="note"),
+    "guitararchtoppickup": Is(*[f"Sg:Samples/electric/*_vl{k}_rr[1-4]_2.wav" for k in (1, 2, 3, 4)], each=4, long=4.0, release=0.2, loud=0.75, ring=1.5, pitch="note"),
+    "guitarbass": Is(*[f"Gb:sustain/*_{k}_rr[1-4].wav" for k in ("pp", "p", "f", "ff")], each=4, long=3.5, release=0.15, loud=0.9, pitch="note"),
+    # one take a note: its numbered takes lie 6 to 9 dB apart in colour (another string, or another place on it)
+    "guitarbanjo": Is("Bj:Common/Banjo_Common - *.wav", each=1, long=3.0, release=0.2, loud=0.75, ring=1.0, pitch="note"),
+    "ukulele": Is("Uk:samples/[A-G]*.flac", each=1, long=3.0, release=0.2, loud=0.75, ring=1.0, pitch="note"),
 }
+
+# Hz under which a sound's recordings are cut away before anything is measured: rumble under the lowest
+# note.  Sneakybass's quiet strokes have more power under 35 Hz than over it (finger C4: all but 0.3 dB of
+# it, pluck C4 12 dB under it; Meatbass and Growlybass 33 to 35 dB under), and its lowest note is E1, 41 Hz.
+LOW_CUT = {"contrabassfinger": 35, "contrabasspluck": 35, "contrabassmute": 35}
+
+
+def low_cut(clip: np.ndarray, hz_: float) -> np.ndarray:
+    """`clip` with what lies under `hz_` taken away (to nothing at 0.85 of it, a raised cosine between)."""
+    f = np.fft.rfftfreq(len(clip), 1 / RATE)
+    gain = np.clip((f - 0.85 * hz_) / (0.15 * hz_), 0, 1)
+    gain = 0.5 - 0.5 * np.cos(np.pi * gain)
+    return np.fft.irfft(np.fft.rfft(clip, axis=0) * gain[:, None], len(clip), axis=0)
+
+
+# Sounds made from one microphone of a spaced pair (the left), not the two added: added, the pair's
+# difference in time takes sound away, by another amount in each file (Iowa's violin and viola arco lost 0.3 to
+# 4.0 dB in all and 3 to 8 dB in an octave band, its guitar up to 8 dB in a band, VSCO's solo violin up to
+# 3.4 dB, Sneakybass up to 3.7 dB in a band; FreePats' electric guitar, at most 1.4 dB, is left added).
+ONE_MIC = {"guitar", "violinsolo", "violinsolopizz", "violasolo", "violasolopizz", "violinsolotrem", "violinsolospiccato",
+           "violinsolopizzsecond", "contrabassfinger", "contrabasspluck", "contrabassmute"}
+
+
+# Takes that sound like another instrument beside their own note's other takes (`tools/sound_alternation.py`,
+# third-octave colour more than 6 dB from them, where takes of one stroke lie 1 to 3.3 dB apart): left out.
+LEFT_OUT = {
+    "Eg:samples/bridge/G#5_s6_02.flac",             # 8.0 and 8.3 dB from its takes either side
+    "Sg:Samples/acoustic/eb5_vl2_rr1_1.wav",        # 6.1 to 7.2 dB from two of its three takes
+    "L:Samples/staccato/Eb1_mp_2.wav",              # 6.4 to 6.8 dB from both its neighbours
+}
+
 
 # A sound that is another at a different pitch.
 LIKE = {
@@ -528,7 +609,9 @@ class Iowa(Pages):
     PAGES = ("MISbells", "MIScrotales", "MIScymbals", "MISgongtamtams", "MIShandpercussion", "MIStambourines",
              *(f"MIS-Pitches-2012/MIS{n}2012" for n in ("Marimba", "Vibraphone", "Bells", "Crotales", "Cymbals", "GongsTamTams", "HandPercussion", "Tambourines",
                                                          "xylophone", "BbBassClarinet", "EbAltoSaxophone",
-                                                         "Horn", "TenorTrombone", "Bassoon", "Violin")))
+                                                         "Horn", "TenorTrombone", "Bassoon", "Violin")),
+             # the chromatic runs, one file to a string, strength and stretch of notes, that `IowaRuns` cuts up
+             "MISguitar", "MISviolin2012", "MISviola2012")
 
     def __init__(self, key: str, cache: Path):
         super().__init__(key, cache)
@@ -609,6 +692,65 @@ ARCHIVES = {
 }
 
 
+class IowaRuns(Pages):
+    """Notes cut out of Iowa's chromatic runs (a file to a string, a strength
+    and a stretch of notes: "Guitar.ff.sulE.E2B2.stereo.aif"), where
+    `tools/sound_runs.py` found and measured them (`tools/sounds.cuts.json`):
+    "Guitar.ff.sulE.E2B2.stereo.aif@1.234-5.678=40" is that file from 1.234 s
+    to 5.678 s, at the pitch measured there.  A note is listed on one string
+    only, the highest whose open string is at or under it, as it is played
+    in the first position: never two strings taking turns at one note."""
+
+    CUTS = HERE / "sounds.cuts.json"
+    OPEN = {"Guitar": (40, 45, 50, 55, 59, 64), "Violin": (55, 62, 69, 76), "Viola": (48, 55, 62, 69)}
+
+    def __init__(self, key: str, iowa: "Iowa"):
+        self.key, self.iowa = key, iowa
+        cuts = json.loads(self.CUTS.read_text(encoding="utf8")) if self.CUTS.exists() else {}
+        # where the note was played, measured: the player bends it to the note asked for, so a note played
+        # 0.3 sharp sounds in tune (Iowa's guitar is 0.06 to 0.36 flat, its violin -0.19 to +0.30, 5th to 95th
+        # percentile).  Not a pizzicato: its first 0.4 s gave no better than 0.4 of a half tone either way, and it
+        # keeps its whole note, as played
+        self.at = [f"{file}@{a:.3f}-{b:.3f}={round(pitch) if '.pizz.' in file else f'{pitch:.2f}'}" for file, notes in cuts.items()
+                   for a, b, pitch in notes if self.string(file) == self.played_on(file, round(pitch))]
+
+    @staticmethod
+    def string(file: str) -> int:
+        """Which string a file is of, counted from the lowest (Iowa writes the guitar's top E "sul_E")."""
+        word = re.search(r"\.sul(_?[A-G])\.", file)[1]
+        return {"Guitar": ["E", "A", "D", "G", "B", "_E"], "Violin": ["G", "D", "A", "E"], "Viola": ["C", "G", "D", "A"]}[file.split(".")[0]].index(word)
+
+    def played_on(self, file: str, pitch: int) -> int:
+        opens = self.OPEN[file.split(".")[0]]
+        return max(k for k, o in enumerate(opens) if o <= pitch) if pitch >= opens[0] else 0
+
+    def listed(self):
+        return self.at
+
+    # Iowa's 2012 viola runs say 44.1 kHz in their headers and were recorded at 96: as the headers have it, every
+    # note sounded 13.5 half tones low (C3 at 60 Hz), and every note was found where 96 kHz puts it (2026-12-22)
+    RATE_IS = {"Viola.": 96000}
+
+    def get(self, path: str) -> Path:
+        file = path.split("@")[0]
+        got = self.iowa.get(file)
+        rate = next((r for start, r in self.RATE_IS.items() if file.startswith(start)), None)
+        if rate is None:
+            return got
+        fixed = got.with_name(got.stem + f".at{rate}.wav")
+        if not fixed.exists():
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(got), "-af", f"asetrate={rate}", "-c:a", "pcm_s24le", str(fixed)], check=True)
+        return fixed
+
+
+def libraries_at(cache: Path) -> dict:
+    """Every library a sound's patterns can name, by its key, cached in `cache`:
+    the one list `main` here and `tools/sound_alternation.py` both use."""
+    iowa = Iowa("I", cache)
+    return {**{key: Library(key, cache) for key in SOURCES}, "I": iowa, "IR": IowaRuns("IR", iowa), "F": Freesound("F", cache),
+            **{key: Archive(key, cache) for key in ARCHIVES}}
+
+
 class Library:
     def __init__(self, key: str, cache: Path):
         self.repo, self.commit = SOURCES[key]
@@ -686,9 +828,9 @@ def hz(pitch: float) -> float:
 
 def labelled(path: str) -> int | None:
     """The pitch in a file's name; its octave may be counted from anywhere."""
-    told = re.search(r"@[\d.]+=(\d+)$", path)
+    told = re.search(r"@[\d.]+(?:-[\d.]+)?=([\d.]+)$", path)
     if told:
-        return int(told[1])
+        return float(told[1]) if "." in told[1] else int(told[1])     # a pitch measured where the note was cut out
     told = re.match(r"(\d{2,3})_[A-G]s?\d\.", path.rsplit("/", 1)[-1])     # "070_As4.wav": its MIDI number
     if told:
         return int(told[1])
@@ -703,6 +845,10 @@ def labelled(path: str) -> int | None:
         letter, sharp, number = (told[1], told[2], told[3]) if told[1] else (told[4], told[5], told[6])
         return 12 * (int(number) + 1) + STEPS[letter] + (1 if sharp else 0)
     found = re.search(r"[_. ]([A-G])([#b]?)(-?\d)(?=[_.])", "_" + path.rsplit("/", 1)[-1])
+    if not found:       # "sneakybass_ab2_finger_rr1.wav": in small letters, between other words
+        told = re.search(r"_([a-g])(b|#)?(\d)_", path.rsplit("/", 1)[-1])
+        if told:
+            return 12 * (int(told[3]) + 1) + STEPS[told[1].upper()] + {"#": 1, "b": -1, None: 0}[told[2]]
     return None if not found else 12 * (int(found[3]) + 1) + STEPS[found[1]] + {"#": 1, "b": -1, "": 0}[found[2]]
 
 
@@ -729,6 +875,40 @@ def octave(clip: np.ndarray, label: int, how: str) -> tuple[int, float]:
                 best = (m[near].max(initial=0), k, f[near][np.argmax(m[near])])
         f0 = best[2]
     return best[1], midi(f0)
+
+
+def heard_pitch(seg: np.ndarray, low: int, high: int) -> float:
+    """The note whose partials stand out most, with what lies between them held
+    against it (an octave too high leaves the odd partials between); then how
+    high exactly, from where its partials lie (the middle of the first eight,
+    those within 30 dB of the strongest): Iowa's guitar is tuned 0.3 to 0.45
+    of a half tone flat on its low string."""
+    seg = seg * np.hanning(len(seg))
+    size = 1 << 19
+    f = np.fft.rfftfreq(size, 1 / RATE)
+    m = np.abs(np.fft.rfft(seg, size))
+    root = np.sqrt(m)
+
+    def score(p: float) -> float:
+        base = hz(p)
+        got = [root[np.abs(f - base * n) < max(1.5, base * n * 0.025)].max(initial=0) for n in range(1, 11) if base * n < 9000]
+        between = [root[np.abs(f - base * (n + 0.5)) < max(1.5, base * 0.05)].max(initial=0) for n in range(1, 10) if base * n < 8500]
+        return sum(got) / np.sqrt(len(got)) - 0.9 * sum(between) / np.sqrt(max(1, len(between)))
+
+    note = max(range(low, min(high, 110) + 1), key=score)
+    base, found = hz(note), []
+    for n in range(1, 9):
+        near = np.abs(f - base * n) < base * n * 0.03
+        if base * n < 12000 and near.any():
+            found.append((m[near].max(), midi(f[near][np.argmax(m[near])] / n)))
+    top = max(v for v, _ in found)
+    return float(np.median([p for v, p in found if v > top * 10 ** (-30 / 20)]))
+
+
+# Sounds whose every note is set to the pitch heard in its first half second (`heard_pitch`), not to its
+# name: the six-string banjo is tuned 0.44 of a half tone over its names (35 of 48 notes more than 0.35 off).
+# Not a low string: its partials lie sharp of whole multiples, and the bass guitar's E1 read 0.5 sharp.
+HEARD = {"guitarbanjo"}
 
 
 # A kettledrum rings as loud a fifth over its note as on it, so which is the
@@ -912,6 +1092,8 @@ def planned(name: str, sound: Is, libraries) -> list[tuple]:
         rooms = [(key, libraries[key].find(p)) for key, p in (one.split(":", 1) for one in others)]
         seen: dict = {}
         for n, (library, path) in enumerate(found):
+            if f"{library}:{path}" in LEFT_OUT:
+                continue
             key = labelled(path) if sound.pitch and sound.pitch != "drum" else re.search(r"/(Timpani\w\w)", path)[1] if sound.pitch else 0
             if sound.pitch == "drum" and key not in KETTLES:
                 continue
@@ -947,6 +1129,10 @@ TAKES = {
     "pianosoft": r" [a-g]$",           # "A-1": what is left of a note in the octave under 0
     "pianoupright": r" [a-g]$",
     "accordionconcert": r" (n|t\d+[ud])$",    # "T17u": IRCAM retuned it 17 cents up, "N": not retuned
+    # Iowa's runs: a file to a string and stretch of notes, and a note taken from one string only (`IowaRuns`)
+    **{name: r"sul ?[a-g](?: (?:[a-g]b?\d)+)?" for name in ("guitar", "violinsolo", "violinsolopizz", "violasolo", "violasolopizz")},
+    "contrabasssolo": r"\b(down|up)\b",  # down and up bow: takes of one stroke
+    "guitarelectric": r"\bs\d\b",        # the string: each note was recorded on one string only
 }
 
 
@@ -972,10 +1158,15 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
         key = labelled(path) if sound.pitch and sound.pitch != "drum" else re.search(r"/(Timpani\w\w)", path)[1] if sound.pitch else 0
         raw = heard(libraries[library].get(path.split("@")[0]))
         if "@" in path:
-            raw = raw[int(float(path.split("@")[1].split("=")[0]) * RATE):]
+            begin, _, end = path.split("@")[1].split("=")[0].partition("-")
+            raw = raw[int(float(begin) * RATE):int(float(end) * RATE) if end else None]
         for key_, room in rooms:
             over = heard(libraries[key_].get(room))
             raw = raw[:min(len(raw), len(over))] * 0.7 + over[:min(len(raw), len(over))] * 0.7
+        if name in ONE_MIC:
+            raw = np.repeat(raw[:, :1], 2, axis=1)
+        if name in LOW_CUT:
+            raw = low_cut(raw, LOW_CUT[name])
         pitch = None
         if sound.pitch == "drum":
             pitch = drum_pitch(raw[begins(raw, 0.05):], KETTLES[key])
@@ -985,6 +1176,9 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
             octaves, pitch = octave(raw[begins(raw, 0.05):], labelled(path), sound.pitch)
             off.append((f"{library}:{path.rsplit('/', 1)[0] if '/' in path else ''}", octaves))
             pitch = (labelled(path), pitch)
+            if name in HEARD:
+                start = begins(raw, 0.05)
+                pitch = (labelled(path), heard_pitch(raw[start + int(0.02 * RATE):start + int(0.5 * RATE)].mean(axis=1), round(labelled(path)) - 2 + octaves * 12, round(labelled(path)) + 2 + octaves * 12))
         hiss = hiss_of(raw)
         clip = cleaned(trimmed(raw, sound, held, hiss), hiss)
         if not sound.stereo:
@@ -1013,7 +1207,9 @@ def make(name: str, sound: Is, libraries: dict[str, Library], say: bool) -> dict
             label, there = c[4]
             fine = there - (label + whole[layer])
             # a name is believed but for its octave; a bar is as high as it is
-            c[4] = label + whole[layer] - (12 if sound.pitch == "chime" else 0) + (fine if sound.pitch == "bar" and abs(fine) < 0.6 else 0)
+            if name in HEARD:       # what it was heard at, but for its octave (the vote above settles that)
+                fine = (fine + 6) % 12 - 6
+            c[4] = label + whole[layer] - (12 if sound.pitch == "chime" else 0) + (fine if (sound.pitch == "bar" or name in HEARD) and abs(fine) < 0.6 else 0)
         wrong = sum(o * 12 != whole[k] for k, o in off)
         said = ", ".join(f"{folder.rsplit('/', 1)[-1]} {w:+d}" for folder, w in sorted(whole.items()))
         print(f"    {name}: named {said} half tones off" + (f", {wrong} of {len(off)} heard otherwise" if wrong else ""))
@@ -1223,13 +1419,6 @@ def even_keys(name: str, made: dict, audio: np.ndarray | None = None) -> dict:
             for k, by in zip(at, evened_across([clips[k][4] for k in at], [loud[k] for k in at])):
                 clips[k][5] = round(clips[k][5] * 10 ** (by / 20), 3)
     return made
-
-
-def libraries_at(cache: Path) -> dict:
-    """Every library a sound's patterns can name, by key, read from `cache`.
-    The one list `main` here and `tools/sound_alternation.py` both use."""
-    return {**{key: Library(key, cache) for key in SOURCES}, "I": Iowa("I", cache), "F": Freesound("F", cache),
-            **{key: Archive(key, cache) for key in ARCHIVES}}
 
 
 def main() -> None:

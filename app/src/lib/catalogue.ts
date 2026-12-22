@@ -128,6 +128,18 @@ const NAMES: Record<string, [string, string]> = {
   harpsichordchromatic: ["Harpsichord, every key recorded", "Keyboards"], harpsichorditalian: ["Harpsichord, Italian", "Keyboards"],
   organrenaissance4: ["Organ, Renaissance, 4 foot", "Keyboards"], organrenaissancefull: ["Organ, Renaissance, full", "Keyboards"],
   accordionconcert: ["Accordion, concert", "Keyboards"],
+  // Solo strings and guitars (2026-12-22): a way of playing, a pickup or a mute is a sound of its own
+  violinsolo: ["Violin, solo", "Strings"], violinsolopizz: ["Violin, solo, pizzicato", "Strings"],
+  violinsolotrem: ["Violin, solo, tremolo", "Strings"], violinsolospiccato: ["Violin, solo, spiccato", "Strings"],
+  violinsolopizzsecond: ["Violin, solo, pizzicato (second set)", "Strings"],
+  violasolo: ["Viola, solo", "Strings"], violasolopizz: ["Viola, solo, pizzicato", "Strings"],
+  cellosolostaccato: ["Cello, solo, staccato", "Strings"], cellosolopizz: ["Cello, solo, pizzicato", "Strings"],
+  contrabasssolo: ["Double bass, solo", "Strings"], contrabasssolopizz: ["Double bass, solo, pizzicato", "Strings"],
+  contrabassfinger: ["Double bass, quiet, finger", "Strings"], contrabasspluck: ["Double bass, quiet, plucked", "Strings"],
+  contrabassmute: ["Double bass, quiet, damped", "Strings"],
+  guitarelectric: ["Electric guitar, clean", "Strings"], guitararchtop: ["Archtop guitar", "Strings"],
+  guitararchtoppickup: ["Archtop guitar, pickup", "Strings"], guitarbass: ["Bass guitar", "Strings"],
+  guitarbanjo: ["Banjo (six-string)", "Strings"], ukulele: ["Ukulele", "Strings"],
 };
 
 /** The order families are shown in: what a percussionist plays most first. */

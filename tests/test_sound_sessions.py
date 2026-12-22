@@ -86,6 +86,17 @@ TURNS_LET = {
     "bongohigh": "takes of one stroke",
     "bongolow": "takes of one stroke",
     "timpani": "two takes of one kettle at one tuning, their decay 1.1 octaves apart at most",
+    # 2026-12-22, solo strings and guitars: takes of one note whose decay differs by 1.0 to 1.5 octaves (a string
+    # damped sooner or later by the player), colour within 6 dB but where said
+    "contrabasssolo": "down and up bow of one stroke (the owner counts them as takes); a held bow's 'decay' is where the stroke ended",
+    "cellosolopizz": "four takes of one pluck, decay 1.0 octave apart",
+    "cellosolostaccato": "four takes of one stroke, decay up to 1.3 octaves apart",
+    "contrabassfinger": "four takes of one stroke, decay 1.1 to 1.3 octaves apart",
+    "contrabasspluck": "four takes of one pluck, decay 1.2 octaves apart",
+    "contrabassmute": "four takes of one damped stroke, decay 1.1 to 1.3 octaves apart",
+    "guitarelectric": "four takes of one stroke; C#4's soft takes 3 and 4 lie 6.1 dB apart in colour",
+    "guitararchtop": "four takes of one stroke",
+    "guitarbass": "four takes of one stroke; Gb3's f takes 3 and 4 lie 6.7 to 7.3 dB apart in colour, each within 6 of the other two",
 }
 HISS_ROOM = -60.0       # dB under a clip's peak its hiss must lie
 JUMP = 3.0              # dB from one key to the next in a layer

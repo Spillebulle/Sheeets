@@ -177,7 +177,9 @@ def _own(measures: list[ET.Element], like: dict[int, int], tells) -> set[int]:
 # whole score.  (a word in the name, how it sounds)
 _PITCHED = [(re.compile(word), sound) for word, sound in (
     (r"harpsi|cembal|clavecin", "harpsichord"), (r"piano|keyboard|\bpno\b|clavin", "piano"), (r"\bharp|harpe", "harp"), (r"accord|bandone|concertina|trekkspill", "accordion"), (r"organ", "organ"),
-    (r"guitar|gitarr|banjo|mandolin|ukulele|\blute\b|laute", "guitar"), (r"picc", "piccolo"), (r"flute|recorder|fl[oø]yte", "flute"), (r"oboe|cor anglais|english horn", "oboe"),
+    (r"bass ?guitar|electric bass|el\. ?bass|e-bass|bassgitar", "guitarbass"), (r"electric guitar|el\. ?guitar|e-gitar|elgitar", "guitarelectric"),
+    (r"banjo", "guitarbanjo"), (r"ukulele", "ukulele"),
+    (r"guitar|gitarr|mandolin|\blute\b|laute", "guitar"), (r"picc", "piccolo"), (r"flute|recorder|fl[oø]yte", "flute"), (r"oboe|cor anglais|english horn", "oboe"),
     (r"bass ?clarinet|bassklarinett|clarinetto basso|clarinette basse", "clarinetbass"), (r"clarinet|klarinett", "clarinet"), (r"bassoon|fagott", "bassoon"),
     (r"alto ?sax|altsax", "saxophonealto"), (r"bari\w* ?sax|barysax", "saxophonebaritone"), (r"sax", "saxophone"), (r"double bass|contrabass(?!oon)|string bass|kontrabass", "contrabass"), (r"solo ?(violon)?cello|(violon)?cello solo", "cellosolo"), (r"cello", "cellos"),
     (r"viola|bratsj", "violas"), (r"violin|string|fiolin", "violins"),
@@ -210,7 +212,7 @@ _WAYS = {
     "marimba": {"soft": "marimbasoft", "medium": "marimbamedium", "hard": "marimbahard", "dead": "marimbadead"},
     "xylophone": {"soft": "xylophonesoft", "medium": "xylophonemedium"},
     "violins": {"pizz": "violinspizz", "trem": "violinstrem"}, "violas": {"pizz": "violaspizz", "trem": "violastrem"},
-    "cellos": {"pizz": "cellospizz", "trem": "cellostrem"}, "contrabass": {"pizz": "contrabasspizz", "trem": "contrabasstrem"},
+    "cellos": {"pizz": "cellospizz", "trem": "cellostrem"}, "cellosolo": {"pizz": "cellosolopizz"}, "contrabass": {"pizz": "contrabasspizz", "trem": "contrabasstrem"},
     "trumpet": {"shut": "trumpetmute"}, "horn": {"shut": "hornmute"},
 }
 # A note of a string section with tremolo strokes: the section's own recording of it.

@@ -14,7 +14,7 @@ const of = (key: string) => keysOf(list.find((i) => i.key === key)!);
  *  and the hard and brass glockenspiels hold C5, E5 and E8, past G5 to C8.
  *  The keys do not reach them. */
 // pianohonkytonk: the old player piano has a G#0 under the 88 keys
-const PAST_RANGE: Record<string, number[]> = { guitar: [31, 34, 36], pianohonkytonk: [20] };
+const PAST_RANGE: Record<string, number[]> = { pianohonkytonk: [20], violinsolopizz: [101] };
 
 describe("each pitched sound is read as its instrument is written", () => {
   it("has a rule, an octave shift and a range that plays something", () => {
