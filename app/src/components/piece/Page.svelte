@@ -845,8 +845,8 @@
       ontap({ x, y, shift: false, ctrl: false, note: null, onHead: false, sign: null, where: staffAt(drawn, bars, rows, x, y), drawn });
       return;
     }
-    // (the shadow of a note laid ready goes a frame after the note is there: a shadow gone is a page painted)
-    if (writing) { if (laid?.whole && !was.moved) afterFrame(() => { if (!press) aimed = null; }); else aimed = null; }
+    // (the shadow of the note goes a frame after the note is there, where it stood: a shadow gone is work for the press's frame)
+    if (writing) { if (!was.moved) afterFrame(() => { if (!press) aimed = null; }); else aimed = null; }
     const pulled = was.ranging && !!slide;
     if (pulled) reachTo(true); else if (was.ranging && !was.handle && was.from) onrange(was.from, true);
     press = null; slide = null;
@@ -854,20 +854,26 @@
     const { x, y } = inPage(e);
     // On a head, hollow or not, the head is meant; near one, it is meant
     // unless a sign is nearer still; a whole-bar rest is meant where it is drawn.
-    const on = headUnder(drawn, x, y, was.kind === "mouse" ? 1 : 3);
-    const under = on ? null : drawnAt(e.clientX, e.clientY);
-    const target = under?.closest("g.rest, g.mRest") ?? null;
-    // A syllable is its note's: its words are changed at the note.
-    const sung = target ? null : under?.closest("g.verse")?.closest("g.note, g.chord");
-    const lyric = sung ? [sung, ...sung.querySelectorAll("g.note")].find((n) => drawn.heads.has(n.id))?.id ?? null : null;
-    const direct = on ?? (target && drawn.heads.has(target.id) ? target.id : null) ?? lyric;
-    const near = reach(was.kind);
-    const found = direct ? null : signAt(drawn, x, y, near / 2);
-    const note = direct ?? (found ? null : headUnder(drawn, x, y, around(was.kind)));
+    // (looked for when it is asked for: a note written has no use for it, and
+    // it was 5 ms of the owner's tablet, 2026-12-22)
+    const at = drawn;
+    let looked: { note: string | null; sign: Tap["sign"] } | null = null;
+    const look = () => looked ??= (() => {
+      const on = headUnder(at, x, y, was.kind === "mouse" ? 1 : 3);
+      const under = on ? null : drawnAt(e.clientX, e.clientY);
+      const target = under?.closest("g.rest, g.mRest") ?? null;
+      // A syllable is its note's: its words are changed at the note.
+      const sung = target ? null : under?.closest("g.verse")?.closest("g.note, g.chord");
+      const lyric = sung ? [sung, ...sung.querySelectorAll("g.note")].find((n) => at.heads.has(n.id))?.id ?? null : null;
+      const direct = on ?? (target && at.heads.has(target.id) ? target.id : null) ?? lyric;
+      const near = reach(was.kind);
+      const found = direct ? null : signAt(at, x, y, near / 2);
+      return { note: direct ?? (found ? null : headUnder(at, x, y, around(was.kind))), sign: found ? heldBy(at.signs, found, bars) : null };
+    })();
     // While writing only a tap on a note's own head takes it; beside it, a
     // note is written (a drum a space above a drum is a chord).
-    const onHead = !!headUnder(drawn, x, y, 0, (id) => rests.has(id));
-    ontap({ x, y, shift: was.shift, ctrl: was.ctrl, note, onHead, sign: found ? heldBy(drawn.signs, found, bars) : null, where: staffAt(drawn, bars, rows, x, y), drawn });
+    const onHead = !!headUnder(at, x, y, 0, (id) => rests.has(id));
+    ontap({ x, y, shift: was.shift, ctrl: was.ctrl, get note() { return look().note; }, onHead, get sign() { return look().sign; }, where: staffAt(at, bars, rows, x, y), drawn: at });
   }
   /** What of the music is drawn at a point of the window: looked for only when
    *  asked, under the pane that keeps the browser from doing it (the style). */

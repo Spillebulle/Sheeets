@@ -46,12 +46,16 @@ for (const [w, h] of process.env.EDIT ? [] : [[800, 1280], [390, 844], [1280, 80
 }
 
 const INK = ".spot.desk-row .ink:not(.off):not(.copy)", { page, touch } = await open(800, 1280, `#/piece/${piece}/edit`, `.spot.desk-row .ink:not(.off) g.measure`);
-await page.evaluate((INK) => addEventListener("pointerup", () => {
-  const copy = [...document.querySelectorAll(".spot.desk-row .ink.copy")].at(-1), laid = copy ? window.__seen([copy]) : [], shown = () => performance.getEntriesByName("press shown as laid").length, before = shown();
-  let frames = 0, since = 0; window.__laid = null;
-  const look = () => { if (shown() > before) since += 1; if (since < 3 && ++frames < 60) { requestAnimationFrame(look); return; } window.__laid = since ? { laid, now: window.__seen(document.querySelectorAll(`${INK}:not(.kept) svg.strip`)) } : { laid: null }; };
-  requestAnimationFrame(look);
-}, true), INK);
+// (the page is read as the bar is drawn into it, right after the frame with the copy: a frame later the desk's own drawing may be there)
+await page.evaluate((INK) => {
+  const measure = performance.measure.bind(performance); let laid = null;
+  addEventListener("pointerup", () => { const copy = [...document.querySelectorAll(".spot.desk-row .ink.copy")].at(-1); laid = copy ? window.__seen([copy]) : []; window.__laid = null; }, true);
+  performance.measure = (name, ...rest) => {
+    if (name === "press shown as laid") window.__laid = { laid, now: [] };
+    if (name === "bar drawn ahead" && window.__laid && !window.__laid.now.length) queueMicrotask(() => { window.__laid.now = window.__seen(document.querySelectorAll(`${INK}:not(.kept) svg.strip`)); });
+    return measure(name, ...rest);
+  };
+}, INK);
 const idle = async () => { await page.waitForSelector('.editor[data-busy="false"]', { timeout: 60000 }); await page.waitForTimeout(800); };
 const tap = async (what, at) => {
   await idle(); await touch("touchStart", at); await page.waitForTimeout(+hold); await touch("touchEnd"); await page.waitForTimeout(1500);

@@ -84,6 +84,7 @@ if (what === "turn") {
   const press = async (name, css) => { const p = await spot(css); if (!p) { console.log("not to be pressed:", name); return; } await mark(name); finger(p); await sleep(300); await idle(); };
   const tools = (process.env.TOOLS ?? "eighth,up,down,tie,head-x").split(",");
   for (let i = 0; i < N; i++) { for (const t of tools) await press("tool " + t, `[data-tool="${t}"]`); for (const _ of tools) await press("undo", UNDO); }
+  for (let i = 0; i < N * 2; i++) { const p = await run(`(() => { const all = [...document.querySelectorAll("${INK} g.note .notehead")].map((e) => e.getBoundingClientRect()).filter((r) => r.top > 200 && r.bottom < 900), r = all[(5 + 7 * ${i}) % all.length]; return [r.x + r.width / 2, r.y + r.height / 2]; })()`); await mark("choose a note"); finger(p); await sleep(300); await idle(); }
   await run(`document.querySelector('[data-mode="write"]')?.click();1`); await sleep(1500);
   for (let i = 0; i < N * 3; i++) {
     const at = await run(`(() => { const all = [...document.querySelectorAll("${INK} g.measure")].filter((m) => { const r = m.getBoundingClientRect(); return r.top > 200 && r.bottom < 900; }), r = all[(2 + ${i}) % all.length].querySelector("g.staff").getBoundingClientRect(); return [r.left + r.width * .55, r.top + r.height * .5]; })()`);
